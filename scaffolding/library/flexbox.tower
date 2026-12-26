@@ -874,7 +874,6 @@ fn flex_compute(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize, 
     node.last_web_basis = tree.web_basis;
     node.last_lanes = tree.grid_lanes;
     node.last_fused_sizes = tree.fused_sizes;
-    node.layout.overflow = false;
     flex_prepare(node, owner.width, direction);
     if node.style.ratio > 0 {
         if request.width != request.width && request.height >= 0 && node.style.width.unit != FlexUnit.MaxContent {
@@ -884,9 +883,19 @@ fn flex_compute(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize, 
             request.height = flex_ratio(tree, node, true, request.width);
         }
     }
-    if flex_grid_enabled(tree, node) { flex_grid_container(tree, node, owner, request); }
-    else if node.first == 0 { node.layout.raw = flex_measure_leaf(tree, node, owner, request); }
-    else { flex_container(tree, node, owner, request); }
+    if flex_grid_enabled(tree, node) {
+        node.layout.overflow = false;
+        flex_grid_container(tree, node, owner, request);
+    } else if node.first == 0 || flex_box(tree, node.first) == 0 {
+        // Without a layout child, measurement leaves the previous
+        // overflow result intact. No former baseline child survives.
+        if node.first != 0 { flex_clear_contents(tree, node); }
+        node.baseline_child = 0;
+        node.layout.raw = flex_measure_leaf(tree, node, owner, request);
+    } else {
+        node.layout.overflow = false;
+        flex_container(tree, node, owner, request);
+    }
     node.cached = true;
     node.dirty = false;
     return true;

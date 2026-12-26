@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+// Single-owner changes keep every ID stable. A rejected change leaves
+// the links, cached layouts and notification state untouched.
+import model;
+
+fn flex_reset(tree: FlexTree*, id: usize): bool {
+    var node = flex_node(tree, id);
+    if node.parent != 0 || node.first != 0 { return false; }
+    flex_initialize(node, 0);
+    return true;
+}
+
+// A detached child can only introduce a cycle if it owns the entire
+// component containing the prospective parent.
+fn flex_component(tree: FlexTree*, id: usize): usize {
+    var parent = flex_node(tree, id).parent;
+    while parent != 0 {
+        id = parent;
+        parent = flex_node(tree, id).parent;
+    }
+    return id;
+}
+
+fn flex_insert_child(tree: FlexTree*, parent: usize, child: usize, index: usize): bool {
+    var owner = flex_node(tree, parent);
+    var node = flex_node(tree, child);
+    if owner.measure != null || node.parent != 0 || flex_component(tree, parent) == child { return false; }
+    var link = &owner.first;
+    for (var i: usize = 0; i < index; i++) {
+        if *link == 0 { return false; }
+        link = &flex_node(tree, *link).sibling;
+    }
+    node.parent = parent;
+    node.sibling = *link;
+    *link = child;
+    if node.sibling == 0 { owner.last = child; }
+    flex_dirty(tree, parent);
+    return true;
+}
+
+fn flex_detach(node: FlexNode*, invalidate: bool): void {
+    node.parent = 0;
+    node.sibling = 0;
+    node.layout = flex_empty_layout();
+    node.origin = default;
+    node.cached = false;
+    node.measurement.valid = false;
+    // A direct removal silently dirties the child. In a replacement
+    // the excluded node keeps its previous dirty and new-layout flags.
+    if invalidate { node.dirty = true; }
+}
+
+fn flex_remove_child(tree: FlexTree*, parent: usize, child: usize): bool {
+    var owner = flex_node(tree, parent);
+    var node = flex_node(tree, child);
+    if node.parent != parent { return false; }
+    var previous: usize = 0;
+    var link = &owner.first;
+    while *link != child {
+        previous = *link;
+        link = &flex_node(tree, previous).sibling;
+    }
+    *link = node.sibling;
+    if owner.last == child { owner.last = previous; }
+    flex_detach(node, true);
+    flex_dirty(tree, parent);
+    return true;
+}
+
+fn flex_remove_children(tree: FlexTree*, parent: usize): void {
+    var owner = flex_node(tree, parent);
+    if owner.first == 0 { return; }
+    while owner.first != 0 {
+        var child = flex_node(tree, owner.first);
+        owner.first = child.sibling;
+        flex_detach(child, true);
+    }
+    owner.last = 0;
+    flex_dirty(tree, parent);
+}
+
+// The input is a borrowed, disjoint list of IDs. Mark membership
+// temporarily to check duplicates and identify survivors in linear time.
+// No changes are published until the entire list has been validated.
+fn flex_set_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize): bool {
+    var owner = flex_node(tree, parent);
+    if count == 0 && owner.first == 0 { return true; }
+    if count >= tree.count || (count != 0 && (ids == null || owner.measure != null)) { return false; }
+    var root = flex_component(tree, parent);
+    var valid: usize = 0;
+    while valid < count {
+        var id = ids[valid];
+        if id == 0 || id > tree.count || id == root { break; }
+        var child = flex_node(tree, id);
+        if child.selected || (child.parent != 0 && child.parent != parent) { break; }
+        child.selected = true;
+        valid++;
+    }
+    if valid != count {
+        for (var i: usize = 0; i < valid; i++) { flex_node(tree, ids[i]).selected = false; }
+        return false;
+    }
+    var current = owner.first;
+    while current != 0 {
+        var old = flex_node(tree, current);
+        current = old.sibling;
+        if !old.selected { flex_detach(old, false); }
+    }
+    owner.first = count != 0 ? ids[0] : 0;
+    owner.last = count != 0 ? ids[count - 1] : 0;
+    for (var i: usize = 0; i < count; i++) {
+        var node = flex_node(tree, ids[i]);
+        node.selected = false;
+        node.parent = parent;
+        node.sibling = i + 1 < count ? ids[i + 1] : 0;
+    }
+    flex_dirty(tree, parent);
+    return true;
+}

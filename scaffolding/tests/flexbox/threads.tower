@@ -3,6 +3,7 @@ import tower;
 import library.work_pool;
 import ..library.flexbox;
 import ..library.flexbox.batch;
+import ..library.flexbox.children;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import trees;
@@ -10,17 +11,57 @@ import trees;
 extern fn printf(format: u8*, first: usize, second: usize, third: usize, fourth: usize): i32;
 extern fn pthread_self(): usize;
 
-struct Sample { nodes: FlexNode[24]; tree: FlexTree; }
+struct Constraints { x: FlexConstraint; y: FlexConstraint; }
+struct Measures { calls: Constraints[16]; count: usize; intrinsic: f32; }
+struct Sample { nodes: FlexNode[24]; tree: FlexTree; measured: Measures; }
+
+fn batch_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var data = bits(Measures*, context);
+    if data.count == sizeof(decltype(data.calls)) / sizeof(Constraints) { trap("Unexpected measurement count", 0); }
+    data.calls[data.count++] = { x: x, y: y };
+    var width = x.mode == FlexMode.Exactly || x.value < data.intrinsic ? x.value : data.intrinsic;
+    var height: f32 = width < data.intrinsic ? 24 : 12;
+    if y.mode == FlexMode.Exactly || y.value < height { height = y.value; }
+    return { width: width, height: height };
+}
+
+fn same_measures(a: Measures*, b: Measures*): bool {
+    if a.count != b.count { return false; }
+    for (var i: usize = 0; i < a.count; i++) {
+        var left = &a.calls[i];
+        var right = &b.calls[i];
+        if left.x.mode != right.x.mode || left.y.mode != right.y.mode ||
+            bits(u32, left.x.value) != bits(u32, right.x.value) ||
+            bits(u32, left.y.value) != bits(u32, right.y.value) { return false; }
+    }
+    return true;
+}
 
 fn populate(sample: Sample*, seed: usize): void {
     sample.tree = flex_tree(&sample.nodes[0], sizeof(decltype(sample.nodes)) / sizeof(FlexNode));
+    sample.measured.intrinsic = convert(f32, 11 + seed % 89);
     generate(&sample.tree, convert(u32, seed));
 }
 
-fn advance(tree: FlexTree*, pass: usize): void {
+fn advance(sample: Sample*, pass: usize): void {
+    var tree = &sample.tree;
+    sample.measured.count = 0;
     if pass == 2 { flex_edit(tree, 2).width = flex_points(71.5); }
     if pass == 4 { tree.scale = 2.5; }
     tree.fused_sizes = pass == 5;
+    if pass == 7 {
+        var id = flex_add(tree, 1);
+        flex_set_measure(tree, id, bits(usize, &sample.measured), batch_measure);
+    }
+    if pass == 8 {
+        sample.measured.intrinsic *= 2;
+        if !flex_mark_dirty(tree, tree.count) { trap("Missing measured leaf", 0); }
+    }
+    if pass == 9 {
+        if !flex_remove_child(tree, 1, tree.count) || !flex_insert_child(tree, 1, tree.count, 0) {
+            trap("Measured leaf could not be moved", 0);
+        }
+    }
 }
 
 fn equal_sides(a: FlexSides, b: FlexSides): bool {
@@ -66,6 +107,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     pool.observe = record_lane;
     var caller = pthread_self();
     var other: usize = 0;
+    var measures: usize = 0;
+    var worker_calls: usize = 0;
     var visits: usize = 0;
     var total: usize = 1024;
     for (var first: usize = 1; first <= total; first += count) {
@@ -73,11 +116,11 @@ export fn main(argc: i32, argv: u8**): i32 {
             populate(&scalar[i], first + i);
             populate(&parallel[i], first + i);
         }
-        for (var pass: usize = 0; pass < 7; pass++) {
+        for (var pass: usize = 0; pass < 10; pass++) {
             var direction = pass < 3 ? FlexDirection.Ltr : FlexDirection.Rtl;
             for (var i: usize = 0; i < count; i++) {
-                advance(&scalar[i].tree, pass);
-                advance(&parallel[i].tree, pass);
+                advance(&scalar[i], pass);
+                advance(&parallel[i], pass);
                 flex_layout(&scalar[i].tree, 1, FlexUndefined, FlexUndefined, direction);
                 requests[i] = { tree: &parallel[i].tree, root: 1, width: FlexUndefined,
                     height: FlexUndefined, direction: direction };
@@ -86,7 +129,16 @@ export fn main(argc: i32, argv: u8**): i32 {
             if !flex_batch(&pool, &requests[0], count, &jobs[0], sizeof(decltype(jobs)) / sizeof(void*)) { return 2; }
             for (var i: usize = 0; i < count; i++) {
                 if observation.ids[i] == 0 { return 2; }
-                if observation.ids[i] != caller { other++; }
+                if !same_measures(&scalar[i].measured, &parallel[i].measured) {
+                    printf("CALL DIFF seed=%zu pass=%zu scalar=%zu parallel=%zu\n", first + i, pass,
+                        scalar[i].measured.count, parallel[i].measured.count);
+                    return 1;
+                }
+                measures += parallel[i].measured.count;
+                if observation.ids[i] != caller {
+                    other++;
+                    worker_calls += parallel[i].measured.count;
+                }
                 if scalar[i].tree.count != parallel[i].tree.count { return 1; }
                 for (var id: usize = 1; id <= scalar[i].tree.count; id++) {
                     var a = flex_node(&scalar[i].tree, id);
@@ -103,5 +155,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
     }
     printf("trees=%zu visits=%zu workers=%zu worker-jobs=%zu\n", total, visits, pool.count, other);
-    return other == 0 ? 2 : 0;
+    printf("callbacks=%zu worker-callbacks=%zu\n", measures, worker_calls, 0, 0);
+    return other == 0 || worker_calls == 0 ? 2 : 0;
 }

@@ -267747,3 +267747,121 @@ probe used 4,451,651 of 4,456,448 bytes. The full qualification uses
 the reconciled tree and the normal release limits.
 The 337-file differential on this compiler matched diagnostics and
 Foundation output with zero changes. No test was removed.
+
+### Flexbox child ownership and dirty notifications
+
+The binding run passed the full local gate on tree
+b5c7ae9514e4e196406fb9b0187d42019b1a3cb9 against
+2fc6e797b2c698865964c9178608e823c4cb04f4, receipt 833,083 ms.
+All 162 native tests, ASan, TSan, 227 enabled Playwright tests,
+both opcode comparisons and all 302 deployment assets passed.
+One browser skip. Local archive SHA-256
+f6934dee7e6a927e303c654c01bfe6d52d840936e62d5da0b6c3f6e5080c92fe.
+Commit aad67524 passed pre-push. Remote queue item 5088 is separate.
+
+Pulled main and inspected the pinned YGNode.cpp, node/Node.cpp,
+node/LayoutResults.h, YGTreeMutationTest, YGDirtiedTest and
+YGDirtyMarkingTest. A direct removal invalidates the child's layout
+and silently dirties it. Replacing a list drops only excluded layouts
+and keeps their dirty flags unchanged. Nonempty replacement dirties
+the parent even when the order is unchanged. Observe those distinctions
+before any layout. Start with single-owner links. Shared clone semantics
+need separate storage. Collected the pre-change benchmark under
+../flexbox-evidence/child-lifecycle/before, 752 bytes per FlexNode.
+
+Implemented indexed insertion, removal, list replacement and reset
+for single-owner nodes. Temporary membership flags permit linear list
+validation and rollback on invalid input without a heap allocation.
+All IDs survive detachment. Reordered existing flags to fit a callback
+and the membership mark in the original 752 bytes. A clean-to-dirty
+transition notifies before visiting the owner. Assignment of a measure
+callback no longer requests layout. Dirty measured content explicitly.
+The dimension and order setters publish values before notifying. An
+unrestricted style edit still dirties at the start of the edit.
+
+The first 256 mutation histories found 13 differences. Seed 3 reduces
+to a single overflowing child removed from its parent. The two-node
+unit check failed and the same case observed a native overflow flag
+of one versus zero in Tower. In the default C++ mode the leaf pass
+returns before clearing overflow. Keep that value and forget the stale
+baseline child. The experimental FixFlexBasisFitContent mode remains
+open. Also checked the actual state inside notifications. Previously
+flex_set_order called flex_edit before writing. The new listener check
+caught the stale value on 109 of 128 histories, starting with seed 1.
+Both reductions are in flexbox_test.tower. See child-lifecycle/initial,
+reduction, reduced-oracle and before-notify for the failing runs.
+
+Recompiled with the f773f2e3 Release compiler after both fixes. Commands
+are in [the flexbox guide](flexbox.md), with the three mutation ranges
+also linked to the two Clang 19 archives. Results in child-lifecycle/final
+matched on 196,608 histories in each rounding mode. Each covered
+6,201,806 edits, 111,170,060 node visits and 8,999,428 notifications,
+plus eight reduction visits per invocation. Both modes again passed
+the complete 2,359,296-tree flex and grid corpus, fixture logs, cache
+sweep and measured leaves. QEMU Arm64 passed all three fixture suites
+and the first 8,192 histories against the two Arm64 builds. No native
+Arm64 or GPU claim. Both native library job counts passed all 52 tests
+in 9.78 and 11.11 s. Updated the strict CMake registration. The new
+testing covers 23 more native, ten JavaScript and two Kotlin cases.
+All 4,066 inventory identities are unchanged. 526 tests remain open.
+
+Linux x64, CPU 12, same alternating benchmark and Clang 19 Release
+baseline as before. Three runs each, median milliseconds for edits on
+10, 137 and 1,057 nodes. Tower before 104.02, 98.92 and 69.25. Tower
+after 97.77, 93.14 and 64.60. C++ alongside the latter 105.04, 91.68
+and 62.64. CPU times were within 0.1 ms of those wall medians.
+These ranges overlap. Setup at 1,057 nodes still requested 794,864
+bytes in one Tower allocation and 752,344 in 1,289 C++ allocations.
+No Tower allocations on the change loop. Peak RSS across sizes reached
+4,184 KiB before and 4,392 after, versus 5,204 in the C++ runs after.
+In five runs the scalar and three-worker paths agreed on 92,622 visits
+and 3,072 callback inputs each. Workers other than the caller handled
+1,633 to 1,827 calls. These verify results and participation only.
+
+Integrated abf2da56, preserving its journal and Temporal changes. The
+remaining work includes sharing and clone ownership, release, more
+configuration and error paths, and checked lifetimes for borrowed storage.
+The prior binding push is still queued for post-push verification.
+
+Jenkins cancelled queue item 5088 for aad67524 before assigning it
+an executor. There is no matching archive. The live receipt still
+listed d9eec2ad. The cold preparation on 0757c9fbd661 against abf2da56
+completed the native artifacts lane in 410 s. Stopped and drained
+that preparation without counting it as a pass. Retained its output
+in prepare-0757c9fbd661.log. The normal commit hook will qualify the
+resulting staged tree.
+
+While qualifying cbfa1dc7e1bd on abf2da56, main advanced to d48f6cf7.
+ASan completed in 55 s and TSan in 253 s. Stopped the stale hook after
+303 s and drained its children. No qualification or commit. See
+gate-cbfa1dc7e1bd-183301.log. Fast-forwarded the platform handoff
+updates, retained both journal entries and checked all eleven other
+paths byte for byte against cbfa1dc7e1bd. Restart the full recipe.
+
+The changed handoff script required a fresh build on 88e328775c5f.
+The 900 s local hook deadline expired during hosted ELF, status 124.
+No commit. Native 162/162, ASan 259 s, TSan 360 s, both flexbox jobs,
+both opcode comparisons, Windows and Apple handoffs and Playwright
+227 passed with one skip in 658 s. See gate-88e328775c5f-183825.log.
+Drained the attempt. Retry the full recipe with the tracked hook.
+
+Stopped f283a10e25e9 after 270 s when main advanced to 9908abc5.
+ASan completed in 56 s and TSan in 246 s. No qualification. Retained
+gate-f283a10e25e9-185344.log and drained the remaining artifact worker.
+Integrated the Temporal update including its journal. Verified all
+other staged files against the previous candidate before retrying.
+
+Main advanced to 5d9e0d87 during deployment on 33ce4500a9b3.
+Stopped after 799 s. No commit. ASan 56 s, TSan 250 s, native 162/162,
+both flexbox jobs, both opcode lanes, hosted ELF, platform packages
+and Playwright 227 with one skip in 654 s passed before interruption.
+See gate-33ce4500a9b3-185846.log. Fast-forwarded the compiler changes
+and verified unchanged flexbox inputs after preserving both journal
+entries. Prepare the rebuilt compiler, then start a fresh full recipe.
+
+Preparation f563f5a5f2a9 completed native inputs in 102 s, the four
+reactor builds and compiler project packaging. Stopped and drained
+that preparation. No credit. See prepare-f563f5a5f2a9.log. Separately,
+Jenkins 1183 on abf2da56 passed both binding-era flexbox jobs but
+failed the Temporal splice timing check on revision 36. This precedes
+9908abc5. No archive. Verify the current candidate independently.

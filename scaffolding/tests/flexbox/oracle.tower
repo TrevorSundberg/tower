@@ -310,6 +310,12 @@ fn oracle_close(config: ReferenceConfig*, refs: ReferenceNode**): void {
 fn compare_tree(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, owner: FlexSize, dir: FlexDirection): void {
     flex_layout(tree, 1, owner.width, owner.height, dir);
     YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, dir));
+    compare_nodes(tree, refs, c, true);
+}
+
+// A mutation can change ownership, flags and part of the old layout
+// before the next calculation. Observe without consuming those flags.
+fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume: bool): void {
     for (var id: usize = 1; id <= tree.count; id++) {
         c.node = id;
         c.visits++;
@@ -343,8 +349,10 @@ fn compare_tree(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, owner: F
             compare_number(c, "padding", flex_side(box.padding, edge, rtl), YGNodeLayoutGetPadding(ref, i));
             compare_number(c, "border", flex_side(box.border, edge, rtl), YGNodeLayoutGetBorder(ref, i));
         }
-        YGNodeSetHasNewLayout(ref, false);
-        node.new_layout = false;
+        if consume {
+            YGNodeSetHasNewLayout(ref, false);
+            node.new_layout = false;
+        }
     }
     c.pass++;
 }

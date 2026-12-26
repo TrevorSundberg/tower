@@ -10,6 +10,7 @@ enum FlexPosition: u8 { Relative, Absolute, Static }
 enum FlexOverflow: u8 { Visible, Hidden, Scroll, Clip }
 enum FlexEdge: u8 { Left, Top, Right, Bottom, Start, End, Horizontal, Vertical, All }
 enum FlexMode: u8 { Undefined, Exactly, AtMost }
+enum FlexDimension: u8 { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Basis }
 
 // Optional grid data lives off the common flex path. Track arrays are
 // borrowed for as long as their corresponding style remains attached.
@@ -100,8 +101,10 @@ struct FlexNode {
     measure: function(FlexSize, usize, FlexConstraint, FlexConstraint);
     measurement: FlexMeasurement;
     baseline: function(f32, usize, f32, f32);
-    baseline_child: usize; reference_baseline: bool;
+    dirtied: function(void, usize, usize);
+    baseline_child: usize;
     context: usize;
+    reference_baseline: bool; selected: bool;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
     last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection;
     last_scale: f32; last_errata: u32; last_web_basis: bool; last_lanes: bool;
@@ -130,6 +133,7 @@ fn flex_dirty(tree: FlexTree*, id: usize): void {
         node.measurement.valid = false;
         if node.dirty { break; }
         node.dirty = true;
+        if node.dirtied != null { node.dirtied(node.context, id); }
         id = node.parent;
     }
 }
@@ -140,7 +144,13 @@ fn flex_set_measure(tree: FlexTree*, id: usize, context: usize,
     if measure != null && node.first != 0 { trap("A flexbox measure callback requires a leaf", 0); }
     node.context = context;
     node.measure = measure;
+}
+
+// Callback assignment is separate from a change in measured content.
+fn flex_mark_dirty(tree: FlexTree*, id: usize): bool {
+    if flex_node(tree, id).measure == null { return false; }
     flex_dirty(tree, id);
+    return true;
 }
 
 fn flex_next_box(tree: FlexTree*, id: usize): usize {
@@ -162,6 +172,15 @@ fn flex_box(tree: FlexTree*, id: usize): usize {
     return id;
 }
 
+fn flex_empty_layout(): FlexLayout {
+    var size: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    return { size: size, raw: size, ..default };
+}
+
+fn flex_initialize(node: FlexNode*, parent: usize): void {
+    *node = { parent: parent, dirty: true, new_layout: true, layout: flex_empty_layout(), ..default };
+}
+
 fn flex_add(tree: FlexTree*, parent: usize): usize {
     if tree.count == tree.capacity || parent > tree.count || tree.nodes == null {
         trap("Invalid flexbox parent or exhausted node storage", 0);
@@ -172,9 +191,7 @@ fn flex_add(tree: FlexTree*, parent: usize): usize {
     tree.count++;
     var id = tree.count;
     var node = flex_node(tree, id);
-    *node = { parent: parent, dirty: true, new_layout: true, ..default };
-    node.layout.raw = { width: FlexUndefined, height: FlexUndefined };
-    node.layout.size = node.layout.raw;
+    flex_initialize(node, parent);
     if parent != 0 {
         var owner = flex_node(tree, parent);
         if owner.first == 0 { owner.first = id; }
@@ -191,7 +208,25 @@ fn flex_edit(tree: FlexTree*, id: usize): FlexStyle* {
 }
 
 fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {
-    if flex_node(tree, id).style.order != order { flex_edit(tree, id).order = order; }
+    var node = flex_node(tree, id);
+    if node.style.order == order { return; }
+    node.style.order = order;
+    flex_dirty(tree, id);
+}
+
+fn flex_set_dimension(tree: FlexTree*, id: usize, key: FlexDimension, value: FlexLength): void {
+    var style = &flex_node(tree, id).style;
+    var slot = &style.width;
+    if key == FlexDimension.Height { slot = &style.height; }
+    if key == FlexDimension.MinWidth { slot = &style.min_width; }
+    if key == FlexDimension.MinHeight { slot = &style.min_height; }
+    if key == FlexDimension.MaxWidth { slot = &style.max_width; }
+    if key == FlexDimension.MaxHeight { slot = &style.max_height; }
+    if key == FlexDimension.Basis { slot = &style.basis; }
+    if value.value != value.value { value = default; }
+    if slot.unit == value.unit && flex_same(slot.value, value.value) { return; }
+    *slot = value;
+    flex_dirty(tree, id);
 }
 
 fn flex_points(value: f32): FlexLength { return { value: value, unit: FlexUnit.Points }; }

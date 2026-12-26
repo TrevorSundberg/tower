@@ -129,5 +129,7 @@ cut -f1,2,6 "$out/inventory.tsv" | sort | uniq -c
 The output has 4,066 data rows. A reference `run` means the original
 test passed. A Tower `PASS` in either binding group requires a matching
 enabled source registration, original runner result and successful Tower
-comparison on the same file and case. The Kotlin and handwritten JavaScript
-registrations stay open until their behaviors have independent Tower tests.
+comparison on the same file and case. The inventory also maps two Kotlin
+and ten handwritten JavaScript cases to independent tests for reset,
+initialization, dirty callbacks and layout visibility. The remaining
+handwritten binding cases stay open.

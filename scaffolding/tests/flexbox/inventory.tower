@@ -41,7 +41,7 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             }
         }
     } else if same_text(group, "cpp") {
-        var checks: u8*[108] = {"computed_layout_margin", "computed_layout_padding",
+        var checks: u8*[131] = {"computed_layout_margin", "computed_layout_padding",
             "start_overrides", "end_overrides", "horizontal_overridden", "vertical_overridden",
             "horizontal_overrides_all", "vertical_overrides_all", "all_overridden",
             "rounding_measured_height_is_exact_across_float_steps",
@@ -98,7 +98,18 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             "remeasure_with_atmost_computed_width_undefined_height",
             "remeasure_with_already_measured_value_smaller_but_still_float_equal",
             "keep_cached_measurement_when_owner_resizes_without_percentages",
-            "remeasure_when_owner_resizes_with_percent_padding"};
+            "remeasure_when_owner_resizes_with_percent_padding",
+            // Single-owner child changes, invalidation and callbacks.
+            "set_children_adds_children_to_parent", "set_children_to_empty_removes_old_children",
+            "set_children_replaces_non_common_children", "set_children_keeps_and_reorders_common_children",
+            "reset_node_has_no_owner", "dirtied", "dirtied_hierarchy", "dirtied_propagation",
+            "dirty_propagation", "dirty_propagation_only_if_prop_changed",
+            "dirty_node_only_if_children_are_actually_removed",
+            "dirty_node_only_if_undefined_values_gets_set_to_undefined", "dirty_removed_child_node",
+            "dirty_removed_child_nodes_when_removing_all", "dirty_propagation_through_child_set_to_display_contents",
+            "hasMeasureFunc_initial", "hasMeasureFunc_with_measure_fn", "measure_with_measure_fn",
+            "hasMeasureFunc_after_unset", "hasBaselineFunc_initial", "hasBaselineFunc_with_baseline_fn",
+            "baseline_with_baseline_fn", "hasBaselineFunc_after_unset"};
         foreach (var check in &checks) {
             if same_text(name, check) { return "companion"; }
         }
@@ -152,6 +163,22 @@ fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize,
 
 fn binding_case_record(reports: BindingReports*, group: u8*, path: u8*, suite: u8*, name: u8*, disabled: bool): void {
     var outcome = check_binding(reports, path, name, disabled, same_text(suite, "JVM"));
+    if reports != null && !disabled {
+        if same_text(path, "java/tests/com/facebook/yoga/YogaNodeTest.kt") &&
+            (same_text(name, "testInit") || same_text(name, "testResetApiShouldResetAllLayoutOutputs")) {
+            outcome = "companion";
+        }
+        if same_text(path, "javascript/tests/YGDirtiedTest.test.ts") ||
+            same_text(path, "javascript/tests/YGHasNewLayout.test.ts") {
+            var checks: u8*[10] = {"dirtied", "dirtied_hierarchy", "dirtied_propagation", "dirtied_reset",
+                "new_layout_can_be_marked_seen", "new_layout_calculating_layout_marks_layout_as_unseen",
+                "new_layout_calculated_layout_can_be_marked_seen", "new_layout_recalculating_layout_does_mark_as_unseen",
+                "new_layout_reset_also_resets_layout_seen", "new_layout_children_sets_new_layout"};
+            foreach (var check in &checks) {
+                if same_text(name, check) { outcome = "companion"; }
+            }
+        }
+    }
     record_case(group, disabled ? "skip" : (reports == null ? "unrun" : "run"), path, suite, name, outcome);
 }
 

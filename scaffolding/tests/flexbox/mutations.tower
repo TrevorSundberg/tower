@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+// Reuse one forest across edits. A full snapshot includes all detached
+// nodes even while the next layout is confined to the primary root.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.children;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+
+struct DirtyEvent {
+    id: usize; order: i32; parent: usize; first: usize; dirty: bool; fresh: bool;
+}
+struct DirtyLog { events: DirtyEvent[32]; count: usize; tree: FlexTree*; }
+struct Listener { id: usize; log: DirtyLog*; }
+
+extern fn YGNodeSetChildren(node: ReferenceNode*, children: ReferenceNode**, count: usize): void;
+extern fn YGNodeRemoveChild(node: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeRemoveAllChildren(node: ReferenceNode*): void;
+extern fn YGNodeReset(node: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Listener*;
+extern fn YGNodeSetContext(node: ReferenceNode*, listener: Listener*): void;
+extern fn YGNodeGetDirtiedFunc(node: ReferenceNode*): function(void, ReferenceNode*);
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, handler: function(void, ReferenceNode*)): void;
+
+fn record_dirty(log: DirtyLog*, event: DirtyEvent): void {
+    if log.count == sizeof(decltype(log.events)) / sizeof(DirtyEvent) { trap("Dirtied trace overflow", 0); }
+    log.events[log.count++] = event;
+}
+
+fn on_change(context: usize, id: usize): void {
+    var log = bits(DirtyLog*, context);
+    var node = flex_node(log.tree, id);
+    record_dirty(log, { id: id, order: node.style.order, parent: node.parent, first: node.first,
+        dirty: node.dirty, fresh: node.new_layout });
+}
+
+fn listener_id(node: ReferenceNode*): usize {
+    if node == null { return 0; }
+    return YGNodeGetContext(node).id;
+}
+
+fn on_reference_change(node: ReferenceNode*): void {
+    var listener = YGNodeGetContext(node);
+    record_dirty(listener.log, { id: listener.id, order: YGNodeStyleGetOrder(node),
+        parent: listener_id(YGNodeGetOwner(node)), first: listener_id(YGNodeGetChild(node, 0)),
+        dirty: YGNodeIsDirty(node), fresh: YGNodeGetHasNewLayout(node) });
+}
+
+struct EditRun {
+    tree: FlexTree; refs: ReferenceNode*[11]; listeners: Listener[11];
+    actual: DirtyLog; reference: DirtyLog; check: Comparison;
+    callbacks: usize; edits: usize; state: u32;
+}
+
+fn watch_node(run: EditRun*, id: usize): void {
+    var sub = &run.listeners[id];
+    *sub = { id: id, log: &run.reference };
+    YGNodeSetContext(run.refs[id], sub);
+    YGNodeSetDirtiedFunc(run.refs[id], on_reference_change);
+    var node = flex_node(&run.tree, id);
+    node.context = bits(usize, &run.actual);
+    node.dirtied = on_change;
+}
+
+fn inspect_edit(run: EditRun*, action: u8*, id: usize): void {
+    var c = &run.check;
+    if c.verbose {
+        printf("%s step=%zu pass=%zu node=%zu %s\n", action, run.edits, c.pass, id, "", 0, 0);
+    }
+    run.edits++;
+    c.name = action;
+    compare_nodes(&run.tree, &run.refs[0], c, false);
+    c.node = id;
+    compare_number(c, "callback-count", convert(f32, run.actual.count), convert(f32, run.reference.count));
+    for (var i: usize = 0; i < run.actual.count && i < run.reference.count; i++) {
+        var a = &run.actual.events[i];
+        var b = &run.reference.events[i];
+        c.node = b.id;
+        compare_flag(c, "callback-id", a.id == b.id);
+        compare_flag(c, "callback-order", a.order == b.order);
+        compare_flag(c, "callback-links", a.parent == b.parent && a.first == b.first);
+        compare_flag(c, "callback-flags", a.dirty == b.dirty && a.fresh == b.fresh);
+    }
+    run.callbacks += run.reference.count;
+    run.actual.count = 0;
+    run.reference.count = 0;
+}
+
+fn replace_list(run: EditRun*, parent: usize, shuffle: bool): void {
+    var ids: usize[10];
+    var refs: ReferenceNode*[10];
+    var count: usize = 0;
+    if shuffle {
+        for (var id: usize = 4; id <= run.tree.count; id++) {
+            var current = flex_node(&run.tree, id).parent;
+            if (current == 0 || current == parent) && next_number(&run.state, 3) != 0 {
+                var position = convert(usize, next_number(&run.state, convert(u32, count + 1)));
+                if position != count { ids[count] = ids[position]; }
+                ids[position] = id;
+                count++;
+            }
+        }
+    } else {
+        var owner = flex_node(&run.tree, parent);
+        for (var id = owner.first; id != 0; id = flex_node(&run.tree, id).sibling) { ids[count++] = id; }
+    }
+    for (var i: usize = 0; i < count; i++) { refs[i] = run.refs[ids[i]]; }
+    if !flex_set_children(&run.tree, parent, &ids[0], count) { trap("Valid child list rejected", 0); }
+    YGNodeSetChildren(run.refs[parent], &refs[0], count);
+    inspect_edit(run, shuffle ? "replace" : "refresh", parent);
+}
+
+fn move_leaf(run: EditRun*, id: usize, parent: usize, reset: bool): void {
+    var node = flex_node(&run.tree, id);
+    if node.parent != 0 {
+        var old = node.parent;
+        YGNodeRemoveChild(run.refs[old], run.refs[id]);
+        if !flex_remove_child(&run.tree, old, id) { trap("Failed to detach existing child", 0); }
+        inspect_edit(run, "detach", id);
+    }
+    if reset {
+        YGNodeReset(run.refs[id]);
+        if !flex_reset(&run.tree, id) { trap("Detached leaf reset failed", 0); }
+        inspect_edit(run, "reset", id);
+        compare_flag(&run.check, "callback-reset", node.dirtied == null && YGNodeGetDirtiedFunc(run.refs[id]) == null);
+        compare_flag(&run.check, "context-reset", node.context == 0 && YGNodeGetContext(run.refs[id]) == null);
+        watch_node(run, id);
+    }
+    var count: usize = 0;
+    for (var next = flex_node(&run.tree, parent).first; next != 0; next = flex_node(&run.tree, next).sibling) {
+        count++;
+    }
+    var index = convert(usize, next_number(&run.state, convert(u32, count + 1)));
+    if !flex_insert_child(&run.tree, parent, id, index) { trap("Valid child insertion rejected", 0); }
+    YGNodeInsertChild(run.refs[parent], run.refs[id], index);
+    inspect_edit(run, "insert", id);
+}
+
+fn edit_step(run: EditRun*): void {
+    var parent = convert(usize, 2 + next_number(&run.state, 2));
+    var id = 4 + convert(usize, next_number(&run.state, convert(u32, run.tree.count - 3)));
+    var action = next_number(&run.state, 10);
+    if action < 3 { move_leaf(run, id, parent, action == 2); }
+    else if action < 5 { replace_list(run, parent, true); }
+    else if action == 5 { replace_list(run, parent, false); }
+    else if action == 6 {
+        flex_remove_child(&run.tree, parent, id);
+        YGNodeRemoveChild(run.refs[parent], run.refs[id]);
+        inspect_edit(run, "remove", id);
+    } else if action == 7 {
+        flex_remove_children(&run.tree, parent);
+        YGNodeRemoveAllChildren(run.refs[parent]);
+        inspect_edit(run, "remove-all", parent);
+    } else if action == 8 {
+        var width = convert(f32, next_number(&run.state, 9)) * 7.5;
+        flex_set_dimension(&run.tree, id, FlexDimension.Width, flex_points(width));
+        YGNodeStyleSetWidth(run.refs[id], width);
+        inspect_edit(run, "width", id);
+    } else {
+        var order = convert(i32, next_number(&run.state, 5)) - 2;
+        flex_set_order(&run.tree, id, order);
+        YGNodeStyleSetOrder(run.refs[id], order);
+        inspect_edit(run, "order", id);
+    }
+}
+
+fn mutation_case(seed: u32, verbose: bool, callbacks: usize*, edits: usize*): Comparison {
+    var storage: FlexNode[10];
+    var run: EditRun = default;
+    run.tree = flex_tree(&storage[0], sizeof(decltype(storage)) / sizeof(FlexNode));
+    run.actual.tree = &run.tree;
+    run.state = seed;
+    run.check = { name: "initial", seed: convert(usize, seed), verbose: verbose, ..default };
+    var root = flex_add(&run.tree, 0);
+    var outer = flex_edit(&run.tree, root);
+    outer.width = flex_points(210);
+    outer.height = flex_points(160);
+    outer.axis = FlexAxis.Row;
+    for (var i: usize = 0; i < 2; i++) {
+        var box = flex_edit(&run.tree, flex_add(&run.tree, root));
+        box.width = flex_points(100);
+        box.height = flex_points(144);
+        box.axis = convert(FlexAxis, next_number(&run.state, 4));
+        box.wrap = convert(FlexWrap, next_number(&run.state, 3));
+        box.row_gap = flex_points(2);
+    }
+    while run.tree.count < run.tree.capacity {
+        var id = flex_add(&run.tree, 2 + run.tree.count % 2);
+        var leaf = flex_edit(&run.tree, id);
+        leaf.width = flex_points(convert(f32, next_number(&run.state, 60)) + 0.5);
+        leaf.height = flex_points(convert(f32, next_number(&run.state, 65)));
+        leaf.hidden = next_number(&run.state, 7) == 0;
+        if next_number(&run.state, 6) == 0 { leaf.position = FlexPosition.Absolute; }
+    }
+    var config = oracle_open(&run.tree, &run.refs[0], sizeof(decltype(run.refs)) / sizeof(ReferenceNode*));
+    for (var id: usize = 1; id <= run.tree.count; id++) { watch_node(&run, id); }
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    compare_tree(&run.tree, &run.refs[0], &run.check, owner, FlexDirection.Ltr);
+    for (var step = 0; step < 24; step++) {
+        edit_step(&run);
+        run.check.name = "layout";
+        var dir = step % 8 < 4 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        compare_tree(&run.tree, &run.refs[0], &run.check, owner, dir);
+        compare_flag(&run.check, "unexpected-dirty", run.actual.count == 0 && run.reference.count == 0);
+    }
+    *callbacks += run.callbacks;
+    *edits += run.edits;
+    // Every ID has its own C++ handle, including the detached leaves.
+    // Stop observing teardown before destroying any of their contexts.
+    for (var id: usize = 1; id <= run.tree.count; id++) { YGNodeSetDirtiedFunc(run.refs[id], null); }
+    for (var id: usize = 1; id <= run.tree.count; id++) { YGNodeFree(run.refs[id]); }
+    YGConfigFree(config);
+    return run.check;
+}
+
+fn empty_transition(): Comparison {
+    var storage: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&storage[0], sizeof(decltype(storage)) / sizeof(FlexNode));
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, root);
+    flex_edit(&tree, root).width = flex_points(10);
+    flex_edit(&tree, root).height = flex_points(10);
+    flex_edit(&tree, child).height = flex_points(12);
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "empty-after-overflow", ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    flex_remove_children(&tree, root);
+    YGNodeRemoveAllChildren(refs[root]);
+    compare_nodes(&tree, &refs[0], &c, false);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    flex_set_dimension(&tree, child, FlexDimension.Height, flex_points(8));
+    YGNodeStyleSetHeight(refs[child], 8);
+    if !flex_insert_child(&tree, root, child, 0) { trap("Failed to reattach child", 0); }
+    YGNodeInsertChild(refs[root], refs[child], 0);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var reduced = empty_transition();
+    printf("%s visits=%zu errors=%zu\n", reduced.name, reduced.visits, reduced.errors, 0, "", 0, 0);
+    if reduced.errors != 0 { return 1; }
+    var count: usize = 0;
+    var visits: usize = 0;
+    var callbacks: usize = 0;
+    var edits: usize = 0;
+    var failed: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = mutation_case(seed, argc == 2, &callbacks, &edits);
+        count++;
+        visits += result.visits;
+        if result.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu\n", "mutations", count, visits, failed, "", 0, 0);
+    printf("%s edits=%zu callbacks=%zu\n", "mutations", edits, callbacks, 0, "", 0, 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -20,17 +20,40 @@ Separate trees need separate writable storage.
 
 Call `flex_edit` for each edit session. This dirties the ancestor chain.
 Finish edits before calling `flex_layout` and reacquire the style pointer
-for the next edit. Use `flex_set_order` for a no-op comparison. Pass
+for the next edit. Use `flex_set_order` and `flex_set_dimension` for
+no-op comparisons and notification after a value changes. Pass
 `FlexUndefined` for unconstrained dimensions. Coordinates are relative to
 the parent. Read `layout.size` for published dimensions, `layout.raw` for
 unrounded dimensions and `layout.position` for the four edges. Callers can
 clear `new_layout` after consuming a result. Measured leaves take a context
-and two constraints. Call `flex_dirty` when their external inputs change.
-Do not mutate the tree during measurement. Node storage includes line
+and two constraints. Assigning a measure callback does not dirty a
+clean node. Use `flex_mark_dirty` to request another measurement.
+It returns false for a node without a measure callback. Use `flex_dirty`
+for general invalidation. When a clean node becomes dirty, its optional
+`dirtied` callback receives the node's context and ID before propagation
+to its parent. The callbacks share one context per node. Do not mutate
+the tree during callbacks. Node storage includes line
 scratch, a layout record and one reusable measurement. The measurement
 uses outer constraints for reuse and content dimensions for callbacks.
 The cached result includes padding and border. Recursion uses the
-host stack. The library currently has no remove, clone or reset operation.
+host stack.
+
+Import `flexbox.children` to change a single-owner tree. Create a
+detached subtree with parent 0 and attach its root at a zero-based
+index with `flex_insert_child`. Use `flex_remove_child` for one child
+or `flex_remove_children` for all. Direct removals invalidate detached
+layouts and silently dirty those children. Use `flex_set_children`
+with a separate array of IDs and a count to replace or reorder a list.
+Retained nodes keep their layout. Excluded nodes lose their layout
+and keep their dirty flag. Changing a list dirties its owner. Even an
+identical nonempty replacement does this. A rejected insertion or
+replacement returns false without changing the tree. As with layout,
+use valid IDs from the same arena.
+
+`flex_reset` accepts a detached leaf, clears its style and callbacks
+and restores the initial flags. All these edits keep node IDs stable.
+They use existing storage and never release a slot. Clone sharing,
+node destruction and slot reclamation remain open.
 
 The default computes the flexible size with a separately rounded
 multiply and add. For a reference built with contraction at this step,
@@ -80,18 +103,18 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 108 mapped to companion tests, 394 open |
+| C++ handwritten | 502 | 502 passed | 131 mapped to companion tests, 371 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
 | AssertFatal and JNI outside tests/CMakeLists.txt | 10 | 5 + 5 passed separately | 10 open |
 | Generated Java | 1,095 | 1,094 passed, 1 ignored | 1,094 matched, 1 matching skip |
-| Kotlin | 120 | 120 passed | 120 open |
+| Kotlin | 120 | 120 passed | 2 companions, 118 open |
 | Generated JavaScript | 1,095 | 1,094 passed, 1 skipped | 1,094 matched, 1 matching skip |
-| Handwritten JavaScript | 37 | 37 passed | 37 open |
+| Handwritten JavaScript | 37 | 37 passed | 10 companions, 27 open |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 109 companions, 3 preserved skips and 561 open registrations.
+matches, 144 companions, 3 preserved skips and 526 open registrations.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. They stay outside the 4,043 tests.
@@ -141,10 +164,24 @@ in the owner suite. `open` has no credited equivalent.
   query in `cache_cases.tower`. Vary width mode, limits, signed margins,
   scale and measured width while holding height exact. Include NaNs,
   infinities and finite extremes.
-- [x] Compare scalar and three-worker layouts for the five seeded passes
-  and two more switching fused sizes on and off. All 62,685 visits matched
-  bitwise on geometry and agreed on flags, order and links in five runs.
-  Callbacks in parallel trees remain to be checked.
+- [x] Compare scalar and three-worker layouts for the five seeded passes,
+  two more switching fused sizes on and off, and three with a measured
+  leaf added, dirtied and moved. All 92,622 visits per run matched bitwise
+  on geometry and agreed on flags, order and links. All 3,072 measurement
+  calls per run matched on order, constraint modes and float bits. Five
+  runs confirmed callback work outside the caller thread.
+- [x] Check 23 native cases for single-owner changes, dirty propagation,
+  callbacks and reset. Check 10 JavaScript cases for notifications and
+  new layouts, plus JVM construction and reset. The reset test separately
+  checks native undefined sizes and the JVM fallback to zero.
+- [x] Compare 196,608 additional ten-node histories per rounding mode
+  over the three ranges below. Each mode checked 6,201,806 edits,
+  8,999,428 dirty notifications and 111,170,060 node visits without
+  differences. Check all nodes immediately after each operation and
+  after layout, including detached nodes. During notifications also
+  compare the owner, first child, order and flags. Regressions for
+  seeds 1 and 3 pin the order read by a listener and the overflow flag
+  when the last child leaves. The latter adds eight live visits per run.
 - [x] Reproduce raw width, overflow and published width differences on
   a single shrinking child. Check both rounding modes and switching on
   a clean tree. Verify 16,909,017 results against the host's `fmaf` in
@@ -179,7 +216,7 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Match file, name and disposition to JUnit and Jest reports for
   every generated and handwritten binding registration. Verify both
   rounding modes against Clang 19 on x64 and under Arm64 emulation.
-- [ ] Cover the handwritten Kotlin and JavaScript behavior in Tower.
+- [ ] Cover the remaining handwritten Kotlin and JavaScript behavior.
   Verify platform-specific exceptions, callbacks and lifetime rules.
 - [x] Cover 56 cases in `tests/grid` by name. The line,
   track and placement matrices in `flexbox/grid_test.tower` check
@@ -206,7 +243,7 @@ in the owner suite. `open` has no credited equivalent.
   inputs and extreme layout dimensions. Verify dirty propagation and
   multiple cached measurements. Strengthen storage lifetimes with proofs.
 - [ ] Extend allocation, memory and throughput checks to irregular, measured
-  and grid trees. Verify threaded callbacks and cache changes. After
+  and grid trees. Extend threaded checks to baseline callbacks. After
   correctness, implement compute shaders and validate on supported hardware.
 
 ## Reproduction on Linux x64
@@ -238,7 +275,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 44 library tests and the executable example without Yoga.
+Run the 52 library tests and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -267,10 +304,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings inventory; do
+for name in differential measure cache_cases fixtures bindings mutations inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases; do
+for name in differential measure cache_cases mutations; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -282,6 +319,8 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/differential" 298
 "$out/measure"
 "$out/cache_cases"
+"$out/mutations"
+"$out/mutations" 3
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -388,7 +427,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
@@ -398,6 +437,9 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
+    "$out/mutations-$mode" 1 65536 || exit 1
+    "$out/mutations-$mode" 2147450880 2147516415 || exit 1
+    "$out/mutations-$mode" 4294901760 4294967295 || exit 1
     for name in differential grid_cases; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
