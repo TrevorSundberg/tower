@@ -11,6 +11,7 @@ import proof_lean_branch_counts;
 import proof_lean_guarded_fork;
 import proof_lean_owner_layout;
 import proof_lean_owner_values;
+import proof_lean_owner_foundation;
 import proof_lean_branch_writers;
 import proof_lean_branch_arguments;
 import proof_lean_borrowed_writes;

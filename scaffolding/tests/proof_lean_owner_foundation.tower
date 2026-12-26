@@ -1,0 +1,245 @@
+import tower;
+import utility_checks;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import proof_lean_nat;
+import proof_lean_owner_initializer;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// This traversal starts from the already admitted program. Do not use the
+// observation log, the slot exporter or the instruction encoder here.
+// Preflight both widths before emitting any part of the proof.
+struct FrameReader {
+    program: SemanticProgram*;
+    root: FoundationNode*;
+    emit: bool;
+}
+
+fn frame_node(item: void*): FoundationNode* {
+    if item == null { return null; }
+    return sem_get(item);
+}
+
+fn frame_slot(r: FrameReader*, item: void*): FoundationNode* {
+    var d = frame_node(item);
+    if d == null || d.kind != KDeclare || d.index >= r.root.locals.length
+        || r.root.locals.data[d.index] != item { return null; }
+    return d;
+}
+
+fn same_local_type(a: FoundationType*, b: FoundationType*): bool {
+    return a.scalar == b.scalar && a.pointers == b.pointers && a.pointer_bytes == b.pointer_bytes
+        && a.record == null && b.record == null && a.denied_arithmetic == 0 && b.denied_arithmetic == 0;
+}
+
+fn frame_reference(r: FrameReader*, item: void*): FoundationNode* {
+    var use = frame_node(item);
+    if use == null || use.kind != KOperand || use.constant { return null; }
+    var slot = frame_slot(r, use.binding);
+    if slot == null || !same_local_type(&slot.type, &use.type) { return null; }
+    return slot;
+}
+
+fn frame_literal(n: FoundationNode*, width: u32, pointers: u32): bool {
+    return n != null && n.kind == KOperand && n.constant && n.binding == null
+        && n.type.scalar == SUSize && n.type.pointers == pointers && n.type.pointer_bytes == width
+        && n.type.record == null && n.type.denied_arithmetic == 0;
+}
+
+fn frame_call(r: FrameReader*, call: FoundationNode*, arity: usize): FoundationNode* {
+    if call.kind != KCall || call.items.length != arity || call.indirect || call.external || call.script_call { return null; }
+    var f = frame_node(call.binding);
+    if f == null || f.kind != KFunction || f.index >= r.program.functions.length
+        || r.program.functions.data[f.index] != call.binding || f.parameters.length != arity { return null; }
+    return f;
+}
+
+fn space_index(i: usize): void { lean_text(" "); lean_index(i); }
+fn space_bits(i: u64): void { lean_text(" "); lean_decimal(i); }
+
+fn frame_line(r: FrameReader*, item: void*): bool {
+    var node = frame_node(item);
+    if node == null { return false; }
+    if node.kind == KDeclare {
+        var rhs = frame_node(node.value);
+        if frame_slot(r, item) == null || rhs == null || !same_local_type(&node.type, &rhs.type) { return false; }
+        if rhs.kind == KAddress || rhs.kind == KIndex {
+            var pos = rhs.kind == KAddress ? frame_node(rhs.value) : rhs;
+            if pos == null || pos.kind != KIndex || !pos.indirect || pos.byte_offset != 0 { return false; }
+            var base = frame_reference(r, pos.left);
+            var index = frame_node(pos.right);
+            if base == null || !frame_literal(index, r.program.pointer_bytes, 0) { return false; }
+            if r.emit {
+                lean_text(rhs.kind == KAddress ? ".address" : ".index");
+                space_index(node.index); space_index(base.index); space_bits(index.bits);
+            }
+            return true;
+        }
+        if rhs.kind != KOperand && rhs.kind != KLoad { return false; }
+        var source = frame_reference(r, rhs.kind == KOperand ? node.value : rhs.value);
+        if source == null { return false; }
+        if r.emit {
+            lean_text(rhs.kind == KOperand ? ".copy" : ".load");
+            space_index(node.index); space_index(source.index);
+        }
+    } else if node.kind == KAssign {
+        var dest = frame_node(node.target);
+        if dest == null || dest.kind != KLoad { return false; }
+        var ptr = frame_reference(r, dest.value);
+        if ptr == null { return false; }
+        var value = frame_node(node.value);
+        if frame_literal(value, r.program.pointer_bytes, 0) {
+            if r.emit { lean_text(".literal"); space_index(ptr.index); space_bits(value.bits); }
+        } else {
+            var source = frame_reference(r, node.value);
+            if source == null { return false; }
+            if r.emit { lean_text(".store"); space_index(ptr.index); space_index(source.index); }
+        }
+    } else if node.kind == KPrint || node.kind == KFree {
+        var source = frame_reference(r, node.kind == KFree ? node.left : node.value);
+        if source == null { return false; }
+        if r.emit { lean_text(node.kind == KFree ? ".free" : ".print"); space_index(source.index); }
+    } else if node.kind == KCall {
+        var target = frame_call(r, node, 2);
+        if target == null { return false; }
+        var dest = frame_reference(r, node.items.data[0]);
+        var source = frame_reference(r, node.items.data[1]);
+        if dest == null || source == null { return false; }
+        if r.emit { lean_text(".call"); space_index(target.index); space_index(dest.index); space_index(source.index); }
+    } else { return false; }
+    return true;
+}
+
+fn frame_arm(r: FrameReader*, item: void*): bool {
+    var block = frame_node(item);
+    if block == null || block.kind != KBlock { return false; }
+    if r.emit { lean_text(" ["); }
+    foreach (var op in &block.items) {
+        if !frame_line(r, op) { return false; }
+        if r.emit { lean_text(","); }
+    }
+    if r.emit { lean_text("]"); }
+    return true;
+}
+
+// Pair the declaration with the immediately following use of its flag.
+// Derive all distances from the lists in the kernel, including empty arms.
+fn frame_choice(r: FrameReader*, item: void*, branch: FoundationNode*): bool {
+    var flag = frame_slot(r, item);
+    if flag == null || frame_reference(r, branch.value) != flag { return false; }
+    var test = frame_node(flag.value);
+    if test == null || !same_local_type(&test.type, &flag.type) { return false; }
+    if test.kind == KCall {
+        var target = frame_call(r, test, 3);
+        if target == null || branch.otherwise != null { return false; }
+        if r.emit { lean_text("  .guarded"); space_index(flag.index); space_index(target.index); }
+        foreach (var arg in &test.items) {
+            var value = frame_node(arg);
+            if !frame_literal(value, r.program.pointer_bytes, 0) { return false; }
+            if r.emit { space_bits(value.bits); }
+        }
+    } else if test.kind == KBinary && test.op == OLt {
+        var src = frame_reference(r, test.left);
+        var limit = frame_node(test.right);
+        if src == null || !frame_literal(limit, r.program.pointer_bytes, 0) { return false; }
+        if r.emit { lean_text("  .compare"); space_index(flag.index); space_index(src.index); space_bits(limit.bits); }
+    } else { return false; }
+    if r.emit { space_index(frame_reference(r, branch.value).index); }
+    if !frame_arm(r, branch.body) { return false; }
+    if branch.otherwise != null {
+        if r.emit { lean_text(" (some"); }
+        if !frame_arm(r, branch.otherwise) { return false; }
+        if r.emit { lean_text(")"); }
+    } else if test.kind == KBinary && r.emit { lean_text(" none"); }
+    if r.emit { puts(","); }
+    return true;
+}
+
+fn frame_body(r: FrameReader*, block: FoundationNode*): bool {
+    if block == null || block.kind != KBlock { return false; }
+    var nodes = block.items.data;
+    var count = block.items.length;
+    var i: usize = 0;
+    while i < count {
+        var op = frame_node(nodes[i]);
+        if op == null { return false; }
+        if i == 0 && op.kind == KBlock && op.items.length == 0 && op.locals.length == 0 {
+            // Empty placeholder for defer. Its actual free is a separate line.
+            i++;
+            continue;
+        }
+        var next = i+1 < count ? frame_node(nodes[i+1]) : null;
+        if next != null && next.kind == KIf {
+            if !frame_choice(r, nodes[i], next) { return false; }
+            i += 2;
+        } else {
+            if r.emit { lean_text("  .simple ("); }
+            if !frame_line(r, nodes[i]) { return false; }
+            if r.emit { puts("),"); }
+            i++;
+        }
+    }
+    return true;
+}
+
+fn frame_header(r: FrameReader*, items: void**): bool {
+    var alloc = frame_slot(r, items[0]);
+    var owner = frame_slot(r, items[1]);
+    var alias = frame_slot(r, items[2]);
+    var cond = frame_slot(r, items[3]);
+    var branch = frame_node(items[4]);
+    if alloc == null || owner == null || alias == null || cond == null || branch == null
+        || branch.kind != KIf || branch.otherwise != null { return false; }
+    var width = r.program.pointer_bytes;
+    var storage = frame_node(alloc.value);
+    if storage == null || storage.kind != KAllocate || storage.element.scalar != SUSize
+        || storage.element.pointer_bytes != width || storage.element.pointers != 0
+        || storage.element.record != null || storage.element.denied_arithmetic != 0 { return false; }
+    var count = frame_node(storage.right);
+    var test = frame_node(cond.value);
+    if !frame_literal(count, width, 0) || test == null || test.kind != KBinary { return false; }
+    var origin = frame_reference(r, owner.value);
+    var base = frame_reference(r, alias.value);
+    var compared = frame_reference(r, test.left);
+    var literal = frame_node(test.right);
+    var tested = frame_reference(r, branch.value);
+    if origin == null || base == null || compared == null || tested == null || !frame_literal(literal, width, 1) { return false; }
+    if r.emit {
+        lean_text("],⟨"); lean_index(alloc.index); lean_text(","); lean_index(origin.index);
+        lean_text(","); lean_index(owner.index); lean_text(","); lean_index(base.index);
+        lean_text(","); lean_index(alias.index); lean_text(","); lean_index(compared.index);
+        lean_text(","); lean_decimal(convert(u64, test.op)); lean_text(","); lean_decimal(literal.bits);
+        lean_text(","); lean_index(cond.index); lean_text(","); lean_index(tested.index);
+        lean_text("⟩,"); lean_decimal(count.bits); puts(",[");
+    }
+    return frame_body(r, frame_node(branch.body));
+}
+
+export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool {
+    if program == null || program.pointer_bytes != width || root == null || frame_node(program.root) != root
+        || root.kind != KProgram || root.items.length < 5 { return false; }
+    var r: FrameReader = default;
+    r.program = program;
+    r.root = root;
+    r.emit = emit;
+    if emit {
+        lean_text(width == 4 ? "def typed32" : "def typed64");
+        lean_text(" : Frame := ⟨"); lean_decimal(convert(u64, width));
+        lean_text(","); lean_index(root.frame_size); puts(",[");
+    }
+    for (var i: usize = 0 .. root.locals.length) {
+        var slot = frame_slot(&r, root.locals.data[i]);
+        if slot == null || slot.index != i || slot.type.record != null || slot.type.denied_arithmetic != 0 { return false; }
+        if emit {
+            lean_text("  ⟨"); lean_index(slot.index); lean_text(","); lean_decimal(convert(u64, slot.type.scalar));
+            lean_text(","); lean_decimal(convert(u64, slot.type.pointers));
+            lean_text(","); lean_decimal(convert(u64, slot.type.pointer_bytes));
+            lean_text(","); lean_index(slot.byte_offset); puts("⟩,");
+        }
+    }
+    if !frame_header(&r, &root.items.data[root.items.length-5]) { return false; }
+    if emit { puts("]⟩"); }
+    return true;
+}

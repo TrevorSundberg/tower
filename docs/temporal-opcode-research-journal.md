@@ -268591,3 +268591,26 @@ Separate snapshot tests stored two identically spelled guards at
 different spans, checked the copied child pointer and original parser
 handles, and left both captured increments untouched. Graph, Fast on
 wasm32-wasi, formatted replay and Linux x64 agreed.
+
+### 2026-12-26 · Checking a submitted array body through a stop
+
+[Stronghold's body theorem](research/stronghold-proofs-proposal.md#2026-12-26--what-does-a-checked-array-body-guarantee)
+connects the recorded initializer frame, instruction list and slot
+types to the single-array execution model. Each reached instruction
+has initialized sources even when it stops. A stopping instruction
+preserves prior output and memory. Both kernels checked the example
+and two changed bodies. Independent mutations of the frame identity,
+target width and 15 proof terms all failed. This proof describes a
+fresh execution. A change to a decision still requires re-execution
+and comparison of affected bytes and live-ins at the join.
+
+### 2026-12-26 · Check the instructions against their source frame
+
+The [second initializer traversal](research/stronghold-proofs-proposal.md#2026-12-26--does-the-certificate-describe-this-initializer)
+keeps each branch arm, including skipped operations. Proof replay
+derives the branch distances and checks both continuations. Changing
+one comparison and its test together still describes a different
+legal program. The kernel now rejects that pair against the original
+typed record. This result concerns the fresh execution model. A
+changed decision during repair still requires re-execution up to
+its immediate post-dominator and a byte comparison at the join.

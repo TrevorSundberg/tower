@@ -20,6 +20,7 @@ import proof_lean_owner_run_execution;
 import proof_lean_owner_run_heap;
 import proof_lean_owner_run_access;
 import proof_lean_owner_run_history;
+import proof_lean_owner_body;
 import proof_lean_owner_run_example;
 
 // Relate the original owner instructions to both type tags and byte storage.
@@ -560,6 +561,7 @@ export fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update
     owner_run_heap();
     owner_run_access();
     owner_run_history();
+    owner_body_admission();
 }
 
 // These controls additionally refer to specific instructions in guarded_changes.
@@ -729,6 +731,7 @@ export fn lean_owner_examples(): void {
     puts("end OwnerLayout");
     owner_stack_route_examples();
     owner_run_example();
+    owner_body_controls();
     owner_entry_example();
     owner_sale_example();
     owner_print_example();

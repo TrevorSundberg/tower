@@ -607,8 +607,7 @@ fn emit_reference_projection(d: ArrayProjection*, output: vector(u64)*, name: u8
 
 // Read the initializer edges independently of the admission rule.
 // Keep slot numbers, never entity addresses from the compiler world.
-fn project_array_branch(d: ArrayProjection*, root: void*): void {
-    var entry = sem_get(root);
+fn project_array_branch(d: ArrayProjection*, entry: FoundationNode*): void {
     project_array_test(d, &entry.items.data[entry.items.length - 5]);
 }
 

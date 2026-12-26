@@ -174,8 +174,7 @@ fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void {
 
 // Owner records name physical slots in instruction order. Export the original
 // declaration table separately so the kernel can check those names and ranges.
-fn lean_owner_slots(batch: void*, name: u8*, size: u8*): void {
-    var frame = sem_get(frontend_units_program(batch, 1).root);
+fn lean_owner_slots(frame: FoundationNode*, name: u8*, size: u8*): void {
     lean_shapes(&frame.locals, name, true);
     lean_text("def "); lean_text(size); lean_text(" : Nat := ");
     lean_index(frame.frame_size); puts("");

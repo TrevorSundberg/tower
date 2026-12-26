@@ -1046,6 +1046,8 @@ struct HeapProof {
     unguarded: bool;
     // Keep the checked Foundation nodes alive for the guard projection.
     batch: void*;
+    // Borrow the checked initializer only for the lifetime of the saved batch.
+    frame: FoundationNode*;
     concrete: ConcreteEntry;
     entry: ArrayEntry;
     code: OwnerCode;
@@ -1081,6 +1083,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.borrows.steps.dispose();
     proof.observed.values.dispose();
     proof.search.uses.dispose();
+    proof.frame = null;
     if proof.batch != null { frontend_units_close(proof.batch); }
 }
 
@@ -1413,6 +1416,13 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
         && imported && overlap && stale && extra && stronghold_check(program, budget, &at) == null;
 }
 
+// The compiler selects the frame. A projection of its initializer must
+// use this same frame for the branch, the body and the physical slots.
+fn admitted_initializer(program: SemanticProgram*, selected: FoundationNode*, width: u32): bool {
+    return program != null && program.root != null && selected != null && selected == sem_get(program.root)
+        && selected.kind == KProgram && selected.items.length >= 5 && program.pointer_bytes == width;
+}
+
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
     var interleaved = audit == HeapAudit.BindingTime;
@@ -1580,8 +1590,12 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         } else if observed.references != 0 {
             return heap_problem("Use --record-last-use to prove reads through saved references.");
         }
-        project_array_branch(owner, program.root);
-        if !project_owner_code(&proof.code, program.root) { return heap_problem("Cannot recover the owner instructions."); }
+        if !admitted_initializer(program, capture.frame, width) {
+            return heap_problem("The checked array must belong to the initializer for this target.");
+        }
+        if saved { proof.frame = capture.frame; }
+        project_array_branch(owner, capture.frame);
+        if !project_owner_code(&proof.code, capture.frame) { return heap_problem("Cannot recover the owner instructions."); }
         if !array_failure(program.root, width) { return heap_problem("The null branch must return without heap effects."); }
     } else if profile == null || profile != "Stronghold cannot establish who owns this memory or how long it lives. Pass the value directly if possible." {
         if inferred { return heap_problem("This proof requires a top-level scalar heap allocation."); }

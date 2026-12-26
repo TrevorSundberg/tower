@@ -72,6 +72,9 @@ extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
+extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool;
+extern fn lean_initializer_rules(): void;
+extern fn lean_initializer_result(example: bool): void;
 extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool, has_display: bool): void;
 extern fn lean_owner_examples(): void;
 extern fn lean_chain_recorded(guarded: bool): void;
@@ -491,6 +494,21 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
         return heap_problem("The guarded changes example needs multiple comparisons and a guarded transfer.");
     }
     if audit == HeapAudit.BindingTime {
+        var left = frontend_units_program(narrow.batch, 1);
+        var right = frontend_units_program(wide.batch, 1);
+        if !admitted_initializer(left, narrow.frame, 4) || !admitted_initializer(right, wide.frame, 8)
+            || narrow.frame.locals.length != narrow.code.slots || wide.frame.locals.length != wide.code.slots {
+            return heap_problem("The admitted array frame no longer matches its target and instructions.");
+        }
+        if multiple && guards != 0 && (!read_initializer(left, narrow.frame, 4, false)
+            || !read_initializer(right, wide.frame, 8, false)) {
+            return heap_problem("Cannot read both guarded array initializers from their typed Foundation frames.");
+        }
+        if example && (admitted_initializer(left, wide.frame, 4) || admitted_initializer(right, narrow.frame, 8)
+            || admitted_initializer(left, narrow.frame, 8) || admitted_initializer(right, wide.frame, 4)
+            || admitted_initializer(left, null, 4)) {
+            return heap_problem("Expected mismatched array frames and targets to fail.");
+        }
         if narrow.owner.comparisons.length != wide.owner.comparisons.length || narrow.owner.restored != wide.owner.restored {
             return heap_problem("The layouts disagree on conditional array access or saved values.");
         }
@@ -558,8 +576,8 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                             if guards != 0 {
                                 lean_checked_groups();
                                 if example { lean_call_witness(); }
-                                lean_owner_slots(narrow.batch, "owner32Shapes", "owner32Bytes");
-                                lean_owner_slots(wide.batch, "owner64Shapes", "owner64Bytes");
+                                lean_owner_slots(narrow.frame, "owner32Shapes", "owner32Bytes");
+                                lean_owner_slots(wide.frame, "owner64Shapes", "owner64Bytes");
                                 lean_owner_layout();
                                 var saved_copy = starts_saved_transfer(&narrow.owner) && starts_saved_transfer(&wide.owner);
                                 var a = tests_after_transfer(&narrow.owner);
@@ -567,6 +585,10 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                                 lean_owner_values(example || saved_copy, example || saved_copy && a.compared && b.compared,
                                     example || saved_copy && a.updated && b.updated,
                                     example || saved_copy && a.displayed && b.displayed);
+                                lean_initializer_rules();
+                                if !read_initializer(frontend_units_program(narrow.batch, 1), narrow.frame, 4, true)
+                                    || !read_initializer(frontend_units_program(wide.batch, 1), wide.frame, 8, true) { return false; }
+                                lean_initializer_result(example);
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();

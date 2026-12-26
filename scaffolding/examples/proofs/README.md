@@ -3310,6 +3310,35 @@ two boundary inputs. The original prints 12, 55, 55. Replacing 37 with
 40 prints 40 three times. Replacing 12 with 20 instead prints 20 three
 times. Each successful execution [releases the array exactly once](../../tests/proof_lean_owner_run_history.tower).
 
+To check your own variation, use the proof build above and point the
+exporter at your source. Keep any imported helpers beside it.
+
+```sh
+source=scaffolding/examples/proofs/stronghold_access/guarded_changes.tower
+build/proofs/tower-proof-check "$PWD/scaffolding" --record-bindings "$PWD/$source" > build/proofs/Prices.lean &&
+  lean build/proofs/Prices.lean
+```
+
+For a supported forward body, look for [`OwnerLayout.executeBoth`](../../tests/proof_lean_owner_body.tower)
+in the axiom report. It applies the same check to both recorded layouts
+and the original instructions. For one supplied live array, the model
+checks each operand's type and source before use. Each completed access
+is aligned and in bounds. A checked stop leaves earlier output and memory
+intact, but it can leave the array live. The theorem alone does not
+guarantee success or a particular printed price. The ordinary Stronghold
+build does not run this proof. Translation from typed Foundation to the
+model remains trusted.
+
+For a guarded body with multiple comparisons, also look for
+[`Initializer.executeBothFrames`](../../tests/proof_lean_owner_initializer.tower).
+The exporter [reads the typed initializer again](../../tests/proof_lean_owner_foundation.tower).
+The kernel recovers the instructions from that structured record and
+checks their agreement with the first export. Try changing only
+`*sale < 40` to `*sale < 37` in a copy. The two programs have identical
+slot layouts. At equality the first assignment is skipped, and all
+three outputs become 37. An export that keeps the old comparison and
+its matching test fails agreement with the edited initializer.
+
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
 

@@ -86,8 +86,7 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
     return true;
 }
 
-fn project_owner_code(code: OwnerCode*, root: void*): bool {
-    var entry = sem_get(root);
+fn project_owner_code(code: OwnerCode*, entry: FoundationNode*): bool {
     code.slots = entry.locals.length;
     return project_array_arm(code, &entry.items.data[entry.items.length-5]);
 }

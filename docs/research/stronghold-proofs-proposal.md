@@ -17518,3 +17518,222 @@ recipe in 847.728 s with 227 browser passes and one skip, 162 native
 and 27 driver tests. Main advanced to `5d9e0d876` during verification,
 so the hook refused that commit. Earlier runs 417 and 418 timed out
 and 419 was superseded. Rerun the entire recipe on the combined tree.
+
+### 2026-12-26 · What does a checked array body guarantee?
+
+The [exporter](../../scaffolding/tests/proof_lean_heap.tower) now takes
+the branch, instruction rows and physical slots from the same initial
+frame captured by Stronghold. It checks frame identity and target width
+before projection, then rechecks both and the slot count before emission.
+The frontend batch owns that frame until the export finishes.
+
+**Claim.** [`validateBody`](../../scaffolding/tests/proof_lean_owner_body.tower)
+checks the projection, release, use order and initialized sources without
+an execution or a supplied stack. For every supported body passing that
+decision, `executeChecked` applies the result to its original instructions.
+The proof starts with one live array at a positive representable address,
+any initial stack bytes and a modeled guard function. It follows every
+reached row through the first checked stop or the end of the body.
+Sources come from the header or earlier writes on this path. The required
+slot types hold and destinations fit the frame and preserve the owner.
+Completed accesses are live, aligned, representable and in bounds.
+Loads read initialized bytes and stores preserve other bytes. Release
+can occur at most once. A stopping instruction changes only the stop
+reason and can leave the array live. Successful observation requires
+release. `replaceChecked` permits every same-length list of fitting
+words when the program and initializers change together.
+
+**Limits.** This is a theorem about a forward single-array model.
+We trust how typed Foundation is translated, the instruction meanings
+and the checking kernels. Guards in the model cannot access this heap.
+The proof does not establish that every admitted program has this
+projection or that an allocator supplies a valid extent. General type
+preservation, multiple objects, provenance after reuse and concurrent
+execution remain open. The normal driver does not invoke a proof kernel.
+
+**Checks.** Use Clang 19, the Linux x64 bootstrap, a Release parser-only
+build with Lean 4.37.0, `TOWER_LEAN_KERNEL=ON` and
+`TOWER_LEAN_EXECUTABLE` set. Run from the build directory.
+
+```sh
+cmake --build . --target tower-proof-check tower-check-lean --parallel 2
+ctest --no-tests=error -j 4 -R '^tower-proof-' -E '^tower-proof-lean-'
+ctest --no-tests=error -V -R '^tower-proof-lean-guarded-changes$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The first replay failed because the successful step now also preserves
+the stop flag. Destructuring that equality separately fixed two type
+errors. The registered replay passed in 290.91 s with 1,544 empty axiom
+lists. Lean and Tower at one and four workers accepted 7,810 declarations.
+The export SHA-256 was
+`6654beb7e9bc16b4b0e09f143dab8aba600a781eae9d2a155193527abe5e4a2b`.
+Replacing each new proof term in turn with zero produced 15 declaration
+type mismatches at the expected lines at each worker count.
+
+The kernel rejects a changed initializer, missing or extra release,
+shortened frame, wrong reference shape and reversed slot IDs on both
+layouts. The width tests include the first value above each word range.
+The original and 14 edits emitted the general result without the worked
+example flag. The four-element edit and an edit comparing through a
+different reference passed both kernels with 1,372 and 1,325 empty
+axiom lists respectively. Five invalid requests emitted no proof.
+
+The first frame controls used a flag unavailable in the bindings mode.
+Moved them to the registered guarded example. Removing either the frame
+identity or width check in separate builds now fails the export before
+any output. After restoration all 59 native proof tests passed in
+38.06 s. All 16 successful requests reproduced their earlier exports
+byte for byte. Five invalid requests failed again.
+
+**Same layout, different program.** In a separate experiment change
+only `*sale < 40` to `*sale < 37` in guarded_changes. The first comparison
+now sees equality. Ordinary and checked runs printed 37 three times
+instead of 12, 55, 55. All 32 combinations of the two sources, two
+profiles, both interpreters, jobs 1 and 4 and targets wasm32-wasi and
+x86_64-pc-linux-gnu matched. Run the checked case with
+`--profile stronghold --numeric-semantics deterministic --interpret`.
+An initial isolated driver lacked its grammar. Copying the matching
+share directory fixed that setup. Linking the frame test with the
+unrelated proof text object required a missing literal generator.
+Linking only its dependencies fixed the test.
+
+The two programs have identical layouts and 63 slots each. With both
+programs resident, exchanging frames failed identity checks at each
+width. The only instruction change is word 110 (zero based). Comparing
+the two recorded tests against the actual Foundation operands detected
+exactly the changed comparison. On both widths the kernel rejected
+the old word with the new test and the new word with the old test.
+It accepted both consistent pairs. The extra output proof uses
+`freshResultBoth` and `measuredSafely` at address 4194304 to cover
+arbitrary initial stacks. The 1,372 ordinary results and five extra
+claims had empty axiom lists. Lean and both Tower worker counts
+accepted 7,448 declarations. The extra controls are local experiments.
+A proof of another internally consistent program can still describe
+the wrong input. Next bind the submitted instructions and type tags
+to an independently checked encoding of the admitted Foundation frame.
+
+**Qualification of the preceding change.** The full local recipe passed
+on tree `f4911e3e5` over `86880081f` in 824.904 s. All 162 native tests
+and 27 driver tests passed. The browser suite had 227 passes and one
+skip. Verified 302 assets and 53 packaged files across 39 examples
+before pushing `67d71f724`. Jenkins queued that revision as 5104.
+Build 1189 started 1,506.036 s after enqueue and waited again for an
+executor. The first local attempt on the new proof timed out at 900 s
+on tree `bf23f7b95` after 227 browser passes, one skip and 118 of 129
+platform build steps. The slowest completed checks were compiler edits
+to the shader emitter, comments and operations. They exercise distinct
+behavior. Kept all checks for the rerun with verified build inputs.
+
+Jenkins #1189 on `67d71f724` failed the Wasm import scan timing
+check in the Temporal compiler splice stage after 227 browser passes
+and one skip. Repair at edit 6 took 2,085,447 ns for 12,002 operations.
+The fresh run took 921,830 ns for 12,023 operations, giving a limit
+of 1,882,745 ns. The 24 edits had zero wrong results, refusals,
+fallbacks, history failures and excess peak bytes. The timing failure
+still counts. No site artifacts were archived. The controller reported
+1,187.453 s including the extra wait for Linux. The exact executor time
+is unknown.
+
+The next local attempt stopped when main advanced. The complete local
+recipe then passed on tree `07849b854` over `fc885fbaf` in under 850 s.
+The same Wasm group had zero slow edits with a worst repair of
+1,787,939 ns. All 162 native and 27 driver tests passed, Playwright
+had 227 passes and one skip, and 302 assets matched. Main advanced
+again during final verification, so the hook refused the commit.
+Reconciled the shader change and rechecked the ten proof inputs
+before repeating qualification on the new base.
+
+**Qualification after rebasing.** The full run on `fa0e82740` timed
+out at 111 of 129 platform steps with 227 browser passes and one skip.
+The retry stopped when main advanced. On `06fd0bfa5` the same limit
+interrupted the platform checks at step 115. The slowest completed
+browser checks took 414 s, 306 s and 210 s for three different first
+edits. Kept their independent starting conditions and reused verified
+build inputs. Main advanced during that retry. The full recipe passed
+on tree `77f003fef` over `d2765bb20`. All 162 native tests and
+27 drivers passed. Node had 556 passes with two skips and Playwright
+227 with one skip. Bootstrap, splice timings, the platform checks and
+302 asset comparisons passed. The hook ended after 853.69 s without
+a commit because the parent changed during verification.
+
+Reconciled the Flexbox changes on `ee38411b0` and verified all ten
+proof inputs. Local attempt 435 runs the same full hook and the
+archive and example checks. Record the tree, commands, elapsed
+checkpoints and outcome under `stronghold-live-results/qualify/live435`
+in the project workspace. At exit check both hook and push status,
+verify the remote revision and drain the local processes. A failed
+or stale run cannot authorize a commit.
+
+### 2026-12-26 · Does the certificate describe this initializer?
+
+**Delivery of the checked body.** Attempt 435 timed out after 900 s
+with 225 browser passes and 88 of 129 platform steps visible. The
+[project workflow](../../AGENTS.md#tower-jenkins-recipe) ran unchanged
+on tree `5c6641168` over `ee38411b0` using verified inputs in attempt
+436. All 162 native tests and 27 drivers passed. Core took 345 s,
+bootstrap 455 s, Node 497 s (556 passes, two skips), language 310 s
+and Playwright 643 s (227 passes, one skip). All 302 local assets
+matched. The recipe passed in 828.83 s. The base changed to
+`e01164fbc` before the commit, so the hook withheld it. Integrated
+the new serial history changes and retained the proof inputs.
+
+**Decision.** With identical declarations, changing only `*sale < 40`
+to `*sale < 37` changes all three outputs. A matching instruction
+and decision from the older program still form a valid model. To tie
+the model to a second reading of the admitted program, the
+[driver](../../scaffolding/tests/proof_check.tower) now checks two
+independent encodings of the guarded single-array initializer.
+The [second reader](../../scaffolding/tests/proof_lean_owner_foundation.tower)
+follows declaration and function identities from the selected typed
+frame, including skipped arms. It supplies raw local types, physical
+locations, the allocation header and structured statements. It never
+consults the row encoder, observed comparisons or recorded outcome.
+
+**Mechanized.** The [kernel definitions](../../scaffolding/tests/proof_lean_owner_initializer.tower)
+derive the shapes, declaration order, branch distances and words.
+`Initializer.site` splits the submitted stream at any top-level
+statement. `guardRoute` and `compareRoute` decode a test and its branch
+there and give the destination for either choice. A skipped guard
+keeps the next statement. Missing and explicit empty alternatives
+have distinct encodings. If agreement and the body check succeed,
+`transport` derives the same check for the reconstruction. `execute`
+therefore recovers the execution guarantee on the reconstructed frame
+for any initial stack and any supplied live array at a positive
+representable address. The initial draft allowed raw tags 32 and 64
+to impersonate the derived tag for usize. The decision now checks the
+raw tag, depth and width before relying on shape equality. Boolean
+composition uses finite cases to avoid propositional extensionality.
+
+**Checks.** The registered guarded changes test passed in 438.37 s
+during qualification. All 1,566 axiom reports were empty. Lean's
+default checker accepted the exported evidence. Tower replayed 7,952
+declarations with byte-identical reports at one and four workers.
+The export SHA-256 was
+`23b8ddf15986ffbf8aeda42dbd157186a468db6f746824150c865671b89a54a3`.
+Both widths reject a consistent different cutoff and test, the raw
+tag collision and twelve other changes, including a different call
+target, an index in a skipped arm, and absent or duplicate release.
+All 59 native proof tests passed. Reproduce the registered controls
+with the proof build in [the examples](../../scaffolding/examples/proofs/README.md)
+and `ctest --no-tests=error -V -R '^tower-proof-lean-guarded-changes$'`.
+
+A separate batch took the fields of 16 admitted variants from the
+binding command and applied the common checker at both widths. All 32
+reports were axiom-free and both checkers accepted the export (2,365
+declarations). A stale alias produced no export. Across two independent
+same-layout programs and both widths, the reader rejected 64 foreign
+bindings with matching indices and types. Restoring each original
+binding made the check succeed. These are tests of the reader and
+specific programs. Keep the batch, inputs, timing logs and checksums
+under `stronghold-resume-results/.../groups/frame-rows` and the hook
+records under `stronghold-live-results/qualify` in the project workspace.
+
+**Remaining trust.** The compiler, admission walk, both traversals,
+the selection of the modeled subset and the fidelity of the semantics
+remain assumptions. A common translation error can survive agreement.
+No ordinary build obtains this theorem automatically. The next link
+is to derive the decisions and their operand requirements directly
+from the typed program and cover every admitted construct. In particular
+a modeled stop at a private helper does not prove its implementation.
+General preservation, lifetime safety and race freedom remain open.

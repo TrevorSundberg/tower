@@ -158,7 +158,7 @@ fn owner_run_history(): void {
     puts("  | @step _ _ world op _ args _ _ _ _ _ _ hit read act next stored _ ih =>");
     puts("    have ok := checkedStep call k w first count op args world");
     puts("    rw [act] at ok");
-    puts("    obtain ⟨valid,safe⟩ := ok initial");
+    puts("    obtain ⟨_,valid,safe⟩ := ok initial");
     puts("    obtain ⟨_,rest⟩ := ih valid");
     puts("    exact ⟨_,.step hit read initial act safe next stored rest⟩");
     puts("");
@@ -172,7 +172,9 @@ fn owner_run_history(): void {
     puts("    intro op args m bad stop done");
     puts("    have ok := checkedStep call k w first count op args m");
     puts("    rw [stop] at ok");
-    puts("    exact ok done.1");
+    puts("    obtain ⟨why,eq⟩ := ok");
+    puts("    subst bad");
+    puts("    cases done.1");
     puts("  have path := runStackPath (priceStep call k w first count) observed");
     puts("    (fun op args world c v out => priceStep call k w first count op args world = .advance c v out)");
     puts("    halt (fun _ _ _ _ _ _ act => act) run success");
