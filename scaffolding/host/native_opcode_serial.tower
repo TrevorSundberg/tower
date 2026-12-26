@@ -2248,6 +2248,13 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
     return id;
 }
 
+fn prepare_site(s: Serial*, site: u32, id: u32): bool {
+    if s.lane.calls.length != 0 { return bind_local(s,site,id); }
+    var r = &s.draft.ranges;
+    if s.isolated && r.enabled && !vector_push(&r.outer,id) { r.enabled = false; }
+    return true;
+}
+
 // Most visits have at most two inputs and a recent control predecessor.
 // The first recording keeps operations with unconditional planning rules
 // in extended form.
@@ -2256,9 +2263,7 @@ fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
     var n = draft_count(t);
     if n >= s.limit { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,n+1);
-    if s.isolated && v.site != 0 && s.lane.calls.length == 0 && t.ranges.enabled &&
-        !vector_push(&t.ranges.outer,id) { t.ranges.enabled = false; }
-    if s.lane.calls.length != 0 && v.site != 0 && !bind_local(s,v.site,id) { return 0; }
+    if (s.isolated || s.lane.calls.length != 0) && v.site != 0 && !prepare_site(s,v.site,id) { return 0; }
     var distance = v.control == 0 ? 0 : id-v.control;
     if extended || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
         return append_saved(s,ExtendedVisit,v,b);
@@ -2316,17 +2321,15 @@ fn compact_selection(n: usize, site: u32, distance: u32): bool {
 fn record_select(s: Serial*, v: Visit*, b: Binding*): void {
     var n = draft_count(&s.draft);
     if n >= s.limit { fail(s,"Trace limit"); return; }
-    if s.isolated && s.lane.calls.length == 0 && s.draft.ranges.enabled &&
-        !vector_push(&s.draft.ranges.outer,convert(u32,n+1)) { s.draft.ranges.enabled = false; }
-    if s.lane.calls.length != 0 && !bind_local(s,v.site,convert(u32,n+1)) { return; }
-    var distance = v.control == 0 ? 0 : convert(u32,n+1)-v.control;
+    var id = convert(u32,n+1);
+    if !prepare_site(s,v.site,id) { return; }
+    var distance = v.control == 0 ? 0 : id-v.control;
     if !compact_selection(n,v.site,distance) {
         append_saved(s,ExtendedVisit,v,b);
         return;
     }
     v.inputs[1] = (distance<<24) | (v.inputs[2] == 0 ? v.inputs[1] : (SelectFalse|v.inputs[2]));
     var t = &s.draft;
-    var id = convert(u32,n+1);
     if full_repeat(t,b,n) {
         append_full(t,SelectHeader|v.site,v,b,n,id);
     } else {

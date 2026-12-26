@@ -659,6 +659,32 @@ fn check_repair_links(): void {
         + t.blocks.capacity*sizeof(VisitBlock*)+PlainBlockBytes+t.column_bytes,"Missing repair capacity");
 }
 
+// Repeat the same sites in a call. A literal has no site in either scope.
+fn check_site_scope(isolated: bool): void {
+    var s: Serial = {isolated:isolated,sites:3,limit:6,..default};
+    s.lane = &s.coordinator;
+    s.lane.owner = &s;
+    var t = &s.draft;
+    defer dispose(t);
+    defer release_work(&s);
+    t.ranges.enabled = true;
+    var scalar: Binding = default;
+    var choice: Binding = default;
+    for (var base: u32 = 0; base <= 3; base += 3) {
+        if base != 0 {
+            require(vector_push(&s.lane.calls,init(Invocation){entry:1,..default}),"Missing call frame");
+        }
+        require(append(&s,{value:1,..default},null) == base+1 &&
+            append(&s,{site:1,value:7,..default},&scalar) == base+2,"Cannot record scoped values");
+        var v: Visit = {site:2,value:7,inputs:{base+1,base+2,0},..default};
+        record_select(&s,&v,&choice);
+    }
+    require(s.problem == null && input_id(&s,1) == 5 && input_id(&s,2) == 6,"Wrong call definitions");
+    require(t.ranges.enabled && t.ranges.outer.length == (isolated ? 2 : 0) &&
+        (!isolated || (t.ranges.outer.data[0] == 2 && t.ranges.outer.data[1] == 3)),
+        "Wrong outer definitions");
+}
+
 // Append through the recorder with space left in the short prefix. A
 // repeated select can require wide links even when its site still fits.
 fn check_short_repeats(): void {
@@ -1808,6 +1834,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if resize {
         check_stack_reuse();
         check_stack_intervals();
+        check_site_scope(false); check_site_scope(true);
         check_initial_columns();
         check_recycled_storage(); check_sparse_bindings(); check_binding_growth(); check_scalar_visits();
         check_serial_dispatch(false); check_serial_dispatch(true);

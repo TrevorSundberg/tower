@@ -265806,3 +265806,60 @@ stopped at 686 s after upstream `c7009f911` changed the proof inputs.
 Keep the independent compiler rebuild comparisons. Their longest test
 finished at 551 s, well before Playwright joined at 833 s. The two timing
 logs are `a3d8e7a376-103837.checkpoints` and `a3d8e7a376-105358.checkpoints`.
+
+### 26 December 2026 · Bind recorded sites in the active invocation
+
+One 195-tick Intgine prediction window still spends most of its time
+creating history. In the previous single-lane CPU profile, record_visit
+accounted for 910 of 9,260 samples. Regular visits and selects each
+decided how to index the same site in the current call and in an isolated
+trace. Both now use prepare_site. In the common case outside isolation
+and calls, a regular visit skips that work. A literal has no definition
+to bind. A call gets its own definition even during ordinary recording.
+Only an isolated outer visit can enter the optional range index. The
+recorder still turns off that index if it cannot grow. The x64 body of
+record_visit shrank from 648 to 640 bytes. The guest and the repair
+algorithm stayed the same.
+
+The local_resize receipt repeats a scalar and a select inside a call,
+with literals in both scopes. It checks the two local sources and the
+exact outer IDs in isolated and ordinary recording. Linux x64 and Wasm
+passed with serial_receipt.tower and the local_resize guest linked as in
+native_opcodes/run.sh. The x64 test also passed on the previous host
+and rejected seven faults involving skipped bindings, the literal guard,
+the ID, isolation and the outer list.
+
+Compared with 1b19e1c42, with the same compiled inputs on c7009f911.
+Linux x64 i7-12700KF, bootstrap/linux-x64/towerc --library --emit object
+--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1 on
+scaffolding/host/native_opcode_serial.tower. Linked each host with
+Clang and LLD 19 to the same private guest, timing caller and archive.
+The private reference revision was 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+These timings compare Tower hosts. Each launch made nine fresh histories
+with the same input edits. Four alternating pairs per row, CPU 2 or CPUs
+0,2,4,6 under the exclusive measurement lock. Dropped both sides of
+three busy pairs in the separate-edit run. Process medians follow.
+
+| Lanes and edits | Wall ms, old → new | CPU ms, old → new | Peak KiB, old → new |
+| --- | ---: | ---: | ---: |
+| 1 direct, grouped | 2452.6 → 2436.0 | 2452.1 → 2435.4 | 377592 → 377410 |
+| 1 direct, grouped repeat | 2458.5 → 2433.9 | 2458.1 → 2433.6 | 377408 → 377600 |
+| 1 direct, separate | 2521.3 → 2507.2 | 2520.9 → 2506.8 | 376114 → 376134 |
+| 2 direct, grouped | 3051.4 → 3018.4 | 3283.8 → 3251.5 | 382476 → 382364 |
+| 4 scheduled, grouped | 3099.3 → 3054.7 | 3322.2 → 3278.5 | 391570 → 391122 |
+
+All 20 accepted pairs finished sooner. The correction median for four
+scheduled lanes increased from 7.668 to 7.735 ms. Single-lane grouped
+edits moved from 7.685 to 7.650 ms and from 7.606 to 7.627 ms on repeat.
+There is no consistent correction or memory saving. Calling the shared
+helper for every regular site, deferring binding, sharing more of the
+row setup and looking ahead to the next reader in build_plan all failed
+to improve the two-pair screening consistently.
+
+Across 12 combinations of lane count, scheduling and edit grouping,
+state and correction traces matched, as did fields 1–5, 7 and 8 of all
+7,020 operation records. Allocation-related field 6 differed on 4,913
+records, with mean changes from −0.082% to +0.045% by configuration.
+The 60 short and ten through-end cases matched both output streams
+over 545,120 frames including 8,390 corrected visits. These tests cover
+retained intervals. First-recording cost and worker overhead remain open.
