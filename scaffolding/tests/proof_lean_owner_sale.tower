@@ -43,6 +43,25 @@ fn owner_comparison_byte(): void {
     puts("  · rw [run,ite_eq_right lt,ite_eq_right (fun bad => lt (of_decide_eq_true bad))]");
     puts("");
     puts("#print axioms Safe.testAt");
+    puts("");
+    puts("-- Identify the first value tested without evaluating later branches.");
+    puts("theorem firstCompared {a k m env v ds d later tail out t ts cs x}");
+    puts("    (width : k = 32 ∨ k = 64)");
+    puts("    (ran : Executes a m env v ds (words (route (d :: later) cs tail)) out)");
+    puts("    (taken : TakenTests a k m env (d :: later) (t :: ts) cs out)");
+    puts("    (predicted : priceTest env v a.count t.slot (words d.before) = some x) :");
+    puts("    atTest m a env t.slot (words d.before) = some x ∧");
+    puts("    ReadHere t d.before x a m env out ∧");
+    puts("    ∃ more, cs = decide (x < t.limit) :: more := by");
+    puts("  rw [route,Decision.path,GuardCopy.joinWords,wordsAppend] at ran");
+    puts("  have value : atTest m a env t.slot (words d.before) = some x :=");
+    puts("    (priceOfTest ran).symm.trans predicted");
+    puts("  cases taken with");
+    puts("  | step test here _ _ _ =>");
+    puts("    cases Option.some.inj (value.symm.trans test)");
+    puts("    exact ⟨value,here,_,congrArg (fun b => b :: _) (wordLT width t x)⟩");
+    puts("");
+    puts("#print axioms firstCompared");
     puts("end OwnerLayout");
 }
 
@@ -380,23 +399,6 @@ fn owner_sale_example(): void {
     puts("set_option maxRecDepth 32768");
     puts("set_option maxHeartbeats 8000000");
     puts("");
-    puts("-- Identify the first value tested without evaluating later branches.");
-    puts("theorem firstCompared {a k m env v ds d later tail out t ts cs x}");
-    puts("    (width : k = 32 ∨ k = 64)");
-    puts("    (ran : Executes a m env v ds (words (route (d :: later) cs tail)) out)");
-    puts("    (taken : TakenTests a k m env (d :: later) (t :: ts) cs out)");
-    puts("    (predicted : priceTest env v a.count t.slot (words d.before) = some x) :");
-    puts("    atTest m a env t.slot (words d.before) = some x ∧");
-    puts("    ReadHere t d.before x a m env out ∧");
-    puts("    ∃ more, cs = decide (x < t.limit) :: more := by");
-    puts("  rw [route,Decision.path,GuardCopy.joinWords,wordsAppend] at ran");
-    puts("  have value : atTest m a env t.slot (words d.before) = some x :=");
-    puts("    (priceOfTest ran).symm.trans predicted");
-    puts("  cases taken with");
-    puts("  | step test here _ _ _ =>");
-    puts("    cases Option.some.inj (value.symm.trans test)");
-    puts("    exact ⟨value,here,_,congrArg (fun b => b :: _) (wordLT width t x)⟩");
-    puts("");
     puts("def offerPrefix : List Op :=");
     puts("  [.bind 1 0,.read (some 1) 0 (some 2),.copy none 1 0,");
     puts("   .bind 3 0,.bind 4 2,.read (some 3) 0 (some 29)]");
@@ -444,7 +446,6 @@ fn owner_sale_example(): void {
     puts("      64 8 source64Branch source64 input64Groups input64Tests input64Rest helper64 :=");
     puts("  ⟨offerChoice (.inl rfl) rfl rfl allGroups.1,offerChoice (.inr rfl) rfl rfl allGroups.2⟩");
     puts("");
-    puts("#print axioms firstCompared");
     puts("#print axioms offerChoice");
     puts("#print axioms offerChoiceBoth");
     puts("end OwnerLayout");

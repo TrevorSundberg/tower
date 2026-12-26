@@ -78,7 +78,7 @@ extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
-extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool): void;
+extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool): void;
 extern fn lean_owner_examples(): void;
 extern fn lean_chain_recorded(guarded: bool): void;
 extern fn lean_chain_audit(): void;
@@ -454,7 +454,7 @@ fn starts_saved_transfer(d: ArrayProjection*): bool {
 // A reference, any chain of copies of that reference, a second
 // reference, then a direct test of the first. The proof checks the
 // actual instruction rows and the bytes read by the test.
-fn tests_after_transfer(d: ArrayProjection*): bool {
+fn tests_after_transfer(d: ArrayProjection*, require_update: bool): bool {
     if d.order.length < 7 || d.order.data[3] != 1 || d.slots.length < 7
         || d.comparisons.length == 0 || !d.comparisons.data[0].direct { return false; }
     // The initial binding and the saved read account for three slots.
@@ -467,10 +467,23 @@ fn tests_after_transfer(d: ArrayProjection*): bool {
         pos += 2;
         row++;
     }
-    return d.order.length - row >= 3 && d.order.data[row] == 1
+    var compared = d.order.length - row >= 3 && d.order.data[row] == 1
         && d.order.data[row+1] == 5 && d.order.data[row+2] == 9
         && d.slots.length - pos >= 3 && d.slots.data[pos+1] == source
         && d.slots.data[pos+2] == convert(u64, d.comparisons.data[0].slot);
+    if !require_update || !compared { return compared; }
+
+    // Check the true assignment and no-else shape before requesting
+    // the theorem. The kernel reconstructs both arms from the rows.
+    if d.comparisons.data[0].has_else || d.sites.length < 2 || d.order.length - row < 6
+        || d.order.data[row+3] != 0 || d.order.data[row+4] != 10 || d.order.data[row+5] != 11 {
+        return false;
+    }
+    var update = &d.sites.data[1];
+    return update.assignment && !update.via_call && update.saved_destination && update.saved_source
+        && update.read != update.write && update.read < d.count && update.write < d.count
+        && convert(u64, update.destination_slot) == source
+        && convert(u64, update.source_slot) == d.slots.data[pos];
 }
 
 fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: bool): bool {
@@ -562,8 +575,11 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                                 lean_owner_slots(wide.batch, "owner64Shapes", "owner64Bytes");
                                 lean_owner_layout();
                                 var saved_copy = starts_saved_transfer(&narrow.owner) && starts_saved_transfer(&wide.owner);
-                                lean_owner_values(example || saved_copy, example || (saved_copy
-                                    && tests_after_transfer(&narrow.owner) && tests_after_transfer(&wide.owner)));
+                                var compared = saved_copy && tests_after_transfer(&narrow.owner, false)
+                                    && tests_after_transfer(&wide.owner, false);
+                                var updated = compared && tests_after_transfer(&narrow.owner, true)
+                                    && tests_after_transfer(&wide.owner, true);
+                                lean_owner_values(example || saved_copy, example || compared, example || updated);
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();

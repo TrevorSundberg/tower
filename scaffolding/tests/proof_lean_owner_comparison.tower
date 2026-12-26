@@ -1,5 +1,6 @@
 import tower;
 import utility_checks;
+import proof_lean_owner_update;
 
 // Derive the first comparison after a saved read and guarded copy.
 // The value comes from the post-copy heap, the branch from the stack.
@@ -8,6 +9,9 @@ fn owner_compare(): void {
     compare_words();
     compare_references();
     compare_inputs();
+    owner_arm_rows();
+    owner_arm_refs();
+    owner_arm_apply();
     compare_call();
     compare_projection();
 }
@@ -421,9 +425,8 @@ fn compare_call(): void {
     puts("");
     puts("open GuardCopy");
     puts("");
-    puts("-- Start at the actual allocation and use the same witness through the call");
-    puts("-- and the comparison. Replaying the comparison on a freshly chosen stack");
-    puts("-- would not tell us whether the original saved word survived.");
+    puts("-- After a taken copy its destination may be either the word tested");
+    puts("-- or the source of the next write. Derive both from that same heap.");
     puts("def Inspected (call : Sequence.Invoke) (k w bytes : Nat) (ss : List SlotShape)");
     puts("    (b : Branch) (p : Program) (ids raw : List Nat) (q i j : Nat) (vs : List Nat)");
     puts("    (c : Inspection) (rest : List Nat) : Prop :=");
@@ -473,7 +476,17 @@ fn compare_call(): void {
     puts("      Segment a.width heap ((read ++ copies) ++ peek) written ∧");
     puts("      KeepsSlot k w bytes ss base b.owner st last ∧");
     puts("      KeepsSlot k w bytes ss base (s r) saved last ∧");
-    puts("      c.AtDecision k w bytes ss ids (reprice vs raw) rest a base out stack written b.owner (s r) x z");
+    puts("      c.AtDecision k w bytes ss ids (reprice vs raw) rest a base out stack written b.owner (s r) x z ∧");
+    puts("      let second := if c.second = j then y else get vs c.second");
+    puts("      contains written a c.second second ∧");
+    puts("      ∀ arm join, rest = c.armRows arm ++ (0::0::join) → c.armShape arm (s r) →");
+    puts("        let changed := c.armHeap written a z second");
+    puts("        let actions := c.armActions written a z second");
+    puts("        let endStack := c.armStack arm ss base w last z second");
+    puts("        c.Updated arm k w bytes ss ids (reprice vs raw) join a base out stack written b.owner (s r) x z second ∧");
+    puts("        Segment a.width heap (((read ++ copies) ++ peek) ++ actions) changed ∧");
+    puts("        KeepsSlot k w bytes ss base b.owner st endStack ∧");
+    puts("        KeepsSlot k w bytes ss base (s r) saved endStack");
     puts("");
     puts("theorem throughComparison {call : Sequence.Invoke} {k w bytes ss b} {p : Program}");
     puts("    {ids raw slots gs ts fin h q i j vs rest} {c : Inspection}");
@@ -493,10 +506,11 @@ fn compare_call(): void {
     puts("    exact past.2.1");
     puts("  refine ⟨past,code,?_⟩");
     puts("  intro m e t step layout width ty base initial");
-    puts("  obtain ⟨n,enter,_,_,image0,_,_,taken,_,_,trace,_,ready,_,_,dst,kept,_,keepRoot,keepSaved,");
+    puts("  obtain ⟨n,enter,_,_,image0,_,_,taken,_,_,trace,_,ready,init,_,dst,kept,_,keepRoot,keepSaved,");
     puts("    matched,owner,_,word,_⟩ := past.2.2 m e t step layout width ty base initial");
     puts("  obtain ⟨_,repr,_⟩ := bytesIn (m := m) (p := withWords p vs) len fit step layout width ty");
     puts("  obtain ⟨cell,_⟩ := readAfterCopy (i := i) (j := j) repr ready dst kept c.first left");
+    puts("  obtain ⟨other,_⟩ := readAfterCopy (i := i) (j := j) repr ready dst kept c.second right");
     puts("  have stride : (array e p.count).stride = w := by");
     puts("    change scalarSize e.elementPointerBytes e.elementScalar = w");
     puts("    rw [ty]; exact width");
@@ -506,8 +520,16 @@ fn compare_call(): void {
     puts("  have event := result.2.2.1");
     puts("  have root2 := result.2.2.2.2.2.1");
     puts("  have saved2 := result.2.2.2.2.2.2.1");
-    puts("  exact ⟨n,enter,image0,taken,cell,compose trace event,keepRoot.thenKeep root2,");
-    puts("    keepSaved.thenKeep saved2,result⟩");
+    puts("  have root := keepRoot.thenKeep root2");
+    puts("  have preserved := keepSaved.thenKeep saved2");
+    puts("  have prefixTrace := compose trace event");
+    puts("  refine ⟨n,enter,image0,taken,cell,prefixTrace,root,preserved,result,other,?_⟩");
+    puts("  intro arm join body shape");
+    puts("  have updated := bound.fromDecision (repriceTypes accepted types len) (releaseTail later)");
+    puts("    result body shape ready init stride left right cell other");
+    puts("  have after := updated.2.2.2");
+    puts("  obtain ⟨steps,_,_,_,_,_,_,_,_,_,keptOwner,keptValue,_⟩ := after");
+    puts("  exact ⟨updated,compose prefixTrace steps,root.thenKeep keptOwner,preserved.thenKeep keptValue⟩");
     puts("");
     puts("#print axioms throughComparison");
     puts("end OwnerLayout");

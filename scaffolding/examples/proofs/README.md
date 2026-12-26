@@ -3277,10 +3277,18 @@ var sale = budget;
 
 The test reads 37 from the updated array while the saved
 price stays 55. Both target widths check the value and the
-branch flag for every fitting list of the same length. This
-general result ends at the flag. If you change which reference
-the test reads, check the exported theorem names again to see
-how far the proof goes.
+branch flag for every fitting list of the same length. When
+the true arm copies through these two references and the
+false arm is empty, look for `OwnerLayout.updatesBoth` and
+`OwnerLayout.joinedBoth`. The [assignment proof](../../tests/proof_lean_owner_update.tower)
+checks that the taken branch reads 12 and writes it into the
+sale price in this example. Try changing 37 to 40. Now the
+assignment is skipped and the sale price stays 40. The
+[join proof](../../tests/proof_lean_owner_join.tower) matches
+the actual accesses to the permissions of the selected path.
+This general stack result reaches the end of the first branch.
+If you change which reference the test reads, check the
+exported theorem names again to see how far the proof goes.
 
 ### Read prices by index
 

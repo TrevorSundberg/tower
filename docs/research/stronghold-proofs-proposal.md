@@ -17189,3 +17189,81 @@ fill. The profile reports a missing initial value at that
 declaration before reaching the named tree literal on line 8.
 Check the complete initialization sequence and the lifetime
 of the borrowed storage separately before admitting this case.
+
+### 2026-12-26 · Which write does a checked reference permit?
+
+In [guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower),
+the first comparison reads 37 after copying a price. With a
+limit of 40 this path must copy the discount of 12 into
+the sale price. At the limit itself the assignment must
+leave the price alone. Both paths keep the saved price.
+
+**Check.** `OwnerLayout.updatesBoth` with the [stack proof](../../scaffolding/tests/proof_lean_owner_update.tower)
+uses the same allocation, initialized heap, saved word, transfer
+and comparison witness as `inspectBoth`. The proof now carries
+that witness across the four instructions of the first direct
+assignment through references, or over them when the flag is
+clear. It checks the size of the jump, the two address moves,
+load, store and empty alternative. It verifies the operand
+slots and source value and proves the source read and destination
+write are disjoint. If the transfer changed the source of the
+assignment, the load uses the new word. The skipped branch
+changes no bytes and adds no heap accesses. Both paths preserve
+the owner and saved word. The heap retains every other element.
+
+**Connection to permission checking.** The [join proof](../../scaffolding/tests/proof_lean_owner_join.tower)
+checks the guard group independently. Even a call with identical
+permission words cannot substitute for the direct assignment.
+`OwnerLayout.joinedBoth` identifies the load and store, or their
+absence, in the trace for the caller's selected path checked by
+`WithPermissions`. The later tests start with the heap at that
+join. These statements hold on the two projections, for every
+list of fitting words of the projected length and a matching
+successful allocation. The [exporter](../../scaffolding/tests/proof_check.tower)
+decides which statements to request. Each proof checks the
+instruction and group premises separately.
+
+**Reproduction.** With Lean 4.37.0 run the shared, round,
+guarded-restore, guarded-changes and lean-guarded-changes
+proof tests. All five passed in 277.59 s. Lean reported
+1,398 empty axiom lists. Its default kernel and Tower with
+one and four workers accepted 7,373 declarations. Export
+SHA-256 `daf9fda8242c8c1786cec76c554cef56bcaf2ba50d7ec0255e0cef69cf5c392f`.
+The controls rejected 14 altered physical projections and
+nine altered choices. The mutation driver initially found
+two names ending in `OwnerLayout`. Resolve each fully qualified
+name from the root. Replacing the proof of each of 27 new
+declarations independently by the natural literal zero led
+to 54 rejections at the changed record across the two worker
+counts.
+
+For `--record-bindings` without the example flag, the original,
+an extra reference, a two-copy chain and the four-price variant
+all received both theorems. To exercise a changed source,
+start with 99, 17, 39 and keep the initial transfer. Bind
+`target` to `&prices[2]`, copy it to `sale`, and set `discount`
+to `&prices[0]`. After printing the sale, retain just the
+current reference, its test and its print. Repeat with 40
+in place of 39. Both interpreters on both widths in both
+profiles printed 17 then 99 for 39, and 40 then 99 for 40.
+All six proof exports passed 1,241 axiom checks each. Assigning
+the saved word or adding an alternative stopped the new
+stack proof at the comparison. Reading the earlier or second
+reference instead stopped it at the transfer. Both kernels
+accepted all ten exports at their stated scope.
+
+**Limits.** The physical trace for arbitrary layouts ends
+at this join. Connecting the following print, subsequent
+operations and release on this same stack remains open.
+Projection fidelity and the kernels are trusted. Export
+is optional. This does not prove safety of every accepted
+program or the backend.
+
+**Qualification.** Upstream changed during attempt 402.
+Attempt 403 timed out after 108 of 129 fixture builds.
+The complete repeat with verified inputs qualified tree
+`a84c83e32` on `d07beaa1b` in 818.152 s, with 227 browser
+passes, one skip and 302 verified assets. Pushed as
+`03455a9f5` and observed queue 5067. Earlier Jenkins #1172
+for `b915630a2` aborted at the 20-minute limit during Wasm
+differential testing, with no verified archive.

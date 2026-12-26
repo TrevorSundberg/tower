@@ -267195,3 +267195,12 @@ registered native runtime and libraries. The older registration expected
 42 tests and reported a summary mismatch after 44 passed. With the
 new upstream registration all 44 passed with both one and four jobs.
 The expected bits, rounding cases and layout implementation are unchanged.
+
+### 2026-12-26 · The first conditional reference write
+
+The [Stronghold join proof](research/stronghold-proofs-proposal.md#2026-12-26--which-write-does-a-checked-reference-permit)
+connects a taken assignment or a skipped assignment to the
+heap and permissions of the selected execution. It identifies
+the surviving owner and saved value on each path. Temporal
+repair still re-executes a changed decision and compares
+the affected bytes and live-ins at the join.
