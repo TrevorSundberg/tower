@@ -43,20 +43,16 @@ function(tower_wasi_linker)
   if(NOT EXISTS "${wasi_libc}" OR NOT EXISTS "${wasi_builtins}")
     message(FATAL_ERROR "The explicit WASI target must provide libc and compiler builtins")
   endif()
-  if(TARGET tower-script-runtime)
-    # The reactor recipe opens these implicit SDK members in addition to
-    # CMake's explicit objects and memory archive. Track them at the link.
-    set_property(TARGET tower-script-runtime APPEND PROPERTY LINK_DEPENDS
-      "${wasi_libraries}/crt1-reactor.o" "${wasi_libraries}/noeh/libc++.a"
-      "${wasi_libraries}/noeh/libc++abi.a" "${wasi_libc}" "${wasi_builtins}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/cmake/IdeImports.txt")
-  endif()
   get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
   foreach(target IN LISTS targets)
     get_target_property(kind ${target} TYPE)
     if(kind STREQUAL "EXECUTABLE")
       add_dependencies(${target} tower-wasi-link)
-      set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${program}")
+      # The reactor recipe opens these SDK members in addition to the
+      # explicit objects and libraries in the generated link command.
+      set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${program}"
+        "${wasi_libraries}/crt1-reactor.o" "${wasi_libraries}/noeh/libc++.a"
+        "${wasi_libraries}/noeh/libc++abi.a" "${wasi_libc}" "${wasi_builtins}")
     endif()
   endforeach()
   set(profile "")

@@ -32,4 +32,5 @@ function(tower_ide_integrate target)
   target_sources(${target} PRIVATE "${${object}_OBJECT}")
   # Tower foreign imports use env; this is the same existing host call contract.
   target_link_options(${target} PRIVATE "-Wl,--undefined=tw_foreign_call" "-Wl,--allow-undefined-file=${CMAKE_CURRENT_SOURCE_DIR}/cmake/IdeImports.txt")
+  set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/IdeImports.txt")
 endfunction()

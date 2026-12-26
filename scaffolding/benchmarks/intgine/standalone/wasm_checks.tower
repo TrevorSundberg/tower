@@ -2,6 +2,8 @@ import tower;
 import .fixture_files;
 import ...tools.linux_build_commands as commands;
 import ...tools.tool_process_linux;
+import ...tools.tool_words;
+import ...tools.wasi_reactor;
 import ...host.package_paths_posix;
 import ...library.bytes;
 import ...library.bytes_types;
@@ -12,7 +14,6 @@ extern fn chdir(path: u8*): i32;
 
 var target = "wasm32-unknown-wasip1-threads";
 
-// Mirror the shared compiler reactor's libc, heap wrappers and import allowlist.
 // Bind the ordinary Tower allocator and trap before asking wasi-sdk to supply
 // the thread stacks, TLS, pthread entry and shared memory startup.
 fn link_threads(out: u8*, clang: u8*, sdk: u8*): bool {
@@ -32,14 +33,18 @@ fn link_threads(out: u8*, clang: u8*, sdk: u8*): bool {
     var memory: u8*[10] = {"./bind", "alloc.ll", "memory.ll", "compiler_runtime_allocate", "tower_allocate",
         "compiler_runtime_reallocate", "tower_reallocate", "compiler_runtime_deallocate", "tower_deallocate", null};
     var workers: u8*[6] = {"./bind", "workers.ll", "bound.ll", "compiler_runtime_trap", "tower_trap", null};
-    var link: u8*[15] = {driver.data, "--target=wasm32-wasip1-threads", "-pthread", "-O2",
-        "bound.ll", "memory.ll", "-mexec-model=reactor", "-Xlinker", allow.data,
-        "-Wl,--import-memory,--export-memory,--export=work_thread_entry,--export=_start,--export-table,--growable-table",
-        "-Wl,-z,stack-size=2097152,--initial-memory=8388608,--max-memory=2147483648",
-        "-Wl,--wrap=malloc,--wrap=free,--wrap=realloc,--wrap=calloc,--wrap=aligned_alloc,--wrap=posix_memalign",
-        "-o", "workers.wasm", null};
+    var link: u8*[12] = {driver.data, "--target=wasm32-wasip1-threads", "-pthread", "-O2",
+        "bound.ll", "memory.ll", "-mexec-model=reactor", "-Xlinker", allow.data, "-o", "workers.wasm", null};
+    var options: vector(ByteBuffer) = default;
+    var args: vector(u8*) = default;
+    defer { vector_dispose(&args); tool_words_close(&options); }
+    if !wasi_reactor_options(&options, WasiReactor.Simulation, true) { return false; }
+    foreach (var &word in &options) {
+        if !tool_process_argument(&args, "-Xlinker") || !tool_process_argument(&args, word.data) { return false; }
+    }
+    if !tool_process_argument(&args, null) { return false; }
     return commands.run(&binder[0], &end[0]) && commands.run(&memory[0], &end[0])
-        && commands.run(&workers[0], &end[0]) && commands.run(&link[0], &end[0]);
+        && commands.run(&workers[0], &end[0]) && commands.run(&link[0], args.data);
 }
 
 struct SceneFiles { input: ByteBuffer; serial: ByteBuffer; parallel: ByteBuffer; }

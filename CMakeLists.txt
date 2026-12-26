@@ -133,10 +133,6 @@ option(TOWER_BROWSER "Build the static playground's WASI reactor" OFF)
 option(TOWER_BROWSER_LLVM "Also build the LLVM compiler experiment as a separate reactor" OFF)
 option(TOWER_BROWSER_CROSS "Include CPU backends and native linkers in a separate browser compiler" OFF)
 option(TOWER_BROWSER_THREADS "Use the WASI threads transport for compiler work" OFF)
-if(TOWER_BROWSER_THREADS)
-  add_link_options(-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
-    -Wl,--wrap=aligned_alloc,--wrap=posix_memalign)
-endif()
 if(TOWER_BROWSER)
   tower_compiler_utilities()
   tower_compiler_parser_nodes()
@@ -145,17 +141,13 @@ if(TOWER_BROWSER)
   set_target_properties(tower-browser PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(tower-browser PRIVATE tower-compiler-interpreter tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-memory)
   target_compile_options(tower-browser PRIVATE -fno-exceptions -UNDEBUG)
-  target_link_options(tower-browser PRIVATE -mexec-model=reactor
-    -Wl,--export=tw_abi_version -Wl,--export=tw_alloc -Wl,--export=tw_free
+  target_link_options(tower-browser PRIVATE --tower-reactor=browser
     $<$<CONFIG:Release>:-Wl,--strip-all>
-    $<$<CONFIG:MinSizeRel>:-Wl,--strip-all>
-    # Match the LLVM and self-built compiler allowance. Expanded Foundation
-    # round trips can exceed 512 MiB; this ceiling does not preallocate memory.
-    -Wl,-z,stack-size=2097152 -Wl,--initial-memory=8388608 -Wl,--max-memory=2147483648)
+    $<$<CONFIG:MinSizeRel>:-Wl,--strip-all>)
   if(TOWER_BROWSER_THREADS)
     target_link_options(tower-browser PRIVATE
-      -Wl,--export=work_thread_entry -Wl,--export-table -Wl,--growable-table
       "-Wl,--allow-undefined-file=${CMAKE_CURRENT_SOURCE_DIR}/cmake/WorkImports.txt")
+    set_property(TARGET tower-browser APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/WorkImports.txt")
   endif()
   set_target_properties(tower-browser PROPERTIES OUTPUT_NAME tower SUFFIX .wasm)
   include(cmake/TowerIde.cmake)
@@ -246,9 +238,7 @@ if(TOWER_BROWSER)
       target_sources(${name} PRIVATE "${tower-compiler-invocation-host_OBJECT}")
       target_link_libraries(${name} PRIVATE tower-compiler-interpreter tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-memory)
       target_compile_options(${name} PRIVATE -fno-exceptions -UNDEBUG)
-      target_link_options(${name} PRIVATE -mexec-model=reactor
-        -Wl,--export=malloc -Wl,--export=free
-        -Wl,-z,stack-size=8388608 -Wl,--initial-memory=33554432 -Wl,--max-memory=2147483648)
+      target_link_options(${name} PRIVATE --tower-reactor=llvm)
       target_link_libraries(${name} PRIVATE LLVMCore LLVMWebAssemblyCodeGen LLVMWebAssemblyAsmParser LLVMWebAssemblyDisassembler LLVMMCDisassembler LLVMPasses)
       set_target_properties(${name} PROPERTIES OUTPUT_NAME ${output} SUFFIX .wasm)
     endfunction()

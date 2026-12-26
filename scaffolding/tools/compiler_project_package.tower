@@ -3,6 +3,7 @@ import compiler_project_inputs;
 import compiler_project_files;
 import compiler_support;
 import tool_words;
+import wasi_reactor;
 import tool_files_posix;
 import tool_files_linux;
 import tool_streams_posix;
@@ -26,9 +27,6 @@ extern fn puts(text: u8*): i32;
 
 var CompilerProjectBuildInputBytes: usize = 1073741824;
 var CompilerProjectRecipeVersion: u64 = 1;
-var CompilerProjectStackBytes: u64 = 8388608;
-var CompilerProjectInitialMemory: u64 = 33554432;
-var CompilerProjectMaximumMemory: u64 = 2147483648;
 var CompilerProjectLinkThreads: u64 = 1;
 
 struct CompilerProjectInput { path: ByteBuffer; bytes: ByteBuffer; }
@@ -165,10 +163,6 @@ fn compiler_project_json_words(out: ByteBuffer*, words: vector(ByteBuffer)*): bo
     }
     return compiler_project_text(out, "]");
 }
-fn compiler_project_argument_number(args: vector(ByteBuffer)*, prefix: u8*, value: u64): bool {
-    var word: ByteBuffer = default; defer bytes_dispose(&word);
-    return compiler_project_text(&word, prefix) && host_json_unsigned(&word, value) && tool_word_end(args, &word);
-}
 fn compiler_project_argument(args: vector(ByteBuffer)*, prefix: u8*, text: u8*): bool {
     var word: ByteBuffer = default; defer bytes_dispose(&word);
     return compiler_project_text(&word, prefix) && compiler_project_text(&word, text) && tool_word_end(args, &word);
@@ -226,10 +220,8 @@ fn compiler_project_reactor(whole: CompilerProjectPackage*, name: u8*, build: u8
     if module == null || !compiler_project_exports(module, &exports) { return false; }
     var baseline = "tower-wasm-ld --no-entry --export-memory --stack-first";
     if !tool_shell_words(baseline, strlen(baseline), &arguments)
-        || !compiler_project_argument_number(&arguments, "--threads=", CompilerProjectLinkThreads)
-        || !compiler_project_word(&arguments, "-z") || !compiler_project_argument_number(&arguments, "stack-size=", CompilerProjectStackBytes)
-        || !compiler_project_argument_number(&arguments, "--initial-memory=", CompilerProjectInitialMemory)
-        || !compiler_project_argument_number(&arguments, "--max-memory=", CompilerProjectMaximumMemory)
+        || !wasi_recipe_number(&arguments, "--threads=", CompilerProjectLinkThreads)
+        || !wasi_memory_options(&arguments, wasi_memory(WasiReactor.Llvm))
         || !compiler_project_word(&arguments, "--strip-all") { return false; }
     foreach(var & exported in &exports) {
         if !compiler_project_argument(&arguments, "--export-if-defined=", exported.data) { return false; }

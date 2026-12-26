@@ -37,8 +37,8 @@ supplies libSystem imports for the worker and runs prepared Mach-O programs
 under Darling in a separate execution step.
 The [Wasm module](../scaffolding/benchmarks/intgine/standalone/wasm_checks.tower)
 batches the same scenarios for both hosts and compares raw output. It
-also selects the WASI SDK thread target, shared memory limits, allocator
-bindings, worker capacity and reactor exports for the largest scene.
+also selects the WASI SDK thread target, worker capacity and shared
+`Simulation` reactor for the largest scene.
 The [JavaScript adapter](../playground/scripts/run-wasm-batch.mjs) transports
 bytes through TowerWASI and Chromium. The
 [packaging module](../scaffolding/benchmarks/intgine/standalone/package.tower)
@@ -73,6 +73,37 @@ as the native-opcode and live-edit projects. Follow the [standalone example](../
 to run the entire project in an empty output directory. CMake registers
 the entry and individual test prerequisites. The Jenkins driver selection
 includes all scalar steps.
+
+### WASI reactors
+
+The [reactor module](../scaffolding/tools/wasi_reactor.tower) defines the
+memory limits, exports and shared allocator bindings. The maximum is 2 GiB
+for each build. This is a growth limit. The initial allocation is smaller.
+
+| Consumer | Stack | Initial memory |
+| --- | --- | --- |
+| Browser compiler | 2 MiB | 8 MiB |
+| [Worker pool test](../scaffolding/tests/work_pool_wasi.tower) | Linker default | 8 MiB |
+| Intgine browser workers | 2 MiB | 8 MiB |
+| LLVM and rebuilt editable compilers | 8 MiB | 32 MiB |
+
+The [link recipe](../scaffolding/tools/wasi_link_recipe.tower) expands
+one private `--tower-reactor` selection into SDK startup and linker arguments.
+The worker test and simulation require shared memory. Intgine passes the
+same linker words through the SDK driver. The editable compiler uses the
+LLVM memory settings and derives its exports from the selected module.
+CMake still registers targets, selects the SDK and threaded transport,
+applies stripping and tracks the SDK libraries and host import lists.
+
+With WASI SDK 34, Node 22 and the playground's Playwright Chromium installed,
+run the worker pool and compiler from the repository root.
+
+```sh
+TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
+node playground/scripts/test-shared-compiler.mjs \
+  build/browser-wasi-threads/tower.wasm \
+  build/browser-wasi-threads/tower-work-tests.wasm build/shared-browser.json
+```
 
 ### Built-in compiler resources
 
@@ -246,7 +277,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [cmake/TowerWorkHost.cmake](../cmake/TowerWorkHost.cmake) | Targets `${name}`, `tower-compiler-work-serial`, `tower_work_host` |
 | [cmake/TowerWorkPolicyTests.cmake](../cmake/TowerWorkPolicyTests.cmake) | Targets `${name}`, `${name}-checks`, `${name}-main`, `${profile_target}`, `completion-alias-checks`, `entity-create-provider`, `generic-inspection-types-checks`, `layout-frontier-profile`, `lr-work-main`, `module-cache-checks`, `semantic-${suite}-checks`, `semantic-admission-services`, `semantic-dispatch-checks`, `semantic-layout-profile`, `semantic-lifecycle_frontier-checks`, `semantic-pool-budget-checks`, `semantic-query-failure-checks`, `tower-${name}-tests`, `tower-body-smoke`, `tower-completion-alias-tests`, `tower-generic-inspection-types-tests`, `tower-layout-frontier-profile`, `tower-lr-row-services`, `tower-lr-work-tests`, `tower-measure-frontend-units`, `tower-measure-module-cache`, `tower-measure-semantic-layout`, `tower-module-cache-tests`, `tower-semantic-admission-services`, `tower-semantic-dispatch-tests`, `tower-semantic-layout-profile`, `tower-semantic-pool-budget-tests`, `tower-semantic-query-failure-tests`, `tower-semantic-staging-smoke`, `tower-work-instrumented-tests`, `work-instrumented-runtime`. Arguments `--foundation`, `--jobs`, `--link` |
 | [cmake/TowerWorkTests.cmake](../cmake/TowerWorkTests.cmake) | Targets `${measurement}`, `${once_name}`, `${target}`, `${work_name}`, `sanitizer-race-probe`, `temporal-handoff-fixture`, `temporal-pool-fixture`, `tower-affinity-test-support`, `tower-check-entity-accounting-cap`, `tower-lr-budget-checks`, `tower-sanitizer-race-control`, `tower-target-once-tests`, `tower-work-native-test-support`, `tower-work-tests`, `work-arena-link-provider`, `work-dispatch-transport`. Arguments `--foundation`, `--jobs`, `--link`, `-DTOWER_COMPILER`, `-DTOWER_EXPECTED`, `-DTOWER_FINAL_LINE`, `-DTOWER_INPUT`, `-DTOWER_RESOURCES`, `-DTOWER_TEST_SUFFIX`, `-DTOWER_WORKERS` |
-| [cmake/WasiThreads.cmake](../cmake/WasiThreads.cmake) | Settings `CMAKE_ASM_COMPILER_TARGET`, `CMAKE_CXX_COMPILER_TARGET`, `CMAKE_CXX_FLAGS_INIT`, `CMAKE_C_COMPILER_TARGET`, `CMAKE_C_FLAGS_INIT`, `CMAKE_EXE_LINKER_FLAGS_INIT` |
+| [cmake/WasiThreads.cmake](../cmake/WasiThreads.cmake) | Settings `CMAKE_ASM_COMPILER_TARGET`, `CMAKE_CXX_COMPILER_TARGET`, `CMAKE_CXX_FLAGS_INIT`, `CMAKE_C_COMPILER_TARGET`, `CMAKE_C_FLAGS_INIT` |
 | [cmake/WorkImports.txt](../cmake/WorkImports.txt) | Worker transport import names supplied by the host. |
 | [cmake/tests/sanitizer_manifest/CMakeLists.txt](../cmake/tests/sanitizer_manifest/CMakeLists.txt) | Settings `CMAKE_C_COMPILER`. Targets `${target}`, `tower-instrument-llvm` |
 | [cmake/tests/sanitizer_manifest/check.cmake](../cmake/tests/sanitizer_manifest/check.cmake) | Selected sources, tools and products `-original.ll`, `-address.ll` |

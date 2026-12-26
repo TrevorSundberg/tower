@@ -121,4 +121,41 @@ fn words_wasi_recipe_checks(): void {
     utility_check(driver_write_file(response_path, cyclic, strlen(cyclic)), "write cyclic response fixture");
     utility_check(!wasi_link_recipe(".", "/explicit sdk", "/explicit builtins.a", &args[0], 6, &plan)
         && plan.length == plan_words, "bounded response cycle preserves previous plan");
+    words_reactor_checks(&plan);
+}
+
+fn words_reactor_checks(plan: vector(ByteBuffer)*): void {
+    var args: u8*[2] = {"--shared-memory", "--tower-reactor=work-tests"};
+    var count: usize = 21;
+    utility_check(wasi_link_recipe(".", "/sdk", "builtins.a", &args[0], 2, plan)
+        && plan.length == count, "worker reactor retains the default stack");
+    words_check(plan, 2, "/sdk/crt1-reactor.o");
+    words_check(plan, 4, "--import-memory"); words_check(plan, 5, "--export-memory");
+    words_check(plan, 6, "--wrap=malloc"); words_check(plan, 11, "--wrap=posix_memalign");
+    words_check(plan, 12, "--initial-memory=8388608"); words_check(plan, 13, "--max-memory=2147483648");
+    words_check(plan, 14, "--export=work_thread_entry"); words_check(plan, 16, "--growable-table");
+
+    var previous = plan.data;
+    args[0] = "--tower-reactor=browser";
+    utility_check(!wasi_link_recipe(".", "/sdk", "builtins.a", &args[1], 1, plan)
+        && !wasi_link_recipe(".", "/sdk", "builtins.a", &args[0], 2, plan), "missing threads or duplicate selection");
+    args[1] = "-mexec-model=command";
+    utility_check(!wasi_link_recipe(".", "/sdk", "builtins.a", &args[0], 2, plan), "conflicting startup");
+    args[1] = "--tower-reactor=unknown";
+    utility_check(!wasi_link_recipe(".", "/sdk", "builtins.a", &args[1], 1, plan)
+        && plan.data == previous && plan.length == count, "invalid selections preserve the last plan");
+
+    args[1] = "--shared-memory";
+    utility_check(wasi_link_recipe(".", "/sdk", "builtins.a", &args[0], 2, plan), "thread flag after selection");
+    words_check(plan, 11, "--export=tw_abi_version"); words_check(plan, 15, "stack-size=2097152");
+    words_check(plan, 18, "--export=work_thread_entry");
+    args[1] = "--tower-reactor=llvm";
+    utility_check(wasi_link_recipe(".", "/sdk", "builtins.a", &args[1], 1, plan), "LLVM reactor");
+    words_check(plan, 3, "--export=malloc"); words_check(plan, 4, "--export=free");
+    words_check(plan, 6, "stack-size=8388608"); words_check(plan, 7, "--initial-memory=33554432");
+    count = 14;
+    utility_check(wasi_link_recipe(".", "/sdk", "builtins.a", &args[0], 1, plan)
+        && plan.length == count, "portable browser inherits no worker or LLVM settings");
+    words_check(plan, 3, "--export=tw_abi_version"); words_check(plan, 7, "stack-size=2097152");
+    words_check(plan, 8, "--initial-memory=8388608");
 }

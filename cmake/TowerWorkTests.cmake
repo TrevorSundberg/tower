@@ -252,16 +252,12 @@ endif()
 if(TOWER_WORK_TESTS AND TOWER_BROWSER_THREADS)
   tower_runtime_object(tower-lr-budget-checks "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/lr_budget.tower" wasm32-unknown-unknown)
   target_sources(tower-browser PRIVATE "${tower-lr-budget-checks_OBJECT}")
-  set(work_input "${CMAKE_CURRENT_BINARY_DIR}/tower_work_tests.tower")
-  file(GENERATE OUTPUT "${work_input}" CONTENT
-    "import tower;\nimport tests.work_pool;\nimport host.work_wasi;\nimport host.work_memory_wasi;\nimport host.work_dispatch;\nimport host.memory;\n")
-  tower_runtime_object(tower-work-tests "${work_input}" wasm32-unknown-unknown)
+  tower_runtime_object(tower-work-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/work_pool_wasi.tower" wasm32-unknown-unknown)
   add_executable(tower-work-tests "${tower-work-tests_OBJECT}"
     "${CMAKE_CURRENT_BINARY_DIR}/runtime-allocate.o" "${CMAKE_CURRENT_BINARY_DIR}/runtime-trap.o")
-  set_target_properties(tower-work-tests PROPERTIES LINKER_LANGUAGE C SUFFIX .wasm)
-  target_link_options(tower-work-tests PRIVATE -mexec-model=reactor
-    -Wl,--export=work_thread_entry -Wl,--export-table -Wl,--growable-table
-    -Wl,--initial-memory=8388608 -Wl,--max-memory=2147483648
+  set_target_properties(tower-work-tests PROPERTIES LINKER_LANGUAGE C SUFFIX .wasm
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/WorkImports.txt")
+  target_link_options(tower-work-tests PRIVATE --tower-reactor=work-tests
     "-Wl,--allow-undefined-file=${CMAKE_CURRENT_SOURCE_DIR}/cmake/WorkImports.txt")
 endif()
 if(TARGET towerc)

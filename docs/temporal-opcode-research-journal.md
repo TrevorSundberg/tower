@@ -264269,3 +264269,32 @@ Updated only those three pins. All optimized and direct linker cases
 matched. Keep all tests for the complete rerun. The slowest completed
 checkpoints were Windows and Apple packaging (253 s), native language
 (242 s) and Node (234 s). Reuse verified build inputs on the retry.
+
+
+### 2026-12-26 · Share browser reactor settings in Tower
+
+On `5f905c033`, the browser, worker tests, LLVM, editable compiler and
+Intgine carried overlapping memory and export choices. The [reactor
+module](../scaffolding/tools/wasi_reactor.tower) now supplies them through
+typed Tower calls. The [example](project-build-inventory.md#wasi-reactors)
+links the threaded compiler and a checked-in Tower test entry. The linker
+still accepts ordinary SDK recipes. The tool word checks reject duplicate
+or unknown selections, conflicting startup and a portable worker pool.
+
+With SDK 34, Release and eight build jobs, fresh threaded and portable
+builds took 19.93 and 19.99 seconds. Both compilers, the worker test and
+the script runtime matched their pre-change Wasm bytes. In a private
+copy, changing the browser stack from 2 to 3 MiB and rebuilding
+`tower-work-tests tower-browser` took 4.52 seconds. Only the compiler
+image changed. A clean edited build took 19.71 seconds and matched both
+incremental images. A repeat had no work. These are single wall times.
+
+Editing host allowlists previously left stale links. The build now tracks
+the lists and five implicit SDK files on their consumers. Eighteen input
+checks across both builds, including the existing allocator and trap
+dependencies, gave the expected relinks and clean repeats. No tests were
+removed. The Chromium fixture failed against both original and current
+images until it imported the companion module containing the descriptor
+growth check. The pool and both compiler runs then closed all nine workers.
+Intgine's `platforms` target retained the same threaded Wasm and output.
+The macOS check here only linked the images.

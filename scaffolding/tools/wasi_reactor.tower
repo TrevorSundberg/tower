@@ -1,0 +1,58 @@
+import tower;
+import tool_words;
+import .library.bytes;
+import .library.bytes_types;
+import .library.decimal_text;
+import .library.vector;
+
+extern fn strlen(text: u8*): usize;
+
+enum WasiReactor: u32 { Browser, Llvm, WorkTests, Simulation }
+struct WasiMemory { stack: u64; initial: u64; maximum: u64; }
+
+// The compiler and simulator use 2 MiB stacks. The worker pool test keeps
+// the linker's default. Expanded Foundation needs room to grow past 512 MiB.
+fn wasi_memory(kind: WasiReactor): WasiMemory {
+    var plan: WasiMemory = { stack: 2097152, initial: 8388608, maximum: 2147483648 };
+    if kind == WasiReactor.WorkTests { plan.stack = 0; }
+    if kind == WasiReactor.Llvm { plan.stack = 8388608; plan.initial = 33554432; }
+    return plan;
+}
+
+var WasiRecipeArgumentLimit: usize = 65536;
+fn wasi_recipe_text(out: vector(ByteBuffer)*, text: u8*): bool {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    return out.length < WasiRecipeArgumentLimit && bytes_append(&word, text, strlen(text)) && tool_word_end(out, &word);
+}
+fn wasi_recipe_number(out: vector(ByteBuffer)*, prefix: u8*, value: u64): bool {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var digits: DecimalDigits;
+    return out.length < WasiRecipeArgumentLimit && bytes_append(&word, prefix, strlen(prefix))
+        && bytes_append(&word, &digits[0], decimal_unsigned(&digits[0], value)) && tool_word_end(out, &word);
+}
+fn wasi_memory_options(out: vector(ByteBuffer)*, plan: WasiMemory): bool {
+    return (plan.stack == 0 || (wasi_recipe_text(out, "-z") && wasi_recipe_number(out, "stack-size=", plan.stack)))
+        && wasi_recipe_number(out, "--initial-memory=", plan.initial)
+        && wasi_recipe_number(out, "--max-memory=", plan.maximum);
+}
+
+// Append linker words. The SDK driver passes them individually with
+// -Xlinker, while Tower and the editable compiler consume them directly.
+fn wasi_reactor_options(out: vector(ByteBuffer)*, kind: WasiReactor, shared: bool): bool {
+    if !shared && (kind == WasiReactor.WorkTests || kind == WasiReactor.Simulation) { return false; }
+    if shared && (!wasi_recipe_text(out, "--import-memory") || !wasi_recipe_text(out, "--export-memory")
+        || !wasi_recipe_text(out, "--wrap=malloc") || !wasi_recipe_text(out, "--wrap=calloc")
+        || !wasi_recipe_text(out, "--wrap=realloc") || !wasi_recipe_text(out, "--wrap=free")
+        || !wasi_recipe_text(out, "--wrap=aligned_alloc") || !wasi_recipe_text(out, "--wrap=posix_memalign")) { return false; }
+    if kind == WasiReactor.Browser && (!wasi_recipe_text(out, "--export=tw_abi_version")
+        || !wasi_recipe_text(out, "--export=tw_alloc") || !wasi_recipe_text(out, "--export=tw_free")) { return false; }
+    if kind == WasiReactor.Llvm && (!wasi_recipe_text(out, "--export=malloc")
+        || !wasi_recipe_text(out, "--export=free")) { return false; }
+    if !wasi_memory_options(out, wasi_memory(kind)) { return false; }
+    if shared && kind != WasiReactor.Llvm {
+        if !wasi_recipe_text(out, "--export=work_thread_entry")
+            || (kind == WasiReactor.Simulation && !wasi_recipe_text(out, "--export=_start"))
+            || !wasi_recipe_text(out, "--export-table") || !wasi_recipe_text(out, "--growable-table") { return false; }
+    }
+    return true;
+}
