@@ -155,13 +155,13 @@ fn lean_slot(program: SemanticProgram*, ids: vector(void*)*, id: usize, t: Found
 
 // Keep the physical layout from Foundation. The proof derives the containing
 // frame, pointer targets and fixed callback identities from the instructions.
-fn lean_shapes(ids: vector(void*)*, name: u8*): void {
+fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void {
     lean_text("def "); lean_text(name); puts(" : List SlotShape := [");
     for (var i = 0 .. ids.length) {
         if i != 0 { puts(","); }
         var binding = sem_get(ids.data[i]);
         var t = &binding.type;
-        lean_text("  ⟨"); lean_index(i); lean_text(", ");
+        lean_text("  ⟨"); lean_index(physical ? binding.index : i); lean_text(", ");
         lean_index(lean_scalar(t)); lean_text(", ");
         lean_index(convert(usize, t.pointers)); lean_text(", ");
         lean_index(convert(usize, t.pointer_bytes)); lean_text(", ");
@@ -170,6 +170,15 @@ fn lean_shapes(ids: vector(void*)*, name: u8*): void {
         lean_text("⟩");
     }
     puts("]");
+}
+
+// Owner records name physical slots in instruction order. Export the original
+// declaration table separately so the kernel can check those names and ranges.
+fn lean_owner_slots(batch: void*, name: u8*, size: u8*): void {
+    var frame = sem_get(frontend_units_program(batch, 1).root);
+    lean_shapes(&frame.locals, name, true);
+    lean_text("def "); lean_text(size); lean_text(" : Nat := ");
+    lean_index(frame.frame_size); puts("");
 }
 
 fn lean_trace(program: SemanticProgram*, events: work_vector(StrongholdEvent)*, name: u8*, corrupt: bool): bool {
@@ -1406,7 +1415,7 @@ fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixtur
             return false;
         }
         if infer_targets {
-            lean_shapes(&image.ids, width == 4 ? "shapes32" : "shapes64");
+            lean_shapes(&image.ids, width == 4 ? "shapes32" : "shapes64", false);
             if !lean_checked_referents(&image, width == 4 ? "checked32" : "checked64") { return false; }
         }
         if !derive_visits && !lean_trace(program, &events, width == 4 ? "slots32" : "slots64", false) { return false; }

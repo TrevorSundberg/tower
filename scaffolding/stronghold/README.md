@@ -140,7 +140,7 @@ For a copy, two names for one variable conflict even if the value
 would stay the same. The caller can swap the two roles on the next call.
 
 Two readers can [share one score](../examples/stronghold_shared.tower).
-The private helper reads each address once in parameter order and
+The private helper reads each parameter once in either order and
 returns an `i32`. Both reads can refer to the same variable. After
 the function returns you can write through either saved address.
 See [the example and proof](../examples/proofs/README.md#read-one-variable-twice).

@@ -1774,7 +1774,7 @@ fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wi
     }
     if audit == HeapAudit.Owner {
         puts("namespace OwnerInput");
-        var guarded = narrow.owner.comparisons.length != 0 && narrow.owner.guards != 0;
+        var guarded = (narrow.owner.comparisons.length != 0 || narrow.owner.restored) && narrow.owner.guards != 0;
         emit_array_projection(&narrow.owner, guarded ? "source32" : "input32", narrow.owner.references.length == 0);
         emit_array_projection(&wide.owner, guarded ? "source64" : "input64", wide.owner.references.length == 0);
         emit_owner_code(&narrow.code, guarded ? "frame32" : (narrow.owner.words ? "physical32" : "input32"));

@@ -454,8 +454,9 @@ var ReaderAbsent: u8 = 0;
 var ReaderPending: u8 = 1;
 var ReaderPointer: u8 = 2;
 var ReaderInteger: u8 = 3;
+var ReaderParameter: u8 = 4;
 
-// Each parameter is copied and loaded once in signature order. After
+// Each parameter is copied and loaded once in either order. After
 // the loads every initializer is an integer computation on earlier local
 // values. Even an unused initializer must meet these conditions.
 fn stronghold_reader_operand(f: FoundationNode*, node: void*, ready: u8*, width: u32): bool {
@@ -501,7 +502,7 @@ fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*,
         if f.locals.data[i] != id { return false; }
         var p = sem_get(id);
         if !stronghold_reader_node(p, KParameter, 0) || p.global || p.value != null || !stronghold_plain(p, 1, width) { return false; }
-        ready[i] = ReaderPointer;
+        ready[i] = ReaderParameter;
         if audit && !trace.entered(trace.context, budget, f, id) { return false; }
     }
     if audit && !trace.entered(trace.context, budget, f, f.body) { return false; }
@@ -519,7 +520,16 @@ fn stronghold_reader(f: FoundationNode*, width: u32, at: usize*, ready: u8*,
         if audit && (!trace.entered(trace.context, budget, f, id)
             || !trace.entered(trace.context, budget, f, n.value)) { return false; }
         if i < 2 * params && i % 2 == 0 {
-            if !stronghold_plain(n, 1, width) || !stronghold_reader_use(n.value, f.parameters.data[i / 2], 1, width) { return false; }
+            if !stronghold_plain(n, 1, width) { return false; }
+            // Parameter slots are distinct even if both caller addresses
+            // name the same cell. Consume the slot that was actually read.
+            var parameter: usize = 0;
+            if !stronghold_reader_use(n.value, f.parameters.data[0], 1, width) {
+                if params != 2 || !stronghold_reader_use(n.value, f.parameters.data[1], 1, width) { return false; }
+                parameter = 1;
+            }
+            if ready[parameter] != ReaderParameter { return false; }
+            ready[parameter] = ReaderPointer;
             ready[n.index] = ReaderPointer;
         } else {
             if !stronghold_plain(n, 0, width) { return false; }
@@ -972,7 +982,7 @@ fn stronghold_walk(program: SemanticProgram*, width: u32, budget: WorkBudget*, a
         if borrow {
             var denied = "Stronghold can only lend a local i32 to a private reader or a helper that assigns once. Use a literal, an update like *p = *p + 1, or pass the integer instead.";
             if paired {
-                denied = "Stronghold can only lend a local i32 alongside a second address to a private reader or copy helper. Read each argument once in order before calculating the result, or use *destination = *source.";
+                denied = "Stronghold can only lend a local i32 alongside a second address to a private reader or copy helper. Read each argument once before calculating the result, or use *destination = *source.";
             }
             var setter = visit.statement && visit.initializer == null && n.type.scalar == SVoid
                 && n.type.pointers == 0 && n.type.record == null && n.type.denied_arithmetic == 0

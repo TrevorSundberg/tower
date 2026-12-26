@@ -2,6 +2,8 @@ import tower;
 import utility_checks;
 import proof_lean_branch_counts;
 import proof_lean_guarded_fork;
+import proof_lean_owner_layout;
+import proof_lean_owner_values;
 import proof_lean_branch_writers;
 import proof_lean_branch_arguments;
 import proof_lean_borrowed_writes;
@@ -1629,10 +1631,10 @@ export fn lean_decision_chain(): void {
     puts("  obtain ⟨⟨_,_⟩,built,_⟩ := Reentrant.bound rows");
     puts("  exact absentDecisions built");
     puts("");
-    puts("def verifyChain (k w : Nat) (b : Branch) (p : Program) (slots : Nat)");
+    puts("def verifyChain (k w : Nat) (b : Branch) (p : Program) (capacity slots : Nat)");
     puts("    (ids code : List Nat) (ds : List Decision) (ts : List Test) (tail : List Op) (h : Helper) :=");
     puts("  checkBranch b && (OwnerInput.check k p && (literals w p.values &&");
-    puts("   (header b ids && (fresh slots ids &&");
+    puts("   (header b ids && (fresh capacity ids &&");
     puts("    (decide (slots = ids.length ∧ chainRows p ids ds ts tail = some (code,slots) ∧");
     puts("      OwnerInput.requests p = transfers (words (emitted ds tail)) ∧");
     puts("      privateBody h (emitted ds tail) = true ∧ privateTests tail [] ds ts = true ∧");
@@ -1944,7 +1946,7 @@ export fn lean_decision_chain(): void {
     puts("      have pre := rowSlots sep (Nat.le_trans gap (Nat.le_trans side.1.1 high)) common");
     puts("      exact apartAppend sep limit (apartAppend sep high pre side gap) suffix (Nat.le_refl _)");
     puts("");
-    puts("theorem routeSlots {slots ids p ds ts tail code} (sep : Separate slots ids) (size : slots = ids.length)");
+    puts("theorem routeSlots {capacity slots ids p ds ts tail code} (sep : Separate capacity ids) (size : slots = ids.length)");
     puts("    (rows : chainRows p ids ds ts tail = some (code,slots)) (choices : List Bool) :");
     puts("    Apart (get ids) (nextCopy p) slots (route ds choices tail) := by");
     puts("  unfold chainRows at rows");
@@ -1952,8 +1954,8 @@ export fn lean_decision_chain(): void {
     puts("  cases same");
     puts("  exact encodedSlots sep (Nat.le_of_eq size) built choices");
     puts("");
-    puts("theorem closedChain {slots ids p ds ts tail code first h}");
-    puts("    (sep : Separate slots ids) (size : slots = ids.length)");
+    puts("theorem closedChain {capacity slots ids p ds ts tail code first h}");
+    puts("    (sep : Separate capacity ids) (size : slots = ids.length)");
     puts("    (rows : chainRows p ids ds ts tail = some (code,slots))");
     puts("    (ok : chainCheck p.count first h ds tail = true) (choices : List Bool) :");
     puts("    ClosedReads (route ds choices tail) ∧ ExclusiveWrites (route ds choices tail) := by");
@@ -2006,11 +2008,11 @@ export fn lean_decision_chain(): void {
     puts("  congr 1");
     puts("  exact congrArg (fun n => (guard (p.count = p.count ∧ p.count = n) : Option Unit)) size");
     puts("");
-    puts("theorem fixedBody {k w b p slots ids code ds ts tail h}");
-    puts("    (ok : verifyChain k w b p slots ids code ds ts tail h = true) :");
+    puts("theorem fixedBody {k w b p capacity slots ids code ds ts tail h}");
+    puts("    (ok : verifyChain k w b p capacity slots ids code ds ts tail h = true) :");
     puts("    ∃ body, code = withInitializers p ids body ∧");
     puts("    ∀ vs : List Nat, vs.length = p.count → literals w vs = true →");
-    puts("      verifyChain k w b (withWords p vs) slots ids (withInitializers (withWords p vs) ids body)");
+    puts("      verifyChain k w b (withWords p vs) capacity slots ids (withInitializers (withWords p vs) ids body)");
     puts("        ds ts tail h = true := by");
     puts("  obtain ⟨branch,more⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨program,more⟩ := heapSplitBool _ _ more");
@@ -2061,8 +2063,8 @@ export fn lean_decision_chain(): void {
     puts("      ∃ out, Ran w e t p (words path) out ∧");
     puts("        Protects h (array e p.count) (prepared e t p).1 emptyWords empty path (passed path) out");
     puts("");
-    puts("theorem checkedDecisions {k w b p slots ids code ds ts tail h}");
-    puts("    (ok : verifyChain k w b p slots ids code ds ts tail h = true) :");
+    puts("theorem checkedDecisions {k w b p capacity slots ids code ds ts tail h}");
+    puts("    (ok : verifyChain k w b p capacity slots ids code ds ts tail h = true) :");
     puts("    SafeDecisions k w b p ds ts tail h := by");
     puts("  obtain ⟨branch,more⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨program,more⟩ := heapSplitBool _ _ more");
@@ -2082,18 +2084,18 @@ export fn lean_decision_chain(): void {
     puts("    routeReads bytes loans len fit step layout width scalar select ran,protectedPath⟩,paths⟩");
     puts("");
     lean_caller_decisions();
-    puts("def EveryInitialization (k w : Nat) (b : Branch) (p : Program) (slots : Nat)");
+    puts("def EveryInitialization (k w : Nat) (b : Branch) (p : Program) (capacity slots : Nat)");
     puts("    (ids code : List Nat) (ds : List Decision) (ts : List Test) (tail : List Op) (h : Helper) :=");
     puts("  UniqueInitializers p ids code ∧");
     puts("  ∃ body, code = withInitializers p ids body ∧");
     puts("  ∀ vs : List Nat, vs.length = p.count → literals w vs = true →");
     puts("    let q := withWords p vs");
-    puts("    verifyChain k w b q slots ids (withInitializers q ids body) ds ts tail h = true ∧");
+    puts("    verifyChain k w b q capacity slots ids (withInitializers q ids body) ds ts tail h = true ∧");
     puts("    SafeDecisions k w b q ds ts tail h ∧ CallerDecisions k w b q ds ts tail h");
     puts("");
-    puts("theorem everyInitialization {k w b p slots ids code ds ts tail h}");
-    puts("    (ok : verifyChain k w b p slots ids code ds ts tail h = true) :");
-    puts("    EveryInitialization k w b p slots ids code ds ts tail h := by");
+    puts("theorem everyInitialization {k w b p capacity slots ids code ds ts tail h}");
+    puts("    (ok : verifyChain k w b p capacity slots ids code ds ts tail h = true) :");
+    puts("    EveryInitialization k w b p capacity slots ids code ds ts tail h := by");
     puts("  obtain ⟨body,shape,check⟩ := fixedBody ok");
     puts("  have program := (heapSplitBool _ _ (heapSplitBool _ _ ok).2).1");
     puts("  have len := (of_decide_eq_true (heapSplitBool _ _ program).1).1");
@@ -2102,10 +2104,10 @@ export fn lean_decision_chain(): void {
     puts("  have checked := check vs size fits");
     puts("  exact ⟨checked,checkedDecisions checked,callerDecisions checked⟩");
     puts("");
-    puts("def VerifiedChain (c : Certificate) (k w : Nat) (b : Branch) (p : Program) (slots : Nat)");
+    puts("def VerifiedChain (c : Certificate) (k w : Nat) (b : Branch) (p : Program) (capacity slots : Nat)");
     puts("    (ids code : List Nat) (ds : List Decision) (ts : List Test) (tail : List Op) (h : Helper)");
     puts("    (decisions : List Bool) (output : List Nat) :=");
-    puts("  c.width = w ∧ audit c = true ∧ header b ids = true ∧ Separate slots ids ∧ slots = ids.length ∧");
+    puts("  c.width = w ∧ audit c = true ∧ header b ids = true ∧ Separate capacity ids ∧ slots = ids.length ∧");
     puts("  chainRows p ids ds ts tail = some (code,slots) ∧");
     puts("  OwnerInput.requests p = transfers (words (emitted ds tail)) ∧");
     puts("  privateBody h (emitted ds tail) = true ∧");
@@ -2117,20 +2119,20 @@ export fn lean_decision_chain(): void {
     puts("  (∀ choices, projectCalls (recover b p h ds.length code) choices =");
     puts("       some (passed (route ds choices tail))) ∧");
     puts("  SafeDecisions k w b p ds ts tail h ∧ CallerDecisions k w b p ds ts tail h ∧");
-    puts("  EveryInitialization k w b p slots ids code ds ts tail h ∧");
+    puts("  EveryInitialization k w b p capacity slots ids code ds ts tail h ∧");
     puts("  (∀ choices, LiveCopies p.count (3*p.count) (route ds choices tail)) ∧");
     puts("  ∃ e t, eventStep initialHeap e = some t ∧ Layout e p.count ∧");
     puts("    e.elementPointerBytes = w ∧ e.elementScalar = 8 ∧");
     puts("    TraceAt c k w e t p ds ts tail h decisions output");
     puts("");
-    puts("theorem linkChain {c : Certificate} {k w b p slots ids code ds ts tail h decisions output e t}");
-    puts("    (ok : verifyChain k w b p slots ids code ds ts tail h = true)");
+    puts("theorem linkChain {c : Certificate} {k w b p capacity slots ids code ds ts tail h decisions output e t}");
+    puts("    (ok : verifyChain k w b p capacity slots ids code ds ts tail h = true)");
     puts("    (width : c.width = w) (valid : audit c = true)");
     puts("    (step : eventStep initialHeap e = some t) (layout : Layout e p.count)");
     puts("    (target : e.elementPointerBytes = w) (ty : e.elementScalar = 8)");
     puts("    (matchTrace : routeReport k p e t ds ts tail =");
     puts("      some (decisions,output,Cells.ordered 0 c.events c.scalars)) :");
-    puts("    VerifiedChain c k w b p slots ids code ds ts tail h decisions output := by");
+    puts("    VerifiedChain c k w b p capacity slots ids code ds ts tail h decisions output := by");
     puts("  obtain ⟨branch,more⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨program,more⟩ := heapSplitBool _ _ more");
     puts("  have len := (of_decide_eq_true (heapSplitBool _ _ program).1).1");
@@ -2302,8 +2304,8 @@ fn lean_chain_read_sites(): void {
     puts("  cases same");
     puts("  exact ⟨_,rfl,chainLoads built⟩");
     puts("");
-    puts("theorem projectedChainLoads {c k w b p slots ids code ds ts tail h choices ys}");
-    puts("    (linked : VerifiedChain c k w b p slots ids code ds ts tail h choices ys) :");
+    puts("theorem projectedChainLoads {c k w b p capacity slots ids code ds ts tail h choices ys}");
+    puts("    (linked : VerifiedChain c k w b p capacity slots ids code ds ts tail h choices ys) :");
     puts("    SavedLoads p slots ids code ds ts tail :=");
     puts("  encodedChainLoads linked.2.2.2.2.2.1");
     puts("");
@@ -2347,8 +2349,8 @@ fn lean_chain_comparisons(): void {
     puts("  cases eq");
     puts("  exact sameComparisons first second");
     puts("");
-    puts("theorem projectedTests {c k w b p slots ids code ds ts tail h choices ys}");
-    puts("    (linked : VerifiedChain c k w b p slots ids code ds ts tail h choices ys) :");
+    puts("theorem projectedTests {c k w b p capacity slots ids code ds ts tail h choices ys}");
+    puts("    (linked : VerifiedChain c k w b p capacity slots ids code ds ts tail h choices ys) :");
     puts("    (∀ us n, chainRows p ids ds us tail = some (code,n) → ts = us) ∧");
     puts("    Skips ds ts := by");
     puts("  have rows := linked.2.2.2.2.2.1");
@@ -2383,8 +2385,8 @@ fn lean_chain_load_events(): void {
     puts("  intro part inside");
     puts("  exact prefixRows (prefixRows inside _) [p.count]");
     puts("");
-    puts("theorem allDecisionLoads {k w b p slots ids code ds ts tail h}");
-    puts("    (ok : verifyChain k w b p slots ids code ds ts tail h = true) :");
+    puts("theorem allDecisionLoads {k w b p capacity slots ids code ds ts tail h}");
+    puts("    (ok : verifyChain k w b p capacity slots ids code ds ts tail h = true) :");
     puts("    ∀ choices, ExecutedLoads w p ids code (route ds choices tail) := by");
     puts("  have safe := checkedDecisions ok");
     puts("  obtain ⟨_,more⟩ := heapSplitBool _ _ ok");
@@ -2409,8 +2411,8 @@ fn lean_chain_load_events(): void {
     puts("  obtain ⟨refs,pass⟩ := heapSplitBool _ _ used");
     puts("  exact ⟨out,ran,pathSources ran,pathSchedule ran,preparedLoads (coveredChain physicalShape choices) allowedPath refs pass len fit step layout width ty ran⟩");
     puts("");
-    puts("theorem chainEvents {c k w b p slots ids code ds ts tail h decisions output}");
-    puts("    (linked : VerifiedChain c k w b p slots ids code ds ts tail h decisions output) :");
+    puts("theorem chainEvents {c k w b p capacity slots ids code ds ts tail h decisions output}");
+    puts("    (linked : VerifiedChain c k w b p capacity slots ids code ds ts tail h decisions output) :");
     puts("    AllReadEvents w p ids code (fun choices => route ds choices tail) := by");
     puts("  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,all,_⟩ := linked");
     puts("  obtain ⟨_,body,same,again⟩ := all");
@@ -2418,12 +2420,16 @@ fn lean_chain_load_events(): void {
     puts("");
 }
 
-export fn lean_chain_recorded(): void {
+export fn lean_chain_recorded(guarded: bool): void {
+    if !guarded {
+        puts("def capacity32 := physical32Slots");
+        puts("def capacity64 := physical64Slots");
+    }
     puts("theorem recorded :");
-    puts("    VerifiedChain Guest.Heap32.actual 32 4 input32Branch input32 physical32Slots");
+    puts("    VerifiedChain Guest.Heap32.actual 32 4 input32Branch input32 capacity32 physical32Slots");
     puts("      physical32Ids physical32Rows input32Steps input32Tests input32Tail helper32");
     puts("      input32Choices input32Output ∧");
-    puts("    VerifiedChain Guest.Heap64.actual 64 8 input64Branch input64 physical64Slots");
+    puts("    VerifiedChain Guest.Heap64.actual 64 8 input64Branch input64 capacity64 physical64Slots");
     puts("      physical64Ids physical64Rows input64Steps input64Tests input64Tail helper64");
     puts("      input64Choices input64Output := by");
     puts("  constructor");

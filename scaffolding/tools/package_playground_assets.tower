@@ -168,6 +168,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var offer_helper_files: u8*[2] = {"offer_helper.tower", "can_transfer.tower"};
     var guarded_offer_files: u8*[2] = {"guarded_offer.tower", "can_transfer.tower"};
     var guarded_sequence_files: u8*[2] = {"guarded_sequence.tower", "can_transfer.tower"};
+    var guarded_changes_files: u8*[2] = {"guarded_changes.tower", "can_transfer.tower"};
+    var guarded_restore_files: u8*[2] = {"guarded_restore.tower", "can_transfer.tower"};
     var local_offer_files: u8*[1] = {"local_offer.tower"};
     var restore_price_files: u8*[1] = {"restore_price.tower"};
     var reference_files: u8*[1] = {"copy_reference.tower"};
@@ -329,6 +331,10 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &guarded_offer_files[0], countof(guarded_offer_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_guarded_sequence", "Stronghold follow a price through several checks", "program", "",
             &guarded_sequence_files[0], countof(guarded_sequence_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_guarded_changes", "Stronghold use an updated price in the next comparison", "program", "",
+            &guarded_changes_files[0], countof(guarded_changes_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_guarded_restore", "Stronghold restore a price after checked copies", "program", "",
+            &guarded_restore_files[0], countof(guarded_restore_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_local_offer", "Stronghold copy a reference inside a branch", "program", "",
             &local_offer_files[0], countof(local_offer_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_copy_price", "Stronghold write through a saved reference", "program", "",

@@ -69,10 +69,18 @@ import .library.bytes_types;
 
 // The decision proofs are a separate Tower object. The driver supplies
 // the same typed projections between the body and its audit.
-extern fn lean_guard_rules(): void;
+extern fn lean_guard_rules(conditional: bool): void;
+extern fn lean_guarded_line(): void;
 extern fn lean_guarded_fork(): void;
 extern fn lean_decision_chain(): void;
-extern fn lean_chain_recorded(): void;
+extern fn lean_guarded_groups(): void;
+extern fn lean_group_rows(): void;
+extern fn lean_checked_groups(): void;
+extern fn lean_call_witness(): void;
+extern fn lean_owner_layout(): void;
+extern fn lean_owner_values(): void;
+extern fn lean_owner_examples(): void;
+extern fn lean_chain_recorded(guarded: bool): void;
 extern fn lean_chain_audit(): void;
 
 extern fn syntax_get_revision(session: void*): usize;
@@ -432,7 +440,7 @@ fn emit_private_pair(narrow: HeapProof*, wide: HeapProof*): void {
     lean_text("def helper64Arity : Nat := "); lean_index(wide.helper.arguments); puts("");
 }
 
-fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): bool {
+fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
     defer close_heap_proof(&narrow);
@@ -446,6 +454,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
     var conditional = narrow.owner.comparisons.length != 0;
     var multiple = narrow.owner.comparisons.length > 1;
     var guards = narrow.owner.guards;
+    if example && (!multiple || guards == 0) {
+        return heap_problem("The guarded changes example needs multiple comparisons and a guarded transfer.");
+    }
     if audit == HeapAudit.BindingTime {
         if narrow.owner.comparisons.length != wide.owner.comparisons.length || narrow.owner.restored != wide.owner.restored {
             return heap_problem("The layouts disagree on conditional array access or saved values.");
@@ -454,8 +465,8 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
             return heap_problem("The layouts disagree on the number of guard calls.");
         }
         if (conditional || narrow.owner.restored) && guards != 0
-            && (!conditional || multiple || narrow.unguarded) {
-            return heap_problem("For this proof, put can_transfer calls before or after one comparison.");
+            && narrow.unguarded {
+            return heap_problem("For this proof, import can_transfer for the guarded copies.");
         }
     }
     puts("namespace Cells");
@@ -487,7 +498,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                     lean_restore_rules();
                     // Even with only indices, both arms and the comparison
                     // must reach the kernel. Straight-line words omit those rows.
-                    if conditional || narrow.owner.references.length != 0 || wide.owner.references.length != 0 || narrow.helper.target != 0 {
+                    if conditional || guards != 0 || narrow.owner.references.length != 0 || wide.owner.references.length != 0 || narrow.helper.target != 0 {
                         puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore");
                         lean_element_frame();
                         puts("end OwnerInput.Runtime.ElementCall");
@@ -501,21 +512,34 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit): boo
                         puts("end OwnerInput.Runtime.BindingTime");
                         lean_loan_rules(!conditional, !direct);
                         if conditional { lean_conditional_rules(); }
-                        if conditional && guards != 0 { lean_guard_rules(); }
+                        if guards != 0 { lean_guard_rules(conditional); }
                         if multiple { lean_decision_chain(); }
+                        if multiple && guards != 0 { lean_guarded_groups(); }
                         if !emit_pointer_words(&narrow.owner, &narrow.observed.values, "input32")
                             || !emit_pointer_words(&wide.owner, &wide.observed.values, "input64") {
                             return heap_problem("Use an array index or a saved reference for each element in the assignment.");
                         }
                         if multiple {
-                            lean_chain_recorded();
+                            if guards != 0 { lean_group_rows(); }
+                            lean_chain_recorded(guards != 0);
+                            if guards != 0 {
+                                lean_checked_groups();
+                                if example { lean_call_witness(); }
+                                lean_owner_slots(narrow.batch, "owner32Shapes", "owner32Bytes");
+                                lean_owner_slots(wide.batch, "owner64Shapes", "owner64Bytes");
+                                lean_owner_layout();
+                                lean_owner_values();
+                                if example { lean_owner_examples(); }
+                            }
                             lean_conditional_audit();
                             lean_chain_audit();
                         } else if conditional {
                             if guards != 0 { lean_guarded_fork(); }
                             lean_conditional_recorded(guards != 0);
+                        } else {
+                            if guards != 0 { lean_guarded_line(); }
+                            lean_loan_recorded(guards != 0);
                         }
-                        else { lean_loan_recorded(); }
                         return true;
                     }
                     if !emit_word_program(&narrow.owner, &narrow.observed.values, "input32")
@@ -671,16 +695,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 4 && argv[2] == "--progress" { return lean_slots(argv[1], argv[3], mutate, WriteFixture.None, true) ? 0 : 1; }
     if argc == 4 && argv[2] == "--heap" { return lean_heap(argv[1], argv[3], mutate, HeapAudit.History, null, null, null, null) ? 0 : 1; }
     if argc == 4 && argv[2] == "--record-array-entry" {
-        return record_array_entry(argv[1], argv[3], mutate, HeapAudit.RecordedEntry) ? 0 : 1;
+        return record_array_entry(argv[1], argv[3], mutate, HeapAudit.RecordedEntry, false) ? 0 : 1;
     }
     if argc == 4 && !mutate && argv[2] == "--record-saved-element" {
-        return record_array_entry(argv[1], argv[3], false, HeapAudit.SavedOwner) ? 0 : 1;
+        return record_array_entry(argv[1], argv[3], false, HeapAudit.SavedOwner, false) ? 0 : 1;
     }
-    if argc == 4 && !mutate && argv[2] == "--record-bindings" {
-        return record_array_entry(argv[1], argv[3], false, HeapAudit.BindingTime) ? 0 : 1;
+    if (argc == 4 || (argc == 5 && argv[4] == "--guarded-example")) && !mutate && argv[2] == "--record-bindings" {
+        return record_array_entry(argv[1], argv[3], false, HeapAudit.BindingTime, argc == 5) ? 0 : 1;
     }
     if argc == 4 && !mutate && argv[2] == "--record-last-use" {
-        return record_array_entry(argv[1], argv[3], false, HeapAudit.LastUse) ? 0 : 1;
+        return record_array_entry(argv[1], argv[3], false, HeapAudit.LastUse, false) ? 0 : 1;
     }
     var score = (argc == 9 || argc == 11) && argv[8] == "score";
     var with_array_entry = (argc == 10 && argv[8] == "--array-entry")
@@ -744,7 +768,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check RESOURCE_ROOT --record-array-entry SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --record-saved-element SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --record-last-use SOURCE");
-        puts("       tower-proof-check RESOURCE_ROOT --record-bindings SOURCE");
+        puts("       tower-proof-check RESOURCE_ROOT --record-bindings SOURCE [--guarded-example]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");
         puts("       tower-proof-check RESOURCE_ROOT --borrowed SOURCE");

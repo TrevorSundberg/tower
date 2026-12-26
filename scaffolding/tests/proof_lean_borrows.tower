@@ -523,9 +523,9 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
         if !image_id(image, sem_get(rhs.value).binding) { return false; }
     }
     lean_text(" ");
-    if !image_id(image, formal) {
-        return false;
-    }
+    // Loads name the formal from the matching pointer copy. The two
+    // reads can run in a different order from the parameter bindings.
+    if !image_id(image, sem_get(copy.value).binding) { return false; }
     lean_text(")");
     // Consume the operations actually visited by the profile.
     var consumed: usize = 2;
@@ -542,7 +542,8 @@ fn borrow_helper(image: WalkImage*, helper: FoundationNode*): bool {
         lean_text(" (.load ");
         if !image_id(image, sem_get(load.value).binding) { return false; }
         lean_text(" ");
-        if !image_id(image, helper.parameters.data[1]) { return false; }
+        var via = sem_get(body.items.data[2]);
+        if !image_id(image, sem_get(via.value).binding) { return false; }
         lean_text(")");
         consumed = 4;
     }

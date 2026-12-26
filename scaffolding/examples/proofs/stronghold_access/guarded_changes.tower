@@ -1,0 +1,30 @@
+import tower;
+import can_transfer as access;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 12;
+
+    var listed = &prices[0];
+    var previous = *listed;
+    if access.can_transfer(3, 1, 0) { prices[0] = prices[1]; }
+
+    var sale = &prices[0];
+    var discount = &prices[2];
+    if *sale < 40 { *sale = *discount; }
+    print(*sale);
+
+    // Keep a copy of the sale price in the second slot.
+    if access.can_transfer(3, 0, 1) { prices[1] = prices[0]; }
+    var current = &prices[1];
+    // A skipped write leaves the reference usable.
+    if access.can_transfer(3, 3, 1) { prices[1] = prices[3]; }
+    if *current < 20 { *current = previous; }
+    print(*current);
+
+    if access.can_transfer(3, 1, 2) { prices[2] = prices[1]; }
+    print(prices[2]);
+}

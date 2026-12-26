@@ -1,0 +1,25 @@
+import tower;
+import can_transfer as access;
+
+var prices = alloc(usize, 3);
+if prices != null {
+    defer free(prices);
+    prices[0] = 55;
+    prices[1] = 37;
+    prices[2] = 12;
+
+    var listed = &prices[0];
+    // Save a number so the array can change after the last read through listed.
+    var previous = *listed;
+    if access.can_transfer(3, 1, 0) { prices[0] = prices[1]; }
+    var sale = &prices[0];
+    var current = sale;
+    // Index 3 is out of range. The guard skips the copy.
+    if access.can_transfer(3, 3, 0) { prices[0] = prices[3]; }
+    print(*current);
+    // Restore through the name we will read again.
+    *current = previous;
+    if access.can_transfer(3, 0, 2) { prices[2] = prices[0]; }
+    print(*current);
+    print(prices[2]);
+}

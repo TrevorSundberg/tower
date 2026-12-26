@@ -265270,3 +265270,47 @@ Keep the final tree, timing tables, browser and package receipts with the
 release evidence in tower-language-audit/roadmap-20261226-direct-syntax-info.
 A direct query is a specific operand position. Comparisons of explicit
 captures still need bindings.
+
+### 2026-12-26 · Checked copies and saved values
+
+The [new example](../scaffolding/examples/proofs/stronghold_access/guarded_restore.tower)
+restores a saved number through a copied reference. Proof replay
+checks skipped transfers against their original instructions.
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-26--can-a-saved-value-outlive-a-checked-overwrite)
+separates the model theorem from interpreter and native results.
+The temporal execution rules are unchanged.
+
+### 2026-12-26 · Proofs for repeated array scopes
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-26--from-checked-instructions-to-repeated-calls)
+records how checked instructions predict the original element
+for each output and keep caller loans valid across repeated
+allocations. Jenkins #1145 and a separate local run exceeded
+splice time limits despite correct results. The latest repeat
+passed locally on a superseded base. All thresholds stand.
+
+### 2026-12-26 · Follow guarded writes through successive comparisons
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-26--use-an-earlier-write-for-the-next-comparison)
+records checks on 11 programs with changing prices and 204 altered
+records. The full recipe on the preceding proof tree timed out,
+then passed in 861.71 seconds including the hook's refusal on a
+superseded base. Splice timings passed on the repeat. The proofs
+leave temporal repair rules and acceptance limits unchanged.
+
+### 2026-12-26 · Stronghold integration and Wasm timing
+
+The guarded price and private reader changes extend the projection
+and replay of saved values, including caller stack placement, loads
+and indirect writes. [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-26--a-local-reference-has-a-physical-slot-and-a-type).
+No temporal history, repair algorithm or timing changes.
+
+On `f597642e6` over `addab91cb` the warm full recipe failed the
+Wasm recursive second edit. Repair took 1,188,563 ns, fresh
+303,384 ns, with 61 of 62 operations re-executed. The 96 edits
+had zero wrong results, refusals, fallbacks, history failures or
+excess peak. One slow edit fails qualification. A complete rerun
+passed after 822 s including exit. The maximum measured broad
+repair on that guest was 738,254 ns. The first failure remains
+unexplained. The hook rejected the superseded base. Reconciled
+with the direct syntax captures change on `2bd37d407`.

@@ -15697,3 +15697,401 @@ fixture 99 of 129 after 227 browser passes and one skip. The
 native suite passed all 160 cases including both guarded examples.
 The timed-out run has no passing result. Retain all tests and rerun
 on the updated base.
+
+The full local recipe for `0d1d36a9f` passed in 898.455 s on tree
+`c9c10b149ccfdabd0937913a0d7c62056ba591ea` over `092ef4a8b`.
+The hook ran the complete Jenkins recipe including `internal.sh`,
+160 language tests, 27 drivers, sanitizers, bootstrap, differential
+checks, packages, 227 browser passes and one skip. All 301 local
+deployment assets matched. The pre-push verification matched the
+archive and 47 packaged files across 35 examples before publication
+to main. Jenkins and the public receipt are separate checks.
+
+### 2026-12-26 · Can a saved value outlive a checked overwrite?
+
+The [guarded restore example](../../scaffolding/examples/proofs/stronghold_access/guarded_restore.tower)
+already compiled under Stronghold. Exporting the proof used to
+require a price comparison even when the only decisions were
+calls to `can_transfer`. A saved number may outlive the reference
+that read it. The new reference used to restore it must still
+have permission to write. An out-of-range transfer can be
+skipped while that reference is live. The later successful copy
+may read its source through the same shared bytes.
+
+**Decision.** Use the same ordered parts for a sequence with no
+price comparison and either side of a comparison. Give the
+physical frame and the operations reached after guard dispatch
+separate sizes. Check every physical slot for freshness and
+reconstruct every row including the source and destination of
+skipped copies. Match the resulting live slots to the program
+that consumes permissions. Preserve names when a reference is
+copied. Keep the previous check on unguarded programs with
+both sizes equal. No changes to pointer syntax or to admission.
+
+**Proved in the exported semantics.** `GuardCopy.checkedLine`
+ties the rows and slot identities to an ordered sequence. For
+every starting memory and environment with that array count,
+running its actual checked guard dispatches agrees with the
+sequence used in the permission proof. `recordedGuard` connects
+both projected programs to their heap events, printed values
+37, 55 and 55, access permissions and permanent retirement of
+the allocation. `allRestores` generalizes safety to every
+same-length list of prices fitting the target word and every
+valid caller with no retirement in progress and admissible
+outstanding loans. The null arm leaves the caller unchanged.
+On successful allocation with the checked layout the caller
+resumes with its loans protected. This claim about other
+prices concerns execution. It does not certify the rows of
+a recompiled source with different literals.
+
+The extractor, correspondence of the exported model to Foundation,
+checker implementations and backends remain trust boundaries.
+The proof covers constant indices and the recorded guard helper.
+Arbitrary dynamic predicates, general loops, cross-thread ownership
+and the set of all programs admitted by Stronghold remain open.
+
+**Reproduction.** Build `tower-proof-check` and
+`tower-check-lean` with Lean 4.37 and run
+`ctest -R '^tower-proof-(lean-)?(restore-price|guarded-restore|optional-offer|guarded-sequence)$' --output-on-failure`.
+All eight tests passed in 582.18 s.
+For guarded restore, 580 audited declarations depended on no
+axioms. Lean and Tower with one and four workers checked the
+5,165-declaration export. Moving the name copy after the skipped
+guard or using direct indexing also passed. Apply `verifyLine`
+in both layouts to the genuine frame and 80 changes per layout.
+The 18 control theorems checked in both kernels (701 declarations).
+Both originals passed and all 160 alterations failed. These
+include swapping operands, changing guard and copy together,
+reusing an old reference, changing a skipped row, duplicating a
+slot identity and losing cleanup.
+
+**Tested.** On twelve programs, Tower and Stronghold over
+source and emitted Foundation with both interpreters and one and
+four workers matched all 192 expected outcomes. The 32 expected
+rejections covered a newly active overwrite, conflicting writes
+through other names and a mismatched guard. Moving both names
+below the active copy printed 12, 55 and 55 in both interpreters.
+For eight positive programs the 32 native runs matched. Each of
+16 pairs had identical relocatable code bytes and optimized LLVM
+after normalizing the exported helper name. Linked text differed
+only at relocations. All 184 checked PC-relative displacements
+resolved to the intended data. This comparison tests these builds.
+
+### 2026-12-26 · From checked instructions to repeated calls
+
+**What is proved.** `Series.admissionSafety` in
+[the exporter](../../scaffolding/tests/proof_lean_caller_scope.tower)
+takes the Boolean decision `admits` over a projected array frame.
+It derives the slot layout, word checks, last-use conditions and
+helper argument checks from that decision. It needs neither a
+recorded execution nor a witness that allocation succeeds.
+
+Evaluate the checked word operations with element numbers as the
+initial values. A save keeps the element number in the named slot.
+A restore changes the destination's number. Keeping the old number
+is essential when two prices happen to be equal. `sourceStep` and
+`sourceRun` prove this computation has a next step and produces
+in-range indices. `labelStep` and `labelRun` relate these indices
+to the values of reads, saved slots, writes and copies in every
+execution. `printedAsExpected` separately checks the recorded
+output against the prediction. These numbers describe the source
+of a value. Pointer identity still comes from the allocation and
+byte history.
+
+For every valid idle caller with admissible loans, every fitting
+initialization of the same count and any finite number of calls,
+`CallsRemain` considers both allocation failure and every permitted
+successful allocation. Inputs may change at each call. On failure
+the null branch leaves the prefix untouched. A successful call
+executes the body, checks permissions, protects the caller's loans
+and releases its array. The accumulated heap segment retains all
+released identities, including when the allocator reuses an address.
+At each boundary `atBoundary` proves that we can return the loans
+or attach a checked continuation. `CheckedSchedule` gives progress,
+preservation of live loans and byte access safety at each reachable
+permission step. A previous heap history from the initial machine
+supplies byte origins for incoming data.
+
+**Original instructions.** `GuardCopy.admitLine` recomputes
+the reduced rows and live slot IDs from the guarded parts, checks
+the original frame including skipped copies, then applies the
+decision above. With the checked guard dispatch,
+`GuardCopy.admissionSafety` establishes that executing the
+original parts agrees with executing the reduced instructions.
+`recheckLine` proves that replacing only the initializer literals
+passes exactly for the original count of representable words.
+On both widths, `guarded_restore` prints original elements 1, 0
+and 0 after successful allocation.
+
+**Scope.** This covers the projected straight-line array operations
+and transfers with constant guard arguments. Each series repeats
+the same operations with potentially different initial words.
+It models repeated scopes. It does not add source-level loops,
+general returned references or concurrent callers. We still trust
+the Foundation projection, the binding of the admitted frame to
+the program, and the implementation of the runtime and backends.
+A successful Stronghold build alone still carries no theorem for
+all admitted programs.
+
+**Independent checks.** Build with Lean 4.37 and
+`TOWER_LEAN_KERNEL=ON`. Run
+`ctest --no-tests=error -V -R '^tower-proof-(lean-)?(guarded-restore|restore-price|guarded-sequence|optional-offer|write-through|update-prices|return-price)$'`.
+During development the standalone static prediction replayed
+2,170 declarations in Lean and Tower with one and four workers.
+The combined guarded decision replayed 2,092 declarations.
+The required names were axiom-free. The two original frames
+passed and all 160 altered frames failed, including changes to
+the skipped instruction and to cleanup. A two-call example on
+each width reuses an address with a new ID and keeps one shared
+and one exclusive caller loan. Reads through the previous ID,
+a stale release, a write while the shared loan is live, a
+missing return and a duplicate return all fail the checks.
+
+Six independently edited price lists, including equal values,
+a changed unused initializer and the largest 32-bit unsigned
+word, produced the expected instructions and outputs on both
+target layouts. Both interpreters agreed on each edited source.
+This tests translation on these examples.
+
+**Qualification history.** Jenkins #1145 for `0d1d36a9f` waited
+332.236 s and failed after 1,102.464 s. The recursive Wasm
+splice at revision 2 took 1,015,896 ns against a 941,538 ns
+limit. The first guarded restore tree `304b7b4dc` timed out
+with 227 browser passes and 118 of 129 fixtures. Its repeat
+failed the bulk expression Wasm splice at revision 81,
+3,242,785 ns against 548,748 ns. Both splice checks reported
+zero wrong results, refusals, fallbacks, history failures and
+excess peak memory. The timing failures stand. On `ea2cc9a2e`,
+tree `bfe4308b9` timed out with 216 browser passes and 91
+fixtures. The shader case already shares page setup. Separate
+contexts for manifest and index failures keep each transport
+check independent. No test, threshold or platform changed.
+The repeat on that tree passed in 864.20 s with 227 browser
+passes and one skip. The remote base changed to `5c7bf7298`
+during the run. The hook declined the commit and qualification
+must cover the combined proof work on the updated base.
+
+### 2026-12-26 · Use an earlier write for the next comparison
+
+[Guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+ran under the Stronghold profile with both interpreters. The old
+proof exporter stopped before emitting anything because it allowed
+at most one price comparison alongside calls to `can_transfer`.
+This was a gap in proof coverage. No change to profile admission.
+
+**Decision.** Recover the groups of common instructions, guarded
+transfers, both arms and the final continuation. Keep the original
+capacity separate from the count of retained slots. A skipped copy
+leaves gaps in the physical identifiers. Check that the retained
+identifiers are distinct and in range and that the reconstructed
+instruction count, operands, helper calls and cleanup match.
+The original check includes every skipped instruction.
+
+[The group proof](../../scaffolding/tests/proof_lean_guarded_fork.tower)
+runs the guard before each transfer. `advanceRun` shows that this
+gives the same machine and saved values as the reduced instructions.
+`sameDecisions` propagates this equality through each comparison,
+including any write by the preceding arm. `groupRun` gives the
+same output and heap actions on every route. A first draft of the
+branch proof used simplification that introduced `propext` and
+`Quot.sound`. Explicit cases on lookup and execution removed both.
+
+`groupsSafe` starts at the Boolean check on the original frame
+and uses no observed execution. For every array initialization
+of the same size that fits the target, it proves the null branch
+preserves the caller. Given a permitted allocation it establishes
+which decisions are taken and relates the original execution to a
+path that respects caller loans, reads initialized bytes and
+releases the allocation. It covers every route, including those
+not selected by the initial prices. `recordedGroups` additionally
+checks the exact trace and the end of the allocation identity.
+
+**Replay.** On a Lean 4.37 build with `TOWER_LEAN_KERNEL=ON`, run
+`ctest --no-tests=error -V -R '^tower-proof-(lean-)?(guarded-changes|price-changes|capped-price|trial-price|guarded-sequence|guarded-offer|guarded-restore)$'`.
+The two new tests passed in 317.50 s while sharing the machine.
+All 1,016 named declarations were axiom-free. Tower independently
+checked 6,393 declarations with one and four workers. The repeated
+call work above passed all fourteen tests in two groups taking
+118.58 and 1,263.13 s. For guarded restore the corresponding counts
+were 634 names and 5,262 declarations. These are optional replays,
+separate from the complete local Jenkins recipe.
+
+**Controls.** Both kernels checked eleven valid cases on both
+targets including all four combinations of decisions, equal prices,
+the maximum 32-bit word, explicit alternatives, a third comparison,
+a helper and a skipped initial transfer. The computed choices and
+prices matched the projections. Both interpreters agreed. Reading
+`sale` again after a write to a different element is safe. Reading
+`listed` after its own element was overwritten was rejected, as
+were an active conflicting copy, an out-of-range store and a guard
+with different operands. The rejected programs emitted no evidence.
+Across both layouts the decision rejected 204 altered inputs
+covering the two comparisons, skipped rows, operands, slot identity
+and cleanup. The controls replayed 1,298 and 874 declarations.
+
+**Limits.** The theorem covers the modeled groups of scalar
+operations with constant guard arguments between comparisons.
+The projection of typed Foundation, its connection to executable
+code and the backend remain trusted. No conclusion about escaping
+loans, general collections, arbitrary concurrency or all admitted
+programs follows.
+
+**Qualification before combining these changes.** Tree
+`3e38c90fa` over `5c7bf7298` timed out locally after 190
+browser passes and 47/129 fixtures. The full repeat with verified
+inputs passed in 861.71 seconds including the hook's final check.
+161 native tests passed. Browser 227 passed and one skipped.
+Node 556 passed and two skipped. The splice timings passed.
+All 301 deployment assets matched. The hook withheld the commit
+because main advanced to `028f482ad`. Reconcile and qualify the
+combined proof changes again on that base.
+
+### 2026-12-26 · Repeated comparisons with caller references still live
+
+**Decision.** Keep the original slot count, guard calls, groups,
+tests and cleanup fixed. Allow the array initializer words to vary
+between calls. Share the initializer and prefix proofs with straight
+line programs. A new price may select either arm and affect later
+comparisons. No new user annotation or runtime check.
+
+**Proof.** `GuardCopy.fixedGroups` characterizes a replacement
+raw instruction list on the checked frame. It passes exactly when
+the prices have the right count and width and the list is the
+reconstruction with those prices. The equality covers untaken
+instructions. `nextCalls` and `repeatedBoth` extend a finite
+history with arbitrary fitting prices per call. They preserve the
+caller loans, old closed identities and the operation schedule.
+`witness32` and `witness64` instantiate a shared and an exclusive
+caller loan on separate elements. Two successes use the same
+address with fresh identities, with a null result in between.
+The comparisons take both true arms, then both false arms. The
+observed prices are 12, 55, 55 and 40, 40, 40. The allocation
+outcomes and the live caller frame are explicit premises.
+
+**Replay.** Build with Lean 4.37 and `TOWER_LEAN_KERNEL=ON`.
+Run `ctest --no-tests=error -V -R '^tower-proof-(lean-)?guarded-(restore|changes)$'`.
+On the isolated combined proof input the four cases passed
+in 515.86 s. Restore had 635 axiom-free queries and 5,264 replayed
+declarations. Guarded changes had 1,041 and 6,460. The first
+run caught a change to the order of the axiom reports. Restored
+the order and reran the audit. Independent one- and four-worker
+replays agreed. In separate checked controls 276 one-field edits
+and ten length, range and structural edits per width all failed
+the decision. An early control incorrectly treated 2^32 as too
+large for the wide target. The corrected test accepts 2^32 there
+and rejects 2^64. No native compiler or allocator theorem follows.
+
+### 2026-12-26 · Read the second borrowed argument first
+
+`difference(before, after)` can now compute `*after - *before` in a
+private reader. A helper may read its two borrowed local i32
+arguments once each in either order. Argument evaluation and binding
+still follow the signature. The caller may use both references for
+the same value. Overwriting either referent while borrowed,
+uninitialized arguments and repeated consumption of just one formal
+remain rejected. A saved caller reference can write again on return.
+
+**Checked.** Consume the formal named by each pointer copy.
+`SharedRead` checks a permutation of two distinct formal slots,
+binds both copies to their actual targets and replays each fetch in
+instruction order. A stale slot offset, stale trace or wrong result
+fails replay even when aliasing masks an operand swap. No pointer
+grammar or ordinary Tower admission changed.
+
+**Evidence.** Run the Stronghold driver suite and
+`ctest --no-tests=error -V -R '^tower-proof-(shared|round|lean-export-stronghold_(shared|round))$'`
+with Lean 4.37 and independent Tower replay enabled. The two proof
+exports passed with 211 and 250 axiom-free queries. One and four
+workers replayed 2,424 and 2,607 declarations. Separate tests of
+ten programs exercised 80 source and reloaded Foundation runs on
+the two interpreters. All 40 ordinary runs, 24 Stronghold accepts and
+16 denials matched status and output. A further 24 interpreter cases
+confirmed signed subtraction at the boundary. Consistent rebinding
+preserved −2147483648. Reversing just the subtraction operands gave
+−2147483646. The proof fixes the recorded integer bits for these inputs.
+For arbitrary fitting inputs it gives safety and existence of a result.
+A closed arithmetic formula, arbitrary call bodies, returned loans
+and proof of native lowering remain outside this result.
+
+### 2026-12-26 · A local reference has a physical slot and a type
+
+**Decision.** Export the entry's complete physical declaration table
+from each checked Foundation batch. Slot identifiers come from the
+compiler, before the proof assigns its own numbers in execution order.
+Keep both orders. The guard helper continues to use its own table.
+The separate decision proof object now emits these rules. Compiling
+all generators in the primary object hit its semantic memory budget.
+Both objects keep their original budgets and targets.
+
+**What is established.** In the guarded comparison export,
+`OwnerLayout.verifiedSound` uses exactly the same slot identifiers
+and raw instructions for repeated-call admission, layout and typed
+operands. `checkedBoth` specializes it to the projected programs.
+Both have 63 slots including 43 pointer slots, 13 integer slots
+and seven Boolean slots. Frame sizes are 252 and 504 bytes.
+`Bound.store` derives aligned, disjoint accesses and preservation
+of every other slot's bytes and read value, given an aligned stack
+base and sufficient space. `Matches` relates initialized model
+locals and tags to the bytes of a specific live array. A transfer
+copies bytes and preserves a reference's index without casting an
+integer to a pointer. A fetch checks that the loaded number fits
+the destination.
+
+**Example.** `--record-bindings` emits the general checks.
+The registered `--guarded-example` additionally proves the two
+constant-input calls and the intervening null outcome, then checks
+the exact load and save at raw offsets 44 through 52 and the later
+restoration at offsets 215 through 224. Four physical metadata
+changes and eight same-size pointer-depth changes are rejected.
+Example-specific outputs and row offsets never constrain a
+different program exported with the ordinary option.
+
+**Evidence.** Separate axiom-free replays using Lean 4.37 and
+Tower with one and four workers agreed on declaration placement
+(4,622 declarations), byte representation (474), operand demands
+(552), transfers and loads (692), the save (4,691), restore (4,698)
+and combined admission (4,693). The first derivation used
+propositional extensionality to eliminate an impossible size.
+A direct numerical contradiction removed that dependency.
+For the eleven editable variants, both kernels checked all 22
+target cases including a third comparison and different branch
+outcomes. Four invalid variants failed before proof output.
+
+**Limits.** The combined checker applies to projected guarded
+comparisons. An ambiguous call prefix in the flat record fails this
+proof check until its target and result can be distinguished. The
+execution lemmas for the two instruction ranges require an
+initialized live array, typed frame, matching bytes and the
+specific incoming references. Reaching those states through every
+intervening branch, modeling Boolean decisions in the same local
+map and validating Foundation projection remain open. These are
+proofs of projected semantics. No blanket memory safety or
+data-race guarantee for the profile follows.
+
+**Integrated replay.** With Lean 4.37, independent replay enabled
+and the generated example checks requested, run
+`ctest --no-tests=error -V -R '^tower-proof-(shared|round|guarded-restore|guarded-changes|lean-guarded-changes)$'`.
+The five cases passed in 288.35 s including a pause for the release
+timings. Lean reported no axioms for all 1,087 names. Tower checked
+6,601 declarations with identical output on one and four workers.
+The edited examples used the default exporter and rechecked
+1,390 declarations in a separate module. These are additional
+proof checks outside the timed release job.
+
+**Earlier qualification.** The exact-tree hook timed out at the
+local limit on `d239c0422` over `028f482ad` with 223 browser passes
+and 108 of 129 fixtures. On `f597642e6` over `addab91cb` the cold
+run timed out with 208 passes and 80 fixtures. The full repeat
+reached the Wasm recursive splice check. Revision 2 took
+1,188,563 ns for 61 of 62 operations against 303,384 ns fresh
+and a limit of 955,076 ns. Wrong results, refusals, fallbacks,
+history failures and excess peak were all zero. One slow edit
+failed the run. The next full repeat passed in 822 s including the
+hook's final base check, with 162 native tests, 27 drivers, Node
+556 passes and two skips, browser 227 passes and one skip, the
+splice checks, SwiftShader and verification of 301 assets. Its
+archive SHA-256 was
+`7a9a40cd5ecce3d86bf4d42f999d174a1e51c4dade13143c4486c9e1edf2c72f`.
+The hook withheld the commit when main advanced to `2bd37d407`.
+Keep the original timing failure visible. The cause is unresolved.
+No tests were removed or timing requirements changed.

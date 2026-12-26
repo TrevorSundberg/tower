@@ -1,7 +1,7 @@
 import tower;
 
 fn add_scores(first: i32*, second: i32*): i32 {
-    return *first + *second;
+    return *second + *first;
 }
 
 fn total(score: i32): i32 {

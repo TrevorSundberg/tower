@@ -1862,7 +1862,7 @@ works because this private helper only reads through them.
 
 ```tower
 fn add_scores(first: i32*, second: i32*): i32 {
-    return *first + *second;
+    return *second + *first;
 }
 ```
 
@@ -1877,8 +1877,10 @@ Try `total(22)` for 65. To see the safety check, insert
 `*second = 7;` before the helper returns and build with the profile.
 Move the assignment back to the caller to let both reads finish first.
 
-For now, load each address once in parameter order before doing
-arithmetic. Both addresses must lead to initialized local `i32`
+Load each parameter once before doing arithmetic. Either order
+works. Try changing the helper to `return *second - *first;`.
+The first call gives zero and the second gives 12 minus 9,
+so the program prints 3. Both addresses must lead to initialized local `i32`
 variables. The helper cannot retain either address. The Playground
 runs ordinary Tower. Use the command above for Stronghold diagnostics.
 
@@ -3129,6 +3131,59 @@ original program. The proof covers interleaved guards before
 and after one comparison. It checks both comparison paths for
 every initial price list of the same size that fits the target.
 Guards still use constant indices.
+
+### Restore a price after checked copies
+
+[Guarded restore](stronghold_access/guarded_restore.tower) saves the
+number 55. It copies 37 over that entry, skips a copy from the
+out-of-range index 3, and prints 37. It restores 55 through
+`current`, copies the restored price into the last entry and prints
+55 twice. The saved number stays valid even when the array changes.
+
+Try changing both source indices in the second transfer from 3 to 2.
+That makes the copy run. It would overwrite the entry while
+`current` still needs it. Move both `sale` and `current` below that
+transfer to read the updated entry instead. The three outputs
+are now 12, 55 and 55.
+
+Use `tower-proof-guarded-restore` to export the original program
+and `tower-proof-lean-guarded-restore` to replay its proof. Both
+target widths check the skipped copy, the saved number, the
+reference used for the write and the release of the array.
+
+Try changing the three starting prices to 33, 77 and 19. After
+successful allocation the program prints 77, 33 and 33. Change
+the last price alone and the output stays the same. The checker
+still verifies the store to that element. It also checks that
+each printed number came from the right place, even if you set
+all three prices to five.
+
+The proof follows any number of calls in the model. Each call can
+start with different prices. A failed allocation leaves the caller
+unchanged. If a later allocation reuses an address, the previous
+reference to that address stays invalid.
+
+### Use the result of one discount in the next comparison
+
+[Guarded changes](stronghold_access/guarded_changes.tower) lists
+a price of 55, offers it for 37 and discounts it to 12. The
+second comparison sees 12 and restores the listed price. After
+successful allocation the program prints 12, 55 and 55.
+
+Try setting the discount to 20. The second comparison asks
+whether the price is below 20. It keeps 20 at the boundary and
+all three prints show 20. Change the offer to 40 and the first
+discount no longer applies. All three prints now show 40.
+
+The write guarded by `can_transfer(3, 3, 1)` never runs. Change
+its source to 2 in both the call and the assignment. That would
+overwrite the element that `current` will read. Take the address
+after the copy to read the new value safely.
+
+The tests `tower-proof-guarded-changes` and
+`tower-proof-lean-guarded-changes` check the projected
+instructions. They include both comparisons and the original
+instructions for the skipped copy.
 
 ### Read prices by index
 
