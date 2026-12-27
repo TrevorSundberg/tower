@@ -3494,6 +3494,61 @@ can pass, even if the same address is reused. Look for
 bytes a pointer designates. Exclusive permission to modify those
 bytes through an alias is a separate obligation.
 
+To check which reference each indirect access uses, add
+`--check-loans` after the file name. For example, run
+
+```sh
+source=scaffolding/examples/proofs/stronghold_access/guarded_changes.tower
+build/proofs/tower-proof-check "$PWD/scaffolding" --record-bindings "$PWD/$source" --check-loans > build/proofs/Loans.lean &&
+  lean build/proofs/Loans.lean
+```
+
+Read the axiom report for [`Covered.certified` and
+`Covered.revised`](../../tests/proof_lean_owner_covered.tower).
+The proof traces each indirect load and store back to taking an
+element's address, possibly through copies. It checks the [pointer
+bytes and the next heap operation](../../tests/proof_lean_owner_loan_slot.tower)
+in the same execution. If a guard permits a transfer to an element,
+an [older reference](../../tests/proof_lean_owner_prior_loan.tower)
+to it cannot be used later, even to make another copy. Equal prices
+do not change that rule. Take a fresh address after the transfer.
+A skipped transfer leaves earlier references intact.
+
+For writes through a saved reference,
+[`WriteLoan.certified` and `WriteLoan.revised`](../../tests/proof_lean_owner_write_loan.tower)
+follow the last move into the pointer operand of each reached
+store. The reference that supplied it can be used again. No other
+older reference to that element may be used afterward. Taking a
+fresh address works.
+
+For a write directly through an address, there is no lending slot.
+[`DirectLoan.certified` and `DirectLoan.revised`](../../tests/proof_lean_owner_direct_loan.tower)
+exclude later uses of earlier references to the element after a
+direct write that actually runs. The proof covers every fitting
+vector of the declared length at both target widths. On this example,
+`--guarded-example` also checks that both stores through saved
+references are reached. Reading through the older alias instead
+preserves the three printed prices but fails the write check.
+
+For a write through a copy, the two pointer variables can refer
+to the same element. Their own storage must be separate.
+[`TypedLoan.certified` and `TypedLoan.revised`](../../tests/proof_lean_owner_write_bytes.tower)
+prove this for the two declared locals. At the write, both
+slots hold a pointer of the expected width and decode to the
+same live address. `Lender.certified` shows that the code actually
+initialized the source slot on the path taken, even if it is
+never read again. `WriteBytes.certified` checks the byte ranges
+of earlier references used later. Disjoint ranges rule out a
+conflict. A read still needs a live, initialized element.
+
+This extra check requires multiple comparisons and a guarded
+transfer without a separate copy helper. It considers both arms of
+a comparison and can reject a program whose only conflict is on an
+unreachable arm.
+
+Exporting text alone gives no guarantee. Check the generated proof
+with the kernel.
+
 These results belong to the optional proof replay. They cover one
 sequential initializer with the specified guard. The proof relates
 two evaluators at each call. It still trusts the compiler to map

@@ -271533,3 +271533,46 @@ resource directory. For `scaffolding/tests/statement_forms.tower` with
 `--emit foundation --jobs 1`, medians were 3.300 s before and 3.253 s
 after. The paired change ranged from −3.73% to +3.60%. The emitted files
 were identical. This measures the whole compile. The ranges overlap.
+
+### 2026-12-27 · Guarded transfers and native test compilation
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-27--which-reference-does-the-next-heap-operation-use)
+records the link between a live element reference and the next
+heap operation of the same execution. The guarded example passed
+the registered replay for both layouts and all 59 native proof
+tests passed. The model still requires an extra check and a
+faithful compiler projection. General write permissions remain open.
+
+Jenkins #1229 timed out on the one-worker Flexbox case at 60.08 s.
+The old native runner inlined the 234 selected tests into a
+405,333-byte main function. Keeping test functions separate during
+LLVM optimization preserved the ordered reports and reduced one
+local run from 20.89 to 14.89 s with one worker and from 19.11 to
+14.58 s with four. The driver test also checks shared state,
+output before failure, location and early exit. The timing used
+the old suite on `bf167d6f8`. Keep all cases and deadlines and
+repeat full qualification with the larger suite from `d5f89e1b2`.
+The change to code generation is confined to native test runs.
+
+The first qualification of this increment on `e30a18f8911d`
+stopped at site packaging after 488.03 s. The 25 objects exceeded
+the existing limit by 259 bytes. Preserved all tests. Sharing the
+LLVM function type builder between declarations and indirect calls
+and supplying the return type directly to ABI lowering removed a
+duplicate walk implementation and a whole node copy. Chromium
+preflight produced 4,455,947 bytes under the 4,456,448 limit.
+See the Stronghold journal for the failed probes and measurements.
+Repeat the full local hook on the revised tree.
+The full hook on `aecfb9c9289b` hit 900 s while building language
+checks. Both Flexbox configurations, the bootstrap comparison
+and 227 browser tests passed, with one browser skip. The rebased
+change also follows a [store through a saved reference](research/stronghold-proofs-proposal.md#2026-12-27--which-borrow-can-continue-after-a-write).
+It derives the lending slot from the last move into the store
+pointer and excludes later uses through other older aliases of
+that same element. Direct addresses and general admission have
+separate obligations.
+
+The [direct-store proof](research/stronghold-proofs-proposal.md#2026-12-27--direct-stores-and-a-same-output-control)
+adds the case with no lending slot. The worked example also
+checks two real writes and a different alias that gives the same
+prices but fails the write rule.

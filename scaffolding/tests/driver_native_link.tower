@@ -43,9 +43,12 @@ fn driver_test_native_link(compiler: u8*, runtime: u8*): void {
     driver_check(driver_test_linked_source(compiler, runtime, source, oracle_path) == 1, "reject wrong linked stdout");
     driver_test_read("driver stdout.txt", "27\n", true);
     driver_test_read("driver stderr.txt", "first divergent byte offset 1", false);
-    source = "import library.testing;\ntest() {\n    assert(false, \"native mismatch\");\n}\n";
+    // Separate test functions still share globals, run in order, and stop
+    // at the original assertion site before the following test can print.
+    source = "import library.testing;\nvar count: i32;\ntest() { count = 27; print(count); }\ntest() {\n    assert(count != 27, \"native mismatch\");\n}\ntest() { print(31); }\n";
     driver_check(driver_test_linked_source(compiler, runtime, source, null) == 1, "native assertion status");
-    driver_test_read("driver stderr.txt", "native selected.tower:3:5: native mismatch", false);
+    driver_test_read("driver stdout.txt", "27\n", true);
+    driver_test_read("driver stderr.txt", "native selected.tower:5:5: native mismatch", false);
     source = "import tower;\nextern fn exit(status: i32): void;\ntest() { exit(0); }\n";
     driver_check(driver_test_linked_source(compiler, runtime, source, null) == 1, "native premature exit status");
     driver_test_read("driver stderr.txt", "without a valid completion or trap record", false);

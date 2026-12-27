@@ -325,7 +325,7 @@ export fn lean_initializer_rules(direct_guard: bool): void {
     if direct_guard { lean_startup_rules(); }
 }
 
-export fn lean_initializer_result(example: bool, direct_guard: bool): void {
+export fn lean_initializer_result(example: bool, direct_guard: bool, loans: bool): void {
     puts("theorem both :");
     puts("    validate typed32 32 4 owner32Bytes owner32Shapes source32Branch source32 frame32Slots");
     puts("      frame32Ids frame32Rows input32Groups input32Tests input32Rest helper32 = true ∧");
@@ -349,7 +349,7 @@ export fn lean_initializer_result(example: bool, direct_guard: bool): void {
     lean_operand_checks(example, direct_guard);
     if direct_guard {
         lean_startup_result(example);
-        lean_live_owner(example);
+        lean_live_owner(example, loans || example);
     }
     if example {
         puts("-- The following controls belong only to the worked example. Both");

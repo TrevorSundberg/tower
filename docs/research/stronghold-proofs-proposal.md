@@ -18920,17 +18920,7 @@ The [source of the check](../../scaffolding/tests/proof_lean_owner_live_owner.to
 and the expected report in `cmake/TowerLeanAudit.cmake` are inputs
 to the registered test. In a separate build of `0c44ac5f1` plus
 the four proof changes, used `ctest --no-tests=error -V -R
-'^tower-proof-lean-guarded-changes The workspace
-`stronghold-resume-results/.../groups/live-pointers` holds the
-input hashes, patch, reproduction commands, exports, timings
-and rejection logs. Full local qualification is a separate
-check on the integrated tree.
-
-**Next.** Connect a reached transfer to the later uses of the
-destination's older aliases in the actual program rows. A store
-that happens to preserve all the bytes still invalidates an
-earlier borrow. Taking a fresh address after that store must
-work. Skipping the store must leave the earlier reference usable.` and `ctest --no-tests=error
+'^tower-proof-lean-guarded-changes$'` and `ctest --no-tests=error
 -j4 -R '^tower-proof-' -E '^tower-proof-lean-'` alongside the
 independent replays of the registered and batch exports. The workspace
 `stronghold-resume-results/.../groups/live-pointers` holds the
@@ -18943,3 +18933,346 @@ destination's older aliases in the actual program rows. A store
 that happens to preserve all the bytes still invalidates an
 earlier borrow. Taking a fresh address after that store must
 work. Skipping the store must leave the earlier reference usable.
+
+### 2026-12-27 · Which reference does the next heap operation use?
+
+A saved pointer can still have the right value after the program
+has lost permission to use it. The [guarded example](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+saves `current` before a transfer to the same cell. The guard
+declines the out-of-range source. That path keeps the reference.
+A successful transfer would instead require the earlier reference
+to have gone out of use, even if the prices were equal.
+
+**Scope.** Added an explicit `--check-loans` option to
+`tower-proof-check RESOURCE_ROOT --record-bindings SOURCE`.
+It requests additional kernel checks for an owner with multiple
+comparisons and a direct transfer guard. The registered
+`--guarded-example` includes these checks plus controls tied to
+that example. The ordinary exporter and the Stronghold build keep
+their existing acceptance rules. Generating text is insufficient.
+The kernel must check it.
+
+* [PriorLoan](../../scaffolding/tests/proof_lean_owner_prior_loan.tower)
+  scans the owner's instructions in declaration order. An address
+  starts a loan. A move propagates its element. At a taken transfer,
+  no older reference to the destination can occur among the sources
+  of any subsequent instruction reachable from the call. This
+  includes moves even if their results are never dereferenced.
+  A new address after the transfer is permitted.
+* [LoanSlot](../../scaffolding/tests/proof_lean_owner_loan_slot.tower)
+  proves by induction on reached states that a live slot attributed
+  to an element contains the address of that element. A jump past
+  a declaration does not initialize its slot. For a used reference,
+  the physical slot bytes, live allocation, address, width, direction
+  and value agree with the next scalar heap action in the same run.
+* [Covered](../../scaffolding/tests/proof_lean_owner_covered.tower)
+  discharges the remaining premise. Every reached indirect load,
+  store or literal store has a live operand with a preceding address
+  origin through zero or more moves. `Covered.certified` quantifies
+  over every startup and call record passing `Covered.approve` and
+  every initial stack. It includes the allocation-failure case with
+  no accesses. `Covered.revised` instantiates the proof on both
+  layouts for all representable price vectors of the declared length.
+
+**Limits.** These results concern a restricted sequential model.
+The scan can reject programs with conflicts only on infeasible
+branches. It excludes owner handles as origins of borrowed
+elements. Direct indexing has separate rules. The last use theorem
+concerns guarded transfers. It does not yet give exclusivity for
+arbitrary stores. The compiler's typed Foundation projection and
+the kernels remain trusted. No general equivalence between
+Stronghold admission and this additional check has been proved.
+
+**Independent checks.** Used Lean 4.37.0, the default kernel on
+the export and Tower's independent replay with one and four
+workers. The separate `PriorLoan`, `LoanSlot` and `Covered` modules
+reported 16, 17 and 13 names without axiom dependencies. Both
+kernels checked the respective 5,680, 5,691 and 5,722 declarations.
+Both worker counts rejected four individual proof substitutions
+in each module. The independent default kernel rejected each
+changed `certified` proof. A batch for 16 accepted program variants
+reported 48 further results for the coverage check and both kernels
+accepted the same 6,666 declarations. With `--check-loans` the
+16 exported programs matched the original program hashes after
+removing only the new proof block. A conflicting alias failed before
+output. The smaller `guarded_restore` and `copy_price` fixtures also
+stopped with a scope diagnostic. All 59 native proof tests passed
+in 43.99 s. Reproduction data is in the workspace under
+`stronghold-resume-results/.../groups/last-loan` and `loan-slot`.
+
+**Build correction.** Local qualification for `bf167d6f8` passed
+in 813.780 s on `ca79a37c7627`. Checked the archive, 53 sources
+in 39 examples and the published Git revision. Jenkins #1229
+waited 133.176 s before starting and failed after 992.647 s.
+The one-worker native Flexbox suite exceeded its 60 s limit at
+60.08 s. See `stronghold-live-results/qualify/jenkins1229` for
+the console, checkpoints and slowest tests. The earlier queue
+item 5203 for `0c44ac5f1` was cancelled before allocation.
+
+An optimized object from the 234-case suite on `bf167d6f8` had
+a 405,333-byte `tower_main`. Sharing an assertion helper cost
+21.76 s with one worker. I discarded that experiment. For linked
+native tests only, keep selected test functions separate during
+LLVM optimization. Match the declaration to its lowered slot
+before adding `noinline`. Continue to optimize each body. Extend
+the existing failure fixture to check shared globals, ordered
+output, original trap position and stopping before the next test.
+No test, worker count, target or deadline changed.
+
+On this Linux x86-64 Xeon E5-2697A v4, Clang/LLVM 19 Release,
+one local sample per configuration with the same native runtime,
+linked inputs, test source and warm tools gave the following
+end-to-end results for `towerc --test --test-details` with
+`--test-native-runtime`. CPU includes user and system time.
+
+| Jobs | Layout | Wall s | CPU s | Peak RSS KiB |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Original | 20.89 | 20.88 | 758012 |
+| 1 | Separate | 14.89 | 14.87 | 685492 |
+| 4 | Original | 19.11 | 21.35 | 774280 |
+| 4 | Separate | 14.58 | 16.81 | 704532 |
+
+All four produced the same 234 ordered reports. The work is
+mostly single-threaded. These samples measure the old suite on
+an idle host. The incoming `d5f89e1b2` expanded Flexbox. Its
+qualification under load and the next Jenkins run are separate
+checks. Raw commands, measurements, symbols, comparison fixtures
+and hashes are in the `flexbox` directory beside the checkpoints.
+
+**Registered export.** On `d5f89e1b2` plus the proof changes,
+ran `ninja -j6 tower-proof-check tower-check-lean` in a separate
+Release build configured as above. Ran `LEAN_NUM_THREADS=3 ctest
+--no-tests=error -V -R '^tower-proof-lean-guarded-changes$'`.
+Passed in 450.01 s with 634.98 s user, 30.74 s system and
+4,775,480 KiB peak RSS. The previous export took 410.68 s with
+4,737,984 KiB peak RSS. The new run shared this machine with
+a second proof check, so these times describe the checks only.
+The proof grew from 1,935 to 1,981 named results without axiom
+dependencies and from 9,206 to 9,317 replayed declarations.
+Both Tower worker counts agreed. The separate `--check-loans`
+export of the original fixture reported 1,765 results without
+axioms. Lean's default kernel and both Tower configurations
+accepted its 5,723 declarations for the new theorem roots.
+
+**Next.** Prove that ordinary stores preserve the writer's
+permission and exclude further uses through other aliases.
+Distinguish a reference declaration from a temporary slot used
+to carry it to the store. Then relate the extra proof checks
+to admission without excluding currently supported programs.
+
+**Integration and packaging.** The default Lean kernel accepted
+the registered 9,317 declarations. Replacing each of the three
+new `certified` terms separately with an earlier natural number
+made both Tower worker counts fail at the corresponding declaration.
+The default kernel also rejected the altered `Covered.certified`.
+
+The first complete local hook on tree `e30a18f8911d` failed after
+488.03 s. The site compiler package was 4,456,707 bytes across
+25 objects, exceeding the 4,456,448 limit by 259 bytes. Both
+sanitizers, 162 language and 27 driver cases passed. The browser
+suite could not finish. The slowest driver cases cover distinct
+failures and remain in the recipe. No commit. See workspace
+`stronghold-live-results/qualify/live477*`.
+
+Used the existing Chromium `collectFirstEdit` on a disposable
+copy of the distribution with each candidate's source. The
+previous package had just 47 bytes free. A baseline probe mixing
+old sources and the new export list correctly failed on the missing
+export. Passing a new flag through the lowering interface saved
+69 bytes. Reusing the host emission checks made no difference.
+I kept the declaration identity check and existing lowering
+interface. Sharing the LLVM signature builder saved 216 bytes.
+The indirect call path also made a full copy of a Foundation node
+to override its return type. Passing that type directly to the
+shared ABI logic instead preserves the existing narrow-argument
+and result attributes. The package now totals 4,455,947 bytes,
+501 below the same limit. Relative to the previous published Git
+tree's local archive, only `backend-wasi-common.o` changed. Its
+size fell from 619,992 to 619,538 bytes. All 24 other hashes
+matched. The next full hook must independently regenerate the
+package and verify the changed compiler.
+
+The same frozen 234 reports matched again after the signature
+change. The final single samples took 14.96 s with one worker
+(14.95 CPU s, 682,132 KiB peak RSS) and 14.19 s with four
+(16.44 CPU s, 704,444 KiB). In the native object passed to
+`driver_native_tests`, `nm --size-sort --print-size -t d` shows
+a 1,137-byte `tower_main` and 230 named test symbols. The number
+of reports is checked separately from optimizer symbol retention.
+
+### 2026-12-27 · Which borrow can continue after a write?
+
+The next question after a guarded copy was whether a write through
+a saved reference invalidates that same reference. Use the operand
+of the last move into the store pointer. This permits the lending
+slot to be used again. It excludes every other older alias of the
+written element, including the temporary pointer operand itself.
+A later fresh address is permitted. A direct address instruction
+has no lending slot. Those accesses still get the origin, bounds,
+alignment and live heap checks, with a separate exclusion rule for
+guarded transfers. A general rule for direct writes remains open.
+
+[WriteLoan](../../scaffolding/tests/proof_lean_owner_write_loan.tower)
+computes the provider from the preceding rows. Distinct targets in
+the admitted layout ensure a later row cannot have rebound the
+operand. The proof handles both store encodings. For each reached
+store it uses the same element, allocation, physical slot bytes
+and next heap action as [Covered](../../scaffolding/tests/proof_lean_owner_covered.tower).
+When a move supplied the pointer, the exclusion quantifies over
+every later reachable instruction and every acquired alias of the
+element. No hint about an allowed writer comes from the producer.
+The scan conservatively includes operands in both arms.
+
+The same optional `--check-loans` and registered `--guarded-example`
+exports now include `WriteLoan.certified` and `WriteLoan.revised`.
+The first quantifies over passing records and arbitrary initial
+stack bytes. The second covers all fitting vectors of the example's
+declared size in both layouts. This is a sequential model with
+one array. A normal build does not establish this theorem. It
+still trusts the projection of typed Foundation and the kernels.
+
+**Standalone replay.** Ran the same incremental procedure as for
+`Covered` above. The new Tower emitter imported that module and
+Lean reported 15 named results without axiom dependencies.
+Lean's default kernel and Tower with one and four workers accepted
+the export of 5,763 declarations. The controls distinguish the
+lending slot, a sibling, a copy, the temporary and fresh addresses.
+Lean also accepted 48 results over the 16 further projections.
+See workspace `stronghold-resume-results/.../groups/write-loan`.
+The next step is to check direct writes that do not go through a
+saved slot, including control flow that skips the write, then
+relate the check to profile admission.
+
+**Qualification.** The preceding full recipe on `aecfb9c9289b`
+hit the local limit after 900.62 s. The site compiler packaged
+in 73 s, native and sanitizer checks passed in 527 s, both
+Flexbox runs passed in 32.12 and 30.43 s and Playwright passed
+227 with one skip in 682 s. The language build reached 87/129.
+No commit. See `stronghold-live-results/qualify/live478-checkpoints.log`
+and `live478-slowest.log`. The three slowest driver suites cover
+separate units, references and general admission. Keep all of them.
+The hook can reuse verified build inputs and runs all tests again.
+Rebased on `bcc9f81c0`, preserving both journal additions.
+
+### 2026-12-27 — Direct stores and a same-output control
+
+A store through a freshly computed address has no lending slot.
+For the worked example, `DirectLoan` marks positions where using
+a pre-existing alias later would conflict. Its scan follows the
+guard calls and checks comparison arms. A skipped transfer can
+leave its destination borrowed. Both layouts have marked positions,
+yet the original calls pass. The theorem `DirectLoan.certified`
+combines this test with `WriteLoan` for every approved startup
+and stack. `DirectLoan.original` discharges the test for the
+recorded 32- and 64-bit calls.
+
+`WriterExample.bothReached` proves both stores through saved
+references are reached on a zeroed stack after allocation succeeds.
+Changing the source of the later copy into slot 34 from 3 to 25
+preserves the computed prices 12, 55, 55 and passes the origin
+and guarded-transfer checks. It fails the write check on each
+width. This distinguishes the alias rule from agreement on output.
+Standalone Lean and Tower replay accepted the direct-store proof
+(5,753 declarations) and the example controls (1,610 declarations).
+They run together under `--guarded-example`, which requires the
+guarded transfer without a copy helper. None certifies the general
+profile, concurrent access or the backend.
+
+Local attempt 479 timed out at 900 s. On the same tree, attempt 480
+passed in 839.625 s with 227 browser passes and one skip. Upstream
+changed during qualification. The hook withheld the commit.
+Checkpoint logs are in `stronghold-live-results/qualify/live479-checkpoints.log`
+and `live480-checkpoints.log`. Rebased on `1279e0d59`, keeping
+its independent native test implementation and the regression
+test here. The earlier local backend experiments are superseded.
+The combined proofs and new base require fresh qualification.
+
+### 2026-12-27 · Every fitting set of initial prices
+
+The optional `--check-loans` replay now includes
+[`DirectLoan.revised`](../../scaffolding/tests/proof_lean_owner_direct_loan.tower).
+Replacing the initial prices by any fitting vector of the same
+length preserves all source slots, the lengths of the packed
+continuations and the guard checks. The proof permits comparisons
+to go either way. It derives the write rule for every such
+vector and initial stack on both layouts. It makes no assumption
+that a price cannot change. The restriction to a sequential array
+initializer with the supported guard still matters.
+
+The two controls in `--guarded-example` now identify the original
+slot-34 copy and the exact skipped store through slot 45. Moving
+the guarded source from index 3 to 2 makes the store reachable.
+Both versions mark only this store. Cell checks still pass after
+the change. The visit check without the prohibited position would
+pass too. With the position checked the changed program fails.
+A separate copy helper is outside these additional proofs and
+must be diagnosed before either export can claim them.
+
+The first combined audit failed after 517.27 s. Lean reported
+all 2,014 names but six controls were registered out of order.
+Moved those names after `extraRelease`. With the generalization
+and the extra controls, all 2,026 printed names match the
+expected order. The 59 native proof tests passed in 62.87 s.
+Standalone Lean and Tower replay accepted 5,808 declarations for
+the substitution proof and 1,390 for the controls. The 16 other
+projections yielded 48 results without axiom dependencies and
+both Tower worker counts accepted their 6,844 declarations.
+Exports overlap and counts cannot be summed. The kernel still
+checks the exporter’s projection of Foundation. Establishing
+correspondence for every admitted program remains open.
+
+Local 481 hit the 900 s limit (900.67 s including termination)
+after 199 browser passes. No commit. Core passed in 556 s,
+Node in 599, Windows and Apple handoffs in 609 and bootstrap
+comparison in 470. See `stronghold-live-results/qualify/live481-checkpoints.log`
+and `live481-slowest.log`. Shader invalidation and the cold
+compiler comment edit each require their own compiler input.
+The latter already shares the project and manifest across both
+transport cases and needs independent browser contexts. Retain
+both. Reuse verified compiler build inputs and rerun every test.
+Upstream `688bfeb30` splits the Flexbox checks into layout and
+component groups. Keep both groups with one and four workers.
+Lean's default kernel also accepted the 6,844-declaration export.
+
+### 2026-12-27 · Both locals behind a write
+
+A copy can share an element with its source while occupying
+a separate stack slot. The [replay](../../scaffolding/tests/proof_lean_owner_write_bytes.tower)
+now checks both facts. `Lender` traces the source of the pointer
+to an initialized local on the executed path, even if there is
+no later read. `TypedLoan.tag` derives its pointer type from
+the decoded row requirements by induction over address formation
+and copying. `TypedLoan.slots` recovers both declared locals,
+separates their aligned byte ranges at any common frame base
+and relates their decoded values to the same live element at
+the write. Decoding uses the zero-based stack in this model.
+`WriteBytes` proves compatibility with other earlier references
+used later. Disjointness alone cannot authorize a read.
+
+The additional check starts with `DirectLoan.approve`. The
+all-prices theorem still covers arbitrary initial stack bytes
+and either allocation outcome for both layouts. The restricted
+sequential evaluator and translation assumptions remain as in
+the preceding entry. This proof does not cover all programs
+that pass the build profile or establish concurrent safety.
+
+Standalone Lean and Tower checked 5,820, 5,835 and 5,847
+declarations respectively in three overlapping exports with
+8, 10 and 8 named results free of axiom dependencies. An
+initial use of a list library theorem introduced propositional
+extensionality. The existing inductive `regroup` removes that
+dependency. Replacing the proof of `tag`, `slots` or `revised`
+by zero failed at the altered declaration in Lean and Tower
+with one and four workers. The registered test now includes
+all 26 names. The emitted bodies match the standalone proofs
+and the other generated source matches the preceding export.
+
+Local attempt 482 timed out with 224 browser passes. On the
+same tree and base the complete rerun 483 passed in 851.578 s
+with 227 browser passes and one skip. The slowest shader edit
+and comment edit exercise different rebuilds. The latter already
+shares setup across transport cases. Retain both. The hook
+withheld the commit after main changed. Integrated `bded593d4`
+and both journal additions. All 59 native proof tests passed
+in 41.69 s. See `stronghold-live-results/qualify/live483-checkpoints.log`
+and `live483-slowest.log` for stage and case timings.
