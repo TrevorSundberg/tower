@@ -32,6 +32,13 @@ fn child_layout(): bool {
 // Only the stage selects these children. The run-time queries read a scalar
 // result and two different handles packed into a 256-byte allocation.
 struct SavedQuantity { fields: syntax()[2]; }
+struct Recipes { entries: SavedQuantity*[2]; }
+
+fn recipes(quantities: SavedQuantity*): Recipes {
+    var result: Recipes = default;
+    result.entries[1] = quantities;
+    return result;
+}
 
 fn selected_fields(source: syntax(Recipe)): SavedQuantity* {
     var saved = alloc(SavedQuantity, 16);
@@ -81,6 +88,14 @@ fn staged_children(): usize {
     var changed = saved[15].fields[0] == unit && original == amount && original != unit;
     *slot = original;
     if !changed || saved[15].fields[0] != amount { return 0; }
+    // The imported stage keeps an inline array of pointers. Its second
+    // entry still aliases the same fields and preserves the parser handle.
+    var book = prepare(recipes(saved));
+    var first = prepare(book.entries[1][15].fields[0]);
+    book.entries[1][15].fields[0] = unit;
+    var shared = *slot == unit && first == amount && book.entries[0] == null;
+    book.entries[1][15].fields[0] = first;
+    if !shared || *slot != original { return 0; }
     var name_length = syntax_info(name).source_end - syntax_info(name).source_start;
     var amount_length = syntax_info(amount).source_end - syntax_info(amount).source_start;
     var unit_length = syntax_info(unit).source_end - syntax_info(unit).source_start;

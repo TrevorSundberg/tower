@@ -1,0 +1,14 @@
+import tower;
+
+struct Table { values: i32*[2]; }
+fn make(): Table {
+    var table: Table = default;
+    table.values[1] = alloc(i32, 1);
+    return table;
+}
+fn index(): usize { return 1; }
+
+var table = comptime(make());
+var original = comptime(table.values[1]);
+table.values[index()][0] = 7;
+print(*original);

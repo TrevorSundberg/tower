@@ -273101,3 +273101,69 @@ working alignment probe found 1413 mismatching histories on 9072
 separate-rounding inputs, then 32 after the placement changes.
 The six getters matched in both probes. These experiments are
 separate from the staged nested changes.
+
+### 2026-12-27 · Language · Following an inline array to a staged pointer
+
+The [record check](#2026-12-27--language--writes-through-pointer-fields-of-staged-records)
+stopped when it encountered an inline array. On `3a378f809`, the
+[forest example](tower.md#writes-through-a-staged-pointer) failed at
+`trees.roots[1].left[offset++].value += 4`. Extracting the pointer with
+`var node = comptime(trees.roots[1].left);` permitted the same store.
+In both versions the array is part of the captured value and the node
+has its own relocation.
+
+The [capture query](../scaffolding/compiler/semantic_capture_work.tower)
+now follows record fields and literal array subscripts in the frozen
+aggregate. It matches the enclosing projection and either the field
+entity or the element index. An early prototype looked for a rule
+named `Number`. The unwrapped parser entity was a terminal with the
+label `1`, so that prototype still rejected the example. The revised
+check uses the terminal's text and Tower's integer magnitude parser.
+It requires a subsequent projection through a published storage target.
+No guest expression runs to select an inline slot. The
+[computed index](../scaffolding/tests/semantic_invalid/staged_array_dynamic.tower)
+before the pointer still prevents capture. The [graph test](../scaffolding/tests/comptime_storage_stages.tower)
+checks that the index after the pointer runs once, that a second link
+observes the update, and that the earlier stage keeps the old value.
+
+In a private compiler I removed just the comparison with the element
+index. This rejected the valid forest and the imported `prepare`
+example. It also accepted an [address through a null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)
+when element zero held a pointer. These were compile-only checks.
+With the comparison restored, the first store succeeds and the address
+at 14:11 is the error at one and four jobs. The [recipe test](../scaffolding/tests/syntax_staged_children.tower)
+stages an inline array of pointers to already relocated syntax handles.
+A write through entry one is visible through the saved address. The
+test restores the exact parser handle before reading the token spans.
+The [snapshot ownership rules](tower.md#compile-time-value-goals)
+and the restriction on copying a whole array are unchanged.
+
+On Linux x64 with LLVM 19, `--emit foundation --jobs 1` agreed with
+the parent for all 361 preflighted existing sources. Eleven programs
+gave 132 expected outputs across Graph, Fast and compiled execution
+on Linux x64 and WASI with one and four jobs. Fourteen negative
+programs gave the expected locations and messages in all 112 interpreter
+checks. They include arithmetic and negative subscripts, overflow,
+replacement of a pointer slot, and a user rule that rewrites its operand.
+
+Whole-compile measurements used the same executable path, inputs and
+resource directory, a warmup and six alternating pairs. Every emitted
+Foundation file matched its reference. Median paired changes at one
+and four jobs were −0.18% and −0.26% on the prior graph, −0.08% and
+−0.47% on 256 existing record stores, and −0.30% and −0.22% on
+`statement_forms.tower`. These small differences include run-to-run
+variation. The new store has no successful baseline on the parent.
+
+The focused native build enabled driver, execution, format, backend,
+module and work tests. All 114 registrations passed with `ctest -j4`
+in 334.70 seconds. The formatter reached a fixed point for 28 files
+and both interpreters reproduced all eleven formatted examples.
+
+The first full recipe on tree `ca9d6dee5` was interrupted at 671.512 s
+when main advanced to `a3f3ee81d`. The local logs retained 224 native
+and 556 Node passes, two Node skips and 64 browser passes. The only
+overlap was this journal. I verified the remaining patch byte for byte
+and all 361 fixture checksums before restarting the complete recipe
+on the new base. The slowest recorded checks were the entity storage
+matrix (228 s), the shader emitter rebuild (156 s) and Stronghold units
+(123 s). The hook retains verified build inputs. All tests remain enabled.

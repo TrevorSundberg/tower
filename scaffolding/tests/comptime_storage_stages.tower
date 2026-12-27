@@ -5,6 +5,7 @@ import tower;
 // stores refers to the original storage.
 struct Node { value: i32; left: Node*; right: Node*; }
 struct Roots { spare: Node; active: Node; }
+struct Forest { roots: Node[2]; }
 struct Named { name: u8*; next: Named*; apply: function(i32, i32); }
 
 fn squares(n: usize): u32* {
@@ -27,6 +28,11 @@ fn graph(): Node* {
 }
 fn roots(): Roots {
     return { spare: default, active: *graph() };
+}
+fn forest(): Forest {
+    var result: Forest = default;
+    result.roots[1] = *graph();
+    return result;
 }
 // Three steps along left links, through a cycle.
 fn walk(n: Node*): i32 {
@@ -100,4 +106,12 @@ var before = comptime(pair.active.left.value);
 pair.active.left.value += 4;
 var cell = &pair.active.right[0];
 if before != 31 || cell.value != 35 || pair.spare.left != null || pair.active.value != 2 { failures++; }
+// The first index selects a field inside the captured value. The second
+// runs once at the store, after crossing the pointer into the allocation.
+var trees = comptime(forest());
+var initial = comptime(trees.roots[1].left.value);
+var offset: usize = 0;
+trees.roots[(0x1)].left[offset++].value += 4;
+var alias = &trees.roots[0b1].right.value;
+if offset != 1 || initial != 31 || *alias != 35 || trees.roots[0].left != null { failures++; }
 print(failures);

@@ -6,6 +6,8 @@ import semantic_program_types;
 import .library.work_budget_types;
 import semantic_evaluation_types;
 import semantic_evaluation_aggregates;
+import semantic_integer_literal;
+import semantic_expressions;
 import semantic_values;
 import semantic_context;
 import semantic_known_bindings;
@@ -213,24 +215,40 @@ fn sem_capture_relocated_pointer(c: SemanticContext*, literal: void*): bool {
 
 // A path ending on the pointer writes the slot itself. Only a subsequent
 // projection can cross into the separate allocation. Match every enclosing
-// record as two instances of the same type share their field declarations.
+// record and array element. Siblings can share a field declaration while
+// only one points into relocated storage.
 fn sem_capture_relocated_field(c: SemanticContext*, evaluation: SemanticEvaluation*, use: SemanticProjectionUse*): bool {
     var node = use.path.first;
     var container = &evaluation.aggregate_type;
     var parent = EvaluationRootProjection;
     var index: usize = 0;
     while node != null && node != use.path.last {
-        if container.scalar != SStruct || !sem_is(node, "CoreLocation") { return false; }
-        var name = sem_member(node, "field");
-        if name == null { return false; }
-        var text = sem_identifier(c, name);
-        if text == null { return false; }
-        var field = sem_record_field(container.record, text);
-        if field == null { return false; }
+        if !sem_is(node, "CoreLocation") { return false; }
+        var field: void* = null;
+        var element: u64 = 0;
+        if container.scalar == SStruct {
+            var name = sem_member(node, "field");
+            if name == null { return false; }
+            var text = sem_identifier(c, name);
+            if text == null { return false; }
+            field = sem_record_field(container.record, text);
+            if field == null { return false; }
+        } else if container.scalar == SArray {
+            // An inline array still belongs to the captured value. Only a
+            // literal selects a slot here without evaluating guest code.
+            var operand = sem_member(node, "index");
+            if operand == null { return false; }
+            var number = sem_surface_unwrap(operand);
+            var parsed = sem_match(number);
+            if parsed == null || parsed.rule != maxof(usize) { return false; }
+            var text = sem_token_text(c, number);
+            if text == null || text[0] < b'0' || text[0] > b'9' { return false; }
+            if !semantic_decimal_magnitude(text, &element) { return false; }
+        } else { return false; }
         // Parents precede their children in the frozen evaluation.
         while index < evaluation.leaves.length {
             var leaf = &evaluation.leaves.data[index];
-            if leaf.parent == parent && leaf.field == field { break; }
+            if leaf.parent == parent && leaf.field == field && (field != null || convert(u64, leaf.index) == element) { break; }
             index++;
         }
         if index == evaluation.leaves.length { return false; }

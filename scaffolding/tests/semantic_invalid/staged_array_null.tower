@@ -1,0 +1,15 @@
+import tower;
+
+struct Row { data: i32*; }
+struct Table { rows: Row[2]; }
+fn make(): Table {
+    var table: Table = default;
+    table.rows[0].data = alloc(i32, 1);
+    return table;
+}
+
+var table = comptime(make());
+var original = comptime(table.rows[0].data);
+table.rows[0].data[0] = 7;
+var bad = &table.rows[1].data[0];
+print(*original);

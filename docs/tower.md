@@ -1661,10 +1661,35 @@ and the [inline fields](../scaffolding/tests/semantic_invalid/staged_record_writ
 of the record fixed. [Replacing a link](../scaffolding/tests/semantic_invalid/staged_record_slot.tower)
 or taking its address still changes or exposes the record itself.
 
-The compiler follows named fields from the staged result to the pointer.
-It checks the selected instance, so [a null field in another record](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
-has no such target. The rule requires an explicit stage and a relocated
-object. It does not follow an inline array index to find a pointer.
+An inline array can hold the records or the pointers themselves. Here
+the first index selects a record in the staged value. After following
+`left` into the allocation, the program can compute the second index at
+run time.
+
+```tower
+struct Forest { roots: Node[2]; }
+fn forest(): Forest {
+    var result: Forest = default;
+    result.roots[1] = *graph();
+    return result;
+}
+var trees = comptime(forest());
+var initial = comptime(trees.roots[1].left.value);
+var offset: usize = 0;
+trees.roots[1].left[offset++].value += 4;
+print(trees.roots[1].right.value); // 35
+print(initial);                    // 31
+print(offset);                     // 1
+```
+
+Before reaching a pointer, each index must be a nonnegative integer
+literal such as `1`, `(0x1)` or `0b1`. The compiler follows the fields
+and elements selected in that exact staged value. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
+or [null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)
+has no relocated target. Replacing an inline element still changes the
+captured value. A [computed index](../scaffolding/tests/semantic_invalid/staged_array_dynamic.tower)
+before the pointer also prevents capture, even if the function always
+returns the same number.
 
 Automatic constant inference never reads relocated storage, since run-time
 code can change it first. The [staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)
