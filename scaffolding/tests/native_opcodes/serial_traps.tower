@@ -46,7 +46,13 @@ fn check_expired(s: Serial*, ticket: u32): void {
         "Expired ticket exposed a terminal result");
 }
 
+fn check_released_literals(s: Serial*): void {
+    require(s.literals.data == null && s.literals.capacity == 0 && s.literals.length == 0,
+        "Literal index survived terminal repair");
+}
+
 fn check_pending(s: Serial*, ticket: u32, reference: Serial*): void {
+    check_released_literals(s);
     var m: Receipt;
     require(tw_native_metrics(s,&m) && m.pending == ticket && m.accepted == s.accepted &&
         m.writes == reference.old.effects.length,"Wrong terminal preview counts");
@@ -118,6 +124,7 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
             ++totals.noops;
         }
     }
+    check_released_literals(s);
     project(s,null,0);
     // Ordinary execution terminates the process on a trap. Check its
     // specified error and effects directly and compare the entire history

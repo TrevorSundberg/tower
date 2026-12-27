@@ -523,7 +523,9 @@ struct Serial {
     shared_tail: usize;
     align_visits: bool;
     following: u32;
-    literals: vector(u32);
+    // The site index is scratch. The trace owns the literal occurrences
+    // even after the recorder releases this table.
+    literals: private_rows(u32);
     locals: PageMap;
     stack_spans: vector(Span);
     stack_bytes: vector(StackByte);
@@ -2615,7 +2617,7 @@ fn literal_id(s: Serial*, site: usize): u32 {
     var index = site-s.sites;
     var table = &s.literals;
     if index >= table.length {
-        if !vector_reserve(table,index+1) { fail(s,"Cannot reserve literals"); return 0; }
+        if !reserve_private(table,index+1) { fail(s,"Cannot reserve literals"); return 0; }
         fill(table.data+table.length,0,(index+1-table.length)*sizeof(u32));
         table.length = index+1;
     }
@@ -3722,7 +3724,8 @@ fn release_work(s: Serial*): void {
     vector_dispose(&s.stack_spans);
     vector_dispose(&s.different_spans);
     bytes_dispose(&s.temp);
-    vector_dispose(&s.literals);
+    release_private(s.literals.data);
+    s.literals = default;
     foreach (var p in &s.scratch) { free(p); }
     vector_dispose(&s.scratch);
     s.scratch_bytes = 0;
@@ -5154,7 +5157,8 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         if item.id <= m.before { continue; }
         var dest = moved_id(m,item.id);
         var n = convert(usize,item.index)+1;
-        if !vector_push(&t.ranges.literals,init(LiteralOccurrence){item.index,dest}) || !vector_reserve(&s.literals,n) { return false; }
+        if !vector_push(&t.ranges.literals,init(LiteralOccurrence){item.index,dest}) ||
+            !reserve_private(&s.literals,n) { return false; }
         if n > s.literals.length {
             fill(s.literals.data+s.literals.length,0,(n-s.literals.length)*sizeof(u32));
             s.literals.length = n;

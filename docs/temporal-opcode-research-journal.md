@@ -269100,3 +269100,88 @@ Drained the preparation at 00:39 UTC. Start a fresh full gate.
 At 00:52 UTC Temporal advanced main to 30729d35 during the release
 checks. Stopped the obsolete f560f51f53cf job, verified process drain,
 reconciled the journal and rechecked all unchanged Flexbox inputs.
+
+### December 27 · Release the temporary literal index with the repair workspace
+
+Worker 6 reported two x64 time misses on 67d71f72 in
+`bulk_expression.serial` at revisions 81 and 117. These are the
+undo insertions at offsets 6 and 9. On 547c95b9d I could not reproduce
+the misses. A private Linux probe around 11,360 parser and trap repairs
+saw three involuntary context switches, none over the limit. On Wasm
+a separate trial deferred the call index search until a top-level call.
+The first recursive edit compiled 8,760 instead of 9,617 Wasm body
+bytes under V8 tracing. Both versions missed one callback timing
+under tracing. The untraced upper tail for source scan worsened.
+I discarded the trial. Keep all intermittent time misses open.
+
+Jenkins 1200 passed 547c95b9d in 1,161.209 s including allocation
+and archiving. The splice check accepted 1,976 edits and cancelled
+564 previews with no errors or time misses. The local hook took
+891.851 s on 1c348bd7f7 against 016072849. The main push verified
+that receipt. The public deployment receipt was still on d9eec2ad2
+at 00:58 UTC, and the site checksum endpoint returned HTTP 404.
+
+#### Allocation sites and lifetime
+
+With the compact link change on 30729d359 I placed markers around
+splice and acceptance in a separate Tower driver. On both reported
+undos `strace -qq -s 120 -e trace=mmap,munmap,write` counted ten
+maps and five unmaps inside splice. Debugger return addresses on
+revision 81 identified three maps from `literal_id`. This debug run
+missed the wall limit with breakpoints inside the timed interval.
+Neither trace nor debugger runs count toward performance evidence.
+
+The temporary table maps a literal index to its current producer.
+Ordinary operand reads and moved calls now allocate this table
+through the serial recorder's private rows. This uses the host heap
+on x64 and keeps the existing allocator on Wasm. Capacity is still
+charged as workspace. The retained occurrence and range index outlive
+the scratch table, which is freed and cleared when preview construction,
+recording or repair finishes. The same native trace now has seven
+maps and two unmaps per splice. Acceptance still has three unmaps.
+
+The terminal test checks pointer, length and capacity at preview and
+publication, including the first recording. Leaving capacity live
+already failed the existing storage check. My first length mutation
+used a default initializer referring to its destination and passed.
+Leaving length untouched while explicitly clearing data and capacity
+crashed the next preview before the first version of the new assertion.
+Moving that assertion to the initial publication caught the stale
+length immediately. Restoring the reset passed all 79 parser edits.
+
+#### Paired runs
+
+On a Linux Xeon Gold 6130 with LLVM 19.1.7 and Node 24.22.3 I built
+`serial_receipt.tower` with release towerc, `--target TARGET --emit
+object --jobs 1 --foundation scaffolding/foundation.tower`. I linked
+the same instrumented and ordinary objects following the native
+opcode recipe. The only difference during profiling was the table
+change. The additional release assertion came after profiling.
+Sequential processes alternated order on CPU 26 for x64 and CPUs
+16–31 for Wasm. There was no worker parallelism in the serial repair.
+For each process, take the worst broad repair over all its histories.
+These are medians of those maxima in microseconds.
+
+| Guest | Pairs | Native before | Native after | Wasm before | Wasm after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bulk expression | 80 | 85.0 | 63.0 | 72.1 | 73.9 |
+| Terminal traps | 80 | 58.4 | 46.2 | 11.0 | 11.2 |
+| Recursion | 80 | 173.5 | 158.6 | 435.5 | 435.7 |
+| Callback | 80 | 74.0 | 61.7 | 439.5 | 443.5 |
+| Source scan | 12 | 583.5 | 559.2 | 955.4 | 969.8 |
+
+Also ran two recursive slot pairs including the long sweep. Each
+side on each target accepted 26,180 edits and checked 13,796
+cancellations. Counts of wrong results, refusals, fallbacks, history
+mismatches, storage violations, slow broad repairs and excess peaks
+were each zero. All 6,106 broad edits kept their original limits.
+Total native repair time fell from 1.748 to 1.449 s. Whole process
+times summed to 6.91 and 5.96 s wall, 5.20 and 4.55 s CPU, with
+maximum RSS 15,148 and 15,156 KiB. These process totals sum rounded
+GNU time samples. On Wasm, repair was 1.109 and 1.103 s, wall
+27.94 and 27.99 s, CPU 41.60 and 41.45 s, maximum RSS 80,856 and
+80,552 KiB. Wasm modules grew 17 bytes. There is no consistent
+Wasm speedup. The x64 source scan maximum rose from 801 to 893 µs.
+Revisit its variation separately. The evidence and failed controls
+are in build/temporal-column-codes/evidence/reconciled/page-cost.
+No guest allocation, eligibility rule or threshold changed.
