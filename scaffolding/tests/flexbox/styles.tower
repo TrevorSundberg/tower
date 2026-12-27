@@ -84,7 +84,7 @@ fn css_edges(group: FlexEdges*, name: u8*, value: u8*, ok: bool*): void {
     flex_set(group, FlexEdge.Left, count > 3 ? sides[3] : sides[1]);
 }
 
-struct FixtureGrid { value: FlexGrid; cells: FlexTrack[32]; used: usize; names: FlexArea[32]; }
+struct FixtureGrid { value: FlexGrid; cells: FlexTrack[32]; used: usize; names: FlexArea[32]; lines: u8; }
 
 fn css_areas(pool: FixtureGrid*, value: u8*, ok: bool*): void {
     var areas = &pool.value.areas;
@@ -177,6 +177,8 @@ fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, valu
             item.min = css_track(take(&args, 44), ok);
             if args == null { *ok = false; return; }
             item.max = css_track(args, ok);
+            if item.min.unit == FlexTrackUnit.Fr || item.min.unit == FlexTrackUnit.FitContent ||
+                item.max.unit == FlexTrackUnit.FitContent { *ok = false; return; }
         } else {
             item.min = css_track(take(&value, 32), ok);
             item.max = item.min;
@@ -188,17 +190,59 @@ fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, valu
     tracks.count = pool.used - first;
 }
 
+fn css_lower(ch: u8): u8 { return ch >= 65 && ch <= 90 ? ch + 32 : ch; }
+
+fn css_keyword(text: u8*, key: u8*): bool {
+    while *key != 0 && css_lower(*text) == *key { text++; key++; }
+    return *key == 0 && *text == 0;
+}
+
+fn css_area(name: u8*, ok: bool*): u8* {
+    if css_keyword(name, "auto") { return null; }
+    var reserved: u8*[7] = {"span", "inherit", "unset", "initial", "revert", "revert-layer", "default"};
+    foreach (var key in &reserved) {
+        if css_keyword(name, key) { *ok = false; return null; }
+    }
+    if *name == 0 { *ok = false; return null; }
+    for (var p = name; *p != 0; p++) {
+        var ch = css_lower(*p);
+        if ch == 95 || (ch >= 97 && ch <= 122) { continue; }
+        if ch == 45 && (p != name || (p[1] != 0 && (p[1] < 48 || p[1] > 57))) { continue; }
+        if p != name && ch >= 48 && ch <= 57 { continue; }
+        *ok = false;
+        return null;
+    }
+    return name;
+}
+
+// A line is a signed integer. Do not route it through a rounded length
+// or let a unit, fractional suffix or non-breaking space pass as a part.
 fn css_index(text: u8*, ok: bool*): FlexLineIndex {
     text = trim(text);
-    if same_text(text, "auto") { return default; }
-    var span = starts(text, "span ");
-    if span { text = trim_start(text + 5); }
-    var suffix = strstr(text, " span");
-    if suffix != null && same_text(suffix, " span") { span = true; *suffix = 0; }
-    var number = css_length(text, ok);
-    if number.unit != FlexUnit.Points || number.value < -32767 || number.value > 32767 ||
-        number.value == 0 || (span && number.value < 0) { *ok = false; return default; }
-    return { value: convert(i32, number.value), span: span };
+    for (var p = text; *p != 0; p++) {
+        if *p == 9 || *p == 10 || *p == 12 || *p == 13 { *p = 32; }
+    }
+    if css_keyword(text, "auto") { return default; }
+    var part = take(&text, 32);
+    var span = text != null;
+    if span {
+        text = trim_start(text);
+        if css_keyword(part, "span") { part = text; }
+        else if !css_keyword(text, "span") { *ok = false; return default; }
+    }
+    var negative = *part == 45;
+    if negative || *part == 43 { part++; }
+    var magnitude: i64 = 0;
+    while *part >= 48 && *part <= 57 {
+        magnitude = magnitude * 10 + convert(i64, *part - 48);
+        if magnitude > 2147483648 { *ok = false; return default; }
+        part++;
+    }
+    if *part != 0 || magnitude == 0 || (negative && span) || (!negative && magnitude > 2147483647) {
+        *ok = false;
+        return default;
+    }
+    return { value: convert(i32, negative ? -magnitude : magnitude), span: span };
 }
 
 fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
@@ -210,7 +254,14 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
     }
     else if same_text(name, "justify-items") { grid.justify_items = css_align(value, ok); }
     else if same_text(name, "justify-self") { grid.justify_self = css_align(value, ok); }
-    else if same_text(name, "grid-area") { grid.area = value; }
+    else if same_text(name, "grid-area") {
+        grid.area = css_area(value, ok);
+        grid.rows.start = default;
+        grid.rows.end = default;
+        grid.columns.start = default;
+        grid.columns.end = default;
+        pool.lines = 0;
+    }
     else if same_text(name, "grid-template-areas") { css_areas(pool, value, ok); }
     else if same_text(name, "grid-template-columns") { css_tracks(pool, &grid.columns.tracks, &grid.columns.repeat, value, ok); }
     else if same_text(name, "grid-template-rows") { css_tracks(pool, &grid.rows.tracks, &grid.rows.repeat, value, ok); }
@@ -221,9 +272,11 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
         if starts(name, "grid-column") { axis = &grid.columns; name += 11; }
         else if starts(name, "grid-row") { name += 8; }
         else { *ok = false; return; }
-        if same_text(name, "-start") { axis.start = css_index(value, ok); }
-        else if same_text(name, "-end") { axis.end = css_index(value, ok); }
+        var bit: u8 = axis == &grid.rows ? 1 : 4;
+        if same_text(name, "-start") { axis.start = css_index(value, ok); pool.lines |= bit; }
+        else if same_text(name, "-end") { axis.end = css_index(value, ok); pool.lines |= bit * 2; }
         else if *name == 0 {
+            pool.lines |= bit * 3;
             axis.end = default;
             axis.start = css_index(take(&value, 47), ok);
             if value != null { axis.end = css_index(value, ok); }
@@ -241,7 +294,7 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok
         return;
     }
     if same_text(name, "background-color") || same_text(name, "background") ||
-        same_text(name, "outline") || same_text(name, "border-color") || same_text(name, "alignItems") ||
+        same_text(name, "outline") || same_text(name, "border-color") || same_text(name, "alignitems") ||
         (same_text(name, "border-style") && same_text(value, "solid")) { return; }
     if *value == 39 { return; }
     // The browser discards nonzero unitless CSS lengths, including in
@@ -322,6 +375,23 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok
     }
 }
 
+fn css_rules(style: FlexStyle*, pool: FixtureGrid*, value: u8*): bool {
+    var ok = true;
+    while value != null {
+        var rule = trim(take(&value, 59));
+        if *rule == 0 { continue; }
+        var key = trim(take(&rule, 58));
+        if rule == null { return false; }
+        for (var p = key; *p != 0; p++) { *p = css_lower(*p); }
+        css_property(style, pool, key, trim(rule), &ok);
+        if !ok { return false; }
+    }
+    // An area is atomic. A later shorthand can clear it, or later
+    // declarations can replace all the lines it supplies.
+    if pool.lines == 15 { pool.value.area = null; }
+    return pool.value.area == null || pool.lines == 0;
+}
+
 fn css_node(style: FlexStyle*, pool: FixtureGrid*, tag: u8*): bool {
     *pool = default;
     var ok = true;
@@ -334,13 +404,7 @@ fn css_node(style: FlexStyle*, pool: FixtureGrid*, tag: u8*): bool {
         if tag == null { return false; }
         tag = trim_start(tag);
         if same_text(name, "style") {
-            while value != null {
-                var rule = trim(take(&value, 59));
-                if *rule == 0 { continue; }
-                var key = trim(take(&rule, 58));
-                if rule == null { return false; }
-                css_property(style, pool, key, trim(rule), &ok);
-            }
+            if !css_rules(style, pool, value) { return false; }
         } else if same_text(name, "layout") || same_text(name, "has-custom-measure") { continue; }
         else if same_text(name, "data-disabled") && same_text(value, "true") { continue; }
         else if same_text(name, "data-test-rounding") && same_text(value, "false") { continue; }

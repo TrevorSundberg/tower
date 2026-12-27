@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+// Compare authored properties separately from the resolved physical
+// edges and sizes. Runs against the pinned, external C++ build.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// On little-endian Linux x64 and Arm64 this eight-byte value has a
+// float and a 32-bit enum in one integer return register.
+extern fn YGNodeStyleGetWidth(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetHeight(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetMinWidth(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetMinHeight(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetMaxWidth(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetMaxHeight(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetFlexBasis(n: ReferenceNode*): u64;
+extern fn YGNodeStyleGetMargin(n: ReferenceNode*, side: u32): u64;
+extern fn YGNodeStyleGetPadding(n: ReferenceNode*, side: u32): u64;
+extern fn YGNodeStyleGetPosition(n: ReferenceNode*, side: u32): u64;
+extern fn YGNodeStyleGetBorder(n: ReferenceNode*, side: u32): f32;
+extern fn YGNodeStyleGetGap(n: ReferenceNode*, gutter: u32): u64;
+extern fn YGNodeStyleGetAspectRatio(n: ReferenceNode*): f32;
+extern fn YGNodeStyleGetFlex(n: ReferenceNode*): f32;
+extern fn YGNodeStyleGetFlexGrow(n: ReferenceNode*): f32;
+extern fn YGNodeStyleGetFlexShrink(n: ReferenceNode*): f32;
+extern fn YGNodeStyleGetDirection(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetFlexDirection(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetFlexWrap(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetAlignItems(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetAlignSelf(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetAlignContent(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetJustifyContent(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetPositionType(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetOverflow(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetDisplay(n: ReferenceNode*): u32;
+extern fn YGNodeStyleGetBoxSizing(n: ReferenceNode*): u32;
+extern fn YGNodeStyleSetFlexBasisAuto(n: ReferenceNode*): void;
+
+fn check_value(c: Comparison*, field: u8*, length: FlexLength, raw: u64): void {
+    var number = length.unit == FlexUnit.Points || length.unit == FlexUnit.Percent;
+    var unit = length.unit == FlexUnit.Stretch ? 6 : convert(u32, length.unit);
+    compare_flag(c, field, unit == convert(u32, raw >> 32));
+    compare_number(c, field, number ? length.value : FlexUndefined, bits(f32, convert(u32, raw & 4294967295)));
+}
+
+fn compare_style(c: Comparison*, s: FlexStyle*, ref: ReferenceNode*): void {
+    check_value(c, "width-style", s.width, YGNodeStyleGetWidth(ref));
+    check_value(c, "height-style", s.height, YGNodeStyleGetHeight(ref));
+    check_value(c, "min-width", s.min_width, YGNodeStyleGetMinWidth(ref));
+    check_value(c, "min-height", s.min_height, YGNodeStyleGetMinHeight(ref));
+    check_value(c, "max-width", s.max_width, YGNodeStyleGetMaxWidth(ref));
+    check_value(c, "max-height", s.max_height, YGNodeStyleGetMaxHeight(ref));
+    check_value(c, "basis", s.basis, YGNodeStyleGetFlexBasis(ref));
+    check_value(c, "column-gap", s.column_gap, YGNodeStyleGetGap(ref, 0));
+    check_value(c, "row-gap", s.row_gap, YGNodeStyleGetGap(ref, 1));
+    for (var i: u32 = 0; i <= convert(u32, FlexEdge.All); i++) {
+        var side = convert(FlexEdge, i);
+        check_value(c, "margin-style", flex_get(&s.margin, side), YGNodeStyleGetMargin(ref, i));
+        check_value(c, "padding-style", flex_get(&s.padding, side), YGNodeStyleGetPadding(ref, i));
+        check_value(c, "inset-style", flex_get(&s.inset, side), YGNodeStyleGetPosition(ref, i));
+        compare_number(c, "border-style", flex_resolve(flex_get(&s.border, side), FlexUndefined), YGNodeStyleGetBorder(ref, i));
+    }
+    compare_number(c, "ratio", flex_aspect_ratio(s), YGNodeStyleGetAspectRatio(ref));
+    compare_number(c, "flex", s.flex, YGNodeStyleGetFlex(ref));
+    compare_number(c, "grow", s.grow, YGNodeStyleGetFlexGrow(ref));
+    compare_number(c, "shrink", s.shrink, YGNodeStyleGetFlexShrink(ref));
+    compare_flag(c, "direction-style", convert(u32, s.direction) == YGNodeStyleGetDirection(ref));
+    compare_flag(c, "axis", convert(u32, s.axis) == YGNodeStyleGetFlexDirection(ref));
+    compare_flag(c, "wrap", convert(u32, s.wrap) == YGNodeStyleGetFlexWrap(ref));
+    compare_flag(c, "items", convert(u32, s.items) == YGNodeStyleGetAlignItems(ref));
+    compare_flag(c, "self", convert(u32, s.align) == YGNodeStyleGetAlignSelf(ref));
+    compare_flag(c, "content", convert(u32, s.content) == YGNodeStyleGetAlignContent(ref));
+    var justify = convert(u32, s.justify);
+    if s.justify == FlexAlign.Stretch { justify = 7; }
+    else if justify > 5 { justify -= 2; }
+    compare_flag(c, "justify", justify == YGNodeStyleGetJustifyContent(ref));
+    var position: u32 = s.position == FlexPosition.Static ? 0 : (s.position == FlexPosition.Relative ? 1 : 2);
+    compare_flag(c, "position", position == YGNodeStyleGetPositionType(ref));
+    compare_flag(c, "overflow-style", convert(u32, s.overflow) == YGNodeStyleGetOverflow(ref));
+    compare_flag(c, "box-sizing", convert(u32, s.content_box) == YGNodeStyleGetBoxSizing(ref));
+    compare_flag(c, "display", convert(u32, s.hidden) == YGNodeStyleGetDisplay(ref));
+}
+
+fn property_history(seed: u32, verbose: bool): Comparison {
+    var state = seed;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var choice = seed % 4;
+    root.axis = convert(FlexAxis, next_number(&state, 4));
+    root.items = convert(FlexAlign, 1 + next_number(&state, 4));
+    root.justify = convert(FlexAlign, 1 + next_number(&state, 3));
+    root.wrap = convert(FlexWrap, next_number(&state, 3));
+    root.column_gap = flex_points(convert(f32, next_number(&state, 7)));
+    root.row_gap = flex_points(convert(f32, next_number(&state, 7)));
+    flex_add(&tree, 1);
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.width = flex_points(convert(f32, 30 + next_number(&state, 100)));
+    peer.height = flex_points(convert(f32, 20 + next_number(&state, 100)));
+    var c: Comparison = { name: "style", seed: convert(usize, seed), verbose: verbose, ..default };
+    var leaf = &nodes[1].style;
+    var edge = convert(FlexEdge, next_number(&state, 9));
+    var edge_id = convert(u32, edge);
+    var length = convert(f32, 1 + next_number(&state, 100)) / 4;
+    var side = convert(FlexEdge, next_number(&state, 9));
+    if choice == 1 { flex_set(&leaf.margin, side, flex_percent(-length)); }
+    if choice == 2 { flex_set(&leaf.padding, side, flex_percent(length)); }
+    if choice == 3 { flex_set(&leaf.border, side, flex_points(length)); }
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var ref = refs[2];
+    var direction = next_number(&state, 2) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var owner: FlexSize = { width: 200, height: 180 };
+    if verbose {
+        printf("TRACE %s axis=%zu items=%zu justify=%zu %s wrap=%u direction=%u\n", c.name,
+            convert(usize, root.axis), convert(usize, root.items), convert(usize, root.justify), "root",
+            convert(u32, root.wrap), convert(u32, direction));
+        var row = root.axis == FlexAxis.Row || root.axis == FlexAxis.RowReverse;
+        printf("TRACE %s choice=%zu side=%zu edge=%zu %s points*4=%u gap=%u\n", c.name,
+            convert(usize, choice), convert(usize, side), convert(usize, edge), "leaf", convert(u32, length * 4),
+            convert(u32, row ? root.column_gap.value : root.row_gap.value));
+        printf("TRACE %s seed=%zu pass=%zu node=%zu %s w=%u h=%u\n", c.name, c.seed, c.pass, 3, "peer",
+            convert(u32, peer.width.value), convert(u32, peer.height.value));
+    }
+    for (var pass = 0; pass < 16; pass++) {
+        if pass == 1 {
+            var w = convert(f32, 10 + next_number(&state, 100));
+            var h = convert(f32, 10 + next_number(&state, 100));
+            if verbose {
+                printf("TRACE %s seed=%zu pass=%zu node=%zu %s pct=%u h=%u\n", c.name, c.seed, c.pass, 2,
+                    "item", convert(u32, w), convert(u32, h));
+            }
+            flex_set_dimension(&tree, 2, FlexDimension.Width, flex_percent(w));
+            flex_set_dimension(&tree, 2, FlexDimension.Height, flex_points(h));
+            YGNodeStyleSetWidthPercent(ref, w);
+            YGNodeStyleSetHeight(ref, h);
+        }
+        if pass == 2 || pass == 3 {
+            var amount: f32 = choice == 0 ? 0 : 1.25;
+            flex_set_grow(&tree, 2, amount);
+            flex_set_shrink(&tree, 2, amount);
+            YGNodeStyleSetFlexGrow(ref, amount);
+            YGNodeStyleSetFlexShrink(ref, amount);
+        }
+        if pass == 4 {
+            flex_set_dimension(&tree, 2, FlexDimension.Basis, flex_percent(length));
+            YGNodeStyleSetFlexBasisPercent(ref, length);
+            flex_set(&flex_edit(&tree, 2).inset, edge, flex_points(length));
+            YGNodeStyleSetPosition(ref, edge_id, length);
+        }
+        if pass == 5 {
+            owner.width = 121;
+            owner.height = 85;
+            direction = direction == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+        }
+        if pass == 6 {
+            flex_set_dimension(&tree, 2, FlexDimension.Basis, flex_auto());
+            YGNodeStyleSetFlexBasisAuto(ref);
+            flex_set_grow(&tree, 2, FlexUndefined);
+            flex_set_shrink(&tree, 2, FlexUndefined);
+            YGNodeStyleSetFlexGrow(ref, FlexUndefined);
+            YGNodeStyleSetFlexShrink(ref, FlexUndefined);
+        }
+        if pass == 7 {
+            flex_set_dimension(&tree, 2, FlexDimension.MinWidth, flex_points(64));
+            flex_set_dimension(&tree, 2, FlexDimension.MaxHeight, flex_percent(70));
+            YGNodeStyleSetMinWidth(ref, 64);
+            YGNodeStyleSetMaxHeightPercent(ref, 70);
+        }
+        if pass == 8 {
+            flex_set_aspect_ratio(&tree, 2, 1.5);
+            YGNodeStyleSetAspectRatio(ref, 1.5);
+        }
+        if pass == 10 || pass == 11 || pass == 13 || pass == 15 {
+            var value: f32 = pass == 15 ? FlexUndefined : (pass == 13 ? -1.25 : 1.25);
+            flex_set_flex(&tree, 2, value);
+            YGNodeStyleSetFlex(ref, value);
+        }
+        if pass == 12 || pass == 14 {
+            var override: f32 = pass == 12 ? 0 : FlexUndefined;
+            flex_set_grow(&tree, 2, override);
+            flex_set_shrink(&tree, 2, override);
+            YGNodeStyleSetFlexGrow(ref, override);
+            YGNodeStyleSetFlexShrink(ref, override);
+        }
+        for (var id: usize = 1; id <= tree.count; id++) {
+            c.node = id;
+            compare_style(&c, &nodes[id - 1].style, refs[id]);
+        }
+        if pass > 0 { compare_nodes(&tree, &refs[0], &c, false); }
+        compare_tree(&tree, &refs[0], &c, owner, direction);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var cases: usize = 0;
+    var visits: usize = 0;
+    var failed: usize = 0;
+    for (var seed = first; ; seed++) {
+        var c = property_history(seed, argc == 2);
+        cases++;
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu %s=%u\n", "styles", cases, visits, failed, "passes", 16, 0);
+    return failed == 0 ? 0 : 1;
+}

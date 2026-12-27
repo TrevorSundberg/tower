@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+// Hosted callback comparisons. A single log per side records interleaving
+// between items, including repeated calls on the same item in different lines.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.baseline;
+
+struct BaselineCall { id: usize; width: f32; height: f32; }
+struct BaselineLog { calls: BaselineCall[96]; count: usize; }
+struct BaselineTarget { log: BaselineLog*; id: usize; factor: f32; }
+
+extern fn YGNodeSetContext(node: ReferenceNode*, target: BaselineTarget*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): BaselineTarget*;
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, f: function(f32, ReferenceNode*, f32, f32)): void;
+
+fn capture(context: usize, width: f32, height: f32): f32 {
+    var target = bits(BaselineTarget*, context);
+    var log = target.log;
+    if log.count == sizeof(decltype(log.calls)) / sizeof(BaselineCall) { trap("Baseline log is full", 0); }
+    log.calls[log.count] = { id: target.id, width: width, height: height };
+    log.count++;
+    return height * target.factor;
+}
+
+fn from_reference(node: ReferenceNode*, width: f32, height: f32): f32 {
+    return capture(bits(usize, YGNodeGetContext(node)), width, height);
+}
+
+fn compare_baselines(c: Comparison*, a: BaselineLog*, b: BaselineLog*): void {
+    c.node = 0;
+    compare_number(c, "baseline-count", convert(f32, a.count), convert(f32, b.count));
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var x = a.calls[i];
+        var y = b.calls[i];
+        c.node = y.id;
+        compare_number(c, "baseline-target", convert(f32, x.id), convert(f32, y.id));
+        compare_number(c, "baseline-width", x.width, y.width);
+        compare_number(c, "baseline-height", x.height, y.height);
+    }
+}
+
+fn baseline_box(tree: FlexTree*, parent: usize, state: u32*): usize {
+    var id = flex_add(tree, parent);
+    var box = flex_edit(tree, id);
+    box.width = flex_points(convert(f32, 32 + next_number(state, 144)) / 4);
+    box.height = flex_points(convert(f32, 32 + next_number(state, 176)) / 4);
+    box.order = convert(i32, next_number(state, 3)) - 1;
+    flex_set(&box.margin, FlexEdge.Top, flex_points(convert(f32, next_number(state, 5))));
+    flex_set(&box.margin, FlexEdge.Bottom, flex_points(convert(f32, next_number(state, 5))));
+    return id;
+}
+
+fn baseline_history(seed: u32, verbose: bool, calls: usize*): Comparison {
+    var state = seed;
+    var nodes: FlexNode[10];
+    var refs: ReferenceNode*[11];
+    var tree = flex_tree(&nodes[0], 10);
+    var parent = flex_edit(&tree, flex_add(&tree, 0));
+    var scales: f32[5] = {0, 1, 1.5, 2, 3};
+    tree.scale = scales[next_number(&state, 5)];
+    parent.axis = next_number(&state, 2) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    parent.items = FlexAlign.Baseline;
+    parent.row_gap = flex_points(convert(f32, next_number(&state, 6)));
+    var c: Comparison = { name: "single", seed: convert(usize, seed), verbose: verbose, ..default };
+    if (seed & 1) != 0 {
+        parent.wrap = next_number(&state, 2) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        c.name = "lines";
+    }
+    var nested = (seed & 2) != 0;
+    var count = 2 + next_number(&state, 5);
+    var target: usize = 2;
+    for (var i: u32 = 0; i < count; i++) {
+        var id = baseline_box(&tree, 1, &state);
+        var style = &nodes[id - 1].style;
+        if i == 0 && nested {
+            style.axis = convert(FlexAxis, next_number(&state, 4));
+            c.name = (seed & 1) == 0 ? "nested" : "nested-lines";
+            for (var j = 0; j < 3; j++) {
+                var sub = baseline_box(&tree, id, &state);
+                var item = &nodes[sub - 1].style;
+                if j == 0 {
+                    var type = next_number(&state, 3);
+                    if type == 1 { item.hidden = true; }
+                    if type == 2 { item.position = FlexPosition.Absolute; }
+                }
+                if j == 2 { target = sub; }
+            }
+        }
+        if i > 1 {
+            var kind = next_number(&state, 6);
+            if kind == 0 { style.hidden = true; }
+            if kind == 1 { style.position = FlexPosition.Absolute; }
+            if kind == 2 { style.align = FlexAlign.Center; }
+        }
+    }
+    var initial = next_number(&state, 2) == 0;
+    flex_reference(&tree, target, initial);
+    var config = oracle_open(&tree, &refs[0], 11);
+    defer oracle_close(config, &refs[0]);
+    var actual: BaselineLog = default;
+    var recorded: BaselineLog = default;
+    var a: BaselineTarget[10];
+    var b: BaselineTarget[10];
+    for (var id: usize = 2; id <= tree.count; id++) {
+        if nodes[id - 1].first != 0 || (id != target && next_number(&state, 4) == 0) { continue; }
+        var scale = convert(f32, 1 + next_number(&state, 4)) / 4;
+        a[id - 1] = { log: &actual, id: id, factor: scale };
+        b[id - 1] = { log: &recorded, id: id, factor: scale };
+        nodes[id - 1].context = bits(usize, &a[id - 1]);
+        nodes[id - 1].baseline = capture;
+        YGNodeSetContext(refs[id], &b[id - 1]);
+        YGNodeSetBaselineFunc(refs[id], from_reference);
+    }
+    var direction = next_number(&state, 2) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var owner: FlexSize = { width: convert(f32, 50 + next_number(&state, 91)), height: FlexUndefined };
+    for (var pass = 0; pass < 8; pass++) {
+        if pass == 1 || pass == 2 || pass == 6 {
+            var selected = pass == 2 ? !initial : initial;
+            flex_reference(&tree, target, selected);
+            YGNodeSetIsReferenceBaseline(refs[target], selected);
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
+        if pass == 3 { owner.width += 61; }
+        if pass == 4 { direction = direction == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr; }
+        if pass == 5 {
+            var height = convert(f32, 11 + next_number(&state, 55));
+            flex_set_dimension(&tree, target, FlexDimension.Height, flex_points(height));
+            YGNodeStyleSetHeight(refs[target], height);
+        }
+        actual.count = 0;
+        recorded.count = 0;
+        compare_tree(&tree, &refs[0], &c, owner, direction);
+        compare_baselines(&c, &actual, &recorded);
+        *calls += recorded.count;
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var cases: usize = 0;
+    var visits: usize = 0;
+    var calls: usize = 0;
+    var failed: usize = 0;
+    for (var seed = first; ; seed++) {
+        var c = baseline_history(seed, argc == 2, &calls);
+        cases++;
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s trees=%zu visits=%zu failures=%zu %s=%u\n",
+        "baselines", cases, visits, failed, "reference-calls", convert(u32, calls), 0);
+    return failed == 0 ? 0 : 1;
+}

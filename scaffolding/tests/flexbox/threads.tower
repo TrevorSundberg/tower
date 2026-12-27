@@ -12,7 +12,10 @@ extern fn printf(format: u8*, first: usize, second: usize, third: usize, fourth:
 extern fn pthread_self(): usize;
 
 struct Constraints { x: FlexConstraint; y: FlexConstraint; }
-struct Measures { calls: Constraints[16]; count: usize; intrinsic: f32; }
+struct Measures {
+    calls: Constraints[16]; count: usize; intrinsic: f32;
+    baselines: FlexSize[16]; samples: usize;
+}
 struct Sample { nodes: FlexNode[24]; tree: FlexTree; measured: Measures; }
 
 fn batch_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
@@ -25,6 +28,13 @@ fn batch_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
     return { width: width, height: height };
 }
 
+fn batch_baseline(context: usize, width: f32, height: f32): f32 {
+    var data = bits(Measures*, context);
+    if data.samples == sizeof(decltype(data.baselines)) / sizeof(FlexSize) { trap("Too many baselines", 0); }
+    data.baselines[data.samples++] = { width: width, height: height };
+    return height / 2;
+}
+
 fn same_measures(a: Measures*, b: Measures*): bool {
     if a.count != b.count { return false; }
     for (var i: usize = 0; i < a.count; i++) {
@@ -33,6 +43,10 @@ fn same_measures(a: Measures*, b: Measures*): bool {
         if left.x.mode != right.x.mode || left.y.mode != right.y.mode ||
             bits(u32, left.x.value) != bits(u32, right.x.value) ||
             bits(u32, left.y.value) != bits(u32, right.y.value) { return false; }
+    }
+    if a.samples != b.samples { return false; }
+    for (var i: usize = 0; i < a.samples; i++) {
+        if !equal_sizes(a.baselines[i], b.baselines[i]) { return false; }
     }
     return true;
 }
@@ -46,6 +60,7 @@ fn populate(sample: Sample*, seed: usize): void {
 fn advance(sample: Sample*, pass: usize): void {
     var tree = &sample.tree;
     sample.measured.count = 0;
+    sample.measured.samples = 0;
     if pass == 2 { flex_edit(tree, 2).width = flex_points(71.5); }
     if pass == 4 { tree.scale = 2.5; }
     tree.fused_sizes = pass == 5;
@@ -61,6 +76,16 @@ fn advance(sample: Sample*, pass: usize): void {
         if !flex_remove_child(tree, 1, tree.count) || !flex_insert_child(tree, 1, tree.count, 0) {
             trap("Measured leaf could not be moved", 0);
         }
+    }
+    if pass == 10 {
+        var root = flex_edit(tree, 1);
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Baseline;
+        flex_node(tree, tree.count).baseline = batch_baseline;
+    }
+    if pass == 12 {
+        sample.measured.intrinsic = 61.5;
+        if !flex_mark_dirty(tree, tree.count) { trap("Missing baseline leaf", 0); }
     }
 }
 
@@ -80,7 +105,8 @@ fn same_result(a: FlexNode*, b: FlexNode*): bool {
         && equal_sides(x.margin, y.margin) && equal_sides(x.padding, y.padding) && equal_sides(x.border, y.border)
         && x.direction == y.direction && x.overflow == y.overflow && a.dirty == b.dirty && a.new_layout == b.new_layout
         && a.parent == b.parent && a.first == b.first && a.last == b.last && a.sibling == b.sibling
-        && a.style.order == b.style.order;
+        && a.style.order == b.style.order && a.baseline_child == b.baseline_child
+        && a.reference_baseline == b.reference_baseline && (a.baseline != null) == (b.baseline != null);
 }
 
 struct Observation { ids: usize[128]; }
@@ -109,6 +135,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var other: usize = 0;
     var measures: usize = 0;
     var worker_calls: usize = 0;
+    var samples: usize = 0;
+    var worker_samples: usize = 0;
     var visits: usize = 0;
     var total: usize = 1024;
     for (var first: usize = 1; first <= total; first += count) {
@@ -116,7 +144,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             populate(&scalar[i], first + i);
             populate(&parallel[i], first + i);
         }
-        for (var pass: usize = 0; pass < 10; pass++) {
+        for (var pass: usize = 0; pass < 14; pass++) {
             var direction = pass < 3 ? FlexDirection.Ltr : FlexDirection.Rtl;
             for (var i: usize = 0; i < count; i++) {
                 advance(&scalar[i], pass);
@@ -135,9 +163,11 @@ export fn main(argc: i32, argv: u8**): i32 {
                     return 1;
                 }
                 measures += parallel[i].measured.count;
+                samples += parallel[i].measured.samples;
                 if observation.ids[i] != caller {
                     other++;
                     worker_calls += parallel[i].measured.count;
+                    worker_samples += parallel[i].measured.samples;
                 }
                 if scalar[i].tree.count != parallel[i].tree.count { return 1; }
                 for (var id: usize = 1; id <= scalar[i].tree.count; id++) {
@@ -156,5 +186,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     printf("trees=%zu visits=%zu workers=%zu worker-jobs=%zu\n", total, visits, pool.count, other);
     printf("callbacks=%zu worker-callbacks=%zu\n", measures, worker_calls, 0, 0);
-    return other == 0 || worker_calls == 0 ? 2 : 0;
+    printf("baselines=%zu worker-baselines=%zu\n", samples, worker_samples, 0, 0);
+    return other == 0 || worker_calls == 0 || worker_samples == 0 ? 2 : 0;
 }

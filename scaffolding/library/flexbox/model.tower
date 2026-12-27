@@ -98,11 +98,12 @@ struct FlexStyle {
     basis: FlexLength; grow: f32; shrink: f32; ratio: f32;
     column_gap: FlexLength; row_gap: FlexLength;
     margin: FlexEdges; padding: FlexEdges; border: FlexEdges; inset: FlexEdges;
-    order: i32;
+    order: i32; flex: f32;
     direction: FlexDirection; axis: FlexAxis; wrap: FlexWrap;
     justify: FlexAlign; items: FlexAlign; content: FlexAlign; align: FlexAlign;
     position: FlexPosition; hidden: bool; contents: bool; content_box: bool; overflow: FlexOverflow;
     grid: FlexGrid*; display_grid: bool; display_lanes: bool;
+    grow_set: bool; shrink_set: bool;
 }
 
 struct FlexLayout {
@@ -292,6 +293,11 @@ fn flex_initialize(node: FlexNode*, parent: usize, config: FlexConfig*): void {
     var empty = flex_empty_layout();
     *node = { parent: parent, config: config, dirty: true, new_layout: true,
         layout: empty, min_content: empty.size, ..default };
+    node.style.items = FlexAlign.Stretch;
+    node.style.width = flex_auto();
+    node.style.height = flex_auto();
+    node.style.basis = flex_auto();
+    node.style.flex = FlexUndefined;
     if config != null && config.web_defaults {
         node.style.axis = FlexAxis.Row;
         node.style.content = FlexAlign.Stretch;
@@ -342,8 +348,7 @@ fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {
     flex_dirty(tree, id);
 }
 
-fn flex_set_dimension(tree: FlexTree*, id: usize, key: FlexDimension, value: FlexLength): void {
-    var style = &flex_node(tree, id).style;
+fn flex_dimension_slot(style: FlexStyle*, key: FlexDimension): FlexLength* {
     var slot = &style.width;
     if key == FlexDimension.Height { slot = &style.height; }
     if key == FlexDimension.MinWidth { slot = &style.min_width; }
@@ -351,8 +356,22 @@ fn flex_set_dimension(tree: FlexTree*, id: usize, key: FlexDimension, value: Fle
     if key == FlexDimension.MaxWidth { slot = &style.max_width; }
     if key == FlexDimension.MaxHeight { slot = &style.max_height; }
     if key == FlexDimension.Basis { slot = &style.basis; }
+    return slot;
+}
+
+fn flex_dimension(style: FlexStyle*, key: FlexDimension): FlexLength {
+    return *flex_dimension_slot(style, key);
+}
+
+fn flex_same_length(a: FlexLength, b: FlexLength): bool {
+    if a.unit != b.unit { return false; }
+    return (a.unit != FlexUnit.Points && a.unit != FlexUnit.Percent) || flex_same(a.value, b.value);
+}
+
+fn flex_set_dimension(tree: FlexTree*, id: usize, key: FlexDimension, value: FlexLength): void {
+    var slot = flex_dimension_slot(&flex_node(tree, id).style, key);
     if value.value != value.value { value = default; }
-    if slot.unit == value.unit && flex_same(slot.value, value.value) { return; }
+    if flex_same_length(*slot, value) { return; }
     *slot = value;
     flex_dirty(tree, id);
 }
@@ -375,6 +394,77 @@ fn flex_same_size(a: FlexSize, b: FlexSize): bool {
 
 fn flex_set(edges: FlexEdges*, edge: FlexEdge, value: FlexLength): void {
     edges.values[convert(usize, edge)] = value;
+}
+
+// Read the authored edge without direction, shorthand or axis fallback.
+fn flex_get(edges: FlexEdges*, edge: FlexEdge): FlexLength {
+    return edges.values[convert(usize, edge)];
+}
+
+// Keep the shorthand independent of the authored longhands. Removing
+// an explicit factor exposes the current shorthand again.
+fn flex_set_flex(tree: FlexTree*, id: usize, value: f32): void {
+    var node = flex_node(tree, id);
+    if flex_same(value, node.style.flex) { return; }
+    node.style.flex = value;
+    flex_dirty(tree, id);
+}
+
+fn flex_growth(style: FlexStyle*): f32 {
+    if style.grow_set || style.grow != 0 { return style.grow; }
+    return style.flex > 0 ? style.flex : 0;
+}
+
+fn flex_shrinkage(node: FlexNode*): f32 {
+    var style = &node.style;
+    if style.shrink_set || style.shrink != 0 || (node.config != null && node.config.web_defaults) {
+        return style.shrink;
+    }
+    return style.flex < 0 ? -style.flex : 0;
+}
+
+fn flex_basis_length(node: FlexNode*): FlexLength {
+    var basis = node.style.basis;
+    if (basis.unit == FlexUnit.Auto || basis.unit == FlexUnit.Unset) && node.style.flex > 0 &&
+        (node.config == null || !node.config.web_defaults) { return flex_points(0); }
+    return basis;
+}
+
+fn flex_set_grow(tree: FlexTree*, id: usize, value: f32): void {
+    var node = flex_node(tree, id);
+    var supplied = value == value;
+    var present = node.style.grow_set || node.style.grow != 0;
+    value = flex_or(value, 0);
+    if present == supplied && node.style.grow == value { return; }
+    node.style.grow_set = supplied;
+    node.style.grow = value;
+    flex_dirty(tree, id);
+}
+
+fn flex_set_shrink(tree: FlexTree*, id: usize, value: f32): void {
+    var node = flex_node(tree, id);
+    var supplied = value == value;
+    var initial: f32 = node.config != null && node.config.web_defaults ? 1 : 0;
+    var present = node.style.shrink_set || node.style.shrink != initial;
+    value = flex_or(value, initial);
+    if present == supplied && node.style.shrink == value { return; }
+    node.style.shrink_set = supplied;
+    node.style.shrink = value;
+    flex_dirty(tree, id);
+}
+
+// The layout path represents an absent ratio with zero. Expose
+// absence as an undefined number for style queries.
+fn flex_aspect_ratio(style: FlexStyle*): f32 {
+    return style.ratio == 0 || (style.ratio - style.ratio) != 0 ? FlexUndefined : style.ratio;
+}
+
+fn flex_set_aspect_ratio(tree: FlexTree*, id: usize, value: f32): void {
+    var node = flex_node(tree, id);
+    if value - value != 0 { value = 0; }
+    if node.style.ratio == value { return; }
+    node.style.ratio = value;
+    flex_dirty(tree, id);
 }
 
 fn flex_edge(edges: FlexEdges*, edge: FlexEdge, rtl: bool): FlexLength {

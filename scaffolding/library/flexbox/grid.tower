@@ -96,6 +96,36 @@ fn flex_definite_line(edge: FlexLineIndex): bool {
     return !edge.span && edge.value != 0;
 }
 
+fn flex_line_number(edge: FlexLineIndex): i32 {
+    return edge.span ? 0 : edge.value;
+}
+
+// The caller supplies private grid storage for the edited node. If its
+// current grid is shared, write a copy into the new storage. Track arrays
+// and area names are still borrowed. A rejected list leaves both the
+// original and the destination untouched.
+fn flex_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
+    automatic: bool, list: FlexTracks): bool {
+    if storage == null || (list.count != 0 && list.data == null) { return false; }
+    for (var i: usize = 0; i < list.count; i++) {
+        var track = &list.data[i];
+        if track.min.unit == FlexTrackUnit.MinMax { return false; }
+        if track.range && (track.min.unit == FlexTrackUnit.Fr || track.min.unit == FlexTrackUnit.FitContent ||
+            track.max.unit == FlexTrackUnit.MinMax || track.max.unit == FlexTrackUnit.FitContent) { return false; }
+    }
+    var style = flex_edit(tree, id);
+    if style.grid == null { *storage = default; }
+    else if style.grid != storage { *storage = *style.grid; }
+    style.grid = storage;
+    var axis = columns ? &storage.columns : &storage.rows;
+    if automatic { axis.automatic = list; }
+    else {
+        axis.tracks = list;
+        axis.repeat = default;
+    }
+    return true;
+}
+
 fn flex_line_index(edge: FlexLineIndex, count: i32): i32 {
     return edge.value < 0 ? count + 1 + edge.value : edge.value - 1;
 }

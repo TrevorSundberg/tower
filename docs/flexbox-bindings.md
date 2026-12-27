@@ -113,23 +113,44 @@ Expect 1,136 registrations, 1,135 passes and one skip. Four of these
 registrations are benchmarks exposed to Jest as ordinary tests. These
 results establish their execution only. They provide no timing comparison.
 
+## Fixture generator
+
+Use the same Node installation and frozen dependencies as for Jest.
+Run the three original generator cases on the pinned source in a
+separate directory. The Tower companion reads the grid declarations
+from the read-only checkout and checks accepted placements and track
+limits as well as rejected input.
+
+```sh
+mkdir "$out/generator"
+git archive "$revision" gentest | tar -xf - -C "$out/generator"
+ln -s "$out/reference-js/node_modules" "$out/generator/node_modules"
+(
+  cd "$out/generator/gentest"
+  node --disable-warning=ExperimentalWarning --loader=babel-register-esm \
+    --test --test-reporter=tap src/CssToYoga.test.ts > "$out/gentest.tap"
+)
+```
+
 ## By-name inventory
 
-Run this after both suites and both Tower binding comparisons. Keep
+Run this after the original suites and both Tower binding comparisons. Keep
 the path spellings relative to the Yoga checkout as shown. The reader
 expects the report formats above and the summary of each complete run.
 
 ```sh
 "$out/inventory" "$out/fixtures.log" "$base/yoga.xml" "$out/asserts.xml" "$out/jni.xml" \
   --bindings "$out/junit/TEST-junit-vintage.xml" "$out/jest.json" "$out/java.log" "$out/js.log" \
+  --gentest "$out/gentest.tap" \
   $(git ls-files 'java/tests/*.java' 'java/tests/*.kt' 'javascript/tests/*.test.*' 'benchmark/*.c' 'fuzz/*.cpp') > "$out/inventory.tsv"
 cut -f1,2,6 "$out/inventory.tsv" | sort | uniq -c
 ```
 
-The output has 4,066 data rows. A reference `run` means the original
+The output has 4,069 data rows. A reference `run` means the original
 test passed. A Tower `PASS` in either binding group requires a matching
 enabled source registration, original runner result and successful Tower
-comparison on the same file and case. The inventory also maps two Kotlin
-and ten handwritten JavaScript cases to independent tests for reset,
-initialization, dirty callbacks and layout visibility. The remaining
-handwritten binding cases stay open.
+comparison on the same file and case. Independent Tower checks cover
+114 Kotlin and 36 handwritten JavaScript cases plus the three fixture
+generator registrations. The six Kotlin exception and logger cases and
+the JavaScript exception for nested minmax remain open. A rejection
+with an unchanged grid is checked separately.

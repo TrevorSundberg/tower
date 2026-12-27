@@ -1,0 +1,834 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import .flexbox;
+import children;
+import config;
+import grid;
+import model;
+import pixels;
+
+// Test style queries independently of the physical values published
+// by layout. Reuse the same storage to exercise fresh initialization.
+struct PropertyCase { tree: FlexTree; nodes: FlexNode[4]; }
+
+fn property_tree(c: PropertyCase*, children: usize): FlexStyle* {
+    c.tree = flex_tree(&c.nodes[0], 4);
+    flex_add(&c.tree, 0);
+    for (var i: usize = 0; i < children; i++) { flex_add(&c.tree, 1); }
+    return &c.nodes[0].style;
+}
+
+fn property_run(c: PropertyCase*, w: f32, h: f32): void {
+    flex_layout(&c.tree, 1, w, h, FlexDirection.Ltr);
+}
+
+fn absent(value: f32): bool { return value != value; }
+
+fn same_length(value: FlexLength, unit: FlexUnit, number: f32): void {
+    assert(value.unit == unit && value.value == number, "unexpected authored length");
+}
+
+test() {
+    var c: PropertyCase = default;
+    var style = property_tree(&c, 0);
+    var layout = &c.nodes[0].layout;
+    assert(flex_child_at(&c.tree, 1, 1) == 0 && flex_child_count(&c.tree, 1) == 0);
+    assert(style.direction == FlexDirection.Inherit && layout.direction == FlexDirection.Inherit);
+    assert(style.axis == FlexAxis.Column && style.wrap == FlexWrap.NoWrap);
+    assert(style.justify == FlexAlign.Auto && style.content == FlexAlign.Auto);
+    assert(style.items == FlexAlign.Stretch && style.align == FlexAlign.Auto);
+    assert(style.position == FlexPosition.Relative && style.overflow == FlexOverflow.Visible);
+    assert(!style.hidden && !style.contents && !style.display_grid && !style.display_lanes);
+    assert(!style.content_box && style.order == 0 && absent(flex_aspect_ratio(style)));
+    assert(style.grow == 0 && style.shrink == 0 && style.basis.unit == FlexUnit.Auto);
+    assert(absent(layout.size.width) && absent(layout.size.height));
+    for (var i: usize = 0; i < 4; i++) {
+        var side = convert(FlexEdge, i);
+        assert(flex_side(layout.position, side, false) == 0 && flex_side(layout.margin, side, false) == 0);
+        assert(flex_side(layout.padding, side, false) == 0 && flex_side(layout.border, side, false) == 0);
+    }
+    style.direction = FlexDirection.Ltr;
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(style.direction == FlexDirection.Ltr && layout.direction == FlexDirection.Ltr);
+    style = flex_edit(&c.tree, 1);
+    style.axis = FlexAxis.ColumnReverse;
+    style.justify = FlexAlign.Evenly;
+    style.items = FlexAlign.Around;
+    style.align = FlexAlign.End;
+    style.content = FlexAlign.Baseline;
+    style.position = FlexPosition.Absolute;
+    style.overflow = FlexOverflow.Scroll;
+    style.hidden = true;
+    var grid: FlexGrid = default;
+    style.grid = &grid;
+    grid.justify_items = FlexAlign.End;
+    grid.justify_self = FlexAlign.Center;
+    flex_set_order(&c.tree, 1, -2);
+    flex_set_aspect_ratio(&c.tree, 1, 2.75);
+    assert(style.axis == FlexAxis.ColumnReverse && style.justify == FlexAlign.Evenly);
+    assert(style.items == FlexAlign.Around && style.align == FlexAlign.End && style.content == FlexAlign.Baseline);
+    assert(style.grid.justify_items == FlexAlign.End && style.grid.justify_self == FlexAlign.Center);
+    assert(style.position == FlexPosition.Absolute && style.overflow == FlexOverflow.Scroll && style.hidden);
+    assert(style.order == -2 && flex_aspect_ratio(style) == 2.75);
+    flex_set_aspect_ratio(&c.tree, 1, bits(f32, 2139095040));
+    assert(absent(flex_aspect_ratio(style)));
+    flex_set_aspect_ratio(&c.tree, 1, 0);
+    assert(absent(flex_aspect_ratio(style)));
+}
+
+test() {
+    var c: PropertyCase = default;
+    var config = flex_config();
+    var t = &c.tree;
+    *t = flex_tree(&c.nodes[0], 4);
+    flex_add_configured(t, 0, &config);
+    var style = &c.nodes[0].style;
+    assert(!style.content_box);
+    flex_set_grow(t, 1, 2.5);
+    flex_set_shrink(t, 1, 2.5);
+    assert(style.grow == 2.5 && style.shrink == 2.5);
+    flex_set_shrink(t, 1, 1);
+    assert(style.shrink == 1);
+    flex_set_grow(t, 1, 3);
+    flex_set_shrink(t, 1, FlexUndefined);
+    assert(style.shrink == 0 && style.grow == 3);
+    flex_set_shrink(t, 1, 3);
+    flex_set_grow(t, 1, FlexUndefined);
+    assert(style.grow == 0 && style.shrink == 3);
+    flex_set_dimension(t, 1, FlexDimension.Height, flex_points(0.5));
+    flex_set_dimension(t, 1, FlexDimension.Width, flex_points(0.25));
+    flex_set_dimension(t, 1, FlexDimension.Width, { unit: FlexUnit.MaxContent, ..default });
+    assert(style.width.unit == FlexUnit.MaxContent && style.height.value == 0.5);
+    config.web_defaults = true;
+    *t = flex_tree(&c.nodes[0], 4);
+    flex_add_configured(t, 0, &config);
+    for (var pass = 0; pass < 2; pass++) {
+        assert(style.axis == FlexAxis.Row && style.justify == FlexAlign.Auto);
+        assert(style.content == FlexAlign.Stretch && style.shrink == 1);
+        flex_set_shrink(t, 1, 0);
+        flex_set_shrink(t, 1, FlexUndefined);
+        assert(style.shrink == 1);
+        style.axis = FlexAxis.Column;
+        style.content = FlexAlign.End;
+        assert(flex_reset(t, 1));
+    }
+
+    config = flex_config();
+    config.errata = FlexStretchBasis;
+    *t = flex_tree(&c.nodes[0], 4);
+    for (var i: usize = 0; i < 4; i++) {
+        flex_add_configured(t, i, &config);
+        var s = &c.nodes[i].style;
+        if i == 0 { s.width = flex_points(500); s.height = flex_points(500); }
+        if i == 1 { s.items = FlexAlign.Start; }
+        if i >= 2 { s.grow = 1; s.shrink = 1; }
+    }
+    property_run(&c, FlexUndefined, FlexUndefined);
+    for (var i: usize = 0; i < 4; i++) {
+        var box = &c.nodes[i].layout;
+        assert(box.position.left == 0 && box.position.top == 0);
+        assert(box.size.height == 500 && box.size.width == (i < 2 ? 500 : 0));
+    }
+}
+
+// Each entry exercises the same public style from both orientations.
+// Minimum and maximum limits must clamp on opposite sides of the offer.
+test() {
+    var c: PropertyCase = default;
+    var t = &c.tree;
+    for (var i: usize = 0; i < 7; i++) {
+        var key = convert(FlexDimension, i);
+        var main = property_tree(&c, 0);
+        var unit = (i < 2 || i == 6) ? FlexUnit.Auto : FlexUnit.Unset;
+        assert(flex_dimension(main, key).unit == unit);
+        var point: f32 = i == 6 ? 50 : 123;
+        var percent: f32 = i == 6 ? 20 : 45;
+        flex_set_dimension(t, 1, key, flex_points(point));
+        same_length(flex_dimension(main, key), FlexUnit.Points, point);
+        flex_set_dimension(t, 1, key, flex_percent(percent));
+        same_length(flex_dimension(main, key), FlexUnit.Percent, percent);
+        if i == 6 {
+            flex_set_dimension(t, 1, key, flex_auto());
+            assert(main.basis.unit == FlexUnit.Auto);
+            continue;
+        }
+        var horizontal = i % 2 == 0;
+        var upper = i >= 4;
+        for (var pass = 0; pass < 2; pass++) {
+            main = property_tree(&c, upper ? 1 : 0);
+            var target: usize = upper ? 2 : 1;
+            if upper {
+                main.axis = horizontal ? FlexAxis.Column : FlexAxis.Row;
+                flex_set_dimension(t, 1, horizontal ? FlexDimension.Width : FlexDimension.Height, flex_points(200));
+            }
+            var rate: f32 = upper ? 80 : (i < 2 ? 75 : 120);
+            var offer: f32 = pass == 0 || upper ? FlexUndefined : 200;
+            var length = pass == 0 ? flex_points(123) : flex_percent(rate);
+            flex_set_dimension(t, target, key, length);
+            property_run(&c, horizontal ? offer : FlexUndefined, horizontal ? FlexUndefined : offer);
+            var size = c.nodes[target - 1].layout.size;
+            assert((horizontal ? size.width : size.height) == (pass == 0 ? 123 : rate * 2), "dimension clamp");
+        }
+    }
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var pass = 0; pass < 4; pass++) {
+        var style = property_tree(&c, 0);
+        var list = &style.margin;
+        if pass == 1 { list = &style.padding; }
+        if pass == 2 { list = &style.inset; }
+        if pass == 3 { list = &style.border; }
+        for (var i: usize = 0; i < 9; i++) {
+            var side = convert(FlexEdge, i);
+            var initial = flex_get(list, side);
+            assert(initial.unit == FlexUnit.Unset && absent(flex_resolve(initial, 100)));
+            if pass == 3 {
+                flex_set(list, side, flex_points(2.5));
+                assert(flex_resolve(flex_get(list, side), 100) == 2.5);
+                continue;
+            }
+            for (var sign: f32 = 1; sign >= (pass == 0 ? -1.0 : 1.0); sign -= 2) {
+                flex_set(list, side, flex_points(25 * sign));
+                same_length(flex_get(list, side), FlexUnit.Points, 25 * sign);
+                flex_set(list, side, flex_percent(5 * sign));
+                same_length(flex_get(list, side), FlexUnit.Percent, 5 * sign);
+                if pass == 0 {
+                    flex_set(list, side, flex_auto());
+                    assert(flex_get(list, side).unit == FlexUnit.Auto);
+                }
+            }
+        }
+    }
+}
+
+// Exercise both ways to center a child and both ways to reverse a row.
+test() {
+    var c: PropertyCase = default;
+    for (var pass = 0; pass < 5; pass++) {
+        var parent = property_tree(&c, 1);
+        var child = &c.nodes[1].style;
+        if pass < 2 {
+            parent.width = flex_points(200);
+            child.width = flex_percent(40);
+            if pass == 0 { parent.direction = FlexDirection.Rtl; }
+            else { parent.axis = FlexAxis.RowReverse; }
+        } else {
+            parent.height = flex_points(200);
+            if pass == 2 {
+                child.height = flex_percent(40);
+                parent.justify = FlexAlign.Center;
+            } else {
+                child.width = flex_percent(40);
+                if pass == 3 { parent.items = FlexAlign.Center; }
+                else { child.align = FlexAlign.Center; }
+            }
+        }
+        property_run(&c, pass > 2 ? 200 : FlexUndefined, FlexUndefined);
+        var at = c.nodes[1].layout.position;
+        assert((pass == 2 ? at.top : at.left) == (pass < 2 ? 120 : 60), "child placement");
+    }
+    for (var pass = 0; pass < 2; pass++) {
+        var parent = property_tree(&c, 2);
+        parent.width = flex_points(200);
+        parent.height = flex_points(200);
+        c.nodes[1].style.height = flex_percent(60);
+        c.nodes[2].style.height = flex_percent(60);
+        if pass == 0 {
+            parent.wrap = FlexWrap.Wrap;
+            parent.content = FlexAlign.Around;
+            c.nodes[1].style.width = flex_percent(20);
+            c.nodes[2].style.width = flex_percent(20);
+        } else {
+            parent.wrap = FlexWrap.Reverse;
+            c.nodes[1].style.width = flex_points(10);
+        }
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(c.nodes[1].layout.position.left == (pass == 0 ? 30 : 190), "wrapped columns");
+    }
+    property_tree(&c, 2).height = flex_points(200);
+    c.nodes[1].style.height = flex_points(100);
+    c.nodes[2].style.height = flex_points(100);
+    c.nodes[2].style.position = FlexPosition.Absolute;
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(c.nodes[2].layout.position.top == 0);
+    property_tree(&c, 2);
+    c.nodes[1].style.hidden = true;
+    c.nodes[1].style.grow = 1;
+    c.nodes[2].style.grow = 1;
+    property_run(&c, 200, 200);
+    assert(c.nodes[2].layout.size.height == 200);
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 4; i++) {
+        property_tree(&c, 2).height = flex_points(200);
+        var a = &c.nodes[1].style;
+        var b = &c.nodes[2].style;
+        if i < 2 {
+            a.height = flex_points(i == 0 ? 50 : 150);
+            b.height = a.height;
+            if i == 0 { a.grow = 1; }
+            else { a.shrink = 1; }
+        } else if i == 2 {
+            a.basis = flex_points(150);
+            b.basis = a.basis;
+            a.shrink = 1;
+            b.shrink = 1;
+        } else {
+            a.basis = flex_percent(60);
+            b.basis = flex_percent(40);
+        }
+        property_run(&c, FlexUndefined, FlexUndefined);
+        var heights: f32[4] = {150, 50, 100, 120};
+        assert(c.nodes[1].layout.size.height == heights[i]);
+        assert(c.nodes[2].layout.size.height == 200 - heights[i]);
+    }
+    for (var i = 0; i < 2; i++) {
+        property_tree(&c, 1);
+        flex_set_aspect_ratio(&c.tree, 2, 1.5);
+        flex_set_dimension(&c.tree, 2, i == 0 ? FlexDimension.Width : FlexDimension.Height, flex_points(300));
+        property_run(&c, FlexUndefined, FlexUndefined);
+        var box = c.nodes[1].layout.size;
+        assert(box.width == (i == 0 ? 300 : 450));
+        assert(box.height == (i == 0 ? 200 : 300));
+    }
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 3; i++) {
+        var root = property_tree(&c, i == 0 ? 0 : 1);
+        var sides = &root.margin;
+        if i == 1 { sides = &root.padding; }
+        if i == 2 { sides = &root.border; }
+        flex_set(sides, FlexEdge.Top, flex_points(42));
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(c.nodes[i == 0 ? 0 : 1].layout.position.top == 42);
+    }
+    for (var i = 0; i < 2; i++) {
+        var root = property_tree(&c, 1);
+        root.height = flex_points(200);
+        var child = &c.nodes[1].style;
+        child.grow = 1;
+        var sides = i == 0 ? &child.margin : &root.padding;
+        flex_set(sides, FlexEdge.Top, flex_percent(20));
+        property_run(&c, 200, 200);
+        assert(c.nodes[1].layout.position.top == 40);
+
+        var horizontal = i == 1;
+        property_tree(&c, 1);
+        flex_set_dimension(&c.tree, 1, horizontal ? FlexDimension.Width : FlexDimension.Height, flex_points(100));
+        child.position = FlexPosition.Absolute;
+        flex_set(&child.inset, horizontal ? FlexEdge.Left : FlexEdge.Top, horizontal ? flex_percent(11) : flex_points(11));
+        flex_set(&child.inset, horizontal ? FlexEdge.Right : FlexEdge.Bottom, horizontal ? flex_percent(22) : flex_points(22));
+        property_run(&c, FlexUndefined, FlexUndefined);
+        var size = c.nodes[1].layout.size;
+        assert((horizontal ? size.width : size.height) == 67);
+    }
+    var row = property_tree(&c, 1);
+    row.axis = FlexAxis.Row;
+    row.width = flex_points(200);
+    c.nodes[1].style.width = flex_points(100);
+    flex_set(&c.nodes[1].style.margin, FlexEdge.Left, flex_auto());
+    flex_set(&c.nodes[1].style.margin, FlexEdge.Right, flex_auto());
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(c.nodes[1].layout.position.left == 50);
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 3; i++) {
+        var s = property_tree(&c, 0);
+        s.width = flex_points(100);
+        s.height = flex_points(100);
+        if i == 0 { flex_set(&s.margin, FlexEdge.Start, flex_percent(10)); }
+        if i == 1 { flex_set(&s.padding, FlexEdge.Start, flex_percent(10)); }
+        if i == 2 { flex_set(&s.border, FlexEdge.Start, flex_points(10)); }
+        for (var pass = 0; pass < 2; pass++) {
+            var rtl = pass == 1;
+            flex_layout(&c.tree, 1, 100, 100, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+            var layout = &c.nodes[0].layout;
+            var edge = i == 0 ? layout.margin : (i == 1 ? layout.padding : layout.border);
+            assert(edge.left == (rtl ? 0 : 10) && edge.right == (rtl ? 10 : 0));
+        }
+    }
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 2; i++) {
+        var root = property_tree(&c, 1);
+        root.height = flex_points(200);
+        var child = &c.nodes[1];
+        var height: f32 = i == 0 ? 100 : 300;
+        child.style.height = flex_points(height);
+        assert(absent(child.style.flex));
+        flex_set_flex(&c.tree, 2, 1.25);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(child.layout.size.height == 200);
+        assert(child.style.grow == 0 && child.style.shrink == 0 && child.style.basis.unit == FlexUnit.Auto);
+        flex_set_flex(&c.tree, 2, 1.25);
+        assert(!child.dirty && !c.nodes[0].dirty);
+        flex_set_grow(&c.tree, 2, 0);
+        assert(child.dirty && c.nodes[0].dirty);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(child.layout.size.height == 0);
+        flex_set_grow(&c.tree, 2, 0);
+        assert(!child.dirty);
+        flex_set_grow(&c.tree, 2, FlexUndefined);
+        flex_set_flex(&c.tree, 2, -1.25);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(child.layout.size.height == (i == 0 ? 100 : 200));
+        flex_set_shrink(&c.tree, 2, 0);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(child.layout.size.height == height);
+        flex_set_flex(&c.tree, 2, FlexUndefined);
+        assert(absent(child.style.flex));
+    }
+
+    var config = flex_config();
+    config.web_defaults = true;
+    property_tree(&c, 0);
+    flex_add_configured(&c.tree, 1, &config);
+    var node = &c.nodes[1];
+    flex_set_flex(&c.tree, 2, -2);
+    assert(flex_shrinkage(node) == 1);
+    flex_set_flex(&c.tree, 2, 2);
+    assert(flex_basis_length(node).unit == FlexUnit.Auto && flex_growth(&node.style) == 2);
+    flex_set_dimension(&c.tree, 2, FlexDimension.Basis, flex_percent(20));
+    same_length(flex_basis_length(node), FlexUnit.Percent, 20);
+}
+
+// Reduced from style histories 401, 141 and 109. The last two check
+// one-bit differences that disappear in the rounded output.
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 2);
+    var a = &c.nodes[1];
+    var b = &c.nodes[2];
+    root.wrap = FlexWrap.Wrap;
+    root.justify = FlexAlign.Center;
+    root.row_gap = flex_points(6);
+    flex_set(&a.style.margin, FlexEdge.Top, flex_percent(-24));
+    b.style.width = flex_points(72);
+    b.style.height = flex_points(105);
+    property_run(&c, 200, 180);
+    assert(b.layout.position.top == 17);
+
+    root = property_tree(&c, 1);
+    root.axis = FlexAxis.ColumnReverse;
+    root.items = FlexAlign.Center;
+    a.style.width = flex_percent(96);
+    a.style.height = flex_points(71);
+    flex_set(&a.style.margin, FlexEdge.End, flex_percent(-23.75));
+    flex_layout(&c.tree, 1, 121, 85, FlexDirection.Rtl);
+    assert(bits(u32, a.layout.raw.width) == 0x42e851ec);
+
+    root = property_tree(&c, 2);
+    root.axis = FlexAxis.RowReverse;
+    root.wrap = FlexWrap.Wrap;
+    root.justify = FlexAlign.Center;
+    root.column_gap = flex_points(1);
+    a.style.width = flex_percent(77);
+    a.style.height = flex_points(104);
+    flex_set(&a.style.margin, FlexEdge.All, flex_percent(-7.5));
+    flex_set(&a.style.inset, FlexEdge.End, flex_points(7.5));
+    b.style.width = flex_points(33);
+    b.style.height = flex_points(88);
+    property_run(&c, 121, 85);
+    assert(bits(u32, a.layout.position.right) == 0xc1295c28);
+}
+
+// A limit below the padding affects the projected width. It cannot
+// reduce the final height below the padding (style seed 2478).
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 1);
+    root.items = FlexAlign.Center;
+    var a = &c.nodes[1];
+    a.style.width = flex_percent(21);
+    a.style.height = flex_points(12);
+    a.style.max_height = flex_percent(70);
+    a.style.ratio = 1.5;
+    flex_set(&a.style.padding, FlexEdge.Vertical, flex_percent(25));
+    property_run(&c, 121, 85);
+    assert(a.layout.raw.width == 89.25 && a.layout.raw.height == 60.5);
+}
+
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 0);
+    assert(flex_same_length(default, { unit: FlexUnit.Unset, value: 1 }));
+    assert(flex_same_length(flex_auto(), { unit: FlexUnit.Auto, value: -1 }));
+    assert(flex_same_length(flex_points(FlexUndefined), flex_points(FlexUndefined)));
+    assert(flex_same_length(flex_points(0), flex_points(0)));
+    assert(flex_same_length(flex_percent(0), flex_percent(0)));
+    var length = flex_percent(12.5);
+    assert(flex_same_length(length, flex_percent(12.5)));
+    assert(!flex_same_length(length, flex_percent(56.7)));
+    assert(!flex_same_length(length, flex_points(12.5)));
+    assert(!flex_same_length(length, flex_auto()) && !flex_same_length(length, default));
+
+    var config = flex_config();
+    flex_config_errata(&config, 0x7fffffff);
+    assert(config.errata == 0x7fffffff && flex_config_has(&config, FlexStretchBasis));
+    flex_config_errata(&config, 0);
+    assert(config.errata == 0 && !flex_config_has(&config, FlexStretchBasis));
+    config.web_defaults = true;
+    var second = flex_add_configured(&c.tree, 0, &config);
+    var source = &c.nodes[1].style;
+    assert(source.axis == FlexAxis.Row && source.content == FlexAlign.Stretch);
+    source.content = FlexAlign.Auto;
+    assert(source.content == FlexAlign.Auto);
+    assert(flex_reset(&c.tree, second));
+    assert(source.content == FlexAlign.Stretch && source.justify == FlexAlign.Auto);
+    assert(root.max_height.unit == FlexUnit.Unset && root.basis.unit == FlexUnit.Auto);
+    flex_set_dimension(&c.tree, 1, FlexDimension.Basis, flex_points(10));
+    same_length(root.basis, FlexUnit.Points, 10);
+    flex_set_dimension(&c.tree, 1, FlexDimension.Basis, flex_auto());
+    assert(root.basis.unit == FlexUnit.Auto);
+
+    source.max_height = flex_points(100);
+    *flex_edit(&c.tree, 1) = *source;
+    same_length(root.max_height, FlexUnit.Points, 100);
+    source.max_height = flex_points(120);
+    same_length(root.max_height, FlexUnit.Points, 100);
+}
+
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 0);
+    var node = &c.nodes[0];
+    for (var i: usize = 0; i < 9; i++) {
+        var edge = convert(FlexEdge, i);
+        assert(flex_get(&root.margin, edge).unit == FlexUnit.Unset);
+        assert(flex_get(&root.padding, edge).unit == FlexUnit.Unset);
+        assert(flex_get(&root.inset, edge).unit == FlexUnit.Unset);
+        assert(absent(flex_resolve(flex_get(&root.border, edge), 0)));
+    }
+    for (var i = 0; i < 3; i++) {
+        root = property_tree(&c, 0);
+        root.width = flex_points(100);
+        root.height = root.width;
+        var sides = i == 0 ? &root.margin : (i == 1 ? &root.padding : &root.border);
+        flex_set(sides, FlexEdge.Start, flex_points(1));
+        flex_set(sides, FlexEdge.End, flex_points(2));
+        flex_set(sides, FlexEdge.Top, flex_points(3));
+        flex_set(sides, FlexEdge.Bottom, flex_points(4));
+        property_run(&c, FlexUndefined, FlexUndefined);
+        var edges = i == 0 ? node.layout.margin : (i == 1 ? node.layout.padding : node.layout.border);
+        assert(edges.left == 1 && edges.right == 2 && edges.top == 3 && edges.bottom == 4);
+    }
+    root = property_tree(&c, 0);
+    flex_set(&root.padding, FlexEdge.All, flex_percent(10));
+    property_run(&c, 50, 50);
+    var padding = node.layout.padding;
+    assert(padding.left == 5 && padding.right == 5 && padding.top == 5 && padding.bottom == 5);
+    root = property_tree(&c, 0);
+    assert(node.new_layout);
+    for (var i = 0; i < 2; i++) {
+        node.new_layout = false;
+        assert(!node.new_layout);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(node.new_layout);
+    }
+    node.new_layout = false;
+    assert(flex_reset(&c.tree, 1) && node.new_layout);
+    root.direction = FlexDirection.Rtl;
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(node.layout.direction == FlexDirection.Rtl);
+}
+
+struct PropertyMeasure { answer: FlexSize; fill: bool; calls: usize; }
+
+fn property_measure(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var probe = bits(PropertyMeasure*, context);
+    probe.calls++;
+    if probe.fill {
+        return { width: width.mode == FlexMode.Undefined ? 10 : width.value,
+            height: height.mode == FlexMode.Undefined ? 10 : height.value };
+    }
+    return probe.answer;
+}
+
+test() {
+    var c: PropertyCase = default;
+    var values: f32[4] = {100, 100.5, bits(f32, 1), 1000000};
+    var wanted: f32[4] = {100, 101, 0, 1000000};
+    for (var i = 0; i < 4; i++) {
+        property_tree(&c, 0);
+        var probe: PropertyMeasure = { answer: { width: values[i], height: values[i] }, ..default };
+        flex_set_measure(&c.tree, 1, bits(usize, &probe), property_measure);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        var size = c.nodes[0].layout.size;
+        assert(size.width == wanted[i] && size.height == wanted[i]);
+    }
+    for (var i = 0; i < 3; i++) {
+        var root = property_tree(&c, 3);
+        root.axis = FlexAxis.Row;
+        root.width = flex_points(100);
+        root.height = flex_points(10);
+        for (var j: usize = 2; j <= 4; j++) { flex_set_grow(&c.tree, j, 1); }
+        var probe: PropertyMeasure = { answer: { width: 0, height: 10 }, ..default };
+        flex_set_measure(&c.tree, 2, bits(usize, &probe), property_measure);
+        if i > 0 { c.nodes[1].text = false; }
+        if i == 2 { flex_set_measure(&c.tree, 2, bits(usize, &probe), property_measure); }
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(c.nodes[1].layout.size.width == (i == 1 ? 33 : 34));
+    }
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 2; i++) {
+        var root = property_tree(&c, 1);
+        root.width = flex_points(100);
+        root.height = root.width;
+        if i == 0 { root.axis = FlexAxis.Row; root.items = FlexAlign.Start; }
+        flex_set_grow(&c.tree, 2, 1);
+        if i == 1 { flex_set_shrink(&c.tree, 2, 1); }
+        var probe: PropertyMeasure = { answer: { width: 100, height: 100 }, fill: i == 0, ..default };
+        flex_set_measure(&c.tree, 2, bits(usize, &probe), property_measure);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(probe.calls == (i == 0 ? 1 : 0));
+    }
+    var root = property_tree(&c, 3);
+    root.width = flex_points(100);
+    root.height = root.width;
+    var probes: PropertyMeasure[3] = default;
+    for (var i: usize = 0; i < 3; i++) {
+        probes[i].answer = { width: i == 1 ? 10 : FlexUndefined, height: i == 0 ? 10 : FlexUndefined };
+        flex_set_measure(&c.tree, i + 2, bits(usize, &probes[i]), property_measure);
+    }
+    property_run(&c, FlexUndefined, FlexUndefined);
+    for (var i: usize = 0; i < 3; i++) {
+        var size = c.nodes[i + 1].layout.size;
+        assert(probes[i].calls == 1 && size.width == 100 && size.height == (i == 0 ? 10 : 0));
+    }
+}
+
+fn overflow_box(c: PropertyCase*, parent: usize, width: f32, height: f32): FlexStyle* {
+    var box = flex_edit(&c.tree, flex_add(&c.tree, parent));
+    box.width = flex_points(width);
+    box.height = flex_points(height);
+    return box;
+}
+
+// Cover the shared C++ and JavaScript overflow histories, including
+// reading the flag as part of the entire published layout.
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 6; i++) {
+        var root = property_tree(&c, 0);
+        root.width = flex_points(200);
+        root.height = flex_points(100);
+        var height: f32 = i == 5 ? 80 : 40;
+        var a = overflow_box(&c, 1, 80, height);
+        var b = overflow_box(&c, 1, 80, height);
+        if i != 5 {
+            flex_set(&a.margin, FlexEdge.Top, flex_points(10));
+            flex_set(&a.margin, FlexEdge.Bottom, flex_points(i == 0 ? 15 : 10));
+            if i == 4 { b = overflow_box(&c, 3, 80, 40); }
+            flex_set(&b.margin, FlexEdge.Bottom, flex_points(5));
+        }
+        if i == 2 { flex_set_shrink(&c.tree, 3, 1); }
+        property_run(&c, 200, 100);
+        var layout = c.nodes[0].layout;
+        assert(layout.overflow == (i != 2));
+        if i == 3 {
+            flex_set_shrink(&c.tree, 3, 1);
+            property_run(&c, 200, 100);
+            assert(!c.nodes[0].layout.overflow && c.nodes[2].layout.size.height == 35);
+        }
+        if i == 4 { assert(c.nodes[2].layout.overflow); }
+    }
+}
+
+fn overflow_track(value: f32): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Points, value: value }, ..default };
+}
+
+test() {
+    var c: PropertyCase = default;
+    var grid: FlexGrid = default;
+    var root = property_tree(&c, 1);
+    root.width = flex_points(200);
+    root.height = flex_points(100);
+    root.display_grid = true;
+    root.grid = &grid;
+    var column = overflow_track(150);
+    var row = overflow_track(150);
+    grid.columns.tracks = { data: &column, count: 1 };
+    grid.rows.tracks = { data: &row, count: 1 };
+    for (var i = 0; i < 3; i++) {
+        if i == 1 { row = overflow_track(100); }
+        if i == 2 { column = overflow_track(250); }
+        flex_dirty(&c.tree, 1);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(c.nodes[0].layout.overflow == (i != 1));
+    }
+    root = property_tree(&c, 0);
+    root.width = flex_points(200);
+    root.height = flex_points(100);
+    root.display_grid = true;
+    overflow_box(&c, 1, 100, 50);
+    overflow_box(&c, 2, 100, 80);
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(c.nodes[0].layout.overflow && c.nodes[1].layout.overflow);
+
+    root = property_tree(&c, 1);
+    root.width = flex_points(100);
+    root.height = flex_points(100);
+    root.display_grid = true;
+    c.nodes[1].style.max_height = flex_points(20);
+    c.nodes[1].style.ratio = 2;
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(!c.nodes[0].layout.overflow);
+
+    root = property_tree(&c, 3);
+    root.display_grid = true;
+    root.grid = &grid;
+    var track = overflow_track(11.1111);
+    var columns: FlexTrack[3] = {track, track, track};
+    grid.columns.tracks = { data: &columns[0], count: 3 };
+    row = overflow_track(33.3333);
+    flex_set(&root.padding, FlexEdge.All, flex_points(40));
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(!c.nodes[0].layout.overflow);
+}
+
+fn overflow_columns(count: usize, width: f32, automatic: bool): bool {
+    var nodes: FlexNode[13];
+    var tree = flex_tree(&nodes[0], 13);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var columns: FlexTrack[12] = default;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: count };
+    root.width = flex_points(width);
+    if automatic { root.height = flex_points(100); }
+    root.display_grid = true;
+    root.grid = &grid;
+    for (var i: usize = 0; i < count; i++) {
+        flex_add(&tree, 1);
+        if !automatic {
+            columns[i] = { min: { unit: FlexTrackUnit.Points, value: 1 },
+                max: { unit: FlexTrackUnit.Points, value: width }, range: true };
+        }
+    }
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    return nodes[0].layout.overflow;
+}
+
+test() {
+    var widths: f32[8] = {33.3, 100, 101, 1000, 1234.5, 4096, 10000, 30000};
+    for (var count: usize = 2; count <= 12; count++) {
+        foreach (var width in &widths) { assert(!overflow_columns(count, width, false)); }
+    }
+    assert(overflow_columns(6, 5, false));
+    assert(!overflow_columns(6, 110, true));
+}
+
+test() {
+    var grid: FlexGrid = default;
+    assert(grid.columns.tracks.count == 0 && grid.rows.automatic.count == 0);
+    assert(flex_line_number(grid.columns.start) == 0 && flex_line_number(grid.rows.end) == 0);
+    grid.justify_items = FlexAlign.Center;
+    grid.justify_self = FlexAlign.End;
+    var lines: FlexLineIndex*[4] = {&grid.columns.start, &grid.columns.end, &grid.rows.start, &grid.rows.end};
+    var values: i32[4] = {2, 3, 4, -1};
+    for (var i = 0; i < 4; i++) { *lines[i] = flex_grid_line(values[i], false); }
+    for (var i = 0; i < 4; i++) { assert(flex_line_number(*lines[i]) == values[i]); }
+    values[3] = 5;
+    grid.rows.end = flex_grid_line(5, false);
+    for (var i = 0; i < 4; i++) {
+        *lines[i] = flex_grid_line(2, true);
+        for (var j = 0; j < 4; j++) {
+            assert(flex_line_number(*lines[j]) == (j <= i ? 0 : values[j]));
+        }
+    }
+    assert(grid.justify_items == FlexAlign.Center && grid.justify_self == FlexAlign.End);
+    var sizes: FlexTrack[2] = default;
+    grid.columns.tracks = { data: &sizes[0], count: 2 };
+    sizes[0].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    sizes[1].min = { unit: FlexTrackUnit.Percent, value: 50 };
+    var columns = grid.columns.tracks;
+    assert(columns.count == 2);
+    assert(columns.data[0].min.unit == FlexTrackUnit.Fr && columns.data[0].min.value == 1);
+    assert(columns.data[1].min.unit == FlexTrackUnit.Percent && columns.data[1].min.value == 50);
+}
+
+fn property_tracks(columns: bool, automatic: bool): void {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], 6);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    var original: FlexGrid = default;
+    var zero = overflow_track(0);
+    if automatic {
+        var before = columns ? &original.columns : &original.rows;
+        before.tracks = { data: &zero, count: 1 };
+    }
+    root.grid = &original;
+    var cells: FlexGrid[5] = default;
+    for (var i = 0; i < 5; i++) {
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.grid = &cells[i];
+        var axis = columns ? &style.grid.columns : &style.grid.rows;
+        axis.start = flex_grid_line(automatic ? i + 2 : (i == 4 ? -2 : i + 1), false);
+        if i == 3 {
+            if columns { style.width = flex_points(20); }
+            else { style.height = flex_points(20); }
+        }
+    }
+    flex_layout(&tree, 1, 300, 300, FlexDirection.Ltr);
+    assert(!nodes[0].dirty);
+    var tracks: FlexTrack[5] = default;
+    tracks[0] = overflow_track(40);
+    tracks[1].min = { unit: FlexTrackUnit.Percent, value: 20 };
+    tracks[2].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    tracks[4] = { min: { unit: FlexTrackUnit.Points, value: 10 },
+        max: { unit: FlexTrackUnit.Fr, value: 2 }, range: true };
+    var replacement: FlexGrid = default;
+    assert(flex_replace_tracks(&tree, 1, &replacement, columns, automatic, { data: &tracks[0], count: 5 }));
+    assert(nodes[0].dirty && root.grid == &replacement);
+    assert(original.columns.automatic.count == 0 && original.rows.automatic.count == 0);
+    assert(original.columns.tracks.count + original.rows.tracks.count == (automatic ? 1 : 0));
+    var sizes: f32[10] = {40, 60, 60, 20, 120, 40, 18, 2, 20, 10};
+    for (var pass = 0; pass < 2; pass++) {
+        var width: f32 = pass == 0 ? 300 : 90;
+        flex_layout(&tree, 1, width, width, FlexDirection.Ltr);
+        var offset: f32 = 0;
+        for (var i = 0; i < 5; i++) {
+            var layout = &nodes[i + 1].layout;
+            var length = sizes[pass * 5 + i];
+            assert((columns ? layout.position.left : layout.position.top) == offset);
+            assert((columns ? layout.size.width : layout.size.height) == length);
+            offset += length;
+        }
+    }
+}
+
+test() {
+    for (var i = 0; i < 4; i++) { property_tracks(i < 2, (i & 1) != 0); }
+}
+
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 0);
+    root.display_grid = true;
+    var grid: FlexGrid = default;
+    var point = overflow_track(100);
+    assert(flex_replace_tracks(&c.tree, 1, &grid, true, false, { data: &point, count: 1 }));
+    property_run(&c, FlexUndefined, FlexUndefined);
+    for (var i = 0; i < 2; i++) {
+        var bad: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 20 },
+            max: { unit: FlexTrackUnit.Points, value: 80 }, range: true };
+        if i == 0 { bad.min.unit = FlexTrackUnit.MinMax; }
+        else { bad.max.unit = FlexTrackUnit.MinMax; }
+        assert(!flex_replace_tracks(&c.tree, 1, &grid, true, false, { data: &bad, count: 1 }));
+        assert(!c.nodes[0].dirty && root.grid.columns.tracks.data == &point);
+    }
+}

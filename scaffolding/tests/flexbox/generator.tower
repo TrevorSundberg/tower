@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MIT
+// The fixture generator is a separate Node test suite. Compare its raw
+// declarations with the grid setters represented by the Tower reader.
+// No generated C++ is compiled, embedded or interpreted.
+import tower;
+import input;
+import styles;
+import ..library.flexbox;
+import ..library.flexbox.grid;
+import ..library.libc;
+import ..library.flexbox.model;
+
+// Parse into separate storage. A malformed list must leave the
+// previously installed tracks and their computed layout intact.
+fn playground_tracks(): void {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    flex_add(&tree, 1);
+    var grid: FlexGrid = default;
+    var pool: FixtureGrid[2] = default;
+    for (var i = 0; i < 2; i++) {
+        var value = i == 0 ? "minmax(40px, 2fr)" : "20px minmax(1fr, 2fr)";
+        var input: u8[32] = default;
+        for (var j: usize = 0; value[j] != 0; j++) { input[j] = value[j]; }
+        var ok = true;
+        var list: FlexTracks = default;
+        css_tracks(&pool[i], &list, null, &input[0], &ok);
+        if ok != (i == 0) { trap("Unexpected playground track validation", 0); }
+        if ok && !flex_replace_tracks(&tree, 1, &grid, true, false, list) {
+            trap("Failed to install the playground tracks", 0);
+        }
+        flex_layout(&tree, 1, 100, 20, FlexDirection.Ltr);
+        if nodes[1].layout.size.width != 100 { trap("Playground changed the item width", 0); }
+    }
+}
+
+fn matches_line(line: FlexLineIndex, value: i32, span: bool): bool {
+    return line.value == value && line.span == span;
+}
+
+fn check_placement(grid: FlexGrid*, index: usize): bool {
+    // The accepted placements include five ways to write the row end
+    // (one is automatic), three area resets and both shorthand axes.
+    var a = index == 0 ? -2 : (index == 6 || index == 13 ? 2 : (index == 10 ? 3 : 0));
+    var b = index == 6 ? -3 : 0;
+    var c = index == 13 ? 1 : 0;
+    var d = index >= 1 && index <= 4 ? (index == 3 ? 3 : 2) : 0;
+    var named = index == 7 || index == 11;
+    if named != (grid.area != null) || (named && !same_text(grid.area, "header")) { return false; }
+    return matches_line(grid.columns.start, a, index == 6) && matches_line(grid.columns.end, b, false) &&
+        matches_line(grid.rows.start, c, false) && matches_line(grid.rows.end, d, d != 0);
+}
+
+fn check_limits(tracks: FlexTracks): bool {
+    if tracks.count != 2 { return false; }
+    var range = tracks.data[0];
+    var fit = tracks.data[1];
+    return range.range && range.min.unit == FlexTrackUnit.Points && range.min.value == 10 &&
+        range.max.unit == FlexTrackUnit.Fr && range.max.value == 1 && !fit.range &&
+        fit.min.unit == FlexTrackUnit.FitContent && fit.min.value == 10;
+}
+
+fn generator_styles(group: usize, section: u8*): void {
+    var count: usize = 0;
+    while true {
+        var start = strstr(section, "'grid-");
+        if start == null { break; }
+        section = start + 1;
+        var raw = take(&section, 39);
+        if section == null { trap("Unterminated generator declaration", 0); }
+        var rule: u8[256] = default;
+        var size: usize = 0;
+        while *raw != 0 {
+            if size + 1 >= sizeof(decltype(rule)) { trap("Long generator declaration", 0); }
+            if *raw == 92 {
+                if raw[1] != 116 { trap("Unexpected generator escape", 0); }
+                rule[size] = 9;
+                raw += 2;
+            } else {
+                rule[size] = *raw;
+                raw++;
+            }
+            size++;
+        }
+        var box: FlexStyle = default;
+        var pool: FixtureGrid = default;
+        var accepted = css_rules(&box, &pool, &rule[0]);
+        var valid = group == 0 || (group == 2 && count == 0);
+        if accepted != valid || (group == 0 && !check_placement(&pool.value, count)) ||
+            (group == 2 && valid && !check_limits(pool.value.columns.tracks)) {
+            puts(start + 1);
+            trap("Unexpected generator style result", 0);
+        }
+        count++;
+    }
+    var cases: usize[3] = {15, 21, 5};
+    if count != cases[group] { trap("Missing generator declarations", 0); }
+}
+
+struct GeneratorCases { names: u8*[3]; }
+
+// Require the original TAP report and the actual source registrations.
+fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
+    var result: GeneratorCases = default;
+    var groups: usize = 0;
+    while source != null {
+        var begin = strstr(source, "\ntest('");
+        if begin == null { break; }
+        if groups >= 3 { trap("Unexpected generator registration", 0); }
+        source = begin + strlen("\ntest('");
+        result.names[groups] = take(&source, 39);
+        if source == null { trap("Missing generator name", 0); }
+        var end = strstr(source, "\n});");
+        if end == null { trap("Missing generator assertions", 0); }
+        *end = 0;
+        generator_styles(groups, source);
+        groups++;
+        source = end + 4;
+    }
+    if groups != 3 || !starts(tap, "TAP version 13\n") ||
+        strstr(tap, "\n1..3\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n") == null {
+        trap("Incomplete fixture generator run", 0);
+    }
+    var passed: usize = 0;
+    while tap != null {
+        var line = take(&tap, 10);
+        if starts(line, "not ok ") { trap("Failed generator case", 0); }
+        if !starts(line, "ok ") { continue; }
+        if passed >= groups || line[3] != 49 + convert(u8, passed) || !starts(line + 4, " - ") ||
+            !same_text(line + 7, result.names[passed]) { trap("Wrong generator test label", 0); }
+        passed++;
+    }
+    if passed != groups { trap("Missing generator reports", 0); }
+    return result;
+}

@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import .flexbox;
+import model;
+import pixels;
+import children;
+import baseline;
+
+struct LineCase { tree: FlexTree; nodes: FlexNode[6]; }
+
+fn line_box(c: LineCase*, parent: usize, w: f32, h: f32): FlexStyle* {
+    var id = flex_add(&c.tree, parent);
+    var style = flex_edit(&c.tree, id);
+    if w == w { style.width = flex_points(w); }
+    if h == h { style.height = flex_points(h); }
+    return style;
+}
+
+fn line_begin(c: LineCase*, w: f32, h: f32): FlexStyle* {
+    c.tree = flex_tree(&c.nodes[0], 6);
+    var root = line_box(c, 0, w, h);
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Baseline;
+    return root;
+}
+
+fn line_at(c: LineCase*, id: usize, x: f32, y: f32, w: f32, h: f32): void {
+    var layout = &flex_node(&c.tree, id).layout;
+    assert(layout.position.left == x && layout.position.top == y, "baseline offset");
+    assert(layout.size.width == w && layout.size.height == h, "baseline size");
+}
+
+fn line_half(context: usize, width: f32, height: f32): f32 { return height / 2; }
+
+fn line_measure(context: usize, w: FlexConstraint, h: FlexConstraint): FlexSize {
+    if context == 0 { return { width: 42, height: 50 }; }
+    if context == 1 { return { width: 279, height: 126 }; }
+    var small = w.mode != FlexMode.Undefined && w.value <= 50;
+    return { width: small ? 50 : 150, height: small ? 30 : 10 };
+}
+
+fn line_run(c: LineCase*): void {
+    flex_layout(&c.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+}
+
+test() {
+    var c: LineCase = default;
+    var root = line_begin(&c, 340, FlexUndefined);
+    root.content = FlexAlign.Stretch;
+    root.min_height = flex_points(0);
+    root.max_height = flex_points(170);
+    for (var i: usize = 0; i < 2; i++) {
+        line_box(&c, 1, FlexUndefined, FlexUndefined).shrink = 1;
+        flex_set_measure(&c.tree, i + 2, i, line_measure);
+    }
+    line_run(&c);
+    line_at(&c, 1, 0, 0, 340, 126);
+    line_at(&c, 2, 0, 76, 42, 50);
+    line_at(&c, 3, 42, 0, 279, 126);
+
+    for (var trial = 0; trial < 2; trial++) {
+        var use = trial == 0;
+        line_begin(&c, 150, FlexUndefined);
+        line_box(&c, 1, 50, use ? 50 : 80);
+        line_box(&c, 1, 50, use ? 40 : 50);
+        if use { c.nodes[2].baseline = line_half; }
+        line_run(&c);
+        line_at(&c, 1, 0, 0, 150, use ? 70 : 80);
+        line_at(&c, 2, 0, 0, 50, use ? 50 : 80);
+        line_at(&c, 3, 50, 30, 50, use ? 40 : 50);
+    }
+}
+
+// A 600-point peer is aligned with the baseline of a two-item
+// container. Exercise declared and intrinsic heights independently
+// of baseline selection in the inner row or column.
+enum LineFrame: u8 { Plain, ChildPadding, ParentPadding, ParentMargin, ChildMargin }
+
+fn line_pair(row: bool, custom: bool, auto_height: bool, frame: LineFrame): void {
+    var c: LineCase = default;
+    line_begin(&c, 1000, auto_height ? FlexUndefined : 1000);
+    line_box(&c, 1, 500, 600);
+    var pair = line_box(&c, 1, 500, auto_height ? FlexUndefined : 800);
+    if row {
+        pair.axis = FlexAxis.Row;
+        if !auto_height { pair.items = FlexAlign.Baseline; }
+    }
+    line_box(&c, 3, 500, row ? 500 : 300);
+    var last = line_box(&c, 3, 500, 400);
+    if custom { c.nodes[4].baseline = line_half; }
+    flex_reference(&c.tree, 5, true);
+    var edge = flex_points(100);
+    if frame == LineFrame.ChildPadding { flex_set(&last.padding, FlexEdge.All, edge); }
+    if frame == LineFrame.ChildMargin { flex_set(&last.margin, FlexEdge.All, edge); }
+    if frame == LineFrame.ParentPadding { flex_set(&pair.padding, FlexEdge.All, edge); }
+    if frame == LineFrame.ParentMargin { flex_set(&pair.margin, FlexEdge.All, edge); }
+    line_run(&c);
+    var inset: f32 = frame == LineFrame.ParentPadding ? 100 : 0;
+    var offset: f32 = frame == LineFrame.ChildMargin ? 100 : 0;
+    var lower = !row && !custom;
+    var top: f32 = lower ? 0 : 100;
+    var last_top: f32 = row && !custom ? 100 : 300;
+    if !row { top -= inset + offset; last_top += inset + offset; }
+    if row && auto_height { top = custom ? 400 : 200; last_top = 0; }
+    line_at(&c, 2, 0, lower ? 100 : 0, 500, 600);
+    line_at(&c, 3, frame == LineFrame.ParentMargin ? 600 : 500, top, 500, auto_height ? (row ? 500 : 700) : 800);
+    line_at(&c, 4, inset, inset, 500, row ? 500 : 300);
+    line_at(&c, 5, row ? 500 + offset : inset + offset, last_top, 500, 400);
+    if auto_height { assert(c.nodes[0].layout.size.height == (custom ? (row ? 900 : 800) : 700)); }
+}
+
+test() {
+    for (var k = 0; k < 2; k++) {
+        var row = k != 0;
+        for (var i = 0; i < 4; i++) { line_pair(row, i % 2 == 0, i > 1, LineFrame.Plain); }
+        line_pair(row, true, false, LineFrame.ChildPadding);
+        line_pair(row, true, false, LineFrame.ChildMargin);
+    }
+    line_pair(false, true, false, LineFrame.ParentPadding);
+    line_pair(false, true, false, LineFrame.ParentMargin);
+}
+
+test() {
+    for (var i = 0; i < 2; i++) {
+        var c: LineCase = default;
+        line_begin(&c, 100, 100);
+        var strip = line_box(&c, 1, 50, 100);
+        strip.axis = FlexAxis.Row;
+        strip.wrap = FlexWrap.Wrap;
+        strip.content = FlexAlign.Start;
+        for (var j = 0; j < 3; j++) { line_box(&c, 2, 50, j == 2 ? 40 : 10); }
+        line_box(&c, 1, 50, 10);
+        line_run(&c);
+        assert(c.nodes[3].layout.position.top == 10);
+        assert(flex_remove_child(&c.tree, 2, 3));
+        var old = flex_edit(&c.tree, 4);
+        if i == 0 { old.hidden = true; }
+        else { old.position = FlexPosition.Absolute; }
+        line_run(&c);
+        assert(c.nodes[5].layout.position.top == 30, "stale baseline after removal");
+    }
+}
+
+test() {
+    var c: LineCase = default;
+    line_begin(&c, 300, 200).items = FlexAlign.Start;
+    line_box(&c, 1, FlexUndefined, FlexUndefined);
+    var strip = line_box(&c, 2, FlexUndefined, FlexUndefined);
+    strip.axis = FlexAxis.Row;
+    strip.items = FlexAlign.Baseline;
+    var box = line_box(&c, 3, 50, 50);
+    flex_set(&box.padding, FlexEdge.Top, flex_percent(10));
+    line_box(&c, 4, FlexUndefined, 10);
+    line_box(&c, 3, 50, 50);
+    for (var pass = 0; pass < 2; pass++) {
+        if pass != 0 {
+            c.nodes[2].new_layout = false;
+            c.nodes[3].new_layout = false;
+            flex_edit(&c.tree, 1).width = flex_points(400);
+        }
+        line_run(&c);
+        assert(c.nodes[1].layout.size.height == 80, "baseline column height");
+        assert(c.nodes[2].layout.size.height == 80, "baseline row height");
+        assert(c.nodes[4].layout.position.top == 10, "baseline content position");
+        assert(c.nodes[3].layout.padding.top == (pass == 0 ? 10 : 40), "baseline padding");
+        if pass != 0 {
+            assert(!c.nodes[2].new_layout, "clean baseline row");
+            assert(!c.nodes[3].new_layout, "clean baseline child");
+        }
+    }
+}
+
+fn line_bottom(context: usize, width: f32, height: f32): f32 { return height; }
+
+test() {
+    for (var i = 0; i < 4; i++) {
+        var c: LineCase = default;
+        var root = line_begin(&c, i == 3 ? 100 : FlexUndefined, FlexUndefined);
+        root.axis = FlexAxis.Column;
+        if i != 3 { root.position = FlexPosition.Absolute; }
+        var slots: FlexTrack[3] = default;
+        foreach (var &slot in &slots) { slot.min = { unit: FlexTrackUnit.Points, value: i == 3 ? 50 : 100 }; }
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &slots[0], count: i == 0 ? 3 : 2 };
+        root.display_grid = true;
+        root.grid = &grid;
+        if i == 3 {
+            line_box(&c, 1, FlexUndefined, FlexUndefined);
+            flex_set_measure(&c.tree, 2, 2, line_measure);
+            c.nodes[1].baseline = line_bottom;
+            line_box(&c, 1, FlexUndefined, 20);
+            line_run(&c);
+            assert(c.nodes[1].layout.position.top == 0 && c.nodes[2].layout.position.top == 10);
+            assert(c.nodes[0].layout.size.height == 30);
+            continue;
+        }
+        if i == 1 { flex_set(&root.padding, FlexEdge.Vertical, flex_points(20)); }
+        var h: f32 = i == 0 ? 50 : 60;
+        var first = line_box(&c, 1, i == 2 ? FlexUndefined : 100, i == 2 ? FlexUndefined : h);
+        if i != 1 { flex_set(&first.margin, FlexEdge.Top, flex_points(10)); }
+        if i == 2 { line_box(&c, 2, 80, 60); }
+        c.nodes[c.tree.count - 1].baseline = line_half;
+        var short: f32 = i == 0 ? 30 : (i == 1 ? 40 : 20);
+        line_box(&c, 1, 100, short);
+        c.nodes[c.tree.count - 1].baseline = line_half;
+        line_run(&c);
+        line_at(&c, 1, 0, 0, i == 0 ? 300 : 200, i == 0 ? 60 : (i == 1 ? 100 : 70));
+        line_at(&c, 2, 0, i == 1 ? 20 : 10, 100, h);
+        if i == 2 { line_at(&c, 3, 0, 0, 80, 60); }
+        line_at(&c, c.tree.count, 100, i == 0 ? 20 : 30, 100, short);
+    }
+}
+
+fn line_context(context: usize, width: f32, height: f32): f32 { return convert(f32, context); }
+
+test() {
+    var c: LineCase = default;
+    var strip = line_begin(&c, 30, 160);
+    strip.items = FlexAlign.Start;
+    strip.wrap = FlexWrap.Wrap;
+    flex_set(&line_box(&c, 1, 30, 20).margin, FlexEdge.Top, flex_points(4));
+    flex_set(&line_box(&c, 1, 30, 10).margin, FlexEdge.Top, flex_points(76));
+    c.nodes[2].context = 3;
+    c.nodes[2].baseline = line_context;
+    flex_reference(&c.tree, 3, true);
+    line_run(&c);
+    assert(c.nodes[2].origin.top == 100);
+    assert(flex_baseline(&c.tree, &c.nodes[0]) == 24);
+
+    line_begin(&c, 100, 100).items = FlexAlign.Start;
+    var child = line_box(&c, 1, 20, 20);
+    child.align = FlexAlign.Baseline;
+    assert(flex_baseline_layout(&c.tree, 1));
+    child.position = FlexPosition.Absolute;
+    assert(!flex_baseline_layout(&c.tree, 1));
+    child.position = FlexPosition.Relative;
+    var root = flex_edit(&c.tree, 1);
+    root.axis = FlexAxis.Column;
+    root.items = FlexAlign.Baseline;
+    assert(!flex_baseline_layout(&c.tree, 1));
+}
+
+struct LineTrace { width: f32; height: f32; value: f32; calls: usize; }
+
+fn line_trace(context: usize, width: f32, height: f32): f32 {
+    var trace = bits(LineTrace*, context);
+    trace.calls++;
+    trace.width = width;
+    trace.height = height;
+    return trace.value;
+}
+
+test() {
+    // Both the nested contextual baseline and a zero baseline on a
+    // direct child put the second box forty points below its peer.
+    for (var k = 0; k < 2; k++) {
+        var nested = k == 0;
+        var c: LineCase = default;
+        var w: f32 = nested ? 50 : 40;
+        var h: f32 = nested ? 20 : 40;
+        line_begin(&c, 100, 100);
+        line_box(&c, 1, w, w);
+        line_box(&c, 1, w, h);
+        if nested { line_box(&c, 3, w, h); }
+        var trace: LineTrace = { value: nested ? 10 : 0, ..default };
+        var leaf = &c.nodes[c.tree.count - 1];
+        leaf.context = bits(usize, &trace);
+        leaf.baseline = line_trace;
+        for (var pass = 0; pass < 2; pass++) {
+            line_run(&c);
+            line_at(&c, 1, 0, 0, 100, 100);
+            line_at(&c, 2, 0, 0, w, w);
+            line_at(&c, 3, w, 40, w, h);
+            if nested { line_at(&c, 4, 0, 0, w, h); }
+            assert(trace.width == w && trace.height == h && trace.calls == 3, "baseline query or cache hit");
+        }
+    }
+    // With no callbacks, the JavaScript row has a reference child
+    // and ordinary cross alignment. The JVM row aligns its children.
+    var c: LineCase = default;
+    line_begin(&c, 1000, 1000);
+    line_box(&c, 1, 500, 600);
+    line_box(&c, 1, 500, 800).axis = FlexAxis.Row;
+    line_box(&c, 3, 500, 500);
+    line_box(&c, 3, 500, 400);
+    flex_reference(&c.tree, 5, true);
+    line_run(&c);
+    line_at(&c, 2, 0, 0, 500, 600);
+    line_at(&c, 3, 500, 200, 500, 800);
+    line_at(&c, 4, 0, 0, 500, 500);
+    line_at(&c, 5, 500, 0, 500, 400);
+}
+
+// A cached child's reference uses its rounded top. Fresh descendants
+// are queried before publication and use the unrounded origin.
+test() {
+    var c: LineCase = default;
+    line_begin(&c, FlexUndefined, FlexUndefined);
+    line_box(&c, 1, 25, 25);
+    line_box(&c, 1, 30, 20);
+    line_box(&c, 3, 10, 10.25);
+    line_box(&c, 3, 10, 4);
+    flex_reference(&c.tree, 5, true);
+    for (var pass = 0; pass < 3; pass++) {
+        flex_layout(&c.tree, 1, convert(f32, 100 + 10 * pass), FlexUndefined, FlexDirection.Ltr);
+        assert(c.nodes[4].origin.top == 10.25);
+        assert(c.nodes[4].layout.position.top == 10);
+        assert(c.nodes[0].layout.raw.height == (pass == 0 ? 30.75 : 31), "cached baseline rounding");
+    }
+}

@@ -42,6 +42,9 @@ extern fn YGNodeIsDirty(node: ReferenceNode*): bool;
 extern fn YGNodeGetNodeType(node: ReferenceNode*): u32;
 extern fn YGNodeSetNodeType(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeHasMeasureFunc(node: ReferenceNode*): bool;
+extern fn YGNodeHasBaselineFunc(node: ReferenceNode*): bool;
+extern fn YGNodeSetIsReferenceBaseline(node: ReferenceNode*, value: bool): void;
+extern fn YGNodeIsReferenceBaseline(node: ReferenceNode*): bool;
 extern fn YGNodeStyleGetOrder(node: ReferenceNode*): i32;
 extern fn YGNodeStyleSetDirection(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeStyleSetFlexDirection(node: ReferenceNode*, value: u32): void;
@@ -55,6 +58,7 @@ extern fn YGNodeStyleSetDisplay(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeStyleSetOverflow(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeStyleSetBoxSizing(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeStyleSetOrder(node: ReferenceNode*, value: i32): void;
+extern fn YGNodeStyleSetFlex(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetFlexGrow(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetFlexShrink(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetAspectRatio(node: ReferenceNode*, value: f32): void;
@@ -213,8 +217,9 @@ fn oracle_style(node: ReferenceNode*, style: FlexStyle*): void {
     if style.justify == FlexAlign.Stretch { justify = 7; }
     if style.justify != FlexAlign.Auto { YGNodeStyleSetJustifyContent(node, justify); }
     if style.ratio > 0 { YGNodeStyleSetAspectRatio(node, style.ratio); }
-    if style.grow != 0 { YGNodeStyleSetFlexGrow(node, style.grow); }
-    if style.shrink != 0 { YGNodeStyleSetFlexShrink(node, style.shrink); }
+    if style.flex == style.flex { YGNodeStyleSetFlex(node, style.flex); }
+    if style.grow_set || style.grow != 0 { YGNodeStyleSetFlexGrow(node, style.grow); }
+    if style.shrink_set || style.shrink != 0 { YGNodeStyleSetFlexShrink(node, style.shrink); }
     if style.width.unit == FlexUnit.MaxContent { YGNodeStyleSetWidthMaxContent(node); }
     if style.width.unit == FlexUnit.Stretch { YGNodeStyleSetWidthStretch(node); }
     if style.height.unit == FlexUnit.MaxContent { YGNodeStyleSetHeightMaxContent(node); }
@@ -297,6 +302,7 @@ fn oracle_open(tree: FlexTree*, refs: ReferenceNode**, capacity: usize): Referen
         var ref = YGNodeNewWithConfig(config);
         refs[id] = ref;
         oracle_style(ref, &node.style);
+        if node.reference_baseline { YGNodeSetIsReferenceBaseline(ref, true); }
         if node.text && node.measure == null { YGNodeSetNodeType(ref, 1); }
         if node.parent != 0 {
             var parent = refs[node.parent];
@@ -339,6 +345,8 @@ fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume
         compare_flag(c, "dirty", node.dirty == YGNodeIsDirty(ref));
         compare_flag(c, "text", node.text == (YGNodeGetNodeType(ref) == 1));
         compare_flag(c, "measure", (node.measure != null) == YGNodeHasMeasureFunc(ref));
+        compare_flag(c, "baseline", (node.baseline != null) == YGNodeHasBaselineFunc(ref));
+        compare_flag(c, "reference", node.reference_baseline == YGNodeIsReferenceBaseline(ref));
         compare_flag(c, "new-layout", node.new_layout == YGNodeGetHasNewLayout(ref));
         compare_flag(c, "owner", refs[node.parent] == YGNodeGetOwner(ref));
         compare_flag(c, "order", node.style.order == YGNodeStyleGetOrder(ref));

@@ -13,7 +13,7 @@ fn flex_total_weight(tree: FlexTree*, line: FlexLine, grow: bool): f32 {
     var weight: f32 = 0;
     for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
         var node = flex_node(tree, id);
-        weight += grow ? node.style.grow : node.style.shrink * node.item.basis;
+        weight += grow ? flex_growth(&node.style) : flex_shrinkage(node) * node.item.basis;
     }
     return grow && weight > 0 && weight < 1 ? 1 : weight;
 }
@@ -34,7 +34,7 @@ fn flex_legacy_line(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, free: f32,
         for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
             var node = flex_node(tree, id);
             var base = node.item.hypothetical;
-            var part = grow ? node.style.grow : node.style.shrink * base;
+            var part = grow ? flex_growth(&node.style) : flex_shrinkage(node) * base;
             if part == 0 || budget == 0 { continue; }
             // With no remaining growth weight, all the participating
             // children are limited by their maxima.
@@ -45,7 +45,7 @@ fn flex_legacy_line(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, free: f32,
             if !grow || round == 1 { fitted = flex_allocate(tree, id, flow, fitted); }
             if round == 0 {
                 if target == fitted { continue; }
-                weight -= grow ? part : node.style.shrink * node.item.basis;
+                weight -= grow ? part : flex_shrinkage(node) * node.item.basis;
                 if running { divisor = weight; }
             } else { node.item.main = fitted; }
             used += fitted - base;
@@ -80,8 +80,8 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
         // eligible item to its basis before computing its share.
         for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
             var node = flex_node(tree, id);
-            node.item.frozen = growing ? node.style.grow == 0 || node.item.basis > node.item.main
-                : node.style.shrink == 0 || node.item.basis < node.item.main;
+            node.item.frozen = growing ? flex_growth(&node.style) == 0 || node.item.basis > node.item.main
+                : flex_shrinkage(node) == 0 || node.item.basis < node.item.main;
             if !node.item.frozen { initial += node.item.main - node.item.basis; }
         }
     }
@@ -93,7 +93,7 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
         for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
             var child = flex_node(tree, id);
             if child.item.frozen { continue; }
-            var factor = growing ? child.style.grow : child.style.shrink;
+            var factor = growing ? flex_growth(&child.style) : flex_shrinkage(child);
             factors += factor;
             weight += growing ? factor : factor * child.item.basis;
         }
@@ -111,7 +111,7 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
             // A clamped start changes the individual numerator. The
             // total above still counts the original, unbounded basis.
             var start = clamped ? child.item.hypothetical : child.item.basis;
-            var share = growing ? child.style.grow : child.style.shrink * start;
+            var share = growing ? flex_growth(&child.style) : flex_shrinkage(child) * start;
             var rate = budget / weight;
             var proposed = tree.fused_sizes ? flex_fused_size(start, rate, share) : start + rate * share;
             var fitted = flex_bound(child, flow.row, proposed, flex_along(flow.inner, flow.row));

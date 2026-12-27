@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+import model;
+
+fn flex_reference(tree: FlexTree*, id: usize, selected: bool): void {
+    var node = flex_node(tree, id);
+    if node.reference_baseline == selected { return; }
+    node.reference_baseline = selected;
+    flex_dirty(tree, id);
+}
+
+// Look through contents boxes without materializing shared child lists.
+fn flex_baseline_participant(tree: FlexTree*, parent: FlexNode*): bool {
+    for (var pos = flex_front(parent); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        if child.style.hidden { continue; }
+        if child.style.contents {
+            if flex_baseline_participant(tree, child) { return true; }
+        } else if child.style.position != FlexPosition.Absolute && child.style.align == FlexAlign.Baseline {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn flex_baseline_layout(tree: FlexTree*, id: usize): bool {
+    var node = flex_node(tree, id);
+    if node.style.axis != FlexAxis.Row && node.style.axis != FlexAxis.RowReverse { return false; }
+    return node.style.items == FlexAlign.Baseline || flex_baseline_participant(tree, node);
+}
+
+// An intrinsic column measurement can query a clean row's baseline.
+// Keep the row's published descendant positions available to that query.
+fn flex_has_baseline_row(tree: FlexTree*, node: FlexNode*): bool {
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        if child.style.hidden { continue; }
+        if child.style.contents {
+            if flex_has_baseline_row(tree, child) { return true; }
+        } else if child.style.position != FlexPosition.Absolute && flex_baseline_layout(tree, pos.id) {
+            return true;
+        }
+    }
+    return false;
+}

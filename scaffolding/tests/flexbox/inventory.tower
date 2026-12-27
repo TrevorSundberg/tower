@@ -3,6 +3,7 @@
 // supplies the actual expanded names, including parameter values.
 import tower;
 import binding_reports;
+import generator;
 import input;
 import ..library.libc;
 
@@ -52,7 +53,44 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
         if same_text(name, "errata_bit_round_trips") {
             return same_text(suite, "YogaAutoMinSize") ? "companion" : "open";
         }
-        var checks: u8*[304] = {"computed_layout_margin", "computed_layout_padding",
+        var checks: u8*[352] = {"computed_layout_margin", "computed_layout_padding",
+            "unset_grid_style_reads_as_the_defaults", "tracks_can_be_sized_then_filled",
+            "grid_sized_by_its_tracks_with_padding_has_no_overflow", "grid_filled_by_its_tracks_has_no_overflow",
+            "children_overflow_no_wrap_and_no_flex_children", "spacing_overflow_no_wrap_and_no_flex_children",
+            "no_overflow_no_wrap_and_flex_children", "hadOverflow_gets_reset_if_not_logger_valid",
+            "spacing_overflow_in_nested_nodes", "grid_tracks_larger_than_container",
+            "grid_item_overflow_reaches_container", "grid_stretched_auto_tracks_have_no_overflow",
+            "grid_bounded_aspect_ratio_has_no_overflow", "supports_equality",
+            "assert_default_values", "assert_webdefault_values", "assert_webdefault_values_reset",
+            "assert_legacy_stretch_behaviour", "assert_box_sizing_border_box",
+            "width_keyword_replaces_pooled_number", "initialise_flexShrink_flexGrow",
+            "align_baseline_parent_ht_not_specified",
+            "align_baseline_with_no_parent_ht",
+            "align_baseline_with_no_baseline_func_and_no_parent_ht",
+            "align_baseline_parent_using_child_in_column_as_reference",
+            "align_baseline_parent_using_child_with_padding_in_column_as_reference",
+            "align_baseline_parent_with_padding_using_child_in_column_as_reference",
+            "align_baseline_parent_with_margin_using_child_in_column_as_reference",
+            "align_baseline_parent_using_child_with_margin_in_column_as_reference",
+            "align_baseline_parent_using_child_in_row_as_reference",
+            "align_baseline_parent_using_child_with_padding_in_row_as_reference",
+            "align_baseline_parent_using_child_with_margin_in_row_as_reference",
+            "align_baseline_parent_using_child_in_column_as_reference_with_no_baseline_func",
+            "align_baseline_parent_using_child_in_row_as_reference_with_no_baseline_func",
+            "align_baseline_parent_using_child_in_column_as_reference_with_height_not_specified",
+            "align_baseline_parent_using_child_in_row_as_reference_with_height_not_specified",
+            "align_baseline_parent_using_child_in_column_as_reference_with_no_baseline_func_and_height_not_specified",
+            "align_baseline_parent_using_child_in_row_as_reference_with_no_baseline_func_and_height_not_specified",
+            "align_baseline_ignores_stale_line_index_of_display_none",
+            "align_baseline_ignores_stale_line_index_of_absolute",
+            "measuring_clean_baseline_row_keeps_layout_of_its_items",
+            "grid_align_baseline_with_margin",
+            "grid_align_baseline_with_padding",
+            "grid_align_baseline_nested_child",
+            "grid_align_baseline_of_item_that_wraps_in_its_column",
+            "calculate_baseline_ignores_children_after_first_line",
+            "baseline_layout_requires_row_and_participating_child",
+            "align_baseline_customer_func",
             "dont_measure_single_grow_shrink_child", "measure_absolute_child_with_no_constraints",
             "dont_measure_when_min_equals_max", "dont_measure_when_min_equals_max_percentages",
             "dont_measure_when_min_equals_max_mixed_width_percent",
@@ -310,8 +348,130 @@ fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize,
 fn binding_case_record(reports: BindingReports*, group: u8*, path: u8*, suite: u8*, name: u8*, disabled: bool): void {
     var outcome = check_binding(reports, path, name, disabled, same_text(suite, "JVM"));
     if reports != null && !disabled {
+        if same_text(path, "java/tests/com/facebook/yoga/YogaNodeTest.kt") {
+            var checks: u8*[21] = {
+                "testMeasure", "testMeasureFloat", "testMeasureFloatMin", "testMeasureFloatBigNumber",
+                "testCopyStyle", "testLayoutMargin", "testLayoutPadding", "testLayoutBorder",
+                "testUseWebDefaults", "testPercentPaddingOnRoot", "testDefaultEdgeValues",
+                "initiallyHasNewLayout", "initialLayoutCanBeMarkedSeen", "calculatingLayoutMarksLayoutAsUnseen",
+                "calculatedLayoutCanBeMarkedSeen", "recalculatingLayoutDoesMarkAsUnseen",
+                "resetAlsoResetsLayoutSeen", "directionIsPassedThrough", "testMeasuredNodeRoundsAsText",
+                "testSetNodeTypeDefaultRoundsMeasuredNodeToNearest", "testSetMeasureFunctionResetsNodeTypeToText"};
+            foreach (var check in &checks) {
+                if same_text(name, check) { outcome = "companion"; }
+            }
+        }
+        if same_text(path, "java/tests/com/facebook/yoga/YogaValueTest.kt") {
+            if same_text(name, "testEquals") {
+                outcome = "companion";
+            }
+        }
+        if same_text(path, "javascript/tests/PlaygroundGridStyle.test.js") {
+            if same_text(name, "playground_ignores_a_track_list_with_a_flexible_minmax_minimum") {
+                playground_tracks();
+                outcome = "companion";
+            }
+        }
+        if same_text(path, "javascript/tests/YGErrataTest.test.ts") {
+            var checks: u8*[3] = {
+                "errata_all_contains_example_errata", "errata_none_omits_example_errata", "errata_is_settable"};
+            foreach (var check in &checks) {
+                if same_text(name, check) { outcome = "companion"; }
+            }
+        }
+        if same_text(path, "javascript/tests/YGFlexBasisAuto.test.ts") {
+            if same_text(name, "flex_basis_auto") {
+                outcome = "companion";
+            }
+        }
+        if same_text(path, "javascript/tests/YGGridStyleTest.test.ts") {
+            var checks: u8*[9] = {
+                "content_alignment_defaults_to_auto", "web_defaults_restore_stretch_when_reset",
+                "grid_line_setters_set_each_line", "grid_span_setters_replace_each_line",
+                "justify_items_and_justify_self_are_separate_properties",
+                "grid_track_list_setter_sets_template_columns", "grid_track_list_setter_sets_template_rows",
+                "grid_track_list_setter_sets_auto_columns", "grid_track_list_setter_sets_auto_rows"};
+            foreach (var check in &checks) {
+                if same_text(name, check) { outcome = "companion"; }
+            }
+        }
+        if same_text(path, "javascript/tests/YGHadOverflowTest.test.ts") {
+            var checks: u8*[4] = {
+                "children_overflow_no_wrap_and_no_flex_children", "no_overflow_no_wrap_and_flex_children",
+                "hadOverflow_gets_reset_if_no_longer_valid", "hadOverflow_included_in_getComputedLayout"};
+            foreach (var check in &checks) {
+                if same_text(name, check) { outcome = "companion"; }
+            }
+        }
+        if same_text(path, "javascript/tests/YGMeasureCacheTest.test.ts") {
+            if same_text(name, "measure_once_single_flexible_child") {
+                outcome = "companion";
+            }
+        }
+        if same_text(path, "javascript/tests/YGMeasureTest.test.ts") {
+            var checks: u8*[2] = {
+                "dont_measure_single_grow_shrink_child", "dont_fail_with_incomplete_measure_dimensions"};
+            foreach (var check in &checks) {
+                if same_text(name, check) { outcome = "companion"; }
+            }
+        }
+        if same_text(path, "java/tests/com/facebook/yoga/YogaNodeStylePropertiesTest.kt") {
+            var properties: u8*[87] = {
+                "testDirectionDefault", "testDirectionAssignment", "testDirectionAffectsLayout",
+                "testFlexDirectionDefault", "testFlexDirectionAssignment",
+                "testFlexDirectionAffectsLayout", "testJustifyContentDefault",
+                "testJustifyContentAssignment", "testJustifyItemsAssignment",
+                "testJustifySelfAssignment", "testJustifyContentAffectsLayout", "testAlignItemsDefault",
+                "testAlignItemsAssignment", "testAlignItemsAffectsLayout", "testAlignSelfDefault",
+                "testAlignSelfAssignment", "testAlignSelfAffectsLayout", "testAlignContentDefault",
+                "testAlignContentAssignment", "testAlignContentAffectsLayout",
+                "testPositionTypeDefault", "testPositionTypeAssignment",
+                "testPositionTypeAffectsLayout", "testWrapAffectsLayout", "testOverflowDefault",
+                "testOverflowAssignment", "testDisplayDefault", "testDisplayAssignment",
+                "testDisplayAffectsLayout", "testFlexAffectsLayoutGrowing",
+                "testFlexAffectsLayoutShrinking", "testFlexGrowDefault", "testFlexGrowAssignment",
+                "testFlexGrowAffectsLayout", "testFlexShrinkDefault", "testFlexShrinkAssignment",
+                "testFlexShrinkAffectsLayout", "testFlexBasisDefault", "testFlexBasisAssignment",
+                "testFlexBasisAffectsLayout", "testFlexBasisPercentAffectsLayout", "testMarginDefault",
+                "testMarginAssignment", "testNegativeMarginAssignment", "testMarginPointAffectsLayout",
+                "testMarginPercentAffectsLayout", "testMarginAutoAffectsLayout", "testPaddingDefault",
+                "testPaddingAssignment", "testPaddingPointAffectsLayout",
+                "testPaddingPercentAffectsLayout", "testBorderDefault", "testBorderAssignment",
+                "testBorderAffectsLayout", "testPositionDefault", "testPositionAssignment",
+                "testPositionAffectsLayout", "testPositionPercentAffectsLayout", "testWidthDefault",
+                "testWidthAssignment", "testWidthAffectsLayout", "testWidthPercentAffectsLayout",
+                "testHeightDefault", "testHeightAssignment", "testHeightAffectsLayout",
+                "testHeightPercentAffectsLayout", "testMinWidthDefault", "testMinWidthAssignment",
+                "testMinWidthAffectsLayout", "testMinWidthPercentAffectsLayout", "testMinHeightDefault",
+                "testMinHeightAssignment", "testMinHeightAffectsLayout",
+                "testMinHeightPercentAffectsLayout", "testMaxWidthDefault", "testMaxWidthAssignment",
+                "testMaxWidthAffectsLayout", "testMaxWidthPercentAffectsLayout", "testMaxHeightDefault",
+                "testMaxHeightAssignment", "testMaxHeightAffectsLayout",
+                "testMaxHeightPercentAffectsLayout", "testOrderAssignment", "testAspectRatioDefault",
+                "testAspectRatioAssignment", "aspectRatioAffectsLayoutWithGivenWidth",
+                "aspectRatioAffectsLayoutWithGivenHeight"};
+            foreach (var property in &properties) {
+                if same_text(name, property) { outcome = "companion"; }
+            }
+        }
+        if (same_text(path, "javascript/tests/YGComputedBorderTest.test.ts") && same_text(name, "border_start")) ||
+            (same_text(path, "javascript/tests/YGComputedMarginTest.test.ts") && same_text(name, "margin_start")) ||
+            (same_text(path, "javascript/tests/YGComputedPaddingTest.test.ts") && same_text(name, "padding_start")) {
+            outcome = "companion";
+        }
         if same_text(path, "java/tests/com/facebook/yoga/YogaNodeTest.kt") &&
-            (same_text(name, "testInit") || same_text(name, "testResetApiShouldResetAllLayoutOutputs")) {
+            (same_text(name, "testInit") || same_text(name, "testResetApiShouldResetAllLayoutOutputs") ||
+                same_text(name, "testBaseline")) {
+            outcome = "companion";
+        }
+        if same_text(path, "java/tests/com/facebook/yoga/YGAlignBaselineTest.kt") &&
+            (same_text(name, "test_align_baseline_parent_using_child_in_column_as_reference") ||
+                same_text(name, "test_align_baseline_parent_using_child_in_row_as_reference")) {
+            outcome = "companion";
+        }
+        if same_text(path, "javascript/tests/YGAlignBaselineTest.test.ts") &&
+            (same_text(name, "align_baseline_parent_using_child_in_column_as_reference") ||
+                same_text(name, "align_baseline_parent_using_child_in_row_as_reference")) {
             outcome = "companion";
         }
         if same_text(path, "javascript/tests/YGDirtiedTest.test.ts") ||
@@ -418,9 +578,25 @@ export fn main(argc: i32, argv: u8**): i32 {
         binding_log(&reports.js, logs[3], false);
     }
     puts("source\tbaseline\tfile\tsuite\tcase\ttower");
+    var tools = false;
     for (var i = 2; i < argc; i++) {
         if i == 5 && platform != null { i = 10; }
         var path = argv[i];
+        if i >= 5 && same_text(path, "--gentest") {
+            if tools || i + 1 >= argc { trap("Expected one generator report", 0); }
+            tools = true;
+            i++;
+            var tap = fixture_file(argv[i]);
+            defer free(tap);
+            var file = "gentest/src/CssToYoga.test.ts";
+            var source = fixture_file(file);
+            defer free(source);
+            var cases = generator_cases(source, tap);
+            foreach (var name in &cases.names) {
+                record_case("gentest", "run", file, "node:test", name, "companion");
+            }
+            continue;
+        }
         var data = fixture_file(path);
         defer free(data);
         if i == 2 { native_names(&results, data, "/tests/", 1686, 1); }

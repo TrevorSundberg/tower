@@ -20,9 +20,16 @@ Separate trees need separate writable storage.
 
 Call `flex_edit` for each edit session. This dirties the ancestor chain.
 Finish edits before calling `flex_layout` and reacquire the style pointer
-for the next edit. Use `flex_set_order` and `flex_set_dimension` for
-no-op comparisons and notification after a value changes. Pass
-`FlexUndefined` for unconstrained dimensions. Coordinates are relative to
+for the next edit. The order, dimension, flex, grow, shrink and aspect
+ratio setters compare the old and new values before invalidating layout.
+Use `flex_set_flex` for Yoga's numeric shorthand. With default settings,
+a positive value supplies growth and a zero basis, while a negative value
+supplies shrinkage. Explicit factors take precedence. Use `flex_set_grow`
+and `flex_set_shrink` to distinguish an explicit zero from an absent
+factor, and `FlexUndefined` to clear it. Read authored values with
+`flex_dimension`, `flex_get` and `flex_aspect_ratio`.
+
+Pass `FlexUndefined` for unconstrained dimensions. Coordinates are relative to
 the parent. Read `layout.size` for published dimensions, `layout.raw` for
 unrounded dimensions and `layout.position` for the four edges. Callers can
 clear `new_layout` after consuming a result. Measured leaves take a context
@@ -37,6 +44,11 @@ identify the leaf. Node storage includes line scratch, a layout record
 and space for eight measurements. Cache lookup uses outer constraints.
 Callbacks receive content dimensions. The cached result includes padding
 and border. Recursion uses the host stack.
+
+For baseline alignment, import `flexbox.baseline` and use `flex_reference`
+to select a child. The baseline callback reads the same context as the
+measure callback. Layout may query it repeatedly for a single node. Keep
+the result stable for the same input dimensions during a layout pass.
 
 `flex_set_measure` turns on `node.text` when installing a callback and
 clears it on removal. Set this flag directly before layout to select
@@ -132,6 +144,11 @@ Set its second argument to true for a span. Layout applies the same
 limit to raw line declarations. Keep the declarations, track arrays and
 tree alive while attached. Shared styles are read-only during layout.
 After changing a shared declaration, dirty every node that uses it.
+Use `flex_replace_tracks` from `flexbox.grid` to replace an explicit
+or automatic list in one operation. Supply private `FlexGrid` storage for
+the edited node. A shared grid can be the source if the destination is
+distinct. Rejecting a nested minmax or flexible minimum leaves the node
+unchanged.
 For named rectangles, fill the parent's `grid.areas` with one-based
 lines, exclusive ends and the template dimensions. Set the child's
 `grid.area` to a zero-terminated name. Keep names alive with the tracks.
@@ -159,26 +176,28 @@ The commands below generate the by-name inventory outside Tower. The
 columns are source family, reference disposition, file, suite, case and
 Tower coverage. Case names include expanded native parameters and the
 four JavaScript matrix rows. A shared name in another binding has its
-own row. There are 4,043 test registrations plus 22 benchmarks and one
+own row. There are 4,046 test registrations plus 22 benchmarks and one
 fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 310 mapped to companion tests, 192 open |
+| C++ handwritten | 502 | 502 passed | 358 mapped to companion tests, 144 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
 | AssertFatal and JNI outside tests/CMakeLists.txt | 10 | 5 + 5 passed separately | 10 open |
 | Generated Java | 1,095 | 1,094 passed, 1 ignored | 1,094 matched, 1 matching skip |
-| Kotlin | 120 | 120 passed | 2 companions, 118 open |
+| Kotlin | 120 | 120 passed | 114 companions, 6 open |
 | Generated JavaScript | 1,095 | 1,094 passed, 1 skipped | 1,094 matched, 1 matching skip |
-| Handwritten JavaScript | 37 | 37 passed | 10 companions, 27 open |
+| Handwritten JavaScript | 37 | 37 passed | 36 companions, 1 open |
+| Fixture generator | 3 | 3 passed | 3 companions |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 323 companions, 3 preserved skips and 347 open registrations.
+matches, 512 companions, 3 preserved skips and 161 open registrations.
+That covers 3,882 registrations. It does not establish behavioral parity.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
-Jest also runs four benchmark entries. They stay outside the 4,043 tests.
+Jest also runs four benchmark entries. They stay outside the 4,046 tests.
 
 The native XML has zero disabled tests. `grid_percent_items_nested_moderate`
 is skipped in C++, Java and JavaScript. The JNI checks use OpenJDK headers
@@ -197,7 +216,8 @@ directions against the generated expectations and compares every node
 with the live C++ library. The result includes raw dimensions, all four
 positions, published dimensions, six margin, padding and border getters,
 direction, overflow, dirty and new-layout flags, text type, presence of a
-measure callback, order, owner and ordered children. Two NaNs compare
+measure and baseline callbacks, reference baseline, order, owner and
+ordered children. Two NaNs compare
 equal. Other numbers must match exactly. The first mismatch identifies
 the case, pass, one-based node and field. Numeric results are printed as
 binary32 bits. `UNSUPPORTED` and
@@ -244,12 +264,11 @@ in the owner suite. `open` has no credited equivalent.
   query in `cache_cases.tower`. Vary width mode, limits, signed margins,
   scale and measured width while holding height exact. Include NaNs,
   infinities and finite extremes.
-- [x] Compare scalar and three-worker layouts for the five seeded passes,
-  two more switching fused sizes on and off, and three with a measured
-  leaf added, dirtied and moved. All 92,622 visits per run matched bitwise
-  on geometry and agreed on flags, order and links. All 3,582 measurement
-  calls per run matched on order, constraint modes and float bits. Five
-  runs confirmed callback work outside the caller thread.
+- [x] Compare scalar and three-worker layouts on 1,024 trees per run.
+  Switch fused sizing, move and dirty measured leaves and change baseline
+  participation. Each run checks 132,538 node visits, 4,692 measurements
+  and 6,144 baseline calls. Compare geometry, flags, order, links and
+  callback traces. Five runs confirmed work outside the caller thread.
 - [x] Check 23 native cases for single-owner changes, dirty propagation,
   callbacks and reset. Check 10 JavaScript cases for notifications and
   new layouts, plus JVM construction and reset. The reset test separately
@@ -345,8 +364,30 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Match file, name and disposition to JUnit and Jest reports for
   every generated and handwritten binding registration. Verify both
   rounding modes against Clang 19 on x64 and under Arm64 emulation.
-- [ ] Cover the remaining handwritten Kotlin and JavaScript behavior.
-  Verify platform-specific exceptions, callbacks and lifetime rules.
+- [x] Cover the 26 native alignment cases and the baseline context
+  test. Check reference selection on the first line, hidden and absolute
+  children, margins, padding and clean measured rows. The independent
+  `baselines.tower` generator compares callback order, dimensions,
+  counts and layout through edits and cache hits.
+- [x] Check all 87 Kotlin style property registrations and the six
+  native default-value cases. Compare the 16 layouts in each
+  `properties.tower` history against the C++ API, including all authored
+  edge slots, dirty state, size limits, direction and changes to the
+  numeric shorthand and its overrides. The hosted length queries rely
+  on the little-endian Linux x64 and Arm64 aggregate return convention.
+- [x] Cover all 11 native overflow registrations and four JavaScript
+  counterparts. Exercise nested items, grid limits and 88 combinations
+  of width and track count plus a grid too narrow for its minima.
+- [x] Run the four legacy and fourteen grid benchmarks by name in
+  Yoga's CMake benchmark targets. Replay all six recorded inputs with
+  ten repetitions and `--relayout --no-measure-delay`. Relayout needed
+  the driver's 10 by 10 fallback in chat-mac, profile-ios and
+  rendering-sample-mac. These are reference-only results.
+- [x] Check the fixture generator's three tests and 41 declarations
+  against the original input and Node TAP report.
+- [ ] Reproduce four Kotlin exception and two logger tests. Tower
+  rejects nested minmax without changing the grid. Matching the JavaScript
+  exception itself remains open.
 - [x] Cover 56 cases in `tests/grid` by name. The line,
   track and placement matrices in `flexbox/grid_test.tower` check
   origins, extreme spans, implicit bounds and track types. Whole-tree
@@ -374,7 +415,7 @@ in the owner suite. `open` has no credited equivalent.
   shared subtrees with arbitrary edits and callbacks. Strengthen storage
   lifetimes with proofs and reduce the per-node cost of unused cache slots.
 - [ ] Extend allocation, memory and throughput checks to irregular, measured
-  and grid trees. Extend threaded checks to baseline callbacks. After
+  and grid trees. After
   correctness, implement compute shaders and validate on supported hardware.
 
 ## Reproduction on Linux x64
@@ -406,7 +447,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 157 library test groups and the executable example without Yoga.
+Run the 186 library test groups and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -439,10 +480,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow baselines properties inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations aspect minimum reflow; do
+for name in differential measure cache_cases mutations aspect minimum reflow baselines properties; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -463,6 +504,9 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/minimum" 1022115
 "$out/reflow" 1 65536
 "$out/reflow" 47
+"$out/baselines" 1 65536
+"$out/properties" 1 65536
+"$out/properties" 401
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -474,8 +518,9 @@ The full run should report 1,183 cases, 1,182 passes, zero failures,
 zero unsupported inputs and one skip for HTML. Each binding should
 report 1,095 cases, 1,094 passes and one skip. The native-only
 inventory below deliberately leaves all bindings open. To reproduce
-the full table, [run both original suites](flexbox-bindings.md) and
-provide all four binding reports. The reader rejects incomplete logs,
+the full table, [run the binding and generator suites](flexbox-bindings.md)
+and provide the four binding reports and generator TAP file.
+The reader rejects incomplete logs,
 duplicate or missing names and inconsistent skips.
 
 ```sh
@@ -545,13 +590,13 @@ the following median wall times in milliseconds. Both loops used
 
 | Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tower | 0.864 | 0.071 | 78.953 | 1 / 1,116,192 | 0 / 0 | 4,492 |
-| C++ | 0.821 | 0.128 | 68.512 | 1,289 / 752,344 | 2,048 / 524,288 | 5,220 |
+| Tower | 0.932 | 0.075 | 77.875 | 1 / 1,116,192 | 0 / 0 | 4,676 |
+| C++ | 0.880 | 0.120 | 68.834 | 1,289 / 752,344 | 2,048 / 524,288 | 5,236 |
 
 Both cached loops made zero counted allocations. The node grew from
 768 bytes at `ee38411b` to 1,056 bytes including the measurement history,
 intrinsic caches and sharing state. The width edit loop processed
-12,970 edits per second in Tower and 14,946 in C++. Results cover this
+13,149 edits per second in Tower and 14,876 in C++. Results cover this
 one tree shape on a shared host.
 
 ## Reproducing the two rounding modes

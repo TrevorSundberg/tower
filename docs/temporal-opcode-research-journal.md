@@ -269712,3 +269712,107 @@ audit checked 1,817 axiom-free results and both kernels accepted
 records the independent controls, Flexbox limitation, Jenkins
 #1207 and the three subsequent incomplete local attempts.
 No temporal execution or rendering changes.
+
+## 2026-12-27 — Flexbox baseline callbacks, authored styles and registration audit
+
+On Flexbox worker 6, the previous measurement change reached main
+at `3f0c2249` after the tracked hook passed in 885.173 s. Post-push
+Jenkins #1209 passed in 1,178.484 s after 325.092 s in queue. It
+archived the site and verified all 303 local assets. The public
+receipt still named `d9eec2ad` at 04:18 UTC and the artifact URL
+returned 404 via the job gateway. Leave publication unverified.
+The 288 post-push batches matched on x64 and QEMU Arm64 in each
+rounding mode, including 842,121,809 visits per architecture and mode.
+
+Rechecked the inventory against Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1` with a read-only checkout.
+Found three more tests under `gentest/src/CssToYoga.test.ts`. Kept
+the TAP result separate from the Jest suite. The original native XML,
+AssertFatal, JNI, JUnit, Jest and TAP reports give 4,043 passes, three
+skips and no failures across 4,046 registrations. Native benchmark
+drivers ran all 18 names separately. The capture runner replayed all
+six recordings. Clang 19 required the same libstdc++ deprecation
+warning exception as the archive build. Three recordings had missing
+relayout measurements. Do not credit the driver's fallback as parity.
+
+The [binding instructions](flexbox-bindings.md) reproduce the expanded
+ledger. Two altered copies of the TAP report failed as intended, one
+for a changed label and one for an incorrect skipped count. Count
+3,370 enabled generated matches, 512 independent companions, three
+skips and 161 open cases. The 189 new companions cover 48 native,
+112 Kotlin, 26 JavaScript and three generator registrations. The
+[checklist](flexbox.md#coverage-ledger) separates the remaining suites.
+
+Compared the public API, baseline selection, layout and flex sizing
+with `yoga/node/Node.cpp` and the algorithms under `yoga/algorithm`.
+The original baseline probe missed repeated queries in all 8,192
+histories. Fixing the call stages left 909 failures. A reduced row
+needed the published descendant top of 10 after cache reuse instead
+of its unrounded 10.25. The old height was 30.75 and C++ returned
+31. Reuse the published offset of an unvisited child and preserve
+clean descendants during intrinsic measurement. All 196,608
+deterministic histories per architecture and mode then matched,
+including 14,058,088 visits and 8,681,547 baseline callbacks.
+
+The first ten-pass style run failed 2,168 of 8,192 histories.
+Distinguishing an explicit factor of zero from absence fixed 2,048.
+The last 120 required advancing wrapped columns before final stretch,
+preserving rounding in the margin box and relative offset, and
+honoring size limits below padding in the hypothetical main size.
+This initially broke `flex_basis_length_flexes_in_wrapping_row_within_max_width`
+at node 10 (30 vs 60). Compute intrinsic extent from the actual child
+boxes when cross sizing requires measurement. Rechecked all generated
+cases after this fix. The 16-pass generator adds repeated shorthand
+edits, explicit zero overrides and clearing factors. Retained small
+regressions for histories 401, 141, 109 and 2478.
+
+Used the hosted Tower programs from the Linux commands in
+[flexbox.md](flexbox.md#reproduction-on-linux-x64). The candidate
+used compiler SHA-256
+`ee4455c44448e7b68b2ab2776894a87b746227f51273db64a12f4ba3983f5640`.
+All 186 library groups passed in the interpreter and native jobs 1
+and 4. Five three-worker runs each matched scalar results over
+132,538 visits, 4,692 measurements and 6,144 baseline callbacks.
+At least 4,752 baseline callbacks ran off the caller thread each time.
+The generated inputs and 1,296,000 cache decisions matched in both
+modes on native x64 and emulated Arm64. Reversing the mode made
+seed 19 fail at node 2 by one float step on all four pairings. The
+x64 minimum and reflow sweeps passed 1,179,648 histories per family
+and mode. The node record remains 1,056 bytes.
+
+Command records and reductions are under
+`../flexbox-evidence/{registrations-d2023f77,benchmark-d2023f77,baseline-alignment,style-properties}`.
+Only the hosted tests link the external oracle. The grid replacement
+API can detach into caller-supplied private storage. Lifetime and
+exclusivity of borrowed arrays and callback contexts still need
+compiler proofs. Leave nested minmax exception behavior, native events,
+storage and sizing gaps, remaining platform checks and GPU work open.
+
+The six-family run under `style-properties/qualified` passed all
+252 batches. Each x64 mode checked 7,077,888 histories and
+1,036,188,211 visits including the small fixed regressions.
+Each emulated Arm64 mode covered 1,179,648 histories and
+172,714,487 visits across the same six families. The first
+summary command tried to read the combined log before merging
+the two batches. Rechecked the six and 246 completed outputs
+against the dispatch list, compared all architecture and mode
+summaries and checked the earlier regression counts.
+
+After the jobs drained, five alternating measurements on CPU 12
+gave medians of 0.075 ms for 1,024 cached calls and 77.875 ms
+for 1,024 width edits in the 1,057-node Tower tree. C++ took
+0.120 ms and 68.834 ms. Edits remain slower in Tower with
+zero counted allocations vs 2,048 in the reference. Stage only
+the flexbox code, tests, CMake count and scoped documentation.
+Rebuild cold CMake inputs separately before the exact-tree gate.
+
+Fetched and fast-forwarded from 3f0c2249 to 3a51e70b. The only
+shared file was this journal. Preserved the Stronghold entry and
+verified unchanged flexbox, test, CMake and guide hashes.
+
+The preparation run on d4b4532a1c44 rebuilt native inputs (101 s),
+reactors, packaging and ASan (260 s). Stopped it deliberately after
+the rebuild at 04:35 UTC and verified drain. No qualification credit.
+Recheck the staged content from scratch via the tracked commit hook
+with Node 22.23.5, LLVM 19 and the retained build inputs. Record the
+final tree, base, timings, checksums and push result outside the tree.

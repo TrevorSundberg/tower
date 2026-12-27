@@ -299,7 +299,7 @@ fn flex_insert(tree: FlexTree*, flow: FlexFlow*, id: usize): void {
 
 struct FlexLine {
     first: usize; end: usize; count: usize;
-    used: f32; cross: f32; autos: usize;
+    used: f32; cross: f32; autos: usize; baseline: bool;
 }
 
 fn flex_auto_margin(node: FlexNode*, row: bool, reverse: bool): bool {
@@ -318,6 +318,7 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         }
         line.used += total;
         line.cross = flex_max(line.cross, child.item.cross + flex_span(child.layout.margin, !flow.row));
+        if child.item.align == FlexAlign.Baseline { line.baseline = true; }
         if flex_auto_margin(child, flow.row, false) { line.autos++; }
         if flex_auto_margin(child, flow.row, true) { line.autos++; }
         line.count++;
