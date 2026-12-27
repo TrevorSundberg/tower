@@ -6,6 +6,7 @@ import .compiler.parser_types;
 import execution_core;
 import execution_support;
 import .compiler.foundation_tags;
+import .compiler.foundation_types;
 
 extern fn entity_member_index(entity: void*, name: u8*): usize;
 extern fn entity_child_at(entity: void*, index: usize): void*;
@@ -22,6 +23,10 @@ extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize):
 extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, name: u8*, path: u64, count: usize): void* {
+    return checked_member_result(session, other, name, path, count, 0);
+}
+
+fn checked_member_result(session: ExecutionSession*, other: ExecutionSession*, name: u8*, path: u64, count: usize, wanted: u64): void* {
     var function: void* = null;
     foreach (var item in &session.program.functions) {
         var spelling = &sem_get(item).name;
@@ -34,6 +39,7 @@ fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, 
         &path, count, true, 10000), "Start a strict evaluation in the program's snapshot");
     execution_check(syntax_result_entity(&session.program, &invocation) == null, "An unfinished invocation has no tree result");
     while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, 32); }
+    if invocation.state.failed { puts(name); puts(invocation.context.error.data); }
     execution_check(!invocation.state.failed && invocation.context.returned, "Return the selected value during strict evaluation");
     execution_check(syntax_result_entity(&other.program, &invocation) == null, "The returned identity belongs to this program");
     // The word holds the tree's ordinal and an offset; the registry maps it back.
@@ -43,6 +49,13 @@ fn captured_member_result(session: ExecutionSession*, other: ExecutionSession*, 
         execution_check(syntax_capture_locate(session.program.modules.capture_kind, invocation.context.result, &located)
             && located.entity == result && invocation.context.result >= 4294967296,
             "Keep the original parser entity behind a tree-relative identity");
+        if wanted != 0 {
+            var size: u64 = 0;
+            var type: FoundationType* = null;
+            execution_check(sem_checked_expression(result) == null && located.root.use_count != 0
+                && syntax_child_fact(&located, SyntaxProperty.Size, &type, &size) && size == wanted,
+                "Read the private checked use after semantic scratch is gone");
+        }
     }
     return result;
 }
@@ -111,7 +124,46 @@ fn syntax_lookup_counts(session: ExecutionSession*, rows: usize*, stubs: usize*)
     }
 }
 
+fn check_retained_use(session: ExecutionSession*, other: ExecutionSession*, name: u8*, field: u8*, index: usize, length: usize, width: u64): void* {
+    var node = checked_member_result(session, other, name, 0, 0, width);
+    execution_check(node != null && entity_parent(node) != null, "A private check preserves the caller's entity");
+    var tree = entity_parent(node);
+    var site = entity_parent(tree);
+    execution_check(entity_member_index(tree, field) == index && entity_child_at(tree, index) == node
+        && sem_match(node).length == length, "Original child position and source length");
+    execution_check(site != null && entity_child_at(site, entity_member_index(site, "tree")) == tree,
+        "The caller sees the original parsed operand");
+    var copy = entity_child_at(site, entity_member_index(site, "__checked_operand"));
+    execution_check(copy != null && copy != tree, "Check on an independent subtree");
+    return node;
+}
+
+fn check_two_snapshots(modules: void*): void {
+    var source = "import tower; import tests.syntax_retained_uses; print(original_children()); print(comptime(original_children()));";
+    var first: ExecutionSession = default;
+    var second: ExecutionSession = default;
+    defer execution_session_close(&second);
+    execution_compile(&first, source, 4, modules);
+    execution_compile(&second, source, 8, modules);
+    var item = check_retained_use(&second, &first, "interval_item", "item", 0, 7, 8);
+    var vector = check_retained_use(&second, &first, "triple", "left", 0, 12, 12);
+    var factor = check_retained_use(&second, &first, "scalar", "right", 2, 6, 4);
+    execution_check(item != check_retained_use(&first, &second, "interval_item", "item", 0, 7, 4), "No cross-session alias");
+    execution_run(&first, 1000, 100000);
+    execution_check(execution_text(&first.output, "true\ntrue\n"), "Graph on a 32-bit target");
+    execution_session_close(&first);
+    execution_check(check_retained_use(&second, &first, "interval_item", "item", 0, 7, 8) == item
+        && check_retained_use(&second, &first, "triple", "left", 0, 12, 12) == vector
+        && check_retained_use(&second, &first, "scalar", "right", 2, 6, 4) == factor,
+        "Closing the first snapshot leaves the original entities in the second");
+    execution_check(execution_session_fast(&second), "Prepare the surviving snapshot");
+    execution_run(&second, 1000, 100000);
+    execution_check(execution_text(&second.output, "true\ntrue\n"), "Fast on a 64-bit target");
+    execution_roundtrip(&second, modules, false);
+}
+
 fn execution_syntax_snapshot_tests(modules: void*): void {
+    check_two_snapshots(modules);
     var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks())); print(json.declaration_operands()); print(comptime(json.declaration_operands())); print(json.member_shape_checks()); print(comptime(json.member_shape_checks()));";
     var graph: ExecutionSession = default;
     var fast: ExecutionSession = default;

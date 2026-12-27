@@ -42,7 +42,13 @@ fn syntax_unavailable_property(property: u32): u8* {
     return "Requested property is unavailable on the captured syntax";
 }
 
+// Borrow the surviving checked entity in the same snapshot. Only the
+// original parser entity contributes to handle identity and source text.
+struct SyntaxCheckedUse { original: usize; checked: void*; }
+
 struct CapturedSyntax {
+    uses: SyntaxCheckedUse*;
+    use_count: usize;
     tree: void*;
     identity: u64;
     start: usize;
@@ -292,20 +298,33 @@ fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, 
     return null;
 }
 
-// Read the existing check on the original operand. A replacement can use a
-// child zero times or check copies of it with several different expected types.
+// Prefer a direct check. A private checking tree supplies a fact only
+// for a unique surviving use of this exact source entity.
 fn syntax_child_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
     if !located.root.typed || located.entity == located.root.tree { return false; }
     var checked = sem_checked_expression(located.entity);
+    if checked == null && located.root.use_count != 0 {
+        var id = entity_id(located.entity);
+        for (var i = 0 .. located.root.use_count) {
+            if located.root.uses[i].original == id {
+                checked = sem_checked_expression(located.root.uses[i].checked);
+                break;
+            }
+        }
+    }
     return checked != null && syntax_checked_fact(checked, property, type, bits_value);
 }
 
 // Structural facts remain available even for unchecked syntax.
-fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*, bits_value: u64*): bool {
+fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*, bits_value: u64*, selected: SyntaxCaptureEntity*): bool {
     if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
     if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root, grammar, false) != null); return true; }
     var child: SyntaxCaptureEntity = {entity: syntax_entity_child(located, property, name, index, grammar), root: located.root};
-    if child.entity != null { *bits_value = syntax_entity_identity(&child); return true; }
+    if child.entity != null {
+        if selected != null { *selected = child; }
+        *bits_value = syntax_entity_identity(&child);
+        return true;
+    }
     var start: usize = 0;
     var end: usize = 0;
     if !syntax_entity_span(located, &start, &end) { return false; }

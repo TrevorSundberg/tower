@@ -172,6 +172,10 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_repeated_use.tower", "syntax_repeated_use.expected", 239, 5, 13);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_hole_rule.tower", "syntax_hole_rule.expected", 72, 3, 28);
 }
 

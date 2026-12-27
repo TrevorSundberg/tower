@@ -1,0 +1,31 @@
+import tower;
+import library.float_constructors;
+import library.intervals;
+
+fn interval_item(): syntax(TowerExpression) {
+    var level: usize = 7;
+    var parsed = syntax(TowerExpression, level++ in 0 ..= 9);
+    if parsed.item != parsed[0] || level != 7 { trap("Interval handle changed", 0); }
+    return parsed.item;
+}
+
+fn product(): syntax(TowerExpression) {
+    var uv = f32_2(1, 2);
+    var z: f32 = 3;
+    var factor: f32 = 2;
+    return syntax(TowerExpression, f32_3(uv, z) * factor);
+}
+
+fn triple(): syntax(TowerExpression) { return product().left; }
+fn scalar(): syntax(TowerExpression) { return product().right; }
+
+fn original_children(): bool {
+    var item = comptime(interval_item());
+    var vector = comptime(triple());
+    var factor = comptime(scalar());
+    return item == interval_item() && vector == product()[0] && factor == product()[2]
+        && vector == triple() && factor == scalar()
+        && syntax_info(item).static_type == usize && syntax_info(item).size == sizeof(usize)
+        && syntax_info(vector).static_type == f32_3 && syntax_info(vector).size == 12
+        && syntax_info(factor).static_type == f32 && syntax_info(factor).size == 4;
+}

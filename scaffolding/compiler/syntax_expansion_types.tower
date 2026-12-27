@@ -28,7 +28,11 @@ struct SyntaxExpansionInput {
     match_kind: void*;
 }
 
+// A replacement can retire intermediate entities before the check ends.
+struct SyntaxUseLink { source: usize; destination: usize; }
+
 struct SyntaxExpansionResult {
+    links: vector(SyntaxUseLink)*;
     resource_error: WorkBudgetError;
     root: void*;
     replacements: usize;

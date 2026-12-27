@@ -291,6 +291,8 @@ fn check_captures(): bool {
     var span = syntax(TowerExpression, i++ in 0 ..= 9);
     var item = comptime(span.item);
     if item != span.item || syntax_info(item).source_end - syntax_info(item).source_start != 3
+        || syntax_info(item).size != sizeof(i32) || syntax_info(item).is_immediate
+        || !syntax_info(span.low).is_immediate || !syntax_info(span.high).is_immediate
         || span.low == span.high || syntax_info(span.high).text[0] != b'9' { return false; }
     if syntax_info(condition).text[0] != b'i' || syntax_info(condition).source_end - syntax_info(condition).source_start != 8 { return false; }
     if syntax_info(point).size != 12 || syntax_info(syntax(Expression, widen[i++])).size != 8

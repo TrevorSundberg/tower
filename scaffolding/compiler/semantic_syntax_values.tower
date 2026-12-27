@@ -13,6 +13,7 @@ import semantic_support;
 import semantic_modules;
 import semantic_control;
 import semantic_expressions;
+import semantic_run_rules;
 import semantic_values;
 import semantic_types;
 import syntax_reflection;
@@ -273,6 +274,73 @@ fn sem_inspection(node: void*): void* {
     return sem_is(node, "CoreSyntaxOperand") ? sem_member(node, "__checked_operand") : null;
 }
 
+// Scratch table keys are entity ID words. A table lives for one check.
+// Count distinct surviving uses, saturating at two. Two paths ending
+// at one entity still describe a single use.
+fn sem_use_merge(target: SemanticEntry*, checked: void*, count: usize): void {
+    if target.number == 0 {
+        target.value = checked;
+        target.number = count;
+    } else if count > 1 || checked != target.value { target.number = 2; }
+}
+
+fn sem_checked_uses(c: SemanticContext*, root: void*, result: void*, row: CapturedSyntax*): bool {
+    if root == null || c.syntax_copies == null { return true; }
+    var slot = sem_find(c.syntax_copies, null, root);
+    if slot == null { return true; }
+    var trail = bits(SyntaxUseTrail*, slot.value);
+    var uses = sem_table(c);
+    if uses == null { return false; }
+    var nodes: vector(void*) = default;
+    defer nodes.dispose();
+    if !sem_push_checked(c, &nodes, root) { return false; }
+    while nodes.length != 0 {
+        var node = nodes.data[--nodes.length];
+        if sem_match(node) == null { continue; }
+        if sem_checked_expression(node) != null {
+            var key = bits(void*, entity_id(node));
+            var target = sem_entry_at(c, uses, null, key, node);
+            if target == null { return false; }
+            sem_use_merge(target, node, 1);
+        }
+        for (var i = 0 .. sem_child_count(node)) {
+            if !sem_push_checked(c, &nodes, sem_child(node, i)) { return false; }
+        }
+    }
+    // Propagate through copies and replacements in reverse event order.
+    // Only the first batch of copies has original parser IDs on the left.
+    var n: usize = 0;
+    var i = trail.count;
+    while i != 0 {
+        var link = &trail.links[--i];
+        var child = sem_find(uses, null, bits(void*, link.destination));
+        if child == null { continue; }
+        if i < trail.originals {
+            if child.number == 1 { n++; }
+            continue;
+        }
+        var target = sem_entry_at(c, uses, null, bits(void*, link.source), root);
+        if target == null { return false; }
+        sem_use_merge(target, child.value, child.number);
+    }
+    if n == 0 { return true; }
+    var error: WorkBudgetError;
+    // Keep the compacted entries on the result. Scratch tables and
+    // intermediate IDs can be released at the end of semantic work.
+    var kind = sem_kind_result(c.program.root, n * sizeof(SyntaxCheckedUse), alignof(SyntaxCheckedUse), &error);
+    var storage = kind == null ? null : entity_component_add_result(result, kind, &error);
+    if storage == null { sem_type_resource(c, root, error); return false; }
+    row.uses = bits(SyntaxCheckedUse*, entity_component_data(storage));
+    for (var j = 0 .. trail.originals) {
+        var link = &trail.links[j];
+        var child = sem_find(uses, null, bits(void*, link.destination));
+        if child != null && child.number == 1 {
+            row.uses[row.use_count++] = {link.source, child.value};
+        }
+    }
+    return true;
+}
+
 fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: FrontendRevision*,
     supplied: SyntaxRuleView*, result_type: FoundationType*, inspect: bool): void* {
     var id: u64 = 0;
@@ -309,6 +377,7 @@ fn sem_capture_handle(c: SemanticContext*, node: void*, tree: void*, revision: F
             row.layout_type = row.expression_type;
         }
         row.typed = true;
+        if !sem_checked_uses(c, sem_inspection(node), result, row) { return null; }
     }
     return result;
 }
@@ -773,14 +842,29 @@ fn sem_syntax_lookup_function(c: SemanticContext*, query: FoundationNode*, param
     return sem_syntax_function(c, &query.type, &names[0], &types[0], count, parameters, body);
 }
 
+// Both interpreters and the generated lookup tables use these queries.
+// Return the selected entity with its identity so a staged read can cache
+// it without repeating grammar narrowing or member selection.
+export fn sem_syntax_label(located: SyntaxCaptureEntity*, property: SyntaxProperty): u8* {
+    return syntax_entity_label(located, property);
+}
+
+export fn sem_syntax_child_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, type: FoundationType**, value: u64*): bool {
+    return syntax_child_fact(located, property, type, value);
+}
+
+export fn sem_syntax_entity_fact(located: SyntaxCaptureEntity*, query: FoundationNode*, index: usize, value: u64*, selected: SyntaxCaptureEntity*): bool {
+    return syntax_entity_fact(located, convert(SyntaxProperty, query.op), query.name.data, index, syntax_query_grammar(query), value, selected);
+}
+
 fn sem_syntax_lookup_fact(located: SyntaxCaptureEntity*, query: FoundationNode*, grammar: FrontendRevision*,
     type: FoundationType**, value: u64*): bool {
     var property = convert(SyntaxProperty, query.op);
     if located.entity == located.root.tree && !sem_syntax_named(query.op) {
         return syntax_capture_fact(located.root, property, type, value);
     }
-    if syntax_property_needs_type(query.op) { return syntax_child_fact(located, property, type, value); }
-    return syntax_entity_fact(located, property, query.name.data, 0, grammar, value);
+    if syntax_property_needs_type(query.op) { return sem_syntax_child_fact(located, property, type, value); }
+    return syntax_entity_fact(located, property, query.name.data, 0, grammar, value, null);
 }
 
 // At the successful compilation join all capture sites and target layouts
@@ -805,7 +889,7 @@ fn sem_syntax_lookup(c: SemanticContext*, query: FoundationNode*, entities: vect
         var known = false;
         var label: u8* = null;
         if property == SyntaxProperty.Name || property == SyntaxProperty.Rule {
-            label = syntax_entity_label(&located, property);
+            label = sem_syntax_label(&located, property);
             known = label != null;
         } else if property == SyntaxProperty.Text || property == SyntaxProperty.Child {
             known = property == SyntaxProperty.Child ? entity_child_count(located.entity) != 0

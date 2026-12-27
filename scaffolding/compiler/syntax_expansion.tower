@@ -244,6 +244,11 @@ export fn expansion_copy_node(state: ExpansionState*, source: void*, copied: boo
                 return null;
             }
             if copied {
+                if state.result.links != null && !state.result.links.push(init(SyntaxUseLink){entity_id(source), entity_id(node)}) {
+                    entity_release(node);
+                    expansion_memory(state);
+                    return null;
+                }
                 state.result.copied_nodes++;
             } else {
                 state.result.generated_nodes++;
@@ -648,6 +653,10 @@ fn expansion_run(state: ExpansionState*): bool {
                 entity_release(expanded);
                 return expansion_memory(state);
             }
+        }
+        if state.result.links != null && !state.result.links.push(init(SyntaxUseLink){entity_id(frame.node), entity_id(expanded)}) {
+            entity_release(expanded);
+            return expansion_memory(state);
         }
         if top == 0 {
             entity_release(state.result.root);

@@ -25,6 +25,9 @@ import .library.hex_text;
 import .library.temporal_region;
 
 extern fn compiler_node_world(node: void*): void*;
+extern fn sem_syntax_label(located: SyntaxCaptureEntity*, property: SyntaxProperty): u8*;
+extern fn sem_syntax_child_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, type: FoundationType**, value: u64*): bool;
+extern fn sem_syntax_entity_fact(located: SyntaxCaptureEntity*, query: FoundationNode*, index: usize, value: u64*, selected: SyntaxCaptureEntity*): bool;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 extern fn semantic_aggregate(type: FoundationType*): bool;
 extern fn semantic_enum(type: FoundationType*): bool;
@@ -891,7 +894,7 @@ fn ix_stage_syntax_text(m: IMExecution*, located: SyntaxCaptureEntity*, offset: 
 // A capture name or rule is a literal keyed by its own spelling, so equal
 // labels share one address and never collide with an entity's source text.
 fn ix_stage_syntax_label(m: IMExecution*, located: SyntaxCaptureEntity*, property: SyntaxProperty, offset: usize): u64 {
-    var label = syntax_entity_label(located, property);
+    var label = sem_syntax_label(located, property);
     if !ix_strict(m) || label == null {
         ix_fail(m, "Captured syntax label is unavailable", offset);
         return 0;
@@ -1386,7 +1389,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         }
         var located: SyntaxCaptureEntity = default;
         if ix_ok(m) && ix_syntax_locate(m, n.binding, id, &located) {
-            if typed && syntax_child_fact(&located, property, &type, &value) {
+            if typed && sem_syntax_child_fact(&located, property, &type, &value) {
                 return type == null ? value : ix_type_reference(m, type, offset);
             }
             if typed && m.context != null && m.context.build_syntax {
@@ -1401,10 +1404,9 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
             if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
             var index: usize = 0;
             if property == SyntaxProperty.Child { index = ix_read(m, n.right, offset); }
-            var grammar = syntax_query_grammar(n);
-            if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, grammar, &value) {
+            var child: SyntaxCaptureEntity = default;
+            if ix_ok(m) && sem_syntax_entity_fact(&located, n, index, &value, &child) {
                 // Remember a member or item, so reading it next needs no search.
-                var child: SyntaxCaptureEntity = { entity: syntax_entity_child(&located, property, n.name.data, index, grammar), root: located.root };
                 if child.entity != null && !ix_syntax_remember(m, value, &child) { return 0; }
                 return value;
             }

@@ -1,0 +1,5 @@
+import tower;
+fn read(value: u8): u32 { return convert(u32, value); }
+parse TowerExpression |= 'twice' '[' $item:TowerExpression ']' => replace { read($item) + read($item) };
+var test = syntax(TowerExpression, twice[default]);
+var width = comptime(syntax_info(test.item).size);

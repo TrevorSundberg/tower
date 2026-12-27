@@ -269866,6 +269866,46 @@ future work. For example, in `rgb * factor` both names have original
 checked types. Inlining an imported constructor in place of `rgb` can
 cause the entire operand to be checked on a copy.
 
+### 2026-12-27 · A unique use in a privately checked expression
+
+An imported rule such as the mixed vector constructor rewrites a copy of
+the whole captured product. In `f32_3(uv, z) * factor`, even the scalar
+on the right lost its checked type in the original tree. Recover facts
+for an operand that has exactly one surviving checked use. Keep the
+original entity, lexical scope, capture edge and source range. A discarded
+input still has structural information. Multiple uses supply no single
+checked occurrence, even with the same type.
+
+Track IDs for private copies, clones and replacements in expansion order.
+Propagate distinct surviving uses backwards through those links. The
+checked result owns the compacted pairs in an ECS component. Only
+temporary semantic work needs the intermediate IDs. An ordinary module
+uses the same syntax queries as its caller. The execution test resolves
+the original entities through a completed invocation, closes a second
+snapshot and reads the surviving snapshot again. Its first draft called
+two getters only during staging and then invoked them independently at
+runtime. That correctly hit the stage-only trap. Exercise the same
+getters in both stages and compare their named and indexed results.
+
+On 366d6f6e9, an independent Tower observer matched 34 use profiles at
+both pointer widths. Matching by span gave four wrong counts. In the
+prototype, 13 sources on both interpreters and target widths gave 52
+expected results, including rejection of duplicate and discarded uses.
+The first browser projection exceeded the package limit by 3239 bytes.
+Sharing label, checked-child and structural queries between the checker
+and interpreter reduced that projection to 4456401 bytes. The interpreter
+also obtains the selected child and its identity in one read.
+
+With Linux x64 and LLVM 19, ran `verify_release --compare`, native core,
+semantic and module checks, the core suite with address and thread
+instrumentation, and a 339-source Foundation comparison. Only
+`statement_forms.tower` differed. The interval subject and bounds gained
+size and immediacy rows. On a Ryzen 5 9600X, CPU 4, one worker, same
+compiler path, 12 alternating pairs after warmup, whole compile medians
+for the unchanged fixture were 3277.3 ms and 3237.9 ms. Individual
+differences ranged from −2.55% to +0.44%. These measurements concern
+that input. Larger expansions may warrant indexing the saved pairs.
+
 ## 2026-12-27 — Flexbox edges, style copies and visible layout changes
 
 Continued from d03a3f44 on worker 6. The exact-tree local recipe for

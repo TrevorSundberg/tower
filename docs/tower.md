@@ -999,11 +999,33 @@ index and staged value identify the same parser entity. Its source range
 includes the parentheses. Passing that handle to another function preserves
 the checked type even when a local name has a different meaning there.
 
-An unchecked child still has its source and grammar. A replacement can
-ignore an operand or use it twice with different expected types. When only
-the expanded copies were checked, the original child has no type to query.
-See the [imported comparison rule](../scaffolding/tests/syntax_staged_children.tower)
-and the [two uses of one `default`](../scaffolding/tests/semantic_invalid/syntax_child_context.tower).
+An imported grammar can rewrite part of an expression before checking
+it. When exactly one checked use of a child survives on the private
+checking tree, the original handle can read that use's type and layout.
+For example, the constructor below combines a pair and a scalar. It
+contributes a three-component vector to the multiplication.
+
+```tower
+import tower;
+import library.float_constructors;
+var uv = f32_2(1, 2);
+var z: f32 = 3;
+var factor: f32 = 2;
+var product = syntax(TowerExpression, f32_3(uv, z) * factor);
+var vector = comptime(product.left);
+print(vector == product[0]);                    // true
+print(syntax_info(vector).size);                // 12
+print(syntax_info(product.right).size);         // 4
+```
+
+The checker follows copies and replacements of that specific entity.
+Two occurrences of `default` can have different expected types. If a
+replacement discards one operand or uses it more than once, there is
+no unique checked use for that operand, even when the types agree.
+Its name, source and children remain available. See the [imported
+interval and vector examples](../scaffolding/tests/syntax_retained_uses.tower),
+[one value in two contexts](../scaffolding/tests/semantic_invalid/syntax_child_context.tower)
+and [two uses of the same type](../scaffolding/tests/semantic_invalid/syntax_repeated_use.tower).
 
 A captured token has a source span but may have no expression type. Given
 `var h = syntax(Identifier, height);`, `syntax_info(h).size` traps because

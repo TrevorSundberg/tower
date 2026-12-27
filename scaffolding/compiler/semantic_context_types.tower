@@ -169,6 +169,7 @@ struct SemanticContext {
     source_bases: SemanticTable*;
     // Each compiled tree's root maps to itself and its compilation ordinal.
     syntax_anchors: SemanticTable*;
+    syntax_copies: SemanticTable*;
     output_names: SemanticTable*;
     fields_done: SemanticTable*;
     queries: WorkGraph;
