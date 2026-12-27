@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+// Compact storage for authored values. A default buffer holds four
+// words. A caller needing more supplies additional, disjoint storage
+// and keeps it alive until the last access, including any copies.
+import model;
+import pixels;
+import slots;
+
+struct FlexValues {
+    extra: u32*; capacity: u32; used: u32;
+    local: u32[4];
+}
+
+struct FlexWord { offset: u32; pair: bool; }
+
+fn flex_value_word(pool: FlexValues*, index: u32): u32* {
+    if index == 0 || index > pool.used { trap("Unknown flexbox value", 0); }
+    if index <= 4 { return &pool.local[index - 1]; }
+    if pool.extra == null || index - 4 > pool.capacity { trap("Missing flexbox storage", 0); }
+    return &pool.extra[index - 5];
+}
+
+fn flex_copy_values(dst: FlexValues*, src: FlexValues*): bool {
+    if src == dst { return true; }
+    if src.used > 4 && (dst.extra == null || src.used - 4 > dst.capacity) { return false; }
+    dst.used = src.used;
+    for (var i: u32 = 1; i <= src.used; i++) {
+        *flex_value_word(dst, i) = *flex_value_word(src, i);
+    }
+    return true;
+}
+
+// Retain both words on narrowing. Widen in place at the end of the
+// buffer. Elsewhere a new pair leaves every unrelated handle intact.
+fn flex_value_space(pool: FlexValues*, word: FlexWord*, pair: bool): bool {
+    var index = word.offset;
+    if index != 0 {
+        if !flex_contains_words(pool.used, index, word.pair ? 2 : 1) { return false; }
+        if word.pair || !pair { return true; }
+    }
+    var extend = index != 0 && index == pool.used;
+    var count: u32 = pair && !extend ? 2 : 1;
+    var next = flex_reserve_words(pool.used, pool.extra == null ? 0 : pool.capacity, count);
+    if next == 0 { return false; }
+    pool.used += count;
+    if !extend { word.offset = next; }
+    word.pair = pair;
+    return true;
+}
+
+fn flex_write32(pool: FlexValues*, word: FlexWord*, value: u32): bool {
+    if !flex_value_space(pool, word, false) { return false; }
+    *flex_value_word(pool, word.offset) = value;
+    if word.pair { *flex_value_word(pool, word.offset + 1) = 0; }
+    return true;
+}
+
+fn flex_write64(pool: FlexValues*, word: FlexWord*, value: u64): bool {
+    if !flex_value_space(pool, word, true) { return false; }
+    *flex_value_word(pool, word.offset) = convert(u32, value & 4294967295);
+    *flex_value_word(pool, word.offset + 1) = convert(u32, value >> 32);
+    return true;
+}
+
+fn flex_read32(pool: FlexValues*, word: FlexWord): u32 {
+    return *flex_value_word(pool, word.offset);
+}
+
+fn flex_read64(pool: FlexValues*, word: FlexWord): u64 {
+    if !word.pair || !flex_contains_words(pool.used, word.offset, 2) { trap("Missing flexbox pair", 0); }
+    var high = convert(u64, *flex_value_word(pool, word.offset + 1));
+    return (high << 32) | convert(u64, flex_read32(pool, word));
+}
+
+// Three bits describe the unit or an optional number. The low
+// twelve bits encode a biased integer or a one-based word offset.
+// An external slot stays attached through clears and keyword edits.
+struct FlexPacked { code: u16; }
+
+fn flex_value_tag(value: FlexPacked): u32 { return convert(u32, value.code) >> 13; }
+
+fn flex_value_defined(value: FlexPacked): bool { return flex_value_tag(value) != 0; }
+
+fn flex_pack_value(pool: FlexValues*, dst: FlexPacked*, tag: u32, n: f32): bool {
+    if tag > 7 { return false; }
+    var payload = convert(u32, dst.code) & 8191;
+    var numeric = tag == 7 || tag == convert(u32, FlexUnit.Points) || tag == convert(u32, FlexUnit.Percent);
+    if numeric && n != n { tag = 0; numeric = false; }
+    if numeric {
+        // Guard conversion first. Keep negative zero and all
+        // non-integral binary32 values in their original encoding.
+        var word: FlexWord = default;
+        if payload >= 4096 {
+            word.offset = payload - 4096;
+        } else if n >= -2048 && n <= 2047 && bits(u32, n) != 2147483648 {
+            var integer = convert(i32, n);
+            if convert(f32, integer) == n {
+                dst.code = convert(u16, (tag << 13) | convert(u32, integer + 2048));
+                return true;
+            }
+        }
+        if !flex_write32(pool, &word, bits(u32, n)) { return false; }
+        payload = 4096 + word.offset;
+    } else if payload < 4096 { payload = 0; }
+    dst.code = convert(u16, (tag << 13) | payload);
+    return true;
+}
+
+fn flex_pack_length(pool: FlexValues*, dst: FlexPacked*, value: FlexLength): bool {
+    var tag = convert(u32, value.unit);
+    if tag > 6 { return false; }
+    var n = value.value;
+    if (value.unit == FlexUnit.Points || value.unit == FlexUnit.Percent) && n - n != 0 { tag = 0; }
+    return flex_pack_value(pool, dst, tag, n);
+}
+
+fn flex_pack_number(pool: FlexValues*, dst: FlexPacked*, n: f32): bool {
+    return flex_pack_value(pool, dst, 7, n);
+}
+
+fn flex_unpack_value(pool: FlexValues*, value: FlexPacked): f32 {
+    var payload = convert(u32, value.code) & 8191;
+    if payload < 4096 { return convert(f32, convert(i32, payload) - 2048); }
+    return bits(f32, *flex_value_word(pool, payload - 4096));
+}
+
+fn flex_unpack_length(pool: FlexValues*, value: FlexPacked): FlexLength {
+    var tag = flex_value_tag(value);
+    if tag == 7 { trap("Expected a flexbox length", 0); }
+    var unit = convert(FlexUnit, tag);
+    var numeric = unit == FlexUnit.Points || unit == FlexUnit.Percent;
+    return { unit: unit, value: numeric ? flex_unpack_value(pool, value) : 0 };
+}
+
+fn flex_unpack_number(pool: FlexValues*, value: FlexPacked): f32 {
+    if !flex_value_defined(value) { return FlexUndefined; }
+    if flex_value_tag(value) != 7 { trap("Expected a flexbox number", 0); }
+    return flex_unpack_value(pool, value);
+}

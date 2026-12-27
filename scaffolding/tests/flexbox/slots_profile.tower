@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+// Also runnable with the Stronghold profile. Check the public
+// arithmetic used by the word buffer independently of its pointers.
+import tower;
+import ..library.flexbox.slots;
+
+fn check_words(extra: u32, limit: u32): bool {
+    var used: u32 = 0;
+    while used <= 4096 {
+        var n: u32 = 0;
+        while n <= 3 {
+            var index = flex_reserve_words(used, extra, n);
+            if n >= 1 && n <= 2 && used + n <= limit {
+                if index != used + 1 { return false; }
+                if flex_contains_words(used, index, n) { return false; }
+                if !flex_contains_words(used + n, index, n) { return false; }
+            } else if index != 0 { return false; }
+            n++;
+        }
+        used++;
+    }
+    return true;
+}
+
+fn test_word_limits(): u32 {
+    if !check_words(0, 4) || !check_words(5, 9) ||
+        !check_words(4090, 4094) || !check_words(4294967295, 4095) { return 0; }
+    if flex_reserve_words(4294967295, 1, 1) != 0 { return 0; }
+    if flex_contains_words(4095, 4294967295, 2) || flex_contains_words(1, 0, 1) { return 0; }
+    return 1;
+}
+
+print(test_word_limits());

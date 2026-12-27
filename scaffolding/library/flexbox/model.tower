@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import pixels;
 
-enum FlexUnit: u8 { Unset, Points, Percent, Auto, MaxContent, Stretch }
+enum FlexUnit: u8 { Unset, Points, Percent, Auto, MaxContent, Stretch, FitContent }
 enum FlexDirection: u8 { Inherit, Ltr, Rtl }
 enum FlexAxis: u8 { Column, ColumnReverse, Row, RowReverse }
 enum FlexWrap: u8 { NoWrap, Wrap, Reverse }
@@ -253,7 +253,7 @@ fn flex_set_min_measure(tree: FlexTree*, id: usize,
 fn flex_set_measure(tree: FlexTree*, id: usize, context: usize,
     measure: function(FlexSize, usize, FlexConstraint, FlexConstraint)): void {
     var node = flex_node(tree, id);
-    if measure != null && node.first != 0 { trap("A flexbox measure callback requires a leaf", 0); }
+    if measure != null && node.first != 0 { trap("Cannot set measure function on a flexbox container", 0); }
     node.context = context;
     node.measure = measure;
     node.text = measure != null;
@@ -316,7 +316,7 @@ fn flex_add_configured(tree: FlexTree*, parent: usize, config: FlexConfig*): usi
         trap("Invalid flexbox parent or exhausted node storage", 0);
     }
     if parent != 0 && flex_node(tree, parent).measure != null {
-        trap("Measured flexbox nodes must be leaves", 0);
+        trap("Cannot add child to a measured flexbox leaf", 0);
     }
     tree.count++;
     var id = tree.count;

@@ -42,6 +42,31 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
             }
         }
     } else if same_text(group, "cpp") {
+        if same_text(suite, "SmallValueBuffer") && (
+            same_text(name, "push_32") || same_text(name, "push_overflow") ||
+            same_text(name, "push_64") || same_text(name, "push_64_overflow") ||
+            same_text(name, "push_64_after_32") || same_text(name, "push_32_after_64") ||
+            same_text(name, "replace_32_with_32") || same_text(name, "replace_32_with_64") ||
+            same_text(name, "replace_32_with_64_causes_overflow") ||
+            same_text(name, "replace_64_with_32") || same_text(name, "replace_64_with_64")) {
+            return "companion";
+        }
+        if same_text(suite, "StyleValuePool") && (
+            same_text(name, "undefined_at_init") || same_text(name, "auto_at_init") ||
+            same_text(name, "store_small_int_points") ||
+            same_text(name, "store_small_negative_int_points") ||
+            same_text(name, "store_small_int_percent") || same_text(name, "store_large_int_percent") ||
+            same_text(name, "store_large_int_after_small_int") ||
+            same_text(name, "store_small_int_after_large_int") ||
+            same_text(name, "store_small_int_number") || same_text(name, "store_undefined") ||
+            same_text(name, "store_undefined_after_small_int") ||
+            same_text(name, "store_undefined_after_large_int") || same_text(name, "store_keywords") ||
+            same_text(name, "store_keywords_after_large_int") ||
+            same_text(name, "store_large_int_and_keyword_repeatedly") ||
+            same_text(name, "store_values_outside_int32_range") ||
+            same_text(name, "store_infinite_numbers")) {
+            return "companion";
+        }
         if same_text(suite, "FlexGap") && (
             same_text(name, "gap_negative_value")) {
             return "companion";

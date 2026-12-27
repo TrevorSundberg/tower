@@ -32,6 +32,28 @@ Use `flex_set_edge` with a property, side and length to change one
 slot. A numeric length containing `FlexUndefined` clears that slot.
 Clearing a logical edge can expose a different physical declaration.
 
+Use `flexbox.values` to retain authored lengths and optional numbers
+between layout sessions. Each `FlexPacked` occupies two bytes. Start
+both the handle and its `FlexValues` store at `default`. Call
+`flex_pack_length` or `flex_pack_number` and check the boolean result.
+Read with the corresponding `flex_unpack_length` or `flex_unpack_number`,
+then apply normal setters. A clear, a keyword or a small integer can
+reuse existing storage. An empty handle reads as an unset length or
+an undefined number. Large and fractional values retain binary32 bits.
+Only numbers can store infinities. Nonfinite lengths clear the handle.
+A fit-content keyword survives the round trip. More comparisons are
+needed for its layout behavior.
+
+The store holds four local words. For more, set `extra` to a private
+array of `u32` and `capacity` to its word count before writing. Keep
+the array alive and stationary. Each store addresses at most 4,095
+words including its local four. Failed reservations preserve the
+previous value. A mutable packed handle belongs to one field and its
+store. Copying the handle alone can alias a word. For independent
+edits, copy the handles and call `flex_copy_values` into a separate
+store with disjoint overflow storage. The active layout tree still
+uses regular `FlexStyle` records.
+
 Import `flexbox.style` for `flex_same_style` and
 `flex_copy_style(tree, id, source, storage)`. An equivalent style keeps
 the destination clean. For a source without a grid, pass null for storage.
@@ -207,7 +229,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 443 mapped to companion tests, 59 open |
+| C++ handwritten | 502 | 502 passed | 471 mapped to companion tests, 31 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
@@ -219,8 +241,8 @@ fuzz entry. Counts refer to the pinned source, including skips.
 | Fixture generator | 3 | 3 passed | 3 companions |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 597 companions, 3 preserved skips and 76 open registrations.
-That covers 3,967 registrations. It does not establish behavioral parity.
+matches, 625 companions, 3 preserved skips and 48 open registrations.
+That covers 3,995 registrations. It does not establish behavioral parity.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. They stay outside the 4,046 tests.
@@ -437,6 +459,19 @@ in the owner suite. `open` has no credited equivalent.
   and switch measurement policy. The x64 runs each matched 1,179,648
   histories and 162,791,424 visits. For these three new generators,
   emulated Arm64 matched 196,608 histories per generator and mode.
+- [x] Exercise all 17 native style pool cases and 11 of the 12 small
+  buffer cases with [value tests](../scaffolding/library/flexbox/values_test.tower).
+  Check reservation and membership with both Stronghold interpreters.
+  [packed_values.tower](../scaffolding/tests/flexbox/packed_values.tower)
+  varies nine margins, width and flex, including signed zero, subnormals,
+  NaNs, infinities and keywords. Each x64 mode matched 1,179,648 histories,
+  42,467,328 write steps and 89,653,248 visits. Emulated Arm64 matched
+  196,608 histories per mode. Inputs are finite for the final layout.
+- [ ] Provide catchable errors for a copied buffer queried with a later
+  handle and for two invalid operations on measured nodes. The Linux
+  [process checks](../scaffolding/tests/flexbox/rejections.tower) verify
+  nonzero exit and the diagnostic. In C++ the two measurement cases also
+  passed in a separate build with exceptions disabled.
 - [x] Cover all 11 native overflow registrations and four JavaScript
   counterparts. Exercise nested items, grid limits and 88 combinations
   of width and track count plus a grid too narrow for its minima.
@@ -509,7 +544,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 226 library test groups and the executable example without Yoga.
+Run the 234 library test groups and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -542,10 +577,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit baselines properties inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values baselines properties inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit baselines properties; do
+for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values baselines properties; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -577,6 +612,14 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/row_basis" 1 65536
 "$out/row_basis" 1
 "$out/scroll_fit" 1 65536
+"$out/packed_values" 1 65536
+for mode in --interpret --interpret-fast; do
+  "$tc" "$src/slots_profile.tower" --profile stronghold "$mode" > "$out/$mode.log" || exit 1
+  grep -Fxq '1' "$out/$mode.log" || exit 1
+done
+"$tc" "$src/rejections.tower" --library --emit object --jobs 2 -o "$out/rejections.o" || exit 1
+clang-19 "$out/rejections.o" "$out/host.o" -o "$out/rejections" || exit 1
+"$out/rejections" || exit 1
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -660,13 +703,13 @@ the following median wall times in milliseconds. Both loops used
 
 | Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tower | 0.770 | 0.072 | 74.034 | 1 / 1,116,192 | 0 / 0 | 4,708 |
-| C++ | 0.756 | 0.120 | 63.412 | 1,289 / 752,344 | 2,048 / 524,288 | 5,216 |
+| Tower | 0.797 | 0.072 | 73.102 | 1 / 1,116,192 | 0 / 0 | 4,448 |
+| C++ | 0.798 | 0.122 | 69.165 | 1,289 / 752,344 | 2,048 / 524,288 | 5,204 |
 
 Both cached loops made zero counted allocations. The node grew from
 768 bytes at `ee38411b` to 1,056 bytes including the measurement history,
 intrinsic caches and sharing state. The width edit loop processed
-13,832 edits per second in Tower and 16,148 in C++. Results cover this
+14,008 edits per second in Tower and 14,805 in C++. Results cover this
 one tree shape on a shared host.
 
 ## Reproducing the two rounding modes
@@ -699,7 +742,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit properties baselines cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values properties baselines cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
@@ -709,7 +752,7 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
-    for name in differential grid_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit properties baselines; do
+    for name in differential grid_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values properties baselines; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
       "$out/$name-$mode" 4294901760 4294967295 || exit 1

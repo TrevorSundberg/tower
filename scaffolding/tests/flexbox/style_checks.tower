@@ -37,6 +37,7 @@ extern fn YGNodeStyleGetBoxSizing(n: ReferenceNode*): u32;
 fn check_value(c: Comparison*, field: u8*, length: FlexLength, raw: u64): void {
     var number = length.unit == FlexUnit.Points || length.unit == FlexUnit.Percent;
     var unit = length.unit == FlexUnit.Stretch ? 6 : convert(u32, length.unit);
+    if length.unit == FlexUnit.FitContent { unit = 5; }
     compare_flag(c, field, unit == convert(u32, raw >> 32));
     compare_number(c, field, number ? length.value : FlexUndefined, bits(f32, convert(u32, raw & 4294967295)));
 }

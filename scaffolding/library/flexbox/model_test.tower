@@ -8,6 +8,7 @@ import model;
 import pixels;
 import sizing;
 import style;
+import values;
 
 // Test style queries independently of the physical values published
 // by layout. Reuse the same storage to exercise fresh initialization.

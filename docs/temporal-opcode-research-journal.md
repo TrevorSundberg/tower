@@ -270403,3 +270403,106 @@ run for that correction took 12.76 ms in C# and 288.70 ms in Tower. The
 long correction remains well outside a 45 or 60 Hz frame. Look next at
 repeated validation of unchanged portions of an interval. Preserve the
 ability to correct the result again, including memory and ordered effects.
+
+## 2026-12-27 — Flexbox compact authored values and invalid operations
+
+Worker 6, Debian 12, Clang 19, Node 22.23.5 and QEMU user mode.
+The sizing changes landed in e295855c on 24a63289. The tracked
+hook passed tree 982a26723786da8ba94b1b9b2de60ba80c17c5ab in
+795.304 s with no queue wait. The address and thread lanes took
+56 and 247 s. Both flexbox jobs, 227 Playwright checks with one
+skip and all 303 deployment assets passed. Local archive SHA-256
+fd12c4b579b70594735fa1c7ee479f6554b185fc47408dc31e84842c2717dbfa.
+Jenkins queue item 5179 still awaited an executor at 07:51 UTC.
+Keep remote qualification and publication separate.
+
+Compared the public behavior of Yoga's SmallValueBuffer and
+StyleValuePool at d2023f775376c1e8bf7895983a0f2d34052d22c1.
+Tower uses caller-provided spill words, independent copies and
+a 16-bit code. Integer lengths can live in the code itself. A
+spilled value keeps its word through keyword edits. Check narrowing,
+widening, failed reservations and 5,000 rewrites of a single slot.
+The layout nodes still use the original unpacked fields.
+
+The first isolated compiler needed a grammar directory and one test
+needed an import. Corrected a pointer passed twice and two hosted
+driver errors involving a reserved name and signed size type.
+Repeated after rejecting an out-of-range tag before encoding.
+Both Stronghold interpreters ran the integer reservation and range
+tests for four extra capacities through 4,096 used words. This
+does not prove lifetimes or separation of the storage. The Linux
+child process tests check exit status and diagnostic on three bad
+operations. All 29 upstream measurement cases also passed with
+exceptions disabled. Keep the three catchable C++ errors open.
+
+Reproduction commands and exact inputs are in docs/flexbox.md and
+../flexbox-evidence/compact-values/{commands,qualification}.md.
+Rechecked the input and report hashes for the original Linux runs
+in ../flexbox-evidence/flex-basis/original. There were 4,043 passes,
+three original skips and no failures in 4,046 registrations. The
+new inventory maps 17 style pool and 11 buffer registrations for
+3,370 generated matches and 625 companions. There are 48 open test
+registrations plus three skips. Count benchmarks and fuzz separately.
+The fresh and replayed TSVs have SHA-256
+b9ec5ab1ad06ae4c58897429eb31a6a33aeb170de1505ff38ff8be8e730fc081.
+
+All 234 groups passed in the interpreter and native jobs 1 and 4.
+The 1,296,000 cache decisions matched on each architecture and
+arithmetic mode. Retained wrong-mode and corrupted report checks.
+Five runs on three workers agreed with scalar results on 132,538
+visits, 4,692 measurement callbacks and 6,144 baselines apiece.
+
+All 504 primary batches and 72 extra x64 minimum and reflow
+batches matched. Each x64 mode ran 16,515,072 histories with
+1,940,276,283 node visits using separate rounding and 310 more
+using fused sizing. Each emulated Arm64 mode matched 2,359,296
+histories and 297,372,148 visits. The new packed_values generator
+covers 42,467,328 write steps per x64 mode including extreme floats.
+Compare all eleven properties and node state after each step.
+The final RTL layouts use finite inputs. In five alternating trials
+on CPU 12 with 1,057 nodes the median for 1,024 width edits was
+73.102 ms in Tower and 69.165 ms in C++, with zero and 2,048
+counted allocations. Cached runs took 0.072 and 0.122 ms.
+
+In a separate experiment under ../flexbox-evidence/event-stream,
+a layout observer exposed two redundant empty-leaf measurements
+on an indefinite line. A fractional grid with a width callback
+also returned 10 instead of 50. The grid-1 trace shows the missing
+constraint. After retaining measurement history and revisiting
+content-sized columns with the final row size, grid-2 agreed on
+65,536 histories and 718,030 C++ calls. These changes are outside
+this tree and coverage count. Check nested grids, event payloads,
+logging, ownership and platform behavior next. GPU work is open.
+
+The CMake count change caused a 101 s native input rebuild.
+Stopped preparation on 5e01712e06e7 at 07:57 UTC after the reactor
+builds, compiler packaging and ASan completed. Verified that the
+owned processes drained. This provides no gate credit. Repeat the
+entire recipe on the final staged tree with the tracked hooks.
+
+Main advanced to 45a7ca09 while testing 079bfd85b823. Stopped
+the obsolete run after ASan passed and verified drain at 07:58 UTC.
+Only the shared journal overlapped. Preserved the new Temporal
+entry, fast-forwarded and rechecked the full set of Flexbox hashes.
+Restart the complete gate on the new parent.
+
+The full local recipe passed on 705f19ece25c, including Flexbox
+in 43.32 and 38.13 s, 227 Playwright passes with one skip and local
+deployment verification. Main moved to 6bf1f3d4 before commit.
+The tracked hook rejected the stale parent at 08:13:56 UTC. No
+commit. Kept the archive, receipt, patch and log. Preserved the
+syntax rewrite journal entry and fast-forwarded. No overlap in
+the Flexbox changes. Retain the prior compiler for reproducibility.
+The remote queue record for e295855c now shows cancellation before
+assignment. The live receipt at 07:59 UTC still showed d9eec2ad.
+
+Prepared the compiler and reactors on 87179d37312d. Stopped the
+preparation run after ASan passed at 08:19 UTC and verified drain.
+No qualification credit. On 6bf1f3d4 the new compiler SHA-256 is
+aa1f12a5180527f882bf8afaf690eaedc6b7d48693f1e3392d43f2304f4a6235.
+Recompiled every comparison object for both targets. All 34 matched
+byte for byte. Seven more benchmark, worker and rejection objects
+matched too. Both Stronghold interpreters, three rejection checks,
+three benchmark preflights and five scalar versus worker comparisons
+passed again. Commands and hashes in compact-values/compiler.md.
+Repeat the full recipe on the exact staged tree.

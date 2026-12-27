@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT
+import tower;
+
+// One-based offsets have twelve bits in a stored style value.
+// Reserve a word or a pair. Four words are always available in
+// the object. The extra count is supplied by the caller.
+fn flex_reserve_words(used: u32, extra: u32, count: u32): u32 {
+    if count != 1 && count != 2 { return 0; }
+    if used > 4095 - count { return 0; }
+    var end = used + count;
+    if end > 4 && end - 4 > extra { return 0; }
+    return used + 1;
+}
+
+fn flex_contains_words(used: u32, offset: u32, count: u32): bool {
+    if used > 4095 || offset == 0 || offset > used { return false; }
+    if count == 2 { return offset < used; }
+    return count == 1;
+}

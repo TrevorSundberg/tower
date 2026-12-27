@@ -64,10 +64,13 @@ extern fn YGNodeStyleSetFlexShrink(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetAspectRatio(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetWidth(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetWidthMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetWidthFitContent(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetWidthStretch(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetHeightMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetHeightFitContent(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetHeightStretch(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetFlexBasisMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetFlexBasisFitContent(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetFlexBasisStretch(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetWidthPercent(node: ReferenceNode*, value: f32): void;
 extern fn YGNodeStyleSetHeight(node: ReferenceNode*, value: f32): void;
@@ -221,10 +224,13 @@ fn oracle_style(node: ReferenceNode*, style: FlexStyle*): void {
     if style.grow_set || style.grow != 0 { YGNodeStyleSetFlexGrow(node, style.grow); }
     if style.shrink_set || style.shrink != 0 { YGNodeStyleSetFlexShrink(node, style.shrink); }
     if style.width.unit == FlexUnit.MaxContent { YGNodeStyleSetWidthMaxContent(node); }
+    if style.width.unit == FlexUnit.FitContent { YGNodeStyleSetWidthFitContent(node); }
     if style.width.unit == FlexUnit.Stretch { YGNodeStyleSetWidthStretch(node); }
     if style.height.unit == FlexUnit.MaxContent { YGNodeStyleSetHeightMaxContent(node); }
+    if style.height.unit == FlexUnit.FitContent { YGNodeStyleSetHeightFitContent(node); }
     if style.height.unit == FlexUnit.Stretch { YGNodeStyleSetHeightStretch(node); }
     if style.basis.unit == FlexUnit.MaxContent { YGNodeStyleSetFlexBasisMaxContent(node); }
+    if style.basis.unit == FlexUnit.FitContent { YGNodeStyleSetFlexBasisFitContent(node); }
     if style.basis.unit == FlexUnit.Stretch { YGNodeStyleSetFlexBasisStretch(node); }
     oracle_length(node, style.width, YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent);
     oracle_length(node, style.height, YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent);

@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import model;
+import pixels;
+import slots;
+import values;
+
+// Test both widths across the boundary between local and borrowed
+// storage. Revisit all earlier values after each write.
+test() {
+    var small: u32[5] = {88567114, 351012214, 146122128, 2171092154, 2269016953};
+    var big: u64[5] = {1401612388342512, 118712305386210, 752431801563359011,
+        118138934255546108, 237115443124116111};
+    var extra: u32[6];
+    for (var kind = 0; kind < 4; kind++) {
+        var pool: FlexValues = { extra: &extra[0], capacity: 6, ..default };
+        var words: FlexWord[5] = default;
+        for (var i = 0; i < 5; i++) {
+            var wide = kind == 1 || (kind >= 2 && i % 2 == kind - 2);
+            if wide { assert(flex_write64(&pool, &words[i], big[i])); }
+            else { assert(flex_write32(&pool, &words[i], small[i])); }
+            for (var j = 0; j <= i; j++) {
+                if kind == 1 || (kind >= 2 && j % 2 == kind - 2) {
+                    assert(flex_read64(&pool, words[j]) == big[j], "lost a pair");
+                } else { assert(flex_read32(&pool, words[j]) == small[j], "lost a word"); }
+            }
+        }
+    }
+}
+
+test() {
+    for (var kind = 0; kind < 4; kind++) {
+        var pool: FlexValues = default;
+        var word: FlexWord = default;
+        if kind < 2 { assert(flex_write32(&pool, &word, 88567114)); }
+        else { assert(flex_write64(&pool, &word, 1401612388342512)); }
+        if kind % 2 == 0 {
+            assert(flex_write32(&pool, &word, 351012214));
+            assert(flex_read32(&pool, word) == 351012214);
+        } else {
+            assert(flex_write64(&pool, &word, 118712305386210));
+            assert(flex_read64(&pool, word) == 118712305386210);
+        }
+        assert(pool.used <= 2);
+    }
+}
+
+test() {
+    var pool: FlexValues = default;
+    var words: FlexWord[4] = default;
+    var small: u32[4] = {88567114, 351012214, 146122128, 2171092154};
+    for (var i = 0; i < 4; i++) { assert(flex_write32(&pool, &words[i], small[i])); }
+    assert(!flex_write64(&pool, &words[0], 118712305386210));
+    assert(flex_read32(&pool, words[0]) == small[0] && pool.used == 4);
+    var spare: u32[2];
+    pool.extra = &spare[0];
+    pool.capacity = 2;
+    assert(flex_write64(&pool, &words[0], 118712305386210));
+    assert(flex_read64(&pool, words[0]) == 118712305386210);
+    for (var i = 1; i < 4; i++) { assert(flex_read32(&pool, words[i]) == small[i]); }
+    for (var i: u32 = 0; i < 64; i++) {
+        assert(flex_write32(&pool, &words[0], i) && flex_read32(&pool, words[0]) == i);
+        assert(flex_write64(&pool, &words[0], 18446744073709551615));
+        assert(flex_read64(&pool, words[0]) == 18446744073709551615);
+    }
+    assert(pool.used == 6);
+}
+
+test() {
+    var left: u32[2];
+    var right: u32[1];
+    var a: FlexValues = { extra: &left[0], capacity: 2, ..default };
+    var b: FlexValues = default;
+    var words: FlexWord[6] = default;
+    for (var i: u32 = 0; i < 5; i++) { assert(flex_write32(&a, &words[i], i)); }
+    assert(!flex_copy_values(&b, &a) && b.used == 0);
+    b.extra = &right[0];
+    b.capacity = 1;
+    assert(flex_copy_values(&b, &a));
+    assert(flex_write32(&a, &words[5], 42) && flex_read32(&a, words[5]) == 42);
+    assert(!flex_contains_words(b.used, words[5].offset, 1));
+    assert(flex_write32(&a, &words[4], 99));
+    for (var i: u32 = 0; i < 5; i++) { assert(flex_read32(&b, words[i]) == i); }
+}
+
+fn round_length(pool: FlexValues*, slot: FlexPacked*, value: FlexLength): void {
+    assert(flex_pack_length(pool, slot, value));
+    assert(flex_value_defined(*slot) == (value.unit != FlexUnit.Unset));
+    assert(flex_same_length(value, flex_unpack_length(pool, *slot)), "changed stored length");
+}
+
+test() {
+    assert(sizeof(FlexPacked) == 2);
+    var pool: FlexValues = default;
+    var slot: FlexPacked = default;
+    assert(!flex_pack_value(&pool, &slot, 8, 30) && slot.code == 0 && pool.used == 0);
+    var no_number = flex_unpack_number(&pool, slot);
+    assert(!flex_value_defined(slot) && no_number != no_number);
+    assert(flex_unpack_length(&pool, slot).unit == FlexUnit.Unset);
+    round_length(&pool, &slot, default);
+    round_length(&pool, &slot, flex_auto());
+    round_length(&pool, &slot, flex_points(10));
+    round_length(&pool, &slot, default);
+    round_length(&pool, &slot, flex_points(-10));
+    round_length(&pool, &slot, flex_percent(10));
+    assert(flex_pack_number(&pool, &slot, 10) && flex_unpack_number(&pool, slot) == 10);
+    assert(pool.used == 0);
+    round_length(&pool, &slot, flex_percent(10));
+    round_length(&pool, &slot, flex_percent(262144));
+    round_length(&pool, &slot, flex_percent(10));
+    round_length(&pool, &slot, flex_points(262144));
+    round_length(&pool, &slot, default);
+    assert(pool.used == 1);
+    var separate: FlexPacked = default;
+    round_length(&pool, &separate, flex_percent(262144));
+    assert(pool.used == 2);
+}
+
+test() {
+    var pool: FlexValues = default;
+    var tags: FlexUnit[3] = {FlexUnit.MaxContent, FlexUnit.FitContent, FlexUnit.Stretch};
+    var fresh: FlexPacked[3] = default;
+    var slots: FlexPacked[4] = default;
+    foreach (var &slot in &slots) { round_length(&pool, slot, flex_points(262144)); }
+    for (var i = 0; i < 3; i++) {
+        var keyword: FlexLength = { unit: tags[i], ..default };
+        round_length(&pool, &fresh[i], keyword);
+        foreach (var &slot in &slots) { round_length(&pool, slot, keyword); }
+    }
+    for (var i = 0; i < 3; i++) { assert(flex_unpack_length(&pool, fresh[i]).unit == tags[i]); }
+    assert(pool.used == 4);
+}
+
+test() {
+    var pool: FlexValues = default;
+    var value: FlexPacked = default;
+    for (var i = 0; i < 5000; i++) {
+        assert(flex_pack_length(&pool, &value, flex_points(262144)));
+        assert(flex_pack_length(&pool, &value, { unit: FlexUnit.MaxContent, ..default }));
+    }
+    round_length(&pool, &value, flex_points(262144));
+    assert(pool.used == 1, "retained storage must stay bounded");
+}
+
+test() {
+    var extreme: u32[9] = {1325400064, 3481272320, 2139095039, 4286578687, 2147483648,
+        1, 2147483649, 2139095040, 4286578688};
+    foreach (var pattern in &extreme) {
+        var pool: FlexValues = default;
+        var slots: FlexPacked[3] = default;
+        var n = bits(f32, pattern);
+        if n - n == 0 {
+            round_length(&pool, &slots[0], flex_points(n));
+            round_length(&pool, &slots[1], flex_percent(n));
+            for (var i = 0; i < 2; i++) {
+                assert(bits(u32, flex_unpack_length(&pool, slots[i]).value) == pattern);
+            }
+        }
+        assert(flex_pack_number(&pool, &slots[2], n));
+        assert(bits(u32, flex_unpack_number(&pool, slots[2])) == pattern);
+    }
+}

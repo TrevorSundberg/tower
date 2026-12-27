@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// Hosted Linux x64 checks for errors that stop the calling process.
+// A crash or a successful return must fail the test. A child that
+// exits normally with a different diagnostic must also fail.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.values;
+
+extern fn pipe(descriptors: i32*): i32;
+extern fn fork(): i32;
+extern fn dup2(from: i32, to: i32): i32;
+extern fn read(fd: i32, data: u8*, length: usize): i64;
+extern fn close(fd: i32): i32;
+extern fn _exit(status: i32): void;
+extern fn waitpid(child: i32, status: i32*, options: i32): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+fn box(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    return { width: 10, height: 10 };
+}
+
+fn invalid_operation(which: u32): void {
+    if which < 2 {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        flex_add(&tree, 0);
+        if which == 0 { flex_set_measure(&tree, 1, 0, box); }
+        flex_add(&tree, 1);
+        if which == 1 { flex_set_measure(&tree, 1, 0, box); }
+        return;
+    }
+    var extra: u32[2];
+    var dest: u32[1];
+    var source: FlexValues = { extra: &extra[0], capacity: 2, ..default };
+    var copy: FlexValues = { extra: &dest[0], capacity: 1, ..default };
+    for (var i: u32 = 0; i < 5; i++) {
+        var item: FlexWord = default;
+        if !flex_write32(&source, &item, i) { _exit(2); }
+    }
+    var last: FlexWord = default;
+    if !flex_copy_values(&copy, &source) || !flex_write32(&source, &last, 42) { _exit(2); }
+    if flex_read32(&source, last) != 42 { _exit(2); }
+    flex_read32(&copy, last);
+}
+
+fn rejected(which: u32, want: u8*): bool {
+    var fds: i32[2];
+    if pipe(&fds[0]) != 0 { return false; }
+    var child = fork();
+    if child == 0 {
+        close(fds[0]);
+        if dup2(fds[1], 2) < 0 { _exit(2); }
+        close(fds[1]);
+        invalid_operation(which);
+        _exit(0);
+    }
+    close(fds[1]);
+    if child < 0 { close(fds[0]); return false; }
+    var message: u8[256];
+    var size: usize = 0;
+    var complete = false;
+    while size < 255 {
+        var count = read(fds[0], &message[size], 255 - size);
+        if count == 0 { complete = true; break; }
+        if count < 0 { break; }
+        size += convert(usize, count);
+    }
+    close(fds[0]);
+    message[size] = 0;
+    var status: i32 = 0;
+    if waitpid(child, &status, 0) != child { return false; }
+    if !complete || status != 256 || strcmp(&message[0], want) != 0 {
+        puts(&message[0]);
+        return false;
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if !rejected(0, "Cannot add child to a measured flexbox leaf\n") { return 1; }
+    if !rejected(1, "Cannot set measure function on a flexbox container\n") { return 2; }
+    if !rejected(2, "Unknown flexbox value\n") { return 3; }
+    puts("rejections cases=3 failures=0");
+    return 0;
+}
