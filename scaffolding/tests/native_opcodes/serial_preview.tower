@@ -371,6 +371,53 @@ fn settle_tail(l:Link*, r:u32, want:u8*):void {
     proof(l.tail,ptr,&l.tail_bytes[0]);
     require(slots_consistent(l.tail),"Slots after accept");
 }
+
+// A retained allocation can change rows when unrelated allocations come
+// and go. The row alone must never authorize a read from physical memory.
+fn moving_loan(): void {
+    var head: Serial = default;
+    var tail: Serial = default;
+    head.accepted = 1;
+    head.follows = &tail;
+    tail.accepted = 1;
+    var block: u8[4] = {0,71,0,0};
+    var owner = bits(usize,&block[1]);
+    var lane = owner%LineSize;
+    var base = owner-lane;
+    var mask = convert(u64,1)<<convert(u64,lane);
+    var bytes: u8[LineSize] = default;
+    var first: Span = {owner,owner+2,Area.Fresh,7};
+    var loan: Span = {owner,owner+2,Area.Loan,0};
+    var prior: Span = {owner-1,owner,Area.Loan,0};
+    var earlier: Span[2] = {prior,first};
+    var later: Span[2] = {loan,{owner+2,owner+3,Area.Loan,0}};
+    head.old.live = {data:&earlier[0],length:2,capacity:2};
+    tail.old.live = {data:&later[0],length:1,capacity:2};
+    require(recover_bytes(&head,&first,base,mask,&bytes[0]) && bytes[lane] == 71,
+        "Loan moved into a shorter table");
+    tail.old.live.length = 2;
+    block[1] = 72;
+    require(recover_bytes(&head,&first,base,mask,&bytes[0]) && bytes[lane] == 72,
+        "Unrelated loan took the old row");
+    later[0] = prior;
+    later[1] = loan;
+    require(recover_bytes(&head,&first,base,mask,&bytes[0]),"Loan stayed in its row");
+    later[1] = first;
+    require(!recover_bytes(&head,&first,base,mask,&bytes[0]),"Reused generation in matching row");
+    head.problem = null;
+    later[1] = loan;
+    --later[1].end;
+    require(!recover_bytes(&head,&first,base,mask,&bytes[0]),"Shortened loan in matching row");
+    head.problem = null;
+    tail.old.live.length = 1;
+    later[0] = loan;
+    --later[0].start;
+    require(!recover_bytes(&head,&first,base,mask,&bytes[0]),"Borrowed from a containing allocation");
+    head.problem = null;
+    tail.old.live.length = 0;
+    require(!recover_bytes(&head,&first,base,mask,&bytes[0]),"Crossed a retired loan");
+}
+
 // The head has never touched this line. Two later intervals each
 // overwrite part of it and leave its last byte in the live loan.
 fn mixed_history(): void {
@@ -1478,6 +1525,7 @@ fn check_serial_preview(): i32 {
     chain(60,true);
     chain(64,true);
     chain(128,true);
+    moving_loan();
     mixed_history();
     chain_in_flight(true);
     chain_in_flight(false);

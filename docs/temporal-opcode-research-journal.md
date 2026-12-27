@@ -269427,3 +269427,56 @@ interval work through `86d0e2328` before starting the combined
 recipe. Keep the separate shader, comment and operation behaviors
 when checking for shared setup. See `live451-checkpoints.log` and
 `live451-slowest.log` in `stronghold-live-results/qualify`.
+
+## Finding the same allocation in consecutive retained intervals
+
+When an edit introduces a read that an interval never made, each requested
+byte comes from its earliest recorded input or, if none exists, from the
+live allocation. Every interval traversed for an unresolved byte has to
+prove that allocation still exists. Finding its row by binary search at
+every step took measurable time on long Intgine histories.
+
+A separate diagnostic run of the 194-tick combat correction on
+`86d0e2328` counted 9,589,312 such searches. In 9,421,161 cases the
+allocation occupied the predicted row. The first prediction is row zero.
+Each subsequent interval tries the last successful row in that walk.
+A missing row or different start falls back to the sorted span table.
+Each interval still checks the generation and full extent. A hit remembers
+neither an address into another table nor a lifetime decision. This adds
+one local index and no retained storage.
+
+The serial preview fixture moves a loan into a shorter table, puts an
+unrelated loan at the previous index and then keeps the index stable.
+It also rejects a changed generation, a shorter extent, an enclosing
+allocation with a different start and a missing loan. The preview suite
+rejected seven separate faults in lookup and lifetime validation.
+
+On Linux x64 with recorder base `70f2afb19`, both Tower builds used
+the same guest and the same C# DLL import driver under Unity's Mono.
+A separate comparison ran the standalone C# reference on the same core.
+Each comparison alternated the order of four quiet pairs on CPU 2.
+Two busy pairs in the first combat comparison were excluded in full.
+Each process ran nine windows. The median of windows four through eight
+gave one value per process, followed by the median across processes.
+Corrections time remote input for frame zero after 194 predictions,
+excluding the next tick.
+
+| Workload | Previous Tower ms | Revised Tower ms | C# ms | Tower in C# comparison, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Combat correction | 353.56 | 304.74 | 12.80 | 304.38 |
+| Movement correction | 94.57 | 90.11 | 12.11 | 90.39 |
+| 194 predictions | 105.03 | 106.15 | 31.08 | 106.27 |
+
+The four C# prediction medians spanned 19.42 to 43.66 ms. A repeat
+of four pairs gave 41.94 ms for C# (20.30 to 60.50 ms per process) and
+105.64 ms for Tower. The shortcut runs only during byte recovery.
+Peak process memory including the managed host went from 198,730 to 202,224
+KiB in combat, 140,976 to 142,572 KiB in movement and 189,062 to 189,582
+KiB in prediction. All three workloads still took longer than C#.
+
+Sixty recorded scenarios matched the managed and
+direct Tower controls with 13,740 observations. Six 586-tick generated
+scenarios compared events, entities, poses and corrections across two
+history rotations, direct and scheduled with one, two and four requested
+workers. These are standalone results. Unity Editor play mode, Player
+and Burst remain separate tests.

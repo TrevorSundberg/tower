@@ -821,6 +821,9 @@ fn survives(t: Trace*, owner: usize, generation: u32): bool {
 // value. The rest can reach physical memory only if the same allocation
 // survives every intervening interval, including its full extent.
 fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*): bool {
+    // Neighboring intervals often keep this allocation in the same row.
+    // Only reuse the position. Every interval must still prove its lifetime.
+    var row: usize = 0;
     var generation = area.generation;
     for (var part = s.accepted == 0 ? null : s; part != null; part = part.follows) {
         var line = find_line(&part.old.pages,base,area.start,generation);
@@ -833,8 +836,16 @@ fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*):
             }
             if wanted == 0 { return true; }
         }
-        var active = lookup(&part.old,area.start);
-        if active == null || active.start != area.start || active.generation != generation || active.end != area.end {
+        var live = &part.old.live;
+        if row >= live.length || live.data[row].start != area.start {
+            var at = span_index(live,area.start);
+            if at == 0 || live.data[at-1].start != area.start {
+                fail(s,"Byte left the retained heap"); return false;
+            }
+            row = at-1;
+        }
+        var active = &live.data[row];
+        if active.generation != generation || active.end != area.end || active.end <= area.start {
             fail(s,"Byte left the retained heap"); return false;
         }
         generation = 0;
