@@ -9,6 +9,7 @@ enum FlexAlign: u8 { Auto, Start, Center, End, Stretch, Baseline, Between, Aroun
 enum FlexPosition: u8 { Relative, Absolute, Static }
 enum FlexOverflow: u8 { Visible, Hidden, Scroll, Clip }
 enum FlexEdge: u8 { Left, Top, Right, Bottom, Start, End, Horizontal, Vertical, All }
+enum FlexEdgeProperty: u8 { Margin, Padding, Border, Inset }
 enum FlexMode: u8 { Undefined, Exactly, AtMost }
 enum FlexDimension: u8 { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Basis }
 
@@ -289,15 +290,16 @@ fn flex_empty_layout(): FlexLayout {
     return { size: size, raw: size, ..default };
 }
 
+fn flex_default_style(): FlexStyle {
+    return { width: flex_auto(), height: flex_auto(), basis: flex_auto(),
+        items: FlexAlign.Stretch, flex: FlexUndefined, ..default };
+}
+
 fn flex_initialize(node: FlexNode*, parent: usize, config: FlexConfig*): void {
     var empty = flex_empty_layout();
     *node = { parent: parent, config: config, dirty: true, new_layout: true,
         layout: empty, min_content: empty.size, ..default };
-    node.style.items = FlexAlign.Stretch;
-    node.style.width = flex_auto();
-    node.style.height = flex_auto();
-    node.style.basis = flex_auto();
-    node.style.flex = FlexUndefined;
+    node.style = flex_default_style();
     if config != null && config.web_defaults {
         node.style.axis = FlexAxis.Row;
         node.style.content = FlexAlign.Stretch;
@@ -388,11 +390,32 @@ fn flex_resolve(length: FlexLength, parent: f32): f32 {
 fn flex_or(value: f32, fallback: f32): f32 { return value == value ? value : fallback; }
 fn flex_max(a: f32, b: f32): f32 { return a > b ? a : b; }
 fn flex_same(a: f32, b: f32): bool { return a == b || (a != a && b != b); }
+// In optional comparisons two absent values are equal. One absent
+// operand and a number remain unordered in either direction.
+fn flex_at_most(a: f32, b: f32): bool { return a < b || flex_same(a, b); }
+fn flex_defined_max(a: f32, b: f32): f32 { return b != b ? a : flex_max(a, b); }
 fn flex_same_size(a: FlexSize, b: FlexSize): bool {
     return flex_same(a.width, b.width) && flex_same(a.height, b.height);
 }
 
+fn flex_edges(style: FlexStyle*, property: FlexEdgeProperty): FlexEdges* {
+    if property == FlexEdgeProperty.Margin { return &style.margin; }
+    if property == FlexEdgeProperty.Padding { return &style.padding; }
+    if property == FlexEdgeProperty.Border { return &style.border; }
+    return &style.inset;
+}
+
+fn flex_set_edge(tree: FlexTree*, id: usize, property: FlexEdgeProperty,
+    side: FlexEdge, value: FlexLength): void {
+    var list = flex_edges(&flex_node(tree, id).style, property);
+    if value.value != value.value { value = default; }
+    if flex_same_length(flex_get(list, side), value) { return; }
+    list.values[convert(usize, side)] = value;
+    flex_dirty(tree, id);
+}
+
 fn flex_set(edges: FlexEdges*, edge: FlexEdge, value: FlexLength): void {
+    if value.value != value.value { value = default; }
     edges.values[convert(usize, edge)] = value;
 }
 
@@ -480,6 +503,23 @@ fn flex_edge(edges: FlexEdges*, edge: FlexEdge, rtl: bool): FlexLength {
     var pair = edges.values[convert(usize, axis)];
     if pair.unit != FlexUnit.Unset { return pair; }
     return edges.values[convert(usize, FlexEdge.All)];
+}
+
+fn flex_has_frame(style: FlexStyle*): bool {
+    foreach (var &edge in &style.padding.values) {
+        if edge.unit != FlexUnit.Unset { return true; }
+    }
+    foreach (var &edge in &style.border.values) {
+        if edge.unit != FlexUnit.Unset { return true; }
+    }
+    return false;
+}
+
+fn flex_has_inset(style: FlexStyle*, horizontal: bool): bool {
+    var first = horizontal ? FlexEdge.Left : FlexEdge.Top;
+    var last = horizontal ? FlexEdge.Right : FlexEdge.Bottom;
+    return flex_edge(&style.inset, first, false).unit != FlexUnit.Unset ||
+        flex_edge(&style.inset, last, false).unit != FlexUnit.Unset;
 }
 
 fn flex_sides(edges: FlexEdges*, width: f32, rtl: bool, signed: bool): FlexSides {

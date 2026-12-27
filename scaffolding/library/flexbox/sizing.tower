@@ -95,6 +95,12 @@ fn flex_depends_on_width(edges: FlexEdges*): bool {
     return false;
 }
 
+fn flex_uses_owner_width(style: FlexStyle*): bool {
+    return style.width.unit == FlexUnit.Percent || style.min_width.unit == FlexUnit.Percent ||
+        style.max_width.unit == FlexUnit.Percent || flex_depends_on_width(&style.padding) ||
+        flex_depends_on_width(&style.margin);
+}
+
 fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
     var style = &node.style;
     // Available space also constrains measured leaves without percentages.
@@ -105,9 +111,7 @@ fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
         (style.height.unit == FlexUnit.Percent || style.min_height.unit == FlexUnit.Percent
         || style.max_height.unit == FlexUnit.Percent) { return false; }
     if flex_near(owner.width, node.last_owner.width) { return true; }
-    return style.width.unit != FlexUnit.Percent && style.min_width.unit != FlexUnit.Percent
-        && style.max_width.unit != FlexUnit.Percent && !flex_depends_on_width(&style.padding)
-        && !flex_depends_on_width(&style.margin);
+    return !flex_uses_owner_width(style);
 }
 
 // Compare the two outer limits directly. Only subtract the current
@@ -307,17 +311,30 @@ fn flex_auto_margin(node: FlexNode*, row: bool, reverse: bool): bool {
         node.layout.direction == FlexDirection.Rtl).unit == FlexUnit.Auto;
 }
 
+// The line budget counts horizontal margins in the default direction.
+// A child's layout instead removes the physical margins of its resolved
+// direction. Totals can differ when a logical edge masks a physical one.
+fn flex_margin_span(node: FlexNode*, row: bool, width: f32): f32 {
+    if row && node.layout.direction == FlexDirection.Rtl {
+        var m = &node.style.margin;
+        if flex_get(m, FlexEdge.Start).unit != FlexUnit.Unset || flex_get(m, FlexEdge.End).unit != FlexUnit.Unset {
+            return flex_span(flex_sides(m, width, false, true), true);
+        }
+    }
+    return flex_span(node.layout.margin, row);
+}
+
 fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
     while line.end != 0 {
         var child = flex_node(tree, line.end);
-        var total = child.item.hypothetical + flex_span(child.layout.margin, flow.row);
+        var total = child.item.hypothetical + flex_margin_span(child, flow.row, flow.inner.width);
         if line.count > 0 {
             total += flow.gap;
             if flow.wrap != FlexWrap.NoWrap && line.used + total - flow.main >= 0.0001 { break; }
         }
         line.used += total;
-        line.cross = flex_max(line.cross, child.item.cross + flex_span(child.layout.margin, !flow.row));
+        line.cross = flex_max(line.cross, child.item.cross + flex_margin_span(child, !flow.row, flow.inner.width));
         if child.item.align == FlexAlign.Baseline { line.baseline = true; }
         if flex_auto_margin(child, flow.row, false) { line.autos++; }
         if flex_auto_margin(child, flow.row, true) { line.autos++; }

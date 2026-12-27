@@ -6,6 +6,8 @@ import config;
 import grid;
 import model;
 import pixels;
+import sizing;
+import style;
 
 // Test style queries independently of the physical values published
 // by layout. Reuse the same storage to exercise fresh initialization.
@@ -831,4 +833,310 @@ test() {
         assert(!flex_replace_tracks(&c.tree, 1, &grid, true, false, { data: &bad, count: 1 }));
         assert(!c.nodes[0].dirty && root.grid.columns.tracks.data == &point);
     }
+}
+
+// The internal optional number is a single f32. An index into this
+// ordered table gives expectations independent of numeric comparison.
+test() {
+    var values: f32[12] = {FlexUndefined, bits(f32, 0xff800000), -9876.5, -5555.5,
+        0, 1, 1.125, 12.3, 1234.5, 123456.78, bits(f32, 0x7f800000), bits(f32, 0x7fc00001)};
+    for (var i = 0; i < 12; i++) {
+        var a = values[i];
+        var missing = i == 0 || i == 11;
+        assert(absent(a) == missing);
+        assert(flex_or(a, 42) == (missing ? 42 : a));
+        for (var j = 0; j < 12; j++) {
+            var b = values[j];
+            var both = missing && (j == 0 || j == 11);
+            var comparable = !missing && j > 0 && j < 11;
+            assert(flex_same(a, b) == (both || i == j));
+            assert(!flex_same(a, b) == (!both && i != j));
+            assert((a < b) == (comparable && i < j));
+            assert((a > b) == (comparable && i > j));
+            assert(flex_at_most(a, b) == (both || (comparable && i <= j)));
+            assert(flex_at_most(b, a) == (both || (comparable && i >= j)));
+            var pick = missing || (comparable && i < j) ? j : i;
+            assert(flex_same(flex_defined_max(a, b), values[pick]));
+            if missing || j == 0 || j == 11 { assert(absent(a + b)); }
+        }
+    }
+    assert(values[4] + values[5] == 1 && values[2] + values[8] == -8642);
+    assert(flex_same(values[9], 123456.78));
+    assert(flex_same(values[0], FlexUndefined));
+    assert(flex_same(values[4], bits(f32, 0x80000000)));
+}
+
+test() {
+    var c: PropertyCase = default;
+    var s = property_tree(&c, 0);
+    var edges: FlexEdge[9] = {FlexEdge.Left, FlexEdge.Top, FlexEdge.Right, FlexEdge.Bottom, FlexEdge.Start,
+        FlexEdge.End, FlexEdge.Horizontal, FlexEdge.Vertical, FlexEdge.All};
+    assert(convert(usize, FlexEdge.All) + 1 == sizeof(decltype(edges)) / sizeof(FlexEdge));
+    for (var i: usize = 0; i < 9; i++) {
+        var edge = convert(FlexEdge, i);
+        assert(edge == edges[i]);
+        flex_set(&s.inset, edge, flex_auto());
+        assert(flex_has_inset(s, true) == (i != 1 && i != 3 && i != 7));
+        assert(flex_has_inset(s, false) == (i == 1 || i == 3 || i == 7 || i == 8));
+        flex_set(&s.inset, edge, default);
+        assert(!flex_has_inset(s, false) && !flex_has_inset(s, true));
+    }
+    var n = &c.nodes[0];
+    s.axis = FlexAxis.Row;
+    s.column_gap = flex_points(-1);
+    flex_set(&s.margin, FlexEdge.All, flex_points(-1));
+    flex_set(&s.border, FlexEdge.All, flex_points(-1));
+    flex_set(&s.padding, FlexEdge.All, flex_points(-1));
+    property_run(&c, 0, 0);
+    assert(n.layout.margin.left == -1 && n.layout.border.left == 0 && n.layout.padding.left == 0);
+    assert(flex_flow(n, default).gap == 0);
+    s = property_tree(&c, 0);
+    var groups: FlexEdges*[3] = {&s.padding, &s.border, &s.inset};
+    var left: f32[3] = {5, 2, 4};
+    var top: f32[3] = {3, 1, 6};
+    for (var i = 0; i < 3; i++) {
+        flex_set(groups[i], FlexEdge.Left, flex_points(left[i]));
+        flex_set(groups[i], FlexEdge.Top, flex_points(top[i]));
+    }
+    foreach (var group in &groups) { flex_set(group, FlexEdge.Left, default); }
+    property_run(&c, 0, 0);
+    assert(n.layout.padding.top == 3 && n.layout.border.top == 1);
+    assert(n.layout.position.top == 6 && flex_frame(n, true) == 0);
+    assert(flex_has_inset(s, false) && !flex_has_inset(s, true) && flex_has_frame(s));
+    foreach (var group in &groups) { flex_set(group, FlexEdge.Top, default); }
+    flex_dirty(&c.tree, 1);
+    property_run(&c, 0, 0);
+    assert(!flex_has_frame(s) && !flex_has_inset(s, false) && flex_frame(n, false) == 0);
+}
+
+test() {
+    var c: PropertyCase = default;
+    for (var i = 0; i < 2; i++) {
+        var s = property_tree(&c, 0);
+        var group = i == 0 ? &s.padding : &s.border;
+        var amount: f32 = i == 0 ? 5 : 2;
+        flex_set(group, FlexEdge.Left, flex_points(amount));
+        property_run(&c, 0, 0);
+        assert(flex_has_frame(s) && flex_frame(&c.nodes[0], true) == amount);
+    }
+    var s = property_tree(&c, 0);
+    flex_set(&s.inset, FlexEdge.Start, flex_auto());
+    assert(flex_has_inset(s, true) && flex_edge(&s.inset, FlexEdge.Left, false).unit == FlexUnit.Auto);
+    s = property_tree(&c, 0);
+    flex_set(&s.margin, FlexEdge.Start, flex_auto());
+    property_run(&c, 0, 0);
+    assert(flex_auto_margin(&c.nodes[0], true, false) && !flex_auto_margin(&c.nodes[0], true, true));
+    assert(flex_get(&s.margin, FlexEdge.Start).unit == FlexUnit.Auto);
+    assert(flex_get(&s.margin, FlexEdge.End).unit != FlexUnit.Auto);
+    s = property_tree(&c, 0);
+    flex_set(&s.margin, FlexEdge.Top, flex_percent(10));
+    assert(flex_depends_on_width(&s.margin) && flex_uses_owner_width(s));
+}
+
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.height = flex_points(200);
+    root.column_gap = flex_points(-20);
+    root.row_gap = root.column_gap;
+    for (var i = 0; i < 4; i++) { flex_edit(&tree, flex_add(&tree, 1)).width = flex_points(20); }
+    for (var pass = 0; pass < 2; pass++) {
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        for (var i = 0; i < 5; i++) {
+            var box = &nodes[i].layout;
+            var x = i == 0 ? 0 : (pass == 0 ? i - 1 : 4 - i) * 20;
+            assert(box.position.top == 0 && box.position.left == convert(f32, x));
+            assert(box.size.height == 200 && box.size.width == (i == 0 ? 80 : 20));
+        }
+    }
+}
+
+// Edge history 4. A physical declaration and a logical declaration
+// overlap in only one direction. Layout uses two different margin sums.
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 2);
+    root.items = FlexAlign.Start;
+    root.justify = FlexAlign.End;
+    var child = &c.nodes[1];
+    child.style.width = flex_points(52);
+    child.style.height = flex_points(23);
+    c.nodes[2].style.width = flex_points(30);
+    c.nodes[2].style.height = flex_points(33);
+    var key = FlexEdgeProperty.Margin;
+    flex_set_edge(&c.tree, 2, key, FlexEdge.All, flex_points(3));
+    flex_set_edge(&c.tree, 2, key, FlexEdge.Right, flex_points(0.25));
+    flex_set_edge(&c.tree, 2, key, FlexEdge.Start, flex_percent(5.25));
+    property_run(&c, 201, 157);
+    assert(child.layout.raw.width == 52);
+    flex_layout(&c.tree, 1, 201, 157, FlexDirection.Rtl);
+    assert(child.layout.raw.width == 49.25 && child.layout.position.left == 141);
+    flex_set_edge(&c.tree, 2, key, FlexEdge.Start, flex_points(FlexUndefined));
+    assert(child.dirty && c.nodes[0].dirty);
+    flex_layout(&c.tree, 1, 201, 157, FlexDirection.Rtl);
+    assert(child.layout.margin.right == 0.25 && child.layout.raw.width == 52);
+    flex_set_edge(&c.tree, 2, key, FlexEdge.Start, flex_percent(FlexUndefined));
+    assert(!child.dirty && !c.nodes[0].dirty);
+}
+
+// With an automatic main margin and a deficit, justification stays
+// at the start. The overflow flag still reflects the deficit.
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 2);
+    root.axis = FlexAxis.ColumnReverse;
+    root.justify = FlexAlign.End;
+    c.nodes[1].style.height = flex_points(73);
+    c.nodes[2].style.height = flex_points(33);
+    flex_set_edge(&c.tree, 2, FlexEdgeProperty.Margin, FlexEdge.Top, flex_auto());
+    property_run(&c, 117, 103);
+    assert(c.nodes[0].layout.overflow);
+    assert(c.nodes[1].layout.position.bottom == 0 && c.nodes[2].layout.position.top == -3);
+    flex_set_edge(&c.tree, 2, FlexEdgeProperty.Margin, FlexEdge.Top, flex_points(FlexUndefined));
+    property_run(&c, 117, 103);
+    assert(c.nodes[2].layout.position.top == 0);
+}
+
+// Equal copies keep the cache. Distinguish a different style from
+// an identical non-default style and exercise box sizing separately.
+test() {
+    var nodes: FlexNode[2];
+    for (var pass = 0; pass < 4; pass++) {
+        var tree = flex_tree(&nodes[0], 2);
+        flex_add(&tree, 0);
+        flex_add(&tree, 0);
+        var target = &nodes[0].style;
+        var source = &nodes[1].style;
+        assert(target.axis == FlexAxis.Column && target.max_height.unit == FlexUnit.Unset);
+        if pass == 1 || pass == 2 {
+            source.axis = FlexAxis.Row;
+            source.max_height = flex_points(10);
+            if pass == 2 {
+                target.axis = FlexAxis.Row;
+                target.max_height = flex_points(10);
+            }
+        }
+        source.content_box = pass == 3;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(flex_copy_style(&tree, 1, source, null));
+        assert(nodes[0].dirty == (pass == 1 || pass == 3));
+        assert(flex_same_style(target, source) && target.content_box == (pass == 3));
+        if pass == 1 || pass == 2 {
+            assert(target.axis == FlexAxis.Row && flex_same_length(target.max_height, flex_points(10)));
+        }
+    }
+}
+
+test() {
+    var nodes: FlexNode[5];
+    var positions: f32[4];
+    for (var pass: usize = 0; pass < 2; pass++) {
+        var tree = flex_tree(&nodes[0], 5);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.axis = FlexAxis.Row;
+        root.width = flex_points(100);
+        root.height = root.width;
+        var group = flex_edit(&tree, flex_add(&tree, 1));
+        flex_set(&group.padding, FlexEdge.Left, flex_points(10));
+        for (var i = 0; i < 2; i++) {
+            var item = flex_edit(&tree, flex_add(&tree, i == 0 ? 2 : 1));
+            item.width = flex_points(i == 0 ? 30 : 20);
+            item.height = item.width;
+        }
+        if pass == 0 { group.contents = true; }
+        else {
+            flex_add(&tree, 0);
+            assert(flex_copy_style(&tree, 5, group, null));
+            var source = flex_edit(&tree, 5);
+            source.contents = true;
+            assert(flex_copy_style(&tree, 2, source, null));
+        }
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        positions[pass * 2] = nodes[2].layout.position.left;
+        positions[pass * 2 + 1] = nodes[3].layout.position.left;
+    }
+    assert(positions[0] == 0 && positions[3] == 30);
+    assert(positions[0] == positions[2] && positions[1] == positions[3]);
+}
+
+test() {
+    var empty = flex_default_style();
+    var other = empty;
+    var grid: FlexGrid = default;
+    other.grid = &grid;
+    grid.columns.start = flex_grid_line(0, false);
+    assert(flex_same_style(&empty, &other) && flex_same_style(&other, &empty));
+    grid.columns.start = flex_grid_line(2, false);
+    assert(!flex_same_style(&empty, &other) && !flex_same_style(&other, &empty));
+    grid.columns.start = default;
+    grid.rows.end = flex_grid_line(3, true);
+    var moved = flex_take_style(&other);
+    assert(flex_same_style(&other, &empty));
+    assert(moved.grid.rows.end.span && moved.grid.rows.end.value == 3);
+    other = flex_take_style(&moved);
+    assert(flex_same_style(&moved, &empty));
+    assert(other.grid.rows.end.span && other.grid.rows.end.value == 3);
+}
+
+test() {
+    var nodes: FlexNode[1];
+    var tree = flex_tree(&nodes[0], 1);
+    flex_add(&tree, 0);
+    var target = &nodes[0].style;
+    var source = flex_default_style();
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 10 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    grid.rows.end = flex_grid_line(3, true);
+    source.grid = &grid;
+    var buffer: FlexTrack;
+    var storage: FlexStyleStorage = { tracks: &buffer, ..default };
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(!flex_copy_style(&tree, 1, &source, &storage));
+    assert(!nodes[0].dirty && target.grid == null && storage.grid.columns.tracks.count == 0);
+    storage.track_capacity = 1;
+    assert(flex_copy_style(&tree, 1, &source, &storage));
+    assert(flex_same_style(&source, target) && target.grid != source.grid);
+    assert(target.grid.rows.end.span && target.grid.rows.end.value == 3);
+    var column = &target.grid.columns.tracks.data[0];
+    assert(column.min.value == 10 && column.min.unit == FlexTrackUnit.Points);
+    column.min.value = 20;
+    assert(track.min.value == 10 && !flex_same_style(&source, target));
+    grid.rows.end = default;
+    grid.rows.start = flex_grid_line(2, true);
+    assert(flex_copy_style(&tree, 1, &source, &storage));
+    assert(column.min.value == 10 && target.grid.rows.start.span && target.grid.rows.start.value == 2);
+    var empty = flex_default_style();
+    assert(flex_copy_style(&tree, 1, &empty, null));
+    assert(target.grid == null && flex_same_style(&empty, target));
+}
+
+// Copy every authored track list and the rectangle table. Check the
+// capacity boundary before any of the caller's records are overwritten.
+test() {
+    var records: FlexTrack[4];
+    var area: FlexArea = { name: "title", top: 1, bottom: 2, left: 1, right: 3 };
+    var group: FlexTrack = { min: { unit: FlexTrackUnit.Auto, value: 0 },
+        max: { unit: FlexTrackUnit.Fr, value: 2 }, range: true };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &group, count: 1 };
+    grid.rows.tracks = grid.columns.tracks;
+    grid.rows.automatic = grid.columns.tracks;
+    grid.columns.automatic = grid.columns.tracks;
+    grid.areas = { names: &area, count: 1, width: 2, height: 1 };
+    var rect: FlexArea;
+    var storage: FlexStyleStorage = { tracks: &records[0], track_capacity: 3,
+        areas: &rect, area_capacity: 1, ..default };
+    records[0] = default;
+    assert(!flex_store_grid(&storage, &grid) && !records[0].range);
+    storage.track_capacity++;
+    assert(flex_store_grid(&storage, &grid) && flex_same_grid(&storage.grid, &grid));
+    storage.grid.rows.automatic.data[0].max.value = 4;
+    assert(!flex_same_grid(&storage.grid, &grid) && group.max.value == 2);
+    assert(storage.grid.columns.automatic.data[0].max.value == 2);
+    storage.grid.rows.automatic.data[0].max.value = 2;
+    rect.name = "subtitle";
+    assert(!flex_same_grid(&storage.grid, &grid) && flex_area_named(area.name, "title"));
 }

@@ -42,6 +42,59 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
             }
         }
     } else if same_text(group, "cpp") {
+        if same_text(suite, "FlexGap") && (
+            same_text(name, "gap_negative_value")) {
+            return "companion";
+        }
+        if same_text(suite, "FloatOptional") && (
+            same_text(name, "value") || same_text(name, "equality") || same_text(name, "inequality") ||
+            same_text(name, "greater_than_with_undefined") || same_text(name, "greater_than") ||
+            same_text(name, "less_than_with_undefined") || same_text(name, "less_than") ||
+            same_text(name, "greater_than_equals_with_undefined") || same_text(name, "greater_than_equals") ||
+            same_text(name, "less_than_equals_with_undefined") || same_text(name, "less_than_equals") ||
+            same_text(name, "addition") || same_text(name, "maxOrDefined") || same_text(name, "unwrap")) {
+            return "companion";
+        }
+        if same_text(suite, "GridStyle") && (
+            same_text(name, "unset_grid_style_equals_grid_style_set_to_the_defaults") ||
+            same_text(name, "styles_with_different_grid_values_are_not_equal") ||
+            same_text(name, "copies_do_not_share_grid_style") ||
+            same_text(name, "moving_a_style_hands_over_the_grid_style") ||
+            same_text(name, "assigning_an_unset_style_clears_a_set_one")) {
+            return "companion";
+        }
+        if same_text(suite, "Ordinals") && (
+            same_text(name, "iteration")) {
+            return "companion";
+        }
+        if same_text(suite, "Style") && (
+            same_text(name, "computed_padding_is_floored") || same_text(name, "computed_border_is_floored") ||
+            same_text(name, "computed_gap_is_floored") || same_text(name, "clearing_one_edge_keeps_the_others") ||
+            same_text(name, "each_kind_of_edge_applies_alone") || same_text(name, "computed_margin_is_not_floored")) {
+            return "companion";
+        }
+        if same_text(suite, "YogaTest") && (
+            same_text(name, "contents_child_hasNewLayout_not_stamped_on_measure_only_visit") ||
+            same_text(name, "absolute_descendant_through_contents_is_reachable_via_hasNewLayout") ||
+            same_text(name, "absolute_phase_cleanup_does_not_stamp_when_parent_layout_skipped") ||
+            same_text(name, "dirty_propagation_changing_layout_config") ||
+            same_text(name, "dirty_mark_all_children_as_dirty_when_display_changes") ||
+            same_text(name, "dirty_parent_when_child_freed") ||
+            same_text(name, "dirty_parent_when_subtree_freed_recursive") ||
+            same_text(name, "content_sized_wrap_row_does_not_break_line_on_rounding") ||
+            same_text(name, "layoutable_children_single_contents_node") ||
+            same_text(name, "layoutable_children_multiple_contents_nodes") ||
+            same_text(name, "layoutable_children_nested_contents_nodes") ||
+            same_text(name, "layoutable_children_contents_leaf_node") ||
+            same_text(name, "layoutable_children_contents_root_node") ||
+            same_text(name, "reset_layout_when_child_removed") ||
+            same_text(name, "removed_child_can_be_reused_with_valid_layout") ||
+            same_text(name, "space_around_without_items_in_flow_in_stretched_column") ||
+            same_text(name, "copy_style_same") || same_text(name, "copy_style_modified") ||
+            same_text(name, "copy_style_modified_same") || same_text(name, "copy_style_box_sizing") ||
+            same_text(name, "copy_style_to_display_contents_matches_setting_display")) {
+            return "companion";
+        }
         // The two errata round trips have the same case name but
         // exercise different policy bits.
         if same_text(suite, "YGFirstChildMinWidth") {

@@ -55,17 +55,17 @@ fn flex_baseline(tree: FlexTree*, node: FlexNode*): f32 {
     return top + flex_baseline(tree, child);
 }
 
-fn flex_clear_contents(tree: FlexTree*, parent: FlexNode*): void {
+fn flex_clear_contents(tree: FlexTree*, parent: FlexNode*, publish: bool): void {
     for (var id = parent.first; id != 0; id = flex_node(tree, id).sibling) {
         var child = flex_node(tree, id);
         if !child.style.contents || child.style.hidden { continue; }
         flex_own_children(tree, id);
         child.layout = default;
         child.origin = default;
-        child.new_layout = true;
+        if publish { child.new_layout = true; }
         child.cached = false;
         child.dirty = false;
-        flex_clear_contents(tree, child);
+        flex_clear_contents(tree, child, publish);
     }
 }
 
@@ -282,7 +282,7 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*): void {
             measured: measured, measure_cross: missing_cross, auto_cross: stretch, align: align,
             deferred: defer_box, ..default };
         flex_insert(tree, flow, id);
-        if flow.wrap != FlexWrap.NoWrap { total += basis + flex_span(node.layout.margin, flow.row); }
+        if flow.wrap != FlexWrap.NoWrap { total += basis + flex_margin_span(node, flow.row, width); }
     }
     if boxes > 1 { total += convert(f32, boxes - 1) * flow.gap; }
     flow.wrap_overflow = total > flow.main;
@@ -331,8 +331,8 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         if balance < 0 { parent.layout.overflow = true; }
     }
     var auto_space: f32 = 0;
-    if line.autos != 0 && remaining > 0 {
-        auto_space = remaining / convert(f32, line.autos);
+    if line.autos != 0 {
+        if remaining > 0 { auto_space = remaining / convert(f32, line.autos); }
         remaining = 0;
     }
     var spacing = flex_spacing(parent.style.justify, line.count, remaining);
@@ -350,9 +350,9 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         }
         // The constraint crossing the parent/child boundary is the
         // margin box. Preserve its float32 precision on both sides.
-        var margins = flex_span(margin, row);
+        var margins = flex_margin_span(node, row, flow.inner.width);
         var stretch_main = node.item.loose ? flex_along(node.layout.raw, row) : node.item.main;
-        var requested = flex_size(row, stretch_main + margins - margins, cross);
+        var requested = flex_size(row, stretch_main + margins - flex_span(margin, row), cross);
         var advance = FlexUndefined;
         if !row && flow.wrap != FlexWrap.NoWrap && node.item.auto_cross &&
             !(node.style.ratio > 0 && (flex_errata(tree, node) & FlexOverrideCross) == 0) {
@@ -415,7 +415,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // A near-equal constraint can hit the child's previous cache
         // entry. Align its measured margin box, including that rounding.
         cross = flex_along(node.layout.raw, !row);
-        var room = line.cross - (cross + flex_span(margin, !row));
+        var room = line.cross - (cross + flex_margin_span(node, !row, flow.inner.width));
         var offset = flex_spacing(node.item.align, 1, room).start;
         var before = flex_auto_margin(node, !row, flow.cross_reverse);
         var after = flex_auto_margin(node, !row, !flow.cross_reverse);
@@ -530,7 +530,12 @@ fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: Fl
             if flex_absolutes(tree, block, node, &nested, x0 + position.left, y0 + position.top) {
                 published = true;
             }
-            if published { node.new_layout = true; }
+            if published {
+                // A cached static ancestor can contain transparent
+                // nodes on the path to a freshly positioned box.
+                node.new_layout = true;
+                flex_clear_contents(tree, node, true);
+            }
         }
         if node.style.position != FlexPosition.Absolute { continue; }
         var owner: FlexSize = { width: block.layout.raw.width - flex_span(block.layout.border, true),
@@ -599,8 +604,9 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
         var child = flex_node(tree, id);
         var item = &child.item;
         if !item.measure_cross && !item.auto_cross {
-            var cross_margin = flex_span(child.layout.margin, !flow.row);
-            item.cross = flex_bound(child, !flow.row, item.cross + cross_margin - cross_margin, flow.cross);
+            var cross_margin = flex_margin_span(child, !flow.row, flow.inner.width);
+            var inner = item.cross + cross_margin - flex_span(child.layout.margin, !flow.row);
+            item.cross = flex_bound(child, !flow.row, inner, flow.cross);
         }
         if child.style.ratio > 0 && (item.measure_cross || (flex_errata(tree, child) & FlexOverrideCross) != 0) {
             var main_margin = flex_span(child.layout.margin, flow.row);
@@ -653,7 +659,7 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             var outer = item.cross + flex_span(child.layout.margin, false);
             descent = flex_max(descent, outer - (item.baseline + child.layout.margin.top));
         } else {
-            line.cross = flex_max(line.cross, item.cross + flex_span(child.layout.margin, !flow.row));
+            line.cross = flex_max(line.cross, item.cross + flex_margin_span(child, !flow.row, flow.inner.width));
         }
     }
     line.cross = flex_max(line.cross, ascent + descent);
@@ -760,7 +766,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, size: Flex
     var node = flex_node(tree, container);
     var preview = pass != FlexPass.Layout;
     node.baseline_child = 0;
-    flex_clear_contents(tree, node);
+    flex_clear_contents(tree, node, !preview);
     var definite = flex_height_basis(tree, node, owner, size);
     var basis = flex_inner(node, size);
     var constrained = preview || node.item.loose;
@@ -1039,7 +1045,7 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
     flex_repeat(&columns, node, inner.width, owner.width);
     flex_repeat(&rows, node, inner.height, owner.height);
     node.baseline_child = 0;
-    flex_clear_contents(tree, node);
+    flex_clear_contents(tree, node, true);
     for (var id = flex_box(tree, node.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
         var child = flex_node(tree, id);
         if child.style.hidden { flex_clear(tree, id); child.dirty = false; continue; }
@@ -1210,7 +1216,7 @@ fn flex_compute(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize, 
     } else if node.first == 0 || flex_box(tree, node.first) == 0 {
         // Without a layout child, measurement leaves the previous
         // overflow result intact. No former baseline child survives.
-        if node.first != 0 { flex_clear_contents(tree, node); }
+        if node.first != 0 { flex_clear_contents(tree, node, true); }
         node.baseline_child = 0;
         node.layout.raw = flex_measure_leaf(tree, node, owner, owner, request, true);
     } else {

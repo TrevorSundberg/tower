@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Reassign overlapping declarations without rebuilding either tree.
+// Compare authored edge slots separately from directional fallbacks.
+import tower;
+import oracle;
+import style_checks;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.style;
+
+extern fn YGNodeCopyStyle(destination: ReferenceNode*, source: ReferenceNode*): void;
+
+fn set_reference_edge(node: ReferenceNode*, property: FlexEdgeProperty, side: FlexEdge,
+    value: FlexLength): void {
+    var edge = convert(u32, side);
+    var n = value.value;
+    if property == FlexEdgeProperty.Margin {
+        if value.unit == FlexUnit.Auto { YGNodeStyleSetMarginAuto(node, edge); }
+        else if value.unit == FlexUnit.Percent { YGNodeStyleSetMarginPercent(node, edge, n); }
+        else { YGNodeStyleSetMargin(node, edge, n); }
+    } else if property == FlexEdgeProperty.Inset {
+        if value.unit == FlexUnit.Auto { YGNodeStyleSetPositionAuto(node, edge); }
+        else if value.unit == FlexUnit.Percent { YGNodeStyleSetPositionPercent(node, edge, n); }
+        else { YGNodeStyleSetPosition(node, edge, n); }
+    } else if property == FlexEdgeProperty.Padding {
+        if value.unit == FlexUnit.Percent { YGNodeStyleSetPaddingPercent(node, edge, n); }
+        else { YGNodeStyleSetPadding(node, edge, n); }
+    } else { YGNodeStyleSetBorder(node, edge, n); }
+}
+
+fn edit_edge(tree: FlexTree*, node: ReferenceNode*, property: FlexEdgeProperty,
+    side: FlexEdge, value: FlexLength): void {
+    flex_set_edge(tree, 2, property, side, value);
+    set_reference_edge(node, property, side, value);
+}
+
+fn edge_history(seed: u32, verbose: bool): Comparison {
+    var random = seed;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var scales: f32[5] = {0, 1, 1.25, 2, 3};
+    tree.scale = scales[next_number(&random, 5)];
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = convert(FlexAxis, next_number(&random, 4));
+    root.items = convert(FlexAlign, 1 + next_number(&random, 4));
+    root.justify = convert(FlexAlign, 1 + next_number(&random, 3));
+    var child = flex_edit(&tree, flex_add(&tree, 1));
+    child.width = flex_points(convert(f32, 15 + next_number(&random, 65)));
+    child.height = flex_points(convert(f32, 15 + next_number(&random, 65)));
+    var sibling = flex_edit(&tree, flex_add(&tree, 1));
+    sibling.width = flex_points(30);
+    sibling.height = flex_points(33);
+    var property = convert(FlexEdgeProperty, seed % 4);
+    var primary = convert(FlexEdge, next_number(&random, 9));
+    var secondary = convert(FlexEdge, next_number(&random, 9));
+    var amount = convert(f32, 1 + next_number(&random, 84)) / 4;
+    var alternate = convert(f32, next_number(&random, 60)) / 4;
+    var second = property == FlexEdgeProperty.Border ? flex_points(alternate) : flex_percent(alternate);
+    var first = flex_points(next_number(&random, 2) == 0 ? amount : -amount);
+    var may_auto = property == FlexEdgeProperty.Margin || property == FlexEdgeProperty.Inset;
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "edges", seed: convert(usize, seed), verbose: verbose, ..default };
+    var owner: FlexSize = { width: 201, height: 157 };
+    var dir = FlexDirection.Ltr;
+    var ref = refs[2];
+    if verbose {
+        printf("TRACE %s property=%zu primary=%zu secondary=%zu %s first=%x second=%x\n", c.name,
+            convert(usize, property), convert(usize, primary), convert(usize, secondary),
+            "values", bits(u32, first.value), bits(u32, second.value));
+        printf("TRACE %s axis=%zu items=%zu justify=%zu %s width=%u height=%u\n", c.name,
+            convert(usize, root.axis), convert(usize, root.items), convert(usize, root.justify),
+            "item", convert(u32, child.width.value), convert(u32, child.height.value));
+    }
+    for (var pass = 0; pass < 18; pass++) {
+        if pass == 1 { edit_edge(&tree, ref, property, FlexEdge.All, flex_points(3)); }
+        if pass == 2 || pass == 3 { edit_edge(&tree, ref, property, primary, first); }
+        if pass == 4 { edit_edge(&tree, ref, property, secondary, second); }
+        if pass == 5 { dir = FlexDirection.Rtl; }
+        if pass == 6 { edit_edge(&tree, ref, property, primary, may_auto ? flex_auto() : flex_points(0)); }
+        if pass == 7 { owner.width = 117; owner.height = 103; }
+        if pass == 8 || pass == 9 { edit_edge(&tree, ref, property, primary, flex_points(FlexUndefined)); }
+        if pass == 10 {
+            dir = FlexDirection.Ltr;
+            edit_edge(&tree, ref, property, secondary, flex_points(FlexUndefined));
+            edit_edge(&tree, ref, property, FlexEdge.All, flex_points(FlexUndefined));
+        }
+        if pass == 12 {
+            edit_edge(&tree, ref, property, primary, first);
+            edit_edge(&tree, ref, property, secondary, second);
+        }
+        if pass == 13 || pass == 14 {
+            if !flex_copy_style(&tree, 3, child, null) { trap("Unexpected storage request", 0); }
+            YGNodeCopyStyle(refs[3], ref);
+        }
+        if pass == 15 { edit_edge(&tree, ref, property, primary, may_auto ? flex_auto() : flex_points(2)); }
+        if pass == 16 || pass == 17 {
+            if !flex_copy_style(&tree, 2, sibling, null) { trap("Unexpected storage request", 0); }
+            YGNodeCopyStyle(ref, refs[3]);
+        }
+        if pass > 0 { compare_nodes(&tree, &refs[0], &c, false); }
+        for (var id: usize = 1; id <= tree.count; id++) {
+            c.node = id;
+            compare_style(&c, &nodes[id - 1].style, refs[id]);
+        }
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var count: usize = 0;
+    var failed: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = edge_history(seed, argc == 2);
+        count++;
+        visits += result.visits;
+        if result.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "edges", count, visits, failed, "passes", 18, 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -269865,3 +269865,109 @@ fixture keeps this distinction. Selecting an individual checked use is
 future work. For example, in `rgb * factor` both names have original
 checked types. Inlining an imported constructor in place of `rgb` can
 cause the entire operand to be checked on a copy.
+
+## 2026-12-27 — Flexbox edges, style copies and visible layout changes
+
+Continued from d03a3f44 on worker 6. The exact-tree local recipe for
+b50429011928 passed in 886.051 s with no queue. The hook rechecked
+the parent 3a51e70b and the staged tree on the fast-forward push.
+The patch, log, site and receipt hashes are in
+`../flexbox-evidence/style-properties/gate.sha256`. Jenkins #1212
+waited 69.394 s and timed out while archiving at 1,200.294 s. Its
+flexbox jobs, browser tests and deployment checks passed. The public
+receipt still named d9eec2ad. No verified publication of d03a3f44.
+
+Read the pinned Yoga d2023f77 cases for optional numbers, style
+values, child iteration, dirty marking, contents publication and
+wrapping. Reran the native, JNI, assertion, JVM, Jest and generator
+suites from the verified reference builds. All 4,043 enabled cases
+passed and the three suites still skip the same grid input. Four
+Jest benchmarks remain separate. Matched the new reports by name
+with the earlier run. Added 48 native companions. The count is now
+3,370 enabled generated matches plus 560 direct counterparts, with
+96 handwritten C++, 10 extra native, six Kotlin and one JavaScript
+case open. Negative controls still reject changed TAP names and
+skip counts. See [the checklist](flexbox.md#coverage-ledger).
+
+The first 12-pass edge comparison failed on 7,907 of 8,192 seeds.
+A NaN numeric write must clear its slot. A second clear must leave
+the cached node clean. The remaining 254 failures involved automatic
+margins in negative space or conflicting physical and logical edges.
+Compared the margin queries in Yoga's Style.h with the resolved
+edges used by the layout pass. For a line, sum the margins in the
+default direction. For the child's own box, subtract the margins in
+the actual direction. In seed 4 the resulting width is 49.25 in RTL
+and returns to 52 when clearing the start edge. Kept two small cases
+in model_test.tower. The expanded generator now exercises 18 passes
+including a copy, an equal copy, independent edits and a copy back.
+
+A separate failure in children_test.tower involved a freshly placed
+absolute child below a cached static box. The transparent ancestor
+also needs its new-layout flag. A measurement preview alone must
+leave that flag clear. The publication generator consumes the flags,
+changes overflow, width and direction, switches transparent and
+hidden nodes and compares every box including the skipped ancestors.
+
+The style module uses structural equality, private track and rectangle
+buffers for copies, and constant-time transfer of a detached style.
+Insufficient capacity rejects the copy without invalidating a node.
+The lengths of the combined track lists are checked by subtraction.
+Use ordinary Tower for these pointer-bearing records until Stronghold
+can prove disjoint buffers, immutable name lifetimes and the lifetime
+of the destination relative to the attached node. No new per-node
+storage is needed.
+
+The commands, original runner reports, failing seeds, frozen inputs,
+log hashes and results are under `../flexbox-evidence/value-edges`.
+Used Clang 19, Node 22.23.5, OpenJDK 17 and the same compiler as
+d03a3f44. The Tower-only generators link the external C++ oracle for
+comparisons. Reproduce with [the Linux commands](flexbox.md#reproduction-on-linux-x64).
+
+All 205 groups passed interpreted and with native jobs 1 and 4.
+Five deterministic three-worker runs matched scalar results, each
+with 132,538 visits, 4,692 measurements and 6,144 baselines. Each
+x64 and emulated Arm64 mode matched every enabled generated case
+and 1,296,000 cache queries. All four inverted-mode controls failed
+at the expected raw width in seed 19. The 336 eight-family batches
+matched the C++ archive in the corresponding mode, including all
+edge, copy and publication comparisons. The x64 minimum and reflow
+runs added 2,359,296 histories per mode. Each x64 mode then covered
+11,796,480 histories, including 1,473,135,675 visits in separate
+mode and 1,473,135,985 in fused mode. Each emulated Arm64 mode
+covered 1,572,864 histories and 219,515,380 visits. The x64 node
+remains 1,056 bytes. Five alternating trials on CPU 12 after the
+checks gave medians of 78.080 ms for 1,024 width edits in Tower
+and 63.164 ms in Yoga. Counted allocations were zero and 2,048.
+Cached loops took 0.073 and 0.115 ms.
+
+Separately, a percentage experiment under
+`../flexbox-evidence/percentage-bounds` initially failed 5,347 of
+8,192 histories. A height cap can resolve percentages without
+filling the parent. Legacy item limits can impose a second cap
+based on occupied space. A first candidate passed its focused cases
+but regressed three generated fixtures. A narrower one passed those
+fixtures, 211 groups and 196,608 focused x64 histories. Keep this
+outside this tree and the coverage count pending broad regression
+checks. Remaining work includes intrinsic size and basis behavior,
+configuration, events, platform errors, storage and shader parity.
+
+The preparation run on bf5c94f17869 rebuilt the native inputs in
+103 s, reactors, compiler packaging and ASan in 243 s. Stopped the
+preparation processes at 05:25 UTC and verified drain. This was
+only cache preparation. The tracked hook must run the full recipe
+on the final staged tree. Retain its base, tree, command, result,
+patch, site digest and push checks under ../flexbox-evidence.
+
+Main advanced to 366d6f6e during the gate for aa7d2011007f.
+Stopped the stale run at 05:33 UTC before commit and verified that
+its processes drained. Only this journal overlapped. Preserved the
+compiler entry and fast-forwarded main. The flexbox code, tests,
+CMake count and guide still match the qualified hashes. Rebuild
+the new compiler inputs separately and repeat the entire gate.
+
+The preparation run on b6f868a7e499 rebuilt native inputs in 102 s,
+reactors, packaging and ASan in 247 s. Stopped it at 05:38 UTC and
+verified drain. It supplies no gate credit. The earlier comparison
+compiler remains available under value-edges/compiler-d03a3f44.
+The refreshed compiler SHA-256 for the gate is
+`2413265d55e14508a280b410728b56ae50ac7cb0b0e9f335c994d1775817017d`.

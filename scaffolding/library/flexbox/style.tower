@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Compare authored styles, including values currently masked by other
+// declarations. Layout and cache state belong to the node, never the style.
+import model;
+import grid;
+
+fn flex_same_tracks(a: FlexTracks, b: FlexTracks): bool {
+    if a.count != b.count { return false; }
+    if a.data == b.data { return true; }
+    for (var i: usize = 0; i < a.count; i++) {
+        var x = &a.data[i];
+        var y = &b.data[i];
+        if x.range != y.range || x.min.unit != y.min.unit || !flex_same(x.min.value, y.min.value) { return false; }
+        if x.range && (x.max.unit != y.max.unit || !flex_same(x.max.value, y.max.value)) { return false; }
+    }
+    return true;
+}
+
+fn flex_same_axis(a: FlexTrackAxis*, b: FlexTrackAxis*): bool {
+    return a.start.value == b.start.value && a.start.span == b.start.span &&
+        a.end.value == b.end.value && a.end.span == b.end.span &&
+        a.repeat.mode == b.repeat.mode && a.repeat.start == b.repeat.start && a.repeat.count == b.repeat.count &&
+        flex_same_tracks(a.tracks, b.tracks) && flex_same_tracks(a.automatic, b.automatic);
+}
+
+fn flex_same_name(a: u8*, b: u8*): bool {
+    if a == b { return true; }
+    if a == null || *a == 0 { return b == null || *b == 0; }
+    return flex_area_named(a, b);
+}
+
+fn flex_same_grid(a: FlexGrid*, b: FlexGrid*): bool {
+    if a == b { return true; }
+    var empty: FlexGrid = default;
+    if a == null { a = &empty; }
+    if b == null { b = &empty; }
+    if a.by_column != b.by_column || a.dense != b.dense || a.justify_items != b.justify_items ||
+        a.justify_self != b.justify_self || !flex_same_axis(&a.columns, &b.columns) ||
+        !flex_same_axis(&a.rows, &b.rows) || !flex_same_name(a.area, b.area) ||
+        a.areas.width != b.areas.width || a.areas.height != b.areas.height ||
+        a.areas.count != b.areas.count { return false; }
+    for (var i: usize = 0; i < a.areas.count; i++) {
+        var x = &a.areas.names[i];
+        var y = &b.areas.names[i];
+        if x.left != y.left || x.right != y.right || x.top != y.top || x.bottom != y.bottom ||
+            !flex_same_name(x.name, y.name) { return false; }
+    }
+    return true;
+}
+
+fn flex_same_style(a: FlexStyle*, b: FlexStyle*): bool {
+    if a == b { return true; }
+    if a.direction != b.direction || a.axis != b.axis || a.wrap != b.wrap || a.position != b.position ||
+        a.justify != b.justify || a.items != b.items || a.content != b.content || a.align != b.align ||
+        a.hidden != b.hidden || a.contents != b.contents || a.content_box != b.content_box ||
+        a.display_grid != b.display_grid || a.display_lanes != b.display_lanes || a.order != b.order ||
+        a.overflow != b.overflow || a.grow_set != b.grow_set || a.shrink_set != b.shrink_set ||
+        !flex_same(a.grow, b.grow) || !flex_same(a.shrink, b.shrink) || !flex_same(a.flex, b.flex) ||
+        !flex_same(a.ratio, b.ratio) || !flex_same_length(a.row_gap, b.row_gap) ||
+        !flex_same_length(a.column_gap, b.column_gap) { return false; }
+    for (var i: u32 = 0; i <= convert(u32, FlexDimension.Basis); i++) {
+        var key = convert(FlexDimension, i);
+        if !flex_same_length(flex_dimension(a, key), flex_dimension(b, key)) { return false; }
+    }
+    for (var i: u32 = 0; i <= convert(u32, FlexEdgeProperty.Inset); i++) {
+        var x = flex_edges(a, convert(FlexEdgeProperty, i));
+        var y = flex_edges(b, convert(FlexEdgeProperty, i));
+        for (var j: usize = 0; j <= convert(usize, FlexEdge.All); j++) {
+            if !flex_same_length(x.values[j], y.values[j]) { return false; }
+        }
+    }
+    return flex_same_grid(a.grid, b.grid);
+}
+
+// Give a grid copy its own records and track storage. The caller provides
+// disjoint buffers that outlive the target. Name strings stay immutable
+// and borrowed. Copying a non-grid style needs no additional storage.
+struct FlexStyleStorage {
+    grid: FlexGrid;
+    tracks: FlexTrack*; track_capacity: usize;
+    areas: FlexArea*; area_capacity: usize;
+}
+
+fn flex_store_grid(storage: FlexStyleStorage*, source: FlexGrid*): bool {
+    if storage == null || &storage.grid == source || source.areas.count > storage.area_capacity ||
+        (source.areas.count != 0 && (storage.areas == null || storage.areas == source.areas.names)) { return false; }
+    var copy = *source;
+    var lists: FlexTracks*[4] = {&copy.columns.tracks, &copy.rows.tracks, &copy.columns.automatic, &copy.rows.automatic};
+    var left = storage.track_capacity;
+    foreach (var list in &lists) {
+        if list.count > left || (list.count != 0 && (storage.tracks == null || storage.tracks == list.data)) {
+            return false;
+        }
+        left -= list.count;
+    }
+    var next: usize = 0;
+    foreach (var list in &lists) {
+        if list.count == 0 { list.data = null; continue; }
+        var target = &storage.tracks[next];
+        for (var i: usize = 0; i < list.count; i++) { target[i] = list.data[i]; }
+        list.data = target;
+        next += list.count;
+    }
+    for (var i: usize = 0; i < copy.areas.count; i++) { storage.areas[i] = copy.areas.names[i]; }
+    copy.areas.names = storage.areas;
+    storage.grid = copy;
+    return true;
+}
+
+// Return false if the destination cannot hold the grid. A rejected copy
+// and a copy of an equal style both preserve the current layout cache.
+fn flex_copy_style(tree: FlexTree*, id: usize, source: FlexStyle*, storage: FlexStyleStorage*): bool {
+    var target = &flex_node(tree, id).style;
+    if flex_same_style(target, source) { return true; }
+    var copy = *source;
+    if source.grid != null {
+        if !flex_store_grid(storage, source.grid) { return false; }
+        copy.grid = &storage.grid;
+    }
+    *target = copy;
+    flex_dirty(tree, id);
+    return true;
+}
+
+// Transfer a detached style, including its borrowed grid, in constant time.
+fn flex_take_style(source: FlexStyle*): FlexStyle {
+    var result = *source;
+    *source = flex_default_style();
+    return result;
+}

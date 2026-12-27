@@ -577,3 +577,202 @@ test() {
     assert(flex_swap_child(tree, copy, flex_clone(tree, leaf), 0));
     assert(flex_node(tree, leaf).parent == 0);
 }
+
+fn flat_branch(tree: FlexTree*, parent: usize, width: f32, height: f32): FlexStyle* {
+    var style = flex_edit(tree, flex_add(tree, parent));
+    if width >= 0 { style.width = flex_points(width); }
+    if height >= 0 { style.height = flex_points(height); }
+    return style;
+}
+
+// Exercise document order over transparent siblings, nested groups,
+// an empty group and a transparent root, without changing ownership.
+test() {
+    var nodes: FlexNode[10];
+    var first: usize[5] = {0, 4, 10, 15, 17};
+    var count: usize[5] = {4, 6, 5, 2, 3};
+    var ids: usize[20] = {2, 5, 6, 4, 5, 6, 7, 8, 9, 10, 2, 5, 7, 8, 4, 2, 4, 2, 3, 4};
+    for (var scenario = 0; scenario < 5; scenario++) {
+        var tree = flex_tree(&nodes[0], 10);
+        flex_add(&tree, 0);
+        nodes[0].style.contents = scenario == 4;
+        for (var j: usize = 2; j <= 4; j++) {
+            var child = flex_edit(&tree, flex_add(&tree, 1));
+            child.contents = scenario == 1 || (scenario != 4 && j == 3);
+        }
+        if scenario < 3 {
+            for (var owner: usize = 2; owner <= 4; owner++) {
+                if nodes[owner - 1].style.contents {
+                    flex_add(&tree, owner);
+                    flex_add(&tree, owner);
+                }
+            }
+            if scenario == 2 {
+                nodes[5].style.contents = true;
+                flex_add(&tree, 6);
+                flex_add(&tree, 6);
+            }
+        }
+        var i: usize = 0;
+        for (var box = flex_box(&tree, nodes[0].first); box != 0; box = flex_box(&tree, flex_next_box(&tree, box))) {
+            assert(i < count[scenario] && box == ids[first[scenario] + i]);
+            i++;
+        }
+        assert(i == count[scenario] && flex_child_count(&tree, 1) == 3);
+    }
+}
+
+test() {
+    var nodes: FlexNode[2];
+    for (var pass = 0; pass < 2; pass++) {
+        var tree = flex_tree(&nodes[0], 2);
+        var extent: f32 = pass == 0 ? FlexUndefined : 200;
+        flat_branch(&tree, 0, extent, extent);
+        flat_branch(&tree, 1, 100, 100);
+        var box = &nodes[1].layout;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(box.position.left == 0 && box.position.top == 0);
+        assert(box.size.width == 100 && box.size.height == 100);
+        assert(flex_remove_child(&tree, 1, 2));
+        assert(box.position.left == 0 && box.position.top == 0);
+        assert(box.size.width != box.size.width && box.size.height != box.size.height && nodes[1].dirty);
+        assert(flex_insert_child(&tree, 1, 2, 0));
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(box.size.width == 100 && box.size.height == 100 && !nodes[1].dirty);
+    }
+}
+
+// After a client consumes the flags, a new absolute position must be
+// reachable through every ancestor. Measurement alone should stay quiet.
+test() {
+    var nodes: FlexNode[5];
+    for (var pass = 0; pass < 3; pass++) {
+        var tree = flex_tree(&nodes[0], 5);
+        var absolute = pass == 1;
+        var extent: f32 = absolute ? 100 : 200;
+        flat_branch(&tree, 0, extent, extent);
+        if pass == 0 { flex_edit(&tree, flex_add(&tree, 1)).grow = 1; }
+        else { flat_branch(&tree, 1, 50, 50).position = FlexPosition.Static; }
+        if pass == 2 { flat_branch(&tree, 2, 30, 30).position = FlexPosition.Static; }
+        var group = flex_add(&tree, pass == 2 ? 3 : 2);
+        flex_edit(&tree, group).contents = true;
+        var side: f32 = pass == 0 ? 20 : 10;
+        var leaf = flat_branch(&tree, group, side, side);
+        if absolute {
+            leaf.position = FlexPosition.Absolute;
+            flex_set(&leaf.inset, FlexEdge.Right, flex_points(0));
+            flex_set(&leaf.inset, FlexEdge.Bottom, flex_points(0));
+        }
+        flex_layout(&tree, 1, extent, extent, FlexDirection.Ltr);
+        for (var id: usize = 0; id < tree.count; id++) { nodes[id].new_layout = false; }
+        if absolute { flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(150)); }
+        else { flex_edit(&tree, 1).overflow = FlexOverflow.Scroll; }
+        flex_layout(&tree, 1, absolute ? 150 : 200, extent, FlexDirection.Ltr);
+        if pass == 0 { assert(!nodes[group - 1].new_layout, "measure-only contents"); }
+        if pass == 1 {
+            assert(nodes[group].new_layout && nodes[1].new_layout, "absolute path");
+            assert(nodes[group - 1].new_layout, "absolute contents");
+        }
+        if pass == 2 { assert(!nodes[2].new_layout && !nodes[group - 1].new_layout, "skipped parent"); }
+    }
+}
+
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    var square = flex_edit(&tree, flex_add(&tree, 2));
+    square.ratio = 1;
+    flex_set(&square.margin, FlexEdge.Bottom, flex_percent(2));
+    var row = flex_edit(&tree, flex_add(&tree, 2));
+    row.axis = FlexAxis.RowReverse;
+    row.justify = FlexAlign.Around;
+    row.min_width = flex_points(56);
+    flex_edit(&tree, flex_add(&tree, 4)).position = FlexPosition.Absolute;
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.size.width == 56 && nodes[1].layout.size.width == 56 && nodes[3].layout.size.width == 56);
+    var size = nodes[2].layout.size;
+    assert(size.width == size.width && size.height == size.height);
+}
+
+fn partial_width(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: *bits(f32*, context), height: 20 };
+}
+
+test() {
+    var nodes: FlexNode[5];
+    for (var sample = 0; sample < 100; sample++) {
+        var tree = flex_tree(&nodes[0], 5);
+        flat_branch(&tree, 0, 400, 400);
+        var wrapper = flex_edit(&tree, flex_add(&tree, 1));
+        wrapper.align = FlexAlign.Start;
+        flex_set(&wrapper.border, FlexEdge.All, flex_points(1));
+        var row = flex_edit(&tree, flex_add(&tree, 2));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        flex_set(&row.padding, FlexEdge.All, flex_points(16));
+        var width: f32 = 84 + convert(f32, sample) / 100;
+        flex_add(&tree, 3);
+        flex_set_measure(&tree, 4, bits(usize, &width), partial_width);
+        flat_branch(&tree, 3, 20, 20);
+        flex_layout(&tree, 1, 400, 400, FlexDirection.Ltr);
+        assert(nodes[2].layout.size.height == 52 && nodes[3].layout.position.top == nodes[4].layout.position.top);
+    }
+}
+
+// A new layout policy invalidates just the path back to the root.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    flat_branch(&tree, 0, 100, 100).items = FlexAlign.Start;
+    flat_branch(&tree, 1, 50, 20);
+    flat_branch(&tree, 1, 50, 20);
+    flat_branch(&tree, 2, 25, 20);
+    var policy = flex_config();
+    flex_config_errata(&policy, FlexStretchBasis);
+    for (var pass = 0; pass < 2; pass++) {
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        foreach (var &node in &nodes) { assert(!node.dirty); }
+        assert(flex_set_config(&tree, 2, &policy));
+        assert(nodes[0].dirty == (pass == 0) && nodes[1].dirty == (pass == 0));
+        assert(!nodes[2].dirty && !nodes[3].dirty);
+    }
+}
+
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    flat_branch(&tree, 0, FlexUndefined, 100).axis = FlexAxis.Row;
+    for (var i = 0; i < 2; i++) { flex_edit(&tree, flex_add(&tree, 1)).grow = 1; }
+    flex_add(&tree, 3);
+    flat_branch(&tree, 4, 8, 16);
+    for (var pass = 0; pass < 4; pass++) {
+        var visible = pass % 2 != 0;
+        flex_edit(&tree, 2).hidden = visible;
+        flex_edit(&tree, 3).hidden = !visible;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(nodes[4].layout.size.width == (visible ? 8 : 0));
+        assert(nodes[4].layout.size.height == (visible ? 16 : 0));
+    }
+}
+
+test() {
+    var nodes: FlexNode[3];
+    for (var pass = 0; pass < 2; pass++) {
+        var tree = flex_tree(&nodes[0], 3);
+        if pass == 0 {
+            flat_branch(&tree, 0, 100, 100);
+            flat_branch(&tree, 1, 50, 50);
+        } else {
+            flex_add(&tree, 0);
+            flex_add(&tree, 1);
+            flex_add(&tree, 2);
+        }
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(!nodes[0].dirty);
+        flex_release(&tree, 2, pass == 1);
+        assert(nodes[0].dirty && nodes[0].first == 0);
+        assert(nodes[1].released && (pass == 0 || nodes[2].released));
+    }
+}
