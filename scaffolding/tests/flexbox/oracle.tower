@@ -347,6 +347,10 @@ fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume
         compare_flag(c, "measure", (node.measure != null) == YGNodeHasMeasureFunc(ref));
         compare_flag(c, "baseline", (node.baseline != null) == YGNodeHasBaselineFunc(ref));
         compare_flag(c, "reference", node.reference_baseline == YGNodeIsReferenceBaseline(ref));
+        if c.verbose && node.new_layout != YGNodeGetHasNewLayout(ref) {
+            printf("STATE %s seed=%zu pass=%zu node=%zu %s got=%u ref=%u\n", c.name, c.seed,
+                c.pass, c.node, "new-layout", convert(u32, node.new_layout), convert(u32, YGNodeGetHasNewLayout(ref)));
+        }
         compare_flag(c, "new-layout", node.new_layout == YGNodeGetHasNewLayout(ref));
         compare_flag(c, "owner", refs[node.parent] == YGNodeGetOwner(ref));
         compare_flag(c, "order", node.style.order == YGNodeStyleGetOrder(ref));

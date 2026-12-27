@@ -125,7 +125,10 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
         for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
             var child = flex_node(tree, id);
             if child.item.frozen { continue; }
-            if violation > 0 ? child.item.violation > 0 : child.item.violation < 0 {
+            // The clamped-basis policy freezes both kinds of bound
+            // together. Otherwise only the net direction freezes.
+            var local = child.item.violation;
+            if clamped ? local != 0 : (violation > 0 ? local > 0 : local < 0) {
                 child.item.frozen = true;
                 free_space -= child.item.main - (clamped ? child.item.hypothetical : child.item.basis);
                 restart = true;

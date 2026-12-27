@@ -5,6 +5,7 @@ import pixels;
 import sizing;
 import .flexbox;
 import config;
+import children;
 
 fn flex_exact(value: f32): FlexConstraint { return { value: value, mode: FlexMode.Exactly }; }
 fn flex_limit(value: f32): FlexConstraint { return { value: value, mode: FlexMode.AtMost }; }
@@ -787,4 +788,561 @@ test() {
     flex_set(&box.border, FlexEdge.Bottom, flex_points(1));
     flex_layout(&t.tree, 1, 46, FlexUndefined, FlexDirection.Ltr);
     assert(bits(u32, t.nodes[1].layout.raw.height) == 0x4245c290, "content frame rounding");
+}
+
+// The percentages on the two axes of an intrinsic root resolve
+// independently. Reuse each tree across changes in the policy bits.
+test() {
+    var t: LabelTrial = default;
+    var bits_y: u32[4] = {0, FlexIndefinitePercentHeight, FlexOuterBounds,
+        FlexIndefinitePercentHeight | FlexOuterBounds};
+    var capped: f32[4] = {40, 20, 40, 4};
+    for (var sample = 0; sample < 2; sample++) {
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        root.max_height = flex_points(200);
+        var child = label_box(&t, 1);
+        child.width = flex_percent(50);
+        if sample == 0 { child.height = flex_percent(50); }
+        else { child.max_height = flex_percent(10); }
+        var content = label_box(&t, 2);
+        content.width = flex_points(20);
+        content.height = flex_points(40);
+        var peer = label_box(&t, 1);
+        peer.width = flex_points(100);
+        peer.height = flex_points(sample == 0 ? 50 : 20);
+        var config = flex_config();
+        for (var id: usize = 1; id <= 4; id++) { assert(flex_set_config(&t.tree, id, &config)); }
+        for (var x = 0; x < 2; x++) {
+            var mask: u32 = x == 0 ? 0 : FlexLegacyPercentWidth;
+            for (var y = 0; y < (sample == 0 ? 2 : 4); y++) {
+                flex_config_errata(&config, mask | bits_y[y]);
+                label_run(&t);
+                var want: f32 = sample == 1 ? capped[y] : (y == 0 ? 40 : 100);
+                assert(t.nodes[0].layout.size.width == 100, "intrinsic width");
+                assert(t.nodes[1].layout.size.width == (x == 0 ? 50 : 100), "fractional width");
+                assert(t.nodes[1].layout.size.height == want, "fractional height");
+                assert(t.nodes[3].layout.position.top == want, "sibling position");
+                if sample == 0 { assert(t.nodes[0].layout.size.height == want + 50); }
+            }
+        }
+    }
+}
+
+fn label_wrap_at_140(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    if x.mode == FlexMode.Undefined || x.value >= 140 { return { width: 140, height: 10 }; }
+    return { width: x.value, height: 30 };
+}
+
+// The classic mask restores the initial sizing after a bit is removed.
+test() {
+    var t: LabelTrial = default;
+    for (var sample = 0; sample < 2; sample++) {
+        var config = flex_config();
+        var flag = sample == 0 ? FlexLegacyPercentWidth : FlexPreserveRowWidth;
+        assert(flex_config_has(&config, flag));
+        if sample == 0 {
+            label_begin(&t, FlexUndefined, 200);
+            var half = label_box(&t, 1);
+            half.width = flex_percent(50);
+            half.height = flex_points(50);
+            var peer = label_box(&t, 1);
+            peer.width = flex_points(100);
+            peer.height = half.height;
+        } else {
+            label_begin(&t, 100, FlexUndefined).items = FlexAlign.Start;
+            label_box(&t, 1).axis = FlexAxis.Row;
+            label_box(&t, 2).shrink = 1;
+            flex_set_measure(&t.tree, 3, 0, label_wrap_at_140);
+            var peer = label_box(&t, 2);
+            peer.width = flex_points(40);
+            peer.height = flex_points(10);
+        }
+        for (var id: usize = 1; id <= t.tree.count; id++) { assert(flex_set_config(&t.tree, id, &config)); }
+        for (var pass = 0; pass < 3; pass++) {
+            if pass == 1 { flex_config_remove(&config, flag); }
+            if pass == 2 { flex_config_errata(&config, 2147483646); }
+            label_run(&t);
+            assert(t.nodes[0].layout.size.width == 100);
+            if sample == 0 { assert(t.nodes[1].layout.size.width == (pass == 1 ? 50 : 100), "root percent width"); }
+            else {
+                assert(t.nodes[1].layout.size.width == (pass == 1 ? 100 : 140), "fit row");
+                assert(t.nodes[2].layout.size.width == (pass == 1 ? 60 : 100), "shrink text");
+            }
+        }
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined);
+    t.tree.errata &= ~FlexIndefinitePercentHeight;
+    label_box(&t, 1);
+    flex_set_flex(&t.tree, 2, 1);
+    label_box(&t, 2).height = flex_percent(50);
+    label_box(&t, 3).height = flex_points(40);
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == 40 && t.nodes[2].layout.size.height == 40, "flex in auto column");
+
+    label_begin(&t, 200, FlexUndefined).axis = FlexAxis.Row;
+    var tall = label_box(&t, 1);
+    tall.width = flex_points(50);
+    tall.height = flex_points(100);
+    var fractional = label_box(&t, 1);
+    fractional.width = tall.width;
+    fractional.height = flex_percent(50);
+    label_run(&t);
+    assert(t.nodes[2].layout.size.height == 100, "row with no height");
+
+    label_begin(&t, 100, FlexUndefined);
+    var item = label_box(&t, 1);
+    item.grow = 1;
+    item.max_height = flex_percent(50);
+    label_box(&t, 2).height = flex_points(100);
+    label_run(&t);
+    assert(t.nodes[0].layout.size.height == 50 && t.nodes[1].layout.size.height == 50, "intrinsic grow cap");
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 300);
+    label_box(&t, 1).height = flex_points(200);
+    label_box(&t, 2).min_height = flex_percent(25);
+    label_box(&t, 2).grow = 1;
+    var config = flex_config();
+    for (var id: usize = 1; id <= 4; id++) { assert(flex_set_config(&t.tree, id, &config)); }
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 { flex_config_remove(&config, FlexOuterBounds); }
+        label_run(&t);
+        var floor: f32 = pass == 0 ? 75 : 50;
+        assert(t.nodes[2].layout.size.height == floor && t.nodes[3].layout.size.height == 200 - floor, "min percent");
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined);
+    t.tree.errata = FlexClampBasis | FlexOuterBounds;
+    label_box(&t, 1).height = flex_points(100);
+    var cap = label_box(&t, 2);
+    cap.grow = 1;
+    cap.height = flex_percent(20);
+    cap.max_height = flex_percent(10);
+    var floor = label_box(&t, 2);
+    floor.grow = 1;
+    floor.height = flex_percent(30);
+    floor.min_height = flex_percent(70);
+    label_run(&t);
+    assert(t.nodes[2].layout.size.height == 10 && t.nodes[3].layout.size.height == 70, "all growers frozen");
+}
+
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, 100, 300);
+    t.tree.errata = FlexOuterBounds;
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var column = label_box(&t, 1);
+    column.width = flex_points(100);
+    column.min_height = flex_points(200);
+    var first = label_box(&t, 2);
+    first.height = flex_points(100);
+    first.max_height = flex_percent(25);
+    first.grow = 1;
+    var peer = label_box(&t, 2);
+    peer.height = flex_points(50);
+    peer.grow = 1;
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 { assert(flex_remove_child(&t.tree, 2, 4)); }
+        label_run(&t);
+        assert(t.nodes[1].layout.size.height == 200, "minimum column");
+        assert(t.nodes[2].layout.size.height == 75, "initially frozen");
+        if pass == 0 { assert(t.nodes[3].layout.size.height == 125, "remaining grower"); }
+    }
+}
+
+// A column can see a different available size during measurement and
+// layout. Check the same row and its children after a policy change.
+fn basis_policy(t: LabelTrial*, config: FlexConfig*): void {
+    for (var i: usize = 1; i <= t.tree.count; i++) { assert(flex_set_config(&t.tree, i, config)); }
+}
+
+fn basis_content(t: LabelTrial*, parent: usize, width: f32): FlexStyle* {
+    var box = label_box(t, parent);
+    box.width = flex_points(width);
+    box.height = flex_points(10);
+    return box;
+}
+
+test() {
+    var t: LabelTrial = default;
+    var config = flex_config();
+    label_begin(&t, FlexUndefined, FlexUndefined).axis = FlexAxis.Row;
+    label_box(&t, 1).basis = flex_points(300);
+    basis_content(&t, 2, 100);
+    basis_policy(&t, &config);
+    for (var pass = 0; pass < 2; pass++) {
+        flex_config_web_basis(&config, pass == 1);
+        label_run(&t);
+        assert(t.nodes[1].layout.size.width == (pass == 0 ? 100 : 300), "unbounded row basis");
+    }
+
+    label_begin(&t, FlexUndefined, FlexUndefined).axis = FlexAxis.Row;
+    label_box(&t, 1).basis = flex_points(300);
+    label_add(&t, 2);
+    t.response.width = 100;
+    basis_policy(&t, &config);
+    label_run(&t);
+    assert(t.nodes[1].layout.size.width == 300 && t.calls == 1, "inflexible text");
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 200);
+    for (var i = 0; i < 2; i++) {
+        var child = label_box(&t, 1);
+        child.grow = 1;
+        child.basis = flex_points(0);
+        if i == 0 { child.min_height = flex_points(50); }
+    }
+    var config = flex_config();
+    basis_policy(&t, &config);
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 { flex_config_remove(&config, FlexClampBasis); }
+        label_run(&t);
+        var first: f32 = pass == 0 ? 125 : 100;
+        assert(t.nodes[1].layout.size.height == first && t.nodes[2].layout.size.height == 200 - first);
+    }
+}
+
+// The normal shrink denominator can reach zero after freezing an item.
+// Preserve the reference's finite published widths even in that case.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 40, 10).axis = FlexAxis.Row;
+    var widths: f32[3] = {50, 75, 28};
+    for (var i = 0; i < 3; i++) {
+        var s = label_box(&t, 1);
+        s.basis = flex_points(i == 2 ? 0 : 75);
+        s.shrink = i == 1 ? 1 : 2;
+        if i == 0 {
+            s.grow = 1;
+            s.min_width = flex_points(10);
+            s.max_width = flex_points(50);
+        }
+        if i == 2 { s.grow = 2; s.min_width = flex_points(25); }
+    }
+    label_run(&t);
+    for (var i = 0; i < 3; i++) { assert(t.nodes[i + 1].layout.size.width == widths[i], "extreme shrink"); }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).axis = FlexAxis.Row;
+    t.tree.errata = 0;
+    label_box(&t, 1).shrink = 1;
+    var item = label_box(&t, 1);
+    item.axis = FlexAxis.Row;
+    item.justify = FlexAlign.Around;
+    item.min_width = flex_percent(90);
+    item.grow = 3;
+    item.shrink = 1;
+    label_box(&t, 3).position = FlexPosition.Absolute;
+    flex_layout(&t.tree, 1, 333.3, 200, FlexDirection.Ltr);
+    assert(t.nodes[2].layout.position.left == 0 && t.nodes[2].layout.size.width == 333, "unbounded item basis");
+}
+
+test() {
+    var t: LabelTrial = default;
+    var config = flex_config();
+    label_begin(&t, 200, FlexUndefined).axis = FlexAxis.Row;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var growing = label_box(&t, 2);
+    growing.basis = flex_percent(50);
+    growing.grow = 1;
+    basis_content(&t, 3, 10);
+    basis_policy(&t, &config);
+    for (var pass = 0; pass < 2; pass++) {
+        flex_config_web_basis(&config, pass == 1);
+        label_run(&t);
+        assert(t.nodes[1].layout.size.width == (pass == 0 ? 100 : 10), "percentage basis");
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    var outer = flex_config();
+    var inner = flex_config();
+    label_begin(&t, 200, FlexUndefined).items = FlexAlign.Start;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var item = label_box(&t, 2);
+    item.basis = flex_points(0);
+    item.grow = 1;
+    basis_content(&t, 3, 60);
+    for (var id: usize = 1; id <= 4; id++) { assert(flex_set_config(&t.tree, id, id < 3 ? &outer : &inner)); }
+    for (var i = 0; i < 4; i++) {
+        flex_config_web_basis(&outer, i % 2 == 1);
+        flex_config_web_basis(&inner, i >= 2);
+        if i == 2 { flex_set_grow(&t.tree, 3, 2); }
+        label_run(&t);
+        assert(t.nodes[1].layout.size.width == (i == 3 ? 60 : 0), "independent basis features");
+        if i == 3 { assert(t.nodes[2].layout.size.width == 60); }
+    }
+}
+
+test() {
+    var nodes: FlexNode[4];
+    for (var pass = 0; pass < 2; pass++) {
+        var config = flex_config();
+        config.web_defaults = true;
+        config.web_basis = true;
+        config.errata = pass == 0 ? 0 : FlexPreserveRowWidth;
+        var tree = flex_tree(&nodes[0], 4);
+        var parents: usize[4] = {0, 1, 2, 2};
+        foreach (var parent in &parents) { flex_add_configured(&tree, parent, &config); }
+        var root = flex_edit(&tree, 1);
+        root.axis = FlexAxis.Column;
+        root.width = flex_points(200);
+        root.items = FlexAlign.Start;
+        var text = flex_edit(&tree, 3);
+        text.basis = flex_points(0);
+        text.grow = 1;
+        text.width = flex_points(160);
+        text.height = flex_points(10);
+        var action = flex_edit(&tree, 4);
+        action.width = flex_points(40);
+        action.height = text.height;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var left: f32 = pass == 0 ? 160 : 0;
+        assert(nodes[1].layout.size.width == 40 + left, "web row width");
+        assert(nodes[3].layout.position.left == left && nodes[3].layout.size.width == 40);
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    var policy = flex_config();
+    policy.web_basis = true;
+    policy.errata = FlexStretchBasis;
+    label_begin(&t, 200, FlexUndefined).items = FlexAlign.Start;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var item = label_box(&t, 2);
+    item.basis = flex_points(50);
+    item.shrink = 1;
+    basis_content(&t, 3, 10);
+    basis_policy(&t, &policy);
+    for (var i = 0; i < 3; i++) {
+        if i == 1 {
+            var root = flex_edit(&t.tree, 1);
+            root.items = FlexAlign.Stretch;
+            root.wrap = FlexWrap.Wrap;
+            root.height = flex_points(100);
+        }
+        if i == 2 { flex_config_errata(&policy, 0); }
+        label_run(&t);
+        assert(t.nodes[1].layout.size.width == (i == 2 ? 10 : 50), "stretch basis");
+        if i < 2 { assert(t.nodes[2].layout.size.width == 50); }
+    }
+}
+
+test() {
+    var nodes: FlexNode[9];
+    var tree = flex_tree(&nodes[0], 9);
+    tree.web_basis = true;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.width = flex_points(200);
+    root.items = FlexAlign.Start;
+    for (var i: usize = 0; i < 2; i++) {
+        var row = flex_add(&tree, 1);
+        var style = flex_edit(&tree, row);
+        style.axis = FlexAxis.Row;
+        if i != 0 { style.width = flex_points(60); }
+        var item = flex_edit(&tree, flex_add(&tree, row));
+        item.grow = 0.5;
+        item.shrink = 1;
+        item.basis = flex_points(40);
+        item.min_width = flex_points(0);
+        for (var j = 0; j < 2; j++) {
+            var box = flex_edit(&tree, flex_add(&tree, j == 0 ? row + 1 : row));
+            box.width = flex_points(j == 0 ? 20 : 40);
+            box.height = flex_points(10);
+        }
+    }
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 60, "size the row from its contents");
+    assert(nodes[2].layout.size.width == nodes[6].layout.size.width, "use basis at final width");
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 200, FlexUndefined).items = FlexAlign.Start;
+    t.tree.web_basis = true;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.min_width = flex_points(80);
+    row.max_width = flex_points(40);
+    for (var i: usize = 0; i < 2; i++) {
+        var child = label_box(&t, 2);
+        child.basis = flex_points(0);
+        child.grow = 1;
+        basis_content(&t, 3 + i * 2, i == 0 ? 60 : 20);
+    }
+    label_run(&t);
+    assert(t.nodes[2].layout.size.width == 40, "conflicting bounds");
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined).items = FlexAlign.Start;
+    t.tree.web_basis = true;
+    t.tree.errata = 0;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var fixed = label_box(&t, 2);
+    fixed.basis = flex_points(150);
+    fixed.height = flex_points(10);
+    var child = label_box(&t, 2);
+    child.basis = flex_points(0);
+    child.grow = 1;
+    child.min_width = child.basis;
+    basis_content(&t, 4, 40);
+    label_box(&t, 2).contents = true;
+    label_run(&t);
+    assert(t.nodes[1].layout.size.width == 150 && t.nodes[3].layout.size.width == 0, "row with contents");
+}
+
+struct SavedItem { tree: FlexTree*; id: usize; }
+
+fn save_fractional_item(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var saved = bits(SavedItem*, context);
+    if saved.id == 0 { saved.id = flex_clone(saved.tree, 2); }
+    return { width: 40, height: 10 };
+}
+
+test() {
+    var t: LabelTrial = default;
+    for (var sample = 0; sample < 2; sample++) {
+        var policy = flex_config();
+        label_begin(&t, sample == 0 ? 100 : FlexUndefined, FlexUndefined).axis = FlexAxis.Row;
+        var tree = &t.tree;
+        assert(flex_set_config(tree, 1, &policy));
+        var item = label_box(&t, 1);
+        item.grow = 0.5;
+        item.shrink = 1;
+        item.basis = flex_points(20);
+        if sample == 0 {
+            label_box(&t, 1).width = flex_points(40);
+            for (var pass = 0; pass < 3; pass++) {
+                if pass == 1 { flex_config_remove(&policy, FlexIgnoreSmallFactors); }
+                if pass == 2 { flex_config_add(&policy, FlexIgnoreSmallFactors); }
+                label_run(&t);
+                assert(t.nodes[1].layout.size.width == (pass == 1 ? 40 : 30), "fractional factor change");
+            }
+        } else {
+            item.height = flex_points(10);
+            flex_layout(tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+            var saved: SavedItem = { tree: tree, id: 0 };
+            flex_add(tree, 0);
+            flex_set_measure(tree, 3, bits(usize, &saved), save_fractional_item);
+            assert(flex_insert_child(tree, 1, 3, 0));
+            flex_config_remove(&policy, FlexIgnoreSmallFactors);
+            flex_layout(tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+            assert(t.nodes[1].layout.size.width == 40 && saved.id != 0, "measured before flexible");
+            var other = flex_add(tree, 0);
+            flex_edit(tree, other).axis = FlexAxis.Row;
+            assert(flex_insert_child(tree, other, saved.id, 0));
+            var peer = label_box(&t, other);
+            peer.basis = flex_points(20);
+            peer.grow = 0.5;
+            flex_layout(tree, other, 100, FlexUndefined, FlexDirection.Ltr);
+            assert(flex_node(tree, saved.id).layout.size.width == 40, "cloned basis");
+        }
+    }
+}
+
+fn label_text_200(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: x.mode == FlexMode.AtMost && x.value < 200 ? x.value : 200, height: 20 };
+}
+
+// Exercise each height history with the experimental policy enabled
+// and disabled. Both must settle on the same final percentages.
+test() {
+    var t: LabelTrial = default;
+    for (var option = 0; option < 2; option++) {
+        var config = flex_config();
+        flex_config_fit_content(&config, option == 1);
+        label_begin(&t, 100, 300);
+        label_box(&t, 1);
+        label_box(&t, 2).height = flex_percent(50);
+        basis_policy(&t, &config);
+        label_run(&t);
+        assert(t.nodes[1].layout.size.height == 150 && t.nodes[2].layout.size.height == 75, "half the final height");
+
+        label_begin(&t, 100, 400);
+        for (var child: usize = 2; child <= 4; child += 2) {
+            label_box(&t, 1).grow = 1;
+            label_box(&t, child).height = flex_percent(child == 2 ? 25 : 50);
+        }
+        basis_policy(&t, &config);
+        label_run(&t);
+        assert(t.nodes[1].layout.size.height == 150 && t.nodes[3].layout.size.height == 250, "growing columns");
+
+        label_begin(&t, 100, 200);
+        label_box(&t, 1).shrink = 1;
+        label_box(&t, 2).height = flex_percent(100);
+        label_box(&t, 1).height = flex_points(150);
+        basis_policy(&t, &config);
+        label_run(&t);
+        assert(t.nodes[1].layout.size.height == 50 && t.nodes[3].layout.size.height == 150, "shrinking column");
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    for (var option = 0; option < 2; option++) {
+        var config = flex_config();
+        flex_config_fit_content(&config, option == 1);
+        label_begin(&t, 100, 500).overflow = FlexOverflow.Scroll;
+        label_box(&t, 1).height = flex_points(100);
+        label_box(&t, 1);
+        label_box(&t, 3);
+        label_add(&t, 4);
+        t.response = { width: 50, height: 50 };
+        basis_policy(&t, &config);
+        label_run(&t);
+        var before = t.calls;
+        flex_set_dimension(&t.tree, 2, FlexDimension.Height, flex_points(200));
+        label_run(&t);
+        assert(t.nodes[4].layout.size.height == 50 && before > 0 && before == t.calls, "scroll cache");
+
+        for (var sample = 0; sample < 2; sample++) {
+            var root = label_begin(&t, 100, 100);
+            if sample == 0 { label_box(&t, 1); }
+            else {
+                root.axis = FlexAxis.Row;
+                root.overflow = FlexOverflow.Scroll;
+            }
+            var leaf = flex_add(&t.tree, sample == 0 ? 2 : 1);
+            flex_set_measure(&t.tree, leaf, 0, label_text_200);
+            basis_policy(&t, &config);
+            label_run(&t);
+            assert(t.nodes[leaf - 1].layout.size.width == (sample == 0 ? 100 : 200), "row scroll width");
+        }
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 300);
+    label_box(&t, 1).grow = 1;
+    label_box(&t, 2).height = flex_percent(50);
+    label_box(&t, 1).height = flex_points(100);
+    var config = flex_config();
+    basis_policy(&t, &config);
+    label_run(&t);
+    var initial = t.nodes[1].layout.size.height;
+    var version = config.version;
+    flex_config_fit_content(&config, true);
+    flex_config_fit_content(&config, true);
+    assert(config.version == version + 1);
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == initial && t.nodes[0].last_version == config.version);
 }

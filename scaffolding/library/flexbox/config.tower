@@ -37,9 +37,13 @@ fn flex_config_grid_lanes(config: FlexConfig*, enabled: bool): void {
     if config.grid_lanes != enabled { config.grid_lanes = enabled; config.version++; }
 }
 
+fn flex_config_fit_content(config: FlexConfig*, enabled: bool): void {
+    if config.fit_content != enabled { config.fit_content = enabled; config.version++; }
+}
+
 fn flex_config_differs(a: FlexConfig*, b: FlexConfig*): bool {
     return a.errata != b.errata || a.scale != b.scale || a.web_defaults != b.web_defaults ||
-        a.web_basis != b.web_basis || a.grid_lanes != b.grid_lanes;
+        a.web_basis != b.web_basis || a.grid_lanes != b.grid_lanes || a.fit_content != b.fit_content;
 }
 
 // Configs are borrowed. Replacing one with equivalent settings must

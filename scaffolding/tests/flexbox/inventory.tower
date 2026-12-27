@@ -95,6 +95,49 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
             same_text(name, "copy_style_to_display_contents_matches_setting_display")) {
             return "companion";
         }
+        if same_text(suite, "YogaTest") && (
+            same_text(name, "root_percent_width_resolves_only_without_errata") ||
+            same_text(name, "fit_content_row_shrinks_only_without_errata") ||
+            same_text(name, "flex_basis_fit_content_feature_change_invalidates_cache") ||
+            same_text(name, "flex_basis_in_content_sized_row_needs_web_flex_basis") ||
+            same_text(name, "flex_from_clamped_flex_basis_by_default") ||
+            same_text(name, "flex_shrink_with_infinite_share_by_default") ||
+            same_text(name, "flex_from_infinite_flex_basis_is_not_nan") ||
+            same_text(name, "flex_basis_in_content_sized_row_skips_inflexible_item_measure") ||
+            same_text(name, "flex_basis_percent_in_content_sized_row_needs_web_flex_basis") ||
+            same_text(name, "flex_basis_length_flexes_in_fit_content_row_needs_web_flex_basis") ||
+            same_text(name, "web_defaults_keep_legacy_fit_content_row_sizing_with_erratum") ||
+            same_text(name, "flex_basis_length_in_fit_content_row_keeps_flex_basis_with_stretch_flex_basis") ||
+            same_text(name, "flex_basis_length_flexes_in_content_sized_row_as_in_row_of_that_width") ||
+            same_text(name, "flex_basis_length_in_row_with_conflicting_bounds_keeps_flex_basis") ||
+            same_text(name, "flex_basis_length_in_row_with_contents_child_keeps_flex_basis") ||
+            same_text(name, "sole_flexible_item_uses_real_basis_after_clearing_erratum") ||
+            same_text(name, "sole_fractional_item_refreshes_basis_after_earlier_measure") ||
+            same_text(name, "percent_height_of_flex_number_item_in_auto_height_column") ||
+            same_text(name, "percent_height_of_item_in_row_of_unknown_height_by_default") ||
+            same_text(name, "percent_max_height_of_growing_item_by_default") ||
+            same_text(name, "percent_bounds_freeze_every_growing_item") ||
+            same_text(name, "percent_max_height_keeps_initially_frozen_grower") ||
+            same_text(name, "content_sized_root_resolves_width_and_height_independently") ||
+            same_text(name, "percent_min_height_of_item_resolves_against_owner_by_default") ||
+            same_text(name, "content_sized_root_resolves_width_and_height_bounds")) {
+            return "companion";
+        }
+        if same_text(suite, "YogaTest/YGFlexBasisFitContentTest") && (
+            same_text(name, "percentage_height_converges/0") ||
+            same_text(name, "percentage_height_converges/1") ||
+            same_text(name, "percentage_with_flex_grow_converges/0") ||
+            same_text(name, "percentage_with_flex_grow_converges/1") ||
+            same_text(name, "flex_shrink_overflow_converges/0") ||
+            same_text(name, "flex_shrink_overflow_converges/1") ||
+            same_text(name, "scroll_avoids_remeasure/0") ||
+            same_text(name, "scroll_avoids_remeasure/1") ||
+            same_text(name, "row_direction_unchanged/0") ||
+            same_text(name, "row_direction_unchanged/1") ||
+            same_text(name, "row_scroll_skips_width/0") ||
+            same_text(name, "row_scroll_skips_width/1")) {
+            return "companion";
+        }
         // The two errata round trips have the same case name but
         // exercise different policy bits.
         if same_text(suite, "YGFirstChildMinWidth") {

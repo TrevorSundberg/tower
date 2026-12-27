@@ -270191,3 +270191,132 @@ all 59 native checks passed and all 17 variant exports matched the
 earlier run. The shared body projection and correspondence with
 the compiler remain trusted. Full local and Jenkins receipts belong
 to the separate qualification log for the exact staged tree.
+
+## 2026-12-27 — Flexbox percentage limits, row sizing and fit-content reuse
+
+The previous change reached main at 6ac860e1 after the exact local
+gate passed in 894.715 s. Jenkins 1215 passed on that revision in
+1,193.349 s after 382.552 s in queue. It archived the site but the
+kinmen-team digest request returned 404. At 06:21 UTC the live
+receipt still showed d9eec2ad, so publication remains unverified.
+
+Started at 6ac860e1 on Flexbox with the compiler from 366d6f6e.
+Kept the C++ baseline and separate and fused archives pinned to
+d2023f775376c1e8bf7895983a0f2d34052d22c1 outside the repository.
+Re-ran the original tests with GCC 12, OpenJDK 17 and Node 22.23.5.
+The 4,043 passes and three skips regenerated the same named ledger
+as the prior reference reports. The [checklist](flexbox.md#coverage-ledger)
+now has 3,370 direct matches and 597 companions. The 37 gains cover
+ten height, limit and row policy cases, fourteen basis cases and
+thirteen experimental fit-content cases. There are 76 registrations
+open. Keep the three skips, 22 benchmarks, fuzzing and
+platform guards separate. Altering either a generator case name or
+its skip count still fails the inventory.
+
+Brought the percentage experiment forward after correcting the three
+fixture regressions described above. The maximum of a content-sized
+column can give a reference height to a child without fixing the
+column's final height. Keep the final containing block for absolute
+children. Legacy outer bounds can apply a percentage maximum again
+against the occupied height. An independent growth probe returned 90
+instead of 70 when the two growers hit opposite bounds together.
+With clamped bases freeze both in that step.
+
+The first row generator failed 8,188 of 8,192 histories. Compared
+intrinsic and final requests with the behavior of Yoga's FlexBasis.h
+and CalculateLayout.cpp. A growing item with a point basis can supply
+its content width to a web row, then share space from the authored
+basis at the actual width. A transparent child, conflicting bounds
+or a finite stretch request can prevent that initial contribution.
+Previewing it must leave publication to layout. In seed 1 a row with
+a 150-point item in a 100-point column takes 150 with a transparent
+sibling, still overflows and gives the grower zero. Preserve that
+state and compare again after changing the sibling, width and
+direction. The generated suite then found an unbounded stretch row
+returning 0 instead of 80. Without a finite offer, use content.
+A different failure involved a callback cloning a fractional item.
+Defer refreshing its cached basis until the item's own turn.
+
+The experimental fit-content flag changes the config revision and
+clears stale overflow on layout after removing the final child.
+Only reuse the unbounded offer along a stretch chain below a scroll
+column when descendants cannot depend on height. Inspect at most 64
+pending IDs at once. Fall back to normal measurement when the work
+list fills. Use ordinary Tower for tree and borrowed config pointers.
+Lifetime checks for the stack, clone callback and config references
+remain candidates for stronger compiler support.
+
+See [the Linux commands](flexbox.md#reproduction-on-linux-x64) and
+`../flexbox-evidence/flex-basis/{commands,results}.md` for the
+builds, original reports, controls, hashes and failing inputs. With
+Clang 19 all 226 groups passed interpreted and native with jobs 1
+and 4. The five three-worker runs matched the scalar results, each
+with 132,538 visits, 4,692 measure calls and 6,144 baselines. Native
+x64 and emulated Arm64 each matched all enabled generated cases and
+1,296,000 cache decisions in each arithmetic mode. All four inverted
+mode controls detected a one-bit width error on seed 19.
+
+All 462 batches across eleven families matched in both modes including
+the previous eight families. The two additional x64 sweeps of minimum
+size and reflow added 2,359,296 histories per mode. The combined totals
+were 15,335,424 histories per x64 mode with 1,850,623,035 visits using
+separate operations and 1,850,623,345 using fused sizing. Emulated
+Arm64 checked 2,162,688 histories and 282,429,940 visits per mode.
+In five alternating trials on CPU 12 with 1,057 nodes the median for
+1,024 edits was 74.034 ms in Tower and 63.412 ms in C++. Counted
+allocations were zero and 2,048 respectively. The cached loop took
+0.072 and 0.120 ms. Each Tower node still occupies 1,056 bytes.
+
+A separate snapshot in `../flexbox-evidence/compact-values` exercises
+a small value store, the Stronghold profile on offset arithmetic and
+diagnostics after invalid operations. Its 234 groups and focused
+getter comparisons are outside this tree and the 3,967 count.
+With exceptions disabled the original YGMeasureTest.cpp passed all
+29 cases. The two process failures still lack a catchable exception
+equivalent. Other open areas include events, logging, ownership,
+platform errors, mixed intrinsic grids and the compute shader.
+
+Main advanced to ac293665 during cache preparation on 21136977e175.
+Stopped only this preparation run at 06:29 UTC and verified drain.
+It supplies no qualification credit. Only the journal overlapped.
+Kept the Intgine entry and fast-forwarded. The compiler hash remains
+2413265d55e14508a280b410728b56ae50ac7cb0b0e9f335c994d1775817017d.
+All compared flexbox inputs, CMake and guide hashes still match.
+
+The new base reused the prepared native inputs in 7 s. The second
+preparation on 4c3e02b3ebe5 built the reactors, compiler package
+and ASan. Stopped this run at 06:31 UTC and verified drain. No
+gate credit. Recheck the staged tree, parent and full recipe with
+the tracked hook. Retain the result and push checks separately.
+
+The full gate on 37b4a02eb13b passed ASan, TSan, both flexbox jobs
+(43.33 and 36.49 s), 227 Playwright cases with one skip and all
+303 local deployment assets. The hook rejected it after packaging
+because the run exceeded 900 s. The git command took 902.54 s.
+No commit. Saved the log, patch and unqualified archive digest in
+flexbox-evidence. Rerun from the start on 30 logical CPUs instead
+of 28, retaining the tracked hook and its 14-job configuration.
+
+Main advanced to 670e21da during the rerun on 0818c25b435c.
+Stopped this obsolete run at 06:49 UTC before commit and verified
+that its processes drained. Only the project journal overlapped.
+Kept the Temporal entry, fast-forwarded and checked the Flexbox
+hashes again. Saved the exact comparison compiler and hashes under
+flex-basis before rebuilding the new host sources.
+
+On 670e21da the preparation run on cba814bdc8fb reused native
+inputs in 6 s and the compiler checksum was unchanged. Stopped
+the preparation at 06:54 UTC and verified drain. It supplies no
+gate credit. Repeat the entire recipe on the final staged tree.
+
+After both flexbox jobs passed in 40.32 and 34.82 s, main
+advanced to 24a63289. Stopped the obsolete 86df3b8facf3 run at
+07:04 UTC and verified drain. Preserved the Stronghold entry,
+fast-forwarded and reconfirmed all Flexbox hashes before rerunning.
+
+On f331a32b34e6 the CMake update caused a 100 s native input
+rebuild. ASan and TSan passed in 254 and 356 s and the two flexbox
+jobs in 36.20 and 36.11 s. Playwright passed 227 cases with one
+skip. The hook timed out with status 124 during the remaining
+checks at 07:19 UTC. No commit. Drained the processes, verified
+the inputs and repeated the full run with those caches warm.

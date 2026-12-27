@@ -324,6 +324,41 @@ fn flex_margin_span(node: FlexNode*, row: bool, width: f32): f32 {
     return flex_span(node.layout.margin, row);
 }
 
+fn flex_row_can_shrink(tree: FlexTree*, row: FlexNode*): bool {
+    for (var id = flex_box(tree, row.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+        var item = flex_node(tree, id);
+        if !item.style.hidden && item.style.position != FlexPosition.Absolute &&
+            flex_shrinkage(item) > 0 { return true; }
+    }
+    return false;
+}
+
+fn flex_width_conflict(style: FlexStyle*, width: f32): bool {
+    var cap = flex_resolve(style.max_width, width);
+    return cap >= 0 && flex_resolve(style.min_width, width) > cap;
+}
+
+// A web row can derive its width from the content of flexible
+// items before distributing from their actual bases. All items on
+// the line must agree on which sizing rule is in effect.
+fn flex_content_row(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*): bool {
+    if !flow.row || flow.main == flow.main || !flex_web_basis(tree, parent) { return false; }
+    var policy = flex_errata(tree, parent);
+    // A finite stretch offer already populates flow.main. Without
+    // that offer an unconstrained row still uses intrinsic widths.
+    if parent.config != null && parent.config.web_defaults &&
+        (policy & FlexPreserveRowWidth) != 0 { return false; }
+    var limit = flow.measure_limit.width;
+    if flex_width_conflict(&parent.style, limit) { return false; }
+    for (var cursor = flex_front(parent); cursor.id != 0; cursor = flex_next(tree, cursor)) {
+        var style = &flex_node(tree, cursor.id).style;
+        if style.contents { return false; }
+        if !style.hidden && style.position != FlexPosition.Absolute &&
+            flex_width_conflict(style, limit) { return false; }
+    }
+    return true;
+}
+
 fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
     while line.end != 0 {

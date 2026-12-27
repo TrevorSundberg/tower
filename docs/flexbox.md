@@ -99,12 +99,25 @@ defaults select row flow, stretched content and a shrink factor of one.
 Use `flex_set_config` to switch a node. It rejects a null pointer or
 a change of web defaults. Equal layout settings preserve both caches
 across the switch. Changing settings through `flex_config_scale`,
-`flex_config_errata`, `flex_config_web_basis` or `flex_config_grid_lanes`
-updates a revision checked when layout visits the node. A shared
+`flex_config_errata`, `flex_config_web_basis`, `flex_config_fit_content`
+or `flex_config_grid_lanes` updates a revision checked during layout. A shared
 configuration change in place does not dirty clean ancestors. Call
 `flex_dirty` on affected nodes if their parents could reuse a cached
 layout. Do not modify a config during layout. The compiler does not
 check the lifetime of a config pointer stored in a node.
+
+Use `flex_config_fit_content` to opt into reuse of height-independent
+measurements under a scrolling column. Along a chain of stretched
+columns an empty subtree can use the same measurement after a change
+in available height. If any item can depend on that height, keep the
+ordinary offer. The flag also clears stale overflow when a node loses
+its last child. The default is off.
+
+Use `flex_config_web_basis` on both the row and the item when a
+flexible item with a point basis should contribute its content width
+to an intrinsically sized row. The final layout distributes space
+using the actual basis. A finite stretch offer, incompatible width
+bounds or a transparent child can change the sizing rule.
 
 Import `flexbox.children` to change a single-owner tree. Create a
 detached subtree with parent 0 and attach its root at a zero-based
@@ -194,7 +207,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 406 mapped to companion tests, 96 open |
+| C++ handwritten | 502 | 502 passed | 443 mapped to companion tests, 59 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
@@ -206,8 +219,8 @@ fuzz entry. Counts refer to the pinned source, including skips.
 | Fixture generator | 3 | 3 passed | 3 companions |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 560 companions, 3 preserved skips and 113 open registrations.
-That covers 3,930 registrations. It does not establish behavioral parity.
+matches, 597 companions, 3 preserved skips and 76 open registrations.
+That covers 3,967 registrations. It does not establish behavioral parity.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. They stay outside the 4,046 tests.
@@ -405,6 +418,25 @@ in the owner suite. `open` has no credited equivalent.
   transparent groups, a direction change and visibility changes.
   Each x64 mode matched 1,179,648 histories and 156,906,389 node visits.
   Emulated Arm64 matched 196,608 histories per mode.
+- [x] Check six percentage height cases, two percentage bounds cases
+  and the content-sized width and row sizing policy round trips.
+  [percentages.tower](../scaffolding/tests/flexbox/percentages.tower)
+  changes three policy bits individually, then checks cache reuse,
+  direction and restoration. Include percentage minima and maxima,
+  finite height limits and pixel scales. In each x64 mode all 1,179,648
+  histories matched on 108,527,616 visits.
+- [x] Check the other 14 flex basis cases including a clone made by a
+  measurement callback before a fractional item's basis is refreshed.
+  [row_basis.tower](../scaffolding/tests/flexbox/row_basis.tower)
+  checks the difference between contribution and final basis, overflow
+  and publication through eight layouts. The x64 runs each matched
+  1,179,648 histories and 106,168,320 visits.
+- [x] Check 12 parameterized fit-content cases and the cache invalidation
+  case. In [scroll_fit.tower](../scaffolding/tests/flexbox/scroll_fit.tower)
+  remove and reattach a child, reverse direction, resize the column
+  and switch measurement policy. The x64 runs each matched 1,179,648
+  histories and 162,791,424 visits. For these three new generators,
+  emulated Arm64 matched 196,608 histories per generator and mode.
 - [x] Cover all 11 native overflow registrations and four JavaScript
   counterparts. Exercise nested items, grid limits and 88 combinations
   of width and track count plus a grid too narrow for its minima.
@@ -477,7 +509,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 205 library test groups and the executable example without Yoga.
+Run the 226 library test groups and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -510,10 +542,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication baselines properties inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit baselines properties inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication baselines properties; do
+for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit baselines properties; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -540,6 +572,11 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/edge_cases" 1 65536
 "$out/edge_cases" 4
 "$out/publication" 1 65536
+"$out/percentages" 1 65536
+"$out/percentages" 4
+"$out/row_basis" 1 65536
+"$out/row_basis" 1
+"$out/scroll_fit" 1 65536
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -623,13 +660,13 @@ the following median wall times in milliseconds. Both loops used
 
 | Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tower | 0.897 | 0.073 | 78.080 | 1 / 1,116,192 | 0 / 0 | 4,664 |
-| C++ | 0.774 | 0.115 | 63.164 | 1,289 / 752,344 | 2,048 / 524,288 | 5,216 |
+| Tower | 0.770 | 0.072 | 74.034 | 1 / 1,116,192 | 0 / 0 | 4,708 |
+| C++ | 0.756 | 0.120 | 63.412 | 1,289 / 752,344 | 2,048 / 524,288 | 5,216 |
 
 Both cached loops made zero counted allocations. The node grew from
 768 bytes at `ee38411b` to 1,056 bytes including the measurement history,
 intrinsic caches and sharing state. The width edit loop processed
-13,115 edits per second in Tower and 16,212 in C++. Results cover this
+13,832 edits per second in Tower and 16,148 in C++. Results cover this
 one tree shape on a shared host.
 
 ## Reproducing the two rounding modes
@@ -662,7 +699,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication properties baselines cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit properties baselines cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
@@ -672,7 +709,7 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
-    for name in differential grid_cases mutations aspect minimum reflow edge_cases publication properties baselines; do
+    for name in differential grid_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit properties baselines; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
       "$out/$name-$mode" 4294901760 4294967295 || exit 1

@@ -62,7 +62,7 @@ var FlexDefaultErrata: u32 = 8184;
 // the tree fields, even if their parent has an explicit configuration.
 struct FlexConfig {
     scale: f32; errata: u32; version: u32;
-    web_defaults: bool; web_basis: bool; grid_lanes: bool;
+    web_defaults: bool; web_basis: bool; grid_lanes: bool; fit_content: bool;
     context: usize;
     clone: function(usize, usize, usize, usize, usize);
 }
@@ -119,7 +119,7 @@ struct FlexItem {
     next: usize; basis: f32; main: f32; cross: f32; minimum: f32; hypothetical: f32; remaining: f32;
     baseline: f32; ascent: f32; line_height: f32; violation: f32;
     frozen: bool; auto_cross: bool; measure_cross: bool; measured: bool; align: FlexAlign;
-    deferred: bool; loose: bool; sampled_overflow: bool;
+    deferred: bool; loose: bool; sampled_overflow: bool; fit_overflow: bool;
     offered: f32;
     column: FlexRange; row: FlexRange;
 }
@@ -139,7 +139,7 @@ struct FlexNode {
     measure_min: function(FlexSize, usize, FlexConstraint, FlexConstraint);
     min_content: FlexSize;
     intrinsic_width: FlexIntrinsic; intrinsic_height: FlexIntrinsic;
-    resolved_basis: f32; has_basis: bool;
+    resolved_basis: f32; has_basis: bool; contributed: bool;
     baseline: function(f32, usize, f32, f32);
     dirtied: function(void, usize, usize);
     baseline_child: usize;
