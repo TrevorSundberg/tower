@@ -3339,6 +3339,81 @@ slot layouts. At equality the first assignment is skipped, and all
 three outputs become 37. An export that keeps the old comparison and
 its matching test fails agreement with the edited initializer.
 
+Look for [`Initializer.preserveBoth`](../../tests/proof_lean_owner_operands.tower)
+to check the values read along each path. Supply a non-null, aligned
+allocation of the requested size within the target address space.
+Any previous stack contents are allowed. For the guarded array model
+each pointer operand denotes a cell in that live array, each word fits
+its slot and every branch reads zero or one. Both branch edges must
+leave a path to cleanup. Every normal exit releases the array once.
+A checked stop can still report an invalid access, a failed guard
+call or an unsupported helper. This theorem assumes one allocation.
+It does not cover pointer identity across a second allocation.
+
+For a supported body without private helpers, look for
+[`Initializer.finishes32` and `Initializer.finishes64`](../../tests/proof_lean_owner_relocation.tower).
+The kernel checks the program's own guard and output at one reference
+address (4194304) on a zeroed stack. It proves the same output for
+every valid allocation address and every initial stack. Moving the
+array preserves each pointer's element index. A number stays unchanged
+even if it happens to equal the original address. Each execution
+completes without a checked stop and releases the array once. For
+example, the guard skips the read of element three in a three-element
+array. The proof assumes successful allocation of one isolated array.
+
+To vary the starting prices, see
+[`Initializer.checkedPrices32` and `Initializer.checkedPrices64`](../../tests/proof_lean_owner_prices.tower).
+Replace any or all initial prices with values that fit the target word.
+Keep the same number of cells. A new price can change which assignment
+runs. The proof still covers the operand types and initialized reads
+on the path taken, and one release on normal exit. It allows a checked
+stop. It makes no prediction about the new output.
+
+For the example's actual guard, [the stronger
+result](../../tests/proof_lean_owner_cells.tower) proves that these
+edits finish and release the array exactly once. No expected output
+is required. The checker follows both arms of a price comparison.
+It can skip an arm only when it knows the guard result, so the
+out-of-range read behind the false guard is safe. A second write
+to the same cell cannot initialize its neighbor. This extra check
+currently applies to the direct guard and one array.
+
+The [guard proof](../../tests/proof_lean_owner_guard_sites.tower)
+checks that the call names the right function and supplies the
+length and indices of the copy that follows. It reads the returned
+bit from the caller's stack. A false result skips exactly five
+instructions. A true result enters the copy with live, in-bounds
+source and destination words whose byte ranges do not overlap.
+This result concerns the selected branch and its addresses.
+
+The [copy proof](../../tests/proof_lean_owner_copied_words.tower)
+follows the source word through the caller's stack slots to the
+destination store. At the next statement, the source still holds
+that word and every byte outside the destination is unchanged.
+When the guard returns false, the array stays unchanged. This
+applies to each reached copy, including copies of earlier results.
+
+The [allocation proof](../../tests/proof_lean_owner_object.tower)
+starts with a successful allocator event for a nonempty array of
+the declared length and word type. It follows the scalar accesses
+of the executed body and its final release. Objects already live
+in the caller keep their bytes, including padding. Reusing the
+same address cannot make the previous identity usable again.
+This is a sequential model. It assumes the exported declarations
+and instructions faithfully describe the selected typed program.
+
+[The combined check](../../tests/proof_lean_owner_placement.tower)
+selects the checked guard by word size. For any pair of records
+passing this check, the model computes the allocation size, finds
+the first fit and takes the actual null branch if the request
+would exceed 256 MiB. The null branch runs no user statements.
+On success the object is initialized before reads and released
+once. The caller starts with a valid, idle heap, word-aligned
+blocks and end address, and zero logical lengths on free blocks.
+The proof covers these two outcomes for every fitting set of
+initial values in the checked example. Ordinary profile builds
+still rely on the compiler's checks without replaying this proof.
+
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
 

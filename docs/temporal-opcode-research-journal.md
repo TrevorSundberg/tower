@@ -269351,3 +269351,79 @@ The earlier change in memory producers still prevents later compiler
 calls from matching. Checking the reaching byte versions across that
 displacement remains open. Evidence including commands and build
 timings lives under build/temporal-joined-calls/evidence.
+
+### 2026-12-26 · Typed reads and cleanup on the executed path
+
+[Stronghold's execution proof](research/stronghold-proofs-proposal.md#2026-12-26--can-every-typed-read-and-normal-release-be-justified)
+now derives each read from executed writes, keeps the allocation live
+at every operation and checks both edges to rule out jumps past the
+release. It distinguishes progress with a possible checked stop from
+successful completion using the recorded guard. For 16 tested inputs,
+the modeled output and cleanup at address 4194304 hold for any initial
+stack at both target widths. A skipped write cannot justify a read.
+These proofs concern a fresh execution. They provide no shortcut for a
+changed decision during temporal repair.
+
+### 2026-12-27 · Allocation address independence in the guarded array proof
+
+[Stronghold's relocation proof](research/stronghold-proofs-proposal.md#2026-12-27--does-the-allocator-have-to-choose-the-example-address)
+compares separate executions of one checked array body on a fixed
+target. Pointers keep their element index and scalar values keep
+their bits. Both modeled target widths admit every valid address,
+including the last one that leaves space for the entire array.
+This theorem assumes identical source data and guard behavior.
+Changed inputs still require ordinary temporal re-execution.
+
+### 2026-12-27 · Array initialization under changes to every price
+
+[Stronghold verifies all fitting initial prices](research/stronghold-proofs-proposal.md#2026-12-27--can-all-the-initial-prices-change-together)
+for the checked direct-guard array model on both widths. A previously
+unvisited arm can become reachable after a value edit. A control
+hides a one-past address on that arm and leaves the old output
+unchanged. Checking both possible arms catches it before execution.
+The proof covers normal completion after successful allocation.
+It makes no claim that the old path or output can be reused.
+
+### 2026-12-27 · Stronghold guarded array reads and copies
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-27--does-each-guarded-copy-write-the-word-it-checked)
+records the check tying each transfer to a specific branch,
+callee and stored word. On 32 and 64 bits the modeled array
+preserves bytes outside the destination. A false guard changes
+no array bytes. The independent replay checked 1,709 named
+results over 8,312 declarations. Both Tower worker counts
+rejected 34 individual proof changes. The argument assumes
+the supplied live array and the typed program projection.
+
+Local qualification attempt 448 timed out at 900 s. The complete
+hook passed attempt 449 in 845.013 s with verified inputs. Native
+and sanitizers took 360 s, bootstrap 450 s, language checks 372 s,
+Node 500 s (556 passed, two skipped), Playwright 641 s (227 passed,
+one skipped) and deployment verification 62 s (302 assets).
+The index matched the tested tree but main had advanced. No commit
+from that run. Reconciled the upstream correction work, keeping
+both journal entries, for a fresh run including the copy proof.
+See `stronghold-live-results/qualify/live449-checkpoints.log` and
+`live449-slowest.log`. Retain original shader, comment and operation
+edits when investigating shared setup. No temporal runtime changes.
+
+### 2026-12-27 · Stronghold allocation, exhaustion and reuse
+
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-27--can-an-array-prove-its-own-allocation-and-release)
+records the first-fit decision for checked array bodies. The
+proof derives a live object and initialized reads on success,
+and no body, output or heap change on exhaustion. Reusing its
+address cannot restore access through an earlier identity.
+Both Tower worker counts rejected 49 changed proof terms.
+These results concern a sequential model with a fixed guard and
+a well-formed caller heap. No interpreter or temporal behavior
+changed.
+
+The preceding copy tree over `5e455eb80` reached the 900 s limit
+with 209 browser passes (450). On verified inputs it passed in
+873.973 s (451), with 227 browser passes and one skip. The hook
+correctly withheld the commit on upstream change. Integrated the
+interval work through `86d0e2328` before starting the combined
+recipe. Keep the separate shader, comment and operation behaviors
+when checking for shared setup. See `live451-checkpoints.log` and
+`live451-slowest.log` in `stronghold-live-results/qualify`.

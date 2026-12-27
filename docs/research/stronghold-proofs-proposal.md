@@ -17737,3 +17737,405 @@ is to derive the decisions and their operand requirements directly
 from the typed program and cover every admitted construct. In particular
 a modeled stop at a private helper does not prove its implementation.
 General preservation, lifetime safety and race freedom remain open.
+
+### 2026-12-26 · Can every typed read and normal release be justified?
+
+**What reached main.** The body and typed initializer work above is
+`a35adbb87`, tree `bff88981013cf63de21d553da4d483fba80bbfb9` on
+`a1ccee155`. Cold attempts 437 and 438 hit the 900 s local deadline.
+Attempt 439 reused verified inputs on the same tree and ran the
+full `bash internal.sh` recipe through the hook in 855.134 s. All
+162 native tests and 27 driver checks passed. Node had 556 passes
+and two skips. Playwright had 227 passes and one skip. The local
+archive had SHA-256
+`498a9f473e515356ce6bbb08c7a76ab1d915b794eea74704b31dc994bad7b74b`.
+Checked all 53 files of 39 examples against that archive. Jenkins
+queue 5123 passed the same revision to #1197 after 1 ms. The build
+and publication checks are separate from the proof audit.
+
+**Claim.** A matching slot tag alone is insufficient. An unexecuted
+assignment cannot initialize the value read after the join. For
+[the selected single-array fragment](../../scaffolding/tests/proof_lean_owner_operands.tower),
+`Initializer.preserve` takes the two model checks, a successful
+allocation satisfying `ValidEntry`, a guard function and an arbitrary
+starting stack. It constructs one execution and a property of every
+state reachable from **that** initialized stack. No proof trace or
+choice of branches is required from the programmer.
+
+1. Recover the actual declaration, raw type, pointer depth and layout
+   for each operand and destination. Propagate the values written by
+   the allocator, guard and executed instructions using the physical
+   byte reads and writes. A store preserves all other stack slots.
+2. For every reached nonempty state, including a stopping instruction,
+   the array is live. Each input comes from the initial writes or an
+   executed assignment. A flag is zero or one, a word fits its target,
+   and a pointer denotes an aligned cell inside this allocation.
+   `Reached.progress` constructs the reads and proves either a checked
+   stop or an advance to a strictly shorter continuation. Every
+   completed heap load reads initialized bytes. A store leaves bytes
+   outside the destination intact.
+3. `checkLifetime` requires a nonempty body, two continuing edges for
+   each non-release instruction and a terminal release. An early
+   version checked only that the last instruction was a release. The
+   stream `[12,1,28,1]` jumps over it. The new test rejects that
+   stream and checks the fallthrough and taken edges independently.
+   On every normal completion the array is released exactly once. A
+   checked stop keeps the array live, preserves prior output and heap,
+   and reports an invalid access, a failed call or an unsupported
+   helper. An invalid branch flag or wrong argument count is impossible.
+
+**From progress to a successful run.** A callback returning one
+unconditionally would take the out-of-bounds arm in
+[guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower).
+So the arbitrary-call theorem permits a stop. In the absence of a
+private helper, the exporter now generates `Initializer.completeBoth`.
+The kernel evaluates the projected guard with the recorded public
+declarations at each target width. `confirmed` uses `initialWords`
+and `noInitialBytes` to lift the checked output from one zeroed stack
+to every initial stack. It uses the very execution above to prove no
+checked stop, exactly one release and the recorded output at the
+modeled address 4194304. The three-price example prints 12, 55, 55.
+The separate four-price input, which skips a read at index four,
+prints 55, 89, 89. Replacing a store with a private helper retained
+the earlier conditional guarantee and omitted this stronger theorem.
+
+**Validation.** Build and run the proof commands in
+[the examples](../../scaffolding/examples/proofs/README.md).
+With Lean 4.37.0 and two fresh Ninja release builds, run
+
+```bash
+ctest --no-tests=error -j 4 -R '^tower-proof-' -E '^tower-proof-lean-'
+ctest --no-tests=error -V -R '^tower-proof-lean-guarded-changes$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The operand-only build passed 59 native tests and 1,605 ordered
+axiom reports. The first registration failed because four earlier
+names came after the new block in the generated source and before
+it in CMake. Matched the order, retained all checks and reran.
+The final combined build passed all 59 native tests in 43.53 s and
+the registered test in 328.84 s. All 1,609 named results reported
+no axioms. Lean and the Tower checker with one and four workers
+accepted 8,064 declarations. The export SHA-256 was
+`9ea0dcfcda053395082a31fc4231a2013d9ba18f2caab72531e491e2c7631d00`.
+Finite cases and direct induction avoid classical choice and
+propositional extensionality. Both Tower configurations rejected 43
+individual replacements of proofs by zero on the edited lines.
+
+A batch of 16 valid inputs produced 64 results with empty axiom
+lists. The batch retained each input's declarations, outputs,
+instructions and guard data. Checked the common guard projection
+before sharing it between cases. Both kernels accepted 3,383
+declarations. A stale alias failed before export. The independent
+four-price command without the example flag emitted 1,430 named
+results without axioms. Exporting the four completion results with
+their dependencies gave 2,629 declarations checked by both kernels.
+The standalone export SHA-256 was
+`75c60e947069226ad780cd150a5fa1936bac2e8eeaebb4a4105814eee5302f70`.
+
+**Cost of the proof changes.** On this Linux x86-64 Xeon E5-2697A v4
+with no other builds active, compare `a35adbb87` and the final emitter
+using the same release bootstrap and resources. Warm each input, then
+time three checked `--record-bindings` runs with `/usr/bin/time`.
+Median wall time was 1.60 s before and after for the three-price
+input, 1.62 and 1.56 s for the four-price input. Peak reported RSS
+stayed below 86 MiB. Each proof grew by 39,245 bytes. Stripping the
+new theorem block recovered the old output byte for byte. For the
+complete registered proof the replay file grew from 149,792,694 to
+152,089,309 bytes. One warm full replay per worker count with the
+same checker and each version's required names gave these results.
+
+| Export | Workers | Wall s | User + system s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Prior | 1 | 36.27 | 36.26 | 443996 |
+| Combined | 1 | 37.07 | 37.06 | 447616 |
+| Prior | 4 | 18.85 | 43.51 | 456312 |
+| Combined | 4 | 20.76 | 45.79 | 459956 |
+
+Each replay matched its expected report exactly. The four-worker
+increase exceeds the file-size change in this pair. Repeat before
+attributing the difference to scheduling or proof shape. RSS is
+the reported maximum, not the sum over simultaneous processes.
+The optional proof tools change no generated application code.
+These timings do not measure ordinary application performance.
+
+**Boundary.** The normal profile driver still does not require a
+certificate. The compiler, both traversals and their correspondence
+to Foundation, instruction meanings and kernels remain trusted.
+The allocation must be non-null, aligned and fully representable.
+The callback in the progress theorem has no access to this heap.
+A valid pointer in this model has no identity across allocations.
+Private helpers, arbitrary calls and loops, cleanup on failure,
+general pointer provenance, concurrency and all-program soundness
+remain open. Next, remove dependence on one example address and
+derive successful accesses from the initialized cells and the
+recorded guard contracts. Evidence, frozen inputs, timings and
+replay commands are in the project workspace under
+`stronghold-resume-results/.../groups/operand-kinds` and
+`stronghold-resume-results/.../groups/complete-run`.
+Release logs and checksums are in `stronghold-live-results/qualify`.
+
+### 2026-12-27 · Does the allocator have to choose the example address?
+
+**Qualification of the preceding changes.** Jenkins #1197 passed
+`a35adbb87` in 1,107.862 s after 1 ms in queue. Jenkins listed
+both site artifacts. The gateway returned HTTP 404 for both files
+on two attempts. The public site receipt still identified
+`d9eec2ad2`. The local archive passed checksum and content checks.
+Public delivery remains unverified.
+
+Local attempt 440 for the operand and completion work ran out of
+time at 900 s with 227 browser passes and one skip. The platform
+build had reached 111 of 129 steps. Attempt 441 verified unchanged
+inputs, saving 254 s and 169 s on x86 and Wasm differential tests.
+I stopped that run when main advanced to `016072849`. No receipt or
+commit was produced. The checkout incorporated the upstream serial
+interpreter and journal changes before the next qualification.
+Keep the shader, comment and operation edit regressions distinct.
+Local checkpoints and the slowest cases are in
+`stronghold-live-results/qualify/live44{0,1}-{checkpoints,slowest}.log`.
+
+**Decision.** Treat 4194304 as one witness to success. Prove the
+result for every valid address. The two runs of the
+[typed array body](../../scaffolding/tests/proof_lean_owner_relocation.tower)
+use the same frame, target width, literals and pure guard function.
+They may start with different stack contents. Each allocator must
+supply a positive aligned base and the full extent must fit.
+
+* `Relative` compares heap bytes by offset, including absence of a
+  byte. A write preserves the relation both within the destination
+  and outside it. A read at corresponding offsets returns the same
+  value or observes the same missing byte.
+* `Twin` pairs two pointers by their common element index. Ordinary
+  numbers and flags must agree bit for bit. Use the declared slot
+  type even when a price is numerically equal to a pointer. The two
+  initial stacks agree only where the header establishes a value.
+  Preserve this relation for executed writes, including copies.
+* `runElsewhere` follows a successful execution on the first heap.
+  The proof derives the second evaluator's operands, guard calls,
+  branches, stores and result. It takes no proposed target trace.
+  `relocate` then uses the typed execution theorem on the second
+  heap to prove normal completion, the same output and one release.
+  The theorem compares separate runs. It gives no permission to
+  move a live allocation.
+
+**Check.** For a supported guarded initializer with multiple
+comparisons and no private helper, require `Initializer.finishes32`
+and `Initializer.finishes64`. The kernel computes the one witness
+with the projected dispatch, then quantifies over the base and stack.
+For three cells the tests instantiate both ends of the valid range,
+4 and 4294967284 on the narrow layout, 8 and 18446744073709551592
+on the wide layout. At address 12 a price equals the new address.
+`wrongBase` separately rules out leaving the old pointer unchanged
+or translating a scalar equal to the old address.
+
+With the proof commands in the preceding entry and a clean release
+build, all 59 native proof tests passed in 45.09 s. The registered
+guarded changes test passed in 489.42 s. Lean reported no axioms
+for 1,634 results. Tower with one and four workers accepted the same
+8,116 declarations in the registered export, SHA-256
+`5cda920e89bd303ec1dafb8b13e1b3abe4a256dad6d5b4791bc1d637a6fa01cd`.
+The focused replay in Lean and both Tower configurations accepted
+2,691 declarations. Both Tower configurations rejected all 25 proof
+replacements on the affected line. An independent batch replay
+checked 96 results and 3,529 declarations for 16 edited programs.
+A stale alias failed before export. These checks shared the machine
+with qualification and are unsuitable for performance comparisons.
+See `stronghold-resume-results/.../groups/relocation` for the
+inputs, commands and reports.
+
+**Boundary.** This proof removes the fixed address assumption for
+a successful execution of a validated model. It still depends on
+the compiler projection, operation semantics and kernels, and on
+successful allocation of a single object. A different guard or
+price can take another branch. Next, prove the typed execution
+property for any fitting initializer values and derive normal
+completion from initialized cells and guard outcomes. The ordinary
+profile still has no mandatory kernel certificate.
+
+### 2026-12-27 · Can all the initial prices change together?
+
+**Decision.** For the direct guarded array initializer, prove
+completion for all fitting initial values without using one
+successful run as evidence. Reconstruct each initializer write in
+order. Compare the typed statements and packed instructions after
+the same substitution. The length and word size determine exactly
+which lists fit. Keep the rest of the body fixed.
+
+`proof_lean_owner_prices.tower` proves typed execution up to the
+first checked stop or normal completion for any fitting list.
+`proof_lean_owner_cells.tower` adds an executable check that tracks
+the exact owner-relative element of an address and a set of cells
+initialized on the current path. A load requires an in-range member
+of that set. A known guard result can exclude an impossible arm.
+For a price comparison the checker follows both arms. The proof
+carries these facts through the concrete operations from an
+arbitrary initial stack. Given validation, a successful aligned
+allocation covering the array, the lifetime check and this cell
+check, execution finishes normally and releases the array exactly
+once. The registered direct-guard example discharges the program
+checks on both widths. No programmer annotations are needed.
+
+**Checks.** Configured a separate Release build with Clang 19,
+`TOWER_PARSER_ONLY=ON`, `TOWER_LEAN_KERNEL=ON` and Lean 4.37.0.
+Built `tower-proof-check` and `tower-check-lean`. Ran
+`ctest -R '^tower-proof-' -E '^tower-proof-lean-'` (59 passed),
+then `ctest -V -R '^tower-proof-lean-guarded-changes$'`.
+The registered export had 1,675 named results with empty axiom
+reports. Lean and Tower with one and four workers checked 8,223
+declarations from the same records, SHA-256
+`38a1833a77eed09448597f0807a1db0375e66f4c60e787950e05f454beaa1658`.
+The two focused exports checked 2,656 and 2,739 declarations.
+Both Tower configurations rejected all 15 and 26 individual changes
+to proof terms on the corresponding lines. An independent batch
+checked 192 results for 16 edited programs. A stale alias failed
+before export. In a separate control, a one-past address in an
+untaken branch leaves the original output unchanged. Changing 37 to
+40 reaches the invalid operation. The checker rejected that body
+even with the original prices. All three checkers replayed the
+1,405-declaration control. Inputs, commands and results are under
+`stronghold-resume-results/.../groups/{initial-prices,initialized-cells}`.
+These checks ran alongside qualification and are unsuitable for
+timing comparisons.
+
+**Release history.** Local attempt 442 timed out at 900 s with 219
+browser passes. Upstream changed during 443. Attempts 444 and 445
+passed the complete recipe in 872.982 and 886.509 s. Both had 227
+browser passes and one skip. The base changed during each run,
+so neither produced a commit. Integrated through `6169e134f` and
+included the completed cell proof for fresh qualification. Keep
+the distinct shader, comment and operation edits. Inspect
+`stronghold-live-results/qualify/live445-slowest.log` for setup
+that can be shared without weakening coverage.
+
+**Boundary.** The proof applies to one successful allocation and
+the checked model of the exported statements, operations and
+guard. Output may depend on the prices. We trust the compiler
+projection, the model and the kernels. Ordinary profile admission
+does not yet require a certificate. Next, bind the guard arguments
+to the actual array and indices of its copy and prove that a true
+return selects disjoint byte ranges.
+
+### 2026-12-27 · Does each guarded copy write the word it checked?
+
+**Decision.** The guard and destination have to describe the same
+copy. Two equal-looking calls in one function can have different
+continuations. Check their actual position before flattening the
+[typed statements](../../scaffolding/tests/proof_lean_owner_foundation.tower).
+At each decoded call, [recover the guard and arm](../../scaffolding/tests/proof_lean_owner_guard_sites.tower)
+including the complete remainder. Check the function index, resolved
+declaration, definition, frame space, argument widths, owner, length,
+indices and the five instructions. Read back the returned byte from
+the caller's slot. A false result skips exactly that copy. A true
+result gives live, aligned, disjoint ranges inside the array.
+
+**Proof.** [The copy theorem](../../scaffolding/tests/proof_lean_owner_copied_words.tower)
+starts from any reached guard in the same successful execution.
+The remaining execution follows from determinism. It supplies the
+initialized source read at this point, even for a word written by
+a previous copy. Declaration order separates temporaries, layout
+separates their physical bytes, and the proof follows the address
+and loaded word until the store. On resuming, both addresses read
+the original source word. All bytes outside the destination are
+unchanged. The skipped branch preserves the array, output and stop
+state. The selected body still finishes with one release. The two
+entry points allow every fitting list of the same length, arbitrary
+initial stack bytes and every valid allocation address.
+
+**Checks.** Same isolated Clang 19, Release, Lean 4.37.0 and CTest
+commands as above. Both builds passed all 59 native proof tests.
+The guard export reported 1,693 named results and 8,291 declarations.
+The combined registered replay took 582.37 s while other tests ran.
+Its 1,709 named results had empty axiom reports. Lean and Tower with
+one and four workers checked 8,312 declarations, SHA-256
+`894351b5e208965317222cc4d5375c03f6236f53cbb0bd6d30b583c42a686429`.
+The focused exports checked 4,079 and 4,113 declarations. Both
+worker counts rejected all 18 and 16 separate proof substitutions
+at the changed lines. The guard controls include a wrong length,
+source, destination, stored operand, target and oversized index.
+Replayed 272 named results for 16 edited programs with 118 guard
+statements across the two target widths. A stale alias failed
+before export. Records, commands and checksums are in
+`stronghold-resume-results/.../groups/{copy-sites,transfer-values}`.
+Reproducing the focused checks revealed a mistake in earlier
+instructions. Top-level emitters need `--emit exe`, while the batch
+entry has an exported main and uses `--library` and a separate link.
+Corrected the commands and verified the generated text.
+
+**Failures and limits.** An initial file name collided with the
+earlier transfer proof. Renamed the module. The first registration
+listed a control before the cases it follows. Moving its expected
+name restored the exact order and left the proof source identical.
+Attempt 446 timed out. Upstream changed during 447. Attempt 448
+timed out with 200 browser passes. The unchanged tree
+`c551c22fcf6f61f3c65e9123634fd9025b5e5732` over `4a1648f93`
+passed the complete hook on verified inputs in 845.013 s (449).
+The hook withheld the commit when main advanced. Reconciled
+through `5e455eb80`. The proposal still trusts typed projection,
+the model and the checking kernels. This proof assumes a live
+allocation of one array and the projected direct guard. Ordinary
+profile admission still does not require proof replay. Next, derive
+the allocation preconditions from allocator events and carry the
+resulting object identity through accesses and release.
+
+### 2026-12-27 · Can an array prove its own allocation and release?
+
+**Decision.** [Combine the two program records and their checks](../../scaffolding/tests/proof_lean_owner_placement.tower)
+in `checkObject`. The caller no longer has to supply an allocation
+address, assume allocation succeeds or predict which path runs.
+The proof is about a nonempty array of machine words in the
+sequential Foundation model. The reconstructed imported guard
+for each width is fixed. Execution starts with no pending release,
+a well-formed heap between 16 bytes and 256 MiB, word-aligned
+starts and heap end, and zero logical lengths on free blocks.
+The split operation needs this last invariant.
+
+**Proof.** `objectSafety` quantifies over every pair of records
+that passes this executable model check and every such caller.
+It checks types, initialization, the guard, transfers and lifetime.
+First fit rounds the requested bytes up to a multiple of 16.
+The reservation succeeds exactly when the selected placement fits.
+When out of room, the null branch skips the body, prints nothing
+and preserves the heap and all slots beyond the header. On success
+[the allocation proof](../../scaffolding/tests/proof_lean_owner_object.tower)
+derives a fresh identity, the aligned address and the uninitialized
+capacity from the event. The actual scalar reads and writes use
+that live object. They preserve bytes of other live objects,
+including padding. Exactly one release retires the identity,
+preserves the admissibility of incoming loans and rules out future
+access through the retired identity even when its address returns.
+The example admits any initial stack bytes and any fitting word
+values of the declared length for either target width.
+
+**Evidence.** As above, isolated Clang 19 Release builds with
+Lean 4.37.0 and the repository's registered tests. Both runs passed
+all 59 native proof tests. Before adding first fit the registered
+replay checked 1,730 named results over 8,360 declarations. For
+the combined placement check Lean reported no axioms for all 28
+new theorems. Lean and the Tower kernel with one and four workers
+accepted their 4,986 declarations, SHA-256
+`81a4dfca4234b316e4b6c312fe00267b6129ec897db04f0ba0f13a21701ea166`.
+Each worker count rejected all 28 isolated proof replacements and
+the preceding 21 identity replacements at their changed records.
+Boundary cases include an exact fit, one word too little, and
+address 32 between live neighbors used by identities 2, 4 and 5.
+Reads before initialization, writes through retired identities
+and double release fail. Reproduction inputs and logs are under
+`stronghold-resume-results/.../groups/{allocated-body,checked-object}`.
+
+The registered run passed in 509.00 s with 1,758 empty axiom
+reports. Tower accepted 8,420 declarations in both configurations,
+SHA-256 `0c1da2e223b5a60f70619e649a26738814edc30280a5f1a81d96af2e6726cb51`.
+The 16 valid variants supplied 352 named results over 6,229
+declarations. The stale alias was rejected before export.
+These focused results used `6169e134f` plus the proof changes.
+
+**Limits.** Direct reduction of four successful executions was
+expensive. Used determinism and relocation to derive the same
+observations. Replaced maximum and successor lemmas whose transitive
+dependencies introduced propositional extensionality. No axiom was
+added. The proof still trusts the projection of the checked typed
+initializer and guard, the modeled semantics and the kernels. It
+does not establish that every successful Stronghold build passes
+`checkObject`. The compiler's ordinary acceptance rules are unchanged.
+Next, pass the actual returned heap to subsequent checked calls.
