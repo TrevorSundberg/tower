@@ -985,6 +985,7 @@ test() {
     assert(!child.dirty && !flex_node(&tree, last).dirty);
     assert(flex_remove_child(&tree, root, first));
     assert(log.count == 1 && log.ids[0] == root);
+    assert(flex_node(&tree, root).dirty);
     assert(child.dirty && !child.new_layout && !child.cached && child.parent == 0 && child.sibling == 0);
     assert(child.layout.size.height != child.layout.size.height);
     assert(!flex_node(&tree, last).dirty && flex_node(&tree, root).first == last);

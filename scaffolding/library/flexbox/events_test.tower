@@ -48,10 +48,23 @@ test() {
     flex_send(&list, { kind: FlexEventKind.Begin, id: 789, ..default });
     flex_send(&list, { kind: FlexEventKind.MeasureEnd, id: 45, reason: FlexReason.FlexMeasure,
         x: { mode: FlexMode.AtMost, value: 80 }, result: { width: 42.5, height: 84.25 }, ..default });
+    flex_send(&list, { kind: FlexEventKind.Begin, ..default });
+    flex_send(&list, { kind: FlexEventKind.MeasureEnd, reason: FlexReason.FlexMeasure,
+        x: { mode: FlexMode.AtMost, value: 100 }, y: { mode: FlexMode.Exactly, value: 200 },
+        result: { width: 42.5, height: 84.25 }, ..default });
     flex_disconnect(&list);
+    flex_send(&list, { kind: FlexEventKind.Begin, ..default });
+    flex_send(&list, { kind: FlexEventKind.End, ..default });
     flex_send(&list, { kind: FlexEventKind.Released, id: 789, ..default });
     foreach (var &log in &logs) {
-        assert(log.count == 2);
+        assert(log.count == 4);
+        expect_flex(log, 2, 0, FlexEventKind.Begin);
+        expect_flex(log, 3, 0, FlexEventKind.MeasureEnd);
+        var typed = &log.entries[3];
+        assert(typed.x.mode == FlexMode.AtMost && typed.x.value == 100);
+        assert(typed.y.mode == FlexMode.Exactly && typed.y.value == 200);
+        assert(typed.reason == FlexReason.FlexMeasure);
+        assert(typed.result.width == 42.5 && typed.result.height == 84.25);
         expect_flex(log, 0, 789, FlexEventKind.Begin);
         expect_flex(log, 1, 45, FlexEventKind.MeasureEnd);
         var measurement = &log.entries[1];

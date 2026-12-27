@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Keep one default-initialized result per node, indexed by id - 1.
+// Keep one stationary default-initialized result per node, indexed by
+// id - 1. Unlink a slot before discarding or reusing it independently.
 // A missing Java result has zero geometry and starts unseen. The last
 // successful result stays visible during edits and after detachment.
 import model;
@@ -10,10 +11,55 @@ struct FlexJavaLayout {
     x: f32; y: f32; width: f32; height: f32;
     margin: FlexSides; padding: FlexSides; border: FlexSides;
     direction: FlexDirection; seen: bool; declared: u8; published: u8;
+    ready: bool; peer: FlexJavaLayout*;
 }
 
 fn flex_java_has_new_layout(view: FlexJavaLayout*): bool { return !view.seen; }
-fn flex_java_mark_seen(view: FlexJavaLayout*): void { view.seen = true; }
+
+// Clones of one published array share just its mutable "new" bit.
+// Keep a ring of viewers until that bit is consumed or a new result
+// supersedes the slot. No allocation is needed for this shared state.
+fn flex_java_unlink(view: FlexJavaLayout*): void {
+    if view.peer == null { return; }
+    var previous = view.peer;
+    while previous.peer != view { previous = previous.peer; }
+    previous.peer = previous == view.peer ? null : view.peer;
+    view.peer = null;
+}
+
+fn flex_java_clone_view(copy: FlexJavaLayout*, source: FlexJavaLayout*): void {
+    if copy == source { return; }
+    flex_java_unlink(copy);
+    *copy = *source;
+    // Before publication the seen flag belongs to the Java object.
+    // A consumed flag remains consumed until a distinct publication.
+    if !source.ready || source.seen { return; }
+    copy.peer = source.peer == null ? source : source.peer;
+    source.peer = copy;
+}
+
+fn flex_java_mark_seen(view: FlexJavaLayout*): void {
+    var cursor = view;
+    while cursor != null {
+        var next = cursor.peer;
+        cursor.peer = null;
+        cursor.seen = true;
+        if next == view { break; }
+        cursor = next;
+    }
+}
+
+// Call at the start of every measure callback on its active tree, also
+// when servicing a minimum probe. Only ordinary measurement enters a new
+// layout. A minimum probe reads the last direction, initially Inherit.
+// A published result takes precedence over the fallback until reset.
+// Baseline callbacks read view.direction directly.
+fn flex_java_measure_direction(view: FlexJavaLayout*, tree: FlexTree*): FlexDirection {
+    if !view.ready && tree.measuring != null && !tree.measuring_minimum {
+        view.direction = tree.measuring.layout.direction;
+    }
+    return view.direction;
+}
 
 fn flex_java_edge_bit(property: FlexEdgeProperty): u8 {
     if property == FlexEdgeProperty.Margin { return 1; }
@@ -34,6 +80,7 @@ fn flex_java_set_edge(view: FlexJavaLayout*, tree: FlexTree*, id: usize,
 // in the native node context for use on a subsequent layout.
 fn flex_java_reset(view: FlexJavaLayout*, tree: FlexTree*, id: usize): bool {
     if !flex_reset(tree, id) { return false; }
+    flex_java_unlink(view);
     var fields = view.declared;
     *view = { declared: fields, ..default };
     return true;
@@ -46,10 +93,11 @@ fn flex_java_publish(tree: FlexTree*, root: usize, views: FlexJavaLayout*, capac
     var node = flex_node(tree, root);
     if !node.new_layout { return true; }
     var view = &views[root - 1];
+    flex_java_unlink(view);
     var box = &node.layout;
     var fields = view.declared;
     *view = { x: box.position.left, y: box.position.top, width: box.size.width, height: box.size.height,
-        direction: box.direction, declared: fields, published: fields, ..default };
+        direction: box.direction, declared: fields, published: fields, ready: true, ..default };
     if (fields & flex_java_edge_bit(FlexEdgeProperty.Margin)) != 0 { view.margin = box.margin; }
     if (fields & flex_java_edge_bit(FlexEdgeProperty.Padding)) != 0 { view.padding = box.padding; }
     if (fields & flex_java_edge_bit(FlexEdgeProperty.Border)) != 0 { view.border = box.border; }

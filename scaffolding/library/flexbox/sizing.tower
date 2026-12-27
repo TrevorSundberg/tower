@@ -247,10 +247,11 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available
     var history = &node.history;
     var version = flex_version(node);
     if !cache.valid || !cache.container || cache.preview || cache.version != version ||
+        cache.fused != tree.fused_sizes ||
         cache.direction != node.owner_direction || cache.scale != flex_scale(tree, node) ||
         cache.errata != flex_errata(tree, node) {
         history.count = 0;
-        *cache = { valid: true, container: true, version: version, direction: node.owner_direction,
+        *cache = { valid: true, container: true, version: version, fused: tree.fused_sizes, direction: node.owner_direction,
             scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
     }
     var limit: FlexSize = {
@@ -296,11 +297,15 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     // like flex_limits. The callback insets above group by type.
     var max_w = flex_maximum(node, true, owner.width);
     var max_h = flex_maximum(node, false, owner.height);
+    if reason == FlexReason.Initial {
+        if size.width != size.width && max_w >= 0 { outer.width = max_w; space.width = max_w - margin.width; }
+        if size.height != size.height && max_h >= 0 { outer.height = max_h; space.height = max_h - margin.height; }
+    }
     // The upper bound caps even an exact measurement offer. The final
     // box can still exceed it when the lower bound wins.
     // Absolute positioning applies limits to the resulting box. An
     // unconstrained dimension stays unconstrained during measurement.
-    if reason != FlexReason.AbsoluteChild && reason != FlexReason.Absolute {
+    if reason != FlexReason.Initial && reason != FlexReason.AbsoluteChild && reason != FlexReason.Absolute {
         if max_w >= 0 && size.width > max_w { size.width = max_w + margin.width - margin.width; }
         if max_h >= 0 && size.height > max_h { size.height = max_h + margin.height - margin.height; }
         // Cap the outer offer before removing margins. With fractional
@@ -470,7 +475,7 @@ fn flex_width_conflict(style: FlexStyle*, width: f32): bool {
 // items before distributing from their actual bases. All items on
 // the line must agree on which sizing rule is in effect.
 fn flex_content_row(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*): bool {
-    if !flow.row || flow.main == flow.main || !flex_web_basis(tree, parent) { return false; }
+    if !flow.row || (flow.main == flow.main && !flow.content_main) || !flex_web_basis(tree, parent) { return false; }
     var policy = flex_errata(tree, parent);
     // A finite stretch offer already populates flow.main. Without
     // that offer an unconstrained row still uses intrinsic widths.

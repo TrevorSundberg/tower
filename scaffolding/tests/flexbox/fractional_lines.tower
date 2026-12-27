@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// An intrinsic line accumulates each fractional item at the leading inset.
+// A one-step change can alter the rounded trailing edge of a later child.
+import tower;
+import trees;
+import oracle;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn fraction(state: u32*, limit: u32): f32 {
+    return convert(f32, next_number(state, limit) + 1) / 3;
+}
+
+fn run_line(seed: u32, verbose: bool): Comparison {
+    var nodes: FlexNode[8];
+    var refs: ReferenceNode*[9];
+    var tree = flex_tree(&nodes[0], 8);
+    var state = seed;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var row = (seed & 2) != 0;
+    var reverse = (seed & 4) != 0;
+    root.axis = row ? (reverse ? FlexAxis.RowReverse : FlexAxis.Row) :
+        (reverse ? FlexAxis.ColumnReverse : FlexAxis.Column);
+    var gap = flex_points(seed == 1 ? 4 : fraction(&state, 17));
+    if seed == 2 { gap = flex_points(bits(f32, 0x3f800008)); }
+    if row { root.height = flex_points(50); root.column_gap = gap; }
+    else { root.width = flex_points(50); root.row_gap = gap; }
+    flex_set(&root.padding, FlexEdge.All, flex_points(seed == 1 ? 3 : fraction(&state, 13)));
+    var count: u32 = seed == 1 ? 2 : 2 + next_number(&state, 5);
+    if seed == 2 {
+        count = 2;
+        flex_set(&root.padding, FlexEdge.All, flex_points(0));
+    }
+    for (var i: u32 = 0; i < count; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        var length = flex_points(seed == 1 ? bits(f32, 0x4126aaab) : fraction(&state, 113));
+        if seed == 2 { length = i == 0 ? flex_points(16) : gap; }
+        if row { child.width = length; } else { child.height = length; }
+    }
+    var config = oracle_open(&tree, &refs[0], 9);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "line", seed: convert(usize, seed), verbose: verbose, ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var pass = 0; pass < 4; pass++) {
+        if pass == 2 {
+            flex_edit(&tree, 2).width = flex_points(13.25);
+            YGNodeStyleSetWidth(refs[2], 13.25);
+        }
+        compare_tree(&tree, &refs[0], &c, owner, pass == 3 ? FlexDirection.Rtl : FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 65536);
+    if argc > 3 || first > last { return 2; }
+    var visits: usize = 0;
+    var failures: usize = 0;
+    for (var seed = first;; seed++) {
+        var c = run_line(seed, argc == 2);
+        visits += c.visits;
+        if c.errors != 0 { failures++; }
+        if seed == last { break; }
+    }
+    printf("LINES %s histories=%zu nodes=%zu failures=%zu %s first=%u last=%u\n", "intrinsic", convert(usize, last - first + 1), visits, failures, "seeds", first, last);
+    return failures == 0 ? 0 : 1;
+}

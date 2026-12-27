@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: MIT
+// Optional Node-API boundary. The caller owns an active handle scope and
+// checks host.status before handling an exception or issuing another call.
+import model;
+import pixels;
+import node_api;
+import node_layout;
+import children;
+
+extern fn napi_get_global(env: void*, result: void**): i32;
+extern fn napi_get_array_length(env: void*, array: void*, count: u32*): i32;
+extern fn napi_get_element(env: void*, array: void*, index: u32, value: void**): i32;
+extern fn napi_create_string_utf8(env: void*, text: u8*, length: usize, result: void**): i32;
+extern fn napi_strict_equals(env: void*, a: void*, b: void*, result: bool*): i32;
+extern fn napi_create_error(env: void*, code: void*, message: void*, result: void**): i32;
+extern fn napi_throw(env: void*, error: void*): i32;
+extern fn napi_throw_type_error(env: void*, code: u8*, message: u8*): i32;
+extern fn napi_coerce_to_string(env: void*, value: void*, result: void**): i32;
+
+var FlexJsNumber: i32 = 3;
+var FlexJsString: i32 = 4;
+var FlexJsObject: i32 = 6;
+var FlexJsFunction: i32 = 7;
+var FlexJsPending: i32 = 10;
+
+// Start with a fresh node. Keep one record for its authored lengths.
+// A field that has ever needed a float slot keeps it through keyword
+// assignments, until reset. That difference is visible for negative zero.
+enum FlexJsGutter: u8 { Column, Row, All }
+struct FlexJsStyle { tree: FlexTree*; id: usize; floating: u64; gaps: FlexLength[3]; }
+
+fn flex_js_reset_style(target: FlexJsStyle*): bool {
+    if !flex_reset(target.tree, target.id) { return false; }
+    target.floating = 0;
+    target.gaps = default;
+    return true;
+}
+
+fn flex_js_store_length(target: FlexJsStyle*, slot: usize, value: FlexLength): FlexLength {
+    if value.unit != FlexUnit.Points && value.unit != FlexUnit.Percent { return value; }
+    var mask = convert(u64, 1) << convert(u32, slot);
+    if (target.floating & mask) != 0 { return value; }
+    var n = value.value;
+    if n < -2047 || n > 2047 || convert(f32, convert(i32, n)) != n { target.floating |= mask; }
+    else if n == 0 { value.value = 0; }
+    return value;
+}
+
+fn flex_js_string(host: FlexJsHost*, text: u8*): void* {
+    if host.status != 0 { return null; }
+    var size: usize = 0;
+    while text[size] != 0 { size++; }
+    var result: void*;
+    if !flex_js_ok(host, napi_create_string_utf8(host.env, text, size, &result)) { return null; }
+    return result;
+}
+
+fn flex_js_get(host: FlexJsHost*, object: void*, field: u8*): void* {
+    var result: void*;
+    if host.status != 0 || !flex_js_ok(host, napi_get_named_property(host.env, object, field, &result)) { return null; }
+    return result;
+}
+
+fn flex_js_call(host: FlexJsHost*, receiver: void*, name: u8*, count: usize, args: void**): void* {
+    var method = flex_js_get(host, receiver, name);
+    var result: void*;
+    if host.status != 0 || !flex_js_ok(host, napi_call_function(host.env, receiver, method, count, args, &result)) {
+        return null;
+    }
+    return result;
+}
+
+fn flex_js_kind(host: FlexJsHost*, value: void*): i32 {
+    var kind: i32;
+    if host.status != 0 || !flex_js_ok(host, napi_typeof(host.env, value, &kind)) { return -1; }
+    return kind;
+}
+
+fn flex_js_numeric(host: FlexJsHost*, value: void*): f64 {
+    var n: f64;
+    var converted: void*;
+    if host.status != 0 || !flex_js_ok(host, napi_coerce_to_number(host.env, value, &converted)) ||
+        !flex_js_ok(host, napi_get_value_double(host.env, converted, &n)) { return 0; }
+    return n;
+}
+
+fn flex_js_throw(host: FlexJsHost*, message: u8*): bool {
+    if host.status == 0 && flex_js_ok(host, napi_throw_error(host.env, null, message)) { host.status = FlexJsPending; }
+    return false;
+}
+
+fn flex_js_type_error(host: FlexJsHost*, message: u8*): bool {
+    if host.status == 0 && flex_js_ok(host, napi_throw_type_error(host.env, null, message)) {
+        host.status = FlexJsPending;
+    }
+    return false;
+}
+
+// Compose diagnostics with the runtime's own string conversion. This
+// keeps embedded zeros, Unicode and user-defined conversion failures.
+fn flex_js_bad_value(host: FlexJsHost*, setter: u8*, value: void*, unsupported: bool): bool {
+    var start = flex_js_string(host, unsupported ? "Failed to execute \"" : "Invalid value ");
+    var name = flex_js_string(host, setter);
+    var middle = flex_js_string(host, unsupported ? "\": Unsupported unit '" : " for ");
+    var parts: void*[4] = { unsupported ? name : value, middle, unsupported ? value : name,
+        flex_js_string(host, unsupported ? "'" : "") };
+    var message = flex_js_call(host, start, "concat", sizeof(decltype(parts)) / sizeof(void*), &parts[0]);
+    var error: void*;
+    if host.status == 0 && flex_js_ok(host, napi_create_error(host.env, null, message, &error)) &&
+        flex_js_ok(host, napi_throw(host.env, error)) { host.status = FlexJsPending; }
+    return false;
+}
+
+// The external order of the final two units differs from FlexUnit.
+fn flex_js_unit_code(unit: FlexUnit): u32 {
+    if unit == FlexUnit.FitContent { return 5; }
+    if unit == FlexUnit.Stretch { return 6; }
+    return convert(u32, unit);
+}
+
+fn flex_js_unit(host: FlexJsHost*, code: void*): FlexUnit {
+    // Point takes the numeric fast path. All other units are keys in
+    // a JS property table, where the string "2" also denotes Percent.
+    if flex_js_kind(host, code) != FlexJsNumber {
+        var text: void*;
+        if host.status != 0 || !flex_js_ok(host, napi_coerce_to_string(host.env, code, &text)) { return FlexUnit.Unset; }
+        var keys: u8*[5] = { "2", "3", "4", "5", "6" };
+        var units: FlexUnit[5] = { FlexUnit.Percent, FlexUnit.Auto, FlexUnit.MaxContent,
+            FlexUnit.FitContent, FlexUnit.Stretch };
+        for (var i: usize = 0; i < sizeof(decltype(keys)) / sizeof(u8*); i++) {
+            var key = flex_js_string(host, keys[i]);
+            var same: bool;
+            if host.status != 0 || !flex_js_ok(host, napi_strict_equals(host.env, key, text, &same)) {
+                return FlexUnit.Unset;
+            }
+            if same { return units[i]; }
+        }
+        return FlexUnit.Unset;
+    }
+    var number = flex_js_numeric(host, code);
+    if number == 5 { return FlexUnit.FitContent; }
+    if number == 6 { return FlexUnit.Stretch; }
+    if number == 1 { return FlexUnit.Points; }
+    if number == 2 { return FlexUnit.Percent; }
+    if number == 3 { return FlexUnit.Auto; }
+    if number == 4 { return FlexUnit.MaxContent; }
+    return FlexUnit.Unset;
+}
+
+fn flex_js_keyword(host: FlexJsHost*, text: void*): FlexUnit {
+    var words: u8*[4] = { "auto", "max-content", "stretch", "fit-content" };
+    for (var i: usize = 0; i < sizeof(decltype(words)) / sizeof(u8*); i++) {
+        var word = flex_js_string(host, words[i]);
+        var same: bool;
+        if host.status != 0 || !flex_js_ok(host, napi_strict_equals(host.env, text, word, &same)) {
+            return FlexUnit.Unset;
+        }
+        if same { return convert(FlexUnit, convert(usize, FlexUnit.Auto) + i); }
+    }
+    return FlexUnit.Unset;
+}
+
+fn flex_js_scalar(unit: FlexUnit, amount: f64): FlexLength {
+    var value = convert(f32, amount);
+    // An overflow in the binary32 conversion clears the authored length.
+    if (bits(u32, value) & 0x7f800000) == 0x7f800000 { return default; }
+    return { unit: unit, value: value };
+}
+
+fn flex_js_length(host: FlexJsHost*, setter: u8*, input: void*, allow_auto: bool,
+    sizing: bool, out: FlexLength*): bool {
+    var kind = flex_js_kind(host, input);
+    if host.status != 0 { return false; }
+    if kind == FlexJsUndefined { *out = default; return true; }
+    if kind == FlexJsNull {
+        return flex_js_type_error(host, "Cannot read properties of null (reading 'unit')");
+    }
+    var unit = FlexUnit.Unset;
+    var amount: f64 = 0;
+    if kind == FlexJsObject {
+        var code = flex_js_get(host, input, "unit");
+        var method = flex_js_get(host, input, "valueOf");
+        if flex_js_kind(host, method) != FlexJsFunction {
+            return flex_js_type_error(host, "value.valueOf is not a function");
+        }
+        var primitive: void*;
+        if !flex_js_ok(host, napi_call_function(host.env, input, method, 0, null, &primitive)) { return false; }
+        unit = flex_js_unit(host, code);
+        if unit == FlexUnit.Points || unit == FlexUnit.Percent { amount = flex_js_numeric(host, primitive); }
+    } else {
+        if kind == FlexJsString { unit = flex_js_keyword(host, input); }
+        if unit == FlexUnit.Unset {
+            var global: void*;
+            if host.status != 0 || !flex_js_ok(host, napi_get_global(host.env, &global)) { return false; }
+            var parsed = flex_js_call(host, global, "parseFloat", 1, &input);
+            amount = flex_js_numeric(host, parsed);
+            if host.status != 0 { return false; }
+            if amount != amount && kind != FlexJsNumber { return flex_js_bad_value(host, setter, input, false); }
+            unit = FlexUnit.Points;
+            if kind == FlexJsString {
+                var percent = flex_js_string(host, "%");
+                var suffix = flex_js_call(host, input, "endsWith", 1, &percent);
+                if flex_js_numeric(host, suffix) != 0 { unit = FlexUnit.Percent; }
+            }
+        }
+    }
+    if host.status != 0 { return false; }
+    if unit == FlexUnit.Points || unit == FlexUnit.Percent {
+        *out = flex_js_scalar(unit, amount);
+    } else if unit == FlexUnit.Unset || (unit == FlexUnit.Auto ? !allow_auto : !sizing) {
+        return flex_js_bad_value(host, setter, input, true);
+    } else { *out = { unit: unit, ..default }; }
+    return true;
+}
+
+fn flex_js_set_dimension(host: FlexJsHost*, target: FlexJsStyle*, key: FlexDimension, input: void*): bool {
+    var names: u8*[7] = { "setWidth", "setHeight", "setMinWidth", "setMinHeight", "setMaxWidth",
+        "setMaxHeight", "setFlexBasis" };
+    var allow_auto = key == FlexDimension.Width || key == FlexDimension.Height || key == FlexDimension.Basis;
+    var value: FlexLength;
+    if !flex_js_length(host, names[convert(usize, key)], input, allow_auto, true, &value) { return false; }
+    flex_set_dimension(target.tree, target.id, key, flex_js_store_length(target, convert(usize, key), value));
+    return true;
+}
+
+fn flex_js_set_edge(host: FlexJsHost*, target: FlexJsStyle*, key: FlexEdgeProperty,
+    edge: FlexEdge, input: void*): bool {
+    var value: FlexLength;
+    if key == FlexEdgeProperty.Border {
+        value = flex_js_scalar(FlexUnit.Points, flex_js_numeric(host, input));
+        if host.status != 0 { return false; }
+    } else {
+        var padding = key == FlexEdgeProperty.Padding;
+        var name = padding ? "setPadding" : (key == FlexEdgeProperty.Margin ? "setMargin" : "setPosition");
+        if !flex_js_length(host, name, input, !padding, false, &value) { return false; }
+    }
+    var slot = flex_js_edge_offset(convert(usize, key)) + convert(usize, edge);
+    flex_set_edge(target.tree, target.id, key, edge, flex_js_store_length(target, slot, value));
+    return true;
+}
+
+fn flex_js_edge_offset(property: usize): usize {
+    return convert(usize, FlexDimension.Basis) + 1 + (convert(usize, FlexEdge.All) + 1) * property;
+}
+
+fn flex_js_gap(target: FlexJsStyle*, gutter: FlexJsGutter): FlexLength {
+    return target.gaps[convert(usize, gutter)];
+}
+
+// Preserve the three authored values for getGap, including a shorthand
+// masked by both longhands. Only publish the effective pair for layout.
+fn flex_js_set_gap(host: FlexJsHost*, target: FlexJsStyle*, gutter: FlexJsGutter, input: void*): bool {
+    var value: FlexLength;
+    if !flex_js_length(host, "setGap", input, false, false, &value) { return false; }
+    var index = convert(usize, gutter);
+    var offset = flex_js_edge_offset(convert(usize, FlexEdgeProperty.Inset) + 1);
+    value = flex_js_store_length(target, offset + index, value);
+    if flex_same_length(value, target.gaps[index]) { return true; }
+    target.gaps[index] = value;
+    var col = flex_js_gap(target, FlexJsGutter.Column);
+    var row = flex_js_gap(target, FlexJsGutter.Row);
+    var both = flex_js_gap(target, FlexJsGutter.All);
+    var style = &flex_node(target.tree, target.id).style;
+    style.column_gap = col.unit == FlexUnit.Unset ? both : col;
+    style.row_gap = row.unit == FlexUnit.Unset ? both : row;
+    flex_dirty(target.tree, target.id);
+    return true;
+}
+
+// A keyword has no numeric payload in the JS value object.
+fn flex_js_value(host: FlexJsHost*, value: FlexLength): void* {
+    if host.status != 0 { return null; }
+    var object: void*;
+    var field: void*;
+    var amount = value.unit == FlexUnit.Points || value.unit == FlexUnit.Percent ? value.value : FlexUndefined;
+    var unit = convert(f64, flex_js_unit_code(value.unit));
+    var env = host.env;
+    if host.status != 0 || !flex_js_ok(host, napi_create_object(env, &object)) ||
+        !flex_js_ok(host, napi_create_double(env, convert(f64, amount), &field)) ||
+        !flex_js_ok(host, napi_set_named_property(env, object, "value", field)) ||
+        !flex_js_ok(host, napi_create_double(env, unit, &field)) ||
+        !flex_js_ok(host, napi_set_named_property(env, object, "unit", field)) { return null; }
+    return object;
+}
+
+fn flex_js_get_dimension(host: FlexJsHost*, target: FlexJsStyle*, key: FlexDimension): void* {
+    var style = &flex_node(target.tree, target.id).style;
+    return flex_js_value(host, flex_dimension(style, key));
+}
+
+fn flex_js_get_edge(host: FlexJsHost*, target: FlexJsStyle*, key: FlexEdgeProperty, side: FlexEdge): void* {
+    if host.status != 0 { return null; }
+    var style = &flex_node(target.tree, target.id).style;
+    var edge = flex_get(flex_edges(style, key), side);
+    if key != FlexEdgeProperty.Border { return flex_js_value(host, edge); }
+    var amount = edge.unit == FlexUnit.Unset ? FlexUndefined : edge.value;
+    var result: void*;
+    if !flex_js_ok(host, napi_create_double(host.env, convert(f64, amount), &result)) { return null; }
+    return result;
+}
+
+fn flex_js_get_gap(host: FlexJsHost*, target: FlexJsStyle*, gutter: FlexJsGutter): void* {
+    return flex_js_value(host, flex_js_gap(target, gutter));
+}
+
+fn flex_js_computed_edge(host: FlexJsHost*, layout: FlexLayout, key: FlexEdgeProperty, edge: FlexEdge): void* {
+    if host.status != 0 { return null; }
+    if convert(u32, edge) > convert(u32, FlexEdge.End) {
+        flex_js_throw(host, "Cannot get layout properties of multi-edge shorthands");
+        return null;
+    }
+    var sides = key == FlexEdgeProperty.Margin ? layout.margin : layout.padding;
+    if key == FlexEdgeProperty.Border { sides = layout.border; }
+    if key == FlexEdgeProperty.Inset { sides = layout.position; }
+    var number = flex_side(sides, edge, layout.direction == FlexDirection.Rtl);
+    var result: void*;
+    if !flex_js_ok(host, napi_create_double(host.env, convert(f64, number), &result)) { return null; }
+    return result;
+}

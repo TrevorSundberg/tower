@@ -65,6 +65,8 @@ test() {
     decl.rows.end = decl.columns.start;
     assert(decl.columns.start.value == 10000 && decl.columns.end.value == -10000);
     assert(decl.rows.start.value == -10000 && decl.rows.end.value == 10000);
+    assert(flex_line_number(decl.columns.start) == 10000 && flex_line_number(decl.columns.end) == -10000);
+    assert(flex_line_number(decl.rows.start) == -10000 && flex_line_number(decl.rows.end) == 10000);
     var range = flex_range(decl.columns, 1);
     assert(range.first == -9998 && range.span == 19997 && range.first + range.span == 9999);
     decl.columns.end = default;
@@ -112,6 +114,7 @@ fn flex_expect_tracks(strip: FlexStrip*, first: i32, values: f32*, count: i32): 
     for (var i = 0; i < count; i++) {
         var actual = flex_track_at(strip, i + first);
         var wanted = flex_test_track(values[i]);
+        assert(!actual.range, "single track must constrain both bounds");
         assert(actual.min.unit == wanted.min.unit && actual.min.value == wanted.min.value);
     }
 }
@@ -347,8 +350,29 @@ test() {
     vertical.start.value = 1;
     cases[1] = flex_placement(horizontal, vertical, 2, 0, 2, 2);
     var tracks = flex_verify_placements(&cases[0], 2, 3, 1);
-    assert(cases[0].x - tracks.columns.first == 0 && cases[0].y - tracks.rows.first == 0);
-    assert(cases[1].x - tracks.columns.first == 3 && cases[1].y - tracks.rows.first == 1);
+    assert(tracks.columns.first == -1 && tracks.columns.limit == 4);
+    assert(tracks.rows.first == -1 && tracks.rows.limit == 2);
+    // Check normalization in the consumer that converts signed lines
+    // into rectangles. One implicit track precedes each explicit axis.
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var ten = flex_test_track(10);
+    var cols: FlexTrack[3] = { ten, ten, ten };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &cols[0], count: 3 };
+    grid.rows.tracks = { data: &ten, count: 1 };
+    grid.columns.automatic = grid.rows.tracks;
+    grid.rows.automatic = grid.rows.tracks;
+    root.display_grid = true;
+    root.grid = &grid;
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &cases[0].style;
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &cases[1].style;
+    flex_layout(&tree, 1, 50, 30, FlexDirection.Ltr);
+    var a = &nodes[1].layout;
+    var b = &nodes[2].layout;
+    assert(a.position.left == 0 && a.position.top == 0 && a.size.width == 10 && a.size.height == 10);
+    assert(b.position.left == 30 && b.position.top == 10 && b.size.width == 20 && b.size.height == 20);
 }
 
 // Obstacles may block the scan in either dimension. Vary their width,
@@ -636,5 +660,141 @@ test() {
         flex_mark_dirty(&tree, leaf);
         flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
         assert(flex_node(&tree, leaf).layout.raw.height == 15);
+    }
+}
+
+// grid_visits --spans 1. A span's floor and growth queries can hit
+// the same measurement without invoking the label callback again.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var events: FlexEvents = default;
+    tree.events = &events;
+    var tracks: FlexTrack[2] = default;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    grid.rows.tracks = grid.columns.tracks;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.column_gap = flex_points(5);
+    root.row_gap = flex_points(3);
+    var place: FlexGrid = default;
+    place.columns.end = flex_grid_line(2, true);
+    var label = flex_add(&tree, 1);
+    flex_edit(&tree, label).grid = &place;
+    var size: FlexSize = { width: 20, height: 10 };
+    flex_set_measure(&tree, label, bits(usize, &size), grid_visit_label);
+    flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+    assert(events.current.measures == 3 && events.current.callbacks == 3);
+    assert(events.current.cached_measures == 4, "separate spanning contributions");
+
+    // As in --spans --sized 1 the two feedback requests can reuse a
+    // fixed box even though no callback is needed to measure it.
+    var style = flex_edit(&tree, label);
+    style.width = flex_points(31);
+    style.height = flex_points(24);
+    flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+    assert(events.current.measures == 1 && events.current.callbacks == 0);
+    assert(events.current.cached_measures == 6, "fixed span feedback");
+
+    // A hidden item's growth target can exceed the available area.
+    // Its automatic minimum still permits this span to shrink.
+    style = flex_edit(&tree, label);
+    style.width = default;
+    style.height = default;
+    style.overflow = FlexOverflow.Hidden;
+    size.width = 82;
+    flex_mark_dirty(&tree, label);
+    flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 80 && !nodes[0].layout.overflow, "shrinkable span");
+}
+
+// Reduced grid_visits --spans 50628 and 50091. The first row has a
+// single item and a two-track label. The next row overlaps both.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        var tracks: FlexTrack[3] = default;
+        if mode == 0 { tracks[0].min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+        else {
+            tracks[1].min.unit = FlexTrackUnit.MaxContent;
+            tracks[2].min.unit = FlexTrackUnit.MaxContent;
+        }
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: 3 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.column_gap = flex_points(5);
+        root.row_gap = flex_points(3);
+        var place: FlexGrid = default;
+        place.columns.end = flex_grid_line(2, true);
+        var labels: FlexSize[3];
+        for (var i: usize = 0; i < 3; i++) {
+            var label = flex_add(&tree, 1);
+            if i != 0 { flex_edit(&tree, label).grid = &place; }
+            labels[i] = { width: 20 + 3 * convert(f32, i), height: 10 + 2 * convert(f32, i) };
+            flex_set_measure(&tree, label, bits(usize, &labels[i]), grid_visit_label);
+        }
+        flex_layout(&tree, 1, mode == 0 ? FlexUndefined : 80, 80, FlexDirection.Ltr);
+        if mode == 0 {
+            assert(nodes[0].layout.raw.width == 48 && nodes[1].layout.raw.width == 20, "fraction after overlap");
+            assert(nodes[3].layout.raw.width == 34);
+        } else {
+            assert(nodes[3].layout.raw.width == 66.5 && nodes[3].layout.size.width == 67, "max-content floor");
+        }
+    }
+}
+
+// Reduced grid_mixed --placements 4294929654. Recombining the first
+// two tracks loses a fraction of a pixel. Growing just the max-content
+// track with that remainder changes the next label's raw width.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var tracks: FlexTrack[4] = default;
+    tracks[0].min.unit = FlexTrackUnit.MaxContent;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 4 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.column_gap = flex_points(5);
+    var place: FlexGrid = default;
+    place.columns.end = flex_grid_line(2, true);
+    var label = flex_edit(&tree, flex_add(&tree, 1));
+    label.grid = &place;
+    label.width = flex_points(757.0 / 12.0);
+    var size: FlexSize = { width: 62, height: 10 };
+    flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &size), grid_visit_label);
+    flex_edit(&tree, flex_add(&tree, 1)).width = flex_points(37);
+    flex_layout(&tree, 1, 257, 80, FlexDirection.Ltr);
+    assert(bits(u32, nodes[2].layout.raw.width) == 0x42b49c72, "residual span growth");
+}
+
+// A zero-width contribution establishes the first column's growth
+// limit. Only the second column is free to absorb the span's deficit.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var tracks: FlexTrack[2] = default;
+        if mode == 1 { tracks[0].min.unit = FlexTrackUnit.MaxContent; }
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: 2 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.column_gap = flex_points(5);
+        var place: FlexGrid = default;
+        place.columns.end = flex_grid_line(2, true);
+        var label = flex_edit(&tree, flex_add(&tree, 1));
+        label.grid = &place;
+        label.width = flex_points(45);
+        var empty = flex_add(&tree, 1);
+        flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+        assert(flex_node(&tree, empty).layout.raw.width == (mode == 0 ? 17.5 : 0.0), "empty track contribution");
     }
 }

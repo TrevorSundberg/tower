@@ -72,8 +72,8 @@ if(driver_tests)
   register_language_tests(float-bits library/float_bits 9)
   # Compile the two explicit sets separately under the same 60-second
   # limit. Ordinary companion discovery would pull in the other set.
-  register_language_tests(flexbox-layout tests/flexbox/layout_suite 144 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-components tests/flexbox/component_suite 139 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-layout tests/flexbox/layout_suite 147 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-components tests/flexbox/component_suite 150 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(integer-bits library/integer_bits 1 --test-suffix _width_test.tower)
   # Default discovery also reaches the nine float_bits declarations.
   register_language_tests(float-text library/float_text 14)

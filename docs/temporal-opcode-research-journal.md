@@ -271991,3 +271991,320 @@ and 373,892 to 373,732 KiB on four. These are whole compilations. The
 samples do not establish a speed improvement. The subsequent update to
 `249d38551` changed native Temporal code and documentation. All 361
 input hashes still matched after integration.
+
+## 2026-12-27 — Flexbox root constraints, cloned branches and fractional lines
+
+On Flexbox, the retry on 249d385515aa7a693fe881788996a9f870c05582
+passed the full hook in 816.391 s with no queue delay. The tree
+was f497bd46948bd9ab79c59edb2f9c44dcd76ccfcc. Local site SHA-256
+56933282d58914b9d226e6c0b66184e5bc2f49426b87d1c6c7c8cb3275c2bf75.
+Pushed a47a170dcd0f60d48148e689b553457974248277 on main after a
+second fetch. See ../flexbox-evidence/gate-f497bd46948b-145413.log,
+the push log, receipt and swarm/visits-release/gate.sha256 in that
+evidence directory. The gate compiler 72426b6f rebuilt 33 x64 and 16
+Arm64 comparison objects byte for byte. Jenkins queue 5232 dispatched
+build 1241 on the same commit. Check deployment separately.
+
+We used isolated copies of the frozen Flexbox inputs to investigate
+config edits, cloning, overlapping grid spans and JavaScript conversions
+during qualification. All new logic and test drivers are Tower. Yoga
+d2023f775376c1e8bf7895983a0f2d34052d22c1 remains read-only. A fresh
+reference run passed all 4,043 enabled registrations, including 1,135
+Jest results and 1,214 JUnit tests. The three skips have the same name.
+See swarm/limits-original/reports.sha256 and limits-release/suiteReference.log.
+
+The first configuration histories passed. Replacing a policy with
+an equivalent one after changing both scales exposed a missed reuse.
+The original node compares the policies at replacement and adopts the
+new version. Tower retained stale keys in the layout and measurement
+records. For nested_visits --configs --one --thin 1, pass 16, C++
+visited just the cached root. Tower visited eight boxes and measured a
+leaf. Refresh the policy keys on equivalent replacement, preserving
+invalid or dirty entries. A later change in place still takes effect.
+
+A remaining raw height difference on seed 108 reduced to two children
+of height 0x4126aaab, gap 4 and inset 3. Placing each child from the
+leading inset gives 0x41f6aaac. Grouping both items before adding the
+inset loses one bit. Conversely, a row of width 16 and 0x3f800008
+with the latter as its gap reported overflow. When computing the inner
+budget, charge the gap to the next child as in line collection. Retain
+both reductions in the library and fractional_lines seeds 1 and 2.
+An initial private driver used the wrong print arity. The compiler
+diagnostic is in shared-visits/sum/lines-printf-fail.log.
+
+The host comparison found an automatic root with max-width 13 in
+100 by 80. An empty root resolves to width zero. Its measured analogue
+sees an upper bound of 13 even if the owner shrinks to 9. Respect
+that maximum as a fitting offer and retain a separate exact request
+for a definite dimension. The first integration broke two percentage
+fixtures and 45,978 histories out of 65,536. A cap can limit a
+measurement without supplying a percentage basis. Resolve an intrinsic
+width first if a participating child depends on it and the legacy bit
+is off. Restore the line budget after clamping individual items. The
+first shell trial also joined trailing-space rows in xargs. Trimmed
+each row, checked all 224 dispatches completed separately, and reran.
+One direct child test then caught a growable item with basis zero
+during a config-changing clone callback. Retain content contributions
+in a capped row. All 30 child, 18 grid, 23 event and 64 sizing tests
+passed on that candidate. See swarm/limits/{probe1,p2,p3,p4,matrix4,
+direct4,direct5,p5} for the controls and follow-ups.
+
+The two optimized x64 archives reproduced the same failures against
+a47a170d with the new drivers. See swarm/limits/limits-control and
+control5.log. Of 2,048 root histories, 1,516 diverged. Of 65,536
+fractional histories, 35,566 diverged. The default two-column
+configuration matrix differed on 1,512 of 19,456 passes. These
+runs are independent from the original generated and companion
+results. Repeat all checks against the combined source before release.
+
+The clone comparison uses the native event stream, live identities and
+three branches, including edits while the original is still shared.
+Look up the owner's config on callback completion, preserve sibling
+order in previews and separate an absolute offer from its containing
+block. An overbroad leaf shortcut initially regressed three fixtures.
+Restrict it to measured leaves and eligible fixed boxes. A second
+control editing the original leaf and first branch caught a missing
+cached visit during a fixed cross-axis preview. The full driver against
+a47a170d differed in 1,924 of 4,096 histories with an immediate listener,
+1,863 late and 804 silent. The merged candidate matched all three
+runs in both modes. See swarm/clone-visits/handoff.md and the integrated
+suiteExtended.log under swarm/limits-release.
+
+The Node comparison added the remaining 20 handwritten registrations
+at the real wrapper boundary. Test the upstream website helper in
+memory with the pinned TypeScript compiler. Tower owns the new adapter
+and all new comparisons. Negative zero after string conversion depends
+on prior floating storage. Preserve that fact in a small caller-owned
+mask until reset. The raw grid API and the playground CSS helper also
+differ on flexible minimums. Compare both behaviors. All 37 cases passed
+alongside 348 conversions, 127 exact rejections, 105 collected weak
+references and three thrown object identities. The eight broken
+variants all failed the corresponding check. See swarm/host-next.
+
+Grid contributions need distinct intrinsic and maximum floors, with
+equal spans planned together. Defer fractional demand until overlapping
+tracks have contributed. Explicit minima, fixed sizes and hidden
+measured children exposed further visit ordering issues. The original
+controls for the 300,000 additional histories differed on 33,803
+states or call histories and 224,136 visit histories, with overlap.
+The integrated comparison matched 9,120,000 node observations,
+5,099,143 callbacks and 31,340,428 ordered visits per x64 mode, plus
+25,306,247 visits with a late listener. No new mutable storage in
+FlexBand or FlexStrip. See swarm/span-grid/handoff.md for controls.
+
+Do not qualify the intermediate snapshot in swarm/limits-release.
+The 242 preliminary runs passed. The complete placement sweep then
+found 38 mismatched histories per x64 mode out of 4,718,592, on 19
+distinct seeds. The first stages had missed these rare inputs. See
+suitePlacements.log, qualified/0-reductions.txt and 1-reductions.txt.
+Seed 4294929654 adds two equal track shares and a five-point gap.
+A residual near 0.0000038 was distributed again and the first raw
+width changed by a float step. The reference in
+yoga/algorithm/grid/TrackSizing.cpp stops intrinsic distribution
+when the residual compares equal to zero. Applied the existing
+flex_near test to that loop. Keep the public comparisons exact.
+The first replay command used the wrong working directory and stopped
+before compiling. After correcting the path, all 19 seeds reproduced
+the failure and then matched in both modes, 76 histories and 2,280
+node checks each. See swarm/limits/exactReplay2.log and
+swarm/limits-final/reductions. Rebuild and check the full matrix.
+
+The placement reduction now checks the exact raw bits 0x42b49c72.
+An independent empty-sibling probe exposed another issue. One cell
+with a zero size can still cap the growth of a track when the next item
+spans two columns. Record occupancy independently of length. For a
+45-point label, five-point gap and width 80 the empty child now gets
+17.5 or zero according to the track minimum. Both direct tests fail
+without their respective fixes. Both x64 modes differed on 60 of 384
+sibling histories on a47a170d and also 60 with the precision change
+alone, with different failures. All 384 passed with both fixes.
+The private replay also passed 262,144 high-range placement histories
+per mode. Its 114 files match the new manifest exactly. See
+swarm/span-follow/handoff.md, evidence.sha256 and commands.md.
+
+All 504 original batches in limits-release completed and the dispatched
+list matched. The placement mismatch in its separate sweep still
+disqualifies that snapshot. Freeze the corrected inputs and all 174
+compiler files under swarm/limits-final. The original reports and the
+compiled C++ archives passed checksum verification. After fetching
+main, I saved our journal addition, checked the existing prefix,
+fast-forwarded a47a170d to 1c0000b8f2b5d9679ac4cce16cae4c2130a9a5cb,
+reapplied just our addition and checked the Flexbox manifest again.
+Only the journal overlapped. The upstream compiler changed. Compare
+the gate compiler's output with the frozen driver objects after the
+full run.
+
+The Stronghold slot checks still cover membership and reservation.
+The adapters accept caller-owned pointers. The JavaScript handles
+must stay in their synchronous scope, and configuration, listener
+and grid storage must stay live at stable addresses while borrowed.
+Extending the proofs to these lifetimes and to the disjoint scratch
+array used for a track replacement remains open.
+
+Jenkins build 1241 on a47a170d passed in 1,179.512 s after
+queue 5232 waited 321.673 s. The console records all four Flexbox
+jobs, 227 browser tests, local deployment and archiving. A second
+live receipt at 15:45:24 UTC, age zero, still named d9eec2ad.
+The gateway returned HTTP 404 on site.sha256 and direct access
+returned 401. Publication unverified. See jenkins-1241.log,
+live-1241-fresh.json and swarm/visits-release/report.sha256.
+
+The 114-file candidate in limits-final passed 292 Tower tests and
+both rounding modes of all 504 primary tasks plus the extra ranges.
+The full placement sweep matched 141,557,760 node checks and
+116,763,570 native calls per mode. See results.md, commands.md and
+finishComplete.log. I held the commit after a new differential probe
+revealed more work. Keep that source archive for the controls below.
+
+## 2026-12-27 — Flexbox column measurement and live host observations
+
+The new Tower program deep_edits under swarm/deep-follow/combined
+builds three to eight nested panels. Each has a side element and a
+branch. Nine passes edit a leaf, hide a subtree, reverse direction,
+restore the subtree, resize and undo changes. A feature mask leaves
+the random choices fixed. With all ten settings enabled, 4,006 of
+4,096 histories on a47a170d and 3,977 on limits-final differed from
+Yoga in each x64 mode. Without axis changes a new failure appeared
+on seed 1865, mask 1021. The first visible difference was one raw
+height step in the growing column and the error reached two more
+levels. Do not treat the established corpus as covering this mix.
+
+A five-node reduction in column_growth.tower compared a header and a
+growing column containing a fixed label and a percentage child.
+Both versions differed on 10,339 of 23,400 histories. A growing
+unstretched column still has an offer for measuring its auto basis.
+Carry the finite offer through measurement and final layout. The
+first experiment that used previews throughout left many extra
+published flags. With only a basis correction 176 percentage
+children still differed. A cached measured height can be a float step
+from the new request. Stretch from the measured size, just as in
+yoga/algorithm/CalculateLayout.cpp. During measurement with an exact
+cross size, accumulate each main contribution from the leading inset.
+Keep the independent line budget in collection order.
+
+See deep-follow/grow, probe1 through probe11 and their variant diffs.
+Probes 8 and 9 used a reserved identifier and failed compilation.
+With that corrected, both 10 and 11 passed 23,400 histories per mode.
+I retained the narrower growing-column rule. The broader rule
+introduced additional flag differences under alignment changes.
+The first quick link lacked the fixture utility. Relinking the same
+objects with x86-fma/test-util.o matched all 1,182 runnable fixtures.
+A library regression at flexbox_test.tower:71 then caught empty
+measurement reuse on a switch between fused and separate rounding.
+Invalidate the history on that change. The original reduction passes
+again. Seeds 6 and 65 are direct assertions on exact raw bits.
+
+The native audit compared file, suite and expanded name for 502
+handwritten C++ registrations and 10 separate native checks.
+See swarm/native-audit/handoff.md. Strengthened the physical root
+dirty bit after removal, null-node event forwarding and disconnect,
+grid line getters at the clamp, simple track maxima and consumer
+normalization from signed line numbers. With ten-point tracks the
+two implicit-origin cells occupy (0,0,10,10) and (30,10,20,20).
+The direct C++ check matched every node in both directions and
+rounding modes. Default configuration identity already has compile
+time and runtime checks.
+
+The follow-up Java adapter shares the seen flag between readers of
+the same published layout. A pre-publication clone is independent.
+The optional view is now 80 bytes on Linux x64, up from 68. Keep its
+slot stationary and unlink before reuse. A minimum callback, including
+one served by the ordinary function, can see Inherit before any
+ordinary layout. A baseline reads the published or fallback value.
+Track minimum probes explicitly in the tree and scope the marker to
+the callback. FlexTree and FlexNode remained 96 and 1,056 bytes.
+The new driver links the existing guest_posix.o for checked retries.
+All 1,848 OpenJDK snapshots, 49,896 edges and six exception retries
+matched. See swarm/jvm-follow/handoff.md and column-release/colHost.log.
+
+Individual measurement markers now have an independent ABI comparison.
+Check the node and place among visits, inner sizes, both modes, returned
+sizes and reason. For each x64 arithmetic mode the integrated
+92 combinations matched 10,304,995 live pairs. The 411,840 native
+replays are separate. Corrupting a result bit failed once. Swapping
+reasons failed twice. Visit order and aggregate counters alone did
+not detect the changes. The extra root listener remains a red probe.
+All its 3,432 payloads agree but 448 of 2,048 histories, 1,088 passes,
+have extra visits or different counters. The first attempted fix
+broke an upstream measured text fixture. See swarm/payload-follow
+and column-release/root-stream. Keep further experiments separate.
+
+A monolithic --test scaffolding/library/flexbox.tower invocation
+including the four new JVM adapter tests exceeded the semantic
+memory budget at try_layout.tower:60 with one and three jobs on
+compiler 72426b6f. No test ran in those failed invocations. Both
+explicit groups passed under the interpreter and under the native
+runtime with one and four jobs. Retain 293 ordinary tests and move
+the four new optional adapter tests to the comparison directory,
+with a separate invocation and the same four declarations imported
+by the component CI group. Only that test path, its imports and the
+component entry changed after the 117-file freeze. Verify line lists
+again before qualification. See column-release/ci/changes.txt,
+colLibrary.log, colSingle.log, colGroups.log and colSplit.log.
+
+The final 117-file layout passed normal discovery with 293 library
+and four explicit JVM tests under the interpreter and native runners.
+CI has 147 layout and 150 component checks. At both one and four
+workers the CI lists and standalone lists match the interpreted
+list by file and line, SHA-256 df7276dd5eb7306f98fd9af1baae151aa694d324b98f9130fe592e1f04de5d77.
+See column-release/ci, colMatchGroups.log and shipping.sha256.
+
+The separate deep runs still exit 1. Per x64 rounding mode, mask
+1023 failed 3,969 of 4,096 histories, mask 4 failed 3,821 and mask
+8 failed 2,005. The reduced wrapping program missed 27 of 60.
+Across 13 masks with a47a170d controls, 753 seed and mask pairs
+began passing with none newly failing. Masks overlap. See
+column-release/deep/matrix and colDeepMatrix.log. Keep the
+unresolved combinations available as controls for fixes.
+
+The 448 failing root listener histories were among the 1,592 that
+failed on a47a170d. At the pass level, 384 visit discrepancies
+persist and 704 are new, even with matching callback data. A
+separate root-only trial passed the 2,048 cases and the original
+fixtures. Varying alignment and measurement responses exposed
+2,050 further failures in 4,096 histories on that isolated trial.
+See swarm/payload-follow/root-coverage.md, roots-preparation and
+column-release/colRootCheck.log. Hold that proposal for follow-up.
+Wrapping and resize investigations are also separate from this tree.
+
+16:17 UTC. All 504 dispatched ranges passed. Verified the logs by
+range and matched integer totals in column-release/colComplete.log.
+Per mode, 28,377,088 x64 histories checked 2,233,156,667 nodes
+(separate) and 2,233,156,977 (fused). QEMU Arm64 ran 2,359,296
+histories and 297,372,148 node checks per mode. The 1,057-node
+bench on CPU 12, five alternating trials, had median time in ms
+for setup/cache/change of 0.916/0.065/93.426 Tower versus
+0.842/0.133/76.074 C++. Change allocated zero bytes in Tower and
+524,288 in C++. Setup used 1,116,192 and 752,344 bytes respectively.
+See colTimer.log, colWorkers.log, colOwner.log and colSanitize.log.
+The separate probe failures above remain open.
+
+Transferred the two verified test files after all range jobs
+exited. Fast-forwarded from 1c0000b8 to cad8be59aae55dc94c7fe426dc222cd88907186e
+for concurrent Stronghold proof work and rechecked the 117 hashes.
+Stage the 36 Flexbox files and run the tracked full Jenkins hook
+on this base. Keep logs, tree and receipt outside the staged tree.
+
+The first hook run on cad8be59 for tree
+19b1df0698a1d0c25fda1cb17b5798131ca9522c reached the tracked
+900-second limit. It did not qualify. No local commit or push.
+See ../flexbox-evidence/gate-19b1df0698a1-161742.log. Native
+inputs, address and thread sanitizer lanes, 162 native tests,
+all four Flexbox groups and all 28 selected tests had passed.
+Browser and deployment verification had not finished. The subprocess exited 124. At 16:32:48 UTC the isolated executor
+had drained and the staged patch matched the original backup.
+Retry the entire recipe with the verified retained inputs and
+unchanged timeout. The comparison, guide and integration hashes
+are unchanged.
+
+The full retry on tree 6a5354058a8135c3879e71cceb03f10244eba889
+failed at 16:45:17 UTC in temporal compiler splice timings at
+internal.sh:429. See gate-6a5354058a81-163256.log. Playwright passed
+227 with one upstream skip, and the 28 selected tests all passed.
+In callback.wasm, revision 2 on three input bytes, 36 operations
+executed against 37 fresh. Repair took 1,121,434 ns versus 313,084
+fresh. The total reports slow=1, wrong=0 and history_failures=0.
+Keep this timing failure as a failure. No commit or push. After
+the hook exited, verified no process remained in its executor,
+rechecked cad8be59 and the saved patch, and started a new full
+qualification at the original thresholds. No timing code changed.

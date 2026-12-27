@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+import ..library.flexbox.jvm_getters;
+import ..library.flexbox.try_layout;
+
+// Copies made before the first result have separate seen flags, including
+// after one copy is marked seen. A published result shares that flag until
+// a reader resets, gets a different result or consumes the old one.
+test() {
+    var nodes: FlexNode[5];
+    var views: FlexJavaLayout[5] = default;
+    var count = sizeof(decltype(views)) / sizeof(FlexJavaLayout);
+    var tree = flex_tree(&nodes[0], count);
+    var root = flex_add(&tree, 0);
+    var first = flex_clone(&tree, root);
+    flex_java_clone_view(&views[first - 1], &views[0]);
+    flex_java_mark_seen(&views[first - 1]);
+    assert(flex_java_has_new_layout(&views[0]) && !flex_java_has_new_layout(&views[first - 1]));
+    flex_layout(&tree, root, 100, 60, FlexDirection.Ltr);
+    assert(flex_java_publish(&tree, root, &views[0], count));
+    while tree.count < count {
+        var id = flex_clone(&tree, root);
+        flex_java_clone_view(&views[id - 1], &views[id == 3 ? 0 : id - 2]);
+    }
+    assert(flex_java_reset(&views[2], &tree, 3));
+    flex_layout(&tree, root, 80, 40, FlexDirection.Rtl);
+    assert(flex_java_publish(&tree, root, &views[0], count));
+    flex_java_mark_seen(&views[4]);
+    assert(!flex_java_has_new_layout(&views[3]) && views[3].width == 100 && views[3].direction == FlexDirection.Ltr);
+    assert(!flex_java_has_new_layout(&views[4]) && views[3].peer == null && views[4].peer == null);
+    assert(flex_java_has_new_layout(&views[0]) && views[0].width == 80 && views[0].direction == FlexDirection.Rtl);
+    assert(flex_java_has_new_layout(&views[2]) && views[2].width == 0 && views[2].direction == FlexDirection.Inherit);
+}
+
+// Dropping one slot preserves the other readers. The same slot can be
+// reused with a different publication, even if its old peers are live.
+test() {
+    var nodes: FlexNode[2];
+    var views: FlexJavaLayout[2] = default;
+    var tree = flex_tree(&nodes[0], 2);
+    var a = flex_add(&tree, 0);
+    var b = flex_add(&tree, 0);
+    flex_layout(&tree, a, 10, 10, FlexDirection.Ltr);
+    flex_layout(&tree, b, 20, 20, FlexDirection.Rtl);
+    assert(flex_java_publish(&tree, a, &views[0], 2));
+    assert(flex_java_publish(&tree, b, &views[0], 2));
+    var copy: FlexJavaLayout = default;
+    var other: FlexJavaLayout = default;
+    flex_java_clone_view(&copy, &views[0]);
+    flex_java_clone_view(&other, &copy);
+    flex_java_clone_view(&copy, &views[1]);
+    flex_java_mark_seen(&views[0]);
+    assert(!flex_java_has_new_layout(&other) && flex_java_has_new_layout(&copy));
+    flex_java_unlink(&copy);
+    flex_java_mark_seen(&views[1]);
+    assert(flex_java_has_new_layout(&copy) && views[1].peer == null && copy.peer == null);
+}
+
+struct JavaDirectionRead { tree: FlexTree*; view: FlexJavaLayout*; seen: FlexDirection; calls: usize; }
+
+fn java_read_direction(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var probe = bits(JavaDirectionRead*, context);
+    probe.seen = flex_java_measure_direction(probe.view, probe.tree);
+    probe.calls++;
+    return { width: 17, height: 11 };
+}
+
+struct JavaMinimumRead {
+    tree: FlexTree*; view: FlexJavaLayout;
+    minimum: usize; ordinary: usize; fail: bool;
+}
+
+fn minimum_direction(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var probe = bits(JavaMinimumRead*, context);
+    var direction = flex_java_measure_direction(&probe.view, probe.tree);
+    if probe.tree.measuring_minimum {
+        assert(direction == FlexDirection.Inherit);
+        probe.minimum++;
+        return { width: 7, height: 4 };
+    }
+    assert(direction == FlexDirection.Rtl);
+    probe.ordinary++;
+    return { width: 17, height: 11 };
+}
+
+fn reject_minimum(context: usize): usize {
+    var probe = bits(JavaMinimumRead*, context);
+    return probe.fail ? 17 : 0;
+}
+
+// An explicit basis permits the first call to be a minimum probe. The
+// role of that call is independent of which function the caller supplied.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var nodes: FlexNode[2];
+        var backup: FlexBackup[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.errata = 0;
+        var root = flex_add(&tree, 0);
+        var child = flex_add(&tree, root);
+        nodes[0].style.axis = FlexAxis.Row;
+        nodes[0].style.items = FlexAlign.Start;
+        nodes[1].style.basis = flex_points(17);
+        flex_set_shrink(&tree, child, 1);
+        var probe: JavaMinimumRead = { tree: &tree, fail: true, ..default };
+        var check: FlexCheck = { context: bits(usize, &probe), inspect: reject_minimum };
+        flex_set_measure(&tree, child, check.context, minimum_direction);
+        if i == 1 { flex_set_min_measure(&tree, child, minimum_direction); }
+        var first = flex_try_layout(&tree, root, 10, 80, FlexDirection.Rtl, check, &backup[0], 2);
+        assert(first.kind == (i == 1 ? FlexFaultKind.Minimum : FlexFaultKind.Measure));
+        assert(first.id == child && first.cause == 17 && probe.minimum == 1 && probe.ordinary == 0);
+        assert(tree.measuring == null && !tree.measuring_minimum && nodes[0].dirty);
+        probe.fail = false;
+        var retry = flex_try_layout(&tree, root, 10, 80, FlexDirection.Rtl, check, &backup[0], 2);
+        assert(retry.kind == FlexFaultKind.None && probe.minimum == 2 && probe.ordinary != 0);
+        assert(tree.measuring == null && !tree.measuring_minimum && !nodes[0].dirty);
+    }
+}
+
+// No margin, padding or border was declared. A zero family mask still
+// means a layout can have been published. Consuming it does not remove it.
+test() {
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    var view: FlexJavaLayout = default;
+    var probe: JavaDirectionRead = { tree: &tree, view: &view, ..default };
+    var id = flex_add(&tree, 0);
+    for (var i = 0; i < 3; i++) {
+        if i == 2 { assert(flex_java_reset(&view, &tree, id)); }
+        if i != 1 { flex_set_measure(&tree, id, bits(usize, &probe), java_read_direction); }
+        var dir = i == 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        probe.calls = 0;
+        flex_layout(&tree, id, FlexUndefined, FlexUndefined, dir);
+        assert(probe.calls > 0 && probe.seen == (i == 2 ? FlexDirection.Ltr : FlexDirection.Rtl));
+        assert(flex_java_publish(&tree, id, &view, 1));
+        assert(view.direction == dir && view.published == 0);
+        flex_java_mark_seen(&view);
+    }
+}

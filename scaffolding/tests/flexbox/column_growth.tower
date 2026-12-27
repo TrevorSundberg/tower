@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+// Measure a flexible column with an automatic basis and a percentage child.
+// Its offer matters when measuring the contribution as well as at placement.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn growth_case(seed: u32, trace: bool): Comparison {
+    var code = seed - 1;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = FlexAlign.Start;
+    var padding = convert(f32, code % 5) / 3;
+    flex_set(&root.padding, FlexEdge.All, flex_points(padding));
+    code /= 5;
+    var head = flex_edit(&tree, flex_add(&tree, 1));
+    head.height = flex_points(convert(f32, code % 12) / 3);
+    code /= 12;
+    var column = flex_edit(&tree, flex_add(&tree, 1));
+    column.grow = 1;
+    var inset = convert(f32, code % 5) / 3;
+    flex_set(&column.padding, FlexEdge.All, flex_points(inset));
+    code /= 5;
+    var label = flex_edit(&tree, flex_add(&tree, 3));
+    label.height = flex_points(convert(f32, code % 13) / 3);
+    code /= 13;
+    var tail = flex_edit(&tree, flex_add(&tree, 3));
+    tail.height = flex_percent(convert(f32, 7 + (code % 6) * 17));
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "growth", seed: convert(usize, seed), verbose: trace, ..default };
+    var window: FlexSize = { width: 157, height: 119 };
+    if trace {
+        printf("CASE %s seed=%zu head=%zu label=%zu %s pad=%u inset=%u\n", c.name, c.seed, convert(usize, head.height.value * 3),
+               convert(usize, label.height.value * 3), "thirds", convert(u32, padding * 3), convert(u32, inset * 3));
+    }
+    for (var pass = 0; pass < 3; pass++) {
+        if pass == 1 { window.height = 103; }
+        if pass == 2 { window.height = 119; }
+        compare_tree(&tree, &refs[0], &c, window, FlexDirection.Ltr);
+        if trace {
+            printf("BASIS %s seed=%zu pass=%zu pct=%zu %s bits=%08x ref=%08x\n", c.name, c.seed,
+                c.pass, convert(usize, tail.height.value), "raw",
+                bits(u32, nodes[2].layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(refs[3])));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    if argc == 2 {
+        var seed = seed_value(argv[1]);
+        if seed > 23400 { return 2; }
+        return growth_case(seed, true).errors == 0 ? 0 : 1;
+    }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var cases: usize = 0;
+    for (var seed: u32 = 1; seed <= 23400; seed++) {
+        var c = growth_case(seed, false);
+        cases++;
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u\n",
+        "growth", cases, visits, failed, "settings", 3, 0);
+    return failed != 0 ? 1 : 0;
+}

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+// Optional Node-API conversion for grid properties. Storage belongs to
+// the caller. Keep one initially empty grid per fresh or reset style.
+// The edited grid and any published tracks must stay stationary.
+import grid;
+import model;
+import node_layout;
+import node_style;
+
+extern fn napi_get_value_int32(env: void*, value: void*, result: i32*): i32;
+
+// CSS start/end have distinct authored codes even when placement agrees
+// with flex-start/flex-end. The two flags are private to this grid.
+struct FlexJsGrid {
+    data: FlexGrid; logical_items: bool; logical_self: bool;
+    // Integer zero and an untouched auto line both read back as zero.
+    authored: bool[4];
+}
+
+enum FlexJsJustify: u8 { Auto, FlexStart, Center, FlexEnd, Between, Around, Evenly, Stretch, Start, End }
+
+fn flex_js_justify(grid: FlexJsGrid*, self: bool): FlexJsJustify {
+    var align = self ? grid.data.justify_self : grid.data.justify_items;
+    var logical = self ? grid.logical_self : grid.logical_items;
+    if align == FlexAlign.Start { return logical ? FlexJsJustify.Start : FlexJsJustify.FlexStart; }
+    if align == FlexAlign.End { return logical ? FlexJsJustify.End : FlexJsJustify.FlexEnd; }
+    if align == FlexAlign.Stretch { return FlexJsJustify.Stretch; }
+    if align == FlexAlign.Center { return FlexJsJustify.Center; }
+    if align == FlexAlign.Between { return FlexJsJustify.Between; }
+    if align == FlexAlign.Around { return FlexJsJustify.Around; }
+    if align == FlexAlign.Evenly { return FlexJsJustify.Evenly; }
+    return FlexJsJustify.Auto;
+}
+
+fn flex_js_set_justify(target: FlexJsStyle*, grid: FlexJsGrid*, self: bool, code: FlexJsJustify): void {
+    if flex_js_justify(grid, self) == code { return; }
+    var modes: FlexAlign[10] = { FlexAlign.Auto, FlexAlign.Start, FlexAlign.Center, FlexAlign.End,
+        FlexAlign.Between, FlexAlign.Around, FlexAlign.Evenly, FlexAlign.Stretch, FlexAlign.Start, FlexAlign.End };
+    var logical = code == FlexJsJustify.Start || code == FlexJsJustify.End;
+    var align = modes[convert(usize, code)];
+    if self { grid.data.justify_self = align; grid.logical_self = logical; }
+    else { grid.data.justify_items = align; grid.logical_items = logical; }
+    flex_edit(target.tree, target.id).grid = &grid.data;
+}
+
+fn flex_js_grid_line(grid: FlexJsGrid*, columns: bool, end: bool): FlexLineIndex* {
+    var axis = columns ? &grid.data.columns : &grid.data.rows;
+    return end ? &axis.end : &axis.start;
+}
+
+fn flex_js_set_line(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*,
+    columns: bool, end: bool, span: bool, input: void*): bool {
+    var number: void*;
+    var value: i32;
+    if host.status != 0 || !flex_js_ok(host, napi_coerce_to_number(host.env, input, &number)) ||
+        !flex_js_ok(host, napi_get_value_int32(host.env, number, &value)) { return false; }
+    var slot = flex_js_grid_line(grid, columns, end);
+    var line = flex_grid_line(value, span);
+    var key: usize = columns ? 0 : 2;
+    if end { key++; }
+    if !grid.authored[key] || slot.value != line.value || slot.span != line.span {
+        grid.authored[key] = true;
+        *slot = line;
+        flex_node(target.tree, target.id).style.grid = &grid.data;
+        flex_dirty(target.tree, target.id);
+    }
+    return true;
+}
+
+fn flex_js_track_field(host: FlexJsHost*, object: void*, key: u8*): f64 {
+    var field = flex_js_get(host, object, key);
+    var kind = flex_js_kind(host, field);
+    if kind == FlexJsUndefined || kind == FlexJsNull { return 0; }
+    return flex_js_numeric(host, field);
+}
+
+fn flex_js_track_size(host: FlexJsHost*, item: void*, nested: bool, result: FlexTrackSize*): bool {
+    var kind = flex_js_kind(host, item);
+    if host.status != 0 { return false; }
+    if kind == FlexJsUndefined || kind == FlexJsNull {
+        if !nested { return flex_js_throw(host, "Expected a grid track"); }
+        *result = default;
+        return true;
+    }
+    var code = flex_js_track_field(host, item, "type");
+    if host.status != 0 { return false; }
+    if !(code >= 0 && code <= convert(f64, convert(u32, FlexTrackUnit.FitContent))) ||
+        convert(f64, convert(u32, code)) != code { return flex_js_throw(host, "Unknown grid track type"); }
+    var unit = convert(FlexTrackUnit, convert(u32, code));
+    if unit == FlexTrackUnit.MinMax {
+        if nested {
+            return flex_js_throw(host, "A minmax() grid track was given a minmax() track as one of its sides. CSS minmax() does not nest. Give each side a type of Auto, Points, Percent or Fr.");
+        }
+        *result = { unit: unit, ..default };
+        return true;
+    }
+    var value = convert(f32, flex_js_track_field(host, item, "value"));
+    if host.status != 0 { return false; }
+    if unit == FlexTrackUnit.FitContent && (nested || !(value >= 0) || value - value != 0) {
+        unit = FlexTrackUnit.Auto;
+    }
+    if unit == FlexTrackUnit.Auto || unit == FlexTrackUnit.MaxContent { value = 0; }
+    *result = { unit: unit, value: value };
+    return true;
+}
+
+// Decode into separate candidate storage. Only publish with
+// flex_replace_tracks after all conversions and validation succeed.
+fn flex_js_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, capacity: usize, out: FlexTracks*): bool {
+    var count: u32;
+    if host.status != 0 || !flex_js_ok(host, napi_get_array_length(host.env, input, &count)) { return false; }
+    var length = convert(usize, count);
+    if length > capacity || (length != 0 && candidate == null) {
+        return flex_js_throw(host, "Insufficient grid track storage");
+    }
+    for (var i: u32 = 0; i < count; i++) {
+        var item: void*;
+        if !flex_js_ok(host, napi_get_element(host.env, input, i, &item)) { return false; }
+        var track: FlexTrack = default;
+        if !flex_js_track_size(host, item, false, &track.min) { return false; }
+        if track.min.unit == FlexTrackUnit.MinMax {
+            track.range = true;
+            if !flex_js_track_size(host, flex_js_get(host, item, "min"), true, &track.min) ||
+                !flex_js_track_size(host, flex_js_get(host, item, "max"), true, &track.max) { return false; }
+            // The raw API accepts a flexible minimum. The C++ sizing
+            // algorithm gives it a zero base and no intrinsic minimum.
+            // The separate CSS playground parser rejects that syntax.
+            if track.min.unit == FlexTrackUnit.Fr {
+                track.min = { unit: FlexTrackUnit.Points, value: 0 };
+            }
+        }
+        candidate[convert(usize, i)] = track;
+    }
+    *out = { data: candidate, count: length };
+    return true;
+}
+
+// The scratch array must be disjoint from every live track list. It
+// becomes the new borrowed storage only after successful conversion.
+fn flex_js_set_tracks(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*, columns: bool,
+    automatic: bool, input: void*, scratch: FlexTrack*, capacity: usize): bool {
+    var list: FlexTracks = default;
+    if !flex_js_tracks(host, input, scratch, capacity, &list) { return false; }
+    if flex_replace_tracks(target.tree, target.id, &grid.data, columns, automatic, list) { return true; }
+    return flex_js_throw(host, "Invalid grid tracks");
+}

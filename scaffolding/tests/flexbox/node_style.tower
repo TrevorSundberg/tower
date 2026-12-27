@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: MIT
+// Compare actual JS inputs with the original WebAssembly wrapper. The
+// candidate uses the Tower layout engine and the optional Node-API adapter.
+import tower;
+import node_cases;
+import ..library.testing;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.model;
+import ..library.flexbox.node_api;
+import ..library.flexbox.node_layout;
+import ..library.flexbox.node_style;
+import ..library.flexbox.pixels;
+
+struct StyleCase {
+    host: FlexJsHost; scope: void*; config: FlexConfig;
+    factory: void*; policy: void*; refs: void*[7];
+    tree: FlexTree; nodes: FlexNode[6]; styles: FlexJsStyle[7];
+}
+
+fn start_style(c: StyleCase*, env: void*, yoga: void*, web: bool): void {
+    assert(napi_open_handle_scope(env, &c.scope) == 0);
+    c.host.env = env;
+    c.config = flex_config();
+    c.policy = no_args(env, property(env, yoga, "Config"), "create");
+    c.factory = property(env, yoga, "Node");
+    if web {
+        c.config.web_defaults = true;
+        var yes: void*;
+        assert(napi_get_boolean(env, true, &yes) == 0);
+        one(env, c.policy, "setUseWebDefaults", yes);
+    }
+    c.tree = flex_tree(&c.nodes[0], sizeof(decltype(c.nodes)) / sizeof(FlexNode));
+}
+
+fn end_style(c: StyleCase*): void {
+    assert(c.host.status == 0, "unhandled Node-API status");
+    if c.tree.count != 0 { flex_release(&c.tree, 1, true); }
+    assert(napi_close_handle_scope(c.host.env, c.scope) == 0);
+}
+
+fn add_box(c: StyleCase*, parent: usize, width: f32, height: f32): usize {
+    var env = c.host.env;
+    var id = flex_add_configured(&c.tree, parent, &c.config);
+    var ref = one(env, c.factory, "create", c.policy);
+    c.refs[id] = ref;
+    c.styles[id] = { tree: &c.tree, id: id, ..default };
+    if width == width {
+        var input = number(env, convert(f64, width));
+        assert(flex_js_set_dimension(&c.host, &c.styles[id], FlexDimension.Width, input), "setWidth");
+        one(env, ref, "setWidth", input);
+    }
+    if height == height {
+        var input = number(env, convert(f64, height));
+        assert(flex_js_set_dimension(&c.host, &c.styles[id], FlexDimension.Height, input), "setHeight");
+        one(env, ref, "setHeight", input);
+    }
+    if parent != 0 {
+        var args: void*[2] = { ref, no_args(env, c.refs[parent], "getChildCount") };
+        method(env, c.refs[parent], "insertChild", 2, &args[0]);
+    }
+    return id;
+}
+
+fn style_layout(c: StyleCase*, width: f32, height: f32, direction: FlexDirection): void {
+    var env = c.host.env;
+    var args: void*[3] = { number(env, convert(f64, width)), number(env, convert(f64, height)),
+        number(env, convert(f64, convert(u32, direction))) };
+    method(env, c.refs[1], "calculateLayout", 3, &args[0]);
+    flex_layout(&c.tree, 1, width, height, direction);
+    for (var id: usize = 1; id <= c.tree.count; id++) {
+        var node = flex_node(&c.tree, id);
+        var actual: void*;
+        assert(flex_js_computed_layout(env, node.layout, &actual) == 0);
+        check_layout(env, actual, no_args(env, c.refs[id], "getComputedLayout"));
+        assert(node.dirty == boolean(env, no_args(env, c.refs[id], "isDirty")));
+        assert(node.new_layout == boolean(env, no_args(env, c.refs[id], "hasNewLayout")));
+        assert(equal(env, property(env, actual, "left"), no_args(env, c.refs[id], "getComputedLeft")));
+        assert(equal(env, property(env, actual, "top"), no_args(env, c.refs[id], "getComputedTop")));
+        assert(equal(env, property(env, actual, "right"), no_args(env, c.refs[id], "getComputedRight")));
+        assert(equal(env, property(env, actual, "bottom"), no_args(env, c.refs[id], "getComputedBottom")));
+        assert(equal(env, property(env, actual, "width"), no_args(env, c.refs[id], "getComputedWidth")));
+        assert(equal(env, property(env, actual, "height"), no_args(env, c.refs[id], "getComputedHeight")));
+    }
+}
+
+fn check_value(c: StyleCase*, value: FlexLength, reference: void*): void {
+    check_getter(c, flex_js_value(&c.host, value), reference);
+}
+
+fn check_getter(c: StyleCase*, actual: void*, reference: void*): void {
+    var env = c.host.env;
+    var names: void*;
+    var count: u32;
+    assert(napi_get_property_names(env, actual, &names) == 0 && napi_get_array_length(env, names, &count) == 0 && count == 2);
+    assert(c.host.status == 0 && equal(env, property(env, actual, "unit"), property(env, reference, "unit")), "unit");
+    var a = numeric(env, property(env, actual, "value"));
+    var b = numeric(env, property(env, reference, "value"));
+    assert((a != a && b != b) || bits(u64, a) == bits(u64, b), "numeric value");
+}
+
+fn computed_edges(env: void*, yoga: void*): void {
+    var setters: u8*[3] = { "setMargin", "setPadding", "setBorder" };
+    var getters: u8*[3] = { "getComputedMargin", "getComputedPadding", "getComputedBorder" };
+    for (var i: usize = 0; i < sizeof(decltype(setters)) / sizeof(u8*); i++) {
+        var c: StyleCase = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        add_box(&c, 0, 100, 100);
+        var key = convert(FlexEdgeProperty, i);
+        var edge = property(env, yoga, "EDGE_START");
+        var input = key == FlexEdgeProperty.Border ? number(env, 10) : flex_js_string(&c.host, "10%");
+        var args: void*[2] = { edge, input };
+        method(env, c.refs[1], setters[i], 2, &args[0]);
+        assert(flex_js_set_edge(&c.host, &c.styles[1], key, FlexEdge.Start, input), setters[i]);
+        for (var turn = 0; turn < 2; turn++) {
+            style_layout(&c, 100, 100, turn == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+            for (var side: u32 = 0; side <= convert(u32, FlexEdge.End); side++) {
+                var actual = flex_js_computed_edge(&c.host, c.nodes[0].layout, key, convert(FlexEdge, side));
+                var reference = one(env, c.refs[1], getters[i], number(env, convert(f64, side)));
+                assert(equal(env, actual, reference), getters[i]);
+            }
+        }
+    }
+}
+
+fn errata_masks(env: void*, yoga: void*): void {
+    var all = property(env, yoga, "ERRATA_ALL");
+    var none = property(env, yoga, "ERRATA_NONE");
+    assert(numeric(env, property(env, yoga, "ERRATA_STRETCH_FLEX_BASIS")) == convert(f64, FlexStretchBasis));
+    for (var mode = 0; mode < 3; mode++) {
+        var c: StyleCase = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        for (var i = 0; i < (mode == 2 ? 2 : 1); i++) {
+            var full = mode != 1 && i == 0;
+            var mask = full ? all : none;
+            one(env, c.policy, "setErrata", mask);
+            flex_config_errata(&c.config, full ? 2147483647 : 0);
+            assert(equal(env, no_args(env, c.policy, "getErrata"), mask));
+            assert(convert(f64, c.config.errata) == numeric(env, mask));
+            assert(flex_config_has(&c.config, FlexStretchBasis) == full);
+        }
+    }
+}
+
+fn basis_auto(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    var style = &c.nodes[0].style;
+    check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    var ten = number(env, 10);
+    assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Basis, ten));
+    one(env, c.refs[1], "setFlexBasis", ten);
+    check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    flex_set_dimension(&c.tree, 1, FlexDimension.Basis, flex_auto());
+    no_args(env, c.refs[1], "setFlexBasisAuto");
+    check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+}
+
+fn baseline_reference(env: void*, yoga: void*): void {
+    var yes: void*;
+    assert(napi_get_boolean(env, true, &yes) == 0);
+    for (var axis = 0; axis < 2; axis++) {
+        var c: StyleCase = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        add_box(&c, 0, 1000, 1000);
+        add_box(&c, 1, 500, 600);
+        add_box(&c, 1, 500, 800);
+        add_box(&c, 3, 500, axis == 0 ? 300 : 500);
+        var last = add_box(&c, 3, 500, 400);
+        c.nodes[0].style.items = FlexAlign.Baseline;
+        one(env, c.refs[1], "setAlignItems", property(env, yoga, "ALIGN_BASELINE"));
+        for (var id: usize = 1; id <= c.tree.count; id++) {
+            var row = id == 1 || (id == 3 && axis != 0);
+            flex_node(&c.tree, id).style.axis = row ? FlexAxis.Row : FlexAxis.Column;
+            one(env, c.refs[id], "setFlexDirection", property(env, yoga, row ? "FLEX_DIRECTION_ROW" : "FLEX_DIRECTION_COLUMN"));
+        }
+        flex_node(&c.tree, last).reference_baseline = true;
+        one(env, c.refs[last], "setIsReferenceBaseline", yes);
+        assert(boolean(env, no_args(env, c.refs[last], "isReferenceBaseline")));
+        style_layout(&c, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(c.nodes[1].layout.position.top == (axis == 0 ? 100 : 0));
+        assert(c.nodes[2].layout.position.top == (axis == 0 ? 0 : 200));
+    }
+}
+
+extern fn printf(format: u8*, first: usize, second: usize, third: usize): i32;
+
+struct StyleTotals { conversions: usize; rejected: usize; }
+
+fn caught(host: FlexJsHost*, status: i32): void* {
+    assert(status == FlexJsPending, "expected pending exception");
+    var error: void*;
+    assert(napi_get_and_clear_last_exception(host.env, &error) == 0);
+    host.status = 0;
+    return error;
+}
+
+fn compare_error(env: void*, a: void*, b: void*): void {
+    assert(equal(env, property(env, a, "name"), property(env, b, "name")), "exception class");
+    assert(equal(env, property(env, a, "message"), property(env, b, "message")), "exception message");
+}
+
+fn as_number(env: void*, info: void*): void* { return number(env, 7.25); }
+
+fn polymorphic_input(env: void*, unit: void*, callback: void*): void* {
+    var input = object(env);
+    assert(napi_set_named_property(env, input, "unit", unit) == 0);
+    assert(napi_set_named_property(env, input, "valueOf", callback) == 0);
+    return input;
+}
+
+fn try_setting(c: StyleCase*, key: FlexDimension, group: FlexEdgeProperty, edge: bool, gap: bool, input: void*): bool {
+    var target = &c.styles[1];
+    if gap { return flex_js_set_gap(&c.host, target, FlexJsGutter.All, input); }
+    if edge { return flex_js_set_edge(&c.host, target, group, FlexEdge.Start, input); }
+    return flex_js_set_dimension(&c.host, target, key, input);
+}
+
+// Every input starts from the same committed value. On a throw the
+// value must remain published and the clean node must stay clean.
+fn try_input(c: StyleCase*, field: usize, input: void*, totals: StyleTotals*): void {
+    var setters: u8*[12] = { "setWidth", "setHeight", "setMinWidth", "setMinHeight", "setMaxWidth",
+        "setMaxHeight", "setFlexBasis", "setMargin", "setPadding", "setBorder", "setPosition", "setGap" };
+    var getters: u8*[12] = { "getWidth", "getHeight", "getMinWidth", "getMinHeight", "getMaxWidth",
+        "getMaxHeight", "getFlexBasis", "getMargin", "getPadding", "getBorder", "getPosition", "getGap" };
+    var env = c.host.env;
+    var ref = c.refs[1];
+    var dimensions = convert(usize, FlexDimension.Basis) + 1;
+    var edge = field >= dimensions;
+    var gap = field == dimensions + convert(usize, FlexEdgeProperty.Inset) + 1;
+    var group = edge && !gap ? convert(FlexEdgeProperty, field - dimensions) : FlexEdgeProperty.Margin;
+    var key = edge ? FlexDimension.Width : convert(FlexDimension, field);
+    var side = FlexEdge.Start;
+    var index = gap ? convert(u32, FlexJsGutter.All) : convert(u32, side);
+    var args: void*[2] = { number(env, convert(f64, index)), number(env, 13) };
+    var first = edge ? &args[0] : &args[1];
+    var count: usize = edge ? 2 : 1;
+    assert(flex_js_reset_style(&c.styles[1]));
+    no_args(env, ref, "reset");
+    // Keep the initial geometry definite, including when the field
+    // under test is a maximum. This trial isolates setter invalidation.
+    flex_set_dimension(&c.tree, 1, FlexDimension.Width, flex_points(50));
+    flex_set_dimension(&c.tree, 1, FlexDimension.Height, flex_points(40));
+    one(env, ref, "setWidth", number(env, 50));
+    one(env, ref, "setHeight", number(env, 40));
+    method(env, ref, setters[field], count, first);
+    assert(try_setting(c, key, group, edge, gap, args[1]));
+    style_layout(c, 100, 80, FlexDirection.Ltr);
+    var out: void*;
+    args[1] = input;
+    var status = napi_call_function(env, ref, property(env, ref, setters[field]), count, first, &out);
+    var original: void* = null;
+    if status != 0 { original = caught(&c.host, status); }
+    var success = try_setting(c, key, group, edge, gap, input);
+    assert(success == (original == null), setters[field]);
+    if !success {
+        var actual = caught(&c.host, c.host.status);
+        compare_error(env, actual, original);
+        assert(!c.nodes[0].dirty, "mutation after rejected conversion");
+        totals.rejected++;
+    }
+    var target = &c.styles[1];
+    var value = gap ? flex_js_get_gap(&c.host, target, FlexJsGutter.All) :
+        (edge ? flex_js_get_edge(&c.host, target, group, side) : flex_js_get_dimension(&c.host, target, key));
+    var reference = method(env, ref, getters[field], edge ? 1 : 0, &args[0]);
+    if group == FlexEdgeProperty.Border {
+        var native = numeric(env, reference);
+        var observed = numeric(env, value);
+        assert((observed != observed && native != native) || bits(u64, observed) == bits(u64, native));
+    } else { check_getter(c, value, reference); }
+    assert(c.nodes[0].dirty == boolean(env, no_args(env, ref, "isDirty")), "setter invalidation");
+    totals.conversions++;
+}
+
+fn length_conversions(env: void*, yoga: void*): StyleTotals {
+    var c: StyleCase = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    var none: void*;
+    var absent: void*;
+    var yes: void*;
+    assert(napi_get_null(env, &none) == 0 && napi_get_undefined(env, &absent) == 0);
+    assert(napi_get_boolean(env, true, &yes) == 0);
+    var convert_value: void*;
+    assert(napi_create_function(env, "valueOf", 7, as_number, null, &convert_value) == 0);
+    var values: void*[16] = { absent, none, yes, number(env, 13), number(env, -3.75),
+        number(env, convert(f64, FlexUndefined)), number(env, 1e100), object(env),
+        polymorphic_input(env, property(env, yoga, "UNIT_PERCENT"), convert_value),
+        polymorphic_input(env, property(env, yoga, "UNIT_POINT"), convert_value),
+        polymorphic_input(env, property(env, yoga, "UNIT_AUTO"), convert_value),
+        polymorphic_input(env, property(env, yoga, "UNIT_FIT_CONTENT"), convert_value),
+        polymorphic_input(env, flex_js_string(&c.host, "2"), convert_value),
+        polymorphic_input(env, flex_js_string(&c.host, "02"), convert_value),
+        polymorphic_input(env, flex_js_string(&c.host, "1"), convert_value),
+        polymorphic_input(env, property(env, yoga, "UNIT_PERCENT"), none) };
+    var strings: u8*[13] = { "auto", "max-content", "fit-content", "stretch", "7.5%", "-0%",
+        "  -2.75px", "1.2e1remaining%", "11% ", "", "invalid", "NaN", "Infinity" };
+    var totals: StyleTotals = default;
+    var fields = convert(usize, FlexDimension.Basis) + convert(usize, FlexEdgeProperty.Inset) + 3;
+    for (var i: usize = 0; i < fields; i++) {
+        foreach (var input in &values) { try_input(&c, i, input, &totals); }
+        foreach (var text in &strings) { try_input(&c, i, flex_js_string(&c.host, text), &totals); }
+    }
+    return totals;
+}
+
+fn signed_zero_history(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    var negative = flex_js_string(&c.host, "-0%");
+    var inputs: void*[5] = { negative, number(env, 2.5), flex_js_string(&c.host, "auto"), negative, negative };
+    for (var i: usize = 0; i < sizeof(decltype(inputs)) / sizeof(void*); i++) {
+        if i == 4 {
+            no_args(env, c.refs[1], "reset");
+            assert(flex_js_reset_style(&c.styles[1]));
+        }
+        one(env, c.refs[1], "setFlexBasis", inputs[i]);
+        assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Basis, inputs[i]));
+        var value = c.nodes[0].style.basis;
+        check_value(&c, value, no_args(env, c.refs[1], "getFlexBasis"));
+        if value.unit == FlexUnit.Percent { assert(bits(u32, value.value) == (i == 3 ? 0x80000000 : 0)); }
+    }
+}
+
+// Both longhands can mask a shorthand. Changing the masked authored
+// value still invalidates the node. Removing a longhand reveals that value.
+fn gap_history(env: void*, yoga: void*): void {
+    var keys: FlexJsGutter[10] = { FlexJsGutter.All, FlexJsGutter.Column, FlexJsGutter.Row,
+        FlexJsGutter.All, FlexJsGutter.All, FlexJsGutter.Column, FlexJsGutter.Row,
+        FlexJsGutter.All, FlexJsGutter.Row, FlexJsGutter.Column };
+    for (var axis = 0; axis < 2; axis++) {
+        var c: StyleCase = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        add_box(&c, 0, 100, 80);
+        add_box(&c, 1, 10, 10);
+        add_box(&c, 1, 10, 10);
+        if axis == 1 {
+            c.nodes[0].style.axis = FlexAxis.Row;
+            one(env, c.refs[1], "setFlexDirection", property(env, yoga, "FLEX_DIRECTION_ROW"));
+        }
+        var unset: void*;
+        assert(napi_get_undefined(env, &unset) == 0);
+        var quarter = flex_js_string(&c.host, "25%");
+        var edits: void*[10] = { number(env, 6), number(env, 4), number(env, 8), quarter,
+            quarter, unset, unset, unset, number(env, -3), number(env, 2) };
+        for (var j: usize = 0; j < sizeof(decltype(edits)) / sizeof(void*); j++) {
+            var args: void*[2] = { number(env, convert(f64, convert(u32, keys[j]))), edits[j] };
+            method(env, c.refs[1], "setGap", 2, &args[0]);
+            assert(flex_js_set_gap(&c.host, &c.styles[1], keys[j], edits[j]));
+            assert(boolean(env, no_args(env, c.refs[1], "isDirty")) == c.nodes[0].dirty, "gutter invalidation");
+            for (var k: u32 = 0; k < 3; k++) {
+                var native = one(env, c.refs[1], "getGap", number(env, convert(f64, k)));
+                check_value(&c, flex_js_gap(&c.styles[1], convert(FlexJsGutter, k)), native);
+            }
+            style_layout(&c, 100, 80, FlexDirection.Ltr);
+            style_layout(&c, 100, 80, FlexDirection.Rtl);
+        }
+    }
+}
+
+fn fail_conversion(env: void*, info: void*): void* {
+    var receiver: void*;
+    assert(napi_get_cb_info(env, info, null, null, &receiver, null) == 0);
+    assert(napi_throw(env, property(env, receiver, "failure")) == 0);
+    return null;
+}
+
+// Attribute reads and calls may throw before conversion. Neither side
+// should replace the original exception object or publish a partial edit.
+fn throwing_inputs(env: void*, yoga: void*, weak: void**): void {
+    var c: StyleCase = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, 50, 40);
+    style_layout(&c, 100, 80, FlexDirection.Ltr);
+    var global: void*;
+    assert(napi_get_global(env, &global) == 0);
+    var callback: void*;
+    assert(napi_create_function(env, "fail", 4, fail_conversion, null, &callback) == 0);
+    assert(napi_create_reference(env, callback, 0, &weak[0]) == 0);
+    for (var i = 0; i < 3; i++) {
+        var sentinel = object(env);
+        var input = polymorphic_input(env, property(env, yoga, "UNIT_POINT"), callback);
+        assert(napi_create_reference(env, sentinel, 0, &weak[1 + i]) == 0);
+        assert(napi_create_reference(env, input, 0, &weak[4 + i]) == 0);
+        assert(napi_set_named_property(env, input, "failure", sentinel) == 0);
+        if i != 2 {
+            var descriptor = object(env);
+            assert(napi_set_named_property(env, descriptor, "get", callback) == 0);
+            var key = flex_js_string(&c.host, i == 0 ? "unit" : "valueOf");
+            var args: void*[3] = { input, key, descriptor };
+            method(env, property(env, global, "Object"), "defineProperty", 3, &args[0]);
+        }
+        var result: void*;
+        var status = napi_call_function(env, c.refs[1], property(env, c.refs[1], "setWidth"), 1, &input, &result);
+        assert(equal(env, caught(&c.host, status), sentinel));
+        assert(!flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Width, input));
+        assert(equal(env, caught(&c.host, c.host.status), sentinel));
+        assert(!c.nodes[0].dirty && !boolean(env, no_args(env, c.refs[1], "isDirty")));
+        check_value(&c, c.nodes[0].style.width, no_args(env, c.refs[1], "getWidth"));
+    }
+    var retry = number(env, 65);
+    one(env, c.refs[1], "setWidth", retry);
+    assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Width, retry));
+    style_layout(&c, 100, 80, FlexDirection.Ltr);
+    assert(c.nodes[0].layout.size.width == 65);
+}
+
+fn compare_styles(env: void*, yoga: void*): void {
+    computed_edges(env, yoga);
+    errata_masks(env, yoga);
+    basis_auto(env, yoga);
+    baseline_reference(env, yoga);
+    signed_zero_history(env, yoga);
+    var totals = length_conversions(env, yoga);
+    gap_history(env, yoga);
+    var weak: void*[7];
+    throwing_inputs(env, yoga, &weak[0]);
+    check_reclaimed(env, &weak[0], sizeof(decltype(weak)) / sizeof(void*));
+    printf("node-style cases=%zu computed-edges=36 conversions=%zu rejected=%zu gap-layouts=40 object-throws=3 reclaimed=7 failures=0\n",
+        9, totals.conversions, totals.rejected);
+}

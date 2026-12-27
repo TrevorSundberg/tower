@@ -487,6 +487,62 @@ test() {
         assert(t.calls == 1, "compatible configuration");
         assert(t.nodes[1].layout.position.left == 0 && t.nodes[2].layout.position.left == 25);
     }
+    // Both policies now have the same new settings. Replacing the
+    // shared policy before the next pass preserves cached results.
+    assert(flex_config_scale(&other, 3) && flex_config_scale(&options, 3));
+    for (var id: usize = 1; id <= 3; id++) { assert(flex_set_config(&t.tree, id, &options)); }
+    t.nodes[1].new_layout = false;
+    label_run(&t);
+    assert(t.calls == 1 && !t.nodes[1].new_layout);
+    // Without the equal replacement the next revision takes effect.
+    assert(flex_config_scale(&options, 2));
+    label_run(&t);
+    assert(t.calls == 2 && t.nodes[1].new_layout);
+}
+
+// Advance the line from the top inset in placement order. Adding
+// the inset after summing the two children loses one float step.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, 50, FlexUndefined);
+    flex_set(&root.padding, FlexEdge.All, flex_points(3));
+    root.row_gap = flex_points(4);
+    for (var i = 0; i < 2; i++) {
+        flex_edit(&t.tree, flex_add(&t.tree, 1)).height = flex_points(bits(f32, 0x4126aaab));
+    }
+    label_run(&t);
+    assert(bits(u32, t.nodes[0].layout.raw.height) == 0x41f6aaac);
+
+    // During distribution the gap belongs to the following item.
+    // Rounding it separately creates a tiny deficit in this row.
+    t = default;
+    root = label_begin(&t, FlexUndefined, 50);
+    root.axis = FlexAxis.Row;
+    root.column_gap = flex_points(bits(f32, 0x3f800008));
+    flex_edit(&t.tree, flex_add(&t.tree, 1)).width = flex_points(16);
+    flex_edit(&t.tree, flex_add(&t.tree, 1)).width = root.column_gap;
+    label_run(&t);
+    assert(t.nodes[0].layout.raw.width == 18 && !t.nodes[0].layout.overflow);
+}
+
+// A maximum on an automatic root supplies the offer, even when the
+// owner is narrower. It is not the width of an empty box.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, FlexUndefined, FlexUndefined);
+    root.max_width = flex_points(13);
+    flex_layout(&t.tree, 1, 100, 80, FlexDirection.Ltr);
+    label_rect(&t, 1, 0, 0, 0, 80);
+    t.response = { width: 7, height: 5 };
+    flex_set_measure(&t.tree, 1, bits(usize, &t), label_measure);
+    flex_layout(&t.tree, 1, 9, 8, FlexDirection.Ltr);
+    assert(t.calls == 1 && t.first_width.mode == FlexMode.AtMost && t.first_width.value == 13);
+    label_rect(&t, 1, 0, 0, 7, 8);
+    flex_set_measure(&t.tree, 1, 0, null);
+    label_add(&t, 1);
+    flex_layout(&t.tree, 1, 100, 80, FlexDirection.Ltr);
+    label_rect(&t, 1, 0, 0, 7, 80);
+    label_rect(&t, 2, 0, 0, 7, 5);
 }
 
 // The first container takes up its available height only when its
@@ -1484,4 +1540,29 @@ test() {
     }
     flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
     assert(bits(u32, nodes[0].layout.raw.width) == 0x4373eece);
+}
+
+// Reduced column_growth seeds 6 and 65. The percentage gives a
+// contribution before growth. With fractional insets an empty child's
+// stretch can reuse a measurement one float step away from its offer.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.items = FlexAlign.Start;
+        var head = flex_edit(&tree, flex_add(&tree, 1));
+        head.height = flex_points(mode == 0 ? 1.0 / 3.0 : 0);
+        var column = flex_edit(&tree, flex_add(&tree, 1));
+        column.grow = 1;
+        if mode == 1 {
+            flex_set(&root.padding, FlexEdge.All, flex_points(4.0 / 3.0));
+            flex_set(&column.padding, FlexEdge.All, flex_points(1.0 / 3.0));
+        }
+        flex_edit(&tree, flex_add(&tree, 3)).height = flex_points(0);
+        flex_edit(&tree, flex_add(&tree, 3)).height = flex_percent(7);
+        flex_layout(&tree, 1, 157, 119, FlexDirection.Ltr);
+        assert(bits(u32, nodes[2].layout.raw.height) == (mode == 0 ? 0x42ed5556 : 0x42e8aaac));
+        if mode == 1 { assert(bits(u32, nodes[4].layout.raw.height) == 0x41018bf2); }
+    }
 }

@@ -13,11 +13,41 @@ struct NativeEnd {
     cached_measures: u32; callbacks: u32; reasons: u32[9];
 }
 
+// Pinned Linux x64 MeasureCallbackEnd ABI. Both modes and the reason
+// use 32-bit enums. Copy the fields while the publisher owns them.
+struct NativeMeasure {
+    width: f32; width_mode: u32; height: f32; height_mode: u32;
+    measured_width: f32; measured_height: f32; reason: u32;
+}
+
+struct Measurement { node: u32; visits_before: u32; data: NativeMeasure; }
+
 struct Observed {
     summary: FlexStatistics;
     visits: u32[512]; refs: ReferenceNode**; nodes: usize;
     count: usize;
     ends: usize;
+    measurements: Measurement[64]; samples: usize;
+    active: u32; malformed: bool;
+}
+
+// These callbacks do not recurse. Require a start and end on the
+// same node with no intervening layout visits.
+fn measure_started(log: Observed*, id: usize): void {
+    if log.samples == 64 { trap("Measurement event capacity exceeded", 0); }
+    if log.active != 0 { log.malformed = true; }
+    log.active = convert(u32, id);
+    log.measurements[log.samples].visits_before = convert(u32, log.count);
+}
+
+fn measure_finished(log: Observed*, id: usize, data: NativeMeasure): void {
+    if log.samples == 64 { trap("Measurement event capacity exceeded", 0); }
+    var pair = &log.measurements[log.samples];
+    pair.node = convert(u32, id);
+    if log.active != pair.node || pair.visits_before != convert(u32, log.count) { log.malformed = true; }
+    pair.data = data;
+    log.samples++;
+    log.active = 0;
 }
 
 fn note_visit(log: Observed*, id: usize, visit: u32): void {
@@ -30,24 +60,50 @@ fn note_visit(log: Observed*, id: usize, visit: u32): void {
 
 fn capture(context: usize, event: FlexEvent): void {
     var log = bits(Observed*, context);
+    if event.kind == FlexEventKind.MeasureBegin { measure_started(log, event.id); }
+    if event.kind == FlexEventKind.MeasureEnd {
+        measure_finished(log, event.id, {
+            width: event.x.value, width_mode: convert(u32, event.x.mode),
+            height: event.y.value, height_mode: convert(u32, event.y.mode),
+            measured_width: event.result.width, measured_height: event.result.height,
+            reason: convert(u32, event.reason) });
+    }
     if event.kind == FlexEventKind.Visit { note_visit(log, event.id, convert(u32, event.visit)); }
     if event.kind == FlexEventKind.End { log.summary = event.summary; log.ends++; }
 }
+
+// A clone can register an identity before its first visit. A measured
+// root needs its node context for the callback and stores the event
+// destination on the config instead.
+struct VisitHook {
+    context: usize; publish: function(void, usize, ReferenceNode*, u32);
+    log: Observed*;
+}
+extern fn YGNodeGetConfig(node: ReferenceNode*): ReferenceConfig*;
+extern fn YGConfigGetContext(config: ReferenceConfig*): VisitHook*;
+extern fn YGConfigSetContext(config: ReferenceConfig*, hook: VisitHook*): void;
 
 extern fn __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void;
 
 export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void {
     __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node, kind, data);
-    if kind != 2 && kind != 4 { return; }
-    var root = node;
-    while YGNodeGetOwner(root) != null { root = YGNodeGetOwner(root); }
-    var log = bits(Observed*, YGNodeGetContext(root));
+    var hook = YGConfigGetContext(YGNodeGetConfig(node));
+    if hook != null && hook.publish != null { hook.publish(hook.context, node, kind); }
+    if kind != 2 && kind != 4 && kind != 5 && kind != 6 { return; }
+    var log: Observed* = hook != null ? hook.log : null;
+    if log == null {
+        var root = node;
+        while YGNodeGetOwner(root) != null { root = YGNodeGetOwner(root); }
+        log = bits(Observed*, YGNodeGetContext(root));
+    }
     if log == null { trap("Missing event context", 0); }
-    if kind == 2 {
+    if kind != 4 {
         var id: usize = 1;
         while id <= log.nodes && log.refs[id] != node { id++; }
         if id > log.nodes { trap("Unknown native node", 0); }
-        note_visit(log, id, *bits(u32*, *data));
+        if kind == 2 { note_visit(log, id, *bits(u32*, *data)); }
+        if kind == 5 { measure_started(log, id); }
+        if kind == 6 { measure_finished(log, id, *bits(NativeMeasure*, *data)); }
         return;
     }
     var marker = *bits(NativeEnd**, *data);
@@ -67,9 +123,62 @@ fn count_difference(c: Comparison*, name: u8*, got: u32, want: u32): void {
     c.errors++;
 }
 
-struct VisitFailures { order: usize; stats: usize; }
+struct VisitFailures {
+    order: usize; stats: usize; payload: usize;
+    direct: usize; replay: usize; reasons: u32;
+}
+
+fn report_measures(name: u8*, totals: VisitFailures*): void {
+    printf("PAYLOAD %s direct=%zu replay=%zu failed-passes=%zu %s=%u\n",
+        name, totals.direct, totals.replay, totals.payload, "reason-mask", totals.reasons, 0);
+}
+
+fn measure_bits(c: Comparison*, name: u8*, got: f32, want: f32): void {
+    // NaN denotes an undefined offer. Preserve all other bits,
+    // including the sign of zero.
+    if got != got && want != want { return; }
+    count_difference(c, name, bits(u32, got), bits(u32, want));
+}
+
+fn inspect_measures(c: Comparison*, a: Observed*, b: Observed*, totals: VisitFailures*): void {
+    var before = c.errors;
+    c.node = 0;
+    compare_flag(c, "markers", a.active == 0 && !a.malformed);
+    compare_flag(c, "reference-markers", b.active == 0 && !b.malformed);
+    count_difference(c, "payloads", convert(u32, a.samples), a.summary.callbacks);
+    count_difference(c, "reference-payloads", convert(u32, b.samples), b.summary.callbacks);
+    count_difference(c, "pair-count", convert(u32, a.samples), convert(u32, b.samples));
+    for (var i: usize = 0; i < a.samples && i < b.samples; i++) {
+        c.node = i;
+        var got = &a.measurements[i];
+        var want = &b.measurements[i];
+        var x = &got.data;
+        var y = &want.data;
+        count_difference(c, "measure-node", got.node, want.node);
+        count_difference(c, "prior-visits", got.visits_before, want.visits_before);
+        measure_bits(c, "width", x.width, y.width);
+        measure_bits(c, "height", x.height, y.height);
+        count_difference(c, "width-mode", x.width_mode, y.width_mode);
+        count_difference(c, "height-mode", x.height_mode, y.height_mode);
+        measure_bits(c, "measured-width", x.measured_width, y.measured_width);
+        measure_bits(c, "measured-height", x.measured_height, y.measured_height);
+        count_difference(c, "callback-reason", x.reason, y.reason);
+        // The silent flat and nested runs compare two native histories.
+        // Keep them separate from live Tower listener comparisons.
+        if a.refs == null {
+            totals.direct++;
+            if y.reason < 9 { totals.reasons |= convert(u32, 1) << y.reason; }
+        } else { totals.replay++; }
+    }
+    if before != c.errors {
+        totals.payload++;
+        printf("MEASURE %s seed=%zu pass=%zu differences=%zu\n",
+            c.name, c.seed, c.pass, c.errors - before, "", 0, 0);
+    }
+}
 
 fn inspect_events(c: Comparison*, a: Observed*, b: Observed*, totals: VisitFailures*, detail: bool): void {
+    inspect_measures(c, a, b, totals);
     var before = c.errors;
     c.node = 0;
     count_difference(c, "ends", convert(u32, a.ends), 1);

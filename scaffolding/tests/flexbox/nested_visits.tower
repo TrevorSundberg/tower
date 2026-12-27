@@ -13,8 +13,12 @@ import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.events;
 import ..library.flexbox.pixels;
+import ..library.flexbox.config;
 
-struct Setup { one: bool; thin: bool; nowrap: bool; detail: bool; late: bool; }
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+extern fn YGNodeGetConfig(node: ReferenceNode*): ReferenceConfig*;
+
+struct Setup { one: bool; thin: bool; nowrap: bool; detail: bool; late: bool; configs: bool; }
 struct Totals {
     passes: usize; nodes: usize; failed: usize; calls: usize; visits: usize;
     state: usize; stream: VisitFailures; trace: usize;
@@ -62,6 +66,61 @@ fn calls_of(c: Comparison*, which: u8*, trace: Trace*): void {
     }
 }
 
+struct Policy { local: FlexConfig; ref: ReferenceConfig*; }
+
+fn assign(tree: FlexTree*, refs: ReferenceNode**, id: usize, policy: Policy*): void {
+    if !flex_set_config(tree, id, &policy.local) { trap("Config rejected", 0); }
+    YGNodeSetConfig(refs[id], policy.ref);
+}
+
+fn scale(policy: Policy*, value: f32): void {
+    if !flex_config_scale(&policy.local, value) { trap("Scale rejected", 0); }
+    YGConfigSetPointScaleFactor(policy.ref, value);
+}
+
+// An equal replacement has a different revision. Later the child-only
+// change should remain invisible until its ancestors are visited again.
+fn change(tree: FlexTree*, refs: ReferenceNode**, pass: usize, a: Policy*, b: Policy*): void {
+    if pass == 0 {
+        for (var id: usize = 1; id <= tree.count; id++) { assign(tree, refs, id, a); }
+        scale(b, 3);
+        scale(b, tree.scale);
+    }
+    if pass == 1 {
+        for (var id: usize = 3; id <= tree.count; id++) {
+            if flex_node(tree, id).measure != null { assign(tree, refs, id, b); }
+        }
+    }
+    if pass == 2 { scale(b, 0); }
+    if pass == 4 { scale(a, 2); }
+    if pass == 5 { assign(tree, refs, 3, a); }
+    if pass == 7 { scale(b, 2); }
+    if pass == 8 { assign(tree, refs, 2, b); }
+    if pass == 10 {
+        flex_config_web_basis(&b.local, true);
+        YGConfigSetExperimentalFeatureEnabled(b.ref, 0, true);
+    }
+    if pass == 11 { assign(tree, refs, 1, b); }
+    if pass == 12 { scale(b, tree.scale); }
+    if pass == 13 {
+        flex_config_remove(&a.local, FlexBorderRatio);
+        YGConfigSetErrata(a.ref, a.local.errata);
+        assign(tree, refs, 2, a);
+    }
+    if pass == 14 {
+        for (var id: usize = 1; id <= tree.count; id++) { assign(tree, refs, id, b); }
+    }
+    if pass == 16 {
+        scale(b, 3);
+        scale(a, 3);
+        flex_config_errata(&a.local, b.local.errata);
+        YGConfigSetErrata(a.ref, a.local.errata);
+        flex_config_web_basis(&a.local, true);
+        YGConfigSetExperimentalFeatureEnabled(a.ref, 0, true);
+        for (var id: usize = 1; id <= tree.count; id++) { assign(tree, refs, id, a); }
+    }
+}
+
 fn run(seed: u32, setup: Setup, listen: bool, history: Observed*, totals: Totals*): void {
     var nodes: FlexNode[7];
     var refs: ReferenceNode*[8];
@@ -72,6 +131,10 @@ fn run(seed: u32, setup: Setup, listen: bool, history: Observed*, totals: Totals
     var reference_order: u32 = 0;
     make_columns(&tree, seed - 1, setup, &own[0]);
     var config = oracle_open(&tree, &refs[0], 8);
+    var shared: Policy = { local: flex_config(), ref: config };
+    var other: Policy = { local: flex_config(), ref: YGConfigNew() };
+    defer YGConfigFree(other.ref);
+    scale(&shared, tree.scale);
     defer oracle_close(config, &refs[0]);
     var a: Observed = default;
     var b: Observed = default;
@@ -90,13 +153,13 @@ fn run(seed: u32, setup: Setup, listen: bool, history: Observed*, totals: Totals
         if !flex_listen(&events, bits(usize, &a), capture) { trap("Listener rejected", 0); }
     }
     var c: Comparison = { name: listen ? "observed" : "silent", seed: convert(usize, seed), verbose: setup.detail, ..default };
-    for (var pass: usize = 0; pass < 10; pass++) {
+    for (var pass: usize = 0; pass < (setup.configs ? 19 : 10); pass++) {
         if listen && pass == (setup.late ? 2 : 0) { tree.events = &events; }
         a = default;
         b = { refs: &refs[0], nodes: tree.count, ..default };
         order = 0;
         reference_order = 0;
-        var owner: FlexSize = { width: pass == 4 ? 92 : 150, height: pass == 2 ? 104 : 72 };
+        var owner: FlexSize = { width: pass == 4 || pass == 17 ? 92 : 150, height: pass == 2 ? 104 : 72 };
         if pass == 6 {
             own[3].intrinsic = { width: 19, height: 14 };
             native[3].intrinsic = own[3].intrinsic;
@@ -105,6 +168,15 @@ fn run(seed: u32, setup: Setup, listen: bool, history: Observed*, totals: Totals
         }
         c.pass = pass;
         var old = c.errors;
+        if setup.configs {
+            change(&tree, &refs[0], pass, &shared, &other);
+            for (var id: usize = 1; id <= tree.count; id++) {
+                c.node = id;
+                var local = nodes[id - 1].config;
+                compare_flag(&c, "config", YGNodeGetConfig(refs[id]) == (local == &shared.local ? shared.ref : other.ref));
+                compare_flag(&c, "before", nodes[id - 1].dirty == YGNodeIsDirty(refs[id]));
+            }
+        }
         compare_tree(&tree, &refs[0], &c, owner, pass == 8 ? FlexDirection.Rtl : FlexDirection.Ltr);
         c.pass = pass;
         var state = c.errors - old;
@@ -154,6 +226,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         else if strcmp(argv[1], "--thin") == 0 { setup.thin = true; }
         else if strcmp(argv[1], "--nowrap") == 0 { setup.nowrap = true; }
         else if strcmp(argv[1], "--late") == 0 { setup.late = true; }
+        else if strcmp(argv[1], "--configs") == 0 { setup.configs = true; }
         else { return 2; }
         argc--;
         argv++;
@@ -164,7 +237,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc > 3 || first > last || last > 512 { return 2; }
     var totals: Totals = default;
     for (var seed = first; seed <= last; seed++) {
-        var history: Observed[10];
+        var history: Observed[19];
         run(seed, setup, true, &history[0], &totals);
         run(seed, setup, false, &history[0], &totals);
     }
@@ -174,5 +247,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         printf("FAILURES %s state=%zu calls=%zu order=%zu %s stats=%u\n",
             "nested", totals.state, totals.trace, totals.stream.order, "passes", convert(u32, totals.stream.stats), 0);
     }
+    report_measures("nested", &totals.stream);
     return totals.failed == 0 ? 0 : 1;
 }

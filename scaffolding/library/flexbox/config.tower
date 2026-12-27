@@ -54,8 +54,8 @@ fn flex_config_differs(a: FlexConfig*, b: FlexConfig*): bool {
         a.web_basis != b.web_basis || a.grid_lanes != b.grid_lanes || a.fit_content != b.fit_content;
 }
 
-// Configs are borrowed. Replacing one with equivalent settings must
-// also transfer the version on the measurement entry.
+// Configs are borrowed. Equivalence is decided at replacement time,
+// even if the current settings changed since the last layout.
 fn flex_set_config(tree: FlexTree*, id: usize, config: FlexConfig*): bool {
     var node = flex_node(tree, id);
     var fallback: FlexConfig = { scale: tree.scale, errata: tree.errata,
@@ -66,8 +66,18 @@ fn flex_set_config(tree: FlexTree*, id: usize, config: FlexConfig*): bool {
         flex_dirty(tree, id);
         node.last_version = 0;
     } else {
+        // The reference carries its caches across an equal replacement.
+        // Refresh every policy key, preserving dirty and validity bits.
         node.last_version = config.version;
+        node.last_scale = config.scale;
+        node.last_errata = config.errata;
+        node.last_web_basis = config.web_basis;
+        node.last_lanes = config.grid_lanes;
         node.measurement.version = config.version;
+        node.measurement.scale = config.scale;
+        node.measurement.errata = config.errata;
+        node.measurement.web = config.web_basis;
+        node.measurement.lanes = config.grid_lanes;
         node.intrinsic_width.version = config.version;
         node.intrinsic_height.version = config.version;
     }

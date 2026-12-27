@@ -141,7 +141,9 @@ Kotlin classes from the preceding JVM build. Use Linux x64 with OpenJDK
 17 and Node 22. The error check uses Node-API to create JavaScript
 arrays, call a track setter and catch both nested minmax errors.
 The layout comparison loads Yoga's TypeScript wrapper and WebAssembly
-binary from the Jest build in the same Node process.
+binary from the Jest build in the same Node process. Pass the
+original website helper too. The comparison compiles it in memory
+with the copy of TypeScript installed in the reference workspace.
 
 ```sh
 (
@@ -161,7 +163,8 @@ binary from the Jest build in the same Node process.
   node "$out/node_errors.node"
   clang-19 -shared -fuse-ld=lld "$out/node_layout.o" "$out/host.o" "$out/posix.o" -o "$out/node_layout.node"
   node --expose-gc --experimental-transform-types --disable-warning=ExperimentalWarning \
-    "$out/node_layout.node" "$out/reference-js/javascript/src/load.ts"
+    "$out/node_layout.node" "$out/reference-js/javascript/src/load.ts" \
+    "$out/reference-js/website/src/components/FlexStyle.ts"
   clang-19 -shared -fuse-ld=lld "$out/generator_host.o" "$out/host.o" -o "$out/generator_host.node"
   (cd ../yoga && node "$out/generator_host.node")
   vm=/usr/lib/jvm/java-17-openjdk-amd64/lib/server
@@ -175,7 +178,7 @@ binary from the Jest build in the same Node process.
   "$out/java_values" "-Djava.class.path=$out/reference-jvm/classes:$out/reference-jvm/maven/kotlin-stdlib-2.1.20.jar"
   jvm="$out/reference-jvm"
   cp=$(printf '%s:' "$jvm"/maven/{kotlin-stdlib*,loader-classes,annotation*,nativeloader*}.jar)
-  clang-19 -fuse-ld=lld "$out/java_getters.o" "$out/host.o" \
+  clang-19 -fuse-ld=lld "$out/java_getters.o" "$out/host.o" "$out/posix.o" \
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
   "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
   test ! -s "$out/getters.err"
@@ -192,15 +195,23 @@ uses that field even for manually constructed keyword values.
 
 The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
 uses the original native library through OpenJDK with `-Xcheck:jni`.
-It checks 32 histories of 19 snapshots, covering every subset of
-margin, padding and border setters, both directions, style copying,
-child reuse, detachment and reset. The 608 snapshots matched geometry,
-direction and seen state. Of 16,416 computed edge queries, 14,688
-returned the same float bits and 1,728 raised an IllegalArgumentException
-with the expected message.
+It checks geometry, direction and seen state. For each computed edge,
+it compares float bits or the IllegalArgumentException and message.
+
+| Histories | Snapshots | Edge queries | Expected rejections |
+| --- | ---: | ---: | ---: |
+| 32 combinations of setters, style copies, detachment, reuse and reset | 608 | 16,416 | 1,728 |
+| 32 clone histories before and after publication | 816 | 22,032 | 2,688 |
+| 22 histories with direction queries during callbacks | 424 | 11,448 | 0 |
+
+The last group includes 72 ordinary measurements, 24 dedicated
+minimum queries and 36 baseline reads across 132 successful layouts.
+Six more calls check exception identity and retry. The checks also
+cover a minimum query serviced by an ordinary measure function.
 
 For the optional [Tower adapter](../scaffolding/library/flexbox/jvm_getters.tower),
-store a default `FlexJavaLayout` for each node at index `id - 1`.
+keep a stationary, default-initialized `FlexJavaLayout` for each
+node at index `id - 1`.
 Use `flex_java_set_edge` and `flex_java_reset` to retain setter history
 even across a reset. A style copy alone leaves the history unchanged.
 Call `flex_java_publish` after a successful layout. It consumes native
@@ -208,8 +219,22 @@ new-layout flags, so read those first if another consumer needs them.
 Read the published fields and use `flex_java_layout_edge`,
 `flex_java_has_new_layout` and `flex_java_mark_seen` between layouts.
 An invalid shorthand on a published family yields a recoverable
-argument error. Raw style edits bypass setter tracking. Cloned view
-sharing and direction queries during callbacks remain open.
+argument error. Raw style edits bypass setter tracking.
+
+Call `flex_java_clone_view` with the destination and source views for
+each cloned node. Before the first publication each clone has its own
+seen flag. Readers of the same published result share the flag until
+it is consumed or a reader gets a new result. The views form a ring.
+Call `flex_java_unlink` before discarding a slot while others survive.
+Marking a result seen or unlinking one reader can visit the entire ring.
+
+At the start of every measure callback, including a minimum query,
+call `flex_java_measure_direction(view, tree)` on the active tree.
+An existing publication still supplies the visible direction. Before
+one exists, an ordinary measurement updates the fallback direction.
+A minimum query preserves it, even if the minimum query is the first
+callback and the fallback is still `Inherit`. A baseline callback
+reads `view.direction` directly.
 
 The optional [Node-API adapter](../scaffolding/library/flexbox/node_layout.tower)
 borrows JavaScript handles in a single synchronous scope. Allocate a
@@ -223,13 +248,38 @@ and any pending exception. The retry example uses `flex_try_layout` to
 roll back the tree. A computed layout is a new seven-property object.
 
 The [live comparison](../scaffolding/tests/flexbox/node_layout.tower)
-exercises 17 named cases, including missing dimensions, overflow,
-dirty notifications and layout flags. It also checks 32 histories
-sharing a callback result, two calls for an unconstrained measurement,
-failure and retry on the Tower side, and collection of 98 weakly
-referenced callbacks and results. These repeat some of the named
-companions with real JavaScript objects. They add no registrations
-to the upstream count.
+repeats all 37 handwritten registrations using real JavaScript objects.
+It adds no registrations to the inventory.
+
+* 17 cases cover missing dimensions, overflow, dirty notifications
+  and layout flags. Additional checks include 32 histories sharing a
+  callback result, an unconstrained measurement receiving two calls,
+  failure and retry on the Tower side, and 98 collected weak references.
+* [Nine cases](../scaffolding/tests/flexbox/node_style.tower) cover
+  computed edges, errata, flex basis and baselines. The conversion
+  matrix covers 348 inputs, 127 rejections, 40 gap layouts, three
+  thrown object identities and seven collected weak references.
+* [Ten cases](../scaffolding/tests/flexbox/node_grid.tower) check
+  grid styles. The program reads 96 line values and 44 alignment
+  values and compares 14 layouts, 12 more with typed track inputs
+  and two checking dirty flags after assigning grid line zero.
+* [One playground case](../scaffolding/tests/flexbox/node_playground.tower)
+  checks two layouts against the website helper. Omitting its path
+  reports a skip.
+
+The optional [style adapter](../scaffolding/library/flexbox/node_style.tower)
+keeps a `FlexJsStyle` alongside each fresh node. Use its setters and
+`flex_js_reset_style` consistently. The record keeps the gap shorthand
+and which fields used floating storage. A compact zero loses its sign,
+whereas a field that needed floating storage can retain negative zero
+after a keyword assignment. The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
+converts grid values independently of the website's CSS parser. Keep
+one initially empty `FlexJsGrid` per fresh or reset style. Give
+`flex_js_set_tracks` scratch space separate from every live list of
+tracks. After a successful replacement, keep the grid and the array
+it references stationary for the lifetime of those references.
+These checks exercise Node 22 with synchronous handles. Browser hosting and
+cross-thread callback use remain open.
 
 The JVM error program uses JNI 1.6 with `-Xcheck:jni`. It checks environment
 lookup, preservation of a pending exception on a skipped check, and

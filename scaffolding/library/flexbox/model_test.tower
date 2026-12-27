@@ -784,6 +784,7 @@ test() {
     sizes[1].min = { unit: FlexTrackUnit.Percent, value: 50 };
     var columns = grid.columns.tracks;
     assert(columns.count == 2);
+    assert(!columns.data[0].range && !columns.data[1].range);
     assert(columns.data[0].min.unit == FlexTrackUnit.Fr && columns.data[0].min.value == 1);
     assert(columns.data[1].min.unit == FlexTrackUnit.Percent && columns.data[1].min.value == 50);
 }

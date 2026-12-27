@@ -218,6 +218,9 @@ fn flex_send(events: FlexEvents*, payload: FlexEvent): void {
 struct FlexTree {
     nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32;
     web_basis: bool; grid_lanes: bool; fused_sizes: bool;
+    // True only during an intrinsic minimum probe, even when the regular
+    // measure callback is the one servicing that request.
+    measuring_minimum: bool;
     measuring: FlexNode*;
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
     released: usize;

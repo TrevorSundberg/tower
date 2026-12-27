@@ -2,6 +2,7 @@
 import library.testing;
 import .flexbox;
 import config;
+import events;
 import model;
 import children;
 import pixels;
@@ -698,7 +699,9 @@ test() {
         flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
         assert(box.position.left == 0 && box.position.top == 0);
         assert(box.size.width == 100 && box.size.height == 100);
+        assert(!nodes[0].dirty && !nodes[1].dirty);
         assert(flex_remove_child(&tree, 1, 2));
+        assert(nodes[0].dirty && flex_child_count(&tree, 1) == 0);
         assert(box.position.left == 0 && box.position.top == 0);
         assert(box.size.width != box.size.width && box.size.height != box.size.height && nodes[1].dirty);
         assert(flex_insert_child(&tree, 1, 2, 0));
@@ -840,4 +843,103 @@ test() {
         assert(nodes[0].dirty && nodes[0].first == 0);
         assert(nodes[1].released && (pass == 0 || nodes[2].released));
     }
+}
+
+// A change from a grandchild's clone callback must be reflected by
+// the enclosing layout's cache key as well as by the direct owner.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    b.toggle = true;
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 100, 80);
+    var group = branch_box(&b, root, 40, 40);
+    var leaf = branch_box(&b, group, 11, 10);
+    var copy = flex_clone(tree, root);
+    branch_layout(&b, copy);
+    assert(b.calls == 2 && b.old[0] == group && b.old[1] == leaf);
+    branch_consume(tree, copy);
+    branch_layout(&b, copy);
+    assert(!flex_node(tree, flex_child_at(tree, copy, 0)).new_layout);
+    assert(flex_child_at(tree, group, 0) == leaf);
+}
+
+struct BranchOffer { x: FlexConstraint; y: FlexConstraint; count: usize; }
+
+fn branch_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var offer = bits(BranchOffer*, context);
+    offer.x = x;
+    offer.y = y;
+    offer.count++;
+    return { width: 21, height: 18 };
+}
+
+// A column limits the width of an auto-sized absolute box. Changing
+// that limit can require a fresh measurement and a private child even
+// when the resulting layout still fits the previous box.
+test() {
+    for (var axis = 0; axis < 2; axis++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var row = axis == 1;
+        var root = branch_add(&b, 0);
+        if row { flex_edit(tree, root).axis = FlexAxis.Row; }
+        var box = branch_add(&b, root);
+        var style = flex_edit(tree, box);
+        style.position = FlexPosition.Absolute;
+        style.items = FlexAlign.Start;
+        var child = branch_add(&b, box);
+        var offer: BranchOffer = default;
+        flex_set_measure(tree, child, bits(usize, &offer), branch_measure);
+        flex_layout(tree, root, 150, 72, FlexDirection.Ltr);
+        assert(offer.count == 1 && offer.y.mode == FlexMode.Undefined);
+        if row { assert(offer.x.mode == FlexMode.Undefined); }
+        else { assert(offer.x.mode == FlexMode.AtMost && offer.x.value == 150); }
+        var copy = flex_clone(tree, root);
+        flex_layout(tree, copy, 112, 72, FlexDirection.Ltr);
+        assert(b.calls == (row ? 1 : 2) && offer.count == 1);
+        var owned = flex_child_at(tree, copy, 0);
+        assert((flex_child_at(tree, owned, 0) == child) == row);
+        assert(flex_child_at(tree, box, 0) == child);
+    }
+}
+
+struct BranchEvents { node: usize; created: usize; samples: usize; }
+
+fn branch_event(context: usize, event: FlexEvent): void {
+    var log = bits(BranchEvents*, context);
+    if event.kind == FlexEventKind.Created { log.created++; }
+    if event.kind == FlexEventKind.Visit && event.visit == FlexVisit.Measure && event.id == log.node {
+        assert(log.created == 2);
+        log.samples++;
+    }
+}
+
+// The stretch query has exact dimensions. Its transparent group
+// must be claimed before publishing the measurement event.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 150, 72);
+    flex_edit(tree, root).axis = FlexAxis.Row;
+    var box = branch_box(&b, root, 55, FlexUndefined);
+    var group = branch_add(&b, box);
+    flex_edit(tree, group).contents = true;
+    var leaf = branch_box(&b, group, 21, 18);
+    branch_layout(&b, root);
+    var copy = flex_clone(tree, root);
+    var edit = flex_clone(tree, box);
+    assert(flex_swap_child(tree, copy, edit, 0));
+    flex_set_dimension(tree, edit, FlexDimension.Width, flex_points(43));
+    var log: BranchEvents = { node: edit, ..default };
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    assert(flex_listen(&events, bits(usize, &log), branch_event));
+    tree.events = &events;
+    branch_layout(&b, copy);
+    assert(log.samples == 1 && log.created == 2);
+    assert(b.calls == 2 && b.old[0] == group && b.old[1] == leaf);
+    assert(flex_child_at(tree, box, 0) == group && flex_child_at(tree, group, 0) == leaf);
 }

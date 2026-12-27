@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// Link with the same Event::publish wrapper as absolute_events.
+// Normal runs cover initial root measurements, mixed callback reasons
+// and grid items. --invalid checks sanitized output. --swap-reasons
+// and --flip-result deliberately corrupt only captured Tower payloads.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+enum Probe: u8 { Root, Mixed, Cell }
+enum Control: u8 { Normal, Invalid, Swap, Flip }
+
+fn check_probe(shape: Probe, control: Control, totals: VisitFailures*): usize {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var style = flex_edit(&tree, root);
+    style.items = FlexAlign.Start;
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 54 }, ..default };
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 48 }, ..default };
+    var tracks: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    if shape == Probe.Cell {
+        tracks.columns.tracks = { data: &column, count: 1 };
+        tracks.rows.tracks = { data: &row, count: 1 };
+        style.grid = &tracks;
+        style.display_grid = true;
+        flex_add(&tree, root);
+    }
+    if shape == Probe.Mixed {
+        style.axis = FlexAxis.Row;
+        flex_add(&tree, root);
+        var other = flex_add(&tree, root);
+        flex_edit(&tree, other).position = FlexPosition.Absolute;
+    }
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(config, &hook);
+    // The event precedes outer box sizing and rounding.
+    var own: Trace = { response: Response.Fixed, intrinsic: { width: 23.375, height: 14.625 }, ..default };
+    var native = own;
+    var first: usize = shape == Probe.Root ? 1 : 2;
+    for (var id = first; id <= tree.count; id++) {
+        flex_set_measure(&tree, id, bits(usize, &own), trace_measure);
+        YGNodeSetContext(refs[id], &native);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
+    var c: Comparison = { name: "payload", seed: convert(usize, shape) + 1, verbose: true, ..default };
+    for (var pass: usize = 0; pass < 3; pass++) {
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        var owner: FlexSize = { width: 80.5, height: 74.25 };
+        if shape == Probe.Root {
+            owner.width = pass == 2 ? 41 : FlexUndefined;
+            owner.height = FlexUndefined;
+            if pass == 2 && control == Control.Invalid {
+                own.intrinsic = { width: -3, height: FlexUndefined };
+                native.intrinsic = own.intrinsic;
+                flex_mark_dirty(&tree, root);
+                YGNodeMarkDirty(refs[root]);
+            }
+        }
+        compare_tree(&tree, &refs[0], &c, owner, pass == 2 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        c.pass = pass;
+        compare_calls(&c, &own, &native);
+        own.count = 0;
+        native.count = 0;
+        var pairs: u32 = pass == 1 ? 0 : (shape == Probe.Mixed ? 2 : 1);
+        count_difference(&c, "expected-pairs", convert(u32, b.samples), pairs);
+        if shape == Probe.Root && pass == 2 && control == Control.Invalid && b.samples == 1 {
+            measure_bits(&c, "sanitized-width", b.measurements[0].data.measured_width, 0);
+            measure_bits(&c, "sanitized-height", b.measurements[0].data.measured_height, 0);
+        }
+        if pass == 0 {
+            if shape == Probe.Mixed && a.samples == 2 && control == Control.Swap {
+                var old = a.measurements[0].data.reason;
+                a.measurements[0].data.reason = a.measurements[1].data.reason;
+                a.measurements[1].data.reason = old;
+            }
+            if shape == Probe.Root && a.samples == 1 && control == Control.Flip {
+                var x = &a.measurements[0].data.measured_width;
+                *x = bits(f32, bits(u32, *x) ^ 1);
+            }
+        }
+        inspect_events(&c, &a, &b, totals, false);
+        c.pass++;
+    }
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var control = Control.Normal;
+    if argc > 2 { return 2; }
+    if argc == 2 {
+        if strcmp(argv[1], "--swap-reasons") == 0 { control = Control.Swap; }
+        else if strcmp(argv[1], "--flip-result") == 0 { control = Control.Flip; }
+        else if strcmp(argv[1], "--invalid") == 0 { control = Control.Invalid; }
+        else { return 2; }
+    }
+    var totals: VisitFailures = default;
+    var errors = check_probe(Probe.Root, control, &totals);
+    errors += check_probe(Probe.Mixed, control, &totals);
+    errors += check_probe(Probe.Cell, control, &totals);
+    if control == Control.Invalid { printf("%s\n", "", 0, 0, 0, "", 0, 0); }
+    report_measures("probe", &totals);
+    printf("TOTAL %s errors=%zu order=%zu stats=%zu\n", "probe", errors, totals.order, totals.stats, "", 0, 0);
+    return errors == 0 ? 0 : 1;
+}

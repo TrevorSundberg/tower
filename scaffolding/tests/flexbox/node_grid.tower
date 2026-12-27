@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: MIT
+// Run the grid setter histories against the original JS/WASM module.
+import tower;
+import node_cases;
+import node_style;
+import ..library.testing;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.grid;
+import ..library.flexbox.node_layout;
+import ..library.flexbox.node_style;
+import ..library.flexbox.node_grid;
+
+extern fn napi_create_array_with_length(env: void*, length: usize, result: void**): i32;
+extern fn napi_set_element(env: void*, array: void*, index: u32, value: void*): i32;
+
+fn alignment_defaults(env: void*, yoga: void*, web: bool): void {
+    var c: StyleCase = default;
+    start_style(&c, env, yoga, web);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    var ref = c.refs[1];
+    for (var i = 0; i < 3; i++) {
+        if i == 1 {
+            one(env, ref, "setAlignContent", property(env, yoga, "ALIGN_AUTO"));
+            flex_edit(&c.tree, 1).content = FlexAlign.Auto;
+        }
+        if i == 2 {
+            no_args(env, ref, "reset");
+            assert(flex_js_reset_style(&c.styles[1]));
+        }
+        var style = &c.nodes[0].style;
+        assert(style.content == (web && i != 1 ? FlexAlign.Stretch : FlexAlign.Auto));
+        assert(style.justify == FlexAlign.Auto);
+        assert(numeric(env, no_args(env, ref, "getJustifyContent")) == 0);
+        assert(numeric(env, no_args(env, ref, "getAlignContent")) == convert(f64, convert(u32, style.content)));
+    }
+}
+
+fn lines(env: void*, yoga: void*, spans: bool): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    var setters: u8*[4] = { "setGridColumnStart", "setGridColumnEnd", "setGridRowStart", "setGridRowEnd" };
+    var spans_set: u8*[4] = { "setGridColumnStartSpan", "setGridColumnEndSpan", "setGridRowStartSpan", "setGridRowEndSpan" };
+    var getters: u8*[4] = { "getGridColumnStart", "getGridColumnEnd", "getGridRowStart", "getGridRowEnd" };
+    var more: f64[4] = { 10001, -10001, 3.75, 0 };
+    for (var i: usize = 0; i < 12; i++) {
+        var k = i % 4;
+        var span = spans && i >= 4 && i < 8;
+        var n = i < 4 ? convert(f64, i + 2) : more[k];
+        if i == 3 && !spans { n = -1; }
+        if i >= 4 && i < 8 { n = 2; }
+        var input = number(env, n);
+        one(env, c.refs[1], span ? spans_set[k] : setters[k], input);
+        assert(flex_js_set_line(&c.host, &c.styles[1], &grid, k < 2, k % 2 != 0, span, input));
+        for (var j: usize = 0; j < 4; j++) {
+            var line = flex_js_grid_line(&grid, j < 2, j % 2 != 0);
+            assert(convert(f64, flex_line_number(*line)) == numeric(env, no_args(env, c.refs[1], getters[j])), getters[j]);
+        }
+    }
+}
+
+fn grid_justify(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    for (var i: u32 = 0; i < 22; i++) {
+        var self = i % 2 != 0;
+        var code = i == 0 ? FlexJsJustify.Center : (i == 1 ? FlexJsJustify.End : convert(FlexJsJustify, (i - 2) / 2));
+        one(env, c.refs[1], self ? "setJustifySelf" : "setJustifyItems", number(env, convert(f64, convert(u32, code))));
+        flex_js_set_justify(&c.styles[1], &grid, self, code);
+        for (var j = 0; j < 2; j++) {
+            var getter = j == 0 ? "getJustifyItems" : "getJustifySelf";
+            var out = convert(u32, flex_js_justify(&grid, j == 1));
+            assert(convert(f64, out) == numeric(env, no_args(env, c.refs[1], getter)), getter);
+        }
+    }
+}
+
+fn track_array(env: void*, count: usize): void* {
+    var out: void*;
+    assert(napi_create_array_with_length(env, count, &out) == 0);
+    return out;
+}
+
+fn track_value(env: void*, unit: FlexTrackUnit, amount: f64): void* {
+    var out = object(env);
+    assert(napi_set_named_property(env, out, "type", number(env, convert(f64, convert(u32, unit)))) == 0);
+    if unit != FlexTrackUnit.Auto && unit != FlexTrackUnit.MinMax {
+        assert(napi_set_named_property(env, out, "value", number(env, amount)) == 0);
+    }
+    return out;
+}
+
+fn bounded_track(env: void*, lo: void*, hi: void*): void* {
+    var out = track_value(env, FlexTrackUnit.MinMax, 0);
+    assert(napi_set_named_property(env, out, "min", lo) == 0 && napi_set_named_property(env, out, "max", hi) == 0);
+    return out;
+}
+
+fn single_track(env: void*, item: void*): void* {
+    var out = track_array(env, 1);
+    assert(napi_set_element(env, out, 0, item) == 0);
+    return out;
+}
+
+fn install_tracks(c: StyleCase*, grid: FlexJsGrid*, columns: bool, automatic: bool,
+    array: void*, storage: FlexTrack*, capacity: usize): void {
+    var name = columns ? (automatic ? "setGridAutoColumns" : "setGridTemplateColumns") :
+        (automatic ? "setGridAutoRows" : "setGridTemplateRows");
+    one(c.host.env, c.refs[1], name, array);
+    assert(flex_js_set_tracks(&c.host, &c.styles[1], grid, columns, automatic, array, storage, capacity), name);
+}
+
+fn grid_sizes(env: void*, yoga: void*, columns: bool, automatic: bool): void {
+    var c: StyleCase = default;
+    var grids: FlexJsGrid[6] = default;
+    var zero: FlexTrack = default;
+    var tracks: FlexTrack[5] = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    flex_edit(&c.tree, 1).display_grid = true;
+    one(env, c.refs[1], "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+    if automatic {
+        install_tracks(&c, &grids[0], columns, false, single_track(env, track_value(env, FlexTrackUnit.Points, 0)), &zero, 1);
+    }
+    for (var i: usize = 0; i < 5; i++) {
+        var size: f32 = i == 3 ? 20 : FlexUndefined;
+        var id = add_box(&c, 1, columns ? size : FlexUndefined, columns ? FlexUndefined : size);
+        var index = automatic ? convert(f64, i + 2) : (i == 4 ? -2.0 : convert(f64, i + 1));
+        var value = number(env, index);
+        one(env, c.refs[id], columns ? "setGridColumnStart" : "setGridRowStart", value);
+        assert(flex_js_set_line(&c.host, &c.styles[id], &grids[id - 1], columns, false, false, value));
+    }
+    style_layout(&c, 300, 300, FlexDirection.Ltr);
+    assert(!c.nodes[0].dirty);
+    var input = track_array(env, 5);
+    assert(napi_set_element(env, input, 0, track_value(env, FlexTrackUnit.Points, 40)) == 0);
+    assert(napi_set_element(env, input, 1, track_value(env, FlexTrackUnit.Percent, 20)) == 0);
+    assert(napi_set_element(env, input, 2, track_value(env, FlexTrackUnit.Fr, 1)) == 0);
+    assert(napi_set_element(env, input, 3, track_value(env, FlexTrackUnit.Auto, 0)) == 0);
+    var range = bounded_track(env, track_value(env, FlexTrackUnit.Points, 10), track_value(env, FlexTrackUnit.Fr, 2));
+    assert(napi_set_element(env, input, 4, range) == 0);
+    install_tracks(&c, &grids[0], columns, automatic, input, &tracks[0], 5);
+    assert(c.nodes[0].dirty && boolean(env, no_args(env, c.refs[1], "isDirty")));
+    var lengths: f32[10] = { 40, 60, 60, 20, 120, 40, 18, 2, 20, 10 };
+    for (var pass: usize = 0; pass < 2; pass++) {
+        var offered: f32 = pass == 0 ? 300 : 90;
+        style_layout(&c, offered, offered, FlexDirection.Ltr);
+        var cursor: f32 = 0;
+        for (var j: usize = 0; j < 5; j++) {
+            var box = c.nodes[1 + j].layout;
+            var extent = lengths[pass * 5 + j];
+            assert((columns ? box.size.width : box.size.height) == extent);
+            assert((columns ? box.position.left : box.position.top) == cursor);
+            cursor += extent;
+        }
+    }
+}
+
+fn reject_nested(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    var original: FlexTrack = default;
+    var staging: FlexTrack = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    install_tracks(&c, &grid, true, false, single_track(env, track_value(env, FlexTrackUnit.Points, 100)), &original, 1);
+    style_layout(&c, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    var side = track_value(env, FlexTrackUnit.Points, 60);
+    var nested = bounded_track(env, side, side);
+    for (var i = 0; i < 2; i++) {
+        var lo = i == 0 ? nested : track_value(env, FlexTrackUnit.Points, 20);
+        var hi = i == 1 ? nested : track_value(env, FlexTrackUnit.Points, 80);
+        var input = single_track(env, bounded_track(env, lo, hi));
+        var out: void*;
+        var status = napi_call_function(env, c.refs[1], property(env, c.refs[1], "setGridTemplateColumns"), 1, &input, &out);
+        var original_error = caught(&c.host, status);
+        assert(!flex_js_set_tracks(&c.host, &c.styles[1], &grid, true, false, input, &staging, 1));
+        compare_error(env, caught(&c.host, c.host.status), original_error);
+        var list = grid.data.columns.tracks;
+        assert(list.data == &original && list.count == 1 && original.min.value == 100);
+        assert(!c.nodes[0].dirty && !boolean(env, no_args(env, c.refs[1], "isDirty")));
+    }
+    install_tracks(&c, &grid, true, false, single_track(env, nested), &staging, 1);
+    assert(c.nodes[0].dirty && boolean(env, no_args(env, c.refs[1], "isDirty")));
+    style_layout(&c, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+}
+
+// Exercise the typed track API separately from the playground's CSS parser.
+// An oversized first child distinguishes a zero minimum from an auto one.
+fn raw_tracks(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    var tracks: FlexTrack[4] = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    flex_edit(&c.tree, 1).display_grid = true;
+    one(env, c.refs[1], "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+    add_box(&c, 1, 80, 10);
+    add_box(&c, 1, FlexUndefined, 10);
+    var fr = track_value(env, FlexTrackUnit.Fr, 1);
+    var inputs: void*[6] = { bounded_track(env, fr, fr),
+        bounded_track(env, track_value(env, FlexTrackUnit.Points, 0), fr),
+        track_value(env, FlexTrackUnit.FitContent, 30),
+        track_value(env, FlexTrackUnit.FitContent, -1),
+        track_value(env, FlexTrackUnit.MaxContent, 0),
+        track_value(env, FlexTrackUnit.MinMax, 0) };
+    for (var i: usize = 0; i < sizeof(decltype(inputs)) / sizeof(void*); i++) {
+        var list = track_array(env, 2);
+        assert(napi_set_element(env, list, 0, inputs[i]) == 0 && napi_set_element(env, list, 1, fr) == 0);
+        install_tracks(&c, &grid, true, false, list, &tracks[2 * (i % 2)], 2);
+        assert(c.nodes[0].dirty && boolean(env, no_args(env, c.refs[1], "isDirty")));
+        style_layout(&c, 100, 20, FlexDirection.Ltr);
+        if i < 2 { assert(c.nodes[2].layout.position.left == 50); }
+        style_layout(&c, 240, 20, FlexDirection.Rtl);
+    }
+}
+
+fn zero_line(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, 10, 20);
+    for (var i = 0; i < 2; i++) {
+        style_layout(&c, 100, 100, FlexDirection.Ltr);
+        var zero = number(env, 0);
+        one(env, c.refs[1], "setGridColumnStart", zero);
+        assert(flex_js_set_line(&c.host, &c.styles[1], &grid, true, false, false, zero));
+        assert(c.nodes[0].dirty == (i == 0) && c.nodes[0].dirty == boolean(env, no_args(env, c.refs[1], "isDirty")));
+    }
+}
+
+fn compare_grid(env: void*, yoga: void*): void {
+    for (var i = 0; i < 2; i++) {
+        alignment_defaults(env, yoga, i == 1);
+        lines(env, yoga, i == 1);
+        grid_sizes(env, yoga, true, i == 1);
+        grid_sizes(env, yoga, false, i == 1);
+    }
+    grid_justify(env, yoga);
+    reject_nested(env, yoga);
+    raw_tracks(env, yoga);
+    zero_line(env, yoga);
+    puts("node-grid cases=10 line-reads=96 justify-reads=44 layouts=14 raw-layouts=12 zero-layouts=2 failures=0");
+}

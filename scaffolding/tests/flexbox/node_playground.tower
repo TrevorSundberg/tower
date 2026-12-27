@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MIT
+// Optional third argument after the addon and src/load.ts is the original
+// website/src/components/FlexStyle.ts. Only the upstream website helper
+// goes through the compiler supplied by the reference checkout.
+import tower;
+import styles;
+import node_cases;
+import node_style;
+import node_grid;
+import ..library.testing;
+import ..library.flexbox.model;
+import ..library.flexbox.grid;
+import ..library.flexbox.pixels;
+import ..library.flexbox.node_layout;
+import ..library.flexbox.node_style;
+
+fn builtin(host: FlexJsHost*, name: u8*): void* {
+    return one(host.env, process(host.env), "getBuiltinModule", flex_js_string(host, name));
+}
+
+fn load_relative(host: FlexJsHost*, module: void*): void* {
+    var env = host.env;
+    var entry: void*;
+    assert(napi_get_element(env, property(env, process(env), "argv"), 2, &entry) == 0);
+    var loader = one(env, builtin(host, "module"), "createRequire", entry);
+    var result: void*;
+    var request = module == null ? entry : module;
+    assert(napi_call_function(env, process(env), loader, 1, &request, &result) == 0, "loading reference package");
+    return result;
+}
+
+// The helper's only runtime import is the enum table. Bind it to the
+// same pinned module as the WebAssembly wrapper, without changing globals.
+fn website_import(env: void*, info: void*): void* {
+    var host: FlexJsHost = { env: env, ..default };
+    var count: usize = 1;
+    var name: void*;
+    assert(napi_get_cb_info(env, info, &count, &name, null, null) == 0 && count == 1);
+    assert(equal(env, name, flex_js_string(&host, "yoga-layout")));
+    return load_relative(&host, null);
+}
+
+fn load_website(host: FlexJsHost*, path: void*): void* {
+    var env = host.env;
+    var read: void*[2] = { path, flex_js_string(host, "utf8") };
+    var source = method(env, builtin(host, "fs"), "readFileSync", 2, &read[0]);
+    var ts = load_relative(host, flex_js_string(host, "typescript"));
+    var opts = object(env);
+    var options = object(env);
+    var target = property(env, property(env, ts, "ScriptTarget"), "ES2022");
+    var kind = property(env, property(env, ts, "ModuleKind"), "CommonJS");
+    assert(napi_set_named_property(env, opts, "target", target) == 0);
+    assert(napi_set_named_property(env, opts, "module", kind) == 0);
+    assert(napi_set_named_property(env, options, "compilerOptions", opts) == 0);
+    var inputs: void*[2] = { source, options };
+    var output = method(env, ts, "transpileModule", 2, &inputs[0]);
+    var names = track_array(env, 2);
+    assert(napi_set_element(env, names, 0, flex_js_string(host, "exports")) == 0);
+    assert(napi_set_element(env, names, 1, flex_js_string(host, "require")) == 0);
+    var args: void*[2] = { property(env, output, "outputText"), names };
+    var run = method(env, builtin(host, "vm"), "compileFunction", 2, &args[0]);
+    var resolve: void*;
+    assert(napi_create_function(env, "require", 7, website_import, null, &resolve) == 0);
+    var exports = object(env);
+    var call: void*[2] = { exports, resolve };
+    var result: void*;
+    assert(napi_call_function(env, exports, run, 2, &call[0], &result) == 0, "load FlexStyle");
+    return exports;
+}
+
+fn compare_playground(env: void*, yoga: void*): void {
+    var args = property(env, process(env), "argv");
+    var count: u32;
+    assert(napi_get_array_length(env, args, &count) == 0);
+    if count < 4 { puts("node-playground skipped (no FlexStyle.ts path supplied)"); return; }
+    var path: void*;
+    assert(napi_get_element(env, args, 3, &path) == 0);
+    var c: StyleCase = default;
+    var grid: FlexGrid = default;
+    var pool: FixtureGrid[2] = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    var website = load_website(&c.host, path);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    flex_edit(&c.tree, 1).display_grid = true;
+    one(env, c.refs[1], "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+    add_box(&c, 1, FlexUndefined, FlexUndefined);
+    for (var i = 0; i < 2; i++) {
+        var text = i == 0 ? "minmax(40px, 2fr)" : "20px minmax(1fr, 2fr)";
+        var declaration = object(env);
+        assert(napi_set_named_property(env, declaration, "gridTemplateColumns", flex_js_string(&c.host, text)) == 0);
+        var inputs: void*[2] = { c.refs[1], declaration };
+        method(env, website, "applyStyle", 2, &inputs[0]);
+        var buffer: u8[32] = default;
+        for (var j: usize = 0; text[j] != 0; j++) { buffer[j] = text[j]; }
+        var valid = true;
+        var list: FlexTracks = default;
+        css_tracks(&pool[i], &list, null, &buffer[0], &valid);
+        assert(valid == (i == 0));
+        if valid { assert(flex_replace_tracks(&c.tree, 1, &grid, true, false, list)); }
+        assert(boolean(env, no_args(env, c.refs[1], "isDirty")) == c.nodes[0].dirty);
+        style_layout(&c, 100, 20, FlexDirection.Ltr);
+        assert(c.nodes[1].layout.size.width == 100 && numeric(env, no_args(env, c.refs[2], "getComputedWidth")) == 100);
+    }
+    puts("node-playground cases=1 layouts=2 failures=0");
+}

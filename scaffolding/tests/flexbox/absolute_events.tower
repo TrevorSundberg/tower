@@ -227,6 +227,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if options.stretch { name = matrix == Matrix.Empty ? "empty-stretch" : (matrix == Matrix.Flow ? "flow-stretch" : "sibling-stretch"); }
     printf("TOTAL %s passes=%zu nodes=%zu failures=%zu %s callbacks=%u visits=%u\n",
         name, totals.passes, totals.nodes, totals.failures, "reference", totals.callbacks, totals.visits);
+    report_measures(name, &totals.stream);
     if totals.failures != 0 {
         printf("FAILED %s state=%zu calls=%zu events=%zu\n", name, totals.state, totals.calls, totals.events, "", 0, 0);
         return 1;

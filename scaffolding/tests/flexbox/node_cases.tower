@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+// Node-API assertions shared by the paired wrapper checks.
+import tower;
+import ..library.testing;
+import ..library.flexbox.node_layout;
+import ..library.flexbox.node_style;
+
+extern fn napi_create_function(env: void*, name: u8*, length: usize, callback: function(void*, void*, void*),
+    context: void*, result: void**): i32;
+extern fn napi_get_cb_info(env: void*, info: void*, count: usize*, args: void**, receiver: void**, data: void**): i32;
+extern fn puts(text: u8*): i32;
+
+fn property(env: void*, object: void*, key: u8*): void* {
+    var result: void*;
+    assert(napi_get_named_property(env, object, key, &result) == 0, key);
+    return result;
+}
+
+fn number(env: void*, n: f64): void* {
+    var result: void*;
+    assert(napi_create_double(env, n, &result) == 0);
+    return result;
+}
+
+fn method(env: void*, object: void*, key: u8*, count: usize, args: void**): void* {
+    var result: void*;
+    assert(napi_call_function(env, object, property(env, object, key), count, args, &result) == 0, key);
+    return result;
+}
+
+fn one(env: void*, object: void*, key: u8*, arg: void*): void* {
+    return method(env, object, key, 1, &arg);
+}
+
+fn process(env: void*): void* {
+    var global: void*;
+    assert(napi_get_global(env, &global) == 0);
+    return property(env, global, "process");
+}
+
+fn check_reclaimed(env: void*, refs: void**, count: usize): void {
+    var global: void*;
+    assert(napi_get_global(env, &global) == 0);
+    no_args(env, global, "gc");
+    for (var i: usize = 0; i < count; i++) {
+        var value: void*;
+        assert(napi_get_reference_value(env, refs[i], &value) == 0 && value == null, "unreleased JS callback or answer");
+        assert(napi_delete_reference(env, refs[i]) == 0);
+    }
+}
+
+extern fn napi_get_value_bool(env: void*, value: void*, result: bool*): i32;
+extern fn napi_get_null(env: void*, value: void**): i32;
+extern fn napi_get_property_names(env: void*, object: void*, result: void**): i32;
+extern fn napi_open_handle_scope(env: void*, scope: void**): i32;
+extern fn napi_close_handle_scope(env: void*, scope: void*): i32;
+extern fn napi_create_reference(env: void*, value: void*, count: u32, result: void**): i32;
+extern fn napi_get_reference_value(env: void*, ref: void*, result: void**): i32;
+extern fn napi_delete_reference(env: void*, ref: void*): i32;
+extern fn napi_get_and_clear_last_exception(env: void*, value: void**): i32;
+
+fn boolean(env: void*, object: void*): bool {
+    var b: bool;
+    assert(napi_get_value_bool(env, object, &b) == 0, "expected boolean");
+    return b;
+}
+
+fn numeric(env: void*, object: void*): f64 {
+    var n: f64;
+    assert(napi_get_value_double(env, object, &n) == 0, "expected number");
+    return n;
+}
+
+fn equal(env: void*, a: void*, b: void*): bool {
+    var same: bool;
+    assert(napi_strict_equals(env, a, b, &same) == 0);
+    return same;
+}
+
+fn object(env: void*): void* {
+    var value: void*;
+    assert(napi_create_object(env, &value) == 0);
+    return value;
+}
+
+fn no_args(env: void*, receiver: void*, key: u8*): void* {
+    return method(env, receiver, key, 0, null);
+}
+
+fn check_layout(env: void*, actual: void*, reference: void*): void {
+    var keys: u8*[7] = { "left", "right", "top", "bottom", "width", "height", "hadOverflow" };
+    var names: void*;
+    var count: u32;
+    assert(napi_get_property_names(env, actual, &names) == 0 && napi_get_array_length(env, names, &count) == 0);
+    assert(convert(usize, count) == sizeof(decltype(keys)) / sizeof(u8*));
+    foreach (var key in &keys) {
+        assert(equal(env, property(env, actual, key), property(env, reference, key)), key);
+    }
+}

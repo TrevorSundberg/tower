@@ -120,6 +120,14 @@ fn flex_min_container(tree: FlexTree*, id: usize, view: FlexNode*, row: bool, wi
         uses_width: walk.uses_width || flex_depends_on_width(&view.style.padding), ..default };
 }
 
+fn flex_min_sample(tree: FlexTree*, node: FlexNode*, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var measure = node.measure_min != null ? node.measure_min : node.measure;
+    tree.measuring = node;
+    tree.measuring_minimum = true;
+    defer { tree.measuring_minimum = false; tree.measuring = null; }
+    return measure(node.context, x, y);
+}
+
 fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
     var node = flex_node(tree, id);
     var view: FlexNode = { style: node.style, ..default };
@@ -128,10 +136,7 @@ fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: 
     if node.measure != null {
         var x = flex_constrain(FlexUndefined, row ? 0 : flex_probe_width(&view, width), 0);
         var y: FlexConstraint = { value: FlexUndefined, mode: FlexMode.Undefined };
-        var measure = node.measure_min != null ? node.measure_min : node.measure;
-        tree.measuring = node;
-        var size = measure(node.context, x, y);
-        tree.measuring = null;
+        var size = flex_min_sample(tree, node, x, y);
         flex_measure_warning(node.config, id, size, node.measure_min != null);
         result.value = flex_max(flex_along(size, row), 0);
         result.uses_width = !row;
