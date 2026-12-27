@@ -6,6 +6,8 @@ import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_buffer;
 import .library.work_buffer_types;
+import .library.work_vector;
+import .library.work_vector_types;
 
 extern fn compiler_node_allocate(state: CompilerNodeMemoryState*, bytes: usize, diagnostic: bool): void*;
 extern fn compiler_node_free(state: CompilerNodeMemoryState*, pointer: void*, diagnostic: bool): void;
@@ -53,6 +55,70 @@ fn buffer_owner_fault_ticket(): void {
     assert(tower_test_buffer_count() == baseline, "compiler buffer failure cleanup");
 }
 
+// The branch checker resets the list length after joining two arms.
+// Keep an unrelated reservation live throughout allocation and disposal.
+fn buffer_owner_log_growth(budget: WorkBudget*): void {
+    var baseline = tower_test_buffer_count();
+    var first = compiler_buffer_allocation_size(8 * sizeof(usize));
+    var second = compiler_buffer_allocation_size(16 * sizeof(usize));
+    var separate: WorkReservation = default;
+    if budget != null {
+        assert(work_budget_init(budget, 1, 7 + first + second, 1)
+            && work_budget_reserve(budget, 1, 1, 7, &separate), "Reserve a separate lane and seven bytes");
+    }
+    var indices: work_vector(usize) = default;
+    for (var i: usize = 0; i < 8; i++) {
+        assert(indices.push(budget, ~i), "Fill the first eight words with distinct, nonzero high bytes");
+    }
+    var address = bits(usize, indices.data);
+    var old = indices.reservation;
+    var live = tower_test_buffer_count();
+    tower_test_buffer_fail_after(0);
+    var denied = work_vector_push_result(&indices, budget, 99);
+    tower_test_buffer_fail_after(~convert(usize, 0));
+    assert(denied == WorkBudgetError.Memory && indices.length == 8 && indices.capacity == 8
+        && bits(usize, indices.data) == address && tower_test_buffer_count() == live,
+        "A denied ninth append leaves the original list live");
+    if budget != null {
+        assert(work_budget_validate_result(budget, &old) == WorkBudgetError.None
+            && budget.used_bytes == 7 + first && budget.live == 2, "Only the failed replacement is refunded");
+    }
+    assert(indices.push(budget, 99) && indices.length == 9 && indices.capacity == 16
+        && bits(usize, indices.data) != address && tower_test_buffer_count() == live,
+        "Successful growth replaces the original allocation once");
+    for (var i: usize = 0; i < 8; i++) {
+        assert(indices.data[i] == ~i, "Growth preserves every byte of every earlier word");
+    }
+    assert(indices.data[8] == 99, "The ninth word follows the preserved prefix");
+    var current = indices.reservation;
+    if budget != null {
+        assert(work_budget_release_result(budget, &old) == WorkBudgetError.Stale
+            && work_budget_validate_result(budget, &current) == WorkBudgetError.None
+            && budget.used_bytes == 7 + second && budget.peak_bytes == 7 + first + second
+            && budget.used_lanes == 1 && budget.live == 2, "Publish only the replacement and preserve its neighbor");
+    } else {
+        assert(!old.active && !current.active, "Standalone growth uses no reservations");
+    }
+    indices.length = 0;
+    var retained = indices.data;
+    tower_test_buffer_fail_after(0);
+    var reused = indices.push(budget, 42);
+    var unused = compiler_buffer_allocate(1);
+    tower_test_buffer_fail_after(~convert(usize, 0));
+    var ticket_preserved = unused == null;
+    compiler_buffer_free(unused);
+    assert(reused && ticket_preserved && indices.data == retained && indices.length == 1 && indices.data[0] == 42
+        && indices.reservation.generation == current.generation, "Reset and append reuse the existing allocation");
+    indices.dispose();
+    if budget != null {
+        assert(work_budget_release_result(budget, &current) == WorkBudgetError.Stale
+            && budget.live == 1 && budget.used_bytes == 7 && budget.used_lanes == 1
+            && work_budget_release(budget, &separate) && work_budget_dispose(budget),
+            "Disposal restores the original unrelated grant and invalidates the last receipt");
+    }
+    assert(tower_test_buffer_count() == baseline, "The list and ledger drain after reuse");
+}
+
 fn buffer_owner_refused_growth(): void {
     var baseline = tower_test_buffer_count();
     var size: usize = 17;
@@ -79,9 +145,15 @@ fn buffer_owner_refused_growth(): void {
     assert(budget.live == 1 && budget.used_bytes == charge && budget.peak_bytes == peak &&
         tower_test_buffer_count() == live, "Refusal returns only the replacement charge");
     assert(work_buffer_resize(&buffer, &budget, replacement, size) == WorkBudgetError.None, "Growth can be retried");
+    for (var i: usize = 0; i < size; i++) {
+        assert(buffer.data[i] == 42, "Retry copies the whole original payload");
+    }
     work_buffer_dispose(&buffer);
     assert(budget.live == 0 && budget.used_bytes == 0 && budget.used_lanes == 0, "Release drains the buffer budget");
     assert(work_budget_dispose(&budget) && tower_test_buffer_count() == baseline, "Release drains the buffer allocator");
+    var ledger: WorkBudget = default;
+    buffer_owner_log_growth(&ledger);
+    buffer_owner_log_growth(null);
 }
 
 test() { buffer_owner_transfers(); }

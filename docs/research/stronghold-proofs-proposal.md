@@ -20124,3 +20124,90 @@ log records tested trees, commands, partial checkpoints and hashes.
 The proof records and compiler logs live under
 `writer-cleanup/growth/scan/integrated/merged/headers/initialized/combined`
 in `stronghold-resume-results`, in the `reservation` and `faults` directories.
+
+### 2026-12-27 · Stronghold branch log relocation
+
+**Prior release.** Attempt 507 reached the local time limit. Attempt
+508 passed the full hook in 805.354 s with verified inputs on tree
+`1ebccf8718019b5cda1288a3bbffc6d3619a74e0` over `faf7d09dd`.
+The resulting commit `c2b7b8606` passed Jenkins #1258. Node wait was
+426 to 478 s and executor time was at most 1,162 s through archiving.
+All 162 native language and 27 driver tests passed. Playwright passed
+227 with one skip. Node passed 556 with two skips. Bootstrap matched.
+The archive matched the local receipt. Both gateway artifact reads
+returned HTTP 404 twice and the public receipt still named `d9eec2ad2`.
+Publication of that revision remains unverified.
+
+**What a lost byte would change.** The branch checker lists the
+elements either arm wrote so it can merge their permissions. If that
+list grows and loses an earlier index, the join could overlook a
+stale reference. [Relocate](../../scaffolding/tests/proof_lean_writer_relocate.tower)
+relates the logical list to the initialized bytes of an allocated
+table. A successful move copies exactly the used words. The proof
+checks source and destination addresses, disjointness, byte readiness
+and the little-endian reads, then appends the new word. Reading the
+result produces the ordered list used by `Walk.Completes`. Copying
+one byte too few fails the test even when the missing high byte
+would have been zero. Resetting the length retains capacity and may
+retain initialized bytes outside the current list.
+
+**Identity and ownership.** Comparing only adjacent identities could
+let a much older pointer work again. Use strictly increasing logical
+identities while permitting address reuse. `Relocate.lifetime` proves
+that after a move a reference from the starting allocation or any
+earlier generation cannot read the final block. The result applies
+from each suffix of a valid append trace.
+
+[Replace](../../scaffolding/tests/proof_lean_writer_replace.tower)
+tracks the vector's reservation, including the initial zero capacity.
+The replacement and prior grant coexist during the copy. On success
+the old receipt becomes stale and the new one accompanies the next
+append. Denial preserves the previous descriptor. At any prefix and
+on denial, disposal restores the live accounts excluding the vector
+and leaves other live entries alone. The peak and generation may
+advance. This extends the rollback proof through successful growth
+and final disposal in the serial ledger model.
+
+**Scope.** Both results follow from `BoundedAdmission.approve` for the
+comparison fragment at the projected width and on a 64-bit checker.
+They require representable, aligned, disjoint storage with fresh
+identities on success. The ownership theorem assumes a valid starting
+grant when capacity is nonzero, a ready ledger at each growth and no
+interleaved changes to unrelated grants. The copy proof also covers
+successful unbudgeted growth. The proof does not establish that the
+host allocator, free list, copy implementation or compiler cleanup
+on every exit implements those operations. The standalone failure
+and disposal path still needs a theorem. A general proof relating
+Stronghold admission to the entire typed Foundation program remains
+open.
+
+**Replay.** Lean 4.37.0 and Tower with one and four workers accepted
+the new sections. All 18 relocation and 19 ownership results reported
+no axioms. Replacing each proof by `Nat.zero` independently failed at
+that declaration in all three replays. Direct case analysis kept
+`propext` out of the list range lemma. After building `tower-proof-check`
+and `tower-check-lean`, I ran CTest with
+`-R '^tower-proof-(lean-branch-price|branch-price|branch-call)$'`
+in two invocations. Both native checks passed. The registered Lean
+test passed in 134.75 s, audited 1,121 results without axioms and
+checked 6,614 declarations. Both new sections matched the separately
+tested proofs byte for byte. Removing them recovered the previous
+export exactly. Repeating the audit with the nine-write
+`Untouched.tower` fixture took 140.73 s and produced the same counts.
+Both complete exports also passed `leanchecker --from-export`.
+
+**Compiler checks.** The [fault test](../../scaffolding/tests/compiler_buffer_owner_test.tower)
+forces failure on the ninth append, retries with high bytes set in
+each earlier word, rejects a stale reservation, resets the length,
+checks reuse without allocation and disposes the vector. It runs with
+a seven-byte unrelated reservation and again with a null budget.
+It also checks all 17 bytes after the existing resize to 34 bytes.
+At both one and four workers, `--test` passed the three direct tests
+and the eleven tests of the parent module including those three.
+These are implementation tests. The proof and test inputs matched
+after fast-forwarding over the Flexbox change `a8eba9289`.
+
+The replay records, commands and hashes are in
+`stronghold-resume-results/relocation`. The separate
+`stronghold-live-results/qualify` log records the exact staged tree,
+upstream base, timings and outcome of the full recipe.

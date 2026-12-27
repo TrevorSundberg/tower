@@ -3680,7 +3680,13 @@ the initial buffer. A ninth may need a larger one. Each copied entry
 keeps its index, including when the first write came from an arm the
 program never executes. The proof bounds the byte counts and checks
 that the stored indices fit on the target and on a 64-bit host.
-It assumes successful allocation, alignment and correct copying.
+The [byte proof](../../tests/proof_lean_writer_relocate.tower)
+checks that copying the live prefix and appending a word gives
+the same list when decoded. Try the one-byte-short copy in
+`Relocate.controls`. The missing byte has the expected value zero,
+but the checker cannot read the word because that byte was never
+initialized. Resetting the list length after the join keeps its
+allocation. The next scan reads only the new list.
 
 The checker walks the list once when the branches meet. It saves the
 writer tags before clearing each entry. Losing those tags can leave
@@ -3710,8 +3716,14 @@ checks every growth point in the modeled list. On allocation failure
 the old storage and live reservations survive. Returning the new
 reservation twice fails. A retry can use the same slot with a new
 generation. Even a copy of the old receipt cannot release that grant.
-This assumes a valid serial budget and a free slot supplied by its
-ledger. The proof ends before the successful copy and handoff.
+On success, the [handoff proof](../../tests/proof_lean_writer_replace.tower)
+checks that the old reservation is released and only the new one
+owns the list. At each append and on failure, disposal leaves the
+other active reservations intact. This assumes a valid serial
+budget, a free slot when supplied, and no concurrent ledger changes.
+The byte proof also applies to a standalone list without a budget.
+Both rely on the host providing fresh, disjoint, aligned storage
+and implementing the modeled copy and release operations.
 
 For a guarded transfer, the arithmetic
 bound covers the visits left after the guard checks reconstruct

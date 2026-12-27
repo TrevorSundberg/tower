@@ -2692,7 +2692,17 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
         Rollback.current Rollback.oldGeneration Rollback.distinct
         Rollback.unchanged Rollback.tickets Rollback.refund Rollback.reused
         Rollback.boundedPeak Rollback.admitted Rollback.failed Rollback.retry
-        Rollback.every Rollback.accepted Rollback.projected Rollback.controls)
+        Rollback.every Rollback.accepted Rollback.projected Rollback.controls
+        Relocate.reset Relocate.address Relocate.read Relocate.lastByte
+        Relocate.allocated Relocate.copied Relocate.grow Relocate.stored
+        Relocate.decode Relocate.loaded Relocate.readBack Relocate.splitRange
+        Relocate.complete Relocate.lifetime Relocate.follows Relocate.accepted
+        Relocate.projected Relocate.controls
+        Replace.stale Replace.final Replace.other Replace.exactBytes
+        Replace.replaced Replace.trans Replace.closing Replace.closeOwn
+        Replace.publish Replace.issued Replace.success Replace.denial
+        Replace.acceptedGrant Replace.safe Replace.cleanup Replace.follows
+        Replace.accepted Replace.projected Replace.controls)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
     endforeach()
   endif()

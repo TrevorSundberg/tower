@@ -273511,3 +273511,12 @@ executed 148,836. Skipping the empty discrete pass reduced that to 94,870
 and brought inspections down to 710,186. Time depends on which operations run. Neither the missed shot nor the multi-event
 correction fits a single frame. The shot cases require further work even
 when no deaths occur.
+
+### 2026-12-27 · Stronghold branch log relocation
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--stronghold-branch-log-relocation)
+records byte preservation and ownership when the compiler grows the
+list used to join branch permissions. The proof covers the modeled
+serial budget. The native test also exercises failure, retry and
+disposal without a budget. These are checks on compiler storage.
+Temporal execution is unchanged.
