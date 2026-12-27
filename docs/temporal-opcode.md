@@ -183,9 +183,14 @@ Every 2,048 complete blocks can share two immutable tables. One indexes
 the header and operand codes together. The other indexes the exact 64
 result bits, including signed zeros and NaN payloads. Each packed row
 has two 16-bit indices. Its next-visit distance lives in a separate
-column. When distances repeat, 256 byte indices and up to 127 distinct
-16-bit codes replace the 512-byte column. If that table would cost as
-much or a lookup exceeds eight probes, the block keeps the direct codes.
+column. A block of 256 rows can use a table of up to 127 distinct
+16-bit distance codes. The number of entries determines the index
+width. One entry needs no indices. Two use one bit per row, three or
+four use two bits, five through sixteen use four bits and the rest use
+one byte. Each index fits in one byte, so the recorder can read a row
+directly. For example, eight different codes need 128 bytes of indices
+and 16 bytes for the table. If a table would cost as much as the direct
+512-byte column or a lookup exceeds eight probes, keep the direct codes.
 Reserved codes identify separate full-width distances, including one
 slot for each pending link. Two unresolved links can both hold zero
 and later point to different occurrences. Their slots stay independent.

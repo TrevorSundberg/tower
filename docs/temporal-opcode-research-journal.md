@@ -268656,3 +268656,149 @@ and scheduled checks with one, two and four requested workers agreed
 through tick 586 across two history rotations. These are standalone
 measurements. Editor licensing still blocks the Unity project run.
 No Burst result or general speed parity follows from them.
+
+### December 26 · Narrow indices for forward links
+
+A forward link identifies the next occurrence of a site. Its distance
+already has a code in the [serial host](../scaffolding/host/native_opcode_serial.tower).
+The question here was how many bits each block needs to select that
+code. The answer does not affect which occurrences execute.
+
+I built the [Stronghold compiler guest](../scaffolding/tests/native_opcodes/retained_frontend.md)
+on a1ccee155 and measured all 2,443,264 packed blocks after recording
+the ordered loan case 0007. A private Tower observer checked local
+tables for both shapes and result values against all original codes.
+Byte indices would have saved 60,127,496 and 125,590,718 bytes
+respectively. In the existing distance column, 241,838 blocks had one
+code, 73,694 had two, 381,499 had three or four and 1,609,257 had
+five to sixteen. Narrowing just those indices projected a saving of
+357,650,688 bytes without enlarging the headers or lookup tables.
+
+The recorder derives the width from the existing entry count. A single
+entry takes no indices. A read of any other indexed row selects its
+one, two, four or eight bits from a single byte. A block with no table
+still stores direct 16-bit codes. Each unresolved forward link keeps its
+own full-width slot. Only the index representation changes. Drafts
+continue to share immutable blocks and copy an edited block privately.
+The same width determines allocation size and the charge for both owners.
+
+The [distance test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+now reads every slot out of order with 1, 2, 3, 4, 5, 16, 17, 127 and
+128 distinct codes. It checks allocation sizes independently. Existing
+cases still fill open links in reverse order, rebind after a move and
+discard a modified block. Wasm correctly failed two private controls.
+Swapping adjacent two-bit indices failed the distance assertion.
+Charging a redundant byte per row for a single code failed the size
+assertion. Linked source and import scans, recursive slots, the bulk
+parser, recursion, callbacks and terminal traps all passed on both
+x64 and Wasm. Keep the intermittent broad timing failures open. These
+short cases alone cannot demonstrate a fix for them.
+
+#### Imported producer under Stronghold
+
+Linux x86_64 on a Xeon Gold 6130 with LLVM 19.1.7. One serial worker
+on CPU 26. Build stronghold_guest.tower and its ordinary counterpart
+once. Use towerc --jobs 1 --emit object for retained_frontend.tower
+and clang -pie -fuse-ld=lld for each link against the same guest,
+oracle and runtime objects. Run taskset -c 26 /usr/bin/time -v with
+--check on 0007 and 0008. The imported pointer q changes from `&x`
+to `&n`. The plain control privately disables only pack_window.
+The previous layout uses one byte per index where a table fits.
+One cold process per layout. Peak RSS and whole times include the
+ordinary reference, the independent fresh history and comparisons.
+
+| Measurement | Plain blocks | Byte indices | Narrow indices |
+| --- | ---: | ---: | ---: |
+| Initial bytes | 12,666,467,613 | 5,293,759,889 | 4,936,109,193 |
+| Accepted bytes | 12,701,608,405 | 5,328,893,315 | 4,971,225,475 |
+| Fresh edited bytes | 12,666,444,745 | 5,293,769,521 | 4,936,109,009 |
+| Peak draft bytes | 1,589,812,092 | 1,257,730,718 | 1,242,593,734 |
+| Peak process KiB | 26,103,388 | 11,717,180 | 11,018,364 |
+| Initial recording s | 81.640 | 88.811 | 90.672 |
+| Accepted repair s | 6.776 | 7.012 | 7.218 |
+| Ordinary edited compile s | 1.817 | 1.649 | 1.672 |
+| Fresh edited recording s | 81.698 | 88.343 | 102.575 |
+| Whole wall / user / system s | 242.08 / 217.25 / 24.78 | 254.69 / 239.02 / 15.64 | 277.61 / 260.98 / 16.58 |
+
+All three kept one recording after cancelling the preview and rejecting
+its late publication. The accepted edit dispatched 4,173 operations,
+inspected 31,112,320 and shared 595,665,762. Each matched the order,
+links and digest of its own fresh recording over 626,779,058 occurrences.
+Across processes the Foundation and diagnostic bytes matched. Wrong
+results, refusals, fallbacks, history and storage failures were each
+zero. This edit did not reach the broad timing threshold.
+
+Narrowing indices saved another 357,667,840 bytes or 6.71% of the
+previous live history. The combined visit packing saved 60.86% against
+the plain control, reaching 7.93 bytes per occurrence across all
+retained data. The whole check took 22.92 s longer than the byte
+layout. Of that difference, 14.23 s was in the independent fresh
+recording and 0.21 s in the accepted repair. These single samples
+do not establish a stable timing difference. Repair still took over
+four times the ordinary compile. The unchanged later call after a
+25-row shift still needs individual inspection. Preserve its incoming
+versions and allocation lifetimes when translating shifted producers.
+
+#### Three recursive calls with a carried value
+
+For an independent workload, extend the loop in recursive_slots.tower
+from 512 to 196,608 iterations in a private copy. Build one isolated
+guest and ordinary reference per target using configured/project.tower.
+Link serial_receipt.tower as in run.sh. Repeat the prefix copy test on
+x64 (CPU 26) and Wasm (Node 24.22.3 on CPUs 16–31). Each process ran
+one cancelled preview, three replacements and three undos. Each edit
+matched an ordinary execution and an independent recording, with
+zero wrong results, refusals, fallbacks, history or storage errors.
+No edit was broad. Offset 4 dispatched two operations on both targets,
+inspected 26 rows on x64 or 27 on Wasm and shared 8,826 blocks.
+
+| Six accepted edits | Plain peak live bytes | Byte indices | Narrow indices |
+| --- | ---: | ---: | ---: |
+| x64 | 36,645,196 | 14,390,748 | 12,294,748 |
+| Wasm | 36,454,724 | 14,200,188 | 12,104,188 |
+
+The first packed process took 520 ms for six repairs on x64 and 915 ms
+on Wasm. I repeated both indexed versions three times each, varying
+their order. The table shows per-column medians. Peak RSS includes
+the fresh reference and the host. The packed Wasm repair median was
+4.7% higher. Keep this cost visible alongside the 14.8% reduction
+from the previous Wasm history and 66.8% from plain. The x64 savings
+were 14.6% and 66.4% respectively.
+
+| Target and layout | Initial ms | Repair ms | Wall / user / system s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| x64 byte | 186 | 451 | 2.43 / 2.38 / 0.04 | 38,068 |
+| x64 narrow | 174 | 429 | 2.35 / 2.31 / 0.04 | 33,824 |
+| Wasm byte | 268 | 701 | 3.63 / 3.73 / 0.06 | 99,160 |
+| Wasm narrow | 276 | 734 | 3.86 / 3.94 / 0.05 | 95,704 |
+
+These are single-lane storage measurements. The smaller histories
+do not demonstrate profitable parallelism or fast compiler rebuilds.
+See build/temporal-column-codes/evidence for the input files, private
+Tower probes and controls, build and verification commands, hashes
+and timing logs.
+
+#### Qualification on December 27
+
+The complete local recipe passed on a43a16c679 against a35adbb87
+in 883 s. Its splice checks accepted 1,976 edits with 564 cancellations
+and 260 broad repairs. Wrong results, refusals, fallbacks, history
+failures, slow repairs and excess peaks were each zero. Playwright
+passed 227 checks with one skip. Node passed 556 with two skips.
+All 302 deployed assets matched. The pre-commit hook then stopped
+publication when 016072849 changed main. That revision changes how
+retained heap bytes are read and adds a preview check. It does not
+change the distance column. Keep the frozen comparisons above tied
+to their original binaries. Repeat the full recipe on the combined
+tree. Timings are in the qualification directory under
+a43a16c679-000058.checkpoints. Playwright took 713 s, Node 575 s
+and bootstrap comparison 508 s in overlapping stages. Share setup
+and simplify redundant fixture work first. No coverage was removed.
+
+Jenkins 1196 on the earlier main also missed the broad repair bound
+for Wasm recursion at revision 2, executing 61 of 62 operations in
+1,148,081 ns against 335,398 ns fresh. Keep it open alongside the
+native bulk-expression timing misses on 67d71f72 at revisions 81
+and 117. Repeat those cases on the qualified binaries with unchanged
+wall-clock limits. Use a separate diagnostic build for thread CPU
+measurements and Wasm compilation traces.

@@ -25,6 +25,17 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 26 · Packed compiler history
+
+On the [Stronghold alias edit](temporal-opcode-research-journal.md#imported-producer-under-stronghold)
+the serial LLVM host kept 4,971,225,475 bytes live, down 6.71% from
+the previous byte indices and 60.86% from the same host with visit
+packing disabled. Each layout matched its own fresh digest and all
+626,779,058 occurrences. The new layout took 7.22 s to repair and
+1.67 s for ordinary compilation through Foundation. Inspecting
+31.1 million rows for 4,173 dispatches still costs too much. This
+single edit leaves broad compiler timing and the full sweeps open.
+
 ### December 26 · Forward distances in the compiler's history
 
 On the [Stronghold import edit](temporal-opcode-research-journal.md#december-26--repeated-forward-distances)

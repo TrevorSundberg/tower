@@ -228,8 +228,7 @@ struct BlockCode { shape: u16; value: u16; }
 var GapRows: usize = 256;
 struct BlockCodes { data: BlockCode[GapRows]; }
 var VisitBlockRows: usize = sizeof(BlockCodes)/sizeof(BlockCode);
-// One byte per visit and a small table of repeated 16-bit distances
-// must cost less than keeping every distance directly.
+// Even at one byte per index, a table must cost less than direct codes.
 var GapTableLimit: usize = VisitBlockRows/2;
 struct GapScratch {
     direct: u16[GapRows];
@@ -293,15 +292,32 @@ fn gap_count(b: EncodedBlock*): usize { return convert(usize,b.links)%LinkCountR
 fn gap_entries(b: EncodedBlock*): usize { return convert(usize,b.links)/LinkCountRange; }
 fn gap_column(b: EncodedBlock*): u8* { return bits(u8*,extra_links(b)+gap_count(b)); }
 
+// Each width divides a byte, so looking up one occurrence never has to
+// decode its neighbours. The single code needs no index at all.
+fn gap_width(entries: usize): usize {
+    if entries == 0 { return 16; }
+    if entries == 1 { return 0; }
+    if entries == 2 { return 1; }
+    if entries <= 4 { return 2; }
+    return entries <= 16 ? 4 : 8;
+}
+
+fn gap_bytes(width: usize): usize { return VisitBlockRows/8*width; }
+
 fn gap_code(b: EncodedBlock*, at: usize): usize {
     var column = gap_column(b);
-    if gap_entries(b) == 0 { return convert(usize,bits(u16*,column)[at]); }
-    return convert(usize,bits(u16*,column+VisitBlockRows)[column[at]]);
+    var entries = gap_entries(b);
+    if entries == 0 { return convert(usize,bits(u16*,column)[at]); }
+    if entries == 1 { return convert(usize,*bits(u16*,column)); }
+    var width = gap_width(entries);
+    var bit = at*width;
+    var index = (convert(usize,column[bit/8])>>(bit%8))&((convert(usize,1)<<width)-1);
+    return convert(usize,bits(u16*,column+gap_bytes(width))[index]);
 }
 
 fn encoded_size(b: EncodedBlock*): usize {
     var distinct = gap_entries(b);
-    var column = distinct == 0 ? VisitBlockRows*sizeof(u16) : VisitBlockRows+distinct*sizeof(u16);
+    var column = gap_bytes(gap_width(distinct))+distinct*sizeof(u16);
     return BlockHeaderBytes+sizeof(EncodedBlock)+convert(usize,b.shapes)*sizeof(BlockShape)+
         convert(usize,b.values)*sizeof(u64)+gap_count(b)*sizeof(u32)+column;
 }
@@ -1881,12 +1897,21 @@ fn encode_block(p: VisitBlock*, book: BlockDictionary*, slots: u32*, grow: bool,
     if b.values != 0 { copy(extra_words(b),words,convert(usize,b.values)*sizeof(u64)); }
     if full != 0 { copy(extra_links(b),gaps,full*sizeof(u32)); }
     var column = gap_column(b);
-    if distinct == 0 {
-        copy(column,&work.direct[0],sizeof(work.direct));
-    } else {
+    var width = gap_width(distinct);
+    if distinct == 0 { copy(column,&work.direct[0],sizeof(work.direct)); }
+    else if width == 8 {
         copy(column,&work.codes[0],sizeof(work.codes));
-        copy(column+VisitBlockRows,&work.table[0],distinct*sizeof(u16));
+    } else if width != 0 {
+        var row: usize = 0;
+        for (var i: usize = 0; i < gap_bytes(width); ++i) {
+            var packed: u8 = 0;
+            for (var shift: u8 = 0; shift < 8; shift += convert(u8,width)) {
+                packed |= work.codes[row++]<<shift;
+            }
+            column[i] = packed;
+        }
     }
+    if distinct != 0 { copy(column+gap_bytes(width),&work.table[0],distinct*sizeof(u16)); }
     return dst;
 }
 
