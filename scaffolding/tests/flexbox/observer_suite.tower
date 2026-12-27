@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: MIT
+// Direct event and host checks are also part of the component CI run.
+import events_test;
+import jvm_getters_test;

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
-import .flexbox;
-import model;
-import config;
-import children;
-import events;
-import pixels;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
 
 struct FlexLog { count: usize; entries: FlexEvent[48]; }
 
@@ -205,6 +205,150 @@ fn event_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
     return { width: 19, height: 8 };
 }
 fn event_baseline(context: usize, w: f32, h: f32): f32 { return 0; }
+
+struct RootOffers {
+    fill: bool; count: usize;
+    widths: FlexConstraint[4]; heights: FlexConstraint[4];
+}
+
+fn root_response(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(RootOffers*, context);
+    assert(log.count < 4);
+    log.widths[log.count] = x;
+    log.heights[log.count] = y;
+    log.count++;
+    if log.fill {
+        return { width: x.mode == FlexMode.Undefined ? 7 : x.value,
+            height: y.mode == FlexMode.Undefined ? 5 : y.value };
+    }
+    return { width: y.mode == FlexMode.Exactly ? y.value / 2 : 7, height: 5 };
+}
+
+// A start-aligned child goes straight from basis measurement to layout,
+// including a finite cross offer that does not resolve percentages.
+test() {
+    var r: EventRun = default;
+    for (var axis = 0; axis < 2; axis++) {
+        var tree = event_tree(&r);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.items = FlexAlign.Start;
+        if axis == 0 { root.max_width = flex_points(13); }
+        else {
+            tree.errata = 0;
+            root.axis = FlexAxis.Row;
+            root.max_height = flex_points(13);
+        }
+        var log: RootOffers = { fill: true, ..default };
+        var child = flex_add(tree, 1);
+        flex_set_measure(tree, child, bits(usize, &log), root_response);
+        var stats = event_layout(&r, 100, 80);
+        assert(stats.callbacks == 1 && log.count == 1);
+        assert(stats.measures == 1 && stats.cached_measures == 0);
+        var size = r.nodes[1].layout.size;
+        assert(axis == 0 ? size.width == 13 : size.height == 13);
+        var first = r.log.count - 4;
+        expect_flex(&r.log, first, child, FlexEventKind.Visit);
+        expect_flex(&r.log, first + 1, child, FlexEventKind.Visit);
+        assert(r.log.entries[first].visit == FlexVisit.Measure);
+        assert(r.log.entries[first + 1].visit == FlexVisit.Layout);
+    }
+}
+
+// A row's margin consumes the remaining width. Only the content still
+// below the maximum needs a minimum-width query. This call goes to the
+// normal measure function without an additional measurement event.
+test() {
+    var r: EventRun = default;
+    for (var mode = 0; mode < 2; mode++) {
+        var tree = event_tree(&r);
+        tree.errata = 0;
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.max_width = flex_percent(60);
+        flex_set(&root.padding, FlexEdge.All, flex_points(2));
+        flex_set(&root.margin, FlexEdge.All, flex_points(1));
+        var log: RootOffers = default;
+        flex_set_measure(tree, flex_add(tree, 1), bits(usize, &log), root_response);
+        event_layout(&r, 100, 80);
+        log.count = 0;
+        var stats = event_layout(&r, 9, mode == 0 ? 8 : 10);
+        assert(stats.callbacks == 1);
+        assert(log.widths[0].mode == FlexMode.AtMost && log.widths[0].value == 0);
+        assert(log.heights[0].mode == FlexMode.Exactly && log.heights[0].value == (mode == 0 ? 2 : 4));
+        assert(log.count == (mode == 0 ? 2 : 1));
+        if mode == 0 {
+            assert(log.widths[1].mode == FlexMode.AtMost && log.widths[1].value == 0);
+            assert(log.heights[1].mode == FlexMode.Undefined);
+        }
+    }
+}
+
+// The row offers 13 points of height. Legacy percentages use that
+// number once, even if stretching changes the line's final height.
+test() {
+    var r: EventRun = default;
+    for (var mode = 0; mode < 4; mode++) {
+        var tree = event_tree(&r);
+        if (mode & 1) != 0 { tree.errata = 0; }
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.max_height = flex_points(13);
+        if mode >= 2 { root.items = FlexAlign.Start; }
+        var log: RootOffers = { fill: true, ..default };
+        var text = flex_add(tree, 1);
+        flex_edit(tree, text).max_height = flex_percent(50);
+        flex_set_measure(tree, text, bits(usize, &log), root_response);
+        var stats = event_layout(&r, 100, 80);
+        var height: f32 = (mode & 1) == 0 ? 6.5 : 13;
+        assert(log.count == 1 && stats.callbacks == 1);
+        assert(log.heights[0].mode == FlexMode.AtMost && log.heights[0].value == height);
+        assert(r.nodes[0].layout.raw.height == height && r.nodes[1].layout.raw.height == height);
+    }
+}
+
+// A measured column can retain the previous fractional layout across a
+// resize. Its parent must account for the retained unrounded height.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.items = FlexAlign.Start;
+    root.max_height = flex_points(13);
+    flex_set(&root.padding, FlexEdge.All, flex_points(2));
+    var log: RootOffers = default;
+    var text = flex_add(tree, 1);
+    flex_edit(tree, text).max_height = flex_percent(50);
+    flex_set_measure(tree, text, bits(usize, &log), root_response);
+    event_layout(&r, 100, 80);
+    assert(log.count == 2 && log.heights[1].value == 2.25);
+    assert(event_layout(&r, 100, 80).callbacks == 0);
+    var stats = event_layout(&r, 9, 8);
+    assert(stats.cached_layouts == 1 && stats.callbacks == 1);
+    assert(r.nodes[0].layout.raw.height == 6.25 && r.nodes[1].layout.raw.height == 2.25);
+    assert(!r.nodes[0].layout.overflow);
+}
+
+// A content-sized column measures its child for basis and stretch.
+// Placement reuses the line even when neither owner dimension resolves.
+test() {
+    var r: EventRun = default;
+    for (var mode = 0; mode < 2; mode++) {
+        var tree = event_tree(&r);
+        if mode != 0 { tree.errata = 0; }
+        flex_edit(tree, flex_add(tree, 0)).max_height = flex_points(13);
+        flex_set_measure(tree, flex_add(tree, 1), 0, event_measure);
+        for (var pass = 0; pass < 2; pass++) {
+            var stats = event_layout(&r, pass == 0 ? 100 : FlexUndefined, pass == 0 ? 80 : FlexUndefined);
+            assert(stats.measures == 1 && stats.cached_measures == 1);
+            assert(stats.layouts == 1 && stats.cached_layouts == 1);
+            var first = r.log.count - 5;
+            assert(r.log.entries[first].visit == FlexVisit.Measure);
+            assert(r.log.entries[first + 1].visit == FlexVisit.CachedMeasure);
+            assert(r.log.entries[first + 2].visit == FlexVisit.Layout);
+        }
+        assert(r.nodes[0].layout.size.width == 19 && r.nodes[0].layout.size.height == 8);
+    }
+}
 
 // Even a silent layout populates the history. An unstretched empty
 // leaf must revisit its layout when its fit-content offer changes.
@@ -591,6 +735,36 @@ test() {
         assert(r.log.entries[last].x.mode == FlexMode.Exactly && r.log.entries[last].x.value == widths[pass]);
         assert(r.log.entries[last].reason == FlexReason.Flex);
     }
+}
+
+// This wider viewport changes the row's intrinsic height offer.
+// Its child still receives the same final box, so the cached layout
+// ends there and only measurement visits reach the leaf.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    var row = flex_edit(tree, flex_add(tree, 1));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    flex_add(tree, 2);
+    var title = flex_edit(tree, flex_add(tree, 3));
+    title.width = flex_points(14);
+    title.height = flex_points(23);
+    event_layout(&r, 90, 70);
+    foreach (var &node in &r.nodes) { node.new_layout = false; }
+    r.log.count = 0;
+    var stats = event_layout(&r, 101, 83);
+    assert(r.nodes[0].new_layout && r.nodes[1].new_layout && r.nodes[2].new_layout);
+    assert(!r.nodes[3].new_layout && r.nodes[3].layout.size.height == 23);
+    assert(stats.layouts == 2 && stats.cached_layouts == 1);
+    assert(stats.measures == 5 && stats.cached_measures == 2);
+    expect_flex(&r.log, 1, 4, FlexEventKind.Visit);
+    expect_flex(&r.log, 6, 4, FlexEventKind.Visit);
+    expect_flex(&r.log, 8, 3, FlexEventKind.Visit);
+    assert(r.log.entries[1].visit == FlexVisit.CachedMeasure);
+    assert(r.log.entries[6].visit == FlexVisit.CachedMeasure);
+    assert(r.log.entries[8].visit == FlexVisit.CachedLayout);
 }
 
 fn event_wrapping_leaf(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {

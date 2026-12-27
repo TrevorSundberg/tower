@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+export fn main(): i32 {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var strips: FlexTrack[3] = default;
+    foreach (var &strip in &strips) {
+        strip.min = { value: 10, unit: FlexTrackUnit.Points };
+    }
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &strips[0], count: 3 };
+    grid.rows.tracks = { data: &strips[0], count: 1 };
+    grid.rows.automatic = grid.rows.tracks;
+    grid.columns.automatic = grid.rows.tracks;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var cells: FlexGrid[2] = default;
+    cells[0].columns.start.value = -5;
+    cells[0].columns.end.value = -4;
+    cells[0].rows.start.value = -3;
+    cells[0].rows.end.value = -2;
+    cells[1].columns.start.value = 3;
+    cells[1].columns.end = { span: true, value: 2 };
+    cells[1].rows.start.value = 1;
+    cells[1].rows.end = cells[1].columns.end;
+    for (var i = 0; i < 2; i++) {
+        flex_edit(&tree, flex_add(&tree, 1)).grid = &cells[i];
+    }
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "implicit", verbose: true, ..default };
+    var owner: FlexSize = { width: 50, height: 30 };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    for (var i: usize = 1; i <= 2; i++) {
+        var box = &nodes[i].layout;
+        printf("%s cell=%zu left=%zu top=%zu %s width=%u height=%u\n", "implicit", i,
+            convert(usize, box.position.left), convert(usize, box.position.top), "area",
+            convert(u32, box.size.width), convert(u32, box.size.height));
+    }
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    printf("%s passes=%zu visits=%zu failures=%zu\n", "implicit", c.pass, c.visits, c.errors, "", 0, 0);
+    return c.errors == 0 ? 0 : 1;
+}

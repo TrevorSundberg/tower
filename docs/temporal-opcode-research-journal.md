@@ -272451,3 +272451,227 @@ shows when to take a fresh address. A successful replay covers both
 arms of this sequential initializer under the documented assumptions.
 The compiler's physical stamp positions still need a correspondence
 proof.
+
+## 2026-12-27 — Flexbox measurement across resizes and wrapping columns
+
+The third qualification of the previous work passed on cad8be59
+with tree 14c74ab8ceb7c7372e0ba8e49645cccdcc09f739. The gate took
+808.653 seconds locally, with no queue. See ../flexbox-evidence/
+gate-14c74ab8ceb7-164549.log and the sibling receipt and push logs.
+Temporal timing checks, both sanitizers, all 28 selected tests,
+227 browser tests with one skip and deployment checks passed. The
+pre-push hook verified the archive and base. Pushed df179d23 at
+16:59 UTC. Rebuilding from that commit with the gate compiler matched
+all 38 x64 and 16 Arm64 comparison objects byte for byte. See
+swarm/column-release/results.md in the evidence directory.
+
+Continued on Flexbox with the same pinned d2023f77 C++ source,
+Linux x64, LLVM 19, Node 22, OpenJDK 17 and QEMU user mode for
+Arm64. Shared the frozen sources and split the investigation among
+three agents for wrapping, resize publication and root measurements.
+Compared the proposals independently and together. All implementation,
+direct tests and comparison programs are Tower. See swarm/joined/
+notes.md, commands.md and report.sha256 for the intermediate trials.
+
+A maximum is an upper bound when a measured root has no definite
+dimension. Its child can return less than the offer. Keep fit and
+exact offers distinct during measurement and stretch. Measuring an
+intrinsic size should leave the committed layout and publication
+flags intact. Previously the observable visit order or counters
+differed in 448 of 2,048 root histories. Both modes now match all
+2,048 including 3,432 payloads. With alternate measurement results
+root_responses matched 32,768 histories and 163,840 passes per mode.
+Counted 129,600 calls and 129,592 published event pairs independently.
+
+A column can receive a finite height to find line breaks before
+its own height is known. Preserve the incoming limit across auto
+columns. Measure stretched boxes again with the distributed main
+size. Passing the limit unconditionally regressed percentage seed
+2372 in mask 136. Restrict its propagation to a bounded item.
+Keep cache eligibility distinct from the bound used for wrapping.
+Reusing a committed layout for a measurement was marking leaves
+new on resize. Separate the plain intrinsic measurements and keep
+the incoming cross limit even when the occupied width is smaller.
+For an absolute child, preserve the initial line offer when
+positioning through a static panel. Resolve a vertical margin
+against height beside a vertical inset and against width in sizing.
+Both arithmetic modes now match all 2,048 trailing histories,
+including 1,760 that failed on the previous implementation.
+
+The independent deep_edits comparison uses fixed seeds 1 through
+4,096 and nine passes. Run with first seed, last seed and feature
+mask, e.g. `deep_edits 1 4096 12`. In 21 overlapping masks both
+x64 modes recovered 39,611 seed and mask pairs with none newly
+failing. Wrap-only 4, alignment-only 8 and axes with absolute/static
+98 all matched. Remaining failures include 50 in 12 and 3,758 in
+1023, down from 3,350 and 3,969 respectively. The separate small_wrap
+probe fails 13 of 60. Both programs retain a nonzero exit on errors.
+The next isolated work addresses mixed percentages, size constraints,
+growth and display changes. An additional flex/grid switch probe
+failed 431 of 512 on df179d23, then 220 with this set of changes.
+The first follow-up that solved that probe regressed two original
+WebFlexBasis fixtures. Keeping the row optimization to fixed or
+measured leaves restored both. That trial still needs wider checks.
+
+Discovery exceeded the semantic memory budget with 303 library tests
+and again when ten declarations moved out but their helpers remained.
+Moved the event tests as a unit into the observer suite alongside
+the four JVM adapter tests. The ordinary entry has 274 declarations,
+the observer entry 33. CI uses 151 layout and 156 component tests.
+Compared file and line lists across discovery, interpreter and native
+jobs 1 and 4, normalizing the moved path. All 307 match exactly.
+Combined two near-identical resize drivers and compared both output
+lines with the separate runs. This retains 384 inherited and 1,536
+explicit alignment histories per mode, including listener order.
+
+All 504 established batches passed in swarm/nested-comparison.
+Per mode, x64 matched 28,377,088 histories with 2,233,156,667
+and 2,233,156,977 node checks respectively. Emulated Arm64 matched
+2,359,296 histories and 297,372,148 nodes in each mode. The 4,069
+inventory rows match the d2023f77 run archived in limits-original.
+Recompiled 1,182 HTML and 1,094 each Java and JS generated cases
+per mode and architecture, preserving the same one skip in each.
+All 93 listener combinations matched 10,308,427 live measurement
+pairs and 411,840 control pairs. The benchmark keeps the 1,056
+byte node. On CPU 12 the median of five alternating 1,057-node
+runs took 0.060 ms vs 0.131 ms for 1,024 cache calls, 82.786 ms
+vs 71.374 ms for 1,024 edits. Tower requested zero edit allocations,
+C++ 2,048. Setup used 1,116,192 bytes and 752,344 bytes respectively.
+
+Count the residuals at field level too. A verbose copy of deep_edits
+recorded all differences in 1019, 1021 and 1023 before and after.
+For 1023 with separate rounding, 79,125 fields recovered and
+17,522 newly differed across 1,057 already failing histories.
+Fused rounding recovered 79,117 and newly missed 17,497 across
+1,055. Total differing fields fell from 486,935 to 425,332 and
+486,933 to 425,313. In fields/changes.txt each key is one seed,
+pass, node and field. The first tally pipeline exited 123 after
+writing the individual deltas. The replacement used a full reader
+for the line counts, verified the six deltas against the compressed
+raw traces and checked uniqueness. These mixed cases remain open.
+An initial isolated combination of the subsequent bounds, percentage
+and flex factor changes newly failed ten seed and mask pairs per
+mode. It is excluded from this change.
+
+Jenkins 1245 on df179d23 waited 1 ms and failed after 1,148.501 s.
+The four Flexbox groups and 28 selected checks passed. The test at
+playground/tests/compiler-threads.test.mjs:137 timed out at 120 s
+after reporting 123.901 s, versus 96.639 s locally. No site artifact.
+The live revision was d9eec2ad. Keep the same thresholds and run
+the entire hook on the new staged tree.
+
+Main advanced to 6efc9290 during qualification of f2e4c7e1bc2c
+on df179d23. Stopped the obsolete hook and verified that its
+executor drained at 17:28 UTC. No commit or push. See
+gate-f2e4c7e1bc2c-172202.log. Saved the staged patch and journal
+addition, fast-forwarded main, appended both roles' notes and
+rechecked the source, guide and build integration manifests.
+Repeat the full recipe on the combined tree.
+
+The separate mixed-layout experiment in swarm/mixed/delta now
+recovers 11,584 seed and mask pairs per mode with none newly
+failing in the 21 groups. In already failing histories, mask
+1023 still has 617 newly differing fields in separate rounding
+and 623 in fused rounding. Keep the experiment isolated.
+
+The local gate on 3cf7c46a2bdc against 6efc9290 reached the
+900 s hook timeout at 17:43:38 UTC after a 5.13 s checkout.
+See gate-3cf7c46a2bdc-172837.log, internal.sh status 124 while
+Ninja was generating check 109/129. Both sanitizers, all 162
+native and 28 selected checks passed, including both Flexbox
+groups at one and four jobs. Node reported 556 passes, two skips
+and no failures. The compiler determinism check took 109.398 s.
+Playwright passed 227 with one skip in the 692 s phase.
+Qualification incomplete. Nothing committed or pushed. Verified
+the executor had drained and the cached diff still matched the
+saved patch. Reserve all 32 logical CPUs for the next full run
+and keep the recipe and timeout unchanged.
+
+Upstream moved to 151157fc during follow-up verification.
+Only the research journal overlapped. Saved the existing patch
+and journal addition, fast-forwarded main, retained the new
+compiler changes and their journal entry, and compared the
+Flexbox sources and CI inputs against the earlier staged tree.
+A new full run and a fresh compiler comparison are required.
+
+Work in progress in swarm/mixed on separate snapshots found a
+premature descendant measurement in panels with a definite main
+basis. A new listener probe recorded visits in both engines.
+Visit order can diverge while the boxes agree. See observed and
+trace_defer_known in that directory. In a 256-seed sample with
+all features, the first attempt failed 213 histories when checking
+both layout and visits. The trial that deferred fitting failed 40.
+The layout-only trial failed 355 of 4,096 full combinations in separate
+rounding and 356 in fused. Separate rounding has 5,019 differing
+field keys, including
+778 newly differing keys within already failing histories, relative
+to the pending measurement change. This trial is still isolated.
+
+At 18:06 UTC all parallel validation jobs drained. The intermediate
+precision trial passed all 504 corpus jobs and the additional families
+in both modes. The later fitted trial repaired the unconstrained
+wrapping regression in flex_wrap_wrap_to_child_height and passed
+170 layout and 156 component tests. Its separate visit driver exhausted
+512 trace entries on five masks per mode. See swarm/mixed/extended
+for the 4,096-entry rerun of deep_edits and deep_visits, seeds 1
+through 4,096 on 32 overlapping masks. Both drivers report identical
+layout failures. Mask 1023 fails 766 histories with visits included
+in separate rounding, 768 in fused. Keep these later changes outside
+this staged batch. See swarm/mixed/commands.md for replay commands.
+Free space 497 GB. Retry the complete hook against 151157fc.
+
+Tree b01a10b6ad4b on 151157fc also timed out in the local hook
+at 18:21:07 UTC. See gate-b01a10b6ad4b-180606.log. The unchanged
+900 s limit left 894.792 s for internal.sh. It returned 124 at
+127/129 generated platform checks. Native 162, WASI 27 and the 28
+selected tests passed, including all four Flexbox invocations. The
+address and thread sanitizer lanes passed in 253 s and 357 s.
+Node passed 556 with two skips and compiler determinism at 101.640 s.
+Playwright passed 227 with one skip in 675 s. Windows and Apple
+handoffs passed. Verified the executor drained, the saved staged
+patch matches and main is unchanged. No commit or push. Repeat the
+complete recipe with the existing build caches and identical settings.
+
+Main advanced to d038849a during gate-22ed91b0a3df-182120.log.
+Stopped the stale executor at 18:33:12 UTC, verified drainage
+and saved the staged changes. No commit or push. The run passed
+both sanitizer lanes, the 162 native tests, 27 WASI checks and
+28 selected language checks including Flexbox, Node 556 passed
+with two skips, linker, bootstrap and hosted ELF. Browser checks
+were still running when the base changed. Only the project journal
+overlapped. Fast-forwarded main, retained both entries and verified
+the source, documentation and CMake manifests.
+
+In separate snapshots in swarm/mixed, reran new controls between
+gates. Five successive proposals address missed zero-size basis
+queries, max-content percentage offers, cached stretch, wrap fitting
+and line extent after growth. See replay.md and row_check/summary.txt.
+The warm snapshot passed 173 layout tests and 160 component tests
+at one and four jobs. On 32 overlapping masks the visit driver reports
+115 and 116 failing histories including events. Mask 1023 still has
+46 state failures per mode. There are four newly failing state pairs
+per mode relative to extended. A separate 1,472-case constraint
+driver uncovered 48 layout and 64 event failures in separate rounding.
+The initial cached_stretch test used a reserved identifier. Renamed
+it in named. All eight histories passed in both modes versus two
+layout and four event failures per mode with the old implementation.
+The first all-mask sweep rejected mask 0 because the argument parser
+requires nonzero seeds. Kept that rule for seeds and separated masks
+in clear and clear_before. These trials remain outside this change.
+
+All 1,024 masks on fresh seeds 4,097 to 4,352 finished in clear.
+Each x64 arithmetic mode compared 262,144 seed and mask pairs
+and 30,394,368 nodes. Layout or event failures fell from 26,900
+to 1,666 and from 26,922 to 1,672 respectively. No newly failing
+pairs in this sample. Matched the earlier 1,023-mask report exactly.
+All jobs drained. Retry the full staged gate against d038849a.
+
+Gate 747b2f1c2cde on d038849a reached 126/129 generated checks
+at the 900 s timeout at 18:51:39 UTC. See gate-747b2f1c2cde-183639.log,
+internal.sh exit 124 after 895.048 s. Both sanitizer lanes passed,
+as did all native, WASI and selected language checks, all four Flexbox
+invocations, Node (556 passed and two skipped), Playwright (227 passed
+and one skipped), bootstrap comparison and platform handoffs. The
+executor drained and main is unchanged. No commit or push. Recheck
+the same sources against this base with the full recipe. Retain all
+test counts, timeouts and job settings.

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-// This group includes the four optional JVM adapter checks. They also
-// run directly, separately from discovery on library/flexbox.tower.
+// The event and JVM checks run here and in observer_suite.
 import ..library.flexbox.baseline_test;
 import ..library.flexbox.children_test;
 import ..library.flexbox.config_test;
 import ..library.flexbox.distribution_test;
 import ..library.flexbox.errors_test;
-import ..library.flexbox.events_test;
+import events_test;
 import ..library.flexbox.grid_test;
 import jvm_getters_test;
 import ..library.flexbox.logging_test;

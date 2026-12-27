@@ -5,11 +5,13 @@ import tower;
 import trees;
 import oracle;
 import measure_trace;
+import visit_trace;
 import ..library.libc;
+import ..library.flexbox.events;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
-struct Run { failures: usize; nodes: usize; callbacks: usize; }
+struct Run { failures: usize; nodes: usize; callbacks: usize; stream: VisitFailures; }
 
 fn root_limit(seed: u32, totals: Run*, detail: bool): void {
     var bits_ = seed - 1;
@@ -43,12 +45,22 @@ fn root_limit(seed: u32, totals: Run*, detail: bool): void {
     if (shape & 1) != 0 { flex_set_measure(&tree, target, bits(usize, &own), trace_measure); }
     var config = oracle_open(&tree, &refs[0], 4);
     defer oracle_close(config, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(config, &hook);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
     if (shape & 1) != 0 {
         YGNodeSetContext(refs[target], &other);
         YGNodeSetMeasureFunc(refs[target], reference_measure);
     }
     var c: Comparison = { name: "limits", seed: convert(usize, seed), verbose: detail, ..default };
     for (var pass: usize = 0; pass < 5; pass++) {
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
         var owner: FlexSize = { width: 100, height: 80 };
         if pass == 2 { owner = { width: 9, height: 8 }; }
         if pass == 3 { owner = { width: FlexUndefined, height: FlexUndefined }; }
@@ -58,6 +70,7 @@ fn root_limit(seed: u32, totals: Run*, detail: bool): void {
         c.node = target;
         totals.callbacks += other.count;
         compare_calls(&c, &own, &other);
+        inspect_events(&c, &a, &b, &totals.stream, detail);
         own.count = 0;
         other.count = 0;
     }
@@ -74,5 +87,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     printf("LIMITS %s cases=%zu nodes=%zu failures=%zu %s calls=%u passes=%u\n", "root",
         convert(usize, last - first + 1), totals.nodes, totals.failures, "reference",
         convert(u32, totals.callbacks), 5 * (last - first + 1));
+    report_measures("limits", &totals.stream);
     return totals.failures == 0 ? 0 : 1;
 }

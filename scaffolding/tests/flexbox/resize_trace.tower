@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Link with the same event wrapper as nested_visits. Cross-axis alignment,
+// inner panel orientation and an optional outer row or column determine
+// which descendants are measured and which receive a new layout.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+fn resize_case(seed: u32, explicit: bool, verbose: bool, events_failed: usize*): Comparison {
+    var bitspec = seed - 1;
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    tree.scale = (bitspec & 128) == 0 ? 0 : 1.25;
+    var outer = flex_add(&tree, 0);
+    if (bitspec & 256) != 0 {
+        var row_owner = flex_edit(&tree, outer);
+        row_owner.axis = FlexAxis.Row;
+        row_owner.items = FlexAlign.Start;
+    }
+    if (bitspec & 1) != 0 { outer = flex_add(&tree, outer); }
+    var parent = flex_edit(&tree, outer);
+    var row = (bitspec & 2) != 0;
+    if row { parent.axis = FlexAxis.Row; }
+    var alignment = convert(FlexAlign, 1 + (bitspec >> 2 & 3));
+    parent.items = !explicit ? alignment : alignment == FlexAlign.Stretch ? FlexAlign.Start : FlexAlign.Stretch;
+    if (bitspec & 512) != 0 { parent.position = FlexPosition.Static; }
+    if (bitspec & 16) != 0 {
+        var side = flex_edit(&tree, flex_add(&tree, outer));
+        side.width = flex_points(row ? 10 : 27);
+        side.height = flex_points(row ? 27 : 10);
+    }
+    var branch = flex_add(&tree, outer);
+    if explicit { flex_edit(&tree, branch).align = alignment; }
+    if (bitspec & 1024) != 0 {
+        var badge = flex_edit(&tree, flex_add(&tree, branch));
+        badge.position = FlexPosition.Absolute;
+        badge.width = flex_points(6);
+        badge.height = flex_points(9);
+        flex_set(&badge.inset, FlexEdge.End, flex_percent(17));
+        flex_set(&badge.inset, FlexEdge.Top, flex_points(3));
+    }
+    if (bitspec & 32) != 0 {
+        var panel = flex_edit(&tree, branch);
+        panel.items = FlexAlign.End;
+        panel.axis = FlexAxis.Row;
+    }
+    var label = flex_add(&tree, branch);
+    var title = flex_edit(&tree, label);
+    title.width = flex_points(row ? 14 : 23);
+    title.height = flex_points(row ? 23 : 14);
+    var cfg = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(cfg, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var totals: VisitFailures = default;
+    var c: Comparison = { name: explicit ? "self" : "resize", seed: convert(usize, seed), verbose: verbose, ..default };
+    var stream = c;
+    var window: FlexSize = { width: 90, height: 70 };
+    for (var pass: usize = 0; pass < 6; pass++) {
+        if pass == 1 { window.width = 101; window.height = 83; }
+        if pass == 2 { window.width = row ? 19 : 40; window.height = row ? 40 : 19; }
+        if pass == 3 { window.width = 90; window.height = 70; }
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        stream.pass = c.pass;
+        var rtl = (bitspec & 64) != 0;
+        compare_tree(&tree, &refs[0], &c, window, (pass == 5) != rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        inspect_events(&stream, &a, &b, &totals, verbose);
+        if verbose {
+            for (var j: usize = 1; j <= tree.count; j++) {
+                var n = flex_node(&tree, j);
+                printf("BOX %s pass=%zu id=%zu cache=%zu %s width=%08x height=%08x\n", c.name, pass, j,
+                    convert(usize, n.history.count), "request", bits(u32, n.last_request.width), bits(u32, n.last_request.height));
+            }
+        }
+    }
+    if stream.errors != 0 { *events_failed += 1; }
+    return c;
+}
+
+// With an inherited alignment, the first 512 seeds cover the combinations.
+// Explicit alignment also crosses static parents and absolute badges.
+fn resize_matrix(explicit: bool, selected: u32): i32 {
+    var failed: usize = 0;
+    var events_failed: usize = 0;
+    var visits: usize = 0;
+    var cases: usize = 0;
+    var last: u32 = explicit ? 2048 : 512;
+    for (var seed: u32 = 1; seed <= last; seed++) {
+        // A row owner needs a separate parent node.
+        if ((seed - 1) & 256) != 0 && (seed & 1) != 0 { continue; }
+        if selected != 0 && seed != selected { continue; }
+        var c = resize_case(seed, explicit, selected != 0, &events_failed);
+        cases++;
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+    }
+    if cases == 0 { return 2; }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u stream=%u\n",
+        explicit ? "self" : "resize", cases, visits, failed, "settings", 6, convert(u32, events_failed));
+    return failed != 0 || events_failed != 0 ? 1 : 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 3 {
+        var mode = seed_value(argv[1]);
+        var seed = seed_value(argv[2]);
+        if mode > 2 || seed == 0 { return 2; }
+        return resize_matrix(mode == 2, seed);
+    }
+    if argc != 1 { return 2; }
+    var inherited = resize_matrix(false, 0);
+    var own = resize_matrix(true, 0);
+    return inherited != 0 ? inherited : own;
+}

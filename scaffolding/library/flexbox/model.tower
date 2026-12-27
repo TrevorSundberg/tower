@@ -165,7 +165,7 @@ struct FlexNode {
     measure_min: function(FlexSize, usize, FlexConstraint, FlexConstraint);
     min_content: FlexSize;
     intrinsic_width: FlexIntrinsic; intrinsic_height: FlexIntrinsic;
-    resolved_basis: f32; has_basis: bool; contributed: bool;
+    resolved_basis: f32; has_basis: bool; contributed: bool; wrap_limit: bool;
     baseline: function(f32, usize, f32, f32);
     dirtied: function(void, usize, usize);
     baseline_child: usize;

@@ -1566,3 +1566,112 @@ test() {
         if mode == 1 { assert(bits(u32, nodes[4].layout.raw.height) == 0x41018bf2); }
     }
 }
+
+// A wrapped column has a height budget even when neither axis is
+// specified. Its second line can extend beyond its owner's width.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    flex_edit(&tree, flex_add(&tree, 0)).items = FlexAlign.Start;
+    flex_edit(&tree, flex_add(&tree, 1)).wrap = FlexWrap.Wrap;
+    column_rectangle(&tree, 2, 27, 10);
+    column_rectangle(&tree, flex_add(&tree, 2), 23, 14);
+    flex_layout(&tree, 1, 90, 70, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 27 && nodes[1].layout.raw.height == 24);
+    assert(nodes[3].layout.raw.width == 27 && nodes[3].layout.position.top == 10);
+    flex_layout(&tree, 1, 40, 19, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 50 && nodes[1].layout.raw.height == 19);
+    assert(nodes[3].layout.raw.width == 23 && nodes[3].layout.position.left == 27);
+    assert(nodes[3].layout.position.top == 0 && !nodes[0].layout.overflow);
+    flex_layout(&tree, 1, 90, 70, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 27 && nodes[3].layout.position.top == 10);
+}
+
+fn column_rectangle(tree: FlexTree*, parent: usize, width: f32, height: f32): void {
+    var item = flex_edit(tree, flex_add(tree, parent));
+    item.width = flex_points(width);
+    item.height = flex_points(height);
+}
+
+// The nested column has 119 points when contributing its basis. Its
+// stack then gets 133, enough to combine the 21 and 107 point boxes.
+// Their shared line contributes 64 points to the outer column.
+test() {
+    var nodes: FlexNode[8];
+    var tree = flex_tree(&nodes[0], 8);
+    flex_edit(&tree, flex_add(&tree, 0)).wrap = FlexWrap.Wrap;
+    flex_edit(&tree, flex_add(&tree, 1)).wrap = FlexWrap.Wrap;
+    column_rectangle(&tree, 2, 44, 46);
+    var stack = flex_add(&tree, 2);
+    column_rectangle(&tree, stack, 24, 14);
+    var inner = flex_add(&tree, stack);
+    flex_edit(&tree, inner).wrap = FlexWrap.Wrap;
+    column_rectangle(&tree, inner, 22, 21);
+    column_rectangle(&tree, inner, 64, 107);
+    flex_layout(&tree, 1, 157, 119, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 108 && nodes[1].layout.raw.height == 119);
+    assert(nodes[3].layout.raw.width == 64 && nodes[3].layout.raw.height == 133);
+    assert(nodes[5].layout.raw.height == 128 && nodes[7].layout.position.top == 21);
+}
+
+// Resizing the owner leaves the second line at its previous width.
+// Its layout can be reused without publishing the descendants again.
+test() {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], 6);
+    tree.scale = 1.25;
+    flex_edit(&tree, flex_add(&tree, 0)).wrap = FlexWrap.Wrap;
+    column_rectangle(&tree, 1, 40, 11);
+    var panel = flex_add(&tree, 1);
+    column_rectangle(&tree, panel, 12, 22);
+    column_rectangle(&tree, flex_add(&tree, panel), 71.5, 90);
+    flex_layout(&tree, 1, 157, 119, FlexDirection.Ltr);
+    assert(nodes[2].layout.raw.width == 71.5 && nodes[2].layout.raw.height == 112);
+    for (var i = 0; i < 6; i++) { nodes[i].new_layout = false; }
+    flex_layout(&tree, 1, 231, 103, FlexDirection.Ltr);
+    assert(nodes[2].new_layout && !nodes[3].new_layout && !nodes[4].new_layout);
+    assert(nodes[2].layout.raw.width == 71.5 && nodes[2].layout.raw.height == 112);
+}
+
+// Reproduce the absolute trailing-edge comparison at seeds 257, 267
+// and 513. The parent can finish smaller than its initial cross offer.
+test() {
+    for (var scenario = 0; scenario < 3; scenario++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.scale = 0;
+        var middle = label_box(&t, 1);
+        if scenario == 1 {
+            root.axis = FlexAxis.Row;
+            middle.axis = FlexAxis.Row;
+        }
+        if scenario < 2 { middle.items = FlexAlign.Start; }
+        label_box(&t, 2);
+        var text = label_box(&t, 3);
+        text.width = flex_points(45);
+        text.height = flex_points(31);
+        var badge = label_box(&t, 3);
+        badge.position = FlexPosition.Absolute;
+        badge.width = flex_points(12);
+        badge.height = flex_points(7);
+        flex_set(&badge.inset, FlexEdge.End, flex_percent(17));
+        flex_set(&badge.inset, FlexEdge.Bottom, flex_percent(23));
+        if scenario == 2 { flex_set(&badge.margin, FlexEdge.All, flex_percent(9)); }
+        var other = label_box(&t, 2);
+        other.width = flex_points(29);
+        other.height = flex_points(17);
+        flex_layout(&t.tree, 1, 157, 119, FlexDirection.Ltr);
+        var box = &t.nodes[4].layout;
+        if scenario == 0 {
+            assert(bits(u32, box.position.right) == 0xc1d5851e, "inline inset uses offered width");
+        } else if scenario == 1 {
+            assert(bits(u32, box.position.bottom) == 0xc1daf5c2, "block inset uses offered height");
+        } else {
+            // The inset and its adjacent margin use the same dimension.
+            // The margin box used for sizing resolves both margins by width.
+            assert(bits(u32, box.position.top) == 0x416147ae, "bottom margin uses block height");
+            assert(bits(u32, box.raw.width) == 0x41400002, "width after margin subtraction");
+            assert(bits(u32, box.raw.height) == 0x40e00004, "height after margin subtraction");
+        }
+    }
+}
