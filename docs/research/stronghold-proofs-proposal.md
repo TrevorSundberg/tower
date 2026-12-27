@@ -19447,3 +19447,178 @@ No commit or receipt. See `stronghold-live-results/qualify` for
 `live487-checkpoints.log` and `live487-slowest.log`. Preserve
 the two distinct first-edit regressions and shared setup. Integrated
 the compiler changes from `1c0000b8f` before the next run.
+
+### 2026-12-27 · One comparison from checked rows through both arms
+
+The last change, `cad8be59a`, passed local qualification in 817.557 s
+and Jenkins #1244 in 1,198.153 s after a separate 439.289 s queue
+wait. The remote artifact gateway returned HTTP 404 twice. The public
+receipt still named `d9eec2ad2`. Publication remains unverified.
+
+The earlier arithmetic result assumed an incoming reference table and
+used an unbounded continuation. The [single-comparison replay](../../scaffolding/examples/proofs/README.md#check-a-reference-after-one-comparison)
+now checks each target's own projection. It preserves the existing
+`--record-bindings` route. Add `--check-loans` to ask for the extra
+proof. No new annotations, checker exemptions or runtime tests are
+needed in the user's program. The result is optional and applies to
+this family of sequential array initializers.
+
+1. [ForkEntry](../../scaffolding/tests/proof_lean_fork_entry.tower)
+   derives each incoming reference's slot and element bounds from
+   declaration sites and the prefix scan. It checks that slot plus
+   two fits. Zero means no write and one means an indexed write.
+2. [TouchedJoin](../../scaffolding/tests/proof_lean_touched_join.tower)
+   proves the writer log visits each changed element once and that
+   using it for a sparse update has the same effect as joining both
+   tables. An unchanged price can still have a different writer.
+3. [BoundedAdmission.equivalent](../../scaffolding/tests/proof_lean_bounded_admission.tower)
+   proves equality of the bounded Boolean decision and the original
+   rule conjoined with the representation bounds. It covers rejection
+   too. Both prefix and tail scans use modular clocks. A pair of
+   direct arms uses the sparse join. For arm-local bindings, scan
+   each arm with its own clock, check first use and scope exit and
+   start the merged clock at two. The guard bounds both arm clocks
+   and the tail separately. Grouped local reads are checked in the
+   existing path rules. They do not introduce a persistent slot.
+4. [ForAnyInput.projected](../../scaffolding/tests/proof_lean_fork_inputs.tower)
+   specializes the result to actual 32-bit and 64-bit declarations,
+   rows, helper target and test. Keeping the body, slots and length
+   fixed, every fitting initializer passes again. Both paths have
+   exclusive writes, valid copied references and checked byte
+   sources on the modeled heap. The execution theorem assumes a
+   valid allocation and layout. The caller rule covers admissible
+   heaps and handles allocation failure separately. The existing
+   `recorded` theorem includes explicit first-use and lifetime
+   witnesses. Guarded cases reconstruct the guard and use the
+   reduced rows in this new arithmetic proof.
+
+Reproduce with the documented Linux proof build, Lean 4.37.0,
+`TOWER_LEAN_KERNEL=ON` and `TOWER_LEAN_EXECUTABLE` set to Lean.
+Build `tower-proof-check` and `tower-check-lean`. From the build
+directory run
+
+```sh
+ctest --no-tests=error -j4 -R '^tower-proof-' -E '^tower-proof-lean-'
+ctest --no-tests=error -V -R '^tower-proof-lean-(branch-price|choose-price|optional-offer|offer-helper|guarded-offer|guarded-sequence|local-offer|local-price|branch-call)$'
+```
+
+All 59 native proof checks passed in 43.97 s. For the two-alias
+helper example with a read of the writing slot after the join, the
+original 823 axiom reports were unchanged and all 53 additional
+results had empty axiom lists. Exporting the additional results with
+their dependencies gave 2,661 declarations. Lean's independent
+kernel and Tower with one and four workers accepted the export.
+Replacing each new proof in turn by `Nat.zero` produced 53 rejections
+at the changed declaration in each of the three checks. Early
+drafts used a reserved binder and the wrong loan function for the
+local case. Lean rejected those drafts. The guarded multi-comparison
+example's output stayed byte-identical.
+
+A new driver regression uses equal prices and different writing slots
+in the two arms. The current input takes the arm writing through the
+reference used later. The other arm would invalidate it. Stronghold
+rejected both the source and ordinary Foundation. Taking a fresh
+address after the join passed both forms and printed 16. These are
+compiler tests. The proof still trusts the projection of typed
+Foundation, with no theorem yet connecting every admitted program
+to these rows. In particular, the logical visit clock is not a
+physical Foundation position. Reborrows, direct tests and skipped
+defer blocks can shift the positions. The next check should show
+which position changes preserve all loan answers. Host memory
+allocation and size arithmetic, general ownership and concurrent
+programs remain open.
+
+### 2026-12-27 · Replay and the compiler's instruction positions
+
+The opt-in comparison group above passed all nine cases in 1,230.58 s
+with `ctest -j5 --no-tests=error -V` and the same filter. Each export
+passed Tower replay with one and four workers, with identical reports.
+Six examples printed 876 axiom checks and the imported helper
+printed 877. Both guarded examples printed 895. The separate
+Stronghold driver run passed in 184.50 s. These are additional local
+tests outside the required release recipe.
+
+Local qualification of tree `c3d5e57dd` on `df179d231` first timed
+out after 217 browser passes. Reusing verified build inputs for the
+full recipe cut core time from 550 to 349 s and packaging handoff
+from 591 to 13 s. No cases were removed. The rerun passed in
+810.013 s with 227 browser passes and one skip. The hook refused
+the commit after main advanced to `6efc92909`. See the retained
+`stronghold-live-results/qualify/live49{0,1}-checkpoints.log` and
+corresponding `-slowest.log` files. Reconcile both journal entries
+and requalify before pushing.
+
+The next experiment in the local evidence directory
+`groups/position-sequences` checks the two-row alias update and
+both sides of the join for a comparison whose arms use inherited
+references. For `choose_price`, the continuation takes 11 physical
+rows and 12 logical steps. The proof preserves each name's
+current or stale status. It also checks the source element, which
+the logical read alone would lose. The final example rejects both a
+stale source and a live source paired with the wrong element on each
+target width. The 14 new results passed the axiom audit. Lean and
+both Tower worker counts accepted all 2,667 required declarations
+and rejected each of the 14 individual substitutions. This experiment
+is separate from the nine registered cases. It assumes enough space
+for the physical counts and a final price read. Integrate it with
+the exporter and establish the bounds from the emitted program.
+Branch-local clocks and guarded transfers still need their own checks.
+
+### 2026-12-27 · Does a write use the last pending branch reference?
+
+The [new counter proof](../../scaffolding/tests/proof_lean_fork_pending.tower)
+checks the first-use part of [arm_access](../../scaffolding/stronghold/array_owner.tower).
+Keep the ordinary permission check for the same path, including
+the continuation. Each explicit binding adds a pending name for
+its element. Only the first use removes that name. A writer can
+consume its own pending use, then the count for the destination must
+be zero. A second read of one name cannot pay for a different name.
+
+`PendingUses.iffRequired` proves agreement in both directions between
+finishing with zero counts and finding a first use in the same arm
+before any conflicting write. The premises are the permission rule
+and enough space for the visit clock, or an arm with no bindings.
+The count is bounded by the clock. Every increment fits and every
+decrement starts positive. The inductive count witness belongs to
+the proof and requires no runtime allocation. `bothLayouts` derives
+the result from bounded admission together with the all-input theorem,
+non-escape and lifetime of local bindings. The counters depend only
+on the instructions. The proof does not count bindings hidden by
+grouped reads, which retain their separate checks. Matching the host
+storage for pending names and the per-element last-write counter,
+including scratch reuse across arms, remains open.
+
+On the compiler projection of
+[local_offer](../../scaffolding/examples/proofs/stronghold_access/local_offer.tower)
+the focused replay checked 27 new results without axioms. Lean's
+independent kernel and Tower with one and four workers accepted the
+2,683 required declarations, including dependencies. Substituting
+`Nat.zero` for each new proof separately failed all three checks
+at the altered declaration. The controls include repeated reads,
+a write as first use, a missing use, two names of the same cell,
+unrelated cells and a deliberately too-small counter. Removing the
+new namespace from the combined export recovered the previous
+compiler projection byte for byte. The native proof filter above
+passed 59 cases in 41.42 s on `151157fcb` with these changes.
+The two focused build tools need `TOWER_BOOTSTRAP_COMPILER` set to
+the checked-in compiler. Omit `--mutations` when recording bindings.
+Use the same nine-case replay command above for the combined proof.
+
+The separate position experiment now derives its count bound from
+the admission check and recovers the direct comparison's last load
+from the reconstructed rows. A second variant saves the test word
+before a write through an alias. On both layouts it allows the
+saved word, rejects a stale reference and checks all fitting inputs
+of the original length. The 27 results for this variant replayed
+with 2,676 declarations and every altered term failed all three
+checks. These position lemmas remain outside the registered test.
+
+The old tree `14910b241` on `6efc92909` reached 900 s with 226
+browser passes. The full retry passed in 808.841 s with verified
+build inputs, 227 browser passes, one skip and 303 verified assets.
+Core checks took 346 s and packaging handoffs 13 s, down from 540 s
+and 589 s. No tests changed. The hook correctly stopped the commit
+when main moved to `151157fcb`. Both journal entries survived the
+merge. See `stronghold-live-results/qualify/live49{2,3}-checkpoints.log`
+and the corresponding `-slowest.log` files. Requalify the combined
+tree and keep partial timings on any retry.

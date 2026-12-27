@@ -3586,7 +3586,7 @@ answer. The compiler's Foundation positions, list of touched
 elements and branch-local bindings still need a correspondence
 proof.
 
-This replay requires multiple comparisons and a guarded
+This replay of successive comparisons requires a guarded
 transfer without a separate copy helper. It considers both arms of
 a comparison and can reject a program whose only conflict is on an
 unreachable arm.
@@ -3604,6 +3604,58 @@ remain outside the theorem.
 
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
+
+### Check a reference after one comparison
+
+In [branch price](stronghold_access/branch_price.tower), `first` and
+`same` point to the same element. Only `first` writes to it. After
+the comparison, `*first` is safe whichever path ran. Change that
+last read to `*same` and the checker rejects the program, even if
+you lower the sale limit so the write never runs. To read the
+current price, keep `*first` or take a fresh `&prices[0]` after
+the comparison.
+
+```sh
+source=scaffolding/examples/proofs/stronghold_access/branch_price.tower
+build/proofs/tower-proof-check "$PWD/scaffolding" --record-bindings "$PWD/$source" --check-loans > build/proofs/Branch.lean &&
+  lean build/proofs/Branch.lean
+```
+
+Try [a private copy helper](stronghold_access/offer_helper.tower)
+or [a reference created inside the branch](stronghold_access/branch_call.tower)
+with the same command. Look for
+[`ForAnyInput.projected`](../../tests/proof_lean_fork_inputs.tower)
+in the axiom report. It keeps each target's actual slots, helper,
+comparison and instructions fixed and covers every fitting list of
+initial values of the same length. The proof checks the permissions
+on both paths and the byte sources of loads under the model's layout
+and allocation conditions. The caller proof assumes a valid starting
+heap and handles allocation failure separately.
+
+[`BoundedAdmission.equivalent`](../../tests/proof_lean_bounded_admission.tower)
+relates acceptance and rejection to the original loan rule and the
+space needed for its version counters. The [sparse join](../../tests/proof_lean_touched_join.tower)
+updates only elements written by either arm. Arms that introduce
+new bindings in the visit list use separate scans, close both
+scopes and check the shared continuation.
+
+Try [local_offer](stronghold_access/local_offer.tower) to see a copy
+made inside a branch. Every new reference needs a first use in that
+branch. A write through that name counts as its first use. Reading
+one name twice cannot discharge a second name's pending use.
+[`PendingUses.bothLayouts`](../../tests/proof_lean_fork_pending.tower)
+checks each arm's pending counts. Under the independent permission
+rule and space bound, the counters finish at zero exactly when every
+explicit binding gets a timely first use. Grouped local reads have
+their own use checks.
+
+For a guarded transfer, the arithmetic
+bound covers the visits left after the guard checks reconstruct
+the selected rows. The proof still trusts the projection from typed
+Foundation. It does not establish the host compiler's allocation
+arithmetic or the correspondence of its physical positions to the
+model's logical counters. Use the proof replay to check the result.
+A successful profile build alone gives no kernel certificate.
 
 ### Read prices by index
 

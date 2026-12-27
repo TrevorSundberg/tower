@@ -67,6 +67,7 @@ extern fn lean_guard_rules(conditional: bool): void;
 extern fn lean_guarded_line(): void;
 extern fn lean_guarded_fork(): void;
 extern fn lean_decision_chain(): void;
+extern fn lean_fork_loans(): void;
 extern fn lean_guarded_groups(): void;
 extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
@@ -561,8 +562,11 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
     if example && (!multiple || guards == 0 || !direct_guard) {
         return heap_problem("The guarded changes example needs multiple comparisons and a guarded transfer without a separate copy helper.");
     }
-    if loans && (!multiple || guards == 0 || !direct_guard) {
-        return heap_problem("For --check-loans, use at least two comparisons and a guarded transfer without a separate copy helper.");
+    if loans && !conditional {
+        return heap_problem("For --check-loans, use a comparison before the array update.");
+    }
+    if loans && multiple && (guards == 0 || !direct_guard) {
+        return heap_problem("For --check-loans with multiple comparisons, use a guarded transfer without a separate copy helper.");
     }
     if audit == HeapAudit.BindingTime {
         var left = frontend_units_program(narrow.batch, 1);
@@ -673,6 +677,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                         } else if conditional {
                             if guards != 0 { lean_guarded_fork(); }
                             lean_conditional_recorded(guards != 0);
+                            if loans { lean_fork_loans(); }
                         } else {
                             if guards != 0 { lean_guarded_line(); }
                             lean_loan_recorded(guards != 0);

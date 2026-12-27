@@ -1,6 +1,10 @@
 import tower;
 import utility_checks;
 
+fn lean_version_match(): void {
+    puts("def PresentAt (v : Versions) (s i : Nat) := v.since s = v.writes i");
+}
+
 // Pair the evaluator with a history of reference versions. First prove
 // persistence across a segment, then construct a history for every state
 // from entry and authorize the next read or write at that state.
@@ -20,7 +24,7 @@ export fn lean_until_use(): void {
     puts("  obtain ⟨finish,writes,last,rest,path,read,member⟩ := use");
     puts("  exact ⟨finish,_,last,rest,.step 0 hit go path,read,member⟩");
     puts("");
-    puts("def PresentAt (v : Versions) (s i : Nat) := v.since s = v.writes i");
+    lean_version_match();
     puts("");
     puts("-- A new pointer inherits the current element version at address formation");
     puts("-- or the exact source version on a copy. Copying cannot repair a stale loan.");

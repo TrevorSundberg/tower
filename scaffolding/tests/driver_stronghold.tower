@@ -252,6 +252,12 @@ fn profile_array(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "same element");
     profile_reject(compiler, "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<40 {print(*q);} else {copy_price(p,r); copy_price(r,q);}}", "earlier write");
     profile_reject(compiler, "import tower; fn copy_price(d:usize*, s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<20 {copy_price(p,r);} else {print(*q);} print(*q);}", "path to this use");
+    // Equal bytes cannot make either of two different writers current
+    // on both paths. Taking a fresh address after the join is safe.
+    profile_reject(compiler, "import tower; fn copy_price(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<20 {copy_price(p,r);} else {copy_price(q,r);} print(*p);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    driver_units_fixture("fresh.tower", "import tower; fn copy_price(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<20 {copy_price(p,r);} else {copy_price(q,r);} var latest=&a[0]; print(*latest);}");
+    profile_output(compiler, "fresh.tower", "--interpret-fast", null, "16\n");
     // A read on the other path is allowed even if an earlier arm
     // writes that element. Only permissions held on both paths escape.
     driver_units_fixture("sale.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[0]; var r=&a[1]; var v=*r; if v<40 {*p=v;} else {print(*q);} print(*p); print(*r);}");

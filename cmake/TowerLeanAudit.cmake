@@ -1887,6 +1887,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     set(inputs --record-bindings "${RECORD_ENTRY}")
                     if(GUARDED_CHANGES)
                       list(APPEND inputs --guarded-example)
+                    elseif(FORK_LOANS)
+                      list(APPEND inputs --check-loans)
                     endif()
                     if(NOT BRANCH_PRICE AND NOT GUARDED_RESTORE)
                       list(APPEND THEOREM ${word_family_theorems} ${caller_scope_theorems})
@@ -2607,6 +2609,41 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       heapTransition eventStepValid
       replayValid auditSafe heapAccesses rejectedCode heapRejects
       rawBytesRejected heapModelLaws copyByteScanEqual copyByteScanBound copyDisjointOfCheck)
+  endif()
+  if(FORK_LOANS)
+    foreach(name IN ITEMS
+        directSummary
+        armLogPair
+        loggedBound
+        OwnerLayout.Initializer.VersionWidth.small OwnerLayout.Initializer.VersionWidth.words
+        BranchWords.tagged BranchWords.tag BranchWords.slots BranchWords.lookup
+        BranchWords.stepExact BranchWords.armExact BranchWords.nonzero
+        BranchWords.combineExact BranchWords.sameCurrent BranchWords.sameTail
+        BranchWords.toTable BranchWords.bothPaths BranchWords.controls BranchWords.overflow
+        TouchedJoin.onlyAt TouchedJoin.origin TouchedJoin.sameSince TouchedJoin.sameWrites
+        TouchedJoin.acceptedArm TouchedJoin.logged TouchedJoin.exactPaths
+        TouchedJoin.controls
+        ForkEntry.insideAt ForkEntry.elementsFit ForkEntry.fromSite ForkEntry.slotsFit
+        ForkEntry.next ForkEntry.position ForkEntry.checked
+        BoundedAdmission.monotone BoundedAdmission.one BoundedAdmission.allSteps
+        BoundedAdmission.last BoundedAdmission.splitWordsExact
+        BoundedAdmission.scopedWordsExact BoundedAdmission.continuation
+        BoundedAdmission.tableLoans BoundedAdmission.loans BoundedAdmission.replace
+        BoundedAdmission.equivalent BoundedAdmission.Controls.bothWidths
+        BoundedAdmission.Controls.controls BoundedAdmission.Controls.staleAlias
+        BoundedAdmission.Controls.branchLocals
+        ForAnyInput.inputs ForAnyInput.allPaths ForAnyInput.allValues ForAnyInput.projected
+        PendingUses.transport PendingUses.discharge PendingUses.cleared
+        PendingUses.reduce PendingUses.increase PendingUses.popped
+        PendingUses.waitBind PendingUses.waitRead PendingUses.waitStore
+        PendingUses.waitRenew PendingUses.canRead PendingUses.reduced
+        PendingUses.restSpace PendingUses.increment PendingUses.drain
+        PendingUses.attachedLess PendingUses.attachedMore PendingUses.noPending
+        PendingUses.nextUse PendingUses.recover PendingUses.iffRequired
+        PendingUses.spaceOfArm PendingUses.armCounts PendingUses.fromCheck
+        PendingUses.allArms PendingUses.bothLayouts PendingUses.counterCases)
+      list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
+    endforeach()
   endif()
   set(expected "")
   foreach(name IN LISTS THEOREM)

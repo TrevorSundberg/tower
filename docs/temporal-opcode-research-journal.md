@@ -272440,3 +272440,14 @@ With the imported example in place, `ctest -R '^tower-execution$' -V`
 passed in 193.18 seconds including both interpreters and the Foundation
 round trip. These are focused checks. Full qualification uses the tracked
 hooks and `bash internal.sh` on the staged tree.
+
+### 2026-12-27 · Stronghold references across a single comparison
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--one-comparison-from-checked-rows-through-both-arms)
+records the bounded loan check, local lifetimes, sparse join, all-input
+theorem, changed-proof controls and reproduction commands. The
+[example](../scaffolding/examples/proofs/README.md#check-a-reference-after-one-comparison)
+shows when to take a fresh address. A successful replay covers both
+arms of this sequential initializer under the documented assumptions.
+The compiler's physical stamp positions still need a correspondence
+proof.

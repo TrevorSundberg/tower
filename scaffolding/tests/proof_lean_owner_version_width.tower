@@ -1,6 +1,36 @@
 import tower;
 import utility_checks;
 
+fn lean_version_arithmetic(): void {
+    puts("theorem small {x limit : Nat} (fit : x < limit) : x % limit = x := by");
+    puts("  cases x with");
+    puts("  | zero => rfl");
+    puts("  | succ n =>");
+    puts("    change (if limit ≤ n+1 then Nat.modCore (n+1) limit else n+1) = n+1");
+    puts("    exact ite_eq_right (Nat.not_le_of_lt fit)");
+    puts("");
+    puts("#print axioms small");
+    puts("");
+    puts("");
+    puts("-- Truncating each field to the target word must preserve the current");
+    puts("-- version test. Never assume a write count derived from a sample run.");
+    puts("def ExactWords (limit : Nat) (v : Versions) :=");
+    puts("  v.row < limit ∧ v.row % limit = v.row ∧");
+    puts("  (∀ s, v.since s % limit = v.since s) ∧");
+    puts("  (∀ i, v.writes i % limit = v.writes i) ∧");
+    puts("  ∀ s i, v.since s % limit = v.writes i % limit ↔ PresentAt v s i");
+    puts("");
+    puts("theorem words {v : Versions} {limit : Nat}");
+    puts("    (valid : Lifetime.Valid v) (fit : v.row < limit) : ExactWords limit v := by");
+    puts("  have seen := fun s => small (Nat.lt_trans (valid.1 s) fit)");
+    puts("  have stored := fun i => small (Nat.lt_trans (valid.2 i) fit)");
+    puts("  refine ⟨fit,small fit,seen,stored,?_⟩");
+    puts("  intro s i");
+    puts("  rw [seen,stored]");
+    puts("  exact Iff.rfl");
+    puts("");
+}
+
 // Relate the mathematical versions to unsigned word comparisons.
 // A store advances by at most the length of its encoded instruction.
 // Skipping an arm consumes space in the stream without advancing time.
@@ -53,33 +83,7 @@ export fn lean_version_width(): void {
     puts("#print axioms cost");
     puts("#print axioms room");
     puts("");
-    puts("theorem small {x limit : Nat} (fit : x < limit) : x % limit = x := by");
-    puts("  cases x with");
-    puts("  | zero => rfl");
-    puts("  | succ n =>");
-    puts("    change (if limit ≤ n+1 then Nat.modCore (n+1) limit else n+1) = n+1");
-    puts("    exact ite_eq_right (Nat.not_le_of_lt fit)");
-    puts("");
-    puts("#print axioms small");
-    puts("");
-    puts("");
-    puts("-- Truncating each field to the target word must preserve the current");
-    puts("-- version test. Never assume a write count derived from a sample run.");
-    puts("def ExactWords (limit : Nat) (v : Versions) :=");
-    puts("  v.row < limit ∧ v.row % limit = v.row ∧");
-    puts("  (∀ s, v.since s % limit = v.since s) ∧");
-    puts("  (∀ i, v.writes i % limit = v.writes i) ∧");
-    puts("  ∀ s i, v.since s % limit = v.writes i % limit ↔ PresentAt v s i");
-    puts("");
-    puts("theorem words {v : Versions} {limit : Nat}");
-    puts("    (valid : Lifetime.Valid v) (fit : v.row < limit) : ExactWords limit v := by");
-    puts("  have seen := fun s => small (Nat.lt_trans (valid.1 s) fit)");
-    puts("  have stored := fun i => small (Nat.lt_trans (valid.2 i) fit)");
-    puts("  refine ⟨fit,small fit,seen,stored,?_⟩");
-    puts("  intro s i");
-    puts("  rw [seen,stored]");
-    puts("  exact Iff.rfl");
-    puts("");
+    lean_version_arithmetic();
     puts("-- Even at a terminal instruction the bound pays for the next possible");
     puts("-- version step, without assuming that the evaluator actually advances.");
     puts("theorem beforeAndAfter {f first call start rows written now m v limit}");
