@@ -18801,3 +18801,145 @@ was still queued at 09:26:59. Jenkins reported cancellation at
 remote pass for that revision. Main advanced to `9117b5352`
 during the focused tests. Integrated those temporal changes
 without touching any of the seven proof inputs.
+
+
+### 2026-12-27 · What does a saved pointer designate when the guard returns?
+
+**Decision.** Follow the exact heap actions of the checked owner.
+A comparison with the caller's prior bytes alone would allow a
+stale pointer to survive a call. A separate proof of layout would
+allow a different allocation at the same address. The new
+[returned pointer proof](../../scaffolding/tests/proof_lean_owner_returned.tower)
+requires both facts of the same run. It uses the identity of the
+allocation event, without trusting a target annotation supplied
+by the caller.
+
+**Proof.** `ReturnedOwner.prefixAt` inducts on `Reached`. The
+operand reads, step result, next instruction and writes determine
+the corresponding suffix of `BodyActions`. Only an actual heap
+operation consumes a scalar action. The release remains ahead
+of every reached invocation. At that invocation the reached
+price state and the machine consuming the actions agree on
+the live block and its bytes. The scalar guard has no heap action.
+
+The [shared store lemma](../../scaffolding/tests/proof_lean_owner_cells.tower)
+`Bindings.keepsOwner` now serves both the initializer and the
+induction over subsequent steps. The owner belongs to the
+initialized pointer slots at every call. It must decode to the
+start of this allocation. Each initialized pointer recovers its
+previous word from the actual returned stack and designates one
+whole, aligned, in-bounds element of that block. For any proposed
+word the modeled read succeeds exactly when the current heap
+contains that word there. A representable word satisfies the
+heap checks for a store. Exclusive permission is a separate
+obligation. The proof never infers a write loan from an address.
+
+`ReturnedOwner.certified` applies to all successful
+`LiveCertificate.certify` checks. Failure to reserve the array
+changes neither the machine nor the output or action list.
+Otherwise the recorded identity is fresh, and after release
+no permitted continuation can access storage through that
+identity. Both target widths cover arbitrary initial stack
+bytes and all fitting price vectors of the declared length.
+
+**Scope.** This is an optional check for a sequential array
+initializer with the recognized scalar guard. It quantifies
+over calls reached on a path. It does not imply that all paths
+allocate or execute a guard. The checker still relies on faithful
+typed Foundation extraction and entity identity, the model of
+each operation and the checking kernels. The theorem does not
+validate arbitrary pointer metadata, grant exclusive borrowing,
+cover nested owners, prove race freedom in a concurrent program
+or certify the machine code. A successful profile build alone
+still cannot justify the full safety claim.
+
+**Independent check.** A first local proof kept the pointer
+inside the allocation but allowed the owner to differ from its
+base. Required the exact owner address after review. In a
+standalone module importing the previous checked owner, all
+13 named results had no reported axioms. Lean and Tower with
+one and four workers accepted 5,601 declarations. Both Tower
+runs rejected each of the 13 changed proof expressions at its
+own declaration. Lean also rejected the altered main theorem.
+The workspace evidence is under
+`stronghold-resume-results/.../groups/returned-owner`, including
+the Tower emitter, exported terms, hashes and rejection logs.
+The combined exporter factors out the existing store lemma and
+also spells out the stale access consequence for both reads
+and writes. Counts from these runs have shared dependencies.
+
+**Build record.** The preceding import binding on
+`9117b5352` reached the 900 s local deadline while Intgine
+was at step 73 of 129. The full rerun on unchanged tree
+`e8ac37385cb4759162a41cddafe20da8c804985f` retained verified
+build inputs. Windows and Apple package checks fell from 580 s to
+13 s. Native, ASan and TSan passed in 350 s including 162 native
+and 27 driver cases. Bootstrap took 450 s. Node had 556 passes
+and two skips. Playwright passed 227 and skipped one in 637 s.
+Verified all 303 assets locally. The full hook passed in 837.353 s.
+Checked the receipt, archive SHA-256, all 53 packaged sources in
+39 examples, the parent and the committed tree before the regular
+push of `0c44ac5f1`. The workspace logs and checkpoints are in
+`stronghold-live-results/qualify/live473*` and `live474*`. Jenkins
+queue item 5203 requested that exact commit at 10:08:32.479 UTC.
+Local checks alone do not establish a Jenkins pass or publication.
+
+**Audit.** Linux x86-64, Clang 19, Release, Lean 4.37.0,
+`TOWER_PARSER_ONLY=ON` and `TOWER_LEAN_KERNEL=ON`. Used a separate
+build directory for `tower-proof-check` and `tower-check-lean`.
+The first registered audit exited after 435.76 s. Lean had
+checked all 1,935 names, but I placed the new store lemma after
+`Accurate.read` in the expected report. It actually precedes
+`Accurate.put`. Compared sorted names, fixed the order only
+and repeated the complete check. The generated proof text
+was byte-identical. Both replay worker counts rejected the
+original 9,183-declaration archive when the additional
+theorems were required.
+
+All 59 native proof tests passed in 48.09 s. The registered
+`tower-proof-lean-guarded-changes` check passed in 410.68 s.
+Lean reported no axiom dependencies for any of the 1,935 named
+results. Replayed the identical 9,206 declarations in Lean's
+default kernel and in Tower with one and four workers. Both
+Tower configurations rejected a substituted proof expression
+individually at each of the 14 new declarations. Lean separately
+rejected the changed `ReturnedOwner.certified` proof.
+
+The batch reader now requires `ReturnedOwner.Bound` for both
+widths and every fitting price vector in each of the 16 accepted
+programs. All 520 named results reported no axioms. Both kernels
+accepted the same 7,197 declarations with identical reports at
+both Tower worker counts. A conflicting alias in the batch, three
+changed imports and a direct conflicting write at the guarded
+destination each stopped the exporter without generating proof
+text. Moving the reference creation after the write succeeded.
+These are source tests. Replaying an exported proof assumes that
+the input faithfully describes the typed program.
+
+The [source of the check](../../scaffolding/tests/proof_lean_owner_live_owner.tower)
+and the expected report in `cmake/TowerLeanAudit.cmake` are inputs
+to the registered test. In a separate build of `0c44ac5f1` plus
+the four proof changes, used `ctest --no-tests=error -V -R
+'^tower-proof-lean-guarded-changes The workspace
+`stronghold-resume-results/.../groups/live-pointers` holds the
+input hashes, patch, reproduction commands, exports, timings
+and rejection logs. Full local qualification is a separate
+check on the integrated tree.
+
+**Next.** Connect a reached transfer to the later uses of the
+destination's older aliases in the actual program rows. A store
+that happens to preserve all the bytes still invalidates an
+earlier borrow. Taking a fresh address after that store must
+work. Skipping the store must leave the earlier reference usable.` and `ctest --no-tests=error
+-j4 -R '^tower-proof-' -E '^tower-proof-lean-'` alongside the
+independent replays of the registered and batch exports. The workspace
+`stronghold-resume-results/.../groups/live-pointers` holds the
+input hashes, patch, reproduction commands, exports, timings
+and rejection logs. Full local qualification is a separate
+check on the integrated tree.
+
+**Next.** Connect a reached transfer to the later uses of the
+destination's older aliases in the actual program rows. A store
+that happens to preserve all the bytes still invalidates an
+earlier borrow. Taking a fresh address after that store must
+work. Skipping the store must leave the earlier reference usable.

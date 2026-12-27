@@ -3480,6 +3480,20 @@ allocation. If allocation fails, no call runs. The two projections
 also pass this check for any initial prices that fit their element
 width and preserve the array length.
 
+The program saves `current = &prices[1]` before its third
+guard. [The returned pointer proof](../../tests/proof_lean_owner_returned.tower)
+checks the caller's bytes against the heap at every reached guard.
+The owner still points to the start of the allocation. Each
+initialized pointer retains its value and designates a complete,
+aligned cell in that same live block. A read of a given word passes
+the heap check exactly when the cell contains that word. Once
+the array is freed, no later read or write under its old identity
+can pass, even if the same address is reused. Look for
+`ReturnedOwner.certified`, `ReturnedOwner.both` and
+`ReturnedOwner.revised` in the replay. These results say which
+bytes a pointer designates. Exclusive permission to modify those
+bytes through an alias is a separate obligation.
+
 These results belong to the optional proof replay. They cover one
 sequential initializer with the specified guard. The proof relates
 two evaluators at each call. It still trusts the compiler to map

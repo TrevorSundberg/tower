@@ -1188,6 +1188,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.PriceAccess.enabled
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Initialized.load
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Initialized.save
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Bindings.keepsOwner
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.put
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.read
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.header
@@ -1458,6 +1459,19 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.LiveCertificate.change
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.LiveCertificate.revised
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.LiveCertificate.badSites
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.restored
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.prefixAt
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.synchronized
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.checked
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.ownerBase
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.preserves
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.every
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.owner
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.revoked
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.binding
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.certified
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.both
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ReturnedOwner.revised
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.otherProgram
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.wrongProgram
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.invalidTag

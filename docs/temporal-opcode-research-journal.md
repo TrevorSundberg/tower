@@ -270658,3 +270658,19 @@ runs rejected five altered proofs at their expected declarations.
 Jenkins cancelled queue item 5192 for the previous Stronghold
 revision before allocating an executor. No remote pass for that
 revision. Requalify the integrated tree with the full tracked hook.
+
+### 2026-12-27 · Stronghold checks saved pointers against the live allocation
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--what-does-a-saved-pointer-designate-when-the-guard-returns)
+links a reached guard call to the heap and the caller's restored
+bytes in the same run. Each saved pointer still addresses a
+complete cell. The owner still designates the base. Release
+retires the identity for later reads and writes. This applies
+to the optional sequential array proof. It leaves exclusive
+write permission as a separate obligation.
+
+The 59 native proof tests and registered replay passed. Both
+kernels accepted 9,206 declarations for the registered example
+and 7,197 for a batch of 16 programs. Both Tower worker counts
+rejected all 14 individual proof substitutions. The compiler,
+temporal engine and rendering paths are unchanged.
