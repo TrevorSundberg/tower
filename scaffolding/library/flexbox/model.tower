@@ -142,11 +142,12 @@ struct FlexNode {
     dirtied: function(void, usize, usize);
     baseline_child: usize;
     context: usize; config: FlexConfig*;
-    reference_baseline: bool; selected: bool; zeroed: bool; released: bool;
+    reference_baseline: bool; selected: bool; zeroed: bool; released: bool; text: bool;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
     last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection;
     last_scale: f32; last_errata: u32; last_version: u32; last_web_basis: bool; last_lanes: bool;
-    last_fused_sizes: bool; last_loose: bool; last_offer: f32; origin: FlexSides;
+    last_fused_sizes: bool; last_loose: bool; last_definite: bool;
+    last_offer: f32; origin: FlexSides;
 }
 
 // A non-owning view. IDs are one-based, stable until the caller resets
@@ -253,6 +254,7 @@ fn flex_set_measure(tree: FlexTree*, id: usize, context: usize,
     if measure != null && node.first != 0 { trap("A flexbox measure callback requires a leaf", 0); }
     node.context = context;
     node.measure = measure;
+    node.text = measure != null;
 }
 
 // Callback assignment is separate from a change in measured content.

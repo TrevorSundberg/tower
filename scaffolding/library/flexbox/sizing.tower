@@ -46,13 +46,16 @@ fn flex_bound(node: FlexNode*, row: bool, size: f32, owner: f32): f32 {
 
 fn flex_preferred(node: FlexNode*, row: bool, owner: f32): f32 {
     var length = row ? node.style.width : node.style.height;
+    var low = row ? node.style.min_width : node.style.min_height;
+    var high = row ? node.style.max_width : node.style.max_height;
+    // Compare the declarations before resolving the percentage. Two
+    // different units can coincide for a single owner size.
+    if low.unit == high.unit && (high.unit == FlexUnit.Percent || high.unit == FlexUnit.Points)
+        && flex_near(low.value, high.value) { length = high; }
     var value = flex_resolve(length, owner);
     if length.unit == FlexUnit.Stretch {
         return owner - flex_span(node.layout.margin, row);
     }
-    var low = flex_resolve(row ? node.style.min_width : node.style.min_height, owner);
-    var high = flex_resolve(row ? node.style.max_width : node.style.max_height, owner);
-    if low == high && low >= 0 { value = low; }
     if value < 0 { return FlexUndefined; }
     if node.style.content_box { value += flex_frame(node, row); }
     return value;
@@ -185,7 +188,13 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var outer = available;
     var max_w = flex_resolve(node.style.max_width, owner.width);
     var max_h = flex_resolve(node.style.max_height, owner.height);
-    if node.style.content_box { max_w += w; max_h += h; }
+    // Content-box limits group padding and border by edge, just
+    // like flex_limits. The callback insets above group by type.
+    if node.style.content_box { max_w += flex_frame(node, true); max_h += flex_frame(node, false); }
+    // The upper bound caps even an exact measurement offer. The final
+    // box can still exceed it when the lower bound wins.
+    if max_w >= 0 && size.width > max_w { size.width = max_w; }
+    if max_h >= 0 && size.height > max_h { size.height = max_h; }
     if max_w >= 0 && !(space.width <= max_w) { space.width = max_w; outer.width = max_w + margin.width; }
     if max_h >= 0 && !(space.height <= max_h) { space.height = max_h; outer.height = max_h + margin.height; }
     if layout && node.item.loose {
@@ -249,7 +258,7 @@ struct FlexFlow {
     direction: FlexDirection;
     measure_limit: FlexSize;
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
-    content_main: bool; preview: bool;
+    content_main: bool; preview: bool; intrinsic_main: bool;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
     first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool;
 }

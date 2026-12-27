@@ -39,6 +39,9 @@ extern fn YGNodeLayoutGetHadOverflow(node: ReferenceNode*): bool;
 extern fn YGNodeGetHasNewLayout(node: ReferenceNode*): bool;
 extern fn YGNodeSetHasNewLayout(node: ReferenceNode*, fresh: bool): void;
 extern fn YGNodeIsDirty(node: ReferenceNode*): bool;
+extern fn YGNodeGetNodeType(node: ReferenceNode*): u32;
+extern fn YGNodeSetNodeType(node: ReferenceNode*, value: u32): void;
+extern fn YGNodeHasMeasureFunc(node: ReferenceNode*): bool;
 extern fn YGNodeStyleGetOrder(node: ReferenceNode*): i32;
 extern fn YGNodeStyleSetDirection(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeStyleSetFlexDirection(node: ReferenceNode*, value: u32): void;
@@ -294,6 +297,7 @@ fn oracle_open(tree: FlexTree*, refs: ReferenceNode**, capacity: usize): Referen
         var ref = YGNodeNewWithConfig(config);
         refs[id] = ref;
         oracle_style(ref, &node.style);
+        if node.text && node.measure == null { YGNodeSetNodeType(ref, 1); }
         if node.parent != 0 {
             var parent = refs[node.parent];
             YGNodeInsertChild(parent, ref, YGNodeGetChildCount(parent));
@@ -333,6 +337,8 @@ fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume
         compare_flag(c, "direction", convert(u32, box.direction) == YGNodeLayoutGetDirection(ref));
         compare_number(c, "overflow", box.overflow ? 1.0 : 0.0, YGNodeLayoutGetHadOverflow(ref) ? 1.0 : 0.0);
         compare_flag(c, "dirty", node.dirty == YGNodeIsDirty(ref));
+        compare_flag(c, "text", node.text == (YGNodeGetNodeType(ref) == 1));
+        compare_flag(c, "measure", (node.measure != null) == YGNodeHasMeasureFunc(ref));
         compare_flag(c, "new-layout", node.new_layout == YGNodeGetHasNewLayout(ref));
         compare_flag(c, "owner", refs[node.parent] == YGNodeGetOwner(ref));
         compare_flag(c, "order", node.style.order == YGNodeStyleGetOrder(ref));

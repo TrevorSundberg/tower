@@ -269480,3 +269480,207 @@ scenarios compared events, entities, poses and corrections across two
 history rotations, direct and scheduled with one, two and four requested
 workers. These are standalone results. Unity Editor play mode, Player
 and Burst remain separate tests.
+
+#### Flexbox on worker 6, 2026-12-27 01:37 UTC
+
+The last full local hook passed on tree
+9609ec3487335336c3d8b24e6f27d3557b493902 against 30729d35.
+It produced 6169e134fc8242e40a9030a1b93f40caf4995f0a. Verified the
+tree, parent and archive before the fast-forward push. The receipt
+records 857.102 s on CPUs 0-15,24-31 with no queue. Both Flexbox jobs,
+all 162 native tests, ASan, TSan, platforms, packaging and site checks
+passed. Playwright passed 227 with one skip. The local archive SHA-256
+is 56bdc538c12d60c4331a0bfc8aeb65568b6e70df1c7faa3d650ff7bf3fc1276f.
+The patch and receipt are in ../flexbox-evidence with the full log
+gate-9609ec348733-005310.log. Jenkins queue 5134 became build 1202.
+
+During the compiler recheck I used a separate copy of the Flexbox
+inputs in ../flexbox-evidence/measured-layout/companion. The sources
+are the pinned d2023f775376c1e8bf7895983a0f2d34052d22c1 tests
+YGMeasureTest, YGRelayoutTest, YGRoundingFunctionTest,
+YGRoundingMeasureFuncTest and YGScaleChangeTest. Checked the C++
+dimension processing, absolute layout, pixel grid and cache rules
+against the implementation as well. No changes to the reference.
+The standalone code and tests remain Tower. The hosted oracle now
+also checks node type and the presence of a measure callback.
+
+An unpaired test file was not discovered. Moved the checks to the
+paired sizing module and verified discovery counts. Matching point
+or percentage bounds can specify the box before measurement. Retain
+the original units so that coincident point and percentage bounds
+are handled correctly. Track explicit text rounding separately from
+callback presence. Mark cached static ancestors on the traversal to
+newly laid out absolute descendants. A new height offer can require
+a fresh basis without changing the final layout. Distinguish that
+measurement from a cross-size query in the fourth cache mode bit.
+Store definiteness when caching instead of reconstructing it from
+the live parent's axis. No new owning storage. Config and callback
+references and the caller-owned node arena still need lifetime proofs.
+
+The first 8,192 reflow histories found 3,441 divergent trees including
+an error in the test's use of the unconditional edit path for identical
+limits. Use the dimension setter for that transition. Correcting cached
+static positions, stretch-basis distribution and percentage resolution
+left 256 callback differences. Cap exact offers before applying minimums
+to the returned size. A broad preview change broke 67 of the first
+65,536 minimum histories, including seed 58. Separating the two preview
+modes restored those results. The wider scan exposed one more error in
+both modes on minimum seed 1022115, clone 5, pass 15. The reduction
+needs owner width 46 for the outer percentage rule. In a single measured
+child with 7% padding, bottom border 1 and content maximum 42, grouping
+the frame by type gave 0x4245c28f. Grouping it by edge gives 0x4245c290,
+matching C++. The callback insets still group by type. Kept the failing
+logs and snapshots and drained the superseded range job before starting
+fresh comparisons. Added reductions of reflow 1, 12, 18 and 47 and
+minimum 1022115. See measured-layout/commands.md and results.md.
+
+#### Flexbox comparisons completed, 2026-12-27 01:50 UTC
+
+Jenkins 1202 passed on 6169e134. Queue wait to pipeline was
+490.916 s. The 1791.744 s pipeline included an additional executor
+wait outside the timed 20-minute build. Both Flexbox jobs passed.
+The site archives were recorded but the read-only gateway returned
+404 for site.sha256. The public receipt at 01:47 UTC still identified
+d9eec2ad with digest 8f2df4570cee009f2e376a37515f7aff69b14e958c8f84848ac1952dee358e9b.
+Public deployment is unverified. The gate compiler on the clean
+6169e134 checkout reproduced all 288 range logs. Per arithmetic
+mode and architecture there were 4,718,592 histories and 842,121,809
+visits, plus the x64 minimum suite. Verified all 760 checksums in
+../flexbox-evidence/automatic-minimum/6169e134/6169e134.sha256.
+
+The measurement candidate passed 157 groups in the interpreter
+and native jobs 1 and 4. Checked all 3,370 enabled generated
+registrations and 1,296,000 cache decisions per mode on Linux x64
+and QEMU Arm64. Exactly 51 registrations moved from open to
+companion. The 347 open registrations include two measurement
+exception cases. The 168 flex, grid, mutation and aspect batches
+matched the previous logs. This includes all 18 x64 ranges and
+three ranges on emulated Arm64 for each generator in each mode.
+
+Each rounding mode matched another 1,179,648 x64 reflow histories
+with 33,028,440 node visits and 774,144 reference calls. Deterministic
+compilation reproduced all 36 logs. The 36 minimum batches matched
+the previous logs too. Retried the Debug C++ checks after a shell
+wait counter replaced the JavaScript input directory. The clean run
+matched the generated fixtures and bindings and the first 65,536
+aspect, minimum and reflow histories. Five three-worker trials
+matched scalar results on 92,622 visits and 3,582 callbacks each.
+No hardware GPU path was exercised. Five alternating runs on
+CPU 12 with 1,057 nodes gave 78.953 ms for 1,024 Tower edits and
+68.512 ms for C++. Tower made no counted edit allocations. The
+record stayed at 1,056 bytes. See docs/flexbox.md for the ledger.
+
+Started a separate baseline alignment investigation. A clean row
+could publish descendant flags during a measurement and produce
+an incorrect outer height. The first attempted fix broke a wrapping
+fixture. A narrower experiment passed 163 groups and all runnable
+HTML inputs. Keep this separate until wider callback and cache
+comparisons are complete. No baseline cases added to this ledger.
+
+After both sets of jobs drained, fast-forwarded to 4a1648f9 and
+verified the copied tree against the candidate hashes. Use the
+tracked full Linux hook with Node 22.23.5. Save the exact staged
+patch, tree, base, log and receipt under ../flexbox-evidence.
+
+Stopped the separate cache preparation on 1fe74bbe31a2 at
+01:52 UTC after native inputs (102 s), reactors and packaging.
+Verified process drain. It has no qualification credit. Verified
+all 744 candidate evidence digests. Start the full tracked gate
+from scratch with taskset -c 0-15,24-31, Node 22 and zero queue.
+The effective staged tree and upstream are logged before commit.
+
+Main advanced to 5e455eb8 during the full run on 757bb6cf2826.
+Both sanitizer lanes passed. Stopped the obsolete hook at 01:59 UTC,
+verified process drain and backed up the journal suffix. The journal
+was the only overlap. Reconciled it on the fast-forwarded base and
+verified that the eleven other inputs remained identical. Refresh
+the changed native compiler inputs before another full run.
+
+Refreshed the changed compiler inputs in a separate preparation
+on c8846a2f11db. Stopped and verified drain at 02:01 UTC after
+native inputs (102 s), reactors and compiler packaging. Recheck
+the exact staged tree from the beginning with the full hook.
+
+The 26433a120b6c attempt reached deployment verification with 38 s
+left in the local 900 s hook budget. The timeout exited 124 and
+closed both browser profiles after the 302-asset check. Both
+sanitizers, the 162 native tests, both Flexbox jobs and Playwright
+(227 passed, one skipped) had passed. No commit. Confirmed drain.
+Run the complete unmodified recipe with taskset -c 0-15,22-31 to
+include two more logical CPUs while keeping hardware siblings of
+the first six verification CPUs outside the affinity set.
+
+At 02:28 UTC the 26-CPU run on 9b19d61e0090 had passed both
+sanitizers, all 162 native tests, both Flexbox jobs, the bootstrap
+comparison and Node tests. Main advanced to 86d0e232 during mobile
+tests. Stopped the obsolete run, confirmed process drain, preserved
+both journal appends and fast-forwarded. Flexbox source, test and
+guide checksums are unchanged. The new base changed the compiler
+and built-in modules, so refresh the native inputs before a new
+full hook.
+
+Refreshed the compiler inputs on 4db7c8616ace. Preparation only,
+stopped at 02:30 UTC after native inputs, reactors and compiler
+packaging. Verified process drain. Start the complete tracked
+hook with 26 logical CPUs and the same time limits.
+
+Run 1d5d40057c4c timed out at 02:45:59 UTC with status 124.
+The native tests, sanitizers, both Flexbox jobs and 227 browser
+tests passed with one browser skip. Deployment verification had
+47 seconds and got through the 303-asset comparison. No commit.
+Verified drain. Allow 28 logical CPUs (taskset -c 0-15,20-31)
+for the next full hook without changing the recipe or limits.
+
+Main advanced to 70f2afb1 during c682541f0a26. Stopped that
+obsolete job at 02:52 UTC after sanitizer, native language and
+artifact checks. Confirmed drain. Merged the journal suffix on
+the fast-forwarded base. The other eleven inputs still match.
+The native runtime changed again. Include the sanitizer build in
+cache preparation to avoid paying for the rebuild in the gate.
+
+Preparation on 2fe4bc88d305 finished the native inputs, reactors,
+compiler packaging and ASan. Stopped it at 02:56 UTC and verified
+process drain. No qualification credit. Run the full hook on the
+new staged tree with the same 28-CPU mask.
+
+Gate 375127ce00ba stopped after the standalone Windows check
+failed in Wine at 03:06 UTC. Wine reported c0000018 mapping
+shared user data before capturing ring_positive.ecs. Both
+sanitizers, all 162 native tests and the two Flexbox jobs passed.
+Confirmed drain and retained the failure. Main advanced to
+56a94181. Reconciled the journal and verified the other inputs.
+
+Repeated the pinned C++, assertion, JNI, JVM and JavaScript tests
+on host 6. The 4,043 library and binding registrations include
+4,040 passes and the same three skips. Jest ran four additional
+benchmark registrations. A separate Node suite for the fixture
+generator, gentest/src/CssToYoga.test.ts, adds three passing tests
+outside that inventory. The full count including tooling is 4,046.
+Saved fresh reports in ../flexbox-evidence/registrations-d2023f77.
+In a separate experiment Tower checked the 41 generator declarations
+and matched all runnable HTML. A new baseline trace exposed callback
+counts differing on all 8,192 histories. Keep these experiments out
+of this change and follow up on the inventory and callback ordering.
+
+After the CMake update, run 6465c494177a rebuilt native inputs
+(101 s) and the sanitizer targets. Timed out with status 124
+at 03:23 UTC during platform checks, at 126 of 129 build steps.
+Both sanitizers, both Flexbox jobs and Playwright (227 passed,
+one skipped) passed. Verified drain. Run the unmodified full
+recipe again on the current base with existing build inputs.
+
+Main advanced to b14897e2 at 03:27 UTC during b2ff96080394.
+Stopped the obsolete run after both temporal differential checks,
+confirmed drain, preserved the journal and rechecked the other
+files. The last native opcode change of this kind reused the
+compiler, so start the full hook directly. Separately, correcting
+the callback stages cut the 8,192-seed baseline failure count
+from 8,192 to 909. Remaining differences involve nested positions
+or heights after edits. No coverage credit for the experiment.
+
+The native opcode change did invalidate the retained inputs
+this time. Native inputs took 102 s and ASan 263 s. Playwright
+started with only 704 s left, below the time from that point
+through verification on the last three passes. Stopped the cold
+attempt on 4c2f513e2c1b at 03:33 UTC, verified drain and kept
+the log. No credit. Rerun all stages with the rebuilt inputs.

@@ -38,6 +38,21 @@ and space for eight measurements. Cache lookup uses outer constraints.
 Callbacks receive content dimensions. The cached result includes padding
 and border. Recursion uses the host stack.
 
+`flex_set_measure` turns on `node.text` when installing a callback and
+clears it on removal. Set this flag directly before layout to select
+text rounding on a box with an explicit size. Text positions round down.
+A fractional extent covers both pixel boundaries. A whole number of
+pixels retains its length. Dirty the node after changing the flag if
+its layout could be cached.
+
+Matching lower and upper limits of the same unit establish a preferred
+dimension. A percentage and a point limit may agree at just one owner
+size. The callback still participates in measuring that case. Even an
+exact offer respects the upper bound before the final box is clamped
+to its minimum. With `FlexStretchBasis`, a content-sized box can
+distribute a finite main-axis offer to its growing children. Measuring
+the basis and fitting the cross axis use distinct cache entries.
+
 Clear `FlexLegacyMinimum` in the errata mask to enable the automatic
 main-axis minimum. The default mask keeps this feature off. Install a
 separate intrinsic callback on a measured leaf with `flex_set_min_measure`
@@ -149,7 +164,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 259 mapped to companion tests, 243 open |
+| C++ handwritten | 502 | 502 passed | 310 mapped to companion tests, 192 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
@@ -160,7 +175,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 | Handwritten JavaScript | 37 | 37 passed | 10 companions, 27 open |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 272 companions, 3 preserved skips and 398 open registrations.
+matches, 323 companions, 3 preserved skips and 347 open registrations.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. They stay outside the 4,043 tests.
@@ -181,10 +196,11 @@ For enabled cases the Tower reader checks recorded left, top, width and height i
 directions against the generated expectations and compares every node
 with the live C++ library. The result includes raw dimensions, all four
 positions, published dimensions, six margin, padding and border getters,
-direction, overflow, dirty and new-layout flags, order, owner and ordered
-children. Numeric comparisons use equality with paired NaNs considered
-equal. The first mismatch identifies the case, pass, one-based node and
-field. Numeric results are printed as binary32 bits. `UNSUPPORTED` and
+direction, overflow, dirty and new-layout flags, text type, presence of a
+measure callback, order, owner and ordered children. Two NaNs compare
+equal. Other numbers must match exactly. The first mismatch identifies
+the case, pass, one-based node and field. Numeric results are printed as
+binary32 bits. `UNSUPPORTED` and
 `DIFF` both fail the command. `companion` identifies an independent test
 in the owner suite. `open` has no credited equivalent.
 
@@ -205,6 +221,24 @@ in the owner suite. `open` has no credited equivalent.
   `measure.tower`. Compare another 29 visits and nine C++ calls,
   including exact, bounded and unbounded constraints, a fractional
   inset, a change in alignment and percentage padding on resize.
+- [x] Cover the 27 ordinary cases in `YGMeasureTest.cpp` and all 14
+  cases in `YGRelayoutTest.cpp` in
+  [sizing_test.tower](../scaffolding/library/flexbox/sizing_test.tower).
+  Include changes in the containing block, a standalone child layout,
+  transitions between definite and indefinite heights and cached flags
+  through static ancestors. The two measurement death tests remain open.
+- [x] Cover the five rounding cases with custom measurement, three
+  additional rounding function cases and two more scale change cases.
+  Check raw sizes, repeated layout, node-local scales, configuration
+  replacement and the stretch-basis policy.
+- [x] Compare eight passes in each of 1,179,648
+  [reflow histories](../scaffolding/tests/flexbox/reflow.tower) per x64
+  mode. Vary the units on conflicting limits, growth in nested boxes,
+  percentage heights and absolute text in static ancestors. Each mode
+  matched C++ on 33,028,440 node visits and 774,144 calls. The library
+  tests include reductions of seeds 1, 12, 18 and 47. A two-node
+  case from minimum history 1,022,115 checks how fractional padding
+  and borders are grouped when applying a content-box maximum.
 - [x] Cover all nine direct cache cases in `flexbox/sizing_test.tower`.
   Compare 1,296,000 additional decisions against the public C++ cache
   query in `cache_cases.tower`. Vary width mode, limits, signed margins,
@@ -213,7 +247,7 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Compare scalar and three-worker layouts for the five seeded passes,
   two more switching fused sizes on and off, and three with a measured
   leaf added, dirtied and moved. All 92,622 visits per run matched bitwise
-  on geometry and agreed on flags, order and links. All 3,072 measurement
+  on geometry and agreed on flags, order and links. All 3,582 measurement
   calls per run matched on order, constraint modes and float bits. Five
   runs confirmed callback work outside the caller thread.
 - [x] Check 23 native cases for single-owner changes, dirty propagation,
@@ -372,7 +406,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 125 library test groups and the executable example without Yoga.
+Run the 157 library test groups and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -405,10 +439,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations aspect minimum; do
+for name in differential measure cache_cases mutations aspect minimum reflow; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -426,6 +460,9 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/aspect" 39109
 "$out/minimum" 1 65536
 "$out/minimum" 11741
+"$out/minimum" 1022115
+"$out/reflow" 1 65536
+"$out/reflow" 47
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -508,13 +545,13 @@ the following median wall times in milliseconds. Both loops used
 
 | Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tower | 0.773 | 0.072 | 71.114 | 1 / 1,116,192 | 0 / 0 | 4,740 |
-| C++ | 0.758 | 0.121 | 63.005 | 1,289 / 752,344 | 2,048 / 524,288 | 5,416 |
+| Tower | 0.864 | 0.071 | 78.953 | 1 / 1,116,192 | 0 / 0 | 4,492 |
+| C++ | 0.821 | 0.128 | 68.512 | 1,289 / 752,344 | 2,048 / 524,288 | 5,220 |
 
 Both cached loops made zero counted allocations. The node grew from
 768 bytes at `ee38411b` to 1,056 bytes including the measurement history,
 intrinsic caches and sharing state. The width edit loop processed
-14,399 edits per second in Tower and 16,253 in C++. Results cover this
+12,970 edits per second in Tower and 14,946 in C++. Results cover this
 one tree shape on a shared host.
 
 ## Reproducing the two rounding modes
@@ -547,7 +584,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect minimum cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
@@ -557,7 +594,7 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
-    for name in differential grid_cases mutations aspect minimum; do
+    for name in differential grid_cases mutations aspect minimum reflow; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
       "$out/$name-$mode" 4294901760 4294967295 || exit 1

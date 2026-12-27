@@ -3,6 +3,8 @@ import library.testing;
 import model;
 import pixels;
 import sizing;
+import .flexbox;
+import config;
 
 fn flex_exact(value: f32): FlexConstraint { return { value: value, mode: FlexMode.Exactly }; }
 fn flex_limit(value: f32): FlexConstraint { return { value: value, mode: FlexMode.AtMost }; }
@@ -75,4 +77,714 @@ test() {
     assert(!flex_reusable(flex_limit(-inf), flex_limit(-inf), 1, 0, 0));
     assert(!flex_reusable(flex_limit(1), flex_exact(inf), inf, 0, 0));
     assert(!flex_reusable(flex_limit(100), flex_limit(80), FlexUndefined, 0, 0));
+}
+
+enum LabelKind: u8 { Fixed, Words, Half, Nonnegative }
+struct LabelTrial {
+    tree: FlexTree; nodes: FlexNode[8];
+    kind: LabelKind; response: FlexSize; calls: usize; last: FlexConstraint;
+}
+
+fn label_begin(t: LabelTrial*, w: f32, h: f32): FlexStyle* {
+    t.tree = flex_tree(&t.nodes[0], 8);
+    t.calls = 0;
+    t.kind = LabelKind.Fixed;
+    t.response = { width: 10, height: 10 };
+    var root = flex_add(&t.tree, 0);
+    var box = flex_edit(&t.tree, root);
+    if w == w { box.width = flex_points(w); }
+    if h == h { box.height = flex_points(h); }
+    return box;
+}
+
+fn label_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(LabelTrial*, context);
+    t.calls++;
+    t.last = y;
+    if t.kind == LabelKind.Half { return { width: x.value / 2, height: y.value / 2 }; }
+    if t.kind == LabelKind.Nonnegative {
+        assert(x.value >= 0 && y.value >= 0, "negative measure offer");
+        return default;
+    }
+    if t.kind == LabelKind.Words {
+        var split = x.mode != FlexMode.Undefined && x.value < 68;
+        return { width: split ? 50 : 68, height: split ? 32 : 16 };
+    }
+    return t.response;
+}
+
+fn label_add(t: LabelTrial*, parent: usize): FlexStyle* {
+    var id = flex_add(&t.tree, parent);
+    flex_set_measure(&t.tree, id, bits(usize, t), label_measure);
+    return flex_edit(&t.tree, id);
+}
+
+fn label_run(t: LabelTrial*): void {
+    flex_layout(&t.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+}
+
+fn label_rect(t: LabelTrial*, id: usize, x: f32, y: f32, w: f32, h: f32): void {
+    var box = &flex_node(&t.tree, id).layout;
+    assert(box.position.left == x && box.position.top == y, "label origin");
+    assert(box.size.width == w && box.size.height == h, "label size");
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 100);
+    var fill = label_add(&t, 1);
+    fill.grow = 1;
+    fill.shrink = 1;
+    label_run(&t);
+    assert(t.calls == 0, "single flexible label");
+    label_rect(&t, 2, 0, 0, 100, 100);
+
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    var holder = flex_add(&t.tree, 1);
+    label_add(&t, holder).position = FlexPosition.Absolute;
+    label_run(&t);
+    assert(t.calls == 1, "unconstrained absolute");
+    flex_set_measure(&t.tree, 1, 0, null);
+    assert(t.nodes[0].measure == null);
+}
+
+// Equal limits on both dimensions supply the box without consulting
+// the label. Select the units independently for the two dimensions.
+test() {
+    for (var mask = 0; mask < 4; mask++) {
+        var t: LabelTrial = default;
+        label_begin(&t, 100, 100).items = FlexAlign.Start;
+        var style = label_add(&t, 1);
+        style.min_width = mask % 2 == 0 ? flex_points(10) : flex_percent(10);
+        style.max_width = style.min_width;
+        style.min_height = mask < 2 ? flex_points(10) : flex_percent(10);
+        style.max_height = style.min_height;
+        label_run(&t);
+        assert(t.calls == 0, "equal limits");
+        label_rect(&t, 2, 0, 0, 10, 10);
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 500, 500);
+    var item = label_add(&t, 1);
+    flex_set(&item.margin, FlexEdge.Left, flex_auto());
+    label_run(&t);
+    label_rect(&t, 2, 490, 0, 10, 10);
+
+    label_begin(&t, FlexUndefined, 200);
+    item = label_add(&t, 1);
+    flex_set(&item.padding, FlexEdge.All, flex_points(100));
+    flex_layout(&t.tree, 1, 282, FlexUndefined, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.size.width == 282 && t.nodes[1].layout.position.top == 0);
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined);
+    t.kind = LabelKind.Words;
+    label_add(&t, 1).align = FlexAlign.Start;
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 68, 16);
+    flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(55));
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 50, 32);
+}
+
+// Seven combinations of inset, main axis, available height and
+// flexibility. The trailing marker makes the used extent observable.
+test() {
+    var widths: f32[7] = {50, 0, 50, 50, 10, 0, 50};
+    var heights: f32[7] = {0, 32, 50, 32, 10, 0, 32};
+    for (var i: usize = 0; i < 7; i++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, 50, 50);
+        t.kind = LabelKind.Words;
+        var row = i == 0 || i == 2 || i == 3;
+        var inset: f32 = i < 2 || i == 4 || i == 5 ? 25 : 0;
+        if row { root.axis = FlexAxis.Row; }
+        if i != 0 { flex_set(&root.margin, FlexEdge.Top, flex_points(20)); }
+        if inset != 0 { flex_set(&root.padding, FlexEdge.All, flex_points(inset)); }
+        if i == 3 { root.items = FlexAlign.Start; }
+        var item = label_add(&t, 1);
+        if i == 4 { item.width = flex_points(10); item.height = flex_points(10); }
+        if i >= 5 { item.shrink = 1; }
+        var marker = flex_add(&t.tree, 1);
+        var end = flex_edit(&t.tree, marker);
+        end.width = flex_points(5);
+        end.height = flex_points(5);
+        label_run(&t);
+        label_rect(&t, 1, 0, i == 0 ? 0 : 20, 50, 50);
+        label_rect(&t, 2, inset, inset, widths[i], heights[i]);
+        label_rect(&t, marker, inset + (row ? widths[i] : 0), inset + (row ? 0 : heights[i]), 5, 5);
+    }
+}
+
+test() {
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial = default;
+        var parent = label_begin(&t, i == 0 ? 50 : 10, i == 0 ? 10 : 20);
+        if i != 0 { parent.axis = FlexAxis.Row; }
+        t.kind = LabelKind.Nonnegative;
+        var style = label_add(&t, 1);
+        flex_set(&style.margin, i == 0 ? FlexEdge.Top : FlexEdge.Start, flex_points(20));
+        label_run(&t);
+        assert(t.calls > 0);
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    var row = label_begin(&t, 100, 80);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Center;
+    row.justify = FlexAlign.Between;
+    t.response.width = 90;
+    flex_add(&t.tree, 1);
+    var style = label_add(&t, 1);
+    style.max_width = flex_percent(50);
+    flex_set(&style.padding, FlexEdge.Top, flex_percent(50));
+    label_run(&t);
+    label_rect(&t, 1, 0, 0, 100, 80);
+    label_rect(&t, 2, 0, 40, 0, 0);
+    label_rect(&t, 3, 50, 10, 50, 60);
+}
+
+// Compare points on fixed boxes with percentages on measured boxes.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var t: LabelTrial = default;
+        var parent = label_begin(&t, 500, 500);
+        parent.axis = FlexAxis.Row;
+        if mode != 0 { parent.items = FlexAlign.Start; parent.content = FlexAlign.Start; }
+        t.response = { width: 100, height: 100 };
+        for (var i: usize = 0; i < 4; i++) {
+            var item = label_add(&t, 1);
+            var edge = i < 2 ? flex_points(i == 0 ? 0 : 100) : flex_percent(i == 2 ? 10 : 20);
+            if mode == 0 || i < 2 { item.width = flex_points(100); item.height = flex_points(100); }
+            if mode != 0 { flex_set(&item.padding, FlexEdge.Top, edge); }
+            if mode == 0 || (mode == 2 && i >= 2) { flex_set(&item.margin, FlexEdge.Top, edge); }
+        }
+        label_run(&t);
+        label_rect(&t, 1, 0, 0, 500, 500);
+        label_rect(&t, 2, 0, 0, 100, 100);
+        label_rect(&t, 3, 100, mode == 0 ? 100 : 0, 100, 100);
+        label_rect(&t, 4, 200, mode == 1 ? 0 : 50, 100, mode == 0 ? 100 : 150);
+        label_rect(&t, 5, 300, mode == 1 ? 0 : 100, 100, mode == 0 ? 100 : 200);
+    }
+}
+
+test() {
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, 100, 200);
+        root.content_box = i == 0;
+        flex_set(&root.padding, FlexEdge.All, flex_points(5));
+        flex_set(&root.border, FlexEdge.All, flex_points(10));
+        t.kind = LabelKind.Half;
+        label_add(&t, 1);
+        label_run(&t);
+        assert(t.calls == 1, "half constraints");
+        label_rect(&t, 1, 0, 0, i == 0 ? 130 : 100, i == 0 ? 230 : 200);
+        label_rect(&t, 2, 15, 15, i == 0 ? 100 : 70, i == 0 ? 100 : 85);
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    var middle = flex_add(&t.tree, 1);
+    var row = flex_edit(&t.tree, middle);
+    row.axis = FlexAxis.Row;
+    row.height = flex_points(50);
+    var label = flex_add(&t.tree, middle);
+    var style = flex_edit(&t.tree, label);
+    style.width = flex_points(50);
+    style.min_width = flex_points(100);
+    style.height = flex_points(50);
+    label_run(&t);
+    for (var i: usize = 1; i <= 3; i++) { label_rect(&t, i, 0, 0, 100, 50); }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    var config = flex_config();
+    t.nodes[0].config = &config;
+    label_add(&t, 1);
+    t.nodes[1].config = &config;
+    var scales: f32[6] = {0, 1, 2, 4, 1.0 / 3.0, 1};
+    var lengths: f32[6] = {10.2, 11, 10.5, 10.25, 12, 11};
+    for (var i: usize = 0; i < 6; i++) {
+        var raw: f32 = i == 5 ? 10.5 : 10.2;
+        t.response = { width: raw, height: raw };
+        if i == 5 { assert(flex_mark_dirty(&t.tree, 2)); }
+        assert(flex_config_scale(&config, scales[i]));
+        var dir = i % 2 == 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        flex_layout(&t.tree, 1, FlexUndefined, FlexUndefined, dir);
+        var result = &t.nodes[1].layout;
+        assert(result.size.width == lengths[i] && result.size.height == lengths[i], "label pixel grid");
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).position = FlexPosition.Absolute;
+    t.tree.scale = 2;
+    t.response = { width: 0.5, height: 0.5 };
+    var item = label_add(&t, 1);
+    flex_set(&item.inset, FlexEdge.Left, flex_points(73.625));
+    label_run(&t);
+    label_rect(&t, 2, 73.5, 0, 0.5, 0.5);
+
+    for (var i = 0; i < 2; i++) {
+        var parent = label_begin(&t, FlexUndefined, FlexUndefined);
+        parent.items = FlexAlign.Start;
+        var edge = i == 0 ? FlexEdge.Left : FlexEdge.Top;
+        flex_set(&parent.padding, edge, flex_points(163.666641));
+        t.tree.scale = 3;
+        t.response = { width: i == 0 ? 54.666656 : 20, height: i == 0 ? 20 : 54.666656 };
+        label_add(&t, 1);
+        label_run(&t);
+        assert(flex_along(t.nodes[1].layout.size, i == 0) == 164.0 / 3.0, "integral label pixels");
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, 500, 500);
+    t.tree.scale = 2;
+    flex_set(&root.margin, FlexEdge.Top, flex_points(-1.49));
+    var holder = flex_add(&t.tree, 1);
+    label_add(&t, holder);
+    for (var i = 1; i <= 5; i++) {
+        root = flex_edit(&t.tree, 1);
+        flex_set(&root.margin, FlexEdge.Left, flex_points(convert(f32, i)));
+        label_run(&t);
+        assert(t.nodes[2].layout.size.height == 10);
+    }
+}
+
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var options: FlexConfig[3];
+    var scale: f32[3] = {2, 1, 0.5};
+    var original: f32[3] = {11.5, 9.5, 7};
+    var snapped: f32[3] = {11.5, 10, 8};
+    for (var i: usize = 0; i < 3; i++) {
+        options[i] = flex_config();
+        options[i].scale = scale[i];
+        var id = flex_add_configured(&tree, i, &options[i]);
+        var item = flex_edit(&tree, id);
+        item.width = flex_points(original[i]);
+        item.height = item.width;
+    }
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    for (var i: usize = 0; i < 3; i++) {
+        var size = nodes[i].layout.size;
+        assert(size.width == snapped[i] && size.height == snapped[i]);
+    }
+    var t: LabelTrial = default;
+    label_begin(&t, 11.5, 9.5);
+    t.tree.scale = 0.5;
+    label_run(&t);
+    label_rect(&t, 1, 0, 0, 12, 10);
+    var actual = &t.nodes[0].layout.raw;
+    assert(actual.width == 11.5 && actual.height == 9.5);
+}
+
+test() {
+    var t: LabelTrial = default;
+    var options = flex_config();
+    label_begin(&t, 50, 50).axis = FlexAxis.Row;
+    assert(flex_set_config(&t.tree, 1, &options));
+    label_add(&t, 1);
+    assert(flex_set_config(&t.tree, 2, &options));
+    t.response = { width: 25, height: 25 };
+    var fill = flex_add_configured(&t.tree, 1, &options);
+    flex_edit(&t.tree, fill).grow = 1;
+    assert(t.calls == 0);
+    var other = flex_config();
+    assert(flex_config_scale(&other, 1.5));
+    assert(flex_config_scale(&other, 1));
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 {
+            for (var id: usize = 1; id <= 3; id++) { assert(flex_set_config(&t.tree, id, &other)); }
+        }
+        label_run(&t);
+        assert(t.calls == 1, "compatible configuration");
+        assert(t.nodes[1].layout.position.left == 0 && t.nodes[2].layout.position.left == 25);
+    }
+}
+
+// The first container takes up its available height only when its
+// items can grow into a finite, non-exact main constraint.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 500, 500);
+    var options = flex_config();
+    flex_config_errata(&options, FlexStretchBasis);
+    assert(flex_set_config(&t.tree, 1, &options));
+    for (var parent: usize = 1; parent <= 3; parent++) {
+        var id = flex_add_configured(&t.tree, parent, &options);
+        var item = flex_edit(&t.tree, id);
+        if parent == 1 { item.items = FlexAlign.Start; }
+        else { item.shrink = 1; item.grow = 1; }
+    }
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 { flex_config_errata(&options, 0); }
+        label_run(&t);
+        for (var id: usize = 1; id <= 4; id++) {
+            var box = &t.nodes[id - 1].layout;
+            assert(box.position.left == 0 && box.position.top == 0, "stretch position");
+            assert(box.size.width == (id <= 2 ? 500 : 0), "stretch width");
+            assert(box.size.height == (id == 1 || pass == 0 ? 500 : 0), "stretch height");
+        }
+    }
+}
+
+// The available height can become definite between otherwise identical
+// passes. Web flex bases must be evaluated against the new offer.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, FlexUndefined, FlexUndefined);
+    root.width = flex_percent(100);
+    root.height = root.width;
+    t.tree.web_basis = true;
+    var id = flex_add(&t.tree, 1);
+    flex_edit(&t.tree, id).basis = flex_percent(100);
+    flex_layout(&t.tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+    flex_layout(&t.tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.size.height == 100);
+}
+
+fn label_box(t: LabelTrial*, parent: usize): FlexStyle* {
+    var id = flex_add(&t.tree, parent);
+    return flex_edit(&t.tree, id);
+}
+
+test() {
+    for (var scale = 1; scale <= 2; scale++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.scale = convert(f32, scale);
+        flex_set(&root.margin, FlexEdge.Left, flex_points(0.4));
+        var item = label_box(&t, 1);
+        item.width = flex_points(80.4);
+        item.height = flex_points(33.4);
+        label_run(&t);
+        var first = t.nodes[0].layout;
+        assert(first.size.height == (scale == 1 ? 33 : 33.5));
+        label_run(&t);
+        label_rect(&t, 1, first.position.left, 0, first.size.width, first.size.height);
+        assert(t.nodes[1].layout.size.height == first.size.height);
+    }
+}
+
+// A text box can have an explicit size and no callback. Replaying a
+// cached layout must not round its edges a second time.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.scale = 3;
+    var item = label_box(&t, 1);
+    t.nodes[1].text = true;
+    item.width = flex_points(1024.3);
+    item.height = flex_points(20);
+    flex_set(&item.margin, FlexEdge.Left, flex_points(1024.7));
+    for (var pass = 0; pass < 2; pass++) {
+        label_run(&t);
+        label_rect(&t, 2, 3074.0 / 3.0, 0, 3073.0 / 3.0, 20);
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, FlexUndefined, FlexUndefined);
+    flex_set(&root.padding, FlexEdge.Left, flex_points(50.3));
+    flex_set(&root.padding, FlexEdge.Top, flex_points(20.4));
+    var item = label_box(&t, 1);
+    item.width = flex_points(40.4);
+    item.height = flex_points(30.3);
+    for (var pass = 0; pass < 2; pass++) {
+        if pass != 0 { flex_layout(&t.tree, 2, FlexUndefined, FlexUndefined, FlexDirection.Ltr); }
+        label_run(&t);
+        var edges = t.nodes[1].layout.position;
+        assert(edges.left == 50 && edges.top == 20, "retained child position");
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    var style = label_box(&t, 1);
+    style.min_height = flex_points(10);
+    style.max_height = style.min_height;
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == 10);
+    flex_edit(&t.tree, 2).min_height = default;
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == 0);
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined);
+    var box = label_box(&t, 1);
+    box.width = flex_points(50);
+    flex_set(&box.padding, FlexEdge.Left, flex_percent(50));
+    label_run(&t);
+    assert(t.nodes[1].layout.padding.left == 50);
+    flex_edit(&t.tree, 1).width = flex_points(60);
+    label_run(&t);
+    assert(t.nodes[1].layout.padding.left == 30);
+}
+
+test() {
+    for (var axis = 0; axis < 2; axis++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        var item = label_box(&t, 1);
+        if axis == 0 {
+            item.width = flex_points(50);
+            item.min_width = flex_percent(100);
+            label_box(&t, 2).height = flex_points(10);
+        } else {
+            root.axis = FlexAxis.Row;
+            item.height = flex_points(50);
+            item.min_height = flex_percent(100);
+        }
+        for (var pass = 1; pass <= 2; pass++) {
+            var target = convert(f32, 100 * pass);
+            root = flex_edit(&t.tree, 1);
+            if axis == 0 { root.width = flex_points(target); }
+            else { root.height = flex_points(target); }
+            label_run(&t);
+            assert(flex_along(t.nodes[1].layout.size, axis == 0) == target, "percentage minimum");
+            if axis == 0 { assert(t.nodes[2].layout.size.width == target); }
+        }
+    }
+}
+
+fn label_outer_row(t: LabelTrial*, w: f32): void {
+    var root = label_begin(t, w, 300);
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    t.tree.errata &= ~FlexIndefinitePercentHeight;
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_outer_row(&t, FlexUndefined);
+    var pair = label_box(&t, 1);
+    pair.axis = FlexAxis.Row;
+    pair.items = FlexAlign.Start;
+    var short = label_box(&t, 2);
+    short.height = flex_points(50);
+    short.min_height = flex_percent(100);
+    label_box(&t, 2).height = flex_points(120);
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == 120 && t.nodes[2].layout.size.height == 50, "content height");
+    flex_edit(&t.tree, 2).height = flex_points(120);
+    label_run(&t);
+    assert(t.nodes[2].layout.size.height == 120, "declared height");
+}
+
+// In each chain the innermost box determines the natural height. An
+// intervening 50% only resolves when the parent's height is definite.
+test() {
+    for (var turn = 0; turn < 2; turn++) {
+        var t: LabelTrial = default;
+        label_outer_row(&t, turn == 0 ? FlexUndefined : 300);
+        var holder = label_box(&t, 1);
+        var box = label_box(&t, 2);
+        if turn == 0 {
+            holder.width = flex_points(100);
+            holder.height = flex_points(100);
+        } else { box.width = flex_points(50); }
+        label_box(&t, 3).height = flex_percent(50);
+        label_box(&t, 4).height = flex_points(100);
+        for (var pass = 0; pass < (turn == 0 ? 2 : 3); pass++) {
+            if pass > 0 {
+                holder = flex_edit(&t.tree, 2);
+                if turn == 0 { holder.height = flex_auto(); }
+                else { holder.axis = pass == 1 ? FlexAxis.Row : FlexAxis.Column; }
+            }
+            label_run(&t);
+            assert(t.nodes[2].layout.size.height == 100, "natural height");
+            assert(t.nodes[3].layout.size.height == (pass == turn ? 50 : 100), "percentage height");
+        }
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined);
+    label_box(&t, 1);
+    label_box(&t, 2).height = flex_points(100);
+    label_run(&t);
+    t.nodes[2].new_layout = false;
+    flex_layout(&t.tree, 1, FlexUndefined, 300, FlexDirection.Ltr);
+    assert(t.nodes[0].layout.size.height == 300 && !t.nodes[2].new_layout, "cached content");
+}
+
+fn label_insets(l: f32, t: f32, r: f32, b: f32): FlexEdges {
+    var result: FlexEdges = default;
+    flex_set(&result, FlexEdge.Left, flex_points(l));
+    flex_set(&result, FlexEdge.Right, flex_points(r));
+    flex_set(&result, FlexEdge.Top, flex_points(t));
+    flex_set(&result, FlexEdge.Bottom, flex_points(b));
+    return result;
+}
+
+// The absolute descendant uses a remote containing block for sizing
+// and a static parent for its local coordinates.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).position = FlexPosition.Absolute;
+    var block = label_box(&t, 1);
+    block.margin = label_insets(4, 5, 9, 1);
+    block.padding = label_insets(2, 9, 11, 13);
+    block.border = label_insets(5, 6, 7, 8);
+    var middle = label_box(&t, 2);
+    middle.position = FlexPosition.Static;
+    middle.width = flex_points(200);
+    middle.height = middle.width;
+    middle.margin = label_insets(8, 6, 3, 9);
+    middle.padding = label_insets(1, 7, 9, 4);
+    middle.border = label_insets(8, 10, 2, 1);
+    var item = label_box(&t, 3);
+    item.position = FlexPosition.Absolute;
+    item.margin = label_insets(9, 12, 4, 7);
+    item.padding = label_insets(5, 3, 8, 10);
+    item.border = label_insets(2, 1, 5, 9);
+    item.width = flex_percent(41);
+    item.height = flex_percent(63);
+    flex_set(&item.inset, FlexEdge.Left, flex_points(2));
+    flex_set(&item.inset, FlexEdge.Right, flex_points(12));
+    for (var pass = 0; pass < 2; pass++) {
+        var wide = pass == 0;
+        var w: f32 = wide ? 500 : 456;
+        var h: f32 = wide ? 500 : 432;
+        block = flex_edit(&t.tree, 2);
+        block.width = flex_points(w);
+        block.height = flex_points(h);
+        for (var turn = 0; turn < 2; turn++) {
+            var rtl = turn == 1;
+            flex_layout(&t.tree, 1, FlexUndefined, FlexUndefined, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+            label_rect(&t, 1, 0, 0, w + 13, h + 6);
+            label_rect(&t, 2, 4, 5, w, h);
+            label_rect(&t, 3, rtl ? w - 221 : 15, 21, 200, 200);
+            label_rect(&t, 4, rtl ? (wide ? -2 : 16) : 1, 29, wide ? 200 : 182, wide ? 306 : 263);
+        }
+    }
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 100);
+    var parent: usize[4] = {1, 2, 2, 4};
+    var size: f32[4] = {10, 5, 5, 1};
+    for (var i: usize = 0; i < 4; i++) {
+        var style = label_box(&t, parent[i]);
+        style.position = i % 2 == 0 ? FlexPosition.Static : FlexPosition.Absolute;
+        style.height = flex_points(size[i]);
+        style.width = i == 3 ? flex_percent(1) : style.height;
+    }
+    label_run(&t);
+    for (var i: usize = 0; i < 5; i++) {
+        if i != 2 { t.nodes[i].new_layout = false; }
+    }
+    flex_edit(&t.tree, 1).width = flex_points(110);
+    label_run(&t);
+    for (var i: usize = 0; i < 5; i++) {
+        if i != 2 { assert(t.nodes[i].new_layout, "changed absolute descendant"); }
+    }
+}
+
+// Reduced from reflow seeds 1 and 12. A finite main axis alone cannot
+// erase a child's intrinsic basis. Mixed units can coincide at one size
+// and then require an exact offer smaller than the resolved minimum.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 100);
+    t.tree.errata |= FlexStretchBasis;
+    label_box(&t, 1);
+    var item = label_box(&t, 2);
+    item.grow = 1;
+    item.shrink = 1;
+    item.height = flex_points(47);
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == 47, "natural size with definite cross axis");
+
+    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+    t.response = { width: 30.25, height: 19.5 };
+    item = label_add(&t, 1);
+    item.min_width = flex_points(14);
+    item.max_width = flex_percent(14);
+    item.min_height = flex_percent(11);
+    item.max_height = flex_points(11);
+    flex_layout(&t.tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(t.calls == 1 && t.nodes[1].text);
+    flex_layout(&t.tree, 1, 249, 200, FlexDirection.Ltr);
+    assert(t.calls == 3 && t.last.mode == FlexMode.Exactly && t.last.value == 11);
+    assert(t.nodes[1].layout.size.height == 22);
+    flex_set_measure(&t.tree, 2, 0, null);
+    assert(!t.nodes[1].text);
+}
+
+// Reduced from reflow seed 18. A change to just the width still
+// recomputes the content height using the available vertical space.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    label_box(&t, 1);
+    label_box(&t, 2).height = flex_percent(50);
+    label_box(&t, 3).height = flex_points(15);
+    label_run(&t);
+    assert(t.nodes[1].layout.size.height == 15);
+    flex_layout(&t.tree, 1, 100, 160, FlexDirection.Ltr);
+    flex_layout(&t.tree, 1, 74, 160, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.size.height == 80);
+    assert(t.nodes[2].layout.size.height == 40);
+}
+
+// Reduced from reflow seed 47. The second static inset was already
+// published on the 1.5x pixel grid when its containing block changed.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.scale = 1.5;
+    for (var id: usize = 1; id <= 2; id++) {
+        var layer = label_box(&t, id);
+        layer.width = flex_points(id == 1 ? 60 : 75);
+        layer.height = flex_points(10);
+        layer.position = FlexPosition.Static;
+    }
+    var leaf = label_box(&t, 3);
+    leaf.position = FlexPosition.Absolute;
+    leaf.width = flex_points(5);
+    leaf.height = leaf.width;
+    flex_set(&leaf.inset, FlexEdge.Left, flex_points(0));
+    t.nodes[3].text = true;
+    flex_layout(&t.tree, 1, 100, 100, FlexDirection.Rtl);
+    flex_layout(&t.tree, 1, 101, 100, FlexDirection.Rtl);
+    assert(t.nodes[3].layout.position.left == -80.0 / 3.0, "cached containing block offset");
+}
+
+// Minimum history 1022115 reduces to one content box. Form the
+// vertical frame from its two edges before adding the upper limit.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 46, 48);
+    var box = label_add(&t, 1);
+    box.content_box = true;
+    box.height = flex_points(42);
+    box.max_height = box.height;
+    flex_set(&box.padding, FlexEdge.All, flex_percent(7));
+    flex_set(&box.border, FlexEdge.Bottom, flex_points(1));
+    flex_layout(&t.tree, 1, 46, FlexUndefined, FlexDirection.Ltr);
+    assert(bits(u32, t.nodes[1].layout.raw.height) == 0x4245c290, "content frame rounding");
 }
