@@ -25,6 +25,17 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 27 · Memory links in indexed calls
+
+The [retained compiler comparison](temporal-opcode-research-journal.md#december-27--compress-the-compilers-memory-dependencies)
+reduced grouped memory links from 720.4 MB to 467.7 MB on the
+Stronghold imported alias edit. Live history fell from 4.97 GB to
+4.72 GB. All 626,779,058 occurrences and the semantic digest matched
+the fresh history. The single accepted repair took 7.93 s versus
+7.04 s previously and 1.71 s for ordinary compilation. This change
+saves memory. Compiler latency, broad edits and linked gameplay
+validation remain open.
+
 ### December 26 · Packed compiler history
 
 On the [Stronghold alias edit](temporal-opcode-research-journal.md#imported-producer-under-stronghold)

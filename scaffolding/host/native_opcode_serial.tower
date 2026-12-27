@@ -143,7 +143,11 @@ struct ByteUse { reader: u32; writer: u32; }
 // Indexed calls can have millions of reader/writer pairs. Full groups
 // are immutable. The current tail and directory belong to one revision.
 var UseRows: usize = 1024;
-struct UseGroup { owners: usize; first: u32; writers: u32[UseRows]; }
+var ReaderStride: usize = 16;
+// At this many distant IDs, the table and codes cost as much as raw writers.
+var WriterLimit: usize = UseRows/2;
+struct UseGroup { owners: usize; first: u32; distant: u16; packed: bool; }
+struct WriterCodes { codes: u16[UseRows]; ids: u32[WriterLimit]; }
 var LineSize: usize = 64;
 struct Line {
     base: usize;
@@ -249,6 +253,7 @@ var VisitMaskBytes: usize = (1+(VisitBlockRows+31)/32)*sizeof(u32);
 var VisitDenseBytes: usize = (1+VisitBlockRows)*sizeof(u32);
 var RelativeInput: u32 = 1<<15;
 var DistantInput: u32 = RelativeInput-convert(u32,2*VisitBlockRows);
+var DistantWriter: u32 = RelativeInput-convert(u32,WriterLimit);
 // Forward links and distant operands use distances too. A shift keeps
 // them valid when the complete block and its producers move together.
 struct ShortVisit { low: u32; header: u32; first: u16; second: u16; gap: u32; }
@@ -863,8 +868,13 @@ fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*):
 
 fn stored_uses(t: Trace*): usize { return t.groups.length*UseRows+t.uses.length; }
 
-fn group_size(first: u32): usize {
-    return sizeof(UseGroup)+UseRows*(first == 0 ? sizeof(u32) : sizeof(u16));
+fn reader_bytes(p: UseGroup*): usize {
+    if p.packed { return (UseRows/ReaderStride)*sizeof(u16)+UseRows; }
+    return UseRows*(p.first == 0 ? sizeof(u32) : sizeof(u16));
+}
+
+fn group_size(p: UseGroup*): usize {
+    return sizeof(UseGroup)+reader_bytes(p)+UseRows*sizeof(u16)+convert(usize,p.distant)*sizeof(u32);
 }
 
 fn use_at(t: Trace*, index: usize): ByteUse {
@@ -872,26 +882,87 @@ fn use_at(t: Trace*, index: usize): ByteUse {
     if slot >= t.groups.length { return t.uses.data[index-t.groups.length*UseRows]; }
     var p = t.groups.data[slot];
     var i = index%UseRows;
-    var reader = p.first == 0 ? bits(u32*,p+1)[i] : p.first+convert(u32,bits(u16*,p+1)[i]);
-    return {reader,p.writers[i]};
+    var offsets = bits(u16*,p+1);
+    var reader = p.first;
+    if p.packed {
+        reader += convert(u32,offsets[i/ReaderStride])+convert(u32,bits(u8*,offsets+UseRows/ReaderStride)[i]);
+    } else if reader != 0 { reader += convert(u32,offsets[i]); }
+    else { reader = bits(u32*,p+1)[i]; }
+    var writers = bits(u32*,bits(u8*,p+1)+reader_bytes(p));
+    if p.distant == WriterLimit { return {reader,writers[i]}; }
+    var word = convert(u32,bits(u16*,writers+p.distant)[i]);
+    if word >= RelativeInput { return {reader,reader-(word-RelativeInput)}; }
+    if word < DistantWriter { return {reader,word}; }
+    return {reader,writers[word-DistantWriter]};
 }
 
-// Edges arrive in occurrence order. Retain full-width reader IDs if the
-// group spans too many occurrences. A writer can be arbitrarily distant.
+// Use the high bit for a distance from this reader. Low words name
+// early producers directly, including zero. Repeated distant producers
+// share an exact ID. A crowded table only changes the storage layout.
+fn encode_writers(rows: ByteUse*, work: WriterCodes*): usize {
+    var slots: u16[2*UseRows] = default;
+    var count: usize = 0;
+    for (var i: usize = 0; i < UseRows; ++i) {
+        var writer = rows[i].writer;
+        var gap = rows[i].reader-writer;
+        if writer < DistantWriter { work.codes[i] = convert(u16,writer); continue; }
+        if writer <= rows[i].reader && gap < RelativeInput {
+            work.codes[i] = convert(u16,RelativeInput+gap);
+            continue;
+        }
+        var at = convert(usize,(convert(u64,writer*2654435761)*countof(slots))>>32);
+        var probes: usize = 0;
+        while slots[at] != 0 && work.ids[slots[at]-1] != writer {
+            if ++probes >= 8 { return WriterLimit; }
+            at = (at+1)%countof(slots);
+        }
+        if slots[at] == 0 {
+            if count+1 >= WriterLimit { return WriterLimit; }
+            work.ids[count++] = writer;
+            slots[at] = convert(u16,count);
+        }
+        work.codes[i] = convert(u16,DistantWriter)+slots[at]-1;
+    }
+    return count;
+}
+
+// Readers arrive in occurrence order. Each stride can share its first
+// offset when all the remaining distances fit in a byte.
 fn seal_uses(t: Trace*): bool {
     var rows = t.uses.data;
     var first = rows[0].reader;
     if rows[UseRows-1].reader-first > maxof(u16) { first = 0; }
-    var bytes = group_size(first);
+    var packed = first != 0;
+    for (var i: usize = 0; packed && i < UseRows; i += ReaderStride) {
+        packed = rows[i+ReaderStride-1].reader-rows[i].reader <= maxof(u8);
+    }
+    var work: WriterCodes;
+    var count = encode_writers(rows,&work);
+    var header: UseGroup = {1,first,convert(u16,count),packed};
+    var bytes = group_size(&header);
     var p = bits(UseGroup*,compiler_host_reallocate(null,bytes));
     if p == null { return false; }
     if !vector_push(&t.groups,p) { compiler_host_deallocate(p); return false; }
-    p.owners = 1;
-    p.first = first;
-    for (var i: usize = 0; i < UseRows; ++i) {
-        p.writers[i] = rows[i].writer;
-        if first == 0 { bits(u32*,p+1)[i] = rows[i].reader; }
-        else { bits(u16*,p+1)[i] = convert(u16,rows[i].reader-first); }
+    *p = header;
+    var offsets = bits(u16*,p+1);
+    if packed {
+        var gaps = bits(u8*,offsets+UseRows/ReaderStride);
+        for (var i: usize = 0; i < UseRows; i += ReaderStride) {
+            var base = rows[i].reader;
+            offsets[i/ReaderStride] = convert(u16,base-first);
+            for (var j: usize = i; j < i+ReaderStride; ++j) { gaps[j] = convert(u8,rows[j].reader-base); }
+        }
+    } else if first != 0 {
+        for (var i: usize = 0; i < UseRows; ++i) { offsets[i] = convert(u16,rows[i].reader-first); }
+    } else {
+        for (var i: usize = 0; i < UseRows; ++i) { bits(u32*,p+1)[i] = rows[i].reader; }
+    }
+    var writers = bits(u32*,bits(u8*,p+1)+reader_bytes(p));
+    if count == WriterLimit {
+        for (var i: usize = 0; i < UseRows; ++i) { writers[i] = rows[i].writer; }
+    } else {
+        if count != 0 { copy(writers,&work.ids[0],count*sizeof(u32)); }
+        copy(writers+count,&work.codes[0],sizeof(work.codes));
     }
     t.group_bytes += bytes;
     t.uses.length = 0;
@@ -4959,7 +5030,7 @@ fn extend_uses(t: Trace*, old: Trace*, m: CallShift*, end: usize): bool {
             var p = old.groups.data[at/UseRows];
             if !vector_push(&t.groups,p) { return false; }
             ++p.owners;
-            var bytes = group_size(p.first);
+            var bytes = group_size(p);
             t.group_bytes += bytes;
             t.shared_bytes += bytes;
             at += UseRows;

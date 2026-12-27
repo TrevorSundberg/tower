@@ -271082,3 +271082,95 @@ and the later timeout at 68 of 129 Intgine checks. No commit.
 Drained the workers and checked the staged patch and hashes. Run
 the complete recipe again. Its ordinary retained-input check can
 now match the compiler and library inputs from the finished build.
+
+### December 27 · Compress the compiler's memory dependencies
+
+On bf167d6f8 the serial LLVM host stored 119,751,753 reader and writer
+pairs for the first Stronghold project. Its 116,945 immutable groups
+alone occupied 720,381,200 bytes. In a separate instrumented run,
+119,741,520 of 119,751,680 grouped readers fit one byte from the
+first reader in their run of 16. Only 1,219,584 writers belonged to
+groups whose entire writer range fit 16 bits. The reader order gives
+a useful bound that the writer order lacks.
+
+In [the shared host](../scaffolding/host/native_opcode_serial.tower),
+seal a full group with a 16-bit offset per stride and one byte per
+reader where possible. A wide stride keeps the original reader column.
+A writer code denotes an early occurrence, a distance from the reader,
+or a slot holding the exact distant ID. Compare the full ID before
+reusing a slot. Use 32-bit writers for the group if the table stops
+saving space or its bounded search runs out. This decision changes
+only storage. It cannot reject an edit or decide when to reuse a call.
+
+The unsealed tail remains private. A candidate may borrow complete
+unchanged groups. The last owner frees each group on cancellation,
+parent retirement or close. A shifted range decodes, translates and
+reseals links. Charge each shared allocation once at its actual size.
+
+#### Retained import and clean compiler comparison
+
+Rebuilt the ordinary and instrumented compiler from a1ccee155 with
+LLVM 19.1.7. Both guest objects and runtime matched the previous
+experiment by SHA-256. Built the two hosts with the same release
+towerc. On a Xeon Gold 6130, Linux x64, CPU 26, ran one process per
+layout with no other builds. Use `retained_frontend.tower --check` on
+Stronghold projects 0007 and 0008. The imported operand changes a
+pointer from `&x` to `&n`. Discard a trial, reject its late publication
+and repair the same edit on the accepted parent.
+
+| Metric | Previous groups | Packed groups |
+| --- | ---: | ---: |
+| Initial recording, s | 89.712 | 94.238 |
+| Discarded repair, s | 7.153 | 7.292 |
+| Accepted repair, s | 7.039 | 7.929 |
+| Ordinary edited compiler, s | 1.639 | 1.711 |
+| Fresh edited recording, s | 89.483 | 89.438 |
+| Groups after repair, bytes | 720,381,200 | 467,685,604 |
+| Live history, bytes | 4,971,285,611 | 4,718,590,503 |
+| Fresh history, bytes | 4,936,169,145 | 4,683,474,037 |
+| Peak draft, bytes | 1,242,593,150 | 1,230,857,242 |
+| Check wall / user / system, s | 260.63 / 246.32 / 14.28 | 266.89 / 252.21 / 14.65 |
+| Process peak RSS, KiB | 11,018,724 | 10,525,944 |
+
+Both layouts matched ordinary Foundation and diagnostics, and the
+626,779,058 rows, producer links and semantic digest of their own
+fresh recording. Each shared 595,665,762 operations, inspected
+31,112,320 and dispatched 4,173. Wrong results, refusals, fallbacks,
+history mismatches and storage violations were each zero. This edit
+did not reach the broad repair threshold. The new group storage saved
+35.08% and whole live history fell 5.08%. The single accepted repair
+was slower. Repair still loses to ordinary compilation. Check validation
+and publication costs separately before drawing conclusions about speed.
+This test stops at Foundation. Backend reuse and the full source sweeps
+remain open.
+
+#### Boundary and lifetime checks
+
+The [direct test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checks all 1,024 reader and writer IDs per layout, including a repeated
+reader, strides spanning 255 and 256, the last 32-bit ID, 0, 2, 511
+and 512 distant IDs and exact byte counts. The existing shift, undo,
+private prefix, cancellation and publication checks now exercise these
+codes. A private decoder returning the first table entry for every
+distant producer exited 1 with “A grouped memory edge changed identity”.
+The first build used a reserved identifier in the test. Renamed it.
+Valgrind reported zero errors and 13 frees for 13 allocations in the
+two direct checks. Relinked with Clang and LLD after a debug section
+warning on the hosted executable and checked again.
+
+On each of x64 and Wasm, `recursive_slots` with `slots-sweep` accepted
+1,271 edits, cancelled 217 and exercised 401 broad edits in each
+layout. Wrong results, refusals, fallbacks, history failures, slow
+repairs and peak excesses were each zero. Whole process wall / CPU
+seconds and RSS in KiB went from 0.36 / 0.36 / 13,608 to 0.37 / 0.36 /
+13,620 on x64 and 0.36 / 0.35 / 76,432 to 0.36 / 0.36 / 73,440 on
+Wasm with Node 24.22.3. These are serial runs. Commands, hashes and
+logs are under build/temporal-observed-bytes/evidence.
+
+This layout applies to sessions that index calls. Intgine uses
+linked intervals. Its one-tick shot still needs a way to validate
+incoming component bytes, lifetimes and effects without inspecting
+millions of unchanged operations. Measure any compiled region against
+that workload and its next correction. Keep exact dependencies across
+both corrections. A cost estimate may choose how to run affected work
+but cannot discard history or initiate a whole simulation restart.

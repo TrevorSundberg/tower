@@ -1412,9 +1412,45 @@ fn check_rejoined_blocks(): void {
 
 fn check_shifted_blocks(): void {
     check_grouped_uses();
+    check_use_codes();
     check_rejoined_blocks();
     check_shifted_moves(false);
     check_shifted_moves(true);
+}
+
+// Exercise both sides of each distance limit. A stride can repeat a
+// reader for different writers and end at the largest possible offset.
+fn check_use_codes(): void {
+    var rows: ByteUse[UseRows];
+    var counts: usize[5] = {2,2,WriterLimit-1,WriterLimit,0};
+    for (var pass: usize = 0; pass < countof(counts); ++pass) {
+        var t: Trace = default;
+        defer dispose(&t);
+        var entries = counts[pass];
+        var last = convert(u32,maxof(u8))+(pass == 1 ? 1 : 0);
+        var top = maxof(u32)-convert(u32,UseRows/ReaderStride)*last;
+        for (var i: usize = 0; i < UseRows; ++i) {
+            var reader = top+convert(u32,i/ReaderStride)*last;
+            if i%ReaderStride == ReaderStride-1 { reader += last; }
+            var writer = i%4 == 0 ? DistantWriter-1 : i%4 == 1 ? DistantWriter :
+                i%4 == 2 ? reader-(RelativeInput-1) : top-RelativeInput;
+            if entries == 0 { writer = reader-1; }
+            else if pass >= 2 { writer = DistantWriter+convert(u32,i%entries); }
+            rows[i] = {reader,writer};
+            require(vector_push(&t.uses,rows[i]),"Cannot stage reader codes");
+        }
+        require(seal_uses(&t),"Cannot retain reader codes");
+        var group = t.groups.data[0];
+        var readers = pass == 1 ? UseRows*sizeof(u16) : UseRows*sizeof(u8)+UseRows/ReaderStride*sizeof(u16);
+        var writers = entries == WriterLimit ? UseRows*sizeof(u32) : UseRows*sizeof(u16)+entries*sizeof(u32);
+        require(group.packed == (pass != 1) && group.distant == entries &&
+            t.group_bytes == sizeof(UseGroup)+readers+writers,"Wrong producer table or reader width");
+        for (var i: usize = 0; i < UseRows; ++i) {
+            var edge = use_at(&t,i);
+            require(edge.reader == rows[i].reader && edge.writer == rows[i].writer,
+                "A grouped memory edge changed identity");
+        }
+    }
 }
 
 // The first group fits exactly in 16 reader bits. The second exceeds
@@ -1447,7 +1483,7 @@ fn check_grouped_uses(): void {
     require(extend_uses(draft,old,null,UseRows-1) && draft.groups.length == 0 &&
         extend_uses(draft,old,null,count) && stored_uses(draft) == count && draft.groups.length == 2 &&
         draft.groups.data[0] != old.groups.data[0] && draft.groups.data[1] == old.groups.data[1] &&
-        draft_storage(draft)+group_size(0) == trace_storage(draft),"Shared a private or partial reader group");
+        draft_storage(draft)+group_size(old.groups.data[1]) == trace_storage(draft),"Shared a private or partial reader group");
     s.pending = 2;
     require(tw_native_discard(&s,2) && !tw_native_accept(&s,2) && draft.shared_bytes == 0 &&
         trace_storage(old) == size && old.groups.data[1].owners == 1,"Discard lost a reader group");
