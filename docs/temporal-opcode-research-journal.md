@@ -269816,3 +269816,52 @@ the rebuild at 04:35 UTC and verified drain. No qualification credit.
 Recheck the staged content from scratch via the tracked commit hook
 with Node 22.23.5, LLVM 19 and the retained build inputs. Record the
 final tree, base, timings, checksums and push result outside the tree.
+
+### 2026-12-27 · Reflect the original checked expression child
+
+In `syntax(TowerExpression, (level++) == 9)`, the comparison has type
+`bool`. The checked left operand already knows the type of `level`.
+The previous lookup could return its span and identity but only registered
+roots supplied layout. The interpreter and generated queries now read
+the existing check of the original expression under a typed root. The
+first probe missed grouped operands. Use the checker's transparent
+group traversal for the fact and retain the parser entity for traversal,
+identity and source. Share the type-reference distinction between an
+expression's static type and the type it names with staged inspection.
+
+On Linux x64, Ryzen 5 9600X, LLVM 19, built native `towerc` from
+`b14897e2e` and this change. Ran `--interpret` and `--interpret-fast`
+for x86-64 and wasm32, including 255 and 256 lookup rows with one and
+four workers. Only the checked comparison gained type facts in eleven
+boundary cases. Ran `tower-execution-tests` with `core` and
+`semantics`, the IDE Wasm tests and CTest for module cache, run blocks,
+syntax holes and diagnostics (seven passed). The first two trial first-edit
+packages exceeded the limit by 101 and 56 bytes. Sharing checked facts
+and root lookup brought the estimate to 4,455,834 bytes for 25 objects.
+
+The first release attempt stopped at bootstrap comparison. The interpreter
+introduced an undeclared cross-unit dependency on a syntax-property helper.
+A separate grouping walk in the interpreter exceeded the editor budget by
+1,048 bytes and would duplicate the checker's rules for computed operands.
+Instead the checker exposes one read, `sem_checked_expression`, and owns
+the traversal. The interpreter lists that exact import. Size preflight
+with the revised source gave 4,456,293 bytes. The bootstrap verifier
+rejected the extra symbols from the separate module-test parser build.
+With the release parser, `verify_release --compare` passed for object
+code, IR, symbol contracts and explicit grammars. Negative probes reject
+the old helper, partial names and use by the host unit.
+
+Compared both compilers again on 337 unchanged inputs from `3f0c22499`.
+They agreed on acceptance. One Foundation difference came from the size
+row for the right literal in `right_width(1 + 23)` in
+`statement_forms.tower`. The revised fixture checks the literal's spelling
+length, size and immediacy. With the original fixture, twelve alternating
+pairs of whole compiles after warmup at one worker on CPU 4 took 3268.9
+and 3262.3 ms median. Paired changes ranged from −1.68% to +2.57%.
+
+Do not infer an original type from a checked replacement. A single
+`default` can be used as both a record and a byte. The rejection
+fixture keeps this distinction. Selecting an individual checked use is
+future work. For example, in `rgb * factor` both names have original
+checked types. Inlining an imported constructor in place of `rgb` can
+cause the entire operand to be checked on a copy.

@@ -168,6 +168,10 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/syntax_child_context.tower", "syntax_child_context.expected", 273, 6, 13);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/syntax_hole_rule.tower", "syntax_hole_rule.expected", 72, 3, 28);
 }
 

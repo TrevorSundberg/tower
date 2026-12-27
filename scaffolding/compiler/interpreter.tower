@@ -824,11 +824,9 @@ export fn interpreter_supply_inspection(invocation: IMInvocation*, checked: void
     if op == null || node == null { ix_fail(&m, "Missing checked syntax operand", 0); return false; }
     if op.op == SyntaxInspectOperation { m.context.syntax_reply = ix_checked_intern(&m, checked, op.start); }
     else {
-        var row: CapturedSyntax = {typed: true, immediate: node.constant, expression_type: node.type,
-            layout_type: node.kind == KTypeReference ? node.element : node.type, ..default};
         var type: FoundationType* = null;
         var value: u64 = 0;
-        if !syntax_capture_fact(&row, convert(SyntaxProperty, op.op), &type, &value) {
+        if !syntax_checked_fact(node, convert(SyntaxProperty, op.op), &type, &value) {
             ix_fail(&m, syntax_unavailable_property(op.op), op.start); return false;
         }
         m.context.syntax_reply = type == null ? value : ix_type_reference(&m, type, op.start);
@@ -1374,23 +1372,24 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
         if n.op >= CheckedPropertyBase {
             return ix_checked_property(m, n, offset);
         }
-        if m.context != null && m.context.build_syntax && m.context.syntax_reply_ready && syntax_property_needs_type(n.op) {
+        var typed = syntax_property_needs_type(n.op);
+        if typed && m.context != null && m.context.build_syntax && m.context.syntax_reply_ready {
             return ix_take_syntax_reply(m, node, offset);
         }
         var id = ix_read(m, n.value, offset);
         var property = convert(SyntaxProperty, n.op);
         var capture = syntax_capture_find(n.binding, id);
-        if capture != null && property != SyntaxProperty.Member && property != SyntaxProperty.Text
-            && property != SyntaxProperty.Name && property != SyntaxProperty.Rule {
-            var type: FoundationType*;
-            var value: u64 = 0;
-            if syntax_capture_fact(capture, property, &type, &value) {
-                return type == null ? value : ix_type_reference(m, type, offset);
-            }
+        var type: FoundationType* = null;
+        var value: u64 = 0;
+        if capture != null && syntax_capture_fact(capture, property, &type, &value) {
+            return type == null ? value : ix_type_reference(m, type, offset);
         }
         var located: SyntaxCaptureEntity = default;
         if ix_ok(m) && ix_syntax_locate(m, n.binding, id, &located) {
-            if m.context != null && m.context.build_syntax && syntax_property_needs_type(n.op) {
+            if typed && syntax_child_fact(&located, property, &type, &value) {
+                return type == null ? value : ix_type_reference(m, type, offset);
+            }
+            if typed && m.context != null && m.context.build_syntax {
                 m.context.syntax_arguments.length = 0;
                 var error = m.context.syntax_arguments.push_result(m.state.budget, id);
                 if error != WorkBudgetError.None { m.state.storage_error = error; ix_fail(m, "Cannot reserve syntax inspection", offset); return 0; }
@@ -1402,7 +1401,6 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
             if property == SyntaxProperty.Name || property == SyntaxProperty.Rule { return ix_stage_syntax_label(m, &located, property, offset); }
             var index: usize = 0;
             if property == SyntaxProperty.Child { index = ix_read(m, n.right, offset); }
-            var value: u64 = 0;
             var grammar = syntax_query_grammar(n);
             if ix_ok(m) && syntax_entity_fact(&located, property, n.name.data, index, grammar, &value) {
                 // Remember a member or item, so reading it next needs no search.

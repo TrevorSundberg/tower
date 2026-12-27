@@ -24,6 +24,7 @@ extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn semantic_integer(type: FoundationType*): bool;
 extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_checked_expression(node: void*): FoundationNode*;
 
 enum SyntaxProperty: u32 { StaticType, LayoutType, Size, Alignment, IsArray, Extent, SourceStart, SourceEnd, ChildCount, Member, Text, Child,
     Narrow, Selects, Name, Rule, Immediate, Integer, Exact, Invalid }
@@ -118,11 +119,20 @@ fn syntax_capture_fact(capture: CapturedSyntax*, property: SyntaxProperty, type:
     if property == SyntaxProperty.SourceStart { *bits_value = convert(u64, capture.start); return true; }
     if property == SyntaxProperty.SourceEnd { *bits_value = convert(u64, capture.end); return true; }
     if !capture.typed { return false; }
-    if property == SyntaxProperty.Immediate { *bits_value = convert(u64, capture.immediate); return true; }
-    if property == SyntaxProperty.Integer { *bits_value = convert(u64, semantic_integer(&capture.expression_type)); return true; }
-    if property == SyntaxProperty.StaticType { *type = &capture.expression_type; return true; }
-    if property == SyntaxProperty.LayoutType { *type = &capture.layout_type; return true; }
-    var layout = &capture.layout_type;
+    return syntax_typed_fact(&capture.expression_type, &capture.layout_type, capture.immediate, property, type, bits_value);
+}
+
+fn syntax_checked_fact(node: FoundationNode*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
+    return syntax_typed_fact(&node.type, node.kind == KTypeReference ? &node.element : &node.type,
+        node.constant, property, type, bits_value);
+}
+
+fn syntax_typed_fact(expression: FoundationType*, layout: FoundationType*, immediate: bool,
+    property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
+    if property == SyntaxProperty.Immediate { *bits_value = convert(u64, immediate); return true; }
+    if property == SyntaxProperty.Integer { *bits_value = convert(u64, semantic_integer(expression)); return true; }
+    if property == SyntaxProperty.StaticType { *type = expression; return true; }
+    if property == SyntaxProperty.LayoutType { *type = layout; return true; }
     if property == SyntaxProperty.Size { *bits_value = convert(u64, semantic_size(layout)); return true; }
     if property == SyntaxProperty.Alignment { *bits_value = convert(u64, semantic_alignment(layout)); return true; }
     var array = layout.pointers == 0 && layout.scalar == SArray;
@@ -156,11 +166,9 @@ fn syntax_capture_descendant(root: CapturedSyntax*, tree: void*, identity: u64):
 fn syntax_capture_locate(kind: void*, identity: u64, located: SyntaxCaptureEntity*): bool {
     *located = default;
     if kind == null { return false; }
+    var root = syntax_capture_find(kind, identity);
+    if root != null { *located = { entity: root.tree, root: root }; return true; }
     var count = entity_query_count(kind);
-    for (var i = 0 .. count) {
-        var capture = syntax_capture_at(kind, i);
-        if !capture.projection && capture.identity == identity { *located = { entity: capture.tree, root: capture }; return true; }
-    }
     for (var i = 0 .. count) {
         var capture = syntax_capture_at(kind, i);
         if capture.projection { continue; }
@@ -284,9 +292,15 @@ fn syntax_entity_child(located: SyntaxCaptureEntity*, property: SyntaxProperty, 
     return null;
 }
 
-// Facts of any located entity: its ordered children, a named member, an item
-// of a repeated capture and its source span. Typed facts belong to registered
-// captures only.
+// Read the existing check on the original operand. A replacement can use a
+// child zero times or check copies of it with several different expected types.
+fn syntax_child_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, type: FoundationType**, bits_value: u64*): bool {
+    if !located.root.typed || located.entity == located.root.tree { return false; }
+    var checked = sem_checked_expression(located.entity);
+    return checked != null && syntax_checked_fact(checked, property, type, bits_value);
+}
+
+// Structural facts remain available even for unchecked syntax.
 fn syntax_entity_fact(located: SyntaxCaptureEntity*, property: SyntaxProperty, name: u8*, index: usize, grammar: FrontendRevision*, bits_value: u64*): bool {
     if property == SyntaxProperty.ChildCount { *bits_value = convert(u64, entity_child_count(located.entity)); return true; }
     if property == SyntaxProperty.Selects { *bits_value = convert(u64, syntax_entity_narrow(located.entity, name, located.root, grammar, false) != null); return true; }

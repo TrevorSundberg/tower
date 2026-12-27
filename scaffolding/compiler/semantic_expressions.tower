@@ -81,6 +81,13 @@ fn sem_surface_unwrap(n: void*): void* {
     }
 }
 
+// A syntax query borrows the existing result in the operand's lexical scope.
+// Never recheck a replacement input with the inspecting caller's context.
+export fn sem_checked_expression(node: void*): FoundationNode* {
+    if !sem_is(node, "TowerExpression") { return null; }
+    return sem_get(sem_surface_unwrap(node));
+}
+
 fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
     return sem_surface_expected_at(c, n, expected_type, n);
 }

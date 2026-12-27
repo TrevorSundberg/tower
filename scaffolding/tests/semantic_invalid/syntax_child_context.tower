@@ -1,0 +1,6 @@
+import tower;
+struct Counter { ticks: u32; }
+fn both(a: u8, b: Counter): bool { return a == 0 && b.ticks == 0; }
+parse TowerExpression |= 'pair' '[' $item:TowerExpression ']' => replace { both($item, $item) };
+var test = syntax(TowerExpression, pair[default]);
+var width = comptime(syntax_info(test.item).size);

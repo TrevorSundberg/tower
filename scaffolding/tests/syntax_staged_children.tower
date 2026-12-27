@@ -1,6 +1,33 @@
 import tower;
 import syntax_recipe_dsl;
 import library.syntax_selectors;
+import library.reflection;
+
+parse CoreSyntaxCapture |= 'comparison_tree' '(' $tree:TowerExpression ')';
+
+fn comparison_operand(): syntax(TowerExpression) {
+    var level: u16 = 7;
+    var comparison = comparison_tree(level++ == 7);
+    var child: syntax() = comparison.left;
+    return child;
+}
+
+fn child_layout(): bool {
+    var level: usize = 9;
+    var comparison = syntax(TowerExpression, (level++) == 9);
+    var child: syntax() = comparison.left;
+    if child != comparison[0] || syntax_info(comparison).static_type != bool
+        || expression_type(child) != usize || expression_layout(child).alignment != alignof(usize)
+        || syntax_info(comparison[0]).size != sizeof(usize) || syntax_info(child).is_immediate
+        || !syntax_info(comparison.right).is_immediate || syntax_info(comparison.right).size != sizeof(usize) {
+        return false;
+    }
+    var types = syntax(TowerExpression, u32 == u8);
+    if syntax_info(types.left).layout_type != u32 || syntax_info(types.right).size != 1 { return false; }
+    var saved = comptime(comparison_operand());
+    return saved == comparison_operand() && syntax_info(saved).size == 2
+        && syntax_info(saved).static_type == u16 && level == 9;
+}
 
 // Only the stage selects these children. The run-time queries read a scalar
 // result and two different handles packed into a 256-byte allocation.

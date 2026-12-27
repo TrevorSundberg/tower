@@ -779,6 +779,7 @@ fn sem_syntax_lookup_fact(located: SyntaxCaptureEntity*, query: FoundationNode*,
     if located.entity == located.root.tree && !sem_syntax_named(query.op) {
         return syntax_capture_fact(located.root, property, type, value);
     }
+    if syntax_property_needs_type(query.op) { return syntax_child_fact(located, property, type, value); }
     return syntax_entity_fact(located, property, query.name.data, 0, grammar, value);
 }
 

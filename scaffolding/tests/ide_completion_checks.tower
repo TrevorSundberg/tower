@@ -31,6 +31,7 @@ fn ide_completion_checks(): void {
     q_file(&f, "lib/inspection.tower", "import tower; parse CoreSyntaxProperty |= 'inspect' '[' $operand:TowerExpression ']' ':' $property:Identifier;");
     q_labels(&f, "import tower; var node: syntax(Expression) = syntax(Expression, 42); var width = syntax_info(node).si|", "size");
     q_labels(&f, "import tower; var width = syntax_info(syntax(Expression, 0x3efff2b0)).si|;", "size");
+    q_labels(&f, "import tower; var i: u16 = 0; var tree = syntax(TowerExpression, i++ == 0); var n = syntax_info(tree.left).si|;", "size");
     q_labels(&f, "import tower; var data: i32[2]; var n = syntax_info(syntax(Expression, data)).ex|;", "extent");
     q_labels(&f, "import tower; var i = 0; var n = syntax_info(syntax(Expression, i++)).|;", "static_type|layout_type|size|alignment|is_array|source_start|source_end|child_count|text|name|rule|is_immediate|is_integer");
     q_labels(&f, "import tower; var n = syntax_info(syntax(Identifier, item)).si|;", "");

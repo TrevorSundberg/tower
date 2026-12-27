@@ -979,6 +979,32 @@ static type is `type` and the denoted type is `u8`. The `source_start` and
 snapshot. Compiler-owned handles have an internal ABI and belong to that
 snapshot.
 
+A child of a typed capture can also have a type. For example, the comparison
+below has type `bool`, and its left operand has type `usize` in the scope
+where the comparison was captured.
+
+```tower
+import tower;
+var level: usize = 7;
+var test = syntax(TowerExpression, (level++) == 9);
+var operand = comptime(test.left);
+print(operand == test[0]);                        // true
+print(syntax_info(operand).size == sizeof(usize)); // true
+print(level);                                     // 7
+```
+
+The checker reads an existing result for the original `TowerExpression`
+child, following parentheses and transparent grammar rules. The named edge,
+index and staged value identify the same parser entity. Its source range
+includes the parentheses. Passing that handle to another function preserves
+the checked type even when a local name has a different meaning there.
+
+An unchecked child still has its source and grammar. A replacement can
+ignore an operand or use it twice with different expected types. When only
+the expanded copies were checked, the original child has no type to query.
+See the [imported comparison rule](../scaffolding/tests/syntax_staged_children.tower)
+and the [two uses of one `default`](../scaffolding/tests/semantic_invalid/syntax_child_context.tower).
+
 A captured token has a source span but may have no expression type. Given
 `var h = syntax(Identifier, height);`, `syntax_info(h).size` traps because
 the identifier was captured as a token. Read
