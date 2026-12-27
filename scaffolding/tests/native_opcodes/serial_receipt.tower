@@ -502,6 +502,21 @@ fn check_small_bindings(): void {
 // One instruction per block models a large inlined module with a short
 // live path. Reopen the same history, then grow past the old site count.
 fn check_binding_growth(): void {
+    // Sites 8, 21 and 42 all start at the last slot in the initial
+    // 15-row table. Probing must wrap without aliasing the first producer.
+    var slots: SiteBinding[15] = default;
+    var first = sparse_slot(&slots[0],countof(slots),8);
+    require(first == &slots[14],"Wrong high product for sparse binding");
+    first.key = 8;
+    first.value.first = 3;
+    var second = sparse_slot(&slots[0],countof(slots),21);
+    require(second == &slots[0],"Sparse binding did not wrap");
+    second.key = 21;
+    second.value.first = 7;
+    require(sparse_slot(&slots[0],countof(slots),42) == &slots[1] &&
+        sparse_slot(&slots[0],countof(slots),21).value.first == 7 &&
+        sparse_slot(&slots[0],countof(slots),8).value.first == 3,"Overlapping sparse bindings");
+
     var s: Serial = {sites:BindingCount*BindingCount+1,limit:BindingCount*2,..default};
     var lane = &s.coordinator;
     lane.owner = &s;

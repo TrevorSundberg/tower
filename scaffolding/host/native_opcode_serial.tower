@@ -1599,7 +1599,11 @@ fn binding_count(s: Serial*, index: usize): usize {
 // Site zero belongs to literals. Keep an empty slot so even an unseen
 // producer terminates the probe. The key is the full compiled site.
 fn sparse_slot(rows: SiteBinding*, n: usize, site: u32): SiteBinding* {
-    var i = convert(usize,site*2654435761)%n;
+    // The high half scales a mixed 32-bit site to any table length without
+    // division. A table wider than the entire key space can use sites directly.
+    if n > convert(usize,maxof(u32)) { return &rows[site]; }
+    var hash = site*2654435761;
+    var i = convert(usize,(convert(u64,hash)*convert(u64,n))>>32);
     while rows[i].key != 0 && rows[i].key != site {
         if ++i == n { i = 0; }
     }

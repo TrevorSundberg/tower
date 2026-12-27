@@ -270320,3 +270320,46 @@ jobs in 36.20 and 36.11 s. Playwright passed 227 cases with one
 skip. The hook timed out with status 124 during the remaining
 checks at 07:19 UTC. No commit. Drained the processes, verified
 the inputs and repeated the full run with those caches warm.
+
+## Intgine correction cost in the sparse binding table
+
+27 December 2026. Measured Tower `24a632898` on Linux x64, i7-12700KF,
+LLVM 19. The standalone C# reference remains pinned at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` under Unity Mono.
+
+Changing the remote input at tick 46 to fire once, with explicit neutral
+actions afterward, forced all 190 later intervals through ordered validation
+in both the hit and miss cases. Temporary clocks around `prepare_edit`,
+`validate_order`, acceptance and export put 100.78 of 134.44 ms for the
+hit in ordered validation after the initial index build. The index took
+10.91 ms and dependency setup took 15.17 ms. Of 1,275,063 operations
+inspected, 138,480 executed. Even the miss took 98.48 of 131.88 ms in
+that same walk, with 106,734 executions in 1,243,999 inspections.
+
+Every sparse site lookup reduced a mixed 32-bit key modulo a dynamic
+capacity. Use the high half of the product with the capacity to choose a
+starting slot. Both factors fit in 32 bits. Wider tables can index by site.
+Full key matching, linear probing, load thresholds, migration, memory
+layout and dense lookup stay unchanged. The existing `local_resize`
+fixture now checks three colliding sites across the end of the table.
+
+With clocks removed, alternating four accepted pairs on one worker gave
+these median times for a single correction, excluding initial prediction
+and the next tick.
+
+| Generated case | Before | After |
+| --- | ---: | ---: |
+| One shot, 25 ticks | 16.78 ms | 14.71 ms |
+| One shot, 34 ticks | 22.65 ms | 19.74 ms |
+| One shot, 190 ticks with a kill | 132.07 ms | 117.47 ms |
+| One shot, 190 ticks with a miss | 128.38 ms | 114.45 ms |
+| Held fire, 194 ticks | 300.98 ms | 287.99 ms |
+
+All 21 one-shot cases agreed with C# for fresh and corrected observations,
+including the input stream, entity samples, global state and events. The
+Tower operation counts matched the prior host. The held-fire case matched
+at one, two and four workers with both dispatch settings. A separate paired
+run for that correction took 12.76 ms in C# and 288.70 ms in Tower. The
+long correction remains well outside a 45 or 60 Hz frame. Look next at
+repeated validation of unchanged portions of an interval. Preserve the
+ability to correct the result again, including memory and ordered effects.
