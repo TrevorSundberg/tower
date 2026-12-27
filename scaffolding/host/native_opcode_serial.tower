@@ -799,28 +799,33 @@ fn survives(t: Trace*, owner: usize, generation: u32): bool {
         && (area.kind == Area.Loan || area.kind == Area.Fresh);
 }
 
-// The live loan belongs to the last interval. For a newly touched byte,
-// stop at the first overwrite (including a resize or release) on the way
-// to that loan. Never read an old physical pointer after its lifetime.
-fn original(s: Serial*, area: Span*, addr: usize): u8 {
-    if area.kind == Area.Global && s.global_input != null {
-        return s.global_input[convert(usize,area.generation)+(addr-area.start)];
-    }
-    var lane = addr%LineSize;
-    var bit = convert(u64,1)<<convert(u64,lane);
-    if s.accepted != 0 {
-        var generation = area.generation;
-        for (var part = s; part != null; part = part.follows) {
-            var line = find_line(&part.old.pages,addr-lane,area.start,generation);
-            if line != null && (line.known&bit) != 0 { return line.before[lane]; }
-            var active = lookup(&part.old,addr);
-            if active == null || active.start != area.start || active.generation != generation || active.end != area.end {
-                fail(s,"Byte left the retained heap"); return 0;
+// Resolve only the requested lanes. Each stops at its first recorded
+// value. The rest can reach physical memory only if the same allocation
+// survives every intervening interval, including its full extent.
+fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*): bool {
+    var generation = area.generation;
+    for (var part = s.accepted == 0 ? null : s; part != null; part = part.follows) {
+        var line = find_line(&part.old.pages,base,area.start,generation);
+        if line != null {
+            var found = wanted & line.known;
+            wanted &= ~found;
+            for (var i: usize = 0; found != 0; ++i) {
+                if (found&1) != 0 { bytes[i] = line.before[i]; }
+                found = found>>1;
             }
-            generation = 0;
+            if wanted == 0 { return true; }
         }
+        var active = lookup(&part.old,area.start);
+        if active == null || active.start != area.start || active.generation != generation || active.end != area.end {
+            fail(s,"Byte left the retained heap"); return false;
+        }
+        generation = 0;
     }
-    return *bits(u8*,addr);
+    for (var i: usize = 0; wanted != 0; ++i) {
+        if (wanted&1) != 0 { bytes[i] = *bits(u8*,base+i); }
+        wanted = wanted>>1;
+    }
+    return true;
 }
 
 fn stored_uses(t: Trace*): usize { return t.groups.length*UseRows+t.uses.length; }
@@ -1060,6 +1065,10 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 }
             }
         }
+        var saved = area.kind == Area.Global && s.global_input != null;
+        var retained = s.accepted != 0 && !saved && !stack && !temporary && !private_heap;
+        var missing = span & ~line.known;
+        if retained && missing != 0 && !recover_bytes(s,area,a-index,missing,&line.before[0]) { return; }
         for (var j: usize = 0; j < width; ++j) {
             var lane = index+j;
             var mask = convert(u64,1)<<convert(u64,lane);
@@ -1071,10 +1080,9 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                     line.after[lane] = 0;
                 } else if stack || temporary { fail(s,"Undefined local byte"); return; }
                 else {
-                    var value = original(s,area,a+j);
-                    if s.problem != null { return; }
-                    line.before[lane] = value;
-                    line.after[lane] = value;
+                    if saved { line.before[lane] = s.global_input[convert(usize,area.generation)+(a+j-area.start)]; }
+                    else if !retained { line.before[lane] = *bits(u8*,a+j); }
+                    line.after[lane] = line.before[lane];
                 }
                 line.known |= mask;
             }
@@ -1405,20 +1413,41 @@ fn seed(s: Serial*, delta: Edit*, count: usize): bool {
 
 fn seed_edits(s: Serial*, delta: Edit*, count: usize): bool {
     var t = &s.draft;
-    for (var i: usize = 0; i < count; i++) {
-        var edit = &delta[i];
-        var a = edit.address;
+    // Adjacent edits often share a history walk. Bound each group by
+    // both the physical line and the loan, even for unordered edits.
+    for (var i: usize = 0; i < count;) {
+        var a = delta[i].address;
         var region = locate(s,a,1);
-        if region == null || region.kind != Area.Loan || edit.before == edit.after { fail(s,"Invalid input edit"); return false; }
-        var b: u8 = 0;
-        transfer(s,a,1,&b,0);
-        if s.problem != null || b != edit.before { fail(s,"Stale input edit"); return false; }
-        var lane = a%LineSize;
-        var line = find_line(&t.pages,a-lane,region.start,0);
-        // All accepted edits change a byte. Keep the original value
-        // beside it until the batch is checked, including chained edits.
-        if line.before[lane] != line.after[lane] { fail(s,"Duplicate input edit"); return false; }
-        line.after[lane] = edit.after;
+        if region == null || region.kind != Area.Loan { fail(s,"Invalid input edit"); return false; }
+        var base = a-a%LineSize;
+        var line = get_line(&t.pages,base,region.start,0);
+        if line == null { fail(s,"Cannot seed input"); return false; }
+        var lanes: u64 = 0;
+        var end = i;
+        while end < count {
+            var edit = &delta[end];
+            var address = edit.address;
+            if address < region.start || address >= region.end || address-address%LineSize != base { break; }
+            if edit.before == edit.after { fail(s,"Invalid input edit"); return false; }
+            lanes |= convert(u64,1)<<convert(u64,address%LineSize);
+            ++end;
+        }
+        var missing = lanes & ~line.known;
+        if missing != 0 && !recover_bytes(s,region,base,missing,&line.before[0]) { return false; }
+        line.known |= lanes;
+        line.exposed |= lanes;
+        for (; i < end; ++i) {
+            var edit = &delta[i];
+            var lane = edit.address%LineSize;
+            var mask = convert(u64,1)<<convert(u64,lane);
+            if (missing&mask) != 0 {
+                line.after[lane] = line.before[lane];
+                missing &= ~mask;
+            }
+            if line.after[lane] != edit.before { fail(s,"Stale input edit"); return false; }
+            if line.before[lane] != line.after[lane] { fail(s,"Duplicate input edit"); return false; }
+            line.after[lane] = edit.after;
+        }
     }
     foreach (var &item in &t.pages.lines) { copy(&item.before[0],&item.after[0],LineSize); }
     return true;
@@ -1428,16 +1457,18 @@ fn projected(s: Serial*): bool {
     if s.isolated { return true; }
     var t = &s.draft;
     if !same_regions(s) { fail(s,"Changed surviving region"); return false; }
+    var recovered: u8[LineSize] = default;
     foreach (var &line in &t.pages.lines) {
         if !survives(t,line.owner,line.generation) { continue; }
         var prior = find_line(&s.old.pages,line.base,line.owner,line.generation);
-        var span = lookup(t,line.owner);
+        var missing = line.known;
+        if prior != null { missing &= ~prior.known; }
+        if missing != 0 && !recover_bytes(s,lookup(t,line.owner),line.base,missing,&recovered[0]) { return false; }
         var changes = line.known;
         for (var i: usize = 0; changes != 0; ++i) {
             if (changes&1) != 0 {
                 var mask = convert(u64,1)<<convert(u64,i);
-                var before = prior != null && (prior.known&mask) != 0 ? prior.after[i] : original(s,span,line.base+i);
-                if s.problem != null { return false; }
+                var before = (missing&mask) != 0 ? recovered[i] : prior.after[i];
                 if before != line.after[i] && !vector_push(&t.deltas,init(Edit){line.base+i,before,line.after[i]}) {
                     fail(s,"Cannot retain heap edit"); return false;
                 }

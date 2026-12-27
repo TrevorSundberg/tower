@@ -371,6 +371,55 @@ fn settle_tail(l:Link*, r:u32, want:u8*):void {
     proof(l.tail,ptr,&l.tail_bytes[0]);
     require(slots_consistent(l.tail),"Slots after accept");
 }
+// The head has never touched this line. Two later intervals each
+// overwrite part of it and leave its last byte in the live loan.
+fn mixed_history(): void {
+    var l: Link;
+    var ptr = &l.block[0];
+    var first = LineSize-bits(usize,ptr)%LineSize;
+    if first < 16 { first += LineSize; }
+    open_link(&l,first);
+    defer close_link(&l);
+    var packet: u8[sizeof(ptr)+4];
+    set_packet(&packet[0],ptr+first+24,235,201,0,0);
+    var last = start(l.tail,ptr,&packet[0]);
+    defer tw_native_close(last);
+
+    // Revisit the line after changing a known input to the head's store.
+    var offsets: usize[5] = {first+63,first+24,first,5,first+7};
+    var wanted = l.initial;
+    var edits = &l.edits[0];
+    var count = countof(offsets);
+    for (var i: usize = 0; i < count; ++i) {
+        var k = offsets[i];
+        wanted[k] ^= 128;
+        edits[i] = {bits(usize,ptr+k),l.initial[k],wanted[k]};
+    }
+    var data = &l.head_packet[0];
+    var size = sizeof(l.head_packet);
+    model(&wanted[0],data);
+    var s = l.head;
+    edits[count] = {edits[0].address,edits[0].after,edits[0].before};
+    require(!tw_native_heap_image(s,1,2,data,size,edits,count+1),"Repeated lane across groups");
+    edits[1].before = ptr[offsets[1]];
+    require(!tw_native_heap_image(s,1,3,data,size,edits,count),"Read through a later overwrite");
+    edits[1].before = l.initial[offsets[1]];
+    // A shortened intermediate loan no longer proves that a remaining
+    // byte can be taken from the live allocation at this address.
+    var loan = lookup(&l.tail.old,bits(usize,ptr));
+    --loan.end;
+    require(!tw_native_heap_image(s,1,4,data,size,edits,count),"Crossed a resized loan");
+    ++loan.end;
+    require(tw_native_heap_image(s,1,5,data,size,edits,count) && tw_native_discard(s,5),"Discard mixed edit");
+    proof(s,ptr,&l.head_bytes[0]);
+    require(tw_native_heap_image(s,1,6,data,size,edits,count) && tw_native_accept(s,6),"Accept mixed edit");
+    var changes: Edit[BlockSize];
+    var n = project(s,ptr,&changes[0]);
+    proof(s,ptr,&wanted[0]);
+    // Apply the published addresses to the head's previous output.
+    copy(ptr,&l.head_bytes[0],BlockSize);
+    apply_delta(ptr,&changes[0],n,&wanted[0]);
+}
 // Every revision of the head reaches the tail as edits. With `preview` the tail evaluates
 // each from its dependency slice. Without it the head's edits touch a byte the tail read,
 // so the tail takes the ordinary path from the first revision on.
@@ -1409,6 +1458,7 @@ fn check_serial_preview(): i32 {
     chain(60,true);
     chain(64,true);
     chain(128,true);
+    mixed_history();
     chain_in_flight(true);
     chain_in_flight(false);
     chain_quiet(0);

@@ -268614,3 +268614,45 @@ legal program. The kernel now rejects that pair against the original
 typed record. This result concerns the fresh execution model. A
 changed decision during repair still requires re-execution up to
 its immediate post-dominator and a byte comparison at the join.
+
+## Recovering several retained Intgine bytes in one walk
+
+The generated match can change a shot into a movement input at the
+oldest retained frame. Later intervals then touch heap bytes that their
+accepted revisions never used. Walking the remaining match once per
+byte cost more than validating the instrumented operations.
+
+Recover just the requested lanes in a line. Each interval supplies the
+incoming values it knows. Remove those lanes before continuing. For
+the rest, check the owner, generation and extent at each boundary
+before falling through to the live allocation. Bound incoming edit
+groups by both loan and line. Validate each value in caller order,
+including repeated addresses after intervening groups. Outgoing changes
+still prefer a known accepted output. Neither the line nor the history
+grows a new field.
+
+The serial preview fixture uses three linked intervals. Two later
+intervals overwrite different parts of one line and leave its last
+byte in physical memory. The test mixes these lanes with a known input,
+checks stale and repeated edits and a shortened loan, discards a valid
+draft and compares the accepted projection with an independent model
+and a fresh guest. No tests removed.
+
+On Linux x64, the driver used the same instrumented guest and switched
+only the serial host in the retained plugin. Four alternating idle pairs
+on CPU 2, nine windows per process, reduced median combat correction
+from 1,865.69 to 407.62 ms and movement from 142.73 to 107.88 ms.
+Prediction for 194 ticks measured 106.82 and 105.47 ms. Peak process
+RSS on combat rose from 198,082 to 202,178 KiB. Movement and prediction
+were within 0.4 MiB. Separate instrumented combat runs counted 167.42
+and 13.62 million interval probes. Operation, edge and validation
+counts matched per interval. Address-dependent byte counts varied.
+
+Using Unity 6000.3.10f1 Mono and the read-only standalone reference at
+5dee413fc366e7fd30d2958c08d57198a05d19e8 in separate pairs, C# and
+Tower measured 12.49 and 410.40 ms for combat, 11.68 and 108.09 ms
+for movement and 20.06 and 105.74 ms for prediction. All six direct
+and scheduled checks with one, two and four requested workers agreed
+through tick 586 across two history rotations. These are standalone
+measurements. Editor licensing still blocks the Unity project run.
+No Burst result or general speed parity follows from them.
