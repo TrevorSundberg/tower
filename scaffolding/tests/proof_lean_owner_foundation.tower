@@ -184,7 +184,7 @@ fn frame_body(r: FrameReader*, block: FoundationNode*): bool {
     return true;
 }
 
-fn frame_header(r: FrameReader*, items: void**): bool {
+fn frame_header(r: FrameReader*, items: void**, startup: bool): bool {
     var alloc = frame_slot(r, items[0]);
     var owner = frame_slot(r, items[1]);
     var alias = frame_slot(r, items[2]);
@@ -206,6 +206,16 @@ fn frame_header(r: FrameReader*, items: void**): bool {
     var literal = frame_node(test.right);
     var tested = frame_reference(r, branch.value);
     if origin == null || base == null || compared == null || tested == null || !frame_literal(literal, width, 1) { return false; }
+    if startup {
+        lean_text("  .allocate"); space_index(alloc.index); space_bits(count.bits); puts(",");
+        lean_text("  .move"); space_index(owner.index); space_index(origin.index); puts(",");
+        lean_text("  .move"); space_index(alias.index); space_index(base.index); puts(",");
+        lean_text("  .test"); space_index(cond.index); space_index(compared.index);
+        space_bits(convert(u64, test.op)); space_bits(literal.bits); puts(",");
+        lean_text("  .arm"); space_index(tested.index);
+        puts(width == 4 ? " typed32.body]⟩" : " typed64.body]⟩");
+        return true;
+    }
     if r.emit {
         lean_text("],⟨"); lean_index(alloc.index); lean_text(","); lean_index(origin.index);
         lean_text(","); lean_index(owner.index); lean_text(","); lean_index(base.index);
@@ -217,12 +227,67 @@ fn frame_header(r: FrameReader*, items: void**): bool {
     return frame_body(r, frame_node(branch.body));
 }
 
-export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool {
+// Read declarations from the front. An earlier executable item must
+// never disappear simply because the last five rows form an initializer.
+// Keep the live entity comparisons here. An index cannot stand in for one.
+fn frame_prefix(r: FrameReader*, direct: bool, first: usize*): bool {
+    var table = &r.program.functions;
+    var items = &r.root.items;
+    if r.root.index != 0 || r.root.external || r.root.exported || r.root.staged_initializer
+        || table.length != (direct ? 4 : 5) || table.data[0] != r.program.root { return false; }
+    var next: usize = 1;
+    var i: usize = 0;
+    while i < items.length {
+        var item = items.data[i];
+        var n = frame_node(item);
+        if n == null || n.staged_initializer || n.external { return false; }
+        if n.kind == KType {
+            if n.exported { return false; }
+            if r.emit { puts("  .typeDecl,"); }
+        } else if n.kind == KFunction {
+            if next >= table.length || table.data[next] != item || n.index != next
+                || n.exported != (next == 3) { return false; }
+            if next < 3 {
+                if n.type.scalar != SType { return false; }
+                if r.emit { lean_text("  .constructor"); space_index(n.index); puts(","); }
+            } else if next == 3 {
+                if n.type.pointers != 0 || n.type.pointer_bytes != r.program.pointer_bytes { return false; }
+                if r.emit {
+                    lean_text("  .transfer"); space_index(n.index); lean_text(" [");
+                    foreach (var byte in &n.name) { lean_index(convert(usize, byte)); lean_text(","); }
+                    lean_text("] [");
+                }
+                foreach (var parameter in &n.parameters) {
+                    var p = frame_node(parameter);
+                    if p == null || p.kind != KParameter || p.type.pointers != 0
+                        || p.type.pointer_bytes != r.program.pointer_bytes { return false; }
+                    if r.emit { lean_decimal(convert(u64, p.type.scalar)); lean_text(","); }
+                }
+                if r.emit {
+                    lean_text("]"); space_bits(convert(u64, n.type.scalar)); space_index(n.frame_size); puts(",");
+                }
+            }
+            next++;
+        } else { break; }
+        i++;
+    }
+    if next != table.length || items.length - i != 5 { return false; }
+    for (var j = i .. items.length) {
+        var n = frame_node(items.data[j]);
+        if n == null || n.staged_initializer || n.external || n.exported { return false; }
+    }
+    *first = i;
+    return true;
+}
+
+export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool {
     if program == null || program.pointer_bytes != width || root == null || frame_node(program.root) != root
         || root.kind != KProgram || root.items.length < 5 { return false; }
     var r: FrameReader = default;
     r.program = program;
     r.root = root;
+    var first: usize = 0;
+    if !frame_prefix(&r, direct, &first) { return false; }
     r.emit = emit;
     if emit {
         lean_text(width == 4 ? "def typed32" : "def typed64");
@@ -239,7 +304,17 @@ export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, wid
             lean_text(","); lean_index(slot.byte_offset); puts("⟩,");
         }
     }
-    if !frame_header(&r, &root.items.data[root.items.length-5]) { return false; }
+    if !frame_header(&r, &root.items.data[first], false) { return false; }
     if emit { puts("]⟩"); }
+    if emit && direct {
+        lean_text(width == 4 ? "def startup32" : "def startup64");
+        lean_text(" : Startup := ⟨"); lean_decimal(convert(u64, width));
+        lean_text(","); lean_index(root.frame_size);
+        lean_text(width == 4 ? ",typed32.locals,[" : ",typed64.locals,[");
+        foreach (var item in &program.functions) { lean_index(frame_node(item).index); lean_text(","); }
+        puts("],[");
+        if !frame_prefix(&r, direct, &first) { return false; }
+        return frame_header(&r, &root.items.data[first], true);
+    }
     return true;
 }

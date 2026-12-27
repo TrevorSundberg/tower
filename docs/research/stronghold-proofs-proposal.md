@@ -18324,3 +18324,166 @@ distinct compiler edits and platforms, and reused only build
 inputs validated by the hook. See `stronghold-live-results/qualify`
 for the base, tree, commands, per-stage times, slowest browser
 cases and partial results of each attempt.
+
+### 2026-12-27 · Which owner runs at startup?
+
+**Decision.** The previous theorem checks every item of a supplied
+list and proves the behavior of that list. The list itself was
+unconstrained. For [guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+there is one owner at the top level. Its four calls to the public
+guard are internal. Checking the guard as a public entry does not
+execute an extra copy of the owner.
+
+The [reader](../../scaffolding/tests/proof_lean_owner_foundation.tower)
+now starts at the first typed item. It checks the live root and the
+identities, flags and order of the function declarations against
+the table before printing either target. It stops at the first
+executable item. A legal tail cannot hide an earlier operation.
+For the direct guarded case it emits the table, declaration prefix,
+guard signature, allocation, moves, null test and conditional arm.
+The local declarations and arm body are shared with the existing
+typed projection. The driver rejects missing or additional private
+targets. The proof for direct guards checks both alternatives of
+each comparison for references to an absent helper.
+
+**What the kernel checks.** In the
+[startup proof](../../scaffolding/tests/proof_lean_owner_startup.tower),
+`Startup.exact` characterizes decoding in both directions.
+`Startup.accepts` requires exactly the decoded initializer with
+matching checked evidence. `Startup.runs` computes from this
+program, the initial machine and arbitrary stack bytes. It proves
+the existence of a result and agreement with the checked call
+evaluator. `Startup.safe` gives the operand, ownership, heap prefix
+and byte provenance results for every returned result.
+`Startup.changePrices` preserves acceptance under replacement of all
+initial values of the same length within the target word range.
+
+`Startup.position` places all 12 guard slots above the owner's
+aligned frame within the 4 MiB stack. The example has 252 or
+504 caller bytes and 45 or 89 guard bytes. The largest permitted
+caller before alignment is 4,194,240 or 4,194,192 bytes. One extra
+byte fails the room test on each width.
+
+**Boundary.** This proves a property of the projected language.
+It trusts the compiler's conversion to the two records, including
+the correspondence of live entities to their indices, the
+instruction semantics and the checking kernels. It does not
+certify every successful profile build. The guard result still
+uses the checked public dispatch with a separate eight-byte caller.
+Showing slots fit above the owner leaves the execution in that
+location to prove. Other call targets, a live caller’s remaining locals,
+multiple initializers, arbitrary references, loops and concurrent
+access remain open.
+
+**Evidence.** Used Clang 19 Release and Lean 4.37.0 with the
+[proof build](../../scaffolding/examples/proofs/README.md). Ran
+`ctest --no-tests=error -j 4 -R '^tower-proof-' -E '^tower-proof-lean-'`
+and `ctest --no-tests=error -V -R '^tower-proof-lean-guarded-changes$'`.
+On `d03a3f445` plus these proof changes, 59 native tests passed
+in 38.68 seconds. The first audit stopped after 300.76 seconds.
+Lean exited successfully but the 21 new names were listed in the
+wrong order in CMake. Matched them to their actual declaration
+order, preserving all 1,817 previous names. The registered run
+passed in 391.70 seconds. All 1,838 named proofs reported no
+axioms. Tower with one and four workers and the independent Lean
+checker each accepted 8,863 declarations.
+The export SHA-256 is
+`bcbb3d49d11bd606850cc22f1a0c42253cbe5db4e801ebebac3118fc454c2d8b`.
+
+Both the profile and the reader rejected the same five changes to
+the live program on both widths. These replaced a declaration with
+a hidden allocation, duplicated the export, marked a declaration
+as staged, changed the table root or replaced the table target.
+Both accepted the restored program. Retained the ordinary unflagged
+native export. The registered example exercises the extra controls.
+The kernel also checks 15 malformed records per width, five changes
+that still decode, four changes to the evidence, missing targets
+even on skipped paths and the stack boundary. In a separate replay
+of the new proofs, both Tower worker counts rejected 21 individual
+proof substitutions at the intended declarations. Lean's independent
+checker rejected the altered `Startup.runs`.
+
+After incorporating `366d6f6e9`, rebuilt the driver and checker
+from clean sources. All 59 native proof tests passed in 43.78
+seconds. The registered proof source and all 17 variant exports
+and diagnostics matched byte for byte. One stale alias fails
+before export. The checker executable was identical.
+
+**Earlier qualification.** Jenkins #1211 passed on `3a51e70b8`.
+Queue wait was 173.831 seconds. The build took 1,178.542 seconds
+including node acquisition. Both artifacts were listed. Independent
+downloads through the gateway returned HTTP 404 and the site receipt
+still named `d9eec2ad2`. Publication remains unverified. Keep the
+tree, base, full release logs, timings, artifact checks and subsequent
+Jenkins evidence in `stronghold-live-results/qualify`.
+
+**Same output, different source.** The separate batch compares
+the original frame with an accepted alternative that reads local
+4 instead of 3 at statement 25. Both print 12, 55, 55.
+The first two comparison helpers introduced propositional
+extensionality and choice. Applied constructor injectivity to
+the actual statement instead. Lean reports no axioms for all
+456 results, including the rejection of substituted evidence
+on each width. The separate batch and mutation logs are in
+`stronghold-resume-results` under `groups/program-entry`.
+The batch uses the same checked imported guard for each case.
+
+**Separate experiment.** Ran the scalar guard model with the
+owner frame size and each of its four actual result offsets.
+`GuardFrame.actual` relates the bit returned at those offsets
+to the imported function and its arguments on both widths.
+Seven named results use no axioms. Both Tower configurations
+and Lean's independent kernel accepted 3,384 declarations. Both
+Tower checks rejected all seven individual proof changes. The
+experiment is outside the registered startup proof. It still
+uses a fresh caller containing only the destination. Next account
+for the remaining live locals across entry and return.
+
+**Live caller experiment.** The earlier placed guard
+uses an otherwise empty caller. In two separate steps we checked
+that copying its initialized result byte preserves every other
+local, and that reading that byte selects the appropriate heap
+effect. The copy is a premise of that connection. The two runs
+have separate memories. Eight and five named results respectively
+used no axioms. Independent Lean replay and both Tower worker
+counts accepted 4,105 and 4,139 declarations. All 13 individual
+proof substitutions failed with each worker count.
+
+Then checked `loopStep` entering the guard on a live caller.
+`LiveEntry.bindAll` handles an arbitrary checked list of scalar
+arguments. `LiveEntry.enterChecked` saves the caller continuation,
+reserves its result, checks the call target and room, and binds
+the arguments. Every new parameter is initialized and reads back
+the supplied value. Every byte and initialization flag in a live
+caller slot is unchanged. The proof uses byte ranges even when
+caller and callee reuse a local number. Carrying the initialized
+slots through the induction removed a dependency on classical
+choice. Checking width with the evaluator's Boolean equality
+removed propositional extensionality.
+
+`program32` and `program64` cover all four projected guard sites
+for any caller slots selected from the preceding declarations,
+arbitrary bytes, pointer metadata, flags, saved instructions and
+loop contexts. The premises do not establish that such a caller
+was well typed or reached by execution. This test takes the
+guard and its argument triples from the projected example and
+uses the scalar model's result identifier at the owner's byte
+offset. It assumes the correspondence between the two models.
+It does not run the guard body or return to the same live caller.
+That remains the next check. Recorded the 23 results without
+axioms and the 1,496-declaration export in `groups/live-guard`
+alongside the earlier experiments. Lean and Tower with one and
+four workers accepted it. Each Tower configuration rejected
+all 23 individual proof substitutions. These experiments are
+outside the registered suite and add no permissions to the
+profile.
+
+**Local qualification.** On `6ac860e12` the full hook timed
+out at 900 s while generating language target 82/129. Reusing
+verified build inputs on the identical staged tree `12c37f785`
+completed all stages in 808.503 s. All 162 native language and 27
+core checks passed. The hook blocked the commit because
+main advanced. Preserved the intervening journal entry on
+`ac293665a` and started a fresh qualification. Stage logs and
+checksums are under `stronghold-live-results/qualify/live461*`
+and `live462*`. No test was removed or relaxed.

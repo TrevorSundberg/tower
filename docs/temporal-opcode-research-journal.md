@@ -270172,3 +270172,22 @@ and 2.6%. Wasm fell 0.7% then rose 2.1%. Keep the trial out of production
 and the intermittent timing failures open. No limits changed. See
 build/temporal-store-lanes/evidence/{compiler,timing,dispatch,qualification}
 for commands, binary hashes, measurements and partial checkpoints.
+
+### 2026-12-27 · Binding Stronghold evidence to program startup
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--which-owner-runs-at-startup)
+records the declaration scan, function-table checks, startup proof,
+stack boundary, negative controls and remaining assumptions. The
+guarded changes example has one top-level array owner. The public
+guard is called from that scope. A separately supplied list can no
+longer omit or duplicate the owner in this check. The regular
+profile and ordinary Tower execution paths are unchanged.
+
+Clang 19 Release, Lean 4.37.0. Fixed a CMake audit ordering error,
+then verified 1,838 named results without axioms. Both Tower worker
+counts and the independent Lean checker accepted 8,863 declarations.
+The two layouts passed the native proof controls. On `366d6f6e9`
+all 59 native checks passed and all 17 variant exports matched the
+earlier run. The shared body projection and correspondence with
+the compiler remain trusted. Full local and Jenkins receipts belong
+to the separate qualification log for the exact staged tree.

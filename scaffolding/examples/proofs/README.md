@@ -3436,6 +3436,30 @@ leaves the caller unchanged and contributes an empty output list.
 This extra check still relies on the compiler to supply the right
 programs and on the caller to specify which invocations to check.
 
+For [guarded changes](stronghold_access/guarded_changes.tower),
+the [startup check](../../tests/proof_lean_owner_startup.tower)
+derives the invocation from the projected top-level program.
+It requires one owner scope. The four calls to `can_transfer`
+are part of that scope. The export itself contributes no extra
+invocation. Omitting the owner, running it twice, or substituting
+another body fails the check even if the printed values agree.
+
+`Startup.runs` proves that every accepted startup has a result
+from the initial machine for arbitrary stack contents. It inherits
+the operand, lifetime and byte guarantees above. The check covers
+both alternatives of each comparison when looking for references
+to absent private helpers. It also checks the aligned space for
+all twelve guard slots above the owner's frame.
+
+This projection shares the typed locals and body with the existing
+frame check. It trusts the compiler to map declarations to the
+right entities and the reader to emit the right records. The guard
+result is proved with a separate caller. Proving that execution
+with the owner's actual caller stack gives the same result remains
+open. These theorems cover one sequential initializer with the
+specified guard. They do not cover arbitrary application entry
+points, private calls or concurrent access.
+
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
 

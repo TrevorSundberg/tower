@@ -72,8 +72,8 @@ extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
-extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool;
-extern fn lean_initializer_rules(): void;
+extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool;
+extern fn lean_initializer_rules(direct_guard: bool): void;
 extern fn lean_initializer_result(example: bool, direct_guard: bool): void;
 extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool, has_display: bool): void;
 extern fn lean_owner_examples(): void;
@@ -476,6 +476,43 @@ fn tests_after_transfer(d: ArrayProjection*): ReferenceSteps {
     return steps;
 }
 
+// Keep the last five items, the body and the recorded result unchanged.
+// Both the actual profile and the independent reader must reject the edit.
+fn rejected_startup(program: SemanticProgram*, frame: FoundationNode*, budget: WorkBudget*): bool {
+    var at: usize = 0;
+    return !read_initializer(program, frame, program.pointer_bytes, false, true)
+        && stronghold_check(program, budget, &at) != null;
+}
+
+fn startup_controls(proof: HeapProof*): bool {
+    var program = frontend_units_program(proof.batch, 1);
+    var budget = frontend_units_work_budget(proof.batch);
+    var frame = proof.frame;
+    var items = &frame.items;
+    var table = &program.functions;
+    if items.length <= 5 || table.length != 4 { return false; }
+    var first = items.data[0];
+    items.data[0] = items.data[items.length-5];
+    var hidden = rejected_startup(program, frame, budget);
+    items.data[0] = table.data[3];
+    var duplicate = rejected_startup(program, frame, budget);
+    items.data[0] = first;
+    sem_get(first).staged_initializer = true;
+    var staged = rejected_startup(program, frame, budget);
+    sem_get(first).staged_initializer = false;
+    table.data[0] = table.data[3];
+    var root = rejected_startup(program, frame, budget);
+    table.data[0] = program.root;
+    var target = table.data[3];
+    table.data[3] = table.data[2];
+    var replaced = rejected_startup(program, frame, budget);
+    table.data[3] = target;
+    var at: usize = 0;
+    return hidden && duplicate && staged && root && replaced
+        && stronghold_check(program, budget, &at) == null
+        && read_initializer(program, frame, program.pointer_bytes, false, true);
+}
+
 fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
@@ -490,6 +527,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
     var conditional = narrow.owner.comparisons.length != 0;
     var multiple = narrow.owner.comparisons.length > 1;
     var guards = narrow.owner.guards;
+    var direct_guard = narrow.helper.target == 0 && narrow.helper.slots == 0;
     if example && (!multiple || guards == 0) {
         return heap_problem("The guarded changes example needs multiple comparisons and a guarded transfer.");
     }
@@ -500,9 +538,12 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
             || narrow.frame.locals.length != narrow.code.slots || wide.frame.locals.length != wide.code.slots {
             return heap_problem("The admitted array frame no longer matches its target and instructions.");
         }
-        if multiple && guards != 0 && (!read_initializer(left, narrow.frame, 4, false)
-            || !read_initializer(right, wide.frame, 8, false)) {
+        if multiple && guards != 0 && (!read_initializer(left, narrow.frame, 4, false, direct_guard)
+            || !read_initializer(right, wide.frame, 8, false, direct_guard)) {
             return heap_problem("Cannot read both guarded array initializers from their typed Foundation frames.");
+        }
+        if example && direct_guard && (!startup_controls(&narrow) || !startup_controls(&wide)) {
+            return heap_problem("Expected both Stronghold and the proof reader to reject an altered startup.");
         }
         if example && (admitted_initializer(left, wide.frame, 4) || admitted_initializer(right, narrow.frame, 8)
             || admitted_initializer(left, narrow.frame, 8) || admitted_initializer(right, wide.frame, 4)
@@ -585,10 +626,10 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                                 lean_owner_values(example || saved_copy, example || saved_copy && a.compared && b.compared,
                                     example || saved_copy && a.updated && b.updated,
                                     example || saved_copy && a.displayed && b.displayed);
-                                lean_initializer_rules();
-                                if !read_initializer(frontend_units_program(narrow.batch, 1), narrow.frame, 4, true)
-                                    || !read_initializer(frontend_units_program(wide.batch, 1), wide.frame, 8, true) { return false; }
-                                lean_initializer_result(example, narrow.helper.target == 0 && narrow.helper.slots == 0);
+                                lean_initializer_rules(direct_guard);
+                                if !read_initializer(frontend_units_program(narrow.batch, 1), narrow.frame, 4, true, direct_guard)
+                                    || !read_initializer(frontend_units_program(wide.batch, 1), wide.frame, 8, true, direct_guard) { return false; }
+                                lean_initializer_result(example, direct_guard);
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();
