@@ -14,5 +14,14 @@ block[2] = pick ? a : b;
 block[3] = block[2]^13;
 block[4] = block[5]+a;
 block[6+(payload[3]&1)] = a^b;
-if (payload[3]&2) != 0 { block[9] = b; }
+if (payload[3]&2) != 0 {
+    block[9] = b;
+    if (payload[3]&4) != 0 {
+        var words = bits(u64*,block+16);
+        words[payload[2]&1] = words[0]+convert(u64,b);
+        if (payload[3]&8) != 0 { block[40] = block[17]; }
+        words[2] = words[0]^convert(u64,a);
+        words[0] = words[0]+convert(u64,payload[3]>>4);
+    }
+}
 block[12+(payload[3]&3)] = pick ? b : a;

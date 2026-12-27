@@ -512,6 +512,7 @@ struct Serial {
     lock: void*;
     gates: NativeGateProvider*;
     line_indices: u16*;
+    incoming: Incoming*;
     prior: Serial*;
     follows: Serial*;
     loans: vector(Region);
@@ -1162,7 +1163,12 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                     }
                 }
                 if uniform {
-                    if from == 0 { line.exposed |= span; }
+                    if from == 0 {
+                        if s.incoming != null && area.kind == Area.Loan {
+                            note_incoming(s, line, index, width, n, reader);
+                        }
+                        line.exposed |= span;
+                    }
                     if !read_use(s,reader,&prior,from) { return; }
                     copy(buf+done,&line.after[index],width);
                     done += width;
@@ -1195,7 +1201,12 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 line.after[lane] = buf[T == FillByte ? 0 : done+j];
             } else {
                 var from = line_producer(pages,line,lane);
-                if from == 0 { line.exposed |= mask; }
+                if from == 0 {
+                    if s.incoming != null && area.kind == Area.Loan {
+                        note_incoming(s, line, lane, 1, n, reader);
+                    }
+                    line.exposed |= mask;
+                }
                 if !read_use(s,reader,&prior,from) { return; }
                 buf[done+j] = line.after[lane];
             }
@@ -4088,6 +4099,9 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     }
     s.coupled = prior == null ? 0 : prior.accepted;
     var indices: u16[512] = default;
+    var incoming: Incoming = default;
+    if prior != null && count != 0 { s.incoming = &incoming; }
+    defer { s.incoming = null; vector_dispose(&incoming.reads); }
     s.line_indices = &indices[0];
     defer { s.line_indices = null; }
     for (var i: usize = 0; i < count; ++i) { if !vector_push(&s.loans,regions[i]) { return false; } }
@@ -4422,7 +4436,9 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         s.pending = revision;
         return true;
     }
-    if !s.forwarded && (n == 0 || linked) && s.plan.ready && length == old.length && try_preview(s,t.input.data,delta,n) {
+    var carried = n != 0 && s.later != 0 && s.old.clocks.length == 0 && s.plan.words.length != 0;
+    if !s.forwarded && (n == 0 || linked || carried) && s.plan.ready && length == old.length &&
+        try_preview(s,t.input.data,delta,n) {
         s.pending = revision;
         s.staged = true;
         return true;
@@ -6305,6 +6321,7 @@ fn draft_storage(t: Trace*): usize { return trace_storage(t)-t.shared_bytes; }
 
 fn history_storage(s: Serial*, t: Trace*): usize {
     var total = sizeof(Serial)+trace_storage(t)+s.order.capacity*sizeof(Boundary)+s.global_size
+        + s.plan.words.capacity*sizeof(Carried)
         + (s.loans.capacity+s.constants.capacity+s.globals.capacity)*sizeof(Region);
     for (var lane = &s.coordinator; lane != null; lane = lane.next) {
         total += lane.roots.capacity*sizeof(Root);
@@ -6315,8 +6332,8 @@ fn history_storage(s: Serial*, t: Trace*): usize {
 
 // An optional dependency slice. The first read must stay identical.
 // Record both possible operands for a select. A changed branch,
-// projection, effect, address, synchronization or consumed initial
-// memory byte returns to ordinary serial validation.
+// projection, effect, address, synchronization or unsupported incoming
+// byte returns to ordinary serial validation.
 struct Item {
     id: u32;
     tag: u32;
@@ -6334,6 +6351,7 @@ struct Item {
 struct Publish { line: u32; item: u32; byte: u32; from: u32; }
 struct Inbox { line: u32; byte: u8; after: u8; pass: bool; }
 struct Plan {
+    words: vector(Carried);
     ready: bool; prefix: usize;
     edges: usize;
     guards: vector(u32);
@@ -6346,6 +6364,7 @@ struct Plan {
     retired: vector(u32);
 }
 fn clear_plan(p: Plan*): void {
+    vector_dispose(&p.words);
     vector_dispose(&p.other);
     vector_dispose(&p.internal);
     vector_dispose(&p.items);
@@ -6388,6 +6407,66 @@ fn pair_scalars(s: Serial*, prior: Item*, links: u32*): void {
     }
 }
 
+// Temporarily index incoming loan reads on the first 512 lines. A bit
+// names one aligned eight-byte word. A partial load, mixed producers,
+// or even one missing reader disqualifies the entire word. Mixed reads
+// arrive one byte at a time. Split reads retain the full request size.
+struct InitialLoad { id: u32; slot: u32; }
+struct Incoming {
+    reads: vector(InitialLoad);
+    reject: u8[512];
+    repeat: u8[512];
+}
+
+fn note_incoming(s: Serial*, line: Line*, lane: usize, width: usize, size: usize, id: u32): void {
+    var log = s.incoming;
+    var index = (bits(usize,line)-bits(usize,s.draft.pages.lines.data))/sizeof(Line);
+    if index >= countof(log.reject) { return; }
+    var bit = convert(u8,1)<<convert(u8,lane/8);
+    if width == 8 && size == 8 && lane%8 == 0 && (log.reject[index]&bit) == 0 &&
+        s.lane.pc != 0 && s.lane.pc < s.sites && s.steps[s.lane.pc].tag == convert(u32,NativeOpcode.Load)+1 &&
+        log.reads.length < 4096 && vector_push(&log.reads,init(InitialLoad){id,convert(u32,index*8+lane/8)}) {
+        if (line.exposed&line_mask(lane,8)) != 0 { log.repeat[index] |= bit; }
+        return;
+    }
+    for (var j = lane/8; j <= (lane+width-1)/8; ++j) {
+        log.reject[index] |= convert(u8,1)<<convert(u8,j);
+    }
+}
+
+// Limit extra dependencies to a few repeatedly loaded words written
+// back unchanged. Equality is only an admission hint. Track every load
+// and all its consumers, including the store that can now change.
+struct Carried { line: u32; lane: u32; next: u64; }
+var CarriedLoad: u32 = 0xffffffff;
+
+fn carry_words(s: Serial*, roots: u32*): bool {
+    var log = s.incoming;
+    var t = &s.draft;
+    var words = &s.plan.words;
+    foreach (var &r in &log.reads) {
+        var index = r.slot/8;
+        var lane = (r.slot%8)*8;
+        var bit = convert(u8,1)<<convert(u8,r.slot%8);
+        if (log.repeat[index]&~log.reject[index]&bit) == 0 { continue; }
+        var line = &t.pages.lines.data[index];
+        var id = line_producer(&t.pages,line,lane);
+        if id == 0 || id > t.visits.length || id != line_producer(&t.pages,line,lane+7) { continue; }
+        var d = &s.steps[read_visit(t,id).site];
+        if d.tag != convert(u32,NativeOpcode.Store)+1 || d.width != 64 ||
+            bytes_compare(&line.before[lane],8,&line.after[lane],8) != 0 { continue; }
+        var at: usize = 0;
+        while at < words.length && (words.data[at].line != index || words.data[at].lane != lane) { ++at; }
+        if at == words.length {
+            if at == 8 { continue; }
+            if !vector_push(words,init(Carried){index,lane,0}) { return false; }
+        }
+        if r.id == 0 || r.id > t.visits.length { return false; }
+        roots[r.id] = convert(u32,at+1);
+    }
+    return words.length != 0;
+}
+
 fn build_plan(s: Serial*, prior: Serial*): bool {
     var t = &s.draft;
     if t.stats.reads != 2 || t.effects.length != 0 || t.input.length > 65536 || t.visits.length >= ~convert(u32,0) { return false; }
@@ -6395,10 +6474,36 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     foreach (var &span in &t.live) {
         if span.kind == Area.Fresh { return false; }
     }
-    p.edges = t.stats.edges;
     var taint = alloc(u32,t.visits.length+1);
     if taint == null { return false; }
     defer free(taint);
+    if s.incoming != null && s.incoming.reads.length != 0 {
+        fill(taint,0,(t.visits.length+1)*sizeof(u32));
+        if carry_words(s,taint) {
+            // Size from live counts only for similarly sized intervals.
+            if prior != null && prior.plan.ready && prior.old.visits.length/2 <= t.visits.length {
+                vector_reserve(&p.items,prior.plan.items.length);
+                vector_reserve(&p.publishes,prior.plan.publishes.length);
+            }
+            if plan_slice(s,prior,taint) { return true; }
+        }
+        // A new dependency may reach an unsupported operation. Preserve
+        // the original packet-only slice and its recorded select arms.
+        var other = p.other;
+        p.other = default;
+        clear_plan(p);
+        p.other = other;
+    }
+    return plan_slice(s,prior,taint);
+}
+
+fn plan_slice(s: Serial*, prior: Serial*, taint: u32*): bool {
+    var t = &s.draft;
+    var p = &s.plan;
+    p.edges = t.stats.edges;
+    // An incoming word starts as a one-based index in taint. Consume
+    // that marker before replacing it with the usual item dependency.
+    var carries = p.words.length != 0;
     taint[0] = 0;
     var at: usize = 0;
     var count = stored_uses(t);
@@ -6408,6 +6513,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
     var seen = false;
     var selection: usize = 0;
     for (var j: usize = 1; j <= t.visits.length; ++j) {
+        var loan = carries ? taint[j] : 0;
         taint[j] = 0;
         if at < count && edge.reader < j { edge = use_at(t,at); }
         // Check ordinary compact operands before scanning byte writers.
@@ -6416,7 +6522,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
         var saved = &t.visits.data[j-1];
         if saved.header < SelectHeader {
             if saved.first >= j || saved.second >= j { return false; }
-            if (taint[saved.first] | taint[saved.second]) == 0 {
+            if (loan | taint[saved.first] | taint[saved.second]) == 0 {
                 if at == count || edge.reader > j { continue; }
                 var writer = edge.writer;
                 if edge.reader == j && writer < j && taint[writer] == 0 &&
@@ -6455,7 +6561,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
         }
         var k = bits(NativeOpcode,convert(u64,d.tag-1));
         if k == NativeOpcode.Move || k == NativeOpcode.Write || k == NativeOpcode.Reallocate { return false; }
-        var active = false;
+        var active = loan != 0;
         if k == NativeOpcode.Read {
             active = seen;
             if !seen { p.prefix = convert(usize,v.value); seen = true; }
@@ -6493,7 +6599,12 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
             item.arguments[i] = taint[id];
             if id != 0 { item.values[i] = t.visits.data[id-1].value; }
         }
-        if touched != 0 {
+        if loan != 0 {
+            if k != NativeOpcode.Load || d.width != 64 || touched != 0 || begin+1 != at { return false; }
+            item.extra = CarriedLoad;
+            item.offset = loan-1;
+            item.width = 8;
+        } else if touched != 0 {
             if k != NativeOpcode.Load || begin+1 != at || d.width == 0 || d.width > 64 || d.width % 8 != 0 { return false; }
             var from = &p.items.data[touched-1];
             var memory = bits(NativeOpcode,convert(u64,from.tag-1));
@@ -6513,7 +6624,7 @@ fn build_plan(s: Serial*, prior: Serial*): bool {
         if k == NativeOpcode.Read && (v.value > t.input.length || p.prefix > t.input.length-convert(usize,v.value)) { return false; }
         if k == NativeOpcode.Scalar || k == NativeOpcode.Phi || k == NativeOpcode.JoinPhi ||
             k == NativeOpcode.IncomingPhi || k == NativeOpcode.Select || k == NativeOpcode.Read ||
-            (k == NativeOpcode.Store && item.arguments[0] != 0) || touched != 0 {
+            (k == NativeOpcode.Store && item.arguments[0] != 0) || touched != 0 || loan != 0 {
             taint[j] = convert(u32,p.items.length);
         }
     }
@@ -6583,9 +6694,13 @@ fn evaluate(s: Serial*, input: u8*): bool {
         } else if k == NativeOpcode.Load {
             if a || b { return false; }
             if item.width == 0 { continue; }
-            args[1] = 0;
-            var source = item.extra == 0 ? input : bits(u8*,&p.items.data[item.extra-1].next);
-            copy(&args[1],source+item.offset,item.width);
+            if item.extra == CarriedLoad {
+                args[1] = p.words.data[item.offset].next;
+            } else {
+                args[1] = 0;
+                var source = item.extra == 0 ? input : bits(u8*,&p.items.data[item.extra-1].next);
+                copy(&args[1],source+item.offset,item.width);
+            }
             if args[1] == item.value { continue; }
             s.lane.pc = item.site;
             item.next = 0;
@@ -6660,7 +6775,11 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     if !s.forwarded {
         t.stats.edges = p.edges;
         t.stats.inspected = p.items.length;
-        if !evaluate(s,input) { return false; }
+        // Reset tentative values on every attempt, including a packet
+        // edit after a rejected or discarded incoming change.
+        foreach (var &word in &p.words) {
+            copy(&word.next,&old.pages.lines.data[word.line].before[word.lane],8);
+        }
         writes = p.publishes.length;
     }
     if n > ~convert(usize,0)-writes || !vector_reserve(&t.deltas,n+writes) ||
@@ -6689,10 +6808,22 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
         // the next edit. Only lanes without a final writer pass through.
         var mask = convert(u64,1)<<convert(u64,lane);
         if (saved.known&mask) != 0 && saved.before[lane] != e.before { return false; }
+        if (saved.exposed&mask) != 0 {
+            var found = false;
+            foreach (var &word in &p.words) {
+                if word.line == index && convert(usize,word.lane) == lane-lane%8 {
+                    bits(u8*,&word.next)[lane%8] = e.after;
+                    found = true;
+                    break;
+                }
+            }
+            if !found { return false; }
+        }
         var pass = line_producer(&old.pages,saved,lane) == 0;
         p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass};
         if pass { t.deltas.data[t.deltas.length++] = *e; }
     }
+    if !s.forwarded && !evaluate(s,input) { return false; }
     t.stats.validated = t.stats.occurrences-t.stats.executed;
     if s.forwarded { return true; }
     foreach (var &entry in &p.publishes) {

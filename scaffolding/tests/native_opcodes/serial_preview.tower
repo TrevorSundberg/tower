@@ -105,6 +105,18 @@ fn check_fresh(root:u8*,packet:u8*,offset:usize,length:usize):void {
     want[4] = want[5]+a;
     want[6+(arg[3]&1)] = a^b;
     if (arg[3]&2) != 0 { want[9] = b; }
+    if (arg[3]&6) == 6 {
+        var x: u64;
+        copy(&x,want+16,8);
+        var y = x+convert(u64,b);
+        if (arg[2]&1) != 0 { copy(want+24,&y,8); }
+        else { x = y; }
+        var z = x^convert(u64,a);
+        if (arg[3]&8) != 0 { want[40] = convert(u8,(x>>8)&255); }
+        x += convert(u64,arg[3]>>4);
+        copy(want+16,&x,8);
+        copy(want+32,&z,8);
+    }
     want[12+(arg[3]&3)] = (arg[2]&1) != 0 ? b : a;
     require(bytes_compare(root,BlockSize,&other[0],BlockSize)==0,"Independent model and fresh guest differ");
 }
@@ -1584,7 +1596,59 @@ fn held_packet(far: usize, hide: bool): void {
     }
 }
 
+// The head edits several bytes of a word the tail reads repeatedly
+// and stores back. A narrow alias excludes that word from the plan.
+fn carried_word(alias: bool): void {
+    var l: Link = default;
+    var ptr = &l.block[0];
+    for (var j: usize = 0; j < BlockSize; ++j) { ptr[j] = convert(u8,j); }
+    l.initial = l.block;
+    set_packet(&l.head_packet[0],ptr+16,11,15,1,0);
+    l.head = start(null,ptr,&l.head_packet[0]);
+    var flag: u8 = alias ? 14 : 6;
+    set_packet(&l.tail_packet[0],ptr,35,31,1,flag);
+    l.tail_bytes = l.block;
+    model(&l.tail_bytes[0],&l.tail_packet[0]);
+    l.tail = start(l.head,ptr,&l.tail_packet[0]);
+    defer close_link(&l);
+    require(l.tail.incoming == null && l.tail.plan.words.length == (alias ? 0 : 1),"Wrong carried word coverage");
+    proof(l.tail,ptr,&l.tail_bytes[0]);
+    for (var i: u32 = 2; i <= 3; ++i) {
+        set_packet(&l.head_packet[0],ptr+16,convert(u8,i*43),convert(u8,i*17),1,0);
+        l.head_bytes = l.initial;
+        check_fresh(&l.head_bytes[0],&l.head_packet[0],16,sizeof(l.head_packet));
+        require(tw_native_heap_image(l.head,i-1,i,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
+            tw_native_accept(l.head,i),"Word source");
+        var n = project(l.head,ptr,&l.edits[0]);
+        require(n > 2 && stage_tail(&l,i*2,n) && l.tail.staged == !alias && !l.tail.forwarded,
+            "Wrong incoming preview");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+        require(tw_native_discard(l.tail,i*2),"Discard word preview");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+        // Combine a new packet with the same incoming edits on retry.
+        set_packet(&l.tail_packet[0],ptr,23,30,1,flag+16);
+        var wanted: u8[BlockSize] = l.head_bytes;
+        model(&wanted[0],&l.tail_packet[0]);
+        require(stage_tail(&l,i*2+1,n) && l.tail.staged == !alias,"Retry word preview");
+        settle_tail(&l,i*2+1,&wanted[0]);
+    }
+    // With no new predecessor edits, read the latest accepted word.
+    set_packet(&l.tail_packet[0],ptr,8,65,1,flag);
+    var next: u8[BlockSize] = l.head_bytes;
+    model(&next[0],&l.tail_packet[0]);
+    require(stage_tail(&l,8,0) && l.tail.staged == !alias,"Lost word on packet change");
+    settle_tail(&l,8,&next[0]);
+    // Change the intervening store's address. Ordinary validation must
+    // now see the corrected incoming bytes and the new reaching writer.
+    set_packet(&l.tail_packet[0],ptr,8,65,0,flag);
+    model(&l.head_bytes[0],&l.tail_packet[0]);
+    require(stage_tail(&l,9,0) && !l.tail.staged,"Changed word destination was previewed");
+    settle_tail(&l,9,&l.head_bytes[0]);
+}
+
 fn check_serial_preview(): i32 {
+    carried_word(false);
+    carried_word(true);
     held_packet(0,false);
     held_packet(128,false);
     held_packet(0,true);

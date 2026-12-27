@@ -272308,3 +272308,71 @@ Keep this timing failure as a failure. No commit or push. After
 the hook exited, verified no process remained in its executor,
 rechecked cad8be59 and the saved patch, and started a new full
 qualification at the original thresholds. No timing code changed.
+
+## 2026-12-27 · Repeated incoming reads in linked Temporal intervals
+
+A correction to one movement sample exposed the same position in two
+loads of each following interval. Both loads preceded a store to the
+same word. Unread forwarding cannot skip these loads. The old preview
+could only follow input-packet dependencies, so even a stable branch
+path inspected the complete interval on every step.
+
+During initial recording of linked loans, collect repeated, fully
+aligned 64-bit loads with no local producer. Keep up to eight words
+written back unchanged. Index at most 512 memory lines and 4,096 load
+occurrences during recording. A partial or mixed read or a missing
+occurrence disqualifies that word. Reuse the existing plan traversal
+to track the selected loads, consumers and final writers. If the extra
+dependencies make the slice ineligible, retry with packet roots alone.
+Rebuild pending words from accepted incoming bytes on each proposal.
+The predecessor must still supply the complete witnessed delta. Changed
+addresses, unsupported reads, failed guards and changed branches go
+through ordinary serial validation. Intgine and the compiled guest are
+unchanged. No snapshot or chronological replay was added.
+
+Local Linux x64, i7-12700KF, clang and LLVM 19, stock cad8be59a and
+candidate recorder source 5416d4174 (SHA-256 prefix). The
+Flexbox changes in df179d231 left all three source and fixture digests
+unchanged. Built the standalone project with bootstrap/linux-x64/towerc
+and INTGINE_EMIT_BITCODE=1, verified with opt-19, lowered with llc-19,
+linked the same guest with each host and checked the DLL exports.
+Original C# at 5dee413fc366e7fd30d2958c08d57198a05d19e8 ran under
+Unity 6000.3.10f1 embedded Mono outside the Editor. Private drivers,
+comparisons and receipts are in intgine-carried-cad8be59a on the
+Library machine. Timing used taskset -c 0,2,4,6 with four accepted
+alternating pairs of nine windows. Each correction includes the next
+tick. Medians in ms at age 190, one direct worker.
+
+| Work | Stock Tower | Candidate Tower |
+| --- | ---: | ---: |
+| One movement sample | 70.982 | 5.627 |
+| Sustained movement | 83.508 | 84.295 |
+| One aim sample | 0.630 | 0.611 |
+| Sustained aim | 5.123 | 5.699 |
+| Record 190 predictions before the one-step correction | 47.387 | 48.785 |
+
+A separate paired run measured C# 11.916 ms and Tower 5.572 ms on
+the one-step correction. Inspected operations fell from 1,067,486 to
+165,200. After the first changed path, 189 intervals used their plans.
+The summed history of those 190 corrected intervals rose from 50,298,388
+to 69,546,904 bytes because plans survive. Whole-process median peak
+rose from 124,170 to 125,362 KiB. A prototype scanning the full reader
+list at plan creation cost 50.76 ms for recording. Reservation from
+previous plan lengths avoided extra generic trim specializations that
+exceeded the serial test compiler's node limit.
+
+Compared state, events, entity and pose observations after repair and
+the next tick for ages 1 through 190 across the four cases. All 760
+matched original and independent fresh execution. All 432 two-edit
+checks matched at both confirmations for six gaps, both arrival orders,
+direct and scheduled 1, 2 and 4 workers. This covers two shots as well
+as movement followed by movement, reversal or fire. The native
+serial_preview test uses an indexed store between loads to keep LLVM
+from merging the two reads. It checks discard, retry, a narrow alias,
+another corrected word, a subsequent packet and a moved store against
+a model and fresh execution. Six local mutations were rejected.
+No tests removed. Full recipe results are recorded separately per tree.
+
+Sustained movement, large event cascades and the cost of retaining and
+inspecting additional dependencies remain open. These fixture results
+do not establish rendered game, Unity Player or Burst parity.
