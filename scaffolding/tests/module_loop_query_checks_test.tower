@@ -7,7 +7,7 @@ import .library.work_budget;
 fn module_loop_query_checks(root: u8*): void {
     var write = "This write prevents compile-time capture";
     var address = "Taking this address prevents compile-time capture";
-    var cases: LoopQueryFailure[10];
+    var cases: LoopQueryFailure[13];
     cases[0] = {path: "/tests/semantic_invalid/while_type.tower", location: "value {",
         message: "Expected bool, got i32; use an explicit conversion"};
     cases[1] = {path: "/tests/semantic_invalid/module_for_condition_scalar.tower", location: "value;",
@@ -23,6 +23,11 @@ fn module_loop_query_checks(root: u8*): void {
     // An earlier function takes the address before a later module write.
     // The module scan can finish first, but the diagnostic must not change.
     cases[9] = {path: "/tests/semantic_invalid/module_loop_capture_causes.tower", location: "&data[index]", message: address};
+    // A write through a staged pointer leaves the binding fixed. A record's
+    // own field belongs to the binding even if another field holds a pointer.
+    cases[10] = {path: "/tests/semantic_invalid/staged_pointer_escape.tower", location: "&pointer", message: address};
+    cases[11] = {path: "/tests/semantic_invalid/staged_pointer_rebind.tower", location: "data = data", message: write};
+    cases[12] = {path: "/tests/semantic_invalid/staged_record_write.tower", location: "record.count =", message: write};
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     defer vector_dispose(&foundation); defer vector_dispose(&bedrock);

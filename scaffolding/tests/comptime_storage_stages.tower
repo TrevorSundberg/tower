@@ -79,11 +79,14 @@ if early_sum() != 14 || early_pointer() != late_table + 1 || *early_pointer() !=
 var index: usize = 1;
 if comptime(late_table)[index++] != 1 || index != 2 { failures++; }
 if comptime(names()).next.name[0] != 116 || inspect_operand(root).staged_value.left != inner { failures++; }
-// Run-time writes follow every stage and are not folded away. A stage reads
-// only bindings that no statement writes through, so these use copies.
-var writable = table;
-writable[0] = 7;
-var left = root.left;
-left.value = 5;
+// A stage can keep the address of a link and its original target. Run-time
+// stores change the allocated cells. The captured pointers stay fixed.
+var link = comptime(&root.left);
+var original = comptime(*link);
+table[0] = 7;
+root.left.value = 5;
+*link = root;
+if root.left != root || root.right != original || original.value != 5 { failures++; }
+*link = original;
 if table[0] != 7 || walk(root) != 9 || total != 1240 || walked != 35 { failures++; }
 print(failures);

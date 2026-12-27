@@ -1,0 +1,14 @@
+import tower;
+
+struct Record { count: usize; data: u8*; }
+fn make(): Record {
+    var bytes = alloc(u8, 1);
+    *bytes = 9;
+    return { count: 1, data: bytes };
+}
+
+var record = comptime(make());
+var initial = comptime(record.count);
+record.count = 0;
+var alias = &record;
+print(initial);

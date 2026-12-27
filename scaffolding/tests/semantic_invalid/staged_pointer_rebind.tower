@@ -1,0 +1,14 @@
+import tower;
+
+fn pair(): i32* {
+    var p = alloc(i32, 2);
+    p[0] = 13;
+    p[1] = 27;
+    return p;
+}
+
+var data = comptime(pair());
+var initial = comptime(data[1]);
+for (var i = 0 .. 2) { data[i]++; }
+data = data + 1;
+print(initial);

@@ -1,0 +1,14 @@
+import tower;
+
+fn cell(): u32* {
+    var p = alloc(u32, 1);
+    *p = 27;
+    return p;
+}
+
+var pointer = comptime(cell());
+var initial = comptime(*pointer);
+*pointer = 42;
+var alias = &pointer;
+*alias = null;
+print(initial);

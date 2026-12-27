@@ -200,6 +200,16 @@ fn sem_capture_clone_range(c: SemanticContext*, result: SemanticCapture*): void 
     result.evaluation = evaluation;
 }
 
+// A scalar pointer returned by a stage reads a generated reference. Only
+// that reference's published target establishes a separate storage object.
+fn sem_capture_relocated_pointer(c: SemanticContext*, evaluation: SemanticEvaluation*): bool {
+    if evaluation.aggregate { return false; }
+    var value = sem_get(evaluation.literal);
+    if value.type.pointers == 0 || value.binding == null { return false; }
+    var storage = bits(IMStagedStorage*, entity_component_data(entity_component_get(value.binding, c.evaluation_staged)));
+    return storage != null && storage.target != null;
+}
+
 export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
     if !sem_ok(c) || !work_ok(&c.queries) { return SemanticPumpResult.Failed; }
     if c.capture_inputs == null { return SemanticPumpResult.Complete; }
@@ -234,13 +244,17 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
         if result.proof != null && !sem_query_check(c, subject,
             work_observe(&c.queries, &ticket, result.proof.query)) { return SemanticPumpResult.Failed; }
     }
-    if result.proof != null && result.proof.site != null {
+    var direct = result.proof != null && result.proof.site != null;
+    var projected = result.proof != null && result.proof.projected != null;
+    // A direct use always conflicts. A preceding projection may still be
+    // the first conflict for an inline aggregate, so preserve both sites.
+    if direct && (!projected || sem_offset(c, result.proof.site) <= sem_offset(c, result.proof.projected)) {
         sem_capture_mutation(c, result.proof.site, result.proof.address);
     } else if sem_member(subject, "value") == null {
         sem_fail(c, subject, sem_is(subject, "CoreParameter")
             ? "A runtime parameter cannot be captured at compile time"
             : "Initialize this binding before capturing it at compile time");
-    } else if result.proof == null || !result.proof.immutable {
+    } else if result.proof == null || !result.proof.immutable && !direct {
         sem_fail(c, subject, "Cannot prove this binding is fixed at compile time");
     }
     if sem_ok(c) && result.evaluation == null {
@@ -332,6 +346,15 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
             if !sem_query_check(c, subject, work_suspend(&c.queries, &ticket,
                 work_find(&c.queries, output, EvaluationQuery, 0))) { return SemanticPumpResult.Failed; }
             return SemanticPumpResult.Progress;
+        }
+    }
+    // A projection through a staged pointer targets that allocation. A field
+    // of a staged record or an inline array still belongs to the binding.
+    if sem_ok(c) && projected {
+        if !sem_capture_relocated_pointer(c, result.evaluation) {
+            sem_capture_mutation(c, result.proof.projected, result.proof.projected_address);
+        } else if direct {
+            sem_capture_mutation(c, result.proof.site, result.proof.address);
         }
     }
     var input: IMValueInput* = null;

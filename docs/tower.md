@@ -849,8 +849,10 @@ print(limit); // 7
 Change `counter++;` to `initial++;` and Tower marks the write to `initial`
 even though it follows the staged read. Taking
 `&initial` also prevents capture, and the diagnostic points to the address
-expression. This check includes an [address taken through an array
+expression. This check includes an [address taken through an inline array
 index](../scaffolding/tests/semantic_invalid/module_loop_capture_causes.tower).
+For a pointer returned by an explicit stage, see [writes through a
+staged pointer](#writes-through-a-staged-pointer).
 A run-time parameter and a declaration without an initializer have separate
 diagnostics at their declarations.
 
@@ -1616,9 +1618,33 @@ var again = comptime(same(root.left));
 ```
 
 Here `walked == 35` and `again == root.left`. The stage cannot write, `free`
-or `realloc` that storage, or access bytes outside it. Like any captured
-binding, `root` must have no statement that writes through it, such as
-`root.left.value = 5`; write through a copy of the pointer instead.
+or `realloc` that storage, or access bytes outside it.
+
+#### Writes through a staged pointer
+
+When an explicit stage initializes a pointer into relocated storage, a
+later stage can capture that pointer even if run-time code changes the
+object. For example, continue the graph above with these statements.
+
+```tower
+var link = comptime(&root.left);
+var original = comptime(*link);
+root.left.value = 5;
+*link = root;
+print(root.left == root && root.right == original); // true
+*link = original;
+print(walk(root)); // 9
+print(walked);     // 35
+```
+
+The address in `root` stays fixed. Field updates, indexing and explicit
+dereferences can change the object. [Replacing the pointer](../scaffolding/tests/semantic_invalid/staged_pointer_rebind.tower)
+or [taking its address](../scaffolding/tests/semantic_invalid/staged_pointer_escape.tower)
+still prevents capture. A field of a [record stored by value](../scaffolding/tests/semantic_invalid/staged_record_write.tower)
+remains part of that binding, even when the record also holds a pointer.
+This rule requires the stage to return a pointer with a relocated target.
+It does not cover null or a pointer obtained from an ordinary initializer.
+
 Automatic constant inference never reads relocated storage, since run-time
 code can change it first. The [staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)
 covers chained stages, interior addresses, copied records, string literals

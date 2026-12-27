@@ -73,6 +73,14 @@ fn staged_children(): usize {
     var saved = comptime(selected_fields(syntax(Recipe, recipe soup { 12 oz 2 ml })));
     var amount = saved[15].fields[0];
     var unit = saved[15].fields[1];
+    // The imported stage keeps the address of a field and its original
+    // handle. Restore the slot for the next call, which shares this array.
+    var slot = prepare(&saved[15].fields[0]);
+    var original = prepare(*slot);
+    *slot = unit;
+    var changed = saved[15].fields[0] == unit && original == amount && original != unit;
+    *slot = original;
+    if !changed || saved[15].fields[0] != amount { return 0; }
     var name_length = syntax_info(name).source_end - syntax_info(name).source_start;
     var amount_length = syntax_info(amount).source_end - syntax_info(amount).source_start;
     var unit_length = syntax_info(unit).source_end - syntax_info(unit).source_start;

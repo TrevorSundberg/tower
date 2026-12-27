@@ -10,7 +10,10 @@ struct SemanticSourceBinding {
     ordinal: usize;
     immutable: bool;
     address: bool;
+    projected_address: bool;
     site: void*;
+    // A field, index or dereference may belong to a separate allocation.
+    projected: void*;
 }
 
 // The owning world retains proof work across consumer suspension. Components

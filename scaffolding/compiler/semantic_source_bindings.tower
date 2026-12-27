@@ -32,15 +32,33 @@ export fn sem_source_binding(c: SemanticContext*, subject: void*): SemanticSourc
     return result != null && result.query != 0 ? result : null;
 }
 
-fn sem_source_place(c: SemanticContext*, node: void*): void* {
+fn sem_source_place(c: SemanticContext*, node: void*, projected: bool*): void* {
     node = sem_surface_unwrap(node);
     while node != null {
+        // A store through *p has the same destination as p[0]. Keep the
+        // address operation in *(&p) visible to the ordinary source scan.
+        if sem_is(node, "TowerExpression") && sem_member(node, "left") == null
+            && sem_member(node, "right") != null && sem_surface_operator(c, node, null) == "*" {
+            *projected = true;
+            node = sem_surface_unwrap(sem_member(node, "right"));
+            continue;
+        }
+        if sem_is(node, "CoreLoad") || sem_is(node, "CoreTarget") && sem_child_count(node) == 2 {
+            *projected = true;
+        }
+        // The qualifier in module.p selects the binding itself.
         var module = sem_namespace(c, node);
         if module != null {
             return sem_owned(c.globals, module, sem_identifier(c, sem_member(node, "field")));
         }
         var base = sem_member(node, "base");
-        if base != null { node = sem_surface_unwrap(base); continue; }
+        if base != null {
+            if sem_is(node, "CoreLocation") && (sem_member(node, "field") != null || sem_member(node, "index") != null) {
+                *projected = true;
+            }
+            node = sem_surface_unwrap(base);
+            continue;
+        }
         var name = sem_member(node, "name");
         if name != null { node = name; continue; }
         if sem_child_count(node) == 0 {
@@ -57,8 +75,16 @@ fn sem_source_place(c: SemanticContext*, node: void*): void* {
 }
 
 fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, site: void*, address: bool): void {
-    var declaration = sem_source_place(c, place);
-    if declaration != null { sem_known_mutation(c, job, declaration, site, address); return; }
+    var projected = false;
+    var declaration = sem_source_place(c, place, &projected);
+    if declaration != null {
+        if projected {
+            var value = sem_member(declaration, "value");
+            projected = value != null && sem_is(sem_surface_unwrap(value), "CoreRequiredValue");
+        }
+        sem_known_mutation(c, job, declaration, site, address, projected);
+        return;
+    }
     // Composite places can select a binding or expose it through an address.
     // Conservatively retain every possible written/escaped declaration.
     for (var i = 0 .. sem_child_count(place)) {
@@ -279,6 +305,15 @@ fn sem_source_bindings_publish(c: SemanticContext*, jobs: vector(SemanticKnownWo
         foreach(var &mutation in &job.mutations) {
             var binding = sem_source_binding(c, mutation.declaration);
             if binding == null { continue; }
+            // Retain projected stores separately until the stage has proved
+            // whether the binding actually contains a relocated pointer.
+            if mutation.projected {
+                if binding.projected == null || sem_offset(c, mutation.site) < sem_offset(c, binding.projected) {
+                    binding.projected = mutation.site;
+                    binding.projected_address = mutation.address;
+                }
+                continue;
+            }
             binding.immutable = false;
             // A function can write a global before the first module-level
             // write. Choose by source position after all workers have joined.
