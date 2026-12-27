@@ -3,6 +3,8 @@ import driver;
 import driver_units;
 import .host.driver_support;
 import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
 
 // Each call starts a real compiler. The same filenames survive dependency edits.
 fn profile_build(compiler: u8*, entry: u8*, jobs: u8*, checked: bool, out: u8*, reason: u8*): void {
@@ -395,9 +397,29 @@ fn driver_test_stronghold_units(compiler: u8*): void {
     profile_unit(compiler, "4", "import tower; export fn abs(x:i32):i32{return x+2;} export fn write():i32{return 3;} export fn tower_atomic_relax():void{} export fn webgpu_indexed_compute_key():i32{return 40;}", null);
 }
 
+// The checker visits both arms. The ninth distinct writer grows
+// the touched vector while the two stores being tested leave the
+// values unchanged. Check both sides of the copy boundary.
+fn profile_growing_log(compiler: u8*, tail: u8*, reason: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower; var a=alloc(usize,10); if a!=null {defer free(a);")
+        && driver_text(&source, "a[0]=15; a[1]=31; a[2]=42; a[3]=50; a[4]=61; a[5]=77; a[6]=81; a[7]=94; a[8]=15; a[9]=15;")
+        && driver_text(&source, "var first=&a[0]; var ninth=&a[8]; var other=&a[9]; if a[1]<20 {")
+        && driver_text(&source, "a[0]=a[9]; a[1]=a[9]; a[2]=a[9]; a[3]=a[9]; a[4]=a[9]; a[5]=a[9]; a[6]=a[9]; a[7]=a[9];")
+        && driver_text(&source, "} else {a[8]=a[9];}") && driver_text(&source, tail)
+        && driver_text(&source, "}") && host_text_terminate(&source), "Create the writer list example");
+    driver_units_fixture("writers.tower", source.data);
+    profile_output(compiler, "writers.tower", "--interpret", reason, reason == null ? "15\n15\n" : "");
+}
+
 // These cases use their own files. Run them with the single-unit
 // checks so both driver processes can make progress together.
 fn profile_local_references(compiler: u8*): void {
+    profile_growing_log(compiler, "print(*first);", "on a path to this use");
+    profile_growing_log(compiler, "print(*ninth);", "on a path to this use");
+    profile_growing_log(compiler, "var fresh=&a[0]; print(*fresh); print(*other);", null);
+
     // A new borrow inside one arm can read the new value. Neither
     // arm may bring a stale alias back to life, even if never taken.
     driver_units_fixture("local.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var v=a[1]; if v<40 {*p=v; var x=&a[0]; print(*x);} else {var y=&a[0]; print(*y);} print(*p);}");

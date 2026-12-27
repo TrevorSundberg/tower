@@ -3649,6 +3649,39 @@ rule and space bound, the counters finish at zero exactly when every
 explicit binding gets a timely first use. Grouped local reads have
 their own use checks.
 
+The same replay checks when a copied reference expires. In
+[`local_offer`](stronghold_access/local_offer.tower), replace
+`var updated = offer;` with `var updated = price;`. The write through
+`offer` has ended the old reference to that element. Copy the writing
+reference or take a fresh address after the write. Even a store of
+the same price ends the old reference.
+
+[`CheckedCounters.equalDecision`](../../tests/proof_lean_checked_counters.tower)
+proves that starting the write counters late gives the same loan
+decision on accepted and rejected inputs. The checker keeps the
+identity of earlier writers. It starts counting by the first explicit
+local binding. A later write changes the element's count and renews
+only the writing name. The [bound](../../tests/proof_lean_arm_stamps.tower)
+uses the physical frame to exclude wrap across both arms, even when
+the second arm [inherits the first arm's counts](../../tests/proof_lean_live_counters.tower).
+
+The same check also covers a local that writes through its own
+reference. The compiler [lists the elements it wrote](../../tests/proof_lean_forward_log.tower)
+in the order it first encountered them. Both branches may write the
+same element. Its index occurs once and [clearing that list](../../tests/proof_lean_cleared_tables.tower)
+resets the writer tables and counts. [LocalTags.inputs](../../tests/proof_lean_local_tags.tower)
+checks that a writer's slot fits, a local write cannot look like no
+write, and the versions from that list let the checker continue on
+both target widths.
+
+The [growth proof](../../tests/proof_lean_log_growth.tower) follows the
+list through allocation and reuse. The first eight changes can fill
+the initial buffer. A ninth may need a larger one. Each copied entry
+keeps its index, including when the first write came from an arm the
+program never executes. The proof bounds the byte counts and checks
+that the stored indices fit on the target and on a 64-bit host.
+It assumes successful allocation, alignment and correct copying.
+
 For a guarded transfer, the arithmetic
 bound covers the visits left after the guard checks reconstruct
 the selected rows. The proof still trusts the projection from typed

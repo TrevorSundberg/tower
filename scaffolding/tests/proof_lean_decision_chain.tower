@@ -32,6 +32,13 @@ import proof_lean_fork_entry;
 import proof_lean_bounded_admission;
 import proof_lean_fork_inputs;
 import proof_lean_fork_pending;
+import proof_lean_arm_stamps;
+import proof_lean_live_counters;
+import proof_lean_checked_counters;
+import proof_lean_cleared_tables;
+import proof_lean_forward_log;
+import proof_lean_local_tags;
+import proof_lean_log_growth;
 
 // Keep the call and loan proof text in the second object so the primary
 // exporter has room for the admission walk and its observation controls.
@@ -310,6 +317,13 @@ export fn lean_fork_loans(): void {
     lean_bounded_admission();
     lean_fork_inputs();
     lean_fork_pending();
+    lean_arm_stamps();
+    lean_live_counters();
+    lean_checked_counters();
+    lean_cleared_tables();
+    lean_forward_log();
+    lean_local_tags();
+    lean_log_growth();
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
 }
 
@@ -339,35 +353,7 @@ export fn lean_decision_chain(): void {
     puts("  | _ :: xs => storesForJoin xs");
     puts("");
     lean_fork_summary();
-    puts("def ExtendsNames (ns extra : Names) := ∀ s i, ns s = some i → extra s = some i");
-    puts("");
-    puts("theorem keepEntry {ns extra : Names} (same : ExtendsNames ns extra)");
-    puts("    {s i} (unusedName : extra s = none) : ExtendsNames ns (nameAt extra s i) := by");
-    puts("  intro t j known");
-    puts("  have seen := same t j known");
-    puts("  have ne : t ≠ s := by");
-    puts("    intro eq");
-    puts("    subst t");
-    puts("    rw [unusedName] at seen");
-    puts("    cases seen");
-    puts("  exact (ite_eq_right ne).trans seen");
-    puts("");
-    puts("theorem tableReader {ns active v m a s i}");
-    puts("    (same : ExtendsNames ns active) (free : active s = none)");
-    puts("    (r : Represents ns v m a) :");
-    puts("    Represents ns v m ⟨a.row+3,stamp a.since s (a.writes i),a.writes⟩ := by");
-    puts("  refine ⟨opened r.valid s i,r.entered,?_⟩");
-    puts("  intro t j known");
-    puts("  have seen := same t j known");
-    puts("  have ne : t ≠ s := by");
-    puts("    intro eq");
-    puts("    subst t");
-    puts("    rw [free] at seen");
-    puts("    cases seen");
-    puts("  change decide (stamp a.since s (a.writes i) t = a.writes j) = _");
-    puts("  unfold stamp");
-    puts("  rw [ite_eq_right ne,r.atName _ _ known]");
-    puts("");
+    lean_incoming_names();
     puts("theorem storesRepresent {n ns active v m a xs b}");
     puts("    (same : ExtendsNames ns active) (r : Represents ns v m a)");
     puts("    (pass : scanned n active a xs = some b) :");

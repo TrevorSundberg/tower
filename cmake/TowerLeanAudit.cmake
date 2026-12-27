@@ -2641,7 +2641,38 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
         PendingUses.attachedLess PendingUses.attachedMore PendingUses.noPending
         PendingUses.nextUse PendingUses.recover PendingUses.iffRequired
         PendingUses.spaceOfArm PendingUses.armCounts PendingUses.fromCheck
-        PendingUses.allArms PendingUses.bothLayouts PendingUses.counterCases)
+        PendingUses.allArms PendingUses.bothLayouts PendingUses.counterCases
+        ArmStamps.fitsFrame ArmStamps.idsFit ArmStamps.together ArmStamps.groupBound
+        ArmStamps.budget ArmStamps.armCost ArmStamps.charge ArmStamps.addOne
+        ArmStamps.paid ArmStamps.enough ArmStamps.exactIncrement ArmStamps.noWrap
+        ArmStamps.linked ArmStamps.seen ArmStamps.track ArmStamps.bothArms
+        ArmStamps.cleared ArmStamps.nextArm ArmStamps.checkBoth ArmStamps.counters
+        ArmStamps.bothWidths ArmStamps.probes
+        LiveCounters.room LiveCounters.finiteStep LiveCounters.costStep
+        LiveCounters.finiteArm LiveCounters.directPrefix LiveCounters.afterPrefix
+        LiveCounters.lateArm LiveCounters.compare LiveCounters.agrees
+        LiveCounters.fromCheck LiveCounters.layouts LiveCounters.casesChecked
+        CheckedCounters.splitAt CheckedCounters.suffix CheckedCounters.matchArms
+        CheckedCounters.replaceLoan CheckedCounters.equalDecision CheckedCounters.sound
+        CheckedCounters.programs CheckedCounters.neverStale CheckedCounters.controls
+        ClearedTables.noOther ClearedTables.plain ClearedTables.counted ClearedTables.range
+        ClearedTables.front ClearedTables.missing ClearedTables.back ClearedTables.append
+        ClearedTables.loggedArm ClearedTables.pair ClearedTables.exec ClearedTables.extracts
+        ClearedTables.approved ClearedTables.checked ClearedTables.inputs
+        ClearedTables.controls
+        ForwardLog.recorded ForwardLog.order ForwardLog.bothArms ForwardLog.pushEntries
+        ForwardLog.sameEntries ForwardLog.exactRows ForwardLog.clearPush ForwardLog.clearSame
+        ForwardLog.putPush ForwardLog.putSame ForwardLog.joinSame ForwardLog.lengthPush
+        ForwardLog.recordLength ForwardLog.scanLength ForwardLog.pairLength
+        ForwardLog.applyLog ForwardLog.inOrder ForwardLog.checked ForwardLog.inputs
+        ForwardLog.controls
+        LocalTags.source LocalTags.sites LocalTags.logged LocalTags.both LocalTags.bindingCost
+        LocalTags.joinSpace LocalTags.writer LocalTags.origins LocalTags.joinedResult
+        LocalTags.fromApproval LocalTags.checked LocalTags.inputs LocalTags.controls
+        LogGrowth.oldCell LogGrowth.newCell LogGrowth.requested LogGrowth.reserved LogGrowth.pushed
+        LogGrowth.wider LogGrowth.host LogGrowth.counted LogGrowth.range LogGrowth.readCells
+        LogGrowth.replay LogGrowth.splice LogGrowth.store LogGrowth.reuse LogGrowth.checked
+        LogGrowth.inputs LogGrowth.controls)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
     endforeach()
   endif()

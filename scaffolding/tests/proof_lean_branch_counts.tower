@@ -1,8 +1,41 @@
 import tower;
 import utility_checks;
 
-// Compare per-element write counts with the lifetime scan of both arms.
-fn lean_branch_counts(): void {
+// Single comparisons and decision chains share these proofs. Emit
+// each at its original point in the decision chain.
+fn lean_incoming_names(): void {
+    puts("def ExtendsNames (ns extra : Names) := ∀ s i, ns s = some i → extra s = some i");
+    puts("");
+    puts("theorem keepEntry {ns extra : Names} (same : ExtendsNames ns extra)");
+    puts("    {s i} (unusedName : extra s = none) : ExtendsNames ns (nameAt extra s i) := by");
+    puts("  intro t j known");
+    puts("  have seen := same t j known");
+    puts("  have ne : t ≠ s := by");
+    puts("    intro eq");
+    puts("    subst t");
+    puts("    rw [unusedName] at seen");
+    puts("    cases seen");
+    puts("  exact (ite_eq_right ne).trans seen");
+    puts("");
+    puts("theorem tableReader {ns active v m a s i}");
+    puts("    (same : ExtendsNames ns active) (free : active s = none)");
+    puts("    (r : Represents ns v m a) :");
+    puts("    Represents ns v m ⟨a.row+3,stamp a.since s (a.writes i),a.writes⟩ := by");
+    puts("  refine ⟨opened r.valid s i,r.entered,?_⟩");
+    puts("  intro t j known");
+    puts("  have seen := same t j known");
+    puts("  have ne : t ≠ s := by");
+    puts("    intro eq");
+    puts("    subst t");
+    puts("    rw [free] at seen");
+    puts("    cases seen");
+    puts("  change decide (stamp a.since s (a.writes i) t = a.writes j) = _");
+    puts("  unfold stamp");
+    puts("  rw [ite_eq_right ne,r.atName _ _ known]");
+    puts("");
+}
+
+fn lean_count_scan(): void {
     puts("-- Each element has a counter. A local remembers the counter at");
     puts("-- declaration or at its own most recent write. Entry references");
     puts("-- still use the two writer tags, one per arm.");
@@ -199,6 +232,22 @@ fn lean_branch_counts(): void {
     puts("      · rw [decide_eq_false named,Bool.false_and,Bool.false_and]");
     puts("        trivial");
     puts("");
+}
+
+fn lean_count_bound(): void {
+    puts("theorem bumpBound (c : ArmCounts) (s : Option Nat) (j i : Nat) :");
+    puts("    (c.store s j).last i ≤ c.last i + 1 := by");
+    puts("  change stamp c.last j (c.last j+1) i ≤ c.last i+1");
+    puts("  unfold stamp");
+    puts("  split");
+    puts("  · rename_i same; subst i; exact Nat.le_refl _");
+    puts("  · exact Nat.le_succ _");
+    puts("");
+}
+
+// Compare per-element write counts with the lifetime scan of both arms.
+fn lean_branch_counts(): void {
+    lean_count_scan();
     puts("def countResult (n : Nat) (ns : Names) (v : Versions) (xs : List Visit) (last saved : Table) :=");
     puts("  countArm n ns v ns ⟨fun _ => none,last,saved⟩ xs");
     puts("");
@@ -344,14 +393,7 @@ fn lean_branch_counts(): void {
     puts("      rw [Nat.add_comm 3 (3*body.length),Nat.add_assoc (3*body.length),Nat.add_comm 3 (armLength xs),← Nat.add_assoc]");
     puts("      exact Nat.add_le_add (Nat.add_le_add (accessBudget body) ih) (show 1 ≤ 3 by decide)");
     puts("");
-    puts("theorem bumpBound (c : ArmCounts) (s : Option Nat) (j i : Nat) :");
-    puts("    (c.store s j).last i ≤ c.last i + 1 := by");
-    puts("  change stamp c.last j (c.last j+1) i ≤ c.last i+1");
-    puts("  unfold stamp");
-    puts("  split");
-    puts("  · rename_i same; subst i; exact Nat.le_refl _");
-    puts("  · exact Nat.le_succ _");
-    puts("");
+    lean_count_bound();
     puts("theorem countStepBound {n ns v active c op next}");
     puts("    (step : countStep n ns v active c op = some next) (i : Nat) :");
     puts("    next.last i ≤ c.last i + 1 := by");

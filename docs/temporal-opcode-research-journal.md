@@ -272832,3 +272832,31 @@ With two overlapping ECS tests taking 365 and 675 s in #1247, change only
 the existing Linux Node scheduling priority from nice 3 to nice 1 within
 the assigned verification CPUs. This gives the Node processes a larger
 share under contention. The complete recipe still sets the time limit.
+
+### 2026-12-27 · Stronghold counter activation in a branch
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--starting-a-branch-counter-after-the-first-write)
+records the proof of delayed reader-table activation, inherited
+counts, rejection and the shared continuation. Reuse the existing
+`--record-bindings` and `--check-loans` commands. The compiler's
+ordinary exports are unchanged. The proof covers the projected
+sequential program. The physical scratch tables and projection still
+need independent justification.
+
+### 2026-12-27 · Stronghold writer tags and branch cleanup
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--writer-identities-and-the-actual-order-of-the-touched-list)
+connects the modeled scan's writers to the append order of the
+touched vector, including local names and repeated writes. The
+registered comparison replay checks slot bounds, the sparse join
+and cleanup. It still assumes faithful projection from typed
+Foundation and sufficient compiler storage.
+
+### 2026-12-27 · Stronghold writer list growth
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--preserving-the-ninth-writer)
+records the first growth of a branch's touched list. The new proof
+bounds each preservation copy, append and read back of the recorded
+indices. The regression exercises the first and ninth entries and
+an untouched element. Correct allocation and primitive copying remain
+assumptions. This change leaves temporal execution unchanged.

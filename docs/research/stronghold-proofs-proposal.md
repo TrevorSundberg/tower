@@ -19622,3 +19622,244 @@ when main moved to `151157fcb`. Both journal entries survived the
 merge. See `stronghold-live-results/qualify/live49{2,3}-checkpoints.log`
 and the corresponding `-slowest.log` files. Requalify the combined
 tree and keep partial timings on any retry.
+
+### 2026-12-27 · Starting a branch counter after the first write
+
+An array arm can write before the driver allocates its reader table.
+The first explicit local then records the current count. A copied
+reference must remain invalid after a conflicting write even if that
+write stores identical bytes. The sibling arm may inherit counters
+without inheriting permission to access any of the first arm's names.
+The implementation sites are `arm_access`, `arm_bind`, `arm_write_index`
+and the named store in [array_owner.tower](../../scaffolding/stronghold/array_owner.tower).
+
+[ArmStamps.charge](../../scaffolding/tests/proof_lean_arm_stamps.tower)
+bounds all writes in both arms using the declaration map and the
+reconstructed physical rows. The injective map bounds the number of
+distinct slots by the capacity of the frame. The width and space
+checks then exclude wrapping even when the second arm inherits the
+first count. A separate log proof includes stores through local
+references. Clearing every element in the log suffices to restore zero
+for any choice of which writes count. Omitting an element can fail.
+
+[LiveCounters.compare](../../scaffolding/tests/proof_lean_live_counters.tower)
+starts with writer identities for an arbitrary prefix with no explicit
+binding. Entry names still use those identities after activation.
+Every later indexed or named store increments the affected element
+modulo the word limit. Only a writing local retains a current stamp.
+The proof relates each scan to lifetime permissions, passes the first
+arm's counters to its sibling and checks the common continuation.
+A counter of modulus two lets a stale name survive two writes in the
+deliberately undersized control.
+
+[CheckedCounters.equalDecision](../../scaffolding/tests/proof_lean_checked_counters.tower)
+equates the whole projected decision to `BoundedAdmission.approve`
+for arbitrary requested activation positions and old saved slots.
+The cut stops by the first explicit local binding. The proof covers
+rejection without assuming a successful scan. For accepted inputs,
+`sound` recovers the all-input and pending-use results. A stale alias
+still fails when the physical read is changed to match its declaration.
+The emitters share the existing active-table proofs with decision
+chains. They add no runtime code or obligations for the programmer.
+
+The admission model still uses the established prefix and continuation
+rules. The reset theorem reasons about an abstract log. Connecting
+those logged writes and checks to the concrete scratch tables, showing
+the physical row walk is faithful to typed Foundation and covering
+general pointers remain open. This is a theorem about one sequential
+comparison, under the earlier layout and caller assumptions.
+
+Use the two filters and Linux configuration in [the comparison
+entry](#2026-12-27--one-comparison-from-checked-rows-through-both-arms).
+Use LLVM 19 for both CMake compilers, the checked-in bootstrap and
+Lean 4.37.0. Configure in a separate empty directory. Build with
+`ninja -j5 tower-proof-check tower-check-lean`. An initial attempt to
+prebuild link dependencies by library name failed because Ninja exposes
+several as object targets. A temporary host symlink in the build root
+then shadowed the guest library's relative imports. Removing those
+scratch links and building the two named executables fixed the setup.
+With this change the 59 native proof tests passed in 43.64 s. In the
+branch-price export all 946 axiom reports were empty. The independent
+Lean kernel and Tower with one and four workers accepted 6,135
+declarations including dependencies. The three sections added 43
+results. Removing them recovered the earlier export byte for byte.
+For five decision chains and two single comparisons, the default
+exports matched the preceding release exactly.
+
+The [example](../../scaffolding/examples/proofs/stronghold_access/local_offer.tower)
+and six edits ran in ordinary Tower and Stronghold, using `--interpret`
+on source and `--emit foundation` followed by `--interpret-fast` on
+Foundation. All 28 checks matched. Using the writing name and taking
+a new address worked. Copying the old name failed before output,
+including the equal-price and untaken-branch variants. The existing
+driver exercise at `offer.tower` covers these cases. No test was removed.
+
+The previous nine registered replays passed in 1,455.73 s separately
+from the release recipe. The first local qualification of tree
+`50709a90e` timed out at 900 s with 214 browser passes and 72 of 129
+language build steps. The complete retry with verified inputs passed
+in 840.753 s, including 227 browser passes, one skip and 303 verified
+assets. All 81 source files in 67 packaged examples matched. See
+`stronghold-live-results/qualify/live49{4,5}-checkpoints.log` and the
+corresponding `-slowest.log` files. Keep shader object invalidation
+and operation edits distinct when sharing compiler setup. Commit
+`d038849a0` advanced main. Jenkins selected it in build #1249.
+
+For the registered branch-price export, replacing each new proof in
+turn with the expression for `Nat.zero` failed in all 43 cases in
+Lean's independent kernel and Tower with one and four workers.
+Each reported the changed declaration. Rechecking the SHA-256 of
+the source and original export after the substitutions matched the
+unmodified files. The remaining registered exports are in progress.
+The evidence is in `stronghold-resume-results` under `checked-counters`.
+
+### 2026-12-27 · Writer identities and the actual order of the touched list
+
+A write to an element can invalidate its old reference even when
+both names still point at the same bytes. If a local writer's slot
+number plus two wrapped to zero, the join could mistake it for an arm
+that had made no write. With the other arm writing through an outer
+name, that would let the old name survive. The control in
+[LocalTags](../../scaffolding/tests/proof_lean_local_tags.tower)
+checks this failure for slot 6 modulo 8. The same read fails with
+the larger modulus. These are deliberately small model constants.
+
+The new proof starts at `BoundedAdmission.approve` on the existing
+typed program records for a single comparison. It uses the preceding
+lifetime and pending-use checks. No new condition is imposed on the
+programmer.
+
+* [ClearedTables](../../scaffolding/tests/proof_lean_cleared_tables.tower)
+  recovers the scans from admission. Stores before counter allocation
+  affect the writers, as do later stores through an index or a local
+  name. Their log contains each written element exactly once. All
+  entries are in range. Clearing just those entries restores both
+  writer tables and every last-write count to zero.
+* [ForwardLog](../../scaffolding/tests/proof_lean_forward_log.tower)
+  appends indices as [mark_writer](../../scaffolding/stronghold/array_owner.tower#L784)
+  does. The earlier proofs prepended a new index. Reversing the log
+  preserves membership counts, updates to each slot and cleanup.
+  Its used length fits the reconstructed frame capacity and its used
+  byte count fits the target word. A control checks the order 2, 0, 1,
+  repeated writes in both arms, and omission and duplication of 2.
+* [LocalTags.checked](../../scaffolding/tests/proof_lean_local_tags.tower)
+  traces each named write back to a declaration in the corresponding
+  path. This works for a writer introduced in just one arm. Its tag
+  fits and its identity agrees with the permission scan. A local
+  binding accounts for at least the three logical steps needed by
+  the join. The finite sweep over the append-order log has the same
+  row, reference versions and write versions as the unbounded join.
+  The common continuation succeeds with those computed versions.
+  The theorem quantifies over the requested activation points and
+  prior saved slots and applies to both registered widths.
+
+These are statements about a successful modeled check. They assume
+faithful projection of typed Foundation, the existing caller and
+layout conditions, and adequate resources. In particular the model
+does not prove host allocation, growth or raw addressing of the vector,
+or that every physical cursor corresponds to the logical one. The
+proofs do not cover every profile admission or concurrent program.
+
+Reproduction uses the same branch-price filter and LLVM 19 build
+described above with Lean 4.37.0. The 59 native proof tests passed
+in 43.64 s on the counter extension. Its nine registered proof tests
+passed in 1,331.67 s alongside qualification. Removing the counter
+proof sections recovered each preceding export byte for byte.
+Then the three new modules passed separately against the registered
+branch-price input. Each kernel rejected all 16, 20 and 13
+substituted theorem terms respectively with Tower using both one and
+four workers. An initial tally for the last module expected the previous
+module's 20 cases. Matching its 13 names to the 13 changed declarations
+and their failure reports verified all 13. Adding the three modules
+together gave 995 axiom reports, all empty. Tower checked the
+6,218 declarations of this export with one and four workers and
+Lean's independent kernel accepted it too. Removing only those three
+sections recovered the previous branch-price input byte for byte.
+The focused combined check used the replacement decisions object on
+the new base with the unchanged proof driver. Full qualification is
+separate from these optional kernel replays.
+
+Jenkins #1249 passed `d038849a0` in 1,164.252 s after 0.001 s in the
+queue. Both artifact downloads returned HTTP 404 twice and the site
+receipt still showed `d9eec2ad2`. Publication remains unverified.
+The counter-only build on tree `7bad95be0` first hit 900 s after 223
+browser passes. The full retry passed in 815.529 s, including 227
+browser passes and one skip. Upstream moved and the hook stopped the
+commit. The timings are in `stronghold-live-results/qualify` under
+`live496-checkpoints.log`, `live497-checkpoints.log` and matching
+`-slowest.log` files. Keep separate cold compiler contexts for
+shader, comment and operation edits. They already share setup within
+each scenario. No tests were removed. Integrated `3736bb1d1` and
+retained both journal entries. Evidence for the proof checks is in
+`stronghold-resume-results` under `checked-counters` and `writer-cleanup`.
+
+### 2026-12-27 · Preserving the ninth writer
+
+The array checker appends each distinct written index to a
+[work vector](../../scaffolding/stronghold/array_owner.tower#L784).
+The [growth rule](../../scaffolding/library/work_buffer.tower#L76)
+tries doubling and at least eight elements, then uses the exact
+request if necessary. A bound on logical length alone leaves open
+whether the bytes to copy fit both buffers and whether reusing a
+buffer can expose a stale index.
+
+[LogGrowth](../../scaffolding/tests/proof_lean_log_growth.tower) follows
+the reserve and append arithmetic for this list. From the same
+`BoundedAdmission.approve` result it derives the length bound for each
+prefix, exact division of the allocated byte count, a nonwrapping
+increment and room for each write and preservation copy. Each read
+of a live slot returns the corresponding in-range index, including
+after a move to storage with arbitrary prior contents. The initial
+vector can be empty or have any representable capacity at logical
+length zero. The proof covers matching 32-bit and 64-bit words and
+a 64-bit checker using a 32-bit program record. It also checks the
+small synthetic cases where doubling wraps or the byte count of
+the doubled capacity would overflow.
+
+The model assumes successful reservations, correct allocation and
+alignment, distinct live source and destination storage on growth,
+a correct primitive copy and release, and faithful translation of
+the checked Foundation to the program records. It proves arithmetic
+bounds and preservation of the used prefix under those assumptions.
+Host allocator implementation, budget failure, physical address
+calculation, projection fidelity and concurrency remain open.
+
+I exercised eight writes in an untaken arm and one in the other.
+The first and ninth leave the corresponding values unchanged.
+Reusing the first or ninth reference fails before output. A fresh
+address and a reference to the untouched tenth element both work.
+The [driver regression](../../scaffolding/tests/driver_stronghold.tower#L400)
+shares the setup. In separate fixtures, ordinary Tower, Stronghold,
+source and emitted Foundation gave all 16 expected results. The two
+stale inputs also failed before proof output. Replay used the same
+`--record-bindings SOURCE --check-loans` command as above.
+
+The preceding writer and cleanup changes passed 59 native proof
+tests in 100.70 s and nine registered replays in 1,630.09 s in
+parallel with qualification. Each of six accepted reference
+fixtures produced 995 empty axiom reports and a focused
+2,850-declaration export. The two successful ten-element examples
+gave the same counts. A reporting command for the latter retained
+the earlier expected count of six. I verified both named outputs,
+hashes and checker reports separately. Lean 4.37.0 and Tower with
+one and four workers accepted 2,893 declarations for the growth
+extension of the ten-element input. All 17 new results reported
+no axioms. Each checker rejected each individual replacement of
+a theorem's proof with `Nat.zero`. An initial version depended on
+propositional extensionality and classical choice through library
+lemmas. The final proof uses an explicit lookup, structural induction,
+case analysis and the existing word arithmetic lemmas instead.
+The rebuilt exporter on `4a049bae8` produced the same examples and
+growth section byte for byte. Evidence is under `writer-cleanup/growth`
+in `stronghold-resume-results`.
+
+Local tree `97e4465f5` reached the 595 s core deadline during
+packaging and the 900 s hook limit with 183 browser passes. The
+full retry passed in 890.665 s with 227 passes and one skip in the
+browser suite. Upstream moved. The hook blocked the commit and I
+preserved both journal entries on `4a049bae8`. The partial and full
+checkpoints and slowest cases are in `stronghold-live-results/qualify`
+under `live498` and `live499`. Distinct cold editing cases remain
+separate. The new growth checks reuse one fixture and combine the two
+positive outputs. No earlier check was removed. Next connect the
+physical position and lifetime of the tables to the modeled operations.
