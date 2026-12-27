@@ -269292,3 +269292,62 @@ regrouped this way. These timings measure the isolated
 predicate calls. Keep operand effects and use an in-context
 measurement before changing the scanner. The Language audit under
 roadmap-20261227-intervals records the inputs, driver and raw results.
+
+### December 27 · Retain ordered writes across reusable calls
+
+The isolated LLVM and Wasm host stopped indexing returns at the first
+output. Even if all inputs to a later call matched, the recorder visited
+every instruction. Remove that restriction. A platform write consumes
+its source range just like a load. Its reported length bounds the bytes
+compared. Only a call that passes argument, control, lifetime and memory
+validation can carry effects forward. The draft appends the verified
+write bytes in execution order, translates occurrence IDs and calculates
+new stdout and stderr offsets separately. An already executed gap owns
+its own effects. A changed source continues through ordinary validation.
+
+The old x64 and Wasm hosts failed the new recursive fixture at the root
+return count. An early draft of a write-only edit also fed the changed
+byte into a reduction and expected a later call beyond the bounded
+search to rejoin. Excluding the last byte from the sum isolates the
+write. Check that changing and restoring it each dispatch exactly two
+operations, the bulk read and nested write. A preceding stderr write
+grows from zero to one byte while later stdout and stderr writes move.
+Check their source spans, order, offsets and bytes, changed consumers,
+discarded previews and undo. Also cover a write between two calls that
+can be retained together. Both linked targets passed recursive_slots.
+
+On one Xeon Gold 6130 core (CPU 26), compare host 5e455eb80 with the
+change using the same recursive_slots guest and ordinary oracle objects
+per target. Build the isolated guest with the configured fixture project,
+link the serial checker against the release runtime, and run under
+/usr/bin/time -v, using Node 24.22.3 and wasm_host.mjs for Wasm.
+The private slots_batch.tower run per target accepted 1,024 revisions
+including binary changes, appends, deletions, undo and 128 no-ops. It
+discarded 204 previews. Wrong results, refusals, fallbacks, history,
+storage and digest failures were zero. None reached 90% re-execution.
+Inspections fell by 3,396,251 on each target with unchanged dispatches.
+One serial sample per version, including fresh validation in process
+totals, gave these results.
+
+| Target and host | Repair ms | Inspections | Peak history B | Wall / user / system s | RSS KiB |
+| --- | ---: | ---: | ---: | --- | ---: |
+| x64 before | 669 | 6,138,619 | 123,252 | 1.84 / 1.45 / 0.39 | 2,108 |
+| x64 changed | 520 | 2,742,368 | 135,288 | 1.72 / 1.29 / 0.43 | 2,040 |
+| Wasm before | 861 | 6,143,995 | 120,700 | 2.28 / 2.25 / 0.02 | 61,172 |
+| Wasm changed | 510 | 2,747,744 | 132,509 | 1.88 / 1.85 / 0.03 | 63,968 |
+
+Relink retained_frontend.tower with the same a1ccee155 Stronghold
+compiler guest, ordinary oracle and runtime objects. Run --check on
+the imported operand edit from pair 0007 to 0008, including discard
+and late publication. Each host matched its fresh 626,779,058 rows
+and digest, with identical canonical Foundation and diagnostics across
+hosts. Both dispatched 4,173 operations, inspected 31,112,320 and
+shared 595,665,762. Retained bytes grew from 4,971,224,307 to
+4,971,285,355. Repair took 7.345 and 7.393 s, ordinary compilation
+2.019 and 1.673 s. Whole check wall / user / system seconds were
+269.97 / 252.35 / 17.57 and 267.83 / 251.24 / 16.54. RSS was
+11,018,936 and 11,018,516 KiB. No parallel work was scheduled.
+The earlier change in memory producers still prevents later compiler
+calls from matching. Checking the reaching byte versions across that
+displacement remains open. Evidence including commands and build
+timings lives under build/temporal-joined-calls/evidence.

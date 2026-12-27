@@ -3489,7 +3489,7 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
             caller.prior = id;
             if s.isolated && t.ranges.enabled && !vector_push(&t.ranges.outer,id) { t.ranges.enabled = false; }
         }
-        if s.isolated && t.ranges.enabled && t.block_rows != 0 && t.effects.length == 0 &&
+        if s.isolated && t.ranges.enabled && t.block_rows != 0 &&
             t.read_ids.length == 1 && t.clocks.length == 0 && s.order.length == (cold ? 0 : 1) {
             var r = &t.ranges.returns;
             var nested = lane.calls.length != 0;
@@ -3884,7 +3884,7 @@ fn finish(s: Serial*): bool {
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
     var t = &s.draft;
     if t.ranges.enabled && t.ranges.returns.length != 0 && s.isolated && s.coordinator.next == null {
-        // A trap or an effect can leave an incomplete outer interval.
+        // A trap can leave an incomplete outer interval.
         // Only descend into calls with a recorded matching return.
         var r = &t.ranges.returns;
         while r.length != 0 && r.data[r.length-1].nested { --r.length; }
@@ -5422,6 +5422,31 @@ fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
     return true;
 }
 
+// The matched interval owns the same write inputs, including each
+// consumed byte. Earlier writes already in the draft can have changed
+// length. Keep their stream offsets and the output buffer private.
+fn retain_effects(s: Serial*, m: CallShift*, last: u32): bool {
+    var old = &s.old;
+    var t = &s.draft;
+    // previous_effect advances the same cursor for individually matched
+    // writes. A changed write in the gap may have left it behind.
+    while s.previous_write < old.effects.length {
+        var effect = old.effects.data[s.previous_write];
+        if effect.row > last { break; }
+        ++s.previous_write;
+        if effect.row <= m.before { continue; }
+        var offset = effect.stream == 1 ? &t.stats.stdout_bytes : &t.stats.stderr_bytes;
+        var start = t.output.length;
+        if effect.size != 0 && !bytes_append(&t.output,old.output.data+effect.start,effect.size) { return false; }
+        effect.row = convert(usize,moved_id(m,convert(u32,effect.row)));
+        effect.offset = *offset;
+        effect.start = start;
+        if !push_private(&t.effects,effect) { return false; }
+        *offset += effect.size;
+    }
+    return true;
+}
+
 fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     var t = &s.draft;
     var old = &s.old;
@@ -5442,7 +5467,7 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
             if !vector_push(&r.returns,*prev) { return false; }
         }
     }
-    if !retain_bindings(s,range,m) { return false; }
+    if !retain_bindings(s,range,m) || !retain_effects(s,m,last) { return false; }
     t.stats.occurrences = end.occurrences;
     t.stats.edges = end.edges;
     t.stats.reads = 1;
@@ -5519,6 +5544,9 @@ fn reader_overlap(s: Serial*, t: Trace*, reader: u32, base: usize, length: usize
     } else if d.tag == convert(u32,NativeOpcode.Move)+1 {
         addr = convert(usize,saved_word(t,v.inputs[1]));
         n = convert(usize,saved_word(t,v.inputs[2]));
+    } else if d.tag == convert(u32,NativeOpcode.Write)+1 {
+        addr = convert(usize,saved_word(t,v.inputs[1]));
+        n = convert(usize,v.value);
     } else { return default; }
     var end = addr+n;
     if end < addr || end <= base || addr >= base+length { return default; }
@@ -5594,7 +5622,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
     var last = range.last;
     if t.block_rows != 0 || t.repair.length != 0 || s.lane.calls.length != 0 || !t.ranges.enabled ||
         t.read_ids.length != 1 || s.input_id != old.read_ids.data[0] ||
-        t.effects.length != 0 || t.clocks.length != 0 || s.align_visits ||
+        t.clocks.length != 0 || s.align_visits ||
         t.aggregates.length > old.aggregates.length || t.transfers.length > old.transfers.length ||
         stored_uses(t) > stored_uses(old) || t.arguments.length > old.arguments.length ||
         t.heap.length > old.heap.length { return false; }
@@ -5830,7 +5858,7 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
     var cut = m.cut;
     var uses = stored_uses(t)-m.uses;
     m.transfer_start = t.transfers.length-m.transfers;
-    if !t.ranges.enabled || t.effects.length != 0 || t.clocks.length != 0 ||
+    if !t.ranges.enabled || t.clocks.length != 0 ||
         t.read_ids.length != 1 || s.different_spans.length != 0 || uses > end.uses ||
         t.arguments.length > end.arguments || m.transfer_start > end.transfers ||
         t.aggregates.length > end.aggregates { return false; }
@@ -5892,7 +5920,7 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
         var tag = bits(NativeOpcode,convert(u64,s.steps[v.site].tag-1));
         // The unshifted block directory borrows the old column counts.
         if m.before == m.after && (v.value>>32) != (w.value>>32) { return false; }
-        if tag == NativeOpcode.Load || tag == NativeOpcode.Scalar { continue; }
+        if tag == NativeOpcode.Load || tag == NativeOpcode.Scalar || tag == NativeOpcode.Write { continue; }
         if tag == NativeOpcode.Store {
             for (var k: usize = 1; k < countof(v.inputs); ++k) {
                 if v.inputs[k] != 0 && saved_word(old,v.inputs[k]) != draft_word(t,w.inputs[k]) { return false; }

@@ -38,6 +38,8 @@ fn accumulate(depth: u8, src: u8*, dst: u8*): u8 {
 fn grow(depth: u8, src: u8*, dst: u8*, buffer: u8*): u8* {
     if depth == 0 {
         buffer[0] = accumulate(0,src,dst);
+        platform_write(2,buffer,1);
+        platform_write(1,src+13,1);
         return realloc(u8,buffer,32);
     }
     var local: u8;
@@ -74,13 +76,18 @@ if count == 3 {
 } else if count >= 14 {
     // The prefix loop moves all three calls. Keep the changed reduction
     // live across them. Only the last call can read the new scalar store.
+    // Leave the last byte out of the sum so it can feed just a write.
     var sum: u8 = 0;
-    for (var i: usize = 0; i < convert(usize,count); ++i) {
+    for (var i: usize = 0; i+1 < convert(usize,count); ++i) {
         if input[i] == 0 { break; }
         sum = (sum * 33) ^ input[i];
     }
+    // An earlier write grows from zero to one byte. A second write
+    // changes inside the gap before grow, which writes to both streams.
+    platform_write(2,&input[0],convert(usize,count)-14);
     var first = accumulate(input[0]&3,&input[1],&input[0]);
     input[3] = sum;
+    platform_write(1,&input[3],1);
     // The second copy grows the transfer buffer after the first
     // copy's changed byte was indexed for a later call.
     var n = convert(usize,10+(input[1]&1));
@@ -146,6 +153,9 @@ if count == 3 {
         sum = (sum * 33) ^ input[i];
     }
     var first = accumulate(input[0]&3,&input[1],&input[0]);
+    // This effect belongs to the matched interval when both calls
+    // survive, and to the edited gap when its source changes.
+    platform_write(2,&input[3],1);
     var second = accumulate(input[2]&3,source,&input[2]);
     free(scratch);
     input[1] = first ^ sum;
