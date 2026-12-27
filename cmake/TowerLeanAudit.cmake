@@ -1583,10 +1583,68 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.TypedLoan.atWrite
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.TypedLoan.certified
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.TypedLoan.revised
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.StoreVersion.transition
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.StoreVersion.laterUses
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.StoreVersion.effect
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.StoreVersion.atWrite
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.StoreVersion.certified
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.StoreVersion.revised
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.captured
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.keep
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.openedAt
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.copiedAt
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.current
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.prepend
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.afterRow
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.cross
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.through
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.exampleCheck
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.snoc
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.recent
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.unchanged
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.skip
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.canWrite
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.carried
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.created
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.copied
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.unused
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.preserve
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.simulate
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.every
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.certified
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.programs
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.filled
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.change
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.revised
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.UntilUse.controls
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.cost
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.room
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.small
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.words
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.beforeAndAfter
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.sameSize
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.lengths
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.atUse
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.certified
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.VersionWidth.revised
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.otherProgram
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.wrongProgram
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.invalidTag
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.alteredRejected
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.tagged
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.tag
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.slots
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.lookup
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.stepExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.armExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.nonzero
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.combineExact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.sameCurrent
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.sameTail
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.toTable
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.bothPaths
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.controls
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.BranchWords.overflow
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.save
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.savedBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.restoreWord

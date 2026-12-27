@@ -19276,3 +19276,174 @@ withheld the commit after main changed. Integrated `bded593d4`
 and both journal additions. All 59 native proof tests passed
 in 41.69 s. See `stronghold-live-results/qualify/live483-checkpoints.log`
 and `live483-slowest.log` for stage and case timings.
+
+### 2026-12-27 · From a write rule to every reached use
+
+A store of 12 into a slot already holding 12 leaves the output
+unchanged. It can still invalidate a saved reference. In the
+guarded example, changing the source of the skipped direct transfer
+from element 3 to element 2 makes that write run. A separate
+small-step witness reaches the next read of the older reference
+on both layouts. The previous loan check rejects both records.
+
+[StoreVersion](../../scaffolding/tests/proof_lean_owner_store_version.tower)
+relates each write to the version rule. A direct write makes
+all earlier references to that element stale. A write through
+a copy requires its immediate supplier to be current and renews
+only that supplier. Even a stale reference to a different
+element keeps its old status. This local rule alone assumes
+valid incoming versions.
+
+[UntilUse](../../scaffolding/tests/proof_lean_owner_until_use.tower)
+constructs the versions from entry by induction over the actual
+steps of the sequential evaluator. An address records the element's
+current version. A move preserves the source's version. A skipped
+write leaves the version alone. At every reached instruction each
+previously acquired reference used as an operand is current. Each
+dereference relates that same slot to the corresponding heap
+access. An unused alias may be stale. The next instruction has a
+valid version transition, including at a write through a copy.
+
+Keeping only the most recent move loses the link when a value
+moves between a pointer copy and a store. The extra check tracks
+the immediate source separately for each destination. A branch,
+jump or write clears these links. Establish the link again before
+a store through a copy. This is a sufficient condition for
+`UntilUse.approve` in the optional replay. It leaves the existing
+compiler and profile unchanged. `certified` quantifies over
+initializers passing this check. `revised` covers all fitting price
+vectors of the example's declared length at both widths, arbitrary
+initial stack bytes and either allocation outcome. The mathematical
+versions add no runtime fields. The compiler's bounded counters,
+the translation from typed Foundation, ownership of nested objects
+and concurrency still need separate justification.
+
+Lean and Tower with one and four workers checked two overlapping
+exports of 5,857 and 5,926 declarations, with six and 28 named
+results free of axiom dependencies. Replacing six and nine proof
+terms respectively gave 18 and 27 type mismatches at the altered
+declarations. An earlier attempt used an expression declared after
+the target. Discarded that malformed test and used a constant
+already in scope. Seven checks distinguish moves, writes and
+control transfers. All 59 native proof tests passed in 42.24 s.
+The 16 accepted variants retained the previous program records
+and satisfied the new source check on both widths. The conflicting
+alias failed before emission. The combined export adds just the
+two tested proof bodies to the preceding generated source.
+
+Local attempt 484 timed out after 900 s during language checks.
+On the same base and tree, attempt 485 passed the complete recipe
+in 837.746 s. Published `e6d69b134`. The registered replay passed
+in 660.27 s with 2,052 axiom-free results and 9,486 declarations.
+Jenkins 1238 waited 551.524 s and ran for 1,201.150 s. It verified
+303 assets but timed out during archiving. No published artifact
+was verified. See `stronghold-live-results/qualify/jenkins1238`
+for checkpoint and slowest-case logs. Shader invalidation and
+the cold compiler comment edit exercise distinct failures. Keep
+both and the shared transport setup. Investigate the serial
+language checks before removing coverage.
+
+### 2026-12-27 · Bounding versions by the encoded program
+
+[VersionWidth](../../scaffolding/tests/proof_lean_owner_version_width.tower)
+extends the history result. Each of the two store encodings uses
+four words. A direct store advances the model clock by four and
+a renewal advances it by three. Every other operation keeps it
+unchanged. The clock plus the remaining words never exceeds the
+original length, even after jumping over an arm. This covers both
+the reached state and its next version step.
+
+For an approved initializer whose word count fits in the counter,
+reducing any saved version and last write modulo the counter range
+preserves the permission test. Both guarded projections are 276
+words long for every fitting price vector of the declared length.
+The theorem uses the actual modulo operations at 32 and 64 bits.
+It still leaves open the connection to the compiler's separate
+branch summaries and Foundation positions. No runtime counters
+are added.
+
+An initial lemma about small remainders depended on propositional
+extensionality. Reducing the small case directly removed that
+dependency. Lean and Tower with one and four workers accepted
+the standalone 5,932-declaration export. All ten named results
+have empty axiom lists. All 27 replays of nine altered proofs
+failed at the changed declaration. The registered test for the
+preceding two additions passed in 507.10 s with 2,086 axiom-free
+results and 9,569 declarations. The default Lean kernel accepted
+the same exported terms.
+
+### 2026-12-27 · Qualification and selected language tests
+
+Attempt 486 timed out at 900 s with 226 browser passes and
+54 of 129 language fixture targets. Both differential targets,
+bootstrap, platform packages and native checks including
+sanitizers passed. No commit. See `stronghold-live-results/qualify`
+for `live486-checkpoints.log` and `live486-slowest.log`.
+The two longest cases cover different compiler rebuilds and
+retain their shared transport setup. Integrated `a47a170dc`
+including the ten new Flexbox component cases.
+
+The 28 selected language registrations ran serially in the release
+script. On Jenkins 1238 they took 267.91 s, including 158.09 s
+in four Flexbox tests. Moved selection into the existing Tower
+count checker. It verifies the presence of every enabled name
+before sharing one CTest run with at most two slots. Each compiler
+invocation has private object, executable and report files. Keep
+the one-worker and four-worker cases, per-test timeouts, terminal
+counts and all 14 groups. No test was removed.
+
+A local comparison on this base gave 87.60 s serial and 46.20 s
+with two slots for identical sets of 28 passing tests. This is
+one diagnostic pair with a shared build. Removing just the
+four-worker Flexbox component registration or disabling it failed
+before execution. Changing the arithmetic count from one to nine
+failed at the summary check. See `language-487` in the same
+qualification directory for logs and controls.
+
+### 2026-12-27 · Bounded writer tags at a conditional
+
+[BranchWords](../../scaffolding/tests/proof_lean_owner_branch_words.tower)
+uses the two last-writer tags of
+[the array checker](../../scaffolding/stronghold/array_owner.tower).
+A zero tag means untouched, one means an indexed store, and an
+inherited reference uses its slot plus two. Every tag installed
+by a successful direct arm scan denotes an allocated slot or one of
+those two markers. The proof derives the fit of the encoded slot
+from the allocation size, assuming at least two bytes per slot.
+
+`bothPaths` proves that using bounded tags, comparing bounded
+versions and combining the two arms before checking the continuation
+gives exactly the conjunction of the two separate path checks.
+This includes rejections within either arm. Arms can read, skip,
+write by index and renew through existing references. The incoming
+versions must be earlier than the current row and the row plus three
+must fit. The continuation uses the mathematical scan. The proof
+does not yet verify how the compiler emits visits or maintains the
+sparse list of touched elements, the size checks or branch-local
+bindings. It does not assume different names point to different
+elements.
+
+Two small controls demonstrate the need for the bounds. In a
+modulus of eight, row six can produce stamp zero after an indexed
+write. Separately, writer slot six can encode as zero and make
+another reference look current even when the row fits. Increasing
+the modulus to sixteen rejects both stale uses. These examples
+deliberately violate the premises.
+
+All 14 results in the standalone experiment have empty axiom lists.
+Lean and Tower with one and four workers checked 612 declarations.
+Replacing each proof term separately led to 42 rejections at the
+changed declaration. The combined replay before this addition
+passed with 2,096 axiom-free results, including all 44 new names,
+in 796.11 s. It checked 9,585 declarations with both Tower settings
+and Lean independently accepted the export in 126.92 s. These
+timings overlapped qualification.
+
+Attempt 487 timed out at 900 s with 222 browser passes and 98
+of 129 fixture targets. Core passed in 535 s, Node passed 556
+with two skips and the 28 selected checks passed in 87.47 s.
+Both differential targets, bootstrap and platform handoffs passed.
+No commit or receipt. See `stronghold-live-results/qualify` for
+`live487-checkpoints.log` and `live487-slowest.log`. Preserve
+the two distinct first-edit regressions and shared setup. Integrated
+the compiler changes from `1c0000b8f` before the next run.

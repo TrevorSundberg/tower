@@ -1,13 +1,64 @@
 import tower;
 import .library.bytes;
 import .library.bytes_types;
+import .library.libc;
 import .tools.tool_capture_linux;
+import .tools.tool_process_linux;
 
 extern fn runtime_write_all(stream: u32, data: u8*, length: usize): bool;
-extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
-extern fn strlen(text: u8*): usize;
+
+// One CTest invocation shares discovery and timing logs. A nonempty
+// selection alone cannot tell us whether every required test exists.
+fn language_checks(build: u8*): i32 {
+    var groups: u8*[14] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
+        "decimal-text", "integer-bits", "float-text", "float-text-direct", "float-text-round-trips",
+        "float-text-round-trips-direct", "flexbox-layout", "flexbox-components"};
+    var widths: u8*[2] = {"1", "4"};
+    var pattern: ByteBuffer = default;
+    var list: ByteBuffer = default;
+    defer bytes_dispose(&pattern);
+    defer bytes_dispose(&list);
+    var prefix = "^tower-selected-(";
+    var suffix = ")-jobs-(1|4)$";
+    if !bytes_append(&pattern, prefix, strlen(prefix)) { return 1; }
+    for (var i: usize = 0; i < countof(groups); i++) {
+        var group = groups[i];
+        if i != 0 && !bytes_push(&pattern, *"|") { return 1; }
+        if !bytes_append(&pattern, group, strlen(group)) { return 1; }
+    }
+    if !bytes_append(&pattern, suffix, strlen(suffix) + 1) { return 1; }
+
+    var query: u8*[8] = {"/usr/bin/env", "ctest", "--test-dir", build, "-N", "-R", pattern.data, null};
+    if tool_capture(query[0], &query[0], 1048576, &list) != 0 || !bytes_push(&list, 0) { return 1; }
+    for (var i: usize = 0; i < countof(groups); i++) {
+        var group = groups[i];
+        for (var w: usize = 0; w < countof(widths); w++) {
+            var name: ByteBuffer = default;
+            defer bytes_dispose(&name);
+            var parts: u8*[5] = {": tower-selected-", group, "-jobs-", widths[w], "\n"};
+            for (var p: usize = 0; p < countof(parts); p++) {
+                var part = parts[p];
+                if !bytes_append(&name, part, strlen(part)) { return 1; }
+            }
+            if !bytes_push(&name, 0) { return 1; }
+            if strstr(list.data, name.data) == null {
+                puts("Missing or disabled language test");
+                puts(name.data + 2);
+                return 1;
+            }
+        }
+    }
+    // Each driver creates private native objects, executables and reports.
+    // Leave the jobs argument and the timeout of each registration intact.
+    var jobs = getenv_or("TOWER_BUILD_JOBS", "4");
+    var parallel = strcmp(jobs, "1") == 0 ? "1" : "2";
+    var run: u8*[11] = {"/usr/bin/env", "ctest", "--test-dir", build, "--no-tests=error",
+        "--output-on-failure", "--parallel", parallel, "-R", pattern.data, null};
+    return tool_process_status(tool_process(run[0], &run[0]));
+}
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 3 && strcmp(argv[1], "--language-ci") == 0 { return language_checks(argv[2]); }
     var stderr_fd: u32 = 2;
     if argc < 3 {
         var usage = "Usage: tower-selected-test-count SUMMARY COMPILER [ARG...]\n";

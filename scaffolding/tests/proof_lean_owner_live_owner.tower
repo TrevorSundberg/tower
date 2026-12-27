@@ -7,6 +7,9 @@ import proof_lean_owner_covered;
 import proof_lean_owner_write_loan;
 import proof_lean_owner_direct_loan;
 import proof_lean_owner_write_bytes;
+import proof_lean_owner_store_version;
+import proof_lean_owner_until_use;
+import proof_lean_owner_version_width;
 import proof_lean_owner_live_entry;
 import proof_lean_owner_live_guard;
 
@@ -799,6 +802,9 @@ export fn lean_live_owner(example: bool, loans: bool): void {
         lean_write_loan();
         lean_direct_loan(example);
         lean_write_bytes();
+        lean_store_version();
+        lean_until_use();
+        lean_version_width();
     }
     puts("end");
 }

@@ -3541,7 +3541,52 @@ never read again. `WriteBytes.certified` checks the byte ranges
 of earlier references used later. Disjoint ranges rule out a
 conflict. A read still needs a live, initialized element.
 
-This extra check requires multiple comparisons and a guarded
+How do we know a saved reference is still current when we use it?
+The [write rule](../../tests/proof_lean_owner_store_version.tower)
+gives each element a new version at every write, even when the bits
+stay the same. Taking an address remembers the current version.
+Copying a reference preserves the version it remembers. A write
+through a copy updates the supplying reference. Other references
+to the same element can stay in memory if nobody uses them again.
+A write to a different element leaves those versions alone.
+
+[`UntilUse.certified`](../../tests/proof_lean_owner_until_use.tower)
+reconstructs that history on every path reached by an initializer
+passing `UntilUse.approve`. Every use of a saved reference has the
+current version. At a dereference the proof connects that same slot
+to the actual heap access. `UntilUse.revised` covers every fitting
+list of prices of the example's declared length on both layouts.
+The proof uses mathematical counters. The program stores none.
+
+The extra condition in `UntilUse.approve` tracks the source of a
+store's pointer separately for each slot. An intervening move of
+the price is fine. After a branch, jump or write the check needs a
+new address or copy to establish the link again. This conservative
+condition belongs to proof replay. It leaves ordinary compilation
+and the Stronghold build profile unchanged.
+
+Can a version wrap around and make an old reference look current?
+[`VersionWidth.certified`](../../tests/proof_lean_owner_version_width.tower)
+rules that out when the encoded program length fits in the counter.
+Each store advances the version by at most the number of words the
+instruction consumes. Skipping an arm spends no versions.
+`VersionWidth.revised` proves that every fitting price list of the
+declared length leaves exactly 276 words in each example projection.
+Both 32-bit and 64-bit comparisons agree with the mathematical ones.
+
+What if only one branch writes? The checker must consider both.
+[`BranchWords.bothPaths`](../../tests/proof_lean_owner_branch_words.tower)
+proves the bounded writer tags and join give the same permission
+answer as checking the continuation separately on both paths.
+This covers direct arms with inherited references, provided the
+reference table fits, each slot has storage and the next branch
+stamp and row fit. The two small counterexamples in
+`BranchWords.overflow` show how wraparound could invalidate that
+answer. The compiler's Foundation positions, list of touched
+elements and branch-local bindings still need a correspondence
+proof.
+
+This replay requires multiple comparisons and a guarded
 transfer without a separate copy helper. It considers both arms of
 a comparison and can reject a program whose only conflict is on an
 unreachable arm.

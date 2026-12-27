@@ -11,13 +11,7 @@ fi
 printf 'Decimal and TextMate checks for %s\n' "$revision"
 native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
 cmake --build "$native" --target tower-selected-test-count tower-guest-native-test --parallel "${TOWER_BUILD_JOBS:-4}"
-# Each registration checks the compiler's exact terminal count. Select each
-# name separately so a missing registration fails even when its siblings exist.
-for group in arithmetic ar-archive base64 crc32 zip-crc32 sha256 decimal-text integer-bits float-text float-text-direct float-text-round-trips float-text-round-trips-direct flexbox-layout flexbox-components; do
-  for jobs in 1 4; do
-    ctest --test-dir "$native" --no-tests=error --output-on-failure -R "^tower-selected-${group}-jobs-${jobs}$"
-  done
-done
+"$native/tower-selected-test-count" --language-ci "$native"
 (
   if [[ -n ${TOWER_EDITOR_NODE_BIN:-} ]]; then export PATH="$TOWER_EDITOR_NODE_BIN:$PATH"; fi
   version=$(node --version)
