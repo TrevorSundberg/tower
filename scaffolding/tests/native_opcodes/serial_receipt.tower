@@ -2045,7 +2045,7 @@ fn check_incoming_lines(): void {
     s.draft = default;
     s.accepted = 1;
     claim(&s,start,sizeof(bytes),Area.Loan,0);
-    require(seed(&s,null,0),"Missing incoming bytes");
+    require(seed(&s),"Missing incoming bytes");
     fill(ptr,0,sizeof(bytes));
     fill(&bytes[0],0,sizeof(bytes));
     var t = &s.draft;

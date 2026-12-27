@@ -269185,3 +269185,52 @@ Wasm speedup. The x64 source scan maximum rose from 801 to 893 µs.
 Revisit its variation separately. The evidence and failed controls
 are in build/temporal-column-codes/evidence/reconciled/page-cost.
 No guest allocation, eligibility rule or threshold changed.
+
+## Reusing original loan bytes when a changed branch adds a store
+
+A correction can visit an address that an interval never touched before.
+The first use retrieves the original input for that byte, checking the
+allocation generation and extent along the retained chain. Projection
+used to walk the chain again. The old output of a byte that was never
+touched is its original input. For a byte the previous interval did touch,
+the old output is still the recorded final value.
+
+The draft now keeps the original values until it has computed its outgoing
+edits. Loads see the revised inputs and current stores in the working
+bytes. A temporary list groups the incoming edits by page line and loan,
+retaining a stable row index and edit count for each run. After projection
+the draft copies the revised inputs from the caller's edit list, including
+values overwritten by the guest. The caller can reuse the list as soon as
+staging returns. The temporary positions count towards the repair workspace
+and are released on success or failure. No field was added to a retained
+line or world.
+
+The serial preview fixture now changes an input to a byte a new branch
+overwrites, discards the draft, retries, reuses the caller's buffer and
+then removes the store. The accepted input must reappear. Two later
+intervals also write to separate parts of the line and a final byte comes
+from the live allocation. Eleven faulty variants were rejected, including
+early installation of the incoming value, retaining the last store, using
+the prior input in place of its output and dropping the last group.
+
+On Linux x64, the before and after runs used recorder base `30729d359`,
+byte-identical guest code and a C# DLL import driver under Unity's Mono
+runtime. Each pair ran on CPU 2 in alternating order. The median of
+windows four through eight out of nine gave one result per process.
+Four quiet pairs per scenario gave these medians. A busy movement pair
+was excluded in full. The correction timer covers submission of remote
+input for frame zero after 194 predictions, excluding the later tick.
+
+| Workload | Previous ms | Revised ms | Process peak KiB, previous / revised |
+| --- | ---: | ---: | ---: |
+| Combat correction | 414.64 | 355.17 | 201062 / 196978 |
+| Movement correction | 109.65 | 95.35 | 141566 / 140826 |
+| 194 predictions | 106.07 | 104.53 | 189860 / 188134 |
+
+The small prediction difference does not establish a forward speedup.
+Peak process memory includes the managed runtime and its heap. Sixty
+recorded-input cases matched the saved managed and direct Tower results,
+including 13,740 observations. Six generated 586-tick comparisons checked
+combat events, entity and pose records and corrections across two history
+rotations with one, two and four requested workers, direct and scheduled.
+No Unity Editor, Player or Burst result is implied.

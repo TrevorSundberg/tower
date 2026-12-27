@@ -1416,7 +1416,7 @@ fn dense_globals(s: Serial*): bool {
 
 // Seed just the byte lanes touched in previous revisions. This also
 // exposes the incoming byte when a conditional store disappears.
-fn seed(s: Serial*, delta: Edit*, count: usize): bool {
+fn seed(s: Serial*): bool {
     var t = &s.draft;
     foreach (var &item in &s.old.pages.lines) {
         if item.generation != 0 && (s.isolated || !survives(&s.old,item.owner,item.generation)) { continue; }
@@ -1426,11 +1426,20 @@ fn seed(s: Serial*, delta: Edit*, count: usize): bool {
         copy(&line.before[0],&item.before[0],LineSize);
         copy(&line.after[0],&item.before[0],LineSize);
     }
-    return count == 0 || seed_edits(s,delta,count);
+    return true;
 }
 
-fn seed_edits(s: Serial*, delta: Edit*, count: usize): bool {
+// Until projection, line.before holds the original input and the guest
+// sees the edits in line.after. Keep an index per group so a store can
+// overwrite the edited byte without losing its new input for later repairs.
+// The page map can grow during validation, but line indices stay stable.
+struct LoanRun { line: u32; count: u32; }
+struct LoanEdits { data: Edit*; length: usize; runs: private_rows(LoanRun); }
+
+fn seed_edits(s: Serial*, edits: LoanEdits*): bool {
     var t = &s.draft;
+    var delta = edits.data;
+    var count = edits.length;
     // Adjacent edits often share a history walk. Bound each group by
     // both the physical line and the loan, even for unordered edits.
     for (var i: usize = 0; i < count;) {
@@ -1450,6 +1459,7 @@ fn seed_edits(s: Serial*, delta: Edit*, count: usize): bool {
             lanes |= convert(u64,1)<<convert(u64,address%LineSize);
             ++end;
         }
+        var first = i;
         var missing = lanes & ~line.known;
         if missing != 0 && !recover_bytes(s,region,base,missing,&line.before[0]) { return false; }
         line.known |= lanes;
@@ -1466,27 +1476,42 @@ fn seed_edits(s: Serial*, delta: Edit*, count: usize): bool {
             if line.before[lane] != line.after[lane] { fail(s,"Duplicate input edit"); return false; }
             line.after[lane] = edit.after;
         }
+        // Duplicate rejection bounds the group by LineSize.
+        var row = (bits(usize,line)-bits(usize,t.pages.lines.data))/sizeof(Line);
+        if !push_private(&edits.runs,init(LoanRun){convert(u32,row),convert(u32,end-first)}) {
+            fail(s,"Cannot retain incoming edit positions"); return false;
+        }
     }
-    foreach (var &item in &t.pages.lines) { copy(&item.before[0],&item.after[0],LineSize); }
     return true;
+}
+
+fn retain_loan_inputs(t: Trace*, edits: LoanEdits*): void {
+    var next: usize = 0;
+    foreach (var &run in &edits.runs) {
+        var line = &t.pages.lines.data[run.line];
+        var end = next+convert(usize,run.count);
+        for (; next < end; ++next) {
+            var change = &edits.data[next];
+            line.before[change.address%LineSize] = change.after;
+        }
+    }
 }
 
 fn projected(s: Serial*): bool {
     if s.isolated { return true; }
     var t = &s.draft;
     if !same_regions(s) { fail(s,"Changed surviving region"); return false; }
-    var recovered: u8[LineSize] = default;
     foreach (var &line in &t.pages.lines) {
         if !survives(t,line.owner,line.generation) { continue; }
         var prior = find_line(&s.old.pages,line.base,line.owner,line.generation);
-        var missing = line.known;
-        if prior != null { missing &= ~prior.known; }
-        if missing != 0 && !recover_bytes(s,lookup(t,line.owner),line.base,missing,&recovered[0]) { return false; }
+        // A byte untouched by the previous run had no writer there.
+        // Its original input was recovered when the draft first used it.
+        var known = prior == null ? convert(u64,0) : prior.known;
         var changes = line.known;
         for (var i: usize = 0; changes != 0; ++i) {
             if (changes&1) != 0 {
                 var mask = convert(u64,1)<<convert(u64,i);
-                var before = (missing&mask) != 0 ? recovered[i] : prior.after[i];
+                var before = (known&mask) != 0 ? prior.after[i] : line.before[i];
                 if before != line.after[i] && !vector_push(&t.deltas,init(Edit){line.base+i,before,line.after[i]}) {
                     fail(s,"Cannot retain heap edit"); return false;
                 }
@@ -3797,7 +3822,7 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
 // A short history fits the first allocation made by vector_push.
 // Reserve larger columns ahead of time. Pages have separate growth
 // rules and may need previous byte versions even without new edits.
-fn prepare_dependencies(s: Serial*, delta: Edit*, count: usize): bool {
+fn prepare_dependencies(s: Serial*, edits: LoanEdits*): bool {
     var pages = &s.old.pages;
     if s.old.first.length > 8 || s.old.use_count > 8 || s.old.tails.length > 8 ||
         pages.lines.length >= 8 || pages.sources.length >= 8 {
@@ -3814,8 +3839,8 @@ fn prepare_dependencies(s: Serial*, delta: Edit*, count: usize): bool {
             copy(s.global_writers+size,s.global_input,size);
         }
     }
-    if pages.lines.length == 0 && count == 0 { return true; }
-    return seed(s,delta,count);
+    if pages.lines.length != 0 && !seed(s) { return false; }
+    return edits == null || edits.length == 0 || seed_edits(s,edits);
 }
 
 // A long frame can leave the next recording with an oversized reservation.
@@ -4322,7 +4347,12 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
             (count <= previous || !reserve_private(&t.repair,previous)) { return false; }
     } else if !vector_reserve(&t.visits,previous+extra) &&
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
-    if !prepare_dependencies(s,delta,n) { return false; }
+    var incoming: LoanEdits = {data:delta,length:n,..default};
+    defer release_private(incoming.runs.data);
+    if !prepare_dependencies(s,&incoming) { return false; }
+    var bytes = incoming.runs.capacity*sizeof(LoanRun);
+    s.scratch_bytes += bytes;
+    defer { s.scratch_bytes -= bytes; }
     var task: VisitJob = default;
     start_visit_job(&task,s.prior);
     defer finish_visit_job(&task);
@@ -4330,6 +4360,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     // Only a loan or an allocation in either revision can survive the
     // interval. A newly allocated or retired region still needs checking.
     if (s.loans.length != 0 || s.old.births.length != 0 || t.births.length != 0) && !projected(s) { return false; }
+    if n != 0 { retain_loan_inputs(t,&incoming); }
     if !finish(s) { return false; }
     s.pending = revision;
     return true;
