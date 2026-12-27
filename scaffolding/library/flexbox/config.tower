@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
 import model;
 
-fn flex_config(): FlexConfig {
-    return { scale: 1, errata: FlexDefaultErrata, ..default };
+fn flex_config(): FlexConfig { return flex_initial_config(); }
+
+// The stage gives the shared default a stable address. Borrow read-only,
+// use flex_config() or a value copy when changing settings.
+fn flex_default_config(): FlexConfig* { return flex_config_view(null); }
+
+// Configuration identity before any tree-wide overrides. A null field
+// still means the node inherits the tree's scale and layout switches.
+fn flex_node_config(node: FlexNode*): FlexConfig* {
+    return flex_config_view(node.config);
 }
 
 // Set web_defaults before creating nodes. It selects the initial style

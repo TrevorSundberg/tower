@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
+import .flexbox;
 import grid;
+import sizing;
 import model;
 import pixels;
 
@@ -79,7 +81,7 @@ test() {
 
 // Probe grid creation independently of track sizing and pixel snapping.
 // Use the sorted item list wanted by the placement pass.
-struct FlexTestStrips { columns: FlexStrip; rows: FlexStrip; }
+struct FlexTestStrips { columns: FlexStrip; rows: FlexStrip; placed: usize[9]; }
 
 fn flex_test_strips(grid: FlexGrid*, items: FlexGrid*, count: usize): FlexTestStrips {
     var nodes: FlexNode[8];
@@ -94,7 +96,7 @@ fn flex_test_strips(grid: FlexGrid*, items: FlexGrid*, count: usize): FlexTestSt
         previous = id;
     }
     var result: FlexTestStrips = { columns: flex_strip(container, grid, true),
-        rows: flex_strip(container, grid, false) };
+        rows: flex_strip(container, grid, false), ..default };
     flex_grid_place(&tree, container.first, grid, &result.columns, &result.rows);
     return result;
 }
@@ -235,6 +237,14 @@ fn flex_verify_placements(cases: FlexPlacementCheck*, count: usize, cols: i32, r
     assert(id == 0);
     assert(tracks.columns.first == x && tracks.columns.limit == width);
     assert(tracks.rows.first == y && tracks.rows.limit == height);
+    var flow: FlexFlow = { first: 2, last: count + 1, ..default };
+    flex_grid_visit_order(&tree, &flow, false);
+    id = flow.first;
+    for (var i: usize = 0; i < count; i++) {
+        tracks.placed[i] = id;
+        id = flex_node(&tree, id).item.next;
+    }
+    assert(id == 0 && flow.last == tracks.placed[count - 1]);
     return tracks;
 }
 
@@ -381,7 +391,10 @@ test() {
     cases[3] = flex_placement(fifth, first, 4, 0, 1, 1);
     cases[4] = flex_placement(fifth, second, 4, 1, 1, 1);
     cases[5] = flex_placement(fifth, any, 4, 2, 1, 1);
-    flex_verify_placements(&cases[0], 6, 0, 0);
+    var order = flex_verify_placements(&cases[0], 6, 0, 0);
+    // The first four completed placements have both lines definite.
+    var completed: usize[6] = {2, 3, 5, 6, 4, 7};
+    for (var i: usize = 0; i < 6; i++) { assert(order.placed[i] == completed[i]); }
 
     // A row-spanning item contributes occupancy to the next row, but
     // that row's own cursor must still be able to fill its first hole.
@@ -389,4 +402,108 @@ test() {
     cases[1] = flex_placement(any, flex_axis_test(1, 3), 1, 0, 1, 2);
     cases[2] = flex_placement(any, second, 0, 1, 1, 1);
     flex_verify_placements(&cases[0], 3, 2, 2);
+}
+
+struct GridSample { child: usize; width: FlexConstraint; height: FlexConstraint; }
+struct GridTrace { tree: FlexTree*; samples: GridSample[8]; count: usize; feedback: bool; }
+
+fn grid_sample(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var trace = bits(GridTrace*, context);
+    var id: usize = trace.tree.measuring == flex_node(trace.tree, 2) ? 2 : 3;
+    assert(trace.count < 8);
+    trace.samples[trace.count++] = { child: id, width: x, height: y };
+    var transfer = trace.feedback && id == 2 && y.mode == FlexMode.Exactly;
+    return { width: transfer ? y.value / 2 : 21, height: 11 };
+}
+
+// With two cells the first callback distinguishes intrinsic sizing from
+// fractional sizing. A fixed minimum can postpone a probe even further.
+test() {
+    for (var pass = 0; pass < 2; pass++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var trace: GridTrace = { tree: &tree, feedback: pass == 1, ..default };
+        var grid: FlexGrid = default;
+        var cols: FlexTrack[2] = default;
+        var row: FlexTrack = default;
+        grid.columns.tracks = { data: &cols[0], count: 2 };
+        grid.rows.tracks = { data: &row, count: 1 };
+        var parent = flex_edit(&tree, flex_add(&tree, 0));
+        parent.display_grid = true;
+        parent.grid = &grid;
+        parent.height = flex_points(80);
+        if trace.feedback {
+            cols[1] = { min: { unit: FlexTrackUnit.Points, value: 40 },
+                max: { unit: FlexTrackUnit.Fr, value: 1 }, range: true };
+        } else {
+            cols[0].min = { unit: FlexTrackUnit.Fr, value: 1 };
+            row.min = { unit: FlexTrackUnit.Points, value: 60 };
+            parent.width = flex_points(200);
+        }
+        for (var i = 0; i < 2; i++) {
+            flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &trace), grid_sample);
+        }
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var calls = &trace.samples[0];
+        if trace.feedback {
+            // The resolved row changes the first cell's width from 21 to 40.
+            // Both columns are revisited before height feedback is tested.
+            assert(trace.count == 6 && nodes[0].layout.size.width == 80);
+            assert(calls[0].child == 2 && calls[1].child == 3);
+            assert(calls[2].child == 3 && calls[2].width.value == 40);
+            assert(calls[3].child == 2 && calls[3].height.value == 80);
+            assert(calls[4].child == 3 && calls[4].height.value == 80);
+            assert(calls[5].child == 2 && calls[5].width.value == 40);
+        } else {
+            assert(trace.count == 2 && nodes[1].layout.size.width == 179);
+            assert(calls[0].child == 3 && calls[1].child == 2);
+            assert(calls[0].height.value == 60 && calls[1].height.value == 60);
+        }
+    }
+}
+
+// Mixed-grid seed 323146. A two-row measurement returned a width of
+// 53 1/6 points. Reserving the gap last rounds the next offer up by
+// one binary32 step. The number is visible to a child before rounding.
+test() {
+    var bands: FlexBand[2] = default;
+    bands[0].extent = bits(f32, convert(u32, 0x4254aaab));
+    bands[1].extent = 40;
+    bands[1].weight = 1;
+    bands[1].flexible = true;
+    var strip: FlexStrip = { bands: &bands[0], limit: 2, horizontal: true, definite: true, ..default };
+    flex_fill_bands(&strip, 311, 5);
+    assert(bits(u32, bands[1].extent) == 0x437cd555);
+}
+
+// A fully placed child takes its turn before an automatic sibling even
+// when both contribute to identical tracks. Removing the placement
+// restores callback order without changing the tree's child order.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var trace: GridTrace = { tree: &tree, ..default };
+    var cols: FlexTrack[2] = default;
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 60 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &cols[0], count: 2 };
+    grid.rows.tracks = { data: &row, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    for (var i = 0; i < 2; i++) {
+        flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &trace), grid_sample);
+    }
+    var cell: FlexGrid = default;
+    cell.columns.start = flex_grid_line(2, false);
+    cell.rows.start = flex_grid_line(1, false);
+    for (var pass = 0; pass < 2; pass++) {
+        trace.count = 0;
+        flex_edit(&tree, 3).grid = pass == 0 ? &cell : null;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        assert(trace.count == 2 && trace.samples[0].child == (pass == 0 ? 3 : 2));
+        assert(trace.samples[1].child == (pass == 0 ? 2 : 3));
+        assert(nodes[0].first == 2 && nodes[1].sibling == 3 && nodes[2].sibling == 0);
+        assert(nodes[0].baseline_child == 2 && nodes[1].item.next == 3 && nodes[2].item.next == 0);
+    }
 }

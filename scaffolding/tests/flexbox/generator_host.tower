@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+// Additional standalone evidence. Exercise the test-only emitter through
+// Node-API and let V8 itself compare strings and evaluate the pinned
+// JavaScript exception patterns.
+import tower;
+import input;
+import generator;
+import generator_output;
+import styles;
+import ..library.testing;
+import ..library.libc;
+import ..library.flexbox.node_api;
+import ..library.flexbox.errors;
+
+extern fn napi_create_function(env: void*, name: u8*, length: usize, cb: function(void*, void*, void*),
+    data: void*, value: void**): i32;
+extern fn napi_get_cb_info(env: void*, info: void*, argc: usize*, argv: void**, receiver: void**, data: void**): i32;
+extern fn napi_get_global(env: void*, obj: void**): i32;
+extern fn napi_get_named_property(env: void*, obj: void*, key: u8*, result: void**): i32;
+extern fn napi_get_value_string_utf8(env: void*, value: void*, buf: u8*, size: usize, length: usize*): i32;
+extern fn napi_get_value_bool(env: void*, value: void*, answer: bool*): i32;
+extern fn napi_create_string_utf8(env: void*, text: u8*, length: usize, value: void**): i32;
+extern fn napi_new_instance(env: void*, klass: void*, count: usize, argv: void**, instance: void**): i32;
+extern fn napi_call_function(env: void*, receiver: void*, func: void*, count: usize, argv: void**, value: void**): i32;
+extern fn napi_is_exception_pending(env: void*, pending: bool*): i32;
+extern fn napi_get_and_clear_last_exception(env: void*, thrown: void**): i32;
+extern fn napi_is_error(env: void*, obj: void*, answer: bool*): i32;
+extern fn napi_strict_equals(env: void*, a: void*, b: void*, same: bool*): i32;
+
+fn js_string(env: void*, text: u8*): void* {
+    var value: void*;
+    assert(napi_create_string_utf8(env, text, strlen(text), &value) == 0);
+    return value;
+}
+
+fn member(env: void*, obj: void*, name: u8*): void* {
+    var result: void*;
+    assert(napi_get_named_property(env, obj, name, &result) == 0);
+    return result;
+}
+
+fn emit(env: void*, info: void*): void* {
+    var count: usize = 1;
+    var input: void*;
+    assert(napi_get_cb_info(env, info, &count, &input, null, null) == 0 && count == 1);
+    var declaration: u8[256];
+    var length: usize;
+    assert(napi_get_value_string_utf8(env, input, &declaration[0], 256, &length) == 0 && length < 255);
+    var pool: FixtureGrid = default;
+    var text: GeneratorText = default;
+    var result = generator_emit(&text, &pool, &declaration[0]);
+    if result.kind == FlexErrorKind.None { return js_string(env, &text.bytes[0]); }
+    var value: void*;
+    assert(result.kind == FlexErrorKind.Argument && text.bytes[0] == 0);
+    assert(flex_js_result(env, result, &value) == 0 && value == null);
+    return value;
+}
+
+fn check_raised(env: void*, regexp: void*): void {
+    var yes: bool;
+    var caught: void*;
+    assert(napi_is_exception_pending(env, &yes) == 0 && yes);
+    assert(napi_get_and_clear_last_exception(env, &caught) == 0);
+    assert(napi_is_error(env, caught, &yes) == 0 && yes);
+    var message = member(env, caught, "message");
+    var answer: void*;
+    assert(napi_call_function(env, regexp, member(env, regexp, "test"), 1, &message, &answer) == 0);
+    assert(napi_get_value_bool(env, answer, &yes) == 0 && yes);
+}
+
+export fn napi_register_module_v1(env: void*, exports: void*): void* {
+    var global: void*;
+    var callable: void*;
+    assert(napi_get_global(env, &global) == 0);
+    assert(napi_create_function(env, "emit", 4, emit, null, &callable) == 0);
+    var source = fixture_file("gentest/src/CssToYoga.test.ts");
+    defer free(source);
+    var cursor = source;
+    var group = 0;
+    var successes = 0;
+    var errors = 0;
+    while strstr(cursor, "\ntest('") != null {
+        var section = after_text(cursor, "\ntest('");
+        var end = strstr(section, "\n});");
+        assert(end != null);
+        *end = 0;
+        cursor = end + 4;
+        var regexp: void* = null;
+        if group != 0 {
+            var pattern = after_text(after_text(section, "assert.throws("), "/");
+            var string = js_string(env, take(&pattern, 47));
+            assert(napi_new_instance(env, member(env, global, "RegExp"), 1, &string, &regexp) == 0);
+        }
+        var sample = 0;
+        while strstr(section, "'grid-") != null {
+            section = strstr(section, "'grid-");
+            var rule: GeneratorText = default;
+            generator_literal(&section, &rule);
+            var arg = js_string(env, &rule.bytes[0]);
+            var value: void*;
+            var status = napi_call_function(env, exports, callable, 1, &arg, &value);
+            if group == 0 || (group == 2 && sample == 0) {
+                assert(status == 0);
+                if group == 2 { require_text(&section, ")"); }
+                require_text(&section, ",");
+                var want: GeneratorText = default;
+                generator_literal(&section, &want);
+                while *section == 43 { section++; generator_literal(&section, &want); }
+                var identical: bool;
+                assert(napi_strict_equals(env, value, js_string(env, &want.bytes[0]), &identical) == 0 && identical);
+                successes++;
+            } else {
+                assert(status == 10);
+                check_raised(env, regexp);
+                errors++;
+            }
+            sample++;
+        }
+        group++;
+    }
+    assert(group == 3 && successes == 16 && errors == 25);
+    puts("generator JS cases=3 strings=16 caught_errors=25 mismatches=0");
+    return exports;
+}

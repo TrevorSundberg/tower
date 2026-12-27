@@ -5,6 +5,67 @@ import config;
 import model;
 import children;
 import pixels;
+import relocate;
+
+// A component copy has an independent owner field. A move must also
+// update both the incoming link and the outgoing child references.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 100, 100);
+    var node = branch_box(&b, root, 60, 40);
+    var leaf = branch_box(&b, node, 25, 10);
+    var snapshot = *flex_node(tree, leaf);
+    assert(snapshot.parent == node);
+    snapshot.parent = 0;
+    assert(flex_node(tree, leaf).parent == node);
+    var slot = branch_add(&b, 0);
+    assert(!flex_move_node(tree, root, node));
+    assert(!flex_move_node(tree, node, node));
+    assert(!flex_move_node(tree, slot, root));
+    assert(flex_move_node(tree, node, slot));
+    assert(flex_node(tree, slot).parent == root && flex_node(tree, leaf).parent == slot);
+    assert(flex_node(tree, slot).first == leaf && flex_node(tree, slot).last == leaf);
+    assert(flex_node(tree, root).first == slot && flex_node(tree, root).last == slot);
+    assert(flex_node(tree, node).first == 0 && flex_node(tree, node).parent == 0);
+    assert(flex_node(tree, slot).config == &b.config);
+    flex_release(tree, node, false);
+    flex_release(tree, root, true);
+    assert(tree.count == tree.released);
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 90, 120);
+    var before = branch_box(&b, root, 60, 10);
+    var source = branch_box(&b, root, 50, 30);
+    var after = branch_box(&b, root, 40, 10);
+    var first = branch_box(&b, source, 25, 15);
+    var last = branch_box(&b, source, 25, 15);
+    var slot = branch_add(&b, 0);
+    branch_layout(&b, root);
+    assert(flex_node(tree, after).layout.position.top == 40);
+    assert(flex_move_node(tree, source, slot));
+    assert(flex_node(tree, before).sibling == slot && flex_node(tree, slot).sibling == after);
+    assert(flex_node(tree, first).parent == slot && flex_node(tree, last).parent == slot);
+    assert(flex_node(tree, root).dirty);
+    branch_layout(&b, root);
+    assert(flex_node(tree, slot).layout.position.top == 10);
+    assert(flex_node(tree, after).layout.position.top == 40);
+    flex_edit(tree, slot).height = flex_points(45);
+    branch_layout(&b, root);
+    assert(flex_node(tree, after).layout.position.top == 55);
+    var copy = flex_clone(tree, root);
+    assert(!flex_move_node(tree, slot, source));
+    assert(flex_child_at(tree, copy, 1) == slot && flex_node(tree, last).parent == slot);
+    flex_release(tree, copy, true);
+    flex_release(tree, root, true);
+    flex_release(tree, source, false);
+    assert(tree.count == tree.released);
+}
 
 struct Branch {
     tree: FlexTree; nodes: FlexNode[30]; links: FlexLink[36]; config: FlexConfig;
@@ -108,15 +169,18 @@ test() {
     assert(flex_child_count(tree, a) == 0 && flex_child_count(tree, c) == 1);
     var d = flex_clone(tree, c);
     assert(flex_child_count(tree, d) == 1 && flex_child_at(tree, d, 0) == first);
+    assert(flex_child_at(tree, c, 0) == flex_child_at(tree, d, 0));
     var second = branch_add(&b, 0);
     assert(flex_insert_child(tree, d, second, 1));
     assert(flex_child_count(tree, c) == 1 && flex_child_count(tree, d) == 2);
     assert(flex_child_at(tree, d, 0) == first && flex_child_at(tree, d, 1) == second);
+    assert(flex_child_at(tree, c, 0) == flex_child_at(tree, d, 0));
     var e = flex_clone(tree, d);
     assert(flex_child_at(tree, e, 1) == second);
     assert(flex_remove_child(tree, e, second));
     assert(flex_child_count(tree, d) == 2 && flex_child_count(tree, e) == 1);
     assert(flex_child_at(tree, e, 0) == first);
+    assert(flex_child_at(tree, d, 0) == flex_child_at(tree, e, 0));
     branch_layout(&b, e);
     assert(flex_child_at(tree, d, 0) != flex_child_at(tree, e, 0));
     branch_layout(&b, d);
@@ -146,6 +210,7 @@ test() {
     flex_remove_children(tree, copy);
     assert(flex_insert_child(tree, copy, a2, 0));
     assert(flex_insert_child(tree, copy, c2, 1));
+    assert(flex_child_count(tree, copy) == 2);
     branch_layout(&b, copy);
     branch_pair(&b, root, 100, 100, 40);
     branch_result(&b, left, 0, 100, 35);

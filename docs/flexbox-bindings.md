@@ -132,15 +132,91 @@ ln -s "$out/reference-js/node_modules" "$out/generator/node_modules"
 )
 ```
 
+## Tower host checks
+
+Run in Bash from the Yoga checkout with the same `out`, `tc` and host
+object used for the comparison programs. Five Tower programs
+run independently of the reference library. A sixth loads the original
+Kotlin classes from the preceding JVM build. Use Linux x64 with OpenJDK
+17 and Node 22. The Node check uses Node-API to create JavaScript arrays,
+call a track setter and catch both nested minmax errors.
+
+```sh
+(
+  set -eu
+  cd ../tower
+  src=scaffolding/tests/flexbox
+  "$tc" scaffolding/host/guest_posix.tower --library --emit object -o "$out/posix.o"
+  for name in checked_errors logger_output node_errors java_errors generator_host java_values; do
+    "$tc" "$src/$name.tower" --library --emit object -o "$out/$name.o"
+  done
+  for name in checked_errors logger_output; do
+    clang-19 -fuse-ld=lld "$out/$name.o" "$out/host.o" "$out/posix.o" -o "$out/$name"
+    "$out/$name" > "$out/$name.log" 2> "$out/$name.err"
+    cat "$out/$name.log"
+  done
+  clang-19 -shared -fuse-ld=lld "$out/node_errors.o" "$out/host.o" "$out/posix.o" -o "$out/node_errors.node"
+  node "$out/node_errors.node"
+  clang-19 -shared -fuse-ld=lld "$out/generator_host.o" "$out/host.o" -o "$out/generator_host.node"
+  (cd ../yoga && node "$out/generator_host.node")
+  vm=/usr/lib/jvm/java-17-openjdk-amd64/lib/server
+  clang-19 -fuse-ld=lld "$out/java_errors.o" "$out/host.o" "$out/posix.o" \
+    -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_errors"
+  "$out/java_errors" --stress > "$out/java_errors.log" 2> "$out/java_errors.err"
+  test "$(wc -l < "$out/java_errors.log")" = 11
+  printf '%s\n' 'Expect custom baseline function to not return NaN' | cmp - "$out/java_errors.err"
+  clang-19 -fuse-ld=lld "$out/java_values.o" "$out/host.o" \
+    -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_values"
+  "$out/java_values" "-Djava.class.path=$out/reference-jvm/classes:$out/reference-jvm/maven/kotlin-stdlib-2.1.20.jar"
+)
+```
+
+The `java_values` program checks three constants, 65,536 pairs and
+131,072 hash codes against `YogaValue` through OpenJDK. The optional
+[`flexbox.jvm_values`](../scaffolding/library/flexbox/jvm_values.tower)
+adapter accepts the four units exposed to Java. Point and percentage
+keys distinguish signed zeros and treat all NaNs as equal. Auto and
+undefined values ignore their payload in comparisons. The JVM hash
+uses that field even for manually constructed keyword values.
+
+The JVM error program uses JNI 1.6 with `-Xcheck:jni`. It checks environment
+lookup, preservation of a pending exception on a skipped check, and
+capture and rethrow of the original object. On callback failure,
+`flex_java_layout` restores the tree, suppresses further callbacks and
+returns with the exception pending. Stress mode repeats each of the
+four callback histories 1,024 times. A nonnumeric baseline produces an
+IllegalStateException and a fatal diagnostic. The logger test keeps a
+weak Java reference and checks reachability before and after removal.
+
+Use each environment on its attached thread. Keep the registration
+stationary and use a private, otherwise empty configuration context.
+Detach before changing, copying or releasing the config. Release any
+independently captured throwable with `flex_java_release`. These adapters
+cover specific host interactions. A full Java or JavaScript framework
+binding is outside this test.
+
 ## By-name inventory
 
-Run this after the original suites and both Tower binding comparisons. Keep
+Run this after the original suites, the Tower binding comparisons and
+[the workload comparison](flexbox.md#reproduction-on-linux-x64). Keep
 the path spellings relative to the Yoga checkout as shown. The reader
 expects the report formats above and the summary of each complete run.
 
+Build the two original native workload drivers outside the checkout.
+The Clang option keeps a libstdc++ deprecation visible as a warning.
+
 ```sh
+cmake -G Ninja -S benchmark -B "$out/native-workloads" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_CXX_FLAGS=-Wno-error=deprecated-declarations
+cmake --build "$out/native-workloads" --target benchmarklegacy benchmarkgrid --parallel 4
+for unit in benchmarklegacy benchmarkgrid; do
+  "$out/native-workloads/$unit" > "$out/$unit.log" || exit 1
+done
 "$out/inventory" "$out/fixtures.log" "$base/yoga.xml" "$out/asserts.xml" "$out/jni.xml" \
   --bindings "$out/junit/TEST-junit-vintage.xml" "$out/jest.json" "$out/java.log" "$out/js.log" \
+  --java-errors "$out/java_errors.log" \
+  --workloads "$out/benchmarklegacy.log" "$out/benchmarkgrid.log" "$out/workloads.log" \
+  --numeric "$out/numeric.log" \
   --gentest "$out/gentest.tap" \
   $(git ls-files 'java/tests/*.java' 'java/tests/*.kt' 'javascript/tests/*.test.*' 'benchmark/*.c' 'fuzz/*.cpp') > "$out/inventory.tsv"
 cut -f1,2,6 "$out/inventory.tsv" | sort | uniq -c
@@ -150,7 +226,19 @@ The output has 4,069 data rows. A reference `run` means the original
 test passed. A Tower `PASS` in either binding group requires a matching
 enabled source registration, original runner result and successful Tower
 comparison on the same file and case. Independent Tower checks cover
-114 Kotlin and 36 handwritten JavaScript cases plus the three fixture
-generator registrations. The six Kotlin exception and logger cases and
-the JavaScript exception for nested minmax remain open. A rejection
-with an unchanged grid is checked separately.
+120 Kotlin and 37 handwritten JavaScript cases plus the three fixture
+generator registrations. The optional `--java-errors` must immediately
+follow the four binding reports. It joins five native JNI and six Kotlin
+registrations to the hosted test by suite and name. Omitting it leaves
+those eleven cases open. The other companion labels record mappings to
+the tests described in [the ledger](flexbox.md#coverage-ledger). Run
+the library and host checks separately to verify those mappings.
+
+The optional `--workloads` flag requires the binding reports. It checks
+the two native driver logs, the four JavaScript benchmark registrations
+in Jest and the Tower comparison log. Each `layout` row counts an input
+whose layout was compared. These rows carry no timing or throughput
+claim. The separate `--numeric` flag accepts the complete default
+numerical comparison log with zero failures, zero mapping errors and
+the required observation count. Supply both options before the
+source paths. Omit both to leave the workloads uncredited.

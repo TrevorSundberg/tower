@@ -58,6 +58,14 @@ var FlexOverrideCross: u32 = 2048;
 var FlexIgnoreSmallFactors: u32 = 4096;
 var FlexDefaultErrata: u32 = 8184;
 
+enum FlexLogLevel: u8 { Error, Warn, Info, Debug, Verbose, Fatal }
+
+// Format, arguments and any text they reference are borrowed for one
+// synchronous call. Non-null text selects a string, floating selects
+// a dimension, otherwise the argument is an integer.
+struct FlexLogArg { text: u8*; number: i32; dimension: f32; floating: bool; }
+struct FlexLogMessage { format: u8*; args: FlexLogArg*; count: usize; }
+
 // Node-local settings are optional. Nodes created without a config use
 // the tree fields, even if their parent has an explicit configuration.
 struct FlexConfig {
@@ -65,6 +73,23 @@ struct FlexConfig {
     web_defaults: bool; web_basis: bool; grid_lanes: bool; fit_content: bool;
     context: usize;
     clone: function(usize, usize, usize, usize, usize);
+    logger: function(i32, FlexConfig*, usize, FlexLogLevel, FlexLogMessage);
+}
+
+fn flex_initial_config(): FlexConfig {
+    return { scale: 1, errata: FlexDefaultErrata, ..default };
+}
+
+fn flex_store_default_config(): FlexConfig* {
+    var storage = alloc(FlexConfig, 1);
+    *storage = flex_initial_config();
+    return storage;
+}
+
+// Inheritance uses null internally. Observers and public accessors
+// must agree on the identity of the shared read-only default.
+fn flex_config_view(config: FlexConfig*): FlexConfig* {
+    return config == null ? comptime(flex_store_default_config()) : config;
 }
 
 struct FlexLength { value: f32; unit: FlexUnit; }
@@ -152,6 +177,41 @@ struct FlexNode {
     last_offer: f32; origin: FlexSides;
 }
 
+// Optional synchronous observations. One stream belongs to a single
+// active layout. Each subscriber gets an independent copy of the data.
+enum FlexEventKind: u8 {
+    Created, Released, Visit, Begin, End, MeasureBegin, MeasureEnd, BaselineBegin, BaselineEnd
+}
+enum FlexVisit: u8 { Layout, Measure, CachedLayout, CachedMeasure }
+enum FlexReason: u8 {
+    Initial, Absolute, Stretch, LineStretch, Flex, Child, AbsoluteChild, FlexMeasure, Grid
+}
+struct FlexStatistics {
+    layouts: u32; measures: u32; cached_layouts: u32; cached_measures: u32;
+    max_cache: u32; callbacks: u32; reasons: u32[9];
+}
+struct FlexEvent {
+    kind: FlexEventKind; visit: FlexVisit; reason: FlexReason; id: usize;
+    config: FlexConfig*; x: FlexConstraint; y: FlexConstraint; result: FlexSize;
+    summary: FlexStatistics;
+}
+struct FlexListener { call: function(void, usize, FlexEvent); context: usize; }
+struct FlexEvents {
+    listeners: FlexListener*; capacity: usize; count: usize; epoch: usize;
+    current: FlexStatistics;
+}
+
+fn flex_send(events: FlexEvents*, payload: FlexEvent): void {
+    if events == null { return; }
+    var epoch = events.epoch;
+    var next = events.count;
+    while next != 0 && epoch == events.epoch {
+        next--;
+        var listener = events.listeners[next];
+        listener.call(listener.context, payload);
+    }
+}
+
 // A non-owning view. IDs are one-based, stable until the caller resets
 // the arena. All storage, including line workspace, comes from the caller.
 struct FlexTree {
@@ -160,6 +220,7 @@ struct FlexTree {
     measuring: FlexNode*;
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
     released: usize;
+    events: FlexEvents*;
 }
 
 fn flex_tree(storage: FlexNode*, count: usize): FlexTree {
@@ -252,11 +313,19 @@ fn flex_set_min_measure(tree: FlexTree*, id: usize,
 
 fn flex_set_measure(tree: FlexTree*, id: usize, context: usize,
     measure: function(FlexSize, usize, FlexConstraint, FlexConstraint)): void {
+    if !flex_assign_measure(tree, id, context, measure) {
+        trap("Cannot set measure function on a flexbox container", 0);
+    }
+}
+
+fn flex_assign_measure(tree: FlexTree*, id: usize, context: usize,
+    measure: function(FlexSize, usize, FlexConstraint, FlexConstraint)): bool {
     var node = flex_node(tree, id);
-    if measure != null && node.first != 0 { trap("Cannot set measure function on a flexbox container", 0); }
+    if measure != null && node.first != 0 { return false; }
     node.context = context;
     node.measure = measure;
     node.text = measure != null;
+    return true;
 }
 
 // Callback assignment is separate from a change in measured content.
@@ -312,6 +381,14 @@ fn flex_add(tree: FlexTree*, parent: usize): usize {
 }
 
 fn flex_add_configured(tree: FlexTree*, parent: usize, config: FlexConfig*): usize {
+    var id = flex_allocate_node(tree, parent, config);
+    if tree.events != null {
+        flex_send(tree.events, { kind: FlexEventKind.Created, id: id, config: flex_config_view(config), ..default });
+    }
+    return id;
+}
+
+fn flex_allocate_node(tree: FlexTree*, parent: usize, config: FlexConfig*): usize {
     if tree.count == tree.capacity || parent > tree.count || tree.nodes == null {
         trap("Invalid flexbox parent or exhausted node storage", 0);
     }

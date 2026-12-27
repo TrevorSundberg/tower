@@ -1346,3 +1346,73 @@ test() {
     label_run(&t);
     assert(t.nodes[1].layout.size.height == initial && t.nodes[0].last_version == config.version);
 }
+
+// A zero fit-content offer and a known cross size fix both dimensions.
+// The scroll variant leaves the child's main size unconstrained.
+test() {
+    for (var scroll = 0; scroll < 2; scroll++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        flex_add(&tree, 0);
+        var outer = flex_edit(&tree, flex_add(&tree, 1));
+        outer.axis = FlexAxis.Row;
+        outer.width = flex_points(0);
+        if scroll != 0 { outer.overflow = FlexOverflow.Scroll; }
+        var inner = flex_edit(&tree, flex_add(&tree, 2));
+        inner.axis = FlexAxis.Row;
+        inner.height = flex_points(10);
+        var leaf = flex_edit(&tree, flex_add(&tree, 3));
+        leaf.width = flex_points(20);
+        leaf.height = flex_points(10);
+        for (var pass = 0; pass < 3; pass++) {
+            flex_set_dimension(&tree, 2, FlexDimension.Width, flex_points(pass == 1 ? 5 : 0));
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+            var limited = scroll == 0 && pass != 1;
+            assert(nodes[2].layout.raw.width == (limited ? 0 : 20) && nodes[2].layout.overflow == limited);
+            assert(nodes[3].layout.raw.width == 20);
+            if scroll != 0 && pass != 0 { assert(!nodes[3].new_layout); }
+            nodes[3].new_layout = false;
+        }
+    }
+}
+
+// The sum of two finite widths overflows binary32. An intrinsic line
+// retains that extent, while a finite budget gives the child its floor.
+test() {
+    var high = bits(f32, 0x7f7fffff);
+    for (var capped = 0; capped < 2; capped++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        var outer = flex_edit(&tree, flex_add(&tree, 0));
+        outer.axis = FlexAxis.Row;
+        if capped != 0 { outer.width = flex_points(100); outer.height = flex_points(100); }
+        var inner = flex_edit(&tree, flex_add(&tree, 1));
+        inner.axis = FlexAxis.Row;
+        inner.height = flex_points(10);
+        for (var i = 0; i < 2; i++) {
+            var leaf = flex_edit(&tree, flex_add(&tree, 2));
+            leaf.width = flex_points(high);
+            leaf.height = flex_points(10);
+        }
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(nodes[0].layout.overflow && nodes[1].layout.overflow);
+        assert(bits(u32, nodes[1].layout.raw.width) == (capped == 0 ? 0x7f800000 : 0));
+        assert(nodes[2].layout.raw.width == high && nodes[3].layout.raw.width == high);
+    }
+}
+
+// Seed 13574 reduces to a nonzero box between two empty siblings.
+// Moving the first gap to the far end changes the extent by one bit.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.column_gap = flex_points(bits(f32, 0x41afbb3b));
+    for (var i = 0; i < 3; i++) {
+        var leaf = flex_edit(&tree, flex_add(&tree, 1));
+        leaf.width = flex_points(i == 1 ? bits(f32, 0x4347ffff) : 0);
+    }
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(bits(u32, nodes[0].layout.raw.width) == 0x4373eece);
+}

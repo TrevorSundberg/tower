@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+// Deterministic layout inputs for Yoga's existing numerical workload.
+// A Tower tree is planned by level. A separate serializer emits the
+// byte records required to ask the original C++ entry point for it.
+import tower;
+import oracle;
+import style_checks;
+import trees;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn LLVMFuzzerTestOneInput(data: u8*, size: usize): i32;
+extern fn __real_YGNodeFreeRecursive(node: ReferenceNode*): void;
+
+struct NumericLength { upper: bool; fraction: u32; }
+struct NumericItem {
+    width: NumericLength;
+    height: NumericLength;
+    gap: u32;
+    axis: u32;
+    children: u32;
+}
+
+struct NumericCase {
+    tree: FlexTree;
+    items: NumericItem[422];
+    refs: ReferenceNode*[422];
+    data: u8[6752];
+    count: usize;
+    result: Comparison;
+    observed: usize;
+    mappings: usize;
+}
+
+struct NumericTotals {
+    runs: usize; bytes: usize; nodes: usize;
+    failures: usize; mappings: usize; observed: usize;
+    axes: u32; depths: u32; fanouts: u32;
+    longest: usize;
+}
+
+// The C entry point is synchronous. A single slot gives the teardown
+// observer access to this call's output buffers.
+struct NumericSlot { active: NumericCase*; }
+fn numeric_slot(): NumericSlot* { return comptime(alloc(NumericSlot, 1)); }
+
+fn inspect_numeric(input: NumericCase*, root: ReferenceNode*): void {
+    var c = &input.result;
+    input.observed++;
+    input.refs[1] = root;
+    var complete = true;
+    for (var id: usize = 1; id <= input.tree.count; id++) {
+        c.node = id;
+        var ref = input.refs[id];
+        var node = flex_node(&input.tree, id);
+        var style = &node.style;
+        compare_flag(c, "axis", YGNodeStyleGetFlexDirection(ref) == convert(u32, style.axis));
+        if id != 1 {
+            check_value(c, "input-width", style.width, YGNodeStyleGetWidth(ref));
+            check_value(c, "input-height", style.height, YGNodeStyleGetHeight(ref));
+            check_value(c, "input-gap", style.row_gap, YGNodeStyleGetGap(ref, 2));
+        }
+        if c.verbose {
+            printf("%s id=%zu parent=%zu axis=%zu %s width=%08x height=%08x\n", "item",
+                id, node.parent, convert(usize, style.axis), "input",
+                bits(u32, style.width.value), bits(u32, style.height.value));
+            printf("%s id=%zu children=%zu gap=%zu %s width=%08x height=%08x\n", "item",
+                id, YGNodeGetChildCount(ref), convert(usize, bits(u32, style.row_gap.value)),
+                "reference", bits(u32, YGNodeLayoutGetWidth(ref)), bits(u32, YGNodeLayoutGetHeight(ref)));
+        }
+        if YGNodeGetChildCount(ref) != convert(usize, input.items[id].children) {
+            compare_flag(c, "input-children", false);
+            complete = false;
+            break;
+        }
+        var pos: usize = 0;
+        for (var child = node.first; child != 0; child = flex_node(&input.tree, child).sibling) {
+            input.refs[child] = YGNodeGetChild(ref, pos++);
+        }
+    }
+    input.mappings = c.errors;
+    if complete { c.verbose = true; compare_nodes(&input.tree, &input.refs[0], c, false); }
+}
+
+// Observe the actual C++ tree after layout and before its normal release.
+// No reference flags or dimensions are written.
+export fn __wrap_YGNodeFreeRecursive(root: ReferenceNode*): void {
+    var input = numeric_slot().active;
+    if input != null {
+        // Subsequent recursive releases are part of this same teardown.
+        numeric_slot().active = null;
+        inspect_numeric(input, root);
+    }
+    __real_YGNodeFreeRecursive(root);
+}
+
+// Unsigned 32-bit probabilities use binary32 division. Rounding the
+// largest unsigned word to binary32 yields exactly 2^32.
+fn numeric_probability(value: u32): f32 {
+    return convert(f32, value) / 4294967296.0;
+}
+
+fn numeric_length(code: NumericLength): FlexLength {
+    var high = bits(f32, convert(u32, 0x7f7fffff));
+    var offset = numeric_probability(code.fraction) * high;
+    return flex_points(code.upper ? offset : offset - high);
+}
+
+fn numeric_word(state: u32*, slot: u32): u32 {
+    var fixed: u32[8] = { 0, 1, 0x007fffff, 0x3fffffff, 0x80000000, 0xc0000000, 0xffffff00, 0xffffffff };
+    if slot % 12 < 8 { return fixed[slot % 12]; }
+    return next_number(state, 4294967295);
+}
+
+// The first 1,764 inputs sweep the four axes, 21 depths and all
+// sibling counts. A spine chosen at each level supports deep trees
+// without requiring exponentially many nodes.
+fn numeric_tree(input: NumericCase*, seed: u32, stats: NumericTotals*): void {
+    var state = seed;
+    var index = seed - 1;
+    var depth = 1 + (index / 21) % 21;
+    var axis = (index / 441) % 4;
+    var count = index % 21;
+    var parent = flex_add(&input.tree, 0);
+    var height: u32 = 0;
+    for (var level: u32 = 0; level < depth && count > 0; level++) {
+        var owner = flex_edit(&input.tree, parent);
+        input.items[parent].children = count;
+        var next = input.tree.count + 1 + convert(usize, next_number(&state, count));
+        owner.axis = convert(FlexAxis, axis);
+        stats.axes |= convert(u32, 1) << axis;
+        stats.fanouts |= convert(u32, 1) << count;
+        for (var j: u32 = 0; j < count; j++) {
+            var id = flex_add(&input.tree, parent);
+            var k = index + convert(u32, id);
+            var item = &input.items[id];
+            // Every child has an axis record for the parent. The last
+            // record determines that parent's final direction.
+            item.axis = (axis + count - j - 1) % 4;
+            item.width = { upper: (k % 4) < 2, fraction: numeric_word(&state, k) };
+            item.height = { upper: (k % 2) == 0, fraction: numeric_word(&state, k + 5) };
+            item.gap = numeric_word(&state, k + 7);
+            if count > 1 {
+                if item.width.upper { item.width.fraction >>= 5; }
+                if item.height.upper { item.height.fraction >>= 5; }
+            }
+            var child = flex_edit(&input.tree, id);
+            child.width = numeric_length(item.width);
+            child.height = numeric_length(item.height);
+            child.row_gap = flex_points(numeric_probability(item.gap) * 100);
+            child.column_gap = child.row_gap;
+        }
+        height++;
+        parent = next;
+        axis = next_number(&state, 4);
+        count = 1 + next_number(&state, (index / 1764) % 3 == 2 ? 20 : 3);
+    }
+    stats.depths |= convert(u32, 1) << height;
+    stats.fanouts |= 1;
+    if input.tree.count > stats.longest { stats.longest = input.tree.count; }
+}
+
+// Store each value in the part of the buffer consumed next. The final
+// byte describes the root. The first byte closes the last subtree.
+fn numeric_byte(input: NumericCase*, word: u32): void {
+    input.count++;
+    input.data[6752 - input.count] = convert(u8, word & 255);
+}
+
+fn numeric_fraction(input: NumericCase*, word: u32): void {
+    numeric_byte(input, word >> 24);
+    numeric_byte(input, word >> 16);
+    numeric_byte(input, word >> 8);
+    numeric_byte(input, word);
+}
+
+fn numeric_encode(input: NumericCase*, id: usize, depth: u32): void {
+    var item = &input.items[id];
+    if id != 1 {
+        numeric_byte(input, item.axis);
+        numeric_byte(input, convert(u32, item.width.upper));
+        numeric_fraction(input, item.width.fraction);
+        numeric_fraction(input, item.gap);
+        numeric_byte(input, convert(u32, item.height.upper));
+        numeric_fraction(input, item.height.fraction);
+    }
+    if depth < 21 { numeric_byte(input, item.children); }
+    var node = flex_node(&input.tree, id);
+    for (var child = node.first; child != 0; child = flex_node(&input.tree, child).sibling) {
+        numeric_encode(input, child, depth + 1);
+    }
+}
+
+fn numeric_run(nodes: FlexNode*, seed: u32, verbose: bool, stats: NumericTotals*): void {
+    var input: NumericCase = default;
+    input.tree = flex_tree(nodes, 421);
+    input.tree.fused_sizes = oracle_fused_sizes();
+    input.result = { name: "numeric", seed: convert(usize, seed), verbose: verbose, ..default };
+    numeric_tree(&input, seed, stats);
+    if seed != 1 { numeric_encode(&input, 1, 0); }
+    flex_layout(&input.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    numeric_slot().active = &input;
+    var status = LLVMFuzzerTestOneInput(&input.data[0] + (6752 - input.count), input.count);
+    numeric_slot().active = null;
+    compare_flag(&input.result, "return", status == 0);
+    compare_flag(&input.result, "observations", input.observed == 1);
+    stats.runs++;
+    stats.observed += input.observed;
+    stats.nodes += input.result.visits;
+    stats.bytes += input.count;
+    if input.mappings != 0 { stats.mappings++; }
+    if input.result.errors != 0 { stats.failures++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 5292);
+    if last < first { return 2; }
+    var nodes = alloc(FlexNode, 421);
+    if nodes == null { trap("Missing numeric layout storage", 0); }
+    defer free(nodes);
+    var stats: NumericTotals = default;
+    for (var seed = first; ; seed++) {
+        numeric_run(nodes, seed, argc == 2, &stats);
+        if seed == last { break; }
+    }
+    printf("%s runs=%zu observations=%zu nodes=%zu %s=%u mappings=%u\n", "numeric",
+        stats.runs, stats.observed, stats.nodes, "failures", convert(u32, stats.failures), convert(u32, stats.mappings));
+    printf("%s bytes=%zu largest=%zu axes=%zu %s=%08x fanouts=%08x\n", "input", stats.bytes,
+        stats.longest, convert(usize, stats.axes), "depths", stats.depths, stats.fanouts);
+    return stats.failures == 0 ? 0 : 1;
+}

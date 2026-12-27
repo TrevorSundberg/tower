@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import .flexbox;
+import model;
+import config;
+import children;
+import events;
+import pixels;
+
+struct FlexLog { count: usize; entries: FlexEvent[48]; }
+
+fn record_flex(context: usize, event: FlexEvent): void {
+    var log = bits(FlexLog*, context);
+    assert(log.count < 48, "event log capacity");
+    log.entries[log.count] = event;
+    log.count++;
+}
+
+fn expect_flex(log: FlexLog*, at: usize, id: usize, kind: FlexEventKind): void {
+    assert(at < log.count && log.entries[at].id == id && log.entries[at].kind == kind, "event sequence");
+}
+
+fn flex_equal_label(x: u8*, y: u8*): bool {
+    while *x == *y {
+        if *x == 0 { return true; }
+        x++;
+        y++;
+    }
+    return false;
+}
+
+test() {
+    for (var i: u32 = 0; i < 9; i++) {
+        var label = flex_reason_name(i);
+        assert(label != null && *label != 0 && !flex_equal_label(label, "unknown"));
+        for (var j: u32 = 0; j < i; j++) { assert(!flex_equal_label(label, flex_reason_name(j))); }
+    }
+    assert(flex_equal_label(flex_reason_name(9), "unknown"));
+    assert(flex_equal_label(flex_reason_name(4294967295), "unknown"));
+}
+
+test() {
+    var storage: FlexListener[2];
+    var list = flex_events(&storage[0], 2);
+    var logs: FlexLog[2] = default;
+    foreach (var &log in &logs) { assert(flex_listen(&list, bits(usize, log), record_flex)); }
+    assert(!flex_listen(&list, 0, record_flex));
+    flex_send(&list, { kind: FlexEventKind.Begin, id: 789, ..default });
+    flex_send(&list, { kind: FlexEventKind.MeasureEnd, id: 45, reason: FlexReason.FlexMeasure,
+        x: { mode: FlexMode.AtMost, value: 80 }, result: { width: 42.5, height: 84.25 }, ..default });
+    flex_disconnect(&list);
+    flex_send(&list, { kind: FlexEventKind.Released, id: 789, ..default });
+    foreach (var &log in &logs) {
+        assert(log.count == 2);
+        expect_flex(log, 0, 789, FlexEventKind.Begin);
+        expect_flex(log, 1, 45, FlexEventKind.MeasureEnd);
+        var measurement = &log.entries[1];
+        assert(measurement.x.mode == FlexMode.AtMost && measurement.x.value == 80);
+        assert(measurement.result.width == 42.5 && measurement.result.height == 84.25);
+        assert(measurement.reason == FlexReason.FlexMeasure);
+    }
+}
+
+struct ListenerChange { stream: FlexEvents*; log: FlexLog; }
+
+fn event_replace_list(context: usize, event: FlexEvent): void {
+    var change = bits(ListenerChange*, context);
+    record_flex(bits(usize, &change.log), event);
+    flex_disconnect(change.stream);
+    assert(flex_listen(change.stream, bits(usize, &change.log), record_flex));
+}
+
+test() {
+    // A listener can clear and repopulate the stream during delivery.
+    // No old or new slot may receive the same payload a second time.
+    var storage: FlexListener[2];
+    var stream = flex_events(&storage[0], 2);
+    var first: FlexLog = default;
+    var change: ListenerChange = { stream: &stream, ..default };
+    assert(!flex_listen(&stream, 0, null));
+    assert(flex_listen(&stream, bits(usize, &first), record_flex));
+    assert(flex_listen(&stream, bits(usize, &change), event_replace_list));
+    flex_send(&stream, { kind: FlexEventKind.Created, id: 1, ..default });
+    assert(first.count == 0 && change.log.count == 1);
+    flex_send(&stream, { kind: FlexEventKind.Released, id: 2, ..default });
+    assert(first.count == 0 && change.log.count == 2);
+    expect_flex(&change.log, 0, 1, FlexEventKind.Created);
+    expect_flex(&change.log, 1, 2, FlexEventKind.Released);
+}
+
+struct EventRun {
+    tree: FlexTree; nodes: FlexNode[4];
+    events: FlexEvents; listener: FlexListener; log: FlexLog;
+}
+fn event_tree(run: EventRun*): FlexTree* {
+    run.tree = flex_tree(&run.nodes[0], 4);
+    run.events = flex_events(&run.listener, 1);
+    run.log.count = 0;
+    assert(flex_listen(&run.events, bits(usize, &run.log), record_flex));
+    run.tree.events = &run.events;
+    return &run.tree;
+}
+fn event_layout(run: EventRun*, width: f32, height: f32): FlexStatistics {
+    var start = run.log.count;
+    flex_layout(&run.tree, 1, width, height, FlexDirection.Ltr);
+    expect_flex(&run.log, start, 1, FlexEventKind.Begin);
+    expect_flex(&run.log, run.log.count - 1, 1, FlexEventKind.End);
+    return run.log.entries[run.log.count - 1].summary;
+}
+
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var policy = flex_config();
+    flex_add(tree, 0);
+    flex_add_configured(tree, 0, &policy);
+    var clone = flex_clone(tree, 2);
+    flex_release(tree, 2, false);
+    assert(r.log.count == 4);
+    expect_flex(&r.log, 0, 1, FlexEventKind.Created);
+    assert(r.log.entries[0].config == flex_node_config(flex_node(tree, 1)));
+    assert(r.log.entries[0].config == flex_default_config());
+    assert(flex_node(tree, 1).config == null);
+    expect_flex(&r.log, 1, 2, FlexEventKind.Created);
+    expect_flex(&r.log, 2, clone, FlexEventKind.Created);
+    expect_flex(&r.log, 3, 2, FlexEventKind.Released);
+    for (var i = 1; i < 4; i++) { assert(r.log.entries[i].config == &policy); }
+    var inherited = flex_clone(tree, 1);
+    flex_release(tree, inherited, false);
+    expect_flex(&r.log, 4, inherited, FlexEventKind.Created);
+    expect_flex(&r.log, 5, inherited, FlexEventKind.Released);
+    assert(r.log.entries[4].config == flex_default_config());
+    assert(r.log.entries[5].config == flex_default_config());
+}
+
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    assert(r.log.count == 4 && stats.layouts == 1 && stats.measures == 0 && stats.max_cache == 1);
+    expect_flex(&r.log, 2, 1, FlexEventKind.Visit);
+    stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    assert(r.log.count == 7 && stats.cached_layouts == 1 && stats.cached_measures == 0);
+    assert(stats.layouts == 0 && stats.measures == 0);
+    assert(r.log.entries[5].visit == FlexVisit.CachedLayout);
+}
+
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    flex_add(tree, 1);
+    event_layout(&r, 123, 456);
+    assert(r.log.count == 8, "one stretched child");
+    for (var i: usize = 3; i < 6; i++) { expect_flex(&r.log, i, 2, FlexEventKind.Visit); }
+    expect_flex(&r.log, 6, 1, FlexEventKind.Visit);
+
+    tree = event_tree(&r);
+    flex_add(tree, 0);
+    flex_add(tree, 1);
+    flex_add(tree, 1);
+    var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    assert(r.log.count == 12, "two stretched children");
+    assert(stats.layouts == 3 && stats.measures == 4 && stats.max_cache == 3);
+}
+
+test() {
+    var r: EventRun = default;
+    for (var i = 0; i < 2; i++) {
+        var tree = event_tree(&r);
+        flex_add(tree, 0);
+        flex_add(tree, 1);
+        flex_add(tree, 1);
+        if i == 0 {
+            event_layout(&r, 987, 654);
+            event_layout(&r, 123, 456);
+            var stats = event_layout(&r, 987, 654);
+            assert(stats.layouts == 3 && stats.measures == 0 && stats.max_cache == 5, "measure reuse");
+            assert(stats.cached_layouts == 0 && stats.cached_measures == 4);
+        } else {
+            flex_edit(tree, 2).basis = flex_points(10);
+            event_layout(&r, 20, 20);
+            event_layout(&r, 30, 30);
+            var stats = event_layout(&r, 40, 40);
+            assert(stats.layouts == 3 && stats.measures == 3 && stats.max_cache == 7, "measure capacity");
+        }
+    }
+}
+
+fn event_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 19, height: 8 };
+}
+fn event_baseline(context: usize, w: f32, h: f32): f32 { return 0; }
+
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    flex_set_measure(tree, 1, 0, event_measure);
+    var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    expect_flex(&r.log, 2, 1, FlexEventKind.MeasureBegin);
+    expect_flex(&r.log, 3, 1, FlexEventKind.MeasureEnd);
+    assert(stats.callbacks == 1 && stats.reasons[0] == 1);
+    assert(r.log.entries[3].result.width == 19 && r.log.entries[3].result.height == 8);
+    tree = event_tree(&r);
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Baseline;
+    flex_add(tree, 1);
+    r.nodes[1].baseline = event_baseline;
+    event_layout(&r, FlexUndefined, FlexUndefined);
+    expect_flex(&r.log, 5, 2, FlexEventKind.BaselineBegin);
+    expect_flex(&r.log, 6, 2, FlexEventKind.BaselineEnd);
+}
+
+fn event_from_row(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: y.mode == FlexMode.Exactly ? y.value / 2 : 10, height: 10 };
+}
+
+test() {
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+    var tracks: FlexGrid = default;
+    tracks.rows.tracks = { data: &row, count: 1 };
+    var r: EventRun = default;
+    for (var pass = 0; pass < 2; pass++) {
+        var tree = event_tree(&r);
+        var style = flex_edit(tree, flex_add(tree, 0));
+        style.grid = &tracks;
+        style.display_grid = true;
+        style.justify = FlexAlign.Start;
+        style.width = flex_points(100);
+        style.height = flex_points(100);
+        var leaf = flex_add(tree, 1);
+        if pass == 0 {
+            flex_set(&flex_edit(tree, leaf).padding, FlexEdge.Left, flex_points(10));
+        } else { flex_set_measure(tree, leaf, 0, event_from_row); }
+        var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+        var box = &r.nodes[1].layout;
+        if pass == 0 {
+            assert(box.size.width == 10 && stats.measures == 2, "empty grid cell");
+        } else {
+            assert(box.size.width == 50 && stats.callbacks == 3, "width follows row");
+            flex_set_dimension(tree, 1, FlexDimension.Height, flex_points(43));
+            var resized = event_layout(&r, FlexUndefined, FlexUndefined);
+            assert(box.raw.width == 21.5 && box.size.width == 22 && resized.callbacks == 2);
+            flex_set_dimension(tree, 1, FlexDimension.Height, flex_points(100));
+            var restored = event_layout(&r, FlexUndefined, FlexUndefined);
+            assert(box.size.width == 50 && restored.callbacks == 0);
+        }
+    }
+}
+
+// A fixed minimum and a fractional maximum need no initial probe
+// when the available width is known. Measure the third column at
+// its actual size even though its edges round separately.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var cols: FlexTrack[3];
+    foreach (var &col in &cols) {
+        *col = { min: { unit: FlexTrackUnit.Points, value: 100 },
+            max: { unit: FlexTrackUnit.Fr, value: 1 }, range: true };
+    }
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 50 }, range: true, ..default };
+    var tracks: FlexGrid = default;
+    tracks.columns.tracks = { data: &cols[0], count: 3 };
+    tracks.rows.tracks = { data: &row, count: 1 };
+    var style = flex_edit(tree, flex_add(tree, 0));
+    style.display_grid = true;
+    style.grid = &tracks;
+    style.column_gap = flex_points(10);
+    var place: FlexGrid = default;
+    place.columns.start.value = 3;
+    var id = flex_add(tree, 1);
+    flex_edit(tree, id).grid = &place;
+    flex_set_measure(tree, id, 0, event_from_row);
+    var first = event_layout(&r, 600, 400);
+    assert(first.callbacks == 1, "only a row contribution");
+    var seen = false;
+    for (var i: usize = 0; i < r.log.count; i++) {
+        var entry = &r.log.entries[i];
+        if entry.kind != FlexEventKind.MeasureEnd { continue; }
+        assert(entry.x.mode == FlexMode.Exactly && entry.y.mode == FlexMode.Undefined);
+        assert(bits(u32, entry.x.value) == 0x43415555, "580 divided across three columns");
+        seen = true;
+    }
+    assert(seen && event_layout(&r, 600, 400).callbacks == 0);
+}
+
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 33.33 }, ..default };
+    var col: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 80 }, ..default };
+    var tracks: FlexGrid = default;
+    tracks.rows.tracks = { data: &row, count: 1 };
+    tracks.columns.tracks = { data: &col, count: 1 };
+    var style = flex_edit(tree, flex_add(tree, 0));
+    style.display_grid = true;
+    style.grid = &tracks;
+    flex_set_measure(tree, flex_add(tree, 1), 0, event_from_row);
+    assert(event_layout(&r, 300, 300).callbacks == 0, "both tracks resolve without content");
+    assert(bits(u32, r.nodes[1].layout.raw.height) == 0x42c7fae2, "33.33 percent of 300");
+    assert(r.nodes[1].layout.size.height == 100);
+}

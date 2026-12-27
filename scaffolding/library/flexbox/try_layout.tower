@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// Optional checked layout for foreign and fallible callbacks. Keep the
+// backup array disjoint from the nodes. On the first failure suppress
+// further calls and restore the entire arena, including cache entries.
+import .flexbox;
+import model;
+
+enum FlexFaultKind: u8 { None, InvalidInput, Measure, Minimum, Baseline, UndefinedBaseline }
+struct FlexFault { kind: FlexFaultKind; id: usize; cause: usize; }
+struct FlexCheck {
+    context: usize;
+    // Called immediately after each callback. Zero means success.
+    inspect: function(usize, usize);
+}
+struct FlexBackup {
+    original: FlexNode;
+    check: FlexCheck;
+    fault: FlexFault*;
+    id: usize;
+}
+
+fn flex_check_result(saved: FlexBackup*, kind: FlexFaultKind): bool {
+    var cause = saved.check.inspect(saved.check.context);
+    if cause == 0 { return true; }
+    *saved.fault = { kind: kind, id: saved.id, cause: cause };
+    return false;
+}
+
+fn flex_checked_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var saved = bits(FlexBackup*, context);
+    if saved.fault.kind != FlexFaultKind.None { return default; }
+    var size = saved.original.measure(saved.original.context, x, y);
+    if !flex_check_result(saved, FlexFaultKind.Measure) { return default; }
+    return size;
+}
+
+fn flex_checked_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var saved = bits(FlexBackup*, context);
+    if saved.fault.kind != FlexFaultKind.None { return default; }
+    var size = saved.original.measure_min(saved.original.context, x, y);
+    if !flex_check_result(saved, FlexFaultKind.Minimum) { return default; }
+    return size;
+}
+
+fn flex_checked_baseline(context: usize, width: f32, height: f32): f32 {
+    var saved = bits(FlexBackup*, context);
+    if saved.fault.kind != FlexFaultKind.None { return 0; }
+    var result = saved.original.baseline(saved.original.context, width, height);
+    if !flex_check_result(saved, FlexFaultKind.Baseline) { return 0; }
+    if result != result {
+        *saved.fault = { kind: FlexFaultKind.UndefinedBaseline, id: saved.id, cause: 0 };
+        return 0;
+    }
+    return result;
+}
+
+// Use between edits on a private tree. Shared-list cloning and event
+// delivery can expose intermediate changes outside the rollback buffer.
+// Only caller callbacks and their inspector may have external effects.
+fn flex_try_layout(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
+    check: FlexCheck, storage: FlexBackup*, capacity: usize): FlexFault {
+    if tree == null || id == 0 || id > tree.count || storage == null || capacity < tree.count ||
+        tree.nodes == null || tree.nodes[id - 1].released || tree.measuring != null ||
+        tree.link_count != 0 || tree.events != null || check.inspect == null {
+        return { kind: FlexFaultKind.InvalidInput, ..default };
+    }
+    var result: FlexFault = default;
+    for (var i: usize = 0; i < tree.count; i++) {
+        var node = &tree.nodes[i];
+        var saved = &storage[i];
+        saved.original = *node;
+        if node.measure == null && node.measure_min == null && node.baseline == null { continue; }
+        saved.id = i + 1;
+        saved.check = check;
+        saved.fault = &result;
+        node.context = bits(usize, saved);
+        if node.measure != null { node.measure = flex_checked_measure; }
+        if node.measure_min != null { node.measure_min = flex_checked_minimum; }
+        if node.baseline != null { node.baseline = flex_checked_baseline; }
+    }
+    flex_layout(tree, id, width, height, direction);
+    for (var i: usize = 0; i < tree.count; i++) {
+        var node = &tree.nodes[i];
+        var saved = &storage[i];
+        if result.kind != FlexFaultKind.None { *node = saved.original; }
+        else {
+            node.context = saved.original.context;
+            node.measure = saved.original.measure;
+            node.measure_min = saved.original.measure_min;
+            node.baseline = saved.original.baseline;
+        }
+        saved.fault = null;
+        saved.check = default;
+    }
+    return result;
+}

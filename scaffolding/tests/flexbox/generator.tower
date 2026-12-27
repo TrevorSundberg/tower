@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-// The fixture generator is a separate Node test suite. Compare its raw
-// declarations with the grid setters represented by the Tower reader.
-// No generated C++ is compiled, embedded or interpreted.
+// Compare the test-only serializer with the pinned source literals and
+// error patterns. No generated C++ is compiled or interpreted.
 import tower;
+import generator_output;
 import input;
 import styles;
 import ..library.flexbox;
+import ..library.flexbox.errors;
 import ..library.flexbox.grid;
 import ..library.libc;
 import ..library.flexbox.model;
@@ -62,36 +63,87 @@ fn check_limits(tracks: FlexTracks): bool {
         fit.min.unit == FlexTrackUnit.FitContent && fit.min.value == 10;
 }
 
+// Only the two simple escapes used by the pinned fixture are accepted.
+// A concatenated expression is decoded into one string, preserving
+// newlines, spaces, and the distinction between empty and absent text.
+fn generator_literal(cursor: u8**, out: GeneratorText*): void {
+    var p = trim_start(*cursor);
+    var n = strlen(&out.bytes[0]);
+    if *p != 39 { trap("Expected generator string literal", 0); }
+    p++;
+    while *p != 39 {
+        if *p == 0 || n + 1 >= sizeof(decltype(out.bytes)) { trap("Bad generator string", 0); }
+        if *p == 92 {
+            p++;
+            if *p != 110 && *p != 116 { trap("Unexpected generator escape", 0); }
+            out.bytes[n++] = *p == 110 ? 10 : 9;
+        } else { out.bytes[n++] = *p; }
+        p++;
+    }
+    out.bytes[n] = 0;
+    *cursor = trim_start(p + 1);
+}
+
+// Each original rejection pattern is a literal substring or a choice
+// of two literal substrings. Escaped parentheses denote literal glyphs.
+fn generator_error_matches(expression: u8*, message: u8*): bool {
+    if message == null { return false; }
+    var found = false;
+    while *expression != 0 {
+        var text: u8[128] = default;
+        var n: usize = 0;
+        while *expression != 47 && *expression != 124 {
+            if *expression == 0 || n + 1 >= sizeof(decltype(text)) { return false; }
+            if *expression == 92 {
+                expression++;
+                if *expression != 40 && *expression != 41 { return false; }
+            }
+            text[n++] = *expression;
+            expression++;
+        }
+        if n == 0 { return false; }
+        if strstr(message, &text[0]) != null { found = true; }
+        if *expression == 47 { return found; }
+        expression++;
+    }
+    return false;
+}
+
 fn generator_styles(group: usize, section: u8*): void {
     var count: usize = 0;
+    var pattern: u8* = null;
+    if group != 0 { pattern = after_text(after_text(section, "assert.throws("), "/"); }
     while true {
         var start = strstr(section, "'grid-");
         if start == null { break; }
-        section = start + 1;
-        var raw = take(&section, 39);
-        if section == null { trap("Unterminated generator declaration", 0); }
-        var rule: u8[256] = default;
-        var size: usize = 0;
-        while *raw != 0 {
-            if size + 1 >= sizeof(decltype(rule)) { trap("Long generator declaration", 0); }
-            if *raw == 92 {
-                if raw[1] != 116 { trap("Unexpected generator escape", 0); }
-                rule[size] = 9;
-                raw += 2;
-            } else {
-                rule[size] = *raw;
-                raw++;
-            }
-            size++;
-        }
-        var box: FlexStyle = default;
-        var pool: FixtureGrid = default;
-        var accepted = css_rules(&box, &pool, &rule[0]);
+        section = start;
+        var rule: GeneratorText = default;
+        generator_literal(&section, &rule);
         var valid = group == 0 || (group == 2 && count == 0);
-        if accepted != valid || (group == 0 && !check_placement(&pool.value, count)) ||
-            (group == 2 && valid && !check_limits(pool.value.columns.tracks)) {
-            puts(start + 1);
-            trap("Unexpected generator style result", 0);
+        var pool: FixtureGrid = default;
+        var actual: GeneratorText = default;
+        var result = generator_emit(&actual, &pool, &rule.bytes[0]);
+        if valid {
+            if group == 2 { require_text(&section, ")"); }
+            require_text(&section, ",");
+            var want: GeneratorText = default;
+            generator_literal(&section, &want);
+            while *section == 43 {
+                section++;
+                generator_literal(&section, &want);
+            }
+            if result.kind != FlexErrorKind.None || !same_text(&actual.bytes[0], &want.bytes[0]) {
+                puts(&actual.bytes[0]);
+                puts(&want.bytes[0]);
+                trap("Unexpected generator output", 0);
+            }
+            if (group == 0 && !check_placement(&pool.value, count)) ||
+                (group == 2 && !check_limits(pool.value.columns.tracks)) {
+                trap("Unexpected generator grid", 0);
+            }
+        } else if result.kind != FlexErrorKind.Argument || actual.bytes[0] != 0 ||
+            !generator_error_matches(pattern, result.message) {
+            trap("Missing or incorrect generator error", 0);
         }
         count++;
     }

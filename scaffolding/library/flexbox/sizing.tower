@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import model;
 import pixels;
+import events;
+import logging;
 
 fn flex_along(size: FlexSize, row: bool): f32 { return row ? size.width : size.height; }
 fn flex_size(row: bool, main: f32, cross: f32): FlexSize {
@@ -175,11 +177,46 @@ fn flex_lookup(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConst
     return false;
 }
 
+// Observers can distinguish an actual size query from a cache hit.
+// Keep the optional empty-leaf fast path in the existing history. It
+// is disjoint from measured-leaf and preview entries.
+fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, size: FlexSize): FlexSize {
+    var id = flex_event_id(tree, node);
+    var cache = &node.measurement;
+    var history = &node.history;
+    var version = flex_version(node);
+    if !cache.valid || !cache.container || cache.preview || cache.version != version ||
+        cache.direction != node.layout.direction || cache.scale != flex_scale(tree, node) ||
+        cache.errata != flex_errata(tree, node) {
+        history.count = 0;
+        *cache = { valid: true, container: true, version: version, direction: node.layout.direction,
+            scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
+    }
+    for (var i: usize = 0; i < convert(usize, history.count); i++) {
+        var entry = &history.entries[i];
+        if flex_same_size(entry.owner, owner) && flex_same_size(entry.limit, size) {
+            flex_observe(tree, id, FlexVisit.CachedMeasure, 0);
+            return entry.result;
+        }
+    }
+    var result: FlexSize = {
+        width: flex_bound(node, true, flex_or(size.width, flex_frame(node, true)), owner.width),
+        height: flex_bound(node, false, flex_or(size.height, flex_frame(node, false)), owner.height)
+    };
+    var slots = convert(u32, history.count) + 1;
+    if history.count == 8 { history.count = 0; }
+    history.entries[convert(usize, history.count)] = { owner: owner, limit: size, result: result };
+    history.count++;
+    flex_observe(tree, id, FlexVisit.Measure, slots);
+    return result;
+}
+
 fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
-    size: FlexSize, layout: bool): FlexSize {
+    size: FlexSize, layout: bool, reason: FlexReason): FlexSize {
     var w = flex_frame(node, true);
     var h = flex_frame(node, false);
     if node.measure == null {
+        if !layout && tree.events != null { return flex_empty_query(tree, node, owner, size); }
         return { width: flex_bound(node, true, flex_or(size.width, w), owner.width),
             height: flex_bound(node, false, flex_or(size.height, h), owner.height) };
     }
@@ -225,16 +262,26 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
             if layout && !flex_same(history.edge_width, owner.width) {
                 flex_prepare(node, history.edge_width, node.layout.direction);
             }
+            if !layout && tree.events != null { flex_observe(tree, flex_event_id(tree, node), FlexVisit.CachedMeasure, 0); }
             return hit;
         }
     }
     var content: FlexSize = default;
     if size.width != size.width || size.height != size.height {
+        if tree.events != null {
+            flex_send(tree.events, { kind: FlexEventKind.MeasureBegin, id: flex_event_id(tree, node), ..default });
+        }
         tree.measuring = node;
         content = node.measure(node.context, x, y);
         tree.measuring = null;
-        content.width = flex_max(content.width, 0);
-        content.height = flex_max(content.height, 0);
+        // The warning sees the original callback output. Observers see
+        // the usable dimensions, including zero for an invalid axis.
+        if !(content.width >= 0 && content.height >= 0) {
+            flex_measure_warning(node.config, flex_event_id(tree, node), content, false);
+            content.width = flex_max(content.width, 0);
+            content.height = flex_max(content.height, 0);
+        }
+        if tree.events != null { flex_observe_measure(tree, node, x, y, content, reason); }
     }
     var result: FlexSize = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
         height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
@@ -254,6 +301,9 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
         history.entries[index] = { owner: owner,
             limit: { width: limit_x.value, height: limit_y.value }, result: result };
         history.count++;
+        if tree.events != null {
+            flex_observe(tree, flex_event_id(tree, node), FlexVisit.Measure, convert(u32, history.count));
+        }
     }
     return result;
 }
@@ -262,7 +312,7 @@ struct FlexFlow {
     direction: FlexDirection;
     measure_limit: FlexSize;
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
-    content_main: bool; preview: bool; intrinsic_main: bool;
+    content_main: bool; preview: bool; intrinsic_main: bool; refit: bool;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
     first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool;
 }

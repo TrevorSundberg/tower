@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: MIT
+import model;
+import library.decimal_text;
+import library.float_bits;
+import library.float_text;
+import library.platform;
+
+// Setting a logger never invalidates layout. Context belongs to the
+// configuration, so removing the callback leaves the context untouched.
+fn flex_set_logger(config: FlexConfig*,
+    callback: function(i32, FlexConfig*, usize, FlexLogLevel, FlexLogMessage)): void {
+    config.logger = callback;
+}
+
+// A finite f32 needs at most 39 integral digits, a sign, a point and
+// six fractional digits. Keep even the largest values in fixed notation.
+var FlexLogDigits: type = u8[47];
+
+fn flex_log_fixed(value: f32, digits: u8*): usize {
+    var parts = float_unpack(convert(u64, bits(u32, value)), float_layout(Float32Width));
+    var begin: usize = 0;
+    if parts.negative { digits[begin++] = b'-'; }
+    if parts.category == FloatClass.NaN || parts.category == FloatClass.Infinity {
+        copy(digits + begin, parts.category == FloatClass.NaN ? "nan" : "inf", 3);
+        return begin + 3;
+    }
+
+    // Scale before shifting. The 24-bit significand times a million
+    // fits in 44 bits. Round discarded binary digits once, ties to even.
+    var scaled = parts.significand * 1000000;
+    var shift = parts.exponent - convert(i32, Float32Fraction);
+    if shift <= -64 { scaled = 0; }
+    else if shift < 0 {
+        var count = convert(u32, -shift);
+        var half = convert(u64, 1) << (count - 1);
+        var remainder = scaled & ((half << 1) - 1);
+        scaled >>= count;
+        if remainder > half || (remainder == half && (scaled & 1) != 0) { scaled++; }
+    }
+    var number: FloatBig;
+    float_big_set(&number, scaled);
+    if shift > 0 { float_big_shift(&number, convert(u32, shift)); }
+    var end = begin;
+    for (var i = 0; i < 6; i++) { digits[end++] = float_big_decimal(&number); }
+    digits[end++] = b'.';
+    loop {
+        digits[end++] = float_big_decimal(&number);
+        if number.length == 0 { break; }
+    }
+    for (var last = end - 1; begin < last; last--) {
+        var tmp = digits[begin];
+        digits[begin++] = digits[last];
+        digits[last] = tmp;
+    }
+    return end;
+}
+
+// Format %s, %d, %f and %%. Write a prefix and return the full length.
+// No terminator is appended. A malformed format or argument returns -1.
+fn flex_format_log(message: FlexLogMessage, output: u8*, capacity: usize): i32 {
+    if message.format == null || (message.count > 0 && message.args == null) ||
+        (capacity > 0 && output == null) { return -1; }
+    var length: usize = 0;
+    var at: usize = 0;
+    var cursor = message.format;
+    while *cursor != 0 {
+        var text = cursor;
+        var count: usize = 1;
+        var digits: FlexLogDigits;
+        if *cursor == b'%' {
+            cursor++;
+            if *cursor == b'%' { text = cursor; }
+            else {
+                if at >= message.count { return -1; }
+                var argument = &message.args[at++];
+                if *cursor == b's' && argument.text != null {
+                    text = argument.text;
+                    count = 0;
+                    while text[count] != 0 { count++; }
+                } else if *cursor == b'd' && argument.text == null && !argument.floating {
+                    text = &digits[0];
+                    count = decimal_signed(text, convert(i64, argument.number));
+                } else if *cursor == b'f' && argument.text == null && argument.floating {
+                    text = &digits[0];
+                    count = flex_log_fixed(argument.dimension, text);
+                } else { return -1; }
+            }
+        }
+        cursor++;
+        if count > 2147483647 - length { return -1; }
+        for (var i: usize = 0; i < count && length + i < capacity; i++) { output[length + i] = text[i]; }
+        length += count;
+    }
+    return at == message.count ? convert(i32, length) : -1;
+}
+
+// Send a single formatted record to the host. Short diagnostics use
+// local storage, larger ones use one exact-size temporary allocation.
+fn flex_default_logger(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var local: u8[256];
+    var size = flex_format_log(message, &local[0], sizeof(decltype(local)));
+    if size <= 0 { return size; }
+    var length = convert(usize, size);
+    var data = &local[0];
+    if length > sizeof(decltype(local)) {
+        data = alloc(u8, length);
+        if data == null { return -1; }
+    }
+    defer { if data != &local[0] { free(data); } }
+    if data != &local[0] && flex_format_log(message, data, length) != size { return -1; }
+    var stream: u32 = level == FlexLogLevel.Fatal || level == FlexLogLevel.Error ? 2 : 1;
+    var offset: usize = 0;
+    while offset < length {
+        var written = platform_write(stream, data + offset, length - offset);
+        if written <= 0 || convert(usize, written) > length - offset { return -1; }
+        offset += convert(usize, written);
+    }
+    return size;
+}
+
+// An absent configuration selects the default logger. A custom callback
+// receives the original arguments and can format them for a different sink.
+fn flex_log(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    if config != null && config.logger != null { return config.logger(config, id, level, message); }
+    return flex_default_logger(config, id, level, message);
+}
+
+fn flex_log_fatal(config: FlexConfig*, id: usize, message: u8*): bool {
+    if message == null { return false; }
+    var argument: FlexLogArg = { text: message, ..default };
+    return flex_log(config, id, FlexLogLevel.Fatal, { format: "%s\n", args: &argument, count: 1 }) >= 0;
+}
+
+// Layout can also be linked without host I/O. Only call the installed
+// sink here. Hosted callers can install flex_default_logger explicitly.
+fn flex_measure_warning(config: FlexConfig*, id: usize, size: FlexSize, min_content: bool): bool {
+    if config == null || config.logger == null || (size.width >= 0 && size.height >= 0) { return false; }
+    var args: FlexLogArg[2] = default;
+    args[0] = { dimension: size.width, floating: true, ..default };
+    args[1] = { dimension: size.height, floating: true, ..default };
+    var pattern = min_content ?
+        "Min-content measure function returned an invalid dimension to Yoga: [width=%f, height=%f]" :
+        "Measure function returned an invalid dimension to Yoga: [width=%f, height=%f]";
+    return config.logger(config, id, FlexLogLevel.Warn, { format: pattern, args: &args[0], count: 2 }) >= 0;
+}

@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// A test-only serializer for the grid declarations exercised by gentest.
+// Build the ordered text from the Tower reader's resolved values. It
+// remains data throughout the test, never source to compile or execute.
+import tower;
+import input;
+import styles;
+import ..library.libc;
+import ..library.decimal_text;
+import ..library.flexbox.model;
+import ..library.flexbox.errors;
+
+struct GeneratorText { bytes: u8[512]; }
+
+fn generator_append(out: GeneratorText*, piece: u8*): void {
+    append_text(&out.bytes[0], sizeof(decltype(out.bytes)), piece);
+}
+
+fn generator_integer(out: GeneratorText*, number: i64): void {
+    var digits: DecimalText;
+    var end = decimal_signed(&digits[0], number);
+    digits[end] = 0;
+    generator_append(out, &digits[0]);
+}
+
+fn generator_setter(out: GeneratorText*, name: u8*): void {
+    if out.bytes[0] != 0 { generator_append(out, "\n"); }
+    generator_append(out, "YGNodeStyleSetGrid");
+    generator_append(out, name);
+}
+
+fn generator_line(out: GeneratorText*, name: u8*, line: FlexLineIndex): void {
+    if line.value == 0 { return; }
+    generator_setter(out, name);
+    if line.span { generator_append(out, "Span"); }
+    generator_append(out, "(item, ");
+    generator_integer(out, convert(i64, line.value));
+    generator_append(out, ");");
+}
+
+// Placement setters follow author order, even when a shorthand replaces
+// several earlier declarations. The resolved grid supplies the values.
+fn generator_placement(out: GeneratorText*, grid: FlexGrid*, declarations: u8*): void {
+    if grid.area != null {
+        generator_setter(out, "Area(item, \"");
+        generator_append(out, grid.area);
+        generator_append(out, "\");");
+        return;
+    }
+    var order: usize[4];
+    var count: usize = 0;
+    while declarations != null {
+        var item = trim(take(&declarations, 59));
+        if *item == 0 { continue; }
+        var name = trim(take(&item, 58));
+        for (var p = name; *p != 0; p++) { *p = css_lower(*p); }
+        if same_text(name, "grid-area") { count = 0; continue; }
+        var key: usize = 0;
+        if starts(name, "grid-column") { name += 11; key = 2; }
+        else if starts(name, "grid-row") { name += 8; }
+        else { trap("Unsupported placement property", 0); }
+        var begin = same_text(name, "-end") ? key + 1 : key;
+        var limit = same_text(name, "-start") ? key + 1 : key + 2;
+        for (var i = begin; i < limit; i++) {
+            var at: usize = 0;
+            while at < count && order[at] != i { at++; }
+            if at == count { order[count++] = i; }
+        }
+    }
+    var names: u8*[4] = {"RowStart", "RowEnd", "ColumnStart", "ColumnEnd"};
+    var lines: FlexLineIndex[4] = {grid.rows.start, grid.rows.end, grid.columns.start, grid.columns.end};
+    for (var i: usize = 0; i < count; i++) {
+        generator_line(out, names[order[i]], lines[order[i]]);
+    }
+}
+
+fn generator_breadth(out: GeneratorText*, size: FlexTrackSize): void {
+    generator_append(out, ", YGGridTrackType");
+    if size.unit == FlexTrackUnit.Points { generator_append(out, "Points"); }
+    else if size.unit == FlexTrackUnit.Fr { generator_append(out, "Fr"); }
+    else if size.unit == FlexTrackUnit.FitContent { generator_append(out, "FitContent"); }
+    else { trap("Unsupported generator track type", 0); }
+    if !(size.value >= 0 && size.value < 2147483648) || convert(f32, convert(i32, size.value)) != size.value {
+        trap("Expected an integral fixture track size", 0);
+    }
+    generator_append(out, ", ");
+    generator_integer(out, convert(i64, size.value));
+}
+
+fn generator_columns(out: GeneratorText*, tracks: FlexTracks): void {
+    generator_setter(out, "TemplateColumnsCount(item, ");
+    generator_integer(out, convert(i64, tracks.count));
+    generator_append(out, ");");
+    for (var i: usize = 0; i < tracks.count; i++) {
+        var track = &tracks.data[i];
+        generator_setter(out, track.range ? "TemplateColumnMinMax(item, " : "TemplateColumn(item, ");
+        generator_integer(out, convert(i64, i));
+        generator_breadth(out, track.min);
+        if track.range { generator_breadth(out, track.max); }
+        generator_append(out, ");");
+    }
+}
+
+// A fixed repeat may itself be unsupported by the fixture reader. Check
+// the inner range independently so a rejection of the wrapper cannot
+// satisfy a test for an illegal side. Nested fit-content has its own ')'.
+fn generator_invalid_range(text: u8*): bool {
+    var range = strstr(text, "minmax(");
+    while range != null {
+        var start = range + 7;
+        var cursor = start;
+        var depth = 1;
+        while *cursor != 0 {
+            if *cursor == 40 { depth++; }
+            if *cursor == 41 { depth--; }
+            if depth == 0 { break; }
+            cursor++;
+        }
+        if depth != 0 { return true; }
+        *cursor = 0;
+        var ok = true;
+        var args = start;
+        var a = css_track(take(&args, 44), &ok);
+        if args == null { return true; }
+        var b = css_track(args, &ok);
+        if !ok || a.unit == FlexTrackUnit.Fr || a.unit == FlexTrackUnit.FitContent ||
+            b.unit == FlexTrackUnit.FitContent { return true; }
+        range = strstr(cursor + 1, "minmax(");
+    }
+    return false;
+}
+
+// The caller keeps the mutable declaration alive while inspecting the
+// grid. Area names borrow its bytes. Only the emission order and error
+// classification need an independent copy of the unmodified input.
+fn generator_emit(out: GeneratorText*, pool: FixtureGrid*, declarations: u8*): FlexError {
+    var source: u8[256] = default;
+    append_text(&source[0], sizeof(decltype(source)), declarations);
+    var style: FlexStyle = default;
+    if !css_rules(&style, pool, declarations) {
+        if generator_invalid_range(&source[0]) {
+            return { kind: FlexErrorKind.Argument, message: "Invalid minmax() track bounds" };
+        }
+        var slash = strchr(&source[0], 47);
+        if slash != null && strchr(slash + 1, 47) != null {
+            return { kind: FlexErrorKind.Argument, message: "A grid placement with two separators is not valid CSS" };
+        }
+        return { kind: FlexErrorKind.Argument, message: "gentest cannot express this grid declaration" };
+    }
+    if pool.value.columns.tracks.count != 0 { generator_columns(out, pool.value.columns.tracks); }
+    else { generator_placement(out, &pool.value, &source[0]); }
+    return default;
+}

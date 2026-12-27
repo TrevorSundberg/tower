@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import library.work_pool;
+import ..library.flexbox.model;
+import ..library.flexbox.owner;
+
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn pthread_self(): usize;
+
+struct Exchange {
+    access: FlexOwnerAccess; start: void*; ready: void*;
+    reader: usize; writer: usize; reads: usize[3]; writes: usize;
+    steps: usize; bad_read: bool; bad_write: bool;
+}
+
+struct Role { state: Exchange*; writer: bool; }
+
+fn exchange_owner(arg: void*): void {
+    var role = bits(Role*, arg);
+    var state = role.state;
+    if role.writer { state.writer = pthread_self(); }
+    else { state.reader = pthread_self(); }
+    work_signal_post(state.ready);
+    work_signal_wait(state.start);
+    if role.writer {
+        for (var i: usize = 0; i < state.steps; i++) {
+            if !flex_owner_set(&state.access, 1 + (i & 1)) { state.bad_write = true; break; }
+            state.writes++;
+        }
+    } else {
+        for (var i: usize = 0; i < state.steps; i++) {
+            var id = flex_owner_get(&state.access);
+            if id > 2 { state.bad_read = true; break; }
+            state.reads[id]++;
+        }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var pool: WorkPool = default;
+    if !work_pool_open_kernel(&pool, 2, exchange_owner) { return 2; }
+    defer work_pool_close(&pool);
+    if !pool.threaded || pool.count != 2 { return 3; }
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    for (var i = 0; i < 3; i++) { flex_add(&tree, 0); }
+    var state: Exchange = { steps: 100000, ..default };
+    state.ready = work_signal_open();
+    if state.ready == null { return 4; }
+    defer work_signal_close(state.ready);
+    state.start = work_signal_open();
+    if state.start == null { return 5; }
+    defer work_signal_close(state.start);
+    if !flex_owner_open(&state.access, &tree, 3) { return 6; }
+    defer flex_owner_close(&state.access);
+    if flex_owner_open(&state.access, &tree, 2) || flex_owner_set(&state.access, 3) ||
+        flex_owner_set(&state.access, 4) || flex_owner_get(&state.access) != 0 { return 7; }
+    var roles: Role[2] = { { state: &state, writer: false }, { state: &state, writer: true } };
+    var admitted: usize = 0;
+    foreach (var &role in &roles) {
+        if !work_pool_submit(&pool, bits(void*, role)) { break; }
+        admitted++;
+    }
+    for (var i: usize = 0; i < admitted; i++) { work_signal_wait(state.ready); }
+    for (var i: usize = 0; i < admitted; i++) { work_signal_post(state.start); }
+    for (var i: usize = 0; i < admitted; i++) { work_pool_receive(&pool, true); }
+    if admitted != 2 || state.reader == state.writer || state.reader == pthread_self() ||
+        state.writer == pthread_self() { return 8; }
+    printf("writes=%zu detached=%zu first=%zu second=%zu\n",
+        state.writes, state.reads[0], state.reads[1], state.reads[2]);
+    if state.bad_read || state.bad_write || state.writes != state.steps ||
+        state.reads[0] + state.reads[1] + state.reads[2] != state.steps { return 9; }
+    if flex_owner_get(&state.access) != 2 || !flex_owner_set(&state.access, 0) ||
+        flex_owner_get(&state.access) != 0 || !flex_owner_set(&state.access, 1) { return 10; }
+    flex_owner_close(&state.access);
+    if nodes[2].parent != 0 || flex_owner_set(&state.access, 2) { return 11; }
+    return 0;
+}

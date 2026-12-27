@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+// Measure changed rectangles independently of work and notification counts.
+// This is a layout baseline. It does not invoke Temporal or a renderer.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct ScreenBox { x: f32; y: f32; w: f32; h: f32; }
+struct EditStats { changed: usize; flagged: usize; layouts: usize; cached: usize; }
+struct EditSeries { steps: EditStats[7]; visits: usize; failed: usize; }
+
+fn list_tree(nodes: FlexNode*, widths: f32*): FlexTree {
+    var tree = flex_tree(nodes, 65);
+    tree.fused_sizes = oracle_fused_sizes();
+    flex_add(&tree, 0);
+    for (var i: usize = 0; i < 16; i++) {
+        var row = flex_add(&tree, 1);
+        var style = flex_edit(&tree, row);
+        style.axis = FlexAxis.Row;
+        style.height = flex_points(20);
+        flex_edit(&tree, flex_add(&tree, row)).width = flex_points(widths[i]);
+        for (var n = 0; n < 2; n++) { flex_edit(&tree, flex_add(&tree, row)).grow = 1; }
+    }
+    return tree;
+}
+
+fn screen_box(tree: FlexTree*, id: usize): ScreenBox {
+    var node = flex_node(tree, id);
+    var box: ScreenBox = { x: node.layout.position.left, y: node.layout.position.top,
+        w: node.layout.size.width, h: node.layout.size.height };
+    while node.parent != 0 {
+        node = flex_node(tree, node.parent);
+        box.x += node.layout.position.left;
+        box.y += node.layout.position.top;
+    }
+    return box;
+}
+
+fn same_screen_box(a: ScreenBox, b: ScreenBox): bool {
+    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+fn list_history(seed: u32, series: EditSeries*): void {
+    var random = seed;
+    var widths: f32[16];
+    foreach (var &width in &widths) { *width = convert(f32, 20 + next_number(&random, 80)); }
+    var row = convert(usize, next_number(&random, 16));
+    var target = 3 + row * 4;
+    var original = widths[row];
+    var wider = original + convert(f32, 6 + next_number(&random, 35));
+    var window = convert(f32, 270 + next_number(&random, 217));
+    var expanded = window + convert(f32, 90 + next_number(&random, 132));
+    var dir = seed % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var nodes: FlexNode[65];
+    var fresh: FlexNode[65];
+    var refs: ReferenceNode*[66];
+    var before: ScreenBox[65] = default;
+    var tree = list_tree(&nodes[0], &widths[0]);
+    var events: FlexEvents = default;
+    tree.events = &events;
+    var config = oracle_open(&tree, &refs[0], 66);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "list", seed: convert(usize, seed), ..default };
+    for (var pass: usize = 0; pass < 7; pass++) {
+        if pass == 2 || pass == 5 {
+            widths[row] = pass == 2 ? wider : original;
+            flex_set_dimension(&tree, target, FlexDimension.Width, flex_points(widths[row]));
+            YGNodeStyleSetWidth(refs[target], widths[row]);
+        }
+        var w = pass == 3 ? expanded : window;
+        flex_layout(&tree, 1, w, 320, dir);
+        YGNodeCalculateLayout(refs[1], w, 320, convert(u32, dir));
+        var full = list_tree(&fresh[0], &widths[0]);
+        flex_layout(&full, 1, w, 320, dir);
+        var stats = &series.steps[pass];
+        stats.layouts += convert(usize, events.current.layouts);
+        stats.cached += convert(usize, events.current.cached_layouts);
+        var changed: usize = 0;
+        for (var i: usize = 0; i < 65; i++) {
+            var id = i + 1;
+            c.node = id;
+            var now = screen_box(&tree, id);
+            compare_flag(&c, "full-screen-box", same_screen_box(now, screen_box(&full, id)));
+            compare_number(&c, "full-raw-width", nodes[i].layout.raw.width, fresh[i].layout.raw.width);
+            compare_number(&c, "full-raw-height", nodes[i].layout.raw.height, fresh[i].layout.raw.height);
+            if nodes[i].new_layout { stats.flagged++; }
+            if !same_screen_box(before[i], now) { changed++; }
+            before[i] = now;
+        }
+        stats.changed += changed;
+        var resize: usize = dir == FlexDirection.Ltr ? 49 : 65;
+        var counts: usize[7] = {65, 0, 3, resize, resize, 3, 0};
+        compare_number(&c, "changed-boxes", convert(f32, changed), convert(f32, counts[pass]));
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    series.visits += c.visits;
+    if c.errors != 0 { series.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var histories: u32 = argc == 2 ? seed_value(argv[1]) : 4096;
+    if histories == 0 || histories > 1000000 { return 2; }
+    var result: EditSeries = default;
+    for (var seed: u32 = 1; seed <= histories; seed++) { list_history(seed, &result); }
+    for (var i: usize = 0; i < 7; i++) {
+        var step = &result.steps[i];
+        printf("%s pass=%zu changed=%zu flagged=%zu %s layouts=%u cached=%u\n", "list", i,
+            step.changed, step.flagged, "events", convert(u32, step.layouts), convert(u32, step.cached));
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "list", convert(usize, histories),
+        result.visits, result.failed, "passes", 7, 0);
+    return result.failed == 0 ? 0 : 1;
+}

@@ -188,12 +188,15 @@ fn flex_snapshot(tree: FlexTree*, source: FlexNode*): FlexLink* {
 
 fn flex_clone(tree: FlexTree*, id: usize): usize {
     var source = flex_node(tree, id);
-    var copy = flex_add(tree, 0);
+    var copy = flex_allocate_node(tree, 0, source.config);
     var node = flex_node(tree, copy);
     *node = *source;
     node.parent = 0;
     node.sibling = 0;
     node.links = flex_snapshot(tree, source);
+    if tree.events != null {
+        flex_send(tree.events, { kind: FlexEventKind.Created, id: copy, config: flex_config_view(node.config), ..default });
+    }
     return copy;
 }
 
@@ -318,6 +321,9 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
         }
         if pos.link != null { flex_recycle_link(tree, pos.link); }
         pos = next;
+    }
+    if tree.events != null {
+        flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: flex_config_view(node.config), ..default });
     }
     *node = { released: true, ..default };
     tree.released++;

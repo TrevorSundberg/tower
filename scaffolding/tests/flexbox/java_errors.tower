@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 with OpenJDK. Requires java.base and java.logging.
+// Run with -Xcheck:jni and reject any JNI warnings in the transcript.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.pixels;
+import ..library.flexbox.logging;
+import ..library.flexbox.try_layout;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_layout;
+import ..library.flexbox.jvm_logger;
+
+struct VmOption { name: u8*; extra: void*; }
+struct VmArgs { version: i32; count: i32; options: VmOption*; ignore: u8; }
+extern fn JNI_CreateJavaVM(vm: FlexJavaVM**, env: FlexJavaEnv**, args: VmArgs*): i32;
+extern fn puts(message: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+fn require_jvm(condition: bool, message: u8*): void {
+    if !condition { trap(message, 0); }
+}
+
+fn is_class(env: FlexJavaEnv*, object: void*, name: u8*): bool {
+    var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+    var instance = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[32]);
+    var klass = find(env, name);
+    require_jvm(klass != null, "Missing Java exception type");
+    defer flex_java_forget(env, klass);
+    return instance(env, object, klass) != 0;
+}
+
+fn same_object(env: FlexJavaEnv*, a: void*, b: void*): bool {
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[24]);
+    return same(env, a, b) != 0;
+}
+
+fn raise_object(env: FlexJavaEnv*, object: void*): void {
+    var raise = bits(function(i32, FlexJavaEnv*, void*), env.slots[13]);
+    require_jvm(raise(env, object) == 0, "Cannot raise callback exception");
+}
+
+// Forward to the live environment while observing only the two calls
+// counted by the reference suite. No change to the VM's own table.
+struct Probes {
+    proxy: FlexJavaEnv;
+    real: FlexJavaEnv*;
+    checks: usize; clears: usize;
+    table: usize[229];
+}
+
+fn observe_check(proxy: FlexJavaEnv*): u8 {
+    var log = bits(Probes*, proxy);
+    log.checks++;
+    return flex_java_pending(log.real) ? 1 : 0;
+}
+
+fn observe_clear(proxy: FlexJavaEnv*): void {
+    var log = bits(Probes*, proxy);
+    log.clears++;
+    var clear = bits(function(void, FlexJavaEnv*), log.real.slots[17]);
+    clear(log.real);
+}
+
+fn observe_pending(proxy: FlexJavaEnv*): void* {
+    var env = bits(Probes*, proxy).real;
+    var get = bits(function(void*, FlexJavaEnv*), env.slots[15]);
+    return get(env);
+}
+
+fn observe_retain(proxy: FlexJavaEnv*, object: void*): void* {
+    var env = bits(Probes*, proxy).real;
+    var retain = bits(function(void*, FlexJavaEnv*, void*), env.slots[21]);
+    return retain(env, object);
+}
+
+fn observe_release(proxy: FlexJavaEnv*, object: void*): void {
+    flex_java_forget(bits(Probes*, proxy).real, object);
+}
+
+fn verify_java_env(vm: FlexJavaVM*, env: FlexJavaEnv*): void {
+    var actual: FlexJavaEnv* = null;
+    require_jvm(flex_java_env(vm, &actual) == 0x00010006 && actual == env, "GetEnv returned the wrong thread or version");
+    var log: Probes = { real: env, ..default };
+    log.proxy.slots = &log.table[0];
+    log.table[228] = bits(usize, observe_check);
+    log.table[17] = bits(usize, observe_clear);
+    log.table[15] = bits(usize, observe_pending);
+    log.table[21] = bits(usize, observe_retain);
+    log.table[23] = bits(usize, observe_release);
+    var clean = flex_java_check(&log.proxy);
+    require_jvm(clean.state == FlexJavaState.Clean && log.clears == 0 && log.checks == 1, "Cleared a clean environment");
+    var original = flex_java_runtime_error(env);
+    require_jvm(original != null, "RuntimeException construction failed");
+    defer flex_java_forget(env, original);
+    raise_object(env, original);
+    var ignored = flex_java_check_if(&log.proxy, false);
+    require_jvm(ignored.state == FlexJavaState.Clean && log.checks == 1 && log.clears == 0,
+        "False condition inspected a pending exception");
+    var saved = flex_java_check(&log.proxy);
+    require_jvm(saved.state == FlexJavaState.Captured && !flex_java_pending(env) && log.clears == 1 &&
+        same_object(env, original, saved.object), "Pending exception was lost or cleared twice");
+    require_jvm(flex_java_raise(env, &saved), "Cannot rethrow captured exception");
+    flex_java_release(env, &saved);
+    require_jvm(saved.object == null && saved.state == FlexJavaState.Clean, "Retained global reference");
+    var again = flex_java_check_if(env, true);
+    require_jvm(again.state == FlexJavaState.Captured && same_object(env, original, again.object),
+        "Rethrow changed exception identity");
+    flex_java_release(env, &again);
+    var missing = flex_java_check_if(env, true);
+    require_jvm(missing.state == FlexJavaState.Captured && !flex_java_pending(env) &&
+        is_class(env, missing.object, "java/lang/RuntimeException") && !same_object(env, original, missing.object),
+        "Expected a fresh RuntimeException");
+    flex_java_release(env, &missing);
+    puts("PASS\tCoreFunctionsTest\tensureInitializedReturnsVersionAndPopulatesEnv");
+    puts("PASS\tCoreFunctionsTest\tassertNoPendingJniExceptionReturnsWhenNoException");
+    puts("PASS\tCoreFunctionsTest\tassertNoPendingJniExceptionIfSkipsCheckWhenConditionFalse");
+    puts("PASS\tCoreFunctionsTest\tassertNoPendingJniExceptionClearsAndWrapsPending");
+    puts("PASS\tCoreFunctionsTest\tassertNoPendingJniExceptionIfThrowsWhenConditionTrueWithoutPending");
+}
+
+struct JavaLeaf {
+    env: FlexJavaEnv*;
+    error: void*;
+    calls: usize;
+    undefined: bool;
+}
+
+fn on_java_leaf(context: usize): JavaLeaf* {
+    var leaf = bits(JavaLeaf*, context);
+    leaf.calls++;
+    if leaf.error != null { raise_object(leaf.env, leaf.error); }
+    return leaf;
+}
+
+fn java_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    on_java_leaf(context);
+    return { width: 18, height: 12 };
+}
+
+fn java_baseline(context: usize, w: f32, h: f32): f32 {
+    var leaf = on_java_leaf(context);
+    return leaf.undefined ? FlexUndefined : 1;
+}
+
+fn java_callbacks(env: FlexJavaEnv*, baseline: bool, sibling: bool): void {
+    var nodes: FlexNode[4];
+    var backups: FlexBackup[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var row = baseline || sibling;
+    if row {
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Baseline;
+        flex_add(&tree, 1);
+    }
+    var original = flex_java_runtime_error(env);
+    require_jvm(original != null, "Cannot create callback exception");
+    defer flex_java_forget(env, original);
+    var leaves: JavaLeaf[2] = default;
+    var first: usize = row ? 3 : 1;
+    for (var i: usize = 0; i < 2; i++) {
+        if i == 1 && !sibling { break; }
+        leaves[i].env = env;
+        var id = i == 0 && !row ? 1 : flex_add(&tree, 1);
+        var context = bits(usize, &leaves[i]);
+        if baseline {
+            var child = flex_node(&tree, id);
+            child.context = context;
+            child.baseline = java_baseline;
+        } else { flex_set_measure(&tree, id, context, java_measure); }
+    }
+    leaves[0].error = original;
+    var rejected = flex_java_layout(env, &tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr, &backups[0], 0);
+    require_jvm(rejected.kind == FlexFaultKind.InvalidInput && leaves[0].calls == 0, "Unexpected scratch acceptance");
+    var fault = flex_java_layout(env, &tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr, &backups[0], 4);
+    var caught = flex_java_check(env);
+    require_jvm(fault.id == first && fault.kind == (baseline ? FlexFaultKind.Baseline : FlexFaultKind.Measure),
+        "Wrong callback failure location");
+    require_jvm(caught.state == FlexJavaState.Captured && same_object(env, original, caught.object) &&
+        is_class(env, caught.object, "java/lang/RuntimeException"), "Wrong callback exception");
+    flex_java_release(env, &caught);
+    require_jvm(leaves[0].calls == 1 && leaves[1].calls == 0, "Called a sibling after failure");
+    require_jvm(nodes[0].dirty && !nodes[first - 1].measurement.valid &&
+        nodes[first - 1].context == bits(usize, &leaves[0]), "Incomplete rollback");
+    leaves[0].error = null;
+    var retry = flex_java_layout(env, &tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr, &backups[0], 4);
+    require_jvm(retry.kind == FlexFaultKind.None && !flex_java_pending(env) &&
+        !nodes[0].dirty && leaves[0].calls > 1 && (!sibling || leaves[1].calls > 0), "Retry failed");
+}
+
+fn record_diagnostic(env: FlexJavaEnv*, target: void*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    require_jvm(level == FlexLogLevel.Fatal && id == 3 && message.count == 1 &&
+        strcmp(message.args[0].text, "Expect custom baseline function to not return NaN") == 0, "Wrong baseline diagnostic");
+    var type_of = bits(function(void*, FlexJavaEnv*, void*), env.slots[31]);
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[33]);
+    var string = bits(function(void*, FlexJavaEnv*, u8*), env.slots[167]);
+    var invoke = bits(function(u8, FlexJavaEnv*, void*, void*, void*), env.slots[39]);
+    var klass = type_of(env, target);
+    require_jvm(klass != null, "Missing log collection type");
+    defer flex_java_forget(env, klass);
+    var add = method(env, klass, "add", "(Ljava/lang/Object;)Z");
+    require_jvm(add != null, "Missing log append method");
+    var text = string(env, message.args[0].text);
+    require_jvm(text != null, "Message allocation failed");
+    defer flex_java_forget(env, text);
+    var appended = invoke(env, target, add, &text);
+    require_jvm(!flex_java_pending(env) && appended != 0, "Java logger rejected diagnostic");
+    return 0;
+}
+
+fn java_log_test(env: FlexJavaEnv*): void {
+    var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[33]);
+    var create = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[30]);
+    var count = bits(function(i32, FlexJavaEnv*, void*, void*, void*), env.slots[51]);
+    var klass = find(env, "java/util/ArrayList");
+    require_jvm(klass != null, "Missing log collection");
+    defer flex_java_forget(env, klass);
+    var make = method(env, klass, "<init>", "()V");
+    require_jvm(make != null, "Missing log constructor");
+    var size = method(env, klass, "size", "()I");
+    require_jvm(size != null, "Missing log size");
+    var logs = create(env, klass, make, null);
+    require_jvm(!flex_java_pending(env) && logs != null, "Log construction failed");
+    defer flex_java_forget(env, logs);
+    var config = flex_config();
+    var registration: FlexJavaLogger = default;
+    require_jvm(flex_java_attach_logger(&registration, env, &config, logs, record_diagnostic), "Log attachment failed");
+    var nodes: FlexNode[3];
+    var backups: FlexBackup[3];
+    var tree = flex_tree(&nodes[0], 3);
+    for (var i = 0; i < 3; i++) { flex_add_configured(&tree, i == 0 ? 0 : 1, &config); }
+    nodes[0].style.axis = FlexAxis.Row;
+    nodes[0].style.items = FlexAlign.Baseline;
+    var leaf: JavaLeaf = { env: env, undefined: true, ..default };
+    nodes[2].context = bits(usize, &leaf);
+    nodes[2].baseline = java_baseline;
+    require_jvm(count(env, logs, size, null) == 0 && !flex_java_pending(env), "Unexpected logger invocation");
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 { flex_java_detach_logger(&registration); }
+        var result = flex_java_layout(env, &tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr, &backups[0], 3);
+        var caught = flex_java_check(env);
+        require_jvm(result.kind == FlexFaultKind.UndefinedBaseline &&
+            caught.state == FlexJavaState.Captured && is_class(env, caught.object, "java/lang/IllegalStateException"),
+            "Invalid baseline did not throw through active logger");
+        flex_java_release(env, &caught);
+        require_jvm(count(env, logs, size, null) == 1 && !flex_java_pending(env), "Wrong Java log count");
+    }
+    require_jvm(leaf.calls == 2, "Failed layout was incorrectly cached");
+    puts("PASS\tYogaLoggerTest\ttestRemovingLoggerFromConfig");
+}
+
+fn java_dispatch_test(env: FlexJavaEnv*, target: void*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    if !is_class(env, target, "java/util/logging/Logger") || level != FlexLogLevel.Info || id != 1 { return -1; }
+    return 1;
+}
+
+fn java_weak_test(env: FlexJavaEnv*): void {
+    var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[113]);
+    var factory = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[116]);
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), env.slots[143]);
+    var weak = bits(function(void*, FlexJavaEnv*, void*), env.slots[226]);
+    var release = bits(function(void, FlexJavaEnv*, void*), env.slots[227]);
+    var system = find(env, "java/lang/System");
+    require_jvm(system != null, "System missing");
+    defer flex_java_forget(env, system);
+    var collect = method(env, system, "gc", "()V");
+    require_jvm(collect != null, "System.gc missing");
+    var klass = find(env, "java/util/logging/Logger");
+    require_jvm(klass != null, "Logger missing");
+    defer flex_java_forget(env, klass);
+    var make = method(env, klass, "getAnonymousLogger", "()Ljava/util/logging/Logger;");
+    require_jvm(make != null, "Logger factory missing");
+    var logger = factory(env, klass, make, null);
+    require_jvm(!flex_java_pending(env) && logger != null, "Logger creation failed");
+    var probe = weak(env, logger);
+    require_jvm(probe != null, "Weak reference failed");
+    defer release(env, probe);
+    var config = flex_config();
+    var registration: FlexJavaLogger = default;
+    require_jvm(flex_java_attach_logger(&registration, env, &config, logger, java_dispatch_test), "Registration failed");
+    require_jvm(!flex_java_attach_logger(&registration, env, &config, logger, java_dispatch_test), "Double registration");
+    flex_java_forget(env, logger);
+    invoke(env, system, collect, null);
+    require_jvm(!flex_java_pending(env) && !same_object(env, probe, null), "Live logger was collected");
+    require_jvm(flex_log(&config, 1, FlexLogLevel.Info, { format: "active", ..default }) == 1, "Wrong logger target");
+    flex_java_detach_logger(&registration);
+    flex_java_detach_logger(&registration);
+    require_jvm(config.context == 0 && config.logger == null && registration.target == null, "Logger still attached");
+    for (var i = 0; i < 50; i++) {
+        invoke(env, system, collect, null);
+        require_jvm(!flex_java_pending(env), "Collection failed");
+        if same_object(env, probe, null) {
+            puts("PASS\tYogaLoggerTest\ttestLoggerLeak");
+            return;
+        }
+    }
+    trap("Logger not collected after removal", 0);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 || (argc == 2 && strcmp(argv[1], "--stress") != 0) { return 2; }
+    var vm: FlexJavaVM* = null;
+    var env: FlexJavaEnv* = null;
+    var opt: VmOption = { name: "-Xcheck:jni", extra: null };
+    var args: VmArgs = { version: 0x00010006, count: 1, options: &opt, ignore: 0 };
+    if JNI_CreateJavaVM(&vm, &env, &args) != 0 { return 2; }
+    verify_java_env(vm, env);
+    var iterations = argc == 2 ? 1024 : 1;
+    for (var i = 0; i < iterations; i++) {
+        java_callbacks(env, true, false);
+        java_callbacks(env, true, true);
+        java_callbacks(env, false, false);
+        java_callbacks(env, false, true);
+    }
+    puts("PASS\tYogaExceptionTest\ttestBaselineThrows");
+    puts("PASS\tYogaExceptionTest\ttestBaselineThrowsAndStops");
+    puts("PASS\tYogaExceptionTest\ttestMeasureThrows");
+    puts("PASS\tYogaExceptionTest\ttestMeasureThrowsAndStops");
+    java_log_test(env);
+    java_weak_test(env);
+    if flex_java_pending(env) { return 3; }
+    var destroy = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    return destroy(vm) == 0 ? 0 : 4;
+}

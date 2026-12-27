@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// Optional checked operations for callers that need recovery and a
+// diagnostic. Tree and node lifetimes follow the ordinary model API.
+import children;
+import config;
+import errors;
+import grid;
+import logging;
+import model;
+
+// A failed logger must not mask the original error.
+fn flex_require_at(config: FlexConfig*, id: usize, condition: bool, message: u8*): FlexError {
+    if condition { return default; }
+    flex_log_fatal(config, id, message);
+    return flex_logic_error(message);
+}
+
+fn flex_require(condition: bool, message: u8*): FlexError {
+    return flex_require_at(null, 0, condition, message);
+}
+
+fn flex_require_config(config: FlexConfig*, condition: bool, message: u8*): FlexError {
+    return flex_require_at(config, 0, condition, message);
+}
+
+// Zero denotes no node and needs no tree.
+fn flex_require_node(tree: FlexTree*, id: usize, condition: bool, message: u8*): FlexError {
+    if condition { return default; }
+    var config = id == 0 ? null : flex_node(tree, id).config;
+    return flex_require_at(config, id, false, message);
+}
+
+fn flex_try_scale(config: FlexConfig*, scale: f32): FlexError {
+    return flex_require_config(config, flex_config_scale(config, scale),
+        "Scale factor should not be less than zero");
+}
+
+fn flex_try_insert_child(tree: FlexTree*, parent: usize, child: usize, index: usize): FlexError {
+    if flex_insert_child(tree, parent, child, index) { return default; }
+    if flex_node(tree, child).parent != 0 {
+        return flex_require_node(tree, parent, false, "Child already has a owner, it must be removed first.");
+    }
+    if flex_node(tree, parent).measure != null {
+        return flex_require_node(tree, parent, false,
+            "Cannot add child: Nodes with measure functions cannot have children.");
+    }
+    return { kind: FlexErrorKind.Argument, message: "Invalid child insertion" };
+}
+
+fn flex_try_set_measure(tree: FlexTree*, id: usize, context: usize,
+    measure: function(FlexSize, usize, FlexConstraint, FlexConstraint)): FlexError {
+    var ok = flex_assign_measure(tree, id, context, measure);
+    return flex_require_node(tree, id, ok,
+        "Cannot set measure function: Nodes with measure functions cannot have children.");
+}
+
+// The ordinary setter validates the whole list before editing the node.
+// Inspect a rejected list only on the failure path.
+fn flex_try_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
+    automatic: bool, list: FlexTracks): FlexError {
+    if flex_replace_tracks(tree, id, storage, columns, automatic, list) { return default; }
+    if storage != null && list.data != null {
+        for (var i: usize = 0; i < list.count; i++) {
+            var t = &list.data[i];
+            if t.range && (t.min.unit == FlexTrackUnit.MinMax || t.max.unit == FlexTrackUnit.MinMax) {
+                return { kind: FlexErrorKind.Argument, message: "CSS minmax() does not nest" };
+            }
+        }
+    }
+    return { kind: FlexErrorKind.Argument, message: "Invalid grid tracks" };
+}

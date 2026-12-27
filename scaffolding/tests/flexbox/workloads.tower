@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: MIT
+// Compare the inputs of the four native and four JS flex benchmarks
+// and all fourteen grid benchmarks. Layout, reuse and reverse direction
+// share a tree. Only the first layout corresponds to the original run.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+enum Shape: u8 {
+    Stack, Stretch, Nested, Deep,
+    Fixed, Intrinsic, Fraction, Gapped, Mixed, Spanning, Placement,
+    Subgrids, Centered, Fill, Bounded, Indefinite, Percent, Large
+}
+
+struct Workload {
+    kind: Shape; name: u8*; nodes: usize;
+    across: usize; down: usize; width: f32; height: f32; gap: f32;
+}
+
+struct Catalog { items: Workload[18]; }
+
+fn workload_list(): Catalog {
+    return { items: {
+        { kind: Shape.Stack, name: "Stack with flex", nodes: 11, ..default },
+        { kind: Shape.Stretch, name: "Align stretch in undefined axis", nodes: 11, ..default },
+        { kind: Shape.Nested, name: "Nested flex", nodes: 111, ..default },
+        { kind: Shape.Deep, name: "Huge nested layout", nodes: 11111, ..default },
+        { kind: Shape.Fixed, name: "Grid 3x3 fixed tracks", nodes: 10,
+            across: 3, down: 3, width: 300, height: 300, gap: 0 },
+        { kind: Shape.Intrinsic, name: "Grid 3x3 auto tracks", nodes: 10, across: 3, down: 3, ..default },
+        { kind: Shape.Fraction, name: "Grid 3x3 fr tracks", nodes: 10,
+            across: 3, down: 3, width: 300, height: 300, gap: 0 },
+        { kind: Shape.Gapped, name: "Grid 4x4 with gaps", nodes: 17,
+            across: 4, down: 4, width: 400, height: 400, gap: 10 },
+        { kind: Shape.Mixed, name: "Grid mixed tracks (fixed + fr)", nodes: 10,
+            across: 3, down: 3, width: 800, height: 600, gap: 0 },
+        { kind: Shape.Spanning, name: "Grid with spanning items", nodes: 12,
+            across: 4, down: 4, width: 400, height: 400, gap: 8 },
+        { kind: Shape.Placement, name: "Grid auto-placement 5x5", nodes: 26,
+            across: 5, down: 5, width: 500, height: 500, gap: 0 },
+        { kind: Shape.Subgrids, name: "Nested grids 3x3 with 2x2 children", nodes: 46,
+            across: 3, down: 3, width: 600, height: 600, gap: 10 },
+        { kind: Shape.Centered, name: "Grid with alignment", nodes: 10,
+            across: 3, down: 3, width: 400, height: 400, gap: 10 },
+        { kind: Shape.Fill, name: "Grid auto tracks with measure", nodes: 17,
+            across: 4, down: 4, width: 400, ..default },
+        { kind: Shape.Bounded, name: "Grid minmax tracks", nodes: 10,
+            across: 3, down: 3, width: 600, height: 400, gap: 10 },
+        { kind: Shape.Indefinite, name: "Grid indefinite container", nodes: 7, across: 3, down: 2, ..default },
+        { kind: Shape.Percent, name: "Grid percentage tracks", nodes: 10,
+            across: 3, down: 3, width: 400, height: 300, gap: 0 },
+        { kind: Shape.Large, name: "Stress test 1000 items mixed", nodes: 1001,
+            across: 20, down: 50, width: 2000, height: 5000, gap: 4 }
+    } };
+}
+
+fn measured_item(tree: FlexTree*, id: usize, traces: Trace*, intrinsic: f32, fill: bool): void {
+    var t = &traces[id];
+    *t = { response: fill ? Response.Fill : Response.Fixed,
+        intrinsic: { width: intrinsic, height: intrinsic }, ..default };
+    flex_set_measure(tree, id, bits(usize, t), trace_measure);
+}
+
+// The original inputs prepend identical siblings. Number them in final
+// traversal order so the two engines and the trace arrays share IDs.
+fn flex_levels(tree: FlexTree*, kind: Shape, js: bool, traces: Trace*): void {
+    var deep = kind == Shape.Deep;
+    var levels = deep ? 4 : (kind == Shape.Nested ? 2 : 1);
+    var siblings: usize = js ? (deep ? 7 : (levels == 2 ? 45 : 2000)) : 10;
+    var parent: usize = 1;
+    if kind == Shape.Stack {
+        var root = flex_edit(tree, parent);
+        root.width = flex_points(100);
+        root.height = flex_points(100);
+    }
+    for (var level = 1; level <= levels; level++) {
+        var end = tree.count;
+        while parent <= end {
+            for (var item: usize = 0; item < siblings; item++) {
+                var id = flex_add(tree, parent);
+                var s = flex_edit(tree, id);
+                if deep {
+                    s.width = flex_points(10);
+                    s.height = flex_points(10);
+                    s.grow = 1;
+                    if level % 2 == 0 { s.axis = FlexAxis.Row; }
+                } else {
+                    if kind == Shape.Stretch { s.height = flex_points(20); }
+                    else { s.flex = 1; }
+                    if level == levels { measured_item(tree, id, traces, js ? 0 : 10, !js); }
+                }
+            }
+            parent++;
+        }
+    }
+}
+
+fn sized_track(unit: FlexTrackUnit, n: f32): FlexTrack {
+    return { min: { unit: unit, value: n }, ..default };
+}
+
+fn bounded_track(columns: bool, minimum: f32): FlexTrack {
+    var t = sized_track(FlexTrackUnit.Points, minimum);
+    t.range = true;
+    if columns { t.max = { unit: FlexTrackUnit.Fr, value: 1 }; }
+    return t;
+}
+
+fn track_pattern(kind: Shape, columns: bool, i: usize): FlexTrack {
+    if kind == Shape.Fixed || kind == Shape.Centered {
+        return sized_track(FlexTrackUnit.Points, kind == Shape.Fixed ? 100 : 80);
+    }
+    if kind == Shape.Intrinsic || kind == Shape.Fill || kind == Shape.Indefinite { return default; }
+    if kind == Shape.Mixed && i != 1 {
+        return sized_track(FlexTrackUnit.Points, columns ? 200 : (i == 0 ? 60 : 40));
+    }
+    if kind == Shape.Percent {
+        return sized_track(FlexTrackUnit.Percent, columns ? (i == 1 ? 50 : 25) : 33.33);
+    }
+    if kind == Shape.Bounded { return bounded_track(columns, columns ? 100 : 50); }
+    if kind == Shape.Large {
+        var part = i % (columns ? 4 : 5);
+        if part == 0 { return sized_track(FlexTrackUnit.Points, columns ? 100 : 40); }
+        if part == 2 { return default; }
+        if part == 3 { return bounded_track(columns, columns ? 50 : 30); }
+        if part == 4 { return sized_track(FlexTrackUnit.Fr, 2); }
+    }
+    return sized_track(FlexTrackUnit.Fr, 1);
+}
+
+fn track_axis(kind: Shape, storage: FlexTrack*, columns: bool, size: usize): FlexTracks {
+    for (var i: usize = 0; i < size; i++) { storage[i] = track_pattern(kind, columns, i); }
+    return { data: storage, count: size };
+}
+
+fn place_item(grid: FlexGrid*, kind: Shape, i: usize): void {
+    if kind == Shape.Spanning {
+        if i == 0 || i == 2 {
+            grid.columns.start.value = i == 0 ? 1 : 3;
+            grid.columns.end = { span: true, value: 2 };
+        }
+        if i == 1 || i == 2 {
+            grid.rows.start.value = i == 1 ? 1 : 3;
+            grid.rows.end = { span: true, value: 2 };
+        }
+    }
+    if kind != Shape.Large || i % 10 != 0 { return; }
+    var x = convert(i32, i % 20) + 1;
+    var y = convert(i32, i / 20) + 1;
+    var span: i32 = 0;
+    if i % 30 == 0 && x <= 17 { span = 3; }
+    else if i % 40 == 0 && x <= 16 { span = 4; }
+    if span != 0 { grid.columns.end = { value: span, span: true }; }
+    else if i % 50 == 0 && y <= 48 { grid.rows.end = { value: 2, span: true }; }
+    else if i % 70 == 0 && y <= 47 { grid.rows.end = { value: 3, span: true }; }
+    else { return; }
+    grid.columns.start.value = x;
+    grid.rows.start.value = y;
+}
+
+fn grid_cells(tree: FlexTree*, w: Workload, grids: FlexGrid*, tracks: FlexTrack*, traces: Trace*): void {
+    var root = flex_edit(tree, 1);
+    var kind = w.kind;
+    root.display_grid = true;
+    var grid = &grids[1];
+    *grid = default;
+    root.grid = grid;
+    grid.columns.tracks = track_axis(kind, tracks, true, w.across);
+    grid.rows.tracks = track_axis(kind, &tracks[w.across], false, w.down);
+    if w.width > 0 { root.width = flex_points(w.width); }
+    if w.height > 0 { root.height = flex_points(w.height); }
+    if w.gap > 0 {
+        root.column_gap = flex_points(kind == Shape.Large ? 8 : w.gap);
+        root.row_gap = flex_points(w.gap);
+    }
+    if kind == Shape.Centered {
+        root.justify = FlexAlign.Center;
+        root.content = FlexAlign.Center;
+    }
+    var count = kind == Shape.Spanning ? 11 : w.across * w.down;
+    for (var i: usize = 0; i < count; i++) {
+        var id = flex_add(tree, 1);
+        var cell = flex_edit(tree, id);
+        var place = &grids[id];
+        *place = default;
+        place_item(place, kind, i);
+        if place.columns.start.value != 0 || place.rows.start.value != 0 { cell.grid = place; }
+        if kind == Shape.Subgrids {
+            cell.display_grid = true;
+            cell.grid = place;
+            cell.column_gap = flex_points(4);
+            cell.row_gap = flex_points(4);
+            // The nested 2 by 2 grids share the outer grid's equal fractions.
+            place.columns.tracks = { data: tracks, count: 2 };
+            place.rows.tracks = place.columns.tracks;
+            for (var j = 0; j < 4; j++) { flex_add(tree, id); }
+        }
+        if kind == Shape.Centered || kind == Shape.Indefinite {
+            cell.width = flex_points(kind == Shape.Centered ? 60 : 80);
+            cell.height = flex_points(60);
+            if kind == Shape.Centered { cell.align = FlexAlign.Center; }
+        }
+        if kind == Shape.Intrinsic || kind == Shape.Bounded { measured_item(tree, id, traces, 50, false); }
+        if kind == Shape.Fill { measured_item(tree, id, traces, 10, true); }
+    }
+}
+
+fn check_workload(w: Workload, js: bool): bool {
+    var capacity = w.nodes;
+    if js {
+        capacity = w.kind == Shape.Deep ? 2801 : (w.kind == Shape.Nested ? 2071 : 2001);
+    }
+    var storage = alloc(FlexNode, capacity);
+    var refs = alloc(ReferenceNode*, capacity + 1);
+    var grids = alloc(FlexGrid, w.across == 0 ? 1 : capacity + 1);
+    var tracks: FlexTrack[70];
+    var n = w.kind == Shape.Deep ? 1 : capacity + 1;
+    var own = alloc(Trace, n);
+    var other = alloc(Trace, n);
+    if storage == null || refs == null || grids == null || own == null || other == null {
+        trap("Missing workload storage", 0);
+    }
+    defer free(storage);
+    defer free(grids);
+    defer free(own);
+    defer free(other);
+    defer free(refs);
+    var tree = flex_tree(storage, capacity);
+    flex_add(&tree, 0);
+    if w.across == 0 { flex_levels(&tree, w.kind, js, own); }
+    else { grid_cells(&tree, w, grids, &tracks[0], own); }
+    if tree.count != capacity { trap("Unexpected workload shape", 0); }
+    var config = oracle_open(&tree, refs, capacity + 1);
+    defer oracle_close(config, refs);
+    for (var id: usize = 1; id <= tree.count; id++) {
+        if flex_node(&tree, id).measure == null { continue; }
+        other[id] = own[id];
+        YGNodeSetContext(refs[id], &other[id]);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
+    var calls: u32 = 0;
+    var c: Comparison = { name: w.name, seed: capacity, ..default };
+    var offer: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var pass = 0; pass < 3; pass++) {
+        compare_tree(&tree, refs, &c, offer, pass == 2 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        for (var id: usize = 1; id <= tree.count; id++) {
+            if flex_node(&tree, id).measure == null { continue; }
+            c.node = id;
+            compare_calls(&c, &own[id], &other[id]);
+            calls += convert(u32, other[id].count);
+            own[id].count = 0;
+            other[id].count = 0;
+        }
+    }
+    printf("%s\tnodes=%zu\tpasses=%zu\tvisits=%zu\t%s\tcalls=%u\terrors=%u\n", w.name,
+        capacity, c.pass, c.visits, js ? "JS" : "C", calls, convert(u32, c.errors));
+    return c.errors == 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 1 { return 2; }
+    var workloads = workload_list();
+    var failures: usize = 0;
+    foreach (var &w in &workloads.items) {
+        if !check_workload(*w, false) { failures++; }
+        if w.across == 0 && !check_workload(*w, true) { failures++; }
+    }
+    return failures == 0 ? 0 : 1;
+}

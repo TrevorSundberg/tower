@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MIT
+// Host values use the four units exposed to Java. Comparing host
+// payloads is separate from deciding whether layout needs an update.
+import model;
+import pixels;
+
+enum FlexJavaUnit: u8 { Undefined, Point, Percent, Auto }
+struct FlexJavaValue { value: f32; unit: FlexJavaUnit; }
+
+fn flex_java_value(source: FlexLength, out: FlexJavaValue*): bool {
+    if out == null { return false; }
+    var unit: FlexJavaUnit;
+    if source.unit == FlexUnit.Unset { unit = FlexJavaUnit.Undefined; }
+    else if source.unit == FlexUnit.Points { unit = FlexJavaUnit.Point; }
+    else if source.unit == FlexUnit.Percent { unit = FlexJavaUnit.Percent; }
+    else if source.unit == FlexUnit.Auto { unit = FlexJavaUnit.Auto; }
+    else { return false; }
+    var keyword = unit == FlexJavaUnit.Undefined || unit == FlexJavaUnit.Auto;
+    *out = { unit: unit, value: keyword ? FlexUndefined : source.value };
+    return true;
+}
+
+// A JVM float key distinguishes signed zeros and collapses all NaNs.
+fn flex_java_float_key(value: f32): u32 {
+    return value == value ? bits(u32, value) : 0x7fc00000;
+}
+
+fn flex_java_value_equal(a: FlexJavaValue, b: FlexJavaValue): bool {
+    if a.unit != b.unit { return false; }
+    if a.unit == FlexJavaUnit.Point || a.unit == FlexJavaUnit.Percent {
+        return flex_java_float_key(a.value) == flex_java_float_key(b.value);
+    }
+    return true;
+}
+
+// Hash the actual public fields, including noncanonical payloads
+// supplied by callers of the Java constructor for keyword units.
+fn flex_java_value_hash(value: FlexJavaValue): i32 {
+    return bits(i32, flex_java_float_key(value.value) + convert(u32, value.unit));
+}

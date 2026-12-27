@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// Linux x64, OpenJDK 17. Compare raw and normalized host value pairs
+// against the pinned Kotlin classes using their public JVM methods.
+import tower;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_values;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct ValueOption { text: u8*; extra: void*; }
+struct ValueArgs { version: i32; count: i32; options: ValueOption*; ignore: u8; }
+extern fn JNI_CreateJavaVM(vm: FlexJavaVM**, env: FlexJavaEnv**, args: ValueArgs*): i32;
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, id: u32, a: u32, b: u32): i32;
+
+struct ValueApi {
+    env: FlexJavaEnv*; klass: void*; constructor: void*; equal: void*; hash: void*;
+}
+
+fn value_sample(seed: u32, slot: u32): f32 {
+    var edge: u32[12] = {0, 0x80000000, 1, 0x80000001, 0x7f800000, 0xff800000,
+        0x7fc00000, 0xffc00003, 0x7f800001, 0x3f800000, 0x7f7fffff, 0xff7fffff};
+    if slot < 12 { return bits(f32, edge[slot]); }
+    return bits(f32, seed);
+}
+
+fn value_pair(api: ValueApi*, a: FlexJavaValue, b: FlexJavaValue): bool {
+    var env = api.env;
+    var create = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[30]);
+    var invoke = bits(function(u8, FlexJavaEnv*, void*, void*, void*), env.slots[39]);
+    var hash = bits(function(i32, FlexJavaEnv*, void*, void*, void*), env.slots[51]);
+    var args: u64[2] = { convert(u64, bits(u32, a.value)), convert(u64, a.unit) };
+    var x = create(env, api.klass, api.constructor, &args[0]);
+    if flex_java_pending(env) || x == null { return false; }
+    defer flex_java_forget(env, x);
+    args[0] = convert(u64, bits(u32, b.value));
+    args[1] = convert(u64, b.unit);
+    var y = create(env, api.klass, api.constructor, &args[0]);
+    if flex_java_pending(env) || y == null { return false; }
+    defer flex_java_forget(env, y);
+    var same = invoke(env, x, api.equal, &y);
+    if flex_java_pending(env) || (same != 0) != flex_java_value_equal(a, b) { return false; }
+    var first = hash(env, x, api.hash, null);
+    if flex_java_pending(env) || first != flex_java_value_hash(a) { return false; }
+    var second = hash(env, y, api.hash, null);
+    return !flex_java_pending(env) && second == flex_java_value_hash(b);
+}
+
+fn host_constant(api: ValueApi*, name: u8*, source: FlexLength): bool {
+    var env = api.env;
+    var field = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[144]);
+    var read = bits(function(void*, FlexJavaEnv*, void*, void*), env.slots[145]);
+    var member = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[94]);
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*), env.slots[102]);
+    var hash = bits(function(i32, FlexJavaEnv*, void*, void*, void*), env.slots[51]);
+    var slot = field(env, api.klass, name, "Lcom/facebook/yoga/YogaValue;");
+    if slot == null { return false; }
+    var instance = read(env, api.klass, slot);
+    if instance == null { return false; }
+    defer flex_java_forget(env, instance);
+    var payload = member(env, api.klass, "value", "F");
+    if payload == null { return false; }
+    var local: FlexJavaValue = default;
+    if !flex_java_value(source, &local) ||
+        bits(u32, number(env, instance, payload)) != bits(u32, local.value) { return false; }
+    var h = hash(env, instance, api.hash, null);
+    return !flex_java_pending(env) && h == flex_java_value_hash(local);
+}
+
+fn compare_java_values(env: FlexJavaEnv*): bool {
+    var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[33]);
+    var api: ValueApi = { env: env, klass: find(env, "com/facebook/yoga/YogaValue"), ..default };
+    if api.klass == null { return false; }
+    defer flex_java_forget(env, api.klass);
+    api.constructor = method(env, api.klass, "<init>", "(FI)V");
+    if api.constructor == null { return false; }
+    api.equal = method(env, api.klass, "equals", "(Ljava/lang/Object;)Z");
+    if api.equal == null { return false; }
+    api.hash = method(env, api.klass, "hashCode", "()I");
+    if api.hash == null { return false; }
+    if !host_constant(&api, "UNDEFINED", default) || !host_constant(&api, "ZERO", flex_points(0)) ||
+        !host_constant(&api, "AUTO", flex_auto()) { return false; }
+    var sample: FlexJavaValue = { unit: FlexJavaUnit.Point, value: 5 };
+    if flex_java_value({ unit: FlexUnit.Stretch, value: 1 }, &sample) || sample.value != 5 { return false; }
+    var seed: u32 = 373;
+    for (var i: u32 = 0; i < 65536; i++) {
+        seed = seed * 1664525 + 1013904223;
+        var left: FlexJavaValue = { unit: convert(FlexJavaUnit, i % 4), value: value_sample(seed, (i / 16) % 32) };
+        seed = seed * 1664525 + 1013904223;
+        var right: FlexJavaValue = { unit: convert(FlexJavaUnit, (i / 4) % 4),
+            value: value_sample(seed, (i / 512) % 32) };
+        if i >= 32768 { right = left; }
+        if !value_pair(&api, left, right) {
+            printf("mismatch pair=%u left=%08x right=%08x\n", i, bits(u32, left.value), bits(u32, right.value));
+            return false;
+        }
+        if !flex_java_value({ unit: convert(FlexUnit, i % 4), value: left.value }, &sample) { return false; }
+        if sample.unit != left.unit || !flex_java_value_equal(sample, left) { return false; }
+        if (sample.unit == FlexJavaUnit.Auto || sample.unit == FlexJavaUnit.Undefined) &&
+            sample.value == sample.value { return false; }
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var options: ValueOption[2] = default;
+    options[0].text = "-Xcheck:jni";
+    options[1].text = argv[1];
+    var args: ValueArgs = { version: 0x00010006, count: 2, options: &options[0], ignore: 0 };
+    var vm: FlexJavaVM* = null;
+    var env: FlexJavaEnv* = null;
+    if JNI_CreateJavaVM(&vm, &env, &args) != 0 { return 3; }
+    var ok = compare_java_values(env);
+    var destroy = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    if destroy(vm) != 0 || !ok { return 1; }
+    puts("JVM values constants=3 pairs=65536 hashes=131072 differences=0");
+    return 0;
+}

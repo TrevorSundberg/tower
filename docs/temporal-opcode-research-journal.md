@@ -270674,3 +270674,411 @@ kernels accepted 9,206 declarations for the registered example
 and 7,197 for a batch of 16 programs. Both Tower worker counts
 rejected all 14 individual proof substitutions. The compiler,
 temporal engine and rendering paths are unchanged.
+
+## 2026-12-27 — Flexbox events, measured grids, ownership and UI change checks
+
+The compact storage work landed in 63d91ad6 on 6bf1f3d4. The
+tracked hooks passed tree cf38c70d4b77f702104c2649c586018d40982a65
+in 899.609 s with no queue wait. Both sanitizer lanes passed, as
+did both Flexbox jobs (42.68 and 37.56 s), 227 Playwright cases with
+one skip and all 303 local assets. Local archive SHA-256
+040e216759299f27b744cad3f63a03d98891834246a9bf9910eeeb1112035ff0.
+Jenkins item 5186 was still queued at 08:49 UTC.
+
+Compared against Yoga d2023f775376c1e8bf7895983a0f2d34052d22c1 on
+worker 6 with Clang 19, Node 22.23.5 and QEMU user mode. See the
+Linux commands in docs/flexbox.md, the original Linux runs in
+../flexbox-evidence/flex-basis and the exact commands under
+event-stream/qualification.md and node-owners/qualification.md.
+
+Added optional, per-tree event delivery with caller storage and
+per-pass totals. The EventTest for two empty stretched children
+exposed six measurements instead of four. Reuse the empty-leaf
+cross sizes while refitting an indefinite line. The 100-point
+fractional row regression then exposed a width of 10 instead of 50.
+In grid_measure seed 1 the first layout missed two callbacks. Use
+measurement history for leaf contributions, revisit content-sized
+columns with the resolved row size and check the new widths when
+measuring rows. All 1,179,648 measured grid histories in each x64
+mode matched 14,155,776 node visits and 12,924,226 callback calls.
+Compare order, modes and constraints through resize, restoration,
+explicit dirtying and RTL. A general C++ event trace comparison for
+nested containers and absolute positioning is still open.
+
+Added independent checks for leaf copies, moving an owned node
+and synchronized access to a detached leaf's owner. Move trials
+initially referenced a helper in the wrong test module. Switched to
+the local branch layout helper. The concurrent test ran 100,000
+reads and writes per trial with two distinct workers. Ten native
+trials and five each with TSan and ASan passed. The separate owner
+guard serializes only these accesses. No concurrent tree mutation
+or layout is supported. Borrowing the listeners, workers and tree
+through the join remains a lifetime proof opportunity.
+
+The updated inventory has 3,370 generated matches, 647 companions,
+26 open registrations and three skips. Its SHA-256 is
+8c7b6fe0617203571fd2abc3b2a3d35f485fcfb80884ea78efaa1edd2a107079.
+The 22 additions cover 14 layout and lifecycle event tests, three
+publisher tests, two reason tests and three ownership tests. Original
+Linux reports recorded 4,043 passes, zero failures and three skips.
+Count benchmarks and fuzz separately. The 245 groups passed in the
+interpreter and native jobs 1 and 4. Five worker runs agreed with
+scalar layouts on 132,538 visits each. Both Stronghold interpreter
+checks and all three fatal diagnostic checks passed. Corrupt generator
+reports and wrong rounding modes still fail.
+
+The 504 primary and 108 extra x64 batches passed. Rebuilding after
+the owner changes gave byte-identical comparison objects and all
+68 executables in both modes. Each emulated Arm64 mode matched
+2,359,296 histories and 297,372,148 visits. Including the separate
+UI test below, each x64 mode matched 17,760,256 histories with
+1,984,250,939 visits for separate rounding and 1,984,251,249 for
+fused sizes. Both use the same seeds. Five alternating runs on CPU
+12 with 1,057 nodes measured median cached loops of 0.069 ms in
+Tower and 0.116 ms in C++. Width edits took 80.492 and 66.408 ms
+for 1,024 changes with zero and 2,048 counted allocations. The
+node is 1,056 bytes. Investigate edit costs after correctness.
+
+The owner set a future direction for Temporal after finishing the
+Yoga port. A React-like UI should publish only affected outputs.
+Temporal's heuristic is in development. Evaluate minimal history
+replay and full reruns on identical edits and verify automatic
+selection and fallback against both. Check changed content even if
+the box is stable, sibling motion and global effects of moving an
+ancestor. Measure actual UI writes separately from layout traversal
+and callbacks. The checklist is in docs/flexbox.md. No Temporal
+integration or heuristic result is claimed here.
+
+In ui_changes.tower 65,536 seven-pass histories in each x64 mode
+matched the C++ oracle and fresh Tower geometry on 29,818,880
+node visits. Widening one label changed three screen rectangles
+while 20 nodes had new-layout flags. Resizing changed 49 boxes
+in LTR and all 65 in RTL. A repeated pass flagged one node with
+zero changed rectangles. Results and commands in ui-changes.
+This is a CPU layout baseline. Logging, exceptions, platform
+contracts, larger mixed grids, benchmarks and GPU work remain.
+
+Preparation on fd940ac0b7e4 rebuilt native inputs in 103 s and
+completed the sanitizer lanes and native opcode comparisons. The
+compiler SHA-256 remains aa1f12a5180527f882bf8afaf690eaedc6b7d48693f1e3392d43f2304f4a6235.
+Stopped only the preparation at 09:00 UTC and verified drain. This
+supplies no qualification credit. Repeat the full recipe including
+all opcode comparisons on the final staged tree.
+
+Main advanced to 4d122357 while verifying ecf481b048bd. Stopped
+the obsolete run at 09:05 UTC after ASan and TSan passed. Verified
+drain and fast-forwarded, preserving the Stronghold journal entry.
+Only the journal overlapped and the Flexbox source, test, guide and
+CMake hashes still match. Jenkins assigned build 1224 to 63d91ad6
+after 1,608.980 s in queue. Its console showed additional waiting
+for the Linux executor.
+
+The compiler built on 4d122357 has SHA-256
+d6c9c58dff6e4d9420b14e903ebbe69402d89373938321f8eddd76c9b5b8c6ba.
+Rebuilt all 35 x64 and Arm64 comparison and inventory objects and
+nine additional objects including ui_changes and owner_access. All
+matched byte for byte. Both Stronghold modes, five worker trials,
+the guarded owner test, rejection tests and benchmark preflights
+passed again. See node-owners/compiler-4d122357.md. Stopped the
+preparation on cc34ed77e13d at 09:14 UTC after the x64 opcode inputs
+and sanitizer builds completed. Verified drain. No gate credit.
+Rerun the entire recipe on the final staged tree.
+
+Main advanced to 9117b535 during verification of 08a2244a6c22.
+The local run passed both sanitizer lanes, both Flexbox jobs,
+the opcode comparisons and 227 browser tests with one skip. Stopped
+the stale run at 09:28 UTC before packaging finished and verified
+drain. Fast-forwarded and preserved the overlapping journal entry.
+The new Temporal changes touch the native opcode runtime and its
+tests. The Flexbox hashes still matched. Include the additional
+grid corrections and comparisons below in the new full run.
+
+### Grid measurement constraints and workload comparisons
+
+While the earlier gate ran, I used a separate source archive from
+08a2244a6c22 in ../flexbox-evidence/workloads/probe. No edits to
+the qualification inputs. Matched the named benchmarks from
+benchmark-d2023f77 and the Jest run in flex-basis/original. Four
+native flex inputs, four JS inputs and fourteen grid inputs each
+run in LTR, repeat and RTL against Yoga d2023f77. These are layout
+comparisons. The two extra passes and callback checks are ours.
+Report timing separately from those checks.
+
+Three differences in the new comparisons are now regressions.
+In trial-2 a grid with fixed column minima and fractional maxima
+asked for two measurements instead of one per leaf. Defer leaf
+width probes until placement. Skip contributions that cannot
+affect the occupied tracks. Use known row maxima to constrain
+width and leave unknown row heights unbounded. Matrix-1 showed
+54 failing pairs of 81 on a single child, including 37 first
+differences in callback counts. A 33.33 percent row in a
+300-point grid gave raw bits 42c7fae3 instead of 42c7fae2.
+Use the same two multiplications as other percentage lengths.
+Trial-3 exposed an offer of 43415556 instead of 43415555 in
+the third column sharing 580 points. Sum tracks and gaps for
+a measurement independently of the rounded area offsets.
+
+In trial-4 both x64 modes matched 63,942 node visits and 8,370
+C++ measurements across all 22 workloads. Check the callback
+sequence per leaf. Global callback order across these leaves
+is still open. Initial compilation required wrapping the catalog
+array in a struct and renaming a reserved parameter. The
+inventory accepts three optional workload logs. Confirmed that
+it rejects incorrect visit counts, failed comparisons and
+duplicates. Without those logs it reproduces the previous ledger
+byte for byte. The full inventory SHA-256 is
+3e7a70ffb055c8191c25749e101b1415f8972be30cc3c7f10f724c24d856bf7c.
+All 22 layout rows are separate from 4,017 covered registrations,
+26 open registrations and three skips. The fuzz entry stays open.
+
+The grid_constraints driver starts with the 81 track pairs and
+varies the sizes, callback response and intrinsic dimensions.
+The six passes include restoring the original viewport,
+dirtying content and changing direction. Each x64 mode matched
+1,179,648 histories, 14,155,776 visits and 5,288,970 C++ calls.
+The two small library tests cover the single-child reductions.
+The 247 groups passed in the interpreter on the frozen snapshot.
+Rebuilt on 9117b535 using the native compiler from 4d122357.
+Each x64 and emulated Arm64 mode passed 1,182 HTML cases and
+both sets of 1,094 generated binding tests plus the 1,296,000
+cache comparisons. The original skips remain in all reports.
+See ../flexbox-evidence/workloads/qualification.md for commands.
+
+The combined run passed all 504 primary batches, 144 additional
+x64 batches and both UI runs. The 504 logs agreed byte for byte
+with the previous corpus. In each x64 mode 18,939,904 histories
+matched. This was 1,998,406,715 node visits for separate rounding
+and 1,998,407,025 for fused. Both emulated Arm64 modes matched
+2,359,296 histories and 297,372,148 visits each. These totals
+exclude the 22 workload runs and repeat the same seeds in each
+mode. All 247 groups passed interpreted and in native jobs 1
+and 4. Five worker trials, both Stronghold checks, diagnostic
+checks and deliberately wrong rounding controls passed. The
+guarded owner binary still matched byte for byte. Five of ten
+additional trials observed both written values. Four observed
+only the initial detached value. The remaining one saw the
+initial value and the second owner. All completed 100,000
+operations per worker and checked the final state.
+
+Five alternating trials on CPU 12 gave median edit times of
+80.206 ms in Tower and 66.482 ms in C++ for 1,024 changes in
+a 1,057-node tree. Cached times were 0.080 and 0.120 ms.
+Counted edit allocations were zero and 2,048 respectively.
+The earlier Jenkins build 1224 passed both Flexbox jobs and
+verified 303 assets, then reached the remote 20-minute timeout
+during archiving. Its status is ABORTED. The live receipt at
+09:32 UTC identified d9eec2ad. See compact-values/remote.sha256.
+Run the complete local hook against 9117b535 before committing.
+
+The full local hook on tree eeecd0a19c2fe16f12233ee45497b2903dce1e09
+reached its 900-second local limit at 09:59 UTC. ASan, TSan, both
+Flexbox jobs (50.49 and 52.18 s) and 227 Playwright tests passed.
+The log reached 58/129 additional checks before timeout status 124.
+The new compiler inputs had taken 104 s. No commit was created.
+Verified all processes had drained. See the exact patch and
+gate-eeecd0a19c2f-094429.log in ../flexbox-evidence.
+
+## 2026-12-27 — Flexbox companion coverage, grid spans and host errors
+
+The owner requested parallel work. Split the staged snapshot into
+independent copies under ../flexbox-evidence/swarm for grid,
+logging, checked operations and JVM work. The tracked checkout and
+hook stayed untouched while the preceding check ran. All new logic,
+including the test runners and generators, is Tower. Retained the
+pinned Yoga source at d2023f775376c1e8bf7895983a0f2d34052d22c1.
+Used the compiler with SHA-256
+d6c9c58dff6e4d9420b14e903ebbe69402d89373938321f8eddd76c9b5b8c6ba
+on worker 6. The compiler from the 9117b535 hook matched this hash.
+
+Reran the original suites from the external baseline on Linux x64.
+The native tests had 1,685 passes and one skip, plus five assertion
+and five JNI tests. JUnit Vintage had 1,214 passes and one ignore.
+Jest had 1,135 passes, including four benchmarks, and one skip.
+Three generator tests passed. Verified the six input hashes and
+21 report hashes in swarm/original. This gives 4,043 enabled tests
+and three skips. All three skips are the same nested grid scenario.
+The independent Tower inventory initially mapped 3,370 generated
+matches and 673 companions, including 26 new mappings. Regenerated
+the identical report using the fresh XML, JSON and TAP. The new
+--java-errors argument joins five JNI and six Kotlin cases by name.
+Omitting the log reopened those 11 rows. Corrupted logs with a
+failure, renamed case, duplicate or omission each failed the reader.
+The ledger tracks registrations. Behavioral equivalence still
+requires direct comparisons and review of the actual assertions.
+
+The mixed grid comparison initially differed on 1,914 of 5,000
+histories. A two-cell reduction showed the fractional cell measured
+before its intrinsic sibling. Order probes by track dependence,
+recheck constraints in document order, and keep previous offers
+even after eviction. Seeds 323146 and 328142 exposed an extra
+rounding of remaining space and a repeated unconstrained sizing
+pass. The first fix regressed percentage-gap overflow. Include
+percentage gaps when deciding whether to repeat. See grid/handoff.md
+for the traces and reductions. Both x64 modes then matched 1,179,648
+histories, 29,491,200 visits and 21,098,508 ordered calls apiece.
+
+A warning must retain the callback's invalid dimensions, but the
+measurement end event must carry their corrected values. Exercised
+the failing event order before fixing it. In each x64 archive run
+1,179,648 histories had 14,155,776 visits and 4,718,592 calls.
+All 2,654,871 regular and 883,828 minimum warnings matched their
+C++ targets, order, levels and text. On native x64 and emulated
+Arm64 the default sink passed ten captures and fixed-six formatting
+agreed with glibc on 65,536 values. Portable measurement warnings
+require an installed sink. This keeps I/O optional. Stronghold could
+not prove the lifetime of the retained compile-time default config.
+Keep it read-only. See logging/handoff.md and its capability note.
+
+Checked calls in flexbox.checked return recoverable Tower errors.
+The two measured node violations, scale failure, logger reset and
+five assertion paths passed in one process on both architectures.
+All seven stderr records matched the 276 bytes from C++. Separate
+trap checks still passed. The copied overflow store rejects a later
+source handle without changing the destination. These checks cover
+diagnostic and recovery outcomes. C++ exception class identity and
+unwinding are specific to that host. Node 22.23.5 caught real Error
+objects from both invalid nested track edits, preserved the published
+tracks and accepted the next valid edit. See failures/handoff.md.
+
+The optional checked layout saves caller-owned slots, intercepts the
+first callback failure and restores caches and geometry. It requires
+private trees without event delivery. The success path restores
+callback identity. The ordinary path needs no extra storage.
+OpenJDK 17 with -Xcheck:jni verified exception object identity,
+sibling suppression, retry, registration and collection. The checked
+layout test was initially missing from the test discovery closure.
+259 ran instead of 260. Moved it into errors_test.tower. The focused
+event, model and checked suites passed 11, 32 and 5 groups in both
+modes. A by-name audit in failures/audit.md found a default config
+identity mismatch in allocation events. Use the shared pointer in
+create, clone and release payloads while preserving tree inheritance.
+The copy-style test now calls the public setter. The logger removal
+case attaches a Java list, delivers one entry and verifies its size
+after a second throwing layout without the logger. All 11 JVM cases
+passed and three stress reruns each exercised 4,096 callback failures
+and retries. See jvm/integrated-2.
+
+Directly exercised Yoga's additional numerical input entry point.
+The first 5,292 histories produced 302,389 matching node inputs and
+3,419 histories with differences in layout state. See inputs/n2/0.log.
+This entry is separate from the registered tests and benchmarks.
+
+Reconciled the staged 988c7a600211 snapshot with upstream
+0c44ac5f1ca27094999cd93290fff925bf106178 before further work.
+Its Stronghold test changes overlapped the journal. Preserved
+both entries. The frozen Linux towerc used for the comparisons
+matches the previous hook compiler. Use the commands in
+../flexbox-evidence/swarm/verified and the later exact-tree log
+for the compiler, oracle archives, hashes and settings.
+
+The numerical failures had more than one cause. A zero offer during
+fit-content measurement can terminate layout before visiting children.
+A measurement pass through an inflexible stretched row had published
+descendant overflow too soon. An initial restriction to negative lengths
+missed the same four-node case with auto and unset. The reduced tests
+exercise all three. Preserve the arithmetic for infinite totals and
+the sequence of gap additions. Seed 13574 exposed another rounding
+difference outside the original range. See inputs/n12, overflow and
+verified/publication/qualified/extra-numeric. The default numerical
+corpus matched 302,389 node visits per mode on x64 and emulated Arm64.
+On x64 the two extended ranges brought that to 70,828 distinct inputs
+and 3,981,565 visits per mode. The oracle object comes from the original
+fuzz/FuzzLayout.cpp. A Tower link wrapper observes each completed tree
+at the point of release. No reference code is needed by the library.
+
+The independent rollback driver injected failures during ordinary
+and intrinsic measurements, checked the previous layout and retried
+against C++. Each x64 mode matched 1,179,648 histories with 21,233,664
+visits and 9,437,184 calls. Two deliberately damaged controls caught
+dirty flags in 64 of 64 and callback kinds in 60 of 64 histories.
+The generator comparison on Node 22 checked 16 strings and 25 caught
+errors across three cases, including the spelling of exceptions.
+Only the reference build and comparison programs use foreign code.
+Additional Stronghold trials still rejected the retained compile-time
+default in model.tower. The two slot proof runs passed.
+
+The first 504 batches in verified/qualified agreed across builds.
+The x64 total with seven additional families and UI changes was
+22,478,848 histories per mode. This left a gap in callback order for
+partly specified grid items. The review of native AutoPlacementTest
+identified a check of completed placement order. A new direct probe
+in placements/p1 reproduced different orders in 856 of 1,000 histories.
+Visit definite cells first, then items locked on the flow axis, then
+remaining items. Keep document order within each group and preserve
+the first document child for fallback baselines. Restore temporary
+links after sizing and layout. Clearing placements, changing direction
+and dense row and column flows are all explicit steps in the probe.
+
+The companion audits in swarm/{failures,grid,logging} describe
+snapshots before follow-up fixes. Tightened the scale change on shared
+config, dirty callback counts, reset behavior and JVM value comparisons.
+The optional Java value adapter matched the real Kotlin class on three
+constants, 65,536 pairs and 131,072 hash codes with OpenJDK 17 and
+-Xcheck:jni. A native raw length compares signed zeros as equal and
+numeric NaNs as unordered. The JVM distinguishes the zeros and
+canonicalizes NaNs. Layout invalidation can still recognize an unchanged
+missing value. The raw operators live in flexbox.values. Remaining
+follow-up assertions check the public style copy for an order-only
+difference, the setter before manual dirtying, clone and child identity,
+the four unset grid lines, implicit strip bounds and the edited child
+after two insertions at index zero.
+
+Integrated results on Flexbox worker 6, December 27 UTC. Run
+the commands in ../flexbox-evidence/swarm/verified/verification.md
+with the frozen compiler, native Release and FMA archives, and
+Arm64 archives under qemu-aarch64. The reference runs and hashes
+are in swarm/original and verified/commands.md. The by-name ledger
+is verified/release/qualified/fresh-inventory.tsv with SHA-256
+15003d3d5fa3d6512404700d477943cdc590827733c406fe78a7af97f5241397.
+All 4,043 enabled reference registrations passed. Tower matched
+3,370 generated inputs and has companions for 673 registrations.
+Preserved all three skips. The source reviews cover the 513 native
+companions, 120 Kotlin and 37 JS cases. The generator supplies three
+more. Registration coverage cannot establish full behavioral parity.
+
+All 504 primary comparisons in verified/publication passed.
+Adding measured grids, minimums, reflow, warning and failure paths,
+placements and UI changes gave 27,197,440 x64 histories per mode.
+Separate arithmetic matched 2,204,845,115 node visits and fused
+arithmetic matched 2,204,845,425. The difference is in automatic
+minimums. Each emulated Arm64 mode matched 2,359,296 histories
+and 297,372,148 visits. Use aggregate-integers.txt for exact totals.
+The four new placement variants contributed 116,763,570 C++ calls
+per mode. The modes repeat seeds. Numerical and benchmark cases
+are counted separately. After adding the raw value operations 80
+of 84 comparison executables remained byte identical. Reran all
+42 affected packed value batches. An early log comparison read
+an empty file before the Arm64 writer finished. The comparison
+passed after all writers drained. The last two test edits check
+both clean children before removal and reread all stored values
+after the final write. All 265 groups passed interpreted and native
+with one and four jobs. Under concurrent stress they took 261.89,
+60.35 and 52.06 s. Keep the repository gate separate from those runs.
+
+All five scalar and worker comparisons matched. Ten native owner
+trials and five per sanitizer passed. After the other jobs finished,
+five alternating runs pinned to CPU 12 on the 1,057-node tree gave
+85.084 ms per 1,024 edits in Tower and 67.788 ms in C++. The cached
+loops took 0.073 and 0.114 ms. Edits requested zero allocations
+in Tower and 2,048 in C++. Setup requested 1,116,192 and 752,344
+bytes. Median process RSS was 4,464 and 5,456 KiB. Keep working on
+nested intrinsic grids, shared edits and event order, platform and
+binding contracts and proof coverage. Temporal replay and a GPU
+path remain future work after correctness.
+
+At 10:49 UTC upstream advanced to bf167d6f during qualification
+of b4c363180997 on 0c44ac5f. Stopped that obsolete gate, verified
+its workers drained and saved gate-b4c363180997-104816.log.
+The Stronghold change touched proof sources, their audit and
+documentation. Only the journal overlapped. Preserved both entries,
+fast-forwarded and rechecked the source and comparison manifests
+before starting a fresh full qualification. No commit from that run.
+
+Exact-tree qualification on a430cb874c8b, base bf167d6f, timed out
+at the hook's 900 s limit on 2026-12-27 at 11:04:47 UTC. The
+gate-a430cb874c8b-104947.log records ASan and TSan success, both
+Flexbox groups passing in 56.69 and 56.58 s, 227 Playwright passes
+and the later timeout at 68 of 129 Intgine checks. No commit.
+Drained the workers and checked the staged patch and hashes. Run
+the complete recipe again. Its ordinary retained-input check can
+now match the compiler and library inputs from the finished build.

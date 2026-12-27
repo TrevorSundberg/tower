@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+import tower;
+
+// Checked calls return default on success. On failure the caller can
+// inspect the diagnostic and continue in the same stack frame. Messages
+// are borrowed, zero-terminated strings. The sender retains ownership.
+enum FlexErrorKind: u8 { None, Logic, Argument }
+struct FlexError { kind: FlexErrorKind; message: u8*; }
+
+fn flex_logic_error(message: u8*): FlexError {
+    return { kind: FlexErrorKind.Logic, message: message };
+}

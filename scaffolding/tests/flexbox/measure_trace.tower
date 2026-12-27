@@ -5,7 +5,7 @@ import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
 struct Call { width: FlexConstraint; height: FlexConstraint; }
-enum Response: u8 { Constrained, Fill, Fixed }
+enum Response: u8 { Constrained, Fill, Fixed, FromHeight }
 struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; response: Response; }
 
 extern fn YGNodeSetContext(node: ReferenceNode*, context: Trace*): void;
@@ -20,6 +20,10 @@ fn trace_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
     trace.count++;
     var size = trace.intrinsic;
     if trace.response == Response.Fixed { return size; }
+    if trace.response == Response.FromHeight {
+        if y.mode == FlexMode.Exactly { size.width = y.value / 2; }
+        return size;
+    }
     if trace.response == Response.Fill {
         if x.mode != FlexMode.Undefined { size.width = x.value; }
         if y.mode != FlexMode.Undefined { size.height = y.value; }

@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import .flexbox;
+import checked;
+import children;
+import config;
+import errors;
+import logging;
+import model;
+import pixels;
+import try_layout;
+import values;
+
+fn checked_message(actual: u8*, want: u8*): bool {
+    if actual == null { return false; }
+    for (var i: usize = 0; actual[i] == want[i]; i++) {
+        if actual[i] == 0 { return true; }
+    }
+    return false;
+}
+
+// Both pools have space for six words. The copied pool has only five
+// live handles, even after appending another value to the source.
+test() {
+    var a: u32[2];
+    var b: u32[2];
+    var src: FlexValues = { extra: &a[0], capacity: 2, ..default };
+    var dst: FlexValues = { extra: &b[0], capacity: 2, ..default };
+    var handles: FlexWord[6] = default;
+    for (var i: u32 = 0; i < 5; i++) { assert(flex_write32(&src, &handles[i], i)); }
+    assert(flex_copy_values(&dst, &src));
+    var value: u32 = 99;
+    for (var i: u32 = 0; i < 5; i++) {
+        assert(flex_try_read32(&dst, handles[i], &value).kind == FlexErrorKind.None && value == i);
+    }
+    assert(flex_write32(&src, &handles[5], 42));
+    assert(flex_try_read32(&src, handles[5], &value).kind == FlexErrorKind.None && value == 42);
+    var miss = flex_try_read32(&dst, handles[5], &value);
+    assert(miss.kind == FlexErrorKind.Logic && checked_message(miss.message, "Unknown flexbox value"));
+    assert(value == 42 && dst.used == 5);
+    var local: FlexWord = default;
+    assert(flex_write32(&dst, &local, 87) && flex_read32(&dst, local) == 87);
+    assert(flex_read32(&src, handles[5]) == 42);
+}
+
+// A pair can straddle local and overflow storage. Neither an incomplete
+// pair nor a single word may overwrite the caller's output on failure.
+test() {
+    var words: u32[4];
+    for (var offset: u32 = 1; offset <= 7; offset++) {
+        var pool: FlexValues = { extra: &words[0], capacity: 4, ..default };
+        for (var i: u32 = 1; i < offset; i++) {
+            var item: FlexWord = default;
+            assert(flex_write32(&pool, &item, i));
+        }
+        var word: FlexWord = default;
+        assert(flex_write32(&pool, &word, 123));
+        var output: u64 = 33;
+        assert(flex_try_read64(&pool, word, &output).kind == FlexErrorKind.Logic && output == 33);
+        var pair: FlexWord = { offset: offset, pair: true };
+        assert(flex_try_read64(&pool, pair, &output).kind == FlexErrorKind.Logic && output == 33);
+        assert(flex_write64(&pool, &word, 18446744073709551615));
+        assert(flex_try_read64(&pool, word, &output).kind == FlexErrorKind.None);
+        assert(output == 18446744073709551615);
+        if offset >= 4 {
+            pool.capacity = offset - 4;
+            assert(flex_try_read64(&pool, word, &output).kind == FlexErrorKind.Logic);
+            assert(output == 18446744073709551615);
+        }
+    }
+}
+
+test() {
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    flex_add(&tree, 0);
+    node.style.display_grid = true;
+    var old: FlexGrid = default;
+    var point: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 100 }, ..default };
+    assert(flex_try_replace_tracks(&tree, 1, &old, true, false,
+        { data: &point, count: 1 }).kind == FlexErrorKind.None);
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    var replacement: FlexGrid = { dense: true, ..default };
+    var tracks: FlexTrack[2] = default;
+    tracks[0] = point;
+    for (var side = 0; side < 2; side++) {
+        tracks[1] = { min: { unit: FlexTrackUnit.Points, value: 20 },
+            max: { unit: FlexTrackUnit.Points, value: 80 }, range: true };
+        if side == 0 { tracks[1].min.unit = FlexTrackUnit.MinMax; }
+        else { tracks[1].max.unit = FlexTrackUnit.MinMax; }
+        for (var axis = 0; axis < 4; axis++) {
+            for (var prefix: usize = 0; prefix <= 1; prefix++) {
+                var list: FlexTracks = { data: &tracks[1 - prefix], count: prefix + 1 };
+                var result = flex_try_replace_tracks(&tree, 1, &replacement, axis < 2, axis % 2 != 0, list);
+                assert(result.kind == FlexErrorKind.Argument);
+                assert(checked_message(result.message, "CSS minmax() does not nest"));
+                assert(!node.dirty && node.style.grid == &old && replacement.dense);
+                assert(old.columns.tracks.data == &point && old.columns.tracks.count == 1);
+            }
+        }
+    }
+    tracks[1].max.unit = FlexTrackUnit.Points;
+    assert(flex_try_replace_tracks(&tree, 1, &replacement, true, false,
+        { data: &tracks[0], count: 2 }).kind == FlexErrorKind.None);
+    assert(node.dirty && node.style.grid == &replacement && !replacement.dense);
+    assert(replacement.columns.tracks.data == &tracks[0] && replacement.columns.tracks.count == 2);
+}
+
+struct ErrorSink { owner: FlexConfig*; calls: usize; }
+
+fn broken_sink(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var sink = bits(ErrorSink*, config.context);
+    assert(sink.owner == config && id == 2 && level == FlexLogLevel.Fatal);
+    assert(message.count == 1 && message.args[0].text != null);
+    sink.calls++;
+    return -1;
+}
+
+fn checked_measure(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    return { width: 10, height: 10 };
+}
+
+// A bad sink still receives the right node and leaves the original
+// diagnostic intact. Ownership takes precedence over measurement.
+test() {
+    var cfg = flex_config();
+    var sink: ErrorSink = { owner: &cfg, ..default };
+    cfg.context = bits(usize, &sink);
+    flex_set_logger(&cfg, broken_sink);
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_add(&tree, 0);
+    flex_add_configured(&tree, 0, &cfg);
+    flex_add(&tree, 1);
+    assert(flex_try_set_measure(&tree, 2, 9, checked_measure).kind == FlexErrorKind.None);
+    assert(flex_require_node(&tree, 2, true, "skip").kind == FlexErrorKind.None && sink.calls == 0);
+    var owned = flex_try_insert_child(&tree, 2, 3, 0);
+    assert(owned.kind == FlexErrorKind.Logic && sink.calls == 1);
+    assert(checked_message(owned.message, "Child already has a owner, it must be removed first."));
+    assert(flex_remove_child(&tree, 1, 3));
+    assert(flex_try_insert_child(&tree, 2, 3, 0).kind == FlexErrorKind.Logic && sink.calls == 2);
+    assert(flex_try_set_measure(&tree, 2, 0, null).kind == FlexErrorKind.None);
+    assert(flex_try_insert_child(&tree, 2, 3, 1).kind == FlexErrorKind.Argument && sink.calls == 2);
+    assert(flex_try_insert_child(&tree, 2, 3, 0).kind == FlexErrorKind.None);
+    assert(flex_try_set_measure(&tree, 2, 7, checked_measure).kind == FlexErrorKind.Logic && sink.calls == 3);
+    assert(nodes[2].parent == 2 && nodes[1].measure == null && nodes[1].context == 0);
+}
+
+struct CheckedLabel { width: f32; calls: usize; failure: usize; }
+
+fn checked_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var label = bits(CheckedLabel*, context);
+    label.calls++;
+    return { width: label.width, height: 8 };
+}
+
+fn checked_cause(context: usize): usize { return bits(CheckedLabel*, context).failure; }
+
+// A failed remeasure preserves both the previous rectangle and the
+// pending edit. A successful retry should be cacheable immediately.
+test() {
+    var nodes: FlexNode[2];
+    var backup: FlexBackup[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var label: CheckedLabel = { width: 10, ..default };
+    var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+    var id = flex_add(&tree, 0);
+    flex_set_measure(&tree, id, check.context, checked_label);
+    flex_layout(&tree, id, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(label.calls == 1 && nodes[0].layout.size.width == 10);
+    label.width = 19;
+    label.failure = 77;
+    assert(flex_mark_dirty(&tree, id));
+    var failure = flex_try_layout(&tree, id, FlexUndefined, FlexUndefined,
+        FlexDirection.Rtl, check, &backup[0], 0);
+    assert(failure.kind == FlexFaultKind.InvalidInput && label.calls == 1);
+    failure = flex_try_layout(&tree, id, FlexUndefined, FlexUndefined,
+        FlexDirection.Rtl, check, &backup[0], 2);
+    assert(failure.kind == FlexFaultKind.Measure && failure.cause == 77 && failure.id == id);
+    assert(nodes[0].dirty && nodes[0].layout.size.width == 10 && nodes[0].layout.direction == FlexDirection.Ltr);
+    assert(nodes[0].context == check.context && label.calls == 2 && backup[0].fault == null);
+    label.failure = 0;
+    for (var i = 0; i < 2; i++) {
+        var result = flex_try_layout(&tree, id, FlexUndefined, FlexUndefined,
+            FlexDirection.Rtl, check, &backup[0], 2);
+        assert(result.kind == FlexFaultKind.None && label.calls == 3);
+        assert(!nodes[0].dirty && nodes[0].layout.size.width == 19 && nodes[0].layout.direction == FlexDirection.Rtl);
+    }
+}

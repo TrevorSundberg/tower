@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// A synchronous Node-API test. Invoke an actual JS function using JS
+// arrays and track objects, recover its exceptions in the same isolate,
+// and inspect the Tower node after each failed edit.
+import tower;
+import ..library.testing;
+import ..library.flexbox;
+import ..library.flexbox.checked;
+import ..library.flexbox.errors;
+import ..library.flexbox.model;
+import ..library.flexbox.node_api;
+import ..library.flexbox.pixels;
+
+extern fn napi_create_function(env: void*, name: u8*, length: usize, callback: function(void*, void*, void*),
+    data: void*, result: void**): i32;
+extern fn napi_call_function(env: void*, receiver: void*, fn_value: void*, argc: usize, argv: void**, result: void**): i32;
+extern fn napi_get_cb_info(env: void*, info: void*, argc: usize*, argv: void**, receiver: void**, data: void**): i32;
+extern fn napi_get_and_clear_last_exception(env: void*, result: void**): i32;
+extern fn napi_is_exception_pending(env: void*, result: bool*): i32;
+extern fn napi_is_error(env: void*, value: void*, result: bool*): i32;
+extern fn napi_create_array_with_length(env: void*, length: usize, result: void**): i32;
+extern fn napi_create_object(env: void*, result: void**): i32;
+extern fn napi_create_uint32(env: void*, number: u32, result: void**): i32;
+extern fn napi_get_value_uint32(env: void*, value: void*, result: u32*): i32;
+extern fn napi_get_value_string_utf8(env: void*, value: void*, buf: u8*, size: usize, length: usize*): i32;
+extern fn napi_set_named_property(env: void*, object: void*, field: u8*, value: void*): i32;
+extern fn napi_get_named_property(env: void*, object: void*, field: u8*, result: void**): i32;
+extern fn napi_set_element(env: void*, array: void*, index: u32, value: void*): i32;
+extern fn napi_get_element(env: void*, array: void*, index: u32, result: void**): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+fn number(env: void*, n: u32): void* {
+    var value: void*;
+    assert(napi_create_uint32(env, n, &value) == 0);
+    return value;
+}
+
+fn track(env: void*, a: void*, b: void*): void* {
+    var object: void*;
+    assert(napi_create_object(env, &object) == 0);
+    assert(napi_set_named_property(env, object, "type", number(env, b == null ? 1 : 4)) == 0);
+    assert(napi_set_named_property(env, object, b == null ? "value" : "min", a) == 0);
+    if b != null { assert(napi_set_named_property(env, object, "max", b) == 0); }
+    return object;
+}
+
+fn points(env: void*, n: u32): void* { return track(env, number(env, n), null); }
+
+fn field(env: void*, object: void*, name: u8*): void* {
+    var value: void*;
+    assert(napi_get_named_property(env, object, name, &value) == 0);
+    return value;
+}
+
+fn size(env: void*, object: void*): FlexTrackSize {
+    var n: u32;
+    assert(napi_get_value_uint32(env, field(env, object, "type"), &n) == 0);
+    if n == 4 { return { unit: FlexTrackUnit.MinMax, ..default }; }
+    assert(n == 1 && napi_get_value_uint32(env, field(env, object, "value"), &n) == 0);
+    return { unit: FlexTrackUnit.Points, value: convert(f32, n) };
+}
+
+// Use the spare slot for each candidate, keeping the published track
+// alive until a successful replacement. This callback stays local.
+struct Columns { tree: FlexTree; grid: FlexGrid; tracks: FlexTrack[2]; spare: usize; }
+
+fn set_columns(env: void*, info: void*): void* {
+    var args: void*;
+    var data: void*;
+    var count: usize = 1;
+    assert(napi_get_cb_info(env, info, &count, &args, null, &data) == 0 && count == 1);
+    var request = bits(Columns*, data);
+    var item: void*;
+    assert(napi_get_element(env, args, 0, &item) == 0);
+    var candidate = &request.tracks[request.spare];
+    *candidate = { min: size(env, item), ..default };
+    if candidate.min.unit == FlexTrackUnit.MinMax {
+        candidate.range = true;
+        candidate.min = size(env, field(env, item, "min"));
+        candidate.max = size(env, field(env, item, "max"));
+    }
+    var result = flex_try_replace_tracks(&request.tree, 1, &request.grid, true, false,
+        { data: candidate, count: 1 });
+    if result.kind == FlexErrorKind.None { request.spare = 1 - request.spare; }
+    var value: void*;
+    assert(flex_js_result(env, result, &value) == 0);
+    return value;
+}
+
+fn invoke(env: void*, receiver: void*, setter: void*, item: void*): i32 {
+    var args: void*;
+    var result: void*;
+    assert(napi_create_array_with_length(env, 1, &args) == 0);
+    assert(napi_set_element(env, args, 0, item) == 0);
+    return napi_call_function(env, receiver, setter, 1, &args, &result);
+}
+
+export fn napi_register_module_v1(env: void*, exports: void*): void* {
+    var node: FlexNode;
+    var state: Columns = { tree: flex_tree(&node, 1), ..default };
+    flex_add(&state.tree, 0);
+    var setter: void*;
+    assert(napi_create_function(env, "setGridTemplateColumns", 22, set_columns, bits(void*, &state), &setter) == 0);
+    assert(invoke(env, exports, setter, points(env, 100)) == 0);
+    flex_layout(&state.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    var inner = track(env, points(env, 60), points(env, 60));
+    for (var side = 0; side < 2; side++) {
+        var a = side == 0 ? inner : points(env, 20);
+        var b = side == 0 ? points(env, 80) : inner;
+        // napi_pending_exception
+        assert(invoke(env, exports, setter, track(env, a, b)) == 10);
+        var error: void*;
+        var yes: bool;
+        assert(napi_is_exception_pending(env, &yes) == 0 && yes);
+        assert(napi_get_and_clear_last_exception(env, &error) == 0);
+        assert(napi_is_error(env, error, &yes) == 0 && yes);
+        var message: u8[128];
+        var length: usize;
+        assert(napi_get_value_string_utf8(env, field(env, error, "message"), &message[0], 128, &length) == 0);
+        assert(strcmp(&message[0], "CSS minmax() does not nest") == 0);
+        assert(!node.dirty && node.style.grid == &state.grid && state.grid.columns.tracks.count == 1);
+        assert(state.grid.columns.tracks.data == &state.tracks[0] && state.tracks[0].min.value == 100);
+    }
+    assert(invoke(env, exports, setter, track(env, points(env, 20), points(env, 80))) == 0);
+    assert(node.dirty && state.grid.columns.tracks.data == &state.tracks[1] && state.tracks[1].range);
+    puts("grid_track_list_setters_reject_nested_minmax exceptions=2 failures=0");
+    return exports;
+}

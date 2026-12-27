@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MIT
+// Temporary access to a detached leaf's owner field. Use one guard per
+// leaf. Its tree, storage, and node identities stay fixed until close.
+// The owner is independent of membership during this operation. No other
+// tree access, including layout or a direct parent read, may overlap it.
+import model;
+import library.work_pool;
+
+struct FlexOwnerAccess { tree: FlexTree*; id: usize; lock: void*; }
+
+fn flex_owner_open(access: FlexOwnerAccess*, tree: FlexTree*, id: usize): bool {
+    if access.lock != null || tree == null || id == 0 || id > tree.count { return false; }
+    var node = &tree.nodes[id - 1];
+    if node.released || node.parent != 0 || node.first != 0 { return false; }
+    var lock = work_signal_open();
+    if lock == null { return false; }
+    *access = { tree: tree, id: id, lock: lock };
+    work_signal_post(lock);
+    return true;
+}
+
+fn flex_owner_get(access: FlexOwnerAccess*): usize {
+    if access.lock == null { trap("Closed flexbox owner access", 0); }
+    work_signal_wait(access.lock);
+    var parent = access.tree.nodes[access.id - 1].parent;
+    work_signal_post(access.lock);
+    return parent;
+}
+
+fn flex_owner_set(access: FlexOwnerAccess*, parent: usize): bool {
+    if access.lock == null || parent == access.id || parent > access.tree.count { return false; }
+    if parent != 0 && access.tree.nodes[parent - 1].released { return false; }
+    work_signal_wait(access.lock);
+    access.tree.nodes[access.id - 1].parent = parent;
+    work_signal_post(access.lock);
+    return true;
+}
+
+// Join all readers and writers first. The disjoint tree's child lists
+// have not changed, so the borrowed leaf must again be detached.
+fn flex_owner_close(access: FlexOwnerAccess*): void {
+    if access.lock == null { return; }
+    access.tree.nodes[access.id - 1].parent = 0;
+    work_signal_close(access.lock);
+    *access = default;
+}

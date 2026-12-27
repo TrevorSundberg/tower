@@ -3,6 +3,7 @@ import model;
 import children;
 import pixels;
 import sizing;
+import logging;
 
 fn flex_ratio_content(tree: FlexTree*, node: FlexNode*): bool {
     return node.style.content_box && (flex_errata(tree, node) & FlexBorderRatio) == 0;
@@ -131,6 +132,7 @@ fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: 
         tree.measuring = node;
         var size = measure(node.context, x, y);
         tree.measuring = null;
+        flex_measure_warning(node.config, id, size, node.measure_min != null);
         result.value = flex_max(flex_along(size, row), 0);
         result.uses_width = !row;
     } else {

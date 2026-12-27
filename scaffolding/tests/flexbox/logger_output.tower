@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// Hosted Linux check. Capture each record in a fresh pipe so the test
+// verifies the selected descriptor and exact output, including newlines.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.logging;
+
+extern fn pipe(fds: i32*): i32;
+extern fn dup(fd: i32): i32;
+extern fn dup2(from: i32, to: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn read(fd: i32, data: u8*, length: usize): i64;
+extern fn puts(text: u8*): i32;
+extern fn strfromf(text: u8*, size: usize, pattern: u8*, value: f32): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+fn captured(config: FlexConfig*, level: FlexLogLevel, stream: i32, message: FlexLogMessage, want: u8*): bool {
+    var fds: i32[2];
+    if pipe(&fds[0]) != 0 { return false; }
+    defer { close(fds[0]); }
+    var saved = dup(stream);
+    if saved < 0 { close(fds[1]); return false; }
+    defer { close(saved); }
+    var redirected = dup2(fds[1], stream);
+    close(fds[1]);
+    if redirected != stream { return false; }
+    // Every record here fits in an empty pipe.
+    var reported = flex_log(config, 0, level, message);
+    if dup2(saved, stream) != stream || reported < 0 { return false; }
+    var bytes: u8[512];
+    var size: usize = 0;
+    while size < 512 {
+        var n = read(fds[0], &bytes[size], 512 - size);
+        if n < 0 { return false; }
+        if n == 0 {
+            if size != convert(usize, reported) { return false; }
+            for (var i: usize = 0; i < size; i++) {
+                if want[i] == 0 || want[i] != bytes[i] { return false; }
+            }
+            return want[size] == 0;
+        }
+        size += convert(usize, n);
+    }
+    return false;
+}
+
+fn default_error(config: FlexConfig*): bool {
+    var args: FlexLogArg[2] = default;
+    args[0].text = "message";
+    args[1].number = 42;
+    return captured(config, FlexLogLevel.Error, 2,
+        { format: "default logger %s %d\n", args: &args[0], count: 2 }, "default logger message 42\n");
+}
+
+// Check each sign and exponent with 128 significands against glibc.
+// Include exact powers of two, signed zero, infinities and both NaN signs.
+fn compare_dimensions(): bool {
+    var reference: u8[48];
+    var actual: u8[48];
+    var seed: u32 = 47;
+    for (var i: u32 = 0; i < 65536; i++) {
+        seed = seed * 1664525 + 1013904223;
+        var sample = i & 127;
+        var fraction = sample == 0 ? 0 : sample == 1 ? 8388607 : seed & 8388607;
+        var value = bits(f32, ((i >> 7) << 23) | fraction);
+        var arg: FlexLogArg = { dimension: value, floating: true, ..default };
+        var count = strfromf(&reference[0], 48, "%f", value);
+        var length = flex_format_log({ format: "%f", args: &arg, count: 1 }, &actual[0], 47);
+        if length != count || length < 0 || length > 47 { return false; }
+        actual[convert(usize, length)] = 0;
+        if strcmp(&actual[0], &reference[0]) != 0 {
+            puts(&actual[0]);
+            puts(&reference[0]);
+            return false;
+        }
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    // null_logger_resolves_default_when_logging
+    var copy = comptime(*flex_default_config());
+    var empty = flex_config();
+    var reset = flex_config();
+    flex_set_logger(&reset, flex_default_logger);
+    flex_set_logger(&reset, null);
+    if !default_error(flex_default_config()) { return 1; }
+    if !default_error(&copy) { return 2; }
+    if !default_error(&empty) { return 3; }
+    if !default_error(&reset) { return 4; }
+
+    // A missing config still chooses the host stream by severity.
+    var message: FlexLogMessage = { format: "log\n", ..default };
+    if !captured(null, FlexLogLevel.Warn, 1, message, "log\n") { return 5; }
+    if !captured(null, FlexLogLevel.Info, 1, message, "log\n") { return 6; }
+    if !captured(null, FlexLogLevel.Debug, 1, message, "log\n") { return 7; }
+    if !captured(null, FlexLogLevel.Verbose, 1, message, "log\n") { return 8; }
+    if !captured(null, FlexLogLevel.Fatal, 2, message, "log\n") { return 9; }
+
+    // Exercise the exact-size temporary allocation for a large record.
+    var text: u8[321];
+    for (var i: usize = 0; i < 320; i++) { text[i] = b'x'; }
+    text[320] = 0;
+    var arg: FlexLogArg = { text: &text[0], ..default };
+    if !captured(null, FlexLogLevel.Error, 2, { format: "%s", args: &arg, count: 1 }, &text[0]) { return 10; }
+    if !compare_dimensions() { return 11; }
+    puts("logger_output records=10 dimensions=65536 failures=0");
+    return 0;
+}

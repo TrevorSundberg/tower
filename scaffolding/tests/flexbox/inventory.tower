@@ -41,7 +41,50 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
                 return result.status;
             }
         }
+    } else if same_text(group, "cpp-extra") && same_text(suite, "AssertFatalTest") {
+        if same_text(name, "testFatalWithMessageThrowsLogicErrorMessage") ||
+            same_text(name, "testAssertFatalFalseThrowsLogicErrorMessage") ||
+            same_text(name, "testAssertFatalWithNodeFalseThrowsLogicErrorMessage") ||
+            same_text(name, "testAssertFatalWithConfigFalseThrowsLogicErrorMessage") ||
+            same_text(name, "testPassingConditionsDoNotThrow") { return "companion"; }
     } else if same_text(group, "cpp") {
+        if same_text(suite, "YogaDeathTest") && (
+            same_text(name, "cannot_add_child_to_node_with_measure_func") ||
+            same_text(name, "cannot_add_nonnull_measure_func_to_non_leaf_node")) { return "companion"; }
+        if same_text(suite, "SmallValueBuffer") && same_text(name, "copy_assignment_with_overflow") {
+            return "companion";
+        }
+        if same_text(suite, "YogaTest") && (
+            same_text(name, "default_config_is_constexpr") ||
+            same_text(name, "null_logger_resolves_default_when_logging") ||
+            same_text(name, "copied_config_preserves_custom_logger_arguments") ||
+            same_text(name, "config_point_scale_factor_negative_throws") ||
+            same_text(name, "config_set_logger_null_resets_to_default_logger") ||
+            same_text(name, "dirty_propagation_changing_benign_config")) { return "companion"; }
+        if same_text(suite, "LayoutPassReasonToStringTest") && (
+            same_text(name, "everyKnownReasonMapsToDistinctNonUnknownLabel") ||
+            same_text(name, "fallsBackToUnknownForUnrecognizedValues")) {
+            return "companion";
+        }
+        if same_text(suite, "EventPublisherTest") && (
+            same_text(name, "resetDetachesPreviouslyRegisteredSubscribersFromFutureEvents") ||
+            same_text(name, "publishForwardsToEverySubscriberWithNodeAndType") ||
+            same_text(name, "publishForwardsTypedEventDataPayloadUnmodified")) {
+            return "companion";
+        }
+        if same_text(suite, "EventTest") && (
+            same_text(name, "new_node_has_event") || same_text(name, "new_node_with_config_event") ||
+            same_text(name, "clone_node_event") || same_text(name, "free_node_event") ||
+            same_text(name, "layout_events") || same_text(name, "layout_events_single_node") ||
+            same_text(name, "layout_events_counts_multi_node_layout") ||
+            same_text(name, "layout_events_counts_cache_hits_single_node_layout") ||
+            same_text(name, "layout_events_counts_cache_hits_multi_node_layout") ||
+            same_text(name, "layout_events_has_max_measure_cache") ||
+            same_text(name, "grid_does_not_remeasure_empty_item_width_after_sizing_rows") ||
+            same_text(name, "grid_remeasures_width_when_callback_depends_on_row_size") ||
+            same_text(name, "measure_functions_get_wrapped") || same_text(name, "baseline_functions_get_wrapped")) {
+            return "companion";
+        }
         if same_text(suite, "SmallValueBuffer") && (
             same_text(name, "push_32") || same_text(name, "push_overflow") ||
             same_text(name, "push_64") || same_text(name, "push_64_overflow") ||
@@ -174,7 +217,7 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
         if same_text(name, "errata_bit_round_trips") {
             return same_text(suite, "YogaAutoMinSize") ? "companion" : "open";
         }
-        var checks: u8*[352] = {"computed_layout_margin", "computed_layout_padding",
+        var checks: u8*[355] = {"computed_layout_margin", "computed_layout_padding",
             "unset_grid_style_reads_as_the_defaults", "tracks_can_be_sized_then_filled",
             "grid_sized_by_its_tracks_with_padding_has_no_overflow", "grid_filled_by_its_tracks_has_no_overflow",
             "children_overflow_no_wrap_and_no_flex_children", "spacing_overflow_no_wrap_and_no_flex_children",
@@ -389,6 +432,9 @@ fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
             "absolute_node_cloned_through_nested_display_contents",
             "absolute_node_cloned_with_static_ancestors",
             "row_contributions_use_config_after_child_cloning",
+            "owner_is_read_while_another_thread_sets_it",
+            "copied_node_keeps_owner",
+            "moved_node_keeps_owner_and_owns_moved_children",
             "cloned_parent_keeps_shared_child_owner",
             "freed_clone_releases_only_children_it_owns",
             "remove_all_children_on_clone_preserves_shared_children",
@@ -432,7 +478,7 @@ fn record(group: u8*, state: u8*, path: u8*, suite: u8*, name: u8*): void {
     record_case(group, state, path, suite, name, "open");
 }
 
-fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize, skips: usize): void {
+fn native_names(results: Results*, managed: BindingReport*, data: u8*, prefix: u8*, registrations: usize, skips: usize): void {
     if strstr(data, "<failure") != null || strstr(data, "disabled=\"0\"") == null {
         trap("Unsuccessful native test input", 0);
     }
@@ -457,6 +503,11 @@ fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize,
         var group = starts(source, "tests/generated/") ? "cpp-generated" : "cpp";
         if !starts(source, "tests/") { group = "cpp-extra"; }
         var outcome = status_for(results, group, suite_name, label);
+        if managed.count > 0 && same_text(suite_name, "CoreFunctionsTest") &&
+            same_text(source, "java/jni/tests/corefunctionsTest.cpp") {
+            consume_result(managed, suite_name, label, false);
+            outcome = "companion";
+        }
         if same_text(group, "cpp-generated") && same_text(state, "skip") != same_text(outcome, "SKIP") {
             trap("Fixture and reference XML skip disagree", 0);
         }
@@ -466,9 +517,62 @@ fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize,
     if count != registrations || skipped != skips { trap("Unexpected reference registration inventory", 0); }
 }
 
+fn workload_number(field: u8*, prefix: u8*): usize {
+    require_text(&field, prefix);
+    if *field == 0 { trap("Missing workload count", 0); }
+    var n: usize = 0;
+    while *field != 0 {
+        if *field < 48 || *field > 57 || n > 100000 { trap("Invalid workload count", 0); }
+        n = n * 10 + convert(usize, *field - 48);
+        field++;
+    }
+    return n;
+}
+
+fn workload_report(reports: BindingReports*, data: u8*, source: u8*, required: usize): void {
+    var count: usize = 0;
+    while data != null {
+        var line = take(&data, 10);
+        if *line == 0 { continue; }
+        if source != null {
+            if strstr(line, ": median: ") == null || strstr(line, " ms, stddev: ") == null {
+                trap("Invalid benchmark record", 0);
+            }
+            add_result(&reports.benchmarks, source, take(&line, 58), false);
+        } else {
+            var fields: u8*[7];
+            foreach (var &field in &fields) {
+                if line == null { trap("Incomplete workload record", 0); }
+                *field = take(&line, 9);
+            }
+            var nodes = workload_number(fields[1], "nodes=");
+            if line != null || nodes == 0 || !same_text(fields[2], "passes=3") ||
+                workload_number(fields[3], "visits=") != 3 * nodes ||
+                !same_text(fields[6], "errors=0") { trap("Unsuccessful workload record", 0); }
+            workload_number(fields[5], "calls=");
+            add_result(&reports.layouts, fields[4], fields[0], false);
+        }
+        count++;
+    }
+    if count != required { trap("Wrong workload report length", 0); }
+}
+
 fn binding_case_record(reports: BindingReports*, group: u8*, path: u8*, suite: u8*, name: u8*, disabled: bool): void {
     var outcome = check_binding(reports, path, name, disabled, same_text(suite, "JVM"));
     if reports != null && !disabled {
+        if reports.exceptions.count > 0 {
+            if same_text(path, "java/tests/com/facebook/yoga/YogaExceptionTest.kt") {
+                consume_result(&reports.exceptions, "YogaExceptionTest", name, false);
+                outcome = "companion";
+            } else if same_text(path, "java/tests/com/facebook/yoga/YogaLoggerTest.kt") {
+                consume_result(&reports.exceptions, "YogaLoggerTest", name, false);
+                outcome = "companion";
+            }
+        }
+        if same_text(group, "benchmark") && reports.layouts.count > 0 {
+            consume_result(&reports.layouts, suite, name, false);
+            outcome = "layout";
+        }
         if same_text(path, "java/tests/com/facebook/yoga/YogaNodeTest.kt") {
             var checks: u8*[21] = {
                 "testMeasure", "testMeasureFloat", "testMeasureFloatMin", "testMeasureFloatBigNumber",
@@ -506,7 +610,8 @@ fn binding_case_record(reports: BindingReports*, group: u8*, path: u8*, suite: u
             }
         }
         if same_text(path, "javascript/tests/YGGridStyleTest.test.ts") {
-            var checks: u8*[9] = {
+            var checks: u8*[10] = {
+                "grid_track_list_setters_reject_nested_minmax",
                 "content_alignment_defaults_to_auto", "web_defaults_restore_stretch_when_reset",
                 "grid_line_setters_set_each_line", "grid_span_setters_replace_each_line",
                 "justify_items_and_justify_self_are_separate_properties",
@@ -664,13 +769,26 @@ fn javascript(reports: BindingReports*, path: u8*, data: u8*): void {
 fn extra(reports: BindingReports*, path: u8*, data: u8*): void {
     if starts(path, "fuzz/") {
         after_text(data, "LLVMFuzzerTestOneInput");
-        record("fuzz", "unrun", path, "libFuzzer", "LLVMFuzzerTestOneInput");
+        if reports != null && reports.numeric {
+            if reports.numeric_used || !same_text(path, "fuzz/FuzzLayout.cpp") {
+                trap("Unexpected numeric layout entry", 0);
+            }
+            reports.numeric_used = true;
+            record_case("fuzz", "run", path, "libFuzzer", "LLVMFuzzerTestOneInput", "layout");
+        } else { record("fuzz", "unrun", path, "libFuzzer", "LLVMFuzzerTestOneInput"); }
     } else if starts(path, "benchmark/") {
         while data != null {
             var line = trim_start(take(&data, 10));
             if starts(line, "YGBENCHMARK(\"") {
                 var name = after_text(line, "\"");
-                record("benchmark", "unrun", path, "C", take(&name, 34));
+                var label = take(&name, 34);
+                if reports == null || reports.layouts.count == 0 {
+                    record("benchmark", "unrun", path, "C", label);
+                } else {
+                    consume_result(&reports.benchmarks, path, label, false);
+                    consume_result(&reports.layouts, "C", label, false);
+                    record_case("benchmark", "run", path, "C", label, "layout");
+                }
             }
         }
     } else if starts(path, "java/tests/") { jvm(reports, path, data); }
@@ -686,23 +804,54 @@ export fn main(argc: i32, argv: u8**): i32 {
     read_results(log, &results);
     var reports: BindingReports = default;
     var platform: BindingReports* = null;
-    var logs: u8*[4] = default;
+    var logs: u8*[8] = default;
     if same_text(argv[5], "--bindings") {
         if argc < 11 { return 2; }
         platform = &reports;
-        for (var i: usize = 0; i < sizeof(decltype(logs)) / sizeof(u8*); i++) {
+        for (var i: usize = 0; i < 4; i++) {
             logs[i] = fixture_file(argv[6 + i]);
         }
         junit_report(&reports.junit, logs[0]);
         jest_report(&reports.jest, logs[1]);
         binding_log(&reports.java, logs[2], true);
         binding_log(&reports.js, logs[3], false);
+        if same_text(argv[10], "--java-errors") {
+            if argc < 13 { return 2; }
+            logs[7] = fixture_file(argv[11]);
+            read_java_errors(&reports.exceptions, logs[7]);
+        }
     }
     puts("source\tbaseline\tfile\tsuite\tcase\ttower");
     var tools = false;
     for (var i = 2; i < argc; i++) {
-        if i == 5 && platform != null { i = 10; }
+        if i == 5 && platform != null { i = reports.exceptions.count == 0 ? 10 : 12; }
         var path = argv[i];
+        if i >= 5 && same_text(path, "--numeric") {
+            if platform == null || reports.numeric || i + 1 >= argc { trap("Expected one numeric layout report", 0); }
+            i++;
+            var data_file = fixture_file(argv[i]);
+            defer free(data_file);
+            var rows = data_file;
+            var summary = take(&rows, 10);
+            if !same_text(summary, "numeric runs=5292 observations=5292 nodes=302389 failures=0 mappings=0") ||
+                rows == null || !same_text(take(&rows, 10), "input bytes=4757715 largest=284 axes=15 depths=003fffff fanouts=001fffff") ||
+                (rows != null && *rows != 0) { trap("Unsuccessful numeric layout report", 0); }
+            reports.numeric = true;
+            continue;
+        }
+        if i >= 5 && same_text(path, "--workloads") {
+            if platform == null || reports.layouts.count != 0 || i + 3 >= argc {
+                trap("Expected bindings and three workload reports", 0);
+            }
+            logs[4] = fixture_file(argv[i + 1]);
+            logs[5] = fixture_file(argv[i + 2]);
+            logs[6] = fixture_file(argv[i + 3]);
+            workload_report(platform, logs[4], "benchmark/YGBenchmark.c", 4);
+            workload_report(platform, logs[5], "benchmark/YGGridBenchmark.c", 14);
+            workload_report(platform, logs[6], null, 22);
+            i += 3;
+            continue;
+        }
         if i >= 5 && same_text(path, "--gentest") {
             if tools || i + 1 >= argc { trap("Expected one generator report", 0); }
             tools = true;
@@ -720,9 +869,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
         var data = fixture_file(path);
         defer free(data);
-        if i == 2 { native_names(&results, data, "/tests/", 1686, 1); }
-        else if i == 3 { native_names(&results, data, "/test/", 5, 0); }
-        else if i == 4 { native_names(&results, data, "/java/jni/tests/", 5, 0); }
+        if i == 2 { native_names(&results, &reports.exceptions, data, "/tests/", 1686, 1); }
+        else if i == 3 { native_names(&results, &reports.exceptions, data, "/test/", 5, 0); }
+        else if i == 4 { native_names(&results, &reports.exceptions, data, "/java/jni/tests/", 5, 0); }
         else { extra(platform, path, data); }
     }
     foreach (var &result in &results.rows) {
@@ -730,7 +879,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     if platform != null {
         require_consumed(platform);
-        foreach (var entry in &logs) { free(entry); }
+        foreach (var entry in &logs) { if entry != null { free(entry); } }
     }
     return 0;
 }

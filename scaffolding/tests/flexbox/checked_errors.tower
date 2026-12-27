@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+// Run all checked calls in the same process. Compare stderr in order
+// to the native assertion, measured-parent and scale-factor suites.
+import tower;
+import ..library.testing;
+import ..library.flexbox;
+import ..library.flexbox.checked;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.errors;
+import ..library.flexbox.logging;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+fn expect_logic(result: FlexError, text: u8*): void {
+    assert(result.kind == FlexErrorKind.Logic);
+    assert(result.message != null && strcmp(result.message, text) == 0);
+}
+
+fn expect_ok(result: FlexError): void {
+    assert(result.kind == FlexErrorKind.None && result.message == null);
+}
+
+fn assertion_messages(): void {
+    expect_logic(flex_logic_error("fatal message"), "fatal message");
+    expect_logic(flex_require(false, "global failure"), "global failure");
+    expect_logic(flex_require_node(null, 0, false, "node failure"), "node failure");
+    expect_logic(flex_require_config(null, false, "config failure"), "config failure");
+    expect_ok(flex_require(true, "global success"));
+    expect_ok(flex_require_node(null, 0, true, "node success"));
+    expect_ok(flex_require_config(null, true, "config success"));
+}
+
+fn measure(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var count = bits(usize*, context);
+    *count += 1;
+    return { width: 10, height: 10 };
+}
+
+// A measured root must remain usable after a failed insertion. Then
+// attach a child and verify that a failed callback edit keeps the links.
+fn measurement_conflicts(): void {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var count: usize = 0;
+    var root = flex_add(&tree, 0);
+    expect_ok(flex_try_set_measure(&tree, root, bits(usize, &count), measure));
+    var child = flex_add(&tree, 0);
+    expect_logic(flex_try_insert_child(&tree, root, child, 0),
+        "Cannot add child: Nodes with measure functions cannot have children.");
+    assert(nodes[0].first == 0 && nodes[1].parent == 0 && tree.count == 2);
+    assert(nodes[0].text && nodes[0].context == bits(usize, &count) && count == 0);
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(count == 1 && nodes[0].layout.size.width == 10 && nodes[0].layout.size.height == 10);
+
+    expect_ok(flex_try_set_measure(&tree, root, 73, null));
+    expect_ok(flex_try_insert_child(&tree, root, child, 0));
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    expect_logic(flex_try_set_measure(&tree, root, bits(usize, &count), measure),
+        "Cannot set measure function: Nodes with measure functions cannot have children.");
+    assert(nodes[0].first == child && nodes[1].parent == root && !nodes[0].dirty);
+    assert(nodes[0].measure == null && !nodes[0].text && nodes[0].context == 73);
+    assert(flex_remove_child(&tree, root, child));
+    expect_ok(flex_try_set_measure(&tree, root, bits(usize, &count), measure));
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(count == 2 && nodes[0].text && nodes[0].layout.size.width == 10);
+}
+
+struct FatalRecord { calls: usize; config: FlexConfig*; id: usize; text: u8*; }
+
+fn capture(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var record = bits(FatalRecord*, config.context);
+    assert(record.config == config && id == record.id && level == FlexLogLevel.Fatal);
+    assert(strcmp(message.format, "%s\n") == 0 && message.count == 1);
+    assert(strcmp(record.text, message.args[0].text) == 0);
+    record.calls++;
+    return 0;
+}
+
+fn scale_and_logger(): void {
+    var text: u8* = "Scale factor should not be less than zero";
+    var cfg = flex_config();
+    expect_ok(flex_try_scale(&cfg, 0));
+    var version = cfg.version;
+    assert(cfg.scale == 0);
+    expect_logic(flex_try_scale(&cfg, -1), text);
+    assert(cfg.scale == 0 && cfg.version == version);
+
+    var local = flex_config();
+    var record: FatalRecord = { config: &local, text: text, ..default };
+    local.context = bits(usize, &record);
+    flex_set_logger(&local, capture);
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    flex_add_configured(&tree, 0, &local);
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(record.calls == 0);
+    expect_logic(flex_try_scale(&local, -1), text);
+    assert(record.calls == 1);
+    flex_set_logger(&local, null);
+    expect_logic(flex_try_scale(&local, -2), text);
+    assert(record.calls == 1 && local.version == 0 && local.scale == 1);
+    assert(!node.dirty && node.config == &local);
+    expect_ok(flex_try_scale(&local, 2));
+    assert(local.version == 1 && local.scale == 2);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    assertion_messages();
+    measurement_conflicts();
+    scale_and_logger();
+    puts("checked assertions=5 measured_parent=2 scale_logger=2 failures=0");
+    return 0;
+}

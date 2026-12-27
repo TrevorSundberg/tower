@@ -7,7 +7,11 @@ import ..library.libc;
 
 struct BindingResult { file: u8*; name: u8*; disabled: bool; matched: bool; }
 struct BindingReport { rows: BindingResult[1215]; count: usize; used: usize; }
-struct BindingReports { junit: BindingReport; jest: BindingReport; java: BindingReport; js: BindingReport; }
+struct BindingReports {
+    junit: BindingReport; jest: BindingReport; java: BindingReport; js: BindingReport;
+    benchmarks: BindingReport; layouts: BindingReport; exceptions: BindingReport;
+    numeric: bool; numeric_used: bool;
+}
 
 fn add_result(report: BindingReport*, file: u8*, name: u8*, disabled: bool): void {
     if file == null || *file == 0 || *name == 0 || report.count == sizeof(decltype(report.rows)) / sizeof(BindingResult) {
@@ -32,6 +36,18 @@ fn binding_log(report: BindingReport*, data: u8*, java: bool): void {
         } else { trap("Failed or invalid generated binding run", 0); }
     }
     trap("Missing generated binding summary", 0);
+}
+
+fn read_java_errors(report: BindingReport*, data: u8*): void {
+    while data != null && *data != 0 {
+        var line = take(&data, 10);
+        var status = take(&line, 9);
+        if !same_text(status, "PASS") || line == null { trap("Failed JVM callback test", 0); }
+        var suite = take(&line, 9);
+        if line == null || strchr(line, 9) != null { trap("Invalid JVM callback record", 0); }
+        add_result(report, suite, line, false);
+    }
+    if report.count != 11 { trap("Incomplete JVM callback report", 0); }
 }
 
 fn junit_report(report: BindingReport*, data: u8*): void {
@@ -131,6 +147,11 @@ fn check_binding(reports: BindingReports*, path: u8*, name: u8*, disabled: bool,
 }
 
 fn require_consumed(reports: BindingReports*): void {
+    if reports.numeric != reports.numeric_used { trap("Unmatched numeric layout report", 0); }
+    if reports.exceptions.used != reports.exceptions.count { trap("Unmatched JVM callback tests", 0); }
+    if reports.benchmarks.used != reports.benchmarks.count || reports.layouts.used != reports.layouts.count {
+        trap("Unmatched workload results", 0);
+    }
     if reports.java.used != reports.java.count || reports.js.used != reports.js.count ||
         reports.junit.used != reports.junit.count || reports.jest.used != reports.jest.count {
         trap("Unmatched binding results", 0);

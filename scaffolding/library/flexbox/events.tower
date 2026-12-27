@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MIT
+import model;
+
+// Caller-owned storage avoids process-wide registration and keeps
+// independent workers from sharing mutable counters.
+fn flex_events(storage: FlexListener*, count: usize): FlexEvents {
+    return { listeners: storage, capacity: count, ..default };
+}
+
+fn flex_listen(events: FlexEvents*, context: usize, call: function(void, usize, FlexEvent)): bool {
+    if events.listeners == null || events.count >= events.capacity || call == null { return false; }
+    events.listeners[events.count] = { context: context, call: call };
+    events.count++;
+    return true;
+}
+
+fn flex_disconnect(events: FlexEvents*): void {
+    events.count = 0;
+    events.epoch++;
+}
+
+fn flex_reason_name(value: u32): u8* {
+    var labels: u8*[9] = {"initial", "abs_layout", "stretch", "multiline_stretch",
+        "flex_layout", "measure", "abs_measure", "flex_measure", "grid_layout"};
+    return value < 9 ? labels[value] : "unknown";
+}
+
+fn flex_event_id(tree: FlexTree*, node: FlexNode*): usize {
+    return 1 + (bits(usize, node) - bits(usize, tree.nodes)) / sizeof(FlexNode);
+}
+
+fn flex_observe(tree: FlexTree*, id: usize, work: FlexVisit, slots: u32): void {
+    var events = tree.events;
+    if events == null { return; }
+    var stats = &events.current;
+    if work == FlexVisit.CachedLayout { stats.cached_layouts++; }
+    if work == FlexVisit.CachedMeasure { stats.cached_measures++; }
+    if work == FlexVisit.Layout { stats.layouts++; }
+    if work == FlexVisit.Measure { stats.measures++; }
+    if slots > stats.max_cache { stats.max_cache = slots; }
+    flex_send(events, { kind: FlexEventKind.Visit, id: id, visit: work, ..default });
+}
+
+fn flex_observe_measure(tree: FlexTree*, node: FlexNode*, x: FlexConstraint, y: FlexConstraint,
+    result: FlexSize, reason: FlexReason): void {
+    var events = tree.events;
+    events.current.callbacks++;
+    events.current.reasons[convert(usize, reason)]++;
+    flex_send(events, { kind: FlexEventKind.MeasureEnd, id: flex_event_id(tree, node),
+        x: x, y: y, result: result, reason: reason, ..default });
+}

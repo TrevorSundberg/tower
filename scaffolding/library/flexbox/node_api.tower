@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Optional adapter for void setters hosted by Node-API. Return the host
+// status so that a failure to create the exception is visible too.
+import errors;
+
+extern fn napi_get_undefined(env: void*, value: void**): i32;
+extern fn napi_throw_error(env: void*, code: u8*, message: u8*): i32;
+
+fn flex_js_result(env: void*, result: FlexError, value: void**): i32 {
+    *value = null;
+    if result.kind == FlexErrorKind.None { return napi_get_undefined(env, value); }
+    return napi_throw_error(env, null, result.message);
+}

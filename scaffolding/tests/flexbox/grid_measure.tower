@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+// A fractional row measures its content before it has a definite
+// height. Follow both axes through resize, reuse and invalidation.
+import tower;
+import oracle;
+import measure_trace;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn grid_log(label: u8*, c: Comparison*, trace: Trace*): void {
+    for (var i: usize = 0; i < trace.count; i++) {
+        var pair = &trace.calls[i];
+        printf("CALL %s pass=%zu n=%zu mode=%zu %s x=%x y=%x\n", label, c.pass, i,
+            convert(usize, pair.width.mode) * 10 + convert(usize, pair.height.mode),
+            "constraints", bits(u32, pair.width.value), bits(u32, pair.height.value));
+    }
+}
+
+fn grid_measure_history(seed: u32, verbose: bool, calls: usize*): Comparison {
+    var state = seed;
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    var stream: FlexEvents = default;
+    if seed % 2 != 0 { tree.events = &stream; }
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+    var grid: FlexGrid = default;
+    grid.rows.tracks = { data: &row, count: 1 };
+    var style = flex_edit(&tree, flex_add(&tree, 0));
+    style.display_grid = true;
+    style.grid = &grid;
+    style.justify = FlexAlign.Start;
+    style.width = flex_points(seed <= 2 ? 100 : convert(f32, 91 + next_number(&state, 153)));
+    var first: f32 = seed <= 2 ? 100 : convert(f32, 11 + next_number(&state, 160));
+    style.height = flex_points(first);
+    var a: Trace = { intrinsic: { width: 10, height: 10 }, response: Response.FromHeight, ..default };
+    var b = a;
+    flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &a), trace_measure);
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[2], &b);
+    YGNodeSetMeasureFunc(refs[2], reference_measure);
+    var c: Comparison = { name: "grid-measure", seed: convert(usize, seed), verbose: verbose, ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var pass = 0; pass < 6; pass++) {
+        if pass == 2 || pass == 3 {
+            var height: f32 = pass == 3 ? first : convert(f32, 12 + next_number(&state, 158));
+            flex_set_dimension(&tree, 1, FlexDimension.Height, flex_points(height));
+            YGNodeStyleSetHeight(refs[1], height);
+        }
+        if pass == 4 {
+            a.intrinsic.width = 13;
+            b.intrinsic = a.intrinsic;
+            flex_dirty(&tree, 2);
+            YGNodeMarkDirty(refs[2]);
+        }
+        compare_tree(&tree, &refs[0], &c, owner, pass == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if verbose { grid_log("tower", &c, &a); grid_log("cpp", &c, &b); }
+        compare_calls(&c, &a, &b);
+        *calls += b.count;
+        a.count = 0;
+        b.count = 0;
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var count: usize = 0;
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var calls: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = grid_measure_history(seed, argc == 2, &calls);
+        count++;
+        visits += result.visits;
+        if result.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "grid-measure", count, visits,
+        failed, "reference-calls", convert(u32, calls), 0);
+    return failed == 0 ? 0 : 1;
+}

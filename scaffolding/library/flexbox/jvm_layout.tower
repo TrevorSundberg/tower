@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// Use with callbacks that may leave a Java exception pending on the
+// calling thread. On failure the caller owns any pending exception.
+import jvm;
+import try_layout;
+import logging;
+import model;
+
+struct FlexJavaCall { env: FlexJavaEnv*; caught: FlexJavaException; }
+
+fn flex_java_inspect(context: usize): usize {
+    var call = bits(FlexJavaCall*, context);
+    call.caught = flex_java_check(call.env);
+    return convert(usize, call.caught.state);
+}
+
+fn flex_java_layout(env: FlexJavaEnv*, tree: FlexTree*, root: usize, width: f32, height: f32,
+    direction: FlexDirection, storage: FlexBackup*, capacity: usize): FlexFault {
+    if env == null || flex_java_pending(env) { return { kind: FlexFaultKind.InvalidInput, ..default }; }
+    var call: FlexJavaCall = { env: env, ..default };
+    var check: FlexCheck = { context: bits(usize, &call), inspect: flex_java_inspect };
+    var result = flex_try_layout(tree, root, width, height, direction, check, storage, capacity);
+    if call.caught.state == FlexJavaState.Captured {
+        // Throw the original object and then drop our global reference.
+        var raised = flex_java_raise(env, &call.caught);
+        flex_java_release(env, &call.caught);
+        if !raised { result.cause = convert(usize, FlexJavaState.Error); }
+    } else if result.kind == FlexFaultKind.UndefinedBaseline {
+        var message = "Expect custom baseline function to not return NaN";
+        flex_log_fatal(flex_node(tree, result.id).config, result.id, message);
+        if flex_java_pending(env) { return result; }
+        var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+        var raise = bits(function(i32, FlexJavaEnv*, void*, u8*), env.slots[14]);
+        var klass = find(env, "java/lang/IllegalStateException");
+        if klass == null { result.cause = convert(usize, FlexJavaState.Error); }
+        else {
+            if raise(env, klass, message) != 0 { result.cause = convert(usize, FlexJavaState.Error); }
+            flex_java_forget(env, klass);
+        }
+    }
+    return result;
+}

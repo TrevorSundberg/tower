@@ -2,9 +2,22 @@
 // Compact storage for authored values. A default buffer holds four
 // words. A caller needing more supplies additional, disjoint storage
 // and keeps it alive until the last access, including any copies.
+import errors;
 import model;
 import pixels;
 import slots;
+
+// Raw numeric values use floating-point equality, including unordered
+// NaNs. Style invalidation separately treats missing values as stable.
+fn flex_value_equal(a: FlexLength, b: FlexLength): bool {
+    if a.unit != b.unit { return false; }
+    if a.unit == FlexUnit.Points || a.unit == FlexUnit.Percent { return a.value == b.value; }
+    return true;
+}
+
+fn flex_negate_value(length: FlexLength): FlexLength {
+    return { unit: length.unit, value: -length.value };
+}
 
 struct FlexValues {
     extra: u32*; capacity: u32; used: u32;
@@ -70,6 +83,27 @@ fn flex_read64(pool: FlexValues*, word: FlexWord): u64 {
     if !word.pair || !flex_contains_words(pool.used, word.offset, 2) { trap("Missing flexbox pair", 0); }
     var high = convert(u64, *flex_value_word(pool, word.offset + 1));
     return (high << 32) | convert(u64, flex_read32(pool, word));
+}
+
+// For checked reads, validate the entire slice before writing the result.
+// A handle copied from a later revision may exceed used even when the
+// borrowed array still has room.
+fn flex_readable(pool: FlexValues*, word: FlexWord, count: u32): bool {
+    if !flex_contains_words(pool.used, word.offset, count) { return false; }
+    var last = word.offset + count - 1;
+    return last <= 4 || (pool.extra != null && last - 4 <= pool.capacity);
+}
+
+fn flex_try_read32(pool: FlexValues*, word: FlexWord, result: u32*): FlexError {
+    if !flex_readable(pool, word, 1) { return flex_logic_error("Unknown flexbox value"); }
+    *result = flex_read32(pool, word);
+    return default;
+}
+
+fn flex_try_read64(pool: FlexValues*, word: FlexWord, result: u64*): FlexError {
+    if !word.pair || !flex_readable(pool, word, 2) { return flex_logic_error("Missing flexbox pair"); }
+    *result = flex_read64(pool, word);
+    return default;
 }
 
 // Three bits describe the unit or an optional number. The low

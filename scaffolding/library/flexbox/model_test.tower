@@ -464,6 +464,7 @@ test() {
 test() {
     var c: PropertyCase = default;
     var root = property_tree(&c, 0);
+    assert(flex_same_length(default, default));
     assert(flex_same_length(default, { unit: FlexUnit.Unset, value: 1 }));
     assert(flex_same_length(flex_auto(), { unit: FlexUnit.Auto, value: -1 }));
     assert(flex_same_length(flex_points(FlexUndefined), flex_points(FlexUndefined)));
@@ -474,6 +475,27 @@ test() {
     assert(!flex_same_length(length, flex_percent(56.7)));
     assert(!flex_same_length(length, flex_points(12.5)));
     assert(!flex_same_length(length, flex_auto()) && !flex_same_length(length, default));
+    var unset: FlexLength = { unit: FlexUnit.Unset, value: 12.5 };
+    assert(!flex_same_length(length, { unit: FlexUnit.Auto, value: 12.5 }));
+    assert(!flex_same_length(length, unset));
+    assert(flex_same_length(unset, { unit: FlexUnit.Unset, value: FlexUndefined }));
+    // The public C++ value operators apply before style normalization.
+    var units: FlexUnit[7] = {FlexUnit.Unset, FlexUnit.Auto, FlexUnit.MaxContent, FlexUnit.Stretch,
+        FlexUnit.FitContent, FlexUnit.Points, FlexUnit.Percent};
+    foreach (var unit in &units) {
+        var raw: FlexLength = { unit: unit, value: 12.5 };
+        var missing: FlexLength = { unit: unit, value: FlexUndefined };
+        var numeric = unit == FlexUnit.Points || unit == FlexUnit.Percent;
+        assert(flex_value_equal(raw, length) == (unit == FlexUnit.Percent));
+        assert(flex_value_equal(raw, missing) == !numeric);
+        assert(flex_value_equal(missing, missing) == !numeric);
+        var negated = flex_negate_value(raw);
+        assert(negated.unit == unit && negated.value == -12.5);
+    }
+    assert(!flex_value_equal(length, flex_percent(56.7)));
+    assert(flex_value_equal(flex_auto(), { unit: FlexUnit.Auto, value: -1 }));
+    var minus_zero = flex_negate_value(flex_points(0));
+    assert(bits(u32, minus_zero.value) == 0x80000000 && flex_value_equal(minus_zero, flex_points(0)));
 
     var config = flex_config();
     flex_config_errata(&config, 0x7fffffff);
@@ -495,7 +517,7 @@ test() {
     assert(root.basis.unit == FlexUnit.Auto);
 
     source.max_height = flex_points(100);
-    *flex_edit(&c.tree, 1) = *source;
+    assert(flex_copy_style(&c.tree, 1, source, null));
     same_length(root.max_height, FlexUnit.Points, 100);
     source.max_height = flex_points(120);
     same_length(root.max_height, FlexUnit.Points, 100);
@@ -738,6 +760,9 @@ test() {
     var grid: FlexGrid = default;
     assert(grid.columns.tracks.count == 0 && grid.rows.automatic.count == 0);
     assert(flex_line_number(grid.columns.start) == 0 && flex_line_number(grid.rows.end) == 0);
+    assert(flex_line_number(grid.columns.end) == 0 && flex_line_number(grid.rows.start) == 0);
+    assert(!grid.columns.start.span && !grid.columns.end.span);
+    assert(!grid.rows.start.span && !grid.rows.end.span);
     grid.justify_items = FlexAlign.Center;
     grid.justify_self = FlexAlign.End;
     var lines: FlexLineIndex*[4] = {&grid.columns.start, &grid.columns.end, &grid.rows.start, &grid.rows.end};

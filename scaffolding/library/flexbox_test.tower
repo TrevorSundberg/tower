@@ -3,8 +3,10 @@ import library.testing;
 import flexbox;
 import flexbox.children;
 import flexbox.config;
+import flexbox.grid;
 import flexbox.model;
 import flexbox.pixels;
+import flexbox.style;
 
 fn flex_square(tree: FlexTree*, size: f32): usize {
     var root = flex_add(tree, 0);
@@ -20,22 +22,27 @@ fn flex_unbounded(tree: FlexTree*, id: usize, direction: FlexDirection): void {
 
 // YogaTest.scale_change_invalidates_layout
 test() {
-    var nodes: FlexNode[3];
-    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
-    var root = flex_square(&tree, 50);
-    flex_edit(&tree, root).axis = FlexAxis.Row;
-    var a = flex_add(&tree, root);
-    var b = flex_add(&tree, root);
-    flex_edit(&tree, a).grow = 1;
-    flex_edit(&tree, b).grow = 1;
-    flex_unbounded(&tree, root, FlexDirection.Ltr);
-    assert(flex_node(&tree, a).layout.position.left == 0);
-    assert(flex_node(&tree, b).layout.position.left == 25);
-    tree.scale = 1.5;
-    flex_unbounded(&tree, root, FlexDirection.Ltr);
-    assert(flex_node(&tree, a).layout.position.left == 0);
-    assert(flex_node(&tree, b).layout.position.left == 25.333334);
-    assert(flex_node(&tree, b).layout.raw.width == 25);
+    for (var shared = 0; shared < 2; shared++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var settings = flex_config();
+        var config: FlexConfig* = shared == 1 ? &settings : null;
+        var root = flex_add_configured(&tree, 0, config);
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.width = flex_points(50);
+        row.height = flex_points(50);
+        for (var i = 0; i < 2; i++) {
+            flex_edit(&tree, flex_add_configured(&tree, root, config)).grow = 1;
+        }
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        assert(nodes[1].layout.position.left == 0 && nodes[2].layout.position.left == 25);
+        if shared == 1 { assert(flex_config_scale(&settings, 1.5)); }
+        else { tree.scale = 1.5; }
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        assert(nodes[1].layout.position.left == 0 && nodes[2].layout.position.left == 25.333334);
+        assert(nodes[2].layout.raw.width == 25);
+    }
 }
 
 // Three reductions from the Arm64 shrink comparison. Switch rounding
@@ -109,8 +116,9 @@ test() {
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     assert(flex_node(&tree, b).layout.position.left == 0 && flex_node(&tree, a).layout.position.left == 20);
     assert(flex_node(&tree, root).first == a);
-    flex_edit(&tree, a).width = flex_points(20);
-    *flex_edit(&tree, a) = flex_node(&tree, b).style;
+    flex_set_dimension(&tree, a, FlexDimension.Width, flex_points(20));
+    assert(flex_node(&tree, a).style.order == 0);
+    assert(flex_copy_style(&tree, a, &flex_node(&tree, b).style, null));
     assert(flex_node(&tree, a).style.order == -1);
 }
 
@@ -727,9 +735,14 @@ test() {
     assert(head.next == next && tail.next == 0);
     assert(head.column.first == 0 && tail.column.first == 1 && tail.row.first == 0);
     assert(flex_node(&tree, root).layout.raw.width == 20);
+    var container = flex_node(&tree, root);
+    var columns = flex_strip(container, &grid, true);
+    var rows = flex_strip(container, &grid, false);
+    flex_grid_place(&tree, normal, &grid, &columns, &rows);
+    assert(columns.first == 0 && columns.limit == 2);
 }
 
-// The pinned grid algorithm visits children in document order. Switching
+// These automatic grid children keep their document order. Switching
 // the parent back to flex activates the stored order on those same nodes.
 test() {
     var nodes: FlexNode[3];
@@ -842,6 +855,14 @@ test() {
     assert(flex_node(&tree, leaf).layout.size.height == 50);
 }
 
+fn flex_expect_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize): void {
+    assert(flex_child_count(tree, parent) == count);
+    for (var i: usize = 0; i < count; i++) {
+        assert(flex_child_at(tree, parent, i) == ids[i]);
+        assert(flex_node(tree, ids[i]).parent == parent);
+    }
+}
+
 // Tree mutation cases share a sequence so a retained child's layout
 // and a removed child's state can be distinguished before relayout.
 test() {
@@ -854,11 +875,12 @@ test() {
         flex_set_dimension(&tree, *id, FlexDimension.Height, flex_points(10));
     }
     assert(flex_set_children(&tree, root, &list[0], 2));
+    flex_expect_children(&tree, root, &list[0], 2);
     var owner = flex_node(&tree, root);
     assert(owner.first == list[0] && owner.last == list[1]);
     assert(flex_node(&tree, list[0]).sibling == list[1]);
-    assert(flex_node(&tree, list[0]).parent == root && flex_node(&tree, list[1]).parent == root);
     assert(flex_set_children(&tree, root, &list[2], 2));
+    flex_expect_children(&tree, root, &list[2], 2);
     assert(owner.first == list[2] && owner.last == list[3]);
     assert(flex_node(&tree, list[0]).parent == 0 && flex_node(&tree, list[1]).parent == 0);
     assert(flex_insert_child(&tree, root, list[0], 0));
@@ -868,6 +890,7 @@ test() {
     assert(retained.layout.position.top == 20);
     var next: usize[3] = {list[3], list[2], list[1]};
     assert(flex_set_children(&tree, root, &next[0], sizeof(decltype(next)) / sizeof(usize)));
+    flex_expect_children(&tree, root, &next[0], 3);
     assert(owner.dirty && owner.first == list[3] && owner.last == list[1]);
     assert(retained.parent == root && retained.sibling == list[2] && retained.layout.position.top == 20);
     assert(!excluded.dirty && excluded.parent == 0 && excluded.sibling == 0);
@@ -875,6 +898,7 @@ test() {
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     assert(retained.layout.position.top == 0 && flex_node(&tree, list[1]).layout.position.top == 20);
     assert(flex_set_children(&tree, root, null, 0));
+    flex_expect_children(&tree, root, null, 0);
     assert(owner.dirty && owner.first == 0 && owner.last == 0);
     foreach (var id in &list) {
         assert(flex_node(&tree, id).parent == 0 && flex_node(&tree, id).sibling == 0);
@@ -918,11 +942,12 @@ test() {
     flex_set_dimension(&tree, root, FlexDimension.MinWidth, flex_points(FlexUndefined));
     flex_set_dimension(&tree, leaf, FlexDimension.Width, flex_points(10));
     assert(!flex_node(&tree, root).dirty && !flex_node(&tree, wrapper).dirty);
-    assert(!flex_node(&tree, leaf).dirty && log.count == 0);
+    assert(!flex_node(&tree, leaf).dirty && !flex_node(&tree, other).dirty && log.count == 0);
     flex_set_dimension(&tree, leaf, FlexDimension.Width, flex_points(20));
-    flex_dirty(&tree, leaf);
     assert(log.count == 3 && log.ids[0] == leaf && log.ids[1] == wrapper && log.ids[2] == root);
     assert(flex_node(&tree, root).dirty && flex_node(&tree, leaf).dirty && !flex_node(&tree, other).dirty);
+    flex_dirty(&tree, leaf);
+    assert(log.count == 3);
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     assert(!flex_node(&tree, root).dirty && !flex_node(&tree, leaf).dirty && !flex_node(&tree, other).dirty);
     assert(flex_node(&tree, leaf).layout.size.width == 20);
@@ -955,6 +980,7 @@ test() {
     child.new_layout = false;
     assert(!flex_remove_child(&tree, root, other));
     assert(log.count == 0 && !flex_node(&tree, root).dirty);
+    assert(!child.dirty && !flex_node(&tree, last).dirty);
     assert(flex_remove_child(&tree, root, first));
     assert(log.count == 1 && log.ids[0] == root);
     assert(child.dirty && !child.new_layout && !child.cached && child.parent == 0 && child.sibling == 0);
@@ -963,6 +989,7 @@ test() {
     assert(flex_insert_child(&tree, root, first, 1));
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     assert(child.layout.size.height == 25 && !child.dirty);
+    assert(!flex_node(&tree, root).dirty && !flex_node(&tree, last).dirty);
     flex_remove_children(&tree, root);
     assert(child.dirty && flex_node(&tree, last).dirty);
     assert(log.count == 2 && log.ids[1] == root && child.dirtied == flex_note);
@@ -978,30 +1005,49 @@ test() {
     var root = flex_square(&tree, 100);
     var node = flex_node(&tree, root);
     var log: FlexChanges = default;
+    node.style.items = FlexAlign.Start;
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     flex_observe(&tree, &log);
     assert(!flex_mark_dirty(&tree, root));
     flex_set_measure(&tree, root, bits(usize, &log), flex_two_lines);
     assert(log.count == 0 && !node.dirty);
-    assert(flex_mark_dirty(&tree, root) && flex_mark_dirty(&tree, root));
+    assert(flex_mark_dirty(&tree, root) && log.count == 1);
+    assert(flex_mark_dirty(&tree, root));
     assert(log.count == 1 && log.ids[0] == root);
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     node.new_layout = false;
     assert(flex_reset(&tree, root));
     assert(node.measure == null && node.dirtied == null && node.new_layout && node.dirty);
+    node.style.items = FlexAlign.Start;
+    node.style.width = flex_points(100);
+    node.style.height = flex_points(100);
     flex_set_measure(&tree, root, bits(usize, &log), flex_two_lines);
+    assert(flex_mark_dirty(&tree, root) && log.count == 1);
+    assert(flex_mark_dirty(&tree, root) && log.count == 1);
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     assert(flex_mark_dirty(&tree, root) && log.count == 1);
     assert(flex_reset(&tree, root));
     var measured = flex_add(&tree, root);
     var sibling = flex_add(&tree, root);
+    node.style.items = FlexAlign.Start;
+    node.style.width = flex_points(100);
+    node.style.height = flex_points(100);
+    for (var id = measured; id <= sibling; id++) {
+        var style = flex_edit(&tree, id);
+        style.items = FlexAlign.Start;
+        style.width = flex_points(50);
+        style.height = flex_points(20);
+    }
     flex_observe(&tree, &log);
     flex_set_measure(&tree, measured, bits(usize, &log), flex_two_lines);
     flex_unbounded(&tree, root, FlexDirection.Ltr);
-    assert(flex_mark_dirty(&tree, measured) && flex_mark_dirty(&tree, measured));
+    assert(log.count == 1);
+    assert(flex_mark_dirty(&tree, measured) && log.count == 3);
+    assert(flex_mark_dirty(&tree, measured));
     assert(log.count == 3 && log.ids[1] == measured && log.ids[2] == root);
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     flex_set_dimension(&tree, root, FlexDimension.Width, flex_points(110));
+    assert(log.count == 4 && log.ids[3] == root && !flex_node(&tree, measured).dirty);
     flex_dirty(&tree, sibling);
     assert(log.count == 5 && !flex_node(&tree, measured).dirty);
     assert(flex_mark_dirty(&tree, measured) && log.count == 6 && log.ids[5] == measured);
@@ -1073,16 +1119,20 @@ test() {
     node.style.height = flex_points(100);
     node.style.items = FlexAlign.Start;
     for (var i = 0; i < 2; i++) {
-        var child = flex_edit(&tree, flex_add(&tree, root));
+        var id = flex_add(&tree, 0);
+        var child = flex_edit(&tree, id);
+        child.items = FlexAlign.Start;
         child.width = flex_points(50);
         child.height = flex_points(20);
+        assert(flex_insert_child(&tree, root, id, 0));
     }
+    assert(node.first == 3 && node.last == 2);
     foreach (var &entry in &storage) {
         assert(entry.new_layout);
         entry.new_layout = false;
         assert(!entry.new_layout);
     }
-    flex_set_dimension(&tree, node.last, FlexDimension.Height, flex_points(30));
+    flex_set_dimension(&tree, node.first, FlexDimension.Height, flex_points(30));
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     foreach (var &entry in &storage) { assert(entry.new_layout); }
 }
@@ -1627,4 +1677,29 @@ test() {
     flex_check_rect(&nodes[1], 0, 0, 10.5, 5.5);
     flex_check_rect(&nodes[2], 6, 6, 10, 5);
     assert(flex_set_config(&tree, 2, &local) && changes.count == 2);
+}
+
+// In a stretched row the inner column can overflow during layout.
+// The outer column measured that row without laying out descendants.
+// An indefinite point size, auto and unset have the same result.
+test() {
+    for (var kind = 0; kind < 3; kind++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        for (var parent: usize = 0; parent < 4; parent++) { flex_add(&tree, parent); }
+        nodes[1].style.axis = FlexAxis.Row;
+        var size = flex_auto();
+        if kind == 1 { size = flex_points(-1); }
+        if kind == 2 { size = default; }
+        nodes[1].style.width = size;
+        nodes[1].style.height = size;
+        nodes[2].style.width = flex_points(20);
+        nodes[2].style.height = flex_points(5);
+        nodes[3].style.width = flex_points(10);
+        nodes[3].style.height = flex_points(10);
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(!nodes[0].layout.overflow && nodes[1].layout.overflow);
+        assert(nodes[2].layout.overflow && !nodes[3].layout.overflow);
+        assert(nodes[0].layout.size.width == 20 && nodes[0].layout.size.height == 5);
+    }
 }

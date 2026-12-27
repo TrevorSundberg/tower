@@ -44,6 +44,12 @@ Only numbers can store infinities. Nonfinite lengths clear the handle.
 A fit-content keyword survives the round trip. More comparisons are
 needed for its layout behavior.
 
+Use `flex_value_equal` for raw native values and `flex_negate_value`
+to negate a payload while preserving its unit. Numeric values with
+NaN compare unequal and both zeros compare equal. Keyword comparisons
+ignore payloads. Style invalidation treats two missing values as stable.
+For the JVM rules see [Java values](flexbox-bindings.md#tower-host-checks).
+
 The store holds four local words. For more, set `extra` to a private
 array of `u32` and `capacity` to its word count before writing. Keep
 the array alive and stationary. Each store addresses at most 4,095
@@ -79,6 +85,24 @@ identify the leaf. Node storage includes line scratch, a layout record
 and space for eight measurements. Cache lookup uses outer constraints.
 Callbacks receive content dimensions. The cached result includes padding
 and border. Recursion uses the host stack.
+
+For synchronous notifications import `flexbox.events`. Call
+`flex_events` with an array of `FlexListener` and its capacity,
+then point `tree.events` to that stream. Attach a context and a
+function taking the context and a `FlexEvent` with `flex_listen`.
+Registration returns false for a null callback or a full stream.
+Keep the stream, listeners and contexts alive and stationary through
+delivery. Use one stream per independent tree or worker. Avoid layout
+reentry and mutations of the tree from event handlers.
+
+Listeners run newest first. Additions take effect on the next delivery.
+`flex_disconnect` detaches the entire list, including any remaining
+listeners for the current event. Created and released nodes carry
+their configuration handle. A null handle selects the tree defaults.
+End events carry visit counts and measurement callback totals for
+that pass. The numeric reason labels are available through
+`flex_reason_name`. Attach before building the tree for a complete
+history. The stream only tracks empty-leaf measurements while attached.
 
 For baseline alignment, import `flexbox.baseline` and use `flex_reference`
 to select a child. The baseline callback reads the same context as the
@@ -128,6 +152,40 @@ configuration change in place does not dirty clean ancestors. Call
 layout. Do not modify a config during layout. The compiler does not
 check the lifetime of a config pointer stored in a node.
 
+`flex_default_config()` returns the shared default. Treat the pointer
+as read-only. Use a value copy or `flex_config()` for edits. A node with
+an unset config inherits the tree settings even though `flex_node_config`
+returns the default pointer. Setting a logger or changing its context
+leaves layout caches intact.
+
+Import `flexbox.logging` for diagnostic callbacks. Pass `flex_set_logger`
+a function or null to clear it. With no custom logger, `flex_log` sends
+errors and fatal messages to standard error and other levels to standard
+output. The format accepts `%s`, `%d`, `%f` and `%%`. Messages and
+arguments are borrowed for the call. Layout keeps host I/O optional.
+To see invalid measurement warnings, install a logger on the measured
+node's config, for example `flex_default_logger`. The warning contains
+the original values. A measurement end event reports the corrected size.
+
+`flexbox.checked` provides recoverable forms of assertions, scale,
+insertion, measurement and grid track edits. Check `FlexError.kind` for
+`None`, `Logic` or `Argument` and read the borrowed message on failure.
+`flex_try_read32` and `flex_try_read64` in `flexbox.values` leave the
+destination unchanged on an invalid handle. Live node and pointer
+requirements still apply. [Hosted tests](flexbox-bindings.md#tower-host-checks)
+exercise the optional Java and JavaScript error adapters.
+
+For fallible measurement, minimum and baseline callbacks, import
+`flexbox.try_layout` and pass `flex_try_layout` a check plus one separate
+`FlexBackup` per occupied arena slot, including released slots. The
+inspector returns zero on success or a cause code after each callback.
+After the first failure the wrapper suppresses further sizing callbacks,
+restores the previous nodes and caches, and returns the kind, node ID and
+cause. Retry after correcting the input. Use a private tree with no shared
+lists or event stream. Keep callbacks non-reentrant. They must not edit
+the tree or depend on temporary node contexts. External callback effects
+survive rollback. The ordinary layout path requires no backup array.
+
 Use `flex_config_fit_content` to opt into reuse of height-independent
 measurements under a scrolling column. Along a chain of stretched
 columns an empty subtree can use the same measurement after a change
@@ -152,6 +210,26 @@ and keep their dirty flag. Changing a list dirties its owner. Even an
 identical nonempty replacement does this. A rejected insertion or
 replacement returns false without changing the tree. As with layout,
 use valid IDs from the same arena.
+
+A plain value copy of a leaf preserves the parent ID. It does not add a
+child to the tree. To move a node and its children between arena slots
+before sharing any lists, import `flexbox.relocate`. Call
+`flex_move_node(tree, source, destination)` between layouts with valid
+IDs. The destination must be a detached leaf whose contents can be
+overwritten. Success updates the incoming link and each direct child's
+owner and resets the old slot. Update any IDs held outside the tree.
+The call returns false for the same slot, an occupied destination or
+an arena that has allocated shared links.
+
+For a separate operation on the owner field of a detached leaf, import
+`flexbox.owner` and link Tower's worker support. Pass a fresh
+`FlexOwnerAccess` to `flex_owner_open` and check the result before
+spawning workers. Call `flex_owner_set` and `flex_owner_get` through
+that one guard. It serializes these operations with a host semaphore.
+A temporary owner ID does not modify the child lists. Keep the entire
+tree stationary, with no other access to it, until every worker has
+joined. Then call `flex_owner_close` to restore the detached state and
+free the semaphore. Use the child list functions for permanent changes.
 
 `flex_reset` accepts a detached leaf, clears its style and callbacks
 and restores the initial flags. To share subtrees, supply a stationary
@@ -229,29 +307,36 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 471 mapped to companion tests, 31 open |
+| C++ handwritten | 502 | 502 passed | 502 companions |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
-| AssertFatal and JNI outside tests/CMakeLists.txt | 10 | 5 + 5 passed separately | 10 open |
+| AssertFatal and JNI outside tests/CMakeLists.txt | 10 | 5 + 5 passed separately | 5 checked errors, 5 JNI companions |
 | Generated Java | 1,095 | 1,094 passed, 1 ignored | 1,094 matched, 1 matching skip |
-| Kotlin | 120 | 120 passed | 114 companions, 6 open |
+| Kotlin | 120 | 120 passed | 120 companions |
 | Generated JavaScript | 1,095 | 1,094 passed, 1 skipped | 1,094 matched, 1 matching skip |
-| Handwritten JavaScript | 37 | 37 passed | 36 companions, 1 open |
+| Handwritten JavaScript | 37 | 37 passed | 37 companions |
 | Fixture generator | 3 | 3 passed | 3 companions |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 625 companions, 3 preserved skips and 48 open registrations.
-That covers 3,995 registrations. It does not establish behavioral parity.
+matches, 673 companions and 3 preserved skips. All 4,043 enabled
+registrations now have a Tower check. Registration coverage alone
+does not establish behavioral parity. The native companions for throws
+test recoverable Tower errors, diagnostics and state after failure.
+C++ type identity, stack unwinding and implementation-specific container
+messages are outside their scope.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
-Jest also runs four benchmark entries. They stay outside the 4,046 tests.
+Jest also runs four benchmark entries. The `layout` rows cover those
+four workloads and 18 native workloads outside the 4,046 tests.
+The remaining entry, `fuzz/FuzzLayout.cpp`, also has a separate
+`layout` row. It covers a fixed set of numeric inputs.
 
 The native XML has zero disabled tests. `grid_percent_items_nested_moderate`
 is skipped in C++, Java and JavaScript. The JNI checks use OpenJDK headers
 on Linux. Android and Windows need separate validation of logging, default
-config and exception behavior. Check death tests with exceptions enabled
-and disabled. Compile-time checks outside registration cover LP64 non-ASan
+config and exception behavior. Both C++ exception modes passed the
+Linux measurement tests. Compile-time checks outside registration cover LP64 non-ASan
 CachedMeasurement (28 bytes), LayoutResults (396) and Node (688, without
 debug vectors), LP64 or Win64 Style (at most 160), pointer-sized
 GridStyleStorage and the non-Windows default config address. Tower storage
@@ -294,7 +379,7 @@ in the owner suite. `open` has no credited equivalent.
   [sizing_test.tower](../scaffolding/library/flexbox/sizing_test.tower).
   Include changes in the containing block, a standalone child layout,
   transitions between definite and indefinite heights and cached flags
-  through static ancestors. The two measurement death tests remain open.
+  through static ancestors. See the separate checked and trapping paths below.
 - [x] Cover the five rounding cases with custom measurement, three
   additional rounding function cases and two more scale change cases.
   Check raw sizes, repeated layout, node-local scales, configuration
@@ -333,8 +418,8 @@ in the owner suite. `open` has no credited equivalent.
   configuration tests for revision changes, layout inputs and errata
   flags. The library tests include child-specific settings, explicit
   and intrinsic dimensions, margins, insets, stretch and measurement.
-  Negative scale rejection returns false. The C++ exception case
-  remains open.
+  Negative scale rejection returns false. `flex_try_scale` logs the
+  requested failure and returns a logic error.
 - [x] Exercise shared and per-child configs in [aspect.tower](../scaffolding/tests/flexbox/aspect.tower).
   Check all nodes before and after eight layouts, including a change
   to a different revision with equivalent settings, an RTL edit and
@@ -459,16 +544,19 @@ in the owner suite. `open` has no credited equivalent.
   and switch measurement policy. The x64 runs each matched 1,179,648
   histories and 162,791,424 visits. For these three new generators,
   emulated Arm64 matched 196,608 histories per generator and mode.
-- [x] Exercise all 17 native style pool cases and 11 of the 12 small
-  buffer cases with [value tests](../scaffolding/library/flexbox/values_test.tower).
+- [x] Exercise all 17 native style pool cases and all 12 small buffer
+  cases with [value tests](../scaffolding/library/flexbox/values_test.tower)
+  and [error tests](../scaffolding/library/flexbox/errors_test.tower).
   Check reservation and membership with both Stronghold interpreters.
   [packed_values.tower](../scaffolding/tests/flexbox/packed_values.tower)
   varies nine margins, width and flex, including signed zero, subnormals,
   NaNs, infinities and keywords. Each x64 mode matched 1,179,648 histories,
   42,467,328 write steps and 89,653,248 visits. Emulated Arm64 matched
   196,608 histories per mode. Inputs are finite for the final layout.
-- [ ] Provide catchable errors for a copied buffer queried with a later
-  handle and for two invalid operations on measured nodes. The Linux
+- [x] Check a copied buffer queried with a later handle, both measured
+  node violations, scale errors, logger reset and all five assertion
+  cases. [Checked calls](../scaffolding/tests/flexbox/checked_errors.tower)
+  verify recovery and seven lines of C++ diagnostics. The Linux
   [process checks](../scaffolding/tests/flexbox/rejections.tower) verify
   nonzero exit and the diagnostic. In C++ the two measurement cases also
   passed in a separate build with exceptions disabled.
@@ -481,10 +569,37 @@ in the owner suite. `open` has no credited equivalent.
   the driver's 10 by 10 fallback in chat-mac, profile-ios and
   rendering-sample-mac. These are reference-only results.
 - [x] Check the fixture generator's three tests and 41 declarations
-  against the original input and Node TAP report.
-- [ ] Reproduce four Kotlin exception and two logger tests. Tower
-  rejects nested minmax without changing the grid. Matching the JavaScript
-  exception itself remains open.
+  against the original input and Node TAP report. Compare 16 emitted
+  strings including setter order and empty output. Catch 25 errors
+  and test the source patterns in V8. The serializer is test-only.
+- [x] Check the shared default, logger selection, copied arguments and
+  benign config replacement in [config tests](../scaffolding/library/flexbox/config_test.tower)
+  and [logging tests](../scaffolding/library/flexbox/logging_test.tower).
+  [Host output](../scaffolding/tests/flexbox/logger_output.tower) checks
+  ten records and 65,536 float renderings against glibc.
+- [x] Compare invalid measurement warnings including format, severity,
+  node ID, order and rendered bytes in
+  [logger_warnings.tower](../scaffolding/tests/flexbox/logger_warnings.tower).
+  Each x64 run compared 1,179,648 histories, 14,155,776 node visits,
+  4,718,592 callbacks, 2,654,871 ordinary and 883,828 minimum warnings.
+- [x] Interrupt ordinary and minimum measurements in
+  [rollback.tower](../scaffolding/tests/flexbox/rollback.tower).
+  Observe the previous layout before retrying. Compare the retry with
+  a successful C++ call, including constraints, modes, callback kind,
+  dirty flags and geometry through repeated edits and a direction
+  change. Each x64 mode passed 1,179,648 histories, 21,233,664 visits
+  and 9,437,184 C++ calls. The wrapper recovered from 2,359,298
+  ordinary failures and 2,359,294 minimum failures.
+- [x] Exercise five JNI cases, four Kotlin exception cases and two logger
+  cases through [OpenJDK](../scaffolding/tests/flexbox/java_errors.tower).
+  [Node-API](../scaffolding/tests/flexbox/node_errors.tower) catches a
+  JavaScript Error for either nested minmax side, preserves the
+  previously published track and accepts the next valid replacement.
+- [x] Compare [Java values](../scaffolding/tests/flexbox/java_values.tower)
+  with the original Kotlin class. Check three constants, equality of
+  65,536 pairs and 131,072 hash codes through OpenJDK. Host comparisons
+  distinguish signed zeros for points and percentages. Layout style
+  comparisons retain their own numeric rules.
 - [x] Cover 56 cases in `tests/grid` by name. The line,
   track and placement matrices in `flexbox/grid_test.tower` check
   origins, extreme spans, implicit bounds and track types. Whole-tree
@@ -500,20 +615,150 @@ in the owner suite. `open` has no credited equivalent.
   Two small regressions cover document order and the sparse cursor.
   The same command first checks eight more node visits for the
   10,000-column repeat cap and an extreme span changed in place.
-- [ ] Extend grid testing to large and intrinsic track sets, nested
+- [x] Check the 14 layout and lifecycle events, three publisher cases
+  and two reason label cases in
+  [events_test.tower](../scaffolding/library/flexbox/events_test.tower).
+  Exercise listener replacement during delivery, repeat layouts, cached
+  measurements and baseline callback order. Compare empty and measured
+  items in a fractional row. A height-dependent item must grow from its
+  intrinsic 10 points to 50 when the row resolves to 100.
+- [x] Compare [grid_measure.tower](../scaffolding/tests/flexbox/grid_measure.tower)
+  with Yoga on x64. The six passes cover reuse, height changes and
+  restoration, invalidation and RTL. Check callback count, constraints
+  and modes in order as well as raw and rounded dimensions. Odd seeds
+  enable the event stream. Seeds 1 and 2 use the same initial 100-point
+  row and check both settings. Each x64 mode matched 1,179,648 histories,
+  14,155,776 node visits and 12,924,226 C++ measurement calls.
+- [x] Cover copying a node with an owner, moving a node with children
+  and reading the owner field during concurrent writes. The
+  [component tests](../scaffolding/library/flexbox/children_test.tower)
+  also edit and relayout the moved branch.
+  [owner_access.tower](../scaffolding/tests/flexbox/owner_access.tower)
+  checks two distinct workers and 100,000 operations per worker. Ran ten
+  native trials, five with TSan and five with ASan. Concurrent layout
+  and structural mutation of the same tree remain unsupported.
+- [x] Compare the inputs of all 22 benchmarks with
+  [workloads.tower](../scaffolding/tests/flexbox/workloads.tower).
+  Cover the native and JavaScript tree sizes and their different
+  measurement callbacks. Reuse and RTL follow the initial layout.
+  Each x64 mode matched 63,942 visits and 8,370 C++ calls, including
+  the 11,111-node native flex tree and a grid of 1,000 items on 20
+  explicit columns and 50 explicit rows. Compare the callback sequence
+  per leaf. Global interleaving across leaves and timing are separate.
+- [x] Vary nine column and nine row types independently in
+  [grid_constraints.tower](../scaffolding/tests/flexbox/grid_constraints.tower).
+  Include fixed and height-dependent measurements, cached layout,
+  resizing, restoration, explicit dirtying and RTL. Each mode matched
+  1,179,648 histories with 14,155,776 visits and 5,288,970 C++ calls.
+  Two small tests in `events_test.tower` check the exact third-column
+  offer after distributing 580 points and the raw height of a 33.33%
+  row. Fixed tracks in both axes can skip measurement entirely.
+- [x] Compare global callback order across siblings, modes and exact
+  constraints in [grid_mixed.tower](../scaffolding/tests/flexbox/grid_mixed.tower).
+  Include spans, changed measurements, fractional tracks and feedback
+  from the opposite axis. Each x64 mode matched 1,179,648 histories,
+  29,491,200 node visits and 21,098,508 C++ callbacks. Regression tests
+  in `grid_test.tower` pin the sibling order and a one-bit offer error.
+- [x] Run the same driver with `--placements`. Vary definite, partly
+  fixed and automatic cells, change direction and clear the lines.
+  Check callback order across siblings in both row and column flow,
+  each with dense placement enabled and disabled. Each x64 mode
+  matched 4,718,592 histories, 141,557,760 node visits and 116,763,570
+  C++ callbacks. The direct tests check placement order, restored
+  sibling links and the child chosen for a fallback baseline.
+- [ ] Extend grid testing to more intrinsic track sets, nested
   grids with changing measurements, invalid input and repeated edits.
   Compare callback order and constraints across cached layouts.
-- [ ] Implement remaining API and configuration semantics, callbacks,
-  lifecycle, events, error paths and complete observable state checks.
-  Reconcile every binding, platform guard, generated skip and benchmark.
+- [x] Run [numeric_layout.tower](../scaffolding/tests/flexbox/numeric_layout.tower)
+  on the pinned numerical entry point. Compare authored inputs, the
+  tree and every node before the C++ tree is released. The default
+  5,292 cases cover four directions, 0 through 20 children, paths up
+  to 21 edges, negative lengths and finite values whose sum overflows.
+  The default run matched 302,389 visits per mode on x64 and emulated
+  Arm64. Extending x64 to seeds 1 through 65,536 and the final 5,292
+  unsigned seeds gave 70,828 distinct entries and 3,981,565 visits
+  per mode, including the default set. The reductions cover a zero offer with
+  and without scrolling, a measurement that must leave descendant
+  overflow unpublished, infinite totals, and fractional gaps.
+- [ ] Compare complete event traces on nested containers, absolute
+  descendants and mixed grid tracks. Check cross-leaf callback order on
+  large benchmark trees, custom clones and shared configurations.
+- [ ] Verify the remaining host contracts. Some companions read a Tower
+  style or layout field directly. Exercise wrapper conversions and
+  missing-layout getters, host error transport and platform logging.
+  Validate platform guards on Android and Windows. Keep all three
+  upstream skips visible when comparing reference revisions.
 - [ ] Extend generated work to deeper trees, arbitrary edits, invalid
   inputs and extreme layout dimensions. Verify dirty propagation and
   cache eviction across mixed layout and measurement queries. Check
   shared subtrees with arbitrary edits and callbacks. Strengthen storage
   lifetimes with proofs and reduce the per-node cost of unused cache slots.
-- [ ] Extend allocation, memory and throughput checks to irregular, measured
-  and grid trees. After
-  correctness, implement compute shaders and validate on supported hardware.
+- [ ] Extend allocation, memory and throughput checks to irregular,
+  measured and grid trees. After correctness, implement compute shaders
+  and validate CPU and GPU parity on supported hardware.
+
+## Future Temporal integration
+
+Finish the Yoga behavior and test port first. The longer-term goal is a
+React-like UI in which a change updates only the affected UI outputs.
+Temporal is developing a heuristic to choose between replaying the
+affected history and running the whole computation again. A window
+resize can change nearly every box. Either path must produce the same
+UI for the same edits. Flexbox has no integration with that heuristic
+yet.
+
+Keep the input edit, the work performed and the output changes separate.
+One label can move its siblings or change an ancestor's size. A cached
+subtree can move in screen space even when its local coordinates stay
+fixed. The dirty and new-layout flags describe Yoga's layout protocol.
+They cannot by themselves identify the minimal UI update. In particular,
+a changed root can still lead `flex_publish` through its descendants.
+
+- [ ] Give each UI element stable identity across insertion, removal,
+  reordering, cloning and slot reuse. Record authored inputs, text and
+  font revisions, external constraints, direction and pixel scale.
+- [ ] Replay identical edits with a full rerun, with minimal replay where
+  valid and with Temporal choosing automatically. Check retained layout
+  state against the incremental C++ oracle. Compare the final UI and
+  every node's geometry against a full run. Keep a separate record of
+  callback arguments, ordering and any observable side effects.
+- [ ] Derive expected UI changes from complete before and after snapshots.
+  Include content changes with equal dimensions, ancestor motion,
+  visibility, clipping and removed elements. Check the actual updates for
+  missed changes and redundant writes. A no-op should publish no UI changes.
+- [ ] Exercise one leaf edit, a wrap across lines, a list reorder, repeated
+  edits and reversals, and narrow and wide window resizes. Test transitions
+  in both directions between replay and a full run. Include invalid or
+  unavailable history and check the full rerun fallback.
+- [ ] Record which path Temporal chose, work visited or replayed, measured
+  leaves, UI writes, retained bytes, allocations and latency. Compare
+  against always rerunning for both local and widespread edits. Preserve
+  failing traces as small Tower regressions.
+
+[Publication histories](../scaffolding/tests/flexbox/publication.tower)
+already check consumed layout flags, visibility and width changes against
+Yoga. They provide a starting point for these tests. Validation of actual
+Temporal replay, the selection heuristic and UI updates remains open.
+
+### CPU baseline for the future UI tests
+
+[ui_changes.tower](../scaffolding/tests/flexbox/ui_changes.tower)
+uses a 65-node list with 16 rows. It checks the retained tree against
+Yoga after every pass and compares raw dimensions and screen rectangles
+with a fresh Tower layout. The rows contain a label with an explicit
+width and two flexible neighbors. Each history includes idle passes,
+a label width edit, a window resize and both reversals.
+
+| Operation | Changed screen rectangles | New-layout flags | Layout events excluding cache hits |
+| --- | ---: | ---: | ---: |
+| No change | 0 | 1 | 0 |
+| Widen one label | 3 | 20 | 5 |
+| Resize, left to right | 49 | 65 | 49 |
+| Resize, right to left | 65 | 65 | 49 |
+
+On these inputs the right-to-left resize also moves each fixed-width
+label. A layout event count excludes visits during publication and
+cannot predict the number of UI writes. These are layout results only.
 
 ## Reproduction on Linux x64
 
@@ -544,7 +789,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 234 library test groups and the executable example without Yoga.
+Run the 265 library test groups and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -577,10 +822,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values baselines properties inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed logger_warnings rollback workloads ui_changes baselines properties inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values baselines properties; do
+for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed logger_warnings rollback workloads ui_changes baselines properties; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -588,6 +833,12 @@ for name in fixtures bindings; do
     "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
+clang++-19 -std=c++20 -O2 -ffp-contract=off -I../yoga -c ../yoga/fuzz/FuzzLayout.cpp -o "$out/original.o" || exit 1
+"$tc" "$src/numeric_layout.tower" --library --emit object --jobs 4 -o "$out/numeric_layout.o" || exit 1
+clang++-19 -fuse-ld=lld "$out"/{numeric_layout,host,original}.o -Wl,--wrap=YGNodeFreeRecursive \
+  "$base/yoga/libyogacore.a" -o "$out/numeric_layout" || exit 1
+"$out/numeric_layout" > "$out/numeric.log" || exit 1
+"$out/numeric_layout" 13574 || exit 1
 "$out/differential"
 "$out/differential" 298
 "$out/measure"
@@ -613,6 +864,17 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/row_basis" 1
 "$out/scroll_fit" 1 65536
 "$out/packed_values" 1 65536
+"$out/grid_measure" 1 65536
+"$out/grid_measure" 1
+"$out/grid_constraints" 1 65536
+"$out/grid_constraints" 42
+"$out/grid_mixed" 1 65536
+"$out/grid_mixed" 323146
+"$out/grid_mixed" --placements 1 65536
+"$out/logger_warnings" 1 65536
+"$out/rollback" 1 65536
+"$out/workloads" > "$out/workloads.log" || exit 1
+"$out/ui_changes" 65536
 for mode in --interpret --interpret-fast; do
   "$tc" "$src/slots_profile.tower" --profile stronghold "$mode" > "$out/$mode.log" || exit 1
   grep -Fxq '1' "$out/$mode.log" || exit 1
@@ -632,7 +894,8 @@ zero unsupported inputs and one skip for HTML. Each binding should
 report 1,095 cases, 1,094 passes and one skip. The native-only
 inventory below deliberately leaves all bindings open. To reproduce
 the full table, [run the binding and generator suites](flexbox-bindings.md)
-and provide the four binding reports and generator TAP file.
+and provide the four binding reports, JVM callback log, three workload
+logs, numeric layout log and generator TAP file.
 The reader rejects incomplete logs,
 duplicate or missing names and inconsistent skips.
 
@@ -657,6 +920,10 @@ done
 clang-19 "$out"/{threads,work_linux,work_dispatch,memory,worker-host}.o \
   -Wl,--export-dynamic-symbol=work_thread_entry -pthread -ldl -o "$out/threads"
 "$out/threads"
+"$tc" "$src/owner_access.tower" --numeric-semantics deterministic --library --emit object --jobs 2 -o "$out/owner_access.o"
+clang-19 "$out"/{owner_access,work_linux,work_dispatch,memory,worker-host}.o \
+  -Wl,--export-dynamic-symbol=work_thread_entry -pthread -ldl -o "$out/access"
+for trial in {1..10}; do timeout 45s "$out/access" || exit 1; done
 ```
 
 ## Wider corpus and single-thread measurements
@@ -703,16 +970,26 @@ the following median wall times in milliseconds. Both loops used
 
 | Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tower | 0.797 | 0.072 | 73.102 | 1 / 1,116,192 | 0 / 0 | 4,448 |
-| C++ | 0.798 | 0.122 | 69.165 | 1,289 / 752,344 | 2,048 / 524,288 | 5,204 |
+| Tower | 0.806 | 0.073 | 85.084 | 1 / 1,116,192 | 0 / 0 | 4,464 |
+| C++ | 0.763 | 0.114 | 67.788 | 1,289 / 752,344 | 2,048 / 524,288 | 5,456 |
 
 Both cached loops made zero counted allocations. The node grew from
 768 bytes at `ee38411b` to 1,056 bytes including the measurement history,
 intrinsic caches and sharing state. The width edit loop processed
-14,008 edits per second in Tower and 14,805 in C++. Results cover this
+12,035 edits per second in Tower and 15,106 in C++. Results cover this
 one tree shape on a shared host.
 
 ## Reproducing the two rounding modes
+
+The 19 seed-based programs at the end of the loop, the four placement
+variants and the 65,536 UI histories together matched 27,197,440
+histories per x64 mode. The two modes repeat the same inputs. Separate
+rounding gave 2,204,845,115 node visits and fused sizing gave
+2,204,845,425. The difference comes from automatic minimum sizing.
+The counts exclude fixture playback, numerical entry points, benchmark
+workloads and reruns. On emulated Arm64 the 12 primary programs with
+three 65,536-seed windows matched 2,359,296 histories and 297,372,148
+node visits per mode.
 
 Use an x64 CPU with FMA for this comparison. With Clang 19 the default
 x64 build above uses two roundings. Compiling the same revision with
@@ -742,9 +1019,11 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values properties baselines cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed logger_warnings rollback workloads ui_changes properties baselines cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
+  clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{numeric_layout,precision-host,original}.o \
+    -Wl,--wrap=YGNodeFreeRecursive "$lib" -o "$out/numeric_layout-$mode" || exit 1
   (
     export FLEXBOX_FUSED_SIZES="$mode"
     cd ../yoga || exit 1
@@ -752,7 +1031,15 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
-    for name in differential grid_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values properties baselines; do
+    "$out/ui_changes-$mode" 65536 || exit 1
+    "$out/workloads-$mode" > "$out/workloads-$mode.log" || exit 1
+    "$out/numeric_layout-$mode" > "$out/numeric-$mode.log" || exit 1
+    "$out/numeric_layout-$mode" 5293 65536 || exit 1
+    "$out/numeric_layout-$mode" 4294962004 4294967295 || exit 1
+    "$out/grid_mixed-$mode" --placements 1 1048576 || exit 1
+    "$out/grid_mixed-$mode" --placements 2147450880 2147516415 || exit 1
+    "$out/grid_mixed-$mode" --placements 4294901760 4294967295 || exit 1
+    for name in differential grid_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed logger_warnings rollback properties baselines; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
       "$out/$name-$mode" 4294901760 4294967295 || exit 1

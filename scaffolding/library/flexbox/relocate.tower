@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+import model;
+
+// Move a whole node and its child list into an empty, detached slot.
+// Keep both IDs valid. The vacated one becomes a fresh detached node.
+// Call between passes, before creating shared child lists. A caller
+// holding the old ID must explicitly adopt the destination ID.
+fn flex_move_node(tree: FlexTree*, source: usize, destination: usize): bool {
+    if source == destination || tree.link_count != 0 { return false; }
+    var node = flex_node(tree, source);
+    var slot = flex_node(tree, destination);
+    if slot.parent != 0 || slot.first != 0 { return false; }
+    var owner = node.parent;
+    if owner != 0 {
+        var parent = flex_node(tree, owner);
+        var link = &parent.first;
+        while *link != source {
+            if *link == 0 { return false; }
+            link = &flex_node(tree, *link).sibling;
+        }
+        *link = destination;
+        if parent.last == source { parent.last = destination; }
+        if parent.baseline_child == source { parent.baseline_child = destination; }
+    }
+    *slot = *node;
+    flex_initialize(node, 0, slot.config);
+    for (var child = slot.first; child != 0; child = flex_node(tree, child).sibling) {
+        flex_node(tree, child).parent = destination;
+    }
+    // Revisit the parent's cached line links, which can contain the
+    // previous ID. Descendants can keep their measurement histories.
+    if owner != 0 { flex_dirty(tree, owner); }
+    return true;
+}

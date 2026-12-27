@@ -2,11 +2,38 @@
 import library.testing;
 import config;
 import children;
+import logging;
 import model;
+
+// default_config_is_constexpr
+test() {
+    assert(comptime(flex_default_config() == flex_default_config()));
+    var copy = comptime(*flex_default_config());
+    var shared = flex_default_config();
+    var fresh = flex_config();
+    for (var index = 0; index < 2; index++) {
+        var source = index == 0 ? shared : &copy;
+        assert(!flex_config_differs(source, &fresh));
+        assert(source.version == fresh.version && source.context == fresh.context);
+        assert(source.clone == null && source.logger == null);
+    }
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    var clone = flex_clone(&tree, root);
+    assert(flex_node_config(flex_node(&tree, root)) == shared);
+    assert(flex_node_config(flex_node(&tree, clone)) == shared);
+    assert(flex_config_scale(&copy, 2));
+    assert(flex_set_config(&tree, clone, &copy));
+    assert(flex_node_config(flex_node(&tree, clone)) == &copy);
+    assert(flex_node_config(flex_node(&tree, root)).scale == 1);
+}
 
 // config_version_increments_only_on_actual_changes
 test() {
     var settings = flex_config();
+    flex_set_logger(&settings, flex_default_logger);
+    flex_set_logger(&settings, null);
     assert(settings.version == 0);
     for (var i = 0; i < 2; i++) {
         assert(flex_config_scale(&settings, 2));

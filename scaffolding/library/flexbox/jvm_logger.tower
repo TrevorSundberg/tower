@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// A registration owns one global reference. The client supplies the
+// dispatch routine so the library needs no Java-side helper class.
+import jvm;
+import model;
+import logging;
+
+struct FlexJavaLogger {
+    config: FlexConfig*;
+    env: FlexJavaEnv*;
+    target: void*;
+    deliver: function(i32, FlexJavaEnv*, void*, usize, FlexLogLevel, FlexLogMessage);
+}
+
+fn flex_java_dispatch(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var listener = bits(FlexJavaLogger*, config.context);
+    if listener == null || listener.target == null { return -1; }
+    return listener.deliver(listener.env, listener.target, id, level, message);
+}
+
+// Use an otherwise unused configuration context. Register, log and
+// detach on the same attached thread. Keep the registration stationary
+// and avoid copying or changing the configuration until detachment.
+fn flex_java_attach_logger(listener: FlexJavaLogger*, env: FlexJavaEnv*, config: FlexConfig*, target: void*,
+    deliver: function(i32, FlexJavaEnv*, void*, usize, FlexLogLevel, FlexLogMessage)): bool {
+    if listener == null || listener.target != null || env == null || target == null || deliver == null ||
+        config == null || config.context != 0 || config.logger != null || flex_java_pending(env) { return false; }
+    var retain = bits(function(void*, FlexJavaEnv*, void*), env.slots[21]);
+    var handle = retain(env, target);
+    if handle == null { return false; }
+    *listener = { config: config, env: env, target: handle, deliver: deliver };
+    config.context = bits(usize, listener);
+    flex_set_logger(config, flex_java_dispatch);
+    return true;
+}
+
+fn flex_java_detach_logger(listener: FlexJavaLogger*): void {
+    if listener.target == null { return; }
+    var config = listener.config;
+    if config.context == bits(usize, listener) {
+        config.context = 0;
+        flex_set_logger(config, null);
+    }
+    var release = bits(function(void, FlexJavaEnv*, void*), listener.env.slots[22]);
+    release(listener.env, listener.target);
+    *listener = default;
+}

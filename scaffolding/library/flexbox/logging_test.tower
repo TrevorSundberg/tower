@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import .flexbox;
+import config;
+import events;
+import logging;
+import model;
+import pixels;
+
+fn flex_same_log_text(actual: u8*, wanted: u8*): bool {
+    if actual == null { return false; }
+    while *actual == *wanted {
+        if *actual == 0 { return true; }
+        actual++;
+        wanted++;
+    }
+    return false;
+}
+
+struct FlexLoggerCalls { count: usize; last: FlexConfig*; }
+
+fn flex_inspect_log(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    assert(id == 0 && level == FlexLogLevel.Error);
+    assert(flex_same_log_text(message.format, "%s %d"));
+    assert(message.count == 2 && message.args != null);
+    assert(flex_same_log_text(message.args[0].text, "custom"));
+    assert(message.args[1].text == null && message.args[1].number == 42);
+    var calls = bits(FlexLoggerCalls*, config.context);
+    calls.count++;
+    calls.last = config;
+    return 0;
+}
+
+// copied_config_preserves_custom_logger_arguments
+test() {
+    var calls: FlexLoggerCalls = default;
+    var config = flex_config();
+    config.context = bits(usize, &calls);
+    flex_set_logger(&config, flex_inspect_log);
+    var duplicate = config;
+    var args: FlexLogArg[2] = default;
+    args[0].text = "custom";
+    args[1].number = 42;
+    var message: FlexLogMessage = { format: "%s %d", args: &args[0], count: 2 };
+    assert(flex_log(&config, 0, FlexLogLevel.Error, message) == 0);
+    assert(calls.count == 1 && calls.last == &config);
+    assert(flex_log(&duplicate, 0, FlexLogLevel.Error, message) == 0);
+    assert(calls.count == 2 && calls.last == &duplicate);
+    assert(config.version == 0 && duplicate.version == 0);
+    flex_set_logger(&duplicate, null);
+    assert(config.logger == flex_inspect_log && duplicate.logger == null);
+    assert(config.context == duplicate.context && duplicate.version == 0);
+}
+
+// dirty_propagation_changing_benign_config
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    for (var i: usize = 0; i < 4; i++) {
+        var parent: usize = i == 0 ? 0 : i == 3 ? 2 : 1;
+        var id = flex_add(&tree, parent);
+        var style = &flex_node(&tree, id).style;
+        style.width = flex_points(i == 0 ? 100 : i == 3 ? 25 : 50);
+        style.height = flex_points(i == 0 ? 100 : 20);
+    }
+    nodes[0].style.items = FlexAlign.Start;
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    for (var i: usize = 0; i < 4; i++) { assert(!nodes[i].dirty); }
+    var settings = flex_config();
+    flex_set_logger(&settings, flex_inspect_log);
+    assert(flex_set_config(&tree, 2, &settings));
+    for (var i: usize = 0; i < 4; i++) { assert(!nodes[i].dirty); }
+    flex_set_logger(&settings, null);
+    for (var i: usize = 0; i < 4; i++) { assert(!nodes[i].dirty); }
+}
+
+// The bounded formatter reports required length without overrunning a
+// short destination. It supports literal percent and the entire i32 range.
+test() {
+    var arg: FlexLogArg = { number: -2147483648, ..default };
+    var message: FlexLogMessage = { format: "%d%%", args: &arg, count: 1 };
+    var output: u8[13] = default;
+    assert(flex_format_log(message, null, 0) == 12);
+    assert(flex_format_log(message, &output[0], 3) == 12);
+    assert(flex_same_log_text(&output[0], "-21"));
+    assert(flex_format_log(message, &output[0], 12) == 12);
+    assert(flex_same_log_text(&output[0], "-2147483648%"));
+    message.format = "%s";
+    assert(flex_format_log(message, null, 0) == -1);
+    message.format = "%";
+    assert(flex_format_log(message, null, 0) == -1);
+    message.format = "%d %d";
+    assert(flex_format_log(message, null, 0) == -1);
+    message.format = "no arguments";
+    assert(flex_format_log(message, null, 0) == -1);
+}
+
+fn flex_expect_log_number(value: f32, want: u8*): void {
+    var output: u8[48] = default;
+    var arg: FlexLogArg = { dimension: value, floating: true, ..default };
+    var message: FlexLogMessage = { format: "%f", args: &arg, count: 1 };
+    assert(flex_format_log(message, &output[0], 47) > 0);
+    assert(flex_same_log_text(&output[0], want));
+}
+
+test() {
+    flex_expect_log_number(0.0078125, "0.007812");
+    flex_expect_log_number(0.0234375, "0.023438");
+    flex_expect_log_number(bits(f32, 2147483648), "-0.000000");
+    flex_expect_log_number(bits(f32, 2139095040), "inf");
+    flex_expect_log_number(bits(f32, 4286578688), "-inf");
+    flex_expect_log_number(FlexUndefined, "nan");
+    flex_expect_log_number(bits(f32, 4290772992), "-nan");
+    flex_expect_log_number(bits(f32, 4286578687), "-340282346638528859811704183484516925440.000000");
+}
+
+fn flex_bad_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var step = bits(usize*, context);
+    assert(*step == 0);
+    *step = 1;
+    return { width: -3.5, height: FlexUndefined };
+}
+
+fn flex_capture_bad_measure(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var step = bits(usize*, config.context);
+    assert(*step == 1 && id == 1 && level == FlexLogLevel.Warn);
+    assert(message.count == 2 && message.args[0].floating && message.args[1].floating);
+    assert(message.args[0].dimension == -3.5);
+    assert(message.args[1].dimension != message.args[1].dimension);
+    *step = 2;
+    return 0;
+}
+
+fn flex_capture_corrected_size(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.MeasureEnd { return; }
+    var step = bits(usize*, context);
+    assert(*step == 2 && event.id == 1);
+    assert(event.result.width == 0 && event.result.height == 0);
+    *step = 3;
+}
+
+// Invalid dimensions reach the logger before clamping. MeasureEnd
+// publishes the size actually returned to the layout algorithm.
+test() {
+    var step: usize = 0;
+    var config = flex_config();
+    config.context = bits(usize, &step);
+    flex_set_logger(&config, flex_capture_bad_measure);
+    var storage: FlexNode;
+    var tree = flex_tree(&storage, 1);
+    var listener: FlexListener;
+    var stream = flex_events(&listener, 1);
+    assert(flex_listen(&stream, config.context, flex_capture_corrected_size));
+    tree.events = &stream;
+    var root = flex_add_configured(&tree, 0, &config);
+    flex_set_measure(&tree, root, config.context, flex_bad_measure);
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(step == 3 && storage.layout.size.width == 0 && storage.layout.size.height == 0);
+}

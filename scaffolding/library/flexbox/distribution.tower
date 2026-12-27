@@ -42,6 +42,10 @@ fn flex_legacy_line(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, free: f32,
             if !grow && divisor < 0.000001 { rate = -1; }
             var target = tree.fused_sizes ? flex_fused_size(base, rate, part) : base + rate * part;
             var fitted = flex_bound(node, flow.row, target, flow.main);
+            // A finite collection of siblings can have an infinite total.
+            // The undefined allocation produced by a zero shrink weight
+            // times that total resolves to the padding and border floor.
+            if fitted != fitted { fitted = flex_frame(node, flow.row); }
             if !grow || round == 1 { fitted = flex_allocate(tree, id, flow, fitted); }
             if round == 0 {
                 if target == fitted { continue; }
@@ -69,7 +73,7 @@ fn flex_legacy_line(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, free: f32,
 // others. Use the original bases for shrink weights on every round.
 fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32): f32 {
     var initial = flow.main - line.used;
-    if initial == 0 { return 0; }
+    if initial == 0 || initial != initial { return 0; }
     if flex_legacy_weights(errata) {
         return flex_legacy_line(tree, flow, line, initial, (errata & FlexRunningTotals) != 0);
     }

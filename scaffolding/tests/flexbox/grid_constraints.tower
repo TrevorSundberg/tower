@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import oracle;
+import measure_trace;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// Rows and columns vary independently. The first 81 histories cover
+// all pairs at a common size so that a failure has a small reproducer.
+fn lane_type(i: u32): FlexTrack {
+    var track: FlexTrack = default;
+    if i == 0 { return track; }
+    if i == 1 { track.min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+    if i == 2 { track.min = { unit: FlexTrackUnit.Points, value: 80 }; }
+    if i == 3 { track.min = { unit: FlexTrackUnit.Percent, value: 33.33 }; }
+    if i == 4 || i == 5 || i == 6 {
+        track.min = { unit: FlexTrackUnit.Points, value: 40 };
+        track.range = true;
+        if i == 4 { track.max = { unit: FlexTrackUnit.Fr, value: 1 }; }
+        if i == 6 { track.max = { unit: FlexTrackUnit.Points, value: 70 }; }
+    }
+    if i == 7 { track.min.unit = FlexTrackUnit.MaxContent; }
+    if i == 8 { track.min = { unit: FlexTrackUnit.FitContent, value: 60 }; }
+    return track;
+}
+
+fn matrix(seed: u32, verbose: bool, calls: usize*): Comparison {
+    var state = seed;
+    var pair = (seed - 1) % 81;
+    var x = pair / 9;
+    var y = pair % 9;
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    var col = lane_type(x);
+    var row = lane_type(y);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &col, count: 1 };
+    grid.rows.tracks = { data: &row, count: 1 };
+    var style = flex_edit(&tree, flex_add(&tree, 0));
+    style.display_grid = true;
+    style.grid = &grid;
+    var w: f32 = seed <= 81 ? 300 : convert(f32, 150 + next_number(&state, 420));
+    var h: f32 = seed <= 81 ? 300 : convert(f32, 150 + next_number(&state, 420));
+    style.width = flex_points(w);
+    style.height = flex_points(h);
+    var a: Trace = { intrinsic: { width: 50, height: 50 }, response: Response.Fixed, ..default };
+    if seed > 81 {
+        a.intrinsic.width = convert(f32, 40 + next_number(&state, 220)) / 4;
+        a.intrinsic.height = convert(f32, 40 + next_number(&state, 220)) / 4;
+        if next_number(&state, 2) == 0 { a.response = Response.FromHeight; }
+    }
+    var b = a;
+    flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &a), trace_measure);
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[2], &b);
+    YGNodeSetMeasureFunc(refs[2], reference_measure);
+    var c: Comparison = { name: "tracks", seed: convert(usize, seed), verbose: verbose, ..default };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var pass = 0; pass < 6; pass++) {
+        if pass == 2 || pass == 3 {
+            var width = pass == 2 ? w + 18 : w;
+            var height = pass == 2 ? h + 11 : h;
+            flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(width));
+            flex_set_dimension(&tree, 1, FlexDimension.Height, flex_points(height));
+            YGNodeStyleSetWidth(refs[1], width);
+            YGNodeStyleSetHeight(refs[1], height);
+        }
+        if pass == 4 {
+            a.intrinsic.width += 9;
+            b.intrinsic = a.intrinsic;
+            flex_mark_dirty(&tree, 2);
+            YGNodeMarkDirty(refs[2]);
+        }
+        compare_tree(&tree, &refs[0], &c, owner, pass == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if verbose {
+            printf("TRACE %s x=%zu y=%zu seed=%zu %s=%u vs=%u\n", "grid", convert(usize, x), convert(usize, y), c.seed,
+                "calls", convert(u32, a.count), convert(u32, b.count));
+            for (var which = 0; which < 2; which++) {
+                var t = which == 0 ? &a : &b;
+                for (var i: usize = 0; i < t.count; i++) {
+                    var m = &t.calls[i];
+                    printf("CALL %s at=%zu x=%zu y=%zu %s w=%x h=%x\n", which == 0 ? "tower" : "cpp",
+                        i, convert(usize, m.width.mode), convert(usize, m.height.mode),
+                        "offer", bits(u32, m.width.value), bits(u32, m.height.value));
+                }
+            }
+        }
+        compare_calls(&c, &a, &b);
+        *calls += b.count;
+        a.count = 0;
+        b.count = 0;
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var count: usize = 0;
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var calls: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = matrix(seed, argc == 2, &calls);
+        count++;
+        visits += result.visits;
+        if result.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "grid-constraints", count, visits,
+        failed, "reference-calls", convert(u32, calls), 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+// Optional JNI 1.6 adapter. An environment belongs to its attached
+// thread. A captured global reference belongs to the caller until
+// flex_java_release. This module neither starts a VM nor links Yoga.
+import tower;
+
+struct FlexJavaVM { slots: usize*; }
+struct FlexJavaEnv { slots: usize*; }
+enum FlexJavaState: u8 { Clean, Captured, Error }
+struct FlexJavaException { state: FlexJavaState; object: void*; }
+
+fn flex_java_env(vm: FlexJavaVM*, out: FlexJavaEnv**): i32 {
+    if out == null { return -1; }
+    *out = null;
+    if vm == null { return -1; }
+    // JavaVM.GetEnv, requesting JNI_VERSION_1_6.
+    var current = bits(function(i32, FlexJavaVM*, FlexJavaEnv**, i32), vm.slots[6]);
+    var version = 0x00010006;
+    var status = current(vm, out, version);
+    if status != 0 || *out == null {
+        *out = null;
+        return status == 0 ? -1 : status;
+    }
+    return version;
+}
+
+fn flex_java_pending(env: FlexJavaEnv*): bool {
+    var check = bits(function(u8, FlexJavaEnv*), env.slots[228]);
+    return check(env) != 0;
+}
+
+fn flex_java_forget(env: FlexJavaEnv*, object: void*): void {
+    var release = bits(function(void, FlexJavaEnv*, void*), env.slots[23]);
+    release(env, object);
+}
+
+// Construct java.lang.RuntimeException using its no-argument constructor.
+// Propagate an allocation or lookup failure as Error with JNI's pending
+// exception left for the caller.
+fn flex_java_runtime_error(env: FlexJavaEnv*): void* {
+    var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[33]);
+    var create = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[30]);
+    var klass = find(env, "java/lang/RuntimeException");
+    if klass == null { return null; }
+    defer flex_java_forget(env, klass);
+    var constructor = method(env, klass, "<init>", "()V");
+    if constructor == null { return null; }
+    var value = create(env, klass, constructor, null);
+    if flex_java_pending(env) { return null; }
+    return value;
+}
+
+fn flex_java_capture(env: FlexJavaEnv*, required: bool): FlexJavaException {
+    var failure: FlexJavaException = { state: FlexJavaState.Error, object: null };
+    if env == null { return failure; }
+    var local: void* = null;
+    if flex_java_pending(env) {
+        var get = bits(function(void*, FlexJavaEnv*), env.slots[15]);
+        var clear = bits(function(void, FlexJavaEnv*), env.slots[17]);
+        local = get(env);
+        if local == null { return failure; }
+        clear(env);
+    } else if required { local = flex_java_runtime_error(env); }
+    else { return default; }
+    if local == null { return failure; }
+    defer flex_java_forget(env, local);
+    var retain = bits(function(void*, FlexJavaEnv*, void*), env.slots[21]);
+    var object = retain(env, local);
+    if object == null { return failure; }
+    return { state: FlexJavaState.Captured, object: object };
+}
+
+fn flex_java_check(env: FlexJavaEnv*): FlexJavaException {
+    return flex_java_capture(env, false);
+}
+
+// A false precondition must leave the environment entirely untouched.
+fn flex_java_check_if(env: FlexJavaEnv*, failed: bool): FlexJavaException {
+    if !failed { return default; }
+    return flex_java_capture(env, true);
+}
+
+fn flex_java_raise(env: FlexJavaEnv*, caught: FlexJavaException*): bool {
+    if env == null || caught.state != FlexJavaState.Captured || flex_java_pending(env) { return false; }
+    var raise = bits(function(i32, FlexJavaEnv*, void*), env.slots[13]);
+    return raise(env, caught.object) == 0;
+}
+
+fn flex_java_release(env: FlexJavaEnv*, caught: FlexJavaException*): void {
+    if caught.state != FlexJavaState.Captured { return; }
+    var release = bits(function(void, FlexJavaEnv*, void*), env.slots[22]);
+    release(env, caught.object);
+    *caught = default;
+}
