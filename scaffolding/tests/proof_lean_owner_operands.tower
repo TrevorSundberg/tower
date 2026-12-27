@@ -7,6 +7,7 @@ import proof_lean_owner_guard_sites;
 import proof_lean_owner_copied_words;
 import proof_lean_owner_object;
 import proof_lean_owner_placement;
+import proof_lean_owner_calls;
 
 // Prove operand typing and lifetime across every reached instruction.
 // The caller has emitted both typed frames and their acceptance result.
@@ -959,6 +960,7 @@ fn lean_operand_checks(example: bool, direct_guard: bool): void {
         lean_transferred_words();
         lean_object_actions(example);
         lean_checked_object(example);
+        lean_checked_owner_calls(example);
     }
     if example { operand_controls(); }
 }

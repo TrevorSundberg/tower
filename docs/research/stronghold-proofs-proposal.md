@@ -18139,3 +18139,188 @@ initializer and guard, the modeled semantics and the kernels. It
 does not establish that every successful Stronghold build passes
 `checkObject`. The compiler's ordinary acceptance rules are unchanged.
 Next, pass the actual returned heap to subsequent checked calls.
+
+### 2026-12-27 · Can a later call read a previous allocation?
+
+**Decision.** [Check a finite list of projected calls](../../scaffolding/tests/proof_lean_owner_calls.tower)
+at a single word width. For each call, check both program records with
+`checkObject`. Start from the model's initial heap. The caller can
+supply a different initial stack for each invocation. No intermediate
+heap, output, access trace or choice of branch is a premise.
+
+**What the proof establishes.** `ProgramList.runs` also works from
+any idle caller satisfying the layout and capacity conditions above.
+The proof threads the returned machine through the list. A failed
+reservation preserves the caller and contributes one empty output.
+A successful one splits or consumes a free region or extends the
+heap. Release preserves its layout and the validity of incoming
+loans. Reusing address 32 between two live neighbors exercises a
+split and merge at four bytes per word and an exact fit at eight.
+
+For every list accepted by `checkCalls`, `sourceSafety` constructs a
+run with one output list per call. Every prefix of its heap actions
+determines a unique valid machine and either a safe next action or
+completion. For a load, every byte comes from the latest covering
+store to this live allocation. The history of writes starts empty
+on each reservation. The result of the steps supplying those bytes
+is the very machine released and passed to the next call. The
+example theorems permit any finite sequence of fitting inputs of
+the declared length on either target width.
+
+**Checks.** Applied the four changed proof files to `56a941812`
+in a separate Clang 19 Release build. Used Lean 4.37.0, the
+[proof build commands](../../scaffolding/examples/proofs/README.md)
+and the same two CTest selections as above. All 59 native proof
+tests passed in 44.94 s. The registered guarded changes test passed
+in 386.75 s. All 1,803 named results reported no axioms, including
+the 45 added here. The independent Lean checker and Tower with one
+and four workers checked 8,539 declarations. The export SHA-256 is
+`b6a87fb540a7e3b71a7da577e7d06d4b1f03738871554a622b3d675d0b52706f`.
+
+- Replacing a plan, changing an instruction alone, overflowing a
+  literal or mixing widths fails the model check. A consistent
+  middle-call edit passes. A separate synthetic pair of identical
+  writes of 53 to address 32 proves identity 4 cannot supply
+  identity 5, even if the newer store is missing. Both Tower worker
+  counts rejected all 15 isolated replacements in the strengthened
+  byte proof. Lean also rejected the identical `equalStores` edit.
+- Re-exported the 16 valid variants. Both kernels replayed them
+  together in order on both widths. The batch reported 403
+  axiom-free names over 6,404 declarations, SHA-256
+  `124fd2912da10435d6059e60e5231d9f4598e13f484b38a41fad6ad8c8574b36`.
+  The stale reference produced no proof. Changing only the imported
+  guard's inequality to equality also prevented export in a
+  separate compiler check.
+- Used the locally qualified compiler from `56a941812` with source
+  and emitted Foundation, graph and fast interpretation, Wasm32 and
+  Linux x64 targets, jobs 1 and 4, ordinary and Stronghold modes.
+  All 512 valid runs matched the printed words in the projections.
+  The stale-reference control ran 16 times in ordinary Tower.
+  All 16 Stronghold attempts rejected the invalid use before any
+  output. These comparisons test individual invocations. They do
+  not establish a refinement from the interpreter to the model.
+  The manifests and logs are under
+  `stronghold-resume-results/.../groups/{checked-calls,returned-bytes,caller-guard}`.
+
+**Scope.** This work extends the proof for sequential calls of the
+single-array fragment with its reconstructed guard. It assumes
+that the submitted records describe the intended calls. It does
+not prove that the list exhausts a particular compiler program, that
+every admitted program passes the extra model checks, or that the
+native backend implements the model. The ordinary profile is unchanged.
+Next, bind the list to the actual entry and call sites in the typed
+program, including the continuation after each return.
+
+**Prior qualification.** Attempt 452 exhausted 900 s and 453
+lost its base. Attempt 454 passed the full local recipe in 896.265 s
+on tree `46181fc4168a4be0b9c8f9f6698bbf60f2611e84` over
+`70f2afb19856fb3a5d00e44387207703bf09afbf`. Verified the tree
+and base again and all 53 files of 39 packaged examples before
+pushing `56a941812`. Archive SHA-256
+`73b0d0ba5ffb695a4b186d2159ad5283cecc758cdf67e509b8a00d5cdf2e63b0`.
+Jenkins queue 5147 waited 456.424 s before starting pipeline
+#1207. Executor allocation followed separately. Keep independent
+proof timings separate from release qualification.
+
+### 2026-12-27 · Does the executable model return the proved run?
+
+**Decision.** Make the program and starting stacks the only inputs
+to the list evaluator apart from the target width. Start at
+`initialMachine`. A proof may describe the expected outcome, but
+[the evaluator](../../scaffolding/tests/proof_lean_owner_calls.tower)
+must compute it itself.
+
+**Proof.** `runStorage` decodes each operation, reads its operands,
+applies its effects and follows its branch. The remaining word
+count provides enough fuel for this forward fragment.
+`runObject` applies reservation and release through `eventStep`.
+A failed reservation follows the null path. `runSequence` passes
+each resulting machine to the next call, preserving the output
+position even when allocation fails.
+
+`runAdmitted` checks the supplied list first. `checkedExecution`
+proves that every passing list yields a result for every choice
+of initial stacks. `everyComputedResult` recovers the type,
+lifetime, progress and byte guarantees for the actual result.
+`everyDerivedRun` and `CallsMade.uniqueRun` show that every
+derivation under the model's `CallsMade` rules agrees on the
+per-call outputs, ordered heap actions and final machine.
+`OwnExecution` includes the object result and validity of the
+heap actions. Array bytes and stack operands have separate
+proofs. Rejecting a list with incomplete evidence does not imply
+that the underlying program is unsafe.
+
+**Controls.** The model rejects a changed word or stale plan
+between two valid calls and mixed widths in either order. It
+accepts an empty list at both supported widths. If no room is
+available, the caller is unchanged. On an idle caller with a
+reusable block, the two example calls each print 12, 55, 55.
+They occupy address 32 successively and retire distinct
+allocation identities. The proof permits different initial
+stack contents in the two invocations.
+
+**Independent experiment.** Generated the evaluator from five
+Tower emitters in `stronghold-resume-results/.../groups/unique-runs`.
+Replaced a library identity that introduced propositional
+extensionality with direct induction. All 14 named results have
+empty axiom lists. Lean and Tower with one and four workers
+accepted 5,116 declarations. Tower rejected all 14 individual
+proof substitutions at the altered declarations in both worker
+configurations. Lean also rejected the changed `computedReuse`.
+Export SHA-256
+`8d5a1a6793f17ad830a3486a86bfdbbb88ab43537754e379de1ee0e34d6d9edb`.
+
+**Integration.** Applied the four proof and audit files to
+`3f0c224990ffe1ea43616e1d15b31e2270699140` with Clang 19 Release
+and Lean 4.37.0. All 59 native proof tests passed in 41.45 s.
+The [registered replay](../../scaffolding/examples/proofs/README.md)
+took 375.56 s. Its 1,817 named results use no axioms.
+The 14 additions match the separate experiment by name and the
+five generated bodies match byte for byte. The one-worker and
+four-worker Tower checks and Lean's independent kernel accepted
+8,591 declarations. Export SHA-256
+`875025530bc31e1b8863fab90f86221ad0f8e0ce9611494b72dccf3c49b69d6c`.
+Regenerated the 17 frame variants. The 16 passing projections
+changed only by the addition of the evaluator and its proofs.
+The stale alias failed before export. Keep variant replay and
+release qualification receipts in the separate run logs.
+
+**Limits and next check.** The top-level program in this model
+is a list of submitted records. The compiler currently checks the
+prefix of declarations in `check_array_owner`, selects the root in
+`stronghold_admit`, and re-reads the final five entries in
+`read_initializer`. The proof follows a reached imported guard
+back to its arguments and forward through both continuations.
+It still assumes that the selected frame, reconstructed guard and
+list of invocations describe the intended program. Derive the
+entry and list from the same typed program and reject a missing,
+extra or reordered invocation even if the output is identical.
+General aliases, control flow, threads, compiler projection and
+backend translation remain open.
+
+**Separate compatibility report.** Reproduced the reported
+Flexbox failure on `3f0c22499` with the same native compiler
+digest used for the interpreter comparisons. Ran
+`towerc scaffolding/tests/flexbox/layout_smoke.tower --numeric-semantics deterministic --interpret`
+with and without `--profile stronghold`, then repeated on emitted
+Foundation. Ordinary execution returned 0 twice. Stronghold
+returned 1 twice before output. Source line 7 initializes
+`storage` with `default`. Foundation line 43557 declares the array
+and a later fill initializes it. The missing-value diagnostic
+fires before the `FlexTree` literal on line 8. A future diagnostic
+should identify unsupported aggregate initialization. Supporting
+the storage view also needs a proof of its bounds and duration.
+Keep this case separate from the checked single-array model.
+
+**Qualification history.** Jenkins #1207 passed on `56a941812`.
+Node allocation was still waiting at 03:16:24 UTC. Both artifacts
+were listed by 03:36:12 UTC, within 1,188 s of that observation.
+The API's 1,209.245 s includes the node wait. Two archive requests
+and two checksum requests returned HTTP 404. The public site
+receipt still named `d9eec2ad2`. Publication remains unverified.
+Local attempts 455 and 457 were superseded. Attempt 456 reached
+900 seconds after 227 browser passes and one skip. Kept all
+distinct compiler edits and platforms, and reused only build
+inputs validated by the hook. See `stronghold-live-results/qualify`
+for the base, tree, commands, per-stage times, slowest browser
+cases and partial results of each attempt.

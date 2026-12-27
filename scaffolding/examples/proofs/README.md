@@ -3414,6 +3414,28 @@ The proof covers these two outcomes for every fitting set of
 initial values in the checked example. Ordinary profile builds
 still rely on the compiler's checks without replaying this proof.
 
+[The call sequence check](../../tests/proof_lean_owner_calls.tower)
+accepts a finite list of these projected array programs at one
+word width. Each invocation starts with independent stack bytes
+and the previous call's actual heap. At every heap step there is
+a unique state for that prefix. Each byte loaded from the array comes from
+the latest covering write in the same invocation and allocation.
+This applies even when the address and values match an earlier
+call. The guard and single-owner restrictions above still apply.
+The check does not cover recursion between these bodies or
+concurrent use of their arrays.
+
+The proof also runs an evaluator called `runAdmitted`. It takes the
+two records for each invocation and the initial stacks. It computes
+the per-call output, ordered heap actions and final machine without
+any of these as inputs. Every accepted list has a result. Every
+execution under the model's `CallsMade` rules agrees with that result.
+In one example two calls receive address 32 in succession. Each
+prints 12, 55, 55 and releases its own allocation. A failed allocation
+leaves the caller unchanged and contributes an empty output list.
+This extra check still relies on the compiler to supply the right
+programs and on the caller to specify which invocations to check.
+
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
 

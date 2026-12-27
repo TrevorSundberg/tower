@@ -269684,3 +269684,31 @@ started with only 704 s left, below the time from that point
 through verification on the last three passes. Stopped the cold
 attempt on 4c2f513e2c1b at 03:33 UTC, verified drain and kept
 the log. No credit. Rerun all stages with the rebuilt inputs.
+
+### 2026-12-27 · Stronghold array histories across calls
+
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-27--can-a-later-call-read-a-previous-allocation)
+records the sequential call model. For every prefix of the derived
+heap actions the next action is safe or the run is finished. A read
+cannot inherit an earlier allocation's writes when the same address
+is reused. The guard and projection restrictions remain in force.
+Lean and both Tower worker counts accepted 8,539 declarations. All
+544 individual interpreter checks matched their expected outcomes.
+No change to the interpreter, temporal repair or rendering.
+
+The preceding allocation proof reached main at `56a941812` after
+attempt 454 passed in 896.265 s. See `live454-checkpoints.log` and
+`live454-slowest.log` in `stronghold-live-results/qualify`. Shader,
+comment and operation edits exercise distinct paths. No tests removed.
+
+### 2026-12-27 · Computing a checked Stronghold call list
+
+The model can now compute the outputs, heap actions and final
+machine for every checked list starting at the initial machine.
+Every derivation from those inputs agrees. The call list still
+needs to be derived from the actual typed entry. The registered
+audit checked 1,817 axiom-free results and both kernels accepted
+8,591 declarations. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--does-the-executable-model-return-the-proved-run)
+records the independent controls, Flexbox limitation, Jenkins
+#1207 and the three subsequent incomplete local attempts.
+No temporal execution or rendering changes.
