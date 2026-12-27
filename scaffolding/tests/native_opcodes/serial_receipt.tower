@@ -873,7 +873,7 @@ fn check_repair_links(): void {
         var b: u32 = id == 511 ? SelectFalse|4 : 6;
         if id == 2 { header = 0xffff; }
         require(add_repair_row(&t,{id == 511 ? tail : full,header,a,b,0}),"Missing repair row");
-        if id == 1 || id == 256 { require(link_visit(&t,&chain,id),"Short gap failed"); }
+        if id == 1 || id == 256 { require(link_repeat(&t,&chain,id),"Short gap failed"); }
     }
     require(t.links.length == 3 && saved_row(&t,1).next == 256 && saved_row(&t,2).header == 65535 &&
         saved_row(&t,3).first == 65536 && read_visit(&t,511).inputs[2] == 4,"Lost wide operands");
@@ -882,7 +882,7 @@ fn check_repair_links(): void {
     require(t.repair.length == t.repair.capacity && !reserve_private(&t.repair,maxof(usize)) &&
         reserve_private(&t.repair,512) && read_visit(&t,511).inputs[2] == 4 &&
         saved_row(&t,1).next == 256,"Repair growth or trim lost links");
-    require(add_block_row(&t,{full,7,511,2,0}) && link_visit(&t,&chain,512),"Long gap failed");
+    require(add_block_row(&t,{full,7,511,2,0}) && link_repeat(&t,&chain,512),"Long gap failed");
     t.repair.data[511].value = tail;
     require(draft_word(&t,511) == tail && draft_word(&t,512) == full,"Read past the repair prefix");
     var row = saved_row(&t,256);
@@ -891,6 +891,16 @@ fn check_repair_links(): void {
         visit_count(&t) == 512 && t.links.length == 4,"Promotion changed visit history");
     require(trace_storage(&t) == t.repair.capacity*sizeof(RepairVisit)+t.links.capacity*sizeof(VisitLinks)
         + t.blocks.capacity*sizeof(VisitBlock*)+PlainBlockBytes+t.column_bytes,"Missing repair capacity");
+    // Reuse the same history for an existing wide link and a short
+    // link crossing a return. Preserve both the chain and the index.
+    var wide: Binding = {latest:2,..default};
+    require(link_repeat(&t,&wide,511) && wide.prior == 2 && wide.latest == 511 &&
+        saved_row(&t,2).next == 511 && t.links.length == 4,"Changed a wide repair link");
+    t.ranges.enabled = true;
+    var indexed: Binding = {latest:4,..default};
+    require(vector_push(&t.ranges.returns,init(ReturnRange){last:5,..default}) &&
+        link_repeat(&t,&indexed,6) && saved_row(&t,4).next == 6 && t.ranges.crossing.length == 1 &&
+        t.ranges.crossing.data[0].from == 4 && t.ranges.crossing.data[0].to == 6,"Lost an indexed repair link");
 }
 
 // Repeat the same sites in a call. A literal has no site in either scope.

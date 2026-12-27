@@ -268802,3 +268802,71 @@ native bulk-expression timing misses on 67d71f72 at revisions 81
 and 117. Repeat those cases on the qualified binaries with unchanged
 wall-clock limits. Use a separate diagnostic build for thread CPU
 measurements and Wasm compilation traces.
+
+## 2026-12-27 · Link repeated sites in a short repair history
+
+Two Jenkins builds of a1ccee155 failed the broad repair timing rule on
+the first edit from empty input. In 1196 the recursive guest executed
+61 of 62 operations in 1,148,081 ns against a 1,003,097 ns limit. In
+1198 the callback executed 36 of 37 in 908,855 ns against 899,459 ns.
+Neither run reported a wrong result, fallback or history difference.
+Keep the cold edit, default Node flags, full workload and time limits.
+
+On 016072849, marking the first splice through acceptance in a separate
+copy of compiler_splices.tower and using --trace-wasm-compilation-times
+showed both paths compiling link_visit. Its overflow handling includes
+shared blocks, dictionary links and copy on write. Merely extracting
+the block case left it inlined. A direct one-byte gap still reached
+the general routine on recursion because some rows already had a
+wide link. Both compact cases can link without inspecting the blocks.
+Preserve the general path for promotion, indexed calls and overflow.
+Commit the binding only after the link succeeds.
+
+The existing link test now takes this path at gaps 255 and 256. Check
+an existing wide row and a return crossing on the same history. With
+the index check removed the latter assertion failed. Storing the
+previous id in a wide link failed the other. No tests removed.
+
+On Linux x64 Ryzen 5 9600X with LLVM 19 and Node 24.22.3, compile
+serial_receipt.tower with --emit object --jobs 1 --foundation
+scaffolding/foundation.tower for x86_64-pc-linux-gnu and
+wasm32-unknown-unknown. Use the links in native_opcodes/run.sh with
+identical runtime, fresh and instrumented guest objects. Alternate
+60 pairs of fresh node scaffolding/tests/native_opcodes/wasm_host.mjs
+guest.wasm guest launches per case without markers or trace flags.
+All 240 processes passed. Median worst broad repair fell from 196,420
+to 176,754 ns for callback and 196,360 to 178,076 ns for recursion.
+Peak histories stayed 5,574 and 10,626 bytes respectively. Each linked
+test module grew by 1,068 bytes including the new assertions. The
+largest candidate callback repair was 341,344 ns versus 226,220 before.
+These results do not guarantee the timing limit on another executor.
+
+In a first run pinned to CPU 5 the old native import test missed a
+bound and stopped before two reports. Both versions also missed one
+extended sweep bound. In five unpinned pairs on each target all 13
+release cases passed. Including callback-sweep, recursive-sweep,
+slots-sweep and source-sweep gave 6,610 accepted edits and 1,003 broad
+repairs per set with matching work and history counts. The extra native
+slots-sweep missed twice before and once after. No Wasm misses. Median
+set wall times were 681 and 685 ms on native, 626 and 626 ms on Wasm.
+Median native CPU was 530 and 540 ms, maximum RSS 15,600 and 15,564 KiB.
+Wasm used 810 and 800 ms CPU, maximum RSS 78,928 and 78,820 KiB. These
+are sequential guests. The measured improvement concerns the first
+broad edits. Longer sweeps still exhibit timing variation.
+
+The first local run on tree 734c9c90b completed all five native lanes,
+WASI and the x64 differential tests. Stopped at 413 s when 547c95b9d
+changed the overflow representation and tests. The partial checkpoints
+are in the Language audit under guarded-match/splice/attempt-01.
+The x64 differential stage took 229 s and the compiler entity matrix
+222 s. Inspect those checkpoints and share repeated setup before
+removing coverage. No tests removed. The combined tree retains the
+sub-byte block index tests and uses the new gap decoder on overflow.
+In a separate native probe the 1,024-byte growth case missed revision
+36 at 1,948,288 ns against 260,524 ns fresh. The other five guests
+including bulk expression, callback and recursion passed.
+Ten repetitions of all six with identical executable hashes gave
+two source misses at 511 and 923 bytes, and no others. Forty
+alternating pairs of fresh source scans on 547c95b9d and the change
+missed three times each. All six were time misses. Keep that separate
+variation open and run the full recipe with unchanged bounds.

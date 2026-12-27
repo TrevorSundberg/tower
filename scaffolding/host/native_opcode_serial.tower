@@ -2265,6 +2265,28 @@ fn link_full(t: Trace*, b: Binding*, id: u32): void {
     b.latest = id;
 }
 
+// A wide row already has space for an absolute id. A short row that
+// cannot represent the gap must be promoted before changing the chain.
+fn try_link_repair(t: Trace*, prior: u32, id: u32): bool {
+    var row = &t.repair.data[prior-1];
+    if row.site == WideVisit { t.links.data[link_index(row)].next = id; }
+    else if id-prior <= maxof(u8) { row.gap = convert(u8,id-prior); }
+    else { return false; }
+    return true;
+}
+
+// Both append paths already have a previous visit. A compact prefix needs
+// no overflow lookup. Indexed calls still have to record crossing links.
+fn link_repeat(t: Trace*, b: Binding*, id: u32): bool {
+    var prior = b.latest;
+    if prior == 0 || t.ranges.enabled || prior > t.repair.length || !try_link_repair(t,prior,id) {
+        return link_visit(t,b,id);
+    }
+    b.prior = prior;
+    b.latest = id;
+    return true;
+}
+
 fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
     var prior = b.latest;
     var r = &t.ranges;
@@ -2288,10 +2310,7 @@ fn link_visit(t: Trace*, b: Binding*, id: u32): bool {
         if block == null { return false; }
         writable_rows(block)[offset%VisitBlockRows].gap = id-prior;
     } else if prior != 0 && t.repair.length != 0 {
-        var row = &t.repair.data[prior-1];
-        if row.site == WideVisit { t.links.data[link_index(row)].next = id; }
-        else if id-prior <= maxof(u8) { row.gap = convert(u8,id-prior); }
-        else if !promote_link(t,row,prior,id) { return false; }
+        if !try_link_repair(t,prior,id) && !promote_link(t,&t.repair.data[prior-1],prior,id) { return false; }
     } else if prior != 0 {
         link_full(t,b,id);
         return true;
@@ -2497,7 +2516,7 @@ fn append_saved(s: Serial*, header: u32, v: Visit*, b: Binding*): u32 {
             b.latest = id;
             return id;
         }
-        if !link_visit(t,b,id) { fail(s,"Cannot store visit link"); return 0; }
+        if !link_repeat(t,b,id) { fail(s,"Cannot store visit link"); return 0; }
     }
     return id;
 }
@@ -2556,7 +2575,7 @@ fn append_other(s: Serial*, header: u32, v: Visit*, b: Binding*, n: usize, id: u
     } else {
         return append_saved(s,header,v,b);
     }
-    if !link_visit(t,b,id) { fail(s,"Cannot store visit link"); return 0; }
+    if !link_repeat(t,b,id) { fail(s,"Cannot store visit link"); return 0; }
     return id;
 }
 
