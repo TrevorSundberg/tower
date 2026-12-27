@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The event and JVM checks run here and in observer_suite.
+// The event, style and JVM checks run here and in observer_suite.
 import ..library.flexbox.baseline_test;
 import ..library.flexbox.children_test;
 import ..library.flexbox.config_test;
@@ -9,6 +9,6 @@ import events_test;
 import ..library.flexbox.grid_test;
 import jvm_getters_test;
 import ..library.flexbox.logging_test;
-import ..library.flexbox.model_test;
+import model_test;
 import ..library.flexbox.pixels_test;
 import ..library.flexbox.values_test;

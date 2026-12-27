@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// Isolate wrapped offers and cached main sizes on an exhausted cross axis.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn add_box(tree: FlexTree*, parent: usize, row: bool, main: f32, cross: f32): void {
+    var side = flex_edit(tree, flex_add(tree, parent));
+    side.width = flex_points(row ? main : cross);
+    side.height = flex_points(row ? cross : main);
+}
+
+fn offer_sample(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var code = seed - 1;
+    var row = (code & 1) != 0;
+    var wrapped = code < 8;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = row == wrapped ? FlexAxis.Column : FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.axis = row ? FlexAxis.Row : FlexAxis.Column;
+    var focus: usize = 2;
+    if wrapped {
+        panel.wrap = (code & 2) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        panel.items = FlexAlign.Start;
+        flex_set(&panel.padding, FlexEdge.All, flex_points(4.0 / 3.0));
+        add_box(&tree, 2, row, 8, 4);
+    } else {
+        if code >= 16 {
+            flex_set(&panel.padding, row ? FlexEdge.Top : FlexEdge.Left, flex_points(1));
+        }
+        panel.grow = 1;
+        add_box(&tree, 2, row, 4, 8);
+        focus = flex_add(&tree, 2);
+        flex_edit(&tree, focus).grow = 1;
+        add_box(&tree, focus, row, 14, 2);
+    }
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = {name: "offer", seed: convert(usize, seed), verbose: trace, ..default};
+    var steps: u32[4] = {1, 52, 53, 0};
+    var amount = steps[convert(usize, (code & 7) >> 1)];
+    var resized = bits(f32, convert(u32, 0x41900000) + amount);
+    if wrapped { resized = (code & 4) == 0 ? 7.6 : 23.0 / 3.0; }
+    for (var pass: usize = 0; pass < 3; pass++) {
+        var main: f32 = pass == 1 ? 20 : resized;
+        var cross: f32 = wrapped ? 40 : code >= 16 ? 1 : 0;
+        compare_tree(&tree, &refs[0], &c, {width: row ? main : cross, height: row ? cross : main}, FlexDirection.Ltr);
+        if trace {
+            var box = flex_node(&tree, focus);
+            var size = row ? box.layout.raw.width : box.layout.raw.height;
+            var native = row ? YGNodeLayoutGetRawWidth(refs[focus]) : YGNodeLayoutGetRawHeight(refs[focus]);
+            printf("MAIN %s seed=%zu pass=%zu id=%zu %s got=%08x ref=%08x\n",
+                c.name, c.seed, pass, focus, "extent", bits(u32, size), bits(u32, native));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    if first < 1 || first > 24 { return 2; }
+    var last = argc == 2 ? first : 24;
+    var visits: usize = 0;
+    var bad: usize = 0;
+    for (var i = first; i <= last; i++) {
+        var c = offer_sample(i, first == last);
+        visits += c.visits;
+        if c.errors != 0 { bad++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u unused=%u\n",
+        "offer", convert(usize, last - first + 1), visits, bad, "settings", 3, 0);
+    return bad == 0 ? 0 : 1;
+}

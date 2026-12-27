@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+// Five boxes isolate the interaction between a flexible or constrained
+// panel and a percentage child. Reverse axes independently, then force
+// a new basis with a width edit and restore the starting dimensions.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn fraction_history(seed: u32, detail: bool): Comparison {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    var flags = seed - 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = convert(FlexAxis, flags & 3);
+    var outer = flex_add(&tree, 1);
+    var panel = flex_edit(&tree, outer);
+    panel.axis = convert(FlexAxis, (flags >> 2) & 3);
+    var rule = (flags >> 4) & 3;
+    if rule == 0 { panel.min_height = flex_points(60); }
+    if rule == 1 { panel.max_width = flex_points(52); }
+    if rule == 2 { panel.grow = 1; }
+    if rule == 3 { panel.shrink = 1; }
+    var side = flex_edit(&tree, flex_add(&tree, outer));
+    side.width = flex_points(27);
+    side.height = flex_points(19);
+    var inner = flex_add(&tree, outer);
+    var child = flex_edit(&tree, inner);
+    if (flags & 64) == 0 { child.width = flex_percent(75); }
+    else { child.height = flex_percent(75); }
+    if (flags & 128) != 0 { child.shrink = 1; }
+    var leaf = flex_add(&tree, inner);
+    var text = flex_edit(&tree, leaf);
+    text.width = flex_points(18);
+    text.height = flex_points(23);
+    var config = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(config, &refs[0]);
+    var result: Comparison = {name: "percent-flex", seed: convert(usize, seed), verbose: detail, ..default};
+    var small: FlexSize = {width: 76, height: 48};
+    var large: FlexSize = {width: 152, height: 96};
+    for (var pass = 0; pass < 6; pass++) {
+        if pass == 2 || pass == 4 {
+            var width: f32 = pass == 2 ? 91.5 : 18;
+            flex_edit(&tree, leaf).width = flex_points(width);
+            YGNodeStyleSetWidth(refs[leaf], width);
+        }
+        var direction = pass == 3 || pass == 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        compare_tree(&tree, &refs[0], &result, pass >= 1 && pass <= 3 ? large : small, direction);
+    }
+    return result;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first = argc == 2 ? seed_value(argv[1]) : 1;
+    if first == 0 || first > 256 { return 2; }
+    var last = argc == 2 ? first : 256;
+    var visits: usize = 0;
+    var failures: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var result = fraction_history(seed, argc == 2);
+        visits += result.visits;
+        if result.errors != 0 { failures++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u boxes=%u\n",
+        "percent-flex", convert(usize, last - first + 1), visits, failures, "settings", 6, 5);
+    return failures == 0 ? 0 : 1;
+}

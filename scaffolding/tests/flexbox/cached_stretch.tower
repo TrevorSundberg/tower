@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// A changed sibling forces placement after a cached stretch query.
+// Also check the measurement history when the main offer reaches zero.
+import tower;
+import oracle;
+import trees;
+import visit_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+fn sample_box(tree: FlexTree*, parent: usize, row: bool, main: f32, cross: f32): usize {
+    var id = flex_add(tree, parent);
+    var box = flex_edit(tree, id);
+    box.width = flex_points(row ? main : cross);
+    box.height = flex_points(row ? cross : main);
+    return id;
+}
+
+fn sample_passes(seed: u32, trace: bool, streams: usize*): Comparison {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var row = ((seed - 1) & 1) != 0;
+    var empty = seed > 4;
+    var alternate = ((seed - 1) & 2) != 0;
+    var axis = row ? FlexAxis.Row : FlexAxis.Column;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = axis;
+    root.items = FlexAlign.Start;
+    var parent: usize = 1;
+    if !empty {
+        // Leave the cross dimension content-sized. A sibling edit
+        // changes the stretch width or height, forcing a fresh layout.
+        parent = flex_add(&tree, 1);
+        var panel = flex_edit(&tree, parent);
+        panel.axis = axis;
+        if row { panel.width = flex_percent(100); }
+        else { panel.height = flex_percent(100); }
+    }
+    var side = sample_box(&tree, parent, row, 1, 16);
+    var id = flex_add(&tree, parent);
+    var child = flex_edit(&tree, id);
+    child.axis = axis;
+    // The empty cases have a definite cross size and an automatic
+    // main contribution. The stretch cases have the opposite pair.
+    if row != empty { child.width = flex_percent(50); }
+    else { child.height = flex_percent(50); }
+    sample_box(&tree, id, row, 12, 8);
+
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var actual: Observed = default;
+    var native_trace: Observed = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &actual), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = {log: &native_trace, ..default};
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var c: Comparison = {name: "sample", seed: convert(usize, seed), verbose: trace, ..default};
+    var report = c;
+    var totals: VisitFailures = default;
+    for (var pass = 0; pass < 4; pass++) {
+        if pass == 1 || pass == 3 {
+            var extent: f32 = pass == 1 ? 40 : 16;
+            var edit = flex_edit(&tree, side);
+            if row {
+                edit.height = flex_points(extent);
+                YGNodeStyleSetHeight(refs[side], extent);
+            } else {
+                edit.width = flex_points(extent);
+                YGNodeStyleSetWidth(refs[side], extent);
+            }
+        }
+        // Move by four float steps at 100 or by more than the cache
+        // tolerance. A matched sample retains its original main size.
+        var step: f32 = alternate ? 0.015625 : 0.000030517578125;
+        var main: f32 = pass == 1 || pass == 2 ? 100 + step : 100;
+        if empty { main = pass == 2 || (alternate && pass == 0) ? 80 : 0; }
+        var size: FlexSize = {width: row ? main : 120, height: row ? 120 : main};
+        actual = default;
+        native_trace = {refs: &refs[0], nodes: tree.count, ..default};
+        report.pass = c.pass;
+        compare_tree(&tree, &refs[0], &c, size, FlexDirection.Ltr);
+        inspect_events(&report, &actual, &native_trace, &totals, trace);
+    }
+    if report.errors != 0 { *streams += 1; }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first = argc == 2 ? seed_value(argv[1]) : 1;
+    if first < 1 || first > 8 { return 2; }
+    var last = argc == 2 ? first : 8;
+    var visits: usize = 0;
+    var boxes: usize = 0;
+    var streams: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = sample_passes(seed, argc == 2, &streams);
+        visits += c.visits;
+        if c.errors != 0 { boxes++; }
+    }
+    printf("%s histories=%zu visits=%zu boxes=%zu %s streams=%u passes=%u\n",
+        "sample", convert(usize, last - first + 1), visits, boxes, "checks", convert(u32, streams), 4);
+    return boxes == 0 && streams == 0 ? 0 : 1;
+}

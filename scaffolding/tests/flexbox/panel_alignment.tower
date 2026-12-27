@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+// A loose cross-axis fit may reuse a nearby main size. Verify the
+// content contribution under each alignment, with and without an edit.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+fn delta_leaf(tree: FlexTree*, parent: usize, width: f32, height: f32): void {
+    var leaf = flex_edit(tree, flex_add(tree, parent));
+    leaf.width = flex_points(width);
+    leaf.height = flex_points(height);
+}
+
+fn delta_run(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = FlexAlign.End;
+    var align = convert(FlexAlign, 1 + ((seed - 1) & 3));
+    var control = ((seed - 1) & 4) != 0;
+    var edited = seed > 8;
+    var frame = flex_edit(&tree, flex_add(&tree, 1));
+    var holder: usize = 2;
+    if edited {
+        // First measure a stretched child one float step above its
+        // natural height. The control warms a different cache entry.
+        frame.height = flex_points(control ? 49.0 : bits(f32, convert(u32, 0x42400001)));
+        flex_edit(&tree, flex_add(&tree, 2)).grow = 1;
+        delta_leaf(&tree, 3, 12, 48);
+    } else {
+        // Adding two fractional edges separately and removing their
+        // sum need not recover the initial percentage basis.
+        var edge: f32 = control ? 1 : 1.0 / 3.0;
+        flex_set(&frame.padding, FlexEdge.All, flex_points(edge));
+        holder = flex_add(&tree, 2);
+        var panel = flex_edit(&tree, holder);
+        panel.items = align;
+        flex_set(&panel.padding, FlexEdge.All, flex_points(edge));
+        delta_leaf(&tree, holder, 22.0 / 3.0, 16);
+        var fraction = flex_add(&tree, holder);
+        flex_edit(&tree, fraction).height = flex_percent(82);
+        delta_leaf(&tree, fraction, 5, 8);
+    }
+    var cfg = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = {name: "delta", seed: convert(usize, seed), verbose: trace, ..default};
+    var passes: usize = edited ? 3 : 1;
+    for (var pass: usize = 0; pass < passes; pass++) {
+        if pass == 1 {
+            var fit = flex_edit(&tree, holder);
+            fit.height = flex_auto();
+            fit.items = align;
+            YGNodeStyleSetHeightAuto(refs[holder]);
+            YGNodeStyleSetAlignItems(refs[holder], convert(u32, align));
+        }
+        compare_tree(&tree, &refs[0], &c, {width: 157, height: pass == 0 ? 119 : 48}, FlexDirection.Ltr);
+        if trace {
+            for (var id = holder; id < tree.count; id++) {
+                printf("SIZE %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
+                    "delta", c.seed, pass, id, "raw-height", bits(u32, nodes[id - 1].layout.raw.height),
+                    bits(u32, YGNodeLayoutGetRawHeight(refs[id])));
+            }
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    if first < 1 || first > 16 { return 2; }
+    var last = argc == 2 ? first : 16;
+    var failures: usize = 0;
+    var visits: usize = 0;
+    var passes: u32 = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = delta_run(seed, first == last);
+        if c.errors != 0 { failures++; }
+        visits += c.visits;
+        passes += convert(u32, c.pass);
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s layouts=%u unused=%u\n",
+        "delta", convert(usize, last - first + 1), visits, failures, "settings", passes, 0);
+    return failures == 0 ? 0 : 1;
+}

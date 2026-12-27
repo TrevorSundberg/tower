@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// Change a leaf in a chain of panels. Measure thread CPU time for each
+// implementation and check every field before consuming layout flags.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import trees;
+import oracle;
+
+extern fn clock_gettime(clock: i32, value: i64*): i32;
+
+fn chain_now(): usize {
+    var now: i64[2];
+    if clock_gettime(3, &now[0]) != 0 { trap("Cannot read thread clock", 0); }
+    return convert(usize, now[0]) * 1000000000 + convert(usize, now[1]);
+}
+
+fn chain_run(depth: usize, kind: u32, passes: usize): bool {
+    var count = depth + 2;
+    var storage = alloc(FlexNode, count);
+    if storage == null { trap("Missing node storage", 0); }
+    defer free(storage);
+    var refs = alloc(ReferenceNode*, count + 1);
+    if refs == null { trap("Missing comparison storage", 0); }
+    defer free(refs);
+    var tree = flex_tree(storage, count);
+    tree.scale = 0;
+    var id = flex_add(&tree, 0);
+    for (var i: usize = 0; i < depth; i++) {
+        id = flex_add(&tree, id);
+        var panel = flex_edit(&tree, id);
+        if kind == 1 { panel.width = flex_percent(100); }
+        if kind == 2 { panel.min_height = flex_points(10); }
+        if kind == 3 { panel.shrink = 1; }
+        if kind == 4 { panel.grow = 1; }
+    }
+    var leaf = flex_add(&tree, id);
+    flex_edit(&tree, leaf).width = flex_points(11);
+    flex_edit(&tree, leaf).height = flex_points(14);
+    var config = oracle_open(&tree, refs, count + 1);
+    defer oracle_close(config, refs);
+    var c: Comparison = { name: "chain", seed: depth, ..default };
+    var window: FlexSize = { width: 157, height: 119 };
+    compare_tree(&tree, refs, &c, window, FlexDirection.Ltr);
+    var tower_ticks: usize = 0;
+    var cpp_ticks: usize = 0;
+    for (var step: usize = 0; step < passes; step++) {
+        var h: f32 = step % 2 == 0 ? 17 : 14;
+        var start = chain_now();
+        flex_edit(&tree, leaf).height = flex_points(h);
+        flex_layout(&tree, 1, window.width, window.height, FlexDirection.Ltr);
+        var middle = chain_now();
+        YGNodeStyleSetHeight(refs[leaf], h);
+        YGNodeCalculateLayout(refs[1], window.width, window.height, 1);
+        cpp_ticks += chain_now() - middle;
+        tower_ticks += middle - start;
+        compare_nodes(&tree, refs, &c, true);
+    }
+    printf("%s depth=%zu kind=%zu errors=%zu %s tower=%u cpp=%u\n",
+        "chain", depth, convert(usize, kind), c.errors, "ns/edit",
+        convert(u32, tower_ticks / passes), convert(u32, cpp_ticks / passes));
+    return c.errors == 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 4 { return 2; }
+    var steps: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 16;
+    var limit: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : 128;
+    var only: u32 = argc > 3 ? seed_value(argv[3]) : 5;
+    if limit < 8 || limit > 512 || steps == 0 || only > 5 { return 2; }
+    var ok = true;
+    for (var kind: u32 = 0; kind < 5; kind++) {
+        if only != 5 && kind != only { continue; }
+        for (var depth: usize = 8; depth <= limit; depth *= 2) {
+            if !chain_run(depth, kind, steps) { ok = false; }
+        }
+    }
+    return ok ? 0 : 1;
+}

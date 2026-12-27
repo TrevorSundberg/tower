@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+// A stack of flex panels, each with a sibling and a nested panel.
+// Pass a bit mask to isolate combinations without changing the tree shape.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// An all-clear mask selects the unmodified column stack. Seed
+// zero is still rejected because it would stall the generator.
+fn panel_mask(value: u8*): u32 {
+    if value[0] == 48 && value[1] == 0 { return 0; }
+    return seed_value(value);
+}
+
+fn deep_amount(v: u32, mask: u32): f32 {
+    return convert(f32, v) / ((mask & 1) != 0 ? 3.0 : 1.0);
+}
+
+fn deep_panels(tree: FlexTree*, seed: u32, mask: u32, trace: bool): usize {
+    var state = seed;
+    var scales: f32[5] = {0, 1, 1.25, 2, 3};
+    tree.scale = scales[next_number(&state, 5)];
+    var count = 3 + next_number(&state, 6);
+    var id = flex_add(tree, 0);
+    for (var i: u32 = 0; i < count; i++) {
+        var parent = flex_edit(tree, id);
+        var axis = convert(FlexAxis, next_number(&state, 4));
+        var wrap = convert(FlexWrap, next_number(&state, 3));
+        var align = convert(FlexAlign, 1 + next_number(&state, 4));
+        var pad = deep_amount(next_number(&state, 5), mask);
+        if (mask & 2) != 0 { parent.axis = axis; }
+        if (mask & 4) != 0 { parent.wrap = wrap; }
+        if (mask & 8) != 0 { parent.items = align; }
+        if (mask & 16) != 0 { flex_set(&parent.padding, FlexEdge.All, flex_points(pad)); }
+        var side = flex_edit(tree, flex_add(tree, id));
+        side.width = flex_points(deep_amount(2 + next_number(&state, 63), mask));
+        side.height = flex_points(deep_amount(3 + next_number(&state, 54), mask));
+        var placement = next_number(&state, 5);
+        if placement == 0 && (mask & 32) != 0 {
+            side.position = FlexPosition.Absolute;
+            flex_set(&side.inset, FlexEdge.End, flex_percent(17));
+            flex_set(&side.inset, FlexEdge.Top, flex_points(pad));
+        }
+        if placement == 1 && (mask & 64) != 0 { parent.position = FlexPosition.Static; }
+        id = flex_add(tree, id);
+        var branch = flex_edit(tree, id);
+        var fraction = convert(f32, 33 + next_number(&state, 70));
+        var size = next_number(&state, 6);
+        var share = next_number(&state, 3);
+        if (mask & 128) != 0 {
+            if size == 0 { branch.width = flex_percent(fraction); }
+            if size == 1 { branch.height = flex_percent(fraction); }
+        }
+        if (mask & 256) != 0 {
+            if size == 2 { branch.max_width = flex_points(fraction); }
+            if size == 3 { branch.min_height = flex_points(fraction); }
+        }
+        if (mask & 512) != 0 {
+            if share == 0 { branch.shrink = 1; }
+            if share == 1 { branch.grow = 1; }
+        }
+        if trace {
+            printf("panel %s node=%zu axis=%zu wrap=%zu %s align=%u pad=%08x\n",
+                "path", id - 2, convert(usize, axis), convert(usize, wrap),
+                "parent", convert(u32, align), bits(u32, pad));
+            printf("panel %s size=%zu share=%zu position=%zu %s percent=%u side=%08x\n",
+                "branch", convert(usize, size), convert(usize, share), convert(usize, placement),
+                "values", convert(u32, fraction), bits(u32, side.width.value));
+        }
+    }
+    var label = flex_add(tree, id);
+    var leaf = flex_edit(tree, label);
+    leaf.height = flex_points(14);
+    leaf.width = flex_points(23);
+    return label;
+}
+
+fn deep_pass(tree: FlexTree*, refs: ReferenceNode**, label: usize, c: Comparison*, pass: u32): void {
+    if pass == 2 || pass == 7 {
+        var w: f32 = pass == 2 ? 71.5 : 23;
+        flex_edit(tree, label).width = flex_points(w);
+        YGNodeStyleSetWidth(refs[label], w);
+    }
+    if pass == 3 || pass == 5 {
+        var hide = pass == 3;
+        flex_edit(tree, 5).hidden = hide;
+        YGNodeStyleSetDisplay(refs[5], convert(u32, hide));
+    }
+    var window: FlexSize = { width: 157, height: 119 };
+    if pass == 6 || pass == 7 { window = { width: 231, height: 103 }; }
+    var direction = pass >= 4 && pass < 8 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    compare_tree(tree, refs, c, window, direction);
+}

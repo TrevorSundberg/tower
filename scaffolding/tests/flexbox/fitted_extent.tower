@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+// Verify the extent of a parent after a cached non-stretch layout.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.sizing;
+
+extern fn YGNodeStyleSetWidthAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+fn fitted_history(seed: u32): Comparison {
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var row = seed > 4;
+    var steps: u32[4] = {1, 26, 27, 0};
+    var prior = bits(f32, convert(u32, 0x42400000) + steps[convert(usize, (seed - 1) % 4)]);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = row ? FlexAxis.Column : FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.axis = row ? FlexAxis.Row : FlexAxis.Column;
+    panel.items = row ? FlexAlign.Center : FlexAlign.End;
+    panel.width = flex_points(row ? prior : 32);
+    panel.height = flex_points(row ? 32 : prior);
+    flex_edit(&tree, flex_add(&tree, 2)).grow = 1;
+    var label = flex_edit(&tree, flex_add(&tree, 3));
+    label.width = flex_points(row ? 48 : 12);
+    label.height = flex_points(row ? 12 : 48);
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "fitted", seed: convert(usize, seed), verbose: true, ..default };
+    for (var pass: usize = 0; pass < 3; pass++) {
+        if pass == 1 {
+            if row {
+                flex_edit(&tree, 2).width = flex_auto();
+                YGNodeStyleSetWidthAuto(refs[2]);
+            } else {
+                flex_edit(&tree, 2).height = flex_auto();
+                YGNodeStyleSetHeightAuto(refs[2]);
+            }
+        }
+        compare_tree(&tree, &refs[0], &c, { width: 80, height: 80 }, FlexDirection.Ltr);
+        for (var id: usize = 2; id <= 3; id++) {
+            var actual = flex_along(nodes[id - 1].layout.raw, row);
+            var reference = row ? YGNodeLayoutGetRawWidth(refs[id]) : YGNodeLayoutGetRawHeight(refs[id]);
+            printf("SIZE %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n", c.name, c.seed, pass,
+                id, row ? "width" : "height", bits(u32, actual), bits(u32, reference));
+        }
+    }
+    return c;
+}
+
+// The same height can come from a percentage in a column that has
+// exhausted its width. Change alignment to invalidate the parent,
+// leaving the child's cached height intact. A one-point offer can
+// be exhausted by padding or leave the child room for a loose fit.
+fn exhausted_history(seed: u32): Comparison {
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var code = seed - 9;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.items = (code & 1) == 0 ? FlexAlign.Start : FlexAlign.Center;
+    if (code & 2) != 0 { flex_set(&panel.padding, FlexEdge.Horizontal, flex_points(1)); }
+    var child = flex_edit(&tree, flex_add(&tree, 2));
+    child.height = flex_percent((code & 4) != 0 ? 61 : 50);
+    if (code & 8) != 0 { child.grow = 1; }
+    var last = flex_edit(&tree, flex_add(&tree, 3));
+    last.height = flex_points(12);
+    last.width = flex_points(6);
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "zero-fit", seed: convert(usize, seed), verbose: true, ..default };
+    for (var pass = 0; pass < 3; pass++) {
+        if pass == 1 {
+            flex_edit(&tree, 2).items = FlexAlign.End;
+            YGNodeStyleSetAlignItems(refs[2], convert(u32, FlexAlign.End));
+        }
+        var prior: f32 = (code & 32) != 0 ? bits(f32, 0x42c0001b) : bits(f32, 0x42c00001);
+        var window: FlexSize = { width: (code & 16) != 0 ? 1 : 0, height: pass == 0 ? prior : 96 };
+        compare_tree(&tree, &refs[0], &c, window, FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 2 ? first : 72;
+    if first < 1 || last > 72 { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = seed <= 8 ? fitted_history(seed) : exhausted_history(seed);
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s first=%u last=%u\n", "fitted",
+        convert(usize, last - first + 1), visits, failed, "seeds", first, last);
+    return failed == 0 ? 0 : 1;
+}

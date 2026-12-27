@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+// Warm an exact stretch, then release the panel's main constraint.
+// Its natural extent includes the accepted size of the nested box.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetWidthAuto(node: ReferenceNode*): void;
+
+fn release_panel(seed: u32, trace: bool, streams: usize*): Comparison {
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var code = seed - 1;
+    var row = (code & 1) == 0;
+    var steps: u32[4] = {1, 26, 27, 0};
+    var delta = steps[convert(usize, code >> 3)];
+    var warm = bits(f32, convert(u32, 0x42200000) + delta);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = row ? FlexAxis.Column : FlexAxis.Row;
+    root.items = (code & 2) == 0 ? FlexAlign.Start : FlexAlign.End;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.axis = row ? FlexAxis.Row : FlexAxis.Column;
+    if (code & 4) != 0 { panel.wrap = FlexWrap.Wrap; }
+    panel.width = flex_points(row ? warm : 24);
+    panel.height = flex_points(row ? 24 : warm);
+    flex_edit(&tree, flex_add(&tree, 2)).grow = 1;
+    var leaf = flex_edit(&tree, flex_add(&tree, 3));
+    leaf.width = flex_points(row ? 40 : 10);
+    leaf.height = flex_points(row ? 10 : 40);
+
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var actual: Observed = default;
+    var native_trace: Observed = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &actual), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = {log: &native_trace, ..default};
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var c: Comparison = {name: "release", seed: convert(usize, seed), verbose: trace, ..default};
+    var report = c;
+    var totals: VisitFailures = default;
+    for (var pass: usize = 0; pass < 5; pass++) {
+        if pass == 1 {
+            if row {
+                flex_edit(&tree, 2).width = flex_auto();
+                YGNodeStyleSetWidthAuto(refs[2]);
+            } else {
+                flex_edit(&tree, 2).height = flex_auto();
+                YGNodeStyleSetHeightAuto(refs[2]);
+            }
+        }
+        if pass == 3 || pass == 4 {
+            var extent: f32 = pass == 3 ? 32 : 24;
+            if row {
+                flex_edit(&tree, 2).height = flex_points(extent);
+                YGNodeStyleSetHeight(refs[2], extent);
+            } else {
+                flex_edit(&tree, 2).width = flex_points(extent);
+                YGNodeStyleSetWidth(refs[2], extent);
+            }
+        }
+        actual = default;
+        native_trace = {refs: &refs[0], nodes: tree.count, ..default};
+        report.pass = c.pass;
+        compare_tree(&tree, &refs[0], &c, {width: 80, height: 80}, FlexDirection.Ltr);
+        inspect_events(&report, &actual, &native_trace, &totals, trace);
+        if trace {
+            var measured = row ? nodes[1].layout.raw.width : nodes[1].layout.raw.height;
+            var native = row ? YGNodeLayoutGetRawWidth(refs[2]) : YGNodeLayoutGetRawHeight(refs[2]);
+            printf("RAW %s seed=%zu pass=%zu steps=%zu %s got=%08x ref=%08x\n",
+                c.name, c.seed, pass, convert(usize, delta), "extent", bits(u32, measured), bits(u32, native));
+        }
+    }
+    if report.errors != 0 { *streams += 1; }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    if first < 1 || first > 32 { return 2; }
+    var last = argc == 2 ? first : 32;
+    var visits: usize = 0;
+    var boxes: usize = 0;
+    var streams: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = release_panel(seed, argc == 2, &streams);
+        visits += c.visits;
+        if c.errors != 0 { boxes++; }
+    }
+    printf("%s histories=%zu visits=%zu boxes=%zu %s streams=%u passes=%u\n",
+        "release", convert(usize, last - first + 1), visits, boxes, "checks", convert(u32, streams), 5);
+    return boxes == 0 && streams == 0 ? 0 : 1;
+}

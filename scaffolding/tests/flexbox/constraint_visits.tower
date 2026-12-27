@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: MIT
+// A wrapping column and a stretched minimum-height panel can retain
+// the same occupied height under different layout offers.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn visit_leaf(tree: FlexTree*, parent: usize, w: f32, h: f32): void {
+    var item = flex_edit(tree, flex_add(tree, parent));
+    item.width = flex_points(w);
+    item.height = flex_points(h);
+}
+
+fn column_cells(tree: FlexTree*, code: u32): void {
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = (code & 2) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    row.wrap = (code & 4) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    row.items = (code & 8) == 0 ? FlexAlign.Start : FlexAlign.End;
+    if (code & 16) != 0 { visit_leaf(tree, 1, 23, 16); }
+    var index = flex_add(tree, 1);
+    var panel = flex_edit(tree, index);
+    panel.axis = (code & 32) == 0 ? FlexAxis.Column : FlexAxis.ColumnReverse;
+    panel.wrap = (code & 64) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if (code & 512) != 0 {
+        row.wrap = FlexWrap.NoWrap;
+        row.items = FlexAlign.Stretch;
+        panel.wrap = FlexWrap.NoWrap;
+        panel.min_height = flex_points((code & 4) == 0 ? 110 : 90);
+        if (code & 8) != 0 { panel.grow = 1; }
+        if (code & 64) != 0 {
+            panel.axis = (code & 32) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+        }
+    }
+    if (code & 128) != 0 { flex_set(&panel.padding, FlexEdge.All, flex_points(2)); }
+    visit_leaf(tree, index, 36, 19);
+    if (code & 256) != 0 { visit_leaf(tree, index, 17, 29); }
+}
+
+// The parent's padding can leave no room for a content basis.
+fn compressed_cells(tree: FlexTree*, code: u32): void {
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = convert(FlexAxis, (code >> 1) & 3);
+    flex_set(&root.padding, FlexEdge.All, flex_points(3));
+    if (code & 16) != 0 { visit_leaf(tree, 1, 23, 16); }
+    var index = flex_add(tree, 1);
+    var panel = flex_edit(tree, index);
+    if (code & 32) != 0 { panel.axis = FlexAxis.ColumnReverse; }
+    if (code & 8) != 0 { flex_set(&panel.padding, FlexEdge.All, flex_points(2)); }
+    visit_leaf(tree, index, 36, 19);
+}
+
+// Rotate the main axis inside the padded panel. A loose percentage
+// on the next box can leave its contents free to determine that size.
+fn crossing_cells(tree: FlexTree*, code: u32): void {
+    var row = (code & 2) != 0;
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = row ? FlexAxis.Row : FlexAxis.Column;
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.axis = row ? FlexAxis.Column : FlexAxis.Row;
+    if (code & 4) != 0 { panel.axis = row ? FlexAxis.ColumnReverse : FlexAxis.RowReverse; }
+    flex_set(&panel.padding, row ? FlexEdge.Horizontal : FlexEdge.Vertical, flex_points(4));
+    var item = flex_edit(tree, flex_add(tree, 2));
+    var percent = (code & 8) != 0;
+    var fraction: f32 = (code & 16) == 0 ? 50 : 75;
+    if row {
+        item.height = flex_points(18);
+        if percent { item.width = flex_percent(fraction); }
+    } else {
+        item.width = flex_points(18);
+        if percent { item.height = flex_percent(fraction); }
+    }
+    if (code & 32) != 0 { item.axis = FlexAxis.Row; }
+    visit_leaf(tree, 3, row ? 23 : 14, row ? 14 : 23);
+}
+
+// The parent can measure a panel against the full height of the
+// row before moving that panel to a shorter second line.
+fn wrapping_cells(tree: FlexTree*, code: u32): void {
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = (code & 2) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    row.wrap = (code & 4) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if (code & 8) != 0 { visit_leaf(tree, 1, 39, 23); }
+    var index = flex_add(tree, 1);
+    var panel = flex_edit(tree, index);
+    panel.axis = convert(FlexAxis, (code >> 4) & 3);
+    if (code & 64) != 0 { panel.wrap = FlexWrap.Wrap; }
+    visit_leaf(tree, index, 36, 19);
+    var label = flex_edit(tree, flex_add(tree, index));
+    label.width = flex_points(11);
+    label.height = (code & 128) == 0 ? flex_points(7) : flex_percent(50);
+}
+
+// A panel can grow on a second line or shrink below its own basis.
+// Include a fixed second line and an unbroken row as controls.
+fn distributed_cells(tree: FlexTree*, code: u32): void {
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = (code & 8) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    row.wrap = (code & 16) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    visit_leaf(tree, 1, 50, 10);
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    if (code & 32) != 0 { panel.axis = FlexAxis.Row; }
+    var kind = (code >> 1) & 3;
+    if kind == 0 || kind == 3 { panel.grow = 1; }
+    if kind == 1 { panel.shrink = 1; }
+    visit_leaf(tree, 3, kind == 1 ? 90 : (kind == 3 ? 12 : 40), 20);
+}
+
+// When a percentage is narrower than its own padding, several
+// offers may produce the same box. Only equal constraints can reuse
+// a cached measurement. Vary the axis, direction and wrapping.
+fn inset_cells(tree: FlexTree*, code: u32): void {
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = convert(FlexAxis, (code >> 1) & 3);
+    var row = (code & 4) != 0;
+    if (code & 8) != 0 { root.items = FlexAlign.Start; }
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.axis = (code & 16) != 0 ? FlexAxis.Row : FlexAxis.Column;
+    if (code & 32) != 0 { panel.wrap = FlexWrap.Wrap; }
+    var cross = flex_percent((code & 64) != 0 ? 71 : 50);
+    if row { panel.height = cross; }
+    else { panel.width = cross; }
+    flex_set(&panel.padding, FlexEdge.All, flex_points(2));
+    visit_leaf(tree, 2, 9, 13);
+}
+
+// A minimum can keep a column at the same height when its offer
+// changes. The stretched child's percentage still uses that offer.
+fn offered_cells(tree: FlexTree*, code: u32): void {
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = (code & 4) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.wrap = (code & 8) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if (code & 16) != 0 { panel.axis = FlexAxis.ColumnReverse; }
+    if (code & 32) != 0 { flex_set(&panel.padding, FlexEdge.All, flex_points(1)); }
+    if code >= 128 {
+        panel.wrap = FlexWrap.NoWrap;
+        if (code & 8) != 0 { root.items = FlexAlign.End; }
+    } else if code >= 64 {
+        // The short first line hits the minimum. The second line
+        // should retain its own content height, even with shrink set.
+        root.items = FlexAlign.Stretch;
+        root.wrap = FlexWrap.Wrap;
+        panel.min_height = flex_points(42);
+        visit_leaf(tree, 2, 19, 12);
+        var large = flex_edit(tree, flex_add(tree, 2));
+        large.width = flex_points(16);
+        large.height = flex_percent(94);
+        if (code & 2) == 0 { large.shrink = 1; }
+        return;
+    }
+    panel.min_height = flex_points(101);
+    var item = flex_edit(tree, flex_add(tree, 2));
+    item.height = (code & 2) == 0 ? flex_percent(55) : flex_points(55);
+    item.grow = 1;
+    visit_leaf(tree, 3, 32, 16);
+}
+
+// A wide sibling determines the line width. A limit on the
+// stretched box can leave its dimensions unchanged even though
+// its layout and the layout visits below it must be refreshed.
+fn limited_cells(tree: FlexTree*, code: u32): void {
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.wrap = (code & 2) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if (code & 4) != 0 { root.axis = FlexAxis.ColumnReverse; }
+    visit_leaf(tree, 1, 64, 17);
+    var child = flex_edit(tree, flex_add(tree, 1));
+    if (code & 8) != 0 { child.axis = FlexAxis.Row; }
+    if (code & 16) != 0 { child.wrap = FlexWrap.Wrap; }
+    if (code & 32) != 0 { child.max_width = flex_points(35); }
+    if (code & 64) != 0 { flex_set(&child.padding, FlexEdge.All, flex_points(1)); }
+    visit_leaf(tree, 3, 42, 12);
+}
+
+// Two layout offers can result in one occupied width. A parent
+// moving between loose and definite width still queries the same
+// percentage before applying the padding on the inner panel.
+fn stack_cells(tree: FlexTree*, code: u32): void {
+    var root = flex_edit(tree, flex_add(tree, 0));
+    if (code & 2) != 0 { root.items = FlexAlign.Start; }
+    if (code & 4) != 0 { root.wrap = FlexWrap.Wrap; }
+    var frame = flex_edit(tree, flex_add(tree, 1));
+    if (code & 8) != 0 { frame.wrap = FlexWrap.Wrap; }
+    if (code & 16) != 0 { frame.height = flex_points(60); }
+    if (code & 32) != 0 { frame.grow = 1; }
+    if (code & 64) != 0 { frame.items = FlexAlign.Start; }
+    var panel = flex_edit(tree, flex_add(tree, 2));
+    panel.width = flex_percent(50);
+    if (code & 128) != 0 { panel.wrap = FlexWrap.Reverse; }
+    flex_set(&panel.padding, FlexEdge.Horizontal, flex_points(3));
+    visit_leaf(tree, 3, 12, 9);
+}
+
+// A wrapped column uses the height available when each line forms.
+// Measuring that line can change the height offered to later items.
+fn short_lines(tree: FlexTree*, code: u32): void {
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.wrap = (code & 2) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if (code & 4) != 0 { panel.axis = FlexAxis.ColumnReverse; }
+    if (code & 32) != 0 {
+        // The short last line hits the minimum. Its reduced budget
+        // must leave the two earlier items on their original line.
+        panel.min_height = flex_points(42);
+        if (code & 8) != 0 { panel.width = flex_points(70); }
+        visit_leaf(tree, 2, 24, 47);
+        visit_leaf(tree, 2, 16, 37);
+        visit_leaf(tree, 2, 20, (code & 16) == 0 ? 23 : 40);
+        return;
+    }
+    // When the first item overflows, even a zero-height sibling wraps.
+    visit_leaf(tree, 2, 36, 11);
+    var item = flex_edit(tree, flex_add(tree, 2));
+    item.width = (code & 8) == 0 ? flex_points(16) : flex_percent(40);
+    item.height = flex_points(0);
+    if (code & 16) != 0 { item.grow = 1; }
+}
+
+// A stretched panel with a known basis still has a measurement
+// before placement. Exercise the same constraints with automatic
+// and explicit main dimensions, switching which axis is stretched.
+fn basis_cells(tree: FlexTree*, code: u32): void {
+    var row = (code & 16) == 0;
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = row ? FlexAxis.Row : FlexAxis.Column;
+    if (code & 8) == 0 { root.wrap = FlexWrap.Wrap; }
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    var reverse = (code & 2) != 0;
+    if row { panel.axis = reverse ? FlexAxis.ColumnReverse : FlexAxis.Column; }
+    else { panel.axis = reverse ? FlexAxis.RowReverse : FlexAxis.Row; }
+    if (code & 4) == 0 { panel.wrap = FlexWrap.Wrap; }
+    var kind = (code >> 5) & 3;
+    if kind == 0 { panel.basis = flex_points(52); }
+    else if kind == 1 { panel.basis = flex_percent(52); }
+    else if kind == 2 {
+        if row { panel.width = flex_points(52); }
+        else { panel.height = flex_points(52); }
+    }
+    visit_leaf(tree, 2, row ? 36 : 11, row ? 11 : 36);
+    visit_leaf(tree, 2, row ? 16 : 0, row ? 0 : 16);
+    // A sibling can force a line break and change an exact cross
+    // request into an upper bound, including a zero-sized offer.
+    if code >= 128 { visit_leaf(tree, 1, row ? 60 : 8, row ? 8 : 60); }
+}
+
+fn column_history(seed: u32, trace: bool, stream_failed: usize*): Comparison {
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    var code = seed - 1;
+    tree.scale = (code & 1) == 0 ? 0 : 1.25;
+    if code < 1024 { column_cells(&tree, code); }
+    else if code < 1088 { compressed_cells(&tree, code); }
+    else if code < 1152 { crossing_cells(&tree, code); }
+    else if code < 1408 { wrapping_cells(&tree, code - 1152); }
+    else if code < 1472 { distributed_cells(&tree, code - 1408); }
+    else if code < 1600 { inset_cells(&tree, code - 1472); }
+    else if code < 1792 { offered_cells(&tree, code - 1600); }
+    else if code < 1920 { limited_cells(&tree, code - 1792); }
+    else if code < 2176 { stack_cells(&tree, code - 1920); }
+    else if code < 2240 { short_lines(&tree, code - 2176); }
+    else { basis_cells(&tree, code - 2240); }
+    var cfg = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(cfg, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var totals: VisitFailures = default;
+    var c: Comparison = { name: "constraint-visits", seed: convert(usize, seed), verbose: trace, ..default };
+    var stream = c;
+    var window: FlexSize = { width: 128, height: 96 };
+    for (var pass = 0; pass < 8; pass++) {
+        if pass == 2 { window.height = 85; }
+        if pass == 3 { window.width = 160; }
+        if pass == 4 { window.height = 36; }
+        if pass == 5 { window.height = 96; }
+        if pass == 6 { window.width = 128; }
+        if code >= 2240 {
+            var offer: f32[8] = {0, 0, 5, 11, 12, 11, 5, 0};
+            var row = (code & 16) == 0;
+            window.width = row ? 100 : offer[pass];
+            window.height = row ? offer[pass] : 100;
+        } else if code >= 2208 {
+            window.width = 100;
+            window.height = pass == 2 || pass == 5 ? 120 : 100;
+        } else if code >= 2176 {
+            var height: f32[8] = {0, 0, 5, 11, 12, 11, 5, 0};
+            window.width = 100;
+            window.height = height[pass];
+        } else if code >= 1920 {
+            window.width = pass == 2 || pass == 5 ? 6 : (pass == 3 ? 80 : 0);
+            window.height = pass == 5 || pass == 6 ? 58 : 60;
+        } else if code >= 1792 {
+            window.width = pass == 2 || pass == 5 ? 91 : 103;
+            window.height = pass == 3 || pass == 4 ? 24 : 80;
+        } else if code >= 1600 {
+            window.width = 157;
+            window.height = (pass == 2 || pass == 4) ? 103 : (pass == 5 ? 95 : 119);
+        } else if code >= 1472 {
+            var narrow: f32[8] = {0, 0, 1, 3, 9, 48, 1, 0};
+            var row = (code & 4) != 0;
+            window.width = row ? 80 : narrow[pass];
+            window.height = row ? narrow[pass] : 80;
+        } else if code >= 1408 {
+            window.width = 80;
+            window.height = (pass == 2 || pass == 4) ? 54 : (pass == 5 ? 0 : 60);
+        } else if code >= 1152 {
+            window.width = (pass == 2 || pass == 5) ? 42 : 100;
+            window.height = (pass == 3 || pass == 4) ? 25 : 40;
+        } else if code >= 1024 {
+            // Return to the smallest limit before changing direction.
+            var horizontal = (code & 2) != 0;
+            var small: f32 = code < 1088 ? 6 : 8;
+            var budget: f32 = (pass == 2 || pass == 5) ? 86 : small;
+            var cross: f32 = pass == 3 || pass == 4 ? 48 : 64;
+            window.width = horizontal ? budget : cross;
+            window.height = horizontal ? cross : budget;
+        }
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        stream.pass = c.pass;
+        compare_tree(&tree, &refs[0], &c, window, pass == 7 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        inspect_events(&stream, &a, &b, &totals, trace);
+    }
+    if stream.errors != 0 { *stream_failed += 1; }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var begin: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var end: u32 = argc == 2 ? begin : 2496;
+    if argc > 2 || begin < 1 || end > 2496 { return 2; }
+    var failures: usize = 0;
+    var streams: usize = 0;
+    var visits: usize = 0;
+    for (var seed = begin; seed <= end; seed++) {
+        var c = column_history(seed, begin == end, &streams);
+        visits += c.visits;
+        if c.errors != 0 { failures++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u stream=%u\n",
+        "constraint-visits", convert(usize, end - begin + 1), visits, failures, "settings", 8, convert(u32, streams));
+    return failures == 0 && streams == 0 ? 0 : 1;
+}

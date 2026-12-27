@@ -499,7 +499,14 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         var total = child.item.hypothetical + flex_margin_span(child, flow.row, flow.inner.width);
         if line.count > 0 {
             total += flow.gap;
-            if flow.wrap != FlexWrap.NoWrap && line.used + total - flow.main >= 0.0001 { break; }
+            // The measured container may grow beyond its original
+            // offer. Placement must keep the breaks chosen during fit.
+            if flow.refit {
+                if child.item.line_start { break; }
+            } else if flow.wrap != FlexWrap.NoWrap && line.used + total - flow.main >= 0.0001 {
+                child.item.line_start = true;
+                break;
+            }
         }
         line.used += total;
         line.cross = flex_max(line.cross, child.item.cross + flex_margin_span(child, !flow.row, flow.inner.width));

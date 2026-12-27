@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// Check resize and edits through two flexible panels. Vary the axes
+// independently so a parent's main allocation can become a cross offer.
+// Link the native event observer as described in visit_trace.tower.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn sharing_history(seed: u32, trace: bool, stream_failures: usize*): Comparison {
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    var code = seed - 1;
+    tree.scale = (code & 1024) != 0 ? 1.25 : 0;
+    var root = flex_add(&tree, 0);
+    var frame = flex_edit(&tree, root);
+    frame.axis = convert(FlexAxis, code & 3);
+    if (code & 512) != 0 { frame.items = FlexAlign.Start; }
+    if (code & 256) != 0 {
+        var header = flex_edit(&tree, flex_add(&tree, root));
+        header.width = flex_points(17);
+        header.height = flex_points(26);
+    }
+    var outer = flex_add(&tree, root);
+    var panel = flex_edit(&tree, outer);
+    panel.axis = convert(FlexAxis, (code >> 2) & 3);
+    if (code & 64) == 0 { panel.shrink = 1; } else { panel.grow = 1; }
+    var side = flex_edit(&tree, flex_add(&tree, outer));
+    side.width = flex_points(23);
+    side.height = flex_points(19);
+    var inner = flex_add(&tree, outer);
+    var row = flex_edit(&tree, inner);
+    row.axis = convert(FlexAxis, (code >> 4) & 3);
+    if (code & 128) == 0 { row.shrink = 1; } else { row.grow = 1; }
+    var id = flex_add(&tree, inner);
+    var label = flex_edit(&tree, id);
+    label.width = flex_points(41);
+    label.height = flex_points(27);
+    var cfg = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(cfg, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var totals: VisitFailures = default;
+    var c: Comparison = { name: "sharing", seed: convert(usize, seed), verbose: trace, ..default };
+    var stream = c;
+    var window: FlexSize = { width: 90, height: 70 };
+    for (var pass = 0; pass < 8; pass++) {
+        if pass == 2 || pass == 6 {
+            var w: f32 = pass == 2 ? 162.5 : 41;
+            var h: f32 = pass == 2 ? 113.25 : 27;
+            label = flex_edit(&tree, id);
+            label.width = flex_points(w);
+            label.height = flex_points(h);
+            YGNodeStyleSetWidth(refs[id], w);
+            YGNodeStyleSetHeight(refs[id], h);
+        }
+        if pass == 3 { window.width = 141; window.height = 91; }
+        if pass == 5 { window.width = 72; window.height = 55; }
+        if pass == 7 { window.width = 90; window.height = 70; }
+        var dir = pass >= 4 && pass < 7 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        stream.pass = c.pass;
+        compare_tree(&tree, &refs[0], &c, window, dir);
+        inspect_events(&stream, &a, &b, &totals, trace);
+    }
+    if stream.errors != 0 { *stream_failures += 1; }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 2048);
+    if argc > 3 || first > last || last > 2048 { return 2; }
+    var failed: usize = 0;
+    var streams: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = sharing_history(seed, first == last, &streams);
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u stream=%u\n", "sharing",
+        convert(usize, last - first + 1), visits, failed, "settings", 8, convert(u32, streams));
+    return failed == 0 && streams == 0 ? 0 : 1;
+}

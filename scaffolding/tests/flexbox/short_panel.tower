@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+// A measured panel fills its column. The two fractional edges need
+// not cancel when the inner available height is computed again.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn short_history(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[10];
+    var refs: ReferenceNode*[11];
+    var tree = flex_tree(&nodes[0], 10);
+    var bitspec = seed - 1;
+    tree.scale = 0;
+    var id = flex_add(&tree, 0);
+    var chained = (bitspec & 1) != 0;
+    if chained {
+        var outer = flex_edit(&tree, id);
+        outer.axis = FlexAxis.RowReverse;
+        outer.items = FlexAlign.Start;
+        flex_set(&outer.padding, FlexEdge.All, flex_points(2.0 / 3.0));
+        id = flex_add(&tree, id);
+        var column = flex_edit(&tree, id);
+        column.grow = 1;
+        column.items = FlexAlign.Start;
+        column.position = FlexPosition.Static;
+        flex_set(&column.padding, FlexEdge.All, flex_points(1.0 / 3.0));
+    }
+    var parent = flex_edit(&tree, id);
+    if (bitspec & 2) != 0 { parent.items = FlexAlign.Start; }
+    if (bitspec & 4) != 0 {
+        var side = flex_edit(&tree, flex_add(&tree, id));
+        side.width = flex_points(12);
+        side.height = flex_points(23);
+    }
+    var panel = flex_add(&tree, id);
+    var frame = flex_edit(&tree, panel);
+    if (bitspec & 8) != 0 { frame.shrink = 1; }
+    if (bitspec & 16) != 0 { frame.items = FlexAlign.Start; }
+    var padding = convert(f32, 1 + ((bitspec >> 7) % 4)) / 3;
+    flex_set(&frame.padding, FlexEdge.All, flex_points(padding));
+    if (bitspec & 32) != 0 {
+        var pin = flex_edit(&tree, flex_add(&tree, panel));
+        pin.position = FlexPosition.Absolute;
+        pin.width = flex_points(11);
+        pin.height = flex_points(5);
+    }
+    var branch = flex_add(&tree, panel);
+    if (bitspec & 64) != 0 { flex_edit(&tree, branch).shrink = 1; }
+    var leaf = flex_edit(&tree, flex_add(&tree, branch));
+    leaf.width = flex_points(23);
+    leaf.height = flex_points(convert(f32, 14 + ((bitspec >> 9) % 8)));
+    var cfg = oracle_open(&tree, &refs[0], 11);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "fit", seed: convert(usize, seed), verbose: trace, ..default };
+    for (var pass: u32 = 0; pass < 4; pass++) {
+        var size: FlexSize = { width: 157, height: pass == 2 ? 15 : 119 };
+        compare_tree(&tree, &refs[0], &c, size, FlexDirection.Ltr);
+        if trace {
+            for (var j = panel; j <= tree.count; j++) {
+                var n = flex_node(&tree, j);
+                printf("NODE %s pass=%zu id=%zu overflow=%zu %s raw-height=%08x cpp=%08x\n", c.name,
+                    convert(usize, pass), j, convert(usize, n.layout.overflow), "size",
+                    bits(u32, n.layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(refs[j])));
+            }
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 2 ? first : 4096;
+    if first < 1 || last > 4096 { return 2; }
+    var visits: usize = 0;
+    var failed: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var state = short_history(seed, first == last);
+        visits += state.visits;
+        if state.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u unused=%u\n", "fit",
+        convert(usize, last - first + 1), visits, failed, "dimensions", 4, 0);
+    return failed == 0 ? 0 : 1;
+}

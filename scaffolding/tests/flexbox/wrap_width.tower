@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// A row in a column has two widths to track. Its incoming offer
+// chooses line breaks. The widest occupied line can be narrower.
+// Explore three wrapping modes, line directions, all non-baseline
+// item alignments and one or two levels between the row and label.
+import tower;
+import oracle;
+import ..library.libc;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn ribbon_box(tree: FlexTree*, owner: usize, x: f32, y: f32): usize {
+    var id = flex_add(tree, owner);
+    var box = flex_edit(tree, id);
+    box.width = flex_points(x);
+    box.height = flex_points(y);
+    return id;
+}
+
+fn ribbon_history(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    var plan = seed - 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.wrap = convert(FlexWrap, plan % 3);
+    plan /= 3;
+    var row = flex_edit(&tree, flex_add(&tree, 1));
+    row.wrap = convert(FlexWrap, plan % 3);
+    plan /= 3;
+    root.items = convert(FlexAlign, 1 + plan % 4);
+    plan /= 4;
+    row.items = convert(FlexAlign, 1 + plan % 4);
+    plan /= 4;
+    root.axis = (plan & 1) == 0 ? FlexAxis.Column : FlexAxis.ColumnReverse;
+    row.axis = (plan & 2) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    tree.scale = (plan & 4) == 0 ? 0 : 1.25;
+    ribbon_box(&tree, 2, 18.5, 29);
+    var branch = flex_add(&tree, 2);
+    if (plan & 8) != 0 { branch = flex_add(&tree, branch); }
+    var leaf = ribbon_box(&tree, branch, 25.5, 17);
+    var config = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(config, &refs[0]);
+    var check: Comparison = { name: "ribbon", seed: convert(usize, seed), verbose: trace, ..default };
+    var home: FlexSize = { width: 89, height: 74 };
+    var resize: FlexSize = { width: 114, height: 81 };
+    var narrow: FlexSize = { width: 36, height: 36 };
+    var edge: FlexSize = { width: 44, height: 46 };
+    for (var pass = 0; pass < 10; pass++) {
+        if pass == 5 || pass == 8 {
+            var width: f32 = pass == 5 ? 31.5 : 25.5;
+            flex_edit(&tree, leaf).width = flex_points(width);
+            YGNodeStyleSetWidth(refs[leaf], width);
+        }
+        var offer = pass == 1 ? resize : pass == 2 || pass == 6 ? narrow :
+            pass == 3 || pass == 5 ? edge : home;
+        var dir = pass >= 4 && pass < 8 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        compare_tree(&tree, &refs[0], &check, offer, dir);
+    }
+    return check;
+}
+
+// --columns varies the number of intermediate boxes, item alignment
+// and wrapping direction across three distinct height offers.
+fn panel_case(seed: u32, verbose: bool): Comparison {
+    var nodes: FlexNode[10];
+    var refs: ReferenceNode*[11];
+    var tree = flex_tree(&nodes[0], 10);
+    var plan = seed - 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = FlexAlign.Start;
+    if (plan & 1) != 0 { root.wrap = FlexWrap.Wrap; }
+    var outer = flex_add(&tree, 1);
+    if (plan & 2) != 0 { flex_edit(&tree, outer).wrap = FlexWrap.Wrap; }
+    if (plan & 4) != 0 { ribbon_box(&tree, outer, 41, 19); }
+    var holder = outer;
+    if (plan & 8) != 0 {
+        holder = flex_add(&tree, outer);
+        flex_edit(&tree, holder).wrap = FlexWrap.Wrap;
+    }
+    if (plan & 16) != 0 { ribbon_box(&tree, holder, 23, 13); }
+    if (plan & 32) == 0 { flex_edit(&tree, holder).items = FlexAlign.Start; }
+    var stack = flex_add(&tree, holder);
+    if (plan & 64) == 0 { flex_edit(&tree, stack).items = FlexAlign.Start; }
+    ribbon_box(&tree, stack, 24, 14);
+    var inner = flex_add(&tree, stack);
+    flex_edit(&tree, inner).wrap = (plan & 128) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    ribbon_box(&tree, inner, 22, 21);
+    ribbon_box(&tree, inner, 64, 107);
+    var cfg = oracle_open(&tree, &refs[0], 11);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = {name: "tile", seed: convert(usize, seed), verbose: verbose, ..default};
+    for (var pass = 0; pass < 4; pass++) {
+        var window: FlexSize = { width: 157, height: pass == 1 ? 104 : pass == 2 ? 172 : 119 };
+        compare_tree(&tree, &refs[0], &c, window, FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var columns = argc > 1 && strcmp(argv[1], "--columns") == 0;
+    if columns { argc--; argv++; }
+    if argc > 2 { return 2; }
+    var limit: u32 = columns ? 256 : 2304;
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    if first == 0 || first > limit { return 2; }
+    var last = argc == 2 ? first : limit;
+    var visits: usize = 0;
+    var errors: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var check = columns ? panel_case(seed, argc == 2) : ribbon_history(seed, argc == 2);
+        visits += check.visits;
+        if check.errors != 0 { errors++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u unused=%u\n",
+        columns ? "wrap-columns" : "wrap-width", convert(usize, last - first + 1), visits, errors,
+        "settings", convert(u32, columns ? 4 : 10), 0);
+    return errors == 0 ? 0 : 1;
+}

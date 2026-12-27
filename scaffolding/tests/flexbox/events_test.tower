@@ -201,6 +201,50 @@ test() {
     }
 }
 
+// At zero height, basis and stretch produce the same box under two
+// different constraints. Four widths fill all eight measurement slots.
+// Layout at the fourth distinct width retires these entries. The first
+// two widths also count when their measurements preceded registration.
+test() {
+    var widths: f32[8] = {20, 30, 20, 40, 50, 20, 30, 20};
+    var maximum: u32[8] = {3, 5, 5, 7, 9, 3, 5, 5};
+    for (var delay = 0; delay <= 2; delay += 2) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        flex_add(tree, 0);
+        flex_add(tree, 1);
+        var leaf = flex_edit(tree, flex_add(tree, 2));
+        leaf.width = flex_points(7);
+        leaf.height = flex_points(9);
+        for (var pass = 0; pass < 8; pass++) {
+            if pass < delay {
+                tree.events = null;
+                flex_layout(tree, 1, widths[pass], 0, FlexDirection.Ltr);
+                continue;
+            }
+            tree.events = &r.events;
+            r.log.count = 0;
+            var stats = event_layout(&r, widths[pass], 0);
+            var hit = pass == 2 || pass == 7;
+            var panel = r.nodes[1].layout.size;
+            assert(panel.width == widths[pass] && panel.height == 0);
+            assert(stats.max_cache == maximum[pass]);
+            assert(stats.measures == (hit ? 0 : 2) && stats.cached_measures == (hit ? 2 : 0));
+            assert(stats.layouts == (pass == 0 ? 3 : 2) && stats.cached_layouts == (pass == 0 ? 0 : 1));
+            assert(r.log.count == 7);
+            for (var i: usize = 1; i <= 2; i++) {
+                expect_flex(&r.log, i, 2, FlexEventKind.Visit);
+                assert(r.log.entries[i].visit == (hit ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+            }
+            expect_flex(&r.log, 3, 3, FlexEventKind.Visit);
+            assert(r.log.entries[3].visit == (pass == 0 ? FlexVisit.Layout : FlexVisit.CachedLayout));
+            expect_flex(&r.log, 4, 2, FlexEventKind.Visit);
+            expect_flex(&r.log, 5, 1, FlexEventKind.Visit);
+            assert(r.log.entries[4].visit == FlexVisit.Layout && r.log.entries[5].visit == FlexVisit.Layout);
+        }
+    }
+}
+
 fn event_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     return { width: 19, height: 8 };
 }
@@ -808,4 +852,381 @@ test() {
             r.nodes[3].new_layout = false;
         }
     }
+}
+
+// Padding can consume the entire height. Measuring the automatic
+// child still leaves an entry that a later resize can reuse.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var root = flex_edit(tree, flex_add(tree, 0));
+    flex_set(&root.padding, FlexEdge.All, flex_points(3));
+    flex_add(tree, 1);
+    var leaf = flex_edit(tree, flex_add(tree, 2));
+    leaf.width = flex_points(16);
+    leaf.height = flex_points(10);
+    for (var pass = 0; pass < 3; pass++) {
+        r.log.count = 0;
+        event_layout(&r, 24, pass == 1 ? 44 : 6);
+        expect_flex(&r.log, 1, 2, FlexEventKind.Visit);
+        assert(r.log.entries[1].visit == (pass == 2 ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+        assert(r.nodes[1].layout.raw.width == 18);
+        assert(r.nodes[1].layout.raw.height == (pass == 1 ? 10 : 0));
+    }
+}
+
+// With an exact height the panel can report its initial width
+// without fitting its leaf. This holds in both wrapping directions.
+test() {
+    for (var reverse = 0; reverse < 2; reverse++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.wrap = reverse == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        flex_edit(tree, flex_add(tree, 1)).axis = FlexAxis.Row;
+        var leaf = flex_edit(tree, flex_add(tree, 2));
+        leaf.width = flex_points(12);
+        leaf.height = flex_points(9);
+        r.log.count = 0;
+        event_layout(&r, 80, 30);
+        expect_flex(&r.log, 1, 2, FlexEventKind.Visit);
+        assert(r.log.entries[1].visit == FlexVisit.Measure);
+        assert(r.nodes[1].layout.raw.width == 12 && r.nodes[2].layout.raw.height == 9);
+    }
+}
+
+// The panel grows from 40 to 80 on the second line. A new row height
+// changes its measurement offer while its laid out size stays 80 by 20.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    var side = flex_edit(tree, flex_add(tree, 1));
+    side.width = flex_points(50);
+    side.height = flex_points(10);
+    flex_edit(tree, flex_add(tree, 1)).grow = 1;
+    var label = flex_edit(tree, flex_add(tree, 3));
+    label.width = flex_points(40);
+    label.height = flex_points(20);
+    event_layout(&r, 80, 60);
+    foreach (var &node in &r.nodes) { node.new_layout = false; }
+    r.log.count = 0;
+    var stats = event_layout(&r, 80, 54);
+    assert(r.nodes[2].new_layout && !r.nodes[3].new_layout);
+    assert(r.nodes[2].layout.raw.width == 80 && r.nodes[2].layout.raw.height == 20);
+    assert(stats.layouts == 1 && stats.cached_layouts == 2);
+    assert(stats.measures == 2 && stats.cached_measures == 1);
+    expect_flex(&r.log, 4, 3, FlexEventKind.Visit);
+    expect_flex(&r.log, 5, 3, FlexEventKind.Visit);
+    assert(r.log.entries[4].visit == FlexVisit.Measure && r.log.entries[5].visit == FlexVisit.CachedLayout);
+}
+
+// A wrapped row lays out this panel at its natural height. The empty
+// percentage child keeps its own content height beside the taller box.
+// With an exact panel height the same percentage resolves normally.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    flex_edit(tree, flex_add(tree, 1)).axis = FlexAxis.Row;
+    var side = flex_edit(tree, flex_add(tree, 2));
+    side.width = flex_points(36);
+    side.height = flex_points(19);
+    var label = flex_edit(tree, flex_add(tree, 2));
+    label.width = flex_points(11);
+    label.height = flex_percent(50);
+    r.log.count = 0;
+    var stats = event_layout(&r, 100, 40);
+    assert(r.nodes[1].layout.raw.height == 19 && r.nodes[3].layout.raw.height == 0);
+    assert(stats.measures == 2 && stats.layouts == 4);
+    expect_flex(&r.log, 4, 4, FlexEventKind.Visit);
+    assert(r.log.entries[4].visit == FlexVisit.Layout);
+    r.log.count = 0;
+    stats = event_layout(&r, 42, 40);
+    assert(r.nodes[3].layout.raw.height == 0 && stats.cached_layouts == 1);
+    expect_flex(&r.log, 3, 4, FlexEventKind.Visit);
+    expect_flex(&r.log, 6, 4, FlexEventKind.Visit);
+    assert(r.log.entries[3].visit == FlexVisit.Measure && r.log.entries[6].visit == FlexVisit.Layout);
+    flex_edit(tree, 1).wrap = FlexWrap.NoWrap;
+    event_layout(&r, 100, 40);
+    assert(r.nodes[1].layout.raw.height == 40 && r.nodes[3].layout.raw.height == 20);
+}
+
+// End alignment repositions a cached wrapping row. A slightly narrower
+// owner may still accept the previous width without visiting its label.
+test() {
+    for (var near = 0; near < 2; near++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        tree.scale = 0;
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var row = flex_edit(tree, flex_add(tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        var label = flex_edit(tree, flex_add(tree, 2));
+        label.width = flex_points(64);
+        label.height = flex_points(14);
+        event_layout(&r, 64, 80);
+        r.nodes[2].new_layout = false;
+        r.log.count = 0;
+        flex_edit(tree, 1).items = FlexAlign.End;
+        var offer = near == 1 ? bits(f32, 0x427fffff) : bits(f32, 0x427fffe5);
+        var stats = event_layout(&r, offer, 80);
+        if near == 1 {
+            assert(r.nodes[1].layout.raw.width == 64 && r.nodes[1].layout.position.left == offer - 64);
+            assert(!r.nodes[0].layout.overflow && !r.nodes[1].layout.overflow);
+            assert(!r.nodes[2].new_layout);
+            assert(stats.cached_measures == 1 && stats.cached_layouts == 1 && stats.layouts == 1);
+            expect_flex(&r.log, 1, 2, FlexEventKind.Visit);
+            expect_flex(&r.log, 2, 2, FlexEventKind.Visit);
+            assert(r.log.entries[1].visit == FlexVisit.CachedMeasure);
+            assert(r.log.entries[2].visit == FlexVisit.CachedLayout);
+        } else {
+            assert(r.nodes[1].layout.raw.width == offer && r.nodes[2].new_layout);
+            assert(stats.measures == 1 && stats.layouts == 2);
+        }
+    }
+}
+
+// Both items grow to 101 points. On resize the percentage is resolved
+// against the changed height offer. Only that item revisits its child.
+test() {
+    for (var mode = 0; mode < 4; mode++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var panel = flex_edit(tree, flex_add(tree, 1));
+        panel.min_height = flex_points(101);
+        panel.wrap = mode < 2 ? FlexWrap.Wrap : FlexWrap.NoWrap;
+        var item = flex_edit(tree, flex_add(tree, 2));
+        var percent = mode % 2 == 0;
+        item.height = percent ? flex_percent(55) : flex_points(55);
+        item.grow = 1;
+        var label = flex_edit(tree, flex_add(tree, 3));
+        label.width = flex_points(32);
+        label.height = flex_points(16);
+        event_layout(&r, 157, 119);
+        foreach (var &node in &r.nodes) { node.new_layout = false; }
+        r.log.count = 0;
+        event_layout(&r, 157, 103);
+        assert(r.nodes[1].layout.raw.height == 101 && r.nodes[2].layout.raw.height == 101);
+        assert(r.nodes[3].new_layout == percent);
+        var hit: usize = percent ? 5 : 4;
+        expect_flex(&r.log, hit, percent ? 4 : 3, FlexEventKind.Visit);
+        assert(r.log.entries[hit].visit == FlexVisit.CachedLayout);
+    }
+}
+
+// A short line reaches the minimum. On the next line a percentage
+// child can use its full height even when it allows shrinking.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.wrap = FlexWrap.Wrap;
+    panel.min_height = flex_points(42);
+    var short_item = flex_edit(tree, flex_add(tree, 2));
+    short_item.width = flex_points(19);
+    short_item.height = flex_points(12);
+    var tall_item = flex_edit(tree, flex_add(tree, 2));
+    tall_item.width = flex_points(16);
+    tall_item.height = flex_percent(94);
+    tall_item.shrink = 1;
+    event_layout(&r, 157, 100);
+    assert(r.nodes[1].layout.raw.height == 94 && r.nodes[3].layout.raw.height == 94);
+    assert(r.nodes[3].layout.position.left == 19);
+}
+
+// A wrapped column first measures against a 35-point maximum.
+// Rejoining a wider sibling on one line reuses that measurement
+// but still needs one exact stretch at the end of the line.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.scale = 0;
+    flex_edit(tree, flex_add(tree, 0)).wrap = FlexWrap.Wrap;
+    var side = flex_edit(tree, flex_add(tree, 1));
+    side.width = flex_points(64);
+    side.height = flex_points(17);
+    flex_edit(tree, flex_add(tree, 1)).max_width = flex_points(35);
+    var label = flex_edit(tree, flex_add(tree, 3));
+    label.width = flex_points(42);
+    label.height = flex_points(12);
+    r.log.count = 0;
+    event_layout(&r, 103, 80);
+    assert(r.nodes[2].layout.raw.width == 35 && r.nodes[2].layout.position.top == 17);
+    expect_flex(&r.log, 7, 3, FlexEventKind.Visit);
+    assert(r.log.entries[7].visit == FlexVisit.Layout);
+    event_layout(&r, 91, 80);
+    event_layout(&r, 103, 24);
+    assert(r.nodes[2].layout.position.left == 64);
+    r.log.count = 0;
+    var stats = event_layout(&r, 91, 80);
+    assert(r.nodes[2].layout.raw.width == 35 && r.nodes[2].layout.position.left == 0);
+    assert(stats.layouts == 2 && stats.cached_layouts == 3);
+    expect_flex(&r.log, 4, 3, FlexEventKind.Visit);
+    assert(r.log.entries[4].visit == FlexVisit.CachedLayout);
+    expect_flex(&r.log, 6, 3, FlexEventKind.Visit);
+    assert(r.log.entries[6].visit == FlexVisit.Layout);
+}
+
+// Measure the panel's fixed cross size against its allocated height while
+// previewing a loose wrapping column. The resize can reuse that exact pair.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    flex_edit(&tree, flex_add(&tree, 1)).wrap = FlexWrap.Wrap;
+    var side = flex_edit(&tree, flex_add(&tree, 2));
+    side.width = flex_points(12);
+    side.height = flex_points(10);
+    var panel = flex_edit(&tree, flex_add(&tree, 2));
+    panel.width = flex_points(15);
+    panel.min_height = flex_points(70);
+    var label = flex_edit(&tree, flex_add(&tree, 4));
+    label.width = flex_points(11);
+    label.height = flex_points(14);
+    var slot: FlexListener = default;
+    var stream = flex_events(&slot, 1);
+    var log: FlexLog = default;
+    assert(flex_listen(&stream, bits(usize, &log), record_flex));
+    tree.events = &stream;
+    for (var i: usize = 0; i < 2; i++) {
+        log.count = 0;
+        flex_layout(&tree, 1, 120, i == 0 ? 70 : 100, FlexDirection.Ltr);
+        expect_flex(&log, 1, 4, FlexEventKind.Visit);
+        expect_flex(&log, 2, 3, FlexEventKind.Visit);
+        expect_flex(&log, 3, 4, FlexEventKind.Visit);
+        assert(log.entries[3].visit == (i == 0 ? FlexVisit.Measure : FlexVisit.CachedMeasure));
+        assert(nodes[1].layout.raw.height == (i == 0 ? 70 : 80) && !nodes[1].layout.overflow);
+        assert(nodes[3].layout.position.left == (i == 0 ? 12 : 0));
+    }
+}
+
+// The growing child takes a quarter of the row's second stretch.
+// Reuse its first layout only for the change below the tolerance.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        tree.scale = 0;
+        var small = i == 0;
+        var delta: f32 = small ? 1.0 / 4096 : 1.0 / 2048;
+        flex_edit(tree, flex_add(tree, 0)).wrap = FlexWrap.Wrap;
+        var side = flex_edit(tree, flex_add(tree, 1));
+        side.width = flex_points(20 + delta);
+        side.height = flex_points(10);
+        flex_edit(tree, flex_add(tree, 1)).axis = FlexAxis.Row;
+        var item = flex_edit(tree, flex_add(tree, 3));
+        item.width = flex_points(20);
+        item.height = flex_points(10);
+        item.grow = 0.25;
+        run.log.count = 0;
+        event_layout(&run, 100, 100);
+        assert(run.nodes[2].layout.raw.width == 20 + delta);
+        assert(run.nodes[3].layout.raw.width == (small ? 20 : 20 + delta / 4));
+        expect_flex(&run.log, 7, 4, FlexEventKind.Visit);
+        assert(run.log.entries[7].visit == (small ? FlexVisit.CachedLayout : FlexVisit.Layout));
+    }
+}
+
+// A taller first item gives the column its final height. A second
+// item of zero height remains on a new line until the offer fits both.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    flex_edit(tree, flex_add(tree, 1)).wrap = FlexWrap.Wrap;
+    var first = flex_edit(tree, flex_add(tree, 2));
+    first.width = flex_points(36);
+    first.height = flex_points(11);
+    var last = flex_edit(tree, flex_add(tree, 2));
+    last.width = flex_points(16);
+    last.height = flex_points(0);
+    var heights: f32[3] = {0, 11, 5};
+    foreach (var height in &heights) {
+        run.log.count = 0;
+        event_layout(&run, 100, height);
+        var position = run.nodes[3].layout.position;
+        assert(run.nodes[1].layout.raw.height == 11);
+        assert(position.left == (height < 11 ? 36 : 0));
+        assert(position.top == (height < 11 ? 0 : 11));
+    }
+}
+
+// Stretch measures the allocated box even when its basis is definite.
+// On returning to an earlier offer the panel reuses that measurement.
+test() {
+    for (var mode = 0; mode < 4; mode++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        var row = mode < 2;
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = row ? FlexAxis.Row : FlexAxis.Column;
+        var panel = flex_edit(tree, flex_add(tree, 1));
+        panel.axis = row ? FlexAxis.Column : FlexAxis.Row;
+        panel.basis = mode % 2 == 0 ? flex_points(52) : flex_percent(52);
+        if row {
+            root.wrap = FlexWrap.Wrap;
+            panel.wrap = FlexWrap.Wrap;
+        }
+        var first = flex_edit(tree, flex_add(tree, 2));
+        first.width = flex_points(row ? 36 : 11);
+        first.height = flex_points(row ? 11 : 36);
+        var last = flex_edit(tree, flex_add(tree, 2));
+        last.width = flex_points(row ? 16 : 0);
+        last.height = flex_points(row ? 0 : 16);
+        for (var pass = 0; pass < 3; pass++) {
+            run.log.count = 0;
+            var offer: f32 = pass == 1 ? 5 : 0;
+            var stats = event_layout(&run, row ? 100 : offer, row ? offer : 100);
+            expect_flex(&run.log, 1, 2, FlexEventKind.Visit);
+            assert(run.log.entries[1].visit == (pass == 2 ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+            assert(stats.measures == (pass == 2 ? 0 : 1));
+            assert(stats.cached_measures == (pass == 2 ? 1 : 0));
+            assert(run.nodes[1].layout.raw.height == (row ? 11 : 52));
+        }
+    }
+}
+
+// A column stretches the row to its wider sibling. When the owner
+// narrows below the row's padding, a fresh measurement must preserve
+// the published width and the layout flags on the cached subtree.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    flex_edit(&tree, flex_add(&tree, 0)).axis = FlexAxis.Row;
+    flex_add(&tree, 1);
+    var side = flex_edit(&tree, flex_add(&tree, 2));
+    side.width = flex_points(28);
+    side.height = flex_points(7);
+    var row = flex_edit(&tree, flex_add(&tree, 2));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    flex_set(&row.padding, FlexEdge.All, flex_points(2));
+    var label = flex_edit(&tree, flex_add(&tree, 4));
+    label.width = flex_points(12);
+    label.height = flex_points(8);
+    flex_layout(&tree, 1, 3, 80, FlexDirection.Ltr);
+    assert(nodes[3].layout.raw.width == 28);
+    foreach (var &node in &nodes) { node.new_layout = false; }
+    flex_layout(&tree, 1, 2, 80, FlexDirection.Ltr);
+    assert(nodes[3].layout.raw.width == 28 && nodes[3].layout.size.width == 28);
+    assert(!nodes[3].new_layout && !nodes[4].new_layout);
 }

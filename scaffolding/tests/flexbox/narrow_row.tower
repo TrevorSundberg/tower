@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// When the padding or border exceeds the width offered to a wrapping
+// row, its initial measurement must leave the published box alone.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+fn narrow_run(seed: u32, verbose: bool, failures: usize*): Comparison {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var code = seed - 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    if (code & 1) != 0 { root.items = FlexAlign.Start; }
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    if (code & 2) != 0 { panel.items = FlexAlign.Start; }
+    if (code & 4) != 0 { panel.wrap = FlexWrap.Wrap; }
+    if (code & 8) == 0 {
+        var anchor = flex_edit(&tree, flex_add(&tree, 2));
+        anchor.width = flex_points(28);
+        anchor.height = flex_points(7);
+    }
+    var id = flex_add(&tree, 2);
+    var band = flex_edit(&tree, id);
+    band.axis = (code & 16) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    band.wrap = (code & 32) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if (code & 64) == 0 { flex_set(&band.padding, FlexEdge.All, flex_points(2)); }
+    else { flex_set(&band.border, FlexEdge.All, flex_points(2)); }
+    var text = flex_edit(&tree, flex_add(&tree, id));
+    text.width = flex_points(12);
+    text.height = flex_points(8);
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var totals: Comparison = { name: "narrow", seed: convert(usize, seed), verbose: verbose, ..default };
+    var events = totals;
+    var actual: Observed = default;
+    var native: Observed = default;
+    var hook: VisitHook = { log: &native, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var slot: FlexListener = default;
+    var stream = flex_events(&slot, 1);
+    if !flex_listen(&stream, bits(usize, &actual), capture) { trap("Listener required", 0); }
+    tree.events = &stream;
+    var differences: VisitFailures = default;
+    var offers: f32[7] = { 3, 3, 2, 4, 5, 48, 3 };
+    for (var i: usize = 0; i < 7; i++) {
+        actual = default;
+        native = { refs: &refs[0], nodes: tree.count, ..default };
+        var window: FlexSize = { width: offers[i], height: 80 };
+        compare_tree(&tree, &refs[0], &totals, window, FlexDirection.Ltr);
+        events.pass = i;
+        inspect_events(&events, &actual, &native, &differences, verbose);
+        if verbose {
+            printf("ROW %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n", totals.name,
+                totals.seed, i, id, "width", bits(u32, nodes[id - 1].layout.raw.width),
+                bits(u32, YGNodeLayoutGetRawWidth(refs[id])));
+        }
+    }
+    if events.errors != 0 { *failures += 1; }
+    return totals;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 2 ? first : 128;
+    if first < 1 || last > 128 { return 2; }
+    var streams: usize = 0;
+    var boxes: usize = 0;
+    var visits: usize = 0;
+    for (var n = first; n <= last; n++) {
+        var result = narrow_run(n, argc == 2, &streams);
+        if result.errors != 0 { boxes++; }
+        visits += result.visits;
+    }
+    printf("%s histories=%zu visits=%zu boxes=%zu %s=%u passes=%u\n", "narrow",
+        convert(usize, last - first + 1), visits, boxes, "streams", convert(u32, streams), 7);
+    return boxes != 0 || streams != 0 ? 1 : 0;
+}

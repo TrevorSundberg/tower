@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+// A forced line break makes the second line use a loose fit. Changing
+// the width of its first box forces a new stretch of the adjacent panel.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn neighbor(tree: FlexTree*, parent: usize, row: bool, main: f32, cross: f32): usize {
+    var id = flex_add(tree, parent);
+    var side = flex_edit(tree, id);
+    side.width = flex_points(row ? main : cross);
+    side.height = flex_points(row ? cross : main);
+    return id;
+}
+
+fn wrapped_size(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var code = seed - 1;
+    var row = (code & 1) != 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = row ? FlexAxis.Row : FlexAxis.Column;
+    root.wrap = (code & 2) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    neighbor(&tree, 1, row, 80, 10);
+    var other = neighbor(&tree, 1, row, 8, 20);
+    var panel = flex_add(&tree, 1);
+    var child = flex_edit(&tree, panel);
+    if row { child.width = flex_percent(50); }
+    else { child.height = flex_percent(50); }
+    neighbor(&tree, panel, row, 12, 12);
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = {name: "wrap-hit", seed: convert(usize, seed), verbose: trace, ..default};
+    var increments: u32[4] = {1, 13, 14, 0};
+    var next = bits(f32, convert(u32, 0x42a00000) + increments[convert(usize, code >> 2)]);
+    for (var pass: usize = 0; pass < 4; pass++) {
+        if pass == 1 || pass == 3 {
+            var extent: f32 = pass == 1 ? 30 : 20;
+            if row {
+                flex_edit(&tree, other).height = flex_points(extent);
+                YGNodeStyleSetHeight(refs[other], extent);
+            } else {
+                flex_edit(&tree, other).width = flex_points(extent);
+                YGNodeStyleSetWidth(refs[other], extent);
+            }
+        }
+        var main: f32 = pass == 1 || pass == 2 ? next : 80;
+        compare_tree(&tree, &refs[0], &c, {width: row ? main : 120, height: row ? 120 : main}, FlexDirection.Ltr);
+        if trace {
+            var box = flex_node(&tree, panel);
+            var size = row ? box.layout.raw.width : box.layout.raw.height;
+            var native = row ? YGNodeLayoutGetRawWidth(refs[panel]) : YGNodeLayoutGetRawHeight(refs[panel]);
+            printf("MAIN %s seed=%zu pass=%zu id=%zu %s got=%08x ref=%08x\n",
+                c.name, c.seed, pass, panel, "extent", bits(u32, size), bits(u32, native));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    if first < 1 || first > 16 { return 2; }
+    var last = argc == 2 ? first : 16;
+    var visits: usize = 0;
+    var bad: usize = 0;
+    for (var i = first; i <= last; i++) {
+        var c = wrapped_size(i, first == last);
+        visits += c.visits;
+        if c.errors != 0 { bad++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u unused=%u\n",
+        "wrap-hit", convert(usize, last - first + 1), visits, bad, "settings", 4, 0);
+    return bad == 0 ? 0 : 1;
+}

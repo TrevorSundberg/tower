@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+// A near hit on the measured height of a growing item changes how
+// much height its auto-sized parent reports to the outer column.
+import tower;
+import oracle;
+import trees;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+fn overflow_history(seed: u32, trace: bool, streams: usize*): Comparison {
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var offsets: u32[4] = {1, 26, 27, 0};
+    var offset = offsets[convert(usize, (seed - 1) % 4)];
+    var high = bits(f32, convert(u32, 0x42400000) + offset);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = seed <= 4 ? FlexAlign.Start : FlexAlign.End;
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(high);
+    flex_edit(&tree, flex_add(&tree, 2)).grow = 1;
+    var text = flex_edit(&tree, flex_add(&tree, 3));
+    text.width = flex_points(12);
+    text.height = flex_points(48);
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var actual: Observed = default;
+    var native: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &actual), capture) { trap("Listener allocation failed", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &native, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var c: Comparison = { name: "extent", seed: convert(usize, seed), verbose: trace, ..default };
+    var stream = c;
+    var counts: VisitFailures = default;
+    for (var i: usize = 0; i < 4; i++) {
+        actual = default;
+        native = { refs: &refs[0], nodes: 4, ..default };
+        if i == 1 {
+            flex_edit(&tree, 2).height = flex_auto();
+            YGNodeStyleSetHeightAuto(refs[2]);
+        }
+        if i == 3 {
+            flex_edit(&tree, 2).height = flex_points(high);
+            YGNodeStyleSetHeight(refs[2], high);
+        }
+        var limit: FlexSize = { width: 80, height: i == 0 || i == 3 ? 80 : 48 };
+        compare_tree(&tree, &refs[0], &c, limit, FlexDirection.Ltr);
+        stream.pass = i;
+        inspect_events(&stream, &actual, &native, &counts, trace);
+        if trace {
+            printf("FLAG %s seed=%zu pass=%zu node=%zu %s got=%u ref=%u\n",
+                c.name, c.seed, i, 1, "overflow", convert(u32, nodes[0].layout.overflow),
+                convert(u32, YGNodeLayoutGetHadOverflow(refs[1])));
+            for (var id: usize = 2; id < 4; id++) {
+                printf("SIZE %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
+                    c.name, c.seed, i, id, "height", bits(u32, nodes[id - 1].layout.raw.height),
+                    bits(u32, YGNodeLayoutGetRawHeight(refs[id])));
+            }
+        }
+    }
+    if stream.errors != 0 { *streams += 1; }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 2 ? first : 8;
+    if first < 1 || last > 8 { return 2; }
+    var visits: usize = 0;
+    var failed: usize = 0;
+    var streams: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = overflow_history(seed, first == last, &streams);
+        visits += c.visits;
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu boxes=%zu %s=%u passes=%u\n", "extent",
+        convert(usize, last - first + 1), visits, failed, "streams", convert(u32, streams), 4);
+    return failed != 0 || streams != 0 ? 1 : 0;
+}

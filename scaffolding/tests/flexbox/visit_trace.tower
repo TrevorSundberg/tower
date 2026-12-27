@@ -24,7 +24,7 @@ struct Measurement { node: u32; visits_before: u32; data: NativeMeasure; }
 
 struct Observed {
     summary: FlexStatistics;
-    visits: u32[512]; refs: ReferenceNode**; nodes: usize;
+    visits: u32[4096]; refs: ReferenceNode**; nodes: usize;
     count: usize;
     ends: usize;
     measurements: Measurement[64]; samples: usize;
@@ -51,7 +51,7 @@ fn measure_finished(log: Observed*, id: usize, data: NativeMeasure): void {
 }
 
 fn note_visit(log: Observed*, id: usize, visit: u32): void {
-    if log.count == 512 { trap("Trace overflow", 0); }
+    if log.count == 4096 { trap("Trace overflow", 0); }
     // Tens give the node id. Units give Layout, Measure, CachedLayout
     // or CachedMeasure (0 through 3), matching the pinned native ABI.
     log.visits[log.count] = convert(u32, id) * 10 + visit;

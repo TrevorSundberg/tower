@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// Compare the history rollover in events_test with the original listener.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn exhausted_history(delay: usize): usize {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var panel = flex_add(&tree, root);
+    var content = flex_edit(&tree, flex_add(&tree, panel));
+    content.width = flex_points(7);
+    content.height = flex_points(9);
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(cfg, &refs[0]);
+    var native: Observed = default;
+    var hook: VisitHook = { log: &native, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var local: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    var c: Comparison = { name: "exhausted", seed: delay + 1, verbose: true, ..default };
+    var report = c;
+    var totals: VisitFailures = default;
+    var widths: f32[8] = {20, 30, 20, 40, 50, 20, 30, 20};
+    var peak: u32[8] = {3, 5, 5, 7, 9, 3, 5, 5};
+    for (var pass: usize = 0; pass < 8; pass++) {
+        if pass == delay {
+            if !flex_listen(&events, bits(usize, &local), capture) { trap("No listener slot", 0); }
+            tree.events = &events;
+        }
+        native = { refs: &refs[0], nodes: tree.count, ..default };
+        local = default;
+        report.pass = pass;
+        compare_tree(&tree, &refs[0], &c, { width: widths[pass], height: 0 }, FlexDirection.Ltr);
+        var stats = native.summary;
+        printf("%s delay=%zu pass=%zu visits=%zu %s max-cache=%u cached-measures=%u\n",
+            c.name, delay, pass, native.count, "native", stats.max_cache, stats.cached_measures);
+        report.node = 0;
+        count_difference(&report, "native-peak", stats.max_cache, peak[pass]);
+        var hit = pass == 2 || pass == 7;
+        count_difference(&report, "native-cached", stats.cached_measures, hit ? 2 : 0);
+        count_difference(&report, "native-fresh", stats.measures, hit ? 0 : 2);
+        count_difference(&report, "native-fitted", stats.layouts, pass == 0 ? 3 : 2);
+        count_difference(&report, "native-reused", stats.cached_layouts, pass == 0 ? 0 : 1);
+        if pass >= delay { inspect_events(&report, &local, &native, &totals, true); }
+    }
+    printf("%s delay=%zu nodes=%zu errors=%zu %s order=%u stats=%u\n", c.name,
+        delay, c.visits, c.errors + report.errors, "streams",
+        convert(u32, totals.order), convert(u32, totals.stats));
+    return c.errors + report.errors;
+}
+
+export fn main(): i32 {
+    var errors = exhausted_history(0);
+    errors += exhausted_history(2);
+    return errors == 0 ? 0 : 1;
+}

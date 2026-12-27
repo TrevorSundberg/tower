@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Initial trailing insets can depend on a percentage of the available
+// width even when the content later settles on a much smaller box.
+import tower;
+import trees;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn inset_history(seed: u32, trace: bool): Comparison {
+    var nodes: FlexNode[7];
+    var refs: ReferenceNode*[8];
+    var tree = flex_tree(&nodes[0], 7);
+    tree.scale = 0;
+    var mask = seed - 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = (mask & 1) == 0 ? FlexAlign.Start : FlexAlign.Center;
+    if (mask & 2) != 0 { root.wrap = FlexWrap.Wrap; }
+    var frame = flex_edit(&tree, flex_add(&tree, 1));
+    if (mask & 4) != 0 { frame.items = FlexAlign.End; }
+    if (mask & 8) != 0 { frame.wrap = FlexWrap.Wrap; }
+    var panel = flex_edit(&tree, flex_add(&tree, 2));
+    if (mask & 16) != 0 { panel.position = FlexPosition.Static; }
+    var pad: f32 = (mask & 32) == 0 ? 0 : 1.0 / 3.0;
+    flex_set(&panel.padding, FlexEdge.All, flex_points(pad));
+    panel.width = flex_percent(convert(f32, 25 + 25 * ((mask >> 6) % 4)));
+    if (mask & 256) != 0 { panel.wrap = FlexWrap.Wrap; }
+    if (mask & 512) != 0 { panel.axis = FlexAxis.Row; }
+    var leaf = flex_edit(&tree, flex_add(&tree, 3));
+    leaf.width = flex_points(23);
+    leaf.height = flex_points(14);
+    var badge = flex_edit(&tree, flex_add(&tree, 3));
+    badge.position = FlexPosition.Absolute;
+    badge.width = flex_points(10);
+    badge.height = flex_points(5);
+    flex_set(&badge.inset, FlexEdge.End, flex_percent(20));
+    var cfg = oracle_open(&tree, &refs[0], 8);
+    defer oracle_close(cfg, &refs[0]);
+    var check: Comparison = {name: "inset", seed: convert(usize, seed), verbose: trace, ..default};
+    for (var pass: u32 = 0; pass < 6; pass++) {
+        var size: FlexSize = {width: pass == 2 || pass == 3 ? 149 : 200, height: 100};
+        if pass == 3 || pass == 5 {
+            var w: f32 = pass == 3 ? 42 : 23;
+            flex_edit(&tree, 4).width = flex_points(w);
+            YGNodeStyleSetWidth(refs[4], w);
+        }
+        compare_tree(&tree, &refs[0], &check, size, pass == 4 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if trace {
+            printf("%s pass=%zu panel=%zu errors=%zu %s got=%08x ref=%08x\n", check.name,
+                convert(usize, pass), convert(usize, nodes[2].layout.raw.width), check.errors,
+                "right", bits(u32, nodes[4].layout.position.right), bits(u32, YGNodeLayoutGetRight(refs[5])));
+        }
+    }
+    return check;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    if first < 1 || first > 1024 { return 2; }
+    var last: u32 = argc == 2 ? first : 1024;
+    var visits: usize = 0;
+    var failed: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var state = inset_history(seed, argc == 2);
+        visits += state.visits;
+        if state.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u nodes=%u\n", "inset",
+        convert(usize, last - first + 1), visits, failed, "settings", 6, 5);
+    return failed == 0 ? 0 : 1;
+}

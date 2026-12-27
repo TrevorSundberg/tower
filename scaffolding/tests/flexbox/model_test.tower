@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
-import .flexbox;
-import children;
-import config;
-import grid;
-import model;
-import pixels;
-import sizing;
-import style;
-import values;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.sizing;
+import ..library.flexbox.style;
+import ..library.flexbox.values;
 
 // Test style queries independently of the physical values published
 // by layout. Reuse the same storage to exercise fresh initialization.

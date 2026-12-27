@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import trees;
+import oracle;
+import panel_cases;
+import ..library.flexbox.model;
+import visit_trace;
+import ..library.flexbox.events;
+
+// Record the same edits with both listeners active. Count discrepancies
+// in publication order and cache statistics separately from layout fields.
+struct DeepResults {
+    histories: usize; visited: usize; boxes: usize; streams: usize; both: usize;
+}
+
+fn check_panels(seed: u32, mask: u32, trace: bool, totals: DeepResults*): void {
+    var nodes: FlexNode[20];
+    var refs: ReferenceNode*[21];
+    var tree = flex_tree(&nodes[0], 20);
+    var label = deep_panels(&tree, seed, mask, trace);
+    var cfg = oracle_open(&tree, &refs[0], 21);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "deep", seed: convert(usize, seed), verbose: trace, ..default };
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    var a: Observed = default;
+    var b: Observed = default;
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var failures: VisitFailures = default;
+    var report = c;
+    for (var pass: u32 = 0; pass < 9; pass++) {
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        report.pass = c.pass;
+        deep_pass(&tree, &refs[0], label, &c, pass);
+        inspect_events(&report, &a, &b, &failures, trace);
+    }
+    totals.histories++;
+    totals.visited += c.visits;
+    if c.errors != 0 { totals.boxes++; }
+    if report.errors != 0 { totals.streams++; }
+    if c.errors != 0 && report.errors != 0 { totals.both++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 4 { return 2; }
+    var mask: u32 = argc > 3 ? panel_mask(argv[3]) : 1023;
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 4096);
+    if first > last || mask > 1023 { return 2; }
+    var totals: DeepResults = default;
+    for (var seed = first; ; seed++) {
+        check_panels(seed, mask, first == last, &totals);
+        if seed == last { break; }
+    }
+    var failed = totals.boxes + totals.streams - totals.both;
+    printf("%s histories=%zu visits=%zu failures=%zu %s boxes=%u streams=%u\n",
+        "panels", totals.histories, totals.visited, failed, "differences",
+        convert(u32, totals.boxes), convert(u32, totals.streams));
+    return failed == 0 ? 0 : 1;
+}

@@ -272860,3 +272860,244 @@ bounds each preservation copy, append and read back of the recorded
 indices. The regression exercises the first and ninth entries and
 an untouched element. Correct allocation and primitive copying remain
 assumptions. This change leaves temporal execution unchanged.
+
+## Flexbox on 2026-12-27, measuring mixed layout and cache reuse
+
+Gate 61b6a8f6a2a5 on d038849a passed the complete Jenkins recipe
+in 798.314 s including packaging. Fast-forwarded main to 3736bb1d
+at 19:05 UTC with the tracked hooks. The successful tree is
+61b6a8f6a2a5d5087d0aad117a79156eca094c7d. Rebuilding from the pushed
+tree with the gate compiler reproduced all 46 x64 and 16 Arm64 comparison
+objects. See ../flexbox-evidence/swarm/nested-comparison/results.md,
+commands.md and gate.sha256 on Flexbox. Jenkins scheduled build 1250.
+
+Continued the experiments documented there under swarm/mixed. See
+replay.md and steps.md for the initial commands. The retained snapshot
+corrected the 64 listener failures on percentage-height leaves, fixed
+the accumulation order of padded extents and kept cached main sizes
+after loose line measurement. Compared to warm, the same 32 masks
+dropped to 37 state failures per x64 mode with 42 and 43 event failures
+respectively. One newly failing layout history was seed 2831, mask 1023.
+On fresh seeds 4097 to 4352 across all 1024 masks there were 1420 and
+1422 failures including events, down from 1666 and 1672 with no new
+failures in that sweep. Inputs overlap, so keep separate totals.
+
+All 335 tests passed in two CI groups using one and four jobs.
+Standalone discovery exceeded semantic memory at errors_test.tower.
+Moving the 32 style tests to the explicit observer suite reduces the
+library run to 265. Keep the same union and compare the test lists.
+The 128 additional narrow-constraint controls in insets passed on the
+unchanged and corrected code. They do not isolate seed 2555 on their own.
+A trial under owners picked up an earlier fitted snapshot and lacked
+wrapped_size.tower. Discard that trial's results and use the verified
+147-file inputs under rollfit, rollowner and stacked instead.
+
+Jenkins build 1250 for 3736bb1d passed in 1164.670 s, with
+one millisecond between queue admission and executor timestamp
+(queue 5252). All four selected Flexbox runs passed. The initial
+live site receipt still named d9eec2ad, and the Jenkins gateway
+returned 404 for the digest. Direct HTTPS returned 401. Keep
+publication separate from the build result.
+
+Repeated the pinned read-only suites in swarm/mixed/original.
+The C++ binary passed 1685, skipped one. The extra native assertion
+and JNI suites passed five each. JUnit passed 1214, skipped one.
+Jest passed 1135 including four benchmark registrations, skipped
+one. The fixture generator passed all three. This gives 4043 enabled
+test passes and the original three skips. The SHA-256 manifest of
+these reports is original/reports.sha256. See original-run.log.
+
+See swarm/mixed/comparison-steps.md for the mixed histories.
+Kept exact numeric equality, including a one-bit change in a raw
+dimension. A wrapping row need not run a second layout when the
+previous width is one float step larger and still fits. Reusing a
+cached cross query can change a main size by a single float step.
+A constrained column supplies a percentage basis even when later
+placement uses less space. Handle minimum and maximum limits per
+line. Preserve the original width or height of a promoted wrap
+offer across fractional padding. A loose stretch receives a bounded
+offer before the exact line stretch. A nested nonleaf with a fixed
+cross size may still need an exact query during preview. See the
+reductions in publication-2831, height-final, streams-final,
+heights-next and overflow-final under swarm.
+
+In offerbits and specified, both modes matched all 32 overlapping
+masks on 4096 seeds, including the hardest combination (1023).
+Each mask compares 479682 nodes across nine passes. A distinct
+sweep across 1024 masks on seeds 4097 through 4352 found zero
+listener differences and 12 state failures per mode. These are two
+seeds, 4167 and 4225, with several mask variants. Fitting broke
+lines against a zero offer. Placement merged them after the container
+grew. A flow snapshot also failed a later-line minimum control.
+Mark the beginning of each new line in FlexItem during the first
+pass and retain those breaks during placement. Reusing the original
+budget for every line failed a three-item reduction, so carry the
+occupied size when a content-based line changes the next offer.
+See columns-wrap and bounds-wrap. Added nested padding controls
+that fail 16 of 256 histories in both modes if percentages are
+clamped to the frame before the intrinsic query. The first 128
+shallow controls passed both ways.
+
+The live receipt at 19:35:18 UTC (Age 5) still named d9eec2ad
+after Jenkins 1250. No matching publication confirmed. Fetched
+4a049bae, verified that the only overlapping path was the append-only
+journal, compared the old prefix, retained the append under
+swarm/mixed/3736bb1d-4a049bae.md and fast-forwarded. All 150
+measuredlines source hashes matched after the merge.
+
+The new line flag increased the measured x64 node size from 1056
+to 1064 bytes. The first combined suite exceeded the compiler's
+semantic budget on ordinary test discovery. Move model_test to
+the companion tests with explicit imports, keeping all style checks.
+Measuredlines passed 269 library and 76 companion tests interpreted
+and compiled with one and four jobs. The 178/167 CI split ran the
+same 345 declarations in both configurations. See mlGroups.log
+and mlStandalone.log. The first numeric verification command tried
+to read fresh-inventory.tsv before inventory completed. Rerunning
+the same checks afterward passed (mlCheckRetry.log).
+
+Swarm follow-up to the 1024-mask comparison against d2023f77.
+On seeds 1 through 4096, separate rounding uncovered 414 failing
+seed and mask pairs across 68 masks, 258 in node state and 404
+in listener streams with overlap. Measuredlines and linesolve
+produced byte-identical deep comparison objects and executables.
+See swarm/mixed/linesolve/deep_matrix, measuredlines/deep.sha256,
+the commands in comparison-steps.md and the reference suite reports
+in original. The first 32 masks alone and the separate window from
+4097 through 4352 were both clean. No exclusions or tolerance changes.
+
+In swarm/percent-after, do not repeat a wrapping layout when its
+width is entirely padding and borders. In offset-after, preserve
+the measured main extent from an exact stretch when it reuses a
+nearby size. In basis-after, count the fit of a stretched box even
+if a point or resolved percentage basis determined its main axis.
+In round-after, a four-node reduction changes an offer on the
+second stretch. Reuse a previous flex layout when the two requests
+are near. Retain the stricter grid check for tracks and direct items.
+Seed 737 mask 535 requests 428effff then 428f0000 for node 17.
+Revisiting its child on pass two changed both the box and the visit
+sequence. The instrumented Tower logs are in mixed/trace535.
+The first private build of revisit mistakenly linked wrapped_position
+with the event hook. It has no listener. Relinking it normally in
+reconciled fixed the command and all 96 controls passed per mode.
+
+These changes cleared 412 of the 414 on replay. The last two were
+seed 2123 masks 952 and 1016. In trace952, a zero cross offer for
+node 17 returned 41bb47fe from cache for 41bb4800. Its intrinsic
+parent counted the allocation instead of the measurement. Count
+the fitted main size on this path too. All 414 matched on replay
+in both modes (reconciled/retry). Verify the whole matrix again.
+
+The two x64 modes failed on identical lists in linesolve. Each
+had 258 state, 404 listener and 414 distinct failing histories in 68
+of 1024 masks. Compare the per-mask .all files in deep_matrix.
+The repeated zero-width test in emptyfit was invalid because a
+redundant native setter left the root clean. The diagnostic in
+emptytraced printed a stale total of 64 while running just three
+seeds. Exclude both. Explicit widths in emptyalign already matched.
+Changing alignment in an auto-width column with no available
+content width gave a four-node reduction. Of 64 variants in
+emptyloose, 24 failed per mode. Extend fitted_extent to 72 histories
+and include a direct test around the tolerance. See the logs and
+commands in swarm/mixed/{nested-steps,results}.md.
+
+Imported panelfit for the combined release. Synced fca283b3 from
+4a049bae with the append saved in 4a049bae-fca283b3.md. All 153
+Tower inputs verified against panelfit/inputs.sha256. CI groups
+were launched before the manifest and standalone directory were
+ready (pfGroups and pfStandalone). Both jobs stopped before the
+first test. Preserved the logs, verified the manifest, and reran
+as pfGroupsRetry and pfStandaloneRetry. All 350 distinct
+declarations passed, with 180 layout and 170 component tests.
+The two entry points found the identical 271 library and 79
+observer tests interpreted and with one and four compiler jobs.
+The component jobs took 63.36 and 60.51 seconds under concurrent
+comparison load. Run the 60-second CI checks with the rest of
+the full gate after draining the other work.
+
+Both rounding modes matched 3370 generated cases per target on
+x64 and emulated Arm64 with the same three skips. Both inventories
+matched the by-name ledger, SHA-256
+15003d3d5fa3d6512404700d477943cdc590827733c406fe78a7af97f5241397.
+The live Node tests covered the 37 handwritten registrations.
+JVM getters checked 1848 snapshots and 132 callback passes.
+Five worker runs agreed with scalar across 1024 trees per run.
+The intentional FMA controls each produced a raw-width error on
+seed 19. The owner reader completed ten runs plus five under
+each sanitizer. The listener-off checks covered 12 masks on
+4096 seeds in each mode. See panelfit/commands.md.
+
+Completed the full nested replay at 20:11 UTC. In each x64
+mode, deep_visits matched all 4194304 histories on seeds 1..4096
+and 262144 more on 4097..4352, for 40108032 layouts and 521588736
+node states. All 1024 masks had zero state and stream mismatches.
+See mixed/reconciled/{deep_matrix,full-4097}/totals.txt and the
+object and binary comparisons in panelfit/deep.sha256. The
+observed matrix uses the same two objects and four executables
+as the candidate. Listener-off checks are separate. The
+constraint_visits probe added 2496 histories, 80896 node
+checks and 19968 streams per mode. The small wrap probe passed
+all 60 histories. This resolves the earlier 3758 and 13 failures
+on those same inputs. It does not certify unrestricted nesting.
+
+Additional reviews and private experiments continue separately in
+swarm/mixed/follow-up.md. The companion audit found that the
+generic conversion of justify-items and justify-self can send a
+different enum from the authored grid value. For example the
+generated Java grid self-alignment case uses flex-end (3), while
+the test adapter sent end (9). The two can give the same geometry.
+Track getter fidelity separately from layout matches. Include fresh
+reset before layout, both orders for overlapping edge setters,
+interleaved grids and absolute descendants in the next tests.
+These changes are outside the current 153-file candidate.
+
+At 20:20 UTC all 504 primary batches passed. The combined
+aggregate-final.txt shows zero mismatches in each rounding mode.
+Each x64 mode had 28377088 histories and 2233156667 or 2233156977
+node visits. Each Arm64 mode under QEMU had 2359296 histories and
+297372148 node visits. The nested matrix above is separate. Both
+event comparisons matched 10308427 payload pairs and 411840
+replayed events across 93 programs or argument combinations.
+
+After draining the jobs, five alternating bench runs pinned to
+CPU 12 at 1057 nodes gave median setup, cached loop and edit loop
+times in ms of 0.988, 0.059, 99.951 Tower and 0.812, 0.115, 66.162
+C++. Tower used 1064 bytes per node and 1124648 bytes in one
+allocation, with zero loop allocations. C++ setup counted 1289
+calls and 752344 bytes, then 2048 calls and 524288 bytes across
+1024 width edits. Median peak KiB was 4688 and 5676. Edit
+throughput trails C++ on this tree. Preserve correctness before
+moving unused caches out of the common node. See commands.md
+and qualified/bench/medians.txt in swarm/mixed/panelfit.
+
+Refetched origin/main at fca283b3140046a1468ea2de97cb565460b2396a.
+Use the tracked pre-commit and pre-push hooks as Kinmen Flexbox.
+Save git write-tree, patch, full gate log, settings and checkpoints
+in ../flexbox-evidence, and the tested source and qualification
+manifest under swarm/mixed/panelfit/ci. The 41 paths include
+the move of model_test.tower to the component tests. This keeps
+all the assertions and rebalances the two CI groups.
+
+At 20:33 UTC main advanced to 3a378f8093fc557c2ca64a42b987ff1b52a724c9
+during the full gate for 262f34022b87d080d570a84ac20c7aff3b3592ec.
+Stopped that run after 750 seconds with SIGTERM to its internal.sh
+timeout. No commit. Native language, address and thread checks
+passed. The four Flexbox CTests took 34.61 and 36.10 seconds
+for components and 25.42 and 28.19 for layout. The unfinished
+browser run cannot qualify a tree. Saved the prior log in
+../flexbox-evidence/gate-262f34022b87-202106.log and the journal
+tail separately. Fast-forwarded main, verified the unchanged
+source, CMake and guide manifests and retained both journal entries.
+The full gate must run again on the new base.
+
+The by-name companion review now joins 502 handwritten C++ cases,
+120 Kotlin and 51 additional entries with no missing or duplicate
+identities. See swarm/mixed/{audits.md,companion-index.tsv}
+and reviews.sha256. The next private tests distinguish authored
+values, listener checkpoints, placement order and independent vs
+reused trees. The comparison adapter defaulted to a zeroed style,
+so honoring explicit auto needed a parser correction too. The first
+working alignment probe found 1413 mismatching histories on 9072
+separate-rounding inputs, then 32 after the placement changes.
+The six getters matched in both probes. These experiments are
+separate from the staged nested changes.
