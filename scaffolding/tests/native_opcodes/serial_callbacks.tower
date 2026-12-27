@@ -259,6 +259,34 @@ fn call_operations(t: Trace*, last: u32): usize {
     return count;
 }
 
+fn check_store_lanes(): void {
+    var s = tw_native_open();
+    require(s != null,"Cannot open scalar store guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    var seed = "2bcd012345";
+    require(bytes_assign_text(&input,seed,strlen(seed)),"Cannot seed scalar store");
+    record(s,&input,&totals);
+    // Change and restore the neighbouring byte, then the live byte.
+    // Switch the reader to the high byte and repeat in reverse order.
+    var offsets: usize[9] = {3,3,2,2,4,2,2,3,3};
+    for (var i: usize = 0; i < countof(offsets); ++i) {
+        var at = offsets[i];
+        input.data[at] ^= 1;
+        edit(s,&input,&totals,at,input.length-at-1,1,i == 0 || i == 5);
+        if at == 4 { continue; }
+        var second = sibling_return(&s.old.ranges,2);
+        var consumed = 2+convert(usize,input.data[4]&1);
+        require(s.shared_through == sibling_return(&s.old.ranges,1),"Missed independent first call");
+        require(s.rejoined == (at == consumed ? 0 : call_operations(&s.old,second)),
+            "Rejoined the wrong reader of a two-byte store");
+    }
+    require(report(s,&totals) == 0,"Scalar store lanes missed the edit budget");
+}
+
 fn check_prefix_copy(): void {
     var s = tw_native_open();
     require(s != null,"Cannot open prefix copy guest");
@@ -376,6 +404,7 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
         check_call_ranges();
         check_nested_returns();
         check_rejoined_call();
+        check_store_lanes();
         check_prefix_copy();
         check_shifted_calls();
     }

@@ -270060,3 +270060,115 @@ publication, poses and history rollover. These are standalone checks.
 Unity Editor and Player behavior and worst-case correction time remain
 open. Next separate miss, nonlethal hit and lethal hit with all later
 inputs fixed, then measure repair by age and affected region.
+
+### December 27 · Read a subset of a changed scalar store
+
+In the [compiled serial host](../scaffolding/host/native_opcode_serial.tower),
+a store between two shared calls could reach a later reader through just
+one byte. Any change to the word used to rule out sharing that call. The
+ordinary repair still gave the right answer but it inspected the entire
+call. Retain the store address after the existing operand and lifetime
+checks. At each reaching read, recover the two words by occurrence ID
+and compare the overlapping bytes. The new address is never taken from
+an expired stack temporary. The words can move when the draft grows.
+An unknown span or changed overlap still takes ordinary opcode repair.
+
+The [guest](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+writes one u16, passes a pointer to one byte to the next recursive
+reduction and outputs both bytes. The [test](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+edits each byte in both directions, moves the reader to the high byte
+and checks the exact reused count after each edit. Both linked targets
+failed the new reuse assertion on 56a941812. Both passed after the change.
+
+Use the configured isolated guest and ordinary oracle, LLVM 19, release
+towerc, taskset -c 26 on the Xeon Gold 6130 and Node 24.22.3 for Wasm.
+Run the private Tower driver word_edits.tower and /usr/bin/time -v on
+the same guest objects for each pair. One serial run per host and target
+included 1,024 accepted revisions, 256 discarded previews and 128 no-ops.
+The first test assumed all live-byte edits would propagate for at least
+1,024 operations. Round 12 converged in 12. Check the reached load, its
+active store and result and compare all history with a fresh recording.
+
+| Target | Inspections before / after | Repair ms before / after | Guest ops both | Peak history B both |
+| --- | ---: | ---: | ---: | ---: |
+| x64 | 2,016,000 / 1,447,168 | 348 / 328 | 1,053,944 | 91,092 |
+| Wasm | 2,020,480 / 1,451,648 | 358 / 316 | 1,055,864 | 88,652 |
+
+With oracles, x64 wall / user / system seconds were 1.17 / 0.82 / 0.34
+and 1.18 / 0.81 / 0.36. RSS was 1,960 and 2,104 KiB. Wasm took
+1.31 / 1.29 / 0.02 and 1.26 / 1.24 / 0.02 with 63,168 and 62,644 KiB.
+A separate u64 guest exercised all eight offsets with 528 edits and
+144 cancellations per target. Of 448 neighbour edits, 336 rejoined
+the later call, including 224 with relocated occurrences. The unshifted
+column directory still requires equal upper words. The other 112 went
+through individual validation. Both sweeps had zero wrong results,
+refusals, fallbacks, history or storage failures and no broad edits.
+No limits were changed. See build/temporal-store-lanes/evidence.
+
+#### Compiler experiment on 70f2afb19
+
+Separately, a read-only observer measured the frozen Stronghold import
+edit from 0007 to 0008 before each outer invocation ran. Project old
+producers using the ordered matching stretches. Split a multi-writer
+read at the start or end of the later store. Compare the incoming bytes,
+active writers and mapped allocation births. Both calls which changed
+length had one differing incoming byte each. The four unchanged calls
+had 12,389,598 matching byte observations including those from 3,286
+incoming edges on multi-writer reads. For 1,024 heap bytes with no
+writer the observer still lacks an independent birth check. Removing
+or shadowing a store of 114 in a separate regression exposed a missing
+or conflicting producer on both targets even when the value was equal.
+
+Run retained_frontend.tower --check with the same frozen compiler guest
+and one CPU. The observer took 8.263 s for repair versus 1.650 s ordinary.
+It matched the fresh digest, all 626,779,058 occurrences and the ordinary
+output. The complete run took 270.68 / 253.54 / 17.09 s wall / user /
+system, 11,018,956 KiB peak RSS. The observation makes no scheduling
+decisions. A bounded index for incoming spans and verification of the
+remaining lifetimes and outgoing effects are still needed. See
+build/temporal-joined-calls/evidence/entry for both observer patches,
+the equal-value counterexample and the checks.
+
+#### Retained compiler and timing checks before reconciliation
+
+On c6fa3b3ab2 staged against 3f0c22499, rebuild the frozen compiler
+a1ccee155 and its oracle with the same LLVM 19 pipeline as the earlier
+70f2afb19 experiment. Both object hashes and the runtime matched.
+On CPU 26 run retained_frontend.tower --check on Stronghold projects
+0007, 0008, 0009 and 0008 in one retained session. Only the imported
+producer changed. The first edit moved a pointer from x to n, after a
+discarded trial and rejected stale acknowledgement. The second made
+a private helper read its second argument twice. Both ordinary programs
+print 119. Stronghold reported dep.tower at byte 294 on the latter,
+and undo restored identical Foundation with no diagnostic.
+
+| Edit | Dispatched | Inspected | Live bytes | Fresh bytes | Repair s | Ordinary s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Alias | 4,173 | 31,112,320 | 4,971,285,531 | 4,936,169,065 | 9.288 | 2.254 |
+| Diagnostic | 7,312,750 | 30,955,039 | 4,968,382,238 | 4,933,100,406 | 9.349 | 2.219 |
+| Undo | 7,470,031 | 31,112,320 | 4,971,142,651 | 4,936,169,065 | 8.742 | 1.653 |
+
+All three edits matched the ordinary output and the fresh occurrence
+count, producer links and digest. Wrong results, refusals, fallbacks,
+storage excesses and history failures were zero. None was a broad edit.
+Initial recording took 116.490 s. With oracles the process took 603.16 s
+wall, 567.80 user and 35.16 system, peak 11,023,028 KiB RSS. This checks
+the actual compiler through Foundation. Downstream code generation and
+the full 320-edit sweep remain open. Repair still loses to ordinary
+compilation despite sharing 595,665,762 operations on every edit.
+
+The full local hook passed the original tree in 873 s before main moved.
+After reconciliation two attempts on c6fa3b3ab2 timed out in deployment
+verification. Both passed the splice timing stage. A separate 20-round
+quiet run of the parser, trap, recursion, callback and source and import
+scans measured **one failure** on Wasm import_scan revision 6. Repair took
+1,973,036 ns vs 950,435 ns fresh for 12,002 of 12,023 operations.
+All completed histories matched. A private trial used the host heap for
+dense global writers on x64 and processed paired address or predicate
+descriptors with their operation. The first wrapper returned failure
+despite all 480 process receipts recording success. An independent
+repeat passed, also with 480 receipts. x64 aggregate repair fell 1.8%
+and 2.6%. Wasm fell 0.7% then rose 2.1%. Keep the trial out of production
+and the intermittent timing failures open. No limits changed. See
+build/temporal-store-lanes/evidence/{compiler,timing,dispatch,qualification}
+for commands, binary hashes, measurements and partial checkpoints.

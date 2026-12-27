@@ -5808,6 +5808,8 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
 struct ChangedPayload {
     writer: u32;
     address: usize;
+    // Zero selects an inline store. Its old and current words stay
+    // on their own occurrences through block packing and relocation.
     size: usize;
     // Subsequent calls can grow the draft transfer pool. Only offsets
     // survive that reallocation.
@@ -5846,7 +5848,16 @@ fn call_reads_match(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallCha
         for (var i: usize = 0; i < dirty.count; ++i) {
             var item = &dirty.items[i];
             if item.writer != edge.writer { continue; }
-            if item.size == 0 { return false; }
+            if item.size == 0 {
+                var store = read_visit(old,item.writer);
+                var width = convert(usize,s.steps[store.site].width/8);
+                var part = reader_overlap(s,old,edge.reader,item.address,width);
+                if part.size == 0 || width > sizeof(store.value) { return false; }
+                var value = draft_word(&s.draft,moved_id(m,item.writer));
+                if bytes_compare(bits(u8*,&store.value)+part.start,part.size,
+                    bits(u8*,&value)+part.start,part.size) != 0 { return false; }
+                continue;
+            }
             var bytes = reader_overlap(s,old,edge.reader,item.address,item.size);
             if bytes.size == 0 { return false; }
             var input = edge.writer == s.input_id;
@@ -5938,9 +5949,9 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
             }
             if v.value != w.value {
                 if dirty.count == countof(dirty.items) { return false; }
-                // A scalar store carries no stable payload pointer. Validate
-                // individually if any reader in the call depends on it.
-                dirty.items[dirty.count++] = {writer:id,..default};
+                var index = v.inputs[2] == 0 ? 0 : saved_word(old,v.inputs[2]);
+                var addr = field_address(s,v.site,saved_word(old,v.inputs[1]),index,CompiledStoreOffset);
+                dirty.items[dirty.count++] = {writer:id,address:convert(usize,addr),..default};
             }
             continue;
         }
