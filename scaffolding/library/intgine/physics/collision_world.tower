@@ -95,6 +95,11 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
     var circles = &world.views[0];
     // Diagnostics count overlapping X ranges even when filters exclude a hit.
     var first_group: usize = count_candidates || possible_circle_pair(circles) ? 0 : 1;
+    // A cast may already have sorted the circles. It does not imply that
+    // a discrete target exists. Skip empty groups once for the whole batch.
+    if first_group != 0 && totals.swept.static_circles == 0 && world.views[2].count == 0 &&
+        totals.swept.static_rectangles == 0 { return; }
+    order_sweep_group(&world.groups[0].columns);
     for (var oi: i32 = 0; oi < circles.count; ++oi) {
         var left = circles.order[oi];
         var moving: FixedCircle = {center: {x: circles.x[left], y: circles.y[left]}, radius: circles.extent[left]};
@@ -173,7 +178,7 @@ fn update_collision_world_step(P: type, C: type, world: SweepWorld*, kinds: Poin
     {
         var scope = intgine_profile_begin(world.profile, IntgineProfileMarker.CollisionBroadphaseSetup);
         defer intgine_profile_end(scope);
-        if !prepare_sweep_world_with_order(world, kinds, entities, transforms, context, resolve, true, ordering) { return false; }
+        if !prepare_sweep_groups(world, kinds, entities, transforms, context, resolve, true, ordering, !count_candidates) { return false; }
     }
     defer close_sweep_world(world);
     var enabled_points = entity_query_enabled_count(points.row.entity);

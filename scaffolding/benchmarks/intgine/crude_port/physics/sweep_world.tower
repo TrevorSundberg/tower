@@ -18,6 +18,7 @@ import ....library.intgine.physics.sweep_broadphase;
 import ....library.intgine.physics.collision_bounds;
 
 var CollisionGroupCount: usize = 4;
+var RetainedSweepRows: i32 = 32;
 
 struct SweepWorldGroup { columns: SweepGroupOwner; receivers: vector(SweepReceiver); bounds: CollisionBounds; ordered_max_x: bool; response: vector(i32); }
 struct SweepPointInput { owner: CrudeEntityHandle; point: SweptPointShape*; end: FixedVec2; }
@@ -110,7 +111,7 @@ fn can_retain_sweep_order(group: SweepWorldGroup*, count: usize, tag: ShapeKind,
         // can leave complete bounds with an unsorted permutation.
         if !group.bounds.populated || owner.needs_order { return false; }
     } else if count >= 256 { return false; }
-    return owner.view.count >= 32 && convert(usize, owner.row_limit) == count &&
+    return owner.view.count >= RetainedSweepRows && convert(usize, owner.row_limit) == count &&
         owner.view.kind == convert(u8, tag) && (owner.view.half_width != null) == rectangle &&
         (owner.view.contacts != null) == moving;
 }
@@ -175,11 +176,11 @@ fn publish_sweep_lengths(group: SweepWorldGroup*, response: bool): void {
 fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*, kind: SwitchableKind(T), tag: ShapeKind,
     describe: function(PointShape, T*), identity: ComponentKind(CrudeEntityHandle),
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
-    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool, defer_index: bool): bool {
     var n = entity_query_count(kind.row.entity);
     var rows: EntityQuery;
     if !entity_pin_query(pin, kind.row.entity, 0, n, &rows) { return false; }
-    var keep_ordered = n < 256;
+    var keep_ordered = n < 256 && !defer_index;
     var prior_count = group.columns.view.count;
     var retain_order = can_retain_sweep_order(group, n, tag, T == RectangleShape || T == StaticRectangleShape,
         T == CircleShape || T == RectangleShape);
@@ -195,6 +196,8 @@ fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*
     group.response.length = 0;
     var response = collect_response && T != StaticCircleShape;
     if !reserve_sweep_rows(T, group, tag, n, collect_response) { return false; }
+    // With a pending sort the ordinary gather appends in dense order.
+    if defer_index { group.columns.needs_order = true; }
     var ids: lookup.ViewColumn = default;
     var poses: lookup.ViewColumn = default;
     for (var i: usize = 0; i < rows.length; ++i) {
@@ -228,7 +231,7 @@ fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*
         } else if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
         else { gather_sweep_body(&group.columns, body); }
         var dense = group.columns.view.count - 1;
-        if T != RectangleShape && !check_boxes { include_sweep_row(group, dense, pose.position.y.raw); }
+        if !defer_index && T != RectangleShape && !check_boxes { include_sweep_row(group, dense, pose.position.y.raw); }
         if response {
             var flags = filter.separates;
             if T == RectangleShape { flags = bits(RectangleShape*, &row.value).flags; }
@@ -260,6 +263,12 @@ fn close_sweep_world(world: SweepWorld*): void {
 fn prepare_sweep_world_with_order(C: type, world: SweepWorld*, kinds: PointColliderKinds,
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool, ordering: SweepGroupOrder): bool {
+    return prepare_sweep_groups(world, kinds, entities, transforms, context, resolve, collect_response, ordering, false);
+}
+
+fn prepare_sweep_groups(C: type, world: SweepWorld*, kinds: PointColliderKinds,
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool, ordering: SweepGroupOrder, defer_mobile: bool): bool {
     var identity = kinds.circles.identity;
     if world.pin.store != null || identity.entity == null { return false; }
     var store = identity.entity.store;
@@ -268,10 +277,16 @@ fn prepare_sweep_world_with_order(C: type, world: SweepWorld*, kinds: PointColli
         kinds.rectangles.row.entity == null || kinds.rectangles.row.entity.store != store ||
         kinds.static_rectangles.row.entity == null || kinds.static_rectangles.row.entity.store != store { return false; }
     if !entity_pin(identity.entity, &world.pin) { return false; }
-    if !gather_sweep_group(&world.pin, &world.groups[0], kinds.circles.mobile, ShapeKind.Circle, query_circle, identity, entities, transforms, context, resolve, collect_response) ||
-        !gather_sweep_group(&world.pin, &world.groups[1], kinds.circles.obstacle, ShapeKind.StaticCircle, query_static_circle, identity, entities, transforms, context, resolve, collect_response) ||
-        !gather_sweep_group(&world.pin, &world.groups[2], kinds.rectangles, ShapeKind.Rectangle, query_rectangle, identity, entities, transforms, context, resolve, collect_response) ||
-        !gather_sweep_group(&world.pin, &world.groups[3], kinds.static_rectangles, ShapeKind.StaticRectangle, query_static_rectangle, identity, entities, transforms, context, resolve, collect_response) {
+    // Only static queries use the union of circle bounds. Small groups
+    // without other shapes can wait for a cast or a possible circle pair.
+    var circles_only = defer_mobile &&
+        entity_query_count(kinds.circles.obstacle.row.entity) == 0 && entity_query_count(kinds.rectangles.row.entity) == 0 &&
+        entity_query_count(kinds.static_rectangles.row.entity) == 0 &&
+        entity_query_count(kinds.circles.mobile.row.entity) < convert(usize, RetainedSweepRows);
+    if !gather_sweep_group(&world.pin, &world.groups[0], kinds.circles.mobile, ShapeKind.Circle, query_circle, identity, entities, transforms, context, resolve, collect_response, circles_only) ||
+        !gather_sweep_group(&world.pin, &world.groups[1], kinds.circles.obstacle, ShapeKind.StaticCircle, query_static_circle, identity, entities, transforms, context, resolve, collect_response, false) ||
+        !gather_sweep_group(&world.pin, &world.groups[2], kinds.rectangles, ShapeKind.Rectangle, query_rectangle, identity, entities, transforms, context, resolve, collect_response, false) ||
+        !gather_sweep_group(&world.pin, &world.groups[3], kinds.static_rectangles, ShapeKind.StaticRectangle, query_static_rectangle, identity, entities, transforms, context, resolve, collect_response, false) {
         close_sweep_world(world);
         return false;
     }
@@ -279,6 +294,7 @@ fn prepare_sweep_world_with_order(C: type, world: SweepWorld*, kinds: PointColli
     var count: usize = 0;
     for (var i: usize = 0; i < countof(world.groups); ++i) {
         var columns = &world.groups[i].columns;
+        if i == 0 && circles_only { continue; }
         if !columns.needs_order { continue; }
         if ordering.run != null && columns.view.count >= 256 {
             pending[count++] = columns;
@@ -367,6 +383,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, group.count); }
         if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, group.count); }
         if world.points.length == 0 { continue; }
+        if i == 0 { order_sweep_group(&world.groups[0].columns); }
         // Each group is sorted by its left edge. The first row gives a
         // bound for all casts against this frozen set of colliders.
         var first = group.order[0];

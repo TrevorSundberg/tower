@@ -273391,3 +273391,123 @@ The interrupted gate cannot qualify a tree. Retained the log at
 ../flexbox-evidence/gate-d50da3d77b2e-220116.log and the journal
 append separately. Fast-forwarded the shared journal and verified
 the source, CMake and guide hashes before repeating the full gate.
+
+## 2026-12-27 · Mobile circle order after a late movement edit
+
+The previous layer check kept dynamic circles from comparing against
+incompatible neighbors. A 190-tick correction still took 77.32 ms for
+45 movement ticks, compared with 23.58 ms for 44. The first 44 trace rows
+matched byte for byte. Tick 45 changed the left-edge order. Every one of
+the final 145 neutral ticks then inspected 5,541 instructions instead of
+826, accounting for 683,675 of the extra 688,466 inspections. All six
+gameplay events matched. Inspections count work and do not measure CPU time.
+
+### Which consumers need the index?
+
+I tested two ways to decide when to build the index. Conditioning on
+registered point rows left the same 145 ordered checks because a projectile
+prefab was registered throughout the scene. A probe counted zero enabled
+points across 149 ticks with two active mobile circles. Conditioning on
+enabled rows fixed the movement case, but switching between two ways of
+gathering circles as projectiles appeared cost time. The missed-shot
+correction rose from 72.19 to 74.40 ms and sustained fire from 275.48
+to 281.85 ms in those four pairs.
+
+The union of circle bounds feeds static group rejection. With just mobile
+circles the casts use the sorted left edge and the individual columns.
+For ordinary gameplay with fewer than 32 registered mobile rows and no
+other collider groups, gather in dense order with the existing pending
+sort flag. The first active cast sorts before reading the leftmost row.
+The discrete walk checks whether any eligible targets remain, even if a
+cast already sorted the circles. Leaving the empty walk in place after a
+cast raised the measured miss cost from 71.97 to 73.55 ms. Without casts,
+the discrete walk requests the order only when a pair is possible.
+Tie breaking, receiver clearing, pin lifetime,
+the larger retained orders and the worker path stay intact. Public queries
+and diagnostic captures still prepare the complete index. No new storage
+or Temporal-specific branch is needed in the simulation.
+
+### Checks
+
+The existing collision scene now exercises reversed dense order, reciprocal
+contacts, removal of one mask, stale contacts, a diagnostic query and each
+other collider in isolation. A disabled point becomes a live cast that
+ends before the first dense row starts and hits the second row. Checking
+the published hit catches a late sort even when the final order is right.
+Both collision_world_check.tower and sweep_workers_check.tower passed.
+The fixture rejected the old implementation and thirteen faults covering a missing or late cast sort, the three other shape guards,
+wrongly skipping each of the three sole remaining targets,
+a missing or premature pair sort, skipped contacts, stale contacts and
+missing diagnostic ordering. No tests were removed.
+
+### Measurement scope
+
+I compared the published Linux x64 plugin from fca283b31 with the changed
+physics on a3f3ee81d. Integrating faf7d09dd preserved all four implementation and test
+files, the bootstrap and all host and simulation sources.
+For direct ticks I linked the same Tower client twice against fresh
+archives built from that base with and without this patch.
+The standalone C# reference is pinned at
+5dee413fc366e7fd30d2958c08d57198a05d19e8 and runs under the embedded Mono
+runtime from Unity 6000.3.10f1. All inputs for this comparison are generated.
+There is no Unity scene, renderer, Player, Burst or network delay in the timer.
+
+I built project.tower with the Linux x64 bootstrap and clang-19, ran
+build-project with INTGINE_EMIT_BITCODE=1, instrumented intgine-interval.bc
+with instrument-recovery --serial, verified with opt-19 -passes=verify
+-disable-output and lowered with llc-19 -O1 -relocation-model=pic. I linked
+the retained match plugin as described in the crude port README. A separate
+probe recorded inspections and branch changes. Only the standard plugin
+was used for timing. The host, client, guest and result checksums are in
+the local experiment log.
+
+For the movement test I used AGE=190 and CHECK_EACH_TICK=1 with each
+movement duration from 1 through 190, plus 25 additional worker and
+scheduling configurations. All 215 output streams and their counts matched
+the previous C# comparison. At 45 ticks the final 145 steps all reused the
+plan. The full correction inspected 339,435 operations and executed 12,861,
+down from 1,056,244 and 29,424. Changed branches dropped from 435 to zero.
+The one, two and four worker runs with scheduling off and on also matched
+the 586-tick combat reference, including authority changes. Direct ticks
+with neutral and sustained fire inputs matched C# globals and events on
+each of 194 ticks.
+
+Timing used taskset -c 0,2,4,6 and four alternating accepted pairs per
+case on the i7-12700KF. The neutral process was initially too short for
+the host CPU counter resolution. I discarded that run and used nine
+batches of 128 fresh 194-tick sequences for both direct measurements.
+Each batch reports its mean time per sequence. Each plugin process used
+nine independent windows. Take the median of samples 4 through 8 in each
+process, then the median across four accepted launches per version.
+Memory is whole-process high-water RSS in KiB, including Mono.
+Movement times cover the packet and first subsequent ordinary tick.
+Both firing corrections measure only the late packet. Each forward
+measurement covers 194 ticks.
+
+| Timed operation | Published ms | New ms | Published KiB | New KiB |
+|---|---:|---:|---:|---:|
+| Move 1 | 5.658 | 5.170 | 122386 | 120736 |
+| Move 44 | 23.301 | 21.833 | 122672 | 121038 |
+| Move 45 | 77.714 | 21.922 | 117992 | 120896 |
+| Move 190 | 83.862 | 78.735 | 118778 | 116952 |
+| One shot, miss | 71.683 | 70.086 | 121650 | 119718 |
+| Late held fire | 275.846 | 274.082 | 191246 | 187572 |
+| Neutral, direct | 0.07745 | 0.07545 | 11600 | 11576 |
+| Held fire, direct | 0.23501 | 0.23235 | 11620 | 11636 |
+| Held fire, with history | 107.858 | 104.543 | 181836 | 179388 |
+
+The adjacent 44- and 45-step cases now differ by 0.09 ms. In the
+published control the difference was 54.41 ms. A 21.92 ms correction
+leaves about 0.30 ms in a 45 Hz frame and exceeds the 60 Hz budget by
+5.25 ms. Even the fastest of the four process medians took 21.58 ms.
+For the 45-step case the process peak rose by 2,904 KiB. The history can
+retain plans. This test did not attribute the difference to individual
+allocations.
+
+The one-shot miss still entered ordered validation on 122 ticks. The
+old trace inspected 759,405 operations and executed 86,863. The first
+approach executed 162,752. Delaying the sort until the first cast
+executed 148,836. Skipping the empty discrete pass reduced that to 94,870
+and brought inspections down to 710,186. Time depends on which operations run. Neither the missed shot nor the multi-event
+correction fits a single frame. The shot cases require further work even
+when no deaths occur.

@@ -57,6 +57,73 @@ fn check_scene(): void {
         circles[i] = add_switchable(members[i+1].node, kinds.circles.mobile, default, true);
         *circles[i] = {radius: fixed_q32_from_int(2), ..default};
     }
+    // Reverse the dense order, then remove a reciprocal mask without
+    // changing either pose. A diagnostic capture still needs both rows sorted.
+    crude_transform_store_set_local(transforms, members[1].id, {position: xy(1, 0), ..default});
+    circles[0].filter = {layer: 1, contacts: 2, ..default};
+    circles[1].filter = {layer: 2, contacts: 1, ..default};
+    // A registered projectile prefab has a disabled point row, even in
+    // matches that have never fired. Only enabled casts need the index.
+    var visitor = members[3].node;
+    var cast_point = add_switchable(visitor, swept, {layer: 4, contacts: 2, ignored_entity: -1, ..default}, false);
+    var isolated: CollisionStepTotals;
+    var mobile = &world.groups[0];
+    if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &isolated, default, false) ||
+        isolated.pairs[0].hits != 1 || mobile.bounds.populated || mobile.columns.view.order[0] != 1 ||
+        circles[0].hits.count != 1 || circles[1].hits.count != 1 {
+        trap("mobile circle order or reciprocal contact", 1);
+    }
+    circles[1].filter.contacts = 0;
+    if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &isolated, default, false) ||
+        isolated.shape_counts[0] != 2 || isolated.pairs[0].pairs != 0 || mobile.bounds.populated || mobile.columns.view.order[0] != 0 ||
+        circles[0].hits.count != 0 || circles[1].hits.count != 0 || world.pin.store != null {
+        trap("unqueried circles built an index or retained a contact", 1);
+    }
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &isolated) ||
+        isolated.pairs[0].pairs != 1 || isolated.pairs[0].hits != 0 || !mobile.bounds.populated || mobile.columns.view.order[0] != 1 {
+        trap("mobile circle diagnostics lost the ordered sweep", 1);
+    }
+    // Each additional kind can consume the spatial index on its own.
+    for (var kind: i32 = 0; kind < 4; ++kind) {
+        var type_id = swept.row.entity;
+        var size = fixed_q32_from_int(1);
+        if kind == 0 {
+            add_switchable(visitor, kinds.circles.obstacle, {radius: size, layer: 2, collides: 1}, true);
+            type_id = kinds.circles.obstacle.row.entity;
+        }
+        if kind == 1 {
+            add_switchable(visitor, kinds.rectangles, {half_width: size, half_height: size,
+                filter: {layer: 2, collides: 1, ..default}, ..default}, true);
+            type_id = kinds.rectangles.row.entity;
+        }
+        if kind == 2 {
+            add_switchable(visitor, kinds.static_rectangles, {half_width: size, half_height: size,
+                layer: 2, collides: 1, ..default}, true);
+            type_id = kinds.static_rectangles.row.entity;
+        }
+        if kind == 3 {
+            // The entire segment ends before the first dense row starts.
+            // Using that row as the left bound would miss the second circle.
+            crude_transform_store_set_local(transforms, members[1].id, {position: xy(4, 0), ..default});
+            circles[1].filter.collides = 4;
+            cast_point.previous = xy(-4, 0);
+            cast_point.has_previous = 1;
+            set_component_enabled(visitor, swept, true);
+        }
+        if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &isolated, default, false) ||
+            mobile.bounds.populated != (kind != 3) || mobile.columns.view.order[0] != 1 {
+            trap("another collider lost the mobile circle index", 1);
+        }
+        if kind == 3 && (isolated.swept.points != 1 || isolated.swept.hits != 1 || cast_point.hit.count != 1 ||
+            cast_point.hit.contact.other != convert(i16, members[2].id.index)) {
+            trap("cast skipped the leftmost mobile circle", 1);
+        }
+        if kind != 3 && (isolated.pairs[kind+1].hits != 1 || circles[0].hits.count != 1 ||
+            circles[0].hits.items[0].other != convert(i16, members[3].id.index)) {
+            trap("mobile circle skipped the only other collider", 1);
+        }
+        if !entity_component_remove(visitor, type_id) { trap("failed to remove a sweep visitor", 1); }
+    }
     var wall = add_switchable(members[3].node, kinds.circles.obstacle, default, true);
     *wall = {radius: fixed_q32_from_int(1), layer: 4, collides: 1};
     var door = add_switchable(members[4].node, kinds.rectangles, {half_width: fixed_q32_from_int(1),

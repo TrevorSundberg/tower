@@ -2074,6 +2074,15 @@ bodies, so a possible match still runs the original ordered checks. The
 swept point pass, rectangle and obstacle checks and clearing of contact
 buffers remain in the same order. No per-world index is allocated.
 
+When only mobile circles are present, gameplay can also avoid building
+their spatial index. The ECS pin stabilizes the enabled point count, so a
+disabled projectile prefab does not request a cast. With no other shapes
+registered and fewer than 32 mobile rows, the gather leaves the rows in
+dense order and omits the group bounds. The first live cast or a possible
+circle pair triggers sorting by left edge and dense row. Larger groups
+keep their existing order reuse and worker scheduling. Every active
+receiver still clears its contacts, including unused slots.
+
 Public collision queries and gameplay worlds with diagnostic storage
 continue counting spatial candidates before applying masks. A disabled
 capture can retain its storage, in which case gameplay keeps counting too.
