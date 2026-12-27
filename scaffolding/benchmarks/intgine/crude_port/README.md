@@ -2066,6 +2066,19 @@ is bound and the ordered round-end and game-end events after it is bound.
 
 ## Threaded collision preparation
 
+The shared collision world resolves its layer and interaction masks before
+enumerating circle pairs. For normal gameplay, a linear scan can exclude
+the entire dynamic circle sweep. Each row must target a layer already seen
+and be targeted by an earlier mask. The two matches can come from different
+bodies, so a possible match still runs the original ordered checks. The
+swept point pass, rectangle and obstacle checks and clearing of contact
+buffers remain in the same order. No per-world index is allocated.
+
+Public collision queries and gameplay worlds with diagnostic storage
+continue counting spatial candidates before applying masks. A disabled
+capture can retain its storage, in which case gameplay keeps counting too.
+`collision_world_check.tower` exercises both routes in one scene.
+
 Open a `SweepOrderWorkers` with `open_sweep_workers(&workers, 4)`. Pass
 `sweep_worker_order(&workers)` to `update_collision_world_with_order` on
 each tick. Call `close_sweep_workers(&workers)` after the last tick. The

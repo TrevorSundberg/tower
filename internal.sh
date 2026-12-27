@@ -265,7 +265,7 @@ check_node_exports() {
   make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
-    TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 3 taskset -c "$verification_cpus" npm run test:node --prefix playground
+    TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 1 taskset -c "$verification_cpus" npm run test:node --prefix playground
   else
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
   fi

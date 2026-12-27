@@ -225,6 +225,31 @@ fn check_scene(): void {
             pushed.swept.hits != 0 || swept_contacts_empty(&pushed.swept, swept) != (i != 0) ||
             (point.hit.count == 0) != (i != 0) { trap("skipped or refreshed point contact", 1); }
     }
+
+    // All three circles overlap in X. Only the first and last accept one
+    // another. A contact flag alone must be enough to enter the sweep.
+    set_component_enabled(members[2].node, kinds.circles.mobile, true);
+    for (var i: usize = 0; i <= 2; ++i) { crude_transform_store_set_local(transforms, members[i].id, default); }
+    var last = add_member(&scene, default);
+    var third = add_switchable(last.node, kinds.circles.mobile, default, true);
+    circles[0].filter = {layer: 32, contacts: 128, ..default};
+    circles[1].filter = {layer: 64, ..default};
+    third.filter = {layer: 128, contacts: 32, ..default};
+    var step: CollisionStepTotals;
+    if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &step, default, false) ||
+        step.pairs[0].hits != 1 || circles[0].hits.count != 1 || circles[1].hits.count != 0 || third.hits.count != 1 {
+        trap("contact between nonadjacent circle layers was lost", 1);
+    }
+    third.filter.contacts = 0;
+    if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &step, default, false) ||
+        step.pairs[0].pairs != 0 || circles[0].hits.count != 0 || third.hits.count != 0 {
+        trap("incompatible circles kept candidates or old contacts", 1);
+    }
+    // Public diagnostics still count every spatial candidate before filtering.
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &step) ||
+        step.pairs[0].pairs != 3 || step.pairs[0].narrow_tests != 0 || step.pairs[0].hits != 0 {
+        trap("filtered circle candidate count changed", 1);
+    }
     dispose_sweep_world(&world);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
     close_scene(&scene);

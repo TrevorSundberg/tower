@@ -272735,3 +272735,100 @@ directions. These measurements do not isolate the field walk. The
 A pointer selected through an inline array before crossing an allocation
 would need an additional index proof. The release checks use the tracked
 hooks and `bash internal.sh` on the exact staged tree.
+
+## 2026-12-27 · Exclude incompatible circle layers before enumerating pairs
+
+### Reproducing the discontinuity
+
+On 6efc92909, a generated two-player match corrects frame 46 at an age
+of 190 ticks. The first packet changes from neutral to movement. Missing
+packets keep moving for a variable number of ticks, then explicit neutral
+input stops the player. I compared the original C# assembly at the local
+read-only revision 5dee413fc366e7fd30d2958c08d57198a05d19e8, Tower over
+the managed import and on-time inputs under Unity 6000.3.10f1 embedded
+Mono on Linux x64. No licensed Editor, Player, rendering or Burst result
+is implied. No private assets or recorded inputs enter the fixture.
+
+The first measurement across 17 durations found a 17.364 to 77.190 ms
+jump between 29 and 30 ticks of motion. All six events stayed the same.
+The player moved about 1/15 of a unit per tick, between two half-unit
+radius circles initially separated by three units. At 30 steps the
+broadphase X comparison switched direction. Each of the next 160
+stationary ticks encountered that changed comparison in its own history.
+At 45 steps the sorted order changed too. Moving the stationary spawn by
+one unit shifted both thresholds by 15 ticks, as predicted.
+
+A first private filter in the standalone circle fixture left counts
+unchanged on all twelve probes. Its noisy timing pair was rejected.
+Gameplay goes through the common collision world. It counts spatial
+candidates for diagnostics before checking layers.
+
+### Implementation and checks
+
+`possible_circle_pair` scans the resolved layer and interaction columns.
+A compatible pair must match in both directions against earlier rows.
+Different earlier bodies may supply the two matches, in which case the
+ordered sweep still decides. No temporary collection, Temporal API or
+change to contact order is needed. Public totals and worlds retaining
+diagnostic storage keep the original counting path. Clearing, projectile
+sweeps, static collision and rectangle checks still run.
+
+Added three overlapping circles to the existing collision world test
+after its reference trace. It checks a contact between the first and
+last, removal of one mask, cleared contacts and three spatial candidates
+with zero narrow tests when counting. It caught each mutation replacing
+either union with the last row, accepting a one-way match, ignoring
+diagnostics or scanning all excluded pairs. The collision world and
+sweep worker fixtures passed with bootstrap/linux-x64/towerc and
+clang-19. No tests were removed.
+
+The standalone driver compiled project.tower with INTGINE_EMIT_BITCODE=1,
+then instrument-recovery --serial, opt-19 -passes=verify, llc-19 -O1, the
+assembler and lld-19 produced a new guest. Both libraries used the same
+host object and retained ABI. The checks compared globals, complete events
+and entity and presentation records for slots 0–63 before the late edit,
+after correction and after the next tick. The harness also checked the
+predicted input lanes. All 190 durations and 25 extra dispatch checks
+at 1, 29, 30, 45 and 190 steps matched. Direct and scheduled dispatch
+used one, two or four workers. Fresh runs supplied expected results only.
+
+### Cost on the i7-12700KF
+
+Four accepted alternating pairs per duration, nine independent histories
+per launch, one direct worker on CPUs 0, 2, 4 and 6. Measure from the
+late packet through the first subsequent ordinary tick. Median launch
+results in milliseconds.
+
+| Movement ticks | 6efc92909 | Filter |
+| ---: | ---: | ---: |
+| 1 | 5.566 | 5.646 |
+| 29 | 17.490 | 17.182 |
+| 30 | 76.324 | 17.305 |
+| 44 | 78.371 | 23.581 |
+| 45 | 78.135 | 77.322 |
+| 190 | 84.903 | 83.738 |
+
+At 30 steps, the corrected player stays in the same sorted position while
+the filtered X comparison no longer runs. Each of the 160 subsequent
+neutral ticks can reuse its short dependency plan. The observed work fell
+from 1,071,783 to 300,690 inspected operations and from 21,888 to 14,648
+executed. Whole-process median peak in that pair rose from 120,932 to
+125,666 KiB. Reused histories can retain plans. No new per-world storage
+was added. A 17.31 ms median leaves a little time at 45 Hz and misses a
+complete 60 Hz frame even before graphics. At 45 steps the order changes
+and all 145 subsequent ticks still require ordered validation. Long holds
+and changes to actual contacts remain open performance problems.
+
+### Qualification context
+
+Three Jenkins builds (#1245–1247) timed out at the same 120 s
+Node determinism check. I measured all 280 fixture compilations on the
+local release reactors with Node 22.23.5, six CPUs and nice 3. The focused
+test took 16.68 s on its own and 114.30 s under the local full build.
+Rechecking with the new test sources took 16.74 s. In an isolated
+diagnostic, dropping Foundation comparisons only saved 0.55 s. I retained
+all checks, worker counts, target widths, interpreter modes and deadlines.
+With two overlapping ECS tests taking 365 and 675 s in #1247, change only
+the existing Linux Node scheduling priority from nice 3 to nice 1 within
+the assigned verification CPUs. This gives the Node processes a larger
+share under contention. The complete recipe still sets the time limit.

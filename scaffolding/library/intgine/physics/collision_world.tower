@@ -73,10 +73,28 @@ fn discrete_contact(group: SweepGroup*, right: i32, circle: FixedCircle, door: b
     return true;
 }
 
+// A possible pair must match in both directions. The earlier layers and
+// targets can belong to different rows, so a match only requests the sweep.
+fn possible_circle_pair(circles: SweepGroup*): bool {
+    var layers: i32 = 0;
+    var targets: i32 = 0;
+    for (var i: i32 = 0; i < circles.count; ++i) {
+        var layer = circles.layers[i];
+        var mask = circles.collides[i];
+        if (mask & layers) != 0 && (targets & layer) != 0 { return true; }
+        layers |= layer;
+        targets |= mask;
+    }
+    return false;
+}
+
 // The coordinator preserves the dynamic circle's sorted walk while a push can
 // move its center across subsequent candidates. Other rows keep their prepared poses.
-fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, totals: CollisionStepTotals*): void {
+fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, transforms: CrudeTransformStore*, totals: CollisionStepTotals*,
+    count_candidates: bool): void {
     var circles = &world.views[0];
+    // Diagnostics count overlapping X ranges even when filters exclude a hit.
+    var first_group: usize = count_candidates || possible_circle_pair(circles) ? 0 : 1;
     for (var oi: i32 = 0; oi < circles.count; ++oi) {
         var left = circles.order[oi];
         var moving: FixedCircle = {center: {x: circles.x[left], y: circles.y[left]}, radius: circles.extent[left]};
@@ -84,7 +102,7 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
         var max_x = moving.center.x.raw + moving.radius.raw;
         var me = &world.groups[0].receivers.data[left];
         var layer = circles.layers[left];
-        for (var g: usize = 0; g < countof(world.views); ++g) {
+        for (var g = first_group; g < countof(world.views); ++g) {
             var group = &world.views[g];
             var kind = convert(ShapeKind, group.kind);
             var count = group.count;
@@ -139,6 +157,15 @@ fn update_collision_world_with_order(P: type, C: type, world: SweepWorld*, kinds
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), policy: function(P, C*, CrudeEntityHandle, SweptPointShape*, ShapeFilter*),
     reject: function(bool, P*, i32), totals: CollisionStepTotals*, ordering: SweepGroupOrder): bool {
+    return update_collision_world_step(P, C, world, kinds, points, entities, transforms, context, resolve, policy, reject, totals, ordering, true);
+}
+
+// Gameplay can omit candidate counts when no diagnostic capture is active.
+// All contacts, separation and the swept point results remain observable.
+fn update_collision_world_step(P: type, C: type, world: SweepWorld*, kinds: PointColliderKinds, points: SwitchableKind(SweptPointShape),
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
+    resolve: function(ShapeFilter, C*, Entity*, CircleShape*), policy: function(P, C*, CrudeEntityHandle, SweptPointShape*, ShapeFilter*),
+    reject: function(bool, P*, i32), totals: CollisionStepTotals*, ordering: SweepGroupOrder, count_candidates: bool): bool {
     if points.row.entity == null || kinds.circles.identity.entity == null || points.row.entity.store != kinds.circles.identity.entity.store ||
         !points.row.entity.enabled_prefix || points.row.entity.store.views != 0 || policy == null { return false; }
     var update = intgine_profile_begin(world.profile, IntgineProfileMarker.CollisionUpdate);
@@ -172,7 +199,7 @@ fn update_collision_world_with_order(P: type, C: type, world: SweepWorld*, kinds
         if !update_world_swept_points(world, points, kinds.circles.identity, entities, transforms, context, policy, reject, &totals.swept) {
             trap("swept update lost its prepared collision world", 1);
         }
-        discrete_circle_groups(world, entities, transforms, totals);
+        discrete_circle_groups(world, entities, transforms, totals, count_candidates);
     }
     return true;
 }
