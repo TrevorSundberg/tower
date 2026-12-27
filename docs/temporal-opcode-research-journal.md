@@ -270533,3 +270533,109 @@ The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--which-che
 records Clang 19 setup, the six raw Foundation changes and the
 two interpreter comparisons against the modeled output. This
 changes diagnostics only. The compiler admits the same programs.
+
+### December 27 · Rejoining calls across differently sized value columns
+
+A later call may read only one byte of a wider store. A change to a
+different byte can also change how the [serial LLVM host](../scaffolding/host/native_opcode_serial.tower)
+encodes the upper 32 bits of the intervening rows. Previously this
+prevented a second match even when the call's inputs were unchanged.
+Simply removing that condition gave incorrect return storage totals on
+both targets in the earlier binary experiment.
+
+The new calculation starts at the preceding return in the old recording
+and counts only the intervening complete blocks. Charge the draft for
+its own private prefix and for exactly the old columns it borrows.
+Preserve its earlier return totals. A nested return in the partial block
+excludes that block. Subsequent returns inherit only the matching complete
+blocks after it. Each stored value, including the changed word, stays with
+its actual producer. Unmatched reads go through ordinary opcode repair.
+
+The [recursive guest](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+uses two calls reading opposite ends of a heap word. A change in the
+middle reaches stdout and leaves both calls reusable. Editing the last
+byte must reach only the second reader. The first reader's input is
+also edited and restored. The original host failed the new reuse
+assertion on both targets. The first test compile compared i64 with
+usize. Convert the buffer size explicitly. The final test checks each
+return's complete column total and rejects a stale cancelled revision.
+The existing dictionary test replaces a dense block with a masked
+one between packed spans and discards the repacked draft.
+
+On e295855c4 use the release towerc, LLVM 19, Linux x64 Xeon Gold 6130,
+Node 24.22.3 for Wasm and taskset -c 26. The private packed_binary_edits.tower
+driver reused the same guest and ordinary oracle objects within each
+target. Four alternating pairs per target each covered 528 accepted edits,
+144 cancellations, every byte lane, high-bit changes, growth and undo.
+Each version had 224 shifted matches. Total matches increased from
+336 to 448. Each accepted revision matched fresh output, occurrences,
+memory producers and digest. Wrong results, refusals, fallbacks, history
+and retained-size violations were zero. No edit in this sweep was broad.
+
+| Target | Inspected before / after | Mean repair ms per sweep | Guest ops both | Peak retained B both |
+| --- | ---: | ---: | ---: | ---: |
+| x64 | 931,686 / 437,318 | 212.32 / 175.09 | 250,867 | 136,988 |
+| Wasm | 933,267 / 438,899 | 199.18 / 140.00 | 251,379 | 133,404 |
+
+Mean whole-process wall / user / system seconds including oracles were
+0.778 / 0.520 / 0.255 and 0.735 / 0.505 / 0.225 on x64. Maximum RSS
+rose from 2,024 to 2,152 KiB. Wasm took 0.895 / 0.878 / 0.015 and
+0.833 / 0.810 / 0.020 with maximum RSS of 58,684 and 59,120 KiB.
+The configured TOWER_SPLICE_TESTS run on CPUs 16–31 checked 1,005
+edits per target, 287 discarded proposals, 163 identical changes and
+130 broad repairs. Wrong results, refusals, fallbacks, history failures,
+time and peak violations were each zero. See
+build/temporal-return-columns/evidence for commands and logs.
+
+These are isolated retained calls with one worker. The compiler and
+linked gameplay still need cheaper validation of incoming memory and
+ordered effects. On the earlier 670e21da6 stock Intgine guest, one aimed
+shot 190 ticks late led to 49,502 dispatches and 4,395,649 inspections.
+The median of seven runs through the last projection was 375.50 ms.
+An experimental pass through unread inputs helped an unused flag but
+left the shot at 369.45 ms. See build/temporal-store-lanes/evidence/intgine.
+The previous Jenkins #1218 failure on Wasm import_scan at revision 31
+also remains open. It reproduced in none of 48 subsequent standalone
+launches. Jenkins #1219 passed on a descendant. No thresholds changed.
+
+I stopped the first local qualification of 3a034d4b01 when main
+advanced to 45a7ca09e. Its last native package check drained at
+08:04 UTC. The ASan and TSan lanes took 253 and 360 s. The browser
+started at 215 s on that run, compared with 108 s on the prior
+successful qualification with warm inputs. Keep the existing fixtures,
+use the supported build caches for the merged inputs, and rerun every
+stage. The code patch kept its identity across integration. The paired
+measurements above predate the sparse binding change. See the
+qualification directory under the evidence path for both attempts.
+
+Main advanced again to 6bf1f3d4e after the 5d5f29f0ff x64 and Wasm
+differential stages passed in 41 and 47 s. Stopping the obsolete run
+removed its temporary verify_release while native-artifacts was draining.
+It exited 127 at line 71 after 285 s. No qualification credit. The new
+base changes the compiler. Rebuild the inputs and the temporary tool,
+then run the complete recipe with the same coverage.
+
+The recipe on add4f63440 against 6bf1f3d4e timed out at 900 s in
+deployment verification, after all 303 assets matched. Upstream
+also advanced to 63d91ad6d. Playwright took 751 s with 227 passes
+and one skip. Node took 591 s with 556 passes and two skips.
+The x64 and Wasm timing suites each accepted 1,005 revisions,
+discarded 287 and checked 130 broad repairs. Wrong results,
+refusals, fallbacks, history violations, slow repairs and excess
+peaks were each zero. No qualification credit. The longest browser
+checks exercised shader emission, a compiler comment edit without
+shipped objects and a mobile operation edit. Preserve these
+separate cases. Avoid the busiest physical core in the idle sample
+and prioritize site packaging to start the same six workers earlier.
+
+On 63d91ad6d, c5d07eed26 hit the 602 s core deadline while
+rebuilding native artifacts after library changes. All jobs
+drained. After a separate 186 s build of the changed inputs,
+the full hook ran for 902 s including the required site archive.
+Playwright passed 227 and skipped one in 729 s. All 303 deployed
+assets matched. Both targets again accepted 1,005 revisions
+with zero failures in each category above. Neither attempt
+qualifies. The desktop shader and compiler comment edits took
+7.3 and 5.3 minutes with different object availability. Keep
+both tests and all assertions. Reconcile the new Stronghold
+checks on 4d1223579 and repeat the full recipe.

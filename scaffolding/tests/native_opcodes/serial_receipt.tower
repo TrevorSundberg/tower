@@ -1316,14 +1316,29 @@ fn check_streaming_blocks(): void {
                 book.owners == DictionaryBlocks && saved_word(old,2) == zero+7,"Lost a published dictionary");
         }
     }
-    var first = old.blocks.data[0];
-    range.last = convert(u32,VisitBlockRows+1);
-    range.complete_columns = block_upper(first)+convert(usize,first.capacity)*sizeof(u32);
-    require(retain_visits(s,&range),"Cannot shrink a packed prefix");
+    // Insert a private, masked column between two packed spans. The
+    // accepted block is dense. Account for both before and after packing.
+    var cut: ReturnRange = {last:convert(u32,VisitBlockRows+1),
+        complete_columns:block_columns(old.blocks.data[0]),..default};
+    require(vector_push(&old.ranges.returns,cut) && retain_visits(s,&cut) &&
+        vector_push(&next.ranges.returns,cut),"Cannot borrow the first packed span");
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        require(add_block_fields(next,zero,7,1,0,null),"Cannot replace dense column");
+    }
+    var columns = range.complete_columns-VisitDenseBytes+VisitMaskBytes;
+    require(retain_visits(s,&range) && next.column_bytes == columns &&
+        next.shared_bytes == (DictionaryBlocks-1)*PlainBlockBytes+range.complete_columns-VisitDenseBytes,
+        "Charged a private column to the shared span");
     pack_blocks(next);
     s.pending = 4;
+    require(next.blocks.data[1].book == book && block_upper(next.blocks.data[1]) == VisitMaskBytes &&
+        next.column_bytes == columns && tw_native_discard(s,4) && book.owners == DictionaryBlocks &&
+        block_upper(second) == VisitDenseBytes,"Lost packed columns across discard");
+    require(retain_visits(s,&cut),"Cannot shrink a packed prefix");
+    pack_blocks(next);
+    s.pending = 5;
     require(next.copies.length == 1 && next.book_bytes == 0 && next.shared_bytes == 0 &&
-        next.saved_bytes == 0 && tw_native_accept(s,4) && old.blocks.data[0].book == null &&
+        next.saved_bytes == 0 && tw_native_accept(s,5) && old.blocks.data[0].book == null &&
         saved_word(old,2) == zero+7 && saved_word(old,3) == nan,"Short prefix retained a large dictionary");
 }
 

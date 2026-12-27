@@ -331,6 +331,10 @@ fn block_upper(p: VisitBlock*): usize {
     return convert(usize,encoded_rows(p).prior_upper);
 }
 
+fn block_columns(p: VisitBlock*): usize {
+    return block_upper(p)+convert(usize,p.capacity)*sizeof(u32);
+}
+
 fn coded_word(book: BlockDictionary*, b: EncodedBlock*, at: usize): u64 {
     var code = convert(usize,b.codes.data[at].value);
     return code < DictionaryEntries ? book.values[code] : extra_words(b)[code-DictionaryEntries];
@@ -2150,7 +2154,7 @@ fn private_block(t: Trace*, index: usize): VisitBlock* {
         release_block(dst);
         return null;
     }
-    t.shared_bytes -= PlainBlockBytes+block_upper(src)+convert(usize,src.capacity)*sizeof(u32);
+    t.shared_bytes -= PlainBlockBytes+block_columns(src);
     t.blocks.data[index] = dst;
     return dst;
 }
@@ -4934,7 +4938,7 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     t.borrowed = t.blocks.length;
     t.directory = old.blocks.data;
     t.block_rows += VisitBlockRows;
-    var columns = block_upper(p)+convert(usize,p.capacity)*sizeof(u32);
+    var columns = block_columns(p);
     t.column_bytes += columns;
     t.shared_bytes += PlainBlockBytes+columns;
     return true;
@@ -5087,8 +5091,21 @@ fn upper_size(data: u32*): usize {
 
 fn complete_columns(t: Trace*): usize {
     if t.block_rows%VisitBlockRows == 0 { return t.column_bytes; }
-    var partial = t.blocks.data[t.block_rows/VisitBlockRows];
-    return t.column_bytes-upper_size(partial.high)-convert(usize,partial.capacity)*sizeof(u32);
+    return t.column_bytes-block_columns(t.blocks.data[t.block_rows/VisitBlockRows]);
+}
+
+// Start at the preceding matched return. Only the gap up to the first
+// borrowed block needs counting, even when the old prefix is very large.
+fn prior_columns(old: Trace*, returns: usize, stop: usize): usize {
+    var bytes: usize = 0;
+    var first: usize = 0;
+    if returns != 0 {
+        var prev = &old.ranges.returns.data[returns-1];
+        bytes = prev.complete_columns;
+        first = (convert(usize,prev.last)-old.visits.length)/VisitBlockRows;
+    }
+    for (var i = first; i < stop; ++i) { bytes += block_columns(old.blocks.data[i]); }
+    return bytes;
 }
 
 fn retain_prefix(s: Serial*): bool {
@@ -5155,8 +5172,11 @@ fn retain_visits(s: Serial*, range: ReturnRange*): bool {
     for (var i = t.borrowed; i < start; ++i) { t.copies.data[t.copies.length++] = i; }
     t.borrowed = blocks;
     t.directory = old.blocks.data;
-    t.shared_bytes += (blocks-start)*PlainBlockBytes+range.complete_columns-t.column_bytes;
-    t.column_bytes = range.complete_columns;
+    // The gap can have a different high-word layout in this revision.
+    // Charge only the columns of blocks actually borrowed from the old run.
+    var columns = range.complete_columns-prior_columns(old,t.ranges.returns.length,start);
+    t.shared_bytes += (blocks-start)*PlainBlockBytes+columns;
+    t.column_bytes += columns;
     t.block_rows = blocks*VisitBlockRows;
     return retain_partial(t,old,count);
 }
@@ -5475,11 +5495,17 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     if m.before != m.after {
         if !move_visits(s,m,range) { return false; }
     } else {
-        r.returns.length = 0;
+        // A return inside the private block excludes that block. Later
+        // returns share the same suffix of complete blocks as the old run.
+        var boundary = old.visits.length+t.blocks.length*VisitBlockRows;
+        var partial = complete_columns(t);
         if !retain_visits(s,range) { return false; }
-        foreach (var &prev in &old.ranges.returns) {
+        var columns = complete_columns(t);
+        for (var i = r.returns.length; i < old.ranges.returns.length; ++i) {
+            var prev = old.ranges.returns.data[i];
             if prev.last > last { break; }
-            if !vector_push(&r.returns,*prev) { return false; }
+            prev.complete_columns = prev.last < boundary ? partial : columns-(range.complete_columns-prev.complete_columns);
+            if !vector_push(&r.returns,prev) { return false; }
         }
     }
     if !retain_bindings(s,range,m) || !retain_effects(s,m,last) { return false; }
@@ -5944,8 +5970,6 @@ fn same_call_gap(s: Serial*, m: CallShift*, end: ReturnRange*, dirty: CallChange
             continue;
         }
         var tag = bits(NativeOpcode,convert(u64,s.steps[v.site].tag-1));
-        // The unshifted block directory borrows the old column counts.
-        if m.before == m.after && (v.value>>32) != (w.value>>32) { return false; }
         if tag == NativeOpcode.Load || tag == NativeOpcode.Scalar || tag == NativeOpcode.Write { continue; }
         if tag == NativeOpcode.Store {
             for (var k: usize = 1; k < countof(v.inputs); ++k) {

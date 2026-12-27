@@ -287,6 +287,57 @@ fn check_store_lanes(): void {
     require(report(s,&totals) == 0,"Scalar store lanes missed the edit budget");
 }
 
+// Reconstruct the storage charged at each return directly from the blocks.
+// A partial block is still growing and belongs to the next complete span.
+fn check_return_columns(t: Trace*): void {
+    var bytes: usize = 0;
+    var at: usize = 0;
+    for (var i: usize = 0; i < t.blocks.length; ++i) {
+        var end = t.visits.length+(i+1)*VisitBlockRows;
+        while at < t.ranges.returns.length && t.ranges.returns.data[at].last < end {
+            require(t.ranges.returns.data[at++].complete_columns == bytes,"Wrong partial return storage");
+        }
+        var p = t.blocks.data[i];
+        bytes += block_upper(p)+convert(usize,p.capacity)*sizeof(u32);
+    }
+    while at < t.ranges.returns.length {
+        require(t.ranges.returns.data[at++].complete_columns == bytes,"Wrong final return storage");
+    }
+    require(t.column_bytes == bytes,"Wrong column storage after rejoining a call");
+}
+
+fn check_wide_store(): void {
+    var s = tw_native_open();
+    require(s != null,"Cannot open wide store guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    var seed: u8[16] = default;
+    seed[0] = 2;
+    seed[1] = 98;
+    require(bytes_append(&input,&seed[0],sizeof(seed)),"Cannot seed wide store");
+    record(s,&input,&totals);
+    check_return_columns(&s.old);
+    // Add and remove the high word, change just the last call's input,
+    // then change the input consumed by the first reader.
+    var offsets: usize[6] = {6,6,9,9,2,2};
+    for (var i: usize = 0; i < countof(offsets); ++i) {
+        var at = offsets[i];
+        input.data[at] ^= 128;
+        edit(s,&input,&totals,at,input.length-at-1,1,i == 0 || i == 3);
+        check_return_columns(&s.old);
+        var r = &s.old.ranges;
+        var later: usize = 0;
+        if at != 2 { later = call_operations(&s.old,root_return(r,2,3)); }
+        if at == 6 { later += call_operations(&s.old,root_return(r,3,3)); }
+        require(s.shared_through == root_return(r,1,3) && s.rejoined == later,
+            "Wrong reuse across a changed high word");
+    }
+    require(report(s,&totals) == 0,"Wide store missed the edit budget");
+}
+
 fn check_prefix_copy(): void {
     var s = tw_native_open();
     require(s != null,"Cannot open prefix copy guest");
@@ -405,6 +456,7 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
         check_nested_returns();
         check_rejoined_call();
         check_store_lanes();
+        check_wide_store();
         check_prefix_copy();
         check_shifted_calls();
     }
