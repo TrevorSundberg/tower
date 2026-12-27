@@ -235,8 +235,9 @@ fn sem_type_use(c: SemanticContext*, node: void*, type: FoundationType*): void {
 fn sem_type_observations_publish(c: SemanticContext*, observations: vector(SemanticTypeObservation)*): void {
     sem_require(c.entity_stage == null && c.type_observations == null);
     defer observations.dispose();
-    foreach(var &observation in observations) {
+    for (var i = 0 .. observations.length) {
         if !sem_ok(c) { break; }
+        var observation = &observations.data[i];
         // Keep each privately constructed signature reachable for the later
         // signature-lowering barrier, even when its type is structurally equal.
         if observation.type.scalar == SFunction && !sem_has(&c.type_arguments, observation.type.record) {

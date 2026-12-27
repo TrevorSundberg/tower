@@ -61,15 +61,6 @@ struct DeclarationScan {
 }
 
 
-struct DeclarationCallScan {
-    node: void*;
-    type: bool;
-    nominal_value: bool;
-    unevaluated: bool;
-    complete: bool;
-    evaluation_depth: usize;
-}
-
 export fn sem_declaration_state(c: SemanticContext*, node: void*): SemanticDeclaration* {
     if c.declaration_state != null {
         var existing = bits(SemanticDeclaration*, entity_component_data(entity_component_get(node, c.declaration_state)));
@@ -195,6 +186,11 @@ fn sem_declaration_roots(c: SemanticContext*, result: SemanticDeclaration*, scan
         sem_declaration_scan_push(c, scan, subject, false);
         return;
     }
+    // The coordinator can run out of scratch collecting fields before a
+    // worker owns this declaration. Restore the caller before checking captures.
+    var previous = c.current;
+    c.current = subject;
+    defer c.current = previous;
     if sem_is(subject, "CoreStruct") {
         var fields = sem_collect(c, sem_member(subject, "fields"), "CoreField");
         if !sem_ok(c) { return; }
@@ -1218,7 +1214,11 @@ fn sem_declaration_syntax_read(c: SemanticContext*, annotation: void*, nodes: ve
         }
     }
     *evaluation ||= evaluates;
-    if staged { foreach(var &entry in &pending) { sem_push_checked(c, nodes, entry.node); } }
+    if staged {
+        for (var i = 0 .. pending.length) {
+            if !sem_push_checked(c, nodes, pending.data[i].node) { return false; }
+        }
+    }
     return true;
 }
 
@@ -1635,7 +1635,7 @@ fn sem_declaration_subject(node: void*): bool {
         || sem_is(node, "CoreStruct") || sem_is(node, "CoreEnum");
 }
 
-fn sem_declaration_call_push(c: SemanticContext*, scan: vector(DeclarationCallScan)*, node: void*, type: bool, unevaluated: bool, complete: bool, evaluation_depth: usize): void {
+fn sem_declaration_call_push(c: SemanticContext*, scan: vector(DeclarationCall)*, node: void*, type: bool, unevaluated: bool, complete: bool, evaluation_depth: usize): void {
     if node == null { return; }
     if !sem_ok(c) { return; }
     if !scan.reserve(scan.length + 1) { sem_work_resource(c, node, WorkBudgetError.Memory); return; }
@@ -1658,15 +1658,13 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
     var roots: vector(DeclarationScan) = default;
     defer roots.dispose();
     sem_declaration_roots(c, result, &roots);
-    var scan: vector(DeclarationCallScan) = default;
+    var scan: vector(DeclarationCall) = default;
     defer scan.dispose();
     for(var i: usize = roots.length; i != 0; i--) {
         sem_declaration_call_push(c, &scan, roots.data[i - 1].node, roots.data[i - 1].type, c.unevaluated, false, c.evaluation_depth);
     }
     while scan.length != 0 && sem_ok(c) {
-        scan.length--;
-        var entry: DeclarationCallScan;
-        copy(&entry, &scan.data[scan.length], sizeof(DeclarationCallScan));
+        var entry = scan.data[--scan.length];
         var node = entry.type ? sem_surface_unwrap(entry.node) : entry.node;
         if sem_is(node, "TowerStorageFill") || sem_is(node, "TowerInitializer") {
             if sem_is(node, "TowerInitializer") {
@@ -1677,13 +1675,8 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
         }
         if entry.complete {
             if !result.calls.reserve(result.calls.length + 1) { sem_work_resource(c, result.subject, WorkBudgetError.Memory); return; }
-            var call = &result.calls.data[result.calls.length];
-            call.node = node;
-            call.type = entry.type;
-            call.nominal_value = entry.nominal_value;
-            call.unevaluated = entry.unevaluated;
-            call.evaluation_depth = entry.evaluation_depth;
-            result.calls.length++;
+            entry.node = node;
+            result.calls.data[result.calls.length++] = entry;
             continue;
         }
         if entry.type && sem_type_query_syntax(c, node) {
@@ -1711,6 +1704,7 @@ fn sem_declaration_calls(c: SemanticContext*, result: SemanticDeclaration*): voi
             // Ordinary type-valued functions retain calls and executed inputs.
             if sem_type_identity_call(c, node) {
                 sem_declaration_call_push(c, &scan, node, true, entry.unevaluated, true, entry.evaluation_depth);
+                if !sem_ok(c) { return; }
                 scan.data[scan.length - 1].nominal_value = true;
                 continue;
             }

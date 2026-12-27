@@ -2088,7 +2088,8 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize): 
         if result.stage == null { sem_work_resource(c, result.subject, error); return 0; }
         if !sem_body_lease(c, result, &lease_nodes) { return 0; }
         // Generated controls outlive the original syntax interval.
-        foreach(var &frame in &result.blocks) {
+        for (var j = 0 .. result.blocks.length) {
+            var frame = &result.blocks.data[j];
             if frame.loop_state.block != null
                 && !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, frame.loop_state.block)) { return 0; }
             if frame.iteration_state.iteration != null

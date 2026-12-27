@@ -255,7 +255,8 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
     var signature_first = c.lower_selection.signature;
     var batch: work_vector(SemanticLowering*) = default;
     defer {
-        foreach(var result in &batch) {
+        for (var i = 0 .. batch.length) {
+            var result = batch.data[i];
             if result.stage != null { entity_stage_discard(result.stage); result.stage = null; }
             result.context = null;
         }
@@ -370,7 +371,8 @@ fn sem_lower_frontier(c: SemanticContext*, signature: bool, mixed: bool): Semant
             result.evaluation_aliases.dispose();
         }
         if !sem_completion_reserve(c, batch.data, count, failing) { return SemanticPumpResult.Failed; }
-        foreach(var result in &batch) {
+        for (var i = 0 .. count) {
+            var result = batch.data[i];
             if !sem_query_check(c, result.subject, work_finish(&c.queries, &result.ticket, result.error.length == 0)) {
                 return SemanticPumpResult.Failed;
             }

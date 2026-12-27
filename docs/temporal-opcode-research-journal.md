@@ -271929,3 +271929,65 @@ file was the journal. Retained both histories, fast-forwarded
 and rechecked the Flexbox inputs. Run the full gate again.
 
 At 14:54 UTC the full local hook on 249d3855 timed out in platform packaging (gate-f0a624311397-143900.log, status 124). All four selected Flexbox runs and 227 browser tests passed before cutoff. I verified the workers exited and checked the staged patch against its saved copy before repeating the entire gate with retained inputs and unchanged limits.
+
+## 2026-12-27 · Language · Attribute discovery failures to the declaration
+
+The coordinator prepares captured operands before opening a worker read
+view. Collecting struct fields or enum members can already exhaust the
+compilation world's scratch budget here. The compiler retained the first
+capacity error but used the program root's position. Reproduced on
+`3f189318f` with the native lifecycle checks. The root starts at offset
+3 and the first declaration starts at 17.
+
+[Declaration discovery](../scaffolding/compiler/semantic_declarations.tower)
+now scopes the current subject to the declaration while collecting its
+roots. A deferred assignment restores the caller before checking captured
+syntax, including on a failed allocation. The
+[admission check](../scaffolding/tests/semantic_body_admission_checks_test.tower)
+exercises struct and enum denial with one and four workers under the same
+budget. All four failed on the parent. It checks the source offset,
+restoration, cancellation, three terminal retries and reservation release.
+The capture policy, parser, iterator API and resource limits are unchanged.
+
+### Fitting the complete compiler checks
+
+The additional native work-policy suites exposed stale expected totals.
+The module selections also discover two Temporal region tests. Direct
+companion selections retain their existing counts. The executable admission
+owner selects 17 local and 90 imported tests. The stock bootstrap hit its
+512-instance limit compiling that group. A private counting build with
+room for 640 reported 538 template instances on the parent. That build
+served only to measure demand and enumerate the reference test locations.
+
+Sharing the declaration call scan entry with its continuation and indexing
+the staged syntax list left 530 instances. A shared vector cursor also
+fit the tests but changed a library signature. Discarded it. Indexed walks
+of body frames, type observations, syntax table records and lowering
+batches avoid four more sets of iterator specializations. A failed reserve
+now stops before marking the last entry as a nominal type call. The final
+trace with the original limit recorded 510 instances. The stock bootstrap
+ran the same 107 test locations in the same order. No tests were dropped.
+
+### Verification on the Language machine
+
+Configured the Release build with Clang and LLVM 19 on Linux x86-64,
+with backend, work, module, driver, execution and format tests enabled.
+The first 105-check run still expected 21 instead of 23 for pool budget.
+After updating both registrations, all 105 passed. The four dependency
+permutations ran separately to check actual overlap. They all passed.
+The one- and four-worker selections exercised the owner and direct
+companion in each changed test group. Against the compiler built from
+`3f189318f`, all 361 verified inputs retained identical Foundation or
+diagnostic output. One old input hash for `entity_views.tower` needed
+refreshing before the comparison.
+
+On a Ryzen 5 9600X, six alternating pairs after a warmup pair shared a
+binary path and resources. Each run used `--emit foundation` and matched
+the same checked output. The median paired time changes for
+`enum_expressions.tower` at one and four workers were −0.11% and −0.10%.
+For `statement_forms.tower` they were +0.31% and +0.92%. Peak resident
+memory for the latter changed from 364,376 to 364,688 KiB on one worker
+and 373,892 to 373,732 KiB on four. These are whole compilations. The
+samples do not establish a speed improvement. The subsequent update to
+`249d38551` changed native Temporal code and documentation. All 361
+input hashes still matched after integration.

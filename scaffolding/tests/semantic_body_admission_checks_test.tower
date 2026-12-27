@@ -5,6 +5,7 @@ import .compiler.semantic_declaration_types;
 import .compiler.semantic_program_types;
 import .compiler.semantic_work_ids;
 import .compiler.foundation_tags;
+import .compiler.type_primitives;
 import .compiler.component_kinds;
 import .compiler.parser_types;
 import .compiler.compiler_kernel;
@@ -15,6 +16,7 @@ import .library.entity_types;
 import .library.vector;
 import semantic_body_admission_checks;
 
+enum AdmissionSubject: u32 { Function, Struct, Enum }
 enum BodyAdmissionCase: u32 {
     Healthy, KindPin, ComponentPin, Graph, SourceTake, CheckTake,
     Scratch, Lease, SourceFinish, Finish, Cancelled, JoinedCapacity, PublishPinned, Count
@@ -67,7 +69,9 @@ fn body_admission_consumers(c: SemanticContext*, subject: void*, producer: usize
     }
 }
 
-fn body_admission_trial(workers: usize, body: bool, mode: BodyAdmissionCase): u32 {
+fn body_admission_trial(workers: usize, kind: AdmissionSubject, mode: BodyAdmissionCase): u32 {
+    var body = kind == AdmissionSubject.Function;
+    var enumeration = kind == AdmissionSubject.Enum;
     var failures: u32 = 0;
     var budget: WorkBudget = default;
     var scratch: WorkBudget = default;
@@ -107,9 +111,9 @@ fn body_admission_trial(workers: usize, body: bool, mode: BodyAdmissionCase): u3
     offsets[1] = 29;
     for(var i: usize = 0; i < sizeof(decltype(offsets)) / sizeof(usize); i++) {
         var offset = offsets[i];
-        var subject = body_admission_node(world, root, body ? "CoreFunction" : "CoreStruct", offset);
+        var subject = body_admission_node(world, root, body ? "CoreFunction" : enumeration ? "CoreEnum" : "CoreStruct", offset);
         sem_push(&subjects, subject);
-        var syntax = body_admission_node(world, subject, body ? "CoreBlock" : "CoreFields", offset);
+        var syntax = body_admission_node(world, subject, body ? "CoreBlock" : enumeration ? "CoreEnumMembers" : "CoreFields", offset);
         assert(entity_attach(syntax, subject, body ? "body" : "fields"));
         if body {
             var function = sem_attach(subject, KFunction);
@@ -129,7 +133,7 @@ fn body_admission_trial(workers: usize, body: bool, mode: BodyAdmissionCase): u3
             if mode != BodyAdmissionCase.KindPin && mode != BodyAdmissionCase.ComponentPin {
                 var record = sem_attach(subject, KType);
                 record.start = offset;
-                record.type = {scalar: SStruct, pointers: 0, record: subject, pointer_bytes: program.pointer_bytes, ..default };
+                record.type = {scalar: enumeration ? InvalidTypeScalar : SStruct, record: subject, pointer_bytes: program.pointer_bytes, ..default };
             }
         }
     }
@@ -198,7 +202,11 @@ fn body_admission_trial(workers: usize, body: bool, mode: BodyAdmissionCase): u3
         }
         if mode == BodyAdmissionCase.Cancelled { work_cancel(&c.queries); offset = 3; }
         if body { sem_body_sources_execute(&c, payloads.data, payloads.length); }
-        else { sem_declaration_discover(&c); }
+        else {
+            var current = c.current;
+            sem_declaration_discover(&c);
+            body_admission_check(c.current == current, "Declaration discovery restores the enclosing context", &failures);
+        }
         if program.resource.error == WorkBudgetError.None {
             if !body {
                 foreach(var subject in &subjects) {
@@ -309,12 +317,17 @@ fn body_admission_trial(workers: usize, body: bool, mode: BodyAdmissionCase): u3
 
 fn semantic_body_admission_tests(): u32 {
     var failures: u32 = 0;
-    for(var mode: u32 = 0; mode < convert(u32, BodyAdmissionCase.Count); mode++) {
-        failures += body_admission_trial(1, true, convert(BodyAdmissionCase, mode));
-        failures += body_admission_trial(4, true, convert(BodyAdmissionCase, mode));
-        if mode != convert(u32, BodyAdmissionCase.JoinedCapacity) {
-            failures += body_admission_trial(1, false, convert(BodyAdmissionCase, mode));
-            failures += body_admission_trial(4, false, convert(BodyAdmissionCase, mode));
+    var widths: usize[2] = {1, 4};
+    for (var i = 0 .. convert(u32, BodyAdmissionCase.Count)) {
+        var mode = convert(BodyAdmissionCase, i);
+        foreach(var workers in &widths) {
+            failures += body_admission_trial(workers, AdmissionSubject.Function, mode);
+            if mode != BodyAdmissionCase.JoinedCapacity {
+                failures += body_admission_trial(workers, AdmissionSubject.Struct, mode);
+            }
+            if mode == BodyAdmissionCase.Scratch {
+                failures += body_admission_trial(workers, AdmissionSubject.Enum, mode);
+            }
         }
     }
     return failures;

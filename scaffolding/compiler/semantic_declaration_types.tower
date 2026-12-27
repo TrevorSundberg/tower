@@ -78,10 +78,12 @@ struct SemanticDeclaration {
     resource: SemanticResourceFailure;
 }
 
+// A scan entry becomes a call continuation once its operands have been visited.
 struct DeclarationCall {
     node: void*;
     type: bool;
     nominal_value: bool;
     unevaluated: bool;
+    complete: bool;
     evaluation_depth: usize;
 }

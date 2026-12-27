@@ -1184,8 +1184,9 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     var key_base = records.data[0].key;
     var value_base = records.data[0].value;
     var value_top = records.data[0].value;
-    var index_top: u64 = 0;
-    foreach (var &record in records) {
+    var index_top = records.data[0].index;
+    for (var i = 1 .. records.length) {
+        var record = &records.data[i];
         if record.value < value_base { value_base = record.value; }
         if record.value > value_top { value_top = record.value; }
         if record.index > index_top { index_top = record.index; }
@@ -1195,7 +1196,8 @@ fn sem_syntax_table_lookup(c: SemanticContext*, query: FoundationNode*, records:
     var value_digits = presence ? 0 : sem_syntax_hex_digits(value_top - value_base);
     var encoded: vector(u8) = default;
     defer encoded.dispose();
-    foreach (var &record in records) {
+    for (var i = 0 .. records.length) {
+        var record = &records.data[i];
         if !sem_syntax_hex_append(&encoded, record.key - key_base, key_digits)
             || !sem_syntax_hex_append(&encoded, record.index, index_digits)
             || !sem_syntax_hex_append(&encoded, record.value - value_base, value_digits) {
