@@ -4540,7 +4540,11 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
     // sparse growth against that first full block on short paths.
     var short = count < s.sites/8;
     var block = binding_count(s,0);
-    var initial = (count+(!short && count < block ? count/2 : count/4))|1;
+    // A short path spanning blocks can add many sites on a changed arm.
+    // Leave room for them before the seven-eighths growth threshold.
+    var extra = count < block && !short ? count/2 : count/4;
+    if short && count >= block { extra = count; }
+    var initial = (count+extra)|1;
     if initial < 15 { initial = 15; }
     var dense = block*sizeof(Binding);
     var sparse = (s.sites > BindingCount && short) ||

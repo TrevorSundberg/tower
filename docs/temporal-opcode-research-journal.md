@@ -271576,3 +271576,49 @@ The [direct-store proof](research/stronghold-proofs-proposal.md#2026-12-27--dire
 adds the case with no lending slot. The worked example also
 checks two real writes and a different alias that gives the same
 prices but fails the write rule.
+
+## Avoid repeated binding migrations on changed paths
+
+27 December 2026, Linux x64, i7-12700KF, LLVM 19. Compared against
+`bded593d4`. The read-only C# reference is
+`5dee413fc366e7fd30d2958c08d57198a05d19e8` on Unity Mono.
+
+In 111 of the 190 intervals following a late lethal shot, the corrected
+path visited about 21–22% more distinct instruction sites. The sparse
+table initially held about 1.25 slots per recorded site. At seven eighths
+full, adding roughly 9% more sites could already force a migration.
+
+When the previous path covers less than an eighth of the module but
+already has a block's worth of distinct sites, reserve two slots per
+site plus one. This costs about 12 more bytes per site for a validation
+that never grows. Small paths and initial recordings keep their previous
+allocations. The local resize fixture now checks that adding half a block
+of sites fits. It still forces a later migration and checks incoming phi
+operands, forward links and transient storage. Restoring the original
+reserve failed the new assertion.
+
+In a separate counter build the lethal correction made two migrations
+instead of 115 and copied 11,885 entries instead of 431,484. During
+held fire the largest live table allocation, including both tables
+during growth, fell from 563,200 to 342,592 bytes. Reserves of 1.5
+and 1.75 slots per site increased that peak.
+
+With counters removed, median milliseconds for one correction across
+four accepted alternating pairs per fixture on one worker were
+
+| Generated correction | Before | After |
+| --- | ---: | ---: |
+| Single shot, 25 ticks | 14.21 | 12.50 |
+| Single shot, 34 ticks | 19.09 | 16.76 |
+| Miss, 190 ticks | 81.73 | 72.67 |
+| Nonlethal hit, 190 ticks | 80.42 | 71.89 |
+| Lethal hit, 190 ticks | 111.48 | 100.82 |
+| Held fire | 284.24 | 273.42 |
+
+Median process peak changed by −1,148 to +152 KiB across the cases.
+Prediction and the following tick are outside the correction timer.
+All 22 single-shot cases matched the C# tick observations and event
+counts on fresh and corrected runs. Six held-fire configurations across
+one, two and four workers also matched. Long corrections still exceed
+a 45 Hz frame budget. The change leaves dependency tracking, control
+flow, memory validation and acceptance intact.

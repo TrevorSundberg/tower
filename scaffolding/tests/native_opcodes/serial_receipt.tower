@@ -549,12 +549,17 @@ fn check_binding_growth(): void {
         lane.sparse.data == rows && lane.sparse.capacity == initial &&
         source_id(&s,last,false) == 2 && source_id(&s,last,true) == 1,"Overflow replaced live bindings");
     // The old sites are multiples of BindingCount. Insert the sites
-    // immediately after them. Both sets together force rehashing.
+    // immediately after them. A half-block of new sites fits the reserve,
+    // while both full sets still force rehashing.
     for (var i: usize = 0; i < BindingCount; ++i) {
         var site = convert(u32,1+i*BindingCount);
         var b = visit_binding(lane,site);
         require(b != null && b.latest == 0 && b.first == 0,"Collision connected unrelated sites");
         require(append(&s,{site:site,..default},b) == convert(u32,i+3),"Cannot grow live bindings");
+        if i+1 == BindingCount/2 {
+            require(lane.sparse.capacity == initial && initial <= 2*BindingCount+1,
+                "Moderate path growth rehashed or reserved more than twice the live sites");
+        }
     }
     require(lane.sparse.capacity > initial && s.repair_bytes >= (initial+lane.sparse.capacity)*sizeof(SiteBinding),
         "Missing transient binding storage");
