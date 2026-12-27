@@ -37,19 +37,40 @@ fn check_column_reuse(): void {
     var tag = convert(u8, ShapeKind.Rectangle);
     require(reserve_sweep_group(&owner, tag, true, true, 3), "first column layout");
     append_sweep_body(&owner, default);
-    var positions = owner.view.x;
+    var first = owner.view;
     var borrowed: SweepRotation = default;
     owner.view.axes = &borrowed;
     owner.needs_order = true;
     owner.retained = true;
     require(reserve_sweep_group(&owner, tag, true, true, 3) && owner.view.count == 0 &&
-        !owner.needs_order && !owner.retained && owner.view.axes == null && owner.view.x == positions,
+        !owner.needs_order && !owner.retained && owner.view.axes == null && owner.view.x == first.x,
         "compatible layout retained old observations");
+    // Registered rows can leave and return without moving unrelated columns.
+    for (var n: usize = 0; n <= 3; ++n) {
+        require(reserve_sweep_group(&owner, tag, true, true, n) && owner.row_limit == convert(i32, n) &&
+            owner.view.count == 0 && owner.view.y == first.y && owner.view.rotation == first.rotation &&
+            owner.view.order == first.order && owner.view.contacts == first.contacts && owner.view.entities == first.entities,
+            "membership change moved reserved columns or exposed old rows");
+        for (var i: i32 = 0; i < owner.row_limit; ++i) {
+            append_sweep_body(&owner, {entity: convert(i16, i), contacts: i + 4, ..default});
+        }
+        require(valid_sweep_order(&owner.view) && (n == 0 || (owner.view.contacts[0] == 4 &&
+            owner.view.entities[n - 1] == convert(i16, n - 1))), "reused columns overlap");
+    }
     owner.needs_order = true;
     owner.retained = true;
     require(reserve_sweep_group(&owner, tag, false, true, 3) && owner.view.half_width == null && owner.view.contacts != null,
         "changing shape width reused the old layout");
     require(!owner.needs_order && !owner.retained, "changed layout retained a pending sort");
+    // Three moving rectangles leave space for four moving circles.
+    var ids = owner.view.entities;
+    require(reserve_sweep_group(&owner, tag, false, true, 4) && owner.view.entities == ids,
+        "narrower layout lost spare capacity");
+    for (var i: i32 = 0; i < 4; ++i) {
+        append_sweep_body(&owner, {entity: convert(i16, i), contacts: i + 4, ..default});
+    }
+    require(owner.view.entities[0] == 0 && owner.view.entities[3] == 3 && owner.view.contacts[3] == 7 &&
+        valid_sweep_order(&owner.view), "narrower columns overlap");
     require(reserve_sweep_group(&owner, tag, false, false, 3) && owner.view.contacts == null,
         "removing contact columns reused the old layout");
     for (var i: i32 = 0; i < 3; ++i) { append_sorted_sweep_body(&owner, default); }
@@ -322,6 +343,7 @@ fn check_swept_scene(reordered: bool): void {
     }
     close_sweep_world(&world);
     require(reserve_setup_sweep_rows(&world, entities.capacity), "reserve setup sweep groups");
+    var reserved_ids = world.groups[0].columns.view.entities;
     var reserved: u8*[4];
     for (var k: usize = 0; k < countof(reserved); ++k) {
         reserved[k] = world.groups[k].columns.storage;
@@ -366,6 +388,8 @@ fn check_swept_scene(reordered: bool): void {
     require(try_set_component_enabled(shots[0].node, point_kind, false) == EnableResult.Busy &&
         enabled_component(shots[0].node, point_kind) == shot_rows[0], "pinned order or payload address");
     var circle_group = &world.views[0];
+    require(circle_group.entities == reserved_ids && world.groups[0].columns.row_limit == 4,
+        "first gather lost setup columns or counted only enabled rows");
     require(calls == 1 && circle_group.count == 3 && world.views[1].count == 0 && world.views[2].count == 1 &&
         world.views[3].count == 1, "enable, disable and group membership");
     require(circle_group.order[0] == 1 && circle_group.order[1] == 2 && circle_group.order[2] == 0 &&

@@ -2074,6 +2074,14 @@ lookup reads the current owner's row, checks the slot and generation,
 and applies the current parent transforms. Independent transform
 stores use their own slot lookup.
 
+Each sweep group reserves column storage for registered colliders, including
+disabled components. Its allocated capacity controls column spacing. Removing
+a component and adding it back within that capacity leaves the columns in
+place when the shape and contact fields stay the same. The current registered
+count still limits writes. A query may read only the gathered rows and must
+release its view before the next gather. Column addresses give no guarantee
+about which entity occupies a row or whether a previous order is valid.
+
 The gather uses one dense row for a collider, its contact receiver and
 any requested response flags. A disabled owner or component consumes no
 row. Before a circle filter runs, the receiver and response lengths cover

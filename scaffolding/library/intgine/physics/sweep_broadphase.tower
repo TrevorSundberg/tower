@@ -52,28 +52,32 @@ fn layout_sweep_group(layout: SweepColumnLayout*, count: usize, rectangles: bool
 // nothing. Reusing sufficient storage keeps the high-water allocation.
 fn reserve_sweep_group(owner: SweepGroupOwner*, kind: u8, rectangles: bool, receives: bool, count: usize): bool {
     if count > 2147483647 { return false; }
-    // Keeping the same column shape preserves every address in the slab.
-    // Queries borrow rows only until the coordinator starts the next frame.
-    if count > 0 && convert(usize, owner.row_limit) == count && owner.view.kind == kind &&
-        (owner.view.half_width != null) == rectangles && (owner.view.contacts != null) == receives {
-        owner.view.count = 0;
-        owner.needs_order = false;
-        owner.retained = false;
-        owner.view.axes = null;
-        return true;
+    // Keep the stride of each column at the slab's capacity. The registered
+    // population limits writes this frame, even when fewer rows are enabled.
+    var compatible = owner.storage == null ? count == 0 : owner.view.kind == kind &&
+        (owner.view.half_width != null) == rectangles && (owner.view.contacts != null) == receives;
+    if !compatible || count > convert(usize, owner.row_limit) {
+        var row: SweepColumnLayout = default;
+        layout_sweep_group(&row, 1, rectangles, receives);
+        var capacity = owner.capacity_bytes / row.bytes;
+        if count > capacity {
+            if count > ~convert(usize, 0) / row.bytes { return false; }
+            var bytes = count * row.bytes;
+            var replacement = realloc(u8, owner.storage, bytes);
+            if replacement == null { return false; }
+            owner.storage = replacement;
+            owner.capacity_bytes = bytes;
+            capacity = count;
+            compatible = false;
+        }
+        if !compatible {
+            var layout: SweepColumnLayout = {storage: owner.storage, ..default};
+            owner.view = layout_sweep_group(&layout, capacity, rectangles, receives);
+        }
     }
-    var layout: SweepColumnLayout = default;
-    layout_sweep_group(&layout, count, rectangles, receives);
-    if layout.overflow { return false; }
-    if layout.bytes > owner.capacity_bytes {
-        var replacement = realloc(u8, owner.storage, layout.bytes);
-        if replacement == null { return false; }
-        owner.storage = replacement;
-        owner.capacity_bytes = layout.bytes;
-    }
-    layout = {storage: owner.storage, ..default};
-    owner.view = layout_sweep_group(&layout, count, rectangles, receives);
     owner.view.kind = kind;
+    owner.view.count = 0;
+    owner.view.axes = null;
     owner.row_limit = convert(i32, count);
     owner.needs_order = false;
     owner.retained = false;

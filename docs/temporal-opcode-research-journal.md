@@ -269971,3 +269971,92 @@ verified drain. It supplies no gate credit. The earlier comparison
 compiler remains available under value-edges/compiler-d03a3f44.
 The refreshed compiler SHA-256 for the gate is
 `2413265d55e14508a280b410728b56ae50ac7cb0b0e9f335c994d1775817017d`.
+
+## Intgine collision storage and the cost of late inputs
+
+27 December 2026. Base `d03a3f445`, Linux x64, i7-12700KF, clang and LLVM 19.
+The standalone reference remains pinned at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. The goal is to bound stalls
+when a correction arrives after 180–194 predictions. At 45 Hz a tick
+gets 22.22 ms. A 60 Hz presentation frame gets 16.67 ms, shared with
+other work. The whole correction competes for that time.
+
+### Ownership and execution policy
+
+Intgine owns data locality. Use stable identities, separate independent
+writes, give workers disjoint outputs and keep the merge deterministic.
+In a spatial index, account for objects spanning several cells, stable
+tie breaks and positions changed by earlier contacts. Check ordinary
+execution as well as repair before replacing the existing ordered sweep.
+Game systems should work unchanged when recording is off.
+
+Temporal owns recording and repair policy. A small input can affect
+almost every output of a dense calculation. The number of changed inputs
+alone says little about whether tracking will pay. Compare the cost of
+recording up front and the cost of validating a region after an edit
+against its compiled execution cost. A possible experiment is to run
+a dense, isolated job again while tracking boundary reads, writes,
+allocations and ordered effects. Validate a second edit against the
+updated dependencies. This experiment remains open. The correction
+path still edits retained inputs and tracked memory. Fresh execution
+is only a test oracle.
+
+### Change and tests
+
+A sweep group used to space its columns by registered population even
+when the existing allocation could hold more. A single removal could
+change every column address after the first. Bind the columns to the
+number of complete rows the slab holds for the current shape. Keep the
+registered write limit and the enabled gather count separate. The
+previous order still requires its own validity checks. No extra owner
+fields, storage growth factor or Temporal calls were added.
+
+`sweep_broadphase_check.tower` now covers emptying and refilling a group,
+rebinding a narrower row in the old storage and gathering three enabled
+circles from four registered components after setup. The old layout
+failed the first address assertion. The updated check passed with
+`--target x86_64-pc-linux-gnu --cc clang-19 --jobs 1 --numeric-semantics deterministic`.
+
+A local Tower fixture alternated removing and restoring the last static
+rectangle before preparing and closing an ECS sweep. Twelve pairs on CPU 2
+alternated the order of the builds. Each run covered 1,048,576 nominal row
+visits per size after 32 warmup passes. Median times in ms were
+
+| Rows | Prior | Fixed spacing | Passes moving columns before / after |
+| ---: | ---: | ---: | ---: |
+| 8 | 34.49 | 27.18 | 131072 / 0 |
+| 32 | 21.06 | 19.49 | 32768 / 0 |
+| 128 | 28.92 | 28.46 | 8192 / 0 |
+| 256 | 33.70 | 33.34 | 4096 / 0 |
+
+Checksums, slab bytes, 144-byte owner and 1,480-byte world were unchanged.
+Stable and enable-only controls also got faster. The fixture includes
+three empty groups that now skip layout work, so these times cannot
+isolate the contribution of stable addresses.
+
+### What the timing does and does not show
+
+In a generated 194-tick combat case, changing the first prediction to
+held fire raised 17 events to 126. The subsequent predictions carried
+the input forward. It caused repeated shots and two deaths. A single
+lethal impact in isolation remains a separate test. On the corrected
+forward path the circle population shrank from seven to five just once.
+The spacing stayed at 56 bytes instead of shrinking to 40.
+
+The original managed simulation update and Tower world tick agreed on
+514,308 bytes of per-tick global state and event observations with
+explicit inputs. Four accepted alternating pairs gave 1.033 ms in Mono
+including one invocation per tick and 0.248 ms in Tower, with history
+off on both sides. The retained runtime loops took 20.80 and 105.30 ms.
+A separate late submission across 194 ticks took 12.87 and 301.74 ms.
+One worker, direct dispatch, CPUs 0, 2, 4 and 6. Each launch used the
+median of windows four through eight of nine. The Tower comparison
+of old and new correction medians was 305.39 and 303.38 ms with
+overlapping samples. No material combat repair speedup is established.
+
+The recorded forward suite matched at one, two and four workers.
+Separately, six 586-tick generated cases covered repeat edits, event
+publication, poses and history rollover. These are standalone checks.
+Unity Editor and Player behavior and worst-case correction time remain
+open. Next separate miss, nonlethal hit and lethal hit with all later
+inputs fixed, then measure repair by age and affected region.
