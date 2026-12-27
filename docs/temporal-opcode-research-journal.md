@@ -271774,3 +271774,158 @@ The paired game timings above isolate the forwarding change against
 `bcc9f81c0`. They predate the reserve adjustment in `3f189318f`.
 The adjustment is in `open_lane`. The two changes preserve one
 another's tests. The final qualification checks them together.
+
+## 2026-12-27 — Flexbox visit order and grid previews
+
+The full hook passed in 794.398 s on the retry after the time limit.
+Checked the committed tree f2b100b79c1b725c88a3a6197d4cd146f13a3144
+and pushed 688bfeb3 on 1279e0d5. Jenkins 1235 succeeded in
+1,176.674 s. Its four Flexbox checks took 34.92, 28.27, 39.27
+and 39.14 s. Recompiling 31 x64 and 16 Arm64 comparison objects
+with the gate compiler produced identical bytes. See results.md,
+commands.md and report.sha256 in flexbox-evidence/swarm/baseline-final.
+
+Updated to bded593d. Reproduced the reported visit differences and
+added an empty-item control with a height change. Per x64 sizing
+mode, 908 in-flow, 1,588 sibling and 1,984 empty passes differed in
+visits or totals across 8,960 passes each. No geometry or callback
+differences. All 8,960 absolute controls passed. A separate nested
+grid experiment found a state error. When fixed tracks change to
+auto, an intrinsic probe can replace an 80 by 80 flex child's
+published layout with 20 by 10. Keep that history as a regression.
+
+Checked the reference outputs again with the unchanged d2023f77
+native executables, Kotlin archive and JavaScript WebAssembly build.
+All 4,043 enabled registrations passed in a fresh run. Native had
+1,685 passes, JNI and assertions 10 more, JUnit Vintage 1,214,
+Jest 1,135 including its four benchmarks, and gentest three.
+The same generated case remains skipped in three suites.
+The 21 report digests are in swarm/visits-original/reports.sha256.
+
+Kept separate cache sources for measured leaves. Empty leaves now
+record the actual offer even before a listener attaches. Fit items
+in sibling order and reuse their final layout in placement. A first
+trial repeated a cache hit with a slightly different float and broke
+the cache-alignment reduction. Another gave every wrapped line the
+full cross offer and failed 14 generated cases. Fixed both before
+integration. The last 65,536 unsigned seeds in the mutation driver
+matched on 2,066,452 edits and 3,000,101 callbacks in the separate
+x64 mode. The ordinary 8,192 UI histories matched 3,727,360 visits.
+
+An automatic column in a definite row can still receive a finite
+height limit. Kept the basis probe separate from committed layout.
+For each x64 mode the flat, sibling and absolute event matrices
+matched 125,440 passes, including delayed attachment. Nested columns
+matched 163,840 more across 16 combinations. The earlier four-node
+reduction wrapped two measured leaves at 72 but not at 104.
+A hosted Node-API comparison now exercises 17 named JS companions
+with real objects and both callbacks. It also checks 32 shared
+callback histories, a thrown object, retry and 98 collected handles.
+The port itself never imports the WebAssembly reference.
+
+Mixed grids with flex descendants initially failed on 72,269 of
+78,750 histories. Isolating contribution measurements from layout
+fixed node state and callbacks. A separate event check then exposed
+75,690 histories missing cached visits. Check minimum and maximum
+contributions independently, including the order across siblings.
+
+Tested explicit child directions while the parent switches
+direction. This exposed 26,208 failing passes with LTR children.
+The owner direction determines cache validity and which physical
+side an absolute inline inset addresses. A child's override still
+determines its own layout direction. Added the LTR and RTL variants.
+Both x64 modes now match 376,320 flat passes, including the earlier
+125,440. See the 42 logs for each mode under qualified/visits-*.
+
+For single tracks, distinguish limited minimum, intrinsic floor
+and max-content contributions. Defer the fractional growth stage
+until the siblings' minima are known. Checked 9,934,263 grid visits
+in 630,000 passes and 8,178,838 visits after late attachment. Also
+checked node state and callbacks without listeners. An early direct
+test exceeded its event array by accumulating three passes. Reset
+between independent reads and check all three sets of totals. The
+first attempt mistook two layout visits for two fresh layouts. The
+child's visit uses a cached size. The corrected direct test checks
+one fresh and one cached layout at each height.
+
+Frozen comparison inputs were taken on bded593d. The failed
+test assertion and logs are retained in swarm/visits-final.
+The revised inputs are in swarm/visits-release. Started all checks
+again with the corrected assertion. Merged e6d69b13 by fast-forward
+at 13:57 UTC after saving both journal entries. No compiler inputs
+used by these comparisons, host sources or Flexbox files overlapped.
+Rechecked the source digests after merging.
+
+Fresh inventory SHA-256 remained
+15003d3d5fa3d6512404700d477943cdc590827733c406fe78a7af97f5241397.
+The 3,370 enabled generated cases matched on x64 and emulated Arm64
+with fused and separate rounding. There are still 673 named companions.
+Do not infer general platform parity. All 283 library tests passed
+interpreted and native with one and four compiler jobs. The ordinary
+and split declaration lists have the same digest. CI runs 144 layout
+and 139 component tests per job count. Kept the existing Stronghold
+slot checks on both interpreters. Borrowed JavaScript handles rely on
+the active scope. Enforcing the host scope lifetime is a future proof
+opportunity.
+
+Five scalar versus three-worker checks each matched 132,538 node
+visits, 5,224 measurement calls and 6,144 baseline calls across
+1,024 trees. Concurrent owner access completed 1,000,000 writes
+plus 500,000 under each sanitizer. The 1,056-byte record size is
+unchanged. The list comparison again matched all 65,536 histories
+per mode. Three changed rectangles had 20 new-layout flags after
+one edit. On resize 57 of 65 rectangles changed. Keep exact UI
+differences separate from flags when validating future Temporal
+replay and full recomputation. No Temporal or GPU claim.
+
+The full comparison finished at 14:12 UTC on Flexbox. All 504
+primary ranges passed. Checked each log against its counterpart and
+earlier totals. Including the supplemental families gives 28,377,088
+histories per x64 mode and 2,233,156,667 or 2,233,156,977 node
+visits. Each emulated Arm64 mode matched 2,359,296 histories and
+297,372,148 visits. The numerical driver separately matched 70,828
+x64 inputs and 3,981,565 nodes per mode. Commands, manifests,
+dispatch lists, timings and logs are in flexbox-evidence/swarm/visits-release
+beside the checkout. See commands.md, examComplete.log and
+qualified/all-families.txt. The frozen comparison compiler starts
+d6c9c58d and the Yoga archive and runtime digests are recorded
+in qualified/toolchain.sha256.
+
+Five alternating trials on CPU 12 with 1,057 nodes gave medians
+of 73.632 ms in Tower and 68.690 ms in C++ for 1,024 edits. Cached
+passes took 0.069 and 0.115 ms respectively. Tower requested
+1,116,192 bytes at setup, Yoga 752,344. Counted edit allocations
+were zero and 2,048 (524,288 bytes) respectively. Median peak RSS
+was 4,664 and 5,456 KiB. See examTimer.log. One regular tree cannot
+predict other workload shapes.
+
+Next qualify the exact staged tree on e6d69b13. Remaining checks
+include multi-track spans, shared configurations, clone callbacks
+and more host conversions. Match those before optimizing storage,
+testing Temporal replay or adding a GPU path.
+
+At 14:16 UTC main advanced to 3f189318, a Temporal receipt
+change. Only the journal overlapped. Stopped the obsolete gate
+on ea9483ea0c26 before commit, verified the workers drained and
+compared the staged patch with its backup. Saved the log as
+gate-ea9483ea0c26-141235.log. Fast-forwarded, preserved both
+journal entries and rechecked the source and guide digests.
+Qualify the integrated tree on the new base.
+
+The run on bfb0fc83bb9f against 3f189318 ended at 14:31:51
+UTC. All checks and local deployment validation finished. The
+hook rejected the 905.93 s invocation after site packaging for
+exceeding its 900 s limit. No commit. See gate-bfb0fc83bb9f-141645.log.
+The four Flexbox checks took 23.92, 20.67, 24.44 and 23.92 s.
+The language phase took 444 s and Playwright 662 s. Checked the
+frozen inputs and staged patch after exiting. Retry the entire
+gate with its standard retained inputs and unchanged limits.
+
+Stopped the retry on 4e1356636247 at 14:38 UTC before commit
+when main advanced to 249d3855. The thread, native and WASI
+checks had passed. Saved gate-4e1356636247-143230.log, checked
+worker exit and verified the staged patch. The only overlapping
+file was the journal. Retained both histories, fast-forwarded
+and rechecked the Flexbox inputs. Run the full gate again.
+
+At 14:54 UTC the full local hook on 249d3855 timed out in platform packaging (gate-f0a624311397-143900.log, status 124). All four selected Flexbox runs and 227 browser tests passed before cutoff. I verified the workers exited and checked the staged patch against its saved copy before repeating the entire gate with retained inputs and unchanged limits.

@@ -1,104 +1,41 @@
 // SPDX-License-Identifier: MIT
 // Linux x64 test instrumentation. Link the original Yoga static archive with
 // --wrap on the Event::publish overload taking Type and Data const&.
+// Usage: absolute_events [--absolute|--flow|--sibling|--empty] [--stretch]
+//        [--ltr|--rtl] [--late] [--verbose] [first [count]]
+// With no arguments, run all 640 seeds of the absolute matrix.
 import tower;
 import oracle;
 import measure_trace;
-import trees;
+import visit_trace;
+import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.events;
 import ..library.flexbox.pixels;
 
-struct NativeEnd {
-    layouts: u32; measures: u32; maximum: u32; cached_layouts: u32;
-    cached_measures: u32; callbacks: u32; reasons: u32[9];
-}
+enum Matrix: u8 { Absolute, Flow, Sibling, Empty }
 
-struct Observed {
-    trace: Trace;
-    root: ReferenceNode*;
-    summary: FlexStatistics;
-    visits: u32[16];
-    count: usize;
-    ends: usize;
-}
-
-fn note_visit(log: Observed*, id: usize, visit: u32): void {
-    if log.count == 16 { trap("Trace overflow", 0); }
-    log.visits[log.count] = convert(u32, id) * 10 + visit;
-    log.count++;
-}
-
-fn capture(context: usize, event: FlexEvent): void {
-    var log = bits(Observed*, context);
-    if event.kind == FlexEventKind.Visit { note_visit(log, event.id, convert(u32, event.visit)); }
-    if event.kind == FlexEventKind.End { log.summary = event.summary; log.ends++; }
-}
-
-extern fn __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void;
-
-export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void {
-    __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node, kind, data);
-    if kind != 2 && kind != 4 { return; }
-    var log = bits(Observed*, YGNodeGetContext(node));
-    if log == null { trap("Unexpected node", 0); }
-    if kind == 2 {
-        note_visit(log, node == log.root ? 1 : 2, *bits(u32*, *data));
-        return;
-    }
-    var marker = *bits(NativeEnd**, *data);
-    log.summary = { layouts: marker.layouts, measures: marker.measures,
-        max_cache: marker.maximum, cached_layouts: marker.cached_layouts,
-        cached_measures: marker.cached_measures, callbacks: marker.callbacks,
-        reasons: marker.reasons };
-    log.ends++;
-}
-
-fn count_difference(c: Comparison*, name: u8*, got: u32, want: u32): void {
-    if got == want { return; }
-    printf("EVENT %s seed=%zu pass=%zu index=%zu %s got=%u ref=%u\n",
-        c.name, c.seed, c.pass, c.node, name, got, want);
-    c.errors++;
-}
-
-fn inspect_events(c: Comparison*, a: Observed*, b: Observed*): void {
-    if a.ends != 1 || b.ends != 1 { trap("Expected one layout pass per side", 0); }
-    c.node = 0;
-    count_difference(c, "visits", convert(u32, a.count), convert(u32, b.count));
-    for (var i: usize = 0; i < a.count && i < b.count; i++) {
-        c.node = i;
-        count_difference(c, "visit", a.visits[i], b.visits[i]);
-    }
-    c.node = 0;
-    var x = a.summary;
-    var y = b.summary;
-    count_difference(c, "layouts", x.layouts, y.layouts);
-    count_difference(c, "measures", x.measures, y.measures);
-    count_difference(c, "cached-layouts", x.cached_layouts, y.cached_layouts);
-    count_difference(c, "cached-measures", x.cached_measures, y.cached_measures);
-    count_difference(c, "max-cache", x.max_cache, y.max_cache);
-    count_difference(c, "callbacks", x.callbacks, y.callbacks);
-    for (var i: usize = 0; i < 9; i++) {
-        c.node = i;
-        count_difference(c, "reason", x.reasons[i], y.reasons[i]);
-    }
+struct Totals {
+    passes: usize; nodes: usize; failures: usize;
+    state: usize; calls: usize; events: usize;
+    callbacks: u32; visits: u32; stream: VisitFailures;
 }
 
 // Pairs of column/row scenarios, repeated with scroll, frames, reverse
 // axes, and parent padding participating in the containing block.
-fn scenario(seed: usize, listen: bool): usize {
-    var nodes: FlexNode[2];
-    var refs: ReferenceNode*[3];
-    var tree = flex_tree(&nodes[0], 2);
-    var parent = flex_add(&tree, 0);
-    var text = flex_add(&tree, parent);
-    var kind = (seed % 40) / 2;
+fn configure(tree: FlexTree*, matrix: Matrix, seed: usize, kind: usize): void {
     var flags = seed / 40;
-    var root = &nodes[0].style;
-    var child = &nodes[1].style;
+    var root = &tree.nodes[0].style;
+    var child = &tree.nodes[1].style;
     root.axis = seed % 2 == 0 ? FlexAxis.Column : FlexAxis.Row;
     if (flags & 4) != 0 { root.axis = seed % 2 == 0 ? FlexAxis.ColumnReverse : FlexAxis.RowReverse; }
     root.items = FlexAlign.Start;
+    if matrix == Matrix.Sibling {
+        if kind % 5 == 1 { root.items = FlexAlign.Center; }
+        if kind % 5 == 2 { root.items = FlexAlign.End; }
+        if kind % 5 == 3 { root.items = FlexAlign.Stretch; }
+        if kind % 5 == 4 { root.items = FlexAlign.Baseline; }
+    }
     if (flags & 1) != 0 { root.overflow = FlexOverflow.Scroll; }
     if (flags & 2) != 0 {
         flex_set(&root.padding, FlexEdge.All, flex_points(6));
@@ -107,8 +44,13 @@ fn scenario(seed: usize, listen: bool): usize {
         flex_set(&child.border, FlexEdge.All, flex_points(1));
         flex_set(&child.margin, FlexEdge.All, flex_points(2));
     }
-    if (flags & 8) != 0 { tree.errata |= FlexAbsoluteInnerSize; }
-    if kind != 4 { child.position = FlexPosition.Absolute; }
+    if matrix == Matrix.Absolute {
+        if (flags & 8) != 0 { tree.errata |= FlexAbsoluteInnerSize; }
+        if kind != 4 { child.position = FlexPosition.Absolute; }
+    } else if (flags & 8) != 0 {
+        child.grow = 1;
+        child.shrink = 1;
+    }
     if kind == 3 || kind == 5 { child.width = flex_points(30); }
     if kind == 3 || kind == 6 { child.height = flex_points(10); }
     if kind == 7 { child.max_width = flex_points(60); child.max_height = flex_points(50); }
@@ -130,58 +72,164 @@ fn scenario(seed: usize, listen: bool): usize {
         flex_set(&child.inset, FlexEdge.End, flex_points(5));
         flex_set(&child.inset, FlexEdge.Bottom, flex_points(10));
     }
+}
+
+struct Options { direction: FlexDirection; stretch: bool; late: bool; verbose: bool; }
+
+fn scenario(matrix: Matrix, seed: usize, options: Options, listen: bool,
+    history: Observed*, totals: Totals*): void {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    var parent = flex_add(&tree, 0);
+    flex_add(&tree, parent);
+    if matrix == Matrix.Sibling { flex_add(&tree, parent); }
+    var kind = (seed % 40) / 2;
+    configure(&tree, matrix, seed, kind);
+    if options.stretch { nodes[0].style.items = FlexAlign.Stretch; }
+    for (var i: usize = 1; i < tree.count; i++) { nodes[i].style.direction = options.direction; }
+
+    var own: Trace[2] = default;
+    var native: Trace[2] = default;
+    var order: u32 = 0;
+    var reference_order: u32 = 0;
     var a: Observed = default;
-    a.trace.intrinsic = { width: 140, height: 120 };
-    if kind == 1 || kind == 4 { a.trace.intrinsic = { width: 11, height: 9 }; }
-    var b = a;
-    if kind != 2 { flex_set_measure(&tree, text, bits(usize, &a.trace), trace_measure); }
-    var config = oracle_open(&tree, &refs[0], 3);
+    var b: Observed = default;
+    var config = oracle_open(&tree, &refs[0], 4);
     defer oracle_close(config, &refs[0]);
-    b.root = refs[1];
-    YGNodeSetContext(refs[1], &b.trace);
-    YGNodeSetContext(refs[2], &b.trace);
-    if kind != 2 { YGNodeSetMeasureFunc(refs[2], reference_measure); }
+    YGNodeSetContext(refs[1], bits(Trace*, &b));
+    for (var id: usize = 2; id <= tree.count; id++) {
+        if matrix == Matrix.Empty || (id == 2 && kind == 2) { continue; }
+        var i = id - 2;
+        own[i].intrinsic = { width: 140, height: 120 };
+        if kind == 1 || kind == 4 { own[i].intrinsic = { width: 11, height: 9 }; }
+        native[i].intrinsic = own[i].intrinsic;
+        own[i].sequence = &order;
+        native[i].sequence = &reference_order;
+        flex_set_measure(&tree, id, bits(usize, &own[i]), trace_measure);
+        YGNodeSetContext(refs[id], &native[i]);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
     var storage: FlexListener = default;
     var events = flex_events(&storage, 1);
     if listen {
         if !flex_listen(&events, bits(usize, &a), capture) { trap("Listener rejected", 0); }
-        tree.events = &events;
     }
     var c: Comparison = { name: listen ? "observed" : "silent", seed: seed, verbose: true, ..default };
     for (var pass: usize = 0; pass < 7; pass++) {
-        c.pass = pass;
-        a.count = 0; b.count = 0; a.ends = 0; b.ends = 0;
-        a.trace.count = 0; b.trace.count = 0;
-        var owner: FlexSize = { width: pass == 2 ? 150 : 100, height: 80 };
-        if pass == 5 && kind != 2 {
-            a.trace.intrinsic = { width: 18, height: 13 };
-            b.trace.intrinsic = a.trace.intrinsic;
-            if !flex_mark_dirty(&tree, 2) { trap("Expected a measured child", 0); }
-            YGNodeMarkDirty(refs[2]);
+        if listen && pass == (options.late ? 2 : 0) { tree.events = &events; }
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        order = 0;
+        reference_order = 0;
+        for (var id: usize = 2; id <= tree.count; id++) {
+            var i = id - 2;
+            own[i].count = 0;
+            native[i].count = 0;
+            if pass == 5 && kind != 2 && matrix != Matrix.Empty {
+                own[i].intrinsic = { width: 18, height: 13 };
+                native[i].intrinsic = own[i].intrinsic;
+                if !flex_mark_dirty(&tree, id) { trap("Expected a measured leaf", 0); }
+                YGNodeMarkDirty(refs[id]);
+            }
         }
+        var owner: FlexSize = { width: pass == 2 ? 150 : 100, height: 80 };
+        if matrix == Matrix.Empty && pass == 5 { owner.height = 120; }
+        c.pass = pass;
         var old = c.errors;
         compare_tree(&tree, &refs[0], &c, owner, pass == 4 || pass == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
         c.pass = pass;
         var geometry = c.errors - old;
         old = c.errors;
-        compare_calls(&c, &a.trace, &b.trace);
+        for (var id: usize = 2; id <= tree.count; id++) {
+            c.node = id;
+            compare_calls(&c, &own[id - 2], &native[id - 2]);
+        }
         var calls = c.errors - old;
         old = c.errors;
-        if listen { inspect_events(&c, &a, &b); }
-        printf("CASE %s seed=%zu pass=%zu state=%zu %s calls=%u events=%u\n", c.name,
-            seed, pass, geometry, "diff", convert(u32, calls), convert(u32, c.errors - old));
+        c.node = 0;
+        count_difference(&c, "reference-callbacks", b.summary.callbacks, reference_order);
+        if listen {
+            history[pass] = b;
+            if tree.events != null { inspect_events(&c, &a, &b, &totals.stream, false); }
+        } else {
+            // With tree.events null there is no Tower visit stream. Require
+            // the two independent reference runs to agree on every visit.
+            inspect_events(&c, &history[pass], &b, &totals.stream, false);
+        }
+        var differences = c.errors - old;
+        var failed = geometry != 0 || calls != 0 || differences != 0;
+        totals.passes++;
+        totals.callbacks += reference_order;
+        if tree.events != null { totals.visits += convert(u32, b.count); }
+        if failed { totals.failures++; }
+        if geometry != 0 { totals.state++; }
+        if calls != 0 { totals.calls++; }
+        if differences != 0 { totals.events++; }
+        if options.verbose || failed {
+            printf("CASE %s seed=%zu pass=%zu state=%zu %s calls=%u events=%u\n", c.name,
+                seed, pass, geometry, "diff", convert(u32, calls), convert(u32, differences));
+        }
     }
-    return c.errors;
+    totals.nodes += c.visits;
+}
+
+// These seeds are indices, including zero. Reject invalid or oversized
+// ranges before running any histories.
+fn matrix_index(value: u8*): usize {
+    if *value == 0 { return 641; }
+    var n: usize = 0;
+    while *value != 0 {
+        if *value < 48 || *value > 57 { return 641; }
+        n = n * 10 + convert(usize, *value - 48);
+        if n > 640 { return 641; }
+        value++;
+    }
+    return n;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var errors: usize = 0;
-    var start: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 0;
-    var count: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : 640;
-    if argc > 3 || start >= 640 || count > 640 - start || count == 0 { return 2; }
-    for (var seed: usize = start; seed < start + count; seed++) {
-        errors += scenario(seed, true);
-        errors += scenario(seed, false);
+    var matrix = Matrix.Absolute;
+    var options: Options = default;
+    var selected = false;
+    while argc > 1 && argv[1][0] == 45 {
+        var flag = argv[1];
+        if strcmp(flag, "--verbose") == 0 { options.verbose = true; }
+        else if strcmp(flag, "--stretch") == 0 { options.stretch = true; }
+        else if strcmp(flag, "--late") == 0 { options.late = true; }
+        else if strcmp(flag, "--ltr") == 0 || strcmp(flag, "--rtl") == 0 {
+            if options.direction != FlexDirection.Inherit { return 2; }
+            options.direction = strcmp(flag, "--ltr") == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        }
+        else {
+            if selected { return 2; }
+            selected = true;
+            if strcmp(flag, "--flow") == 0 { matrix = Matrix.Flow; }
+            else if strcmp(flag, "--sibling") == 0 { matrix = Matrix.Sibling; }
+            else if strcmp(flag, "--empty") == 0 { matrix = Matrix.Empty; }
+            else if strcmp(flag, "--absolute") != 0 { return 2; }
+        }
+        argv++;
+        argc--;
     }
-    return errors == 0 ? 0 : 1;
+    var first: usize = argc > 1 ? matrix_index(argv[1]) : 0;
+    var count: usize = argc > 2 ? matrix_index(argv[2]) : (argc == 2 ? 1 : 640);
+    if argc > 3 || first >= 640 || count == 0 || count > 640 - first { return 2; }
+    if options.stretch && matrix == Matrix.Absolute { return 2; }
+    var totals: Totals = default;
+    for (var seed = first; seed < first + count; seed++) {
+        var history: Observed[7];
+        scenario(matrix, seed, options, true, &history[0], &totals);
+        scenario(matrix, seed, options, false, &history[0], &totals);
+    }
+    var name = matrix == Matrix.Absolute ? "absolute" : (matrix == Matrix.Flow ? "flow" : "sibling");
+    if matrix == Matrix.Empty { name = "empty"; }
+    if options.stretch { name = matrix == Matrix.Empty ? "empty-stretch" : (matrix == Matrix.Flow ? "flow-stretch" : "sibling-stretch"); }
+    printf("TOTAL %s passes=%zu nodes=%zu failures=%zu %s callbacks=%u visits=%u\n",
+        name, totals.passes, totals.nodes, totals.failures, "reference", totals.callbacks, totals.visits);
+    if totals.failures != 0 {
+        printf("FAILED %s state=%zu calls=%zu events=%zu\n", name, totals.state, totals.calls, totals.events, "", 0, 0);
+        return 1;
+    }
+    return 0;
 }

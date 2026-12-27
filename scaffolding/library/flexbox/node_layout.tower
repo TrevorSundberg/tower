@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+// Optional Node-API adapter for synchronous layouts. All handles are
+// borrowed in one active scope. Keep the tree private, the registrations
+// stationary and the samples alive through the last layout. Detach before
+// scope exit. Share one fresh sample across nodes using the same function.
+import model;
+import pixels;
+import node_api;
+
+extern fn napi_create_object(env: void*, result: void**): i32;
+extern fn napi_get_named_property(env: void*, value: void*, key: u8*, result: void**): i32;
+extern fn napi_set_named_property(env: void*, value: void*, key: u8*, field: void*): i32;
+extern fn napi_call_function(env: void*, receiver: void*, callback: void*, count: usize, args: void**, result: void**): i32;
+extern fn napi_create_double(env: void*, value: f64, result: void**): i32;
+extern fn napi_get_value_double(env: void*, value: void*, result: f64*): i32;
+extern fn napi_get_boolean(env: void*, value: bool, result: void**): i32;
+extern fn napi_coerce_to_number(env: void*, value: void*, result: void**): i32;
+extern fn napi_typeof(env: void*, value: void*, result: i32*): i32;
+
+var FlexJsUndefined: i32 = 0;
+var FlexJsNull: i32 = 1;
+
+struct FlexJsHost { env: void*; status: i32; }
+struct FlexJsSample { callback: void*; result: void*; x: FlexConstraint; y: FlexConstraint; }
+struct FlexJsNode { host: FlexJsHost*; sample: FlexJsSample*; dirtied: void*; object: void*; }
+
+// The first failed operation remains visible to flex_try_layout.
+// A pending exception stays with the host for the caller to handle.
+fn flex_js_status(context: usize): usize {
+    return convert(usize, bits(FlexJsHost*, context).status);
+}
+
+fn flex_js_ok(host: FlexJsHost*, status: i32): bool {
+    if host.status == 0 { host.status = status; }
+    return host.status == 0;
+}
+
+fn flex_js_dimension(host: FlexJsHost*, value: void*, name: u8*, length: f32*): bool {
+    var field: void*;
+    var kind: i32;
+    if !flex_js_ok(host, napi_get_named_property(host.env, value, name, &field)) ||
+        !flex_js_ok(host, napi_typeof(host.env, field, &kind)) { return false; }
+    if kind == FlexJsUndefined || kind == FlexJsNull {
+        // Both undefined and null take the invalid-measurement path.
+        *length = FlexUndefined;
+        return true;
+    }
+    var numeric: void*;
+    var result: f64;
+    if !flex_js_ok(host, napi_coerce_to_number(host.env, field, &numeric)) ||
+        !flex_js_ok(host, napi_get_value_double(host.env, numeric, &result)) { return false; }
+    *length = convert(f32, result);
+    return true;
+}
+
+// The JS measurement boundary reads one axis at a time. Ordinary JS
+// numeric equality equates signed zeros and misses on any NaN. With
+// an unconstrained axis the height read calls the function again.
+fn flex_js_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var binding = bits(FlexJsNode*, context);
+    var host = binding.host;
+    var sample = binding.sample;
+    if host.status != 0 { return default; }
+    var size: FlexSize = default;
+    var inputs: f64[4] = { convert(f64, x.value), convert(f64, convert(u32, x.mode)),
+        convert(f64, y.value), convert(f64, convert(u32, y.mode)) };
+    for (var axis = 0; axis < 2; axis++) {
+        if sample.result == null || sample.x.value != x.value || sample.y.value != y.value ||
+            sample.x.mode != x.mode || sample.y.mode != y.mode {
+            var args: void*[4];
+            var count = sizeof(decltype(args)) / sizeof(void*);
+            for (var i: usize = 0; i < count; i++) {
+                if !flex_js_ok(host, napi_create_double(host.env, inputs[i], &args[i])) { return default; }
+            }
+            var receiver: void*;
+            var answer: void*;
+            if !flex_js_ok(host, napi_get_undefined(host.env, &receiver)) ||
+                !flex_js_ok(host, napi_call_function(host.env, receiver, sample.callback, count, &args[0], &answer)) {
+                return default;
+            }
+            sample.result = answer;
+            sample.x = x;
+            sample.y = y;
+        }
+        if !flex_js_dimension(host, sample.result, axis == 0 ? "width" : "height",
+            axis == 0 ? &size.width : &size.height) { return default; }
+    }
+    return size;
+}
+
+fn flex_js_dirty(context: usize, id: usize): void {
+    var binding = bits(FlexJsNode*, context);
+    var host = binding.host;
+    var receiver: void*;
+    if host.status != 0 || !flex_js_ok(host, napi_get_undefined(host.env, &receiver)) { return; }
+    flex_js_ok(host, napi_call_function(host.env, receiver, binding.dirtied, 1, &binding.object, null));
+}
+
+// The registration owns the node's context slot while attached. Reject
+// other uses of that slot, including baseline and minimum callbacks.
+fn flex_js_attach(tree: FlexTree*, id: usize, binding: FlexJsNode*): bool {
+    var node = flex_node(tree, id);
+    if binding == null || binding.host == null || binding.host.env == null ||
+        binding.host.status != 0 || node.context != 0 || node.measure != null ||
+        node.measure_min != null || node.baseline != null || node.dirtied != null ||
+        (binding.sample != null && binding.sample.callback == null) ||
+        (binding.dirtied != null && binding.object == null) { return false; }
+    if !flex_assign_measure(tree, id, bits(usize, binding), binding.sample == null ? null : flex_js_measure) {
+        return false;
+    }
+    if binding.dirtied != null { node.dirtied = flex_js_dirty; }
+    return true;
+}
+
+fn flex_js_detach(tree: FlexTree*, id: usize, binding: FlexJsNode*): bool {
+    var node = flex_node(tree, id);
+    if binding == null || node.context != bits(usize, binding) { return false; }
+    node.dirtied = null;
+    return flex_assign_measure(tree, id, 0, null);
+}
+
+// Publish a fresh object whose fields remain stable across later edits.
+fn flex_js_computed_layout(env: void*, layout: FlexLayout, result: void**): i32 {
+    *result = null;
+    var object: void*;
+    var status = napi_create_object(env, &object);
+    if status != 0 { return status; }
+    var keys: u8*[6] = { "left", "right", "top", "bottom", "width", "height" };
+    var values: f32[6] = { layout.position.left, layout.position.right, layout.position.top,
+        layout.position.bottom, layout.size.width, layout.size.height };
+    var field: void*;
+    for (var i: usize = 0; i < sizeof(decltype(values)) / sizeof(f32); i++) {
+        status = napi_create_double(env, convert(f64, values[i]), &field);
+        if status != 0 { return status; }
+        status = napi_set_named_property(env, object, keys[i], field);
+        if status != 0 { return status; }
+    }
+    status = napi_get_boolean(env, layout.overflow, &field);
+    if status != 0 { return status; }
+    status = napi_set_named_property(env, object, "hadOverflow", field);
+    if status != 0 { return status; }
+    *result = object;
+    return 0;
+}

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 test instrumentation. Link the original Yoga static archive with
+// --wrap on the Event::publish overload taking Type and Data const&.
+// Two sibling wrapping columns with measured leaves. Each seed has
+// listener and listener-free runs. Optional reductions remove one
+// column, the second leaf of each column, or wrapping.
+import trees;
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+struct Setup { one: bool; thin: bool; nowrap: bool; detail: bool; late: bool; }
+struct Totals {
+    passes: usize; nodes: usize; failed: usize; calls: usize; visits: usize;
+    state: usize; stream: VisitFailures; trace: usize;
+}
+
+fn make_columns(tree: FlexTree*, flags: u32, setup: Setup, own: Trace*): void {
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = (flags & 128) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    row.items = (flags & 1) == 0 ? FlexAlign.Stretch : FlexAlign.Start;
+    if (flags & 256) != 0 { tree.scale = 1.5; }
+    for (var j = 0; j < (setup.one ? 1 : 2); j++) {
+        var column = flex_add(tree, 1);
+        var box = flex_edit(tree, column);
+        box.axis = FlexAxis.Column;
+        box.wrap = (flags & 16) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        if setup.nowrap { box.wrap = FlexWrap.NoWrap; }
+        box.items = (flags & 2) == 0 ? FlexAlign.Start : FlexAlign.Stretch;
+        if (flags & 4) != 0 { box.width = flex_points(52); }
+        if (flags & 8) != 0 { box.grow = 1; box.shrink = 1; }
+        if (flags & 32) != 0 {
+            box.row_gap = flex_points(4);
+            box.column_gap = flex_points(2);
+            flex_set(&box.padding, FlexEdge.All, flex_points(3));
+        }
+        for (var k = 0; k < (setup.thin ? 1 : 2); k++) {
+            var id = flex_add(tree, column);
+            own[id].intrinsic = { width: convert(f32, 30 - k * 8 + j * 4),
+                height: convert(f32, 38 + k * 5 + j * 2) };
+            if (flags & 256) != 0 { own[id].intrinsic.width += 0.5; }
+            if (flags & 64) != 0 { own[id].response = Response.FromWidth; }
+            flex_set_measure(tree, id, bits(usize, &own[id]), trace_measure);
+        }
+    }
+}
+
+fn calls_of(c: Comparison*, which: u8*, trace: Trace*): void {
+    for (var i: usize = 0; i < trace.count; i++) {
+        var call = trace.calls[i];
+        printf("OFFER %s pass=%zu node=%zu order=%zu %s w=%08x h=%08x\n",
+            which, c.pass, c.node, convert(usize, call.order), "bits",
+            bits(u32, call.width.value), bits(u32, call.height.value));
+        printf("OFFER %s pass=%zu node=%zu order=%zu %s w=%u h=%u\n",
+            which, c.pass, c.node, convert(usize, call.order), "modes",
+            convert(u32, call.width.mode), convert(u32, call.height.mode));
+    }
+}
+
+fn run(seed: u32, setup: Setup, listen: bool, history: Observed*, totals: Totals*): void {
+    var nodes: FlexNode[7];
+    var refs: ReferenceNode*[8];
+    var tree = flex_tree(&nodes[0], 7);
+    var own: Trace[8] = default;
+    var native: Trace[8] = default;
+    var order: u32 = 0;
+    var reference_order: u32 = 0;
+    make_columns(&tree, seed - 1, setup, &own[0]);
+    var config = oracle_open(&tree, &refs[0], 8);
+    defer oracle_close(config, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    YGNodeSetContext(refs[1], bits(Trace*, &b));
+    for (var id: usize = 2; id <= tree.count; id++) {
+        if nodes[id - 1].measure == null { continue; }
+        native[id] = own[id];
+        own[id].sequence = &order;
+        native[id].sequence = &reference_order;
+        YGNodeSetContext(refs[id], &native[id]);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
+    var storage: FlexListener = default;
+    var events = flex_events(&storage, 1);
+    if listen {
+        if !flex_listen(&events, bits(usize, &a), capture) { trap("Listener rejected", 0); }
+    }
+    var c: Comparison = { name: listen ? "observed" : "silent", seed: convert(usize, seed), verbose: setup.detail, ..default };
+    for (var pass: usize = 0; pass < 10; pass++) {
+        if listen && pass == (setup.late ? 2 : 0) { tree.events = &events; }
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        order = 0;
+        reference_order = 0;
+        var owner: FlexSize = { width: pass == 4 ? 92 : 150, height: pass == 2 ? 104 : 72 };
+        if pass == 6 {
+            own[3].intrinsic = { width: 19, height: 14 };
+            native[3].intrinsic = own[3].intrinsic;
+            if !flex_mark_dirty(&tree, 3) { trap("Expected a measured leaf", 0); }
+            YGNodeMarkDirty(refs[3]);
+        }
+        c.pass = pass;
+        var old = c.errors;
+        compare_tree(&tree, &refs[0], &c, owner, pass == 8 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        c.pass = pass;
+        var state = c.errors - old;
+        old = c.errors;
+        for (var id: usize = 2; id <= tree.count; id++) {
+            c.node = id;
+            if c.verbose && listen {
+                calls_of(&c, "tower", &own[id]);
+                calls_of(&c, "yoga", &native[id]);
+            }
+            compare_calls(&c, &own[id], &native[id]);
+            own[id].count = 0;
+            native[id].count = 0;
+        }
+        compare_flag(&c, "sequence", order == reference_order);
+        var calls = c.errors - old;
+        old = c.errors;
+        c.node = 0;
+        count_difference(&c, "reference-callbacks", b.summary.callbacks, reference_order);
+        if listen {
+            history[pass] = b;
+            if tree.events != null {
+                inspect_events(&c, &a, &b, &totals.stream, setup.detail);
+                totals.visits += b.count;
+            }
+        } else {
+            inspect_events(&c, &history[pass], &b, &totals.stream, setup.detail);
+        }
+        var differences = c.errors - old;
+        if state != 0 { totals.state++; }
+        if calls != 0 { totals.trace++; }
+        if state != 0 || calls != 0 || differences != 0 { totals.failed++; }
+        totals.calls += convert(usize, reference_order);
+        totals.passes++;
+        if setup.detail || state != 0 || calls != 0 || differences != 0 {
+            printf("CASE %s seed=%zu pass=%zu state=%zu %s calls=%u events=%u\n",
+                c.name, c.seed, pass, state, "diff", convert(u32, calls), convert(u32, differences));
+        }
+    }
+    totals.nodes += c.visits;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var setup: Setup = default;
+    while argc > 1 && argv[1][0] == 45 {
+        if strcmp(argv[1], "--one") == 0 { setup.one = true; }
+        else if strcmp(argv[1], "--thin") == 0 { setup.thin = true; }
+        else if strcmp(argv[1], "--nowrap") == 0 { setup.nowrap = true; }
+        else if strcmp(argv[1], "--late") == 0 { setup.late = true; }
+        else { return 2; }
+        argc--;
+        argv++;
+    }
+    setup.detail = argc == 2;
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 512);
+    if argc > 3 || first > last || last > 512 { return 2; }
+    var totals: Totals = default;
+    for (var seed = first; seed <= last; seed++) {
+        var history: Observed[10];
+        run(seed, setup, true, &history[0], &totals);
+        run(seed, setup, false, &history[0], &totals);
+    }
+    printf("TOTAL %s passes=%zu nodes=%zu failures=%zu %s callbacks=%u visits=%u\n",
+        "nested", totals.passes, totals.nodes, totals.failed, "reference", convert(u32, totals.calls), convert(u32, totals.visits));
+    if totals.failed != 0 {
+        printf("FAILURES %s state=%zu calls=%zu order=%zu %s stats=%u\n",
+            "nested", totals.state, totals.trace, totals.stream.order, "passes", convert(u32, totals.stream.stats), 0);
+    }
+    return totals.failed == 0 ? 0 : 1;
+}

@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 test instrumentation. Link the original Yoga static archive with
+// --wrap on the Event::publish overload taking Type and Data const&.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+
+struct NativeEnd {
+    layouts: u32; measures: u32; maximum: u32; cached_layouts: u32;
+    cached_measures: u32; callbacks: u32; reasons: u32[9];
+}
+
+struct Observed {
+    summary: FlexStatistics;
+    visits: u32[512]; refs: ReferenceNode**; nodes: usize;
+    count: usize;
+    ends: usize;
+}
+
+fn note_visit(log: Observed*, id: usize, visit: u32): void {
+    if log.count == 512 { trap("Trace overflow", 0); }
+    // Tens give the node id. Units give Layout, Measure, CachedLayout
+    // or CachedMeasure (0 through 3), matching the pinned native ABI.
+    log.visits[log.count] = convert(u32, id) * 10 + visit;
+    log.count++;
+}
+
+fn capture(context: usize, event: FlexEvent): void {
+    var log = bits(Observed*, context);
+    if event.kind == FlexEventKind.Visit { note_visit(log, event.id, convert(u32, event.visit)); }
+    if event.kind == FlexEventKind.End { log.summary = event.summary; log.ends++; }
+}
+
+extern fn __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void;
+
+export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void {
+    __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node, kind, data);
+    if kind != 2 && kind != 4 { return; }
+    var root = node;
+    while YGNodeGetOwner(root) != null { root = YGNodeGetOwner(root); }
+    var log = bits(Observed*, YGNodeGetContext(root));
+    if log == null { trap("Missing event context", 0); }
+    if kind == 2 {
+        var id: usize = 1;
+        while id <= log.nodes && log.refs[id] != node { id++; }
+        if id > log.nodes { trap("Unknown native node", 0); }
+        note_visit(log, id, *bits(u32*, *data));
+        return;
+    }
+    var marker = *bits(NativeEnd**, *data);
+    log.summary = { layouts: marker.layouts, measures: marker.measures,
+        max_cache: marker.maximum, cached_layouts: marker.cached_layouts,
+        cached_measures: marker.cached_measures, callbacks: marker.callbacks,
+        reasons: marker.reasons };
+    log.ends++;
+}
+
+fn count_difference(c: Comparison*, name: u8*, got: u32, want: u32): void {
+    if got == want { return; }
+    if c.verbose {
+        printf("EVENT %s seed=%zu pass=%zu index=%zu %s got=%u ref=%u\n",
+            c.name, c.seed, c.pass, c.node, name, got, want);
+    }
+    c.errors++;
+}
+
+struct VisitFailures { order: usize; stats: usize; }
+
+fn inspect_events(c: Comparison*, a: Observed*, b: Observed*, totals: VisitFailures*, detail: bool): void {
+    var before = c.errors;
+    c.node = 0;
+    count_difference(c, "ends", convert(u32, a.ends), 1);
+    count_difference(c, "reference-ends", convert(u32, b.ends), 1);
+    count_difference(c, "visits", convert(u32, a.count), convert(u32, b.count));
+    for (var i: usize = 0; i < a.count || i < b.count; i++) {
+        c.node = i;
+        var left = i < a.count ? a.visits[i] : 0;
+        var right = i < b.count ? b.visits[i] : 0;
+        if detail {
+            printf("VISIT %s seed=%zu pass=%zu index=%zu %s got=%u ref=%u\n",
+                c.name, c.seed, c.pass, i, "order", left, right);
+        }
+        count_difference(c, "visit", left, right);
+    }
+    var order = c.errors - before;
+    if order != 0 { totals.order++; }
+    before = c.errors;
+    c.node = 0;
+    var x = a.summary;
+    var y = b.summary;
+    count_difference(c, "layouts", x.layouts, y.layouts);
+    count_difference(c, "measures", x.measures, y.measures);
+    count_difference(c, "cached-layouts", x.cached_layouts, y.cached_layouts);
+    count_difference(c, "cached-measures", x.cached_measures, y.cached_measures);
+    count_difference(c, "max-cache", x.max_cache, y.max_cache);
+    count_difference(c, "callbacks", x.callbacks, y.callbacks);
+    for (var i: usize = 0; i < 9; i++) {
+        c.node = i;
+        count_difference(c, "reason", x.reasons[i], y.reasons[i]);
+    }
+    var stats = c.errors - before;
+    if stats != 0 { totals.stats++; }
+    if order != 0 || stats != 0 {
+        printf("STREAM %s seed=%zu pass=%zu order=%zu %s stats=%u\n", c.name, c.seed,
+            c.pass, order, "diff", convert(u32, stats), 0);
+    }
+}

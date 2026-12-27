@@ -68,6 +68,9 @@ fn flex_specified(node: FlexNode*, row: bool, owner: f32): f32 {
 }
 
 fn flex_prepare(node: FlexNode*, width: f32, direction: FlexDirection): void {
+    // Cache validity follows the caller's direction even if the
+    // child's own declaration keeps its resolved direction unchanged.
+    node.owner_direction = direction;
     if node.style.direction != FlexDirection.Inherit { direction = node.style.direction; }
     if direction == FlexDirection.Inherit { direction = FlexDirection.Ltr; }
     var rtl = direction == FlexDirection.Rtl;
@@ -103,6 +106,22 @@ fn flex_uses_owner_width(style: FlexStyle*): bool {
         flex_depends_on_width(&style.margin);
 }
 
+fn flex_maximum(node: FlexNode*, row: bool, owner: f32): f32 {
+    var cap = flex_resolve(row ? node.style.max_width : node.style.max_height, owner);
+    if cap >= 0 && node.style.content_box { cap += flex_frame(node, row); }
+    return cap;
+}
+
+// An empty box still receives a fit-content offer. A maximum may
+// cap that offer even when the owner grows or the parent scrolls.
+fn flex_empty_limit(node: FlexNode*, row: bool, owner: f32, available: f32): f32 {
+    if node.style.position == FlexPosition.Absolute { return available; }
+    var cap = flex_maximum(node, row, owner);
+    if !(cap >= 0) { return available; }
+    cap += flex_span(node.layout.margin, row);
+    return available < cap ? available : cap;
+}
+
 fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
     var style = &node.style;
     // Absolute measurements have already consumed the wrapping
@@ -114,6 +133,15 @@ fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
     // Let the measurement cache decide whether their previous result fits.
     if node.measure != null && !node.item.loose && (!flex_near(owner.width, node.last_owner.width) ||
             !flex_near(owner.height, node.last_owner.height)) { return false; }
+    if node.first == 0 && node.measure == null && node.parent != 0 {
+        var old = node.last_owner;
+        if node.last_request.width != node.last_request.width &&
+            !flex_near(flex_empty_limit(node, true, old.width, old.width),
+                       flex_empty_limit(node, true, owner.width, owner.width)) { return false; }
+        if node.last_request.height != node.last_request.height &&
+            !flex_near(flex_empty_limit(node, false, old.height, old.height),
+                       flex_empty_limit(node, false, owner.height, owner.height)) { return false; }
+    }
     if !flex_near(owner.height, node.last_owner.height) &&
         (style.height.unit == FlexUnit.Percent || style.min_height.unit == FlexUnit.Percent
         || style.max_height.unit == FlexUnit.Percent) { return false; }
@@ -159,12 +187,12 @@ fn flex_sample_owner(node: FlexNode*, old: FlexSize, owner: FlexSize): bool {
         style.min_height.unit != FlexUnit.Percent && style.max_height.unit != FlexUnit.Percent);
 }
 
-fn flex_lookup(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConstraint,
-    margin: FlexSize, result: FlexSize*): bool {
+fn flex_cached_result(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConstraint,
+    margin: FlexSize, result: FlexSize*): FlexHit {
     var cache = &node.measurement;
     if cache.layout && flex_sample_owner(node, cache.frame, owner) && flex_cache_fits(cache, x, y, margin) {
         *result = cache.size;
-        return true;
+        return FlexHit.Layout;
     }
     var history = &node.history;
     for (var i: u32 = 0; i < convert(u32, history.count); i++) {
@@ -176,33 +204,66 @@ fn flex_lookup(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConst
         if flex_reusable(a, x, entry.result.width, margin.width, cache.scale) &&
             flex_reusable(b, y, entry.result.height, margin.height, cache.scale) {
             *result = entry.result;
-            return true;
+            return FlexHit.Measurement;
         }
     }
-    return false;
+    return FlexHit.None;
 }
 
-// Observers can distinguish an actual size query from a cache hit.
-// Keep the optional empty-leaf fast path in the existing history. It
-// is disjoint from measured-leaf and preview entries.
-fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, size: FlexSize): FlexSize {
+fn flex_lookup(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConstraint,
+    margin: FlexSize, result: FlexSize*): bool {
+    return flex_cached_result(node, owner, x, y, margin, result) != FlexHit.None;
+}
+
+// Empty leaves and containers need matching modes and offers on
+// both axes. Only the callback path can reuse a looser constraint.
+fn flex_exact_sample(node: FlexNode*, owner: FlexSize, limit: FlexSize, modes: u32): FlexSample* {
+    var history = &node.history;
+    for (var i: u32 = 0; i < convert(u32, history.count); i++) {
+        var entry = &history.entries[convert(usize, i)];
+        if ((history.modes >> (i * 4)) & 15) == modes && flex_sample_owner(node, entry.owner, owner) &&
+            flex_near(entry.limit.width, limit.width) && flex_near(entry.limit.height, limit.height) {
+            return entry;
+        }
+    }
+    return null;
+}
+
+fn flex_record_sample(history: FlexHistory*, owner: FlexSize, limit: FlexSize,
+    result: FlexSize, modes: u32): void {
+    var index = convert(usize, history.count);
+    var shift = convert(u32, index) * 4;
+    history.modes = (history.modes & ~(convert(u32, 15) << shift)) | (modes << shift);
+    history.entries[index] = { owner: owner, limit: limit, result: result };
+    history.count++;
+}
+
+// Keep empty queries even before a listener attaches. Later resizes
+// can reuse them and expose the occupancy of this history.
+fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
+    size: FlexSize): FlexSize {
     var id = flex_event_id(tree, node);
     var cache = &node.measurement;
     var history = &node.history;
     var version = flex_version(node);
     if !cache.valid || !cache.container || cache.preview || cache.version != version ||
-        cache.direction != node.layout.direction || cache.scale != flex_scale(tree, node) ||
+        cache.direction != node.owner_direction || cache.scale != flex_scale(tree, node) ||
         cache.errata != flex_errata(tree, node) {
         history.count = 0;
-        *cache = { valid: true, container: true, version: version, direction: node.layout.direction,
+        *cache = { valid: true, container: true, version: version, direction: node.owner_direction,
             scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
     }
-    for (var i: usize = 0; i < convert(usize, history.count); i++) {
-        var entry = &history.entries[i];
-        if flex_same_size(entry.owner, owner) && flex_same_size(entry.limit, size) {
-            flex_observe(tree, id, FlexVisit.CachedMeasure, 0);
-            return entry.result;
-        }
+    var limit: FlexSize = {
+        width: flex_empty_limit(node, true, owner.width, flex_or(size.width + flex_span(node.layout.margin, true), available.width)),
+        height: flex_empty_limit(node, false, owner.height, flex_or(size.height + flex_span(node.layout.margin, false), available.height))
+    };
+    var modes: u32 = 0;
+    if size.width == size.width { modes |= 1; }
+    if size.height == size.height { modes |= 4; }
+    var hit = flex_exact_sample(node, owner, limit, modes);
+    if hit != null {
+        flex_observe(tree, id, FlexVisit.CachedMeasure, 0);
+        return hit.result;
     }
     var result: FlexSize = {
         width: flex_bound(node, true, flex_or(size.width, flex_frame(node, true)), owner.width),
@@ -210,8 +271,7 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, size: Fle
     };
     var slots = convert(u32, history.count) + 1;
     if history.count == 8 { history.count = 0; }
-    history.entries[convert(usize, history.count)] = { owner: owner, limit: size, result: result };
-    history.count++;
+    flex_record_sample(history, owner, limit, result, modes);
     flex_observe(tree, id, FlexVisit.Measure, slots);
     return result;
 }
@@ -221,16 +281,7 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var w = flex_frame(node, true);
     var h = flex_frame(node, false);
     if node.measure == null {
-        if !layout && tree.events != null {
-            // Absolute empty leaves only depend on the offered space
-            // and the axes needed to resolve percentage declarations.
-            if reason == FlexReason.AbsoluteChild {
-                if !flex_uses_owner_width(&node.style) { owner.width = available.width; }
-                if node.style.height.unit != FlexUnit.Percent && node.style.min_height.unit != FlexUnit.Percent &&
-                    node.style.max_height.unit != FlexUnit.Percent { owner.height = available.height; }
-            }
-            return flex_empty_query(tree, node, owner, size);
-        }
+        if !layout { return flex_empty_query(tree, node, owner, available, size); }
         return { width: flex_bound(node, true, flex_or(size.width, w), owner.width),
             height: flex_bound(node, false, flex_or(size.height, h), owner.height) };
     }
@@ -241,11 +292,10 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var margin = flex_size(true, flex_span(node.layout.margin, true), flex_span(node.layout.margin, false));
     var space = flex_size(true, available.width - margin.width, available.height - margin.height);
     var outer = available;
-    var max_w = flex_resolve(node.style.max_width, owner.width);
-    var max_h = flex_resolve(node.style.max_height, owner.height);
     // Content-box limits group padding and border by edge, just
     // like flex_limits. The callback insets above group by type.
-    if node.style.content_box { max_w += flex_frame(node, true); max_h += flex_frame(node, false); }
+    var max_w = flex_maximum(node, true, owner.width);
+    var max_h = flex_maximum(node, false, owner.height);
     // The upper bound caps even an exact measurement offer. The final
     // box can still exceed it when the lower bound wins.
     // Absolute positioning applies limits to the resulting box. An
@@ -277,16 +327,19 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var scale = flex_scale(tree, node);
     var errata = flex_errata(tree, node);
     var version = flex_version(node);
-    if !cache.valid || cache.container || cache.direction != node.layout.direction || scale != cache.scale ||
+    if layout { node.last_hit = FlexHit.None; }
+    if !cache.valid || cache.container || cache.direction != node.owner_direction || scale != cache.scale ||
         errata != cache.errata || version != cache.version {
         history.count = 0;
-        *cache = { scale: scale, version: version, direction: node.layout.direction,
+        *cache = { scale: scale, version: version, direction: node.owner_direction,
             errata: errata, valid: true, ..default };
     } else {
         var hit: FlexSize = default;
-        if flex_lookup(node, owner, limit_x, limit_y, margin, &hit) {
+        var source = flex_cached_result(node, owner, limit_x, limit_y, margin, &hit);
+        if source != FlexHit.None {
+            if layout { node.last_hit = source; }
             if layout && !flex_same(history.edge_width, owner.width) {
-                flex_prepare(node, history.edge_width, node.layout.direction);
+                flex_prepare(node, history.edge_width, node.owner_direction);
             }
             if !layout && tree.events != null { flex_observe(tree, flex_event_id(tree, node), FlexVisit.CachedMeasure, 0); }
             return hit;
@@ -312,7 +365,11 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var result: FlexSize = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
         height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
     history.edge_width = owner.width;
-    if history.count == 8 { history.count = 0; }
+    if history.count == 8 {
+        // The peak includes the incoming slot before the history wraps.
+        if tree.events != null { tree.events.current.max_cache = 9; }
+        history.count = 0;
+    }
     if layout {
         cache.x = limit_x;
         cache.y = limit_y;
@@ -320,13 +377,8 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
         cache.size = result;
         cache.layout = true;
     } else {
-        var index = convert(usize, history.count);
-        var shift = convert(u32, index) * 4;
         var modes = convert(u32, x.mode) | (convert(u32, y.mode) << 2);
-        history.modes = (history.modes & ~(convert(u32, 15) << shift)) | (modes << shift);
-        history.entries[index] = { owner: owner,
-            limit: { width: limit_x.value, height: limit_y.value }, result: result };
-        history.count++;
+        flex_record_sample(history, owner, { width: limit_x.value, height: limit_y.value }, result, modes);
         if tree.events != null {
             flex_observe(tree, flex_event_id(tree, node), FlexVisit.Measure, convert(u32, history.count));
         }

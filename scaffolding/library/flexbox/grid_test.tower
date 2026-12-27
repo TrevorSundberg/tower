@@ -585,3 +585,56 @@ test() {
         }
     }
 }
+
+fn grid_visit_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return *bits(FlexSize*, context);
+}
+
+// grid_visits 1, 56251 and 56355. Changing the outer tracks can require
+// new contributions while the committed cell and its descendants stay put.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        var fixed: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 80 }, ..default };
+        var column: FlexTrack = default;
+        if mode == 2 { column.min = { unit: FlexTrackUnit.Percent, value: 50 }; }
+        var row: FlexTrack = default;
+        var outer: FlexGrid = default;
+        var inner: FlexGrid = default;
+        outer.columns.tracks = { data: &fixed, count: 1 };
+        outer.rows.tracks = { data: &fixed, count: 1 };
+        inner.columns.tracks = { data: &column, count: 1 };
+        inner.rows.tracks = { data: &row, count: 1 };
+        for (var i: usize = 0; i < 2; i++) {
+            var box = flex_edit(&tree, flex_add(&tree, i));
+            box.display_grid = true;
+            box.grid = i == 0 ? &outer : &inner;
+        }
+        var parent = flex_add(&tree, 2);
+        if mode != 0 {
+            parent = flex_add(&tree, parent);
+            flex_edit(&tree, parent).axis = FlexAxis.Row;
+        }
+        var size: FlexSize = { width: 20, height: 10 };
+        var leaf = flex_add(&tree, parent);
+        flex_set_measure(&tree, leaf, bits(usize, &size), grid_visit_label);
+        flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+        for (var id: usize = 1; id <= leaf; id++) { flex_node(&tree, id).new_layout = false; }
+        flex_edit(&tree, 1).grid = &inner;
+        flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+        if mode != 2 {
+            assert(nodes[2].layout.raw.width == 80 && nodes[2].layout.raw.height == 80);
+            assert(nodes[3].layout.raw.width == 80);
+            for (var id: usize = 3; id <= leaf; id++) { assert(!flex_node(&tree, id).new_layout); }
+        }
+        flex_layout(&tree, 1, 53, 47, FlexDirection.Ltr);
+        assert(nodes[0].layout.overflow == (mode == 2));
+        flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+        assert(!nodes[0].layout.overflow && !nodes[2].layout.overflow);
+        size.height = 15;
+        flex_mark_dirty(&tree, leaf);
+        flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+        assert(flex_node(&tree, leaf).layout.raw.height == 15);
+    }
+}

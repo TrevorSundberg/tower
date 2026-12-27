@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: MIT
+// Linux x64, Node 22. Load the original TypeScript and WASM only
+// inside this test. The Promise continuation owns the whole comparison.
+import tower;
+import ..library.testing;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+import ..library.flexbox.node_api;
+import ..library.flexbox.node_layout;
+import ..library.flexbox.try_layout;
+
+extern fn napi_get_global(env: void*, result: void**): i32;
+extern fn napi_get_element(env: void*, value: void*, index: u32, result: void**): i32;
+extern fn napi_create_string_utf8(env: void*, text: u8*, length: usize, result: void**): i32;
+extern fn napi_create_function(env: void*, name: u8*, length: usize, callback: function(void*, void*, void*),
+    context: void*, result: void**): i32;
+extern fn napi_get_cb_info(env: void*, info: void*, count: usize*, args: void**, receiver: void**, data: void**): i32;
+extern fn puts(text: u8*): i32;
+
+fn property(env: void*, object: void*, key: u8*): void* {
+    var result: void*;
+    assert(napi_get_named_property(env, object, key, &result) == 0, key);
+    return result;
+}
+
+fn number(env: void*, n: f64): void* {
+    var result: void*;
+    assert(napi_create_double(env, n, &result) == 0);
+    return result;
+}
+
+fn method(env: void*, object: void*, key: u8*, count: usize, args: void**): void* {
+    var result: void*;
+    assert(napi_call_function(env, object, property(env, object, key), count, args, &result) == 0, key);
+    return result;
+}
+
+fn one(env: void*, object: void*, key: u8*, arg: void*): void* {
+    return method(env, object, key, 1, &arg);
+}
+
+fn process(env: void*): void* {
+    var global: void*;
+    assert(napi_get_global(env, &global) == 0);
+    return property(env, global, "process");
+}
+
+extern fn napi_get_value_bool(env: void*, value: void*, result: bool*): i32;
+extern fn napi_get_null(env: void*, value: void**): i32;
+extern fn napi_strict_equals(env: void*, a: void*, b: void*, result: bool*): i32;
+extern fn napi_get_property_names(env: void*, object: void*, result: void**): i32;
+extern fn napi_get_array_length(env: void*, object: void*, result: u32*): i32;
+extern fn napi_open_handle_scope(env: void*, scope: void**): i32;
+extern fn napi_close_handle_scope(env: void*, scope: void*): i32;
+extern fn napi_create_reference(env: void*, value: void*, count: u32, result: void**): i32;
+extern fn napi_get_reference_value(env: void*, ref: void*, result: void**): i32;
+extern fn napi_delete_reference(env: void*, ref: void*): i32;
+extern fn napi_throw(env: void*, value: void*): i32;
+extern fn napi_get_and_clear_last_exception(env: void*, value: void**): i32;
+
+fn boolean(env: void*, object: void*): bool {
+    var b: bool;
+    assert(napi_get_value_bool(env, object, &b) == 0, "expected boolean");
+    return b;
+}
+
+fn numeric(env: void*, object: void*): f64 {
+    var n: f64;
+    assert(napi_get_value_double(env, object, &n) == 0, "expected number");
+    return n;
+}
+
+fn equal(env: void*, a: void*, b: void*): bool {
+    var same: bool;
+    assert(napi_strict_equals(env, a, b, &same) == 0);
+    return same;
+}
+
+fn object(env: void*): void* {
+    var value: void*;
+    assert(napi_create_object(env, &value) == 0);
+    return value;
+}
+
+fn no_args(env: void*, receiver: void*, key: u8*): void* {
+    return method(env, receiver, key, 0, null);
+}
+
+struct Trace {
+    answer: void*; owner: void*; dirty: usize; count: usize;
+    handler: void*; failure: void*;
+    args: f64[32];
+}
+
+fn measure(env: void*, info: void*): void* {
+    var data: void*;
+    var args: void*[4];
+    var count: usize = 4;
+    assert(napi_get_cb_info(env, info, &count, &args[0], null, &data) == 0 && count == 4);
+    var probe = bits(Trace*, data);
+    assert((probe.count + 1) * count <= sizeof(decltype(probe.args)) / sizeof(f64));
+    for (var i: usize = 0; i < count; i++) { probe.args[count * probe.count + i] = numeric(env, args[i]); }
+    probe.count++;
+    if probe.failure != null {
+        assert(napi_throw(env, probe.failure) == 0);
+        return null;
+    }
+    if probe.answer != null { return probe.answer; }
+    var result = object(env);
+    assert(napi_set_named_property(env, result, "width", numeric(env, args[1]) == 0 ? number(env, 10) : args[0]) == 0);
+    assert(napi_set_named_property(env, result, "height", numeric(env, args[3]) == 0 ? number(env, 10) : args[2]) == 0);
+    return result;
+}
+
+fn dirty(env: void*, info: void*): void* {
+    var data: void*;
+    var arg: void*;
+    var count: usize = 1;
+    assert(napi_get_cb_info(env, info, &count, &arg, null, &data) == 0 && count == 1);
+    var probe = bits(Trace*, data);
+    assert(equal(env, arg, probe.owner), "dirtied callback node identity");
+    probe.dirty++;
+    return arg;
+}
+
+fn callback(env: void*, probe: Trace*, is_dirty: bool): void* {
+    var fn_value: void*;
+    assert(napi_create_function(env, "check", 5, is_dirty ? dirty : measure, bits(void*, probe), &fn_value) == 0);
+    return fn_value;
+}
+
+// Node IDs are one-based. Clear callback maps and end the handle
+// scope before the traces and their backing memory leave the stack.
+struct Pair {
+    host: FlexJsHost; factory: void*; scope: void*;
+    tree: FlexTree; storage: FlexNode[4]; refs: void*[5];
+    bindings: FlexJsNode[5]; samples: FlexJsSample[5];
+    actual: Trace[5]; reference: Trace[5];
+}
+
+fn add(pair: Pair*, parent: usize, w: f32, h: f32): usize {
+    var env = pair.host.env;
+    var id = flex_add(&pair.tree, parent);
+    var node = no_args(env, pair.factory, "create");
+    pair.refs[id] = node;
+    if w == w {
+        flex_set_dimension(&pair.tree, id, FlexDimension.Width, flex_points(w));
+        one(env, node, "setWidth", number(env, convert(f64, w)));
+    }
+    if h == h {
+        flex_set_dimension(&pair.tree, id, FlexDimension.Height, flex_points(h));
+        one(env, node, "setHeight", number(env, convert(f64, h)));
+    }
+    if parent != 0 {
+        var root = pair.refs[parent];
+        var args: void*[2] = { node, no_args(env, root, "getChildCount") };
+        method(env, root, "insertChild", 2, &args[0]);
+    }
+    pair.bindings[id] = { host: &pair.host, object: object(env), ..default };
+    pair.actual[id].owner = pair.bindings[id].object;
+    pair.reference[id].owner = node;
+    return id;
+}
+
+fn begin_pair(pair: Pair*, env: void*, yoga: void*, w: f32, h: f32): void {
+    assert(napi_open_handle_scope(env, &pair.scope) == 0);
+    pair.host.env = env;
+    pair.factory = property(env, yoga, "Node");
+    pair.tree = flex_tree(&pair.storage[0], sizeof(decltype(pair.storage)) / sizeof(FlexNode));
+    add(pair, 0, w, h);
+}
+
+fn listen(pair: Pair*, id: usize, measuring: bool, answer: void*, dirtied: bool): void {
+    var env = pair.host.env;
+    var binding = &pair.bindings[id];
+    if measuring {
+        pair.actual[id].answer = answer;
+        pair.reference[id].answer = answer;
+        binding.sample = &pair.samples[id];
+        *binding.sample = { callback: callback(env, &pair.actual[id], false), ..default };
+        one(env, pair.refs[id], "setMeasureFunc", callback(env, &pair.reference[id], false));
+    }
+    if dirtied {
+        binding.dirtied = callback(env, &pair.actual[id], true);
+        pair.reference[id].handler = callback(env, &pair.reference[id], true);
+        one(env, pair.refs[id], "setDirtiedFunc", pair.reference[id].handler);
+    }
+    assert(flex_js_attach(&pair.tree, id, binding));
+}
+
+fn finish_pair(pair: Pair*): void {
+    var env = pair.host.env;
+    for (var id: usize = 1; id <= pair.tree.count; id++) {
+        var node = flex_node(&pair.tree, id);
+        if node.context != 0 { assert(flex_js_detach(&pair.tree, id, &pair.bindings[id])); }
+        assert(node.context == 0 && node.measure == null && node.dirtied == null);
+        no_args(env, pair.refs[id], "unsetMeasureFunc");
+        no_args(env, pair.refs[id], "unsetDirtiedFunc");
+    }
+    flex_release(&pair.tree, 1, true);
+    assert(napi_close_handle_scope(env, pair.scope) == 0);
+}
+
+fn check_layout(env: void*, actual: void*, reference: void*): void {
+    var keys: u8*[7] = { "left", "right", "top", "bottom", "width", "height", "hadOverflow" };
+    var names: void*;
+    var count: u32;
+    assert(napi_get_property_names(env, actual, &names) == 0 && napi_get_array_length(env, names, &count) == 0);
+    assert(convert(usize, count) == sizeof(decltype(keys)) / sizeof(u8*));
+    foreach (var key in &keys) {
+        assert(equal(env, property(env, actual, key), property(env, reference, key)), key);
+    }
+}
+
+fn layout(pair: Pair*): void* {
+    var env = pair.host.env;
+    no_args(env, pair.refs[1], "calculateLayout");
+    var backup: FlexBackup[4];
+    var result = flex_try_layout(&pair.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr,
+        { context: bits(usize, &pair.host), inspect: flex_js_status }, &backup[0], sizeof(decltype(backup)) / sizeof(FlexBackup));
+    assert(result.kind == FlexFaultKind.None && pair.host.status == 0, "measure status");
+    var root: void* = null;
+    for (var id: usize = 1; id <= pair.tree.count; id++) {
+        var node = flex_node(&pair.tree, id);
+        var ref = pair.refs[id];
+        var actual: void*;
+        assert(flex_js_computed_layout(env, node.layout, &actual) == 0);
+        check_layout(env, actual, no_args(env, ref, "getComputedLayout"));
+        if id == 1 { root = actual; }
+        assert(node.layout.overflow == boolean(env, no_args(env, ref, "getComputedHadOverflow")));
+        assert(node.dirty == boolean(env, no_args(env, ref, "isDirty")));
+        assert(node.new_layout == boolean(env, no_args(env, ref, "hasNewLayout")));
+        var a = &pair.actual[id];
+        var b = &pair.reference[id];
+        assert(a.count == b.count && a.dirty == b.dirty, "callback count");
+        for (var i: usize = 0; i < 4 * a.count; i++) {
+            var x = a.args[i]; var y = b.args[i];
+            assert(x == y || (x != x && y != y), "measure constraint");
+        }
+    }
+    return root;
+}
+
+fn incomplete(env: void*, yoga: void*): void {
+    var pair: Pair = default;
+    begin_pair(&pair, env, yoga, 100, 100);
+    for (var i: usize = 0; i < 3; i++) {
+        var child = add(&pair, 1, FlexUndefined, FlexUndefined);
+        var result = object(env);
+        if i < 2 { assert(napi_set_named_property(env, result, i == 0 ? "height" : "width", number(env, 10)) == 0); }
+        listen(&pair, child, true, result, false);
+    }
+    layout(&pair);
+    for (var id: usize = 2; id <= 4; id++) {
+        var size = flex_node(&pair.tree, id).layout.size;
+        assert(pair.actual[id].count == 1 && size.width == 100 && size.height == (id == 2 ? 10 : 0));
+    }
+    finish_pair(&pair);
+}
+
+fn set_number(pair: Pair*, id: usize, key: u8*, n: f64): void {
+    one(pair.host.env, pair.refs[id], key, number(pair.host.env, n));
+}
+
+fn align_start(pair: Pair*, id: usize): void {
+    flex_edit(&pair.tree, id).items = FlexAlign.Start;
+    set_number(pair, id, "setAlignItems", 1);
+}
+
+fn flexible(env: void*, yoga: void*): void {
+    for (var row = 0; row < 2; row++) {
+        var pair: Pair = default;
+        begin_pair(&pair, env, yoga, 100, 100);
+        var child = add(&pair, 1, FlexUndefined, FlexUndefined);
+        flex_set_grow(&pair.tree, child, 1);
+        set_number(&pair, child, "setFlexGrow", 1);
+        if row == 0 {
+            flex_set_shrink(&pair.tree, child, 1);
+            set_number(&pair, child, "setFlexShrink", 1);
+        } else {
+            align_start(&pair, 1);
+            flex_edit(&pair.tree, 1).axis = FlexAxis.Row;
+            set_number(&pair, 1, "setFlexDirection", 2);
+        }
+        listen(&pair, child, true, null, false);
+        layout(&pair);
+        assert(pair.actual[child].count == (row == 0 ? 0 : 1));
+        finish_pair(&pair);
+    }
+}
+
+fn margin(pair: Pair*, id: usize, side: FlexEdge, amount: f32): void {
+    var env = pair.host.env;
+    flex_set(&flex_edit(&pair.tree, id).margin, side, flex_points(amount));
+    var args: void*[2] = { number(env, convert(f64, convert(u32, side))), number(env, convert(f64, amount)) };
+    method(env, pair.refs[id], "setMargin", 2, &args[0]);
+}
+
+fn overflow(env: void*, yoga: void*): void {
+    for (var mode = 0; mode < 4; mode++) {
+        var pair: Pair = default;
+        begin_pair(&pair, env, yoga, 200, 100);
+        var height: f32 = mode == 3 ? 80 : 40;
+        var a = add(&pair, 1, 80, height);
+        var b = add(&pair, 1, 80, height);
+        if mode != 3 {
+            margin(&pair, a, FlexEdge.Top, 10);
+            margin(&pair, a, FlexEdge.Bottom, mode == 0 ? 15 : 10);
+            margin(&pair, b, FlexEdge.Bottom, 5);
+        }
+        if mode == 1 {
+            flex_set_shrink(&pair.tree, b, 1);
+            set_number(&pair, b, "setFlexShrink", 1);
+        }
+        var snapshot = layout(&pair);
+        assert(boolean(env, property(env, snapshot, "hadOverflow")) == (mode != 1));
+        if mode == 2 {
+            flex_set_shrink(&pair.tree, b, 1);
+            set_number(&pair, b, "setFlexShrink", 1);
+            var updated = layout(&pair);
+            assert(!equal(env, updated, snapshot), "fresh computed object");
+            assert(!boolean(env, property(env, updated, "hadOverflow")));
+            assert(boolean(env, property(env, snapshot, "hadOverflow")), "previous snapshot");
+        }
+        finish_pair(&pair);
+    }
+}
+
+fn mark(pair: Pair*, id: usize): void {
+    assert(flex_mark_dirty(&pair.tree, id));
+    no_args(pair.host.env, pair.refs[id], "markDirty");
+    assert(pair.host.status == 0);
+}
+
+fn dirtied(env: void*, yoga: void*, weak: void**): void {
+    for (var mode = 0; mode < 4; mode++) {
+        var pair: Pair = default;
+        begin_pair(&pair, env, yoga, 100, 100);
+        align_start(&pair, 1);
+        var leaf: usize = 1;
+        if mode == 1 || mode == 2 {
+            align_start(&pair, add(&pair, 1, 50, 20));
+            leaf = add(&pair, 1, 50, 20);
+            align_start(&pair, leaf);
+        }
+        if mode != 0 { listen(&pair, leaf, true, null, false); }
+        layout(&pair);
+        var watch: usize = mode == 2 ? leaf : 1;
+        var binding = &pair.bindings[watch];
+        if watch == leaf && mode != 0 { assert(flex_js_detach(&pair.tree, watch, binding)); }
+        listen(&pair, watch, watch == leaf, null, true);
+        if mode == 2 {
+            flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(110));
+            set_number(&pair, 1, "setWidth", 110);
+        }
+        assert(pair.actual[watch].dirty == 0 && pair.reference[watch].dirty == 0);
+        mark(&pair, leaf);
+        assert(pair.actual[watch].dirty == 1 && pair.reference[watch].dirty == 1);
+        if mode == 3 {
+            assert(napi_create_reference(env, binding.dirtied, 0, &weak[0]) == 0);
+            assert(napi_create_reference(env, pair.reference[watch].handler, 0, &weak[1]) == 0);
+            layout(&pair);
+            assert(flex_reset(&pair.tree, 1));
+            no_args(env, pair.refs[1], "reset");
+            binding.dirtied = null;
+            align_start(&pair, 1);
+            flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(100));
+            flex_set_dimension(&pair.tree, 1, FlexDimension.Height, flex_points(100));
+            set_number(&pair, 1, "setWidth", 100);
+            set_number(&pair, 1, "setHeight", 100);
+            listen(&pair, watch, true, null, false);
+            mark(&pair, leaf);
+        }
+        mark(&pair, leaf);
+        assert(pair.actual[watch].dirty == 1 && pair.reference[watch].dirty == 1);
+        finish_pair(&pair);
+    }
+}
+
+// Shared JS functions also share the last result object. Observe
+// mutations on the next native measurement with unchanged constraints.
+fn callback_cache(env: void*, yoga: void*, weak: void**): void {
+    var pair: Pair = default;
+    begin_pair(&pair, env, yoga, 100, 100);
+    add(&pair, 1, FlexUndefined, FlexUndefined);
+    add(&pair, 1, FlexUndefined, FlexUndefined);
+    var result = object(env);
+    var none: void*;
+    assert(napi_get_null(env, &none) == 0);
+    assert(napi_set_named_property(env, result, "width", none) == 0);
+    var ten: void*;
+    assert(napi_create_string_utf8(env, "10", 2, &ten) == 0);
+    assert(napi_set_named_property(env, result, "height", ten) == 0);
+    pair.actual[2].answer = result;
+    pair.reference[2].answer = result;
+    var sample = &pair.samples[2];
+    sample.callback = callback(env, &pair.actual[2], false);
+    var reference = callback(env, &pair.reference[2], false);
+    for (var id: usize = 2; id <= 3; id++) {
+        pair.bindings[id].sample = sample;
+        assert(flex_js_attach(&pair.tree, id, &pair.bindings[id]));
+        one(env, pair.refs[id], "setMeasureFunc", reference);
+    }
+    layout(&pair);
+    assert(pair.actual[2].count == 1 && pair.storage[2].layout.size.height == 10);
+    assert(napi_set_named_property(env, result, "height", number(env, 20)) == 0);
+    mark(&pair, 2);
+    mark(&pair, 3);
+    layout(&pair);
+    assert(pair.actual[2].count == 1 && pair.storage[2].layout.size.height == 20);
+    assert(napi_create_reference(env, sample.callback, 0, &weak[0]) == 0);
+    assert(napi_create_reference(env, reference, 0, &weak[1]) == 0);
+    assert(napi_create_reference(env, result, 0, &weak[2]) == 0);
+    finish_pair(&pair);
+}
+
+fn unconstrained(env: void*, yoga: void*): void {
+    var pair: Pair = default;
+    begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined);
+    listen(&pair, 1, true, null, false);
+    layout(&pair);
+    assert(pair.actual[1].count == 2, "NaN is unequal to itself");
+    assert(pair.storage[0].layout.size.width == 10 && pair.storage[0].layout.size.height == 10);
+    finish_pair(&pair);
+}
+
+fn seen(env: void*, yoga: void*): void {
+    for (var mode = 0; mode < 6; mode++) {
+        var pair: Pair = default;
+        begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined);
+        if mode == 2 || mode == 3 { layout(&pair); }
+        if mode == 5 {
+            align_start(&pair, 1);
+            flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(100));
+            flex_set_dimension(&pair.tree, 1, FlexDimension.Height, flex_points(100));
+            set_number(&pair, 1, "setWidth", 100);
+            set_number(&pair, 1, "setHeight", 100);
+            align_start(&pair, add(&pair, 1, 50, 20));
+            align_start(&pair, add(&pair, 1, 50, 20));
+        }
+        for (var id: usize = 1; id <= pair.tree.count; id++) {
+            var node = flex_node(&pair.tree, id);
+            assert(node.new_layout && boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
+            node.new_layout = false;
+            no_args(env, pair.refs[id], "markLayoutSeen");
+            assert(!boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
+        }
+        if mode == 4 {
+            assert(flex_reset(&pair.tree, 1));
+            no_args(env, pair.refs[1], "reset");
+            assert(pair.storage[0].new_layout && boolean(env, no_args(env, pair.refs[1], "hasNewLayout")));
+        }
+        if mode == 5 {
+            flex_set_dimension(&pair.tree, 2, FlexDimension.Height, flex_points(30));
+            set_number(&pair, 2, "setHeight", 30);
+        }
+        if mode == 1 || mode == 3 || mode == 5 {
+            layout(&pair);
+            for (var id: usize = 1; id <= pair.tree.count; id++) { assert(flex_node(&pair.tree, id).new_layout); }
+        }
+        finish_pair(&pair);
+    }
+}
+
+// Failure control for the Tower adapter. Preserve the actual thrown
+// value and restore the tree before retrying a successful comparison.
+fn pending(env: void*, yoga: void*): void {
+    var pair: Pair = default;
+    begin_pair(&pair, env, yoga, 100, 100);
+    var leaf = add(&pair, 1, FlexUndefined, FlexUndefined);
+    listen(&pair, leaf, true, null, false);
+    var thrown = object(env);
+    pair.actual[leaf].failure = thrown;
+    var backup: FlexBackup[2];
+    var fault = flex_try_layout(&pair.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr,
+        { context: bits(usize, &pair.host), inspect: flex_js_status }, &backup[0], sizeof(decltype(backup)) / sizeof(FlexBackup));
+    var pending_exception: usize = 10;
+    assert(fault.kind == FlexFaultKind.Measure && fault.id == leaf && fault.cause == pending_exception);
+    var exception: void*;
+    assert(napi_get_and_clear_last_exception(env, &exception) == 0 && equal(env, exception, thrown));
+    assert(pair.storage[0].dirty && pair.storage[1].dirty && !pair.storage[1].cached);
+    pair.actual[leaf].failure = null;
+    pair.actual[leaf].count = 0;
+    pair.host.status = 0;
+    layout(&pair);
+    finish_pair(&pair);
+}
+
+fn compare_wrapper(env: void*, info: void*): void* {
+    var yoga: void*;
+    var count: usize = 1;
+    assert(napi_get_cb_info(env, info, &count, &yoga, null, null) == 0 && count == 1);
+    incomplete(env, yoga);
+    flexible(env, yoga);
+    overflow(env, yoga);
+    seen(env, yoga);
+    unconstrained(env, yoga);
+    pending(env, yoga);
+    var weak: void*[98];
+    dirtied(env, yoga, &weak[0]);
+    for (var i: usize = 2; i < sizeof(decltype(weak)) / sizeof(void*); i += 3) {
+        callback_cache(env, yoga, &weak[i]);
+    }
+    var global: void*;
+    assert(napi_get_global(env, &global) == 0);
+    no_args(env, global, "gc");
+    foreach (var ref in &weak) {
+        var value: void*;
+        assert(napi_get_reference_value(env, ref, &value) == 0 && value == null, "unreleased JS callback or answer");
+        assert(napi_delete_reference(env, ref) == 0);
+    }
+    puts("node-layout cases=17 shared-histories=32 unconstrained=1 retries=1 reclaimed=98 failures=0");
+    assert(napi_set_named_property(env, process(env), "exitCode", number(env, 0)) == 0);
+    return yoga;
+}
+
+export fn napi_register_module_v1(env: void*, exports: void*): void* {
+    var host = process(env);
+    assert(napi_set_named_property(env, host, "exitCode", number(env, 1)) == 0);
+    var args = property(env, host, "argv");
+    var source: void*;
+    var addon: void*;
+    assert(napi_get_element(env, args, 1, &addon) == 0);
+    assert(napi_get_element(env, args, 2, &source) == 0);
+    var name: void*;
+    assert(napi_create_string_utf8(env, "module", 6, &name) == 0);
+    var loader = one(env, one(env, host, "getBuiltinModule", name), "createRequire", addon);
+    var entry: void*;
+    if napi_call_function(env, host, loader, 1, &source, &entry) != 0 { return null; }
+    var promise = method(env, entry, "loadYoga", 0, null);
+    var callback: void*;
+    assert(napi_create_function(env, "compare", 7, compare_wrapper, null, &callback) == 0);
+    one(env, promise, "then", callback);
+    return exports;
+}

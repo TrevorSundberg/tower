@@ -18,7 +18,7 @@ struct FlexStrip {
     axis: FlexTrackAxis; first: i32; limit: i32;
     horizontal: bool; content: FlexAlign; gap: FlexLength;
     bands: FlexBand*; extent: f32; extra: i32; lanes: bool; definite: bool;
-    minimum: f32; leading: f32; gutter: f32; fraction: f32; natural_block: bool;
+    minimum: f32; leading: f32; gutter: f32; fraction: f32; intrinsic_offer: bool;
 }
 
 var FlexTrackLimit: i32 = 1048576;
@@ -393,6 +393,50 @@ fn flex_grid_probe_rank(strip: FlexStrip*, lane: FlexRange, available: f32): i32
     return content ? lane.span : 0;
 }
 
+struct FlexGridQueries {
+    limited_minimum: bool;
+    intrinsic_floor: bool;
+    max_content: bool;
+}
+
+// Automatic and max-content tracks can request an intrinsic floor
+// and a growth target under the same constraints. Query both through
+// the measurement cache. Keep the original intrinsic offer even when
+// percentages resolve against a definite size on the next pass.
+fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, available: f32, rank: i32, pending: i32*): FlexGridQueries {
+    var lane = flex_lane(&child.item, strip.horizontal);
+    var step = flex_grid_probe_rank(strip, *lane, available);
+    var indefinite = available != available;
+    // First collect all flexible minima. A fractional unit in an
+    // indefinite axis then needs every item's max-content contribution.
+    if step == FlexTrackLimit + 1 && indefinite {
+        if rank == step { *pending = step + 1; }
+        if rank == step + 1 { step = rank; }
+    }
+    if step > rank && (*pending == 0 || step < *pending) { *pending = step; }
+    if step != rank { return default; }
+    if step == FlexTrackLimit + 1 { return { intrinsic_floor: true, ..default }; }
+    if lane.span != 1 || step == FlexTrackLimit + 2 { return { max_content: true, ..default }; }
+    var track = flex_track_at(strip, lane.first);
+    var low = track.min.unit;
+    var high = track.range ? track.max.unit : low;
+    if !track.range && low == FlexTrackUnit.FitContent { low = FlexTrackUnit.Auto; }
+    var queries: FlexGridQueries = default;
+    queries.max_content = high == FlexTrackUnit.Auto || high == FlexTrackUnit.MaxContent ||
+        high == FlexTrackUnit.FitContent || (indefinite && high == FlexTrackUnit.Percent);
+    queries.intrinsic_floor = low == FlexTrackUnit.MaxContent;
+    if low == FlexTrackUnit.Auto || (indefinite && low == FlexTrackUnit.Percent) {
+        var style = &child.style;
+        var minimum = strip.horizontal ? style.min_width : style.min_height;
+        var size = strip.horizontal ? style.width : style.height;
+        var content = style.overflow != FlexOverflow.Scroll && style.overflow != FlexOverflow.Hidden &&
+            (minimum.unit == FlexUnit.Unset || minimum.unit == FlexUnit.Auto);
+        queries.intrinsic_floor = size.unit == FlexUnit.Points || (low == FlexTrackUnit.Auto && content);
+        queries.limited_minimum = strip.intrinsic_offer;
+    }
+    return queries;
+}
+
 // A fixed upper bound on every spanned row gives the first width
 // probe a height even before row sizing. One unknown makes it indefinite.
 fn flex_known_height(rows: FlexStrip*, lane: FlexRange, available: f32): f32 {
@@ -543,7 +587,7 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         if band.collapsed { continue; }
         if active > 0 { strip.minimum += gap; }
         strip.minimum += band.extent;
-        if strip.natural_block && !band.capped && band.limit > band.extent { band.extent = band.limit; }
+        if !strip.horizontal && strip.intrinsic_offer && !band.capped && band.limit > band.extent { band.extent = band.limit; }
         active++;
         if band.automatic { automatic++; }
         if band.weight > 0 {

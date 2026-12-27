@@ -193,6 +193,156 @@ fn event_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
 }
 fn event_baseline(context: usize, w: f32, h: f32): f32 { return 0; }
 
+// Even a silent layout populates the history. An unstretched empty
+// leaf must revisit its layout when its fit-content offer changes.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.events = null;
+    flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+    flex_add(tree, 1);
+    flex_layout(tree, 1, 100, 80, FlexDirection.Ltr);
+    tree.events = &r.events;
+    var resize = event_layout(&r, 150, 80);
+    assert(resize.layouts == 2 && resize.measures == 1 && resize.max_cache == 3);
+    var back = event_layout(&r, 100, 80);
+    assert(back.layouts == 2 && back.cached_measures == 1 && back.max_cache == 3);
+    var taller = event_layout(&r, 100, 120);
+    assert(taller.layouts == 1 && taller.cached_layouts == 1 && taller.measures == 1);
+    assert(r.nodes[1].layout.size.width == 0 && r.nodes[1].layout.size.height == 0);
+}
+
+// A maximum caps the offer. A minimum can instead enlarge the box
+// without making two different offers equivalent.
+test() {
+    var r: EventRun = default;
+    for (var bound = 0; bound < 2; bound++) {
+        var tree = event_tree(&r);
+        flex_add(tree, 0);
+        var child = flex_edit(tree, flex_add(tree, 1));
+        if bound == 0 { child.max_width = flex_points(60); }
+        else { child.min_width = flex_points(155); }
+        event_layout(&r, 100, 80);
+        var resize = event_layout(&r, 150, 80);
+        assert(r.nodes[1].layout.size.width == (bound == 0 ? 60 : 155));
+        if bound == 0 {
+            assert(resize.cached_measures == 2 && resize.cached_layouts == 1 && resize.max_cache == 1);
+        } else {
+            assert(resize.measures == 2 && resize.layouts == 2 && resize.max_cache == 5);
+        }
+    }
+}
+
+// A fixed sibling gets its final visit before the second child's
+// stretch measurement. A resize can reuse both in that same order.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    var first = flex_edit(tree, flex_add(tree, 1));
+    first.width = flex_points(30);
+    first.height = flex_points(10);
+    flex_set_measure(tree, 2, 0, event_measure);
+    flex_set_measure(tree, flex_add(tree, 1), 0, event_measure);
+    for (var pass = 0; pass < 2; pass++) {
+        var stats = event_layout(&r, pass == 0 ? 100 : 150, 80);
+        assert(stats.callbacks == 1 && stats.cached_measures == 1);
+        var i = r.log.count - 5;
+        expect_flex(&r.log, i, 2, FlexEventKind.Visit);
+        expect_flex(&r.log, i + 1, 3, FlexEventKind.Visit);
+        expect_flex(&r.log, i + 2, 3, FlexEventKind.Visit);
+        assert(r.log.entries[i].visit == (pass == 0 ? FlexVisit.Layout : FlexVisit.CachedLayout));
+        assert(r.log.entries[i + 1].visit == FlexVisit.CachedMeasure);
+        assert(r.log.entries[i + 2].visit == FlexVisit.Layout);
+    }
+}
+
+// A measurement can supply the final box without becoming the
+// dedicated layout entry. A resize distinguishes the two cache hits.
+test() {
+    var r: EventRun = default;
+    for (var mode = 0; mode < 3; mode++) {
+        var tree = event_tree(&r);
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var text = flex_add(tree, 1);
+        var style = flex_edit(tree, text);
+        style.width = flex_points(30);
+        if mode == 1 { style.ratio = 2; }
+        if mode == 2 { style.height = flex_points(10); }
+        flex_set_measure(tree, text, 0, event_measure);
+        var cold = event_layout(&r, 100, 80);
+        assert(cold.callbacks == (mode == 0 ? 1 : 0));
+        assert(cold.measures == (mode == 2 ? 0 : 1) && cold.layouts == (mode == 2 ? 2 : 1));
+        assert(cold.cached_layouts == (mode == 2 ? 0 : 1));
+        var size = r.nodes[1].layout.raw;
+        assert(size.width == 30 && size.height == (mode == 0 ? 8 : (mode == 1 ? 15 : 10)));
+        var warm = event_layout(&r, 102, 80);
+        assert(warm.layouts == 1 && warm.cached_layouts == 1 && warm.callbacks == 0);
+        assert(warm.measures == 0 && warm.cached_measures == (mode == 2 ? 0 : 1));
+        var last = r.log.count - 3;
+        expect_flex(&r.log, last, text, FlexEventKind.Visit);
+        assert(r.log.entries[last].visit == (mode == 2 ? FlexVisit.CachedLayout : FlexVisit.Layout));
+    }
+}
+
+// Stretch first fits the allocation. A frame can force the measured
+// main size above zero before the final ratio transfer.
+test() {
+    var r: EventRun = default;
+    for (var frame = 0; frame < 2; frame++) {
+        var tree = event_tree(&r);
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Stretch;
+        var text = flex_add(tree, 1);
+        var style = flex_edit(tree, text);
+        style.height = flex_points(30);
+        style.ratio = 2;
+        if frame == 1 {
+            flex_set(&style.padding, FlexEdge.All, flex_points(4));
+            style.grow = 1;
+            style.shrink = 1;
+        }
+        flex_set_measure(tree, text, 0, event_measure);
+        var stats = event_layout(&r, 100, frame == 0 ? 80 : 0);
+        var size = r.nodes[1].layout.raw;
+        assert(size.width == (frame == 0 ? 60 : 16) && size.height == (frame == 0 ? 30 : 8));
+        assert(stats.callbacks == 0 && stats.measures == 1);
+        assert(stats.layouts == (frame == 0 ? 1 : 2) && stats.max_cache == stats.layouts);
+        assert(stats.cached_layouts == (frame == 0 ? 1 : 0));
+    }
+}
+
+// A measured baseline item already laid out at its ratio-derived
+// height does not need a second visit for placement.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Baseline;
+    var text = flex_add(tree, 1);
+    flex_edit(tree, text).ratio = 2;
+    flex_set_measure(tree, text, 0, event_measure);
+    var stats = event_layout(&r, 100, 80);
+    assert(r.nodes[1].layout.raw.width == 19 && r.nodes[1].layout.raw.height == 9.5);
+    assert(stats.callbacks == 1 && stats.measures == 1 && stats.layouts == 2);
+    assert(stats.cached_layouts == 0 && stats.cached_measures == 0);
+}
+
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+    var text = flex_add(tree, 1);
+    flex_edit(tree, text).width = flex_percent(50);
+    flex_set_measure(tree, text, 0, event_measure);
+    for (var pass: u32 = 0; pass < 11; pass++) {
+        r.log.count = 0;
+        var stats = event_layout(&r, 100 + 2 * convert(f32, pass), 80);
+        assert(stats.measures == 1 && stats.callbacks == 1 && stats.cached_layouts == 1);
+        assert(stats.max_cache == (pass < 9 ? pass + 1 : pass - 7), "peak before history wrap");
+    }
+}
+
 test() {
     var r: EventRun = default;
     var tree = event_tree(&r);
@@ -241,12 +391,22 @@ test() {
             assert(box.size.width == 10 && stats.measures == 2, "empty grid cell");
         } else {
             assert(box.size.width == 50 && stats.callbacks == 3, "width follows row");
+            // Each pass has nine measurement visits. The child's
+            // layout uses a cached measurement, the parent runs anew.
+            assert(stats.measures == 3 && stats.cached_measures == 6);
+            assert(stats.layouts == 1 && stats.cached_layouts == 1);
+            r.log.count = 0;
             flex_set_dimension(tree, 1, FlexDimension.Height, flex_points(43));
             var resized = event_layout(&r, FlexUndefined, FlexUndefined);
             assert(box.raw.width == 21.5 && box.size.width == 22 && resized.callbacks == 2);
+            assert(resized.measures == 2 && resized.cached_measures == 7);
+            assert(resized.layouts == 1 && resized.cached_layouts == 1);
+            r.log.count = 0;
             flex_set_dimension(tree, 1, FlexDimension.Height, flex_points(100));
             var restored = event_layout(&r, FlexUndefined, FlexUndefined);
             assert(box.size.width == 50 && restored.callbacks == 0);
+            assert(restored.measures == 0 && restored.cached_measures == 9);
+            assert(restored.layouts == 1 && restored.cached_layouts == 1);
         }
     }
 }
@@ -312,6 +472,27 @@ fn event_absolute_text(context: usize, x: FlexConstraint, y: FlexConstraint): Fl
     if context == 0 { assert(x.mode == FlexMode.AtMost && x.value == 100); }
     else { assert(x.mode == FlexMode.Undefined && x.value != x.value); }
     return { width: context == 0 ? x.value : 140, height: 120 };
+}
+
+// The parent resolves the inline inset. Switching its direction also
+// invalidates measurements when the child still resolves to LTR.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    var text = flex_add(tree, 1);
+    var style = flex_edit(tree, text);
+    style.position = FlexPosition.Absolute;
+    style.direction = FlexDirection.Ltr;
+    flex_set(&style.inset, FlexEdge.End, flex_points(5));
+    flex_set_measure(tree, text, 0, event_absolute_text);
+    assert(event_layout(&r, 100, 80).callbacks == 1);
+    assert(r.nodes[1].layout.position.left == -5);
+    flex_layout(tree, 1, 100, 80, FlexDirection.Rtl);
+    assert(r.nodes[1].layout.direction == FlexDirection.Ltr);
+    assert(r.nodes[1].layout.position.left == 5 && r.nodes[1].layout.position.right == -5);
+    assert(r.log.entries[r.log.count - 1].summary.callbacks == 1);
+    assert(event_layout(&r, 100, 80).callbacks == 1);
 }
 
 test() {
@@ -396,5 +577,48 @@ test() {
         expect_flex(&r.log, last, text, FlexEventKind.MeasureEnd);
         assert(r.log.entries[last].x.mode == FlexMode.Exactly && r.log.entries[last].x.value == widths[pass]);
         assert(r.log.entries[last].reason == FlexReason.Flex);
+    }
+}
+
+fn event_wrapping_leaf(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: context == 0 ? 30 : 22, height: context == 0 ? 38 : 43 };
+}
+
+// A row gives its wrapping column an upper height even without stretch.
+// Measuring the basis at a new width must not publish unchanged leaves.
+test() {
+    var r: EventRun = default;
+    for (var stretch = 0; stretch < 2; stretch++) {
+        var tree = event_tree(&r);
+        var row = flex_edit(tree, flex_add(tree, 0));
+        row.axis = FlexAxis.Row;
+        row.items = stretch == 0 ? FlexAlign.Start : FlexAlign.Stretch;
+        var column = flex_edit(tree, flex_add(tree, 1));
+        column.wrap = FlexWrap.Wrap;
+        column.items = FlexAlign.Start;
+        flex_set_measure(tree, flex_add(tree, 2), 0, event_wrapping_leaf);
+        flex_set_measure(tree, flex_add(tree, 2), 1, event_wrapping_leaf);
+        for (var pass = 0; pass < 4; pass++) {
+            r.log.count = 0;
+            var stats = event_layout(&r, pass == 3 ? 92 : 150, pass == 1 ? 104 : 72);
+            var size = r.nodes[1].layout.size;
+            var last = r.nodes[3].layout.position;
+            if pass == 1 {
+                assert(size.width == 30 && size.height == (stretch == 0 ? 81 : 104));
+                assert(last.left == 0 && last.top == 38);
+            } else {
+                assert(size.width == 52 && size.height == 72);
+                assert(last.left == 30 && last.top == 0);
+            }
+            if pass == 0 {
+                assert(stats.callbacks == 2 && stats.cached_measures == 4);
+                assert(stats.layouts == 2 && stats.cached_layouts == 2);
+                assert(stats.measures == (stretch == 0 ? 3 : 4));
+                assert(stats.max_cache == (stretch == 0 ? 2 : 3));
+            }
+            if pass == 3 { assert(!r.nodes[2].new_layout && !r.nodes[3].new_layout); }
+            r.nodes[2].new_layout = false;
+            r.nodes[3].new_layout = false;
+        }
     }
 }

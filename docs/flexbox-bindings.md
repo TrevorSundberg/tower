@@ -138,8 +138,10 @@ Run in Bash from the Yoga checkout with the same `out`, `tc` and host
 object used for the comparison programs. Five Tower programs
 run independently of the reference library. Two load the original
 Kotlin classes from the preceding JVM build. Use Linux x64 with OpenJDK
-17 and Node 22. The Node check uses Node-API to create JavaScript arrays,
-call a track setter and catch both nested minmax errors.
+17 and Node 22. The error check uses Node-API to create JavaScript
+arrays, call a track setter and catch both nested minmax errors.
+The layout comparison loads Yoga's TypeScript wrapper and WebAssembly
+binary from the Jest build in the same Node process.
 
 ```sh
 (
@@ -147,7 +149,7 @@ call a track setter and catch both nested minmax errors.
   cd ../tower
   src=scaffolding/tests/flexbox
   "$tc" scaffolding/host/guest_posix.tower --library --emit object -o "$out/posix.o"
-  for name in checked_errors logger_output node_errors java_errors generator_host java_values java_getters; do
+  for name in checked_errors logger_output node_errors node_layout java_errors generator_host java_values java_getters; do
     "$tc" "$src/$name.tower" --library --emit object -o "$out/$name.o"
   done
   for name in checked_errors logger_output; do
@@ -157,6 +159,9 @@ call a track setter and catch both nested minmax errors.
   done
   clang-19 -shared -fuse-ld=lld "$out/node_errors.o" "$out/host.o" "$out/posix.o" -o "$out/node_errors.node"
   node "$out/node_errors.node"
+  clang-19 -shared -fuse-ld=lld "$out/node_layout.o" "$out/host.o" "$out/posix.o" -o "$out/node_layout.node"
+  node --expose-gc --experimental-transform-types --disable-warning=ExperimentalWarning \
+    "$out/node_layout.node" "$out/reference-js/javascript/src/load.ts"
   clang-19 -shared -fuse-ld=lld "$out/generator_host.o" "$out/host.o" -o "$out/generator_host.node"
   (cd ../yoga && node "$out/generator_host.node")
   vm=/usr/lib/jvm/java-17-openjdk-amd64/lib/server
@@ -205,6 +210,26 @@ Read the published fields and use `flex_java_layout_edge`,
 An invalid shorthand on a published family yields a recoverable
 argument error. Raw style edits bypass setter tracking. Cloned view
 sharing and direction queries during callbacks remain open.
+
+The optional [Node-API adapter](../scaffolding/library/flexbox/node_layout.tower)
+borrows JavaScript handles in a single synchronous scope. Allocate a
+`FlexJsHost` with the active environment and zero status. Register with
+`flex_js_attach` on a private node with an unused context. Keep a fresh
+`FlexJsSample` for each function and share it among that function's
+registrations. Keep the host, samples and bindings stationary. Call
+`flex_js_detach` before the handle scope closes. The adapter owns the
+context slot while attached. On a host error check the first status
+and any pending exception. The retry example uses `flex_try_layout` to
+roll back the tree. A computed layout is a new seven-property object.
+
+The [live comparison](../scaffolding/tests/flexbox/node_layout.tower)
+exercises 17 named cases, including missing dimensions, overflow,
+dirty notifications and layout flags. It also checks 32 histories
+sharing a callback result, two calls for an unconstrained measurement,
+failure and retry on the Tower side, and collection of 98 weakly
+referenced callbacks and results. These repeat some of the named
+companions with real JavaScript objects. They add no registrations
+to the upstream count.
 
 The JVM error program uses JNI 1.6 with `-Xcheck:jni`. It checks environment
 lookup, preservation of a pending exception on a skipped check, and
