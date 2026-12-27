@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import .flexbox;
+import config;
+import model;
+import children;
+import pixels;
+
+struct Branch {
+    tree: FlexTree; nodes: FlexNode[30]; links: FlexLink[36]; config: FlexConfig;
+    old: usize[20]; calls: usize; owner: usize; index: usize;
+    replacement: usize; toggle: bool;
+}
+
+fn branch_callback(context: usize, old: usize, owner: usize, index: usize): usize {
+    var b = bits(Branch*, context);
+    assert(b.calls < sizeof(decltype(b.old)) / sizeof(usize));
+    b.old[b.calls] = old;
+    b.calls++;
+    b.owner = owner;
+    b.index = index;
+    if b.toggle { flex_config_web_basis(&b.config, !b.config.web_basis); }
+    return b.replacement;
+}
+
+fn branch_start(b: Branch*): void {
+    b.tree = flex_tree(&b.nodes[0], sizeof(decltype(b.nodes)) / sizeof(FlexNode));
+    flex_share_storage(&b.tree, &b.links[0], sizeof(decltype(b.links)) / sizeof(FlexLink));
+    b.config = flex_config();
+    b.config.clone = branch_callback;
+    b.config.context = bits(usize, b);
+}
+
+fn branch_add(b: Branch*, parent: usize): usize {
+    return flex_add_configured(&b.tree, parent, &b.config);
+}
+
+fn branch_box(b: Branch*, parent: usize, w: f32, h: f32): usize {
+    var id = branch_add(b, parent);
+    var style = flex_edit(&b.tree, id);
+    if w == w { style.width = flex_points(w); }
+    if h == h { style.height = flex_points(h); }
+    return id;
+}
+
+fn branch_layout(b: Branch*, root: usize): void {
+    flex_layout(&b.tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+}
+
+fn branch_result(b: Branch*, root: usize, top: f32, w: f32, h: f32): void {
+    var box = flex_node(&b.tree, root).layout;
+    assert(box.position.top == top && box.position.left == 0);
+    assert(box.size.width == w && box.size.height == h);
+}
+
+fn branch_pair(b: Branch*, root: usize, w: f32, h: f32, first: f32): void {
+    assert(flex_child_count(&b.tree, root) == 2);
+    branch_result(b, root, 0, w, h);
+    branch_result(b, flex_child_at(&b.tree, root, 0), 0, w, first);
+    branch_result(b, flex_child_at(&b.tree, root, 1), first, w, h - first);
+}
+
+fn branch_flexible(b: Branch*, parent: usize, basis: f32): usize {
+    var id = branch_add(b, parent);
+    var style = flex_edit(&b.tree, id);
+    style.grow = 1;
+    if basis == basis { style.basis = flex_points(basis); }
+    return id;
+}
+
+// Reapplying the same width leaves both children's identities intact.
+// A different inner size must allocate new IDs for the changed subtree.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var root = branch_box(&b, 0, 100, 100);
+    var a = branch_flexible(&b, root, 50);
+    var c = branch_flexible(&b, root, FlexUndefined);
+    branch_layout(&b, root);
+    branch_pair(&b, root, 100, 100, 75);
+    var copy = flex_clone(&b.tree, root);
+    flex_set_dimension(&b.tree, copy, FlexDimension.Width, flex_points(100));
+    for (var i = 0; i < 2; i++) {
+        if i == 1 { branch_layout(&b, copy); }
+        assert(flex_child_count(&b.tree, copy) == 2 && b.calls == 0);
+        assert(flex_child_at(&b.tree, copy, 0) == a && flex_child_at(&b.tree, copy, 1) == c);
+    }
+    var style = flex_edit(&b.tree, copy);
+    style.width = flex_points(150);
+    style.height = flex_points(200);
+    branch_layout(&b, copy);
+    assert(flex_child_at(&b.tree, copy, 0) != a && flex_child_at(&b.tree, copy, 1) != c);
+    branch_pair(&b, root, 100, 100, 75);
+    branch_pair(&b, copy, 150, 200, 125);
+}
+
+// A clone of a mixed list must keep each identity even if the source
+// list later becomes entirely owned.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var a = branch_add(&b, 0);
+    var c = flex_clone(tree, a);
+    assert(flex_child_count(tree, a) == 0 && flex_child_count(tree, c) == 0);
+    var first = branch_add(&b, 0);
+    assert(flex_insert_child(tree, c, first, 0));
+    assert(flex_child_count(tree, a) == 0 && flex_child_count(tree, c) == 1);
+    var d = flex_clone(tree, c);
+    assert(flex_child_count(tree, d) == 1 && flex_child_at(tree, d, 0) == first);
+    var second = branch_add(&b, 0);
+    assert(flex_insert_child(tree, d, second, 1));
+    assert(flex_child_count(tree, c) == 1 && flex_child_count(tree, d) == 2);
+    assert(flex_child_at(tree, d, 0) == first && flex_child_at(tree, d, 1) == second);
+    var e = flex_clone(tree, d);
+    assert(flex_child_at(tree, e, 1) == second);
+    assert(flex_remove_child(tree, e, second));
+    assert(flex_child_count(tree, d) == 2 && flex_child_count(tree, e) == 1);
+    assert(flex_child_at(tree, e, 0) == first);
+    branch_layout(&b, e);
+    assert(flex_child_at(tree, d, 0) != flex_child_at(tree, e, 0));
+    branch_layout(&b, d);
+    assert(flex_child_at(tree, d, 0) != flex_child_at(tree, c, 0));
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 100, 100);
+    var a = branch_flexible(&b, root, 15);
+    var c = branch_flexible(&b, root, FlexUndefined);
+    var left = branch_flexible(&b, c, 10);
+    var right = branch_add(&b, c);
+    flex_edit(tree, right).basis = flex_points(25);
+    branch_layout(&b, root);
+    branch_pair(&b, root, 100, 100, 40);
+    branch_result(&b, left, 0, 100, 35);
+    branch_result(&b, right, 35, 100, 25);
+    var a2 = flex_clone(tree, a);
+    var c2 = flex_clone(tree, c);
+    var copy = flex_clone(tree, root);
+    var style = flex_edit(tree, a2);
+    style.grow = 0;
+    style.basis = flex_points(40);
+    flex_remove_children(tree, copy);
+    assert(flex_insert_child(tree, copy, a2, 0));
+    assert(flex_insert_child(tree, copy, c2, 1));
+    branch_layout(&b, copy);
+    branch_pair(&b, root, 100, 100, 40);
+    branch_result(&b, left, 0, 100, 35);
+    branch_result(&b, right, 35, 100, 25);
+    branch_pair(&b, copy, 100, 100, 40);
+    assert(flex_child_at(tree, c2, 0) == left && flex_child_at(tree, c2, 1) == right);
+}
+
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_box(&b, 0, 100, 100);
+        var child = branch_add(&b, root);
+        var second: usize = 0;
+        if mode == 2 {
+            second = branch_add(&b, root);
+            branch_layout(&b, root);
+        }
+        var copy = flex_clone(tree, root);
+        assert(flex_node(tree, child).parent == root && flex_child_at(tree, copy, 0) == child);
+        if mode == 2 {
+            flex_release(tree, root, false);
+            branch_layout(&b, copy);
+            flex_release(tree, copy, true);
+            flex_release(tree, child, false);
+            flex_release(tree, second, false);
+        } else {
+            if mode == 0 { flex_release(tree, copy, true); }
+            else {
+                var owned = branch_add(&b, 0);
+                assert(flex_insert_child(tree, copy, owned, 1));
+                flex_release(tree, copy, false);
+                assert(flex_node(tree, owned).parent == 0);
+                flex_release(tree, owned, false);
+            }
+            assert(flex_node(tree, child).parent == root);
+            flex_release(tree, root, true);
+        }
+        assert(tree.released == tree.count);
+    }
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 100, 100);
+    var first = branch_box(&b, root, FlexUndefined, 10);
+    var second = branch_box(&b, root, FlexUndefined, 20);
+    branch_layout(&b, root);
+    assert(flex_node(tree, second).layout.position.top == 10);
+    var copy = flex_clone(tree, root);
+    var added = branch_add(&b, 0);
+    assert(flex_insert_child(tree, copy, added, 0));
+    flex_remove_children(tree, copy);
+    assert(flex_child_count(tree, copy) == 0 && flex_node(tree, added).parent == 0);
+    assert(flex_node(tree, first).parent == root && flex_node(tree, second).parent == root);
+    assert(flex_node(tree, second).layout.position.top == 10);
+    branch_layout(&b, root);
+    assert(flex_node(tree, second).layout.position.top == 10);
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_add(&b, 0);
+    var source = branch_add(&b, 0);
+    var shared = branch_add(&b, root);
+    var sub = branch_add(&b, shared);
+    var first = branch_add(&b, source);
+    var last = branch_add(&b, source);
+    assert(flex_insert_shared(tree, source, shared, 1));
+    assert(flex_child_at(tree, source, 1) == shared && flex_child_at(tree, shared, 0) == sub);
+    branch_layout(&b, source);
+    var copy = flex_child_at(tree, source, 1);
+    assert(copy != shared && flex_node(tree, copy).parent == source);
+    var nested = flex_child_at(tree, copy, 0);
+    assert(nested != sub && flex_node(tree, nested).parent == copy);
+    assert(flex_child_at(tree, source, 0) == first && flex_child_at(tree, source, 2) == last);
+}
+
+// The callback may supply a node or ask the library for its usual copy.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_add(&b, 0);
+        var original = branch_add(&b, root);
+        var copy = flex_clone(tree, root);
+        if mode == 0 { b.replacement = branch_add(&b, 0); }
+        branch_layout(&b, copy);
+        var child = flex_child_at(tree, copy, 0);
+        assert(b.calls == 1 && b.old[0] == original && b.owner == copy && b.index == 0);
+        assert(child != 0 && child != original);
+        if mode == 0 { assert(child == b.replacement); }
+    }
+}
+
+// Give a copied box a fresh list, keeping already attached descendants
+// shared. An initially unowned child becomes part of the new branch.
+fn branch_replace(b: Branch*, original: usize, first: usize, second: usize): usize {
+    var tree = &b.tree;
+    var id = flex_clone(tree, original);
+    flex_remove_children(tree, id);
+    var ids: usize[2] = {first, second};
+    for (var i: usize = 0; i < 2 && ids[i] != 0; i++) {
+        if flex_node(tree, ids[i]).parent == 0 { assert(flex_insert_child(tree, id, ids[i], i)); }
+        else { assert(flex_insert_shared(tree, id, ids[i], i)); }
+    }
+    return id;
+}
+
+fn branch_consume(tree: FlexTree*, id: usize): void {
+    var node = flex_node(tree, id);
+    node.new_layout = false;
+    if node.style.hidden { return; }
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        branch_consume(tree, pos.id);
+    }
+}
+
+fn branch_zero(tree: FlexTree*, id: usize): void {
+    var node = flex_node(tree, id);
+    assert(node.layout.size.width == 0 && node.layout.size.height == 0 && node.new_layout);
+}
+
+fn branch_same(tree: FlexTree*, left: usize, right: usize): void {
+    var a = flex_node(tree, left).layout;
+    var b = flex_node(tree, right).layout;
+    assert(a.position.left == b.position.left && a.position.top == b.position.top);
+    assert(a.size.width == b.size.width && a.size.height == b.size.height);
+    var count = flex_child_count(tree, left);
+    assert(count == flex_child_count(tree, right));
+    for (var i: usize = 0; i < count; i++) {
+        branch_same(tree, flex_child_at(tree, left, i), flex_child_at(tree, right, i));
+    }
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var root = branch_box(&b, 0, 100, 100);
+    var view = branch_add(&b, root);
+    flex_edit(&b.tree, view).position = FlexPosition.Absolute;
+    branch_box(&b, view, FlexUndefined, 1);
+    var item = branch_box(&b, view, FlexUndefined, 1);
+    var parent = item;
+    for (var i = 0; i < 3; i++) { parent = branch_add(&b, parent); }
+    branch_layout(&b, root);
+    assert(b.calls == 0);
+    var sibling = branch_box(&b, 0, FlexUndefined, 2);
+    var updated = branch_replace(&b, view, sibling, item);
+    var copy = branch_replace(&b, root, updated, 0);
+    branch_layout(&b, copy);
+    assert(b.calls == 1 && b.old[0] == item);
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var root = branch_add(&b, 0);
+    var group = branch_add(&b, root);
+    flex_edit(&b.tree, group).contents = true;
+    branch_layout(&b, root);
+    assert(b.calls == 0);
+    var copy = branch_add(&b, 0);
+    assert(flex_insert_shared(&b.tree, copy, group, 0));
+    flex_layout(&b.tree, copy, 100, 100, FlexDirection.Ltr);
+    assert(b.calls == 1 && b.old[0] == group);
+}
+
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_box(&b, 0, 100, 100);
+        branch_box(&b, root, FlexUndefined, 1);
+        var hidden = branch_add(&b, root);
+        flex_edit(tree, hidden).hidden = true;
+        var a = branch_add(&b, hidden);
+        if mode == 0 {
+            branch_add(&b, a);
+            var c = branch_add(&b, a);
+            branch_add(&b, c);
+        } else { flex_edit(tree, root).wrap = FlexWrap.Reverse; }
+        var last = tree.count;
+        branch_layout(&b, root);
+        branch_consume(tree, root);
+        assert(b.calls == 0);
+        for (var step = 0; step < 2 - mode; step++) {
+            var sibling = branch_box(&b, 0, FlexUndefined, 2 + convert(f32, step));
+            root = branch_replace(&b, root, sibling, hidden);
+            b.calls = 0;
+            branch_layout(&b, root);
+            branch_consume(tree, root);
+            assert(b.calls == 1 && b.old[0] == hidden);
+            hidden = flex_child_at(tree, root, 1);
+        }
+        for (var id = a; id <= last; id++) { branch_zero(tree, id); }
+    }
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 100, 100);
+    var hidden = branch_add(&b, root);
+    flex_edit(tree, hidden).hidden = true;
+    var a = branch_add(&b, hidden);
+    var middle = branch_add(&b, a);
+    var leaf = branch_add(&b, middle);
+    var side = branch_add(&b, hidden);
+    var tail = branch_add(&b, side);
+    branch_layout(&b, root);
+    branch_consume(tree, root);
+    var added = branch_box(&b, 0, 50, 50);
+    var next = branch_replace(&b, middle, leaf, added);
+    next = branch_replace(&b, a, next, 0);
+    next = branch_replace(&b, hidden, next, side);
+    next = branch_replace(&b, root, next, 0);
+    branch_layout(&b, next);
+    assert(b.calls == 0);
+    branch_zero(tree, added);
+    branch_zero(tree, tail);
+}
+
+fn branch_scene(b: Branch*, hidden: bool, height: f32): usize {
+    var root = branch_box(b, 0, 100, 100);
+    branch_box(b, root, FlexUndefined, height);
+    var section = branch_add(b, root);
+    flex_edit(&b.tree, section).hidden = hidden;
+    var row = branch_add(b, section);
+    var style = flex_edit(&b.tree, row);
+    style.axis = FlexAxis.Row;
+    flex_set(&style.padding, FlexEdge.All, flex_points(5));
+    var fixed = branch_box(b, row, 10, 20);
+    flex_set(&flex_edit(&b.tree, fixed).margin, FlexEdge.All, flex_points(3));
+    var fill = branch_box(b, row, FlexUndefined, 15);
+    flex_edit(&b.tree, fill).grow = 1;
+    branch_box(b, fill, 7, 7);
+    return root;
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_scene(&b, true, 1);
+    branch_layout(&b, root);
+    branch_consume(tree, root);
+    var sibling = branch_box(&b, 0, FlexUndefined, 2);
+    var changed = branch_replace(&b, root, sibling, flex_child_at(tree, root, 1));
+    branch_layout(&b, changed);
+    branch_consume(tree, changed);
+    var visible = flex_clone(tree, flex_child_at(tree, changed, 1));
+    flex_edit(tree, visible).hidden = false;
+    var shown = branch_replace(&b, changed, sibling, visible);
+    branch_layout(&b, shown);
+    var fresh = branch_scene(&b, false, 2);
+    branch_layout(&b, fresh);
+    assert(flex_node(tree, flex_child_at(tree, fresh, 1)).layout.size.width == 100);
+    branch_same(tree, shown, fresh);
+}
+
+// Transparent descendants are claimed when the parent is cloned. A
+// cleared new-layout flag also requires republishing the cleared result.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_box(&b, 0, 100, 100);
+        var hidden = branch_add(&b, root);
+        flex_edit(tree, hidden).hidden = true;
+        var a = branch_add(&b, hidden);
+        var middle = branch_add(&b, a);
+        var c: usize = 0;
+        var d: usize = 0;
+        if mode == 0 {
+            flex_edit(tree, a).contents = true;
+            c = branch_add(&b, middle);
+            d = branch_add(&b, a);
+        }
+        branch_layout(&b, root);
+        branch_consume(tree, root);
+        if mode == 1 {
+            flex_node(tree, a).new_layout = false;
+            flex_node(tree, middle).new_layout = false;
+        }
+        var next = branch_replace(&b, root, hidden, 0);
+        branch_layout(&b, next);
+        assert(b.old[0] == hidden && b.old[1] == a && b.old[2] == middle);
+        if mode == 0 {
+            assert(b.calls == 4 && b.old[3] == d);
+            branch_zero(tree, a);
+            branch_zero(tree, middle);
+            branch_zero(tree, c);
+            branch_zero(tree, d);
+        } else {
+            assert(b.calls == 3);
+            var inner = flex_child_at(tree, flex_child_at(tree, next, 0), 0);
+            branch_zero(tree, inner);
+            branch_zero(tree, flex_child_at(tree, inner, 0));
+        }
+    }
+}
+
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    assert(flex_config_scale(&b.config, 2));
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 100, 100);
+    var hidden = branch_add(&b, root);
+    flex_edit(tree, hidden).hidden = true;
+    var box = branch_add(&b, hidden);
+    var first = branch_add(&b, box);
+    var second = branch_add(&b, box);
+    branch_layout(&b, root);
+    branch_consume(tree, root);
+    var next = flex_clone(tree, first);
+    assert(flex_set_config(tree, next, &b.config));
+    next = branch_replace(&b, box, next, second);
+    assert(flex_set_config(tree, next, &b.config));
+    next = branch_replace(&b, hidden, next, 0);
+    assert(flex_set_config(tree, next, &b.config));
+    next = branch_replace(&b, root, next, 0);
+    assert(flex_set_config(tree, next, &b.config));
+    branch_layout(&b, next);
+    assert(b.calls == 0);
+}
+
+fn branch_owned(tree: FlexTree*, root: usize): void {
+    for (var pos = flex_front(flex_node(tree, root)); pos.id != 0; pos = flex_next(tree, pos)) {
+        assert(flex_node(tree, pos.id).parent == root);
+        branch_owned(tree, pos.id);
+    }
+}
+
+// An unchanged static ancestor can be on the write path for an
+// absolute descendant of a resized containing block.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_box(&b, 0, 100, 100);
+        var parent = root;
+        var count = mode == 1 ? 3 : 1;
+        for (var i = 0; i < count; i++) {
+            var size: f32 = mode == 0 ? 10 : 50 - convert(f32, i) * 10;
+            parent = branch_box(&b, parent, size, size);
+            flex_edit(tree, parent).position = FlexPosition.Static;
+        }
+        if mode == 2 {
+            parent = branch_flexible(&b, parent, FlexUndefined);
+            flex_edit(tree, parent).position = FlexPosition.Static;
+            for (var i = 0; i < 2; i++) {
+                parent = branch_add(&b, parent);
+                flex_edit(tree, parent).contents = true;
+            }
+        }
+        var absolute = branch_box(&b, parent, FlexUndefined, 1);
+        var style = flex_edit(tree, absolute);
+        style.position = FlexPosition.Absolute;
+        style.width = flex_percent(mode == 2 ? 50 : 1);
+        branch_layout(&b, root);
+        var copy = flex_clone(tree, root);
+        flex_edit(tree, copy).width = flex_points(mode == 2 ? 200 : 110);
+        branch_layout(&b, copy);
+        branch_owned(tree, copy);
+        branch_owned(tree, root);
+        assert(flex_node(tree, absolute).layout.size.width == (mode == 2 ? 50 : 1));
+    }
+}
+
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        b.toggle = true;
+        flex_config_web_basis(&b.config, mode == 1);
+        var other = flex_config();
+        flex_config_web_basis(&other, true);
+        var row = branch_add(&b, 0);
+        var style = flex_edit(&b.tree, row);
+        style.axis = FlexAxis.Row;
+        style.max_width = flex_points(200);
+        var item = flex_add_configured(&b.tree, row, &other);
+        style = flex_edit(&b.tree, item);
+        style.grow = 1;
+        style.basis = flex_points(0);
+        style.width = flex_points(60);
+        style.height = flex_points(10);
+        var copy = flex_clone(&b.tree, row);
+        var wanted: f32 = mode == 0 ? 60 : 0;
+        for (var i = 0; i < 2; i++) {
+            branch_layout(&b, copy);
+            assert(flex_node(&b.tree, copy).layout.size.width == wanted);
+            assert(flex_node(&b.tree, flex_child_at(&b.tree, copy, 0)).layout.size.width == wanted);
+        }
+        assert(b.calls == 1);
+    }
+}
+
+// A detached snapshot can still lead back to the proposed owner.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_add(&b, 0);
+    var leaf = branch_add(&b, root);
+    var copy = flex_clone(tree, root);
+    var wrapper = branch_add(&b, 0);
+    assert(flex_insert_child(tree, wrapper, copy, 0));
+    var indirect = flex_clone(tree, wrapper);
+    assert(!flex_swap_child(tree, copy, indirect, 0));
+    assert(!flex_insert_child(tree, copy, indirect, 1));
+    assert(flex_remove_child(tree, root, leaf));
+    assert(!flex_insert_child(tree, copy, leaf, 0));
+    assert(!flex_swap_child(tree, copy, leaf, 0));
+    assert(flex_child_count(tree, copy) == 1 && flex_child_at(tree, copy, 0) == leaf);
+    assert(flex_swap_child(tree, copy, flex_clone(tree, leaf), 0));
+    assert(flex_node(tree, leaf).parent == 0);
+}

@@ -31,12 +31,22 @@ clean node. Use `flex_mark_dirty` to request another measurement.
 It returns false for a node without a measure callback. Use `flex_dirty`
 for general invalidation. When a clean node becomes dirty, its optional
 `dirtied` callback receives the node's context and ID before propagation
-to its parent. The callbacks share one context per node. Do not mutate
-the tree during callbacks. Node storage includes line
-scratch, a layout record and one reusable measurement. The measurement
-uses outer constraints for reuse and content dimensions for callbacks.
-The cached result includes padding and border. Recursion uses the
-host stack.
+to its parent. The callbacks share one context per node. Keep the tree
+stable during measurement. The callback can read `tree.measuring` to
+identify the leaf. Node storage includes line scratch, a layout record
+and space for eight measurements. Cache lookup uses outer constraints.
+Callbacks receive content dimensions. The cached result includes padding
+and border. Recursion uses the host stack.
+
+Clear `FlexLegacyMinimum` in the errata mask to enable the automatic
+main-axis minimum. The default mask keeps this feature off. Install a
+separate intrinsic callback on a measured leaf with `flex_set_min_measure`
+or let the ordinary callback answer both kinds of query. Mark changed
+content dirty. A width probe uses a zero upper limit. A height probe
+can use the containing width. Use `flex_set_min_content(tree, id, row,
+value)` for a known minimum on a leaf or container. Select width with
+`row = true`, height with `false`. Zero is a value. Pass `FlexUndefined`
+to resume measurement. The library memoizes each dimension separately.
 
 Import `flexbox.config` for per-node options. Create a value with
 `flex_config()`, choose `web_defaults` before creating any nodes, then
@@ -69,9 +79,27 @@ replacement returns false without changing the tree. As with layout,
 use valid IDs from the same arena.
 
 `flex_reset` accepts a detached leaf, clears its style and callbacks
-and restores the initial flags. All these edits keep node IDs stable.
-They use existing storage and never release a slot. Clone sharing,
-node destruction and slot reclamation remain open.
+and restores the initial flags. To share subtrees, supply a stationary
+array of `FlexLink` to `flex_share_storage` before cloning. Allocate
+one link per child of each simultaneously shared or mixed list. Reserve
+node slots for copies too. `flex_clone` returns a detached shallow
+copy with its own list. Use `flex_child_at`, `flex_child_count` or
+`flex_front` and `flex_next` for traversal. A shared child's parent
+still identifies its original owner.
+
+Keep shared nodes immutable. To edit one branch, clone the nodes on
+the path and use `flex_swap_child` to replace each shared child with
+its equivalent detached copy before editing. Use `flex_insert_shared`
+to add a subtree already owned elsewhere. During layout the library
+copies shared children on demand. The owner's optional `config.clone`
+receives its context, source ID, owner ID and index. Return a detached
+copy or zero for the library copy. Links are recycled once a list is
+fully owned. `flex_release(tree, id, recursive)` detaches a node and
+retires its ID. Recursive release follows owned children only. Release
+copies before their sources and keep all shared IDs live while referenced.
+Slots remain reserved until the caller resets the arena.
+The compiler does not prove that a link, node array or callback context
+outlives its last use. This includes a shared subtree on another branch.
 
 The default computes the flexible size with a separately rounded
 multiply and add. For a reference built with contraction at this step,
@@ -121,7 +149,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 
 | Suite | Cases | Reference on Linux x64 | Tower evidence |
 | --- | ---: | --- | --- |
-| C++ handwritten | 502 | 502 passed | 176 mapped to companion tests, 326 open |
+| C++ handwritten | 502 | 502 passed | 259 mapped to companion tests, 243 open |
 | C++ generated top-level HTML | 723 | 723 passed | 723 matched |
 | C++ generated without HTML | 1 | 1 passed | 1 companion |
 | C++ generated grid | 460 | 459 passed, 1 skipped | 459 matched, 1 matching skip |
@@ -132,7 +160,7 @@ fuzz entry. Counts refer to the pinned source, including skips.
 | Handwritten JavaScript | 37 | 37 passed | 10 companions, 27 open |
 
 The [full inventory](flexbox-bindings.md) has 3,370 enabled generated
-matches, 189 companions, 3 preserved skips and 481 open registrations.
+matches, 272 companions, 3 preserved skips and 398 open registrations.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. They stay outside the 4,043 tests.
@@ -216,6 +244,36 @@ in the owner suite. `open` has no credited equivalent.
   4,294,901,760 matched 11,010,064 visits per mode. Each invocation
   first checks 21 more visits for margin transfer, cross limits, zero
   basis, shrink weights, frame reservation and cached alignment.
+- [x] Cover all 43 automatic-minimum registrations in
+  [minimum_test.tower](../scaffolding/library/flexbox/minimum_test.tower).
+  Include static sizes, dedicated and fallback probes, frame changes,
+  width-dependent reuse, dirty propagation, directions and shallow copies.
+  Explicit validity replaces a reserved generation number. The counter
+  wrap regression exercises the config revision.
+- [x] Exercise all 5 first-child minimum-width cases and distinguish
+  their running-total policy from the identically named automatic-minimum
+  policy test. Cover the 7 all-frozen cases, 4 fractional-factor cases
+  and the zero-basis border regression in
+  [distribution_test.tower](../scaffolding/library/flexbox/distribution_test.tower).
+  The hosted minimum program first compares 48 rows under three
+  successive masks, including separate starting sizes and total
+  weights for clamped bases. These 288 visits are counted separately.
+- [x] Cover the 5 persistence and 9 persistent-cloning cases plus
+  2 config callbacks, 3 shared ownership cases, 3 absolute descendant
+  cases and a web-basis change during cloning in
+  [children_test.tower](../scaffolding/library/flexbox/children_test.tower).
+- [x] Compare nested automatic minima and two live branches in
+  [minimum.tower](../scaffolding/tests/flexbox/minimum.tower) on Linux x64.
+  Each of 1,179,648 seeds per mode has eight passes. Check both trees
+  before and after layout, including identities, owners, published and
+  raw boxes, callback order, target, mode and exact arguments. Vary the
+  container width, edit measured content, set and remove a static
+  minimum, clone and resize. Without contraction the run checked
+  123,149,595 visits and 3,508,487 calls. With contraction it checked
+  123,149,905 visits and 3,509,948 calls. Each mode matched its own C++
+  build. Rounding affects cache hits and the number of cloned nodes.
+  Rebuilding with `--numeric-semantics deterministic` produced identical
+  logs for each of the 36 batches.
 - [x] Reproduce raw width, overflow and published width differences on
   a single shrinking child. Check both rounding modes and switching on
   a clean tree. Verify 16,909,017 results against the host's `fmaf` in
@@ -278,7 +336,9 @@ in the owner suite. `open` has no credited equivalent.
   Reconcile every binding, platform guard, generated skip and benchmark.
 - [ ] Extend generated work to deeper trees, arbitrary edits, invalid
   inputs and extreme layout dimensions. Verify dirty propagation and
-  multiple cached measurements. Strengthen storage lifetimes with proofs.
+  cache eviction across mixed layout and measurement queries. Check
+  shared subtrees with arbitrary edits and callbacks. Strengthen storage
+  lifetimes with proofs and reduce the per-node cost of unused cache slots.
 - [ ] Extend allocation, memory and throughput checks to irregular, measured
   and grid trees. Extend threaded checks to baseline callbacks. After
   correctness, implement compute shaders and validate on supported hardware.
@@ -312,7 +372,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 73 library tests and the executable example without Yoga.
+Run the 125 library test groups and the executable example without Yoga.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
@@ -325,8 +385,12 @@ cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$b" --target tower-language-tests --parallel 7
 tc="$b/towerc"
 src=scaffolding/tests/flexbox
-"$tc" --test scaffolding/library/flexbox.tower --test-details --jobs 1
 "$tc" --test scaffolding/library/flexbox.tower --test-details --jobs 4
+for jobs in 1 4; do
+  "$tc" --test scaffolding/library/flexbox.tower --test-details --jobs "$jobs" \
+    --test-native-runtime "$b/guest-native-test.o" --link "$b/tower-compiler-bytes.o" \
+    --link "$b/tower-compiler-utf8.o" --link "$b/libtower-compiler-memory.a" || exit 1
+done
 "$tc" "$src/layout_smoke.tower" --numeric-semantics deterministic --interpret
 "$tc" "$src/layout_smoke.tower" --numeric-semantics deterministic --cc clang-19 -o "$out/smoke"
 "$out/smoke"
@@ -341,10 +405,10 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
-for name in differential measure cache_cases mutations aspect; do
+for name in differential measure cache_cases mutations aspect minimum; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
 for name in fixtures bindings; do
@@ -360,6 +424,8 @@ clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 "$out/mutations" 3
 "$out/aspect"
 "$out/aspect" 39109
+"$out/minimum" 1 65536
+"$out/minimum" 11741
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
 "$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
@@ -436,6 +502,21 @@ the first layout. The change loop alternates a cell width between 21 and
 16 points. Each process runs all sizes. Peak RSS includes the executable,
 libraries and the temporary input tree used to configure the C++ run.
 
+On worker 6, five alternating runs on CPU 12 with 1,057 nodes gave
+the following median wall times in milliseconds. Both loops used
+1,024 iterations. Process peak RSS is the median across those runs.
+
+| Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tower | 0.773 | 0.072 | 71.114 | 1 / 1,116,192 | 0 / 0 | 4,740 |
+| C++ | 0.758 | 0.121 | 63.005 | 1,289 / 752,344 | 2,048 / 524,288 | 5,416 |
+
+Both cached loops made zero counted allocations. The node grew from
+768 bytes at `ee38411b` to 1,056 bytes including the measurement history,
+intrinsic caches and sharing state. The width edit loop processed
+14,399 edits per second in Tower and 16,253 in C++. Results cover this
+one tree shape on a shared host.
+
 ## Reproducing the two rounding modes
 
 Use an x64 CPU with FMA for this comparison. With Clang 19 the default
@@ -466,7 +547,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect cache_cases measure; do
+  for name in differential grid_cases fixtures bindings mutations aspect minimum cache_cases measure; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   (
@@ -476,7 +557,7 @@ for mode in 0 1; do
     "$out/bindings-$mode" java java/tests/generated/com/facebook/yoga/*.java > "$out/java-$mode.log" || exit 1
     "$out/bindings-$mode" js javascript/tests/generated/*.test.ts > "$out/js-$mode.log" || exit 1
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
-    for name in differential grid_cases mutations aspect; do
+    for name in differential grid_cases mutations aspect minimum; do
       "$out/$name-$mode" 1 1048576 || exit 1
       "$out/$name-$mode" 2147450880 2147516415 || exit 1
       "$out/$name-$mode" 4294901760 4294967295 || exit 1

@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 hosted comparison. A history includes two live branches.
+// Match each call's arguments and target, as well as the resulting boxes.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSetContext(node: ReferenceNode*, context: Probes*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Probes*;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+extern fn YGNodeSetMinContentMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+extern fn YGNodeHasMinContentMeasureFunc(node: ReferenceNode*): bool;
+extern fn YGNodeSetMinContentWidth(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeSetMinContentHeight(node: ReferenceNode*, value: f32): void;
+extern fn YGNodeGetMinContentWidth(node: ReferenceNode*): f32;
+extern fn YGNodeGetMinContentHeight(node: ReferenceNode*): f32;
+extern fn YGNodeMarkDirty(node: ReferenceNode*): void;
+
+struct Probe { x: FlexConstraint; y: FlexConstraint; dedicated: bool; original: bool; }
+struct Probes {
+    entries: Probe[64]; count: usize; word: f32;
+    tree: FlexTree*; leaf: FlexNode*; native: ReferenceNode*;
+}
+
+fn probe_size(log: Probes*, call: Probe): FlexSize {
+    if log.count == sizeof(decltype(log.entries)) / sizeof(Probe) { trap("Probe log is full", 0); }
+    log.entries[log.count] = call;
+    log.count++;
+    var length = log.word * 4;
+    var lines: f32 = 1;
+    if call.x.mode != FlexMode.Undefined && call.x.value < length {
+        if call.x.value < log.word * 2 { lines = 4; }
+        else { lines = 2; }
+        length = call.x.value > log.word ? call.x.value : log.word;
+    }
+    return { width: length, height: lines * (call.dedicated ? 9 : 12) };
+}
+
+fn regular(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(Probes*, context);
+    return probe_size(log, { x: x, y: y, dedicated: false, original: log.tree.measuring == log.leaf });
+}
+
+fn intrinsic(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(Probes*, context);
+    return probe_size(log, { x: x, y: y, dedicated: true, original: log.tree.measuring == log.leaf });
+}
+
+// The two floats of a YGSize share one SSE return register.
+fn reference_size(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32, dedicated: bool): f64 {
+    var log = YGNodeGetContext(node);
+    var size = probe_size(log, { x: { value: w, mode: convert(FlexMode, wm) },
+        y: { value: h, mode: convert(FlexMode, hm) }, dedicated: dedicated, original: node == log.native });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn reference_regular(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    return reference_size(node, w, wm, h, hm, false);
+}
+
+fn reference_intrinsic(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    return reference_size(node, w, wm, h, hm, true);
+}
+
+fn min_check_calls(c: Comparison*, a: Probes*, b: Probes*): void {
+    if c.verbose {
+        for (var side = 0; side < 2; side++) {
+            var trace = side == 0 ? a : b;
+            for (var i: usize = 0; i < trace.count; i++) {
+                var call = trace.entries[i];
+                printf("%s pass=%zu x=%zu y=%zu %s w=%08x h=%08x\n", side == 0 ? "Tower" : "Yoga",
+                    c.pass, convert(usize, call.x.mode), convert(usize, call.y.mode),
+                    call.dedicated ? "min" : "measure", bits(u32, call.x.value), bits(u32, call.y.value));
+            }
+        }
+    }
+    compare_number(c, "calls", convert(f32, a.count), convert(f32, b.count));
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var local = a.entries[i];
+        var native = b.entries[i];
+        compare_flag(c, "callback", local.dedicated == native.dedicated);
+        compare_flag(c, "branch", local.original == native.original);
+        compare_flag(c, "x-mode", local.x.mode == native.x.mode);
+        compare_flag(c, "y-mode", local.y.mode == native.y.mode);
+        compare_number(c, "probe-width", local.x.value, native.x.value);
+        compare_number(c, "probe-height", local.y.value, native.y.value);
+    }
+}
+
+// Bind the two sets of IDs bijectively. A single C++ node appearing
+// under two different Tower IDs is itself a failed comparison.
+fn min_match(tree: FlexTree*, refs: ReferenceNode**, id: usize, ref: ReferenceNode*, verbose: bool): bool {
+    if ref == null { return false; }
+    if refs[id] != null && refs[id] != ref {
+        if verbose { printf("%s replaced shared node %zu\n", "Yoga", id, 0, 0, "", 0, 0); }
+        return false;
+    }
+    for (var i: usize = 1; i <= tree.count; i++) {
+        if i != id && refs[i] == ref {
+            if verbose { printf("%s replaced shared node %zu with %zu\n", "Tower", i, id, 0, "", 0, 0); }
+            return false;
+        }
+    }
+    refs[id] = ref;
+    var pos = flex_front(flex_node(tree, id));
+    while pos.id != 0 {
+        if !min_match(tree, refs, pos.id, YGNodeGetChild(ref, pos.index), verbose) { return false; }
+        pos = flex_next(tree, pos);
+    }
+    return pos.index == YGNodeGetChildCount(ref);
+}
+
+fn min_static(tree: FlexTree*, refs: ReferenceNode**, id: usize, row: bool, value: f32): void {
+    flex_set_min_content(tree, id, row, value);
+    if row { YGNodeSetMinContentWidth(refs[id], value); }
+    else { YGNodeSetMinContentHeight(refs[id], value); }
+}
+
+fn min_check(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume: bool): void {
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var node = flex_node(tree, id);
+        c.node = id;
+        compare_flag(c, "has-min", (node.measure_min != null) == YGNodeHasMinContentMeasureFunc(refs[id]));
+        compare_number(c, "static-width", node.min_content.width, YGNodeGetMinContentWidth(refs[id]));
+        compare_number(c, "static-height", node.min_content.height, YGNodeGetMinContentHeight(refs[id]));
+    }
+    compare_nodes(tree, refs, c, consume);
+}
+
+fn min_history(seed: u32, verbose: bool, calls: usize*): Comparison {
+    var c: Comparison = { name: "minimum", seed: convert(usize, seed), verbose: verbose, ..default };
+    var state = seed;
+    var nodes: FlexNode[18];
+    var links: FlexLink[18];
+    var refs: ReferenceNode*[19] = default;
+    var tree = flex_tree(&nodes[0], 18);
+    flex_share_storage(&tree, &links[0], 18);
+    tree.errata = next_number(&state, 2) == 0 ? FlexDefaultErrata & ~FlexLegacyMinimum : 0;
+    var scales: f32[4] = {0, 1, 1.5, 2};
+    tree.scale = scales[next_number(&state, 4)];
+    var root = flex_add(&tree, 0);
+    var outer = flex_edit(&tree, root);
+    outer.axis = convert(FlexAxis, next_number(&state, 4));
+    var row = outer.axis == FlexAxis.Row || outer.axis == FlexAxis.RowReverse;
+    outer.width = flex_points(convert(f32, 32 + next_number(&state, 87)));
+    outer.height = flex_points(convert(f32, 21 + next_number(&state, 52)));
+    var item = flex_add(&tree, root);
+    var style = flex_edit(&tree, item);
+    style.basis = flex_points(convert(f32, 130 + next_number(&state, 64)));
+    style.shrink = 1;
+    style.content_box = next_number(&state, 2) == 0;
+    var opt = next_number(&state, 9);
+    if opt < 3 { style.overflow = convert(FlexOverflow, opt + 1); }
+    if opt == 3 {
+        if row { style.min_width = flex_points(0); }
+        else { style.min_height = flex_points(0); }
+    }
+    if opt == 4 {
+        if row { style.max_width = flex_points(54); }
+        else { style.max_height = flex_points(42); }
+    }
+    var depth = next_number(&state, 4);
+    var leaf = item;
+    for (var d: u32 = 0; d < depth; d++) {
+        style = flex_edit(&tree, leaf);
+        style.axis = convert(FlexAxis, next_number(&state, 4));
+        style.wrap = next_number(&state, 3) == 0 ? FlexWrap.Wrap : FlexWrap.NoWrap;
+        style.column_gap = flex_points(3);
+        style.row_gap = flex_points(2);
+        var extra = flex_add(&tree, leaf);
+        var side = flex_edit(&tree, extra);
+        side.width = flex_points(6);
+        side.height = flex_points(5);
+        var use = next_number(&state, 5);
+        side.hidden = use == 1;
+        if use == 2 { side.position = FlexPosition.Absolute; }
+        leaf = flex_add(&tree, leaf);
+        flex_edit(&tree, leaf).basis = flex_points(convert(f32, 15 + next_number(&state, 19)));
+    }
+    var edge = convert(FlexEdge, next_number(&state, 9));
+    var percent = flex_percent(convert(f32, next_number(&state, 16)));
+    var inset = flex_edit(&tree, leaf);
+    flex_set(&inset.padding, edge, percent);
+    flex_set(&inset.margin, FlexEdge.Left, flex_points(convert(f32, next_number(&state, 4))));
+    flex_set(&inset.border, FlexEdge.Bottom, flex_points(1));
+    var spacer = flex_add(&tree, root);
+    var size = flex_points(convert(f32, 6 + next_number(&state, 13)));
+    if row { flex_edit(&tree, spacer).width = size; }
+    else { flex_edit(&tree, spacer).height = size; }
+    var a: Probes = { word: convert(f32, 11 + next_number(&state, 37)), tree: &tree,
+        leaf: flex_node(&tree, leaf), ..default };
+    flex_set_measure(&tree, leaf, bits(usize, &a), regular);
+    var config = oracle_open(&tree, &refs[0], 19);
+    defer oracle_close(config, &refs[0]);
+    var b: Probes = { word: a.word, native: refs[leaf], ..default };
+    YGNodeSetContext(refs[leaf], &b);
+    YGNodeSetMeasureFunc(refs[leaf], reference_regular);
+    if next_number(&state, 2) == 0 {
+        flex_set_min_measure(&tree, leaf, intrinsic);
+        YGNodeSetMinContentMeasureFunc(refs[leaf], reference_intrinsic);
+    }
+    if opt == 5 { min_static(&tree, &refs[0], leaf, row, 0); }
+    var dir = next_number(&state, 2) == 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    if verbose {
+        for (var id: usize = 1; id <= tree.count; id++) {
+            var s = &flex_node(&tree, id).style;
+            printf("style %s id=%zu axis=%zu wrap=%zu %s basis=%u margin=%u\n", s.hidden ? "hidden" :
+                (s.position == FlexPosition.Absolute ? "abs" : "flow"), id, convert(usize, s.axis), convert(usize, s.wrap),
+                s.content_box ? "content" : "border", convert(u32, s.basis.value), convert(u32, s.margin.values[0].value));
+        }
+        printf("%s depth=%zu axis=%zu opt=%zu %s w=%u h=%u\n", c.name, convert(usize, depth),
+            convert(usize, outer.axis), convert(usize, opt), "root", convert(u32, outer.width.value), convert(u32, outer.height.value));
+        printf("%s word=%zu edge=%zu percent=%zu %s policy=%u scale=%08x\n", c.name, convert(usize, a.word),
+            convert(usize, edge), convert(usize, percent.value), "config", tree.errata, bits(u32, tree.scale));
+    }
+    var target = root;
+    var branch: ReferenceNode* = null;
+    for (var pass = 0; pass < 8; pass++) {
+        if pass == 2 {
+            var width = outer.width.value + 17;
+            flex_set_dimension(&tree, root, FlexDimension.Width, flex_points(width));
+            YGNodeStyleSetWidth(refs[root], width);
+        }
+        if pass == 3 {
+            a.word += 9;
+            b.word = a.word;
+            if !flex_mark_dirty(&tree, leaf) { trap("Leaf rejected content edit", 0); }
+            YGNodeMarkDirty(refs[leaf]);
+        }
+        if pass == 4 { min_static(&tree, &refs[0], item, row, 27); }
+        if pass == 5 { min_static(&tree, &refs[0], item, row, FlexUndefined); }
+        if pass == 6 {
+            target = flex_clone(&tree, root);
+            branch = YGNodeClone(refs[root]);
+            refs[target] = branch;
+        }
+        if pass == 7 {
+            var width = outer.width.value - 21;
+            flex_set_dimension(&tree, target, FlexDimension.Width, flex_points(width));
+            YGNodeStyleSetWidth(branch, width);
+            if seed % 3 == 0 { dir = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr; }
+        }
+        min_check(&tree, &refs[0], &c, false);
+        flex_layout(&tree, target, FlexUndefined, FlexUndefined, dir);
+        YGNodeCalculateLayout(refs[target], FlexUndefined, FlexUndefined, convert(u32, dir));
+        if !min_match(&tree, &refs[0], target, refs[target], verbose) {
+            compare_flag(&c, "branch-identity", false);
+            break;
+        }
+        c.node = leaf;
+        if verbose {
+            for (var id: usize = 1; id <= tree.count; id++) {
+                var result = &flex_node(&tree, id).layout;
+                printf("layout %s pass=%zu id=%zu overflow=%zu %s w=%08x h=%08x\n", "Tower",
+                    c.pass, id, result.overflow ? 1 : 0, flex_node(&tree, id).new_layout ? "fresh" : "cached",
+                    bits(u32, result.raw.width), bits(u32, result.raw.height));
+            }
+        }
+        min_check_calls(&c, &a, &b);
+        *calls += a.count;
+        a.count = 0;
+        b.count = 0;
+        min_check(&tree, &refs[0], &c, true);
+    }
+    if branch != null { YGNodeFreeRecursive(branch); }
+    return c;
+}
+
+// Vary the numerator and denominator of a shrink allocation separately.
+// Repeat the same row immediately after switching the errata mask.
+fn min_weights(): bool {
+    var c: Comparison = { name: "weights", ..default };
+    var widths: f32[4] = {1, 40, 59, 60};
+    var lengths: f32[3] = {80, 100, 128};
+    var policies: u32[3] = {FlexDefaultErrata, FlexDefaultErrata & ~FlexIgnoreSmallFactors, 0};
+    var unconstrained: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var i: usize = 0; i < 48; i++) {
+        c.seed = i;
+        c.pass = 0;
+        var nodes: FlexNode[2];
+        var refs: ReferenceNode*[3];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var root = flex_add(&tree, 0);
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.width = flex_points(widths[i % 4]);
+        var box = flex_edit(&tree, flex_add(&tree, root));
+        box.basis = flex_points(lengths[i / 16]);
+        box.min_width = flex_points(0);
+        box.max_width = flex_points(60);
+        box.shrink = convert(f32, 1 + (i / 4) % 4) * 0.25;
+        var config = oracle_open(&tree, &refs[0], 3);
+        foreach (var mask in &policies) {
+            tree.errata = mask;
+            YGConfigSetErrata(config, mask);
+            compare_tree(&tree, &refs[0], &c, unconstrained, FlexDirection.Ltr);
+        }
+        oracle_close(config, &refs[0]);
+    }
+    printf("%s rows=%zu masks=%zu visits=%zu %s=%u\n", c.name, 48, 3, c.visits, "errors", convert(u32, c.errors), 0);
+    return c.errors == 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 3 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    if !min_weights() { return 1; }
+    var bad: usize = 0;
+    var visits: usize = 0;
+    var calls: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = min_history(seed, argc == 2, &calls);
+        visits += result.visits;
+        if result.errors != 0 { bad++; }
+        if seed == last { break; }
+    }
+    printf("%s histories=%zu visits=%zu calls=%zu %s=%u\n", "minimum", convert(usize, last - first) + 1,
+        visits, calls, "failures", convert(u32, bad), 0);
+    return bad == 0 ? 0 : 1;
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Single-owner changes keep every ID stable. A rejected change leaves
+// Child-list changes keep every ID stable. A rejected change leaves
 // the links, cached layouts and notification state untouched.
 import model;
 
@@ -25,6 +25,14 @@ fn flex_insert_child(tree: FlexTree*, parent: usize, child: usize, index: usize)
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
     if owner.measure != null || node.parent != 0 || flex_component(tree, parent) == child { return false; }
+    if tree.link_count != 0 && flex_contains(tree, node, parent) { return false; }
+    if owner.links != null {
+        if flex_listed(tree, owner, child) { return false; }
+        if !flex_insert_link(tree, owner, child, index) { return false; }
+        node.parent = parent;
+        flex_dirty(tree, parent);
+        return true;
+    }
     var link = &owner.first;
     for (var i: usize = 0; i < index; i++) {
         if *link == 0 { return false; }
@@ -44,7 +52,8 @@ fn flex_detach(node: FlexNode*, invalidate: bool): void {
     node.layout = flex_empty_layout();
     node.origin = default;
     node.cached = false;
-    node.measurement.valid = false;
+    node.zeroed = false;
+    flex_forget_size(node);
     // A direct removal silently dirties the child. In a replacement
     // the excluded node keeps its previous dirty and new-layout flags.
     if invalidate { node.dirty = true; }
@@ -53,6 +62,23 @@ fn flex_detach(node: FlexNode*, invalidate: bool): void {
 fn flex_remove_child(tree: FlexTree*, parent: usize, child: usize): bool {
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
+    if owner.links != null {
+        var slot = &owner.links;
+        var prior: usize = 0;
+        while *slot != null && (*slot).id != child {
+            prior = (*slot).id;
+            slot = &(*slot).next;
+        }
+        if *slot == null { return false; }
+        var link = *slot;
+        *slot = link.next;
+        if prior == 0 { owner.first = *slot == null ? 0 : (*slot).id; }
+        if *slot == null { owner.last = prior; }
+        flex_recycle_link(tree, link);
+        if node.parent == parent { flex_detach(node, true); }
+        flex_dirty(tree, parent);
+        return true;
+    }
     if node.parent != parent { return false; }
     var previous: usize = 0;
     var link = &owner.first;
@@ -70,13 +96,23 @@ fn flex_remove_child(tree: FlexTree*, parent: usize, child: usize): bool {
 fn flex_remove_children(tree: FlexTree*, parent: usize): void {
     var owner = flex_node(tree, parent);
     if owner.first == 0 { return; }
-    while owner.first != 0 {
-        var child = flex_node(tree, owner.first);
-        owner.first = child.sibling;
-        flex_detach(child, true);
-    }
-    owner.last = 0;
+    flex_unlink_children(tree, parent, true);
     flex_dirty(tree, parent);
+}
+
+fn flex_unlink_children(tree: FlexTree*, parent: usize, invalidate: bool): void {
+    var owner = flex_node(tree, parent);
+    var pos = flex_front(owner);
+    while pos.id != 0 {
+        var child = flex_node(tree, pos.id);
+        var next = flex_next(tree, pos);
+        if child.parent == parent && !child.selected { flex_detach(child, invalidate); }
+        if pos.link != null { flex_recycle_link(tree, pos.link); }
+        pos = next;
+    }
+    owner.first = 0;
+    owner.last = 0;
+    owner.links = null;
 }
 
 // The input is a borrowed, disjoint list of IDs. Mark membership
@@ -90,9 +126,10 @@ fn flex_set_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize):
     var valid: usize = 0;
     while valid < count {
         var id = ids[valid];
-        if id == 0 || id > tree.count || id == root { break; }
+        if id == 0 || id > tree.count || id == root || tree.nodes[id - 1].released { break; }
         var child = flex_node(tree, id);
         if child.selected || (child.parent != 0 && child.parent != parent) { break; }
+        if tree.link_count != 0 && flex_contains(tree, child, parent) { break; }
         child.selected = true;
         valid++;
     }
@@ -100,12 +137,7 @@ fn flex_set_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize):
         for (var i: usize = 0; i < valid; i++) { flex_node(tree, ids[i]).selected = false; }
         return false;
     }
-    var current = owner.first;
-    while current != 0 {
-        var old = flex_node(tree, current);
-        current = old.sibling;
-        if !old.selected { flex_detach(old, false); }
-    }
+    flex_unlink_children(tree, parent, false);
     owner.first = count != 0 ? ids[0] : 0;
     owner.last = count != 0 ? ids[count - 1] : 0;
     for (var i: usize = 0; i < count; i++) {
@@ -116,4 +148,177 @@ fn flex_set_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize):
     }
     flex_dirty(tree, parent);
     return true;
+}
+
+// Opt into shallow clones with a stationary, caller-owned link pool.
+// Links return to the pool when a list becomes exclusively owned.
+fn flex_share_storage(tree: FlexTree*, links: FlexLink*, count: usize): void {
+    if tree.link_count != 0 { trap("Cannot replace live flexbox link storage", 0); }
+    tree.links = links;
+    tree.link_capacity = count;
+}
+
+fn flex_child_at(tree: FlexTree*, parent: usize, index: usize): usize {
+    var pos = flex_front(flex_node(tree, parent));
+    while pos.id != 0 && pos.index != index { pos = flex_next(tree, pos); }
+    return pos.id;
+}
+
+fn flex_child_count(tree: FlexTree*, parent: usize): usize {
+    var pos = flex_front(flex_node(tree, parent));
+    while pos.id != 0 { pos = flex_next(tree, pos); }
+    return pos.index;
+}
+
+fn flex_recycle_link(tree: FlexTree*, link: FlexLink*): void {
+    link.next = tree.spare;
+    tree.spare = link;
+}
+
+fn flex_snapshot(tree: FlexTree*, source: FlexNode*): FlexLink* {
+    var head: FlexLink* = null;
+    var tail = &head;
+    for (var pos = flex_front(source); pos.id != 0; pos = flex_next(tree, pos)) {
+        var slot = flex_link(tree, pos.id, null);
+        *tail = slot;
+        tail = &slot.next;
+    }
+    return head;
+}
+
+fn flex_clone(tree: FlexTree*, id: usize): usize {
+    var source = flex_node(tree, id);
+    var copy = flex_add(tree, 0);
+    var node = flex_node(tree, copy);
+    *node = *source;
+    node.parent = 0;
+    node.sibling = 0;
+    node.links = flex_snapshot(tree, source);
+    return copy;
+}
+
+// Replace a shared child by an equivalent detached copy. Its first
+// subsequent edit will invalidate the appropriate path to the root.
+fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): bool {
+    var owner = flex_node(tree, parent);
+    var node = flex_node(tree, child);
+    if owner.links == null || node.parent != 0 || flex_component(tree, parent) == child { return false; }
+    if flex_contains(tree, node, parent) || flex_listed(tree, owner, child) { return false; }
+    var pos = flex_front(owner);
+    while pos.id != 0 && pos.index != index { pos = flex_next(tree, pos); }
+    if pos.id == 0 || flex_node(tree, pos.id).parent == parent { return false; }
+    pos.link.id = child;
+    if index == 0 { owner.first = child; }
+    if pos.link.next == null { owner.last = child; }
+    node.parent = parent;
+    return true;
+}
+
+fn flex_own_child(tree: FlexTree*, parent: usize, pos: FlexCursor): usize {
+    if pos.link == null || flex_node(tree, pos.id).parent == parent { return pos.id; }
+    var owner = flex_node(tree, parent);
+    var config = owner.config;
+    var id: usize = 0;
+    if config != null && config.clone != null {
+        id = config.clone(config.context, pos.id, parent, pos.index);
+    }
+    if id == 0 { id = flex_clone(tree, pos.id); }
+    var node = flex_node(tree, id);
+    if id == pos.id || node.parent != 0 || id == parent { trap("Invalid flexbox clone", 0); }
+    pos.link.id = id;
+    if pos.index == 0 { owner.first = id; }
+    if pos.link.next == null { owner.last = id; }
+    node.parent = parent;
+    // Transparent wrappers have no independent layout pass. Claim their
+    // flattened descendants now, even when the copied box is still cached.
+    if node.style.contents { flex_own_children(tree, id); }
+    else if node.links != null {
+        for (var sub = flex_front(node); sub.id != 0; sub = flex_next(tree, sub)) {
+            if flex_node(tree, sub.id).style.contents { flex_own_child(tree, id, sub); }
+        }
+    }
+    return id;
+}
+
+fn flex_own_children(tree: FlexTree*, parent: usize): void {
+    var owner = flex_node(tree, parent);
+    if owner.links == null { return; }
+    for (var pos = flex_front(owner); pos.id != 0; pos = flex_next(tree, pos)) {
+        flex_own_child(tree, parent, pos);
+    }
+    while owner.links != null {
+        var link = owner.links;
+        owner.links = link.next;
+        flex_node(tree, link.id).sibling = owner.links == null ? 0 : owner.links.id;
+        flex_recycle_link(tree, link);
+    }
+}
+
+// When the list mixes owned and shared children, keep the original
+// sibling links of other owners untouched.
+fn flex_insert_link(tree: FlexTree*, owner: FlexNode*, child: usize, index: usize): bool {
+    var slot = &owner.links;
+    for (var i: usize = 0; i < index; i++) {
+        if *slot == null { return false; }
+        slot = &(*slot).next;
+    }
+    var inserted = flex_link(tree, child, *slot);
+    *slot = inserted;
+    if index == 0 { owner.first = child; }
+    if inserted.next == null { owner.last = child; }
+    return true;
+}
+
+fn flex_contains(tree: FlexTree*, node: FlexNode*, id: usize): bool {
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        if pos.id == id || flex_contains(tree, flex_node(tree, pos.id), id) { return true; }
+    }
+    return false;
+}
+
+fn flex_listed(tree: FlexTree*, node: FlexNode*, id: usize): bool {
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        if pos.id == id { return true; }
+    }
+    return false;
+}
+
+// Explicit sharing for clients that construct a new branch around an
+// unchanged subtree. Ordinary insertion still requires a detached node.
+fn flex_insert_shared(tree: FlexTree*, parent: usize, child: usize, index: usize): bool {
+    var owner = flex_node(tree, parent);
+    var node = flex_node(tree, child);
+    if owner.measure != null || parent == child || node.parent == 0 ||
+        flex_contains(tree, node, parent) { return false; }
+    var pos = flex_front(owner);
+    while pos.id != 0 {
+        if pos.id == child { return false; }
+        pos = flex_next(tree, pos);
+    }
+    if index > pos.index { return false; }
+    if owner.links == null { owner.links = flex_snapshot(tree, owner); }
+    if !flex_insert_link(tree, owner, child, index) { return false; }
+    flex_dirty(tree, parent);
+    return true;
+}
+
+// IDs remain reserved until the caller resets the arena. The caller
+// must keep any child referenced by another tree alive.
+fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
+    var node = flex_node(tree, id);
+    if node.parent != 0 { flex_remove_child(tree, node.parent, id); }
+    var pos = flex_front(node);
+    while pos.id != 0 {
+        var next = flex_next(tree, pos);
+        var child = flex_node(tree, pos.id);
+        if child.parent == id {
+            child.parent = 0;
+            child.sibling = 0;
+            if recursive { flex_release(tree, pos.id, true); }
+        }
+        if pos.link != null { flex_recycle_link(tree, pos.link); }
+        pos = next;
+    }
+    *node = { released: true, ..default };
+    tree.released++;
 }

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+import model;
+import pixels;
+import sizing;
+import minimum;
+
+fn flex_legacy_weights(policy: u32): bool {
+    var mask = FlexClampBasis | FlexIgnoreSmallFactors;
+    return (policy & mask) == mask;
+}
+
+fn flex_total_weight(tree: FlexTree*, line: FlexLine, grow: bool): f32 {
+    var weight: f32 = 0;
+    for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+        var node = flex_node(tree, id);
+        weight += grow ? node.style.grow : node.style.shrink * node.item.basis;
+    }
+    return grow && weight > 0 && weight < 1 ? 1 : weight;
+}
+
+// With the default policies, the shrink denominator counts original
+// bases, while each allocation starts at the hypothetical size. First
+// reserve space for items that hit limits. The final rate applies to
+// the entire line, including those items.
+fn flex_legacy_line(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, free: f32, running: bool): f32 {
+    var grow = free > 0;
+    var weight = flex_total_weight(tree, line, grow);
+    if weight == 0 { return free; }
+    var budget = free;
+    var divisor = weight;
+    var original = weight;
+    for (var round: usize = 0; round < 2; round++) {
+        var used: f32 = 0;
+        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+            var node = flex_node(tree, id);
+            var base = node.item.hypothetical;
+            var part = grow ? node.style.grow : node.style.shrink * base;
+            if part == 0 || budget == 0 { continue; }
+            // With no remaining growth weight, all the participating
+            // children are limited by their maxima.
+            var rate = divisor == 0 ? bits(f32, 0x7f800000) : budget / divisor;
+            if !grow && divisor < 0.000001 { rate = -1; }
+            var target = tree.fused_sizes ? flex_fused_size(base, rate, part) : base + rate * part;
+            var fitted = flex_bound(node, flow.row, target, flow.main);
+            if !grow || round == 1 { fitted = flex_allocate(tree, id, flow, fitted); }
+            if round == 0 {
+                if target == fitted { continue; }
+                weight -= grow ? part : node.style.shrink * node.item.basis;
+                if running { divisor = weight; }
+            } else { node.item.main = fitted; }
+            used += fitted - base;
+        }
+        if round == 1 { return free - used; }
+        budget = free - used;
+        if grow && weight == 0 && !running { weight = original; budget = free; }
+        // A set of limits can consume more than the original budget.
+        // Reversing direction uses the other set of factors in full.
+        if budget == 0 { return free; }
+        if (budget > 0) != grow {
+            grow = budget > 0;
+            weight = flex_total_weight(tree, line, grow);
+        }
+        divisor = weight;
+    }
+    return budget;
+}
+
+// Freeze constrained items, then share the remaining space among the
+// others. Use the original bases for shrink weights on every round.
+fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32): f32 {
+    var initial = flow.main - line.used;
+    if initial == 0 { return 0; }
+    if flex_legacy_weights(errata) {
+        return flex_legacy_line(tree, flow, line, initial, (errata & FlexRunningTotals) != 0);
+    }
+    var growing = initial > 0;
+    var clamped = (errata & FlexClampBasis) != 0;
+    if !clamped {
+        // Choose the direction from bounded sizes, then return each
+        // eligible item to its basis before computing its share.
+        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+            var node = flex_node(tree, id);
+            node.item.frozen = growing ? node.style.grow == 0 || node.item.basis > node.item.main
+                : node.style.shrink == 0 || node.item.basis < node.item.main;
+            if !node.item.frozen { initial += node.item.main - node.item.basis; }
+        }
+    }
+    if initial == 0 { return 0; }
+    var free_space = initial;
+    while true {
+        var weight: f32 = 0;
+        var factors: f32 = 0;
+        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+            var child = flex_node(tree, id);
+            if child.item.frozen { continue; }
+            var factor = growing ? child.style.grow : child.style.shrink;
+            factors += factor;
+            weight += growing ? factor : factor * child.item.basis;
+        }
+        if weight <= 0 { return free_space; }
+        var budget = free_space;
+        if factors < 1 && (growing || (errata & FlexIgnoreSmallFactors) == 0)
+            && (growing ? initial * factors < budget : initial * factors > budget) {
+            budget = initial * factors;
+        }
+        var accepted: f32 = 0;
+        var violation: f32 = 0;
+        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+            var child = flex_node(tree, id);
+            if child.item.frozen { continue; }
+            // A clamped start changes the individual numerator. The
+            // total above still counts the original, unbounded basis.
+            var start = clamped ? child.item.hypothetical : child.item.basis;
+            var share = growing ? child.style.grow : child.style.shrink * start;
+            var rate = budget / weight;
+            var proposed = tree.fused_sizes ? flex_fused_size(start, rate, share) : start + rate * share;
+            var fitted = flex_bound(child, flow.row, proposed, flex_along(flow.inner, flow.row));
+            child.item.main = share == 0 ? fitted : flex_allocate(tree, id, flow, fitted);
+            child.item.violation = child.item.main - proposed;
+            violation += child.item.violation;
+            accepted += child.item.main - start;
+        }
+        if violation == 0 { return free_space - accepted; }
+        var restart = false;
+        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+            var child = flex_node(tree, id);
+            if child.item.frozen { continue; }
+            if violation > 0 ? child.item.violation > 0 : child.item.violation < 0 {
+                child.item.frozen = true;
+                free_space -= child.item.main - (clamped ? child.item.hypothetical : child.item.basis);
+                restart = true;
+            }
+        }
+        if !restart { return free_space - accepted; }
+        // The first pass accounts for the limits. If those consume the
+        // entire deficit, a full-factor second pass has no shrink step.
+        if !growing && factors >= 1 && free_space == 0 {
+            for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+                var child = flex_node(tree, id);
+                child.item.main = child.item.hypothetical;
+            }
+            return initial;
+        }
+    }
+    return free_space;
+}

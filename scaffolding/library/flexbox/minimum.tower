@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+import model;
+import children;
+import pixels;
+import sizing;
+
+fn flex_ratio_content(tree: FlexTree*, node: FlexNode*): bool {
+    return node.style.content_box && (flex_errata(tree, node) & FlexBorderRatio) == 0;
+}
+
+fn flex_ratio(tree: FlexTree*, node: FlexNode*, row: bool, length: f32): f32 {
+    if !flex_ratio_content(tree, node) {
+        return row ? length / node.style.ratio : length * node.style.ratio;
+    }
+    var content = flex_max(0, length - flex_frame(node, row));
+    return (row ? content / node.style.ratio : content * node.style.ratio) + flex_frame(node, !row);
+}
+
+// A width contribution never constrains wrapping. For height, use
+// the content width available to a stretched item in a column.
+fn flex_probe_width(view: FlexNode*, width: f32): f32 {
+    var frame = flex_frame(view, true);
+    var extra: f32 = view.style.content_box ? frame : 0;
+    var stated = flex_resolve(view.style.width, width) + extra;
+    var space = flex_or(stated, width - flex_span(view.layout.margin, true));
+    space = flex_or(space, flex_resolve(view.style.max_width, width) + extra);
+    return flex_bound(view, true, space, width) - frame;
+}
+
+fn flex_min_transfer(tree: FlexTree*, view: FlexNode*, row: bool, source: f32, owner: f32): f32 {
+    if flex_ratio_content(tree, view) { source = flex_bound(view, !row, source, owner); }
+    return flex_ratio(tree, view, !row, source);
+}
+
+fn flex_read_min(node: FlexNode*, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
+    var value = flex_along(node.min_content, row);
+    if value == value { return { value: value, valid: true, ..default }; }
+    if node.measure == null && node.first == 0 { return { valid: true, ..default }; }
+    var memo = row ? node.intrinsic_width : node.intrinsic_height;
+    if !memo.valid || memo.version != flex_version(node) || memo.direction != direction ||
+        (memo.uses_width && !flex_near(width, memo.owner_width)) { return default; }
+    if node.measure != null {
+        // The callback can change the direction. Resolve logical edges
+        // after it returns and on each hit, leaving the layout untouched.
+        var view: FlexNode = { style: node.style, ..default };
+        flex_prepare(&view, width, direction);
+        memo.value += flex_frame(&view, row);
+        memo.uses_width = memo.uses_width || flex_depends_on_width(&node.style.padding);
+    }
+    return memo;
+}
+
+struct FlexMinWalk {
+    row: bool; sum: bool; fit_basis: bool;
+    width: f32; direction: FlexDirection;
+    count: usize; extent: f32; uses_width: bool;
+}
+
+// The queried dimension has no percentage basis within its own
+// contribution. Percentage padding and margins still use the containing
+// width. A definite child size avoids descending into that subtree.
+fn flex_min_children(tree: FlexTree*, parent: usize, walk: FlexMinWalk*): void {
+    var row = walk.row;
+    for (var pos = flex_front(flex_node(tree, parent)); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        if child.style.hidden { continue; }
+        if child.style.contents {
+            flex_min_children(tree, flex_own_child(tree, parent, pos), walk);
+            continue;
+        }
+        if child.style.position == FlexPosition.Absolute { continue; }
+        var view: FlexNode = { style: child.style, config: child.config, ..default };
+        flex_prepare(&view, walk.width, walk.direction);
+        var stated = row ? view.style.width : view.style.height;
+        var size = flex_resolve(stated, FlexUndefined);
+        if size == size {
+            if view.style.content_box { size += flex_frame(&view, row); }
+        } else {
+            var result = flex_read_min(child, row, walk.width, walk.direction);
+            if !result.valid {
+                var id = flex_own_child(tree, parent, pos);
+                result = flex_probe_min(tree, id, row, walk.width, walk.direction);
+            }
+            walk.uses_width = walk.uses_width || result.uses_width;
+            size = result.value;
+            if view.style.ratio > 0 {
+                var cross = flex_resolve(row ? view.style.height : view.style.width, FlexUndefined);
+                if cross >= 0 {
+                    if view.style.content_box { cross += flex_frame(&view, !row); }
+                    size = flex_max(size, flex_min_transfer(tree, &view, row, cross, FlexUndefined));
+                }
+            }
+        }
+        if walk.fit_basis && flex_web_basis(tree, child) && view.style.basis.unit == FlexUnit.Points {
+            var basis = view.style.basis.value;
+            if view.style.content_box { basis += flex_frame(&view, row); }
+            if view.style.grow == 0 && size > basis { size = basis; }
+            if view.style.shrink == 0 && size < basis { size = basis; }
+        }
+        size = flex_bound(&view, row, size, FlexUndefined) + flex_span(view.layout.margin, row);
+        walk.uses_width = walk.uses_width || flex_depends_on_width(&view.style.padding) ||
+            flex_depends_on_width(&view.style.margin);
+        walk.extent = walk.sum ? walk.extent + size : flex_max(size, walk.extent);
+        walk.count++;
+    }
+}
+
+fn flex_min_container(tree: FlexTree*, id: usize, view: FlexNode*, row: bool, width: f32, fit: bool): FlexIntrinsic {
+    var horizontal = view.style.axis == FlexAxis.Row || view.style.axis == FlexAxis.RowReverse;
+    var sum = row ? horizontal && view.style.wrap == FlexWrap.NoWrap : !horizontal;
+    var walk: FlexMinWalk = { row: row, sum: sum, fit_basis: fit, direction: view.layout.direction,
+        width: row ? width : (horizontal ? FlexUndefined : flex_probe_width(view, width)), ..default };
+    flex_min_children(tree, id, &walk);
+    if sum && walk.count > 1 {
+        var gap = flex_resolve(row ? view.style.column_gap : view.style.row_gap, 0);
+        walk.extent += flex_max(gap, 0) * convert(f32, walk.count - 1);
+    }
+    return { value: walk.extent + flex_frame(view, row),
+        uses_width: walk.uses_width || flex_depends_on_width(&view.style.padding), ..default };
+}
+
+fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
+    var node = flex_node(tree, id);
+    var view: FlexNode = { style: node.style, ..default };
+    flex_prepare(&view, width, direction);
+    var result: FlexIntrinsic = default;
+    if node.measure != null {
+        var x = flex_constrain(FlexUndefined, row ? 0 : flex_probe_width(&view, width), 0);
+        var y: FlexConstraint = { value: FlexUndefined, mode: FlexMode.Undefined };
+        var measure = node.measure_min != null ? node.measure_min : node.measure;
+        tree.measuring = node;
+        var size = measure(node.context, x, y);
+        tree.measuring = null;
+        result.value = flex_max(flex_along(size, row), 0);
+        result.uses_width = !row;
+    } else {
+        result = flex_min_container(tree, id, &view, row, width, false);
+    }
+    result.owner_width = width;
+    result.direction = direction;
+    result.version = flex_version(node);
+    result.valid = true;
+    if row { node.intrinsic_width = result; }
+    else { node.intrinsic_height = result; }
+    return node.measure == null ? result : flex_read_min(node, row, width, direction);
+}
+
+fn flex_intrinsic_size(tree: FlexTree*, id: usize, row: bool, width: f32, direction: FlexDirection): f32 {
+    var result = flex_read_min(flex_node(tree, id), row, width, direction);
+    if result.valid { return result.value; }
+    return flex_probe_min(tree, id, row, width, direction).value;
+}
+
+fn flex_fit_width(tree: FlexTree*, id: usize, width: f32, direction: FlexDirection): f32 {
+    var node = flex_node(tree, id);
+    if node.first != 0 && node.style.wrap == FlexWrap.NoWrap && flex_web_basis(tree, node)
+        && node.min_content.width != node.min_content.width {
+        return flex_min_container(tree, id, node, true, width, true).value;
+    }
+    return flex_intrinsic_size(tree, id, true, width, direction);
+}
+
+fn flex_auto_min(tree: FlexTree*, id: usize, flow: FlexFlow*): f32 {
+    var node = flex_node(tree, id);
+    var row = flow.row;
+    var low = row ? node.style.min_width : node.style.min_height;
+    if (flex_errata(tree, node) & FlexLegacyMinimum) != 0 || node.style.hidden ||
+        node.style.overflow == FlexOverflow.Hidden || node.style.overflow == FlexOverflow.Scroll ||
+        (low.unit != FlexUnit.Unset && low.unit != FlexUnit.Auto) { return 0; }
+    var cap = flex_preferred(node, row, flow.limit_owner);
+    if cap != cap && node.style.ratio > 0 {
+        var cross = flex_preferred(node, !row, flow.cross);
+        if cross >= 0 { cap = flex_min_transfer(tree, node, row, cross, flow.cross); }
+    }
+    var size = flex_intrinsic_size(tree, id, row, flow.inner.width, flow.direction);
+    if size > cap { size = cap; }
+    return flex_max(flex_limits(node, row, size, flow.limit_owner), 0);
+}
+
+// A floor is local to a single distribution, unlike the content size
+// it depends on. Do not probe until an item receives a share of the line.
+fn flex_allocate(tree: FlexTree*, id: usize, flow: FlexFlow*, fitted: f32): f32 {
+    var item = &flex_node(tree, id).item;
+    if item.minimum != item.minimum { item.minimum = flex_auto_min(tree, id, flow); }
+    return flex_max(item.minimum, fitted);
+}

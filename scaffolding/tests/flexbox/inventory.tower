@@ -30,7 +30,7 @@ fn read_results(data: u8*, results: Results*): void {
     if count != sizeof(decltype(results.rows)) / sizeof(Outcome) { trap("Incomplete fixture output", 0); }
 }
 
-fn status_for(results: Results*, group: u8*, name: u8*): u8* {
+fn status_for(results: Results*, group: u8*, suite: u8*, name: u8*): u8* {
     if same_text(group, "cpp-generated") {
         if same_text(name, "test1") { return "companion"; }
         foreach (var &result in &results.rows) {
@@ -41,7 +41,18 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             }
         }
     } else if same_text(group, "cpp") {
-        var checks: u8*[176] = {"computed_layout_margin", "computed_layout_padding",
+        // The two errata round trips have the same case name but
+        // exercise different policy bits.
+        if same_text(suite, "YGFirstChildMinWidth") {
+            if same_text(name, "first_child_larger_minwidth_row") || same_text(name, "other_positions_still_work") ||
+                same_text(name, "uniform_minwidth_row") || same_text(name, "errata_preserves_prefix_geometry_by_default") ||
+                same_text(name, "errata_bit_round_trips") { return "companion"; }
+            return "open";
+        }
+        if same_text(name, "errata_bit_round_trips") {
+            return same_text(suite, "YogaAutoMinSize") ? "companion" : "open";
+        }
+        var checks: u8*[253] = {"computed_layout_margin", "computed_layout_padding",
             "start_overrides", "end_overrides", "horizontal_overridden", "vertical_overridden",
             "horizontal_overrides_all", "vertical_overrides_all", "all_overridden",
             "rounding_measured_height_is_exact_across_float_steps",
@@ -139,7 +150,81 @@ fn status_for(results: Results*, group: u8*, name: u8*): u8* {
             "aspect_ratio_provides_cross_size_during_loose_percentage_measure",
             "config_version_increments_only_on_actual_changes",
             "config_update_invalidates_layout_detects_each_property",
-            "config_errata_bitmask_add_remove_operations"};
+            "config_errata_bitmask_add_remove_operations",
+            // minimum_test.tower
+            "default_config_preserves_existing_shrink",
+            "auto_min_floors_text_at_min_content_width",
+            "auto_min_includes_leaf_padding_and_border_width",
+            "auto_min_includes_leaf_padding_height",
+            "flex_basis_zero_floors_at_min_content",
+            "content_smaller_than_specified_shrinks_to_content",
+            "auto_min_capped_by_max_size",
+            "explicit_min_width_zero_opts_out",
+            "aspect_ratio_transferred_size_floors_main",
+            "nested_flexbox_recurses_into_min_content",
+            "overflow_hidden_disables_auto_min",
+            "min_content_measure_func_preferred_during_probe",
+            "has_min_content_measure_func_tracks_setter",
+            "static_min_content_width_short_circuits_probe",
+            "static_min_content_short_circuits_container_recursion",
+            "nested_leaf_probed_at_most_once_per_axis_per_layout",
+            "container_min_content_memo_respects_owner_width",
+            "child_with_stated_size_skips_min_content_probe",
+            "stated_size_with_percentage_padding_follows_owner_width",
+            "empty_child_percentage_padding_follows_owner_width",
+            "min_content_height_follows_given_width",
+            "min_content_height_without_owner_width_is_unconstrained",
+            "min_content_width_memo_survives_new_owner_width",
+            "min_content_reprobed_on_next_layout",
+            "line_with_free_space_skips_min_content_probe",
+            "non_shrinking_item_skips_min_content_probe",
+            "column_without_definite_height_skips_min_content_probe",
+            "static_min_content_getter_setter_round_trip",
+            "leaf_with_overflowing_margins_is_measured_at_max_width",
+            "leaf_padding_follows_direction_set_while_measuring",
+            "min_content_counts_items_inside_shared_display_contents",
+            "min_content_walk_clones_shared_children_before_writing",
+            "unchanged_item_is_not_measured_again",
+            "static_min_content_change_reaches_next_layout",
+            "new_width_does_not_clone_item_content",
+            "container_percentage_padding_follows_new_width",
+            "percentage_margin_follows_new_width",
+            "leaf_percentage_padding_follows_new_width",
+            "own_percentage_margin_leaves_children_shared",
+            "min_content_walk_clones_only_children_it_writes_to",
+            "min_content_walk_measures_only_uncached_axis_on_clone",
+            "min_content_layout_survives_generation_counter_wrap",
+            // children_test.tower
+            "absolute_node_cloned_with_static_parent",
+            "absolute_node_cloned_through_nested_display_contents",
+            "absolute_node_cloned_with_static_ancestors",
+            "row_contributions_use_config_after_child_cloning",
+            "cloned_parent_keeps_shared_child_owner",
+            "freed_clone_releases_only_children_it_owns",
+            "remove_all_children_on_clone_preserves_shared_children",
+            "cloning_shared_root",
+            "mutating_children_of_a_clone_clones_only_after_layout",
+            "cloning_two_levels",
+            "cloning_and_freeing",
+            "mixed_shared_and_owned_children",
+            "uses_values_provided_by_cloning_callback",
+            "falls_back_to_regular_cloning_if_callback_returns_null",
+            "changing_sibling_height_does_not_clone_neighbors",
+            "clone_leaf_display_contents_node",
+            "relayout_does_not_clone_zeroed_out_display_none_subtree",
+            "relayout_does_not_clone_zeroed_out_display_none_subtree_in_wrap_reverse",
+            "adding_node_to_display_none_subtree_does_not_clone_zeroed_out_subtrees",
+            "showing_display_none_subtree_matches_never_hidden_layout",
+            "relayout_does_not_clone_display_contents_in_display_none_subtree",
+            "relayout_does_not_clone_display_none_subtree_after_config_is_reapplied",
+            "relayout_clones_display_none_subtree_without_new_layout",
+            "all_items_frozen_at_min_width", "aspect_ratio_sole_shrinkable_item",
+            "unshrinkable_item_keeps_aspect_ratio_basis", "large_total_residual_is_not_divided_by",
+            "tiny_item_remains_after_others_freeze", "issue_1651_measured_items_freeze_at_lower_bound",
+            "shrinking_line_keeps_first_pass_free_space", "flex_basis_0_border_minwidth_row",
+            "fractional_shrink_with_running_totals_matches_chrome",
+            "fractional_shrink_composes_with_clamped_flex_basis",
+            "fractional_shrink_keeps_small_scaled_factor", "all_frozen_line_keeps_layout_without_erratum"};
         foreach (var check in &checks) {
             if same_text(name, check) { return "companion"; }
         }
@@ -181,7 +266,7 @@ fn native_names(results: Results*, data: u8*, prefix: u8*, registrations: usize,
         var label = take(&name, 34);
         var group = starts(source, "tests/generated/") ? "cpp-generated" : "cpp";
         if !starts(source, "tests/") { group = "cpp-extra"; }
-        var outcome = status_for(results, group, label);
+        var outcome = status_for(results, group, suite_name, label);
         if same_text(group, "cpp-generated") && same_text(state, "skip") != same_text(outcome, "SKIP") {
             trap("Fixture and reference XML skip disagree", 0);
         }

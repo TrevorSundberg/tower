@@ -337,8 +337,8 @@ fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume
         compare_flag(c, "owner", refs[node.parent] == YGNodeGetOwner(ref));
         compare_flag(c, "order", node.style.order == YGNodeStyleGetOrder(ref));
         var count: usize = 0;
-        for (var child = node.first; child != 0; child = flex_node(tree, child).sibling) {
-            compare_flag(c, "child", refs[child] == YGNodeGetChild(ref, count));
+        for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+            compare_flag(c, "child", refs[pos.id] == YGNodeGetChild(ref, count));
             count++;
         }
         compare_flag(c, "count", count == YGNodeGetChildCount(ref));

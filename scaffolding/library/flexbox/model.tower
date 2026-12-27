@@ -63,6 +63,7 @@ struct FlexConfig {
     scale: f32; errata: u32; version: u32;
     web_defaults: bool; web_basis: bool; grid_lanes: bool;
     context: usize;
+    clone: function(usize, usize, usize, usize, usize);
 }
 
 struct FlexLength { value: f32; unit: FlexUnit; }
@@ -70,9 +71,24 @@ struct FlexEdges { values: FlexLength[9]; }
 struct FlexSize { width: f32; height: f32; }
 struct FlexSides { left: f32; top: f32; right: f32; bottom: f32; }
 struct FlexConstraint { value: f32; mode: FlexMode; }
+struct FlexSample {
+    owner: FlexSize; limit: FlexSize; result: FlexSize;
+}
+struct FlexHistory {
+    entries: FlexSample[8]; modes: u32; count: u8;
+    edge_width: f32;
+}
 struct FlexMeasurement {
     x: FlexConstraint; y: FlexConstraint; size: FlexSize; frame: FlexSize;
     scale: f32; errata: u32; version: u32; direction: FlexDirection; valid: bool;
+    container: bool; web: bool; lanes: bool; fused: bool; layout: bool; preview: bool;
+}
+
+// A measured leaf caches its content, a container its entire border box.
+// Validity is explicit so there is no reserved layout generation value.
+struct FlexIntrinsic {
+    value: f32; owner_width: f32; version: u32;
+    direction: FlexDirection; uses_width: bool; valid: bool;
 }
 
 struct FlexStyle {
@@ -101,23 +117,36 @@ struct FlexItem {
     next: usize; basis: f32; main: f32; cross: f32; minimum: f32; hypothetical: f32; remaining: f32;
     baseline: f32; ascent: f32; line_height: f32; violation: f32;
     frozen: bool; auto_cross: bool; measure_cross: bool; measured: bool; align: FlexAlign;
+    deferred: bool; loose: bool; sampled_overflow: bool;
+    offered: f32;
     column: FlexRange; row: FlexRange;
 }
 
+// An ordinary child list uses the nodes' sibling fields. A shallow copy
+// needs its own list until the layout takes ownership of each child.
+struct FlexLink { id: usize; next: FlexLink*; }
+struct FlexCursor { id: usize; index: usize; link: FlexLink*; }
+
 struct FlexNode {
     parent: usize; first: usize; last: usize; sibling: usize;
+    links: FlexLink*;
     style: FlexStyle; layout: FlexLayout; item: FlexItem;
     measure: function(FlexSize, usize, FlexConstraint, FlexConstraint);
     measurement: FlexMeasurement;
+    history: FlexHistory;
+    measure_min: function(FlexSize, usize, FlexConstraint, FlexConstraint);
+    min_content: FlexSize;
+    intrinsic_width: FlexIntrinsic; intrinsic_height: FlexIntrinsic;
+    resolved_basis: f32; has_basis: bool;
     baseline: function(f32, usize, f32, f32);
     dirtied: function(void, usize, usize);
     baseline_child: usize;
     context: usize; config: FlexConfig*;
-    reference_baseline: bool; selected: bool;
+    reference_baseline: bool; selected: bool; zeroed: bool; released: bool;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
     last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection;
     last_scale: f32; last_errata: u32; last_version: u32; last_web_basis: bool; last_lanes: bool;
-    last_fused_sizes: bool; origin: FlexSides;
+    last_fused_sizes: bool; last_loose: bool; last_offer: f32; origin: FlexSides;
 }
 
 // A non-owning view. IDs are one-based, stable until the caller resets
@@ -125,6 +154,9 @@ struct FlexNode {
 struct FlexTree {
     nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32;
     web_basis: bool; grid_lanes: bool; fused_sizes: bool;
+    measuring: FlexNode*;
+    links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
+    released: usize;
 }
 
 fn flex_tree(storage: FlexNode*, count: usize): FlexTree {
@@ -152,19 +184,67 @@ fn flex_version(node: FlexNode*): u32 {
 }
 
 fn flex_node(tree: FlexTree*, id: usize): FlexNode* {
-    if id == 0 || id > tree.count { trap("Invalid flexbox node", 0); }
+    if id == 0 || id > tree.count || tree.nodes[id - 1].released { trap("Invalid flexbox node", 0); }
     return &tree.nodes[id - 1];
+}
+
+fn flex_front(parent: FlexNode*): FlexCursor {
+    return { id: parent.first, index: 0, link: parent.links };
+}
+
+fn flex_next(tree: FlexTree*, pos: FlexCursor): FlexCursor {
+    if pos.link != null {
+        pos.link = pos.link.next;
+        pos.id = pos.link == null ? 0 : pos.link.id;
+    } else { pos.id = flex_node(tree, pos.id).sibling; }
+    pos.index++;
+    return pos;
+}
+
+fn flex_link(tree: FlexTree*, child: usize, next: FlexLink*): FlexLink* {
+    var link = tree.spare;
+    if link != null { tree.spare = link.next; }
+    else {
+        if tree.link_count == tree.link_capacity || tree.links == null {
+            trap("Exhausted flexbox child link storage", 0);
+        }
+        link = &tree.links[tree.link_count];
+        tree.link_count++;
+    }
+    *link = { id: child, next: next };
+    return link;
+}
+
+fn flex_forget_size(node: FlexNode*): void {
+    node.has_basis = false;
+    node.measurement.valid = false;
+    node.history.count = 0;
+    node.intrinsic_width.valid = false;
+    node.intrinsic_height.valid = false;
 }
 
 fn flex_dirty(tree: FlexTree*, id: usize): void {
     while id != 0 {
         var node = flex_node(tree, id);
-        node.measurement.valid = false;
+        flex_forget_size(node);
         if node.dirty { break; }
         node.dirty = true;
         if node.dirtied != null { node.dirtied(node.context, id); }
         id = node.parent;
     }
+}
+
+fn flex_set_min_content(tree: FlexTree*, id: usize, row: bool, value: f32): void {
+    var size = &flex_node(tree, id).min_content;
+    var slot = row ? &size.width : &size.height;
+    if flex_same(*slot, value) { return; }
+    *slot = value;
+    flex_dirty(tree, id);
+}
+
+fn flex_set_min_measure(tree: FlexTree*, id: usize,
+    measure: function(FlexSize, usize, FlexConstraint, FlexConstraint)): void {
+    flex_node(tree, id).measure_min = measure;
 }
 
 fn flex_set_measure(tree: FlexTree*, id: usize, context: usize,
@@ -207,7 +287,9 @@ fn flex_empty_layout(): FlexLayout {
 }
 
 fn flex_initialize(node: FlexNode*, parent: usize, config: FlexConfig*): void {
-    *node = { parent: parent, config: config, dirty: true, new_layout: true, layout: flex_empty_layout(), ..default };
+    var empty = flex_empty_layout();
+    *node = { parent: parent, config: config, dirty: true, new_layout: true,
+        layout: empty, min_content: empty.size, ..default };
     if config != null && config.web_defaults {
         node.style.axis = FlexAxis.Row;
         node.style.content = FlexAlign.Stretch;
@@ -228,11 +310,17 @@ fn flex_add_configured(tree: FlexTree*, parent: usize, config: FlexConfig*): usi
     }
     tree.count++;
     var id = tree.count;
-    var node = flex_node(tree, id);
+    // The caller need not initialize unused storage.
+    var node = &tree.nodes[id - 1];
     flex_initialize(node, parent, config);
     if parent != 0 {
         var owner = flex_node(tree, parent);
-        if owner.first == 0 { owner.first = id; }
+        if owner.links != null {
+            var tail = owner.links;
+            while tail.next != null { tail = tail.next; }
+            tail.next = flex_link(tree, id, null);
+        }
+        else if owner.first == 0 { owner.first = id; }
         else { flex_node(tree, owner.last).sibling = id; }
         owner.last = id;
         flex_dirty(tree, parent);

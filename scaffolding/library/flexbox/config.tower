@@ -56,6 +56,8 @@ fn flex_set_config(tree: FlexTree*, id: usize, config: FlexConfig*): bool {
     } else {
         node.last_version = config.version;
         node.measurement.version = config.version;
+        node.intrinsic_width.version = config.version;
+        node.intrinsic_height.version = config.version;
     }
     node.config = config;
     return true;

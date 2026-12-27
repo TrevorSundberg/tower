@@ -268870,3 +268870,233 @@ two source misses at 511 and 923 bytes, and no others. Forty
 alternating pairs of fresh source scans on 547c95b9d and the change
 missed three times each. All six were time misses. Keep that separate
 variation open and run the full recipe with unchanged bounds.
+
+### Flexbox, 2026-12-26 UTC, automatic minimum size
+
+The previous change ee38411b reached main after the tracked full local
+gate on tree 80d846dd833262a965de9f85280e3398b0b66e77 against d2765bb2
+in 854.460 s. Jenkins 1194 passed in 1,196.401 s after 1,257.471 s queued.
+The archive gateway returned 404 and the public receipt still named
+d9eec2ad at 23:05 UTC. Publication of ee38411b remains unverified.
+The passing compiler repeated all 288 comparison tasks on x64 and Arm64
+QEMU in both arithmetic modes. Each target and mode matched 4,718,592
+histories and 842,121,809 node visits. See the exact commands, failures
+and checksums under ../flexbox-evidence/aspect-config including ee38411b/.
+
+Started with git pull --rebase on clean e01164fb, pinned read-only Yoga
+d2023f77 and 509 GB available. No disk cleanup needed. Reviewed the 43
+open YGAutoMinSizeTest registrations, MinContent.h, CalculateLayout.cpp,
+YGNode.cpp and Node.cpp. Our current eager probe affects line breaking,
+uses the normal measurement cache and lacks the separate static and
+callback paths. Plan to resolve minima during allocation, distinguish
+width-sensitive contributions and check cache reuse across edits. Some
+tests also observe sharing on cloned trees. Count each only after checking
+the observable results, including callback counts and node identity.
+
+#### Automatic minima, first implementation and checks
+
+Moved flex distribution to flexbox/distribution.tower. Only eligible
+shares request an intrinsic floor. Width probes are independent of a
+leaf's frame, height probes use the available content width, and each
+axis records its own version, direction and width dependency. Opt-outs,
+static values, limits, transferred sizes and explicit validity are
+covered in minimum_test.tower. The config revision is our only intrinsic
+cache counter. Exercised a wrap to zero in the four-level test.
+
+Using the ee38411b gate compiler in ~/.cache/tower/precommit/builds/native,
+the original 73 interpreted tests passed. Fixed the relative module import
+and a reserved identifier in the new tests. Stopped the expanded interpreted
+run after 67 s in the deep recursion cases and used the Jenkins native
+test runtime and its three compiler memory links. The first native failure
+was the initially empty 10% padded child in a row. Its parent still had an
+upper width constraint at basis collection. Resolving edge percentages
+against that constraint fixed the missing contribution. The next failure
+was a repeated measurement after editing an adjacent spacer. Avoiding an
+unconstrained second cross measurement of an already stretched container
+fixed it. With --jobs 4, 90 tests passed. Each change preserved the x64
+fixture log with 1,182 passes and one skip. See automatic-minimum/{before,
+compile-*,native-*,fixtures-*} under ../flexbox-evidence. Shallow clones
+and their ownership checks are still pending.
+
+#### Shared trees and generated histories
+
+Added optional borrowed link storage for shallow clones. Copies keep a
+separate child list until a write takes ownership. Dirty paths, explicit
+replacements, removal, release, config callbacks, hidden descendants,
+display contents and absolute descendants of a cached static box now
+have direct tests. A container measurement must survive the final layout
+for a two-level clone to keep untouched children. The new tests exercise
+66 further named registrations including all 43 automatic minima. At
+native-21 and native-22 the 111 Tower groups passed with four jobs.
+
+A native aggregate run reported a pixels assertion even though a temporary
+Tower trace reached the end of the test with all eight values correct.
+The new allocation code checked the released flag in unused storage.
+Initializing the slot directly fixed it. Captured the old source and runs
+under automatic-minimum/{pixel-state,pixels-diag,native-9,native-10,
+native-12,native-13,native-14,native-15,offset*,slot-failure*}. The isolated
+deliberately prefilled slot traps with the correct message in the old
+code. A separate deliberate trap reports the same message in interpreted
+and native tests. No isolated compiler fault established. Restored the
+pixel test unchanged and added a prefilled-storage regression.
+
+The new Linux x64 minimum.tower comparison checks the original and
+cloned trees, callback target, mode, values, static getters, ownership,
+layout flags, every exposed edge, raw and published dimensions. Seeds
+1..8192 first had 4,512 failing histories (diff-1). Seed 1 demonstrated
+the extra unbounded cross-axis layout of wrapped text. Seed 2 showed
+that a fixed-size measurement can preserve a previous overflow flag.
+Checked CalculateLayout.cpp, FlexBasis.h, FlexLine.cpp and Cache.cpp.
+Handling wrap overflow separately from measurement, preserving the
+offered width inside content-sized boxes, tracking the resolved basis,
+and omitting hidden writes during measurement cut failures to 486
+(diff-10). Fixtures 5, 6, 7 and 9 showed regressions in wrapped column
+stretch, web-basis overflow and sole fractional growth along the way.
+The fixture log again matched all 1,183 entries at 10. All diagnostic
+runs use the same inputs. Retain each difference for follow-up.
+
+### Flexbox • 2026-12-26 23:44 UTC • Intermediate measurement reuse
+
+Separating the last published layout from eight sizing samples cut the
+8,192-history mismatch count to 152 (automatic-minimum/diff-11).
+Recording exact intermediate measurements and skipping a zero-budget
+allocation reduced it to 69 (diff-12), including resolution of stale
+padding after a static minimum is cleared. Rechecked frame addition order,
+margins and retained basis behavior against BoundAxis.h, FlexBasis.h and
+CalculateLayout.cpp. At diff-13, 60 histories still differ, including
+overflow, branch identity and callback counts. All 1,182 enabled fixtures
+still match and native runs 21 through 23 passed 111 groups at diff-11.
+No claim of complete minimum behavior.
+
+### Flexbox • 2026-12-26 23:49 UTC • Minimum histories and ownership
+
+Remember sizing results before requesting child ownership. Preserve the
+observed overflow when a sizing pass can skip distribution and charge
+the measured box for the line extent. Diff-14 had an incorrect diagnostic
+printf signature. The next two runs had 16 and zero differences in the
+first 8,192 histories respectively. Separate fit-content row probes from
+ordinary flex allocation. Keep the actual offer in the cache key when
+the frame is taller than it. A full-factor first pass can consume the
+deficit exactly and leave no second shrink. Reductions of histories 455,
+3096 and 11741 are now independent library tests.
+
+For 262,144 seeds, diff-16 still found 31 failures per arithmetic mode.
+History 11741 measured a fraction above zero after adding and removing
+the outer margin on a wrapped item. Recomputing the full line from
+measured margin boxes also fixed a one-step parent width change. Diff-17
+left two callback differences over 1,179,648 seeds (568787 and 942043).
+Use the margin-box round trip for the earlier measurement too. Diff-18
+matched the live x64 Clang Release reference in both modes, 123,149,595
+visits and 3,508,487 callbacks without contraction, 123,149,905 and
+3,509,948 with contraction. The counts differ as rounding changes which
+branches need a fresh child. Also reject cycles and duplicate IDs through
+a shared child list. Native-25 passed 115 groups with four jobs.
+
+Fetched and fast-forwarded e01164fb to a35adbb87ab260e8ef2c4f083b034aaad5846308.
+The journal was the only overlap. Verified the non-journal diff and five
+new source hashes against automatic-minimum/before-a35adbb87ab2. At
+23:49 UTC the broader regression pass started with 475 GiB available.
+Local identity is still Kinmen Flexbox and core.hooksPath is .githooks.
+
+### Flexbox, 2026-12-26 23:58 UTC, clamped fractional shrink
+
+The first report from automatic-minimum/final credited 67 registrations
+for 66 names. YGFirstChildMinWidth and YogaAutoMinSize both register
+errata_bit_round_trips. They control different policy bits. Qualified
+the lookup by suite, then added all five first-child tests, including
+a live switch from running totals. The comparison now checks the exact
+set of changed rows against ee38411b. Each new row was previously open.
+The two 4,067-line TSVs in automatic-minimum/qualified/x86 agree with
+one another. There are 259 of 502 handwritten C++ cases with companion
+tests and 398 of 4,043 registrations remain open across all languages.
+
+Isolated the additional checks under automatic-minimum/companion so
+the previous runs kept their inputs. Trial 1 found a reserved word and
+trial 3 a missing pixels import. Trial 4 passed 121 groups including
+all seven frozen lines and the zero-basis border regression. Trial 5
+failed at fractional weighting. Against a 40-point row with basis 100,
+maximum 60 and shrink 0.5, the capped basis was used in the denominator.
+Checked limitFreeSpaceToFlexFactorSum, distributeFreeSpaceFirstPass
+and FlexLine.cpp. Keep the original basis in the total. Apply a clamped
+start only to the item's weight and the space charged for that item.
+The three configurations now give 48, 54 and 60. Trial 6 passed 125
+groups. Trial 7 checked 48 rows at three successive settings against
+C++ (288 visits) before running the 8,192 histories. Trial 8 passed
+all groups with both one and four jobs. Five deterministic runs with
+three workers matched the scalar trace, each with 92,622 visits and
+3,582 callbacks. All additional tests and generators are Tower.
+
+The 83 additions are listed in qualified/x86/0-gained.txt. The x64 and
+emulated Arm64 fixture, generated binding and cache runs in both modes
+match the prior release with three preserved skips. Use the command
+record at ../flexbox-evidence/automatic-minimum/commands.md and the
+source and tool digests in qualified/. This is still partial coverage.
+The public receipt still pointed at d9eec2ad at 23:58 UTC.
+
+#### Flexbox verification on worker 6, 2026-12-27 00:10 UTC
+
+After the first runs drained, copied back only the seven checked files
+that changed in the isolated comparison. Verified every .tower input and
+the build registration against qualified/{changes,flexbox}.sha256. The
+interpreter passed all 125 groups with --test-details --jobs 4 in 66.94 s.
+Both x64 arithmetic modes passed the full 18 ranges for each of the four
+prior generators. The 144 x64 and 24 Arm64 QEMU batch logs compare equal
+to the corresponding ee38411b x64 logs. Per mode these cover 4,718,592
+histories and 842,121,809 visits on x64 plus 786,432 and 140,371,744 under
+emulation. The extra x64 automatic-minimum counts above reproduced in
+both native and deterministic Tower modes. The debug GCC archive also
+matched the fixtures, bindings, cache, measurement, 65,536 aspect and
+65,536 minimum inputs. See qualified/{tasks.log,debug,strict-minimum}.
+
+The record grew from 768 to 1,056 bytes. The first five-run timing
+overlapped emulators. Repeated after they drained in bench-idle. With
+1,057 nodes, 1,024 width edits took 71.114 ms median in Tower versus
+63.005 ms in C++. On CPU 12 that is 14,399 versus 16,253 edits/s. Tower
+made no counted allocations after setup. C++ allocated 524,288 bytes
+over those edits. Five cached loops had medians 0.072 and 0.121 ms.
+The results motivate moving infrequently used samples off the common
+path while keeping the caller's allocation contract.
+
+Ordinary Tower borrows the arena and optional link pool. Checked the
+current Stronghold examples for fixed-index helper copies and general
+pointer restrictions. No supported proof here connects a dynamically
+selected child, a saved config or callback context to its final use
+through clone and worker join. Keep those references live and stationary.
+Work remaining includes 398 registrations, interactions between
+independent options, memory use, other platforms and GPU execution.
+No shader or hardware claim in this change.
+
+The compiler changed on main. Prepared the native inputs (103 s),
+LLVM, portable, IDE and threaded reactors and compiler package with
+a tracked git hook run pre-commit on 6e4e81d759a5. Stopped that
+preparation at 00:13 UTC and confirmed the owned processes drained.
+It has no qualification credit. The complete tracked commit recipe
+will run from the start on the newly staged tree, using Node 22.23.5
+and taskset -c 0-15,24-31 as in the previous passing run. Base at
+preparation was a35adbb87ab260e8ef2c4f083b034aaad5846308. The
+candidate.sha256 manifest covers 668 files. Preserve the exact base,
+tree, patch, full log and receipt under ../flexbox-evidence.
+
+The 52d24e1dcce7 run became stale when 01607284919b08c554e0dedf50236347232b0a55
+landed. Stopped only the verified gate processes at 00:16 UTC. No commit.
+Verified the saved patch, backed up the append, fast-forwarded, restored
+the journal suffix and compared the Flexbox and CMake inputs with the
+previous index tree. Repeat the entire gate for the new base.
+
+On 01607284, 0a1a4730af8a rebuilt the native inputs (101 s) and
+reactors. Both Flexbox jobs, the 162 native tests, ASan, TSan and
+Playwright (227 passed, 1 skipped) passed. The local hook's 900 s
+limit stopped the run during platforms at 100/129, status 124. No
+commit. Verified process drain and kept the full gate log. Retry
+the complete recipe with the same CPU settings and populated caches.
+
+Superseded 09898d23cb27 when Temporal advanced main to
+547c95b9d1a673b101028852fbc728d683a51497. The append-only journal
+was again the sole overlap. Reconciled from the checked patch and
+verified that Flexbox contents were unchanged. Preparation on
+bcd2b09401c1 showed the cache remained usable (native inputs 6 s).
+Drained the preparation at 00:39 UTC. Start a fresh full gate.
+
+At 00:52 UTC Temporal advanced main to 30729d35 during the release
+checks. Stopped the obsolete f560f51f53cf job, verified process drain,
+reconciled the journal and rechecked all unchanged Flexbox inputs.

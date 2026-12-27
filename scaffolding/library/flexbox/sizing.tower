@@ -17,7 +17,9 @@ fn flex_lead(row: bool, reverse: bool): FlexEdge {
 }
 
 fn flex_frame(node: FlexNode*, row: bool): f32 {
-    return flex_span(node.layout.padding, row) + flex_span(node.layout.border, row);
+    var p = &node.layout.padding;
+    var b = &node.layout.border;
+    return row ? (p.left + b.left) + (p.right + b.right) : (p.top + b.top) + (p.bottom + b.bottom);
 }
 
 fn flex_inner(node: FlexNode*, size: FlexSize): FlexSize {
@@ -94,7 +96,7 @@ fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
     var style = &node.style;
     // Available space also constrains measured leaves without percentages.
     // Let the measurement cache decide whether their previous result fits.
-    if node.measure != null && (!flex_near(owner.width, node.last_owner.width) ||
+    if node.measure != null && !node.item.loose && (!flex_near(owner.width, node.last_owner.width) ||
             !flex_near(owner.height, node.last_owner.height)) { return false; }
     if !flex_near(owner.height, node.last_owner.height) &&
         (style.height.unit == FlexUnit.Percent || style.min_height.unit == FlexUnit.Percent
@@ -131,49 +133,125 @@ fn flex_cache_fits(entry: FlexMeasurement*, x: FlexConstraint, y: FlexConstraint
         flex_reusable(entry.y, y, entry.size.height, margins.height, entry.scale);
 }
 
-fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, size: FlexSize): FlexSize {
+// The last published constraint and up to eight measurements are
+// searched separately. A measurement hit does not replace the layout.
+// Four bits per entry encode both constraint modes.
+fn flex_sample_owner(node: FlexNode*, old: FlexSize, owner: FlexSize): bool {
+    var style = &node.style;
+    if !flex_near(owner.width, old.width) && (style.width.unit == FlexUnit.Percent ||
+        style.min_width.unit == FlexUnit.Percent || style.max_width.unit == FlexUnit.Percent ||
+        flex_depends_on_width(&style.margin) || flex_depends_on_width(&style.padding)) { return false; }
+    return flex_near(owner.height, old.height) || (style.height.unit != FlexUnit.Percent &&
+        style.min_height.unit != FlexUnit.Percent && style.max_height.unit != FlexUnit.Percent);
+}
+
+fn flex_lookup(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConstraint,
+    margin: FlexSize, result: FlexSize*): bool {
+    var cache = &node.measurement;
+    if cache.layout && flex_sample_owner(node, cache.frame, owner) && flex_cache_fits(cache, x, y, margin) {
+        *result = cache.size;
+        return true;
+    }
+    var history = &node.history;
+    for (var i: u32 = 0; i < convert(u32, history.count); i++) {
+        var entry = &history.entries[convert(usize, i)];
+        if !flex_sample_owner(node, entry.owner, owner) { continue; }
+        var bits4 = history.modes >> (i * 4);
+        var a: FlexConstraint = { mode: convert(FlexMode, bits4 & 3), value: entry.limit.width };
+        var b: FlexConstraint = { mode: convert(FlexMode, (bits4 >> 2) & 3), value: entry.limit.height };
+        if flex_reusable(a, x, entry.result.width, margin.width, cache.scale) &&
+            flex_reusable(b, y, entry.result.height, margin.height, cache.scale) {
+            *result = entry.result;
+            return true;
+        }
+    }
+    return false;
+}
+
+fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
+    size: FlexSize, layout: bool): FlexSize {
     var w = flex_frame(node, true);
     var h = flex_frame(node, false);
+    if node.measure == null {
+        return { width: flex_bound(node, true, flex_or(size.width, w), owner.width),
+            height: flex_bound(node, false, flex_or(size.height, h), owner.height) };
+    }
+    // The measurement boundary groups each type of inset. Sizing
+    // bounds above group by edge, which can round differently.
+    w = flex_span(node.layout.padding, true) + flex_span(node.layout.border, true);
+    h = flex_span(node.layout.padding, false) + flex_span(node.layout.border, false);
+    var margin = flex_size(true, flex_span(node.layout.margin, true), flex_span(node.layout.margin, false));
+    var space = flex_size(true, available.width - margin.width, available.height - margin.height);
+    var outer = available;
+    var max_w = flex_resolve(node.style.max_width, owner.width);
+    var max_h = flex_resolve(node.style.max_height, owner.height);
+    if node.style.content_box { max_w += w; max_h += h; }
+    if max_w >= 0 && !(space.width <= max_w) { space.width = max_w; outer.width = max_w + margin.width; }
+    if max_h >= 0 && !(space.height <= max_h) { space.height = max_h; outer.height = max_h + margin.height; }
+    if layout && node.item.loose {
+        if size.width != size.width { space.width = FlexUndefined; outer.width = node.item.offered + margin.width; }
+        if size.height != size.height { space.height = FlexUndefined; outer.height = node.item.offered + margin.height; }
+    }
+    var x = flex_constrain(size.width, space.width, w);
+    var y = flex_constrain(size.height, space.height, h);
+    var limit_x: FlexConstraint = { mode: x.mode, value: flex_or(size.width + margin.width, outer.width) };
+    var limit_y: FlexConstraint = { mode: y.mode, value: flex_or(size.height + margin.height, outer.height) };
+    var cache = &node.measurement;
+    var history = &node.history;
+    var scale = flex_scale(tree, node);
+    var errata = flex_errata(tree, node);
+    var version = flex_version(node);
+    if !cache.valid || cache.container || cache.direction != node.layout.direction || scale != cache.scale ||
+        errata != cache.errata || version != cache.version {
+        history.count = 0;
+        *cache = { scale: scale, version: version, direction: node.layout.direction,
+            errata: errata, valid: true, ..default };
+    } else {
+        var hit: FlexSize = default;
+        if flex_lookup(node, owner, limit_x, limit_y, margin, &hit) {
+            if layout && !flex_same(history.edge_width, owner.width) {
+                flex_prepare(node, history.edge_width, node.layout.direction);
+            }
+            return hit;
+        }
+    }
     var content: FlexSize = default;
-    var callback = node.measure != null && (size.width != size.width || size.height != size.height);
-    if callback {
-        var margin = flex_size(true, flex_span(node.layout.margin, true), flex_span(node.layout.margin, false));
-        var space = flex_size(true, owner.width - margin.width, owner.height - margin.height);
-        var outer = owner;
-        var max_w = flex_resolve(node.style.max_width, owner.width);
-        var max_h = flex_resolve(node.style.max_height, owner.height);
-        if node.style.content_box { max_w += w; max_h += h; }
-        if max_w >= 0 && !(space.width <= max_w) { space.width = max_w; outer.width = max_w + margin.width; }
-        if max_h >= 0 && !(space.height <= max_h) { space.height = max_h; outer.height = max_h + margin.height; }
-        var x = flex_constrain(size.width, space.width, w);
-        var y = flex_constrain(size.height, space.height, h);
-        var limit_x: FlexConstraint = { mode: x.mode, value: flex_or(size.width + margin.width, outer.width) };
-        var limit_y: FlexConstraint = { mode: y.mode, value: flex_or(size.height + margin.height, outer.height) };
-        var cache = &node.measurement;
-        var frame: FlexSize = { width: w, height: h };
-        var scale = flex_scale(tree, node);
-        var errata = flex_errata(tree, node);
-        var version = flex_version(node);
-        if cache.direction == node.layout.direction && scale == cache.scale &&
-            errata == cache.errata && version == cache.version && flex_same_size(cache.frame, frame) &&
-            flex_cache_fits(cache, limit_x, limit_y, margin) { return cache.size; }
+    if size.width != size.width || size.height != size.height {
+        tree.measuring = node;
         content = node.measure(node.context, x, y);
+        tree.measuring = null;
         content.width = flex_max(content.width, 0);
         content.height = flex_max(content.height, 0);
-        *cache = { x: limit_x, y: limit_y, frame: frame, scale: scale, version: version,
-            direction: node.layout.direction, errata: errata, valid: true, ..default };
     }
-    var measured: FlexSize = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
+    var result: FlexSize = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
         height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
-    if callback { node.measurement.size = measured; }
-    return measured;
+    history.edge_width = owner.width;
+    if history.count == 8 { history.count = 0; }
+    if layout {
+        cache.x = limit_x;
+        cache.y = limit_y;
+        cache.frame = owner;
+        cache.size = result;
+        cache.layout = true;
+    } else {
+        var index = convert(usize, history.count);
+        var shift = convert(u32, index) * 4;
+        var modes = convert(u32, x.mode) | (convert(u32, y.mode) << 2);
+        history.modes = (history.modes & ~(convert(u32, 15) << shift)) | (modes << shift);
+        history.entries[index] = { owner: owner,
+            limit: { width: limit_x.value, height: limit_y.value }, result: result };
+        history.count++;
+    }
+    return result;
 }
 
 struct FlexFlow {
+    direction: FlexDirection;
     measure_limit: FlexSize;
-    row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap;
+    row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
+    content_main: bool; preview: bool;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
-    first: usize; last: usize; limit_owner: f32; exact_cross: bool; intrinsic_basis: bool;
+    first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool;
 }
 
 fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
@@ -183,7 +261,7 @@ fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
     var rtl = node.layout.direction == FlexDirection.Rtl;
     var x = flex_max(flex_resolve(node.style.column_gap, inner.width), 0);
     var y = flex_max(flex_resolve(node.style.row_gap, inner.height), 0);
-    return { row: row, reverse: flipped != (row && rtl), cross_reverse: !row && rtl,
+    return { row: row, direction: node.layout.direction, reverse: flipped != (row && rtl), cross_reverse: !row && rtl,
         wrap: node.style.wrap, inner: inner, main: flex_along(inner, row), cross: flex_along(inner, !row),
         gap: row ? x : y, line_gap: row ? y : x, exact_cross: (row ? inner.height : inner.width) >= 0, ..default };
 }
@@ -259,133 +337,6 @@ fn flex_fused_size(base: f32, rate: f32, share: f32): f32 {
         }
     }
     return convert(f32, sum);
-}
-
-fn flex_legacy_weights(policy: u32): bool {
-    var mask = FlexClampBasis | FlexIgnoreSmallFactors;
-    return (policy & mask) == mask;
-}
-
-fn flex_total_weight(tree: FlexTree*, line: FlexLine, grow: bool): f32 {
-    var weight: f32 = 0;
-    for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
-        var node = flex_node(tree, id);
-        weight += grow ? node.style.grow : node.style.shrink * node.item.basis;
-    }
-    return grow && weight > 0 && weight < 1 ? 1 : weight;
-}
-
-// With the default policies, the shrink denominator counts original
-// bases, while each allocation starts at the hypothetical size. First
-// reserve space for items that hit limits. The final rate applies to
-// the entire line, including those items.
-fn flex_legacy_line(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, free: f32, running: bool): f32 {
-    var grow = free > 0;
-    var weight = flex_total_weight(tree, line, grow);
-    if weight == 0 { return free; }
-    var budget = free;
-    var divisor = weight;
-    var original = weight;
-    for (var round: usize = 0; round < 2; round++) {
-        var used: f32 = 0;
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
-            var node = flex_node(tree, id);
-            var base = node.item.hypothetical;
-            var part = grow ? node.style.grow : node.style.shrink * base;
-            if part == 0 || budget == 0 { continue; }
-            // With no remaining growth weight, all the participating
-            // children are limited by their maxima.
-            var rate = divisor == 0 ? bits(f32, 0x7f800000) : budget / divisor;
-            if !grow && divisor < 0.000001 { rate = -1; }
-            var target = tree.fused_sizes ? flex_fused_size(base, rate, part) : base + rate * part;
-            var fitted = flex_max(node.item.minimum, flex_bound(node, flow.row, target, flow.main));
-            if round == 0 {
-                if target == fitted { continue; }
-                weight -= grow ? part : node.style.shrink * node.item.basis;
-                if running { divisor = weight; }
-            } else { node.item.main = fitted; }
-            used += fitted - base;
-        }
-        if round == 1 { return free - used; }
-        budget = free - used;
-        if grow && weight == 0 && !running { weight = original; budget = free; }
-        // A set of limits can consume more than the original budget.
-        // Reversing direction uses the other set of factors in full.
-        if budget == 0 { return free; }
-        if (budget > 0) != grow {
-            grow = budget > 0;
-            weight = flex_total_weight(tree, line, grow);
-        }
-        divisor = weight;
-    }
-    return budget;
-}
-
-// Freeze constrained items, then share the remaining space among the
-// others. Use the original bases for shrink weights on every round.
-fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32): f32 {
-    var initial = flow.main - line.used;
-    if flex_legacy_weights(errata) {
-        if initial == 0 { return 0; }
-        return flex_legacy_line(tree, flow, line, initial, (errata & FlexRunningTotals) != 0);
-    }
-    var growing = initial > 0;
-    if (errata & FlexClampBasis) == 0 {
-        // Choose the direction from bounded sizes, then return each
-        // eligible item to its basis before computing its share.
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
-            var node = flex_node(tree, id);
-            node.item.frozen = growing ? node.style.grow == 0 || node.item.basis > node.item.main
-                : node.style.shrink == 0 || node.item.basis < node.item.main;
-            if !node.item.frozen { initial += node.item.main - node.item.basis; }
-        }
-    }
-    if initial == 0 { return 0; }
-    var free_space = initial;
-    while true {
-        var weight: f32 = 0;
-        var factors: f32 = 0;
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
-            var child = flex_node(tree, id);
-            if child.item.frozen { continue; }
-            var factor = growing ? child.style.grow : child.style.shrink;
-            factors += factor;
-            weight += growing ? factor : factor * child.item.basis;
-        }
-        if weight <= 0 { return free_space; }
-        var budget = free_space;
-        if factors < 1 && (growing || (errata & FlexIgnoreSmallFactors) == 0)
-            && (growing ? initial * factors < budget : initial * factors > budget) {
-            budget = initial * factors;
-        }
-        var accepted: f32 = 0;
-        var violation: f32 = 0;
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
-            var child = flex_node(tree, id);
-            if child.item.frozen { continue; }
-            var share = growing ? child.style.grow : child.style.shrink * child.item.basis;
-            var rate = budget / weight;
-            var proposed = tree.fused_sizes ? flex_fused_size(child.item.basis, rate, share)
-                : child.item.basis + rate * share;
-            child.item.main = flex_max(child.item.minimum, flex_bound(child, flow.row, proposed, flex_along(flow.inner, flow.row)));
-            child.item.violation = child.item.main - proposed;
-            violation += child.item.violation;
-            accepted += child.item.main - child.item.basis;
-        }
-        if violation == 0 { return free_space - accepted; }
-        var restart = false;
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
-            var child = flex_node(tree, id);
-            if child.item.frozen { continue; }
-            if violation > 0 ? child.item.violation > 0 : child.item.violation < 0 {
-                child.item.frozen = true;
-                free_space -= child.item.main - child.item.basis;
-                restart = true;
-            }
-        }
-        if !restart { return free_space - accepted; }
-    }
-    return free_space;
 }
 
 struct FlexSpacing { start: f32; between: f32; }
