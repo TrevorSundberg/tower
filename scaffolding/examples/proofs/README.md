@@ -3451,6 +3451,17 @@ both alternatives of each comparison when looking for references
 to absent private helpers. It also checks the aligned space for
 all twelve guard slots above the owner's frame.
 
+Which function runs matters. A guard could compare the source
+with the length where it should compare it with the destination.
+It would still have the right signature and could print the same
+three prices. The [declaration reader](../../tests/proof_lean_owner_foundation.tower)
+records the imported function from the typed program's table.
+The checker and evaluator both use the code reconstructed from
+that declaration. The [proof](../../tests/proof_lean_owner_import.tower)
+matches its parameters, locals, instructions and public signature
+to the scalar check, including the two early returns. It accounts
+for the scalar reader visiting the parameters in reverse order.
+
 The [call check](../../tests/proof_lean_owner_live_owner.tower)
 also verifies the result slot, space for the callee and the width
 of each argument at every call site. `LiveCertificate.certified`
@@ -3472,9 +3483,10 @@ width and preserve the array length.
 These results belong to the optional proof replay. They cover one
 sequential initializer with the specified guard. The proof relates
 two evaluators at each call. It still trusts the compiler to map
-declarations to the right entities and the reader to emit faithful
-typed locals and bodies. Arbitrary entry points, private callees
-and concurrent access remain outside the theorem.
+declarations to the right entities and the readers to capture
+the typed program faithfully. Arbitrary entry points, alternative
+implementations of the guard, private callees and concurrent access
+remain outside the theorem.
 
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.

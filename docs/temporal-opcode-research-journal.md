@@ -270639,3 +270639,22 @@ qualifies. The desktop shader and compiler comment edits took
 7.3 and 5.3 minutes with different object availability. Keep
 both tests and all assertions. Reconcile the new Stronghold
 checks on 4d1223579 and repeat the full recipe.
+
+### 2026-12-27 · Checking the imported function used by a Stronghold owner
+
+The projected startup now includes the guard read from Foundation's
+ordered function table. Both the checker and evaluator use the code
+recovered from that declaration. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--does-the-proof-use-the-imported-definition)
+records the reversible parameter mapping, the exact code and type
+comparison, the negative control through the real emitter and the
+remaining trust in Foundation extraction. This is optional proof
+replay for one sequential owner. The profile and rendering behavior
+are unchanged.
+
+All 59 native proof tests and the registered guarded example passed.
+Lean reported 1,921 names without axiom dependencies. Lean and both
+Tower worker counts checked the same 9,183 declarations. Both Tower
+runs rejected five altered proofs at their expected declarations.
+Jenkins cancelled queue item 5192 for the previous Stronghold
+revision before allocating an executor. No remote pass for that
+revision. Requalify the integrated tree with the full tracked hook.

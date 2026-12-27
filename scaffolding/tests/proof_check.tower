@@ -73,6 +73,7 @@ extern fn lean_checked_groups(): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
 extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool;
+extern fn guard_declaration(program: SemanticProgram*, name: u8*, emit: bool): bool;
 extern fn lean_initializer_rules(direct_guard: bool): void;
 extern fn lean_initializer_result(example: bool, direct_guard: bool): void;
 extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool, has_display: bool): void;
@@ -484,6 +485,26 @@ fn rejected_startup(program: SemanticProgram*, frame: FoundationNode*, budget: W
         && stronghold_check(program, budget, &at) != null;
 }
 
+// Send a same-typed substitution through the real declaration reader.
+// Restore the binding before exporting the admitted program.
+fn changed_guard(proof: HeapProof*, emit: bool): bool {
+    var program = frontend_units_program(proof.batch, 1);
+    var f = sem_get(program.functions.data[3]);
+    var body = sem_get(f.body);
+    if body.items.length != 12 || f.parameters.length != 3 { return false; }
+    var copy = sem_get(sem_get(body.items.data[9]).value);
+    var source = copy.binding;
+    if source != f.parameters.data[2] { return false; }
+    copy.binding = f.parameters.data[0];
+    var changed = guard_declaration(program, program.pointer_bytes == 4 ? "changedGuard32" : "changedGuard64", emit);
+    if !emit {
+        var at: usize = 0;
+        changed = changed && stronghold_check(program, frontend_units_work_budget(proof.batch), &at) != null;
+    }
+    copy.binding = source;
+    return changed;
+}
+
 fn startup_controls(proof: HeapProof*): bool {
     var program = frontend_units_program(proof.batch, 1);
     var budget = frontend_units_work_budget(proof.batch);
@@ -507,8 +528,17 @@ fn startup_controls(proof: HeapProof*): bool {
     table.data[3] = table.data[2];
     var replaced = rejected_startup(program, frame, budget);
     table.data[3] = target;
+    // An extra executable child cannot disappear during projection.
+    var guard_function = sem_get(target);
+    var instructions = sem_get(guard_function.body);
+    if instructions.items.length != 12 { return false; }
+    var comparison = sem_get(sem_get(instructions.items.data[2]).value);
+    if comparison.third != null || comparison.left == null { return false; }
+    comparison.third = comparison.left;
+    var extra = rejected_startup(program, frame, budget);
+    comparison.third = null;
     var at: usize = 0;
-    return hidden && duplicate && staged && root && replaced
+    return hidden && duplicate && staged && root && replaced && extra && changed_guard(proof, false)
         && stronghold_check(program, budget, &at) == null
         && read_initializer(program, frame, program.pointer_bytes, false, true);
 }
@@ -627,6 +657,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                                     example || saved_copy && a.updated && b.updated,
                                     example || saved_copy && a.displayed && b.displayed);
                                 lean_initializer_rules(direct_guard);
+                                if example && direct_guard && (!changed_guard(&narrow, true) || !changed_guard(&wide, true)) {
+                                    return false;
+                                }
                                 if !read_initializer(frontend_units_program(narrow.batch, 1), narrow.frame, 4, true, direct_guard)
                                     || !read_initializer(frontend_units_program(wide.batch, 1), wide.frame, 8, true, direct_guard) { return false; }
                                 lean_initializer_result(example, direct_guard);

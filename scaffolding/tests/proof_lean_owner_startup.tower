@@ -1,9 +1,11 @@
 import tower;
 import utility_checks;
+import proof_lean_owner_import;
 
 // Read the executable entry from the projected program. Check the sole
 // initializer and its imported guard against the call evidence.
 fn lean_startup_rules(): void {
+    lean_import_declaration();
     puts("inductive StartItem where");
     puts("  | typeDecl");
     puts("  | constructor (index : Nat)");
@@ -18,6 +20,7 @@ fn lean_startup_rules(): void {
     puts("  bytes : Nat");
     puts("  locals : List Local");
     puts("  table : List Nat");
+    puts("  guard : Imported.Guard");
     puts("  items : List StartItem");
     puts("");
     puts("-- Private type declarations have no execution. Preserve each function");
@@ -27,8 +30,6 @@ fn lean_startup_rules(): void {
     puts("  | .constructor i :: xs => .constructor i :: startupRows xs");
     puts("  | .transfer i name parameters k n :: xs => .transfer i name parameters k n :: startupRows xs");
     puts("  | xs => xs");
-    puts("");
-    puts("def guardBytes (w : Nat) := 11*w + 1");
     puts("");
     puts("def startupItems (f : Frame) : List StartItem :=");
     puts("  let b := f.entry");
@@ -40,7 +41,7 @@ fn lean_startup_rules(): void {
     puts("-- An initializer ends at the return of its one owned scope. The callee");
     puts("-- is an export, never an additional invocation at startup.");
     puts("def Startup.read (p : Startup) : Option Frame :=");
-    puts("  if p.table = [0,1,2,3] then");
+    puts("  if p.table = [0,1,2,3] ∧ p.guard = Imported.expected p.width then");
     puts("    match startupRows p.items with");
     puts("    | [.constructor 1,.constructor 2,.transfer 3 name parameters result size,");
     puts("       .allocate a n,.move b src,.move c via,.test d cmp op v,.arm e inside] =>");
@@ -52,7 +53,7 @@ fn lean_startup_rules(): void {
     puts("");
     puts("def Startup.Describes (p : Startup) (f : Frame) :=");
     puts("  p.table = [0,1,2,3] ∧ p.width = f.width ∧ p.bytes = f.bytes ∧");
-    puts("  p.locals = f.locals ∧ startupRows p.items = startupItems f");
+    puts("  p.locals = f.locals ∧ startupRows p.items = startupItems f ∧ p.guard = Imported.expected p.width");
     puts("");
     puts("theorem Startup.exact {p : Startup} {f} :");
     puts("    p.read = some f ↔ p.Describes f := by");
@@ -67,12 +68,12 @@ fn lean_startup_rules(): void {
     puts("        · rename_i target");
     puts("          obtain ⟨rfl,rfl,rfl,rfl⟩ := target");
     puts("          cases Option.some.inj found");
-    puts("          exact ⟨table,rfl,rfl,rfl,rows⟩");
+    puts("          exact ⟨table.1,rfl,rfl,rfl,rows,table.2⟩");
     puts("        · cases found");
     puts("      · cases found");
     puts("    · cases found");
-    puts("  · rintro ⟨table,width,size,slots,rows⟩");
-    puts("    rw [Startup.read,ite_eq_left table,rows,width,size,slots]");
+    puts("  · rintro ⟨table,width,size,slots,rows,guard⟩");
+    puts("    rw [Startup.read,ite_eq_left (And.intro table guard),rows,width,size,slots]");
     puts("    dsimp only [startupItems]");
     puts("    exact ite_eq_left ⟨rfl,rfl,rfl,rfl⟩");
     puts("");
@@ -193,8 +194,8 @@ fn startup_guard(): void {
 }
 
 fn startup_execution(): void {
+    lean_import_resolution();
     puts("namespace Startup");
-    puts("deriving instance DecidableEq for Local");
     puts("deriving instance DecidableEq for Line");
     puts("deriving instance DecidableEq for Statement");
     puts("deriving instance DecidableEq for Frame");
@@ -207,7 +208,7 @@ fn startup_execution(): void {
     puts("  | some f => decide (cs.map CallInput.source = [f]) && (covered f && checkCalls f.width cs)");
     puts("");
     puts("def evaluate (p : Startup) (st : Bytes) :=");
-    puts("  p.read.bind fun f => runObject f initialMachine st");
+    puts("  p.read.bind fun f => runObjectWith (p.guard.invoke f.width) f initialMachine st");
     puts("");
     puts("theorem accepts {p : Startup} {cs} :");
     puts("    p.check cs = true ↔ ∃ c, cs = [c] ∧ p.Describes c.source ∧");
@@ -261,6 +262,8 @@ fn startup_execution(): void {
     puts("  refine ⟨xs,ops,n,?_,c.source,desc,target,owner,rfl,run,run.sources,");
     puts("    run.2.1.prefixes,HistoryBytes.historySources run.2.1.ran.1,?_⟩");
     puts("  · rw [evaluate,Startup.exact.mpr desc]");
+    puts("    change runObjectWith (p.guard.invoke c.source.width) c.source initialMachine st = some (xs,ops,n)");
+    puts("    rw [← (Imported.selected desc owner.width).2.2]");
     puts("    exact computed");
     puts("  · obtain ⟨d,eq,_,_,accepted⟩ := accepts.mp pass");
     puts("    cases (List.cons.inj eq).1");
@@ -287,6 +290,15 @@ fn startup_execution(): void {
     puts("  rw [decide_eq_false wrong]");
     puts("  rfl");
     puts("");
+    puts("theorem invalid {p : Startup} (wrong : p.guard ≠ Imported.expected p.width)");
+    puts("    (cs : List CallInput) (st : Bytes) :");
+    puts("    p.read = none ∧ p.check cs = false ∧ p.evaluate st = none := by");
+    puts("  have bad : ¬ (p.table = [0,1,2,3] ∧ p.guard = Imported.expected p.width) := fun h => wrong h.2");
+    puts("  have miss : p.read = none := by rw [Startup.read,ite_eq_right bad]");
+    puts("  rw [check,evaluate,miss]");
+    puts("  exact ⟨rfl,rfl,rfl⟩");
+    puts("");
+    puts("#print axioms invalid");
     puts("#print axioms accepts");
     puts("#print axioms binding");
     puts("#print axioms runs");
@@ -297,7 +309,7 @@ fn startup_execution(): void {
 
 fn startup_instances(): void {
     puts("theorem startBoth : startup32.Describes typed32 ∧ startup64.Describes typed64 :=");
-    puts("  ⟨⟨rfl,rfl,rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl,rfl⟩⟩");
+    puts("  ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl,rfl,rfl⟩⟩");
     puts("");
     puts("theorem startupChecked :");
     puts("    startup32.check [call32] = true ∧ startup64.check [call64] = true :=");
@@ -346,10 +358,10 @@ fn startup_changes(): void {
     puts("    | head => exact ⟨count,fit⟩");
     puts("    | tail _ bad => cases bad");
     puts("  apply accepts.mpr");
-    puts("  refine ⟨c.prices vs,rfl,⟨desc.1,desc.2.1,desc.2.2.1,desc.2.2.2.1,?_⟩,(directPrices init vs).trans space,");
+    puts("  refine ⟨c.prices vs,rfl,⟨desc.1,desc.2.1,desc.2.2.1,desc.2.2.2.1,?_,desc.2.2.2.2.2⟩,(directPrices init vs).trans space,");
     puts("    FitsCalls.check values init admitted⟩");
     puts("  dsimp only");
-    puts("  rw [startupMap,desc.2.2.2.2]");
+    puts("  rw [startupMap,desc.2.2.2.2.1]");
     puts("  rfl");
     puts("");
     puts("theorem editedBoth {vs us : List Nat} (size : vs.length = source32.count) (fit : literals 4 vs = true)");
@@ -430,5 +442,8 @@ fn lean_startup_result(example: bool): void {
     startup_execution();
     startup_instances();
     startup_changes();
-    if example { startup_controls(); }
+    if example {
+        startup_controls();
+        lean_import_controls();
+    }
 }

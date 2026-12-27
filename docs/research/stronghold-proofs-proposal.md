@@ -18673,3 +18673,131 @@ the syntax changes, retaining both journal entries. Requalify
 the combined tree with the two diagnostic files. Stage logs and
 partial timings are under `stronghold-live-results/qualify/live465`
 through `live468` with the corresponding suffixes.
+
+### 2026-12-27 · Does the proof use the imported definition?
+
+**Decision.** Give the projected startup its own typed guard declaration.
+A function with the right name and signature can compare the wrong
+indices and still print the expected output. Earlier work chose a
+known implementation by width. Now both the call-site check and
+`Startup.evaluate` use the reconstruction of the declaration from
+the program. The [reader](../../scaffolding/tests/proof_lean_owner_foundation.tower)
+uses the function from the ordered table, keeps the three parameters
+in declaration order, and emits its local types, positions and twelve
+instructions. It checks entity identity when reading the binding for
+each operand. It rejects an extra executable child before dropping
+metadata.
+
+**Proof.** [Imported.inverse and Imported.unique](../../scaffolding/tests/proof_lean_owner_import.tower)
+prove that the translation from declaration indices to the scalar
+visitor's order is reversible and injective. For three parameters
+it exchanges 0 and 2, leaving the middle parameter and later
+locals in place. `codeBoth` identifies the derived source, slot
+shapes, public headers and reconstructed instructions with those
+of the independent scalar projection at both widths. `selected`
+proves this agreement and successful target resolution for any
+described frame of those widths. `sameGuard` fixes the guard of
+two startups describing the same frame. [Startup.invalid](../../scaffolding/tests/proof_lean_owner_startup.tower)
+proves that every different guard makes startup decoding, checking
+and evaluation fail for any evidence list and initial stack.
+
+[LiveCertificate.certified](../../scaffolding/tests/proof_lean_owner_live_owner.tower)
+now preserves the identity of that reconstruction even when allocation
+fails. On success, every reached guard uses it on the live caller's
+stack. The result byte selects the proved copy or skip, the earlier
+slots survive, and the continuation releases the array. This still
+holds for all initial values fitting the example length and target
+word size. The theorem quantifies over successful checks in this
+restricted model, including arbitrary initial stack bytes.
+
+**Boundary.** The check recognizes one implementation of
+`can_transfer` and a single sequential owner. The declaration
+and scalar readers still have to capture the real typed Foundation
+faithfully. They share the frontend and its entity identities. The
+formal semantics, arithmetic and proof checkers remain trusted.
+The normal driver does not request this certificate. These changes
+do not alter compiler admission, rendering or generated code.
+General pointers, private helpers, loops, nested owners and
+concurrency still require broader proofs. The next step here is
+to relate the caller's actual operand bindings and their types to
+the same imported declaration across the entire owner projection.
+
+**Controls.** The first version only inspected an edited operand
+with emission off and tested a separately constructed guard.
+The final [driver](../../scaffolding/tests/proof_check.tower) also
+serializes the edited Foundation through the same reader, restores
+the binding, then serializes the original. `sourceChange` proves
+that the only difference in each declaration is the read at
+operation 9, from parameter 2 to parameter 0. The restored records
+match the earlier experiment byte for byte. The twelve changes
+per width include the operand swap, parameter order, index, local
+identity, overlap, both comparisons, early exits, return and
+truncation. Each must fail decoding, checking and evaluation.
+The independent profile and declaration reader also reject a third
+child on a binary comparison.
+
+**Verification.** Clang 19 Release and Lean 4.37.0 on Linux, with
+the seven changed proof files over `4d1223579`. Build the parser
+configuration with `TOWER_PARSER_ONLY=ON`, `TOWER_LEAN_KERNEL=ON`
+and `TOWER_LEAN_EXECUTABLE` set to the pinned Lean. Build
+`tower-proof-check` and `tower-check-lean`. Run these commands
+in the build directory.
+
+```sh
+ctest --no-tests=error --output-on-failure -j4 -R '^tower-proof-' -E '^tower-proof-lean-'
+LEAN_NUM_THREADS=5 ctest --no-tests=error -V -R '^tower-proof-lean-guarded-changes$'
+leanchecker --from-export recorded_guarded_changes.ndjson
+```
+
+The first registered check passed in 410.85 s. After adding
+the serialization control the full registered check passed in
+428.48 s. All 59 native proof tests passed in 40.20 s. A previous
+logging command moved the active log and failed to print its
+last lines. Preserved that complete log and repeated the suite.
+Lean reported no axiom dependencies for all 1,921 names including
+ten added here. Lean's independent checker and Tower with one and
+four workers accepted the same 9,183 declarations. Export SHA-256
+`9a27ef2153d1b0be6f363893c866c3aab90186702e74e69b0c32c1934ad191c4`.
+Both Tower runs rejected each of five replaced proof terms at
+the expected declaration. Lean also rejected the changed main
+theorem. The source changes to the destination bound, index and
+final comparison and a write conflicting with a reference failed
+before proof output. Taking a fresh reference after that write
+passed both independent replays in the general mode with 1,707
+names and 8,700 checked declarations.
+
+The batch reader now keeps the declaration on each program
+separately. Sixteen accepted variants yielded 520 results without
+axiom dependencies, checked in 7,175 declarations on both replay
+paths. The stale alias failed without output. Counts overlap
+between exports. The workspace evidence is under
+`stronghold-resume-results/.../groups/startup-target`, with the
+patch, commands, source hashes, timed logs, declaration differences,
+mutation records and original exports.
+
+**Cost.** On this host, compared the parent and candidate
+`tower-proof-check` with `--record-bindings` on the same
+`guarded_changes.tower` and `--guarded-example`. Discarded one
+warmup pair, alternated the order of five further pairs and
+compared each output byte for byte with the corresponding retained
+export. The first wait command had a malformed process filter.
+Repeated after checking the process list. Median wall time was
+1.65 s before and 1.60 s after. The first run measured 1.63 and
+1.64 s. No speedup claim. Median peak RSS was 87,932 and 86,816
+KiB on the repeat. Proof text grew by 8,472 bytes. This measures
+export alone, excluding kernel replay and application runtime.
+
+**Earlier release.** With main at `63d91ad6d`, the
+previous full hook passed on tree
+`5a12cce3dc4e54686da6f1ecf4d5def48cf9a3ff` in 823.978 s.
+Native, ASan and TSan passed in 343 s, bootstrap in 448 s and
+the full browser run in 633 s with 227 passes and one skip.
+Verified all 53 packaged files from 39 examples, the receipt,
+base, tree and archive before pushing `4d1223579`. Local results
+are in `stronghold-live-results/qualify/live472*`. Jenkins queue
+item 5192 requested this exact revision at 09:05:36 UTC. It
+was still queued at 09:26:59. Jenkins reported cancellation at
+09:32:23 with no build number. There is no executor time or
+remote pass for that revision. Main advanced to `9117b5352`
+during the focused tests. Integrated those temporal changes
+without touching any of the seven proof inputs.

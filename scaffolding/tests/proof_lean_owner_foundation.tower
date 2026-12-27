@@ -59,6 +59,13 @@ fn frame_call(r: FrameReader*, call: FoundationNode*, arity: usize): FoundationN
 fn space_index(i: usize): void { lean_text(" "); lean_index(i); }
 fn space_bits(i: u64): void { lean_text(" "); lean_decimal(i); }
 
+fn frame_local(slot: FoundationNode*): void {
+    lean_text("  ⟨"); lean_index(slot.index); lean_text(","); lean_decimal(convert(u64, slot.type.scalar));
+    lean_text(","); lean_decimal(convert(u64, slot.type.pointers));
+    lean_text(","); lean_decimal(convert(u64, slot.type.pointer_bytes));
+    lean_text(","); lean_index(slot.byte_offset); puts("⟩,");
+}
+
 fn frame_line(r: FrameReader*, item: void*): bool {
     var node = frame_node(item);
     if node == null { return false; }
@@ -289,6 +296,7 @@ export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, wid
     var first: usize = 0;
     if !frame_prefix(&r, direct, &first) { return false; }
     r.emit = emit;
+    if direct && !guard_declaration(program, width == 4 ? "declared32" : "declared64", emit) { return false; }
     if emit {
         lean_text(width == 4 ? "def typed32" : "def typed64");
         lean_text(" : Frame := ⟨"); lean_decimal(convert(u64, width));
@@ -297,12 +305,7 @@ export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, wid
     for (var i: usize = 0 .. root.locals.length) {
         var slot = frame_slot(&r, root.locals.data[i]);
         if slot == null || slot.index != i || slot.type.record != null || slot.type.denied_arithmetic != 0 { return false; }
-        if emit {
-            lean_text("  ⟨"); lean_index(slot.index); lean_text(","); lean_decimal(convert(u64, slot.type.scalar));
-            lean_text(","); lean_decimal(convert(u64, slot.type.pointers));
-            lean_text(","); lean_decimal(convert(u64, slot.type.pointer_bytes));
-            lean_text(","); lean_index(slot.byte_offset); puts("⟩,");
-        }
+        if emit { frame_local(slot); }
     }
     if !frame_header(&r, &root.items.data[first], false) { return false; }
     if emit { puts("]⟩"); }
@@ -312,9 +315,115 @@ export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, wid
         lean_text(","); lean_index(root.frame_size);
         lean_text(width == 4 ? ",typed32.locals,[" : ",typed64.locals,[");
         foreach (var item in &program.functions) { lean_index(frame_node(item).index); lean_text(","); }
-        puts("],[");
+        puts(width == 4 ? "],declared32,[" : "],declared64,[");
         if !frame_prefix(&r, direct, &first) { return false; }
         return frame_header(&r, &root.items.data[first], true);
     }
+    return true;
+}
+
+// Check the shape of each projected instruction before dropping its
+// metadata. Every child that can affect execution must be serialized.
+fn guard_node(n: FoundationNode*, kind: u32): bool {
+    if n == null || n.kind != kind || n.staged_initializer || n.external || n.script_call || n.indirect
+        || n.exported != (kind == KFunction) || n.otherwise != null || n.third != null || n.target != null
+        || (n.left != null) != (kind == KBinary) || (n.right != null) != (kind == KBinary)
+        || (n.value != null) != (kind == KDeclare || kind == KReturn || kind == KIf)
+        || (n.body != null) != (kind == KFunction || kind == KIf) { return false; }
+    return (kind == KOperand || n.binding == null)
+        && (kind == KBlock || n.items.length == 0)
+        && (kind == KFunction || n.parameters.length == 0)
+        && (kind == KFunction || kind == KBlock || n.locals.length == 0);
+}
+
+// Read from the function table in Foundation declaration order. Arguments
+// keep the indices assigned by semantic analysis. The kernel must reconcile
+// these names with the scalar visitor's reverse initialization order.
+fn guard_binding(f: FoundationNode*, item: void*, kind: u32): FoundationNode* {
+    var d = frame_node(item);
+    if !guard_node(d, kind) || d.index >= f.locals.length || f.locals.data[d.index] != item
+        || d.global || d.type.record != null || d.type.denied_arithmetic != 0 { return null; }
+    return d;
+}
+
+fn guard_use(f: FoundationNode*, item: void*): FoundationNode* {
+    var use = frame_node(item);
+    if !guard_node(use, KOperand) || use.constant { return null; }
+    var src = frame_node(use.binding);
+    if src == null || (src.kind != KDeclare && src.kind != KParameter)
+        || !same_local_type(&src.type, &use.type) { return null; }
+    return guard_binding(f, use.binding, src.kind);
+}
+
+fn guard_action(f: FoundationNode*, item: void*, emit: bool): bool {
+    var n = frame_node(item);
+    if n == null { return false; }
+    if n.kind == KDeclare {
+        var value = frame_node(n.value);
+        if guard_binding(f, item, KDeclare) == null || value == null || !same_local_type(&value.type, &n.type) { return false; }
+        if value.kind == KOperand {
+            var src = guard_use(f, n.value);
+            if src == null { return false; }
+            if emit { lean_text("  .copy"); space_index(n.index); space_index(src.index); }
+        } else {
+            if !guard_node(value, KBinary) { return false; }
+            var a = guard_use(f, value.left);
+            var b = guard_use(f, value.right);
+            if a == null || b == null { return false; }
+            if emit {
+                lean_text("  .binary"); space_index(n.index); space_bits(convert(u64, value.op));
+                space_index(a.index); space_index(b.index);
+            }
+        }
+    } else if n.kind == KIf {
+        var test = guard_use(f, n.value);
+        var arm = frame_node(n.body);
+        if !guard_node(n, KIf) || test == null || !guard_node(arm, KBlock) || arm.items.length != 1 { return false; }
+        var stop = frame_node(arm.items.data[0]);
+        if !guard_node(stop, KReturn) { return false; }
+        var literal = frame_node(stop.value);
+        if !guard_node(literal, KOperand) || !literal.constant || literal.binding != null
+            || !same_local_type(&literal.type, &f.type) { return false; }
+        if emit { lean_text("  .early"); space_index(test.index); space_bits(literal.bits); }
+    } else {
+        if !guard_node(n, KReturn) { return false; }
+        var src = guard_use(f, n.value);
+        if src == null || !same_local_type(&src.type, &f.type) { return false; }
+        if emit { lean_text("  .answer"); space_index(src.index); }
+    }
+    if emit { puts(","); }
+    return true;
+}
+
+export fn guard_declaration(program: SemanticProgram*, name: u8*, emit: bool): bool {
+    if program.functions.length != 4 { return false; }
+    var f = frame_node(program.functions.data[3]);
+    if !guard_node(f, KFunction) || f.index != 3
+        || f.type.record != null || f.type.denied_arithmetic != 0 { return false; }
+    var body = frame_node(f.body);
+    if !guard_node(body, KBlock) { return false; }
+    if emit {
+        lean_text("def "); lean_text(name);
+        lean_text(" : Imported.Guard := ⟨"); lean_index(f.index); lean_text(",[");
+        foreach (var byte in &f.name) { lean_index(convert(usize, byte)); lean_text(","); }
+        lean_text("],[");
+    }
+    foreach (var item in &f.parameters) {
+        var p = guard_binding(f, item, KParameter);
+        if p == null { return false; }
+        if emit { lean_index(p.index); lean_text(","); }
+    }
+    if emit {
+        lean_text("],"); lean_decimal(convert(u64, f.type.scalar)); lean_text(","); lean_index(f.frame_size); puts(",[");
+    }
+    for (var i: usize = 0 .. f.locals.length) {
+        var item = f.locals.data[i];
+        var slot = guard_binding(f, item, i < f.parameters.length ? KParameter : KDeclare);
+        if slot == null || slot.index != i { return false; }
+        if emit { frame_local(slot); }
+    }
+    if emit { puts("],["); }
+    foreach (var item in &body.items) { if !guard_action(f, item, emit) { return false; } }
+    if emit { puts("]⟩"); }
     return true;
 }
