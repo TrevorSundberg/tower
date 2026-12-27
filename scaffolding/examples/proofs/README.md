@@ -3682,12 +3682,43 @@ program never executes. The proof bounds the byte counts and checks
 that the stored indices fit on the target and on a 64-bit host.
 It assumes successful allocation, alignment and correct copying.
 
+The checker walks the list once when the branches meet. It saves the
+writer tags before clearing each entry. Losing those tags can leave
+the writing reference stale. Skipping an entry can let an old
+reference pass. The [loop proof](../../tests/proof_lean_writer_walk.tower)
+follows the stored indices through the last live entry and checks the
+references available to the rest of the program.
+
+The [field proof](../../tests/proof_lean_writer_fields.tower) bounds
+each word the modeled loop touches, including a local writer's slot
+after its name goes out of scope. It assumes live, aligned buffers of
+the sizes derived from the checked program. The [proof driver](../../tests/proof_check.tower)
+checks the corresponding sizes, alignments and offsets at compile time.
+
+What if the table fits but the bookkeeping before it does not?
+The [size check](../../tests/proof_lean_writer_header.tower) accounts
+for all four header words and the allocator's extra word of headroom.
+The [initialization proof](../../tests/proof_lean_writer_initialize.tower)
+tracks every byte the checker clears on first allocation. In the
+model an unused byte beyond the table stays unreadable. Reusing the
+same address for a new allocation cannot revive an old reference
+when the allocation has a fresh identity.
+
+If the list needs to grow, the checker reserves space for the new
+buffer while the old one is still live. The [reservation proof](../../tests/proof_lean_writer_rollback.tower)
+checks every growth point in the modeled list. On allocation failure
+the old storage and live reservations survive. Returning the new
+reservation twice fails. A retry can use the same slot with a new
+generation. Even a copy of the old receipt cannot release that grant.
+This assumes a valid serial budget and a free slot supplied by its
+ledger. The proof ends before the successful copy and handoff.
+
 For a guarded transfer, the arithmetic
 bound covers the visits left after the guard checks reconstruct
 the selected rows. The proof still trusts the projection from typed
-Foundation. It does not establish the host compiler's allocation
-arithmetic or the correspondence of its physical positions to the
-model's logical counters. Use the proof replay to check the result.
+Foundation, the allocator's lifetime and identity guarantees and the
+correspondence of physical positions to the model's logical counters.
+Use the proof replay to check the result.
 A successful profile build alone gives no kernel certificate.
 
 ### Read prices by index

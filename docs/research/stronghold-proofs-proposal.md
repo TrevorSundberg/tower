@@ -19863,3 +19863,264 @@ under `live498` and `live499`. Distinct cold editing cases remain
 separate. The new growth checks reuse one fixture and combine the two
 positive outputs. No earlier check was removed. Next connect the
 physical position and lifetime of the tables to the modeled operations.
+
+### 2026-12-27 · Checking the addresses used to merge branches
+
+The [join in the compiler](../../scaffolding/stronghold/array_owner.tower#L1366)
+saves the two writer tags, clears the row, resets the optional reader
+scratch and updates the version. If the saved tags name a single
+surviving writer it checks that slot's ordinal before renewing the
+reference. Even a local name whose ordinal has been reset needs a
+valid address for that read. This step follows the loop and its
+memory accesses in the model of one array comparison.
+
+**What follows from the check.** Both results start from the same
+`BoundedAdmission.approve` used to check the projected program. They
+apply to matching 32-bit and 64-bit words and to a 64-bit checker
+handling a 32-bit record. They cover either branch and arbitrary
+old contents of the list allocation at logical length zero.
+
+1. [Walk.accepted](../../scaffolding/tests/proof_lean_writer_walk.tower)
+   reads the used prefix of the actual buffer in the growth model.
+   Each step reads an in-range element, advances without wrapping and
+   consumes both writer entries. Each remaining entry sees the same
+   writers as before. The loop ends exactly at the used length with
+   the two writer tables and the last-write counters cleared.
+   The surviving versions agree with the declarative join and the
+   remaining checks on the projected program succeed.
+2. [Fields.accepted](../../scaffolding/tests/proof_lean_writer_fields.tower)
+   derives the element count bound from the declaration slots used
+   for initialization. The existing three-word binding limit then
+   covers the one-word version table and both two-word tables.
+   At each loop step the proof bounds the list read, element row,
+   writer and optional scratch fields, and the selected slot's
+   ordinal and write fields. Host and target select the same slot
+   through earlier clears. For every aligned base with room for the
+   table, word arithmetic computes the mathematical field address.
+   Each byte fits, including when the last byte is at the top of
+   the address space. The exclusive end is a mathematical bound.
+
+[Seven layout assertions](../../scaffolding/tests/proof_check.tower#L63)
+check the word, writer, reader and binding declarations in the proof
+driver. I also compiled a standalone layout check importing
+`stronghold/array_owner.tower` with `--library --emit llvm --jobs 1`
+for `x86_64-pc-linux-gnu` and `wasm32-unknown-unknown`. Both accepted
+the expected sizes, alignments and offsets. Moving the expected
+write field back a word failed before output on each target. These
+are compiler checks. They cannot establish projection fidelity.
+
+**Controls.** Starting the loop one entry late lets a stale read
+through. Stopping it one entry early leaves the ninth writer and
+counter behind. Losing a writer tag before choosing the survivor
+prevents renewal. Other controls cover a final valid word, the
+next wrapping row, a wrong stride, a misaligned base, a truncated
+tag and a two-word table that would not fit three words per row.
+Lean 4.37.0 and Tower with one and four workers replayed the two
+standalone exports on the ten-element input, with 2,945 and 2,974
+declarations respectively. Each kernel rejected each of the 34
+individual proof replacements with `Nat.zero`. The replacements
+exercise proof checking separately from the compiler diagnostics.
+
+**Limits.** These are proofs about the projected sequential subset
+and modeled compiler loop. They assume live disjoint buffers with
+the indicated sizes and alignment, successful reservations, correct
+copy and release and a faithful translation from typed Foundation.
+In particular, proving a valid address for the ordinal does not
+prove the slot is live or contains a correctly reset ordinal.
+The next step is to prove initialization and lifetime of the
+compiler's scratch storage, including exits after allocation failure.
+
+**Reproduction and checks.** Use the Linux parser-only Release build
+from [the comparison entry](#2026-12-27--one-comparison-from-checked-rows-through-both-arms),
+LLVM 19, the checked-in compiler, Lean 4.37.0 and the two proof
+targets. I ran the native filter there with four jobs and
+`ctest --no-tests=error -V -R '^tower-proof-lean-branch-price$'`
+followed by `leanchecker --from-export recorded_branch_price.ndjson`.
+All 59 native proof tests passed in 43.87 s. The registered replay
+passed in 128.58 s. The 1,046 audited results reported no axioms.
+Tower checked 6,347 declarations with one and four workers and the
+reference kernel accepted the same export. The final build removed
+a duplicate namespace opening and emitted the identical proof
+records. In the earlier isolated build all eleven positive fixtures
+produced the same two additional sections. Removing them recovered
+the previous text exactly. Two stale reads emitted diagnostics and
+no proof. The combined kernel replay here covers branch-price.
+The remaining ten comparisons checked generated text.
+
+**Earlier qualification.** The preceding writer and growth proofs
+passed all 59 native proof tests and the nine registered loan replays
+in 92.26 and 1,998.42 s respectively on the isolated proof build
+alongside qualification. Those proof inputs were unchanged on the
+new base. The two complete local recipes on trees `44893555e` and
+`2ff8a5ea1` timed out at 900 s with 221 and 219 browser passes.
+The slowest editing cases distinguish different transports and
+keep their cold starts. I retained every case and used the hook's
+verified input reuse for the complete retry. The exact second tree
+passed in 834.905 s with 227 browser passes and one skip. Commit
+`3a378f809` reached main. Jenkins #1254 selected it after 378.256 s
+in the queue. Checkpoints, archive and receipt are under
+`stronghold-live-results/qualify/live502` with the corresponding
+suffixes. The isolated proof records are in
+`stronghold-resume-results` under `writer-cleanup/growth/scan`.
+
+### 2026-12-27 · From the allocation header to each initialized byte
+
+A table's row count can be representable while the charge including
+the header overflows. I modeled the
+[production size query](../../scaffolding/host/memory.tower#L22)
+used by [buffer resize](../../scaffolding/library/work_buffer.tower#L46).
+It adds a four-word header and leaves a further word of headroom.
+The diagnostic node allocator has a different contract and is
+outside this proof.
+
+1. [Header.accepted](../../scaffolding/tests/proof_lean_writer_header.tower)
+   accounts for the growth policy and size guard, including the
+   zero-byte convention. For a successful nonzero charge, an
+   aligned allocation of the stated extent yields a payload whose
+   address minus four words recovers the base. Each modeled cleanup
+   access is inside the payload, including rounded allocations.
+   A rejected size guard does not license a pointer. A control uses
+   240 bytes of table space in a 256-byte address space with four-byte
+   words. The last admissible payload is 235 bytes.
+2. [Initialize.accepted](../../scaffolding/tests/proof_lean_writer_initialize.tower)
+   reuses `Cells.Block`, `inBounds` and `retireOne`. The model gives
+   each byte a readiness bit separate from its value. For all fields
+   of the version, writer, optional reader and saved reference tables
+   derived from the accepted projection, a fresh byte cannot be read
+   before the fill. It reads as zero afterward. Spare capacity keeps
+   its old contents and stays unreadable. The same access fails
+   after retirement and with another identity at the same address.
+   The controls also distinguish a short fill from a long one.
+
+This establishes address and initial state properties of the modeled
+tables. Fresh identities, disjoint live allocation, suitable alignment
+and extent, faithful projection, copy and fill effects are assumptions.
+The proofs do not yet establish the host allocator's implementation,
+propagation of denial, receipt ownership or that every exit releases
+the correct buffers. Later table mutations need a simulation of the
+compiler operations. This remains a sequential proof.
+
+**Independent checks.** The standalone header and initialization
+exports passed Lean 4.37.0 and Tower with one and four workers with
+3,004 and 3,015 declarations respectively. All thirteen plus ten
+new results reported no axioms. Each individual replacement with
+`Nat.zero` failed at the changed declaration in all three checks.
+The first subtraction lemmas pulled in propositional extensionality.
+Using the earlier element-copy arithmetic removed that dependency.
+On x86-64 and Wasm32 I compiled a Tower fixture importing the real
+host allocation query with `--library --jobs 1 --emit llvm-optimized`.
+Both optimized size probes returned zero for the expected threshold
+and three for the deliberately incorrect threshold missing the last
+word of headroom. This compares compiler output without requesting
+huge allocations. The probes, manifests, generation commands and
+mutation reports are under `writer-cleanup/growth/scan/integrated/merged/headers`
+and its `initialized` subdirectory in `stronghold-resume-results`.
+
+**Build history.** Jenkins #1254 passed on `3a378f809` in 1,174.998 s
+after 378.256 s in the queue. The gateway returned HTTP 404 twice
+for both artifacts and the public receipt still named `d9eec2ad2`.
+The separate results log records checksums, checkpoints and the two
+receipt checks. The local loop and field candidate `68dc3de1b` reached
+900 s at language build step 126 of 129. Playwright passed 227 and
+skipped one. The same tree passed the full retry in 821.802 s with
+verified inputs. The hook prevented a commit when upstream moved
+to `a3f3ee81d`. I retained both journal entries. Timings and slowest
+cases are in `stronghold-live-results/qualify` under `live503` and
+`live504`. No tests were removed.
+
+**Combined replay.** With the same parser-only build and registered
+branch-price command as above the header alone took 157.01 s with
+1,059 empty axiom reports and 6,378 checked declarations. The combined
+replay took 129.95 s with 1,069 empty reports and 6,407 declarations.
+The independent kernel and both Tower worker counts accepted it.
+Removing the two new sections recovered the preceding export exactly.
+These durations were collected under different build loads. They
+are evidence of replay, not a comparison of performance.
+
+### 2026-12-27 · Failed reservations during branch log growth
+
+**Question.** The [checker](../../scaffolding/stronghold/array_owner.tower#L784)
+pushes an index before setting the first writer tag. Growth can fail
+after the replacement bytes are reserved. Which data, charges and
+permissions survive the failed operation?
+
+**Decision.** Model the byte-only path in
+[work_buffer_resize](../../scaffolding/library/work_buffer.tower#L47)
+and the [serial reservation ledger](../../scaffolding/library/work_budget.tower#L108).
+The projection keeps active slot contents, the budget owner and revision,
+live count, capacity, current and peak byte totals and generation.
+Slot zero represents a failure to obtain ledger storage. The header
+check, remaining byte capacity, generation limit, missing ledger slot
+and underlying allocation failure are distinct outcomes. The check of
+a receipt includes the lane count even though the replacement requests
+zero lanes. A copy of a previously active receipt must still fail after
+a slot has been reused.
+
+The [Tower proof emitter](../../scaffolding/tests/proof_lean_writer_rollback.tower)
+extends the same `--record-bindings` and `--check-loans` replay.
+
+1. `Rollback.admitted` proves that the abstract request cannot reach
+   its invalid release outcome. A grant fits with the existing charges
+   and preserves all previous valid receipts. Releasing the new receipt
+   restores the live accounts. A second release fails.
+2. `Rollback.failed` connects a failed allocation to an explicit denial
+   with the exact old buffer and every slot restored. The historical
+   peak and generation can increase. `Rollback.retry` proves that retrying
+   the same charge on the same slot with a successful allocation and
+   room for a second generation grants a new receipt. The old copy
+   fails even with identical owner, revision, slot, lanes and charge.
+3. `Rollback.every` follows the growth model's successful prefixes. At
+   each point where the vector is full it uses the same rounded size,
+   header and budget checks for the next request. `Rollback.accepted`
+   derives those prefixes from `BoundedAdmission.approve`. It covers the
+   target width and a 64-bit checker, including a 32-bit projection.
+
+**Boundary.** Each step quantifies over serial, initialized budgets with
+valid unsigned bounds and a free slot when one is supplied. Inactive and
+out-of-range slots have no active entry. This abstracts away slot search,
+free-list implementation, gate scheduling and diagnostic fields. It
+assumes the caller provides the correct existing owner, active accounts
+and slot availability. It ends with both grants active on success.
+Connecting copying, release of the previous allocation and final cleanup
+on every compiler exit to the executable ledger remains open. The proof
+does not establish unbounded retries, successful allocation or general
+type and memory safety of the profile.
+
+**Independent replay.** The first version of the denial proof pulled in
+`Quot.sound`. Explicit case analysis on each check removed the dependency.
+I compiled the Tower emitter in an isolated checkout of `649e97398` using
+the Linux x64 bootstrap, checkout grammar and `--jobs 1 --emit exe`.
+I imported Header, emitted and exported Rollback with Lean 4.37.0 and
+ran `leanchecker --from-export` and Tower's `--require-theorems` with
+`TOWER_LEAN_JOBS` 1 and 4. All 15 results reported no axioms. Tower
+checked 2,976 declarations in both runs. Individually substituting
+`Nat.zero` for each proof failed at the changed declaration in all three
+runs. The registered example contains the same section byte for byte.
+Removing it recovers the previous export exactly.
+
+**Compiler checks.** With the same tree's native compiler I ran
+`--test` with `--test-details`, the matching native runtime, instrumented
+host, serial work objects and compiler memory links from
+[TowerLanguageTests](../../cmake/TowerLanguageTests.cmake.in#L55).
+An initial kit copy lacked the matching grammar and failed before
+selection. After including the verified share directory,
+`compiler_buffer_owner` passed 11 cases and `compiler_buffer_owner_test`
+passed the same three direct cases at one and four workers.
+[Forced growth](../../scaffolding/tests/compiler_buffer_owner_test.tower#L56)
+from 17 to 34 bytes keeps all 17 bytes after denial, releases just the
+replacement reservation, succeeds on retry and drains the budget at
+disposal. This is a concrete regression test. The size and receipt
+controls in the model use the same charges on a 64-bit host.
+
+**Qualification.** Local attempt 505 reached 900 s at language build
+step 106 of 129 after 227 browser passes and one skip. The unchanged
+tree passed attempt 506 in 812.865 s with verified inputs. Bootstrap
+took 451 s, language checks 274 s and Playwright 633 s. The hook
+refused the commit because main advanced to `faf7d09dd`. I kept both
+journal additions and compared the rest of the patch byte for byte.
+All reservation inputs matched the new base. The new proof requires
+a fresh qualification. The separate `stronghold-live-results/qualify`
+log records tested trees, commands, partial checkpoints and hashes.
+The proof records and compiler logs live under
+`writer-cleanup/growth/scan/integrated/merged/headers/initialized/combined`
+in `stronghold-resume-results`, in the `reservation` and `faults` directories.

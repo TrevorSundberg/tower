@@ -39,6 +39,11 @@ import proof_lean_cleared_tables;
 import proof_lean_forward_log;
 import proof_lean_local_tags;
 import proof_lean_log_growth;
+import proof_lean_writer_walk;
+import proof_lean_writer_fields;
+import proof_lean_writer_header;
+import proof_lean_writer_initialize;
+import proof_lean_writer_rollback;
 
 // Keep the call and loan proof text in the second object so the primary
 // exporter has room for the admission walk and its observation controls.
@@ -324,6 +329,11 @@ export fn lean_fork_loans(): void {
     lean_forward_log();
     lean_local_tags();
     lean_log_growth();
+    lean_writer_walk();
+    lean_writer_fields();
+    lean_writer_header();
+    lean_writer_initialize();
+    lean_writer_rollback();
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
 }
 

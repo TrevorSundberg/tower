@@ -3,6 +3,7 @@ import editor_world;
 import frontend_units;
 import .compiler.cornerstone;
 import .stronghold.array_owner;
+import .library.assertions;
 import .compiler.hol_terms;
 import .compiler.hol_replay;
 import .library.proof.induction;
@@ -58,6 +59,17 @@ import proof_lean_nested;
 import .library.vector;
 import .library.bytes_interface;
 import .library.bytes_types;
+
+// Fields computes addresses in host words. Check the offsets of the
+// actual tables, including the slot inspected for a local writer.
+static_assert(sizeof(usize) == alignof(usize), "word alignment");
+static_assert(sizeof(ArmWriters) == 2 * sizeof(usize) && alignof(ArmWriters) == sizeof(usize), "writer stride");
+static_assert(offsetof(ArmWriters, left) == 0 && offsetof(ArmWriters, right) == sizeof(usize), "writer fields");
+static_assert(sizeof(ArmReaders) == 2 * sizeof(usize) && alignof(ArmReaders) == sizeof(usize), "reader stride");
+static_assert(offsetof(ArmReaders, last) == 0 && offsetof(ArmReaders, pending) == sizeof(usize), "reader fields");
+static_assert(sizeof(SavedElement) == 3 * sizeof(usize) && alignof(SavedElement) == sizeof(usize), "binding stride");
+static_assert(offsetof(SavedElement, ordinal) == 0 && offsetof(SavedElement, index) == sizeof(usize)
+    && offsetof(SavedElement, write) == 2 * sizeof(usize), "binding fields");
 
 // The decision proofs are a separate Tower object. The driver supplies
 // the same typed projections between the body and its audit.

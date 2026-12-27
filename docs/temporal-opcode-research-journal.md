@@ -273167,3 +273167,30 @@ and all 361 fixture checksums before restarting the complete recipe
 on the new base. The slowest recorded checks were the entity storage
 matrix (228 s), the shader emitter rebuild (156 s) and Stronghold units
 (123 s). The hook retains verified build inputs. All tests remain enabled.
+
+### 2026-12-27 · Stronghold branch table accesses
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--checking-the-addresses-used-to-merge-branches)
+records the single pass over the stored element indices and the
+address of each word the modeled checker touches. The compiler
+checks the relevant layout declarations. The proofs still assume
+live storage and a faithful projection from typed Foundation.
+Temporal execution is unchanged.
+
+### 2026-12-27 · Stronghold checker table initialization
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--from-the-allocation-header-to-each-initialized-byte)
+records the size guard, virtual object identities and per-byte
+initialization proof for the comparison checker. The proof concerns
+sequential compiler storage. Allocation failure handling and receipt
+ownership remain open. There is no change to temporal execution.
+
+### 2026-12-27 · Stronghold failed reservation proof
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--failed-reservations-during-branch-log-growth)
+records failure and retry for the branch checker's growing list.
+The abstract serial budget preserves every previous active grant.
+Reusing the replacement slot prevents an old receipt from releasing
+the new grant. The test with a failed allocation and successful retry
+passed at one and four workers. Copy and release on the successful path
+still need a connection to the allocator. Temporal execution is unchanged.

@@ -2672,7 +2672,27 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
         LogGrowth.oldCell LogGrowth.newCell LogGrowth.requested LogGrowth.reserved LogGrowth.pushed
         LogGrowth.wider LogGrowth.host LogGrowth.counted LogGrowth.range LogGrowth.readCells
         LogGrowth.replay LogGrowth.splice LogGrowth.store LogGrowth.reuse LogGrowth.checked
-        LogGrowth.inputs LogGrowth.controls)
+        LogGrowth.inputs LogGrowth.controls
+        Walk.visit Walk.readBack Walk.shorter Walk.cleared
+        Walk.unchanged Walk.unseen Walk.refreshed Walk.agrees
+        Walk.finished Walk.follows Walk.checked Walk.inputs
+        Walk.onePass Walk.direct Walk.accepted Walk.projected
+        Walk.controls Fields.sized Fields.room Fields.member
+        Fields.range Fields.aligned Fields.access Fields.before
+        Fields.tables Fields.erased Fields.named Fields.stable
+        Fields.chooseSafe Fields.trace Fields.follow Fields.accepted
+        Fields.projected Fields.controls
+        Header.restore Header.space Header.positive Header.granted
+        Header.refused Header.located Header.serve Header.request
+        Header.visitsSafe Header.checked Header.accepted Header.projected
+        Header.controls
+        Initialize.dead Initialize.unfilled Initialize.stale Initialize.freshBytes
+        Initialize.spare Initialize.field Initialize.tables Initialize.accepted
+        Initialize.projected Initialize.controls
+        Rollback.current Rollback.oldGeneration Rollback.distinct
+        Rollback.unchanged Rollback.tickets Rollback.refund Rollback.reused
+        Rollback.boundedPeak Rollback.admitted Rollback.failed Rollback.retry
+        Rollback.every Rollback.accepted Rollback.projected Rollback.controls)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
     endforeach()
   endif()
