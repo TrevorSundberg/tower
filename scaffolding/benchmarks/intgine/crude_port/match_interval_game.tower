@@ -147,7 +147,13 @@ fn check_match(): void {
     open_game(sim, &start, lanes);
     window.sim = sim;
     visits.sim = sim;
+    var bound = sim.world.nodes.slots.length;
     if !release_interval_workers(sim) || !prepare_match_intervals(&window) { trap("Cannot prepare game",1); }
+    var slots = &sim.world.nodes.slots;
+    if slots.length != sim.entities.capacity || bound >= slots.length { trap("Missing spare node slots",1); }
+    for (var i = bound; i < slots.length; ++i) {
+        if slots.data[i] != null { trap("Published an unbound node",1); }
+    }
     finish_match_loans();
     defer close_match_intervals(&window);
     var job: MatchIntervalWorker = default;

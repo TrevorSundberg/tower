@@ -271174,3 +271174,99 @@ millions of unchanged operations. Measure any compiled region against
 that workload and its next correction. Keep exact dependencies across
 both corrections. A cost estimate may choose how to run affected work
 but cannot discard history or initiate a whole simulation restart.
+
+## 2026-12-27 — Keep temporary dense queries out of the ECS allocation pool
+
+Compared Tower `0c44ac5f1` on Linux x64 (i7-12700KF, bootstrap compiler,
+LLVM 19, serial instrumentation, PIC and llc -O1) against the same
+standalone C# reference `5dee413fc366e7fd30d2958c08d57198a05d19e8` on
+Unity Mono 6000.3.10f1. Integrated `bf167d6f8` without changes to the
+measured code. No Editor or whole game performance claim.
+
+A late single shot at tick 46 followed by explicit neutral packets left
+four changed bytes in use long after the projectile missed. On each of
+the last 68 ticks the previous path had 6,301 visits. Thirteen loads
+consulted the node index length, two followed a raw ECS page's free list
+and one read the next shot frame. The 16 loads reached 500 old operations
+via operand and byte edges, including 64 branches. No branch changed its
+target. This diagnostic retained the earlier byte edges through disposal
+and ran outside the timings. Data reach alone cannot prove safe reuse.
+
+Initialize the unused pointers of the already reserved interval node
+index. In motion, skip speed selection for zero movement while still
+updating aim. Borrow dense ranges through a caller-owned store pin in
+motion, bot input and swept collision. The pin shares the reader count
+and deferred release of owning views. Keep query storage alive until the
+workers join. These changes use ordinary simulation and library APIs.
+The recorder, publication rules and contact order are unchanged.
+
+The initialized index alone cut executions per late miss tick from 106
+to 81. With motion and bot queries also on pins the sweep still touched
+the same page and 47 executions remained. Switching the sweep removed
+the final two reads. Without initializing the index the new queries
+still needed 190 walks. Together they needed 122 for the miss, 190 for
+the kill and 149 for held fire. The aimed case still changed the path
+after death. Held fire also changed later predictions.
+
+Median time in one correction, excluding initial prediction and the next
+tick, across four accepted alternating pairs on one worker. Each launch
+used the median of windows four through eight of nine. Timings use the
+normal host with diagnostic instrumentation removed.
+
+| Generated case | Before | After | Median peak process KiB before → after |
+| --- | ---: | ---: | ---: |
+| One shot, 25 ticks | 14.64 ms | 14.21 ms | 75,576 → 68,576 |
+| One shot, 34 ticks | 19.89 ms | 19.05 ms | 79,878 → 71,208 |
+| One shot, 190 ticks with a kill | 119.10 ms | 112.32 ms | 151,594 → 126,498 |
+| One shot, 190 ticks with a miss | 114.49 ms | 82.20 ms | 150,958 → 126,116 |
+| Held fire, 194 ticks | 290.39 ms | 285.89 ms | 198,384 → 193,430 |
+
+The separate 194-tick C# comparisons gave 1.031 vs 0.238 ms for direct
+forward, 22.96 vs 100.92 ms for retained forward and 12.84 vs 284.69 ms
+for the correction, C# first. The direct C# timer includes Mono invocation
+per tick. Neither long correction fits a single 45 or 60 Hz frame.
+
+Alternating single-row reads with four dense ranges over 16 components
+for 800,000 openings took 38.92 vs 10.00 ms. The ledger charged 1,263
+extra live bytes for the old view and zero for the pin. Process RSS on
+that small test varied (median 1,330 vs 1,420 KiB). The view, memory cap
+and sweep checks cover invalid queries, exhaustion, nested lifetimes,
+deferred reclamation and cleanup. Seven deliberate pin faults failed.
+
+The generated cases matched C# for 21 fresh and 21 late one-shot runs,
+the held-fire observations on one, two and four workers with direct and
+scheduled dispatch, and the 194 explicit forward ticks. The separate
+32-scenario forward corpus matched managed tick receipts for 1,020,319
+ticks at each of one, two and four workers. No private fixtures are
+included. Next investigate the cost of validating genuine path changes,
+including persistent effects after a kill, without weakening byte,
+control, lifetime or effect checks.
+
+The precommit browser package first exceeded the 4,456,448-byte object
+budget by 305 bytes. Graph teardown released each of its nine buffers,
+cleared its descriptor and then zeroed the whole graph including all
+nine descriptors. Keep the independent frees, grant checks and release
+order. Clear the exclusively owned graph once at the end. This removed
+552 bytes from the native compiler's Wasm entities object in isolation.
+The scheduler reset case checks cleared views and receipts, repeated
+disposal and zero outstanding grants. No package limit or test was
+relaxed.
+
+The next full run reproduced the Jenkins Flexbox timeout locally.
+Standalone timings put most of the cost in LLVM. The optimizer inlined
+all 265 test bodies into the same caller. For a native test run, mark
+each selected test declaration noinline between lowering and optimization.
+Use the semantic test classifier and the same function indices as the
+driver. Keep the existing optimization pipeline for helpers and test
+bodies. This keeps the test registration, both job counts and the
+60-second CTest limit unchanged.
+
+On the same Linux host, with the same 265 reported test locations, the
+native Flexbox suite took 14.53 → 9.09 seconds with one job and
+13.89 → 8.24 with four. Peak KiB fell from 873,052 to 824,052 and from
+895,956 to 844,044. A three-test fixture checked ordered writes and
+output. A deliberately wrong middle assertion still stopped at the
+same source location with the same output and diagnostic. Ordinary
+x64 and Wasm sample objects matched byte for byte. The isolated LLVM
+comparison produced a larger test object, 835,504 → 950,184 bytes.
+No tests were removed.

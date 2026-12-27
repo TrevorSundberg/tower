@@ -85,6 +85,7 @@ extern fn backend_lower(backend: void*, root: void*, functions: void**, count: u
 
 extern fn backend_lower_from(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool, selected: void*): bool;
 
+extern fn backend_separate_test(backend: void*, index: usize): bool;
 extern fn backend_optimize(backend: void*, optimize: bool): bool;
 
 extern fn backend_optimize_interpreter(backend: void*, optimize: bool): bool;

@@ -84,13 +84,13 @@ fn try_update_player_motion(W: type, sim: Simulation(W)*, matches: SwitchableKin
     workers: PlayerMotionWorkers*, rows: PlayerMotionRow*, capacity: usize, updated: usize*): bool {
     *updated = 0;
     if workers != null && (workers.pool.count == 0 || workers.pool.running != 0) { return false; }
-    var view = entity_view_open(players.row.entity);
-    if view == null { return false; }
-    defer entity_view_close(view);
+    var pin: EntityPin = default;
+    if !entity_pin(players.row.entity, &pin) { return false; }
+    defer entity_unpin(&pin);
     var count = entity_query_enabled_count(players.row.entity);
     var query: EntityQuery;
     if count > capacity || (count != 0 && rows == null) ||
-        !entity_view_query(view, players.row.entity, 0, count, &query) { return false; }
+        !entity_pin_query(&pin, players.row.entity, 0, count, &query) { return false; }
     for (var i: usize = 0; i < count; ++i) {
         var node = entity_component_owner(query.data[i]);
         var id = find_sim_component(node, nodes.identity);

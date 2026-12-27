@@ -140,6 +140,10 @@ struct EntityQuery {
     length: usize;
 }
 
+// Caller-owned lifetime pin for dense queries. Keep it in place until
+// borrowers have joined. Workers borrow only the query ranges.
+struct EntityPin { store: EntityStore*; }
+
 // The handle is the four bytes immediately before a live payload. Its
 // metadata always precedes it in the same allocation. Moving the allocation
 // is forbidden while any handle is live. A retired slot may be reused.

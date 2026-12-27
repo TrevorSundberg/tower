@@ -1308,6 +1308,18 @@ live entities, IDs, enabled rows and events unchanged. Keep the heap and
 simulation alive until the worker has joined and `close_match_intervals`
 has released the recordings and table references.
 
+The interval setup clears the unused tail of the already reserved node
+index. Its length then describes the addressable slots, including null
+entries. The identity query counts actual bindings. Spawning a projectile
+changes its own slot without changing the bounds used by other players.
+This setup adds no slots to a world that grows its index on demand.
+
+Motion, bot inputs and swept collision queries hold caller-owned ECS pins
+until their workers join. This keeps query bookkeeping out of the shared
+allocation pool. With two zero movement axes a player keeps the same
+position without reading the speed or cooldown. Aim and facing still
+update, and combat still checks the cooldown when deciding whether to fire.
+
 Submit confirmed packets with `intgine_input_submit` or authoritative
 packets with `intgine_input_authoritative` before calling
 `advance_match_intervals`. The coordinator applies both kinds of change

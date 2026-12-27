@@ -238,11 +238,11 @@ export fn intgine_bots_inputs(sim: Simulation(GameplayWorld)*): bool {
     if count == 0 { return true; }
     var pool = &world.motion.pool;
     if pool.running != 0 { return false; }
-    var view = entity_view_open(world.bots.row.entity);
-    if view == null { return false; }
-    defer entity_view_close(view);
+    var pin: EntityPin = default;
+    if !entity_pin(world.bots.row.entity, &pin) { return false; }
+    defer entity_unpin(&pin);
     var query: EntityQuery;
-    if !entity_view_query(view, world.bots.row.entity, 0, count, &query) { return false; }
+    if !entity_pin_query(&pin, world.bots.row.entity, 0, count, &query) { return false; }
     var jobs: PlayerSlots(BotControlJob);
     var queued: usize = 0;
     var valid = true;

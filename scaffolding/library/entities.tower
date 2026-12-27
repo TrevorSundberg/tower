@@ -220,20 +220,19 @@ export fn entity_view_open(anchor: Entity*): EntityView* {
     return entity_view_open_result(anchor, &error);
 }
 
+fn entity_view_check(anchor: Entity*): WorkBudgetError {
+    if anchor == null || anchor.stage != null { return WorkBudgetError.Invalid; }
+    if anchor.store.reclaiming != 0 { return WorkBudgetError.Busy; }
+    if anchor.store.views == ~convert(usize, 0) { return WorkBudgetError.Exhausted; }
+    return WorkBudgetError.None;
+}
+
 export fn entity_view_open_result(anchor: Entity*, error: WorkBudgetError*): EntityView* {
     if error == null { return null; }
-    *error = WorkBudgetError.Invalid;
-    if anchor == null || anchor.stage != null { return null; }
+    *error = entity_view_check(anchor);
+    if *error != WorkBudgetError.None { return null; }
     var store = anchor.store;
-    if store.reclaiming != 0 {
-        *error = WorkBudgetError.Busy;
-        return null;
-    }
     var next = store.views + 1;
-    if next == 0 {
-        *error = WorkBudgetError.Exhausted;
-        return null;
-    }
     var view = entity_owned_allocate_result(EntityView, &store.buffers, store.budget, 1, error);
     if view == null { return null; }
     view.store = store;
@@ -251,6 +250,10 @@ export fn entity_view_close(view: EntityView*): void {
         entity_table_query_dispose(query);
     }
     entity_owned_free(view);
+    entity_view_release(store);
+}
+
+fn entity_view_release(store: EntityStore*): void {
     store.views--;
     if store.views != 0 {
         return;
@@ -269,7 +272,32 @@ export fn entity_view_close(view: EntityView*): void {
 // A borrowed dense pointer range over the authoritative stable payloads.
 // Empty/end batches succeed, invalid/cross-world ranges preserve the output.
 export fn entity_view_query(view: EntityView*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool {
-    var invalid = type.store != view.store;
+    return entity_range_query(view.store, type, first, count, result);
+}
+
+// A caller that only borrows dense ranges needs no allocated view or
+// cached table queries. Share the same store count and final release.
+export fn entity_pin(anchor: Entity*, pin: EntityPin*): bool {
+    if pin == null || pin.store != null || entity_view_check(anchor) != WorkBudgetError.None { return false; }
+    pin.store = anchor.store;
+    ++pin.store.views;
+    return true;
+}
+
+export fn entity_unpin(pin: EntityPin*): void {
+    if pin == null || pin.store == null { return; }
+    var store = pin.store;
+    pin.store = null;
+    entity_view_release(store);
+}
+
+export fn entity_pin_query(pin: EntityPin*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool {
+    if pin == null || pin.store == null || type == null || result == null { return false; }
+    return entity_range_query(pin.store, type, first, count, result);
+}
+
+fn entity_range_query(store: EntityStore*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool {
+    var invalid = type.store != store;
     if invalid {
         return false;
     }

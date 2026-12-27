@@ -245,7 +245,7 @@ close_sweep_world(&parallel);
 crude_transform_store_set_local(&candidate.scene.sim.world.transforms, first.id, default);
 close_sweep_workers(&workers);
 if prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) ||
-    parallel.pin != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order || !boxes.columns.retained {
+    parallel.pin.store != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order || !boxes.columns.retained {
     trap("failed sweep ordering retained the view or lost the pending sort", 1);
 }
 if !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null) {

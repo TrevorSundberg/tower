@@ -23,7 +23,7 @@ struct SweepWorldGroup { columns: SweepGroupOwner; receivers: vector(SweepReceiv
 struct SweepPointInput { owner: CrudeEntityHandle; point: SweptPointShape*; end: FixedVec2; }
 struct SweepWorld {
     profile: IntgineProfileSink*;
-    groups: SweepWorldGroup[CollisionGroupCount]; views: SweepGroup[CollisionGroupCount]; pin: EntityView*;
+    groups: SweepWorldGroup[CollisionGroupCount]; views: SweepGroup[CollisionGroupCount]; pin: EntityPin;
     points: vector(SweepPointInput);
 }
 struct SweepTotals {
@@ -51,7 +51,7 @@ fn reserve_sweep_rows(T: type, group: SweepWorldGroup*, tag: ShapeKind, n: usize
 // Setup streams can receive further components before their first tick.
 // Reserve the backing columns once, leaving membership to the ECS gather.
 fn reserve_setup_sweep_rows(world: SweepWorld*, capacity: usize): bool {
-    if world.pin != null { return false; }
+    if world.pin.store != null { return false; }
     return reserve_sweep_rows(CircleShape, &world.groups[0], ShapeKind.Circle, capacity, true) &&
         reserve_sweep_rows(StaticCircleShape, &world.groups[1], ShapeKind.StaticCircle, capacity, true) &&
         reserve_sweep_rows(RectangleShape, &world.groups[2], ShapeKind.Rectangle, capacity, true) &&
@@ -59,7 +59,7 @@ fn reserve_setup_sweep_rows(world: SweepWorld*, capacity: usize): bool {
 }
 
 fn reserve_initial_sweep_rows(world: SweepWorld*, kinds: PointColliderKinds): bool {
-    if world.pin != null { return false; }
+    if world.pin.store != null { return false; }
     return reserve_sweep_rows(CircleShape, &world.groups[0], ShapeKind.Circle, entity_query_count(kinds.circles.mobile.row.entity), true) &&
         reserve_sweep_rows(StaticCircleShape, &world.groups[1], ShapeKind.StaticCircle, entity_query_count(kinds.circles.obstacle.row.entity), true) &&
         reserve_sweep_rows(RectangleShape, &world.groups[2], ShapeKind.Rectangle, entity_query_count(kinds.rectangles.row.entity), true) &&
@@ -172,13 +172,13 @@ fn publish_sweep_lengths(group: SweepWorldGroup*, response: bool): void {
 // The coordinator freezes identities, transforms, collider payloads and filters
 // during preparation. Workers only read views. Receiver pointers are private
 // to the coordinator and live through publication under the same ECS view.
-fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup*, kind: SwitchableKind(T), tag: ShapeKind,
+fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*, kind: SwitchableKind(T), tag: ShapeKind,
     describe: function(PointShape, T*), identity: ComponentKind(CrudeEntityHandle),
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool): bool {
     var n = entity_query_count(kind.row.entity);
     var rows: EntityQuery;
-    if !entity_view_query(pin, kind.row.entity, 0, n, &rows) { return false; }
+    if !entity_pin_query(pin, kind.row.entity, 0, n, &rows) { return false; }
     var keep_ordered = n < 256;
     var prior_count = group.columns.view.count;
     var retain_order = can_retain_sweep_order(group, n, tag, T == RectangleShape || T == StaticRectangleShape,
@@ -248,10 +248,7 @@ fn gather_sweep_group(T: type, C: type, pin: EntityView*, group: SweepWorldGroup
 }
 
 fn close_sweep_world(world: SweepWorld*): void {
-    if world.pin != null {
-        entity_view_close(world.pin);
-        world.pin = null;
-    }
+    entity_unpin(&world.pin);
     for (var i: usize = 0; i < countof(world.groups); ++i) {
         world.views[i] = default;
         world.groups[i].receivers.length = 0;
@@ -264,18 +261,17 @@ fn prepare_sweep_world_with_order(C: type, world: SweepWorld*, kinds: PointColli
     entities: CrudeEntityStore*, transforms: CrudeTransformStore*, context: C*,
     resolve: function(ShapeFilter, C*, Entity*, CircleShape*), collect_response: bool, ordering: SweepGroupOrder): bool {
     var identity = kinds.circles.identity;
-    if world.pin != null || identity.entity == null { return false; }
+    if world.pin.store != null || identity.entity == null { return false; }
     var store = identity.entity.store;
     if kinds.circles.mobile.row.entity == null || kinds.circles.mobile.row.entity.store != store ||
         kinds.circles.obstacle.row.entity == null || kinds.circles.obstacle.row.entity.store != store ||
         kinds.rectangles.row.entity == null || kinds.rectangles.row.entity.store != store ||
         kinds.static_rectangles.row.entity == null || kinds.static_rectangles.row.entity.store != store { return false; }
-    world.pin = entity_view_open(identity.entity);
-    if world.pin == null { return false; }
-    if !gather_sweep_group(world.pin, &world.groups[0], kinds.circles.mobile, ShapeKind.Circle, query_circle, identity, entities, transforms, context, resolve, collect_response) ||
-        !gather_sweep_group(world.pin, &world.groups[1], kinds.circles.obstacle, ShapeKind.StaticCircle, query_static_circle, identity, entities, transforms, context, resolve, collect_response) ||
-        !gather_sweep_group(world.pin, &world.groups[2], kinds.rectangles, ShapeKind.Rectangle, query_rectangle, identity, entities, transforms, context, resolve, collect_response) ||
-        !gather_sweep_group(world.pin, &world.groups[3], kinds.static_rectangles, ShapeKind.StaticRectangle, query_static_rectangle, identity, entities, transforms, context, resolve, collect_response) {
+    if !entity_pin(identity.entity, &world.pin) { return false; }
+    if !gather_sweep_group(&world.pin, &world.groups[0], kinds.circles.mobile, ShapeKind.Circle, query_circle, identity, entities, transforms, context, resolve, collect_response) ||
+        !gather_sweep_group(&world.pin, &world.groups[1], kinds.circles.obstacle, ShapeKind.StaticCircle, query_static_circle, identity, entities, transforms, context, resolve, collect_response) ||
+        !gather_sweep_group(&world.pin, &world.groups[2], kinds.rectangles, ShapeKind.Rectangle, query_rectangle, identity, entities, transforms, context, resolve, collect_response) ||
+        !gather_sweep_group(&world.pin, &world.groups[3], kinds.static_rectangles, ShapeKind.StaticRectangle, query_static_rectangle, identity, entities, transforms, context, resolve, collect_response) {
         close_sweep_world(world);
         return false;
     }
@@ -316,7 +312,7 @@ fn open_sweep_world(C: type, world: SweepWorld*, kinds: PointColliderKinds,
 }
 
 fn swept_receiver(world: SweepWorld*, selected: SweepSelection*): SweepReceiver {
-    if world.pin == null { trap("swept world view is closed", 1); }
+    if world.pin.store == null { trap("swept world view is closed", 1); }
     if selected.group == -1 { return default; }
     if selected.group < 0 || convert(usize, selected.group) >= countof(world.groups) { trap("invalid swept receiver group", 1); }
     var rows = &world.groups[selected.group].receivers;
@@ -331,11 +327,11 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     identity: ComponentKind(CrudeEntityHandle), entities: CrudeEntityStore*, transforms: CrudeTransformStore*,
     context: C*, policy: function(P, C*, CrudeEntityHandle, SweptPointShape*, ShapeFilter*),
     reject: function(bool, P*, i32), totals: SweepTotals*): bool {
-    if world.pin == null || kind.row.entity == null || !kind.row.entity.enabled_prefix || identity.entity == null || policy == null ||
+    if world.pin.store == null || kind.row.entity == null || !kind.row.entity.enabled_prefix || identity.entity == null || policy == null ||
         kind.row.entity.store != world.pin.store || identity.entity.store != world.pin.store { return false; }
     var n = entity_query_enabled_count(kind.row.entity);
     var rows: EntityQuery;
-    if !entity_view_query(world.pin, kind.row.entity, 0, n, &rows) || !vector_reserve(&world.points, n) { return false; }
+    if !entity_pin_query(&world.pin, kind.row.entity, 0, n, &rows) || !vector_reserve(&world.points, n) { return false; }
     world.points.length = 0;
     var paths = world.groups[0].bounds;
     var ids: lookup.ViewColumn = default;

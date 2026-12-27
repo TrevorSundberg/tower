@@ -2703,6 +2703,28 @@ view, and owns all retain/release/open/close operations. Payload reads and write
 still require the scheduler's access contracts; raw pointers do not enforce them.
 This provides lifetime/structure pinning, not atomic refcounts or automatic SIMD.
 
+For a stage that reads one or more dense ranges, declare a local
+`var pin: EntityPin = default;`. Call `entity_pin(anchor, &pin)` on the
+coordinator and check its result before querying. The pin uses one pointer
+in caller storage. It shares the store's reader count with owning views.
+It allocates no query object. For example, a stage can borrow a range until
+its last worker joins.
+
+```tower
+var pin: EntityPin = default;
+if !entity_pin(kind, &pin) { return false; }
+defer entity_unpin(&pin);
+var rows: EntityQuery;
+if !entity_pin_query(&pin, kind, first, count, &rows) { return false; }
+// Consume rows here and join any workers before leaving the scope.
+```
+
+Keep a live pin in one place. Reopening it fails. The same pin can query
+another kind in its store. A closed pin, a foreign kind or an invalid range
+leaves the output untouched. Discard the borrowed rows before unpinning.
+Unpinning an empty pin has no effect. Use an owning view for table queries
+that build and retain a query plan.
+
 Type-layout discovery happens before opening a view; the compiler now executes
 layout kernels inside it and closes it on success or error. This applies to CLI,
 browser compilation and language queries through the same Tower implementation.

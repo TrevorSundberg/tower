@@ -1017,6 +1017,17 @@ fn backend_reserved(name: u8*): bool {
     return backend_equal(name, "tower_deallocate");
 }
 
+// A native test has a single call from the runner. LLVM would otherwise
+// inline an entire suite into that one function. Keep the test boundary
+// while optimizing the body and its calls with the usual pipeline.
+export fn backend_separate_test(b: Backend*, index: usize): bool {
+    if index >= b.functions.length || b.functions.data[index] == null { return false; }
+    var kind = LLVMGetEnumAttributeKindForName("noinline", 8);
+    var attribute = LLVMCreateEnumAttribute(b.context, kind, 0);
+    LLVMAddAttributeAtIndex(b.functions.data[index], BackendFunctionAttributeIndex, attribute);
+    return true;
+}
+
 export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
     return backend_lower_from(b, root, functions, count, pointer_bytes, library, null);
 }

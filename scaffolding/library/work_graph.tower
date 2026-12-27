@@ -127,16 +127,22 @@ fn work_init_budget(g: WorkGraph*, revision: u64, profile: u64, budget: WorkBudg
     return true;
 }
 
+fn work_storage_release(buffer: WorkBuffer*): void {
+    work_buffer_release(bits(void*, buffer.data), &buffer.reservation);
+}
+
 fn work_dispose(g: WorkGraph*): void {
-    work_buffer_dispose(&g.storage.tasks);
-    work_buffer_dispose(&g.storage.edges);
-    work_buffer_dispose(&g.storage.task_index);
-    work_buffer_dispose(&g.storage.edge_index);
-    work_buffer_dispose(&g.storage.ready);
-    work_buffer_dispose(&g.storage.scratch);
-    work_buffer_dispose(&g.storage.frames);
-    work_buffer_dispose(&g.storage.accesses);
-    work_buffer_dispose(&g.storage.executing);
+    // The graph owns these buffers exclusively. Clear all nine descriptors
+    // together with the views below after returning their grants in order.
+    work_storage_release(&g.storage.tasks);
+    work_storage_release(&g.storage.edges);
+    work_storage_release(&g.storage.task_index);
+    work_storage_release(&g.storage.edge_index);
+    work_storage_release(&g.storage.ready);
+    work_storage_release(&g.storage.scratch);
+    work_storage_release(&g.storage.frames);
+    work_storage_release(&g.storage.accesses);
+    work_storage_release(&g.storage.executing);
     *g = default;
 }
 

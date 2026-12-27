@@ -36,6 +36,9 @@ extern fn entity_take_last_child_result(parent: Entity*, error: WorkBudgetError*
 extern fn entity_view_open(anchor: Entity*): EntityView*;
 extern fn entity_view_open_result(anchor: Entity*, error: WorkBudgetError*): EntityView*;
 extern fn entity_view_close(view: EntityView*): void;
+extern fn entity_pin(anchor: Entity*, pin: EntityPin*): bool;
+extern fn entity_unpin(pin: EntityPin*): void;
+extern fn entity_pin_query(pin: EntityPin*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool;
 extern fn entity_view_tables_result(view: EntityView*, terms: Entity**, count: usize, error: WorkBudgetError*): EntityTableQuery*;
 
 extern fn entity_component_at(entity: Entity*, index: usize): EntityComponent*;

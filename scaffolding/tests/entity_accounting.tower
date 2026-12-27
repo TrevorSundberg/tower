@@ -330,6 +330,10 @@ fn accounting_denials(): void {
             "View reuses already charged size-class capacity");
         views[view_count++] = view;
     }
+    var pin: EntityPin = default;
+    accounting_check(entity_pin(kind, &pin) && store.views == view_count + 1 &&
+        budget.used_bytes == charged && budget.live == live, "Dense range pin needs no spare view storage");
+    entity_unpin(&pin);
     while view_count != 0 { entity_view_close(views[--view_count]); }
     accounting_check(store.views == 0 && budget.used_bytes == charged && budget.live == live,
         "View pins retire without losing the live layout owner");

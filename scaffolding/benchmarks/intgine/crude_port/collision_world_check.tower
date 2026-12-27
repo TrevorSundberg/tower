@@ -84,7 +84,7 @@ fn check_scene(): void {
         var stage = entity_stage_open(members[0].node);
         if !entity_stage_lease(stage, leased[i].node) ||
             update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &refused) ||
-            world.pin != null || refused.static_rectangle_separations != 73 || point.has_previous != 0 { trap("collision write lease admission", 1); }
+            world.pin.store != null || refused.static_rectangle_separations != 73 || point.has_previous != 0 { trap("collision write lease admission", 1); }
         entity_stage_discard(stage);
     }
     var trace = reference_trace("INTGINE_COLLISION_WORLD_TRACE");

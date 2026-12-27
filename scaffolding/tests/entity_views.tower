@@ -88,6 +88,21 @@ fn views(): void {
     var view_check22 = entity_view_query(view, type, 0, maximum, &query) == false;
     check(view_check22);
 
+    // A caller-owned pin can outlive the allocating views. Invalid queries
+    // leave the borrowed range and the nested reader count unchanged.
+    var pin: EntityPin = default;
+    check(!entity_pin(null, &pin) && !entity_pin(type, null));
+    check(!entity_pin_query(&pin, type, 0, 1, &query));
+    check(entity_pin(type, &pin));
+    check(!entity_pin(root, &pin) && pin.store == world && world.views == 3);
+    check(!entity_pin_query(&pin, type, 0, maximum, &query));
+    check(!entity_pin_query(&pin, type, 2, 0, &query));
+    check(query.data == index && query.length == 1);
+    check(entity_pin_query(&pin, type, 1, 0, &query));
+    check(query.data == null && query.length == 0);
+    check(entity_pin_query(&pin, type, 0, 1, &query));
+    check(query.data == index && query.length == 1);
+
     entity_release(type);
     entity_release(root);
     entity_release(unregistered);
@@ -106,6 +121,12 @@ fn views(): void {
     var view_check28 = *payload == 42;
     check(view_check28);
     entity_view_close(nested);
+    check(world.views == 1 && entity_store_count(world) == 5);
+    check(entity_create(world) == null);
+    check(query.data == index && query.data[0] == component && *payload == 42);
+    entity_unpin(&pin);
+    entity_unpin(&pin);
+    check(pin.store == null && world.views == 0);
     var view_check29 = entity_store_count(world) == 0;
     check(view_check29);
     var view_check30 = entity_store_component_count(world) == 0;
@@ -152,6 +173,14 @@ fn batches(): void {
         }
         i = i + count;
     }
+    var pin: EntityPin = default;
+    check(entity_pin(type, &pin));
+    check(entity_pin_query(&pin, type, 7, 2, &query));
+    check(!entity_pin_query(&pin, foreign, 0, 0, &query));
+    check(query.length == 2 && query.data[0] == entity_query_at(type, 7) &&
+        query.data[1] == entity_query_at(type, 8));
+    entity_unpin(&pin);
+    check(world.views == 1 && other.views == 0);
     var view_check34 = sum == 666;
     check(view_check34);
     check(entity_view_query(view, type, 37, 0, &query));

@@ -297,7 +297,7 @@ fn check_retained_rectangles(): void {
     var stage = entity_stage_open(parent.node);
     require(stage != null && entity_stage_lease(stage, last.node) &&
         !open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
-        world.pin == null && group.columns.view.count == 32 && !group.bounds.populated, "published partial rectangles");
+        world.pin.store == null && group.columns.view.count == 32 && !group.bounds.populated, "published partial rectangles");
     entity_stage_discard(stage);
     require(set_component_enabled(last.node, kinds.static_rectangles, false) &&
         open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) && view.count == 32 &&
@@ -316,7 +316,7 @@ fn check_retained_rectangles(): void {
     stage = entity_stage_open(parent.node);
     require(stage != null && entity_stage_lease(stage, last.node) &&
         !prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
-        world.pin == null && group.columns.view.count == 32 && group.bounds.populated, "missing partial prefix");
+        world.pin.store == null && group.columns.view.count == 32 && group.bounds.populated, "missing partial prefix");
     entity_stage_discard(stage);
     require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
         valid_sweep_order(view) && !group.ordered_max_x && !sweep_max_x_ordered(view),
@@ -437,7 +437,7 @@ fn check_swept_scene(reordered: bool): void {
     require(!reserve_sweep_group(&world.groups[0].columns, 1, false, true, (convert(usize, 2147483647) + 1)) &&
         world.groups[0].columns.storage == old_storage && world.groups[0].columns.view.count == 3, "oversized reservation changed old group");
     close_sweep_world(&world);
-    require(world.views[0].count == 0 && world.pin == null, "closed view kept readable rows");
+    require(world.views[0].count == 0 && world.pin.store == null, "closed view kept readable rows");
     set_component_enabled(bodies[3].node, kinds.circles.mobile, true);
     crude_entity_store_set_enabled(entities, bodies[4].id, true);
     require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&

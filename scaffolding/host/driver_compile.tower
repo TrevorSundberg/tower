@@ -483,6 +483,14 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
             return 1;
         }
     }
+    if options.test_runtime != null {
+        for (var i: usize = 0; i < program.functions.length; ++i) {
+            if semantic_is_test_declaration(program.functions.data[i]) && !backend_separate_test(state.backend, i) {
+                driver_error("Native test missing from lowered functions", "");
+                return 1;
+            }
+        }
+    }
     var lowered = driver_clock();
     if !backend_optimize(state.backend, options.optimize) {
         driver_backend_failed(state);

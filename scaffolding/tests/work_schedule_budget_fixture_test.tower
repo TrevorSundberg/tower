@@ -103,6 +103,10 @@ fn schedule_reset(): void {
     for(var i: usize = 0; i < capacity; i++) { assert(graph.tasks.data[i].argument == convert(u64, i)); }
     assert(work_budget_release(&budget, &hold));
     work_dispose(&graph);
+    assert(graph.budget == null && graph.tasks.data == null && graph.task_index.data == null
+        && graph.storage.tasks.data == null && graph.storage.task_index.capacity == 0
+        && !graph.storage.tasks.reservation.active && !graph.storage.task_index.reservation.active);
+    work_dispose(&graph);
     assert(work_budget_snapshot(&budget, &after) && after.used_bytes == 0 && after.live == 0);
     assert(work_budget_dispose(&budget));
 }

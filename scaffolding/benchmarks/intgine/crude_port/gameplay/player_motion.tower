@@ -16,7 +16,7 @@ import ....library.intgine.math.fixed_vec2;
 fn move_and_aim_player(player: Player*, pose: CrudeTransform*, input: SimulationInputs, frame: i32,
     delta: FixedQ32, in_round: bool, carrying_flag: bool): FixedVec2 {
     var aim = input_aim_world_position(input, pose.position);
-    if in_round {
+    if in_round && (input.horizontal != 0 || input.vertical != 0) {
         var speed = frame < player.next_shoot_frame ? player.speed : player.sprint_speed;
         if carrying_flag { speed = player.flag_speed; }
         var velocity = fixed_vec2_scale(input_movement(input), speed);

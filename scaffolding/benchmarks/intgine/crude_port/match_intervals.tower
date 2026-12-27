@@ -65,6 +65,10 @@ fn reserve_match_intervals(sim: Simulation(GameplayWorld)*): bool {
     var bound = entity_query_count(world.nodes.identity.entity);
     if bound > capacity || entity_store_reserve_descriptors(world.store, capacity - bound) != WorkBudgetError.None ||
         !reserve_stream_indexes(sim) { return false; }
+    // Initialize the reserved index once. Creating or retiring a projectile
+    // then changes its own slot without changing bounds for other entities.
+    var slots = &world.nodes.slots;
+    while slots.length < capacity { slots.data[slots.length++] = null; }
     // A correction can add a component to an existing archetype or cross
     // the next growth boundary of its ordered query. Reserve pointer rows
     // by their registered limits, including the disabled prefab owners.
