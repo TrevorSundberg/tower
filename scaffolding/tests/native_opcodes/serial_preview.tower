@@ -5,6 +5,7 @@ import ..backend.native_opcode_types;
 import ..host.native_opcode_serial;
 import ..library.bytes;
 import ..library.vector;
+import {digest} from compiler_splices;
 
 // Every guest block, model, loan and edit list is this many bytes.
 var BlockSize: usize = 193;
@@ -613,6 +614,7 @@ fn chain_refusals(far:usize, mode:u8):void {
         require(stage_tail(&l,2,n) && !l.tail.staged,"Forged edit was previewed");
         settle_tail(&l,2,&want[0]);
     }
+    require(l.tail.coupled == 0,"Unexpected link to a partial or unavailable predecessor");
 }
 
 // An interval after a large one starts empty. Its writes must remain
@@ -1496,7 +1498,97 @@ fn check_first_input(globals: bool): void {
     }
 }
 
+// Re-record at the same address so pointer values in both histories match.
+// The ordinary guest already checked every byte in expect_tail.
+fn check_link_history(l: Link*): void {
+    var ptr = &l.block[0];
+    copy(ptr,&l.initial[0],BlockSize);
+    var head = start(null,ptr,&l.head_packet[0]);
+    defer tw_native_close(head);
+    var fresh = start(head,ptr,&l.tail_packet[0]);
+    defer tw_native_close(fresh);
+    var s = l.tail;
+    require(bytes_compare(ptr,BlockSize,&l.tail_bytes[0],BlockSize) == 0 &&
+        s.old.stats.occurrences == fresh.old.stats.occurrences && s.old.stats.edges == fresh.old.stats.edges &&
+        s.old.use_count == fresh.old.use_count && digest(s) == digest(fresh),"Different linked history");
+    var room = fresh.old.stats.history;
+    require(s.old.stats.history <= room+room/8+4096,"Excess linked storage");
+    var owner = bits(usize,ptr);
+    for (var i: usize = 0; i < BlockSize; ++i) {
+        var address = owner+i;
+        var lane = address%LineSize;
+        var actual = find_line(&s.old.pages,address-lane,owner,0);
+        var recorded = find_line(&fresh.old.pages,address-lane,owner,0);
+        var got: u32 = actual == null ? 0 : line_producer(&s.old.pages,actual,lane);
+        var want: u32 = recorded == null ? 0 : line_producer(&fresh.old.pages,recorded,lane);
+        require(got == want,"Different final loan producer");
+        var mask = convert(u64,1)<<convert(u64,lane);
+        require((actual != null && (actual.exposed&mask) != 0) ==
+            (recorded != null && (recorded.exposed&mask) != 0),"Different observed loan bytes");
+    }
+}
+
+// Keep the tail's input packet unchanged. Only a one-byte displacement
+// puts the first interval's store at byte six under the next load at five.
+fn held_packet(far: usize, hide: bool): void {
+    var l: Link;
+    open_link(&l,far);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    var next: u8[BlockSize];
+    var revision: u32 = 1;
+    if hide {
+        // A new incoming value and a branch change arrive together.
+        // Cover byte six and retire the plan. The next edit can still
+        // reuse this whole interval if no load consumed the changed bytes.
+        var count = change_head(&l,2);
+        l.tail_packet[sizeof(ptr)+3] = 0;
+        expect_tail(&l,&l.head_bytes[0],&next[0]);
+        require(stage_tail(&l,++revision,count),"Move the tail store");
+        settle_tail(&l,revision,&next[0]);
+        require(!l.tail.plan.ready,"Tail still has its old plan");
+        require(l.tail.coupled == l.head.accepted,"Ordinary repair lost the complete predecessor");
+        check_link_history(&l);
+    }
+    var packet: u8[sizeof(l.tail_packet)] = l.tail_packet;
+    for (var head = l.head.accepted+1; head <= 5; ++head) {
+        var n = change_head(&l,head);
+        l.tail_packet = packet;
+        var previous = l.tail.old.input.data;
+        expect_tail(&l,&l.head_bytes[0],&next[0]);
+        require(stage_tail(&l,++revision,n),"Stage loan change");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+        require(tw_native_discard(l.tail,revision) && !tw_native_accept(l.tail,revision) &&
+            l.head.old.deltas.length == n,"Discard consumed the predecessor edits");
+        proof(l.tail,ptr,&l.tail_bytes[0]);
+        require(stage_tail(&l,++revision,n),"Repeat loan change");
+        var m: Receipt;
+        require(tw_native_metrics(l.tail,&m) && m.executed+m.validated == m.occurrences,"Missing linked metrics");
+        if far == 1 {
+            require(m.inspected != 0 && m.executed != 0,"Read of an incoming byte was skipped");
+        } else {
+            require(m.inspected == 0 && m.executed == 0 && l.tail.draft.input.data == null,
+                "Unobserved loan scanned guest items or copied the packet");
+        }
+        settle_tail(&l,revision,&next[0]);
+        if far != 1 { require(l.tail.old.input.data == previous,"Replaced an unchanged packet"); }
+        check_link_history(&l);
+    }
+    if hide {
+        l.tail_packet[sizeof(ptr)+3] = 1;
+        expect_tail(&l,&l.head_bytes[0],&next[0]);
+        require(next[6] != l.tail_bytes[6] && next[6] == l.head_bytes[6],"Missing overwritten byte");
+        require(stage_tail(&l,++revision,0),"Uncover the head store");
+        settle_tail(&l,revision,&next[0]);
+        check_link_history(&l);
+    }
+}
+
 fn check_serial_preview(): i32 {
+    held_packet(0,false);
+    held_packet(128,false);
+    held_packet(0,true);
+    held_packet(1,false);
     check_small_columns();
     check_private_inputs(16,true);
     check_private_inputs(1073,false);

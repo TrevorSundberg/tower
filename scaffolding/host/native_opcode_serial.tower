@@ -499,6 +499,7 @@ struct Serial {
     later: u32;
     eligible: bool;
     staged: bool;
+    forwarded: bool;
     cancelled: bool;
     coordinator: Lane;
     lane: Lane*;
@@ -1548,8 +1549,9 @@ fn seed_edits(s: Serial*, edits: LoanEdits*): bool {
         var first = i;
         var missing = lanes & ~line.known;
         if missing != 0 && !recover_bytes(s,region,base,missing,&line.before[0]) { return false; }
+        // Delivery supplies a value. Only guest reads before the first
+        // store expose a byte to changes from the previous interval.
         line.known |= lanes;
-        line.exposed |= lanes;
         for (; i < end; ++i) {
             var edit = &delta[i];
             var lane = edit.address%LineSize;
@@ -4119,8 +4121,8 @@ export fn tw_native_trap(s: Serial*): NativeEntryTrap* {
     return trace_trap(s,&s.old);
 }
 
-// A no-op ticket borrows the accepted rows. A projected plan only
-// edits values in a trace without guest writes or a trapped exit.
+// An unchanged observation or a forwarded edit borrows the accepted
+// rows. An evaluated plan has neither guest writes nor a trapped exit.
 fn preview_trace(s: Serial*, ticket: u32): Trace* {
     if s == null || s.incomplete || ticket == 0 || ticket != s.pending { return null; }
     return s.unchanged || s.staged ? &s.old : &s.draft;
@@ -4175,12 +4177,32 @@ fn trace_write(t: Trace*, i: usize, r: Write*): bool {
 // loses the coupling, and later previews take the ordinary path until it is recorded again.
 // Judge this when the revision is evaluated, not when it is accepted: the predecessor may
 // accept another revision in between, which this one never applied.
-fn next_coupling(s: Serial*, applied: bool): u32 {
+fn next_coupling(s: Serial*, edits: Edit*, count: usize, observed: bool*): u32 {
     var prior = s.prior;
-    if prior == null { return 0; }
-    if applied { return prior.accepted; }
-    if s.coupled == prior.accepted { return s.coupled; }
-    return s.coupled == prior.recent && prior.old.deltas.length == 0 ? prior.accepted : 0;
+    if prior == null || s.coupled == 0 { return 0; }
+    if count == 0 && s.coupled == prior.accepted { return s.coupled; }
+    if prior.follows != s || prior.recent != s.coupled || prior.pending != 0 ||
+        prior.accepted != prior.projected || prior.old.deltas.length != count { return 0; }
+    var span: Span* = null;
+    var base: usize = 0;
+    var mask: u64 = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var edit = &edits[i];
+        var witness = &prior.old.deltas.data[i];
+        if edit.address != witness.address || edit.before != witness.before || edit.after != witness.after { return 0; }
+        if *observed { continue; }
+        var a = edit.address;
+        var lane = a%LineSize;
+        if span == null || a < span.start || a >= span.end || a-lane != base {
+            span = lookup(&s.old,a);
+            if span == null || span.kind != Area.Loan { *observed = true; continue; }
+            base = a-lane;
+            var line = find_line(&s.old.pages,base,span.start,0);
+            mask = line == null ? 0 : line.exposed;
+        }
+        if (mask & (convert(u64,1)<<convert(u64,lane))) != 0 { *observed = true; }
+    }
+    return prior.accepted;
 }
 
 // A projected heap, a preview plan and linked intervals can still
@@ -4230,9 +4252,9 @@ fn retire_private_pages(s: Serial*): void {
 export fn tw_native_accept(s: Serial*, revision: u32): bool {
     if s == null || s.incomplete || revision == 0 || s.pending != revision { return false; }
     s.recent = s.accepted;
+    if s.accepted != 0 { s.coupled = s.later; }
     if s.staged {
         publish_plan(s);
-        s.coupled = s.later;
         s.staged = false;
         // The successor has now accepted this projected revision. A
         // predecessor can advance while we are staged, so release only
@@ -4257,7 +4279,6 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         s.old.transfer_dispatches = 0;
         s.old.heap_dispatches = 0;
         s.old.stats = s.draft.stats;
-        s.coupled = s.later;
     } else {
         // The initial recording just built its plan. Only a replacement
         // trace retires a previous plan and its accepted storage.
@@ -4367,7 +4388,22 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     defer { if s.pending == 0 { dispose(t); } }
     s.replace_input = false;
     var same_inputs = n == 0 && (s.clock_source == null || s.old.clocks.length == 0);
-    s.unchanged = same_inputs && removed == size && (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
+    // When only the predecessor changed, the byte observations can
+    // establish reuse even if an earlier branch retired the input plan.
+    var observed = s.old.clocks.length != 0;
+    s.later = next_coupling(s,delta,n,&observed);
+    var linked = n != 0 && s.later != 0 && !observed;
+    var identical = (same_inputs || linked) && removed == size &&
+        (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
+    s.unchanged = same_inputs && identical;
+    s.forwarded = linked && identical;
+    // A forwarded ticket owns just its incoming and outgoing edits. The
+    // accepted packet stays valid through both cancellation and commit.
+    if s.forwarded && try_preview(s,old.data,delta,n) {
+        s.pending = revision;
+        s.staged = true;
+        return true;
+    }
     if !s.unchanged {
         if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
             !bytes_append(&t.input,inserted,size) ||
@@ -4383,12 +4419,10 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         t.stats = {occurrences:s.old.stats.occurrences,edges:s.old.stats.edges,history:s.old.stats.history,writes:s.old.stats.writes,
             stdout_bytes:s.old.stats.stdout_bytes,stderr_bytes:s.old.stats.stderr_bytes,reads:s.old.stats.reads,..default};
         if s.replace_input { t.stats.history = t.stats.history-old.capacity+t.input.capacity; }
-        s.later = next_coupling(s,false);
         s.pending = revision;
         return true;
     }
-    if s.plan.ready && length == old.length && try_preview(s,t.input.data,delta,n) {
-        s.later = next_coupling(s,n != 0);
+    if !s.forwarded && (n == 0 || linked) && s.plan.ready && length == old.length && try_preview(s,t.input.data,delta,n) {
         s.pending = revision;
         s.staged = true;
         return true;
@@ -6618,16 +6652,18 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     var p = &s.plan;
     var t = &s.draft;
     var old = &s.old;
-    if bytes_compare(input,p.prefix,old.input.data,p.prefix) != 0 { return false; }
-    var prior = s.prior;
-    if n != 0 && (prior == null || prior.follows != s || s.coupled == 0 || prior.recent != s.coupled ||
-        prior.pending != 0 || prior.accepted != prior.projected || prior.old.deltas.length != n) { return false; }
+    if !s.forwarded && bytes_compare(input,p.prefix,old.input.data,p.prefix) != 0 { return false; }
     t.stats = old.stats;
-    t.stats.edges = p.edges;
-    t.stats.inspected = p.items.length;
+    t.stats.inspected = 0;
     t.stats.executed = 0;
-    if !evaluate(s,input) { return false; }
-    if n > ~convert(usize,0)-p.publishes.length || !vector_reserve(&t.deltas,n+p.publishes.length) ||
+    var writes: usize = 0;
+    if !s.forwarded {
+        t.stats.edges = p.edges;
+        t.stats.inspected = p.items.length;
+        if !evaluate(s,input) { return false; }
+        writes = p.publishes.length;
+    }
+    if n > ~convert(usize,0)-writes || !vector_reserve(&t.deltas,n+writes) ||
         !vector_reserve(&p.inbox,n) { return false; }
     p.inbox.length = 0;
     var span: Span* = null;
@@ -6635,8 +6671,6 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     var index: u32 = 0;
     for (var i:usize=0;i<n;++i) {
         var e = &edits[i];
-        var witness = &prior.old.deltas.data[i];
-        if e.address != witness.address || e.before != witness.before || e.after != witness.after { return false; }
         var a = e.address;
         var lane = a%LineSize;
         var start = a-lane;
@@ -6651,23 +6685,26 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
             if saved == null { return false; }
             index = convert(u32,(bits(usize,saved)-bits(usize,old.pages.lines.data))/sizeof(Line));
         }
+        // Keep the input even under a store that could disappear on
+        // the next edit. Only lanes without a final writer pass through.
         var mask = convert(u64,1)<<convert(u64,lane);
-        if (saved.exposed&mask) != 0 || ((saved.known&mask) != 0 && saved.before[lane] != e.before) { return false; }
+        if (saved.known&mask) != 0 && saved.before[lane] != e.before { return false; }
         var pass = line_producer(&old.pages,saved,lane) == 0;
         p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass};
         if pass { t.deltas.data[t.deltas.length++] = *e; }
     }
+    t.stats.validated = t.stats.occurrences-t.stats.executed;
+    if s.forwarded { return true; }
     foreach (var &entry in &p.publishes) {
         var line = &old.pages.lines.data[entry.line];
         var next = bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
         var before = line.after[entry.byte];
         if next != before { t.deltas.data[t.deltas.length++] = {line.base+entry.byte,before,next}; }
     }
-    t.stats.validated = t.stats.occurrences-t.stats.executed;
     return true;
 }
 
-fn publish_plan(s:Serial*):void {
+fn publish_items(s:Serial*):void {
     var p = &s.plan;
     var old = &s.old;
     foreach (var &item in &p.items) {
@@ -6695,20 +6732,28 @@ fn publish_plan(s:Serial*):void {
             bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
     }
     foreach (var i in &p.retired) { fill(&old.pages.lines.data[i].before[0],0,LineSize); }
+    foreach (var &entry in &p.publishes) {
+        var line = &old.pages.lines.data[entry.line];
+        line.after[entry.byte] = bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
+    }
+}
+
+fn publish_plan(s:Serial*):void {
+    var p = &s.plan;
+    var old = &s.old;
+    if !s.forwarded { publish_items(s); }
     foreach (var &m in &p.inbox) {
         var line = &old.pages.lines.data[m.line];
         line.known |= convert(u64,1)<<convert(u64,m.byte);
         line.before[m.byte] = m.after;
         if m.pass { line.after[m.byte] = m.after; }
     }
-    foreach (var &entry in &p.publishes) {
-        var line = &old.pages.lines.data[entry.line];
-        line.after[entry.byte] = bits(u8*,&p.items.data[entry.item-1].next)[entry.from];
-    }
     vector_dispose(&old.deltas);
     old.deltas = s.draft.deltas;
-    bytes_dispose(&old.input);
-    old.input = s.draft.input;
+    if !s.forwarded {
+        bytes_dispose(&old.input);
+        old.input = s.draft.input;
+    }
     old.read_dispatches = 0;
     old.print_dispatches = 0;
     old.transfer_dispatches = 0;

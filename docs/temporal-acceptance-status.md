@@ -25,6 +25,19 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 27 · Changes a linked interval never read
+
+On the [linked heap test](temporal-opcode-research-journal.md#december-27--unread-bytes-between-linked-intervals),
+768 of 1,024 corrections per target changed only unread inputs. The
+receiving interval dispatched and inspected zero guest instructions
+in those cases. Later removing an overwrite exposed the corrected input.
+The other 256 edits reached a load and used ordinary repair. The test
+passed on x64 and Wasm, including a follow-up edit after the incoming
+byte and the covering store changed together. On the frozen game
+fixture, a 190-tick unused flag correction took 0.74 ms through
+projection. An aimed shot still took 358 ms and inspected 4,395,649
+operations. Some short Wasm timings regressed.
+
 ### December 27 · Memory links in indexed calls
 
 The [retained compiler comparison](temporal-opcode-research-journal.md#december-27--compress-the-compilers-memory-dependencies)

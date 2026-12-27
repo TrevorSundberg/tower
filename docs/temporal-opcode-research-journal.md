@@ -271622,3 +271622,155 @@ counts on fresh and corrected runs. Six held-fire configurations across
 one, two and four workers also matched. Long corrections still exceed
 a 45 Hz frame budget. The change leaves dependency tracking, control
 flow, memory validation and acceptance intact.
+
+### December 27 · Unread bytes between linked intervals
+
+On 688bfeb30 a changed incoming byte could trigger a scan of the
+receiving interval's entire input plan, even with an identical packet
+and no read of the byte. Once a branch retired that plan, the same edit
+could bring every occurrence through ordered validation.
+
+The first version used the existing exposure mask and last writer per
+byte. Check the complete predecessor revision, edit witnesses, live loan, old values
+and unchanged packet. Keep the new input under an overwrite in case the
+store later disappears. Only an unwritten lane passes its change on.
+The ticket reuses the packet. Discarding it rolls back added line
+entries and leaves the accepted bytes intact. A changed packet uses
+the usual paths. If the changed byte reached a read, the host continues
+with ordered repair in the same proposal. No new index or game rule.
+
+The first `serial_preview` cases failed against the old host on both x64
+and Wasm. They check a nearby byte, a distant byte, a load and a store
+that moves away to reveal an earlier edit. They cover cancellation, late
+acceptance, projected bytes, occurrence count, semantic digest, edge count,
+final writers and the live size bound. The larger private version used
+256 linked corrections per case. Each was cancelled, repeated, accepted
+and compared with fresh execution. Per target, all 768 unread changes
+ran and inspected zero receiving operations. Each of the other 256 ran
+three and inspected 71. Wrong results, refusals, full reruns, history
+mismatches and storage violations were each zero. No broad edit here.
+Projection releases the read list, so its digest cannot check each
+discarded producer independently.
+
+Linux x64, Xeon Gold 6130, LLVM 19.1.7, Node 24.22.3, CPU 26. Ten
+alternating pairs of serial processes on frozen guest objects. Medians
+in ms per 256 previews after discard, excluding the predecessor, commit,
+projection and oracles. The last two columns repeat after two batches of
+real reads in the same Wasm process.
+
+| Changed lane | x64 before / after | Wasm before / after | Warm Wasm before / after |
+| --- | ---: | ---: | ---: |
+| Unread, nearby | 1.579 / 0.781 | 0.272 / 0.162 | 0.158 / 0.085 |
+| Unread, distant | 1.428 / 0.711 | 0.343 / 2.230 | 0.152 / 0.067 |
+| Covered by moved store | 9.593 / 0.713 | 6.773 / 0.062 | 5.303 / 0.062 |
+| Observed by load | 10.187 / 10.170 | 4.312 / 6.490 | 3.842 / 3.979 |
+
+Short Wasm sessions still show regressions. The sensitivity to test order
+is consistent with the earlier tiering experiments. Ten complete processes
+including checks took 5.04 / 4.97 s wall / CPU before and 4.66 / 4.60
+after on x64, 2.57 / 2.49 and 2.48 / 2.43 on Wasm. Peak RSS changed
+from 14,400 to 14,396 KiB and 76,636 to 75,396 KiB respectively. Peak
+reported history under the moved store grew from 12,164 to 12,356 bytes
+on x64 and 9,668 to 9,796 on Wasm. The first experiment copied the
+unchanged packet. Removing that copy also halved x64 preview time on
+the unread inputs. A reserved identifier in the first test was renamed.
+
+On the frozen 670e21da6 Intgine guest, compare the two hosts using
+five alternating pairs per input on CPUs 20,22,24,26 with four workers
+requested. Each ran alone. Check each corrected frame and packet,
+then ordered events and four poses against ordinary Tower through the
+next tick and resumed play. Median time through projection of 190 ticks
+for an unused flag fell from 36.918 to 0.691 ms, or 40.182 to 4.166 ms
+including the next tick. Inspections fell from 543,485 to 1,027 and
+guest dispatches from 241 to 12. All remaining work was in tick one.
+Whole-process CPU fell from 0.94 to 0.90 s and RSS from 229,696 to
+224,904 KiB. These generated cases do not measure Unity or compare C#.
+
+The real reads still matter. Projecting one aimed shot took 365.79
+then 353.86 ms, sustained fire 431.49 then 448.18 ms. The two runs
+dispatched the same 49,502 and 707,777 operations respectively. A
+separate single-reader experiment let an unchanged cooldown comparison
+stop propagation. It reduced a zero-aim correction from 340.65 to 72.33
+ms but increased summed per-tick history from 143 to 192 MB and left
+the broad edits slow. That experiment stays private. Next measure
+compact indexing and changes to decisions without rechecking a whole
+interval or speculatively dispatching an operation twice. Commands,
+test sources and logs are in build/temporal-forward-input/evidence and
+build/temporal-observed-bytes/evidence/game-probe.
+
+I kept this version uncommitted. The release check on tree
+`2ba08e9e46c10f07b983e48b8aba86bc9a751432` reached the 900 s local
+limit during deployment verification. The browser suite took 729 s.
+The next attempt also prepares the verified compiler project cache
+before running the complete hook. It still builds and verifies the
+package. No tests or deadlines changed.
+
+### December 27 · A read belongs to the operation that consumed the byte
+
+The next test changes both a borrowed byte and a conditional store in
+one proposal. The proposal after that changes the borrower’s input
+again without changing its packet. On x64 and Wasm the first version
+overstated which bytes the guest had read. Seeding the input marked
+each supplied byte exposed, including values covered by a store.
+Setting the mask only on actual reads fixed the comparison with fresh
+history. It left the second proposal inspecting operations because the
+ordinary path kept the original predecessor revision after acceptance.
+
+Check the predecessor and all supplied edits before deciding how to run
+the proposal. Only an exact sequence of changes from the coupled revision
+to the projected revision can advance the link. Remember that decision
+through acceptance on every path. Partial, modified, pending and skipped
+revisions cannot advance it. Look up the exposed bytes during the check
+so an observed edit can go straight to ordered repair without reserving
+space for an outgoing list first. The short linked test compares the
+exposure mask and final producer for each byte with fresh history as
+well as checking the projected results, cancellation, digest and size.
+
+The extended test used the same frozen guest objects and measurement
+method as above. A 256-edit cycle ended with the covering store equal
+to the original value. The fixture now varies the overwrite by one bit
+so removal must reveal a different byte. On the proposal following the
+combined edit, the previous version could execute zero guest operations
+and still inspect all 71. Across 256 such proposals that fell from
+18,176 inspections to zero. The interval that consumes the edit still
+ran 768 operations and inspected 18,176. In the four batches of 256
+per target there were zero wrong results, refusals, fallbacks, history
+or live storage failures. None qualified as broad.
+
+Median preview times in ms per 256 edits, ten alternating pairs,
+comparing the first forwarding version with the combined change.
+
+| Input | x64 before / after | Wasm before / after | Wasm after two read batches |
+| --- | ---: | ---: | ---: |
+| Unread, nearby | 0.810 / 0.814 | 0.163 / 0.195 | 0.084 / 0.114 |
+| Unread, distant | 0.741 / 0.741 | 2.218 / 4.920 | 0.063 / 1.775 |
+| Under moved store | 9.842 / 0.740 | 10.060 / 0.080 | 3.746 / 0.082 |
+| Read | 10.756 / 10.638 | 4.415 / 8.681 | 5.094 / 3.732 |
+
+The earlier exposure check avoided a measured x64 read regression of
+11.775 to 13.502 ms. The short Wasm regressions remain. Total wall /
+CPU seconds for the ten four-batch processes went from 5.13 / 5.10 to
+4.77 / 4.69 on x64 and 2.60 / 2.55 to 2.53 / 2.47 on Wasm. Peak RSS in
+KiB went from 14,332 to 14,400 and 77,040 to 76,708 respectively.
+
+I rebuilt the public Intgine fixture for another five pairs on the
+same CPUs. The two hosts used the same instrumented tick, library,
+runtime and observer. With the combined change the unused bit took
+35.062 / 0.737 ms through projection and 38.340 / 4.400 ms through the
+next tick. Only tick one did any guest work in the new version. Across
+five runs ticks 2 through 190 inspected and executed zero instructions.
+Median whole-process CPU went from 0.93 to 0.90 s and RSS from 228,876
+to 225,048 KiB. All corrected packets and frames, ordered event checks,
+poses and resumed play checks passed on both hosts.
+
+One aimed shot took 359.05 / 357.76 ms and sustained fire took
+427.07 / 423.07 ms. They still inspected all 4,395,649 and 4,448,349
+operations respectively. The worst individual forward tick across
+these five fixtures reached 23.48 ms. This gives no frame guarantee.
+The next target is to carry a change to its readers without scanning
+an interval, even when one of those readers makes a decision.
+
+The paired game timings above isolate the forwarding change against
+`bcc9f81c0`. They predate the reserve adjustment in `3f189318f`.
+The adjustment is in `open_lane`. The two changes preserve one
+another's tests. The final qualification checks them together.
