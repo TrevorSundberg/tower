@@ -270506,3 +270506,30 @@ matched too. Both Stronghold interpreters, three rejection checks,
 three benchmark preflights and five scalar versus worker comparisons
 passed again. Commands and hashes in compact-values/compiler.md.
 Repeat the full recipe on the exact staged tree.
+
+### 2026-12-27 · Returning the checked guard result to its owner
+
+The [Stronghold proof journal](research/stronghold-proofs-proposal.md#2026-12-27--does-the-guard-return-to-the-executing-owner)
+records a call proof over the live initialized slots of the executing
+array owner. A skipped write cannot initialize a later operand.
+The guard returns a byte to the checked caller address. The proof
+follows both paths from that byte to their heap effects and cleanup.
+
+All 59 native proof tests passed. The registered replay reports
+1,911 names without axioms and 9,072 checked declarations. Three
+same-signature changes to the imported definition failed both
+the profile and the proof reader. Two still printed the original
+values in ordinary Tower. This is an optional check of a restricted
+sequential projection. Compiler and renderer behavior are unchanged.
+
+### 2026-12-27 · Locating rejected Stronghold array guards
+
+A guard with the same signature and a weakened comparison failed
+safety checking but sent the programmer to Bedrock. The checker
+now reports the relevant comparison in the imported helper and
+restores the caller's location after success. Three existing
+dependency replacement cases now check the source position.
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-27--which-check-failed-in-the-imported-guard)
+records Clang 19 setup, the six raw Foundation changes and the
+two interpreter comparisons against the modeled output. This
+changes diagnostics only. The compiler admits the same programs.

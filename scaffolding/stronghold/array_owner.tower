@@ -160,10 +160,16 @@ fn array_guard_slot(item: void*, w: u32, scalar: u32, offset: usize): bool {
 
 // Bind the call to the complete definition used by GuardExecution.
 // The ordinary walk independently checks the export and its frame.
-fn array_guard(item: void*, w: u32): bool {
+fn array_guard(item: void*, w: u32, at: usize*): bool {
     if !array_typed(item, KFunction, w, SBool, 0) { return false; }
     var f = sem_get(item);
-    if f.parameters.length != 3 || f.index != ArrayGuardIndex || !sem_equal(sem_name(f), "can_transfer")
+    if !sem_equal(sem_name(f), "can_transfer") { return false; }
+    // The guard can come from an imported module. Report its own
+    // declaration or comparison, keeping the owner's location on success.
+    var caller = *at;
+    var declaration = f.start != 0 ? f.start : caller;
+    *at = declaration;
+    if f.parameters.length != 3 || f.index != ArrayGuardIndex
         || f.frame_size != 11*w + 1 || f.locals.length != 12 { return false; }
     var body = sem_get(f.body);
     if !array_shape(body, KBlock) || body.items.length != 12 { return false; }
@@ -176,20 +182,22 @@ fn array_guard(item: void*, w: u32): bool {
         if !array_guard_slot(a[0], w, SUSize, base) || !array_guard_slot(a[1], w, SUSize, base+w)
             || !array_guard_slot(a[2], w, SBool, base+2*w) { return false; }
         for (var j: usize = 0 .. 3) { if f.locals.data[3+i*3+j] != a[j] { return false; } }
-        if !array_refers(sem_get(a[0]).value, params[i == 1 ? 2 : 1], w, SUSize, 0)
-            || !array_refers(sem_get(a[1]).value, params[i == 2 ? 2 : 0], w, SUSize, 0) { return false; }
         var comparison = sem_get(a[2]).value;
         if !array_typed(comparison, KBinary, w, SBool, 0) { return false; }
         var op = sem_get(comparison);
+        if op.start != 0 { *at = op.start; }
+        if !array_refers(sem_get(a[0]).value, params[i == 1 ? 2 : 1], w, SUSize, 0)
+            || !array_refers(sem_get(a[1]).value, params[i == 2 ? 2 : 0], w, SUSize, 0) { return false; }
         if op.op != (i == 2 ? ONe : OGe) || !array_refers(op.left, a[0], w, SUSize, 0)
             || !array_refers(op.right, a[1], w, SUSize, 0) || a[3] == null { return false; }
         var last = sem_get(a[3]);
         if !array_shape(last, i == 2 ? KReturn : KIf) || !array_refers(last.value, a[2], w, SBool, 0) { return false; }
-        if i == 2 { return true; }
+        if i == 2 { *at = caller; return true; }
         var arm = sem_get(last.body);
         if !array_shape(arm, KBlock) || arm.items.length != 1 || arm.items.data[0] == null { return false; }
         var stop = sem_get(arm.items.data[0]);
         if !array_shape(stop, KReturn) || !array_literal(stop.value, w, SBool) || sem_get(stop.value).bits != 0 { return false; }
+        *at = declaration;
     }
     return false;
 }
@@ -366,7 +374,7 @@ fn check_array_function(program: SemanticProgram*, f: FoundationNode*, budget: W
         || f.parameters.length > f.locals.length {
         return "Stronghold needs usize parameters and a usize result for this array.";
     }
-    if f.index <= ArrayGuardIndex || program.functions.length <= ArrayGuardIndex || !array_guard(program.functions.data[ArrayGuardIndex], w) {
+    if f.index <= ArrayGuardIndex || program.functions.length <= ArrayGuardIndex || !array_guard(program.functions.data[ArrayGuardIndex], w, at) {
         return "Stronghold needs can_transfer to check both bounds and distinct indices. Import the checked array helper before the function.";
     }
     return check_array_body(program, f, &sem_get(f.body).items.data[1], false, program.functions.data[ArrayGuardIndex], w, budget, at, result);
@@ -493,7 +501,7 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
     var at_helper = ArrayGuardIndex;
     if next > ArrayGuardIndex && sem_get(program.functions.data[ArrayGuardIndex]).exported {
         guard = program.functions.data[ArrayGuardIndex];
-        if !array_guard(guard, w) {
+        if !array_guard(guard, w, at) {
             return "Stronghold needs can_transfer to check both bounds and distinct indices. Use the checked array helper.";
         }
         at_helper++;

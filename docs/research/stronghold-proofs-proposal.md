@@ -18487,3 +18487,189 @@ main advanced. Preserved the intervening journal entry on
 `ac293665a` and started a fresh qualification. Stage logs and
 checksums are under `stronghold-live-results/qualify/live461*`
 and `live462*`. No test was removed or relaxed.
+
+### 2026-12-27 · Does the guard return to the executing owner?
+
+**Decision.** A correct Boolean on a separate stack leaves a
+specific question open. Did this invocation return it into the
+right live caller without disturbing any of its other slots?
+The [entry proof](../../scaffolding/tests/proof_lean_owner_live_entry.tower)
+places the guard above the caller and checks its actual return
+address within the caller's frame. The new certificate checks all
+syntactic sites including calls that a branch skips. It checks
+frame room, argument widths, the target, the result slot and
+disjointness from earlier locals. During execution it needs only
+the initialized header and writes on the path taken. A slot in a
+skipped block contributes no initialized bytes. Declaration order
+matters even when local identifiers are out of order.
+
+**What the kernel checks.** The
+[guard proof](../../scaffolding/tests/proof_lean_owner_live_guard.tower)
+executes the scalar body and checks its operands. It proves both
+early returns and the final comparison for arbitrary fitting
+length and indices. The call consumes 6, 10 or 13 transitions.
+The return removes the callee's initialization marks. All earlier
+live values, their bytes and their marks survive. The proof allows
+stale bytes outside live storage. It does not assume zeroed stack
+memory or erase the caller's pointer metadata.
+
+In the [owner proof](../../scaffolding/tests/proof_lean_owner_live_owner.tower),
+`LiveCertificate.certified` takes any startup and call evidence
+passing `LiveCertificate.certify`, and any stack bytes. It
+produces an evaluation, the earlier startup guarantees and
+`FollowsCalls` for that same output, action list and final machine.
+On allocation failure there is no body execution, output or heap
+action and the machine is unchanged. On success, at **each reached
+guard**, `ReturnedTo` connects the absolute destination byte with
+the read at the owner's relative offset. The branch takes the copy
+exactly when both indices are in range and distinct. On true only
+the destination element can change, to the old source value. On
+false the heap and caller state after the flag write are unchanged.
+Both alternatives continue to the same completed result for the
+given execution, including release of the owner.
+
+`bothPrograms` checks the two compiler projections of
+[guarded changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower).
+`revised` allows every vector of initial prices of the declared
+length fitting the element width. `badSites` checks both valid
+slots and rejects an overlapping result, an offset at the end of
+the caller, a frame one byte too large and an argument just beyond
+the target word width on each layout.
+
+**Scope.** The certificate relates the separate owner and scalar
+evaluators at calls and returns. The owner still uses its checked
+dispatch model. Call-frame construction, byte addressing and
+operand interpretation are definitions in this model. We trust
+the mapping from typed Foundation to the projected declarations,
+slots, instructions and function table, and the checking kernels.
+This optional replay adds no permissions to the profile. A normal
+build does not require it. General pointers, nested owners, other
+call targets, arbitrary control flow, concurrency and correctness
+of machine code remain outside this result. The remaining gap at
+this boundary is to prove that the slot and body readers preserve
+the identities of the declarations used by the compiler.
+
+**Can the guard be replaced?** The
+[profile](../../scaffolding/stronghold/array_owner.tower)
+checks the parameter and local bindings, operations, returns and
+frame. The [scalar reader](../../scaffolding/tests/proof_lean_slots.tower)
+uses the imported function from the same two frontend batches.
+`TransferTarget` fixes its decoded code. Holding the signature
+and owner fixed, weakening the destination bound from `>=` to
+`>` or comparing the source with the length instead of the
+destination still printed 12, 55 and 55 in ordinary Tower.
+Replacing the final comparison with equality printed 55, 37
+and 12. Stronghold and the proof reader rejected all three
+before producing output. This tests linkage for those edits.
+The diagnostic points at Bedrock 1:1. It should identify the
+imported declaration.
+
+**Checks and limitations.** With Lean 4.37.0 and Clang 19 Release
+on Linux, the live return, body, decision and reached-caller
+experiments checked 5, 30, 18 and 19 results respectively.
+Both Tower worker counts rejected each individual replacement.
+The first combined run found an ambiguous `storage` in the
+overlap proof. Qualifying `LiveEntry.storage` fixed the collision.
+The separate 73-result export was byte-identical before and after
+the qualification. Lean's independent replay and Tower with one
+and four workers accepted its 5,491 declarations. Both Tower
+configurations rejected each of 73 individual proof substitutions
+at its expected declaration. Lean also rejected the altered
+`certified` in the same export. These are tests of the checkers.
+The named proofs carry the mathematical claim.
+
+**Reproduction.** On `24a632898` with this proof change, run
+the parser-only Release build with `TOWER_LEAN_KERNEL=ON`,
+build `tower-proof-check` and `tower-check-lean`, then run
+`ctest -R '^tower-proof-' -E '^tower-proof-lean-' -j 4`
+and `ctest -V -R '^tower-proof-lean-guarded-changes$'`.
+The 59 native proof tests passed in 39.84 s. The registered
+test passed in 403.65 s. All 1,838 previous names and the
+73 additions reported no axioms. Tower with one and four
+workers checked 9,072 declarations in 3,273,039 records.
+`leanchecker --from-export recorded_guarded_changes.ndjson`
+also passed. SHA-256 of the export was
+`4b5e2e81d766072eaba9229a167c72e648328261dccdbdf333ef0741ea0e0a5a`.
+
+The separate variant run used 17 inputs. Sixteen passed with
+the changed prices theorem at both widths. The stale reference
+failed before producing any records. All 520 named results
+reported no axioms. The 64 additions include site checks, startup
+acceptance and both quantified price theorems for each accepted
+variant. The tests and logs are in the workspace under
+`stronghold-resume-results/.../groups/checked-live-calls`.
+The fast-forward to `e295855c4` preserved the proof inputs.
+
+**Previous release.** Two earlier attempts passed locally but
+the upstream base advanced during qualification. The final
+startup change at `24a632898` passed the full local recipe on
+tree `296e7a2ddcd3500498605459465540d801a7cb8b` in 848.589 s.
+The site checksum and 53 files in 39 examples matched. Jenkins
+#1219 selected that revision after 1,454.411 s in the queue.
+Stage and browser timings are in `stronghold-live-results/qualify`.
+
+### 2026-12-27 · Which check failed in the imported guard?
+
+**Decision.** Keep rejecting an altered guard before code generation.
+The earlier message about the two bounds and distinct indices pointed
+at `bedrock.tower:1:1`, even when the changed code was in the import.
+[The array checker](../../scaffolding/stronghold/array_owner.tower)
+now saves the caller's location when it finds `can_transfer`, reports
+the declaration for a bad layout and the relevant comparison for
+an invalid operand, operator, decision or return. It restores the
+caller on success. This identifies the check that failed. An
+incorrect arm or captured variable can be on another line.
+
+**Regression.** The [driver test](../../scaffolding/tests/driver_stronghold.tower)
+uses its existing dependency replacement without clearing caches.
+It checks the exact location `bounds.tower:3:4` for three callers.
+With 1 and 4 jobs, weakening a bound in the imported example now
+points at `can_transfer.tower:6:8`. Replacing an operand and reversing
+the last comparison both point at `7:12`. The first local change
+still pointed at the declaration for an operand change. Reading the
+operator's location before checking the operand bindings fixed it.
+All six source attempts failed with no Foundation output. The original
+Foundation remained byte identical, SHA-256
+`a697f3d76a419c00f454e0ccce0a31bd76ccd93e2be777c895c6f09d9c345070`.
+
+**Checks.** In an isolated Clang 19 Release build, `towerc` first
+failed to link `backend_static_bytes`. Enabling the repository's
+`TowerBackend.cmake` include and the execution tests fixed that setup.
+`ctest --no-tests=error --output-on-failure -R '^tower-driver-stronghold(-units|-references)?$' -j 1`
+passed 3/3 in 523.87 seconds. Both worker counts rejected six altered
+raw Foundation inputs before output. The original printed 12, 55, 55.
+
+The previous proof run had produced checked output lists for 16
+inputs. Graph and Fast matched all output bytes in 256 runs of
+those inputs, in ordinary Tower and Stronghold, with 1 and 4 jobs,
+`--numeric-semantics deterministic` and targets `wasm32-wasi` and
+`x86_64-pc-linux-gnu`. All eight Stronghold attempts with the stale
+alias failed before execution. Both layouts were interpreted on one
+Linux host. This tested compiler behavior. The proof still assumes a
+faithful projection, including the mapping from declared parameters
+to the reverse order of parameter visits in the scalar proof reader.
+This mapping is the next proof obligation.
+
+The workspace evidence under
+`stronghold-resume-results/.../groups/import-location` includes the
+parent diff, exact sources, commands, seven raw inputs, imported
+fixtures and 264 output comparisons. The 752-file manifest has
+SHA-256 `2c37947e8875d87e0f56f15317e28b5a66518425597a8a06c4bde14b560b7cbe`.
+The isolated build used the proof candidate on `e295855c4`. The
+later revision `45a7ca09e` changed temporal code and its journal.
+The normal hook tests the integrated tree separately.
+
+**Qualification history.** Jenkins #1219 passed the previous startup
+commit in 1,108.608 s after the separate queue wait. Its artifact
+URLs returned 404 through the gateway and the public build receipt
+still identified `d9eec2ad2`. Publication is unverified. For the live
+call proof, the first local attempt timed out. After a base change
+a child process from a superseded run still had `check_core` open.
+Cleared the stale build groups and verified they exited. The full
+recipe on `6dd8e44cb19b9aa20af4fd9229c9ac1718b8d623` passed in
+899.053 s with 227 browser passes and one skip. Main advanced to
+`6bf1f3d4e` during the run. The hook refused the commit. Integrated
+the syntax changes, retaining both journal entries. Requalify
+the combined tree with the two diagnostic files. Stage logs and
+partial timings are under `stronghold-live-results/qualify/live465`
+through `live468` with the corresponding suffixes.

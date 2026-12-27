@@ -3451,14 +3451,30 @@ both alternatives of each comparison when looking for references
 to absent private helpers. It also checks the aligned space for
 all twelve guard slots above the owner's frame.
 
-This projection shares the typed locals and body with the existing
-frame check. It trusts the compiler to map declarations to the
-right entities and the reader to emit the right records. The guard
-result is proved with a separate caller. Proving that execution
-with the owner's actual caller stack gives the same result remains
-open. These theorems cover one sequential initializer with the
-specified guard. They do not cover arbitrary application entry
-points, private calls or concurrent access.
+The [call check](../../tests/proof_lean_owner_live_owner.tower)
+also verifies the result slot, space for the callee and the width
+of each argument at every call site. `LiveCertificate.certified`
+relates the result of startup to calls reached in that execution.
+On successful allocation, the proof uses the initialized header
+and the writes that actually happened. Skipping a copy leaves its
+temporary slots uninitialized.
+
+The [guard](../../tests/proof_lean_owner_live_guard.tower) runs on
+the same stack as the owner. It returns true exactly when both
+indices are in bounds and distinct. The caller reads the returned
+byte at the checked address. A true result copies one element and
+preserves the others. A false result leaves the array unchanged.
+Both paths resume the same owner, which eventually releases the
+allocation. If allocation fails, no call runs. The two projections
+also pass this check for any initial prices that fit their element
+width and preserve the array length.
+
+These results belong to the optional proof replay. They cover one
+sequential initializer with the specified guard. The proof relates
+two evaluators at each call. It still trusts the compiler to map
+declarations to the right entities and the reader to emit faithful
+typed locals and bodies. Arbitrary entry points, private callees
+and concurrent access remain outside the theorem.
 
 If you change which reference the test reads, check the
 exported theorem names again to see how far the proof goes.
