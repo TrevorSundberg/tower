@@ -60,7 +60,10 @@ fn sem_infer_bind(inference: SemanticCallInference*, index: usize, actual: Found
         var name = sem_identifier(c, sem_member(inference.parameters.data[index], "name"));
         if !sem_ok(c) { return; }
         var types = sem_cat(c, sem_type_name(c, bits(FoundationType*, old)), sem_cat(c, " and ", sem_type_name(c, actual)));
-        sem_fail(c, inference.argument ?? sem_call_site(inference.use),
+        // A generated call can wrap a forwarded operand in its own argument.
+        // Locate the original expression before reporting the conflict.
+        var site = inference.argument == null ? sem_call_site(inference.use) : sem_surface_unwrap(inference.argument);
+        sem_fail(c, site,
             sem_cat(c, "Conflicting inferred types for '", sem_cat(c, name, sem_cat(c, "' from ", types))));
         return;
     }

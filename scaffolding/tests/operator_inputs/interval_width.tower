@@ -1,0 +1,8 @@
+import tower;
+import library.intervals;
+
+print(1);
+fn contains(byte: u8, end: u32): bool {
+    return byte in 0..end;
+}
+print(contains(77, 256));

@@ -18,6 +18,9 @@
 //                               ^ keyword.operator.tower
 //                                   ^^ keyword.operator.tower
 //                                           ^^ keyword.operator.tower
+    var valid = x in 0..=7;
+//                ^^ keyword.control.tower
+//                    ^^^ keyword.operator.range.tower
     var mask: u32 = 0xff00_ff00 | 0b11 | 1_000;
 //                  ^^^^^^^^^^^ constant.numeric.integer.hexadecimal.tower
 //                                ^^^^ constant.numeric.integer.binary.tower

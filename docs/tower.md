@@ -2176,10 +2176,7 @@ fn total(values: range(i32)): i32 {
 print(total(range_of(2, 6)));   // 14
 ```
 
-`..` itself stays a `for` header spelling: a general `a .. b` value would make
-every program about a quarter slower to compile.
-
-The same module provides `clamp(value, low, high)` with **inclusive**
+`library.range` provides `clamp(value, low, high)` with **inclusive**
 bounds. Pass three values of the same ordered type. A value strictly
 below `low` returns `low`. Otherwise a value strictly above `high` returns
 `high`. This order matters when the bounds are reversed.
@@ -2201,6 +2198,36 @@ For signed values and a nonnegative limit, `clamp_symmetric(value, limit)`
 keeps the value between `-limit` and `limit`. It checks the upper limit
 first and never takes the absolute value of the input, so the smallest
 signed integer is safe to pass.
+
+Import `library.intervals` to ask whether a value lies between two
+bounds. Like the counted loop, `..` excludes the upper endpoint.
+Use `..=` to include it.
+
+```tower
+import tower;
+import library.intervals;
+
+var index: u8 = 9;
+print(index in 0 .. 9);     // false
+print(index++ in 0 ..= 9);  // true
+print(index);               // 10
+```
+
+Membership has the precedence of `<`. The item, lower bound and upper
+bound are evaluated once each, in that order. Both bounds run even if the
+item is below the lower bound. An enclosing `false &&` still skips the
+entire expression. The comparisons on the saved values are
+`item >= low && item < high` or `item >= low && item <= high`. Reversed
+bounds are empty. Equal bounds include just that value with `..=`.
+
+The operands use ordinary generic inference for one ordered type. Literals
+take their context from typed operands. Convert differing typed operands
+explicitly. A record can supply its ordinary `T_compare` function. A
+floating NaN in any position makes membership false.
+
+The import adds boolean tests only. To store or iterate a range, use
+`range_of` above. A capture of the membership `TowerExpression` exposes
+its original `.item`, `.low` and `.high` children.
 
 `countof(value)` is the element count of a fixed-size array, as a `usize`
 constant:

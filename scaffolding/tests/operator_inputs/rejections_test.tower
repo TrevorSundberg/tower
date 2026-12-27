@@ -30,6 +30,13 @@ test() {
     expect_rejection("operator_inputs/capture_assignment", "Expected syntax(Identifier), got syntax(Number)");
     expect_error_offset("73");
     expect_rejection("operator_inputs/run_global", "Use '=> replace' to declare a module variable before statement checking");
+    expect_rejection("operator_inputs/interval_upper", "Interval membership needs an upper bound");
+    expect_rejection("operator_inputs/interval_lower", "Interval membership needs a lower bound");
+    expect_rejection("operator_inputs/interval_bool", "Interval membership needs an ordered value, got bool");
+    expect_rejection("operator_inputs/interval_width", "Conflicting inferred types for 'T' from u8 and u32");
+    expect_error_offset("113");
+    expect_rejection("operator_inputs/interval_byte", "Integer literal out of range for u8");
+    expect_error_offset("87");
     var statement_only = "Only statement rules support '=> run'. Use '=> replace' for an expression";
     expect_rejection("operator_inputs/run_call", statement_only);
     expect_rejection("operator_inputs/run_group", statement_only);

@@ -6,6 +6,7 @@ import library.float_constructors;
 import library.syntax_selectors;
 import library.match_value;
 import library.inferred_arrays;
+import library.intervals;
 import library.vector_lanes;
 import library.vector_bits;
 
@@ -236,6 +237,22 @@ fn guarded_choice(): bool {
 static_assert(guarded_choice());
 if !guarded_choice() { trap("Expected ordered match guards", 0); }
 
+// Save each operand once. The upper bound still runs after a lower
+// bound that would exclude the item. An enclosing && skips all three.
+fn interval_bounds(): bool {
+    var x = 5;
+    if !(x in (x = 20, 2) ..= 6) || x != 20 { return false; }
+    var index = 0;
+    if index++ in index++ .. index++ || index != 3 { return false; }
+    if !(advance(&index) in advance(&index) - 1 .. advance(&index)) || index != 6 { return false; }
+    if false && index++ in 0 .. 7 { return false; }
+    var last: u32 = 0xffffffff;
+    return index == 6 && -2 in -2 .. -1 && !(index in 0 .. 6) && !(index in 7 ..= 2)
+        && last in last ..= last && !(last in last .. last);
+}
+static_assert(interval_bounds());
+if !interval_bounds() { trap("Interval endpoint or evaluation order changed", 0); }
+
 // Count only outer entries, including a forwarded initializer. Preserve
 // contextual element types and evaluate the local list once, in order.
 parse Statement |= 'palette' $name:Identifier '=' $items:TowerInitializer ';'
@@ -269,6 +286,10 @@ fn check_captures(): bool {
     var point = syntax(CoreCall, f32_3(pair, next_lane(&i)));
     var arm = syntax(TowerValueArm, 1 if i++ == 2 => 42);
     var condition = comptime(arm.guard.condition);
+    var span = syntax(TowerExpression, i++ in 0 ..= 9);
+    var item = comptime(span.item);
+    if item != span.item || syntax_info(item).source_end - syntax_info(item).source_start != 3
+        || span.low == span.high || syntax_info(span.high).text[0] != b'9' { return false; }
     if syntax_info(condition).text[0] != b'i' || syntax_info(condition).source_end - syntax_info(condition).source_start != 8 { return false; }
     if syntax_info(point).size != 12 || syntax_info(syntax(Expression, widen[i++])).size != 8
         || syntax_info(point.a).source_start != syntax_info(point).source_start + 6

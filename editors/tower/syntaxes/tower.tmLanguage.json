@@ -5,7 +5,7 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#strings" },
-    { "name": "keyword.operator.range.tower", "match": "[.][.]" },
+    { "name": "keyword.operator.range.tower", "match": "[.][.]=?" },
     { "include": "#quoted_identifier" },
     { "include": "#lexical_declaration" },
     { "include": "#declarations" },
@@ -120,7 +120,7 @@
     },
     "operators": {
       "patterns": [
-        { "name": "keyword.operator.range.tower", "match": "[.][.]" },
+        { "name": "keyword.operator.range.tower", "match": "[.][.]=?" },
         { "name": "keyword.operator.tower", "match": ">>>=?|<<=?|>>=?|<=>|=>|\\?\\?=?|\\?\\.|\\?\\[|&&=?|\\|\\|=?|\\+\\+|--|[+*/%&|^!=<>-]=?|[~?:@]" }
       ]
     },

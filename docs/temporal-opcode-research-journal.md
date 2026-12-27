@@ -269234,3 +269234,61 @@ including 13,740 observations. Six generated 586-tick comparisons checked
 combat events, entity and pose records and corrections across two history
 rotations with one, two and four requested workers, direct and scheduled.
 No Unity Editor, Player or Burst result is implied.
+
+### 2026-12-27 · Interval membership in an imported grammar
+
+The history LUT reference compares the difference with the negative
+and positive tolerance. The new spelling is
+`difference in -limit ..= limit`. The same need occurs in byte
+classification in syntax_session_scan and syntax_reflection, and in
+the high and low surrogate checks of Draw's wide-text reader. The
+[range patterns in Rust](https://doc.rust-lang.org/reference/patterns.html#range-patterns)
+use the same upper-endpoint convention. Here membership is an expression
+at comparison precedence. Half-open membership follows the existing
+counted loop. The import leaves bare ranges and the loop grammar alone.
+
+Use the parser's existing replacement mechanism and two ordinary generic
+functions. A call saves the three values before either comparison. A
+naive template using the subject twice miscompiled a post-increment.
+Restricting it to names would still reread a variable that the lower bound
+modified. Deducing T solely from the subject made a larger integer bound
+undergo a checked narrowing at run time. Infer from all typed operands to
+reject that conflict before execution. The ordinary inference diagnostic
+now unwraps the argument on failure. For a replacement forwarding a u32
+endpoint into a u8 interval this moved the location from the subject at
+column 12 to the conflicting endpoint at column 23. An auxiliary rule
+for both separators introduced a shift/reduce conflict on prefix &.
+Spelling the two alternatives directly permits specific missing-bound
+diagnostics. The TextMate grammar includes the equals sign in the range
+operator. The editor uses the imported declarations for completion.
+
+On 4a1648f93 with LLVM 19.1.7, the existing 337-source comparison had
+identical outcomes and Foundation output with both compilers. Ran
+`towerc --interpret --jobs 1`, Fast for wasm32-wasi with four jobs, two
+`--emit source` passes, Fast replay and Linux x64 with clang-19. The
+fixtures include an imported caller, staged effects, actual named parser
+children, order, reversed and maximum bounds, NaNs, custom comparisons,
+all 256 input bytes and 65,536 wide code units. The existing IDE reactor
+tests and both TextMate suites passed. Regenerated the resource list
+from builtin_module_sources.tower. The source-built compiler's packaged
+inventory must match builtin_modules.txt.
+
+Recompiled history_lut/reference_check.tower with the arguments in
+build.sh for wasm32-unknown-unknown. The 3,708-byte modules differ from
+the original only in eleven trap offsets shifted by the import. Adding
+the same import to the original comparisons produced a byte-identical
+module. This comparison concerns the CPU reference. Shader sources and
+the renderer are unchanged.
+
+Kept the compiler scanners on existing syntax. Grouping matters even
+after inlining. With each byte predicate linked as a separate object,
+the same driver scanned 3,986,810 bytes of compiler text four times on
+CPU 4. All 160 launches counted 10,152,640 hits. In 40 balanced rounds
+the median was 12.90 ms originally, 29.43 ms for three interval calls
+in a short-circuit chain, 12.21 ms for separate letter and other flags,
+and 12.64 ms for named lower, upper and digit flags. The latter produces
+the original Wasm and WASI objects. Only these pure byte tests can be
+regrouped this way. These timings measure the isolated
+predicate calls. Keep operand effects and use an in-context
+measurement before changing the scanner. The Language audit under
+roadmap-20261227-intervals records the inputs, driver and raw results.
