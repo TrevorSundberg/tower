@@ -13,13 +13,18 @@ test() {
         118138934255546108, 237115443124116111};
     // Start each short history with an empty local buffer. The same
     // pair can be narrowed without changing its neighbor.
-    for (var i = 0; i < 2; i++) {
+    for (var i = 0; i < 3; i++) {
         var local: FlexValues = default;
         var pair: FlexWord = default;
         var next: FlexWord = default;
         var initial = i == 0 ? big[3] : big[1];
         assert(flex_write64(&local, &pair, initial) && flex_read64(&local, pair) == initial);
         if i == 0 { continue; }
+        if i == 2 {
+            assert(flex_write32(&local, &pair, small[0]));
+            assert(flex_read32(&local, pair) == small[0]);
+            continue;
+        }
         assert(flex_write32(&local, &next, small[0]));
         assert(flex_read32(&local, next) == small[0] && flex_read64(&local, pair) == initial);
         assert(flex_write32(&local, &pair, small[0]));

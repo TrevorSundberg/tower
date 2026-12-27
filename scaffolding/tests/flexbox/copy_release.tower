@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+// Copy a style between nodes built with different defaults. Separately
+// inspect the owner and remaining children at each teardown notification.
+import tower;
+import oracle;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.style;
+
+extern fn YGConfigSetUseWebDefaults(config: ReferenceConfig*, value: bool): void;
+extern fn YGNodeCopyStyle(destination: ReferenceNode*, source: ReferenceNode*): void;
+extern fn YGNodeStyleGetFlexShrink(node: ReferenceNode*): f32;
+
+fn copy_history(c: Comparison*): void {
+    var src = flex_config();
+    var dst = flex_config();
+    src.web_defaults = (c.seed & 1) != 0;
+    dst.web_defaults = (c.seed & 2) != 0;
+    var src_ref = YGConfigNew();
+    var dst_ref = YGConfigNew();
+    defer YGConfigFree(src_ref);
+    defer YGConfigFree(dst_ref);
+    YGConfigSetUseWebDefaults(src_ref, src.web_defaults);
+    YGConfigSetUseWebDefaults(dst_ref, dst.web_defaults);
+    var root = YGNodeNewWithConfig(dst_ref);
+    var item = YGNodeNewWithConfig(dst_ref);
+    var template_node = YGNodeNewWithConfig(src_ref);
+    defer YGNodeFreeRecursive(root);
+    defer YGNodeFreeRecursive(template_node);
+    YGNodeStyleSetFlexDirection(root, 2);
+    YGNodeInsertChild(root, item, 0);
+    YGNodeStyleSetWidth(template_node, 100);
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.fused_sizes = oracle_fused_sizes();
+    flex_add_configured(&tree, 0, &dst);
+    nodes[0].style.axis = FlexAxis.Row;
+    var target = flex_add_configured(&tree, 1, &dst);
+    var source = flex_add_configured(&tree, 0, &src);
+    flex_set_dimension(&tree, source, FlexDimension.Width, flex_points(100));
+    var change = c.seed / 4;
+    if change > 0 && change <= 4 {
+        var value = convert(f32, change - 1);
+        flex_set_shrink(&tree, source, value);
+        YGNodeStyleSetFlexShrink(template_node, value);
+        if change == 4 {
+            flex_set_shrink(&tree, source, FlexUndefined);
+            YGNodeStyleSetFlexShrink(template_node, FlexUndefined);
+        }
+    }
+    if change == 5 {
+        flex_set_flex(&tree, source, -2);
+        YGNodeStyleSetFlex(template_node, -2);
+    }
+    if change == 6 {
+        var amount: f32 = src.web_defaults ? 0 : 1;
+        nodes[source - 1].style.shrink = amount;
+        YGNodeStyleSetFlexShrink(template_node, amount);
+    }
+    for (c.pass = 0; c.pass < 4; c.pass++) {
+        c.node = target;
+        if c.pass == 2 {
+            flex_set_shrink(&tree, target, FlexUndefined);
+            YGNodeStyleSetFlexShrink(item, FlexUndefined);
+        } else {
+            if !flex_copy_style(&tree, target, &nodes[source - 1].style, null) { trap("copy failed", 0); }
+            YGNodeCopyStyle(item, template_node);
+        }
+        compare_number(c, "shrink", nodes[target - 1].style.shrink, YGNodeStyleGetFlexShrink(item));
+        compare_flag(c, "dirty", nodes[target - 1].dirty == YGNodeIsDirty(item));
+        compare_flag(c, "parent-dirty", nodes[0].dirty == YGNodeIsDirty(root));
+        flex_layout(&tree, 1, 50, 30, FlexDirection.Ltr);
+        YGNodeCalculateLayout(root, 50, 30, 1);
+        compare_number(c, "width", nodes[target - 1].layout.size.width, YGNodeLayoutGetWidth(item));
+        compare_flag(c, "overflow", nodes[0].layout.overflow == YGNodeLayoutGetHadOverflow(root));
+        c.visits++;
+    }
+}
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(parent: ReferenceNode*, node: ReferenceNode*, index: usize): void;
+
+struct Change { id: usize; owner: usize; count: usize; first: usize; dirty: bool; }
+struct History { tree: FlexTree*; count: usize; reads: Change[5]; }
+struct Context { history: History*; id: usize; }
+extern fn YGNodeGetContext(node: ReferenceNode*): Context*;
+extern fn YGNodeSetContext(node: ReferenceNode*, value: Context*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, listener: function(void, ReferenceNode*)): void;
+
+fn append(history: History*, value: Change): void {
+    if history.count >= 5 { trap("change count", 0); }
+    history.reads[history.count++] = value;
+}
+
+fn reference_id(node: ReferenceNode*): usize { return node == null ? 0 : YGNodeGetContext(node).id; }
+
+fn reference_change(node: ReferenceNode*): void {
+    var context = YGNodeGetContext(node);
+    append(context.history, { id: context.id, owner: reference_id(YGNodeGetOwner(node)),
+        count: YGNodeGetChildCount(node), first: reference_id(YGNodeGetChild(node, 0)), dirty: YGNodeIsDirty(node) });
+}
+
+fn read_change(context: usize, id: usize): void {
+    var history = bits(History*, context);
+    var node = flex_node(history.tree, id);
+    append(history, { id: id, owner: node.parent, count: flex_child_count(history.tree, id),
+        first: node.first, dirty: node.dirty });
+}
+
+fn release_history(c: Comparison*): void {
+    var nodes: FlexNode[7];
+    var links: FlexLink[4];
+    var tree = flex_tree(&nodes[0], 7);
+    flex_share_storage(&tree, &links[0], 4);
+    tree.fused_sizes = oracle_fused_sizes();
+    var cfg = YGConfigNew();
+    defer YGConfigFree(cfg);
+    var refs: ReferenceNode*[8];
+    var parents: usize[5] = { 0, 1, 2, 2, 1 };
+    var contexts: Context[7];
+    var actual: History = { tree: &tree, ..default };
+    var other: History = default;
+    for (var id: usize = 1; id <= 5; id++) {
+        var owner = parents[id - 1];
+        flex_add(&tree, owner);
+        var node = flex_node(&tree, id);
+        node.context = bits(usize, &actual);
+        node.dirtied = read_change;
+        refs[id] = YGNodeNewWithConfig(cfg);
+        contexts[id - 1] = { history: &other, id: id };
+        YGNodeSetContext(refs[id], &contexts[id - 1]);
+        YGNodeSetDirtiedFunc(refs[id], reference_change);
+        if owner != 0 { YGNodeInsertChild(refs[owner], refs[id], YGNodeGetChildCount(refs[owner])); }
+    }
+    if c.seed < 3 || c.seed >= 6 {
+        flex_layout(&tree, 1, 100, 80, FlexDirection.Ltr);
+        YGNodeCalculateLayout(refs[1], 100, 80, 1);
+    }
+    c.node = 1 + c.seed % 3;
+    if c.seed >= 6 {
+        // All children shared, or one owned child either before or after
+        // an untouched shared branch. The owner remains layout-clean.
+        c.node = flex_clone(&tree, 1);
+        refs[c.node] = YGNodeClone(refs[1]);
+        contexts[c.node - 1] = { history: &other, id: c.node };
+        YGNodeSetContext(refs[c.node], &contexts[c.node - 1]);
+        YGNodeSetDirtiedFunc(refs[c.node], reference_change);
+        if c.seed != 6 {
+            var index = c.seed - 7;
+            var copy = flex_clone(&tree, flex_child_at(&tree, 1, index));
+            refs[copy] = YGNodeClone(YGNodeGetChild(refs[1], index));
+            contexts[copy - 1] = { history: &other, id: copy };
+            YGNodeSetContext(refs[copy], &contexts[copy - 1]);
+            if !flex_swap_child(&tree, c.node, copy, index) { trap("swap failed", 0); }
+            YGNodeSwapChild(refs[c.node], refs[copy], index);
+        }
+    }
+    flex_release(&tree, c.node, true);
+    YGNodeFreeRecursive(refs[c.node]);
+    if c.seed >= 6 {
+        compare_flag(c, "source ownership", flex_node(&tree, 2).parent == 1 && flex_node(&tree, 5).parent == 1 &&
+            YGNodeGetOwner(refs[2]) == refs[1] && YGNodeGetOwner(refs[5]) == refs[1]);
+        compare_flag(c, "source clean", !nodes[0].dirty && !YGNodeIsDirty(refs[1]));
+    }
+    if c.node != 1 {
+        flex_release(&tree, 1, true);
+        YGNodeFreeRecursive(refs[1]);
+    }
+    c.pass = 0;
+    compare_number(c, "notifications", convert(f32, actual.count), convert(f32, other.count));
+    compare_flag(c, "released", tree.released == tree.count);
+    for (var i: usize = 0; i < actual.count && i < other.count; i++) {
+        c.pass = i;
+        var a = actual.reads[i];
+        var b = other.reads[i];
+        compare_flag(c, "identity", a.id == b.id && a.owner == b.owner);
+        compare_flag(c, "remaining", a.count == b.count && a.first == b.first);
+        compare_flag(c, "dirty", a.dirty == b.dirty);
+    }
+    c.visits++;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var c: Comparison = { name: "copy", verbose: true, ..default };
+    for (c.seed = 0; c.seed < 28; c.seed++) { copy_history(&c); }
+    printf("%s histories=%zu layouts=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+    var errors = c.errors;
+    c = { name: "release", verbose: true, ..default };
+    for (c.seed = 0; c.seed < 9; c.seed++) { release_history(&c); }
+    printf("%s histories=%zu errors=%zu\n", c.name, c.seed, c.errors, 0, "", 0, 0);
+    return c.errors + errors == 0 ? 0 : 1;
+}

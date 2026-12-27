@@ -43,6 +43,58 @@ test() {
     assert(flex_read32(&src, handles[5]) == 42);
 }
 
+// Updating a pair writes both words, even when narrowing. Hide only
+// its upper word, then verify that failed operations left both intact.
+test() {
+    var overflow: u32[4];
+    var separate: u32[4];
+    for (var offset: u32 = 4; offset <= 7; offset++) {
+        var pool: FlexValues = { extra: &overflow[0], capacity: 4, ..default };
+        var copy: FlexValues = { extra: &separate[0], capacity: 4, ..default };
+        var marker: FlexWord = default;
+        assert(flex_write32(&copy, &marker, 71));
+        var previous: FlexWord = default;
+        for (var i: u32 = 1; i < offset; i++) {
+            var item: FlexWord = default;
+            assert(flex_write32(&pool, &item, i));
+            previous = item;
+        }
+        var pair: FlexWord = default;
+        assert(flex_write64(&pool, &pair, 4294967299));
+        pool.capacity = offset - 4;
+        assert(!flex_write32(&pool, &pair, 17));
+        assert(!flex_write64(&pool, &pair, 29));
+        assert(pair.pair && pair.offset == offset && pool.used == offset + 1);
+        assert(!flex_copy_values(&copy, &pool));
+        assert(copy.used == 1 && flex_read32(&copy, marker) == 71);
+        var low: u32 = 0;
+        assert(flex_try_read32(&pool, pair, &low).kind == FlexErrorKind.None && low == 3);
+        assert(flex_write32(&pool, &previous, 88) && flex_read32(&pool, previous) == 88);
+        pool.capacity = 4;
+        pool.extra = null;
+        assert(!flex_write64(&pool, &pair, 27));
+        assert(!flex_copy_values(&copy, &pool) && copy.used == 1);
+        pool.extra = &overflow[0];
+        assert(flex_read64(&pool, pair) == 4294967299);
+        assert(flex_copy_values(&copy, &pool) && flex_read64(&copy, pair) == 4294967299);
+        assert(flex_write32(&pool, &pair, 13) && flex_read64(&pool, pair) == 13);
+        assert(flex_read64(&copy, pair) == 4294967299);
+    }
+}
+
+test() {
+    var pool: FlexValues = default;
+    var copy: FlexValues = default;
+    var first: FlexWord = default;
+    assert(flex_write32(&pool, &first, 89));
+    pool.used = 4096;
+    var value: u32 = 11;
+    assert(flex_try_read32(&pool, first, &value).kind == FlexErrorKind.Logic && value == 11);
+    assert(!flex_write32(&pool, &first, 17) && pool.local[0] == 89);
+    assert(!flex_copy_values(&copy, &pool) && copy.used == 0);
+    assert(!flex_copy_values(&pool, &pool) && pool.used == 4096);
+}
+
 // A pair can straddle local and overflow storage. Neither an incomplete
 // pair nor a single word may overwrite the caller's output on failure.
 test() {
@@ -155,6 +207,48 @@ fn checked_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
 }
 
 fn checked_cause(context: usize): usize { return bits(CheckedLabel*, context).failure; }
+
+fn checked_config_log(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var sink = bits(ErrorSink*, config.context);
+    assert(sink.owner == config && id == 0 && level == FlexLogLevel.Fatal);
+    assert(checked_message(message.format, "%s\n") && message.count == 1);
+    assert(checked_message(message.args[0].text, "UseWebDefaults may not be changed after constructing a Node"));
+    sink.calls++;
+    return -1;
+}
+
+// A rejected replacement must preserve the published layout and cache.
+// A compatible retry can switch loggers without measuring the node again.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var current = flex_config();
+        current.web_defaults = i == 0;
+        var old: ErrorSink = { owner: &current, ..default };
+        current.context = bits(usize, &old);
+        flex_set_logger(&current, checked_config_log);
+        var incoming = current;
+        var next: ErrorSink = { owner: &incoming, ..default };
+        incoming.context = bits(usize, &next);
+        incoming.web_defaults = !current.web_defaults;
+        var node: FlexNode;
+        var tree = flex_tree(&node, 1);
+        var id = flex_add_configured(&tree, 0, &current);
+        var label: CheckedLabel = { width: 17, ..default };
+        flex_set_measure(&tree, id, bits(usize, &label), checked_label);
+        flex_layout(&tree, id, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        node.new_layout = false;
+        var rejected = flex_try_set_config(&tree, id, &incoming);
+        assert(rejected.kind == FlexErrorKind.Logic && old.calls == 0 && next.calls == 1);
+        assert(checked_message(rejected.message, "UseWebDefaults may not be changed after constructing a Node"));
+        assert(node.config == &current && !node.dirty && !node.new_layout && node.layout.size.width == 17);
+        incoming.web_defaults = current.web_defaults;
+        var retry = flex_try_set_config(&tree, id, &incoming);
+        assert(retry.kind == FlexErrorKind.None && retry.message == null && node.config == &incoming);
+        assert(!node.dirty && !node.new_layout && old.calls == 0 && next.calls == 1);
+        flex_layout(&tree, id, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(label.calls == 1 && node.layout.size.width == 17);
+    }
+}
 
 // A failed remeasure preserves both the previous rectangle and the
 // pending edit. A successful retry should be cacheable immediately.

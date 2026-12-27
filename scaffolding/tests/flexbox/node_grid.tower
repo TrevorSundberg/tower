@@ -70,6 +70,10 @@ fn grid_justify(env: void*, yoga: void*): void {
     start_style(&c, env, yoga, false);
     defer end_style(&c);
     add_box(&c, 0, FlexUndefined, FlexUndefined);
+    assert(numeric(env, no_args(env, c.refs[1], "getJustifyItems")) ==
+        convert(f64, convert(u32, flex_js_justify(&grid, false))));
+    assert(numeric(env, no_args(env, c.refs[1], "getJustifySelf")) ==
+        convert(f64, convert(u32, flex_js_justify(&grid, true))));
     for (var i: u32 = 0; i < 22; i++) {
         var self = i % 2 != 0;
         var code = i == 0 ? FlexJsJustify.Center : (i == 1 ? FlexJsJustify.End : convert(FlexJsJustify, (i - 2) / 2));
@@ -252,5 +256,5 @@ fn compare_grid(env: void*, yoga: void*): void {
     reject_nested(env, yoga);
     raw_tracks(env, yoga);
     zero_line(env, yoga);
-    puts("node-grid cases=10 line-reads=96 justify-reads=44 layouts=14 raw-layouts=12 zero-layouts=2 failures=0");
+    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=14 raw-layouts=12 zero-layouts=2 failures=0");
 }

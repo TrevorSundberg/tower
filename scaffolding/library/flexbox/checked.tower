@@ -35,6 +35,16 @@ fn flex_try_scale(config: FlexConfig*, scale: f32): FlexError {
         "Scale factor should not be less than zero");
 }
 
+// A missing configuration has no diagnostic target. A rejected change
+// of defaults belongs to the incoming configuration, without a node.
+fn flex_try_set_config(tree: FlexTree*, id: usize, config: FlexConfig*): FlexError {
+    if flex_set_config(tree, id, config) { return default; }
+    if config == null {
+        return flex_require(false, "Attempting to set a null config on a Node");
+    }
+    return flex_require_config(config, false, "UseWebDefaults may not be changed after constructing a Node");
+}
+
 fn flex_try_insert_child(tree: FlexTree*, parent: usize, child: usize, index: usize): FlexError {
     if flex_insert_child(tree, parent, child, index) { return default; }
     if flex_node(tree, child).parent != 0 {

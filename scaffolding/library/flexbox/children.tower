@@ -309,6 +309,19 @@ fn flex_insert_shared(tree: FlexTree*, parent: usize, child: usize, index: usize
 // must keep any child referenced by another tree alive.
 fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
     var node = flex_node(tree, id);
+    // Remove owned children while the old owner chain is still intact.
+    // A clean owner reports the first removal before either box retires.
+    if recursive {
+        var current = flex_front(node);
+        while current.id != 0 {
+            var next = flex_next(tree, current);
+            if flex_node(tree, current.id).parent == id {
+                flex_remove_child(tree, id, current.id);
+                flex_release(tree, current.id, true);
+            }
+            current = next;
+        }
+    }
     if node.parent != 0 { flex_remove_child(tree, node.parent, id); }
     var pos = flex_front(node);
     while pos.id != 0 {
@@ -317,7 +330,6 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
         if child.parent == id {
             child.parent = 0;
             child.sibling = 0;
-            if recursive { flex_release(tree, pos.id, true); }
         }
         if pos.link != null { flex_recycle_link(tree, pos.link); }
         pos = next;

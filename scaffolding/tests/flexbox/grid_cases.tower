@@ -21,7 +21,7 @@ fn sample_axis(state: u32*, axis: FlexTrackAxis*): void {
     if choice == 0 || choice == 1 { axis.start.value = convert(i32, next_number(state, 10)) - 5; }
     if choice == 2 { axis.end.value = convert(i32, next_number(state, 10)) - 5; }
     if choice == 1 || choice == 3 {
-        axis.end = { span: true, value: convert(i32, 1 + next_number(state, 3)) };
+        axis.end = { span: true, value: convert(i32, 1 + next_number(state, 3)), ..default };
     }
 }
 
@@ -66,7 +66,7 @@ fn grid_case(seed: u32, trace: bool): Comparison {
     changed.hidden = !changed.hidden;
     YGNodeStyleSetDisplay(refs[2], convert(u32, changed.hidden));
     compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
-    grids[2].columns.start = { span: false, value: -2 };
+    grids[2].columns.start = { span: false, value: -2, ..default };
     flex_dirty(&tree, 3);
     YGNodeStyleSetGridColumnStart(refs[3], -2);
     compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
@@ -113,7 +113,7 @@ fn grid_limits(): Comparison {
             flex_edit(&tree, flex_add(&tree, root)).grid = &cells[i];
         }
         var high: i32 = 2147483647;
-        cells[1].columns.end = { value: high, span: true };
+        cells[1].columns.end = { value: high, span: true, ..default };
         var config = oracle_open(&tree, &refs[0], 4);
         defer oracle_close(config, &refs[0]);
         compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);

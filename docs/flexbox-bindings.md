@@ -255,12 +255,20 @@ It adds no registrations to the inventory.
   and layout flags. Additional checks include 32 histories sharing a
   callback result, an unconstrained measurement receiving two calls,
   failure and retry on the Tower side, and 98 collected weak references.
+  A seven-layout history samples five measurements and ten dirtied
+  callbacks. Compare the authored width, computed rectangle, leading
+  padding, overflow and dirty and new-layout flags on the live objects.
+  After marking the previous layout seen, the parent's new-layout flag
+  stays clear during its child's measurement. It is set before the
+  parent's layout visit. The history changes auto width to 50 percent,
+  37 points and back to auto, then checks padding, repeated dirtiness
+  and a clean cache hit.
 * [Nine cases](../scaffolding/tests/flexbox/node_style.tower) cover
   computed edges, errata, flex basis and baselines. The conversion
   matrix covers 348 inputs, 127 rejections, 40 gap layouts, three
   thrown object identities and seven collected weak references.
 * [Ten cases](../scaffolding/tests/flexbox/node_grid.tower) check
-  grid styles. The program reads 96 line values and 44 alignment
+  grid styles. The program reads 96 line values and 46 justification
   values and compares 14 layouts, 12 more with typed track inputs
   and two checking dirty flags after assigning grid line zero.
 * [One playground case](../scaffolding/tests/flexbox/node_playground.tower)
@@ -273,7 +281,9 @@ keeps a `FlexJsStyle` alongside each fresh node. Use its setters and
 and which fields used floating storage. A compact zero loses its sign,
 whereas a field that needed floating storage can retain negative zero
 after a keyword assignment. The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
-converts grid values independently of the website's CSS parser. Keep
+keeps flex-start and flex-end distinct from the logical start and end.
+An omitted justify-items value reads as stretch. Explicit auto survives
+a round trip. Keep
 one initially empty `FlexJsGrid` per fresh or reset style. Give
 `flex_js_set_tracks` scratch space separate from every live list of
 tracks. After a successful replacement, keep the grid and the array

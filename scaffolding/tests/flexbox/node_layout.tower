@@ -19,6 +19,7 @@ struct Trace {
     answer: void*; owner: void*; dirty: usize; count: usize;
     handler: void*; failure: void*;
     args: f64[32];
+    views: CallbackViews*;
 }
 
 fn measure(env: void*, info: void*): void* {
@@ -27,6 +28,7 @@ fn measure(env: void*, info: void*): void* {
     var count: usize = 4;
     assert(napi_get_cb_info(env, info, &count, &args[0], null, &data) == 0 && count == 4);
     var probe = bits(Trace*, data);
+    observe(env, probe, false);
     assert((probe.count + 1) * count <= sizeof(decltype(probe.args)) / sizeof(f64));
     for (var i: usize = 0; i < count; i++) { probe.args[count * probe.count + i] = numeric(env, args[i]); }
     probe.count++;
@@ -48,6 +50,7 @@ fn dirty(env: void*, info: void*): void* {
     assert(napi_get_cb_info(env, info, &count, &arg, null, &data) == 0 && count == 1);
     var probe = bits(Trace*, data);
     assert(equal(env, arg, probe.owner), "dirtied callback node identity");
+    observe(env, probe, true);
     probe.dirty++;
     return arg;
 }
@@ -130,11 +133,15 @@ fn finish_pair(pair: Pair*): void {
     assert(napi_close_handle_scope(env, pair.scope) == 0);
 }
 
-fn layout(pair: Pair*): void* {
+fn pair_layout(pair: Pair*, width: f32, height: f32): void* {
     var env = pair.host.env;
-    no_args(env, pair.refs[1], "calculateLayout");
+    if width == width {
+        var args: void*[3] = { number(env, convert(f64, width)), number(env, convert(f64, height)),
+            number(env, convert(f64, convert(u32, FlexDirection.Ltr))) };
+        method(env, pair.refs[1], "calculateLayout", 3, &args[0]);
+    } else { no_args(env, pair.refs[1], "calculateLayout"); }
     var backup: FlexBackup[4];
-    var result = flex_try_layout(&pair.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr,
+    var result = flex_try_layout(&pair.tree, 1, width, height, FlexDirection.Ltr,
         { context: bits(usize, &pair.host), inspect: flex_js_status }, &backup[0], sizeof(decltype(backup)) / sizeof(FlexBackup));
     assert(result.kind == FlexFaultKind.None && pair.host.status == 0, "measure status");
     var root: void* = null;
@@ -153,11 +160,13 @@ fn layout(pair: Pair*): void* {
         assert(a.count == b.count && a.dirty == b.dirty, "callback count");
         for (var i: usize = 0; i < 4 * a.count; i++) {
             var x = a.args[i]; var y = b.args[i];
-            assert(x == y || (x != x && y != y), "measure constraint");
+            assert(same_read(x, y), "measure constraint");
         }
     }
     return root;
 }
+
+fn layout(pair: Pair*): void* { return pair_layout(pair, FlexUndefined, FlexUndefined); }
 
 fn incomplete(env: void*, yoga: void*): void {
     var pair: Pair = default;
@@ -230,16 +239,19 @@ fn overflow(env: void*, yoga: void*): void {
             flex_set_shrink(&pair.tree, b, 1);
             set_number(&pair, b, "setFlexShrink", 1);
         }
-        var snapshot = layout(&pair);
+        var snapshot = pair_layout(&pair, 200, 100);
         assert(boolean(env, property(env, snapshot, "hadOverflow")) == (mode != 1));
         if mode == 2 {
             flex_set_shrink(&pair.tree, b, 1);
             set_number(&pair, b, "setFlexShrink", 1);
-            var updated = layout(&pair);
+            var updated = pair_layout(&pair, 200, 100);
             assert(!equal(env, updated, snapshot), "fresh computed object");
             assert(!boolean(env, property(env, updated, "hadOverflow")));
             assert(boolean(env, property(env, snapshot, "hadOverflow")), "previous snapshot");
         }
+        // A default owner offer should preserve the explicit-size result.
+        var fresh = layout(&pair);
+        assert(boolean(env, property(env, fresh, "hadOverflow")) == (mode == 0 || mode == 3));
         finish_pair(&pair);
     }
 }
@@ -248,6 +260,118 @@ fn mark(pair: Pair*, id: usize): void {
     assert(flex_mark_dirty(&pair.tree, id));
     no_args(pair.host.env, pair.refs[id], "markDirty");
     assert(pair.host.status == 0);
+}
+
+// Keep only values across callback scopes. A dirtied callback runs while
+// propagation is still climbing from the leaf to the root.
+struct CallbackView {
+    dirtied: bool; root: bool;
+    dirty: bool; parent_dirty: bool; fresh: bool; parent_fresh: bool;
+    overflow: bool; padding: f64; width: f64; unit: f64; box: f64[6];
+}
+struct CallbackViews {
+    root: void*; leaf: void*; host: FlexJsHost*; style: FlexJsStyle*;
+    entries: CallbackView[3]; count: usize;
+}
+
+fn observe(env: void*, probe: Trace*, dirtied: bool): void {
+    var views = probe.views;
+    if views == null { return; }
+    assert(views.count < sizeof(decltype(views.entries)) / sizeof(CallbackView));
+    var view = &views.entries[views.count++];
+    view.dirtied = dirtied;
+    view.root = equal(env, probe.owner, views.root);
+    var box: void*;
+    var width: void*;
+    if views.style == null {
+        box = no_args(env, views.leaf, "getComputedLayout");
+        width = no_args(env, views.leaf, "getWidth");
+        var start = number(env, convert(f64, convert(u32, FlexEdge.Start)));
+        view.padding = numeric(env, one(env, views.leaf, "getComputedPadding", start));
+        view.dirty = boolean(env, no_args(env, views.leaf, "isDirty"));
+        view.parent_dirty = boolean(env, no_args(env, views.root, "isDirty"));
+        view.fresh = boolean(env, no_args(env, views.leaf, "hasNewLayout"));
+        view.parent_fresh = boolean(env, no_args(env, views.root, "hasNewLayout"));
+    } else {
+        var leaf = flex_node(views.style.tree, views.style.id);
+        var root = flex_node(views.style.tree, 1);
+        assert(flex_js_computed_layout(env, leaf.layout, &box) == 0);
+        width = flex_js_get_dimension(views.host, views.style, FlexDimension.Width);
+        view.padding = numeric(env, flex_js_computed_edge(views.host, leaf.layout, FlexEdgeProperty.Padding, FlexEdge.Start));
+        view.dirty = leaf.dirty;
+        view.parent_dirty = root.dirty;
+        view.fresh = leaf.new_layout;
+        view.parent_fresh = root.new_layout;
+    }
+    view.unit = numeric(env, property(env, width, "unit"));
+    view.width = numeric(env, property(env, width, "value"));
+    view.overflow = boolean(env, property(env, box, "hadOverflow"));
+    var keys: u8*[6] = { "left", "right", "top", "bottom", "width", "height" };
+    for (var i: usize = 0; i < sizeof(decltype(keys)) / sizeof(u8*); i++) {
+        view.box[i] = numeric(env, property(env, box, keys[i]));
+    }
+}
+
+fn same_read(a: f64, b: f64): bool { return a == b || (a != a && b != b); }
+
+fn during_callbacks(env: void*, yoga: void*): void {
+    var pair: Pair = default;
+    begin_pair(&pair, env, yoga, 120, 80);
+    align_start(&pair, 1);
+    var leaf = add(&pair, 1, FlexUndefined, FlexUndefined);
+    var style: FlexJsStyle = { tree: &pair.tree, id: leaf, ..default };
+    var actual: CallbackViews = { root: pair.bindings[1].object, style: &style, host: &pair.host, ..default };
+    var reference: CallbackViews = { root: pair.refs[1], leaf: pair.refs[leaf], ..default };
+    for (var i: usize = 1; i <= leaf; i++) {
+        pair.actual[i].views = &actual;
+        pair.reference[i].views = &reference;
+    }
+    var answer = object(env);
+    assert(napi_set_named_property(env, answer, "width", number(env, 24)) == 0);
+    assert(napi_set_named_property(env, answer, "height", number(env, 14)) == 0);
+    listen(&pair, 1, false, null, true);
+    listen(&pair, leaf, true, answer, true);
+    var edits: void*[3] = { flex_js_string(&pair.host, "50%"), number(env, 37), flex_js_string(&pair.host, "auto") };
+    // First measure, three width edits, changed padding, repeated dirtiness
+    // with a cached JS answer, then a clean layout with no callbacks.
+    var counts: usize[7] = { 1, 3, 3, 3, 3, 2, 0 };
+    for (var pass: usize = 0; pass < sizeof(decltype(counts)) / sizeof(usize); pass++) {
+        actual.count = 0;
+        reference.count = 0;
+        if pass != 0 {
+            for (var id: usize = 1; id <= leaf; id++) {
+                flex_node(&pair.tree, id).new_layout = false;
+                no_args(env, pair.refs[id], "markLayoutSeen");
+            }
+        }
+        if pass == 0 || pass == 4 {
+            var args: void*[2] = { number(env, convert(f64, convert(u32, FlexEdge.Start))), number(env, pass == 0 ? 3 : 8) };
+            assert(flex_js_set_edge(&pair.host, &style, FlexEdgeProperty.Padding, FlexEdge.Start, args[1]));
+            method(env, pair.refs[leaf], "setPadding", 2, &args[0]);
+        } else if pass < 4 {
+            var input = edits[pass - 1];
+            assert(flex_js_set_dimension(&pair.host, &style, FlexDimension.Width, input));
+            one(env, pair.refs[leaf], "setWidth", input);
+        } else if pass == 5 {
+            mark(&pair, leaf);
+            mark(&pair, leaf);
+        }
+        layout(&pair);
+        assert(actual.count == counts[pass] && actual.count == reference.count, "callback read count");
+        for (var i: usize = 0; i < reference.count; i++) {
+            var a = &actual.entries[i];
+            var b = &reference.entries[i];
+            assert(a.root == b.root && a.dirtied == b.dirtied, "callback read order");
+            assert(a.dirty == b.dirty && a.parent_dirty == b.parent_dirty, "callback dirty state");
+            assert(a.fresh == b.fresh && a.parent_fresh == b.parent_fresh, "callback hasNewLayout");
+            assert(a.unit == b.unit && same_read(a.width, b.width), "callback style width");
+            assert(a.overflow == b.overflow && a.padding == b.padding, "callback overflow and padding");
+            for (var j: usize = 0; j < sizeof(decltype(a.box)) / sizeof(f64); j++) {
+                assert(same_read(a.box[j], b.box[j]), "callback computed layout");
+            }
+        }
+    }
+    finish_pair(&pair);
 }
 
 fn dirtied(env: void*, yoga: void*, weak: void**): void {
@@ -268,6 +392,7 @@ fn dirtied(env: void*, yoga: void*, weak: void**): void {
         if watch == leaf && mode != 0 { assert(flex_js_detach(&pair.tree, watch, binding)); }
         listen(&pair, watch, watch == leaf, null, true);
         if mode == 2 {
+            assert(pair.actual[watch].dirty == 0 && pair.reference[watch].dirty == 0);
             flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(110));
             set_number(&pair, 1, "setWidth", 110);
         }
@@ -361,7 +486,7 @@ fn seen(env: void*, yoga: void*): void {
             assert(node.new_layout && boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
             node.new_layout = false;
             no_args(env, pair.refs[id], "markLayoutSeen");
-            assert(!boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
+            assert(!node.new_layout && !boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
         }
         if mode == 4 {
             assert(flex_reset(&pair.tree, 1));
@@ -412,6 +537,7 @@ fn compare_wrapper(env: void*, info: void*): void* {
     flexible(env, yoga);
     overflow(env, yoga);
     seen(env, yoga);
+    during_callbacks(env, yoga);
     unconstrained(env, yoga);
     pending(env, yoga);
     var weak: void*[98];

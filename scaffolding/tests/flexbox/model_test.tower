@@ -14,6 +14,37 @@ import ..library.flexbox.values;
 // by layout. Reuse the same storage to exercise fresh initialization.
 struct PropertyCase { tree: FlexTree; nodes: FlexNode[4]; }
 
+// An unauthored shrink factor belongs to the receiving node's config.
+// Explicit zero and one travel with the style, even across defaults.
+test() {
+    for (var mode = 0; mode < 12; mode++) {
+        var source = flex_config();
+        var destination = flex_config();
+        source.web_defaults = (mode & 1) != 0;
+        destination.web_defaults = (mode & 2) != 0;
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        flex_add_configured(&tree, 0, &destination);
+        nodes[0].style.axis = FlexAxis.Row;
+        var item = flex_add_configured(&tree, 1, &destination);
+        var other = flex_add_configured(&tree, 0, &source);
+        flex_set_dimension(&tree, other, FlexDimension.Width, flex_points(100));
+        var shrink: f32 = destination.web_defaults ? 1 : 0;
+        if mode >= 4 {
+            shrink = mode >= 8 ? 1 : 0;
+            flex_set_shrink(&tree, other, shrink);
+        }
+        assert(flex_copy_style(&tree, item, &nodes[2].style, null));
+        assert(nodes[1].style.shrink == shrink && nodes[1].style.shrink_set == (mode >= 4));
+        flex_layout(&tree, 1, 50, 30, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == (shrink == 0 ? 100 : 50));
+        assert(flex_copy_style(&tree, item, &nodes[2].style, null));
+        assert(!nodes[1].dirty && !nodes[0].dirty);
+        flex_set_shrink(&tree, item, FlexUndefined);
+        assert(nodes[1].style.shrink == (destination.web_defaults ? 1 : 0));
+    }
+}
+
 fn property_tree(c: PropertyCase*, children: usize): FlexStyle* {
     c.tree = flex_tree(&c.nodes[0], 4);
     flex_add(&c.tree, 0);
@@ -64,13 +95,13 @@ test() {
     style.hidden = true;
     var grid: FlexGrid = default;
     style.grid = &grid;
-    grid.justify_items = FlexAlign.End;
+    grid.justify_items = FlexAlign.LogicalEnd;
     grid.justify_self = FlexAlign.Center;
     flex_set_order(&c.tree, 1, -2);
     flex_set_aspect_ratio(&c.tree, 1, 2.75);
     assert(style.axis == FlexAxis.ColumnReverse && style.justify == FlexAlign.Evenly);
     assert(style.items == FlexAlign.Around && style.align == FlexAlign.End && style.content == FlexAlign.Baseline);
-    assert(style.grid.justify_items == FlexAlign.End && style.grid.justify_self == FlexAlign.Center);
+    assert(style.grid.justify_items == FlexAlign.LogicalEnd && style.grid.justify_self == FlexAlign.Center);
     assert(style.position == FlexPosition.Absolute && style.overflow == FlexOverflow.Scroll && style.hidden);
     assert(style.order == -2 && flex_aspect_ratio(style) == 2.75);
     flex_set_aspect_ratio(&c.tree, 1, bits(f32, 2139095040));
@@ -98,6 +129,19 @@ test() {
     flex_set_shrink(t, 1, 3);
     flex_set_grow(t, 1, FlexUndefined);
     assert(style.grow == 0 && style.shrink == 3);
+
+    // Clearing one factor before updating its neighbor must leave it unset.
+    var id = flex_add_configured(t, 0, &config);
+    var fresh = &flex_node(t, id).style;
+    flex_set_shrink(t, id, 1);
+    assert(fresh.shrink == 1);
+    flex_set_shrink(t, id, FlexUndefined);
+    flex_set_grow(t, id, 3);
+    assert(!fresh.shrink_set && fresh.shrink == 0 && fresh.grow == 3);
+    flex_set_grow(t, id, FlexUndefined);
+    flex_set_shrink(t, id, 3);
+    assert(!fresh.grow_set && fresh.grow == 0 && fresh.shrink == 3);
+
     flex_set_dimension(t, 1, FlexDimension.Height, flex_points(0.5));
     flex_set_dimension(t, 1, FlexDimension.Width, flex_points(0.25));
     flex_set_dimension(t, 1, FlexDimension.Width, { unit: FlexUnit.MaxContent, ..default });
@@ -487,6 +531,7 @@ test() {
         var missing: FlexLength = { unit: unit, value: FlexUndefined };
         var numeric = unit == FlexUnit.Points || unit == FlexUnit.Percent;
         assert(flex_value_equal(raw, length) == (unit == FlexUnit.Percent));
+        assert(flex_value_equal(length, raw) == (unit == FlexUnit.Percent));
         assert(flex_value_equal(raw, missing) == !numeric);
         assert(flex_value_equal(missing, missing) == !numeric);
         var negated = flex_negate_value(raw);
@@ -1093,8 +1138,10 @@ test() {
     var other = empty;
     var grid: FlexGrid = default;
     other.grid = &grid;
-    grid.columns.start = flex_grid_line(0, false);
+    grid.columns.start = default;
     assert(flex_same_style(&empty, &other) && flex_same_style(&other, &empty));
+    grid.columns.start = flex_grid_line(0, false);
+    assert(!flex_same_style(&empty, &other) && !flex_same_style(&other, &empty));
     grid.columns.start = flex_grid_line(2, false);
     assert(!flex_same_style(&empty, &other) && !flex_same_style(&other, &empty));
     grid.columns.start = default;
@@ -1140,6 +1187,50 @@ test() {
     assert(target.grid == null && flex_same_style(&empty, target));
 }
 
+// Integer zero and auto place the item alike. Switching between the two
+// changes the style once, even when copying onto an otherwise empty node.
+test() {
+    var c: PropertyCase = default;
+    property_tree(&c, 1);
+    var grid: FlexGrid = default;
+    var source = flex_default_style();
+    source.grid = &grid;
+    var storage: FlexStyleStorage = default;
+    for (var i = 0; i < 5; i++) {
+        if i == 1 { grid.rows.end = flex_grid_line(0, false); }
+        if i == 3 { grid.rows.end = default; }
+        property_run(&c, 80, 50);
+        assert(flex_copy_style(&c.tree, 2, &source, &storage));
+        var changed = i == 1 || i == 3;
+        assert(c.nodes[0].dirty == changed && c.nodes[1].dirty == changed);
+        assert(flex_line_number(grid.rows.end) == 0 && !flex_definite_line(grid.rows.end));
+    }
+}
+
+// A single fraction already has an automatic minimum. An explicit
+// minimum of zero points, however, is a different sizing function.
+test() {
+    var c: PropertyCase = default;
+    var style = property_tree(&c, 0);
+    var single: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+    var pair: FlexTrack = { max: single.min, range: true, ..default };
+    var original: FlexGrid = default;
+    original.columns.tracks = { data: &single, count: 1 };
+    style.grid = &original;
+    var candidate: FlexGrid = default;
+    candidate.columns.tracks = { data: &pair, count: 1 };
+    var source = *style;
+    source.grid = &candidate;
+    property_run(&c, 80, 50);
+    assert(flex_copy_style(&c.tree, 1, &source, null));
+    assert(!c.nodes[0].dirty && style.grid == &original);
+    pair.min.unit = FlexTrackUnit.Points;
+    var saved: FlexTrack;
+    var storage: FlexStyleStorage = { tracks: &saved, track_capacity: 1, ..default };
+    assert(flex_copy_style(&c.tree, 1, &source, &storage));
+    assert(c.nodes[0].dirty && saved.range && saved.min.unit == FlexTrackUnit.Points);
+}
+
 // Copy every authored track list and the rectangle table. Check the
 // capacity boundary before any of the caller's records are overwritten.
 test() {
@@ -1166,4 +1257,85 @@ test() {
     storage.grid.rows.automatic.data[0].max.value = 2;
     rect.name = "subtitle";
     assert(!flex_same_grid(&storage.grid, &grid) && flex_area_named(area.name, "title"));
+}
+
+// An empty declaration uses the initial stretch value. Explicit auto
+// must survive a copy even when none of the tracks have changed.
+test() {
+    var c: PropertyCase = default;
+    var style = property_tree(&c, 0);
+    var grid: FlexGrid = default;
+    var source = *style;
+    source.grid = &grid;
+    var storage: FlexStyleStorage = default;
+    property_run(&c, 84, 56);
+    assert(flex_grid_items(&grid) == FlexAlign.Stretch);
+    flex_grid_set_items(&grid, FlexAlign.Stretch);
+    assert(flex_same_style(style, &source));
+    assert(flex_copy_style(&c.tree, 1, &source, &storage) && !c.nodes[0].dirty);
+    flex_grid_set_items(&grid, FlexAlign.Auto);
+    assert(!flex_same_style(style, &source));
+    assert(flex_copy_style(&c.tree, 1, &source, &storage) && c.nodes[0].dirty);
+    assert(flex_grid_items(style.grid) == FlexAlign.Auto);
+    flex_grid_set_items(&grid, FlexAlign.LogicalEnd);
+    assert(flex_grid_items(style.grid) == FlexAlign.Auto);
+    flex_grid_set_items(style.grid, FlexAlign.End);
+    assert(!flex_same_style(style, &source));
+}
+
+// The default, logical and flex-relative values can produce the same
+// grid rectangle and different flex positions on the same two nodes.
+test() {
+    var c: PropertyCase = default;
+    var row = property_tree(&c, 1);
+    var child = &c.nodes[1];
+    row.axis = FlexAxis.Row;
+    row.width = flex_points(86);
+    row.height = flex_points(64);
+    row.items = FlexAlign.LogicalStart;
+    row.justify = FlexAlign.LogicalEnd;
+    child.style.width = flex_points(16);
+    child.style.height = flex_points(13);
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(child.layout.position.left == 0 && child.layout.position.top == 51);
+    row = flex_edit(&c.tree, 1);
+    row.items = FlexAlign.Start;
+    row.justify = FlexAlign.End;
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(child.layout.position.left == 70 && child.layout.position.top == 0);
+    var grid: FlexGrid = default;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 48 }, ..default };
+    grid.columns.tracks = { data: &track, count: 1 };
+    grid.rows.tracks = { data: &track, count: 1 };
+    row = flex_edit(&c.tree, 1);
+    row.display_grid = true;
+    row.grid = &grid;
+    for (var i = 0; i < 2; i++) {
+        row = flex_edit(&c.tree, 1);
+        row.justify = FlexAlign.Start;
+        row.items = i == 0 ? FlexAlign.LogicalStart : FlexAlign.Start;
+        flex_grid_set_items(&grid, i == 0 ? FlexAlign.LogicalEnd : FlexAlign.End);
+        property_run(&c, FlexUndefined, FlexUndefined);
+        assert(child.layout.position.left == 32 && child.layout.position.top == 0);
+    }
+}
+
+// A stretch reservation can occupy a complete line before the item
+// returns to its natural size. The item itself stays empty.
+test() {
+    var c: PropertyCase = default;
+    var column = property_tree(&c, 1);
+    column.width = flex_points(94);
+    column.height = flex_points(89);
+    column.wrap = FlexWrap.Wrap;
+    column.content = FlexAlign.Center;
+    property_run(&c, FlexUndefined, FlexUndefined);
+    var box = &c.nodes[1].layout;
+    assert(box.size.width == 0 && box.position.left == 0);
+    flex_set_dimension(&c.tree, 2, FlexDimension.Width, flex_points(18));
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(box.size.width == 18 && box.position.left == 38);
+    flex_set_dimension(&c.tree, 2, FlexDimension.Width, flex_auto());
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(box.size.width == 0 && box.position.left == 0);
 }

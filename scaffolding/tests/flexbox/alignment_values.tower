@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Check authored alignment codes separately from geometry. A logical
+// keyword may place the same box as its flex-relative counterpart.
+import tower;
+import binding_styles;
+import styles;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeStyleGetJustifyContent(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetJustifyItems(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetJustifySelf(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetAlignContent(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetAlignItems(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetAlignSelf(node: ReferenceNode*): u32;
+
+fn alignment_code(c: Comparison*, label: u8*, actual: u32, ordinal: u32): void {
+    if actual == ordinal { return; }
+    printf("ENUM %s seed=%zu pass=%zu node=%zu %s got=%u ref=%u\n",
+        c.name, c.seed, c.pass, c.node, label, actual, ordinal);
+    c.errors++;
+}
+
+fn alignment_case(seed: u32, verbose: bool): Comparison {
+    var plan = seed - 1;
+    var index = plan % 63;
+    var justify = index < 30;
+    var field = justify ? index / 10 : (index - 30) / 11;
+    var code = justify ? index % 10 : (index - 30) % 11;
+    var shape = plan / 63;
+    var grid = shape % 2 == 1;
+    var absolute = shape / 2 % 2 == 1;
+    var axis = convert(FlexAxis, shape / 4 % 4);
+    var wrap = convert(FlexWrap, shape / 16 % 3);
+    var size = shape / 48;
+    // These tables come from the public ordinal contracts. Never
+    // compute the expected ordinal with the adapter under test.
+    var keywords: u8*[11] = { "auto", "flex-start", "center", "flex-end", "stretch", "baseline",
+        "space-between", "space-around", "space-evenly", "start", "end" };
+    var symbols: u8*[11] = { "auto", "flexstart", "center", "flexend", "stretch", "baseline",
+        "spacebetween", "spacearound", "spaceevenly", "start", "end" };
+    var justify_order: u32[10] = { 0, 1, 2, 3, 6, 7, 8, 4, 9, 10 };
+    var key = justify ? justify_order[code] : code;
+    var ok = true;
+    var align = css_align(keywords[key], &ok);
+    var c: Comparison = { name: "alignment", seed: convert(usize, seed), verbose: verbose, ..default };
+    compare_flag(&c, "keyword", ok);
+    alignment_code(&c, "css", convert(u32, align), key);
+    alignment_code(&c, "binding", convert(u32, binding_align(symbols[key])), key);
+
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    var parent = flex_edit(&tree, flex_add(&tree, 0));
+    var child = flex_edit(&tree, flex_add(&tree, 1));
+    var outer: FlexGrid = default;
+    var inner: FlexGrid = default;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 64 }, ..default };
+    outer.columns.tracks = { data: &track, count: 1 };
+    outer.rows.tracks = { data: &track, count: 1 };
+    parent.width = flex_points(94);
+    parent.height = flex_points(89);
+    parent.display_grid = grid;
+    parent.grid = &outer;
+    parent.axis = axis;
+    parent.wrap = wrap;
+    child.grid = &inner;
+    if absolute { child.position = FlexPosition.Absolute; }
+    if size != 1 {
+        child.width = flex_points(19);
+        child.height = flex_points(13);
+    }
+    if size == 2 {
+        for (var i = 0; i < 2; i++) {
+            var peer = flex_edit(&tree, flex_add(&tree, 1));
+            peer.width = flex_points(i == 0 ? 35 : 58);
+            peer.height = flex_points(i == 0 ? 36 : 56);
+        }
+    }
+    if justify {
+        if field == 0 { parent.justify = align; }
+        else if field == 1 { flex_grid_set_items(&outer, align); }
+        else { inner.justify_self = align; }
+    } else {
+        if field == 0 { parent.content = align; }
+        else if field == 1 { parent.items = align; }
+        else { child.align = align; }
+    }
+    var config = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(config, &refs[0]);
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var pass: usize = 0; pass < 4; pass++) {
+        c.pass = pass;
+        compare_tree(&tree, &refs[0], &c, owner, pass < 2 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        c.node = 1;
+        alignment_code(&c, "justify-content", YGNodeStyleGetJustifyContent(refs[1]), index < 10 ? code : 0);
+        alignment_code(&c, "justify-items", YGNodeStyleGetJustifyItems(refs[1]), justify && field == 1 ? code : 7);
+        alignment_code(&c, "align-content", YGNodeStyleGetAlignContent(refs[1]), !justify && field == 0 ? code : 0);
+        alignment_code(&c, "align-items", YGNodeStyleGetAlignItems(refs[1]), !justify && field == 1 ? code : 4);
+        c.node = 2;
+        alignment_code(&c, "justify-self", YGNodeStyleGetJustifySelf(refs[2]), justify && field == 2 ? code : 0);
+        alignment_code(&c, "align-self", YGNodeStyleGetAlignSelf(refs[2]), !justify && field == 2 ? code : 0);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 9072);
+    if first == 0 || last > 9072 || first > last || argc > 3 { return 2; }
+    var failures: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = alignment_case(seed, argc == 2);
+        if c.errors != 0 { failures++; }
+        visits += c.visits;
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "alignment",
+        convert(usize, last - first + 1), visits, failures, "getters", 24 * (last - first + 1), 0);
+    return failures == 0 ? 0 : 1;
+}

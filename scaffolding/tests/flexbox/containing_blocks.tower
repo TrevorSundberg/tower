@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+// A host can supply a containing block independently of position.
+// Observe clean reuse between the metadata write and a layout edit.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeReset(node: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+
+fn containing_history(seed: u32, verbose: bool): Comparison {
+    var code = seed - 1;
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var style = flex_edit(&tree, flex_add(&tree, 0));
+    style.items = FlexAlign.Start;
+    style.display_grid = (code & 1) != 0;
+    var frame = flex_edit(&tree, flex_add(&tree, 1));
+    frame.position = (code & 2) != 0 ? FlexPosition.Relative : FlexPosition.Static;
+    frame.display_grid = (code & 4) != 0;
+    frame.width = flex_points(80);
+    frame.height = flex_points(60);
+    var label = flex_edit(&tree, flex_add(&tree, 2));
+    label.position = FlexPosition.Absolute;
+    label.width = flex_percent(50);
+    label.height = flex_points(10);
+    if (code & 8) != 0 { flex_set(&label.inset, FlexEdge.Start, flex_percent(25)); }
+    if (code & 16) != 0 { flex_set(&frame.margin, FlexEdge.Start, flex_points(7)); }
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "block", seed: convert(usize, seed), verbose: verbose, ..default };
+    for (var pass: usize = 0; pass < 6; pass++) {
+        if pass == 1 || pass == 3 || pass == 5 {
+            flex_set_always_forms_containing_block(&tree, 2, pass != 3);
+            YGNodeSetAlwaysFormsContainingBlock(refs[2], pass != 3);
+        }
+        if pass == 2 || pass == 4 {
+            var h: f32 = pass == 2 ? 65 : 60;
+            flex_set_dimension(&tree, 2, FlexDimension.Height, flex_points(h));
+            YGNodeStyleSetHeight(refs[2], h);
+        }
+        for (var id: usize = 1; id <= 3; id++) {
+            c.node = id;
+            compare_flag(&c, "dirty-before", flex_node(&tree, id).dirty == YGNodeIsDirty(refs[id]));
+        }
+        var rtl = ((code & 32) != 0) != (pass == 5);
+        compare_tree(&tree, &refs[0], &c, { width: 200, height: 120 }, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if verbose {
+            printf("BLOCK %s seed=%zu pass=%zu id=%zu %s width=%08x ref=%08x\n",
+                "child", c.seed, pass, 3, "raw", bits(u32, nodes[2].layout.raw.width), bits(u32, YGNodeLayoutGetRawWidth(refs[3])));
+        }
+    }
+    flex_set_always_forms_containing_block(&tree, 3, true);
+    YGNodeSetAlwaysFormsContainingBlock(refs[3], true);
+    var copy = flex_clone(&tree, 3);
+    var peer = YGNodeClone(refs[3]);
+    defer YGNodeFree(peer);
+    c.node = copy;
+    compare_flag(&c, "clone", flex_always_forms_containing_block(&tree, copy) == YGNodeGetAlwaysFormsContainingBlock(peer));
+    if !flex_reset(&tree, copy) { trap("Failed to reset detached leaf", 0); }
+    YGNodeReset(peer);
+    compare_flag(&c, "reset", flex_always_forms_containing_block(&tree, copy) == YGNodeGetAlwaysFormsContainingBlock(peer));
+    compare_flag(&c, "original", flex_always_forms_containing_block(&tree, 3) == YGNodeGetAlwaysFormsContainingBlock(refs[3]));
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 1 ? first : 64;
+    if first == 0 || first > 64 { return 2; }
+    var failures: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = containing_history(seed, argc == 2);
+        if c.errors != 0 { failures++; }
+        visits += c.visits;
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu\n", "blocks",
+        convert(usize, last - first + 1), visits, failures, "", 0, 0);
+    return failures == 0 ? 0 : 1;
+}

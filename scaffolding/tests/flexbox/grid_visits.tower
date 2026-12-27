@@ -38,7 +38,7 @@ fn visit_track(index: u32): FlexTrack {
 }
 
 enum SpanStyle: u8 { Normal, Hidden, Minimum, Sized }
-struct VisitSetup { spans: bool; style: SpanStyle; silent: bool; late: bool; verbose: bool; }
+struct VisitSetup { spans: bool; interleaved: bool; style: SpanStyle; silent: bool; late: bool; verbose: bool; }
 
 struct VisitTotals {
     stream: VisitFailures; observed: usize; events: usize; mismatches: usize; streams: usize; markers: usize;
@@ -88,6 +88,29 @@ fn visit_spans(tree: FlexTree*, plan: u32, data: VisitGrid*): void {
     flex_edit(tree, 4).grid = pair;
 }
 
+// --interleaved crosses 625 sets of four tracks with 48 plans. Each
+// grid has a two-column span. Alternate grid and flex layers or
+// keep both grids together. In both cases measure two leaves.
+fn visit_interleaved(tree: FlexTree*, plan: u32, data: VisitGrid*): void {
+    var alternating = (plan & 1) == 0;
+    var inner: usize = alternating ? 3 : 2;
+    var flex: usize = alternating ? 2 : 3;
+    for (var index: usize = 0; index < 2; index++) {
+        var id: usize = index == 0 ? 1 : inner;
+        var box = flex_edit(tree, id);
+        box.display_grid = true;
+        box.grid = &data.grids[index];
+        box.column_gap = flex_points(index == 0 ? 5 : 3);
+        box.grid.columns.tracks = { data: &data.tracks[2 * index], count: 2 };
+    }
+    var panel = flex_edit(tree, flex);
+    panel.axis = (plan & 2) == 0 ? FlexAxis.Column : FlexAxis.Row;
+    panel.grid = &data.grids[2];
+    panel.grid.columns.end = flex_grid_line(2, true);
+    if alternating { flex_edit(tree, 4).grid = panel.grid; }
+    else { data.grids[1].columns.end = flex_grid_line(2, true); }
+}
+
 fn visit_history(seed: u32, setup: VisitSetup, total: VisitTotals*): void {
     var nodes: FlexNode[10];
     var tree = flex_tree(&nodes[0], 10);
@@ -104,7 +127,13 @@ fn visit_history(seed: u32, setup: VisitSetup, total: VisitTotals*): void {
     var count: usize = 1;
     var reply = (plan / 6) % 3;
     var per_box = convert(usize, 1 + plan % 3);
-    if setup.spans {
+    if setup.interleaved {
+        for (var i: usize = 0; i < 3; i++) { flex_add(&tree, i); }
+        first = 4;
+        count = 2;
+        reply = (plan / 4) % 3;
+        variant = plan / 12;
+    } else if setup.spans {
         flex_add(&tree, 0);
         if plan < VisitPairPlans {
             reply = (plan / 12) % 3;
@@ -143,9 +172,10 @@ fn visit_history(seed: u32, setup: VisitSetup, total: VisitTotals*): void {
         native[i] = own[i];
         own[i].sequence = &clock;
         native[i].sequence = &reference_clock;
-        var branch: usize = setup.spans ? 1 : (variant == 5 || i >= per_box ? 4 : 3);
+        var branch: usize = setup.spans ? 1 : setup.interleaved ? 3 : (variant == 5 || i >= per_box ? 4 : 3);
         flex_set_measure(&tree, flex_add(&tree, branch), bits(usize, &own[i]), trace_measure);
     }
+    if setup.interleaved { visit_interleaved(&tree, plan, &data); }
     if setup.spans {
         visit_spans(&tree, plan, &data);
         var child = flex_edit(&tree, 2);
@@ -170,7 +200,7 @@ fn visit_history(seed: u32, setup: VisitSetup, total: VisitTotals*): void {
     var layout: Comparison = { name: "visit", seed: convert(usize, seed), verbose: verbose, ..default };
     var trace: Comparison = { name: "offers", seed: layout.seed, verbose: verbose, ..default };
     for (var pass: usize = 0; pass < 8; pass++) {
-        if !setup.spans && pass == 2 && (data.tracks[0].min.unit != FlexTrackUnit.Points ||
+        if !setup.spans && !setup.interleaved && pass == 2 && (data.tracks[0].min.unit != FlexTrackUnit.Points ||
             data.tracks[1].min.unit != FlexTrackUnit.Points) {
             var outer = flex_edit(&tree, 1).grid;
             outer.columns.tracks.data = &data.tracks[0];
@@ -192,7 +222,8 @@ fn visit_history(seed: u32, setup: VisitSetup, total: VisitTotals*): void {
         a = default;
         b = { refs: &refs[0], nodes: tree.count, ..default };
         if !setup.silent && pass == (setup.late ? 2 : 0) { tree.events = &events; }
-        compare_tree(&tree, &refs[0], &layout, owner, setup.spans && pass == 2 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        var reverse = (setup.spans || setup.interleaved) && pass == 2;
+        compare_tree(&tree, &refs[0], &layout, owner, reverse ? FlexDirection.Rtl : FlexDirection.Ltr);
         stream.pass = pass;
         stream.node = 0;
         var before = stream.errors;
@@ -243,7 +274,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         if strcmp(argv[1], "--sized") == 0 { setup.style = SpanStyle.Sized; }
         if setup.style != SpanStyle.Normal { argc--; argv++; }
     }
-    var limit: u32 = setup.spans ? 75000 : 78750;
+    if !setup.spans && argc > 1 && strcmp(argv[1], "--interleaved") == 0 {
+        setup.interleaved = true;
+        argc--;
+        argv++;
+    }
+    var limit: u32 = setup.interleaved ? 30000 : setup.spans ? 75000 : 78750;
     if argc > 1 && strcmp(argv[1], "--silent") == 0 { setup.silent = true; }
     if argc > 1 && strcmp(argv[1], "--late") == 0 { setup.late = true; }
     if setup.silent || setup.late { argc--; argv++; }
@@ -257,7 +293,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         printf("%s nodes=%zu traces=%zu overlapping=%zu %s\n", "failed", total.nodes, total.offers,
             total.nodes + total.offers - total.failed, "histories", 0, 0);
     }
-    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", setup.spans ? "grid-spans" : "grid-visits", total.histories,
+    var name = setup.interleaved ? "interleaved" : setup.spans ? "grid-spans" : "grid-visits";
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", name, total.histories,
         total.visits, total.failed, "reference-calls", convert(u32, total.calls), 0);
     printf("%s passes=%zu visits=%zu failures=%zu %s=%u\n", "grid-events", total.observed,
         total.events, total.mismatches, "failed-histories", convert(u32, total.streams), 0);

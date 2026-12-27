@@ -17,3 +17,11 @@ fn flex_contains_words(used: u32, offset: u32, count: u32): bool {
     if count == 2 { return offset < used; }
     return count == 1;
 }
+
+// Truncating the overflow buffer can leave an accessible prefix. Check
+// the logical length first, including when extra is the largest u32.
+fn flex_visible_words(used: u32, extra: u32): u32 {
+    if used > 4095 { return 0; }
+    if used <= 4 || used - 4 <= extra { return used; }
+    return extra + 4;
+}

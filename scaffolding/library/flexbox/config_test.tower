@@ -14,6 +14,9 @@ test() {
     for (var index = 0; index < 2; index++) {
         var source = index == 0 ? shared : &copy;
         assert(!flex_config_differs(source, &fresh));
+        assert(source.web_defaults == fresh.web_defaults && source.scale == fresh.scale);
+        assert(source.errata == fresh.errata && source.web_basis == fresh.web_basis);
+        assert(source.grid_lanes == fresh.grid_lanes && source.fit_content == fresh.fit_content);
         assert(source.version == fresh.version && source.context == fresh.context);
         assert(source.clone == null && source.logger == null);
     }
@@ -59,6 +62,7 @@ test() {
 test() {
     var left = flex_config();
     var right = flex_config();
+    assert(!flex_config_differs(&left, &right));
     right.context = 42;
     assert(!flex_config_differs(&left, &right));
     flex_config_errata(&right, FlexStretchBasis);
@@ -91,6 +95,7 @@ test() {
     flex_config_remove(&settings, defaults);
     var a = FlexStretchBasis;
     var b = FlexAbsoluteWithoutPadding;
+    assert(!flex_config_has(&settings, a) && !flex_config_has(&settings, b));
     assert(!flex_config_has(&settings, a | b));
     flex_config_add(&settings, a);
     assert(flex_config_has(&settings, a) && !flex_config_has(&settings, b));

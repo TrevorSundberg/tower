@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+// Reuse one tree through edits and their inverse operations. Each panel
+// has 3-5 children. Two independently measured grandchildren share a clock.
+import tower;
+import trees;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.children;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
+
+struct IrregularPlan {
+    labels: usize[2]; order: i32;
+    peer: usize; panel: usize; slot: usize; destination: usize;
+}
+
+fn irregular_panel(style: FlexStyle*, state: u32*): u32 {
+    style.axis = convert(FlexAxis, next_number(state, 4));
+    style.items = convert(FlexAlign, 1 + next_number(state, 4));
+    if next_number(state, 2) != 0 { style.wrap = convert(FlexWrap, 1 + next_number(state, 2)); }
+    style.column_gap = flex_points(convert(f32, next_number(state, 4)));
+    style.row_gap = flex_points(convert(f32, next_number(state, 4)));
+    flex_set(&style.padding, FlexEdge.Start, flex_points(convert(f32, next_number(state, 5))));
+    return 3 + next_number(state, 3);
+}
+
+fn irregular_peer(style: FlexStyle*, state: u32*): void {
+    style.width = flex_points(convert(f32, 6 + next_number(state, 28)));
+    style.height = flex_points(convert(f32, 4 + next_number(state, 24)));
+    if next_number(state, 3) == 0 { style.shrink = 1; }
+}
+
+fn irregular_tree(tree: FlexTree*, seed: u32): IrregularPlan {
+    var state = seed;
+    var scales: f32[4] = {0, 1, 1.25, 2};
+    tree.scale = scales[next_number(&state, 4)];
+    var plan: IrregularPlan = default;
+    var root = flex_add(tree, 0);
+    var count = irregular_panel(flex_edit(tree, root), &state);
+    var first = next_number(&state, count);
+    var second = (first + 1 + next_number(&state, count - 1)) % count;
+    for (var i: u32 = 0; i < count; i++) {
+        var id = flex_add(tree, root);
+        var style = flex_edit(tree, id);
+        if i != first && i != second {
+            irregular_peer(style, &state);
+            plan.peer = id;
+            continue;
+        }
+        var branch: usize = i == first ? 0 : 1;
+        if i == second {
+            plan.panel = id;
+            plan.slot = convert(usize, i);
+            plan.destination = i == 0 ? convert(usize, count - 1) : 0;
+        }
+        style.shrink = 1;
+        if next_number(&state, 2) != 0 { style.grow = 1; }
+        var slots = irregular_panel(style, &state);
+        var text = next_number(&state, slots);
+        var nested = (text + 1 + next_number(&state, slots - 1)) % slots;
+        for (var j: u32 = 0; j < slots; j++) {
+            var child = flex_add(tree, id);
+            var item = flex_edit(tree, child);
+            if j == text {
+                plan.labels[branch] = child;
+                if branch == 0 { plan.order = j == 0 ? 1 : -1; }
+                if next_number(&state, 2) != 0 { item.shrink = 1; }
+                flex_set(&item.margin, FlexEdge.End, flex_points(1.5));
+            } else if i == second && j == nested {
+                var leaves = irregular_panel(item, &state);
+                for (var k: u32 = 0; k < leaves; k++) {
+                    irregular_peer(flex_edit(tree, flex_add(tree, child)), &state);
+                }
+            } else { irregular_peer(item, &state); }
+        }
+    }
+    return plan;
+}
+
+fn irregular_calls(c: Comparison*, engine: u8*, trace: Trace*): void {
+    var modes: u8*[9] = {"U/U", "U/E", "U/A", "E/U", "E/E", "E/A", "A/U", "A/E", "A/A"};
+    for (var i: usize = 0; i < trace.count; i++) {
+        var call = trace.calls[i];
+        var mode = convert(usize, call.width.mode) * 3 + convert(usize, call.height.mode);
+        printf("CALL %s pass=%zu node=%zu order=%zu %s width=%08x height=%08x\n",
+            engine, c.pass, c.node, convert(usize, call.order), modes[mode],
+            bits(u32, call.width.value), bits(u32, call.height.value));
+    }
+}
+
+struct IrregularStats {
+    histories: usize; failed: usize; visits: usize;
+    state_failures: usize; trace_failures: usize;
+    tower_calls: usize; native_calls: usize; remeasured: usize;
+    events: usize; stream_failures: usize; failures: VisitFailures;
+}
+
+fn irregular_history(seed: u32, verbose: bool, totals: IrregularStats*): void {
+    // Root and four child lists of at most five entries each.
+    var nodes: FlexNode[21];
+    var refs: ReferenceNode*[22];
+    var tree = flex_tree(&nodes[0], 21);
+    var plan = irregular_tree(&tree, seed);
+    var width = flex_node(&tree, plan.peer).style.width.value;
+    var original: FlexSize = { width: 31.25, height: 13.5 };
+    var actual: Trace[2] = default;
+    var native: Trace[2] = default;
+    var a: u32 = 0;
+    var b: u32 = 0;
+    actual[0].intrinsic = original;
+    actual[1].intrinsic = { width: 24.75, height: 11.25 };
+    actual[1].response = Response.FromWidth;
+    var cfg = oracle_open(&tree, &refs[0], 22);
+    defer oracle_close(cfg, &refs[0]);
+    for (var i: usize = 0; i < 2; i++) {
+        var id = plan.labels[i];
+        native[i] = actual[i];
+        actual[i].sequence = &a;
+        native[i].sequence = &b;
+        flex_set_measure(&tree, id, bits(usize, &actual[i]), trace_measure);
+        YGNodeSetContext(refs[id], &native[i]);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
+    var c: Comparison = { name: "irregular", seed: convert(usize, seed), verbose: verbose, ..default };
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    var alog: Observed = default;
+    var blog: Observed = default;
+    if !flex_listen(&events, bits(usize, &alog), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &blog, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var report = c;
+    var calls = c;
+    calls.name = "irregular-calls";
+    var label = plan.labels[0];
+    if verbose {
+        printf("TREE %s seed=%zu edited=%zu other=%zu %s peer=%u panel=%u\n", c.name, c.seed,
+            label, plan.labels[1], "nodes", convert(u32, plan.peer), convert(u32, plan.panel));
+    }
+    for (var pass: usize = 0; pass < 17; pass++) {
+        a = 0;
+        b = 0;
+        for (var i: usize = 0; i < 2; i++) { actual[i].count = 0; native[i].count = 0; }
+        if pass == 2 || pass == 15 {
+            var size = original;
+            if pass == 2 { size = { width: 79.75, height: 22.25 }; }
+            actual[0].intrinsic = size;
+            native[0].intrinsic = size;
+            if !flex_mark_dirty(&tree, label) { trap("Measured grandchild rejected", 0); }
+            YGNodeMarkDirty(refs[label]);
+        }
+        if pass == 4 || pass == 14 {
+            var value: f32 = pass == 4 ? width + 19.5 : width;
+            flex_set_dimension(&tree, plan.peer, FlexDimension.Width, flex_points(value));
+            YGNodeStyleSetWidth(refs[plan.peer], value);
+        }
+        if pass == 7 || pass == 11 {
+            var order: i32 = pass == 7 ? plan.order : 0;
+            flex_set_order(&tree, label, order);
+            YGNodeStyleSetOrder(refs[label], order);
+        }
+        if pass == 8 || pass == 10 {
+            var slot = pass == 8 ? plan.destination : plan.slot;
+            if !flex_remove_child(&tree, 1, plan.panel) { trap("Panel removal failed", 0); }
+            YGNodeRemoveChild(refs[1], refs[plan.panel]);
+            if !flex_insert_child(&tree, 1, plan.panel, slot) { trap("Panel insertion failed", 0); }
+            YGNodeInsertChild(refs[1], refs[plan.panel], slot);
+        }
+        var window: FlexSize = { width: 189, height: 139 };
+        if pass >= 5 && pass < 13 { window = { width: 121, height: 217 }; }
+        var rtl = ((seed & 1) != 0) != (pass >= 6 && pass < 12);
+        alog = default;
+        blog = { refs: &refs[0], nodes: tree.count, ..default };
+        report.pass = pass;
+        var events_before = report.errors;
+        var state_before = c.errors;
+        var trace_before = calls.errors;
+        for (var id: usize = 1; id <= tree.count; id++) {
+            c.node = id;
+            compare_flag(&c, "dirty-before", flex_node(&tree, id).dirty == YGNodeIsDirty(refs[id]));
+        }
+        compare_tree(&tree, &refs[0], &c, window, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        inspect_events(&report, &alog, &blog, &totals.failures, verbose);
+        totals.events += blog.count;
+        if report.errors != events_before { totals.stream_failures++; }
+        calls.pass = pass;
+        for (var i: usize = 0; i < 2; i++) {
+            calls.node = plan.labels[i];
+            compare_calls(&calls, &actual[i], &native[i]);
+            if verbose {
+                irregular_calls(&calls, "tower", &actual[i]);
+                irregular_calls(&calls, "yoga", &native[i]);
+            }
+        }
+        if c.errors != state_before { totals.state_failures++; }
+        if calls.errors != trace_before { totals.trace_failures++; }
+        if pass == 2 && native[0].count != 0 { totals.remeasured++; }
+        totals.tower_calls += convert(usize, a);
+        totals.native_calls += convert(usize, b);
+        if verbose {
+            printf("STEP %s seed=%zu pass=%zu nodes=%zu %s tower=%u yoga=%u\n",
+                c.name, c.seed, pass, tree.count, "calls", a, b);
+        }
+    }
+    totals.histories++;
+    totals.visits += c.visits;
+    if c.errors != 0 || calls.errors != 0 || report.errors != 0 { totals.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 512);
+    if first > last { return 2; }
+    var totals: IrregularStats = default;
+    for (var seed = first; ; seed++) {
+        irregular_history(seed, first == last, &totals);
+        if seed == last { break; }
+    }
+    report_measures("irregular", &totals.failures);
+    printf("%s events=%zu streams=%zu order=%zu %s=%u\n", "irregular",
+        totals.events, totals.stream_failures, totals.failures.order, "statistics", convert(u32, totals.failures.stats), 0);
+    printf("%s layouts=%zu state-failures=%zu trace-failures=%zu\n", "irregular",
+        totals.histories * 17, totals.state_failures, totals.trace_failures, "", 0, 0);
+    printf("%s tower-calls=%zu yoga-calls=%zu remeasured=%zu\n", "irregular",
+        totals.tower_calls, totals.native_calls, totals.remeasured, "", 0, 0);
+    printf("%s histories=%zu visits=%zu failures=%zu %s passes=%u\n", "irregular",
+        totals.histories, totals.visits, totals.failed, "per-tree", 17, 0);
+    return totals.failed == 0 ? 0 : 1;
+}

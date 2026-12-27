@@ -2,5 +2,6 @@
 // Native CI runs this set and component_suite with the same job counts.
 // Use explicit imports so each companion compiles in just one set.
 import ..library.flexbox_test;
+import ..library.flexbox.grid_test;
 import ..library.flexbox.minimum_test;
 import ..library.flexbox.sizing_test;

@@ -9,21 +9,18 @@ import node_style;
 
 extern fn napi_get_value_int32(env: void*, value: void*, result: i32*): i32;
 
-// CSS start/end have distinct authored codes even when placement agrees
-// with flex-start/flex-end. The two flags are private to this grid.
 struct FlexJsGrid {
-    data: FlexGrid; logical_items: bool; logical_self: bool;
-    // Integer zero and an untouched auto line both read back as zero.
-    authored: bool[4];
+    data: FlexGrid;
 }
 
 enum FlexJsJustify: u8 { Auto, FlexStart, Center, FlexEnd, Between, Around, Evenly, Stretch, Start, End }
 
 fn flex_js_justify(grid: FlexJsGrid*, self: bool): FlexJsJustify {
-    var align = self ? grid.data.justify_self : grid.data.justify_items;
-    var logical = self ? grid.logical_self : grid.logical_items;
-    if align == FlexAlign.Start { return logical ? FlexJsJustify.Start : FlexJsJustify.FlexStart; }
-    if align == FlexAlign.End { return logical ? FlexJsJustify.End : FlexJsJustify.FlexEnd; }
+    var align = self ? grid.data.justify_self : flex_grid_items(&grid.data);
+    if align == FlexAlign.LogicalStart { return FlexJsJustify.Start; }
+    if align == FlexAlign.LogicalEnd { return FlexJsJustify.End; }
+    if align == FlexAlign.Start { return FlexJsJustify.FlexStart; }
+    if align == FlexAlign.End { return FlexJsJustify.FlexEnd; }
     if align == FlexAlign.Stretch { return FlexJsJustify.Stretch; }
     if align == FlexAlign.Center { return FlexJsJustify.Center; }
     if align == FlexAlign.Between { return FlexJsJustify.Between; }
@@ -35,11 +32,10 @@ fn flex_js_justify(grid: FlexJsGrid*, self: bool): FlexJsJustify {
 fn flex_js_set_justify(target: FlexJsStyle*, grid: FlexJsGrid*, self: bool, code: FlexJsJustify): void {
     if flex_js_justify(grid, self) == code { return; }
     var modes: FlexAlign[10] = { FlexAlign.Auto, FlexAlign.Start, FlexAlign.Center, FlexAlign.End,
-        FlexAlign.Between, FlexAlign.Around, FlexAlign.Evenly, FlexAlign.Stretch, FlexAlign.Start, FlexAlign.End };
-    var logical = code == FlexJsJustify.Start || code == FlexJsJustify.End;
+        FlexAlign.Between, FlexAlign.Around, FlexAlign.Evenly, FlexAlign.Stretch, FlexAlign.LogicalStart, FlexAlign.LogicalEnd };
     var align = modes[convert(usize, code)];
-    if self { grid.data.justify_self = align; grid.logical_self = logical; }
-    else { grid.data.justify_items = align; grid.logical_items = logical; }
+    if self { grid.data.justify_self = align; }
+    else { flex_grid_set_items(&grid.data, align); }
     flex_edit(target.tree, target.id).grid = &grid.data;
 }
 
@@ -56,10 +52,7 @@ fn flex_js_set_line(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*,
         !flex_js_ok(host, napi_get_value_int32(host.env, number, &value)) { return false; }
     var slot = flex_js_grid_line(grid, columns, end);
     var line = flex_grid_line(value, span);
-    var key: usize = columns ? 0 : 2;
-    if end { key++; }
-    if !grid.authored[key] || slot.value != line.value || slot.span != line.span {
-        grid.authored[key] = true;
+    if !flex_same_line(*slot, line) {
         *slot = line;
         flex_node(target.tree, target.id).style.grid = &grid.data;
         flex_dirty(target.tree, target.id);

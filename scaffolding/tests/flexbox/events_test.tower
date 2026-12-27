@@ -36,6 +36,7 @@ test() {
         for (var j: u32 = 0; j < i; j++) { assert(!flex_equal_label(label, flex_reason_name(j))); }
     }
     assert(flex_equal_label(flex_reason_name(9), "unknown"));
+    assert(flex_equal_label(flex_reason_name(9999), "unknown"));
     assert(flex_equal_label(flex_reason_name(4294967295), "unknown"));
 }
 
@@ -43,15 +44,38 @@ test() {
     var storage: FlexListener[2];
     var list = flex_events(&storage[0], 2);
     var logs: FlexLog[2] = default;
+    var sample: FlexEvent = { kind: FlexEventKind.MeasureEnd, reason: FlexReason.FlexMeasure,
+        x: { mode: FlexMode.AtMost, value: 100 }, y: { mode: FlexMode.Exactly, value: 200 },
+        result: { width: 42.5, height: 84.25 }, ..default };
+    assert(flex_listen(&list, bits(usize, &logs[0]), record_flex));
+    flex_send(&list, { kind: FlexEventKind.Begin, ..default });
+    assert(logs[0].count == 1);
+    flex_disconnect(&list);
+    flex_send(&list, { kind: FlexEventKind.Begin, ..default });
+    flex_send(&list, { kind: FlexEventKind.End, ..default });
+    assert(logs[0].count == 1);
+    expect_flex(&logs[0], 0, 0, FlexEventKind.Begin);
+    assert(flex_listen(&list, bits(usize, &logs[1]), record_flex));
+    flex_send(&list, sample);
+    assert(logs[0].count == 1 && logs[1].count == 1);
+    expect_flex(&logs[1], 0, 0, FlexEventKind.MeasureEnd);
+    var first = &logs[1].entries[0];
+    assert(first.x.mode == FlexMode.AtMost && first.reason == FlexReason.FlexMeasure);
+    assert(first.result.width == 42.5 && first.result.height == 84.25);
+    flex_disconnect(&list);
+    foreach (var &log in &logs) { log.count = 0; }
     foreach (var &log in &logs) { assert(flex_listen(&list, bits(usize, log), record_flex)); }
     assert(!flex_listen(&list, 0, record_flex));
     flex_send(&list, { kind: FlexEventKind.Begin, id: 789, ..default });
+    foreach (var &log in &logs) {
+        assert(log.count == 1);
+        expect_flex(log, 0, 789, FlexEventKind.Begin);
+    }
     flex_send(&list, { kind: FlexEventKind.MeasureEnd, id: 45, reason: FlexReason.FlexMeasure,
         x: { mode: FlexMode.AtMost, value: 80 }, result: { width: 42.5, height: 84.25 }, ..default });
     flex_send(&list, { kind: FlexEventKind.Begin, ..default });
-    flex_send(&list, { kind: FlexEventKind.MeasureEnd, reason: FlexReason.FlexMeasure,
-        x: { mode: FlexMode.AtMost, value: 100 }, y: { mode: FlexMode.Exactly, value: 200 },
-        result: { width: 42.5, height: 84.25 }, ..default });
+    flex_send(&list, sample);
+    foreach (var &log in &logs) { assert(log.count == 4); }
     flex_disconnect(&list);
     flex_send(&list, { kind: FlexEventKind.Begin, ..default });
     flex_send(&list, { kind: FlexEventKind.End, ..default });
@@ -121,13 +145,48 @@ fn event_layout(run: EventRun*, width: f32, height: f32): FlexStatistics {
     return run.log.entries[run.log.count - 1].summary;
 }
 
+fn measure_seen_node(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var node = bits(FlexNode*, context);
+    assert(node.dirty && !node.new_layout, "layout published during measurement");
+    return { width: 12, height: 9 };
+}
+
+fn record_publication(context: usize, event: FlexEvent): void {
+    var run = bits(EventRun*, context);
+    if event.kind == FlexEventKind.Visit {
+        assert(!run.nodes[0].dirty && run.nodes[0].new_layout, "layout not published by visit");
+    }
+    record_flex(bits(usize, &run.log), event);
+}
+
+// A seen box becomes fresh between measurement and the layout visit.
+// A cache hit still publishes the flag, without another measurement.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    flex_disconnect(&run.events);
+    assert(flex_listen(&run.events, bits(usize, &run), record_publication));
+    flex_set_measure(tree, flex_add(tree, 0), bits(usize, &run.nodes[0]), measure_seen_node);
+    for (var pass = 0; pass < 2; pass++) {
+        run.nodes[0].new_layout = false;
+        var stats = event_layout(&run, FlexUndefined, FlexUndefined);
+        assert(stats.callbacks == (pass == 0 ? 1 : 0));
+        var at = run.log.count - 2;
+        expect_flex(&run.log, at, 1, FlexEventKind.Visit);
+        assert(run.log.entries[at].visit == (pass == 0 ? FlexVisit.Layout : FlexVisit.CachedLayout));
+    }
+}
+
 test() {
     var r: EventRun = default;
     var tree = event_tree(&r);
     var policy = flex_config();
     flex_add(tree, 0);
+    assert(r.log.count == 1);
     flex_add_configured(tree, 0, &policy);
+    assert(r.log.count == 2);
     var clone = flex_clone(tree, 2);
+    assert(r.log.count == 3);
     flex_release(tree, 2, false);
     assert(r.log.count == 4);
     expect_flex(&r.log, 0, 1, FlexEventKind.Created);
@@ -247,6 +306,9 @@ test() {
 
 fn event_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     return { width: 19, height: 8 };
+}
+fn event_empty(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 0, height: 0 };
 }
 fn event_baseline(context: usize, w: f32, h: f32): f32 { return 0; }
 
@@ -555,6 +617,14 @@ test() {
     assert(stats.callbacks == 1 && stats.reasons[0] == 1);
     assert(r.log.entries[3].result.width == 19 && r.log.entries[3].result.height == 8);
     tree = event_tree(&r);
+    flex_add(tree, 0);
+    flex_set_measure(tree, 1, 0, event_empty);
+    stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    expect_flex(&r.log, 2, 1, FlexEventKind.MeasureBegin);
+    expect_flex(&r.log, 3, 1, FlexEventKind.MeasureEnd);
+    assert(stats.callbacks == 1 && stats.reasons[0] == 1);
+    assert(r.log.entries[3].result.width == 0 && r.log.entries[3].result.height == 0);
+    tree = event_tree(&r);
     var root = flex_edit(tree, flex_add(tree, 0));
     root.axis = FlexAxis.Row;
     root.items = FlexAlign.Baseline;
@@ -719,6 +789,56 @@ test() {
         assert(r.log.entries[5].visit == FlexVisit.Measure && r.log.entries[6].visit == FlexVisit.Layout);
         stats = event_layout(&r, 100, 80);
         assert(stats.callbacks == 0 && stats.cached_layouts == 1 && stats.measures == 0);
+    }
+}
+
+// An absolute panel measures its static frame before layout. Its
+// measured width then limits the label reached through that frame.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    flex_edit(tree, flex_add(tree, 1)).position = FlexPosition.Absolute;
+    var frame = flex_edit(tree, flex_add(tree, 2));
+    frame.position = FlexPosition.Static;
+    frame.width = flex_points(40);
+    frame.height = flex_points(30);
+    var label = flex_add(tree, 3);
+    var text = flex_edit(tree, label);
+    text.position = FlexPosition.Absolute;
+    flex_set(&text.inset, FlexEdge.Start, flex_percent(25));
+    flex_set_measure(tree, label, 0, event_measure);
+    r.log.count = 0;
+    var stats = event_layout(&r, 120, 80);
+    assert(stats.measures == 3 && stats.max_cache == 2 && stats.callbacks == 1);
+    expect_flex(&r.log, 1, 3, FlexEventKind.Visit);
+    expect_flex(&r.log, 2, 2, FlexEventKind.Visit);
+    expect_flex(&r.log, 3, 3, FlexEventKind.Visit);
+    assert(r.log.entries[1].visit == FlexVisit.Measure && r.log.entries[2].visit == FlexVisit.Measure);
+    assert(r.log.entries[3].visit == FlexVisit.Layout);
+    expect_flex(&r.log, 5, 4, FlexEventKind.MeasureEnd);
+    var offer = r.log.entries[5];
+    assert(offer.reason == FlexReason.AbsoluteChild && offer.x.mode == FlexMode.AtMost && offer.x.value == 40);
+    assert(r.nodes[3].layout.position.left == 10);
+}
+
+// Opposite insets span the padding box in both modes. Only their
+// percentage reference changes when the inner-size option is active.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        if i == 1 { tree.errata |= FlexAbsoluteInnerSize; }
+        var root = flex_edit(tree, flex_add(tree, 0));
+        flex_set(&root.padding, FlexEdge.All, flex_points(10));
+        flex_set(&root.border, FlexEdge.All, flex_points(2));
+        var child = flex_edit(tree, flex_add(tree, 1));
+        child.position = FlexPosition.Absolute;
+        flex_set(&child.inset, FlexEdge.All, flex_percent(25));
+        var stats = event_layout(&r, 120, 80);
+        assert(stats.measures == 0 && stats.layouts == 2);
+        assert(r.nodes[1].layout.raw.width == (i == 1 ? 68 : 58));
+        assert(r.nodes[1].layout.raw.height == (i == 1 ? 48 : 38));
     }
 }
 
@@ -1229,4 +1349,50 @@ test() {
     flex_layout(&tree, 1, 2, 80, FlexDirection.Ltr);
     assert(nodes[3].layout.raw.width == 28 && nodes[3].layout.size.width == 28);
     assert(!nodes[3].new_layout && !nodes[4].new_layout);
+}
+
+fn wrapped_label_height(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 24, height: x.mode == FlexMode.Exactly ? x.value / 2 : 10 };
+}
+
+// The panel reserves 10 for the first line. The child grows to 12
+// when given its exact width, before the next line gets a layout.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.axis = FlexAxis.Row;
+    panel.wrap = FlexWrap.Wrap;
+    panel.shrink = 1;
+    flex_set_measure(&tree, flex_add(&tree, 2), 0, wrapped_label_height);
+    var peer = flex_edit(&tree, flex_add(&tree, 2));
+    peer.width = flex_points(30);
+    peer.height = flex_points(10);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    var log: FlexLog = default;
+    assert(flex_listen(&events, bits(usize, &log), record_flex));
+    tree.events = &events;
+    flex_layout(&tree, 1, 45, 60, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.height == 20 && nodes[2].layout.raw.height == 12);
+    var visits: usize = 0;
+    var calls: usize = 0;
+    for (var i: usize = 0; i < log.count; i++) {
+        var entry = &log.entries[i];
+        if entry.kind == FlexEventKind.MeasureBegin {
+            assert(entry.id == 3 && visits == (calls == 0 ? 0 : 6));
+            calls++;
+        }
+        if entry.kind == FlexEventKind.Visit {
+            if visits == 6 || visits == 7 {
+                assert(entry.id == visits - 3 && entry.visit == FlexVisit.Layout);
+            }
+            visits++;
+        }
+    }
+    assert(calls == 2 && visits == 10);
 }

@@ -5,7 +5,9 @@ enum FlexUnit: u8 { Unset, Points, Percent, Auto, MaxContent, Stretch, FitConten
 enum FlexDirection: u8 { Inherit, Ltr, Rtl }
 enum FlexAxis: u8 { Column, ColumnReverse, Row, RowReverse }
 enum FlexWrap: u8 { NoWrap, Wrap, Reverse }
-enum FlexAlign: u8 { Auto, Start, Center, End, Stretch, Baseline, Between, Around, Evenly }
+// Start and End keep their original flex-relative meaning. The
+// logical keywords have distinct style values and placement rules.
+enum FlexAlign: u8 { Auto, Start, Center, End, Stretch, Baseline, Between, Around, Evenly, LogicalStart, LogicalEnd }
 enum FlexPosition: u8 { Relative, Absolute, Static }
 enum FlexOverflow: u8 { Visible, Hidden, Scroll, Clip }
 enum FlexEdge: u8 { Left, Top, Right, Bottom, Start, End, Horizontal, Vertical, All }
@@ -21,7 +23,8 @@ struct FlexTrack { min: FlexTrackSize; max: FlexTrackSize; range: bool; }
 struct FlexTracks { data: FlexTrack*; count: usize; }
 enum FlexRepeatMode: u8 { None, Fill, Fit }
 struct FlexRepeat { mode: FlexRepeatMode; start: usize; count: usize; }
-struct FlexLineIndex { value: i32; span: bool; }
+// Keep integer zero distinct from the default auto line for style copies.
+struct FlexLineIndex { value: i32; span: bool; explicit_zero: bool; }
 struct FlexArea {
     name: u8*; top: i32; bottom: i32; left: i32; right: i32;
 }
@@ -36,9 +39,22 @@ struct FlexTrackAxis {
 struct FlexGrid {
     columns: FlexTrackAxis; rows: FlexTrackAxis;
     justify_items: FlexAlign; justify_self: FlexAlign;
-    by_column: bool; dense: bool;
+    by_column: bool; dense: bool; justify_items_set: bool;
     areas: FlexTemplate; area: u8*;
 }
+
+// A zero-initialized track list has stretch as its default. Preserve
+// explicit auto when a caller assigns it through the setter.
+fn flex_grid_items(grid: FlexGrid*): FlexAlign {
+    if !grid.justify_items_set && grid.justify_items == FlexAlign.Auto { return FlexAlign.Stretch; }
+    return grid.justify_items;
+}
+
+fn flex_grid_set_items(grid: FlexGrid*, align: FlexAlign): void {
+    grid.justify_items = align;
+    grid.justify_items_set = true;
+}
+
 struct FlexRange { first: i32; span: i32; locked: bool; }
 
 // Compatibility bits use the public configuration values. See the
@@ -130,7 +146,7 @@ struct FlexStyle {
     justify: FlexAlign; items: FlexAlign; content: FlexAlign; align: FlexAlign;
     position: FlexPosition; hidden: bool; contents: bool; content_box: bool; overflow: FlexOverflow;
     grid: FlexGrid*; display_grid: bool; display_lanes: bool;
-    grow_set: bool; shrink_set: bool;
+    grow_set: bool; shrink_set: bool; web_shrink: bool;
 }
 
 struct FlexLayout {
@@ -166,6 +182,7 @@ struct FlexNode {
     min_content: FlexSize;
     intrinsic_width: FlexIntrinsic; intrinsic_height: FlexIntrinsic;
     resolved_basis: f32; has_basis: bool; contributed: bool; wrap_limit: bool;
+    always_forms_block: bool;
     baseline: function(f32, usize, f32, f32);
     dirtied: function(void, usize, usize);
     baseline_child: usize;
@@ -254,6 +271,17 @@ fn flex_version(node: FlexNode*): u32 {
 fn flex_node(tree: FlexTree*, id: usize): FlexNode* {
     if id == 0 || id > tree.count || tree.nodes[id - 1].released { trap("Invalid flexbox node", 0); }
     return &tree.nodes[id - 1];
+}
+
+// An embedding view may establish a containing block, for example
+// through a transform. Like the native setter, this records metadata
+// without invalidating a published layout.
+fn flex_set_always_forms_containing_block(tree: FlexTree*, id: usize, enabled: bool): void {
+    flex_node(tree, id).always_forms_block = enabled;
+}
+
+fn flex_always_forms_containing_block(tree: FlexTree*, id: usize): bool {
+    return flex_node(tree, id).always_forms_block;
 }
 
 fn flex_front(parent: FlexNode*): FlexCursor {
@@ -377,6 +405,7 @@ fn flex_initialize(node: FlexNode*, parent: usize, config: FlexConfig*): void {
         node.style.axis = FlexAxis.Row;
         node.style.content = FlexAlign.Stretch;
         node.style.shrink = 1;
+        node.style.web_shrink = true;
     }
 }
 

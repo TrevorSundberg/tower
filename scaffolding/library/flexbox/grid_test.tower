@@ -60,6 +60,8 @@ test() {
     var low = -high - 1;
     var decl: FlexGrid = default;
     decl.columns.start = flex_grid_line(high, false);
+    var single = flex_range(decl.columns, 1);
+    assert(single.first == 9999 && single.span == 1 && single.locked);
     decl.columns.end = flex_grid_line(low, false);
     decl.rows.start = decl.columns.end;
     decl.rows.end = decl.columns.start;
@@ -68,7 +70,7 @@ test() {
     assert(flex_line_number(decl.columns.start) == 10000 && flex_line_number(decl.columns.end) == -10000);
     assert(flex_line_number(decl.rows.start) == -10000 && flex_line_number(decl.rows.end) == 10000);
     var range = flex_range(decl.columns, 1);
-    assert(range.first == -9998 && range.span == 19997 && range.first + range.span == 9999);
+    assert(range.locked && range.first == -9998 && range.span == 19997 && range.first + range.span == 9999);
     decl.columns.end = default;
     range = flex_range(decl.columns, 1);
     assert(range.first == 9999 && range.span == 1);
@@ -193,6 +195,18 @@ test() {
     var y: f32[6] = {60, 80, 200, 60, 80, 60};
     flex_expect_tracks(&result.columns, -5, &x[0], 10);
     flex_expect_tracks(&result.rows, -2, &y[0], 6);
+    // Isolate each implicit track pattern with automatic placement on
+    // the other axis, so the patterns cannot compensate for each other.
+    var axis: FlexGrid = default;
+    var items: FlexGrid[2] = default;
+    axis.columns = grid.columns;
+    for (var i = 0; i < 2; i++) { items[i].columns = cells[i].columns; }
+    result = flex_test_strips(&axis, &items[0], 2);
+    flex_expect_tracks(&result.columns, -5, &x[0], 10);
+    axis = { rows: grid.rows, ..default };
+    for (var i = 0; i < 2; i++) { items[i] = { rows: cells[i].rows, ..default }; }
+    result = flex_test_strips(&axis, &items[0], 2);
+    flex_expect_tracks(&result.rows, -2, &y[0], 6);
 }
 
 // Each example describes authored lines and the rectangle that should
@@ -206,7 +220,15 @@ fn flex_placement(x: FlexTrackAxis, y: FlexTrackAxis, col: i32, row: i32, w: i32
     return { style: { columns: x, rows: y, ..default }, x: col, y: row, width: w, height: h };
 }
 
+// Geometry is checked by child identity. Most of these plans also
+// finish placement in insertion order. Check both independently.
 fn flex_verify_placements(cases: FlexPlacementCheck*, count: usize, cols: i32, rows: i32): FlexTestStrips {
+    var result = flex_collect_placements(cases, count, cols, rows);
+    for (var i: usize = 0; i < count; i++) { assert(result.placed[i] == i + 2, "grid placement order"); }
+    return result;
+}
+
+fn flex_collect_placements(cases: FlexPlacementCheck*, count: usize, cols: i32, rows: i32): FlexTestStrips {
     var nodes: FlexNode[9];
     var tree = flex_tree(&nodes[0], 9);
     var root = flex_add(&tree, 0);
@@ -265,7 +287,7 @@ test() {
     var values: i32[2] = {high, -high - 1};
     foreach (var value in &values) {
         var axis: FlexTrackAxis = default;
-        axis.end = { span: true, value: value };
+        axis.end = { span: true, value: value, ..default };
         cases[1] = flex_placement(axis, line, 1, 0, value > 0 ? 10000 : 1, 1);
         flex_verify_placements(&cases[0], 2, 0, 0);
     }
@@ -334,7 +356,11 @@ test() {
         cases[2] = flex_placement(any, any, 1, 0, 1, 1);
         cases[3] = flex_placement(any, any, 2, 0, 1, 1);
         cases[4] = flex_placement(any, any, -1, 1, 1, 1);
-        flex_verify_placements(&cases[0], 5, 3, 0);
+        // The fully specified cell precedes the cell waiting for a row.
+        var order = flex_collect_placements(&cases[0], 5, 3, 0);
+        var wanted_order: usize[5] = {2, 3, 4, 5, 6};
+        if i == 0 { wanted_order[0] = 3; wanted_order[1] = 2; }
+        for (var j: usize = 0; j < 5; j++) { assert(order.placed[j] == wanted_order[j]); }
     }
     cases[0] = flex_placement(before, flex_axis_test(2, 3), -1, 1, 1, 1);
     cases[1] = flex_placement(any, first, -1, 0, 1, 1);
@@ -342,6 +368,8 @@ test() {
     flex_verify_placements(&cases[0], 5, 3, 0);
     cases[0] = flex_placement(any, first, -1, 0, 1, 1);
     cases[1] = flex_placement(flex_axis_test(0, -3), any, -1, 1, 1, 1);
+    flex_verify_placements(&cases[0], 2, 2, 0);
+    cases[0].style.rows.end = default;
     flex_verify_placements(&cases[0], 2, 2, 0);
     cases[0] = flex_placement(before, flex_axis_test(-3, -2), -1, -1, 1, 1);
     var horizontal = flex_span_test(2);
@@ -403,6 +431,9 @@ test() {
     cases[1] = flex_placement(pair, first, 2, 0, 2, 1);
     cases[2] = flex_placement(any, first, 4, 0, 1, 1);
     flex_verify_placements(&cases[0], 3, 5, 0);
+    cases[0].style.columns.end = default;
+    for (var i = 0; i < 3; i++) { cases[i].style.rows.end = default; }
+    flex_verify_placements(&cases[0], 3, 5, 0);
 
     // One late definite column increases the room for earlier items.
     for (var i = 0; i < 3; i++) { cases[i] = flex_placement(any, any, i, 0, 1, 1); }
@@ -415,10 +446,18 @@ test() {
     cases[3] = flex_placement(fifth, first, 4, 0, 1, 1);
     cases[4] = flex_placement(fifth, second, 4, 1, 1, 1);
     cases[5] = flex_placement(fifth, any, 4, 2, 1, 1);
-    var order = flex_verify_placements(&cases[0], 6, 0, 0);
     // The first four completed placements have both lines definite.
     var completed: usize[6] = {2, 3, 5, 6, 4, 7};
-    for (var i: usize = 0; i < 6; i++) { assert(order.placed[i] == completed[i]); }
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 {
+            for (var i = 0; i < 6; i++) {
+                cases[i].style.rows.end = default;
+                cases[i].style.columns.end = default;
+            }
+        }
+        var order = flex_collect_placements(&cases[0], 6, 0, 0);
+        for (var i: usize = 0; i < 6; i++) { assert(order.placed[i] == completed[i]); }
+    }
 
     // A row-spanning item contributes occupancy to the next row, but
     // that row's own cursor must still be able to fill its first hole.
@@ -797,4 +836,101 @@ test() {
         flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
         assert(flex_node(&tree, empty).layout.raw.width == (mode == 0 ? 17.5 : 0.0), "empty track contribution");
     }
+}
+
+// grid_visits --interleaved 1351, 1601 and 1851. The spanning
+// label shares an inner grid with a wider single-column label.
+// The first percentage column can grow after the span is sized.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        var events: FlexEvents = default;
+        tree.events = &events;
+        var tracks: FlexTrack[4] = default;
+        tracks[2].min = { unit: FlexTrackUnit.Percent, value: 50 };
+        if mode == 1 { tracks[3].min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+        if mode == 2 { tracks[3] = tracks[2]; }
+        var span: FlexGrid = default;
+        span.columns.end = flex_grid_line(2, true);
+        var grids: FlexGrid[2] = default;
+        for (var i: usize = 0; i < 2; i++) {
+            var box = flex_edit(&tree, flex_add(&tree, 2 * i));
+            box.display_grid = true;
+            box.column_gap = flex_points(i == 0 ? 5 : 3);
+            box.grid = &grids[i];
+            box.grid.columns.tracks = { data: &tracks[2 * i], count: 2 };
+            var wide = flex_edit(&tree, flex_add(&tree, 2 * i + 1));
+            wide.grid = &span;
+        }
+        flex_edit(&tree, 2).axis = FlexAxis.Row;
+        var label: FlexSize = { width: 20, height: 10 };
+        var other: FlexSize = { width: 23, height: 12 };
+        flex_set_measure(&tree, 4, bits(usize, &label), grid_visit_label);
+        flex_set_measure(&tree, flex_add(&tree, 3), bits(usize, &other), grid_visit_label);
+        flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+        assert(nodes[2].layout.raw.width == (mode == 0 ? 34.5 : 26));
+        assert(nodes[4].layout.raw.width == (mode == 0 ? 17.25 : 13));
+        if mode == 0 { assert(events.current.callbacks == 8 && events.current.cached_measures == 83); }
+    }
+}
+
+// grid_direction 1 and 2. Inline start switches sides with direction.
+// The left edge of a reversed row can depend on the last right edge.
+test() {
+    for (var order = 0; order < 2; order++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var grid = flex_edit(&tree, flex_add(&tree, 0));
+        grid.display_grid = true;
+        grid.axis = FlexAxis.RowReverse;
+        grid.width = flex_points(100);
+        grid.height = flex_points(80);
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        child.position = FlexPosition.Absolute;
+        child.width = flex_points(20);
+        child.height = flex_points(12);
+        flex_set(&child.inset, FlexEdge.Start, flex_points(7));
+        var rtl_first: f32[7] = {0, 0, 73, 73, 73, 73, 105};
+        var ltr_first: f32[7] = {80, 80, 80, 80, 73, 105, 105};
+        for (var pass = 0; pass < 7; pass++) {
+            var rtl = (order == 0) != (pass == 2 || pass == 3 || pass == 6);
+            if pass == 5 { flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(132)); }
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+            var pos = nodes[1].layout.position;
+            assert(pos.left == (order == 0 ? rtl_first[pass] : ltr_first[pass]));
+            assert(pos.right == (order == 1 && pass < 2 ? 0 : 7));
+        }
+    }
+}
+
+// grid_direction 251 and 275. Removing the inset changes which height
+// determines the trailing edge, even when both container sizes are fixed.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var block = flex_edit(&tree, flex_add(&tree, 0));
+    block.width = flex_points(180);
+    block.height = flex_points(132);
+    block.items = FlexAlign.Start;
+    var grid = flex_edit(&tree, flex_add(&tree, 1));
+    grid.position = FlexPosition.Static;
+    grid.display_grid = true;
+    grid.axis = FlexAxis.ColumnReverse;
+    grid.width = flex_points(100);
+    grid.height = flex_points(80);
+    flex_set(&grid.margin, FlexEdge.Top, flex_points(9));
+    var child = flex_edit(&tree, flex_add(&tree, 2));
+    child.position = FlexPosition.Absolute;
+    child.width = flex_points(20);
+    child.height = flex_points(12);
+    flex_set(&child.inset, FlexEdge.Top, flex_points(5));
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
+    assert(nodes[2].layout.position.top == 111);
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Inset, FlexEdge.Top, default);
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
+    assert(nodes[2].layout.position.top == 68);
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Inset, FlexEdge.Top, flex_auto());
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
+    assert(nodes[2].layout.position.top == 111);
 }

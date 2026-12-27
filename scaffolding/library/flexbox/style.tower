@@ -4,21 +4,34 @@
 import model;
 import grid;
 
+// Track equality depends on both sizing functions.
+// A single fraction or fit-content limit has an automatic minimum.
+fn flex_track_minimum(track: FlexTrack*): FlexTrackSize {
+    if !track.range && (track.min.unit == FlexTrackUnit.Fr || track.min.unit == FlexTrackUnit.FitContent) {
+        return default;
+    }
+    return track.min;
+}
+
+fn flex_same_track_size(a: FlexTrackSize, b: FlexTrackSize): bool {
+    return a.unit == b.unit &&
+        (a.unit == FlexTrackUnit.Auto || a.unit == FlexTrackUnit.MaxContent || flex_same(a.value, b.value));
+}
+
 fn flex_same_tracks(a: FlexTracks, b: FlexTracks): bool {
     if a.count != b.count { return false; }
     if a.data == b.data { return true; }
     for (var i: usize = 0; i < a.count; i++) {
         var x = &a.data[i];
         var y = &b.data[i];
-        if x.range != y.range || x.min.unit != y.min.unit || !flex_same(x.min.value, y.min.value) { return false; }
-        if x.range && (x.max.unit != y.max.unit || !flex_same(x.max.value, y.max.value)) { return false; }
+        if !flex_same_track_size(flex_track_minimum(x), flex_track_minimum(y)) ||
+            !flex_same_track_size(x.range ? x.max : x.min, y.range ? y.max : y.min) { return false; }
     }
     return true;
 }
 
 fn flex_same_axis(a: FlexTrackAxis*, b: FlexTrackAxis*): bool {
-    return a.start.value == b.start.value && a.start.span == b.start.span &&
-        a.end.value == b.end.value && a.end.span == b.end.span &&
+    return flex_same_line(a.start, b.start) && flex_same_line(a.end, b.end) &&
         a.repeat.mode == b.repeat.mode && a.repeat.start == b.repeat.start && a.repeat.count == b.repeat.count &&
         flex_same_tracks(a.tracks, b.tracks) && flex_same_tracks(a.automatic, b.automatic);
 }
@@ -34,7 +47,7 @@ fn flex_same_grid(a: FlexGrid*, b: FlexGrid*): bool {
     var empty: FlexGrid = default;
     if a == null { a = &empty; }
     if b == null { b = &empty; }
-    if a.by_column != b.by_column || a.dense != b.dense || a.justify_items != b.justify_items ||
+    if a.by_column != b.by_column || a.dense != b.dense || flex_grid_items(a) != flex_grid_items(b) ||
         a.justify_self != b.justify_self || !flex_same_axis(&a.columns, &b.columns) ||
         !flex_same_axis(&a.rows, &b.rows) || !flex_same_name(a.area, b.area) ||
         a.areas.width != b.areas.width || a.areas.height != b.areas.height ||
@@ -48,14 +61,21 @@ fn flex_same_grid(a: FlexGrid*, b: FlexGrid*): bool {
     return true;
 }
 
+// A direct assignment can override the default too. An explicit setter
+// distinguishes zero or one from the same value supplied by the config.
+fn flex_authored_shrink(style: FlexStyle*): bool {
+    return style.shrink_set || style.shrink != (style.web_shrink ? 1 : 0);
+}
+
 fn flex_same_style(a: FlexStyle*, b: FlexStyle*): bool {
     if a == b { return true; }
+    var shrink = flex_authored_shrink(a);
     if a.direction != b.direction || a.axis != b.axis || a.wrap != b.wrap || a.position != b.position ||
         a.justify != b.justify || a.items != b.items || a.content != b.content || a.align != b.align ||
         a.hidden != b.hidden || a.contents != b.contents || a.content_box != b.content_box ||
         a.display_grid != b.display_grid || a.display_lanes != b.display_lanes || a.order != b.order ||
-        a.overflow != b.overflow || a.grow_set != b.grow_set || a.shrink_set != b.shrink_set ||
-        !flex_same(a.grow, b.grow) || !flex_same(a.shrink, b.shrink) || !flex_same(a.flex, b.flex) ||
+        a.overflow != b.overflow || a.grow_set != b.grow_set || shrink != flex_authored_shrink(b) ||
+        !flex_same(a.grow, b.grow) || (shrink && !flex_same(a.shrink, b.shrink)) || !flex_same(a.flex, b.flex) ||
         !flex_same(a.ratio, b.ratio) || !flex_same_length(a.row_gap, b.row_gap) ||
         !flex_same_length(a.column_gap, b.column_gap) { return false; }
     for (var i: u32 = 0; i <= convert(u32, FlexDimension.Basis); i++) {
@@ -113,6 +133,11 @@ fn flex_copy_style(tree: FlexTree*, id: usize, source: FlexStyle*, storage: Flex
     var target = &flex_node(tree, id).style;
     if flex_same_style(target, source) { return true; }
     var copy = *source;
+    if copy.web_shrink != target.web_shrink {
+        copy.shrink_set = flex_authored_shrink(source);
+        copy.web_shrink = target.web_shrink;
+        if !copy.shrink_set { copy.shrink = copy.web_shrink ? 1 : 0; }
+    }
     if source.grid != null {
         if !flex_store_grid(storage, source.grid) { return false; }
         copy.grid = &storage.grid;

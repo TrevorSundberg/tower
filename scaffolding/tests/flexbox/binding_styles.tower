@@ -5,6 +5,7 @@ import tower;
 import input;
 import styles;
 import ..library.flexbox.model;
+import ..library.flexbox.grid;
 import ..library.libc;
 
 struct BindingInput { cursor: u8*; java: bool; }
@@ -103,7 +104,7 @@ fn binding_keyword(src: BindingInput*, key: u8*, style: FlexStyle*, grid: FlexGr
         else if same_text(key, "AlignContent") { style.content = align; }
         else if same_text(key, "AlignSelf") { style.align = align; }
         else if same_text(key, "AlignItems") { style.items = align; }
-        else if same_text(key, "JustifyItems") { style.grid = grid; grid.justify_items = align; }
+        else if same_text(key, "JustifyItems") { style.grid = grid; flex_grid_set_items(grid, align); }
         else if same_text(key, "JustifySelf") { style.grid = grid; grid.justify_self = align; }
         else { trap("Unknown alignment field", 0); }
         return;
@@ -174,7 +175,7 @@ fn binding_property(src: BindingInput*, key: u8*, style: FlexStyle*, grid: FlexG
         if starts(key, "GridColumn") { axis = &grid.columns; key += strlen("GridColumn"); }
         else if starts(key, "GridRow") { key += strlen("GridRow"); }
         else { trap("Unexpected generated grid field", 0); }
-        var index: FlexLineIndex = { value: binding_int(src), span: span };
+        var index = flex_grid_line(binding_int(src), span);
         if same_text(key, "Start") { axis.start = index; }
         else if same_text(key, "End") { axis.end = index; }
         else { trap("Unknown generated grid line", 0); }

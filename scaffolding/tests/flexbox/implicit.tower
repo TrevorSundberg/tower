@@ -26,7 +26,7 @@ export fn main(): i32 {
     cells[0].rows.start.value = -3;
     cells[0].rows.end.value = -2;
     cells[1].columns.start.value = 3;
-    cells[1].columns.end = { span: true, value: 2 };
+    cells[1].columns.end = { span: true, value: 2, ..default };
     cells[1].rows.start.value = 1;
     cells[1].rows.end = cells[1].columns.end;
     for (var i = 0; i < 2; i++) {

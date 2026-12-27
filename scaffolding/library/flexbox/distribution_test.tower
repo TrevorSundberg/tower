@@ -79,20 +79,25 @@ test() {
 
 test() {
     var weights: f32[11] = {0, 1, 2, 3, 6, 9, 11, 12, 19, 22, 999};
-    for (var mode = 0; mode < 2; mode++) {
+    // First try every factor on a new row. Then change only shrink
+    // between layouts on one row with the same policy.
+    for (var mode = 0; mode < 4; mode++) {
+        var modern = mode % 2 != 0;
         var a: Allocation = default;
-        allocation_begin(&a, 350, 350, mode != 0, false);
-        a.storage[0].style.axis = FlexAxis.Column;
-        allocation_child(&a, 1).axis = FlexAxis.Row;
-        allocation_child(&a, 2).ratio = 22.0 / 24.0;
-        var fixed = allocation_child(&a, 2);
-        fixed.width = flex_points(600);
-        fixed.height = flex_points(23);
         foreach (var weight in &weights) {
+            if mode < 2 || weight == 0 {
+                allocation_begin(&a, 350, 350, modern, false);
+                a.storage[0].style.axis = FlexAxis.Column;
+                allocation_child(&a, 1).axis = FlexAxis.Row;
+                allocation_child(&a, 2).ratio = 22.0 / 24.0;
+                var fixed = allocation_child(&a, 2);
+                fixed.width = flex_points(600);
+                fixed.height = flex_points(23);
+            }
             flex_edit(&a.tree, 3).shrink = weight;
             allocation_run(&a);
             var width: f32 = weight == 0 ? 21 : 0;
-            var height: f32 = weight == 0 || mode == 1 ? 23 : 0;
+            var height: f32 = weight == 0 || modern ? 23 : 0;
             assert(a.storage[2].layout.size.width == width, "ratio width");
             assert(a.storage[2].layout.size.height == height, "ratio height");
             assert(a.storage[3].layout.position.left == width, "ratio offset");
@@ -195,33 +200,42 @@ test() {
     }
 }
 
+fn allocation_frozen_pair(a: Allocation*): void {
+    allocation_begin(a, 50, FlexUndefined, true, false);
+    for (var i = 0; i < 2; i++) { allocation_length(a, 100, 40, 0.5); }
+}
+
 test() {
     var a: Allocation = default;
-    allocation_begin(&a, 50, FlexUndefined, true, false);
-    allocation_length(&a, 100, 40, 0.5);
-    allocation_length(&a, 100, 40, 0.5);
+    allocation_frozen_pair(&a);
     allocation_run(&a);
     var left = a.storage[1].layout.size.width;
     var right = a.storage[2].layout.size.width;
-    flex_config_add(&a.options, FlexIgnoreSmallFactors);
-    allocation_run(&a);
-    assert(a.storage[1].layout.size.width == left && a.storage[2].layout.size.width == right);
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 { allocation_frozen_pair(&a); }
+        flex_config_add(&a.options, FlexIgnoreSmallFactors);
+        allocation_run(&a);
+        assert(a.storage[1].layout.size.width == left && a.storage[2].layout.size.width == right);
+    }
 }
 
 // Fractional shares may start at an explicit bound while using the
 // unbounded basis in the total weight.
 test() {
     var a: Allocation = default;
-    allocation_begin(&a, 40, FlexUndefined, false, false);
-    allocation_length(&a, 100, 0, 0.5).max_width = flex_points(60);
-    allocation_run(&a);
-    assert(a.storage[1].layout.size.width == 48, "default weighting");
-    flex_config_remove(&a.options, FlexIgnoreSmallFactors);
-    allocation_run(&a);
-    assert(a.storage[1].layout.size.width == 54, "fractional weighting");
-    flex_config_errata(&a.options, 0);
-    allocation_run(&a);
-    assert(a.storage[1].layout.size.width == 60, "unclamped weighting");
+    var widths_by_policy: f32[3] = {48, 54, 60};
+    for (var pass = 0; pass < 2; pass++) {
+        for (var policy: usize = 0; policy < 3; policy++) {
+            if pass == 0 || policy == 0 {
+                allocation_begin(&a, 40, FlexUndefined, false, false);
+                allocation_length(&a, 100, 0, 0.5).max_width = flex_points(60);
+            }
+            if policy == 1 { flex_config_remove(&a.options, FlexIgnoreSmallFactors); }
+            if policy == 2 { flex_config_errata(&a.options, 0); }
+            allocation_run(&a);
+            assert(a.storage[1].layout.size.width == widths_by_policy[policy], "clamped basis");
+        }
+    }
     for (var scene = 0; scene < 3; scene++) {
         allocation_begin(&a, 50, FlexUndefined, false, false);
         flex_config_remove(&a.options, FlexIgnoreSmallFactors);

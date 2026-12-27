@@ -89,7 +89,7 @@ fn binding_nodes(src: BindingInput*, tree: FlexTree*, records: BindingNode*): vo
             if same_text(records[i].label, label) { trap("Duplicate binding node", 0); }
         }
         require_field(src, src.java ? "= createNode(config);" : "= Yoga.Node.create(config);");
-        var style: FlexStyle = default;
+        var style = flex_default_style();
         while true {
             if has_tracks(src, label) {
                 binding_tracks(src, label, &entry.grid);

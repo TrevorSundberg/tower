@@ -140,6 +140,19 @@ test() {
     assert(min_result(&t).width == 30);
 }
 
+// The positive shorthand retains an auto basis with web defaults.
+// Both measured words must still reach their floor in a narrow row.
+test() {
+    var t: MinTrial = default;
+    min_start(&t, true, 50, 50, true);
+    for (var i = 0; i < 2; i++) {
+        var id = min_leaf(&t, 1, false);
+        flex_set_flex(&t.tree, id, 1);
+        assert(flex_basis_length(flex_node(&t.tree, id)).unit == FlexUnit.Auto);
+    }
+    assert(min_result(&t).width == 30 && t.nodes[2].layout.size.width == 30);
+}
+
 fn min_fixed(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     return *bits(FlexSize*, context);
 }
@@ -170,6 +183,27 @@ test() {
         assert(min_result(&t).width == 10);
         if mode == 0 { assert(t.calls > 0); }
         else { assert(t.calls == 0); }
+    }
+}
+
+fn min_zero(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(MinTrial*, context);
+    t.calls++;
+    return { width: 0, height: 0 };
+}
+
+// Installing a callback after supplying a static zero must preserve it.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var t: MinTrial = default;
+        min_start(&t, true, 20, 50, true);
+        var item = min_leaf(&t, 1, false);
+        if mode == 1 { flex_set_min_content(&t.tree, item, true, 0); }
+        flex_set_min_measure(&t.tree, item, min_zero);
+        flex_edit(&t.tree, item).basis = flex_points(90);
+        min_spacer(&t, 1, 10);
+        assert(min_result(&t).width == 10);
+        assert((t.calls == 0) == (mode == 1));
     }
 }
 
@@ -211,6 +245,7 @@ test() {
         } else {
             t.word = 40;
             assert(flex_mark_dirty(&t.tree, 2));
+            assert(t.calls == 0);
             assert(min_result(&t).width == 40 && t.calls == 1);
         }
     }
@@ -372,6 +407,7 @@ test() {
     flex_set_measure(&t.tree, leaf, bits(usize, &t.tree), min_word);
     flex_set_min_measure(&t.tree, leaf, min_reverse);
     assert(min_result(&t).width == 60);
+    assert(style.direction == FlexDirection.Rtl);
 }
 
 // Track which node supplies each measurement, including a shallow
@@ -512,14 +548,15 @@ test() {
     assert(a.own == 0 && b.own == 0 && a.copies > 0 && b.copies > 0);
 }
 
-// Request the first automatic height on a copied branch. In the
-// second run only the height needs a dedicated callback.
+// Request the first automatic height on a copied branch. The last
+// variant counts minimum probes across both layouts of a row item.
 test() {
-    for (var mode = 0; mode < 2; mode++) {
+    for (var mode = 0; mode < 3; mode++) {
         var t: MinTrial = default;
         min_start(&t, false, 100, 100, false);
         var item = min_add(&t, 1);
         var style = flex_edit(&t.tree, item);
+        if mode == 2 { style.axis = FlexAxis.Row; }
         style.height = flex_points(30);
         style.min_height = flex_points(0);
         style.grow = 1;
@@ -536,11 +573,11 @@ test() {
         var copy = flex_clone(&t.tree, item);
         assert(flex_swap_child(&t.tree, root, copy, 0));
         flex_edit(&t.tree, copy).min_height = default;
-        log.own = 0;
-        log.copies = 0;
+        if mode == 2 { assert(log.own == 0 && log.copies == 0); }
+        else { log.own = 0; log.copies = 0; }
         flex_layout(&t.tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
         assert(log.own == 0 && log.copies > 0);
-        if mode == 1 { assert(log.copies == 1); }
+        if mode != 0 { assert(log.copies == 1); }
         assert(flex_child_at(&t.tree, item, 0) == leaf);
         assert(flex_child_at(&t.tree, copy, 0) != leaf);
     }
@@ -586,19 +623,24 @@ test() {
         var a: MinCount = default;
         var b: MinCount = default;
         var leaf = min_counted(&t, content, &a);
+        var prior: usize[6] = default;
+        prior[0] = content;
         if mode == 1 {
-            min_counted(&t, item, &b);
+            prior[1] = min_counted(&t, item, &b);
             var hidden = min_add(&t, item);
+            prior[2] = hidden;
             flex_edit(&t.tree, hidden).hidden = true;
             var absolute = min_add(&t, item);
+            prior[3] = absolute;
             flex_edit(&t.tree, absolute).position = FlexPosition.Absolute;
         }
         var fixed = min_add(&t, item);
+        prior[mode == 1 ? 4 : 1] = fixed;
+        if mode == 1 { flex_set_measure(&t.tree, fixed, 0, min_constant); }
         flex_set_min_content(&t.tree, fixed, true, 100);
         if mode == 1 {
-            flex_set_measure(&t.tree, fixed, 0, min_constant);
             flex_set_min_content(&t.tree, fixed, false, 5);
-            min_add(&t, item);
+            prior[5] = min_add(&t, item);
         }
         min_basis(&t, 300);
         var copy = min_copy_narrow(&t);
@@ -608,9 +650,11 @@ test() {
         assert((first == content) == (mode == 0));
         assert(flex_child_at(&t.tree, first, 0) == leaf);
         var count = flex_child_count(&t.tree, item);
+        assert(count == (mode == 0 ? 2 : 6));
         assert(count == flex_child_count(&t.tree, copy));
-        for (var i: usize = 1; i < count; i++) {
-            assert(flex_child_at(&t.tree, item, i) == flex_child_at(&t.tree, copy, i));
+        for (var i: usize = 0; i < count; i++) {
+            assert(flex_child_at(&t.tree, item, i) == prior[i]);
+            if i != 0 { assert(flex_child_at(&t.tree, copy, i) == prior[i]); }
         }
     }
 }
@@ -672,25 +716,27 @@ test() {
     assert(t.nodes[leaf - 1].layout.raw.height == 27);
 }
 
-// Move the larger lower bound along the row, then remove it. Check
-// both distributions on one tree, including the change of config.
-test() {
+// Move the larger lower bound along the row, then remove it.
+// Run once for independent rows and once with in-place updates.
+fn min_floor_history(reuse: bool): void {
     var t: MinTrial = default;
-    min_start(&t, true, 540, FlexUndefined, false);
-    t.config = flex_config();
-    assert(flex_config_has(&t.config, FlexRunningTotals));
-    for (var id: usize = 2; id <= 4; id++) {
-        var child = min_add(&t, 1);
-        assert(child == id);
-        var style = flex_edit(&t.tree, id);
-        style.height = flex_points(30);
-        style.min_width = flex_points(30);
-        style.max_width = flex_points(180);
-        style.grow = 1;
-        style.shrink = 1;
-    }
     for (var pass: usize = 0; pass < 5; pass++) {
-        if pass == 1 {
+        if !reuse || pass == 0 {
+            min_start(&t, true, 540, FlexUndefined, false);
+            t.config = flex_config();
+            assert(flex_config_has(&t.config, FlexRunningTotals));
+            for (var id: usize = 2; id <= 4; id++) {
+                var child = min_add(&t, 1);
+                assert(child == id);
+                var style = flex_edit(&t.tree, id);
+                style.height = flex_points(30);
+                style.min_width = flex_points(30);
+                style.max_width = flex_points(180);
+                style.grow = 1;
+                style.shrink = 1;
+            }
+        }
+        if pass == 1 || (!reuse && pass > 1) {
             flex_config_remove(&t.config, FlexRunningTotals);
             assert(!flex_config_has(&t.config, FlexRunningTotals));
         }
@@ -704,4 +750,9 @@ test() {
             assert(t.nodes[id - 1].layout.size.width == wanted);
         }
     }
+}
+
+test() {
+    min_floor_history(false);
+    min_floor_history(true);
 }

@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+// Three absolute panels, separated by static frames. One frame can
+// become a containing block during the history. Run a single case
+// with absolute_deep SEED, or an inclusive range with FIRST LAST.
+import tower;
+import trees;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+struct AbsoluteResults {
+    histories: usize; passes: usize; nodes: usize; failures: usize;
+    boxes: usize; calls: usize; streams: usize;
+    callbacks: usize; visits: usize; events: VisitFailures;
+}
+
+fn absolute_panel_tree(tree: FlexTree*, code: u32): void {
+    // Low bits select fixed percentages, automatic outer, middle
+    // or inner size, all automatic, one automatic axis, or inset pairs.
+    var shape = code & 7;
+    var row = (code & 8) != 0;
+    var reverse = (code & 16) != 0;
+    var framed = (code & 64) != 0;
+    if (code & 128) != 0 { tree.errata |= FlexAbsoluteInnerSize; }
+    var parent = flex_add(tree, 0);
+    var root = flex_edit(tree, parent);
+    root.items = FlexAlign.Start;
+    root.axis = row ? FlexAxis.Column : FlexAxis.Row;
+    if framed {
+        flex_set(&root.padding, FlexEdge.All, flex_points(4));
+        flex_set(&root.border, FlexEdge.All, flex_points(2));
+    }
+    for (var level: u32 = 1; level <= 3; level++) {
+        var frame_id = flex_add(tree, parent);
+        // Each frame independently chooses whether to capture absolute
+        // descendants, even when its positioning mode is static.
+        flex_set_always_forms_containing_block(tree, frame_id, (code & (convert(u32, 128) << level)) != 0);
+        var frame = flex_edit(tree, frame_id);
+        frame.position = level == 2 && (code & 32) != 0 ? FlexPosition.Relative : FlexPosition.Static;
+        frame.axis = row ? (reverse ? FlexAxis.RowReverse : FlexAxis.Row) :
+            (reverse ? FlexAxis.ColumnReverse : FlexAxis.Column);
+        frame.width = flex_points(160 - 32 * convert(f32, level));
+        frame.height = flex_points(120 - 24 * convert(f32, level));
+        flex_set(&frame.margin, FlexEdge.Left, flex_points(3));
+        flex_set(&frame.margin, FlexEdge.Top, flex_points(5));
+        parent = flex_add(tree, frame_id);
+        var panel = flex_edit(tree, parent);
+        panel.position = FlexPosition.Absolute;
+        panel.axis = row ? FlexAxis.Column : FlexAxis.Row;
+        panel.items = FlexAlign.Start;
+        flex_set(&panel.inset, FlexEdge.Start, flex_percent(12.5));
+        flex_set(&panel.inset, FlexEdge.Top, flex_percent(25));
+        if framed {
+            flex_set(&panel.padding, FlexEdge.All, flex_points(3));
+            flex_set(&panel.border, FlexEdge.All, flex_points(1));
+        }
+        if shape == 7 {
+            flex_set(&panel.inset, FlexEdge.End, flex_percent(12.5));
+            flex_set(&panel.inset, FlexEdge.Bottom, flex_percent(12.5));
+        } else if shape != level && shape != 4 {
+            if level != 1 || shape != 5 { panel.width = flex_percent(75); }
+            if level != 1 || shape != 6 { panel.height = flex_percent(62.5); }
+        }
+    }
+    flex_add(tree, parent);
+    var badge = flex_edit(tree, flex_add(tree, 4));
+    badge.position = FlexPosition.Absolute;
+    flex_set(&badge.inset, FlexEdge.End, flex_percent(25));
+    flex_set(&badge.inset, FlexEdge.Bottom, flex_percent(12.5));
+}
+
+fn absolute_panel_run(code: u32, listen: bool, verbose: bool, history: Observed*, totals: AbsoluteResults*): void {
+    var nodes: FlexNode[9];
+    var refs: ReferenceNode*[10];
+    var tree = flex_tree(&nodes[0], 9);
+    tree.scale = 0;
+    absolute_panel_tree(&tree, code);
+    var cfg = oracle_open(&tree, &refs[0], 10);
+    defer oracle_close(cfg, &refs[0]);
+    var a: Observed = default;
+    var b: Observed = default;
+    var hook: VisitHook = {log: &b, ..default};
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if listen {
+        if !flex_listen(&events, bits(usize, &a), capture) { trap("Listener rejected", 0); }
+        tree.events = &events;
+    }
+    var own: Trace[2] = default;
+    var native: Trace[2] = default;
+    var order: u32 = 0;
+    var native_order: u32 = 0;
+    for (var j: usize = 0; j < 2; j++) {
+        own[j].intrinsic = {width: j == 0 ? 21 : 13, height: j == 0 ? 11 : 8};
+        native[j].intrinsic = own[j].intrinsic;
+        own[j].sequence = &order;
+        native[j].sequence = &native_order;
+        flex_set_measure(&tree, 8 + j, bits(usize, &own[j]), trace_measure);
+        YGNodeSetContext(refs[8 + j], &native[j]);
+        YGNodeSetMeasureFunc(refs[8 + j], reference_measure);
+    }
+    var c: Comparison = {name: listen ? "absolute-deep" : "absolute-quiet", seed: convert(usize, code + 1), verbose: verbose, ..default};
+    totals.histories++;
+    for (var pass: usize = 0; pass < 10; pass++) {
+        var before = c.errors;
+        if (code & 2048) != 0 && (pass == 1 || pass == 7) {
+            var enabled = ((code & 512) != 0) != (pass == 1);
+            flex_set_always_forms_containing_block(&tree, 4, enabled);
+            YGNodeSetAlwaysFormsContainingBlock(refs[4], enabled);
+            c.node = 4;
+            c.pass = pass;
+            compare_flag(&c, "dirty-after-block", nodes[3].dirty == YGNodeIsDirty(refs[4]));
+        }
+        if pass == 3 || pass == 4 {
+            flex_edit(&tree, 4).hidden = pass == 3;
+            YGNodeStyleSetDisplay(refs[4], convert(u32, pass == 3));
+        }
+        if pass == 5 {
+            own[0].intrinsic = {width: 37, height: 17};
+            native[0].intrinsic = own[0].intrinsic;
+            if !flex_mark_dirty(&tree, 8) { trap("Missing measured label", 0); }
+            YGNodeMarkDirty(refs[8]);
+        }
+        if pass == 6 || pass == 9 {
+            var edge: f32 = pass == 6 ? 25 : 12.5;
+            flex_set(&flex_edit(&tree, 5).inset, FlexEdge.Start, flex_percent(edge));
+            YGNodeStyleSetPositionPercent(refs[5], convert(u32, FlexEdge.Start), edge);
+        }
+        if pass == 7 || pass == 9 {
+            var relative = ((code & 32) != 0) != (pass == 7);
+            flex_edit(&tree, 4).position = relative ? FlexPosition.Relative : FlexPosition.Static;
+            YGNodeStyleSetPositionType(refs[4], relative ? 1 : 0);
+        }
+        var wide = pass >= 2 && pass < 9;
+        var owner: FlexSize = {width: wide ? 296 : 240, height: wide ? 192 : 160};
+        a = default;
+        b = {refs: &refs[0], nodes: tree.count, ..default};
+        order = 0;
+        native_order = 0;
+        for (var j: usize = 0; j < 2; j++) {
+            own[j].count = 0;
+            native[j].count = 0;
+        }
+        c.pass = pass;
+        compare_tree(&tree, &refs[0], &c, owner, pass == 8 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        c.pass = pass;
+        var boxes = c.errors - before;
+        before = c.errors;
+        for (var j: usize = 0; j < 2; j++) {
+            c.node = 8 + j;
+            compare_calls(&c, &own[j], &native[j]);
+        }
+        count_difference(&c, "callback-total", order, native_order);
+        count_difference(&c, "reference-total", b.summary.callbacks, native_order);
+        var calls = c.errors - before;
+        before = c.errors;
+        if listen {
+            history[pass] = b;
+            history[pass].refs = null;
+            inspect_events(&c, &a, &b, &totals.events, verbose);
+            totals.visits += b.count;
+        } else {
+            // A silent Tower run checks all nodes and callback inputs.
+            // Compare the two native streams separately for determinism.
+            history[pass].refs = &refs[0];
+            inspect_events(&c, &history[pass], &b, &totals.events, false);
+            history[pass].refs = null;
+        }
+        var streams = c.errors - before;
+        totals.passes++;
+        totals.callbacks += convert(usize, native_order);
+        if boxes != 0 { totals.boxes++; }
+        if calls != 0 { totals.calls++; }
+        if streams != 0 { totals.streams++; }
+        if boxes != 0 || calls != 0 || streams != 0 {
+            totals.failures++;
+            printf("CASE %s seed=%zu pass=%zu fields=%zu %s calls=%u events=%u\n", c.name,
+                c.seed, pass, boxes, "diff", convert(u32, calls), convert(u32, streams));
+        }
+    }
+    totals.nodes += c.visits;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : argc == 2 ? first : 4096;
+    if first < 1 || first > last || last > 4096 { return 2; }
+    var totals: AbsoluteResults = default;
+    var history: Observed[10];
+    for (var seed = first; seed <= last; seed++) {
+        absolute_panel_run(seed - 1, true, first == last, &history[0], &totals);
+        absolute_panel_run(seed - 1, false, first == last, &history[0], &totals);
+    }
+    report_measures("absolute-deep", &totals.events);
+    printf("%s histories=%zu passes=%zu nodes=%zu %s callbacks=%u visits=%u\n", "absolute-deep",
+        totals.histories, totals.passes, totals.nodes, "reference", convert(u32, totals.callbacks), convert(u32, totals.visits));
+    printf("%s failures=%zu boxes=%zu calls=%zu %s streams=%u seeds=%u\n", "absolute-deep",
+        totals.failures, totals.boxes, totals.calls, "checks", convert(u32, totals.streams), last - first + 1);
+    return totals.failures == 0 ? 0 : 1;
+}

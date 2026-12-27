@@ -342,6 +342,9 @@ test() {
 
     label_begin(&t, FlexUndefined, FlexUndefined);
     var holder = flex_add(&t.tree, 1);
+    // A new parent accepts a null callback before its first layout.
+    flex_set_measure(&t.tree, 1, 0, null);
+    assert(t.nodes[0].measure == null && t.nodes[0].first == holder);
     label_add(&t, holder).position = FlexPosition.Absolute;
     label_run(&t);
     assert(t.calls == 1, "unconstrained absolute");
@@ -391,6 +394,14 @@ test() {
     flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(55));
     label_run(&t);
     label_rect(&t, 2, 0, 0, 50, 32);
+
+    // The narrow case also starts without a previous text measurement.
+    label_begin(&t, 55, FlexUndefined);
+    t.kind = LabelKind.Words;
+    label_add(&t, 1).align = FlexAlign.Start;
+    label_run(&t);
+    assert(t.calls > 0 && t.first_width.mode == FlexMode.AtMost && t.first_width.value == 55);
+    label_rect(&t, 2, 0, 0, 50, 32);
 }
 
 // Seven combinations of inset, main axis, available height and
@@ -398,7 +409,10 @@ test() {
 test() {
     var widths: f32[7] = {50, 0, 50, 50, 10, 0, 50};
     var heights: f32[7] = {0, 32, 50, 32, 10, 0, 32};
-    for (var i: usize = 0; i < 7; i++) {
+    // Repeat the padded row with explicit physical edges.
+    for (var trial: usize = 0; trial < 8; trial++) {
+        var physical = trial == 7;
+        var i = physical ? 0 : trial;
         var t: LabelTrial = default;
         var root = label_begin(&t, 50, 50);
         t.kind = LabelKind.Words;
@@ -406,7 +420,8 @@ test() {
         var inset: f32 = i < 2 || i == 4 || i == 5 ? 25 : 0;
         if row { root.axis = FlexAxis.Row; }
         if i != 0 { flex_set(&root.margin, FlexEdge.Top, flex_points(20)); }
-        if inset != 0 { flex_set(&root.padding, FlexEdge.All, flex_points(inset)); }
+        if physical { root.padding = label_insets(inset, inset, inset, inset); }
+        else if inset != 0 { flex_set(&root.padding, FlexEdge.All, flex_points(inset)); }
         if i == 3 { root.items = FlexAlign.Start; }
         var item = label_add(&t, 1);
         if i == 4 { item.width = flex_points(10); item.height = flex_points(10); }
@@ -527,6 +542,17 @@ test() {
         var result = &t.nodes[1].layout;
         assert(result.size.width == lengths[i] && result.size.height == lengths[i], "label pixel grid");
     }
+
+    // Check half-point rounding on a fresh tree at the default scale too.
+    config = flex_config();
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    label_add(&t, 1);
+    basis_policy(&t, &config);
+    assert(flex_config_scale(&config, 1));
+    t.response = { width: 10.5, height: 10.5 };
+    label_run(&t);
+    assert(t.calls > 0 && t.nodes[1].layout.raw.width == 10.5 && t.nodes[1].layout.raw.height == 10.5);
+    label_rect(&t, 2, 0, 0, 11, 11);
 }
 
 test() {
@@ -2363,4 +2389,120 @@ test() {
         flex_layout(&tree, 1, 0, 96, FlexDirection.Ltr);
         assert(nodes[1].layout.raw.height == (i == 0 ? high / 2 : 48));
     }
+}
+
+// A sibling's width changes without taking any height from the row.
+// Its flexible measured branch can keep the published leaf untouched.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+    var row = flex_edit(&t.tree, flex_add(&t.tree, 1));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.grow = 1;
+    row.shrink = 1;
+    t.response = { width: 31.25, height: 13.5 };
+    label_add(&t, 2);
+    column_rectangle(&t.tree, 1, 20, 10);
+    flex_edit(&t.tree, 4).shrink = 1;
+    flex_layout(&t.tree, 1, 120, 100, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.raw.height == 90 && t.calls == 1);
+    t.nodes[2].new_layout = false;
+    flex_set_dimension(&t.tree, 4, FlexDimension.Width, flex_points(30));
+    flex_layout(&t.tree, 1, 120, 100, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.raw.height == 90 && t.calls == 1);
+    assert(!t.nodes[2].new_layout && t.nodes[3].layout.raw.width == 30);
+}
+
+// A wrapped stretch has an exact cross offer for the basis and a
+// loose one when fitting the line. Growing the peer stretches it again.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, FlexUndefined, FlexUndefined);
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    var row = flex_edit(&t.tree, flex_add(&t.tree, 1));
+    row.axis = FlexAxis.Row;
+    row.shrink = 1;
+    t.response = { width: 31.25, height: 13.5 };
+    label_add(&t, 2);
+    column_rectangle(&t.tree, 1, 20, 10);
+    flex_edit(&t.tree, 4).shrink = 1;
+    flex_layout(&t.tree, 1, 120, 100, FlexDirection.Rtl);
+    assert(t.calls == 2 && t.last.mode == FlexMode.AtMost && t.last.value == 100);
+    assert(t.nodes[2].layout.raw.height == 13.5);
+    flex_set_dimension(&t.tree, 4, FlexDimension.Height, flex_points(15));
+    flex_layout(&t.tree, 1, 120, 100, FlexDirection.Rtl);
+    assert(t.calls == 3 && t.last.mode == FlexMode.Exactly && t.last.value == 15);
+    assert(t.nodes[2].layout.raw.height == 15);
+}
+
+struct PanelProbe { coupled: bool; calls: usize; x: FlexConstraint; y: FlexConstraint; }
+
+fn panel_word(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(PanelProbe*, context);
+    log.calls++;
+    log.x = x;
+    log.y = y;
+    if log.coupled { return { width: 24.75, height: x.mode == FlexMode.Exactly ? x.value / 2 : 11.25 }; }
+    var width: f32 = x.mode == FlexMode.Exactly || x.value < 79.75 ? x.value : 79.75;
+    return { width: width, height: 22.25 };
+}
+
+// Reducing the offered width forces a measured word to zero. A final
+// stretch can reuse its older width. The next sibling still advances by
+// the fitted width plus margin, even in a reverse row.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        var reverse = i == 1;
+        tree.scale = reverse ? 1 : 1.25;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.axis = reverse ? FlexAxis.RowReverse : FlexAxis.Row;
+        if !reverse { panel.items = FlexAlign.Start; }
+        panel.shrink = 1;
+        var word = flex_edit(&tree, flex_add(&tree, 2));
+        word.shrink = 1;
+        flex_set(&word.margin, FlexEdge.End, flex_points(1.5));
+        var log: PanelProbe = { coupled: reverse, ..default };
+        flex_set_measure(&tree, 3, bits(usize, &log), panel_word);
+        column_rectangle(&tree, 2, 40, 24);
+        flex_layout(&tree, 1, reverse ? 42.1875 : 41.75, 100, FlexDirection.Ltr);
+        assert(log.calls == 2 && nodes[2].layout.raw.width == (reverse ? 0.6875 : 0.25));
+        flex_layout(&tree, 1, 30, 200, FlexDirection.Ltr);
+        assert(log.calls == 4 && log.x.mode == FlexMode.Exactly && log.x.value == 0);
+        assert(log.y.mode == FlexMode.AtMost && log.y.value == 200);
+        if reverse {
+            assert(nodes[2].layout.raw.width == 0.6875);
+            assert(nodes[3].layout.position.right == 1.5);
+        } else { assert(nodes[2].layout.raw.width == 0 && nodes[2].layout.size.width == 0); }
+    }
+}
+
+// A wrapped column fits an earlier height at the same rounded pixel.
+// The last stretch must use that measured height and its horizontal margin.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.shrink = 1;
+    panel.wrap = FlexWrap.Wrap;
+    var word = flex_edit(&tree, flex_add(&tree, 2));
+    flex_set(&word.margin, FlexEdge.End, flex_points(1.5));
+    var log: PanelProbe = { coupled: true, ..default };
+    flex_set_measure(&tree, 3, bits(usize, &log), panel_word);
+    column_rectangle(&tree, 2, 30, 10);
+    flex_layout(&tree, 1, 25.75, 100, FlexDirection.Ltr);
+    assert(log.calls == 3 && nodes[2].layout.raw.height == 13.625);
+    flex_layout(&tree, 1, 30, 200, FlexDirection.Ltr);
+    assert(log.calls == 6 && log.x.mode == FlexMode.Undefined);
+    assert(log.y.mode == FlexMode.Exactly && log.y.value == 13.625);
+    assert(nodes[2].layout.raw.height == 15.125 && nodes[1].layout.raw.height == 23.625);
 }

@@ -436,7 +436,7 @@ fn flex_insert(tree: FlexTree*, flow: FlexFlow*, id: usize): void {
 
 struct FlexLine {
     first: usize; end: usize; count: usize;
-    used: f32; cross: f32; autos: usize; baseline: bool;
+    used: f32; cross: f32; reserved_cross: f32; autos: usize; baseline: bool;
 }
 
 fn flex_auto_margin(node: FlexNode*, row: bool, reverse: bool): bool {

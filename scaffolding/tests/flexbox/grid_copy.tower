@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+// Copy a detached grid declaration onto a clean child. Inspect both nodes
+// before and after layout so equal geometry cannot mask a stale cache.
+import tower;
+import oracle;
+import ..library.flexbox.model;
+import ..library.flexbox.grid;
+import ..library.flexbox.style;
+
+extern fn YGNodeCopyStyle(destination: ReferenceNode*, source: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridColumnEndAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridRowStartAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridRowEndAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleGetGridColumnStart(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridColumnEnd(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridRowStart(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridRowEnd(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridAutoFlow(node: ReferenceNode*): u32;
+
+fn copy_line_slot(grid: FlexGrid*, key: usize): FlexLineIndex* {
+    var axis = key < 2 ? &grid.columns : &grid.rows;
+    return key % 2 == 0 ? &axis.start : &axis.end;
+}
+
+fn copy_line(grid: FlexGrid*, node: ReferenceNode*, key: usize, step: usize): void {
+    var slot = copy_line_slot(grid, key);
+    if step == 0 || step == 3 || step == 4 || step == 11 {
+        *slot = default;
+        if key == 0 { YGNodeStyleSetGridColumnStartAuto(node); }
+        if key == 1 { YGNodeStyleSetGridColumnEndAuto(node); }
+        if key == 2 { YGNodeStyleSetGridRowStartAuto(node); }
+        if key == 3 { YGNodeStyleSetGridRowEndAuto(node); }
+        return;
+    }
+    var span = step == 5 || step == 7;
+    var n = step == 7 ? 3 : (step == 8 ? -2 : (step == 9 ? 11000 : (step == 10 ? 10000 : 0)));
+    *slot = flex_grid_line(n, span);
+    if key == 0 {
+        if span { YGNodeStyleSetGridColumnStartSpan(node, n); }
+        else { YGNodeStyleSetGridColumnStart(node, n); }
+    }
+    if key == 1 {
+        if span { YGNodeStyleSetGridColumnEndSpan(node, n); }
+        else { YGNodeStyleSetGridColumnEnd(node, n); }
+    }
+    if key == 2 {
+        if span { YGNodeStyleSetGridRowStartSpan(node, n); }
+        else { YGNodeStyleSetGridRowStart(node, n); }
+    }
+    if key == 3 {
+        if span { YGNodeStyleSetGridRowEndSpan(node, n); }
+        else { YGNodeStyleSetGridRowEnd(node, n); }
+    }
+}
+
+fn copy_track(step: usize): FlexTrack {
+    var kinds: FlexTrackUnit[6] = { FlexTrackUnit.Fr, FlexTrackUnit.Points, FlexTrackUnit.Percent,
+        FlexTrackUnit.MaxContent, FlexTrackUnit.Auto, FlexTrackUnit.FitContent };
+    var size: FlexTrackSize = { unit: kinds[step / 4], value: step < 4 ? 1 : 24 };
+    if step % 4 == 3 { size.value++; }
+    if step % 4 != 1 || size.unit == FlexTrackUnit.FitContent { return { min: size, ..default }; }
+    var floor = size;
+    if size.unit == FlexTrackUnit.Fr { floor = default; }
+    return { min: floor, max: size, range: true };
+}
+
+fn copy_case(key: usize, family: usize): Comparison {
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    var from = YGNodeNewWithConfig(config);
+    defer YGNodeFreeRecursive(from);
+    var source = flex_default_style();
+    oracle_style(from, &source);
+    var grid: FlexGrid = default;
+    var saved: FlexTrack;
+    var item: FlexTrack;
+    var storage: FlexStyleStorage = { tracks: &saved, track_capacity: 1, ..default };
+    source.grid = &grid;
+    var name: u8* = family == 0 ? "line" : (family == 1 ? "track" : "flow");
+    var c: Comparison = { name: name, seed: key + 1, verbose: true, ..default };
+    var owner: FlexSize = { width: 80, height: 50 };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    var limit: usize = family == 0 ? 12 : (family == 1 ? 24 : 10);
+    for (var step: usize = 0; step < limit; step++) {
+        if family == 0 { copy_line(&grid, from, key, step); }
+        if family == 1 {
+            item = copy_track(step);
+            var axis = key < 2 ? &grid.columns : &grid.rows;
+            var list = key % 2 == 0 ? &axis.tracks : &axis.automatic;
+            *list = { data: &item, count: 1 };
+            oracle_grid(from, &grid);
+        }
+        if family == 2 {
+            var flow = convert(u32, (step / 2) % 4);
+            grid.by_column = flow >= 2;
+            grid.dense = flow % 2 != 0;
+            YGNodeStyleSetGridAutoFlow(from, flow);
+        }
+        if !flex_copy_style(&tree, 2, &source, &storage) { trap("Copy failed", 0); }
+        YGNodeCopyStyle(refs[2], from);
+        var empty: FlexGrid = default;
+        var actual = nodes[1].style.grid;
+        if actual == null { actual = &empty; }
+        c.node = 2;
+        var ref = refs[2];
+        compare_flag(&c, "column-start", flex_line_number(actual.columns.start) == YGNodeStyleGetGridColumnStart(ref));
+        compare_flag(&c, "column-end", flex_line_number(actual.columns.end) == YGNodeStyleGetGridColumnEnd(ref));
+        compare_flag(&c, "row-start", flex_line_number(actual.rows.start) == YGNodeStyleGetGridRowStart(ref));
+        compare_flag(&c, "row-end", flex_line_number(actual.rows.end) == YGNodeStyleGetGridRowEnd(ref));
+        compare_flag(&c, "auto-flow", convert(u32, actual.by_column) * 2 + convert(u32, actual.dense) == YGNodeStyleGetGridAutoFlow(ref));
+        if nodes[1].dirty != YGNodeIsDirty(ref) {
+            printf("COPY %s seed=%zu step=%zu node=%zu %s got=%u ref=%u\n", name, key+1, step, 2,
+                "dirty", convert(u32, nodes[1].dirty), convert(u32, YGNodeIsDirty(ref)));
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var errors: usize = 0;
+    for (var family: usize = 0; family < 3; family++) {
+        for (var key: usize = 0; key < (family == 2 ? 1 : 4); key++) {
+            var c = copy_case(key, family);
+            if c.errors != 0 { failed++; }
+            visits += c.visits;
+            errors += c.errors;
+            printf("CASE %s seed=%zu visits=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+        }
+    }
+    printf("%s visits=%zu errors=%zu failures=%zu\n", "grid-copy", visits, errors, failed, "", 0, 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -273194,3 +273194,200 @@ Reusing the replacement slot prevents an old receipt from releasing
 the new grant. The test with a failed allocation and successful retry
 passed at one and four workers. Copy and release on the successful path
 still need a connection to the allocator. Temporal execution is unchanged.
+
+## 2026-12-27 Flexbox alignment, placement and host checks on worker 6
+
+The previous tree b12189cf054c6f441e831dbd5d7f1ba991cbf661
+on 3a378f8093fc557c2ca64a42b987ff1b52a724c9 timed out at
+126 of 129 generated checks on the 20:34 UTC attempt (exit 124).
+The identical 20:49 retry passed in 799.099 seconds, local queue 0.
+Node passed 556 with two skips and Playwright passed 227 with one
+skip. ThreadSanitizer passed in 246 seconds. Pushed
+a3f3ee81dcbdf8991bc1a62ba6aa6c86258ceea6 with archive SHA-256
+dde4558f375854eefc5cad5c5d78be9d269791f98a5c1becd27c0a2441c30efc.
+The new gate compiler produced byte-identical results for all 88
+hosted x86-64 and Arm64 comparison objects. The retry logs,
+receipt and archive are indexed by ../flexbox-evidence/swarm/mixed/
+panelfit/gate.sha256. See results.md in the same mixed directory.
+
+Jenkins 1255 passed a3f3ee81 in 1168.120 seconds. Its recorded
+queue interval was 1 ms. The job verified 303 assets. The Jenkins
+gateway returned HTTP 404 for the site.sha256 artifact and the
+public revision was d9eec2ad at 21:23 UTC. See jenkins-1255.log,
+jenkins-1255.json and live-a3f3ee81-fresh.json in the evidence root.
+The remote archive digest and public rollout are unverified.
+
+### Matching layout, state and observable order
+
+Continued against the read-only Yoga checkout at
+d2023f775376c1e8bf7895983a0f2d34052d22c1. The original 19:22 UTC
+reports in ../flexbox-evidence/swarm/mixed/original and upstream.md
+cover 4,043 passing enabled registrations. Rebuilt the 4,069-row
+inventory from them with the current Tower readers. Both x64 sizing
+modes and both Arm64 modes under QEMU matched all 3,370 enabled
+generated registrations. The 673 other cases have named companions
+and reviews. They still vary in setup, observable state and direct
+access to host APIs. Preserve the three skips and keep 22 workloads
+and the fuzz entry separate. See placement.md and companion-index.tsv
+in the same mixed directory.
+
+Ran the three skipped grid_percent_items_nested_moderate tests in
+temporary copies with only their skip markers removed. GoogleTest,
+JUnit and Jest all failed on the same first grandchild width, 39
+against 38 in the recorded expectations. The diagnostic Tower reader
+initially lacked its libc import when started with only the Flexbox
+archive. Repeated with the full standard library. The native reader
+continued through the skipped assertions. Both binding readers
+used the temporary test inputs. In each mode every reader checked
+24 recorded values, with that single difference on the first pass.
+The normal readers still skip the recorded assertions and compare
+six live nodes across directions. Kept the C++ behavior. See
+swarm/mixed/skip-probe/report.md and verify.log for commands and logs.
+
+The alignment work now distinguishes logical start and end from
+flex-relative placement. The grid defaults distinguish omitted
+stretch from explicit auto. All 9,072 histories, 96,768 node checks
+and 217,728 getter reads matched per x64 mode. A separate reverse
+grid comparison fixed 1,858 of 1,920 histories that differed when
+inline direction and the flex axis disagreed. Intrinsic percentage
+and fraction growth now include row feedback before a fit-content
+clamp. The interleaved grid comparison started with 768 differing
+histories in 30,000 and 8,700 visit failures. It now matches all
+1,200,000 node checks, 531,023 measurements and 10,091,111 visits.
+See the grid-direction and grid-mixes reports under swarm and
+placement/plGridExtras.log under swarm/mixed.
+
+Irregular trees with two measured branches first failed 441 of
+512 histories. With geometry and measure calls matching, the visit
+comparison still found 4,473 failures across 65,536 histories.
+A four-node reduction showed a line starting too early. Finishing
+the previous child first fixed that order but enlarged the panel.
+Keep the first fitted height for the panel and use the laid-out
+height for positioning. Only publish a parent's new-layout flag
+when the parent's layout is ready. The live Node probe checks
+210 values during 15 callbacks. The full irregular comparison now
+matches 1,114,112 layouts, 18,934,396 node checks, 1,416,852 calls
+and 24,840,379 ordered visits per x64 mode. See lineorder.md for
+the reductions, intermediate runs and the earlier 373-test build.
+
+Absolute layout now checks static frames marked as containing
+blocks, including across grid boundaries. Setting the flag alone
+leaves a cached layout intact. A subsequent edit can switch the
+percentage basis. Keeping only the flag without fixing descent
+failed 64,432 of 81,920 passes. The integrated run matched 737,280
+node checks, 76,272 reference calls and 381,376 visits on 4,096 seeds
+with and without listeners. The smaller control failed 32 of 64
+histories on the old code. See blockprior, blockvalues and
+placement/qualified/novel in swarm/mixed.
+
+Style copying now preserves explicit shrink factors across web
+defaults while an unset factor follows the destination. Keep integer
+line zero distinct from auto. Compare equivalent track forms by their
+sizing functions. Notify dirty callbacks while recursive release
+still has the original owner chain. These fixes removed 80 style,
+168 grid and seven teardown differences per mode. See copy_release
+and grid_copy in the same novel directory. The checked config setter
+reports a null replacement globally and a change of defaults on the
+incoming config. The private Linux probes matched ten pairs on each
+x64 archive. See the core-api-scope, grid-api-scope and platform-scope
+directories in swarm. Stronghold rejects overlapping count borrows.
+Wide writes and copies check the whole visible storage range before
+mutation. Backing-array lifetimes remain unchecked.
+
+### Discovery and verification on Flexbox
+
+The first standalone run hit the semantic memory limit at
+try_layout.tower line 60 with 289 tests in library discovery.
+Relocated the 34 child tests into the observer suite. A separate
+150-second child-module experiment had timed out. Independent
+discovery now passes 255 library and 124 observer tests in the
+interpreter and with one and four native jobs. A loaded one-job
+component run took 62.19 seconds, above the 60-second CTest limit.
+Moved the grid test import into the layout group. Both one-job
+groups passed in 52.15 and 45.34 seconds and four-job groups in
+50.61 and 43.56 seconds. All runs matched the same 379 identities
+across 211 layout and 168 component tests. No test was discarded
+or given a longer CI timeout.
+
+The comparison source manifest placement/inputs.sha256 has digest
+af6d71263ec0a249746dda6f2a6625b54ebfbbe72be5eeb7e57a6c872c67be13.
+See placement/commands.md for the exact Linux commands. The combined
+build reused 94 hosted objects after checking compiler, archive,
+source and entry point identity. It compiled the expanded copy and
+release probe separately. The independent relocation build reproduced
+all 94 common objects. See placement/check-inputs.log. Plan to
+recompile all 95 with the gate compiler to check the result again.
+
+Each of five worker runs matched scalar behavior over 1,024 trees,
+132,538 visits, 5,224 calls and 6,144 baselines. Seed 19 produced
+four intended failures with deliberately crossed rounding modes.
+A million owner writes and reads passed. Thread and address
+sanitizers each checked 500,000 more writes and reads. Existing
+event comparisons matched 10,308,427 live payloads and 411,840
+native replays per mode. All 37 handwritten JavaScript host cases,
+the JVM checks and generator comparisons passed. The 1,179,648
+rollback histories matched 9,437,184 calls per mode.
+
+At 22:00 UTC all 504 primary batches finished. With the additional
+x64 families, the placement/qualified/aggregate-final.txt totals
+per mode were 28,377,088 histories and 2,233,156,667 or 2,233,156,977
+node checks on x64. The emulated Arm64 subset matched 2,359,296
+histories and 297,372,148 node checks per mode. Separately, 1,024
+nested masks across seeds 1 through 4,352 matched 4,456,448
+histories, 40,108,032 layouts and 521,588,736 visits per x64 mode.
+All differences were zero. The two modes repeat the same inputs.
+
+Five alternating pairs pinned to CPU 12 at 1,057 nodes after
+draining the workers gave median setup, 1,024 cached calls and
+1,024 edits in ms of 0.896, 0.059, 97.595 for Tower and 0.806,
+0.127, 65.244 for C++. The 1,064-byte Tower node used one setup
+allocation of 1,124,648 bytes for this tree and no loop allocations.
+C++ used 1,289 calls and 752,344 setup bytes, then 2,048 calls
+and 524,288 bytes on edits. Both cached loops allocated nothing
+through the measured functions. Median resident peaks were 4,664
+and 5,468 KiB. Tower still trailed at 10,492 versus 15,695 width
+edits per second. See placement/qualified/bench/medians.txt.
+
+The 65-node UI baseline still matches a fresh run and the retained
+Yoga tree for 65,536 histories. A local edit changed three rectangles
+and set 20 flags. Resizing changed 49 or 65 rectangles. Keep the
+future Temporal heuristic and actual renderer writes separate.
+Neither Temporal nor a GPU path was exercised.
+
+Private follow-ups outside this tree are recorded in
+swarm/mixed/limits-next/report.md and signed-limits/report.md.
+The combined probes cover 78 non-finite input histories, 52 grid
+limit and indexed track histories, 512 authored gap histories
+and 11 hosted warning histories. The separate finite negative
+probe still failed seven histories with that combination. A new
+prototype reduced 1,536 failures among 1,792 expanded histories
+to zero by applying the maximum before child layout. Rerun broader
+and measured histories before integrating. Android and Windows
+runtime guards, shared graph finalization, lifetime proofs, more
+irregular edits and host coverage remain open.
+
+Fetched origin/main and fast-forwarded to
+faf7d09dd38f83e8360a7fb373d68a2d1686c1ab. Verified the previous
+source and guide hashes, applied the combined placement patch,
+then checked all 160 source hashes and the exact 48 changed paths
+counting both ends of the child test move. Keep .githooks enabled
+as Kinmen Flexbox. Record git write-tree, base, patch, gate output
+and checkpoints under ../flexbox-evidence and the input manifests
+under swarm/mixed/placement/ci. The full pre-commit command is
+
+    PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v taskset -c 0-31 git commit -m 'Match flexbox grid placement, style copies and layout notifications'
+
+Refetch the tested base and verify the receipt, archive digest
+and tree before a normal git push origin main.
+
+At 22:12 UTC origin/main advanced to
+c2b7b86063c4bfca7cea625ca10a06ccb6f97b3a during qualification
+of d50da3d77b2e9dba2d74a68bb0e617f8e98decd8 on faf7d09d.
+Stopped the superseded internal.sh timeout after 680 seconds.
+No commit. The native language, address, thread and WASI stages
+passed. Flexbox components took 33.13 and 35.45 seconds and
+layout took 29.23 and 32.63 seconds with four and one jobs.
+The interrupted gate cannot qualify a tree. Retained the log at
+../flexbox-evidence/gate-d50da3d77b2e-220116.log and the journal
+append separately. Fast-forwarded the shared journal and verified
+the source, CMake and guide hashes before repeating the full gate.

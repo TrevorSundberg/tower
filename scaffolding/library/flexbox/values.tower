@@ -33,9 +33,14 @@ fn flex_value_word(pool: FlexValues*, index: u32): u32* {
     return &pool.extra[index - 5];
 }
 
+fn flex_backed_words(pool: FlexValues*, used: u32): u32 {
+    return flex_visible_words(used, pool.extra == null ? 0 : pool.capacity);
+}
+
 fn flex_copy_values(dst: FlexValues*, src: FlexValues*): bool {
+    if flex_backed_words(src, src.used) != src.used { return false; }
     if src == dst { return true; }
-    if src.used > 4 && (dst.extra == null || src.used - 4 > dst.capacity) { return false; }
+    if flex_backed_words(dst, src.used) != src.used { return false; }
     dst.used = src.used;
     for (var i: u32 = 1; i <= src.used; i++) {
         *flex_value_word(dst, i) = *flex_value_word(src, i);
@@ -48,7 +53,8 @@ fn flex_copy_values(dst: FlexValues*, src: FlexValues*): bool {
 fn flex_value_space(pool: FlexValues*, word: FlexWord*, pair: bool): bool {
     var index = word.offset;
     if index != 0 {
-        if !flex_contains_words(pool.used, index, word.pair ? 2 : 1) { return false; }
+        // Even a narrow update clears the upper word of an existing pair.
+        if !flex_readable(pool, *word, word.pair ? 2 : 1) { return false; }
         if word.pair || !pair { return true; }
     }
     var extend = index != 0 && index == pool.used;
@@ -89,9 +95,7 @@ fn flex_read64(pool: FlexValues*, word: FlexWord): u64 {
 // A handle copied from a later revision may exceed used even when the
 // borrowed array still has room.
 fn flex_readable(pool: FlexValues*, word: FlexWord, count: u32): bool {
-    if !flex_contains_words(pool.used, word.offset, count) { return false; }
-    var last = word.offset + count - 1;
-    return last <= 4 || (pool.extra != null && last - 4 <= pool.capacity);
+    return flex_contains_words(flex_backed_words(pool, pool.used), word.offset, count);
 }
 
 fn flex_try_read32(pool: FlexValues*, word: FlexWord, result: u32*): FlexError {

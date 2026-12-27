@@ -21,7 +21,7 @@ struct FlexStrip {
     horizontal: bool; content: FlexAlign; gap: FlexLength;
     bands: FlexBand*; extent: f32; extra: i32; lanes: bool; definite: bool;
     minimum: f32; leading: f32; gutter: f32; fraction: f32;
-    intrinsic_offer: bool; deferred_fraction: bool; pending_max: bool; pending_growth: bool;
+    intrinsic_offer: bool; maximize_rows: bool; deferred_fraction: bool; pending_max: bool; pending_growth: bool;
 }
 
 var FlexTrackLimit: i32 = 1048576;
@@ -92,7 +92,12 @@ fn flex_repeat(strip: FlexStrip*, node: FlexNode*, available: f32, owner: f32): 
 fn flex_grid_line(value: i32, span: bool): FlexLineIndex {
     if value > 10000 { value = 10000; }
     if value < -10000 { value = -10000; }
-    return { value: value, span: span };
+    return { value: value, span: span, explicit_zero: !span && value == 0 };
+}
+
+fn flex_same_line(a: FlexLineIndex, b: FlexLineIndex): bool {
+    return a.value == b.value && a.span == b.span &&
+        (a.value != 0 || a.span || a.explicit_zero == b.explicit_zero);
 }
 
 fn flex_definite_line(edge: FlexLineIndex): bool {
@@ -494,9 +499,10 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
             var specified = flex_specified(child, row, FlexUndefined);
             if band.flexible || band.capped || specified >= 0 { floor = flex_max(floor, length); }
         }
-        // A scrollable item's automatic minimum can shrink to its frame,
-        // but its natural size is still a growth target for auto tracks.
-        if (scroll || minimum >= 0) && band.automatic && !strip.intrinsic_offer {
+        // An unresolved percentage can grow to the content width.
+        // Its minimum under a fit-content offer can be just the frame,
+        // as for a scrollable item.
+        if (scroll || minimum >= 0 || band.floor == FlexFloor.Percent) && band.automatic && !strip.intrinsic_offer {
             band.limit = flex_max(band.limit, length);
             length = floor;
         }
@@ -512,6 +518,7 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
     var occupied: f32 = 0;
     var unclaimed = false;
     var automatic = false;
+    var percent = false;
     var capped = false;
     var content = false;
     var saturated = false;
@@ -525,6 +532,7 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         if band.floor != FlexFloor.Fixed { grow += band.weight; }
         if band.floor == FlexFloor.MaxContent { content = true; }
         if band.floor == FlexFloor.Auto { automatic = true; }
+        if band.floor == FlexFloor.Percent { percent = true; }
         if band.capped { capped = true; }
         if band.automatic && band.limit <= band.extent { saturated = true; }
         if flex_span_open(band) && flex_span_accepts(band, max_floor) { unclaimed = true; }
@@ -539,8 +547,11 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         var axis = strip.horizontal;
         var minimum = flex_resolve(axis ? child.style.min_width : child.style.min_height, FlexUndefined);
         var scroll = child.style.overflow == FlexOverflow.Hidden || child.style.overflow == FlexOverflow.Scroll;
-        if (content && !automatic) || (automatic && !strip.lanes && !capped && (scroll || minimum >= 0)) {
-            if automatic { strip.pending_growth = true; }
+        // An automatic minimum on any spanned column lets the item
+        // contribute its content. Percentage tracks alone do not.
+        var growth_only = !strip.lanes && !capped && (automatic ? scroll || minimum >= 0 : percent);
+        if (content && !automatic) || growth_only {
+            if automatic || !content { strip.pending_growth = true; }
             var frame = flex_frame(child, axis);
             length = flex_max(frame, minimum >= 0 ? minimum + (child.style.content_box ? frame : 0) : 0)
                 + flex_span(child.layout.margin, axis);
@@ -661,7 +672,13 @@ fn flex_grid_fractions(tree: FlexTree*, head: usize, strip: FlexStrip*, gap: f32
                 var band = &strip.bands[i];
                 if i + 1 != at + lane.span { space -= gap; }
                 if band.weight > 0 { weights += band.weight; }
-                else { space -= band.extent; }
+                else {
+                    // For indefinite space, count intrinsic growth
+                    // before assigning the rest to fractional tracks.
+                    var extent = band.extent;
+                    if !band.capped && band.limit > extent { extent = band.limit; }
+                    space -= extent;
+                }
             }
             if weights > 0 { strip.fraction = flex_max(strip.fraction, space / flex_max(weights, 1)); }
         }
@@ -699,7 +716,9 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         if band.flexible { band.extent += band.planned; }
         if active > 0 { strip.minimum += gap; }
         strip.minimum += band.extent;
-        if !strip.horizontal && strip.intrinsic_offer && !band.capped && band.limit > band.extent { band.extent = band.limit; }
+        // An auto-height grid keeps the natural row sizes even when a
+        // subsequent max-height clamp makes those rows overflow.
+        if strip.maximize_rows && !band.capped && band.limit > band.extent { band.extent = band.limit; }
         active++;
         if band.automatic { automatic++; }
         if band.weight > 0 {
@@ -767,7 +786,8 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         }
         space = 0;
     }
-    var spacing = flex_spacing(strip.content, convert(usize, active), flex_or(space, 0));
+    var mode = strip.content == FlexAlign.LogicalEnd ? FlexAlign.End : strip.content;
+    var spacing = flex_spacing(mode, convert(usize, active), flex_or(space, 0));
     strip.leading = spacing.start;
     strip.gutter = gap + spacing.between;
     var cursor: f32 = 0;
@@ -928,7 +948,7 @@ fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f
     if remaining > 0 && (before || after) {
         if before { start += after ? remaining / 2 : remaining; }
     } else if align == FlexAlign.Center { start += remaining / 2; }
-    else if align == FlexAlign.End { start += remaining; }
+    else if align == FlexAlign.End || align == FlexAlign.LogicalEnd { start += remaining; }
     return strip.leading + strip.bands[lane.first - strip.first].offset + start;
 }
 

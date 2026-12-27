@@ -45,6 +45,8 @@ extern fn YGNodeHasMeasureFunc(node: ReferenceNode*): bool;
 extern fn YGNodeHasBaselineFunc(node: ReferenceNode*): bool;
 extern fn YGNodeSetIsReferenceBaseline(node: ReferenceNode*, value: bool): void;
 extern fn YGNodeIsReferenceBaseline(node: ReferenceNode*): bool;
+extern fn YGNodeSetAlwaysFormsContainingBlock(node: ReferenceNode*, enabled: bool): void;
+extern fn YGNodeGetAlwaysFormsContainingBlock(node: ReferenceNode*): bool;
 extern fn YGNodeStyleGetOrder(node: ReferenceNode*): i32;
 extern fn YGNodeStyleSetDirection(node: ReferenceNode*, value: u32): void;
 extern fn YGNodeStyleSetFlexDirection(node: ReferenceNode*, value: u32): void;
@@ -141,7 +143,7 @@ extern fn YGNodeStyleSetGridTemplateRowsAutoRepeat(node: ReferenceNode*, mode: u
 fn oracle_index(node: ReferenceNode*, index: FlexLineIndex,
     line: function(void, ReferenceNode*, i32), span: function(void, ReferenceNode*, i32)): void {
     if index.span { span(node, index.value); }
-    else if index.value != 0 { line(node, index.value); }
+    else if index.value != 0 || index.explicit_zero { line(node, index.value); }
 }
 
 fn oracle_tracks(node: ReferenceNode*, list: FlexTracks,
@@ -159,9 +161,11 @@ fn oracle_tracks(node: ReferenceNode*, list: FlexTracks,
 }
 
 fn oracle_justify(value: FlexAlign): u32 {
-    if value == FlexAlign.Start { return 8; }
-    if value == FlexAlign.End { return 9; }
     if value == FlexAlign.Stretch { return 7; }
+    if value == FlexAlign.LogicalStart { return 8; }
+    if value == FlexAlign.LogicalEnd { return 9; }
+    if value == FlexAlign.Baseline { trap("Baseline is not a justification", 0); }
+    if convert(u32, value) >= convert(u32, FlexAlign.Between) { return convert(u32, value) - 2; }
     return convert(u32, value);
 }
 
@@ -196,7 +200,7 @@ fn oracle_grid(node: ReferenceNode*, grid: FlexGrid*): void {
     oracle_index(node, grid.columns.end, YGNodeStyleSetGridColumnEnd, YGNodeStyleSetGridColumnEndSpan);
     oracle_index(node, grid.rows.start, YGNodeStyleSetGridRowStart, YGNodeStyleSetGridRowStartSpan);
     oracle_index(node, grid.rows.end, YGNodeStyleSetGridRowEnd, YGNodeStyleSetGridRowEndSpan);
-    if grid.justify_items != FlexAlign.Auto { YGNodeStyleSetJustifyItems(node, oracle_justify(grid.justify_items)); }
+    YGNodeStyleSetJustifyItems(node, oracle_justify(flex_grid_items(grid)));
     if grid.justify_self != FlexAlign.Auto { YGNodeStyleSetJustifySelf(node, oracle_justify(grid.justify_self)); }
 }
 
@@ -212,13 +216,10 @@ fn oracle_style(node: ReferenceNode*, style: FlexStyle*): void {
     YGNodeStyleSetBoxSizing(node, convert(u32, style.content_box));
     if style.position == FlexPosition.Absolute { YGNodeStyleSetPositionType(node, 2); }
     if style.position == FlexPosition.Static { YGNodeStyleSetPositionType(node, 0); }
-    if style.items != FlexAlign.Auto { YGNodeStyleSetAlignItems(node, convert(u32, style.items)); }
+    YGNodeStyleSetAlignItems(node, convert(u32, style.items));
     if style.content != FlexAlign.Auto { YGNodeStyleSetAlignContent(node, convert(u32, style.content)); }
     YGNodeStyleSetAlignSelf(node, convert(u32, style.align));
-    var justify = convert(u32, style.justify);
-    if justify >= convert(u32, FlexAlign.Between) { justify -= 2; }
-    if style.justify == FlexAlign.Stretch { justify = 7; }
-    if style.justify != FlexAlign.Auto { YGNodeStyleSetJustifyContent(node, justify); }
+    YGNodeStyleSetJustifyContent(node, oracle_justify(style.justify));
     if style.ratio > 0 { YGNodeStyleSetAspectRatio(node, style.ratio); }
     if style.flex == style.flex { YGNodeStyleSetFlex(node, style.flex); }
     if style.grow_set || style.grow != 0 { YGNodeStyleSetFlexGrow(node, style.grow); }
@@ -309,6 +310,7 @@ fn oracle_open(tree: FlexTree*, refs: ReferenceNode**, capacity: usize): Referen
         refs[id] = ref;
         oracle_style(ref, &node.style);
         if node.reference_baseline { YGNodeSetIsReferenceBaseline(ref, true); }
+        if node.always_forms_block { YGNodeSetAlwaysFormsContainingBlock(ref, true); }
         if node.text && node.measure == null { YGNodeSetNodeType(ref, 1); }
         if node.parent != 0 {
             var parent = refs[node.parent];
@@ -353,6 +355,8 @@ fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume
         compare_flag(c, "measure", (node.measure != null) == YGNodeHasMeasureFunc(ref));
         compare_flag(c, "baseline", (node.baseline != null) == YGNodeHasBaselineFunc(ref));
         compare_flag(c, "reference", node.reference_baseline == YGNodeIsReferenceBaseline(ref));
+        compare_flag(c, "containing-block", flex_always_forms_containing_block(tree, id) ==
+            YGNodeGetAlwaysFormsContainingBlock(ref));
         if c.verbose && node.new_layout != YGNodeGetHasNewLayout(ref) {
             printf("STATE %s seed=%zu pass=%zu node=%zu %s got=%u ref=%u\n", c.name, c.seed,
                 c.pass, c.node, "new-layout", convert(u32, node.new_layout), convert(u32, YGNodeGetHasNewLayout(ref)));

@@ -34,8 +34,10 @@ fn css_length(text: u8*, ok: bool*): FlexLength {
 
 fn css_align(text: u8*, ok: bool*): FlexAlign {
     if same_text(text, "auto") { return FlexAlign.Auto; }
-    if same_text(text, "flex-start") || same_text(text, "start") { return FlexAlign.Start; }
-    if same_text(text, "flex-end") || same_text(text, "end") { return FlexAlign.End; }
+    if same_text(text, "flex-start") { return FlexAlign.Start; }
+    if same_text(text, "flex-end") { return FlexAlign.End; }
+    if same_text(text, "start") { return FlexAlign.LogicalStart; }
+    if same_text(text, "end") { return FlexAlign.LogicalEnd; }
     if same_text(text, "center") { return FlexAlign.Center; }
     if same_text(text, "baseline") { return FlexAlign.Baseline; }
     if same_text(text, "stretch") || same_text(text, "normal") { return FlexAlign.Stretch; }
@@ -242,7 +244,7 @@ fn css_index(text: u8*, ok: bool*): FlexLineIndex {
         *ok = false;
         return default;
     }
-    return { value: convert(i32, negative ? -magnitude : magnitude), span: span };
+    return { value: convert(i32, negative ? -magnitude : magnitude), span: span, ..default };
 }
 
 fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
@@ -252,7 +254,7 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
         grid.dense = same_text(value, "dense") || same_text(value, "row dense") || same_text(value, "column dense");
         if !grid.dense && !same_text(value, "column") && !same_text(value, "row") { *ok = false; }
     }
-    else if same_text(name, "justify-items") { grid.justify_items = css_align(value, ok); }
+    else if same_text(name, "justify-items") { flex_grid_set_items(grid, css_align(value, ok)); }
     else if same_text(name, "justify-self") { grid.justify_self = css_align(value, ok); }
     else if same_text(name, "grid-area") {
         grid.area = css_area(value, ok);

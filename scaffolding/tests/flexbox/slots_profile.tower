@@ -4,6 +4,26 @@
 import tower;
 import ..library.flexbox.slots;
 
+// Keep the copied length independent of the live view. Stronghold
+// checks that the writer and reader borrow different local i32 cells.
+fn slot_snapshot(saved: i32*, current: i32*): void {
+    *saved = *current;
+}
+
+fn check_short_prefix(total: u32): bool {
+    var live = convert(i32, flex_visible_words(total, 4294967295));
+    var before: i32 = 0;
+    slot_snapshot(&before, &live);
+    live = convert(i32, flex_visible_words(total, total - 5));
+    var saved = convert(u32, before);
+    var visible = convert(u32, live);
+    if saved != total || visible != total - 1 { return false; }
+    if !flex_contains_words(saved, visible, 2) { return false; }
+    if flex_contains_words(visible, visible, 2) { return false; }
+    if !flex_contains_words(visible, visible, 1) { return false; }
+    return flex_contains_words(visible, visible - 1, 2);
+}
+
 fn check_words(extra: u32, limit: u32): bool {
     var used: u32 = 0;
     while used <= 4096 {
@@ -23,6 +43,13 @@ fn check_words(extra: u32, limit: u32): bool {
 }
 
 fn test_word_limits(): u32 {
+    var total: u32 = 5;
+    while total <= 4095 {
+        if !check_short_prefix(total) { return 0; }
+        total++;
+    }
+    if flex_visible_words(4096, 4294967295) != 0 || flex_visible_words(4294967295, 0) != 0 { return 0; }
+    if flex_visible_words(3, 0) != 3 || flex_visible_words(4, 0) != 4 { return 0; }
     if !check_words(0, 4) || !check_words(5, 9) ||
         !check_words(4090, 4094) || !check_words(4294967295, 4095) { return 0; }
     if flex_reserve_words(4294967295, 1, 1) != 0 { return 0; }

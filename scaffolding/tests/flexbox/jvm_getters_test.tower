@@ -3,6 +3,7 @@ import library.testing;
 import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.children;
+import ..library.flexbox.errors;
 import ..library.flexbox.pixels;
 import ..library.flexbox.jvm_getters;
 import ..library.flexbox.try_layout;
@@ -139,5 +140,39 @@ test() {
         assert(flex_java_publish(&tree, id, &view, 1));
         assert(view.direction == dir && view.published == 0);
         flex_java_mark_seen(&view);
+    }
+}
+
+// Before the first layout the seen flag belongs to the node. Reset
+// restores it even when no result has ever been published.
+test() {
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    var root = flex_add(&tree, 0);
+    var view: FlexJavaLayout = default;
+    assert(flex_java_has_new_layout(&view));
+    flex_java_mark_seen(&view);
+    assert(!flex_java_has_new_layout(&view));
+    assert(flex_java_reset(&view, &tree, root));
+    assert(flex_java_has_new_layout(&view) && !view.ready && view.direction == FlexDirection.Inherit);
+    assert(view.width == 0 && view.height == 0);
+    for (var i = 0; i < 2; i++) {
+        flex_java_mark_seen(&view);
+        assert(!flex_java_has_new_layout(&view));
+        flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(flex_java_publish(&tree, root, &view, 1));
+        assert(view.ready && flex_java_has_new_layout(&view));
+    }
+
+    // Read the resolved percentage through the published padding family.
+    assert(flex_java_reset(&view, &tree, root));
+    var padding = FlexEdgeProperty.Padding;
+    flex_java_set_edge(&view, &tree, root, padding, FlexEdge.All, flex_percent(10));
+    flex_layout(&tree, root, 50, 50, FlexDirection.Ltr);
+    assert(flex_java_publish(&tree, root, &view, 1));
+    for (var i: u8 = 0; i < 4; i++) {
+        var amount: f32 = -1;
+        var result = flex_java_layout_edge(&view, padding, convert(FlexEdge, i), &amount);
+        assert(result.kind == FlexErrorKind.None && amount == 5);
     }
 }
