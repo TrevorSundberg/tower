@@ -14,7 +14,7 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
         {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
         {"/tests/semantic_invalid/implicit_recursive_size.tower", "row(pack(size)[0]) -> pack -> Samples", "var Samples"},
-        {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "binding is mutable, escaped or lacks an initializer", null},
+        {"/tests/semantic_invalid/nominal_wrapper_runtime.tower", "A runtime parameter cannot be captured at compile time", null},
         {"/tests/semantic_invalid/nominal_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/nominal_wrapper_order.tower", "before its initialization", null},
         {"/tests/semantic_invalid/nominal_wrapper_effect.tower", "Ordinary type-producing effect must execute", "ordinary(i32, 2)"},

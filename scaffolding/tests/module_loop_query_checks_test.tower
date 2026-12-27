@@ -5,27 +5,30 @@ import .library.vector;
 import .library.work_budget;
 
 fn module_loop_query_checks(root: u8*): void {
-    var capture = "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer";
-    var cases: LoopQueryFailure[9];
+    var write = "This write prevents compile-time capture";
+    var address = "Taking this address prevents compile-time capture";
+    var cases: LoopQueryFailure[10];
     cases[0] = {path: "/tests/semantic_invalid/while_type.tower", location: "value {",
         message: "Expected bool, got i32; use an explicit conversion"};
     cases[1] = {path: "/tests/semantic_invalid/module_for_condition_scalar.tower", location: "value;",
         message: "Expected bool, got i32; use an explicit conversion"};
-    cases[2] = {path: "/tests/semantic_invalid/module_loop_update_capture.tower", location: "var input",
-        message: capture};
+    cases[2] = {path: "/tests/semantic_invalid/module_loop_update_capture.tower", location: "input++", message: write};
     cases[3] = {path: "/tests/semantic_invalid/module_loop_query_cycle.tower", location: "struct Recursive",
         message: "Recursive by-value layout: Recursive -> Recursive; use a pointer"};
-    cases[4] = {path: "/tests/semantic_invalid/module_header_capture_update.tower", location: "var index: i32 = 0", message: capture};
-    cases[5] = {path: "/tests/semantic_invalid/module_header_capture_body.tower", location: "var index: i32 = 0", message: capture};
-    cases[6] = {path: "/tests/semantic_invalid/module_header_capture_escape.tower", location: "var index: i32 = 0", message: capture};
-    cases[7] = {path: "/tests/semantic_invalid/module_block_capture_write.tower", location: "var local", message: capture};
-    cases[8] = {path: "/tests/semantic_invalid/module_header_capture_shadow.tower", location: "var index: i32 = 0", message: capture};
+    cases[4] = {path: "/tests/semantic_invalid/module_header_capture_update.tower", location: "index +=", message: write};
+    cases[5] = {path: "/tests/semantic_invalid/module_header_capture_body.tower", location: "index++", message: write};
+    cases[6] = {path: "/tests/semantic_invalid/module_header_capture_escape.tower", location: "&index", message: address};
+    cases[7] = {path: "/tests/semantic_invalid/module_block_capture_write.tower", location: "local++", message: write};
+    cases[8] = {path: "/tests/semantic_invalid/module_header_capture_shadow.tower", location: "index +=", message: write};
+    // An earlier function takes the address before a later module write.
+    // The module scan can finish first, but the diagnostic must not change.
+    cases[9] = {path: "/tests/semantic_invalid/module_loop_capture_causes.tower", location: "&data[index]", message: address};
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     defer vector_dispose(&foundation); defer vector_dispose(&bedrock);
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
-    for (var index: usize = 0; index < sizeof(decltype(cases)) / sizeof(LoopQueryFailure); index++) {
+    for (var index: usize = 0; index < countof(cases); index++) {
         var source: vector(u8) = default;
         defer vector_dispose(&source);
         units_read(root, cases[index].path, &source);

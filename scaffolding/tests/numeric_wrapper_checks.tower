@@ -3,10 +3,10 @@ import nominal_wrapper_checks;
 import frontend_units;
 
 fn numeric_wrapper_errors(root: u8*): void {
-    var unavailable = "binding is mutable, escaped or lacks an initializer";
+    var unavailable = "A runtime parameter cannot be captured at compile time";
     var cases: WrapperFailure[7] = {
         {"/tests/semantic_invalid/numeric_wrapper_unknown.tower", unavailable, null},
-        {"/tests/semantic_invalid/numeric_wrapper_written.tower", unavailable, null},
+        {"/tests/semantic_invalid/numeric_wrapper_written.tower", "This write prevents compile-time capture", "count++"},
         {"/tests/semantic_invalid/numeric_wrapper_mismatch.tower", "Expected buffer(i32, 2)*, got buffer(i32, 3)*", null},
         {"/tests/semantic_invalid/numeric_wrapper_order.tower", "before its initialization", null},
         {"/tests/semantic_invalid/numeric_wrapper_effect.tower", "Ordinary effect must execute", "effect(2)"},

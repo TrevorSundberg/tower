@@ -1,1 +1,1 @@
-Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer
+Taking this address prevents compile-time capture

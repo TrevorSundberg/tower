@@ -57,7 +57,7 @@ fn record_fixture_call(session: ExecutionSession*, node: void*, args: u64*, coun
     return true;
 }
 
-fn run_file_fixture(session: ExecutionSession*, limit: usize): void {
+fn run_file_fixture(session: ExecutionSession*, limit: usize): usize {
     var replies: vector(FixtureReply) = default;
     defer {
         session.foreign_call = null;
@@ -76,6 +76,13 @@ fn run_file_fixture(session: ExecutionSession*, limit: usize): void {
     var receipt = execution_transcript(session);
     receipt.files = &files;
     check_foundation_transcript(session.program.root, convert(usize, session.program.pointer_bytes), limit, &receipt);
+    // A single test can check several rejections and a valid control.
+    // Count child compilers that actually returned a diagnostic.
+    var rejected: usize = 0;
+    foreach (var &reply in &replies) {
+        if reply.diagnostic && reply.present && !reply.failed { rejected++; }
+    }
+    return rejected;
 }
 
 fn fixture_memory_input(modules: void*, path: u8*, text: vector(u8)*): void {
@@ -209,13 +216,15 @@ fn fixture_diagnostic_profiles(modules: void*, root: u8*): void {
         {
             var previous = frontend_modules_swap_test_discovery(modules, &discovery);
             defer frontend_modules_swap_test_discovery(modules, previous);
-            execution_check(execution_session_compile_tests(&session, source.data, source.length, width, modules)
-                && subjects != 0 && session.program.test_count == subjects, "compile each declared rejection");
+            var compiled = execution_session_compile_tests(&session, source.data, source.length, width, modules);
+            if !compiled { puts(session.error.data ?? "Fixture compilation failed"); }
+            execution_check(compiled && subjects != 0 && session.program.test_count != 0, "compile diagnostic tests");
         }
         var access: ExecutionFixtureAccess = {selection: &selection, modules: modules};
         session.fixtures = &access;
-        run_file_fixture(&session, subjects * 100000);
+        var rejected = run_file_fixture(&session, subjects * 100000);
         if session.machine.failed { puts(session.error.data ?? "Registered fixture failed without a diagnostic"); }
         execution_check(session.machine.done && !session.machine.failed, "registered diagnostic fields and guest ownership");
+        execution_check(rejected == subjects, "check each declared rejection");
     }
 }

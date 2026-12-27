@@ -56,13 +56,13 @@ fn sem_source_place(c: SemanticContext*, node: void*): void* {
     return null;
 }
 
-fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*): void {
+fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, site: void*, address: bool): void {
     var declaration = sem_source_place(c, place);
-    if declaration != null { sem_push_checked(c, &job.mutations, declaration); return; }
+    if declaration != null { sem_known_mutation(c, job, declaration, site, address); return; }
     // Composite places can select a binding or expose it through an address.
     // Conservatively retain every possible written/escaped declaration.
     for (var i = 0 .. sem_child_count(place)) {
-        sem_source_write(c, job, sem_child(place, i));
+        sem_source_write(c, job, sem_child(place, i), site, address);
     }
 }
 
@@ -159,11 +159,10 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
         // Top-level declarations retain module-qualified global resolution.
         if job.owner != null || c.scope.parent != null { sem_source_bind(c, node); }
         if !sem_ok(c) { return; }
-        var candidate: SemanticKnownCandidate = { subject: node, ordinal: job.source_ordinal++ };
-        if !job.candidates.push(candidate) { sem_scratch_error(c, node, WorkBudgetError.Memory); return; }
+        if !sem_known_record(c, job, node, job.source_ordinal++) { return; }
     }
-    if sem_is(node, "CoreAssign") { sem_source_write(c, job, sem_member(node, "target")); }
-    if sem_is(node, "CoreAddress") { sem_source_write(c, job, sem_member(node, "name")); }
+    if sem_is(node, "CoreAssign") { sem_source_write(c, job, sem_member(node, "target"), node, false); }
+    if sem_is(node, "CoreAddress") { sem_source_write(c, job, sem_member(node, "name"), node, true); }
     if sem_is(node, "TowerExpression") {
         var left = sem_member(node, "left");
         var right = sem_member(node, "right");
@@ -171,9 +170,9 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
             var operation = sem_surface_operator(c, node, left);
             if operation == "++" || operation == "--"
                 || left == null && operation == "&" {
-                sem_source_write(c, job, left ?? right);
+                sem_source_write(c, job, left ?? right, node, operation == "&");
             } else if left != null && (operation == "=" || sem_surface_compound(operation)) {
-                sem_source_write(c, job, left);
+                sem_source_write(c, job, left, node, false);
             }
         }
     }
@@ -230,10 +229,7 @@ fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
             && sem_tokens(&context, sem_member(job.owner, "type")) == "type";
         foreach(var parameter in parameters) {
             sem_source_bind(&context, parameter);
-            if constructor {
-                var candidate: SemanticKnownCandidate = { subject: parameter, ..default };
-                if !job.candidates.push(candidate) { sem_scratch_error(&context, parameter, WorkBudgetError.Memory); return; }
-            }
+            if constructor && !sem_known_record(&context, job, parameter, 0) { return; }
         }
         sem_source_scan(&context, job, sem_member(job.owner, "body"), 0);
     } else {
@@ -257,12 +253,12 @@ fn sem_source_bindings_prepare(c: SemanticContext*, jobs: vector(SemanticKnownWo
         }
     }
     foreach(var job in jobs) {
-        foreach(var declaration in &job.mutations) {
-            var binding = sem_source_binding(c, declaration);
+        foreach(var &mutation in &job.mutations) {
+            var binding = sem_source_binding(c, mutation.declaration);
             if binding != null && binding.immutable && extension && binding.owner != job.owner {
                 // A specialization must not invalidate a completed proof which
                 // a preceding staged result may already have consumed.
-                sem_fail(c, declaration, "Specialization invalidates a published binding proof");
+                sem_fail(c, mutation.site, "Specialization invalidates a published binding proof");
                 return;
             }
         }
@@ -276,15 +272,27 @@ fn sem_source_bindings_publish(c: SemanticContext*, jobs: vector(SemanticKnownWo
         var query = work_find(&c.queries, job.subject, SemanticQuery.SourceBindings, 0);
         foreach(var &candidate in &job.candidates) {
             var binding = bits(SemanticSourceBinding*, entity_component_data(entity_component_get(candidate.subject, c.source_bindings)));
-            *binding = { owner: job.owner, query: query, ordinal: candidate.ordinal, immutable: complete };
+            *binding = { owner: job.owner, query: query, ordinal: candidate.ordinal, immutable: complete, ..default };
         }
     }
     foreach(var job in jobs) {
-        foreach(var declaration in &job.mutations) {
-            var binding = sem_source_binding(c, declaration);
-            if binding != null { binding.immutable = false; }
+        foreach(var &mutation in &job.mutations) {
+            var binding = sem_source_binding(c, mutation.declaration);
+            if binding == null { continue; }
+            binding.immutable = false;
+            // A function can write a global before the first module-level
+            // write. Choose by source position after all workers have joined.
+            if binding.site == null || sem_offset(c, mutation.site) < sem_offset(c, binding.site) {
+                binding.site = mutation.site;
+                binding.address = mutation.address;
+            }
         }
     }
+}
+
+fn sem_capture_mutation(c: SemanticContext*, site: void*, address: bool): void {
+    sem_fail(c, site, address ? "Taking this address prevents compile-time capture"
+                             : "This write prevents compile-time capture");
 }
 
 // Runtime lowering may remove effect statements from its executable item list.

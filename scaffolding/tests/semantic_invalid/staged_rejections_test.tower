@@ -243,11 +243,11 @@ test() {
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/run_capture_write.tower", "run_capture_write.expected", 277, 12, 1);
+    check_fixture_rejection("tests/semantic_invalid/run_capture_write.tower", "run_capture_write.expected", 354, 14, 27);
 }
 
 test() {
-    check_fixture_rejection("tests/semantic_invalid/run_capture_address.tower", "run_capture_address.expected", 219, 11, 1);
+    check_fixture_rejection("tests/semantic_invalid/run_capture_address.tower", "run_capture_address.expected", 302, 13, 33);
 }
 
 test() {

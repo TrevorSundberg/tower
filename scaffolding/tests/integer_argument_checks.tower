@@ -100,7 +100,7 @@ fn integer_argument_checks(root: u8*, mode: u8*): i32 {
                 width, workers, &negative_offset);
             integer_argument_failure(root, bedrock.data, foundation.data,
                 "import tower;fn f():void{var n:usize=2;var a:u8[-(-n)];n++;}f();print(123);",
-                "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer",
+                "This write prevents compile-time capture",
                 width, workers, &mutable_offset);
             integer_argument_failure(root, bedrock.data, foundation.data,
                 "import tower;fn typed(n:i8):type{return i8;}var v:typed(-129);print(123);",

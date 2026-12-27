@@ -234,8 +234,14 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
         if result.proof != null && !sem_query_check(c, subject,
             work_observe(&c.queries, &ticket, result.proof.query)) { return SemanticPumpResult.Failed; }
     }
-    if result.proof == null || !result.proof.immutable || sem_member(subject, "value") == null {
-        sem_fail(c, subject, "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
+    if result.proof != null && result.proof.site != null {
+        sem_capture_mutation(c, result.proof.site, result.proof.address);
+    } else if sem_member(subject, "value") == null {
+        sem_fail(c, subject, sem_is(subject, "CoreParameter")
+            ? "A runtime parameter cannot be captured at compile time"
+            : "Initialize this binding before capturing it at compile time");
+    } else if result.proof == null || !result.proof.immutable {
+        sem_fail(c, subject, "Cannot prove this binding is fixed at compile time");
     }
     if sem_ok(c) && result.evaluation == null {
         if result.lowering.task != 0 {

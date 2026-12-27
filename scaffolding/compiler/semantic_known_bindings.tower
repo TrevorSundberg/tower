@@ -186,7 +186,8 @@ export fn sem_known_infer(c: SemanticContext*): void {
         }
     }
     foreach(var job in &scans) {
-        foreach(var declaration in &job.mutations) {
+        foreach(var &mutation in &job.mutations) {
+            var declaration = mutation.declaration;
             if expanded && c.source_binding_proof != 0 {
                 // A run can emit a write or take an address absent from its
                 // input. Check the resolved declaration, including shadows.
@@ -194,10 +195,12 @@ export fn sem_known_infer(c: SemanticContext*): void {
                 if source != null && source.immutable {
                     var input = bits(IMValueInput*, entity_component_data(entity_component_get(declaration, c.value_inputs)));
                     if input != null && input.capture_query != 0 {
-                        sem_fail(c, declaration, "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
+                        sem_capture_mutation(c, mutation.site, mutation.address);
                         return;
                     }
                     source.immutable = false;
+                    source.site = mutation.site;
+                    source.address = mutation.address;
                 }
             }
             var binding = sem_known_binding(c, declaration);
@@ -221,7 +224,7 @@ export fn sem_known_infer(c: SemanticContext*): void {
         return;
     }
     foreach(var job in &orders) {
-        foreach(var declaration in &job.mutations) { sem_known_binding(c, declaration).ordered = false; }
+        foreach(var &read in &job.candidates) { sem_known_binding(c, read.subject).ordered = false; }
     }
     sem_known_jobs_dispose(&orders);
     if !sem_known_query_check(c, c.program.root, work_seal(&c.queries, proof) && work_demand(&c.queries, proof)) {

@@ -129,15 +129,15 @@ fn lifecycle_trial(mode: SemanticLifecycleCase, budget: usize, width: u32, root:
     }
     if mode == SemanticLifecycleCase.MutableCapture {
         source = "import tower;fn run():i32{var value=7;var result=comptime(value);value++;return result;}print(run());";
-        wanted = "binding is mutable, escaped or lacks an initializer";
+        wanted = "This write prevents compile-time capture";
     }
     if mode == SemanticLifecycleCase.EscapedCapture {
         source = "import tower;fn run():i32{var value=7;var alias=&value;return comptime(value);}print(run());";
-        wanted = "binding is mutable, escaped or lacks an initializer";
+        wanted = "Taking this address prevents compile-time capture";
     }
     if mode == SemanticLifecycleCase.ParameterCapture {
         source = "import tower;fn first():i32{var value=7;return comptime(value);}fn second(value:i32):i32{return comptime(value);}print(first());print(second(9));";
-        wanted = "binding is mutable, escaped or lacks an initializer";
+        wanted = "A runtime parameter cannot be captured at compile time";
     }
     if mode == SemanticLifecycleCase.UntakenMutable {
         source = "import tower;var Mutable=0;Mutable=1;fn choose():i32{if false{return Mutable;}return 7;}print(comptime(choose()));";
@@ -153,11 +153,11 @@ fn lifecycle_trial(mode: SemanticLifecycleCase, budget: usize, width: u32, root:
     }
     if mode == SemanticLifecycleCase.ModuleWrite {
         source = "import tower;import tests.semantic_capture_module as first;import tests.semantic_capture_module as second;first.Captured=9;print(comptime(second.Captured));";
-        wanted = "binding is mutable, escaped or lacks an initializer";
+        wanted = "This write prevents compile-time capture";
     }
     if mode == SemanticLifecycleCase.ModuleEscape {
         source = "import tower;import tests.semantic_capture_module as first;import tests.semantic_capture_module as second;var pointer=&first.Captured;print(comptime(second.Captured));";
-        wanted = "binding is mutable, escaped or lacks an initializer";
+        wanted = "Taking this address prevents compile-time capture";
     }
     if mode == SemanticLifecycleCase.ComplexCapture {
         source = "import tower;var Earlier:i32=Later+1;var Later:i32=9;print(comptime(Earlier));";
@@ -197,7 +197,7 @@ fn lifecycle_trial(mode: SemanticLifecycleCase, budget: usize, width: u32, root:
     }
     if mode == SemanticLifecycleCase.CaptureEffect {
         source = "import tower;var count=0;fn value():i32{count++;return 7;}var fixed=value();print(comptime(fixed));";
-        wanted = "cannot capture runtime storage";
+        wanted = "This write prevents compile-time capture";
     }
     if mode == SemanticLifecycleCase.ExecutedCaptureAddress {
         source = "import tower;fn value(take:bool):usize{var x=1;if take{return bits(usize,&x);}return 42;}var fixed=value(true);print(comptime(fixed));";

@@ -9,6 +9,8 @@ struct SemanticSourceBinding {
     query: usize;
     ordinal: usize;
     immutable: bool;
+    address: bool;
+    site: void*;
 }
 
 // The owning world retains proof work across consumer suspension. Components

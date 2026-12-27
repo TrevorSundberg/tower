@@ -253,8 +253,8 @@ function(tower_execution_tests)
         set(path "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${entry}.tower")
         set(summary "1 test")
         if(entry STREQUAL "staged_capture_identity")
-          # The typed context reaches the budget, graph and stack companions (5 + 8 + 2).
-          set(summary "16 tests")
+          # The typed context reaches budget, graph, stack and temporal region (5 + 8 + 2 + 2).
+          set(summary "18 tests")
         endif()
         foreach(jobs IN ITEMS 1 4)
           set(name "tower-selected-${entry}-jobs-${jobs}")

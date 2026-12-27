@@ -196,7 +196,7 @@ fn type_construction_tests(modules: void*, root: u8*, bedrock: u8*, foundation: 
     struct_value_reject(modules, "import tower;fn make():type{var sign:usize=2;var result:type=integer_type(32,sign);return result;}var Bad:type=make();", "Integer signedness");
     struct_value_reject(modules, "import tower;fn make():type{var result:type=float_type(16);return result;}var Bad:type=make();", "Unsupported primitive numeric width");
     struct_value_reject(modules, "import tower;fn make(mask:usize):type{return integer_type(32,1,mask);}var Step:type=make(3);fn bad(x:Step):Step{return x*x;}", "The integer type policy disallows this arithmetic operation");
-    struct_value_reject(modules, "import tower;var mask:usize=3;fn make():type{return integer_type(32,1,mask);}var Step:type=make();mask=7;", "binding is mutable");
+    struct_value_reject(modules, "import tower;var mask:usize=3;fn make():type{return integer_type(32,1,mask);}var Step:type=make();mask=7;", "This write prevents compile-time capture");
     struct_value_reject(modules, "import tower;fn make():type{return integer_type(32,1,maxof(u64));}var Bad:type=make();", "Unsupported integer arithmetic policy bits");
     struct_value_reject(modules, "import tower;fn make():type{return float_type(32,maxof(u64));}var Bad:type=make();", "Unsupported floating arithmetic policy bits");
     struct_value_reject(modules, "import tower;fn make():type{var n:i8=-1;var result:type=array_type(u8,n);return result;}var Bad:type=make();", "Array length");
@@ -307,15 +307,15 @@ fn computed_type_argument_tests(modules: void*, root: u8*, bedrock: u8*, foundat
     struct_value_reject(modules, "import tower;var A:type=integer_type(8*4,1+1);", "Integer signedness");
     struct_value_reject(modules, "import tower;var a:u8[1/0];", "zero");
     struct_value_reject(modules, "import tower;var a:u8[true?true:false];", "compile-time integer argument");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];n++;}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];var p=&n;}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];defer n++;}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];for(;false;n++) {}}test();", "runtime storage");
+    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];n++;}test();", "This write prevents compile-time capture");
+    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];var p=&n;}test();", "Taking this address prevents compile-time capture");
+    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];defer n++;}test();", "This write prevents compile-time capture");
+    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];for(;false;n++) {}}test();", "This write prevents compile-time capture");
     struct_value_reject(modules, "import tower;fn test():void{var n:i32=n;var a:u8[n];}test();", "dependency cycle");
-    struct_value_reject(modules, "import tower;var length:usize=4;fn change():void{length++;}var a:u8[length+1];", "runtime storage");
-    struct_value_reject(modules, "import tower;var length:usize=4;fn change(T:type,value:T):void{length++;}var a:u8[length];", "runtime storage");
-    struct_value_reject(modules, "import tower;fn f():void{var length:usize=4;var a:u8[length];length++;}", "runtime storage");
-    struct_value_reject(modules, "import tower;fn f():void{var length:usize=4;var p=&length;var a:u8[length];}", "runtime storage");
+    struct_value_reject(modules, "import tower;var length:usize=4;fn change():void{length++;}var a:u8[length+1];", "This write prevents compile-time capture");
+    struct_value_reject(modules, "import tower;var length:usize=4;fn change(T:type,value:T):void{length++;}var a:u8[length];", "This write prevents compile-time capture");
+    struct_value_reject(modules, "import tower;fn f():void{var length:usize=4;var a:u8[length];length++;}", "This write prevents compile-time capture");
+    struct_value_reject(modules, "import tower;fn f():void{var length:usize=4;var p=&length;var a:u8[length];}", "Taking this address prevents compile-time capture");
     struct_value_reject(modules, "import tower;var first:usize=second;var second:usize=4;var a:u8[first];", "before its initialization");
     struct_value_reject(modules, "import tower;var count:usize=count;var a:u8[count];", "cycle");
     struct_value_reject(modules, "import tower;fn count():usize{var a:u8[count()];return sizeof(decltype(a));}var a:u8[count()];", "cycle");
@@ -353,7 +353,7 @@ fn type_object_tests(modules: void*, root: u8*, bedrock: u8*, foundation: u8*): 
     struct_value_reject(modules, "import tower;print(type_value(i32));", "opaque identity");
     struct_value_reject(modules, "import tower;var value=bits(u32,type_value(i32));", "numeric representations");
     struct_value_reject(modules, "import tower;extern fn f():type_type();", "foreign or exported ABI");
-    struct_value_reject(modules, "import tower;fn f():void{var T:type=i32;var value:T;T=u8;}", "runtime storage");
+    struct_value_reject(modules, "import tower;fn f():void{var T:type=i32;var value:T;T=u8;}", "This write prevents compile-time capture");
     struct_value_reject(modules, "import tower;extern fn take(value:type_type()*):void;", "foreign or exported ABI");
     puts("Type objects: execution, staging, canonical reconstruction and worker determinism pass.");
 }

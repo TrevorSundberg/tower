@@ -835,6 +835,25 @@ padding. The language module supplies the operator precedence, operand
 grammar and choice of query. The checker provides the shared queries and
 records their dependencies.
 
+When `comptime` reads an outer binding, Tower needs a fixed initializer.
+For example, keep the initial size separate from a changing counter.
+
+```tower
+var initial = 7;
+var limit = comptime(initial);
+var counter = initial;
+counter++;
+print(limit); // 7
+```
+
+Change `counter++;` to `initial++;` and Tower marks the write to `initial`
+even though it follows the staged read. Taking
+`&initial` also prevents capture, and the diagnostic points to the address
+expression. This check includes an [address taken through an array
+index](../scaffolding/tests/semantic_invalid/module_loop_capture_causes.tower).
+A run-time parameter and a declaration without an initializer have separate
+diagnostics at their declarations.
+
 An imported grammar can extend `CoreRequiredValue` with an expression
 captured as `value`. For example, the [recipe module](../scaffolding/tests/syntax_recipe_dsl.tower)
 defines this spelling.

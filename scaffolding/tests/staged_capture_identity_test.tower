@@ -116,9 +116,9 @@ fn capture_trial(root: u8*, workers: usize, bedrock: u8*, foundation: u8*, entry
         var line: usize = 0; var column: usize = 0;
         var file = frontend_modules_location(environment, frontend_units_error_offset(batch), &line, &column);
         assert(frontend_units_failed(batch) == 1 && program == null && !check.observed && file != null
-            && strcmp(file, provider) == 0 && line == 3 && column == 1
-            && strcmp(frontend_units_error(batch), "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer") == 0,
-            "Reached model fails at its escaped declaration before publication");
+            && strcmp(file, provider) == 0 && line == 4 && column == 15
+            && strcmp(frontend_units_error(batch), "Taking this address prevents compile-time capture") == 0,
+            "Reached model fails where its address is taken before publication");
         return;
     }
     if frontend_units_failed(batch) != 0 { puts(frontend_units_error(batch)); }

@@ -23,6 +23,9 @@ struct SemanticKnownBinding {
 }
 
 struct SemanticKnownCandidate { subject: void*; ordinal: usize; }
+// Borrow the operation and the declaration it resolves to in this world.
+// The declaration alone cannot identify which use blocked capture.
+struct SemanticMutation { declaration: void*; site: void*; address: bool; }
 struct SemanticKnownPatch { subject: void*; literal: void*; declaration: bool; }
 
 struct SemanticKnownStorage {
@@ -48,7 +51,7 @@ struct SemanticKnownWork {
     action: SemanticKnownAction;
     binding_incomplete: bool;
     candidates: vector(SemanticKnownCandidate);
-    mutations: vector(void*);
+    mutations: vector(SemanticMutation);
     patches: vector(SemanticKnownPatch);
     query_reads: vector(usize);
     storage: vector(SemanticKnownStorage);

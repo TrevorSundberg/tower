@@ -9,6 +9,7 @@ import .compiler.foundation_tags;
 import .compiler.component_kinds;
 import .compiler.parser_types;
 import .library.work_graph;
+import .library.vector;
 
 extern fn compiler_world_create_workers(limit: usize): void*;
 extern fn compiler_world_store(world: void*): void*;
@@ -138,7 +139,8 @@ fn source_proof_case(width: u32, workers: usize, mode: SourceProofFixture): u32 
                 // worker-output boundary. Syntax/alias write discovery is also
                 // checked end to end by the lifecycle module fixtures.
                 sem_require(extra.jobs.length == 1);
-                sem_push(&extra.jobs.data[0].mutations, declaration);
+                var mutation: SemanticMutation = {declaration, local, false};
+                sem_require(extra.jobs.data[0].mutations.push(mutation));
             }
             var state = sem_source_bindings_pump(&context);
             if mode == SourceProofFixture.Invalidate {

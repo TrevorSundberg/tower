@@ -113,7 +113,7 @@ fn attribute_reject_unknown_field(modules: void*, root: u8*): void {
 }
 
 fn attribute_reject_runtime_capture(modules: void*, root: u8*): void {
-    execution_reject_file(modules, root, "/tests/attribute_inputs/runtime_capture.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/attribute_inputs/runtime_capture.tower", "This write prevents compile-time capture");
 }
 
 test() { execution_source_case(attribute_import_cycle); }

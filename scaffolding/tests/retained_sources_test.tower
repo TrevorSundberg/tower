@@ -137,7 +137,7 @@ fn retained_world_escaped_type(session: ExecutionSession*, world: void*, modules
     retained_world_source(modules, "switcher.tower", on);
     execution_check(!execution_session_compile(session, source, strlen(source), 8, modules)
         && session.program.resource.error == WorkBudgetError.None
-        && execution_text(&session.error, "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer")
+        && execution_text(&session.error, "Taking this address prevents compile-time capture")
         && session.machine.done && session.machine.failed && session.machine.steps == 0 && session.output.length == 0,
         "Reached value read rejects the escaped owner before guest execution");
     retained_world_drained(world, budget);
@@ -303,7 +303,7 @@ fn retained_world_capture_escape(session: ExecutionSession*, world: void*, modul
     execution_check(frontend_modules_source(modules, file, escaped, strlen(escaped)), "Escape the live flag without changing its initializer");
     execution_check(!execution_session_compile(session, source, strlen(source), 8, modules)
         && session.program.resource.error == WorkBudgetError.None
-        && execution_text(&session.error, "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer")
+        && execution_text(&session.error, "Taking this address prevents compile-time capture")
         && session.machine.failed && session.machine.steps == 0 && session.output.length == 0,
         "New escape invalidates the previously successful capture before guest execution");
     retained_world_drained(world, budget);

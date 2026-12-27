@@ -1,0 +1,12 @@
+import tower;
+
+var data: u32[2] = {13, 27};
+fn observe(): void {
+    for (var index: usize = 0; index < 2; index++) {
+        var cell = &data[index];
+        print(*cell);
+    }
+}
+var initial = comptime(data[1]);
+data[1] = 42;
+observe();

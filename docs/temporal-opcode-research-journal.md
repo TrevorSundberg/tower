@@ -271469,3 +271469,67 @@ four Flexbox checks in 20.98, 18.39, 24.73 and 23.51 s and
 Verified worker exit, the original staged patch and the source
 hashes. Run the entire recipe again on the updated journal tree
 using only the hook's ordinary retained build inputs.
+
+## 2026-12-27 · Language · Explain why a staged read fails
+
+A caller read an element of an initialized, allocation-backed pointer in
+`comptime` and later compared its address with a pointer offset. The
+compiler blamed the declaration and offered three possible reasons. The
+source binding pass already knew which use had blocked capture. Its
+coordinator kept only a Boolean after joining the scans.
+
+Preserve the resolved declaration, operation and address flag on the
+worker result. Keep the first source operation by joined offset on the
+world-owned binding. For a composite place, follow its base to resolve the
+declaration but retain the outer operation for the diagnostic. Forward
+reads belong to the order check and do not report mutations. If a grammar
+rule emits a conflicting use after a consumer has already read its input,
+diagnose the checked place in the expansion. A plain run-time parameter,
+an absent initializer and an incomplete proof have separate explanations.
+
+[The two-cause case](../scaffolding/tests/semantic_invalid/module_loop_capture_causes.tower)
+checks an address inside a function against a later write in the module.
+[The loop checks](../scaffolding/tests/module_loop_query_checks_test.tower)
+expect the ampersand at line 6, column 20 with both worker counts and
+pointer widths. The imported provider check now requires line 4, column
+15. A type constructor that takes a parameter's address still has an
+instantiation trace. An early trial reported the parameter first and lost
+the actionable location. A reported use now wins over a missing value.
+
+Focused Release runs on Linux x86-64 with LLVM 19 used
+`tower-lr-work-tests scaffolding` with `module-loop-queries`,
+`numeric-wrappers`, `staging-extents` and `integer-arguments all`.
+All passed. In 120 executions of 30 sources the ordinary interpreter
+with one worker and the fast interpreter with four agreed on output and
+diagnostics for both x86-64 Linux and wasm32 WASI. Compared with the
+compiler before this change, `--emit foundation --jobs 1` on 361
+verified inputs gave 332 matching results and 29 changed errors.
+All 29 were rejected by both compilers. A missing shared library in
+the first focused build required building `tower-staged-capture-services`.
+Two existing test counts had drifted. The selected owner also runs the
+two Temporal region tests, giving 18 passes. The in-memory fixture check
+now counts actual child diagnostic replies. The native suite has 70
+test blocks checking 73 rejections and a valid control.
+
+The first browser projection caught an old test using the untyped
+mutation vector. The corrected projection exceeded the 4,456,448-byte
+first-edit limit by 1,510 bytes. Sharing capture scheduling and exporting
+a test helper saved only 247 bytes. Discarded that experiment. The query
+fixtures now use the compiler's existing checked `sem_push` instead of
+expanding the same vector growth logic at 53 calls. All assertions remain.
+The browser packager measured 4,447,526 bytes in 25 objects, down from
+4,456,401 on the parent. No new grammar or editor token is involved.
+
+This is a diagnostic change. Addressing an element through a pointer can
+still conservatively block capture of that pointer. Distinguishing a
+fixed pointer from mutations of its backing storage needs a separate
+proof of the alias relationships and the stage that owns each object.
+
+The full native execution harness passed in 226.24 s. Seven of seven
+focused CTest registrations passed after the count corrections. On an
+otherwise idle host I alternated two Release compilers over 12 pairs
+after a warmup pair on CPU 4, sharing the executable pathname and
+resource directory. For `scaffolding/tests/statement_forms.tower` with
+`--emit foundation --jobs 1`, medians were 3.300 s before and 3.253 s
+after. The paired change ranged from −3.73% to +3.60%. The emitted files
+were identical. This measures the whole compile. The ranges overlap.
