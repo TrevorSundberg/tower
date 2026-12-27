@@ -5,6 +5,8 @@ import semantic_context_types;
 import semantic_program_types;
 import .library.work_budget_types;
 import semantic_evaluation_types;
+import semantic_evaluation_aggregates;
+import semantic_values;
 import semantic_context;
 import semantic_known_bindings;
 import semantic_known_work;
@@ -202,12 +204,69 @@ fn sem_capture_clone_range(c: SemanticContext*, result: SemanticCapture*): void 
 
 // A scalar pointer returned by a stage reads a generated reference. Only
 // that reference's published target establishes a separate storage object.
-fn sem_capture_relocated_pointer(c: SemanticContext*, evaluation: SemanticEvaluation*): bool {
-    if evaluation.aggregate { return false; }
-    var value = sem_get(evaluation.literal);
+fn sem_capture_relocated_pointer(c: SemanticContext*, literal: void*): bool {
+    var value = sem_get(literal);
     if value.type.pointers == 0 || value.binding == null { return false; }
     var storage = bits(IMStagedStorage*, entity_component_data(entity_component_get(value.binding, c.evaluation_staged)));
     return storage != null && storage.target != null;
+}
+
+// A path ending on the pointer writes the slot itself. Only a subsequent
+// projection can cross into the separate allocation. Match every enclosing
+// record as two instances of the same type share their field declarations.
+fn sem_capture_relocated_field(c: SemanticContext*, evaluation: SemanticEvaluation*, use: SemanticProjectionUse*): bool {
+    var node = use.path.first;
+    var container = &evaluation.aggregate_type;
+    var parent = EvaluationRootProjection;
+    var index: usize = 0;
+    while node != null && node != use.path.last {
+        if container.scalar != SStruct || !sem_is(node, "CoreLocation") { return false; }
+        var name = sem_member(node, "field");
+        if name == null { return false; }
+        var text = sem_identifier(c, name);
+        if text == null { return false; }
+        var field = sem_record_field(container.record, text);
+        if field == null { return false; }
+        // Parents precede their children in the frozen evaluation.
+        while index < evaluation.leaves.length {
+            var leaf = &evaluation.leaves.data[index];
+            if leaf.parent == parent && leaf.field == field { break; }
+            index++;
+        }
+        if index == evaluation.leaves.length { return false; }
+        var selected = &evaluation.leaves.data[index];
+        if selected.subject != null { return sem_capture_relocated_pointer(c, selected.subject); }
+        parent = index++;
+        container = &selected.type;
+        node = sem_parent(node);
+        while node != null && node != use.path.last && !sem_is(node, "CoreLocation") {
+            node = sem_parent(node);
+        }
+    }
+    return false;
+}
+
+fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*): void {
+    var site = proof.site;
+    var address = proof.address;
+    if !evaluation.aggregate {
+        if !sem_capture_relocated_pointer(c, evaluation.literal) {
+            sem_capture_mutation(c, proof.projected.site, proof.projected.address);
+            return;
+        }
+    } else {
+        var use = proof.projected;
+        while use != null {
+            if (site == null || sem_offset(c, use.site) < sem_offset(c, site))
+                && !sem_capture_relocated_field(c, evaluation, use) {
+                if !sem_ok(c) { return; }
+                site = use.site;
+                address = use.address;
+            }
+            use = use.next;
+        }
+    }
+    if site != null { sem_capture_mutation(c, site, address); }
 }
 
 export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
@@ -248,7 +307,7 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
     var projected = result.proof != null && result.proof.projected != null;
     // A direct use always conflicts. A preceding projection may still be
     // the first conflict for an inline aggregate, so preserve both sites.
-    if direct && (!projected || sem_offset(c, result.proof.site) <= sem_offset(c, result.proof.projected)) {
+    if direct && (!projected || sem_offset(c, result.proof.site) <= sem_offset(c, result.proof.projected.site)) {
         sem_capture_mutation(c, result.proof.site, result.proof.address);
     } else if sem_member(subject, "value") == null {
         sem_fail(c, subject, sem_is(subject, "CoreParameter")
@@ -348,14 +407,8 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
             return SemanticPumpResult.Progress;
         }
     }
-    // A projection through a staged pointer targets that allocation. A field
-    // of a staged record or an inline array still belongs to the binding.
     if sem_ok(c) && projected {
-        if !sem_capture_relocated_pointer(c, result.evaluation) {
-            sem_capture_mutation(c, result.proof.projected, result.proof.projected_address);
-        } else if direct {
-            sem_capture_mutation(c, result.proof.site, result.proof.address);
-        }
+        sem_check_capture_writes(c, result.proof, result.evaluation);
     }
     var input: IMValueInput* = null;
     if sem_ok(c) {

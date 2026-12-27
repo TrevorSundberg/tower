@@ -1640,10 +1640,31 @@ print(walked);     // 35
 The address in `root` stays fixed. Field updates, indexing and explicit
 dereferences can change the object. [Replacing the pointer](../scaffolding/tests/semantic_invalid/staged_pointer_rebind.tower)
 or [taking its address](../scaffolding/tests/semantic_invalid/staged_pointer_escape.tower)
-still prevents capture. A field of a [record stored by value](../scaffolding/tests/semantic_invalid/staged_record_write.tower)
-remains part of that binding, even when the record also holds a pointer.
-This rule requires the stage to return a pointer with a relocated target.
-It does not cover null or a pointer obtained from an ordinary initializer.
+still prevents capture.
+
+A pointer can also be a field of a record returned by the stage. Using
+the same `Node` and `graph` definitions, store two roots by value.
+
+```tower
+struct Roots { spare: Node; active: Node; }
+fn roots(): Roots { return { spare: default, active: *graph() }; }
+var pair = comptime(roots());
+var before = comptime(pair.active.left.value);
+pair.active.left.value += 4;
+print(pair.active.right.value); // 35
+print(before);                  // 31
+```
+
+The [two links](../scaffolding/tests/comptime_storage_stages.tower) in
+`active` share one allocated node. Updating its value leaves both links
+and the [inline fields](../scaffolding/tests/semantic_invalid/staged_record_write.tower)
+of the record fixed. [Replacing a link](../scaffolding/tests/semantic_invalid/staged_record_slot.tower)
+or taking its address still changes or exposes the record itself.
+
+The compiler follows named fields from the staged result to the pointer.
+It checks the selected instance, so [a null field in another record](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
+has no such target. The rule requires an explicit stage and a relocated
+object. It does not follow an inline array index to find a pointer.
 
 Automatic constant inference never reads relocated storage, since run-time
 code can change it first. The [staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)

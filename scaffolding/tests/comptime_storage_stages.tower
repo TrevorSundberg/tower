@@ -4,6 +4,7 @@ import tower;
 // initial contents through a read-only copy, and every address it returns or
 // stores refers to the original storage.
 struct Node { value: i32; left: Node*; right: Node*; }
+struct Roots { spare: Node; active: Node; }
 struct Named { name: u8*; next: Named*; apply: function(i32, i32); }
 
 fn squares(n: usize): u32* {
@@ -23,6 +24,9 @@ fn graph(): Node* {
     a[1] = { value: 2, left: b, right: b };
     b[0] = { value: 31, left: &a[1], right: &a[0] };
     return &a[1];
+}
+fn roots(): Roots {
+    return { spare: default, active: *graph() };
 }
 // Three steps along left links, through a cycle.
 fn walk(n: Node*): i32 {
@@ -89,4 +93,11 @@ root.left.value = 5;
 if root.left != root || root.right != original || original.value != 5 { failures++; }
 *link = original;
 if table[0] != 7 || walk(root) != 9 || total != 1240 || walked != 35 { failures++; }
+// These two records share a field declaration. Only active.left points
+// into the allocation, and active.right sees changes to the same object.
+var pair = comptime(roots());
+var before = comptime(pair.active.left.value);
+pair.active.left.value += 4;
+var cell = &pair.active.right[0];
+if before != 31 || cell.value != 35 || pair.spare.left != null || pair.active.value != 2 { failures++; }
 print(failures);

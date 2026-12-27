@@ -101,8 +101,8 @@ fn sem_known_record(c: SemanticContext*, job: SemanticKnownWork*, subject: void*
     return false;
 }
 
-fn sem_known_mutation(c: SemanticContext*, job: SemanticKnownWork*, declaration: void*, site: void*, address: bool, projected: bool): void {
-    var mutation: SemanticMutation = {declaration, site, address, projected};
+fn sem_known_mutation(c: SemanticContext*, job: SemanticKnownWork*, declaration: void*, site: void*, address: bool, path: SemanticProjectionPath): void {
+    var mutation: SemanticMutation = {declaration, site, address, path};
     if !job.mutations.push(mutation) { sem_scratch_error(c, declaration, WorkBudgetError.Memory); }
 }
 
@@ -112,7 +112,7 @@ fn sem_known_write(c: SemanticContext*, result: SemanticKnownWork*, place: void*
         var value = sem_get(place);
         if value == null { return; }
         if value.kind == KOperand {
-            if value.binding != null { sem_known_mutation(c, result, value.binding, site, address, false); }
+            if value.binding != null { sem_known_mutation(c, result, value.binding, site, address, default); }
             return;
         }
         if (value.kind != KField && value.kind != KIndex) || value.indirect { return; }

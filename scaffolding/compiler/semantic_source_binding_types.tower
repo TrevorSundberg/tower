@@ -2,6 +2,13 @@ import tower;
 import semantic_known_types;
 import .library.vector;
 
+struct SemanticProjectionUse {
+    site: void*;
+    path: SemanticProjectionPath;
+    address: bool;
+    next: SemanticProjectionUse*;
+}
+
 // A world-owned proof fact on the original declaration. Its query owns the
 // mutation/escape evidence; no initializer value or runtime frame is copied.
 struct SemanticSourceBinding {
@@ -10,10 +17,8 @@ struct SemanticSourceBinding {
     ordinal: usize;
     immutable: bool;
     address: bool;
-    projected_address: bool;
     site: void*;
-    // A field, index or dereference may belong to a separate allocation.
-    projected: void*;
+    projected: SemanticProjectionUse*;
 }
 
 // The owning world retains proof work across consumer suspension. Components
@@ -22,6 +27,7 @@ struct SemanticSourceBinding {
 struct SemanticSourceBindingPipeline {
     jobs: vector(SemanticKnownWork*);
     source_roots: vector(void*);
+    projections: SemanticProjectionUse*;
     query: usize;
     first: usize;
     extension: bool;

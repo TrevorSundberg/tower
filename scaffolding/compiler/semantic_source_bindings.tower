@@ -32,19 +32,26 @@ export fn sem_source_binding(c: SemanticContext*, subject: void*): SemanticSourc
     return result != null && result.query != 0 ? result : null;
 }
 
-fn sem_source_place(c: SemanticContext*, node: void*, projected: bool*): void* {
+// Visit the place from the outside in. Retain only the parser entities at
+// either end of the projection, excluding the module qualifier.
+fn sem_source_projection(path: SemanticProjectionPath*, node: void*): void {
+    if path.last == null { path.last = node; }
+    path.first = node;
+}
+
+fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPath*): void* {
     node = sem_surface_unwrap(node);
     while node != null {
         // A store through *p has the same destination as p[0]. Keep the
         // address operation in *(&p) visible to the ordinary source scan.
         if sem_is(node, "TowerExpression") && sem_member(node, "left") == null
             && sem_member(node, "right") != null && sem_surface_operator(c, node, null) == "*" {
-            *projected = true;
+            sem_source_projection(path, node);
             node = sem_surface_unwrap(sem_member(node, "right"));
             continue;
         }
         if sem_is(node, "CoreLoad") || sem_is(node, "CoreTarget") && sem_child_count(node) == 2 {
-            *projected = true;
+            sem_source_projection(path, node);
         }
         // The qualifier in module.p selects the binding itself.
         var module = sem_namespace(c, node);
@@ -54,7 +61,7 @@ fn sem_source_place(c: SemanticContext*, node: void*, projected: bool*): void* {
         var base = sem_member(node, "base");
         if base != null {
             if sem_is(node, "CoreLocation") && (sem_member(node, "field") != null || sem_member(node, "index") != null) {
-                *projected = true;
+                sem_source_projection(path, node);
             }
             node = sem_surface_unwrap(base);
             continue;
@@ -75,14 +82,14 @@ fn sem_source_place(c: SemanticContext*, node: void*, projected: bool*): void* {
 }
 
 fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, site: void*, address: bool): void {
-    var projected = false;
-    var declaration = sem_source_place(c, place, &projected);
+    var path: SemanticProjectionPath = default;
+    var declaration = sem_source_place(c, place, &path);
     if declaration != null {
-        if projected {
+        if path.first != null {
             var value = sem_member(declaration, "value");
-            projected = value != null && sem_is(sem_surface_unwrap(value), "CoreRequiredValue");
+            if value == null || !sem_is(sem_surface_unwrap(value), "CoreRequiredValue") { path = default; }
         }
-        sem_known_mutation(c, job, declaration, site, address, projected);
+        sem_known_mutation(c, job, declaration, site, address, path);
         return;
     }
     // Composite places can select a binding or expose it through an address.
@@ -266,7 +273,9 @@ fn semantic_source_binding_kernel(job: SemanticKnownWork*): void {
     }
 }
 
-fn sem_source_bindings_prepare(c: SemanticContext*, jobs: vector(SemanticKnownWork*)*, extension: bool): void {
+fn sem_source_bindings_prepare(c: SemanticContext*, pipeline: SemanticSourceBindingPipeline*): void {
+    var jobs = &pipeline.jobs;
+    var projections: usize = 0;
     // Reserve every payload before publishing any immutable fact. Default
     // components carry no query and are invisible to proof consumers.
     foreach(var job in jobs) {
@@ -281,7 +290,14 @@ fn sem_source_bindings_prepare(c: SemanticContext*, jobs: vector(SemanticKnownWo
     foreach(var job in jobs) {
         foreach(var &mutation in &job.mutations) {
             var binding = sem_source_binding(c, mutation.declaration);
-            if binding != null && binding.immutable && extension && binding.owner != job.owner {
+            if mutation.path.first != null {
+                if projections == maxof(usize) / sizeof(SemanticProjectionUse) {
+                    sem_known_admission_error(c, mutation.site, WorkBudgetError.Memory);
+                    return;
+                }
+                projections++;
+            }
+            if binding != null && binding.immutable && pipeline.extension && binding.owner != job.owner {
                 // A specialization must not invalidate a completed proof which
                 // a preceding staged result may already have consumed.
                 sem_fail(c, mutation.site, "Specialization invalidates a published binding proof");
@@ -289,9 +305,16 @@ fn sem_source_bindings_prepare(c: SemanticContext*, jobs: vector(SemanticKnownWo
             }
         }
     }
+    // The coordinator retains these uses until the capture queries drain.
+    // Worker scratch and mutations are released as soon as we publish.
+    if projections != 0 {
+        pipeline.projections = bits(SemanticProjectionUse*, sem_allocate(c, projections * sizeof(SemanticProjectionUse)));
+    }
 }
 
-fn sem_source_bindings_publish(c: SemanticContext*, jobs: vector(SemanticKnownWork*)*): void {
+fn sem_source_bindings_publish(c: SemanticContext*, pipeline: SemanticSourceBindingPipeline*): void {
+    var jobs = &pipeline.jobs;
+    var slot: usize = 0;
     var complete = true;
     foreach(var job in jobs) { complete &&= !job.binding_incomplete; }
     foreach(var job in jobs) {
@@ -305,12 +328,15 @@ fn sem_source_bindings_publish(c: SemanticContext*, jobs: vector(SemanticKnownWo
         foreach(var &mutation in &job.mutations) {
             var binding = sem_source_binding(c, mutation.declaration);
             if binding == null { continue; }
-            // Retain projected stores separately until the stage has proved
-            // whether the binding actually contains a relocated pointer.
-            if mutation.projected {
-                if binding.projected == null || sem_offset(c, mutation.site) < sem_offset(c, binding.projected) {
-                    binding.projected = mutation.site;
-                    binding.projected_address = mutation.address;
+            // The first use per binding must have the lowest offset for early errors.
+            if mutation.path.first != null {
+                var use = &pipeline.projections[slot++];
+                *use = {mutation.site, mutation.path, mutation.address, binding.projected};
+                if binding.projected == null || sem_offset(c, mutation.site) < sem_offset(c, binding.projected.site) {
+                    binding.projected = use;
+                } else {
+                    use.next = binding.projected.next;
+                    binding.projected.next = use;
                 }
                 continue;
             }
@@ -436,9 +462,9 @@ export fn sem_source_bindings_pump(c: SemanticContext*): SemanticPumpResult {
             waiting = true;
             continue;
         }
-        sem_source_bindings_prepare(c, &pipeline.jobs, pipeline.extension);
+        sem_source_bindings_prepare(c, pipeline);
         var finished = work_finish(&c.queries, &ticket, sem_ok(c));
-        if finished && sem_ok(c) { sem_source_bindings_publish(c, &pipeline.jobs); }
+        if finished && sem_ok(c) { sem_source_bindings_publish(c, pipeline); }
         // Retire joined owners even if completing the proof cannot enqueue its
         // consumers. No immutable fact precedes that terminal graph receipt.
         pipeline.published = true;

@@ -1,0 +1,11 @@
+import tower;
+
+struct Row { data: i32*; }
+struct Table { active: Row; spare: Row; }
+fn make(): Table { return { active: { data: alloc(i32, 1) }, spare: default }; }
+
+var table = comptime(make());
+var original = comptime(table.active.data);
+table.active.data[0] = 7;
+var bad = &table.spare.data[0];
+print(*original);

@@ -1,0 +1,10 @@
+import tower;
+
+struct Row { data: i32*; }
+fn make(): Row { return { data: alloc(i32, 1) }; }
+
+var row = comptime(make());
+var original = comptime(row.data);
+*row.data = 7;
+row.data = original;
+print(*original);

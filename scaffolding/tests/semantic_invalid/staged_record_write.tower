@@ -9,6 +9,7 @@ fn make(): Record {
 
 var record = comptime(make());
 var initial = comptime(record.count);
+record.data[0]++;
 record.count = 0;
 var alias = &record;
 print(initial);

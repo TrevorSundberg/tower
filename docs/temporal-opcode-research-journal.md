@@ -272675,3 +272675,63 @@ and one skipped), bootstrap comparison and platform handoffs. The
 executor drained and main is unchanged. No commit or push. Recheck
 the same sources against this base with the full recipe. Retain all
 test counts, timeouts and job settings.
+
+### 2026-12-27 · Language · Writes through pointer fields of staged records
+
+[The previous pointer check](#2026-12-27--language--capturing-a-pointer-to-relocated-storage)
+handled a pointer returned on its own. On `d038849a0` the extended
+[graph](../scaffolding/tests/comptime_storage_stages.tower) failed at
+`pair.active.left.value += 4` and the [syntax snapshot](../scaffolding/tests/syntax_snapshot_graph.tower)
+failed when replacing a copied child handle. The source scan knew the
+declaration at the root of each place. It could not tell which writes
+would reach a separate allocation.
+
+The scan now keeps both ends of each projection from an explicit stage,
+excluding the module qualifier. The coordinator reserves a list of
+uses in its scratch arena before publishing the binding facts. The
+earliest projected site comes first so a preceding direct conflict can
+still stop evaluation. The capture query follows the parser's containment
+links from the inner field outwards. Each step matches both the parent
+projection and field entity in the frozen aggregate. A subsequent
+projection through a generated reference with an `IMStagedStorage`
+target leaves the binding fixed. The first conflicting write or address
+still wins. A pointer slot, inline field, null sibling or an inline
+array index before the pointer cannot establish this exception.
+
+An earlier experiment only handled top-level fields. Using another
+vector specialization also made two owner tests exceed 512 instances.
+The coordinator allocation avoids that specialization. In a private
+control I searched from the beginning for the first matching field and
+ignored its enclosing projection. That rejected the valid graph and
+accepted the [address through a null sibling](../scaffolding/tests/semantic_invalid/staged_record_null.tower).
+The complete check accepts the graph and rejects that address at 10:11.
+The [diagnostic suite](../scaffolding/tests/module_loop_query_checks_test.tower)
+also distinguishes replacing the pointer and writing an inline count
+after valid stores. The snapshot check replaces and restores a copied
+child handle. The two roots share the target array and keep the original
+parser identities.
+
+On Linux x64 with LLVM 19, the focused native build enabled driver,
+execution, format, backend, module and work tests. The 114 CTest
+registrations passed with `ctest -j4`, including the owner cases at
+one and four jobs. Compiling 361 existing sources with
+`--emit foundation --jobs 1` agreed with the parent on every input.
+Seven examples ran in Graph, Fast and compiled form on Linux x64 and
+WASI at one and four jobs. All 84 outputs matched, including the
+[guide example](tower.md#writes-through-a-staged-pointer) and a
+snapshot staged through the imported `prepare` rule. An instrumented
+build counted 40 bytes per retained use on this host, 280 bytes for the
+extended graph and 10,240 for 256 stores. These counts exclude temporary
+worker vectors and allocator overhead.
+
+The whole-compile comparison used the same binary path and resources,
+one warmup and six alternating pairs. The source in each pair produced
+identical Foundation bytes. The median paired changes at one and four
+workers were −1.12% and −2.57% for the original graph, −1.16% and
+−2.25% for 256 stores through a staged scalar pointer, and −0.33% and
++0.19% for `statement_forms.tower`. The latter samples varied in both
+directions. These measurements do not isolate the field walk. The
+[storage limits](tower.md#writes-through-a-staged-pointer) still apply.
+A pointer selected through an inline array before crossing an allocation
+would need an additional index proof. The release checks use the tracked
+hooks and `bash internal.sh` on the exact staged tree.

@@ -139,7 +139,7 @@ fn source_proof_case(width: u32, workers: usize, mode: SourceProofFixture): u32 
                 // worker-output boundary. Syntax/alias write discovery is also
                 // checked end to end by the lifecycle module fixtures.
                 sem_require(extra.jobs.length == 1);
-                var mutation: SemanticMutation = {declaration, local, false, false};
+                var mutation: SemanticMutation = {declaration, local, false, default};
                 sem_require(extra.jobs.data[0].mutations.push(mutation));
             }
             var state = sem_source_bindings_pump(&context);

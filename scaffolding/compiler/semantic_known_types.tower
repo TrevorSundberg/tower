@@ -25,7 +25,8 @@ struct SemanticKnownBinding {
 struct SemanticKnownCandidate { subject: void*; ordinal: usize; }
 // Borrow the operation and the declaration it resolves to in this world.
 // The declaration alone cannot identify which use blocked capture.
-struct SemanticMutation { declaration: void*; site: void*; address: bool; projected: bool; }
+struct SemanticProjectionPath { first: void*; last: void*; }
+struct SemanticMutation { declaration: void*; site: void*; address: bool; path: SemanticProjectionPath; }
 struct SemanticKnownPatch { subject: void*; literal: void*; declaration: bool; }
 
 struct SemanticKnownStorage {

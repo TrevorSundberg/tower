@@ -47,8 +47,16 @@ fn graph_checks(): usize {
     return leaves(tree) * 100000 + records(tree) * 1000 + value;
 }
 
-// Stored handles keep their parser entities.
-fn identity_checks(): bool { return tree.handle == captured && tree.children[0].handle != captured; }
+// Copy the root by value. Its children still share the target allocation.
+// Replacing one handle there preserves the original staged parser identity.
+fn identity_checks(): bool {
+    var root = comptime(*tree);
+    var first = comptime(root.children[0].handle);
+    root.children[0].handle = captured;
+    var shared = tree.children[0].handle == captured && first != captured;
+    root.children[0].handle = first;
+    return shared && tree.handle == captured && tree.children[0].handle == first;
+}
 
 // Six values, three numbers and a string; the root has no name in its
 // capture, and `items` holds the three outer values.
