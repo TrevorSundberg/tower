@@ -1,0 +1,3 @@
+import { f32_2_splat } from library.float_constructors;
+var uv = f32_2(1, 2);
+print(uv.x);

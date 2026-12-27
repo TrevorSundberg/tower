@@ -1,7 +1,9 @@
 import tower;
 import ..library.vector;
+import library.float_constructors;
 
-// Loads library/vector.tower for import_hint_loaded, which does not import it.
+// The callers can see the constructor grammar but have no direct import
+// of either library's functions.
 fn hint_helper_count(): usize {
     var values: vector(i32) = default;
     return values.length;

@@ -2103,10 +2103,26 @@ A replacement that forwards the field name preserves its location in the
 caller. If the replacement supplies the missing name itself, the error
 points to the use of the replacement.
 
-When nothing is close, a module that the program loaded but this one does
-not import may declare the exact name; the diagnostic then gives the import
-to add, relative to the importing file. A standard library container named
-without any import says which library file declares it.
+An imported module can make a grammar available without bringing its
+helpers into the caller's scope. For example, a wrapper may already load
+the vector constructor grammar. Import the constructors directly to use
+their helpers here.
+
+```tower
+import library.float_constructors;
+var uv = f32_2(1, 2);
+var z: f32 = 3;
+var position = f32_3(uv, z);
+print(position.z); // 3.0
+```
+
+When no visible spelling or alias fits, Tower looks for a loaded module
+that declares the missing name. If an import list omits the name, the
+diagnostic suggests adding it to that list. Otherwise Tower can reuse an
+import from a file in the same directory, including a quoted filename, or
+derive a relative import. Several possible providers require an explicit
+choice. A configured module needs its property and alias. A standard
+library container named without any import says which file declares it.
 
 ```text
 Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`

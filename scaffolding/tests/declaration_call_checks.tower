@@ -71,6 +71,36 @@ fn declaration_call_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
     }
 }
 
+// Two wrappers hide the provider. The back edge must not make the advice
+// depend on how often a path visits the same module.
+fn hidden_call_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usize, source: u8*, wanted: u8*): void {
+    var batch = frontend_units_create(1, workers, 8, 1, 1, bedrock, foundation, root);
+    units_check(batch != null, "Hidden call batch");
+    defer frontend_units_close(batch);
+    units_check(frontend_units_source(batch, 1, "order.tower", source, strlen(source)), "Hidden call source");
+    var environment = frontend_units_environment(batch, 1);
+    var outer = "import inner; fn invoice():i32{return total();}";
+    var inner = "import outer; import \"line-items.tower\"; fn total():i32{return price()+tax();}";
+    var items = "import tower; fn price():i32{return 57;} fn tax():i32{return 6;}";
+    var store = "import other;";
+    var other = "import tower; fn price():i32{return 31;}";
+    units_check(frontend_modules_source(environment, "outer.tower", outer, strlen(outer))
+        && frontend_modules_source(environment, "inner.tower", inner, strlen(inner))
+        && frontend_modules_source(environment, "line-items.tower", items, strlen(items))
+        && frontend_modules_source(environment, "store.tower", store, strlen(store))
+        && frontend_modules_source(environment, "other.tower", other, strlen(other)), "Hidden call modules");
+    while !frontend_units_step(batch, true) {}
+    if wanted == null {
+        units_check(frontend_units_failed(batch) == 0 && frontend_units_program(batch, 1) != null,
+            "The suggested import makes the call visible");
+        return;
+    }
+    var error = frontend_units_error(batch);
+    if strcmp(error, wanted) != 0 { puts(error); }
+    units_check(frontend_units_failed(batch) == 1 && strcmp(error, wanted) == 0
+        && frontend_units_program(batch, 1) == null, "Exact hidden call advice without publication");
+}
+
 fn declaration_call_checks(root: u8*, workers: usize): void {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
@@ -78,6 +108,15 @@ fn declaration_call_checks(root: u8*, workers: usize): void {
     defer vector_dispose(&bedrock);
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
+    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; var n=price();",
+        "Unknown function 'price'; 'price' is declared in a module this one does not import; add `import \"line-items.tower\";`");
+    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; import \"line-items.tower\"; var n=price();", null);
+    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import { tax } from \"line-items.tower\"; var n=price();",
+        "Unknown function 'price'. Include `price` in the import list from `\"line-items.tower\"`");
+    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; import store; var n=price();",
+        "Unknown function 'price'. Several modules declare this name. Import the intended one explicitly");
+    hidden_call_trial(root, bedrock.data, foundation.data, workers, "import outer; import { tax } from \"line-items.tower\"; import other as alt; var n=price();",
+        "Unknown function 'price'; did you mean 'alt.price'?");
     var failures: bool[2];
     failures[0] = true; failures[1] = false;
     var cases = sizeof(decltype(failures)) / sizeof(bool);

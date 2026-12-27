@@ -273520,3 +273520,107 @@ list used to join branch permissions. The proof covers the modeled
 serial budget. The native test also exercises failure, retry and
 disposal without a budget. These are checks on compiler storage.
 Temporal execution is unchanged.
+
+### 2026-12-27 • Recover the import that owns a missing declaration
+
+A wrapper can expose the grammar for `f32_3(uv, z)` while keeping the
+declaration of `f32_3_join` out of the caller's scope. On a8eba9289 the
+same error could give no repair or name the compiler installation
+(`share.tower.library.float_constructors`). The syntax was already valid.
+The repair is `import library.float_constructors;`.
+
+The unknown-name diagnostic now reads the existing declaration owners
+and import links. Visible near matches and aliases retain priority.
+A restricted import can name its omitted declaration. Otherwise inspect
+the ordered module registry once for a file in the caller's directory
+that resolved a written import to that exact instance. This works across
+wrappers and cycles and preserves quoted names. Keep the dotted-path and
+library fallbacks when no spelling was found. Do not choose a provider
+when the ownership list is incomplete or ambiguous. A property binding
+requires a configured import. This changes neither name lookup nor the
+lifetime of any parser entity. Suggestions cannot infer the user's
+preferred provider, property value or alias.
+
+The browser rejection suite checks two source offsets and complete
+messages. The declaration-call fixture checks a quoted filename through
+a cycle, the actual repair, a selection, two providers and an alias.
+An import-only cycle in the first fixture was rejected at the declaration
+prerequisite. Giving each wrapper a function made it a valid cycle.
+The optional cache suite on the unchanged parent passed 36 bodies but
+both owner selectors required 31. Corrected that expectation. No test
+removed. No parser, formatter, highlighting or backend change.
+
+Linux x64, LLVM 19, Release. Configured with
+`TOWER_NATIVE_BUILD=$build bash playground/scripts/build-native.sh --configure-only`
+and DRIVER, EXECUTION, FORMAT, BACKEND, WORK, MODULE and STORAGE test
+options on. The first build of the storage selector needed that last
+option. Ran `ninja -C "$build" -j7 towerc tower-module-cache-tests`,
+`ninja -C "$build" -j6 tower-lr-work-tests tower-storage-tests`,
+`ctest --test-dir "$build" -j4 -R '^tower-module-cache-'` (5/5) and both
+native runners with `scaffolding declaration-calls`. Serial storage
+reported zero retained buffers. Graph with one job and WASI Fast with
+four matched all 37 cases including direct repairs and shadowing.
+The first corpus preflight detected two changed test files. Rechecked
+the original hashes under the clean parent and compared both compilers
+there. All 361 existing inputs matched with zero Foundation differences.
+The type-smoke suite passed in 152 s. Eight and nine providers both
+produced the same ambiguity at 2:7 on both targets.
+
+The same-path whole-process benchmark checks each complete diagnostic.
+The old compiler suggests its installation's share directory and the new
+one suggests the import used by the program. One warmup and six measured
+alternating pairs per configuration, CPU 4 or CPUs 4–7, with 0, 64 and
+256 unrelated modules. The median paired wall changes in that order were
++0.122%, −0.129%, +0.230% with one worker and +0.432%, −0.306%, −0.173%
+with four. Total measured user and system seconds went from 34.99 and
+1.20 to 35.10 and 1.18. Peak RSS was 153468 then 154140 KiB.
+All pairs in the smallest four-worker batch were slower. Two fresh
+repeats gave paired medians +0.026% and +0.304% with ranges crossing
+zero. This measures the failing compilation including startup. It does
+not isolate a lookup or establish a speedup. The guide example prints
+3.0 and passes `--check-format`. The exact staged tree will go through
+both hooks with the full `bash internal.sh` recipe and browser package.
+Keep the stage receipts and independent Jenkins archive comparison in
+the Language journal under `roadmap-20261227-import-advice/release`.
+
+The full hook on d419b4291 failed two Node checks. The in-memory
+`dependencies` and `selected` fixtures require exact messages. They
+still expected the short diagnostic without the import advice. Preserved
+the rejection, exact file and token checks and updated the messages for
+the two missing edges, omitted global and omitted function. With those
+expectations, the original packaged Wasm ran all 43 module-scope and
+operator cases successfully in 26.79 s using
+`node --test playground/tests/{module-scopes,operators}.test.mjs`.
+An isolated copy used the same resources and pinned Node dependencies.
+The longest Node checks were entity storage (225.87 s), scheduling
+(152.44 s) and deferred reclamation (99.92 s). No test, platform or
+assertion was dropped. The two edges share the same expected repair.
+Keep the failed run's partial timings under
+`roadmap-20261227-import-advice/attempt-1/release`. A full rerun
+including Playwright is required on the corrected tree.
+
+The full hook on 14a60ce2f stopped after 83 s when main advanced to
+e07e3870d. The journal was the only overlapping path. Reapplied
+this entry after the incoming one, verified the remaining patch
+byte for byte, and restarted the complete recipe. Partial timings
+are under roadmap-20261227-import-advice/attempt-2/release.
+
+Tree eee8c3077 on e07e3870d failed after 831.243 s. All 224 CTests,
+556 Node and 227 Playwright cases passed with two Node skips and one
+browser skip. Native source_scan splice 24 repaired in 951198 ns for
+189282 ns fresh against a limit of 783923 ns. No wrong result or excess
+storage. With the exact same executable, all 26 configured splice guests
+passed and 50 more isolated source_scan runs passed. The median worst
+repair for the 24-edit sequence was 168037.5 ns, maximum 621134 ns.
+The isolated pass cannot qualify the tree. The full hook runs again.
+Inspected the slowest checks. Playwright took 473 s including 150 s for
+the shader emitter edit. Windows and Apple took 281 s and Node 248 s,
+overlapping. Retained the separate platforms and regressions, reused
+the normal build cache and kept all timing limits and cases intact.
+Logs in roadmap-20261227-import-advice/attempt-3/release and splice.
+
+The full hook on 6b5b4b45a stopped after 84 s when main advanced to
+7dd79a08b. The journal was the only overlapping path. Reapplied
+this entry after the incoming one, verified the remaining patch
+byte for byte, and restarted the complete recipe. Partial timings
+are under roadmap-20261227-import-advice/attempt-4/release.
