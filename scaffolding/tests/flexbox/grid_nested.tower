@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+// Resize a three-node tree and then restore the original space. Match
+// every published box and each measurement offer before and after reuse.
+// Cross 625 track combinations with three callback responses, three
+// choices of definite axes, two sources of size and four resize histories.
+import tower;
+import oracle;
+import measure_trace;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn nested_track(key: u32): FlexTrack {
+    var track: FlexTrack = default;
+    if key == 1 { track.min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+    if key == 2 { track.min = { unit: FlexTrackUnit.Points, value: 80 }; }
+    if key == 3 { track.min = { unit: FlexTrackUnit.MaxContent, value: 0 }; }
+    if key == 4 { track.min = { unit: FlexTrackUnit.Percent, value: 50 }; }
+    return track;
+}
+
+struct NestedCounts {
+    cases: usize; failed: usize; nodes: usize; traces: usize;
+    visits: usize; calls: usize;
+}
+
+fn nested_history(seed: u32, verbose: bool, totals: NestedCounts*): void {
+    var digits = (seed - 1) % 625;
+    var records: FlexNode[3];
+    var tree = flex_tree(&records[0], 3);
+    var grid: FlexGrid[2] = default;
+    var tracks: FlexTrack[4];
+    for (var i: usize = 0; i < 2; i++) {
+        var box = flex_edit(&tree, flex_add(&tree, i));
+        box.display_grid = true;
+        box.grid = &grid[i];
+        tracks[2 * i] = nested_track(digits % 5);
+        tracks[2 * i + 1] = nested_track((digits / 5) % 5);
+        box.grid.columns.tracks = { data: &tracks[2 * i], count: 1 };
+        box.grid.rows.tracks = { data: &tracks[2 * i + 1], count: 1 };
+        digits /= 25;
+    }
+    // Keep the fixed and height-dependent reductions adjacent.
+    var scenario = (seed - 1) / 625;
+    var response = Response.FromWidth;
+    if scenario < 48 {
+        response = scenario % 2 == 0 ? Response.Fixed : Response.FromHeight;
+        scenario /= 2;
+    } else { scenario -= 48; }
+    var axes = scenario % 3;
+    var authored = (scenario / 3) % 2 != 0;
+    var block = scenario / 6;
+    var direction = block % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var wide: FlexSize = { width: 180, height: 120 };
+    var small: FlexSize = { width: 97, height: 63 };
+    var random = seed;
+    var own: Trace = { intrinsic: { width: 41, height: 23 }, response: response, ..default };
+    if block != 0 {
+        wide.width = convert(f32, 100 + next_number(&random, 701)) / 2;
+        wide.height = convert(f32, 100 + next_number(&random, 701)) / 2;
+        small.width = convert(f32, next_number(&random, 189)) / 4;
+        small.height = convert(f32, next_number(&random, 189)) / 4;
+        own.intrinsic.width = convert(f32, 10 + next_number(&random, 400)) / 4;
+        own.intrinsic.height = convert(f32, 10 + next_number(&random, 400)) / 4;
+    }
+    if block == 2 { small = default; }
+    var native = own;
+    flex_set_measure(&tree, flex_add(&tree, 2), bits(usize, &own), trace_measure);
+    var refs: ReferenceNode*[4];
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[3], &native);
+    YGNodeSetMeasureFunc(refs[3], reference_measure);
+    var layout: Comparison = { name: "nested", seed: convert(usize, seed), verbose: verbose, ..default };
+    var trace: Comparison = { name: "offers", seed: layout.seed, node: 3, verbose: verbose, ..default };
+    for (var pass: usize = 0; pass < 5; pass++) {
+        var size = pass == 2 ? small : wide;
+        var width = axes == 2 ? FlexUndefined : size.width;
+        var height = axes == 1 ? FlexUndefined : size.height;
+        if block == 3 && pass == 3 {
+            own.intrinsic.width += 9;
+            own.intrinsic.height += 7;
+            native.intrinsic = own.intrinsic;
+            flex_mark_dirty(&tree, 3);
+            YGNodeMarkDirty(refs[3]);
+        }
+        if authored {
+            if axes != 2 {
+                flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(width));
+                YGNodeStyleSetWidth(refs[1], width);
+            }
+            if axes != 1 {
+                flex_set_dimension(&tree, 1, FlexDimension.Height, flex_points(height));
+                YGNodeStyleSetHeight(refs[1], height);
+            }
+            width = FlexUndefined;
+            height = FlexUndefined;
+        }
+        compare_tree(&tree, &refs[0], &layout, { width: width, height: height }, direction);
+        trace.pass = pass;
+        if verbose {
+            for (var k = 0; k < 2; k++) {
+                var log = k == 0 ? &own : &native;
+                for (var i: usize = 0; i < log.count; i++) {
+                    var call = log.calls[i];
+                    printf("OFFER %s pass=%zu index=%zu mode=%zu %s w=%08x h=%08x\n",
+                        k == 0 ? "tower" : "cpp", pass, i,
+                        convert(usize, call.width.mode) * 10 + convert(usize, call.height.mode), "bits",
+                        bits(u32, call.width.value), bits(u32, call.height.value));
+                }
+            }
+        }
+        compare_calls(&trace, &own, &native);
+        totals.calls += native.count;
+        own.count = 0;
+        native.count = 0;
+    }
+    totals.cases++;
+    totals.visits += layout.visits;
+    if layout.errors != 0 { totals.nodes++; }
+    if trace.errors != 0 { totals.traces++; }
+    if layout.errors != 0 || trace.errors != 0 { totals.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var start: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var stop: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? start : 45000);
+    if argc > 3 || stop < start || stop > 45000 { return 2; }
+    var totals: NestedCounts = default;
+    for (var id = start; id <= stop; id++) { nested_history(id, argc == 2, &totals); }
+    if totals.failed != 0 {
+        printf("%s nodes=%zu traces=%zu overlapping=%zu %s\n", "failures", totals.nodes, totals.traces,
+            totals.nodes + totals.traces - totals.failed, "histories", 0, 0);
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "nested", totals.cases,
+        totals.visits, totals.failed, "reference-calls", convert(u32, totals.calls), 0);
+    return totals.failed == 0 ? 0 : 1;
+}

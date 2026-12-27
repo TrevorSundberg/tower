@@ -304,3 +304,97 @@ test() {
     assert(bits(u32, r.nodes[1].layout.raw.height) == 0x42c7fae2, "33.33 percent of 300");
     assert(r.nodes[1].layout.size.height == 100);
 }
+
+// Only a column offers a wrapping width. An auto-sized absolute
+// child measures before its exact layout, regardless of scrolling.
+fn event_absolute_text(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    assert(y.mode == FlexMode.Undefined && y.value != y.value);
+    if context == 0 { assert(x.mode == FlexMode.AtMost && x.value == 100); }
+    else { assert(x.mode == FlexMode.Undefined && x.value != x.value); }
+    return { width: context == 0 ? x.value : 140, height: 120 };
+}
+
+test() {
+    var r: EventRun = default;
+    for (var row: usize = 0; row < 2; row++) {
+        var tree = event_tree(&r);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = row == 0 ? FlexAxis.Column : FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        if row == 1 { root.overflow = FlexOverflow.Scroll; }
+        var text = flex_add(tree, 1);
+        flex_edit(tree, text).position = FlexPosition.Absolute;
+        flex_set_measure(tree, text, row, event_absolute_text);
+        var stats = event_layout(&r, 100, 80);
+        var size = r.nodes[1].layout.size;
+        assert(size.width == (row == 0 ? 100 : 140) && size.height == 120);
+        assert(stats.layouts == 1 && stats.measures == 1 && stats.cached_layouts == 1);
+        assert(stats.max_cache == 1 && stats.callbacks == 1 && stats.reasons[6] == 1);
+        expect_flex(&r.log, 4, text, FlexEventKind.MeasureEnd);
+        assert(r.log.entries[4].reason == FlexReason.AbsoluteChild);
+        expect_flex(&r.log, 5, text, FlexEventKind.Visit);
+        expect_flex(&r.log, 6, text, FlexEventKind.Visit);
+        assert(r.log.entries[5].visit == FlexVisit.Measure && r.log.entries[6].visit == FlexVisit.Layout);
+        stats = event_layout(&r, 100, 80);
+        assert(stats.callbacks == 0 && stats.cached_layouts == 1 && stats.measures == 0);
+    }
+}
+
+// A non-stretch item has a basis measurement and a layout. Reusing
+// the basis records a layout visit without an extra measure visit.
+test() {
+    var r: EventRun = default;
+    for (var mode = 0; mode < 4; mode++) {
+        var tree = event_tree(&r);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = mode % 2 == 0 ? FlexAxis.Column : FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var text = flex_add(tree, 1);
+        if mode >= 2 { flex_edit(tree, text).grow = 1; }
+        flex_set_measure(tree, text, 0, event_measure);
+        var stats = event_layout(&r, 100, 80);
+        assert(stats.measures == 1 && stats.cached_measures == 0);
+        assert(stats.reasons[5] == 1 && stats.reasons[7] == 0);
+        expect_flex(&r.log, 5, text, FlexEventKind.Visit);
+        assert(r.log.entries[5].visit == FlexVisit.Measure);
+        var last = r.log.count - 3;
+        expect_flex(&r.log, last, text, FlexEventKind.Visit);
+        assert(r.log.entries[last].visit == FlexVisit.Layout);
+        if mode < 2 {
+            assert(last == 6 && stats.layouts == 1 && stats.cached_layouts == 1);
+            assert(stats.max_cache == 1 && stats.callbacks == 1);
+        } else {
+            assert(last == 8 && stats.layouts == 2 && stats.cached_layouts == 0);
+            assert(stats.callbacks == 2 && stats.reasons[4] == 1);
+            expect_flex(&r.log, 7, text, FlexEventKind.MeasureEnd);
+            assert(r.log.entries[7].reason == FlexReason.Flex);
+        }
+        stats = event_layout(&r, 100, 80);
+        assert(stats.cached_layouts == 1 && stats.callbacks == 0 && stats.measures == 0);
+    }
+}
+
+// Restoring the original width reuses the basis, but the final
+// baseline layout must replace the wider exact result.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Baseline;
+    var text = flex_add(tree, 1);
+    flex_edit(tree, text).grow = 1;
+    flex_set_measure(tree, text, 0, event_measure);
+    var widths: f32[3] = {100, 150, 100};
+    for (var pass = 0; pass < 3; pass++) {
+        var stats = event_layout(&r, widths[pass], 80);
+        var size = r.nodes[1].layout.size;
+        assert(size.width == widths[pass] && size.height == 8);
+        assert(stats.callbacks == (pass == 2 ? 1 : 2) && stats.reasons[4] == 1);
+        assert(stats.cached_measures == (pass == 2 ? 1 : 0));
+        var last = r.log.count - 4;
+        expect_flex(&r.log, last, text, FlexEventKind.MeasureEnd);
+        assert(r.log.entries[last].x.mode == FlexMode.Exactly && r.log.entries[last].x.value == widths[pass]);
+        assert(r.log.entries[last].reason == FlexReason.Flex);
+    }
+}

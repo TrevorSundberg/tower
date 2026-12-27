@@ -234,9 +234,13 @@ fn check_workload(w: Workload, js: bool): bool {
     if tree.count != capacity { trap("Unexpected workload shape", 0); }
     var config = oracle_open(&tree, refs, capacity + 1);
     defer oracle_close(config, refs);
+    var own_order: u32 = 0;
+    var other_order: u32 = 0;
     for (var id: usize = 1; id <= tree.count; id++) {
         if flex_node(&tree, id).measure == null { continue; }
         other[id] = own[id];
+        own[id].sequence = &own_order;
+        other[id].sequence = &other_order;
         YGNodeSetContext(refs[id], &other[id]);
         YGNodeSetMeasureFunc(refs[id], reference_measure);
     }
@@ -253,6 +257,7 @@ fn check_workload(w: Workload, js: bool): bool {
             own[id].count = 0;
             other[id].count = 0;
         }
+        compare_flag(&c, "trace-length", calls == other_order && calls == own_order);
     }
     printf("%s\tnodes=%zu\tpasses=%zu\tvisits=%zu\t%s\tcalls=%u\terrors=%u\n", w.name,
         capacity, c.pass, c.visits, js ? "JS" : "C", calls, convert(u32, c.errors));

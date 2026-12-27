@@ -3,6 +3,8 @@ import library.testing;
 import flexbox;
 import flexbox.children;
 import flexbox.config;
+import flexbox.errors;
+import flexbox.jvm_getters;
 import flexbox.grid;
 import flexbox.model;
 import flexbox.pixels;
@@ -1165,38 +1167,90 @@ test() {
     flex_set_measure(&tree, id, 0, null);
     assert(node.measure == null && node.baseline == null);
 
+    var view: FlexJavaLayout = default;
+    assert(flex_java_has_new_layout(&view) && view.width == 0 && view.height == 0);
     var edges: FlexEdge[4] = {FlexEdge.Start, FlexEdge.End, FlexEdge.Top, FlexEdge.Bottom};
+    var groups: FlexEdgeProperty[3] = {FlexEdgeProperty.Margin, FlexEdgeProperty.Padding, FlexEdgeProperty.Border};
     var distance: f32 = 1;
     foreach (var edge in &edges) {
-        var inset = flex_points(distance);
-        flex_set(&node.style.padding, edge, inset);
-        flex_set(&node.style.border, edge, inset);
-        flex_set(&node.style.margin, edge, inset);
+        foreach (var group in &groups) {
+            flex_java_set_edge(&view, &tree, id, group, edge, flex_points(distance));
+        }
         distance += 1;
     }
     node.style.direction = FlexDirection.Rtl;
     node.style.width = flex_points(100);
     node.style.height = flex_points(100);
-    node.new_layout = false;
+    flex_java_mark_seen(&view);
+    assert(!flex_java_has_new_layout(&view) && node.new_layout);
     flex_set_measure(&tree, id, 2, flex_callback_size);
     node.baseline = flex_callback_line;
     flex_unbounded(&tree, id, FlexDirection.Rtl);
     var box = &node.layout;
     assert(box.size.width == 100 && box.size.height == 100 && box.direction == FlexDirection.Rtl);
     assert(box.margin.left == 2 && box.border.right == 1 && box.padding.bottom == 4);
-    assert(flex_reset(&tree, id));
-    assert(tree.errata == FlexStretchBasis && node.new_layout && box.direction == FlexDirection.Inherit);
-    assert(node.measure == null && node.baseline == null && node.context == 0);
-    // Native sizes are undefined. JVM getters default a missing result to zero.
-    assert(box.size.width != box.size.width && box.size.height != box.size.height);
-    assert(flex_or(box.size.width, 0) == 0 && flex_or(box.size.height, 0) == 0);
-    var empty = true;
-    for (var i: u8 = 0; i <= convert(u8, FlexEdge.Bottom); i++) {
-        var edge = convert(FlexEdge, i);
-        empty = empty && flex_side(box.margin, edge, false) == 0 &&
-            flex_side(box.padding, edge, false) == 0 && flex_side(box.border, edge, false) == 0;
+    assert(flex_java_publish(&tree, id, &view, 1));
+    assert(flex_java_has_new_layout(&view) && !node.new_layout);
+    assert(view.direction == FlexDirection.Rtl && view.width == 100 && view.height == 100);
+    var values: f32[6] = {2, 3, 1, 4, 1, 2};
+    for (var pass = 0; pass < 2; pass++) {
+        if pass == 1 {
+            flex_java_mark_seen(&view);
+            assert(flex_java_reset(&view, &tree, id));
+            assert(tree.errata == FlexStretchBasis && node.new_layout && box.direction == FlexDirection.Inherit);
+            assert(node.measure == null && node.baseline == null && node.context == 0);
+            assert(box.size.width != box.size.width && box.size.height != box.size.height);
+            for (var side: u8 = 0; side <= convert(u8, FlexEdge.Bottom); side++) {
+                var edge = convert(FlexEdge, side);
+                assert(flex_side(box.margin, edge, false) == 0 && flex_side(box.padding, edge, false) == 0);
+                assert(flex_side(box.border, edge, false) == 0);
+            }
+            assert(view.x == 0 && view.y == 0 && view.width == 0 && view.height == 0);
+            assert(view.direction == FlexDirection.Inherit && flex_java_has_new_layout(&view));
+        }
+        foreach (var group in &groups) {
+            for (var i: usize = 0; i <= convert(usize, FlexEdge.End); i++) {
+                var result: f32 = -1;
+                assert(flex_java_layout_edge(&view, group, convert(FlexEdge, i), &result).kind == FlexErrorKind.None);
+                assert(result == (pass == 0 ? values[i] : 0));
+            }
+        }
     }
-    assert(empty);
+}
+
+// A Java edge family becomes visible at publication, remains declared
+// across reset, and can be present even when every computed side is zero.
+test() {
+    var nodes: FlexNode[2];
+    var views: FlexJavaLayout[2] = default;
+    var capacity = sizeof(decltype(views)) / sizeof(FlexJavaLayout);
+    var tree = flex_tree(&nodes[0], capacity);
+    var root = flex_square(&tree, 100);
+    var child = flex_add(&tree, root);
+    var view = &views[child - 1];
+    var group = FlexEdgeProperty.Padding;
+    var result: f32 = -1;
+    flex_java_set_edge(view, &tree, child, group, FlexEdge.All, flex_points(0));
+    assert(flex_java_layout_edge(view, group, FlexEdge.All, &result).kind == FlexErrorKind.None && result == 0);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(!flex_java_publish(&tree, root, &views[0], capacity - 1));
+    assert(nodes[0].new_layout && nodes[1].new_layout && view.width == 0);
+    assert(flex_java_publish(&tree, root, &views[0], capacity));
+    assert(!nodes[0].new_layout && !nodes[1].new_layout && view.width == 100);
+    result = 42;
+    assert(flex_java_layout_edge(view, group, FlexEdge.All, &result).kind == FlexErrorKind.Argument && result == 42);
+    flex_java_mark_seen(view);
+    flex_java_mark_seen(&views[0]);
+    flex_unbounded(&tree, root, FlexDirection.Ltr);
+    assert(flex_java_publish(&tree, root, &views[0], capacity));
+    assert(flex_java_has_new_layout(&views[0]) && !flex_java_has_new_layout(view));
+    assert(!flex_java_reset(view, &tree, child) && view.width == 100);
+    assert(flex_remove_child(&tree, root, child) && view.width == 100);
+    assert(flex_java_reset(view, &tree, child));
+    assert(flex_java_layout_edge(view, group, FlexEdge.All, &result).kind == FlexErrorKind.None && result == 0);
+    flex_unbounded(&tree, child, FlexDirection.Ltr);
+    assert(flex_java_publish(&tree, child, &views[0], capacity));
+    assert(flex_java_layout_edge(view, group, FlexEdge.All, &result).kind == FlexErrorKind.Argument);
 }
 
 // YGAspectRatioTest. Check both the transferred size and every position

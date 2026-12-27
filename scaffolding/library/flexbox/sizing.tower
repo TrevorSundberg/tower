@@ -105,6 +105,11 @@ fn flex_uses_owner_width(style: FlexStyle*): bool {
 
 fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
     var style = &node.style;
+    // Absolute measurements have already consumed the wrapping
+    // constraint. The final request is exact on both axes.
+    if node.measure != null && node.parent != 0 && style.position == FlexPosition.Absolute {
+        return flex_sample_owner(node, node.last_owner, owner);
+    }
     // Available space also constrains measured leaves without percentages.
     // Let the measurement cache decide whether their previous result fits.
     if node.measure != null && !node.item.loose && (!flex_near(owner.width, node.last_owner.width) ||
@@ -216,7 +221,16 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var w = flex_frame(node, true);
     var h = flex_frame(node, false);
     if node.measure == null {
-        if !layout && tree.events != null { return flex_empty_query(tree, node, owner, size); }
+        if !layout && tree.events != null {
+            // Absolute empty leaves only depend on the offered space
+            // and the axes needed to resolve percentage declarations.
+            if reason == FlexReason.AbsoluteChild {
+                if !flex_uses_owner_width(&node.style) { owner.width = available.width; }
+                if node.style.height.unit != FlexUnit.Percent && node.style.min_height.unit != FlexUnit.Percent &&
+                    node.style.max_height.unit != FlexUnit.Percent { owner.height = available.height; }
+            }
+            return flex_empty_query(tree, node, owner, size);
+        }
         return { width: flex_bound(node, true, flex_or(size.width, w), owner.width),
             height: flex_bound(node, false, flex_or(size.height, h), owner.height) };
     }
@@ -234,10 +248,22 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     if node.style.content_box { max_w += flex_frame(node, true); max_h += flex_frame(node, false); }
     // The upper bound caps even an exact measurement offer. The final
     // box can still exceed it when the lower bound wins.
-    if max_w >= 0 && size.width > max_w { size.width = max_w; }
-    if max_h >= 0 && size.height > max_h { size.height = max_h; }
-    if max_w >= 0 && !(space.width <= max_w) { space.width = max_w; outer.width = max_w + margin.width; }
-    if max_h >= 0 && !(space.height <= max_h) { space.height = max_h; outer.height = max_h + margin.height; }
+    // Absolute positioning applies limits to the resulting box. An
+    // unconstrained dimension stays unconstrained during measurement.
+    if reason != FlexReason.AbsoluteChild && reason != FlexReason.Absolute {
+        if max_w >= 0 && size.width > max_w { size.width = max_w + margin.width - margin.width; }
+        if max_h >= 0 && size.height > max_h { size.height = max_h + margin.height - margin.height; }
+        // Cap the outer offer before removing margins. With fractional
+        // limits the order of the two operations can change a low bit.
+        if max_w >= 0 && !(outer.width <= max_w + margin.width) {
+            outer.width = max_w + margin.width;
+            space.width = outer.width - margin.width;
+        }
+        if max_h >= 0 && !(outer.height <= max_h + margin.height) {
+            outer.height = max_h + margin.height;
+            space.height = outer.height - margin.height;
+        }
+    }
     if layout && node.item.loose {
         if size.width != size.width { space.width = FlexUndefined; outer.width = node.item.offered + margin.width; }
         if size.height != size.height { space.height = FlexUndefined; outer.height = node.item.offered + margin.height; }

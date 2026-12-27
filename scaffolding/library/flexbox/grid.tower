@@ -763,8 +763,15 @@ fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f
     return strip.leading + strip.bands[lane.first - strip.first].offset + start;
 }
 
+// A measured box gets its intrinsic size from its callback, regardless
+// of display. Only ordinary grids retain tracks with no layout children.
+fn flex_track_grid(node: FlexNode*): bool {
+    return node.style.display_grid && node.measure == null;
+}
+
 fn flex_grid_enabled(tree: FlexTree*, node: FlexNode*): bool {
-    return node.style.display_grid || (node.style.display_lanes && flex_uses_lanes(tree, node));
+    return flex_track_grid(node) || (node.style.display_lanes && node.measure == null &&
+        flex_uses_lanes(tree, node) && flex_box(tree, node.first) != 0);
 }
 
 fn flex_init_lanes(tree: FlexTree*, head: usize, strip: FlexStrip*): void {

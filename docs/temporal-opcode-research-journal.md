@@ -271270,3 +271270,202 @@ same source location with the same output and diagnostic. Ordinary
 x64 and Wasm sample objects matched byte for byte. The isolated LLVM
 comparison produced a larger test object, 835,504 → 950,184 bytes.
 No tests were removed.
+
+## 2026-12-27 — Flexbox measurements, layout publication and Jenkins timing
+
+The full clean recipe on base bf167d6f8385721eff1eaa9e8976d3a27e8905ef
+and tree 621abb7b5410bc08c4df88cbe9ad98de99eda3fd passed in
+826.308 s with 14 jobs on Flexbox. Checked the staged and committed
+tree and published d5f89e1b2dcbd53bb404d0159cda75532edb7085 to
+main at 11:19 UTC. The local site SHA-256 was
+ec00840e07a5eaa6e02d05d322a23607a8c30315d2f06572127bddd08802cf07.
+See ../flexbox-evidence/swarm/verified/gate.sha256, commit.log and
+results.md for receipts and qualification. The parent Jenkins run
+1230 timed out at 60.08 s with four compiler jobs. Build 1231 queued
+for 392.078 s, then hit 60.07 s with one job on d5f89e1b.
+
+Measured the cost in a private checkout. Running all 265 declarations
+together took 31.91 s locally. Two explicit import lists took 13.31
+and 18.20 s. The sorted file and line lists matched exactly.
+Keep both job counts, the 60 s limit, ordinary discovery, and the
+installed suite. Register both sets separately with the existing
+selected language runner. Use --test-suffix _ci_test.tower to keep
+the compiler from pulling in the other set through companion discovery.
+Record all new declarations in the same list comparison. See
+swarm/benchmark-order/shards/measurements.
+
+Work continued with three isolated reviews on the same pinned Yoga
+d2023f77 and Tower d5f89e1b. Integrated only the Tower source changes
+and checked the combined snapshot under swarm/second. The 500 GiB
+volume had over 500 GB free before the rebuild. No pressure cleanup.
+
+Jenkins 1231 ended in FAILURE after 995.830 s. Saved the console,
+job metadata and live-after-1231.json under ../flexbox-evidence.
+The live site still identified d9eec2ad. Do not treat a local site
+hash as a deployed artifact.
+
+The first combined snapshot exposed two issues in review. A measured
+childless grid was skipping its callback, and laying out a measured
+item too early reversed the visit order with an empty sibling.
+Stopped both long comparison queues on that private snapshot at
+11:38 UTC and verified they drained. One numerical check had also
+started before its inventory existed and exited 2. Its rerun after the
+inventory closed passed. The later snapshot under swarm/delivery has
+its own caches, source archive, comparison logs and command record.
+
+- The grid probes use a preview until positioning is required. Baseline
+  rows can require real descendant positions. The first approach that
+  previewed all nested grids broke 14 fixtures. Commit those positions
+  for baseline alignment. Resolve cross-axis feedback again after
+  percentage tracks become definite. Retire a full preview history
+  on a new layout. Of 45,000 resize histories per x64 mode, 22,533
+  previously differed. Both modes now match 675,000 node visits and
+  98,389 C++ calls. See swarm/nested-only/handoff.md. Measured boxes
+  take precedence over grid tracks. Empty grids can retain tracks
+  while empty lanes have no content. The childless matrix went from
+  9 failures to 0 of 24, including grid-leaf seed 5 with one call
+  and a 41 by 23 result instead of 88 by 55. See swarm/grid-leaf.
+- Added a shared ordinal to the test callback records. Swapping the
+  first two measured ordinals in a private copy failed all seven
+  measured benchmarks and left the other fifteen unchanged. The
+  correct order matched 63,942 visits and 8,370 C++ calls across
+  the 22 workloads. In a separate three-sibling comparison 333 of
+  the first 1,000 histories failed. An exact cross-axis offer during
+  intrinsic measurement reduced the count to 258. Issue the natural
+  size queries for each definite wrapped line before fitting the
+  next one. Both modes now match 1,179,648 histories, 28,311,552
+  visits and 18,232,705 calls. See swarm/benchmark-order.
+- Applied absolute constraints separately from the owner sizes used
+  to resolve styles. A 140 by 120 measured child of a 100 by 80
+  column can wrap horizontally without a height limit. Account for
+  reuse of a measurement as a cached layout and a layout visit.
+  Defer the final non-stretch measurement until placement on a
+  definite single line. The first implementation in trial4 matched
+  the primary matrix but could visit the measured item before an
+  earlier sibling. Trial5 restores the ordering. All 8,960 passes
+  per mode in absolute_events matched including the 32 in-flow
+  controls. See swarm/event-audit/trial5/handoff.md.
+
+- For an intrinsic basis pass, use the authored width of 40 before
+  the minimum enlarges the box to 70. Apply percentage caps to the
+  margin box before removing margins. With padding and margins the
+  exact and at-most offers now match 0x42513334. See swarm/offer for
+  the successive fixes. Recompiled the separate flow_events and
+  sibling_events investigations on the delivery sources and checked
+  both x64 modes. Both programs still exit 1. In 4,480 passes per
+  listener setting all node states agreed. Callback failures fell
+  from 48 to 0 in the first and 136 to 16 in the second. The second
+  misses a call on restoration, including seed 329 pass 3. Observed
+  traces differed on 908 and 1,844 passes respectively. Keep these
+  as open work alongside nested previews with nonempty flex children.
+- The optional JVM layout snapshot uses each node's recorded edge
+  families even across resets. Style copying alone leaves the mask
+  alone. Clear the native flag on transfer and let the Java consumer
+  mark each snapshot seen. Checked 32 histories, 608 snapshots and
+  16,416 queries against OpenJDK 17 and the Kotlin and JNI baseline,
+  including the type and text of 1,728 argument exceptions. See
+  swarm/getters/handoff.md for two negative controls. Raw edits
+  bypass setter tracking. Callback-time direction and clone aliasing
+  remain open. The caller owns the slots. A lifetime proof should
+  tie the slot array and the handles to the tree.
+
+The by-name report still hashes to
+15003d3d5fa3d6512404700d477943cdc590827733c406fe78a7af97f5241397.
+Rechecked the original reports under swarm/original. Replayed 3,370
+enabled generated registrations on x64 and emulated Arm64 in each
+rounding mode. Three skipped registrations remain skips. The 673
+companions cover named outcomes. Do not infer full parity, native
+Arm hardware, Temporal or GPU execution from these results.
+
+Further reduction of the unresolved sibling callback under
+swarm/delivery/qualified/probes needed no sibling. Mask 12 of
+baseline_return.tower is a row with one baseline-aligned measured
+leaf and grow 1. Give the row height 80 and widths 100, 150, 100.
+The original issues a fresh exact 100-point request on the last pass.
+Tower incorrectly satisfied it from an extra measurement taken before
+baseline fitting. Four of 16 masks failed on the intermediate version.
+The new events_test regression also failed there. Lay out the measured
+leaf during line fitting when its baseline is needed. Use the resulting
+height to compute ascent and descent. Reuse that visit during placement
+when the final request is unchanged. All 16 masks and the focused
+regression passed. The separate event probes now match all node states
+and callbacks. They still return 1 for 908 and 1,588 observed passes
+with event differences, including a cached visit on an empty item at
+seed 4 pass 2. See swarm/baseline-event/handoff.md.
+
+After accepting this change, drained the two superseded private range
+queues at 11:51 UTC after 86 successful batches. Rebuilt all inputs
+under swarm/baseline-final from a new copy. Only flexbox.tower and
+events_test.tower changed in the compared sources. The reproduction
+commands, manifests, logs and source archive are there. All comparisons
+below are from this final snapshot. The executable test counts are
+per mode. Both modes repeat the same inputs.
+
+While these isolated checks were running, main advanced to
+bcc9f81c04788fc499af67acd79f5229ff48d809. Only the append-only
+journal overlapped. Saved the staged patch, fast-forwarded and
+preserved both entries. Rechecked the compared sources and
+toolchain hashes. The changed Temporal call serializer is outside
+the Flexbox comparison programs. Qualify the integrated tree on
+this base, including the upstream host change.
+
+The interpreter and native runs at one and four jobs each passed
+273 tests. The CI groups have 144 and 129 declarations. File,
+line and column lists from all five paths have the same SHA-256,
+a941362a5a3f6f169ae0b8afa3a595e7517acf58c429539df6b20828c887ca1c.
+The individual groups took 16.49 and 21.30 s at one job, 21.07 and
+47.42 s at four under concurrent load. All five worker comparisons
+matched the scalar results on 1,024 trees each. Ten native owner
+trials and five per sanitizer passed. The 65,536 UI comparisons
+per x64 mode matched the earlier results byte for byte. A single
+label changed three rectangles despite twenty flags. The resize
+still changed 49 or 65 rectangles, depending on direction. The
+Temporal heuristic, replay and GPU work remain open.
+
+Repeated the JVM, Node and independent diagnostic checks, the
+22 workloads and the focused matrices. Baseline restoration is
+now covered in the regular suite as well as the reduction. For
+each x64 mode the numeric entry point matched on 70,828 inputs
+and 3,981,565 visits including the high unsigned seeds. Emulated
+Arm64 matched 5,292 inputs and 302,389 visits per mode. The fresh
+inventory hash matched again. The two exploratory event programs
+still exited 1 only on event comparisons.
+
+At 12:08 UTC all 504 scheduled batches had finished with zero
+failures. Compared the sorted dispatch and completion lists, every
+primary log and the previous integer totals. Adding the three-peer
+driver gave 28,377,088 histories per x64 mode. Separate rounding
+had 2,233,156,667 visits and fused sizing 2,233,156,977. Emulated
+Arm64 matched 2,359,296 histories and 297,372,148 visits per mode.
+See qualified/all-families.txt and qualified/aggregate-final.txt
+under swarm/baseline-final. The nested, leaf and absolute matrices,
+numerical entry points and benchmarks are counted separately.
+
+After the comparison workers finished, ran five alternating trials
+on CPU 12 with 1,057 nodes. Tower and C++ medians for 1,024 edits
+were 81.525 and 72.222 ms. Cache-hit loops took 0.069 and 0.121 ms.
+Tower requested 1,116,192 bytes at setup and no counted allocations
+during edits. Yoga requested 752,344 bytes at setup and 524,288 in
+2,048 requests during edits. Peak RSS medians were 4,656 and 5,452
+KiB. These numbers cover one regular tree. Prioritize remaining
+event and binding discrepancies before further performance work.
+
+At 12:22 UTC main advanced to 1279e0d5 during the clean run on
+tree 44b2ebf2e42e, base bcc9f81c. Stopped the obsolete run before
+commit and verified its workers drained. The log
+gate-44b2ebf2e42e-120831.log records ASan and TSan success and
+Flexbox layout times of 23.35 and 23.41 s, components 37.07 and
+33.28 s. No qualification claimed. Only the journal overlapped
+the Intgine, backend, driver and entity changes. Preserved both
+entries and fast-forwarded. The differential corpus used the
+recorded frozen compiler. Rerun the complete recipe with the new
+compiler and host sources on this integrated tree.
+
+The gate for tree 0b1a2b70de69 on 1279e0d5 stopped at the
+hook's 900 s deadline at 12:37:51 UTC. No commit. The log
+gate-0b1a2b70de69-122251.log shows both sanitizers passing,
+four Flexbox checks in 20.98, 18.39, 24.73 and 23.51 s and
+227 Playwright passes. The Intgine build was at 92 of 129.
+Verified worker exit, the original staged patch and the source
+hashes. Run the entire recipe again on the updated journal tree
+using only the hook's ordinary retained build inputs.

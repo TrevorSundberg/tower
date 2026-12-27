@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 host comparison. Invoke public methods on real Kotlin
+// nodes backed by the pinned native Yoga build. No private array access.
+import tower;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.children;
+import ..library.flexbox.style;
+import ..library.flexbox.errors;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_getters;
+
+struct Option { text: u8*; extra: void*; }
+struct Arguments { version: i32; count: i32; options: Option*; ignore: u8; }
+extern fn JNI_CreateJavaVM(vm: FlexJavaVM**, env: FlexJavaEnv**, args: Arguments*): i32;
+extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+struct Probe {
+    env: FlexJavaEnv*; klass: void*; argument: void*; message: void*;
+    edge: void*[9]; direction: void*[3]; geometry: void*[4]; getter: void*[3];
+    cases: u32; snapshots: u32; edges: u32; rejected: u32;
+}
+
+fn require_result(p: Probe*, ok: bool, name: u8*): void {
+    if ok { return; }
+    if flex_java_pending(p.env) {
+        var describe = bits(function(void, FlexJavaEnv*), p.env.slots[16]);
+        describe(p.env);
+    }
+    printf("case=%u snapshots=%u edges=%u rejected=%u\n", p.cases, p.snapshots, p.edges, p.rejected);
+    trap(name, 0);
+}
+
+fn find_class(p: Probe*, name: u8*): void* {
+    var find = bits(function(void*, FlexJavaEnv*, u8*), p.env.slots[6]);
+    var result = find(p.env, name);
+    require_result(p, result != null, name);
+    return result;
+}
+
+fn member(p: Probe*, klass: void*, name: u8*, signature: u8*): void* {
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[33]);
+    var id = method(p.env, klass, name, signature);
+    require_result(p, id != null, name);
+    return id;
+}
+
+fn constants(p: Probe*, name: u8*, signature: u8*, items: void**, count: usize): void {
+    var klass = find_class(p, name);
+    defer flex_java_forget(p.env, klass);
+    var lookup = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[113]);
+    var invoke = bits(function(void*, FlexJavaEnv*, void*, void*, void*), p.env.slots[116]);
+    var from = lookup(p.env, klass, "fromInt", signature);
+    require_result(p, from != null, signature);
+    for (var i: usize = 0; i < count; i++) {
+        var ordinal = i;
+        items[i] = invoke(p.env, klass, from, &ordinal);
+        require_result(p, !flex_java_pending(p.env) && items[i] != null, name);
+    }
+}
+
+fn setup(p: Probe*): void {
+    p.klass = find_class(p, "com/facebook/yoga/YogaNodeJNIFinalizer");
+    p.argument = find_class(p, "java/lang/IllegalArgumentException");
+    p.message = member(p, p.argument, "getMessage", "()Ljava/lang/String;");
+    constants(p, "com/facebook/yoga/YogaEdge", "(I)Lcom/facebook/yoga/YogaEdge;",
+        &p.edge[0], sizeof(decltype(p.edge)) / sizeof(void*));
+    constants(p, "com/facebook/yoga/YogaDirection", "(I)Lcom/facebook/yoga/YogaDirection;",
+        &p.direction[0], sizeof(decltype(p.direction)) / sizeof(void*));
+    var base: u8*[4] = {"getLayoutX", "getLayoutY", "getLayoutWidth", "getLayoutHeight"};
+    var edge: u8*[3] = {"getLayoutMargin", "getLayoutPadding", "getLayoutBorder"};
+    for (var i: usize = 0; i < sizeof(decltype(base)) / sizeof(u8*); i++) {
+        p.geometry[i] = member(p, p.klass, base[i], "()F");
+    }
+    for (var i: usize = 0; i < sizeof(decltype(edge)) / sizeof(u8*); i++) {
+        p.getter[i] = member(p, p.klass, edge[i], "(Lcom/facebook/yoga/YogaEdge;)F");
+    }
+}
+
+fn make_node(p: Probe*): void* {
+    var create = bits(function(void*, FlexJavaEnv*, void*, void*, void*), p.env.slots[30]);
+    var node = create(p.env, p.klass, member(p, p.klass, "<init>", "()V"), null);
+    require_result(p, !flex_java_pending(p.env) && node != null, "node creation");
+    return node;
+}
+
+fn send(p: Probe*, node: void*, name: u8*, signature: u8*, args: void*): void {
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    invoke(p.env, node, member(p, p.klass, name, signature), args);
+    require_result(p, !flex_java_pending(p.env), name);
+}
+
+// Check class, message and the untouched output on every rejected shorthand.
+fn rejected_edge(p: Probe*, problem: FlexError): void {
+    var env = p.env;
+    var caught = flex_java_check(env);
+    require_result(p, caught.state == FlexJavaState.Captured, "missing rejection");
+    defer flex_java_release(env, &caught);
+    var instance = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[32]);
+    require_result(p, instance(env, caught.object, p.argument) != 0, "wrong exception");
+    var invoke = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[36]);
+    var text = invoke(env, caught.object, p.message, null);
+    require_result(p, !flex_java_pending(env) && text != null, "exception message");
+    defer flex_java_forget(env, text);
+    var read = bits(function(u8*, FlexJavaEnv*, void*, void*), env.slots[169]);
+    var release = bits(function(void, FlexJavaEnv*, void*, u8*), env.slots[170]);
+    var bytes = read(env, text, null);
+    require_result(p, bytes != null, "message access");
+    defer release(env, text, bytes);
+    require_result(p, strcmp(bytes, problem.message) == 0, "wrong rejection message");
+    p.rejected++;
+}
+
+fn check_view(p: Probe*, ref: void*, view: FlexJavaLayout*): void {
+    var env = p.env;
+    var flag = bits(function(u8, FlexJavaEnv*, void*, void*, void*), env.slots[39]);
+    var fresh = flag(env, ref, member(p, p.klass, "hasNewLayout", "()Z"), null);
+    require_result(p, !flex_java_pending(env) && (fresh != 0) == flex_java_has_new_layout(view), "seen state");
+    var object = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[36]);
+    var dir = object(env, ref, member(p, p.klass, "getLayoutDirection", "()Lcom/facebook/yoga/YogaDirection;"), null);
+    require_result(p, !flex_java_pending(env) && dir != null, "missing direction");
+    defer flex_java_forget(env, dir);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[24]);
+    require_result(p, same(env, dir, p.direction[convert(usize, view.direction)]) != 0, "layout direction");
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), env.slots[57]);
+    var local: f32[4] = {view.x, view.y, view.width, view.height};
+    for (var i: usize = 0; i < sizeof(decltype(local)) / sizeof(f32); i++) {
+        var value = number(env, ref, p.geometry[i], null);
+        require_result(p, !flex_java_pending(env) && bits(u32, local[i]) == bits(u32, value), "geometry");
+    }
+    for (var group: usize = 0; group < sizeof(decltype(p.getter)) / sizeof(void*); group++) {
+        for (var i: usize = 0; i < sizeof(decltype(p.edge)) / sizeof(void*); i++) {
+            var output: f32 = -777;
+            var problem = flex_java_layout_edge(view, convert(FlexEdgeProperty, group), convert(FlexEdge, i), &output);
+            var value = number(env, ref, p.getter[group], &p.edge[i]);
+            if flex_java_pending(env) {
+                require_result(p, problem.kind == FlexErrorKind.Argument && output == -777, "unexpected rejection");
+                rejected_edge(p, problem);
+            } else {
+                require_result(p, problem.kind == FlexErrorKind.None && bits(u32, output) == bits(u32, value), "edge value");
+            }
+            p.edges++;
+        }
+    }
+    p.snapshots++;
+}
+
+fn calculate(p: Probe*, ref: void*, tree: FlexTree*, id: usize, views: FlexJavaLayout*, capacity: usize): void {
+    var args: u64[2] = {convert(u64, bits(u32, FlexUndefined)), convert(u64, bits(u32, FlexUndefined))};
+    send(p, ref, "calculateLayout", "(FF)V", &args[0]);
+    flex_layout(tree, id, FlexUndefined, FlexUndefined, flex_node(tree, id).style.direction);
+    require_result(p, flex_java_publish(tree, id, views, capacity), "publication");
+    check_view(p, ref, &views[id - 1]);
+}
+
+fn compare_case(p: Probe*, mask: u32, rtl: bool, clear: bool): void {
+    p.cases++;
+    var nodes: FlexNode[2];
+    var views: FlexJavaLayout[2] = default;
+    var capacity = sizeof(decltype(views)) / sizeof(FlexJavaLayout);
+    var tree = flex_tree(&nodes[0], capacity);
+    var root = flex_add(&tree, 0);
+    var view = &views[0];
+    var ref = make_node(p);
+    defer flex_java_forget(p.env, ref);
+    check_view(p, ref, view);
+    send(p, ref, "markLayoutSeen", "()V", null);
+    flex_java_mark_seen(view);
+    check_view(p, ref, view);
+    var names: u8*[3] = {"setMargin", "setPadding", "setBorder"};
+    var sides: FlexEdge[4] = { FlexEdge.Start, FlexEdge.End, FlexEdge.Top, FlexEdge.Bottom };
+    var size = convert(u64, bits(u32, convert(f32, 100)));
+    send(p, ref, "setWidth", "(F)V", &size);
+    send(p, ref, "setHeight", "(F)V", &size);
+    nodes[0].style.width = flex_points(100);
+    nodes[0].style.height = flex_points(100);
+    for (var group: usize = 0; group < sizeof(decltype(names)) / sizeof(u8*); group++) {
+        if (mask & (convert(u32, 1) << convert(u32, group))) == 0 { continue; }
+        var value: f32 = 1 + convert(f32, group) * 5;
+        foreach (var edge in &sides) {
+            var amount = clear ? (edge == FlexEdge.Top ? 0 : FlexUndefined) : value;
+            var args: u64[2] = {bits(u64, p.edge[convert(usize, edge)]), convert(u64, bits(u32, amount))};
+            send(p, ref, names[group], "(Lcom/facebook/yoga/YogaEdge;F)V", &args[0]);
+            flex_java_set_edge(view, &tree, root, convert(FlexEdgeProperty, group), edge, flex_points(amount));
+            value += 1;
+        }
+    }
+    for (var pass = 0; pass < 2; pass++) {
+        var direction = rtl == (pass == 0) ? FlexDirection.Rtl : FlexDirection.Ltr;
+        send(p, ref, "setDirection", "(Lcom/facebook/yoga/YogaDirection;)V", &p.direction[convert(usize, direction)]);
+        flex_edit(&tree, root).direction = direction;
+        check_view(p, ref, view);
+        calculate(p, ref, &tree, root, &views[0], capacity);
+        send(p, ref, "markLayoutSeen", "()V", null);
+        flex_java_mark_seen(view);
+        check_view(p, ref, view);
+        calculate(p, ref, &tree, root, &views[0], capacity);
+    }
+    var copy = make_node(p);
+    defer flex_java_forget(p.env, copy);
+    send(p, copy, "copyStyle", "(Lcom/facebook/yoga/YogaNode;)V", &ref);
+    var copy_id = flex_add(&tree, 0);
+    require_result(p, flex_copy_style(&tree, copy_id, &nodes[0].style, null), "style copy");
+    calculate(p, copy, &tree, copy_id, &views[0], capacity);
+    // A copied style has no recorded edge setters. Publish a percentage
+    // on the child, consume just the child, then reuse the parent's cache.
+    var child = &views[copy_id - 1];
+    var start = FlexEdge.Start;
+    var percent: f32 = 10;
+    var edge_args: u64[2] = {bits(u64, p.edge[convert(usize, start)]), convert(u64, bits(u32, percent))};
+    send(p, copy, "setPaddingPercent", "(Lcom/facebook/yoga/YogaEdge;F)V", &edge_args[0]);
+    flex_java_set_edge(child, &tree, copy_id, FlexEdgeProperty.Padding, start, flex_percent(percent));
+    check_view(p, copy, child);
+    var pair: u64[2] = {bits(u64, copy), 0};
+    send(p, ref, "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+    require_result(p, flex_insert_child(&tree, root, copy_id, 0), "insertion");
+    calculate(p, ref, &tree, root, &views[0], capacity);
+    check_view(p, copy, child);
+    send(p, copy, "markLayoutSeen", "()V", null);
+    flex_java_mark_seen(child);
+    calculate(p, ref, &tree, root, &views[0], capacity);
+    check_view(p, copy, child);
+    var remove = member(p, p.klass, "removeChildAt", "(I)Lcom/facebook/yoga/YogaNode;");
+    var invoke = bits(function(void*, FlexJavaEnv*, void*, void*, void*), p.env.slots[36]);
+    var removed = invoke(p.env, ref, remove, &pair[1]);
+    require_result(p, !flex_java_pending(p.env) && removed != null, "child removal");
+    defer flex_java_forget(p.env, removed);
+    require_result(p, flex_remove_child(&tree, root, copy_id), "detach");
+    check_view(p, removed, child);
+    send(p, ref, "reset", "()V", null);
+    require_result(p, flex_java_reset(view, &tree, root), "reset");
+    check_view(p, ref, view);
+    calculate(p, ref, &tree, root, &views[0], capacity);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var options: Option[3] = default;
+    options[0].text = "-Xcheck:jni";
+    options[1].text = argv[1];
+    options[2].text = argv[2];
+    var args: Arguments = { version: 0x00010006, count: convert(i32, sizeof(decltype(options)) / sizeof(Option)),
+        options: &options[0], ignore: 0 };
+    var vm: FlexJavaVM* = null;
+    var p: Probe = default;
+    if JNI_CreateJavaVM(&vm, &p.env, &args) != 0 { return 3; }
+    setup(&p);
+    for (var mask: u32 = 0; mask < 8; mask++) {
+        for (var variant = 0; variant < 4; variant++) {
+            compare_case(&p, mask, variant % 2 != 0, variant >= 2);
+        }
+    }
+    var destroy = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    if destroy(vm) != 0 { return 4; }
+    printf("JVM getters cases=%u snapshots=%u edges=%u rejected=%u\n", p.cases, p.snapshots, p.edges, p.rejected);
+    return 0;
+}

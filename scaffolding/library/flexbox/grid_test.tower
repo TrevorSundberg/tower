@@ -507,3 +507,81 @@ test() {
         assert(nodes[0].baseline_child == 2 && nodes[1].item.next == 3 && nodes[2].item.next == 0);
     }
 }
+
+fn nested_row_size(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var calls = bits(usize*, context);
+    *calls += 1;
+    return { width: y.mode == FlexMode.Exactly ? y.value / 2 : 41, height: 23 };
+}
+
+// grid_nested seeds 639, 629, 2399 and 3230. The outer row can change
+// an inner grid's width even though the callback belongs to a grandchild.
+test() {
+    for (var kind = 0; kind < 4; kind++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var grids: FlexGrid[2] = default;
+        var tracks: FlexTrack[4] = default;
+        tracks[0].min.unit = FlexTrackUnit.MaxContent;
+        var half: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 50 }, ..default };
+        if kind == 0 { tracks[1].min = { unit: FlexTrackUnit.Points, value: 80 }; }
+        if kind == 2 { tracks[1] = half; tracks[3] = half; }
+        if kind == 3 { tracks[0] = half; tracks[2] = half; }
+        for (var i: usize = 0; i < 2; i++) {
+            var style = flex_edit(&tree, flex_add(&tree, i));
+            style.display_grid = true;
+            style.grid = &grids[i];
+            style.grid.columns.tracks = { data: &tracks[i * 2], count: 1 };
+            style.grid.rows.tracks = { data: &tracks[i * 2 + 1], count: 1 };
+        }
+        var calls: usize = 0;
+        flex_set_measure(&tree, flex_add(&tree, 2), bits(usize, &calls), nested_row_size);
+        for (var pass = 0; pass < 3; pass++) {
+            var width: f32 = kind == 3 ? FlexUndefined : (pass == 1 ? 97 : 180);
+            var height: f32 = kind == 2 ? FlexUndefined : (pass == 1 ? 63 : 120);
+            nodes[2].new_layout = false;
+            calls = 0;
+            flex_layout(&tree, 1, width, height, FlexDirection.Ltr);
+            if kind == 3 {
+                // The resize fills the preview cache. The fresh layout
+                // retires all eight measurements before the return visit.
+                assert(calls == (pass == 1 ? 4 : 6));
+                assert(nodes[2].layout.raw.width == height / 8);
+            } else {
+                var side: f32 = kind == 0 ? 40 : (kind == 1 ? height / 2 : 2.875);
+                assert(nodes[1].layout.raw.width == side && nodes[2].layout.raw.width == side);
+                assert(nodes[2].new_layout == (pass == 0 || kind == 1));
+                assert(calls == (pass == 0 ? 3 : (kind == 1 && pass == 1 ? 2 : 0)));
+            }
+        }
+    }
+}
+
+// Track declarations on a measured leaf must not replace its callback.
+// Without the callback, an empty grid still contributes its tracks, while
+// an empty lane layout has no content in either feature mode.
+test() {
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 88 }, ..default };
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 55 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &column, count: 1 };
+    grid.rows.tracks = { data: &row, count: 1 };
+    for (var mode = 0; mode < 6; mode++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.grid_lanes = mode % 3 == 2;
+        flex_edit(&tree, flex_add(&tree, 0)).display_grid = true;
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.grid = &grid;
+        style.display_grid = mode % 3 == 0;
+        style.display_lanes = !style.display_grid;
+        var calls: usize = 0;
+        if mode < 3 { flex_set_measure(&tree, 2, bits(usize, &calls), nested_row_size); }
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(calls == (mode < 3 ? 1 : 0));
+        foreach (var &node in &nodes) {
+            assert(node.layout.raw.width == (mode < 3 ? 41 : (mode == 3 ? 88 : 0)));
+            assert(node.layout.raw.height == (mode < 3 ? 23 : (mode == 3 ? 55 : 0)));
+        }
+    }
+}

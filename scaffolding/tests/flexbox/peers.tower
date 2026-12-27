@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MIT
+// Compare all three measured siblings in one sequence. A single pass
+// can ask each leaf more than once when a line stretches or wraps.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn measured_peers(seed: u32, verbose: bool, calls: usize*): Comparison {
+    var state = seed;
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], 4);
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = convert(FlexAxis, seed % 4);
+    row.items = (seed & 4) != 0 ? FlexAlign.Start : FlexAlign.Stretch;
+    row.wrap = convert(FlexWrap, (seed / 8) % 3);
+    if (seed / 24) % 2 != 0 { row.overflow = FlexOverflow.Scroll; }
+    var own: Trace[3] = default;
+    var native: Trace[3] = default;
+    var sequence: u32 = 0;
+    var reference_order: u32 = 0;
+    for (var i: usize = 0; i < 3; i++) {
+        var child = flex_add(&tree, 1);
+        own[i].intrinsic = { width: convert(f32, 5 + next_number(&state, 100)),
+            height: convert(f32, 8 + next_number(&state, 76)) };
+        native[i] = own[i];
+        own[i].sequence = &sequence;
+        native[i].sequence = &reference_order;
+        flex_set_measure(&tree, child, bits(usize, &own[i]), trace_measure);
+    }
+    var config = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < 3; i++) {
+        YGNodeSetContext(refs[i + 2], &native[i]);
+        YGNodeSetMeasureFunc(refs[i + 2], reference_measure);
+    }
+    var c: Comparison = { name: "measured-peers", seed: convert(usize, seed), verbose: verbose, ..default };
+    var initial: FlexSize = { width: convert(f32, 70 + next_number(&state, 120)),
+        height: convert(f32, 52 + next_number(&state, 110)) };
+    for (var pass = 0; pass < 6; pass++) {
+        var offer = initial;
+        if pass == 2 { offer.width -= 29; offer.height += 21; }
+        if pass == 4 {
+            own[1].intrinsic.height += 11;
+            native[1].intrinsic = own[1].intrinsic;
+            flex_mark_dirty(&tree, 3);
+            YGNodeMarkDirty(refs[3]);
+        }
+        compare_tree(&tree, &refs[0], &c, offer, pass == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        for (var i: usize = 0; i < 3; i++) {
+            c.node = i + 2;
+            compare_calls(&c, &own[i], &native[i]);
+            if verbose {
+                for (var side = 0; side < 2; side++) {
+                    var trace = side == 0 ? &own[i] : &native[i];
+                    for (var j: usize = 0; j < trace.count; j++) {
+                        var item = trace.calls[j];
+                        printf("%s pass=%zu node=%zu order=%zu %s x=%u y=%u\n", side == 0 ? "Tower" : "Yoga",
+                            c.pass, c.node, convert(usize, item.order), "modes",
+                            convert(u32, item.width.mode), convert(u32, item.height.mode));
+                        printf("%s pass=%zu node=%zu order=%zu %s x=%x y=%x\n", side == 0 ? "Tower" : "Yoga",
+                            c.pass, c.node, convert(usize, item.order), "constraints",
+                            bits(u32, item.width.value), bits(u32, item.height.value));
+                    }
+                }
+            }
+            own[i].count = 0;
+            native[i].count = 0;
+        }
+        compare_flag(&c, "sequence", sequence == reference_order);
+    }
+    *calls += convert(usize, reference_order);
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
+    if last < first { return 2; }
+    var count: usize = 0;
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var calls: usize = 0;
+    for (var seed = first; ; seed++) {
+        var result = measured_peers(seed, argc == 2, &calls);
+        count++;
+        visits += result.visits;
+        if result.errors != 0 { failed++; }
+        if seed == last { break; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "peers", count, visits,
+        failed, "reference-calls", convert(u32, calls), 0);
+    return failed == 0 ? 0 : 1;
+}

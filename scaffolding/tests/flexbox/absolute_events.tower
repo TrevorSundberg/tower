@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 test instrumentation. Link the original Yoga static archive with
+// --wrap on the Event::publish overload taking Type and Data const&.
+import tower;
+import oracle;
+import measure_trace;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+struct NativeEnd {
+    layouts: u32; measures: u32; maximum: u32; cached_layouts: u32;
+    cached_measures: u32; callbacks: u32; reasons: u32[9];
+}
+
+struct Observed {
+    trace: Trace;
+    root: ReferenceNode*;
+    summary: FlexStatistics;
+    visits: u32[16];
+    count: usize;
+    ends: usize;
+}
+
+fn note_visit(log: Observed*, id: usize, visit: u32): void {
+    if log.count == 16 { trap("Trace overflow", 0); }
+    log.visits[log.count] = convert(u32, id) * 10 + visit;
+    log.count++;
+}
+
+fn capture(context: usize, event: FlexEvent): void {
+    var log = bits(Observed*, context);
+    if event.kind == FlexEventKind.Visit { note_visit(log, event.id, convert(u32, event.visit)); }
+    if event.kind == FlexEventKind.End { log.summary = event.summary; log.ends++; }
+}
+
+extern fn __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void;
+
+export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: ReferenceNode*, kind: u32, data: void**): void {
+    __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node, kind, data);
+    if kind != 2 && kind != 4 { return; }
+    var log = bits(Observed*, YGNodeGetContext(node));
+    if log == null { trap("Unexpected node", 0); }
+    if kind == 2 {
+        note_visit(log, node == log.root ? 1 : 2, *bits(u32*, *data));
+        return;
+    }
+    var marker = *bits(NativeEnd**, *data);
+    log.summary = { layouts: marker.layouts, measures: marker.measures,
+        max_cache: marker.maximum, cached_layouts: marker.cached_layouts,
+        cached_measures: marker.cached_measures, callbacks: marker.callbacks,
+        reasons: marker.reasons };
+    log.ends++;
+}
+
+fn count_difference(c: Comparison*, name: u8*, got: u32, want: u32): void {
+    if got == want { return; }
+    printf("EVENT %s seed=%zu pass=%zu index=%zu %s got=%u ref=%u\n",
+        c.name, c.seed, c.pass, c.node, name, got, want);
+    c.errors++;
+}
+
+fn inspect_events(c: Comparison*, a: Observed*, b: Observed*): void {
+    if a.ends != 1 || b.ends != 1 { trap("Expected one layout pass per side", 0); }
+    c.node = 0;
+    count_difference(c, "visits", convert(u32, a.count), convert(u32, b.count));
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        c.node = i;
+        count_difference(c, "visit", a.visits[i], b.visits[i]);
+    }
+    c.node = 0;
+    var x = a.summary;
+    var y = b.summary;
+    count_difference(c, "layouts", x.layouts, y.layouts);
+    count_difference(c, "measures", x.measures, y.measures);
+    count_difference(c, "cached-layouts", x.cached_layouts, y.cached_layouts);
+    count_difference(c, "cached-measures", x.cached_measures, y.cached_measures);
+    count_difference(c, "max-cache", x.max_cache, y.max_cache);
+    count_difference(c, "callbacks", x.callbacks, y.callbacks);
+    for (var i: usize = 0; i < 9; i++) {
+        c.node = i;
+        count_difference(c, "reason", x.reasons[i], y.reasons[i]);
+    }
+}
+
+// Pairs of column/row scenarios, repeated with scroll, frames, reverse
+// axes, and parent padding participating in the containing block.
+fn scenario(seed: usize, listen: bool): usize {
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    var parent = flex_add(&tree, 0);
+    var text = flex_add(&tree, parent);
+    var kind = (seed % 40) / 2;
+    var flags = seed / 40;
+    var root = &nodes[0].style;
+    var child = &nodes[1].style;
+    root.axis = seed % 2 == 0 ? FlexAxis.Column : FlexAxis.Row;
+    if (flags & 4) != 0 { root.axis = seed % 2 == 0 ? FlexAxis.ColumnReverse : FlexAxis.RowReverse; }
+    root.items = FlexAlign.Start;
+    if (flags & 1) != 0 { root.overflow = FlexOverflow.Scroll; }
+    if (flags & 2) != 0 {
+        flex_set(&root.padding, FlexEdge.All, flex_points(6));
+        flex_set(&root.border, FlexEdge.All, flex_points(2));
+        flex_set(&child.padding, FlexEdge.All, flex_points(3));
+        flex_set(&child.border, FlexEdge.All, flex_points(1));
+        flex_set(&child.margin, FlexEdge.All, flex_points(2));
+    }
+    if (flags & 8) != 0 { tree.errata |= FlexAbsoluteInnerSize; }
+    if kind != 4 { child.position = FlexPosition.Absolute; }
+    if kind == 3 || kind == 5 { child.width = flex_points(30); }
+    if kind == 3 || kind == 6 { child.height = flex_points(10); }
+    if kind == 7 { child.max_width = flex_points(60); child.max_height = flex_points(50); }
+    if kind == 8 { child.min_width = flex_points(155); child.min_height = flex_points(135); }
+    if kind == 9 { child.width = flex_points(50); child.max_width = flex_points(24); }
+    if kind == 10 { child.height = flex_points(32); child.max_height = flex_points(18); }
+    if kind == 11 {
+        flex_set(&child.inset, FlexEdge.Left, flex_points(8));
+        flex_set(&child.inset, FlexEdge.Right, flex_points(2));
+    }
+    if kind == 12 || kind == 13 || kind == 14 { child.ratio = 2; }
+    if kind == 12 { child.width = flex_points(60); }
+    if kind == 13 { child.height = flex_points(30); }
+    if kind == 15 { child.height = flex_percent(20); }
+    if kind == 16 { child.max_width = flex_percent(45); }
+    if kind == 17 { child.min_width = flex_points(40); child.max_width = child.min_width; }
+    if kind == 18 { child.width = flex_points(40); child.min_width = flex_points(70); }
+    if kind == 19 {
+        flex_set(&child.inset, FlexEdge.End, flex_points(5));
+        flex_set(&child.inset, FlexEdge.Bottom, flex_points(10));
+    }
+    var a: Observed = default;
+    a.trace.intrinsic = { width: 140, height: 120 };
+    if kind == 1 || kind == 4 { a.trace.intrinsic = { width: 11, height: 9 }; }
+    var b = a;
+    if kind != 2 { flex_set_measure(&tree, text, bits(usize, &a.trace), trace_measure); }
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    b.root = refs[1];
+    YGNodeSetContext(refs[1], &b.trace);
+    YGNodeSetContext(refs[2], &b.trace);
+    if kind != 2 { YGNodeSetMeasureFunc(refs[2], reference_measure); }
+    var storage: FlexListener = default;
+    var events = flex_events(&storage, 1);
+    if listen {
+        if !flex_listen(&events, bits(usize, &a), capture) { trap("Listener rejected", 0); }
+        tree.events = &events;
+    }
+    var c: Comparison = { name: listen ? "observed" : "silent", seed: seed, verbose: true, ..default };
+    for (var pass: usize = 0; pass < 7; pass++) {
+        c.pass = pass;
+        a.count = 0; b.count = 0; a.ends = 0; b.ends = 0;
+        a.trace.count = 0; b.trace.count = 0;
+        var owner: FlexSize = { width: pass == 2 ? 150 : 100, height: 80 };
+        if pass == 5 && kind != 2 {
+            a.trace.intrinsic = { width: 18, height: 13 };
+            b.trace.intrinsic = a.trace.intrinsic;
+            if !flex_mark_dirty(&tree, 2) { trap("Expected a measured child", 0); }
+            YGNodeMarkDirty(refs[2]);
+        }
+        var old = c.errors;
+        compare_tree(&tree, &refs[0], &c, owner, pass == 4 || pass == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        c.pass = pass;
+        var geometry = c.errors - old;
+        old = c.errors;
+        compare_calls(&c, &a.trace, &b.trace);
+        var calls = c.errors - old;
+        old = c.errors;
+        if listen { inspect_events(&c, &a, &b); }
+        printf("CASE %s seed=%zu pass=%zu state=%zu %s calls=%u events=%u\n", c.name,
+            seed, pass, geometry, "diff", convert(u32, calls), convert(u32, c.errors - old));
+    }
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var errors: usize = 0;
+    var start: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 0;
+    var count: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : 640;
+    if argc > 3 || start >= 640 || count > 640 - start || count == 0 { return 2; }
+    for (var seed: usize = start; seed < start + count; seed++) {
+        errors += scenario(seed, true);
+        errors += scenario(seed, false);
+    }
+    return errors == 0 ? 0 : 1;
+}

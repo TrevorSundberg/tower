@@ -80,10 +80,50 @@ test() {
     assert(!flex_reusable(flex_limit(100), flex_limit(80), FlexUndefined, 0, 0));
 }
 
+// Reduced from measured peer seed 10. Two items share the first
+// line. Their final unconstrained heights precede the second line.
+struct WrapOffer { id: usize; count: usize*; }
+
+fn flex_wrap_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var offer = bits(WrapOffer*, context);
+    var call = *offer.count;
+    var order: usize[9] = {0, 1, 2, 0, 1, 0, 1, 2, 2};
+    assert(call < 9 && order[call] == offer.id);
+    *offer.count += 1;
+    if call < 3 {
+        assert(x.mode == FlexMode.AtMost && x.value == 48);
+        assert(y.mode == FlexMode.Exactly && y.value == 40);
+    } else {
+        assert(x.mode == FlexMode.Exactly && x.value == 20);
+        if call == 5 || call == 6 || call == 8 { assert(y.mode == FlexMode.Undefined); }
+        else { assert(y.mode == FlexMode.AtMost && y.value == 40); }
+    }
+    return { width: 20, height: y.mode == FlexMode.Exactly ? y.value : 10 };
+}
+
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    var labels: WrapOffer[3];
+    var count: usize = 0;
+    for (var i: usize = 0; i < 3; i++) {
+        labels[i] = { id: i, count: &count };
+        flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &labels[i]), flex_wrap_label);
+    }
+    for (var pass = 0; pass < 2; pass++) {
+        flex_layout(&tree, 1, 48, 40, FlexDirection.Ltr);
+        assert(count == 9 && nodes[2].layout.position.left == 20 && nodes[3].layout.position.top == 10);
+    }
+}
+
 enum LabelKind: u8 { Fixed, Words, Half, Nonnegative }
 struct LabelTrial {
     tree: FlexTree; nodes: FlexNode[8];
     kind: LabelKind; response: FlexSize; calls: usize; last: FlexConstraint;
+    first_width: FlexConstraint;
 }
 
 fn label_begin(t: LabelTrial*, w: f32, h: f32): FlexStyle* {
@@ -100,6 +140,7 @@ fn label_begin(t: LabelTrial*, w: f32, h: f32): FlexStyle* {
 
 fn label_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var t = bits(LabelTrial*, context);
+    if t.calls == 0 { t.first_width = x; }
     t.calls++;
     t.last = y;
     if t.kind == LabelKind.Half { return { width: x.value / 2, height: y.value / 2 }; }
@@ -122,6 +163,34 @@ fn label_add(t: LabelTrial*, parent: usize): FlexStyle* {
 
 fn label_run(t: LabelTrial*): void {
     flex_layout(&t.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+}
+
+// The minimum governs the final box. The initial measurement still
+// gets the authored width. A percentage cap applies to the outer offer
+// before the callback loses its margins, padding and borders.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, 80).items = FlexAlign.Start;
+    var child = label_add(&t, 1);
+    child.width = flex_points(40);
+    child.min_width = flex_points(70);
+    label_run(&t);
+    assert(t.calls > 0 && t.first_width.mode == FlexMode.Exactly && t.first_width.value == 40);
+    assert(t.nodes[1].layout.raw.width == 70);
+    for (var grow = 0; grow < 2; grow++) {
+        var root = label_begin(&t, 150, 80);
+        root.items = FlexAlign.Start;
+        root.axis = grow == 0 ? FlexAxis.Column : FlexAxis.Row;
+        flex_set(&root.padding, FlexEdge.All, flex_points(8));
+        var item = label_add(&t, 1);
+        flex_set(&item.margin, FlexEdge.All, flex_points(2));
+        flex_set(&item.padding, FlexEdge.All, flex_points(4));
+        item.max_width = flex_percent(45);
+        if grow != 0 { item.grow = 1; item.shrink = 1; }
+        label_run(&t);
+        assert(t.calls > 0 && bits(u32, t.first_width.value) == 0x42513334);
+        assert(t.first_width.mode == (grow == 0 ? FlexMode.AtMost : FlexMode.Exactly));
+    }
 }
 
 fn label_rect(t: LabelTrial*, id: usize, x: f32, y: f32, w: f32, h: f32): void {

@@ -136,7 +136,7 @@ ln -s "$out/reference-js/node_modules" "$out/generator/node_modules"
 
 Run in Bash from the Yoga checkout with the same `out`, `tc` and host
 object used for the comparison programs. Five Tower programs
-run independently of the reference library. A sixth loads the original
+run independently of the reference library. Two load the original
 Kotlin classes from the preceding JVM build. Use Linux x64 with OpenJDK
 17 and Node 22. The Node check uses Node-API to create JavaScript arrays,
 call a track setter and catch both nested minmax errors.
@@ -147,7 +147,7 @@ call a track setter and catch both nested minmax errors.
   cd ../tower
   src=scaffolding/tests/flexbox
   "$tc" scaffolding/host/guest_posix.tower --library --emit object -o "$out/posix.o"
-  for name in checked_errors logger_output node_errors java_errors generator_host java_values; do
+  for name in checked_errors logger_output node_errors java_errors generator_host java_values java_getters; do
     "$tc" "$src/$name.tower" --library --emit object -o "$out/$name.o"
   done
   for name in checked_errors logger_output; do
@@ -168,6 +168,12 @@ call a track setter and catch both nested minmax errors.
   clang-19 -fuse-ld=lld "$out/java_values.o" "$out/host.o" \
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_values"
   "$out/java_values" "-Djava.class.path=$out/reference-jvm/classes:$out/reference-jvm/maven/kotlin-stdlib-2.1.20.jar"
+  jvm="$out/reference-jvm"
+  cp=$(printf '%s:' "$jvm"/maven/{kotlin-stdlib*,loader-classes,annotation*,nativeloader*}.jar)
+  clang-19 -fuse-ld=lld "$out/java_getters.o" "$out/host.o" \
+    -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
+  "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
+  test ! -s "$out/getters.err"
 )
 ```
 
@@ -178,6 +184,27 @@ adapter accepts the four units exposed to Java. Point and percentage
 keys distinguish signed zeros and treat all NaNs as equal. Auto and
 undefined values ignore their payload in comparisons. The JVM hash
 uses that field even for manually constructed keyword values.
+
+The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
+uses the original native library through OpenJDK with `-Xcheck:jni`.
+It checks 32 histories of 19 snapshots, covering every subset of
+margin, padding and border setters, both directions, style copying,
+child reuse, detachment and reset. The 608 snapshots matched geometry,
+direction and seen state. Of 16,416 computed edge queries, 14,688
+returned the same float bits and 1,728 raised an IllegalArgumentException
+with the expected message.
+
+For the optional [Tower adapter](../scaffolding/library/flexbox/jvm_getters.tower),
+store a default `FlexJavaLayout` for each node at index `id - 1`.
+Use `flex_java_set_edge` and `flex_java_reset` to retain setter history
+even across a reset. A style copy alone leaves the history unchanged.
+Call `flex_java_publish` after a successful layout. It consumes native
+new-layout flags, so read those first if another consumer needs them.
+Read the published fields and use `flex_java_layout_edge`,
+`flex_java_has_new_layout` and `flex_java_mark_seen` between layouts.
+An invalid shorthand on a published family yields a recoverable
+argument error. Raw style edits bypass setter tracking. Cloned view
+sharing and direction queries during callbacks remain open.
 
 The JVM error program uses JNI 1.6 with `-Xcheck:jni`. It checks environment
 lookup, preservation of a pending exception on a skipped check, and

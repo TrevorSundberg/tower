@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+// Keep one default-initialized result per node, indexed by id - 1.
+// A missing Java result has zero geometry and starts unseen. The last
+// successful result stays visible during edits and after detachment.
+import model;
+import children;
+import errors;
+
+struct FlexJavaLayout {
+    x: f32; y: f32; width: f32; height: f32;
+    margin: FlexSides; padding: FlexSides; border: FlexSides;
+    direction: FlexDirection; seen: bool; declared: u8; published: u8;
+}
+
+fn flex_java_has_new_layout(view: FlexJavaLayout*): bool { return !view.seen; }
+fn flex_java_mark_seen(view: FlexJavaLayout*): void { view.seen = true; }
+
+fn flex_java_edge_bit(property: FlexEdgeProperty): u8 {
+    if property == FlexEdgeProperty.Margin { return 1; }
+    if property == FlexEdgeProperty.Padding { return 2; }
+    if property == FlexEdgeProperty.Border { return 4; }
+    return 0;
+}
+
+// The Java setters remember a family even on zero, clear or no-op.
+// Copying a style alone does not add the source's declarations.
+fn flex_java_set_edge(view: FlexJavaLayout*, tree: FlexTree*, id: usize,
+    property: FlexEdgeProperty, edge: FlexEdge, value: FlexLength): void {
+    view.declared |= flex_java_edge_bit(property);
+    flex_set_edge(tree, id, property, edge, value);
+}
+
+// Reset drops the published result. JNI retains the setter history
+// in the native node context for use on a subsequent layout.
+fn flex_java_reset(view: FlexJavaLayout*, tree: FlexTree*, id: usize): bool {
+    if !flex_reset(tree, id) { return false; }
+    var fields = view.declared;
+    *view = { declared: fields, ..default };
+    return true;
+}
+
+// Call after successful layout, before consuming native new_layout.
+// Java consumers can then mark these snapshots seen independently.
+fn flex_java_publish(tree: FlexTree*, root: usize, views: FlexJavaLayout*, capacity: usize): bool {
+    if views == null || capacity < tree.count { return false; }
+    var node = flex_node(tree, root);
+    if !node.new_layout { return true; }
+    var view = &views[root - 1];
+    var box = &node.layout;
+    var fields = view.declared;
+    *view = { x: box.position.left, y: box.position.top, width: box.size.width, height: box.size.height,
+        direction: box.direction, declared: fields, published: fields, ..default };
+    if (fields & flex_java_edge_bit(FlexEdgeProperty.Margin)) != 0 { view.margin = box.margin; }
+    if (fields & flex_java_edge_bit(FlexEdgeProperty.Padding)) != 0 { view.padding = box.padding; }
+    if (fields & flex_java_edge_bit(FlexEdgeProperty.Border)) != 0 { view.border = box.border; }
+    node.new_layout = false;
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        if !flex_java_publish(tree, pos.id, views, capacity) { return false; }
+    }
+    return true;
+}
+
+// An absent family returns zero even for a shorthand. For a present
+// family the caller gets an argument error and keeps its old output.
+fn flex_java_layout_edge(view: FlexJavaLayout*, property: FlexEdgeProperty,
+    edge: FlexEdge, out: f32*): FlexError {
+    var bit = flex_java_edge_bit(property);
+    if bit == 0 || out == null {
+        return { kind: FlexErrorKind.Argument, message: "Expected a computed edge and output" };
+    }
+    if (view.published & bit) == 0 { *out = 0; return default; }
+    var margin = property == FlexEdgeProperty.Margin;
+    var padding = property == FlexEdgeProperty.Padding;
+    if edge == FlexEdge.All || edge == FlexEdge.Horizontal || edge == FlexEdge.Vertical {
+        var message = margin ? "Cannot get layout margins of multi-edge shorthands" :
+            (padding ? "Cannot get layout paddings of multi-edge shorthands" :
+                "Cannot get layout border of multi-edge shorthands");
+        return { kind: FlexErrorKind.Argument, message: message };
+    }
+    var sides = margin ? view.margin : (padding ? view.padding : view.border);
+    *out = flex_side(sides, edge, view.direction == FlexDirection.Rtl);
+    return default;
+}

@@ -4,9 +4,9 @@ import oracle;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
-struct Call { width: FlexConstraint; height: FlexConstraint; }
-enum Response: u8 { Constrained, Fill, Fixed, FromHeight }
-struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; response: Response; }
+struct Call { width: FlexConstraint; height: FlexConstraint; order: u32; }
+enum Response: u8 { Constrained, Fill, Fixed, FromHeight, FromWidth }
+struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; response: Response; sequence: u32*; }
 
 extern fn YGNodeSetContext(node: ReferenceNode*, context: Trace*): void;
 extern fn YGNodeGetContext(node: ReferenceNode*): Trace*;
@@ -16,12 +16,23 @@ extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, callback: function(f64, Ref
 fn trace_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var trace = bits(Trace*, context);
     if trace.count == sizeof(decltype(trace.calls)) / sizeof(Call) { trap("Unexpected callback count", 0); }
-    trace.calls[trace.count] = { width: x, height: y };
+    // A shared counter preserves order across leaves without a second
+    // tree-wide array. Single-leaf checks can omit it.
+    var order: u32 = 0;
+    if trace.sequence != null {
+        *trace.sequence += 1;
+        order = *trace.sequence;
+    }
+    trace.calls[trace.count] = { width: x, height: y, order: order };
     trace.count++;
     var size = trace.intrinsic;
     if trace.response == Response.Fixed { return size; }
     if trace.response == Response.FromHeight {
         if y.mode == FlexMode.Exactly { size.width = y.value / 2; }
+        return size;
+    }
+    if trace.response == Response.FromWidth {
+        if x.mode == FlexMode.Exactly { size.height = x.value / 2; }
         return size;
     }
     if trace.response == Response.Fill {
@@ -48,6 +59,7 @@ fn compare_calls(c: Comparison*, a: Trace*, b: Trace*): void {
     for (var i: usize = 0; i < a.count && i < b.count; i++) {
         var x = a.calls[i];
         var y = b.calls[i];
+        compare_number(c, "call-order", convert(f32, x.order), convert(f32, y.order));
         compare_number(c, "available-width", x.width.value, y.width.value);
         compare_number(c, "available-height", x.height.value, y.height.value);
         compare_flag(c, "width-mode", x.width.mode == y.width.mode);
