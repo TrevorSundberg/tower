@@ -2,6 +2,7 @@ import tower;
 import reference_trace;
 import circle_scene_fixture;
 import entity_store;
+import simulation;
 import switchable_components;
 import transform_store;
 import physics.sweep_world;
@@ -218,7 +219,7 @@ fn check_retained_order(): void {
 }
 // Keep 32 coincident rows while a final row moves, disappears and returns.
 // Compare the union at raw fixed-point precision, including parent motion.
-fn check_retained_rectangles(): void {
+fn check_retained_static_shapes(): void {
     var scene: CircleScene = default;
     open_scene(&scene, 48);
     var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
@@ -233,17 +234,25 @@ fn check_retained_rectangles(): void {
         members[i] = add_member(&scene, default);
         add_switchable(members[i].node, kinds.static_rectangles,
             {half_width: {raw: -u}, half_height: {raw: u}, ..default}, i != 33);
+        var obstacle = add_switchable(members[i].node, kinds.circles.obstacle, default, i != 33);
+        obstacle.radius.raw = u;
     }
     var last = members[33];
     crude_entity_store_set_parent(entities, last.id, parent.id);
     var world: SweepWorld = default;
     var group = &world.groups[3];
+    var obstacles = &world.groups[1];
+    var circles = &world.views[1];
     var calls: i32 = 0;
     require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle), "initial rectangles");
     require(!group.ordered_max_x, "query-only gather published a contact search");
     close_sweep_world(&world);
     require(set_component_enabled(members[32].node, kinds.static_rectangles, false) &&
         set_component_enabled(last.node, kinds.static_rectangles, true), "exchange equal boxes");
+    require(set_component_enabled(members[32].node, kinds.circles.obstacle, false) &&
+        set_component_enabled(last.node, kinds.circles.obstacle, true), "exchange equal circles");
+    var circle = enabled_component(last.node, kinds.circles.obstacle);
+    circle.layer = 16; circle.collides = 32;
     var box = enabled_component(last.node, kinds.static_rectangles);
     box.rotation.raw = 17; box.layer = 2; box.collides = 4; box.flags = 8;
     require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true), "refresh rectangle policy");
@@ -252,6 +261,10 @@ fn check_retained_rectangles(): void {
         view.layers[32] == 2 && view.collides[32] == 4 && group.response.data[32] == 8 &&
         group.receivers.data[32].entity.index == last.id.index && group.bounds.populated &&
         group.bounds.max_x == 2*u && group.bounds.min_y == -2*u, "equal boxes kept stale metadata or lost bounds");
+    require(obstacles.ordered_max_x && circles.count == 33 && circles.entities[32] == convert(i16, last.id.index) &&
+        circles.layers[32] == 16 && circles.collides[32] == 32 && obstacles.receivers.data[32].entity.index == last.id.index &&
+        obstacles.bounds.populated && obstacles.bounds.min_x == -u && obstacles.bounds.max_y == u,
+        "equal circles kept stale metadata or lost bounds");
     close_sweep_world(&world);
     require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
         group.ordered_max_x, "unchanged right edges lost their search order");
@@ -261,7 +274,7 @@ fn check_retained_rectangles(): void {
     for (var change: i32 = 0; change < 4; ++change) {
         if change == 0 { crude_transform_store_set_local(transforms, parent.id, {position: {x: {raw: -1}, ..default}, ..default}); }
         if change == 1 { crude_transform_store_set_local(transforms, parent.id, {position: {x: {raw: -1}, y: {raw: 2}}, ..default}); }
-        if change == 2 { box.half_width.raw -= 4; }
+        if change == 2 { box.half_width.raw -= 4; circle.radius.raw += 4; }
         if change == 3 { box.half_height.raw += 8; }
         var extent = 2*u + (change >= 2 ? 4 : 0) + (change == 3 ? 8 : 0);
         require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
@@ -269,6 +282,11 @@ fn check_retained_rectangles(): void {
             group.bounds.min_x == -1 - extent && group.bounds.max_y == (change == 0 ? 0 : 2) + extent &&
             view.order[0] == 32 && view.extent[32].raw == extent && view.max_x[32].raw == extent - 1,
             "stale rectangle after changing one fixed-point input");
+        var radius = u + (change >= 2 ? 4 : 0);
+        require(obstacles.ordered_max_x == (change < 2) && circles.order[0] == 32 &&
+            circles.extent[32].raw == radius && circles.max_x[32].raw == radius - 1 &&
+            obstacles.bounds.min_x == -1 - radius && obstacles.bounds.max_y == (change == 0 ? 0 : 2) + radius,
+            "stale static circle after parent or radius change");
         close_sweep_world(&world);
     }
     require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
@@ -276,10 +294,14 @@ fn check_retained_rectangles(): void {
     close_sweep_world(&world);
     for (var count: i32 = 32; count <= 33; ++count) {
         require(set_component_enabled(last.node, kinds.static_rectangles, count == 33) &&
+            set_component_enabled(last.node, kinds.circles.obstacle, count == 33) &&
             prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
             group.ordered_max_x == (count == 32) && view.count == count &&
             group.bounds.min_x == -2*u - (count == 33 ? 13 : 0) && valid_sweep_order(view) &&
             view.order[0] == (count == 33 ? 32 : 0), "rectangle order kept the wrong membership");
+        require(circles.count == count && valid_sweep_order(circles) && obstacles.ordered_max_x == (count == 32) &&
+            obstacles.bounds.min_x == -u - (count == 33 ? 5 : 0) && circles.order[0] == (count == 33 ? 32 : 0),
+            "circle order kept the wrong membership");
         close_sweep_world(&world);
     }
     // The outer box stays fixed while an interior row leaves a dense tie.
@@ -293,8 +315,23 @@ fn check_retained_rectangles(): void {
     }
     // Interrupt preparation after changing a key. The next gather has the
     // same rows as the partial prefix, which never published an order.
-    crude_transform_store_set_local(transforms, members[12].id, {position: {x: {raw: -2}, ..default}, ..default});
+    enabled_component(members[12].node, kinds.circles.obstacle).radius.raw += 2;
     var stage = entity_stage_open(parent.node);
+    require(stage != null && entity_stage_lease(stage, last.node) &&
+        !open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        world.pin.store == null && obstacles.columns.view.count == 32 && !obstacles.bounds.populated, "published partial circles");
+    entity_stage_discard(stage);
+    // Keep the same registered count but drop the leased row from the live
+    // prefix. The changed radius still needs to move row 12 ahead of 17.
+    require(set_component_enabled(last.node, kinds.circles.obstacle, false) &&
+        open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
+        circles.count == 32 && obstacles.bounds.min_x == -u-2 && valid_sweep_order(circles) &&
+        circles.order[0] == 12 && circles.order[1] == 17, "reused an interrupted circle order");
+    close_sweep_world(&world);
+    // Remove the circle so the lease stops the rectangle gather this time.
+    require(entity_component_remove(last.node, kinds.circles.obstacle.row.entity), "remove leased obstacle");
+    crude_transform_store_set_local(transforms, members[12].id, {position: {x: {raw: -2}, ..default}, ..default});
+    stage = entity_stage_open(parent.node);
     require(stage != null && entity_stage_lease(stage, last.node) &&
         !open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
         world.pin.store == null && group.columns.view.count == 32 && !group.bounds.populated, "published partial rectangles");
@@ -321,6 +358,28 @@ fn check_retained_rectangles(): void {
     require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
         valid_sweep_order(view) && !group.ordered_max_x && !sweep_max_x_ordered(view),
         "reused right edges after interrupted insertion");
+    close_sweep_world(&world);
+    // At the circle threshold, replace the last owner with the same slot
+    // and geometry. The receiver needs the new generation even on a tie.
+    for (var i: i32 = 31; i >= 8; --i) {
+        require(set_component_enabled(members[i].node, kinds.circles.obstacle, false), "disable extra obstacle");
+    }
+    require(prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        circles.count == 8 && obstacles.ordered_max_x, "missing eight-circle search");
+    close_sweep_world(&world);
+    var retired = members[7].id;
+    simulation_destroy(&scene.sim, retired);
+    var replacement = add_member(&scene, default);
+    var fresh = add_switchable(replacement.node, kinds.circles.obstacle, default, true);
+    fresh.radius.raw = u;
+    require(replacement.id.index == retired.index && replacement.id.generation != retired.generation &&
+        prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        circles.count == 8 && circles.order[7] == 7 && circles.entities[7] == convert(i16, retired.index) &&
+        obstacles.receivers.data[7].entity.generation == replacement.id.generation, "stale static circle generation");
+    close_sweep_world(&world);
+    require(set_component_enabled(replacement.node, kinds.circles.obstacle, false) &&
+        prepare_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        circles.count == 7 && !obstacles.ordered_max_x && valid_sweep_order(circles), "seven circles kept a stale search");
     close_sweep_world(&world);
     dispose_sweep_world(&world);
     release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
@@ -508,7 +567,7 @@ if getenv("INTGINE_SWEEP_WORLD_TRACE") != null {
     check_column_reuse();
     check_order_budget();
     check_retained_order();
-    check_retained_rectangles();
+    check_retained_static_shapes();
     check_swept_scene(false);
     check_swept_scene(true);
     print(1);

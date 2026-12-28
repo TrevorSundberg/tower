@@ -2126,15 +2126,18 @@ the response length at zero even if the buffer was used on the last tick.
 Contact IDs use signed 16-bit storage, so a collider needs a slot in the
 range 0 through 32,767. The gather checks this before narrowing the index.
 
-For static rectangles, a gather can reuse the group bounds and the
-left-edge order when the column layout is unchanged and the previous
-view had at least 32 live rows, populated bounds and no pending sort.
-It checks the center and both signed half sizes of each dense row and
-requires the same live count. These fields determine both conservative
-edges. The gather still refreshes rotation, owner, filters and response
-data, including for groups large enough to sort on workers.
+Static circles can reuse the group bounds and left-edge order starting
+at eight live rows. Static rectangles use a threshold of 32. Both need
+the same column layout, populated bounds and no pending sort.
+The gather checks each world center, including parent motion, and
+compares the radius for circles or both signed half sizes for rectangles.
+It requires the same live count. Even if the geometry matches, a new
+owner can occupy the same dense row. The gather refreshes owner handles,
+receivers and filters, plus rectangle rotation and any response flags.
+Contact resolution can move mobile circles after computing their bounds,
+so this geometry check applies only to static shapes.
 
-If geometry or membership changes, the gather rebuilds the bounds and
+If geometry or the live count changes, the gather rebuilds the bounds and
 checks whether the old order still works. With the same live count,
 an invalidated order can be repaired in place. The ordering pass
 compares the left edge first and the dense row second, including
@@ -2143,8 +2146,8 @@ n indices in total. If another shift is needed, or a row is out of
 range or repeated, the pass discards the partial index and sorts from
 dense order. A count change starts directly from dense order.
 
-Groups of 256 or more live rows still use the usual worker or serial
-sort. The worker owns both the repair attempt and its fallback. A
+When a group of 256 or more live rows needs sorting, it uses the usual
+worker or serial sort. The worker owns the repair attempt and its fallback. A
 failed worker batch leaves the sort pending, so the next gather cannot
 reuse an unsorted view.
 

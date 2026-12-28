@@ -225,10 +225,13 @@ for (var frame: usize = 0; frame < 16; ++frame) {
         }
     }
 }
-// The wall geometry is unchanged. Refresh policy and receivers without
-// sending a fourth sorting job. The other three groups are disordered.
+// Shrinking the first obstacle changes its position among tied minima.
+// The boxes only change policy, so three groups still need sorting.
 var boxes = &parallel.groups[3];
+var obstacles = &parallel.groups[1];
 var first = &candidate.members[0];
+var obstacle = enabled_component(first.node, candidate.kinds.circles.obstacle);
+obstacle.radius.raw = 0;
 var box = enabled_component(first.node, candidate.kinds.static_rectangles);
 box.rotation.raw = 71;
 box.flags = 42;
@@ -236,16 +239,31 @@ var jobs = seen.jobs[3];
 if !prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities,
     &candidate.scene.sim.world.transforms, &context, null, true, ordering) ||
     seen.groups != 3 || seen.jobs[3] != jobs || !valid_sweep_order(&parallel.views[3]) ||
+    !valid_sweep_order(&parallel.views[1]) || parallel.views[1].extent[0].raw != 0 ||
     parallel.views[3].rotation[0].raw != 71 || boxes.response.data[0] != 42 ||
     boxes.receivers.data[0].entity.index != first.id.index { trap("unchanged boxes lost policy or repeated the sort", 1); }
 close_sweep_world(&parallel);
 
+// Both static groups keep their geometry. Only mobile groups need jobs.
+obstacle.layer = 128;
+obstacle.collides = 2;
+if !prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities,
+    &candidate.scene.sim.world.transforms, &context, null, true, ordering) ||
+    seen.groups != 2 || !valid_sweep_order(&parallel.views[1]) ||
+    parallel.views[1].layers[0] != 128 || parallel.views[1].collides[0] != 2 ||
+    obstacles.receivers.data[0].entity.index != first.id.index {
+    trap("unchanged circles lost policy or repeated the sort", 1);
+}
+close_sweep_world(&parallel);
+
 // Move the first dense row into the leftmost tie. Refuse the sort before
 // any worker can start, then gather the same geometry again.
+obstacle.radius.raw = 4294967296;
 crude_transform_store_set_local(&candidate.scene.sim.world.transforms, first.id, default);
 close_sweep_workers(&workers);
 if prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) ||
-    parallel.pin.store != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order || !boxes.columns.retained {
+    parallel.pin.store != null || candidate.scene.store.views != 0 || !boxes.columns.needs_order || !boxes.columns.retained ||
+    !obstacles.columns.needs_order || !obstacles.columns.retained {
     trap("failed sweep ordering retained the view or lost the pending sort", 1);
 }
 if !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null) {
@@ -253,6 +271,9 @@ if !open_sweep_world(&parallel, candidate.kinds, &candidate.scene.sim.entities, 
 }
 if boxes.columns.retained || boxes.columns.needs_order || !valid_sweep_order(&parallel.views[3]) || parallel.views[3].order[0] != 0 {
     trap("reused unsorted boxes after a failed worker batch", 1);
+}
+if obstacles.columns.retained || obstacles.columns.needs_order || !valid_sweep_order(&parallel.views[1]) || parallel.views[1].order[0] != 0 {
+    trap("reused unsorted circles after a failed worker batch", 1);
 }
 close_sweep_world(&parallel);
 if !set_component_enabled(first.node, candidate.kinds.static_rectangles, false) ||

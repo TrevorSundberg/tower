@@ -275440,3 +275440,124 @@ recipe through its own timeout process at 08:01:38 UTC, verified
 the hook rejected the commit and retained the logs and patch.
 Preserved the intervening Temporal journal entry, fast-forwarded
 and checked the same 188 Flexbox inputs before restarting the gate.
+
+## 2026-12-28 · Reuse stable static circle geometry in Intgine
+
+An input arriving 190 ticks late still involved distant static
+circles even when the shot missed. A static circle already has a radius and world center in the
+sweep columns. They determine both horizontal limits and the vertical
+extent. With equal geometry in every dense row and the same live
+count, the union, left-edge permutation and validity of the ordered
+right edges are unchanged.
+
+I extended the static rectangle gather in physics/sweep_world.tower
+to static circles. A circle group needs a compatible layout,
+at least eight previously live rows, complete bounds and no pending
+sort. Rectangles retain their 32-row threshold. Each row
+still validates its identity and world pose, including parent motion.
+The gather refreshes entity indices, receiver handles and collision
+masks even when the geometry matches. Geometry changes rebuild the bounds and
+check whether the old permutation still works. A failed worker batch
+or an unfinished retained gather cannot supply a finished index.
+Contact resolution can change the centers of mobile circles after the
+bounds are built, so they stay on their existing path. This adds no
+storage or knowledge of Temporal to the simulation.
+
+### Checks
+
+The static shape fixture in sweep_broadphase_check.tower now exercises
+circles and rectangles on the same parented ECS rows. It exchanges
+equal shapes between owners, changes the parent's x and y by raw
+fixed-point units, changes the radius, crosses right edges, shortens
+and restores the dense prefix and interrupts each static gather.
+sweep_workers_check.tower retains the four-job and three-job cases.
+A radius edit moves a circle among tied minima. A filter-only edit then
+requires only the two mobile sorts. After a refused worker batch the
+test checks both static orders independently on the next gather.
+
+The three focused programs sweep_broadphase_check, sweep_workers_check
+and collision_world_check passed with the Linux x64 bootstrap and
+clang-19. At eight circles I also retired and reused one entity slot with identical geometry and a new
+generation, then disabled it to drop back to seven. Eleven deliberate
+faults failed their checks. They retained the wrong owner, generation,
+layer or mask, ignored either parent coordinate or the radius, repeated
+the static sort, accepted incomplete bounds or a pending sort, or reused
+the wrong count. No tests were removed.
+
+### Simulation measurements
+
+Benchmark base `55e1643f78702684abb467a8027c4d7f16000635`. I built both versions
+with the same Linux x64 bootstrap and clang-19 using crude_port's
+project.tower with INTGINE_EMIT_BITCODE=1. I ran instrument-recovery
+on intgine-interval.bc with --serial, verified the result with opt-19,
+and lowered with llc-19 -O1 -relocation-model=pic. Both plugins used
+the same serial host, retained wrapper, thread transport and runtime
+objects. The direct clients linked the same driver object to each
+version's standalone archive.
+
+The standalone C# reference was
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`. I used Unity 6000.3.10f1
+Mono on Linux x64 with the C# import declarations for the native plugin.
+Two stationary players predicted through tick 235. A missing shot
+on tick 46 arrived 190 ticks late. A second edit restored neutral and
+advanced one tick. The reference and both builds agreed at every
+predicted tick and at both corrected endpoints in 22 generated layouts.
+Checks include global state, events, entity and presentation data for
+64 slots, retained inputs, and 190 then 380 repair intervals. I also
+checked both corrected endpoints against fresh oracles and compared
+each known-input tick with the original engine. Five layouts ran
+through all six combinations of one, two or four requested workers
+and scheduling off or on. The retained host validates serially. These
+checks do not expose every intermediate repaired tick or measure
+Unity Player, the Editor, Burst or rendering.
+
+I alternated the two versions on the i7-12700KF with taskset -c 0,2,4,6
+and the existing CPU and disk activity checks. Busy pairs were excluded
+from timing. Each case uses four accepted pairs, nine windows per launch
+and the median of windows four through eight, then the median across launches.
+Peak RSS covers the process including setup. Each no-history sample
+averages 64 runs of 236 ticks with setup and observation excluded.
+
+The first version retained orders only from 32 static circles, following
+the old rectangle threshold. A miss with 32 circles improved from
+106.02 to 99.06 ms, but all four accepted pairs at 31 circles got
+slower (127.54 to 129.70 ms by the same median). In this descending
+layout each insertion below the threshold moved the entire prefix.
+I stopped the first experiment after seven complete cases. The current
+version checks the minimum count first and keeps static circle bounds
+starting at eight rows, where the right-edge search becomes available.
+
+In the final paired study the two stationary players had extra rows at
+y = 64. For the left layout they started at x = -64 and continued in
+steps of -4. The right layout mirrors x. The following are milliseconds
+per correction, with the same observations and checks in each build.
+
+| Extra static circles and input | Before | After |
+|---|---:|---:|
+| None, miss | 72.70 | 72.83 |
+| 7 left, miss | 80.93 | 81.23 |
+| 8 left, miss | 81.55 | 78.51 |
+| 16 left, miss | 94.82 | 84.82 |
+| 31 left, miss | 128.12 | 97.34 |
+| 32 left, miss | 104.90 | 99.24 |
+| 32 left, lethal hit | 149.02 | 137.89 |
+| 32 left, reversal of the miss plus one tick | 78.53 | 70.67 |
+| 40 right, miss | 113.50 | 105.93 |
+
+With 31 static circles, peak process RSS during the miss went from
+194.81 to 155.12 MiB. At seven circles each version won two pairs.
+The zero- and seven-row controls have slightly higher medians. I see
+no clear benefit below eight rows. Even without extra shapes the miss
+cost over three whole 45 Hz frames. Reusing sweep geometry alone
+cannot bring these long corrections within one frame.
+
+The final study accepted 52 of 57 launch pairs. All 114 observation
+streams matched, including excluded pairs. For each accepted launch I
+independently checked the five samples used for the median and counted overruns.
+All 324 accepted repair windows per build exceeded 22.22 ms.
+
+Without history, 236 ticks went from 0.1273 to 0.1186 ms at eight circles,
+0.2308 to 0.1664 ms at 31 and 0.1895 to 0.1680 ms at 32. The empty
+control went from 0.1003 to 0.1013 ms. These batches do not retain an
+editable timeline. A fast direct batch does not bound the time to
+apply the same input to an existing prediction.

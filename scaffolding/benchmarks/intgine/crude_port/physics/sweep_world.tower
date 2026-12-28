@@ -106,33 +106,40 @@ fn include_sweep_row(group: SweepWorldGroup*, dense: i32, y: i64): void {
 
 fn can_retain_sweep_order(group: SweepWorldGroup*, count: usize, tag: ShapeKind, rectangle: bool, moving: bool): bool {
     var owner = &group.columns;
-    if rectangle && !moving {
+    // Static circles can also keep the right-edge search from eight rows
+    // onward. Re-inserting a descending run below 32 rows was costly.
+    var minimum: i32 = tag == ShapeKind.StaticCircle ? 8 : RetainedSweepRows;
+    if owner.view.count < minimum { return false; }
+    if !moving {
         // A stopped gather may have a partial prefix. A failed worker batch
         // can leave complete bounds with an unsorted permutation.
         if !group.bounds.populated || owner.needs_order { return false; }
     } else if count >= 256 { return false; }
-    return owner.view.count >= RetainedSweepRows && convert(usize, owner.row_limit) == count &&
-        owner.view.kind == convert(u8, tag) && (owner.view.half_width != null) == rectangle &&
+    return convert(usize, owner.row_limit) == count && owner.view.kind == convert(u8, tag) &&
+        (owner.view.half_width != null) == rectangle &&
         (owner.view.contacts != null) == moving;
 }
 
-// The rectangle extent is the sum of the absolute half sizes. The angle
-// and collision policy can change without affecting that conservative box.
-fn refresh_static_rectangle(view: SweepGroup*, prior_count: i32, body: SweepBody): bool {
+// Static centers survive contact resolution. The circle extent is the
+// radius, while a rectangle keeps both signed half sizes for narrow tests.
+// Refresh identity and policy even when another owner has the same bounds.
+fn refresh_static_shape(T: type, view: SweepGroup*, prior_count: i32, body: SweepBody): bool {
     var i = view.count;
-    if i >= prior_count || view.x[i].raw != body.center.x.raw || view.y[i].raw != body.center.y.raw ||
-        view.half_width[i].raw != body.half_size.x.raw || view.half_height[i].raw != body.half_size.y.raw { return false; }
-    view.rotation[i] = body.rotation;
+    if i >= prior_count || view.x[i].raw != body.center.x.raw || view.y[i].raw != body.center.y.raw { return false; }
+    if T == StaticRectangleShape {
+        if view.half_width[i].raw != body.half_size.x.raw || view.half_height[i].raw != body.half_size.y.raw { return false; }
+        view.rotation[i] = body.rotation;
+    } else if view.extent[i].raw != body.half_size.x.raw { return false; }
     view.entities[i] = body.entity;
     view.layers[i] = body.layer;
     view.collides[i] = body.collides;
     return true;
 }
 
-// Matching centers and half sizes preserve every sort key (minimum x,
+// Matching centers and extents preserve every sort key (minimum x,
 // dense row), the union and the right edges in that order. A shorter
 // prefix can lose an extremum and leave an out-of-range row in the order.
-fn finish_rectangle_gather(group: SweepWorldGroup*, prior: CollisionBounds, count: i32, unchanged: bool): bool {
+fn finish_static_gather(group: SweepWorldGroup*, prior: CollisionBounds, count: i32, unchanged: bool): bool {
     var view = &group.columns.view;
     if unchanged && view.count == count { group.bounds = prior; return true; }
     for (var i: i32 = 0; i < view.count; ++i) { include_sweep_row(group, i, view.y[i].raw); }
@@ -186,8 +193,8 @@ fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*
         T == CircleShape || T == RectangleShape);
     var prior_bounds = group.bounds;
     var prior_ordered = group.ordered_max_x;
-    var check_boxes = T == StaticRectangleShape && retain_order;
-    var unchanged = check_boxes;
+    var check_static = (T == StaticRectangleShape || T == StaticCircleShape) && retain_order;
+    var unchanged = check_static;
     // An interrupted insertion can leave a sorted prefix with valid
     // bounds but with right edges that have never been checked.
     group.ordered_max_x = false;
@@ -225,13 +232,13 @@ fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*
             rotation: fixed_q32_add(pose.rotation, shape.rotation), entity: convert(i16, id.index), layer: filter.layer,
             collides: filter.collides | contacts, contacts: contacts};
         if retain_order {
-            if unchanged { unchanged = refresh_static_rectangle(&group.columns.view, prior_count, body); }
+            if unchanged { unchanged = refresh_static_shape(T, &group.columns.view, prior_count, body); }
             if !unchanged { write_sweep_columns(&group.columns, body); }
             ++group.columns.view.count;
         } else if keep_ordered { append_sorted_sweep_body(&group.columns, body); }
         else { gather_sweep_body(&group.columns, body); }
         var dense = group.columns.view.count - 1;
-        if !defer_index && T != RectangleShape && !check_boxes { include_sweep_row(group, dense, pose.position.y.raw); }
+        if !defer_index && T != RectangleShape && !check_static { include_sweep_row(group, dense, pose.position.y.raw); }
         if response {
             var flags = filter.separates;
             if T == RectangleShape { flags = bits(RectangleShape*, &row.value).flags; }
@@ -244,8 +251,8 @@ fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*
         group.receivers.data[dense] = receiver;
     }
     publish_sweep_lengths(group, response);
-    if check_boxes {
-        group.ordered_max_x = finish_rectangle_gather(group, prior_bounds, prior_count, unchanged) && prior_ordered;
+    if check_static {
+        group.ordered_max_x = finish_static_gather(group, prior_bounds, prior_count, unchanged) && prior_ordered;
     } else if retain_order { refresh_sweep_order(&group.columns, prior_count); }
     return true;
 }
