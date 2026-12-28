@@ -86,6 +86,7 @@ extern fn jsb_delete(handle: u32, name: u8*): bool;
 extern fn jsb_get_number(handle: u32, name: u8*): f64;
 extern fn jsb_set_number(handle: u32, name: u8*, value: f64): bool;
 extern fn jsb_length(handle: u32): u32;
+extern fn jsb_uint8_length(handle: u32): f64;
 extern fn jsb_push(handle: u32, value: u32): bool;
 extern fn jsb_keys(handle: u32): u32;
 extern fn jsb_call(handle: u32, name: u8*, arguments: JsValue*, count: usize): u32;
@@ -96,6 +97,7 @@ extern fn jsb_construct_global(name: u8*, arguments: JsValue*, count: usize): u3
 extern fn jsb_call0(handle: u32, name: u8*): u32;
 extern fn jsb_call1(handle: u32, name: u8*, a: u32): u32;
 extern fn jsb_call2(handle: u32, name: u8*, a: u32, b: u32): u32;
+extern fn jsb_call2_kept(handle: u32, name: u8*, a: u32, b: u32): u32;
 extern fn jsb_call3(handle: u32, name: u8*, a: u32, b: u32, c: u32): u32;
 extern fn jsb_call4(handle: u32, name: u8*, a: u32, b: u32, c: u32, d: u32): u32;
 extern fn jsb_invoke0(handle: u32): u32;
@@ -400,6 +402,9 @@ fn JsValue_set_key(value: JsValue, key: JsValue, item: JsValue): bool { return j
 fn JsValue_at(value: JsValue, index: u32): JsValue { return {handle: jsb_get_index(value.handle, index)}; }
 fn JsValue_set_at(value: JsValue, index: u32, item: JsValue): bool { return jsb_set_index(value.handle, index, item.handle); }
 fn JsValue_length(value: JsValue): u32 { return jsb_length(value.handle); }
+// The length of a Uint8Array (`value instanceof Uint8Array`, so Node's Buffer too), or -1 for any other value: what
+// instanceof("Uint8Array") and length() tell, in one call.
+fn JsValue_uint8_length(value: JsValue): f64 { return jsb_uint8_length(value.handle); }
 fn JsValue_push(value: JsValue, item: JsValue): bool { return jsb_push(value.handle, item.handle); }
 // Push and release `item`.
 fn JsValue_append(value: JsValue, item: JsValue): bool {
@@ -417,6 +422,11 @@ fn JsValue_call0(value: JsValue, name: u8*): JsValue { return {handle: jsb_call0
 fn JsValue_call1(value: JsValue, name: u8*, a: JsValue): JsValue { return {handle: jsb_call1(value.handle, name, a.handle)}; }
 fn JsValue_call2(value: JsValue, name: u8*, a: JsValue, b: JsValue): JsValue {
     return {handle: jsb_call2(value.handle, name, a.handle, b.handle)};
+}
+// call2 whose result comes back kept, as call2(...).keep() does in two calls: it outlives the scopes and the
+// entry until release(). For results that are stored, such as a copy of bytes made per frame.
+fn JsValue_call2_kept(value: JsValue, name: u8*, a: JsValue, b: JsValue): JsValue {
+    return {handle: jsb_call2_kept(value.handle, name, a.handle, b.handle)};
 }
 fn JsValue_call3(value: JsValue, name: u8*, a: JsValue, b: JsValue, c: JsValue): JsValue {
     return {handle: jsb_call3(value.handle, name, a.handle, b.handle, c.handle)};

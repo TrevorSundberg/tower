@@ -278115,3 +278115,29 @@ shuffle and one `i16x8.extend_low_i8x16_u` in the SSE2 form, and no calls.
 `library/simd128_test.tower` and `library/sse2_test.tower`, with how to rebuild them and refresh a
 table. Neither runs in the build: one needs clang's wasm headers and a WebAssembly engine, the other
 an x86-64 host.
+
+### 2026-12-28 · Two bridge calls that save a crossing each
+
+`JsValue.uint8_length()` (`jsb_uint8_length`) is the length of a Uint8Array
+(`value instanceof Uint8Array` with the global `Uint8Array`, so a Node Buffer
+too), or -1 for any other value, where `instanceof("Uint8Array")` and
+`length()` took two crossings. `JsValue.call2_kept(name, a, b)`
+(`jsb_call2_kept`) is `call2` whose result slot comes back kept, where
+`call2(...)` and `keep()` took two. A failed `uint8_length` returns -1 with the
+exception pending; a failed `call2_kept` returns the failed handle, as `call2`
+does.
+
+The h264-mp4-encoder port's synchronous encoder checks each frame with the
+first and stores the copy of each encoded frame with the second, so
+`addFrameRgba` makes 6 bridge calls instead of 8. Time of its JavaScript layer
+per 16x16 frame, on a core module that does no work, median of 15 interleaved
+fresh Node 26.15.1 processes (the glue calling its core through its own table):
+1.25 -> 1.18 µs; the TypeScript original takes 0.60 µs there.
+
+What ran: `bridge_checks.tower` gained checks for `uint8_length` (a byte copy,
+a view of linear memory, a Float32Array, an ArrayBuffer, a number, undefined
+and a failed handle) and for `call2_kept` (its result outlives the scope it was
+made in, is released, and a failed call reports its TypeError). It passes in
+the Node hosts `run.mjs` and `run.cjs`; `fiber_checks.tower` in `fiber_run.mjs`;
+both in `browsers.mjs` with headless Chrome 159, Firefox 162 and WebKit 27.2,
+plain and cross-origin isolated; built with the compiler of 67fe0f639.

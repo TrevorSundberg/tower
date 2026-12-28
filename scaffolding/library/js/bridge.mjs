@@ -430,6 +430,13 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
       if (!handle) return 0;
       try { return get(handle).length >>> 0; } catch (error) { fail(error); return 0; }
     },
+    jsb_uint8_length(handle) {
+      if (!handle) return -1;
+      try {
+        const value = get(handle), Type = globalThis.Uint8Array;
+        return typeof Type === 'function' && value instanceof Type ? value.length : -1;
+      } catch (error) { fail(error); return -1; }
+    },
     jsb_push(handle, value) {
       if (!handle || !value) return 0;
       try { get(handle).push(get(value)); return 1; } catch (error) { fail(error); return 0; }
@@ -455,6 +462,13 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
       try {
         const target = get(handle);
         return put(method(target, address).call(target, get(a), get(b)));
+      } catch (error) { return fail(error); }
+    },
+    jsb_call2_kept(handle, address, a, b) {
+      if (!handle || !a || !b) return FAILED;
+      try {
+        const target = get(handle);
+        return keep(put(method(target, address).call(target, get(a), get(b))));
       } catch (error) { return fail(error); }
     },
     jsb_call3(handle, address, a, b, c) {

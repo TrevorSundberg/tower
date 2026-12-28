@@ -289,6 +289,19 @@ fn check_typed_arrays(): void {
     // A view aliases linear memory in both directions.
     var view = js_bytes_view(data, 16);
     check(view.instanceof("Uint8Array") && view.at(5).i32() == 99, "a view reads memory");
+    // uint8_length: a Uint8Array's length, -1 for anything else.
+    check(view.uint8_length() == 16.0 && copy.uint8_length() == 16.0, "uint8_length of Uint8Arrays");
+    check(float_copy.uint8_length() == -1.0 && buffer.uint8_length() == -1.0 && js_int(16).uint8_length() == -1.0
+        && js_undefined().uint8_length() == -1.0 && js_failed().uint8_length() == -1.0, "uint8_length of other values");
+    // call2_kept: a kept result survives the scope it was made in.
+    var kept = js_undefined();
+    var scope = js_scope_open();
+    kept = copy.call2_kept("slice", js_int(2), js_int(6));
+    scope.close();
+    check(kept.uint8_length() == 4.0 && kept.at(0).i32() == 6, "call2_kept outlives its scope");
+    kept.release();
+    check(js_int(1).call2_kept("slice", js_int(0), js_int(1)).failed() && js_exception().instanceof("TypeError"),
+        "call2_kept reports a failed call");
     data[6] = 77;
     check(view.at(6).i32() == 77, "a view sees later writes");
     check(view.set_at(7, js_int(200)) && data[7] == 200, "writes through a view");

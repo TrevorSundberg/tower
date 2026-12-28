@@ -241,6 +241,12 @@ optional modules that a program imports explicitly, such as the fibers.
 
 ## Measurements
 
+Two calls do in one crossing what took two: `value.uint8_length()` is the
+length of a Uint8Array (`instanceof Uint8Array`, so a Node Buffer too) or -1
+for any other value, and `value.call2_kept(name, a, b)` is `call2` whose
+result comes back kept, for results that are stored beyond the entry (release
+them when done).
+
 `scaffolding/tests/js_bridge/bench.mjs` times each operation of
 `bridge_bench.tower` inside one entry, 1,000,000 times, best of seven. On an
 AMD Ryzen AI Max+ 395 under Windows 11 with Node 26.15.1 and other work
