@@ -151,7 +151,7 @@ with the copy of TypeScript installed in the reference workspace.
   cd ../tower
   src=scaffolding/tests/flexbox
   "$tc" scaffolding/host/guest_posix.tower --library --emit object -o "$out/posix.o"
-  for name in checked_errors logger_output node_errors node_layout java_errors generator_host java_values java_getters; do
+  for name in checked_errors logger_output node_errors node_layout java_errors generator_host java_values java_getters measure_transport; do
     "$tc" "$src/$name.tower" --library --emit object -o "$out/$name.o"
   done
   for name in checked_errors logger_output; do
@@ -194,6 +194,15 @@ with the copy of TypeScript installed in the reference workspace.
       test ! -s "$out/getters-$group.err" || exit 1
     fi
   done
+  clang-19 -fuse-ld=lld -Wl,--wrap=main "$out/measure_transport.o" "$out/host.o" "$out/posix.o" \
+    -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/measure_transport"
+  "$out/measure_transport" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
+    > "$out/measure.log"
+  status=0
+  "$out/measure_transport" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
+    --unsigned > "$out/measure-control.log" || status=$?
+  test "$status" = 1
+  grep -q 'geometry_misses=60 trace_misses=36' "$out/measure-control.log"
 )
 ```
 
@@ -439,6 +448,30 @@ Detach before changing, copying or releasing the config. Release any
 independently captured throwable with `flex_java_release`. These adapters
 cover specific host interactions. A full Java or JavaScript framework
 binding is outside this test.
+
+### Packed measurements
+
+Use `flex_java_measure_output(width, height)` in
+[`flexbox.jvm_values`](../scaffolding/library/flexbox/jvm_values.tower)
+to reproduce Kotlin's `YogaMeasureOutput.make`. The signed bits of the
+height are widened before the two words are combined. With a width
+of 12.5 and height of negative zero the high word becomes all ones.
+It decodes as NaN. Yoga warns and lays out the measured root at width
+zero. A callback can also supply its own 64-bit result. Pass that word
+directly to `flex_java_measure_size`. For example, the raw result
+`0x4148000080000000` preserves the width of 12.5. Ordinary Tower
+callbacks returning a `FlexSize` need neither conversion.
+
+The [comparison](../scaffolding/tests/flexbox/measure_transport.tower)
+uses the real constructor and both getters on OpenJDK 17. It includes
+signed zero, positive and negative NaN payloads, invalid finite sizes
+and ordinary positive inputs. Repeat each layout, change direction,
+edit the measurement, mark dirty and repeat again. The 112 histories
+cover 672 layouts, 1,008 published node states, 27,216 edge reads,
+336 ordinary measurements, 168 minimum measurements and 104 layout
+warnings. The logger also triggers the reference JNI diagnostic
+described above. The `--unsigned` control changes geometry in 12
+histories and must exit with status 1.
 
 ## By-name inventory
 

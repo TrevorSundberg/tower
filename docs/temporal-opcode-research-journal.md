@@ -280122,3 +280122,92 @@ At 256 writes, peak resident memory for the explicit index with four
 workers was 128156 KiB before and 128200 KiB after. The local used
 125380 KiB. Raw elapsed, CPU, switch counts, memory and source hashes
 are in the Language audit for 2026-12-28 under `selector-binding/cost`.
+
+## Flexbox grid offers and JVM measurement results, December 28, 2026
+
+The previous change reached main as `ef9adc0f`. Its exact local tree
+`992d2b3e239fafa35d4ff687bd60a45c9fa5ba20` passed in 13m29s.
+Jenkins 1320 passed all six selected Flexbox checks, then timed out
+during platform verification. It did not publish a site archive.
+
+The read-only Yoga checkout is still pinned at
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. See
+`~/projects/flexbox-evidence/swarm/after-26c3/` on Flexbox. The
+`nested-stacks` audit and `stack-corpus/joOriginal.log` record
+4,043 enabled registrations passing on the reference, 3,370 generated
+comparisons and 673 named companions. Three disabled registrations of
+one grid fixture still expect 38 where both engines compute 39. The
+26 indirect comparisons, nine checked error paths and shared test
+inputs limit what we can infer from the count.
+
+The 221-file replay in `stack-corpus` used the production code in
+`ef9adc0f`. The final Java callback test was checked separately.
+Per sizing mode, the x64 runs counted 28,377,088 trees or histories
+in 22 families. They agreed on 2,233,156,667 node observations with
+separate arithmetic and 2,233,156,977 with fused sizing. QEMU Arm64
+matched 2,359,296 histories and 297,372,148 observations across 12
+families in each mode. The overlapping deep matrix compared 4,456,448
+histories and 40,108,032 layouts per mode. All 340 paired outputs
+matched including the 48 deliberate failures. These are results for
+the earlier library. The following comparisons extend the inputs.
+
+Two independent defects surfaced outside those inputs.
+
+- A regular grid inside a lane can retain a 16-point width as its
+  available space changes from 60 to 24. `lane_grid 3` lost a
+  descendant's new-layout flag. Seed 89 retained 30 and 15 after
+  the widths should have changed to 12 and 6. Keep the offer in the reuse
+  decision for every nonempty child. That cleared state differences,
+  but 48 of the initial 480 histories still had different event
+  traces. Seed 243 counted 17 cached measurements where Yoga counted
+  20. Preserve the need for a final percentage pass when a width
+  clamp has already given row measurement a definite width. See
+  Yoga's `GridLayout.cpp` sizing passes and the reuse decision in
+  `CalculateLayout.cpp`.
+- Kotlin's `YogaMeasureOutput.make` widens the signed low word.
+  For a 12.5 by negative-zero measurement, the width decodes as NaN.
+  Yoga warns and lays out a zero-width root. A callback returning the
+  raw pair preserves 12.5. Expose a constructor and raw decoder in
+  the optional JVM adapter. Native Tower callbacks are unchanged.
+
+Run the [grid probes](flexbox.md#reproduction-on-linux-x64) and
+[host comparisons](flexbox-bindings.md#tower-host-checks).
+The main log directory is `integrated-grid-jvm`. Its `commands.md`
+records Linux x64, LLVM 19, the compiler from `59824b81`, OpenJDK 17,
+QEMU Arm64, compile and link inputs, environment and exact commands.
+The original `inner-grid-check` and `measure-transport` investigations
+include the reduced failures.
+
+The expanded grid probe includes the initial 480 histories. Varying
+the second track, span, scale and alignment exposed 1,302 failing
+histories out of 3,840 per x64 arithmetic mode. Of these, 262 differed
+only in event observations. The correction matched 46,080 layouts,
+188,928 node observations, 78,720 pre-layout observations, 835,524
+visits and 67,220 callback entries per mode. Emulated Arm64 agreed
+byte for byte. `lane_grid --omit 1 480` missed a dirty notification
+on purpose and failed all 480 histories in all four runs.
+
+`measure_transport` matched 112 histories, 672 layouts, 504 callbacks,
+27,216 edge queries and 104 layout warnings. `--unsigned` changed 60
+geometry fields in 12 histories. The original logger's JNI diagnostic
+appeared 104 times in each run. All eleven retained OpenJDK driver
+modes matched their previous stdout and stderr. A reserved identifier
+in the new direct value test was caught during parsing and renamed.
+
+I initially linked the packed callback adapter into the Arm64 fixture
+reader. Its text callback already uses the native C++ convention.
+Relinking the same objects without this adapter cleared 35 false
+discrepancies. `wrong-abi` preserves the run. The corrected binaries
+matched the generated inputs and 1,296,000 cache decisions on each
+architecture and arithmetic mode. The grouped suite now has 451 tests.
+Both new regressions were added to existing test files. Another 54
+x64 and 20 emulated Arm64 output comparisons preserved prior grid and
+lane results.
+
+The transparent absolute child returned by a custom clone callback
+is still open. The private change in `clone-contents` passes a focused
+512-history set. Forty other exploratory inputs elicited native
+exceptions. Verify mixed siblings and detachment before adopting a
+traversal change. Continue interrupted measurements in nested grids
+and check event delivery during retry before relying on the
+[Temporal plan](flexbox.md#future-temporal-integration).

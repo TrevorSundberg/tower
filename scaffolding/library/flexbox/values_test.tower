@@ -216,3 +216,23 @@ test() {
         assert(bits(u32, flex_unpack_number(&pool, slots[2])) == pattern);
     }
 }
+
+// The Kotlin size constructor widens the low word as a signed value.
+// A host may also return a raw pair. Only the constructor changes width.
+test() {
+    var sign: u32 = 0x80000000;
+    var zero = bits(f32, sign);
+    var positive: u64 = 0x4148000000000000;
+    var raw = positive | convert(u64, sign);
+    var signed_word: u64 = 0xffffffff80000000;
+    assert(flex_java_measure_output(12.5, 0) == positive);
+    var word = flex_java_measure_output(12.5, zero);
+    assert(word == signed_word);
+    var from_host = flex_java_measure_size(raw);
+    var from_make = flex_java_measure_size(word);
+    assert(bits(u32, from_host.height) == sign && bits(u32, from_make.height) == sign);
+    assert(from_host.width == 12.5 && bits(u32, from_make.width) == 0xffffffff);
+    var nan: u32 = 0xffc01234;
+    var result = flex_java_measure_size(flex_java_measure_output(5, bits(f32, nan)));
+    assert(bits(u32, result.width) == 0xffffffff && bits(u32, result.height) == nan);
+}

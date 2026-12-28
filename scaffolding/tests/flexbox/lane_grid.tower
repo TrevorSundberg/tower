@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+// lane_grid [--omit] [first [last]]
+// A stack allocates a track to one or two nested regular grids.
+// --omit deliberately skips one Tower invalidation as a negative control.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.grid;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+struct LaneGridTotals {
+    cases: usize; layouts: usize; nodes: usize; edits: usize;
+    visits: usize; calls: usize; failures: usize;
+    states: usize; offers: usize; streams: usize;
+    details: VisitFailures;
+}
+
+// The perpendicular axis always sizes its implicit track from the label.
+fn lane_grid_track(choice: usize): FlexTrack {
+    if choice == 0 { return { min: { unit: FlexTrackUnit.Points, value: 16 }, ..default }; }
+    if choice == 1 { return default; }
+    if choice == 2 { return { min: { unit: FlexTrackUnit.Percent, value: 50 }, ..default }; }
+    return { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+}
+
+fn lane_grid_history(seed: usize, omit: bool, verbose: bool, totals: LaneGridTotals*): void {
+    // The first group is the unmodified single-track comparison.
+    var variant = (seed - 1) / 480;
+    var code = (seed - 1) % 480;
+    var columns = (code & 1) == 0;
+    // Compare non-stretch offers at both boundaries independently.
+    var placement = code / 2 % 5;
+    var depth: usize = placement < 2 ? 1 : 2;
+    var start: usize = placement == 4 ? 2 : placement % 2;
+    var count: usize = code / 10 % 2 == 0 ? 1 : 2;
+    var cfg = flex_config();
+    flex_config_grid_lanes(&cfg, true);
+    if !flex_config_scale(&cfg, 0) { trap("Invalid initial scale", 0); }
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.grid_lanes = cfg.grid_lanes;
+    tree.scale = cfg.scale;
+    var grids: FlexGrid[3] = default;
+    var tracks: FlexTrack[3] = default;
+    tracks[0].min = { unit: FlexTrackUnit.Percent, value: 75 };
+    if code / 20 % 2 != 0 { tracks[0].min = { unit: FlexTrackUnit.Points, value: 44 }; }
+    tracks[1] = lane_grid_track(code / 40 % 4);
+    tracks[2] = lane_grid_track(2);
+    var pair: FlexTrack[2] = default;
+    var spanning: FlexGrid = default;
+    if variant > 0 {
+        pair[0] = tracks[depth];
+        // Minimum and maximum use different units. The last two groups
+        // include a percentage endpoint that depends on the clamp.
+        pair[1] = { range: true, min: { unit: FlexTrackUnit.Points, value: 7.5 },
+            max: { unit: FlexTrackUnit.Fr, value: 0.5 } };
+        if variant == 2 || variant == 5 { pair[1].max = { unit: FlexTrackUnit.Points, value: 15.25 }; }
+        if variant == 3 || variant == 6 { pair[1].max = { unit: FlexTrackUnit.Percent, value: 37.5 }; }
+        if variant == 7 {
+            pair[1].min = { unit: FlexTrackUnit.Percent, value: 25 };
+            pair[1].max = { unit: FlexTrackUnit.Points, value: 19.5 };
+        }
+        var axis = columns ? &spanning.columns : &spanning.rows;
+        if variant < 4 { axis.start = flex_grid_line(2, false); }
+        else { axis.end = flex_grid_line(2, true); }
+    }
+    var parent: usize = 0;
+    for (var level: usize = 0; level <= depth; level++) {
+        parent = flex_add_configured(&tree, parent, &cfg);
+        var box = flex_edit(&tree, parent);
+        box.grid = &grids[level];
+        box.display_lanes = level == 0;
+        box.display_grid = level != 0;
+        var axis = columns ? &grids[level].columns : &grids[level].rows;
+        axis.tracks = { data: &tracks[level], count: 1 };
+        if level == depth && variant != 0 {
+            axis.tracks = { data: &pair[0], count: 2 };
+            if columns { box.column_gap = flex_points(1.25); }
+            else { box.row_gap = flex_points(1.25); }
+        }
+        if level == start && level != 0 {
+            if columns { grids[level].justify_self = FlexAlign.Start; }
+            else { box.align = FlexAlign.Start; }
+        }
+    }
+
+    // A second label outside the grid exposes ordering across the stack.
+    var labels: usize[2];
+    var own: Trace[2] = default;
+    var other: Trace[2] = default;
+    var first: FlexSize = { width: 37, height: 14 };
+    var order: u32 = 0;
+    var ref_order: u32 = 0;
+    var choices: Response[3] = { Response.Constrained, Response.FromWidth, Response.FromHeight };
+    own[0].response = choices[code / 160];
+    own[0].intrinsic = first;
+    own[1].intrinsic = { width: 11, height: 9 };
+    for (var i: usize = 0; i < count; i++) {
+        labels[i] = flex_add_configured(&tree, i == 0 ? parent : 1, &cfg);
+        if i == 0 && variant != 0 { flex_edit(&tree, labels[i]).grid = &spanning; }
+        other[i] = own[i];
+        own[i].sequence = &order;
+        other[i].sequence = &ref_order;
+        flex_set_measure(&tree, labels[i], bits(usize, &own[i]), trace_measure);
+    }
+    var refs: ReferenceNode*[6];
+    var config = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < count; i++) {
+        YGNodeSetContext(refs[labels[i]], &other[i]);
+        YGNodeSetMeasureFunc(refs[labels[i]], reference_measure);
+    }
+    var local: Observed = default;
+    var remote: Observed = default;
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing grid observer", 0); }
+    tree.events = &events;
+
+    var state: Comparison = { name: "lane-grid", seed: seed, verbose: verbose, ..default };
+    var edits = state;
+    edits.name = "grid-edit";
+    var offers = state;
+    offers.name = "grid-offer";
+    var stream = state;
+    stream.name = "grid-stream";
+    for (var pass: usize = 0; pass < 12; pass++) {
+        var dirty = pass == 4 || pass == 8;
+        var scale = pass == 5 || pass == 6 || pass == 9;
+        if dirty {
+            own[0].intrinsic = first;
+            if pass == 4 { own[0].intrinsic = { width: 48, height: 21 }; }
+            other[0].intrinsic = own[0].intrinsic;
+            if !omit || pass != 4 {
+                if !flex_mark_dirty(&tree, labels[0]) { trap("Missing measured descendant", 0); }
+            }
+            YGNodeMarkDirty(refs[labels[0]]);
+        }
+        if scale {
+            // The second equal write must preserve a cache hit.
+            var density: f32 = pass == 9 ? 0 : 1.25;
+            if !flex_config_scale(&cfg, density) { trap("Invalid shared scale", 0); }
+            YGConfigSetPointScaleFactor(config, density);
+        }
+        if dirty || scale {
+            edits.pass = pass;
+            compare_nodes(&tree, &refs[0], &edits, false);
+        }
+        var span: f32 = pass == 2 ? 32 : 80;
+        var owner: FlexSize = { width: columns ? span : FlexUndefined, height: columns ? FlexUndefined : span };
+        var direction = pass >= 7 && pass <= 9 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        order = 0;
+        ref_order = 0;
+        local = default;
+        remote = { refs: &refs[0], nodes: tree.count, ..default };
+        compare_tree(&tree, &refs[0], &state, owner, direction);
+        offers.pass = pass;
+        for (var i: usize = 0; i < count; i++) {
+            offers.node = labels[i];
+            compare_calls(&offers, &own[i], &other[i]);
+            totals.calls += other[i].count;
+            own[i].count = 0;
+            other[i].count = 0;
+        }
+        stream.pass = pass;
+        inspect_events(&stream, &local, &remote, &totals.details, verbose);
+        totals.visits += remote.count;
+    }
+    totals.cases++;
+    totals.layouts += state.pass;
+    totals.nodes += state.visits;
+    totals.edits += edits.visits;
+    if state.errors + edits.errors != 0 { totals.states++; }
+    if offers.errors != 0 { totals.offers++; }
+    if stream.errors != 0 { totals.streams++; }
+    if state.errors + edits.errors + offers.errors + stream.errors != 0 {
+        totals.failures++;
+        printf("%s seed=%zu states=%zu edits=%zu %s calls=%u stream=%u\n", "bad", seed,
+            state.errors, edits.errors, "errors", convert(u32, offers.errors), convert(u32, stream.errors));
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var omit = argc > 1 && strcmp(argv[1], "--omit") == 0;
+    if omit { argc--; argv++; }
+    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc == 2 ? first : 3840);
+    if argc > 3 || first > last || last > 3840 { return 2; }
+    var totals: LaneGridTotals = default;
+    for (var seed = first; seed <= last; seed++) {
+        lane_grid_history(seed, omit, argc == 2, &totals);
+    }
+    printf("%s cases=%zu layouts=%zu nodes=%zu %s visits=%u callbacks=%u\n", "lane-grid",
+        totals.cases, totals.layouts, totals.nodes, "reference",
+        convert(u32, totals.visits), convert(u32, totals.calls));
+    printf("%s edits=%zu states=%zu offers=%zu %s streams=%u failed=%u\n", "lane-grid",
+        totals.edits, totals.states, totals.offers, "errors",
+        convert(u32, totals.streams), convert(u32, totals.failures));
+    report_measures("lane-grid", &totals.details);
+    return totals.failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: MIT
+// Host-only Linux x64 regression. Link with -Wl,--wrap=main to use this
+// entry and reuse the paired callback trace support from java_getters.
+import tower;
+import java_getters;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.children;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_values;
+import ..library.flexbox.jvm_getters;
+import ..library.flexbox.logging;
+import ..library.flexbox.try_layout;
+
+extern fn puts(text: u8*): i32;
+struct Warning { level: FlexLogLevel; node: usize; text: u8[192]; }
+struct Warnings { rows: Warning[8]; count: usize; }
+struct Transport {
+    trace: CallbackTrace; minimum: bool; answer: FlexSize;
+}
+struct Totals {
+    direct: u32; minimum: u32; warnings: u32; logs: u32; packed: u32;
+}
+
+fn capture(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var out = bits(Warnings*, config.context);
+    if out.count >= 8 { trap("measurement warnings", 0); }
+    var row = &out.rows[out.count++];
+    row.node = id;
+    row.level = level;
+    var n = flex_format_log(message, &row.text[0], 191);
+    if n == 0 || n >= 192 { trap("warning length", 0); }
+    row.text[n] = 0;
+    return convert(i32, n);
+}
+
+fn warnings(p: Probe*, array: void*, list: void*, out: Warnings*, id: usize, totals: Totals*): void {
+    var env = p.env;
+    var number = bits(function(i32, FlexJavaEnv*, void*, void*, void*), env.slots[51]);
+    var n = number(env, list, member(p, array, "size", "()I"), null);
+    require_result(p, !flex_java_pending(env) && n >= 0, "logger count");
+    if convert(usize, n) != out.count {
+        printf("logs case=%u phase=%u Tower=%u Kotlin=%u\n", p.cases, p.phase, convert(u32, out.count), convert(u32, n));
+        totals.logs++;
+    }
+    var at = bits(function(void*, FlexJavaEnv*, void*, i32), env.slots[173]);
+    var read = bits(function(u8*, FlexJavaEnv*, void*, void*), env.slots[169]);
+    var release = bits(function(void, FlexJavaEnv*, void*, u8*), env.slots[170]);
+    for (var i: usize = 0; i < convert(usize, n) && i < out.count; i++) {
+        var pair = call_object(p, array, list, "get", "(I)Ljava/lang/Object;", &i);
+        var tag = at(env, pair, 0);
+        var message = at(env, pair, 1);
+        require_result(p, !flex_java_pending(env) && tag != null && message != null, "logger arguments");
+        var klass = find_class(p, "com/facebook/yoga/YogaLogLevel");
+        var level = number(env, tag, member(p, klass, "intValue", "()I"), null);
+        require_result(p, !flex_java_pending(env), "logger level");
+        var text = read(env, message, null);
+        require_result(p, text != null, "logger message");
+        var row = &out.rows[i];
+        if p.cases <= 2 && p.phase == 0 { puts(text); }
+        if row.node != id || row.level != FlexLogLevel.Warn || convert(i32, row.level) != level ||
+            strcmp(text, &row.text[0]) != 0 {
+            totals.logs++;
+            puts(&row.text[0]);
+            puts(text);
+        }
+        release(env, message, text);
+    }
+    totals.warnings += convert(u32, n);
+    var clear = bits(function(void, FlexJavaEnv*, void*, void*, void*), env.slots[63]);
+    clear(env, list, member(p, array, "clear", "()V"), null);
+    require_result(p, !flex_java_pending(env), "clear warning list");
+    out.count = 0;
+}
+
+fn report_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var state = bits(Transport*, context);
+    var trace = &state.trace;
+    if state.minimum { return read_measure(bits(usize, trace), x, y); }
+    remember_input(trace, FlexFaultKind.Measure, x, y);
+    remember(&trace.measure, flex_java_measure_direction(trace.view, trace.tree));
+    return measured_exit(trace, state.answer);
+}
+
+fn report_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var state = bits(Transport*, context);
+    var trace = &state.trace;
+    remember_input(trace, FlexFaultKind.Minimum, x, y);
+    remember(&trace.minimum, flex_java_measure_direction(trace.view, trace.tree));
+    return measured_exit(trace, state.answer);
+}
+
+// The JVM receives the actual Kotlin constructor result. A raw callback
+// independently supplies a Long, bypassing the constructor on both sides.
+fn answer(p: Probe*, state: Transport*, array: void*, sample: FlexSize, raw: bool, previous: bool,
+    totals: Totals*): JavaRecorder {
+    var words: u64[2] = { convert(u64, bits(u32, sample.width)), convert(u64, bits(u32, sample.height)) };
+    var original = (words[0] << 32) | words[1];
+    var candidate = original;
+    var klass = find_class(p, "com/facebook/yoga/YogaMeasureOutput");
+    var lookup = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[113]);
+    if !raw {
+        var make = lookup(p.env, klass, "make", "(FF)J");
+        require_result(p, !flex_java_pending(p.env) && make != null, "measure constructor");
+        var invoke = bits(function(u64, FlexJavaEnv*, void*, void*, void*), p.env.slots[134]);
+        original = invoke(p.env, klass, make, &words[0]);
+        require_result(p, !flex_java_pending(p.env), "output value");
+        if !previous { candidate = flex_java_measure_output(sample.width, sample.height); }
+    }
+    if candidate != original { totals.packed++; }
+    state.answer = flex_java_measure_size(candidate);
+    var unpack = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[137]);
+    var width = lookup(p.env, klass, "getWidth", "(J)F");
+    var height = lookup(p.env, klass, "getHeight", "(J)F");
+    require_result(p, !flex_java_pending(p.env) && width != null && height != null, "output getters");
+    var w = unpack(p.env, klass, width, &original);
+    require_result(p, !flex_java_pending(p.env), "output width");
+    var h = unpack(p.env, klass, height, &original);
+    require_result(p, !flex_java_pending(p.env), "output height");
+    if !previous {
+        require_result(p, bits(u32, w) == bits(u32, state.answer.width) &&
+            bits(u32, h) == bits(u32, state.answer.height), "decoded size");
+    }
+    return direction_recorder(p, array, false, w, h, null);
+}
+
+fn dirty_flags(p: Probe*, refs: void**, nodes: FlexNode*, count: usize): void {
+    var flag = bits(function(u8, FlexJavaEnv*, void*, void*, void*), p.env.slots[39]);
+    var method = member(p, p.klass, "isDirty", "()Z");
+    for (var i: usize = 0; i < count; i++) {
+        var dirty = flag(p.env, refs[i], method, null);
+        require_result(p, !flex_java_pending(p.env) && (dirty != 0) == nodes[i].dirty, "dirty state");
+    }
+}
+
+fn history(p: Probe*, keys: RecorderSet*, totals: Totals*, sample: FlexSize,
+    minimum: bool, raw: bool, previous: bool, scale: f32): void {
+    push_frame(p);
+    defer pop_frame(p);
+    p.cases++;
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    var config = java_object(p, klass, "()V", null);
+    var list = java_object(p, keys.array, "()V", null);
+    set_logger(p, config, klass, make_logger(p, keys.array, list));
+    var log: Warnings = default;
+    var local = flex_config();
+    local.context = bits(usize, &log);
+    flex_set_logger(&local, capture);
+    var write = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var arg: u64 = 0;
+    write(p.env, config, member(p, klass, "setErrata", "(I)V"), &arg);
+    require_result(p, !flex_java_pending(p.env), "errata");
+    flex_config_errata(&local, 0);
+    arg = convert(u64, bits(u32, scale));
+    write(p.env, config, member(p, klass, "setPointScaleFactor", "(F)V"), &arg);
+    require_result(p, !flex_java_pending(p.env) && flex_config_scale(&local, scale), "point scale");
+
+    var nodes: FlexNode[2];
+    var views: FlexJavaLayout[2] = default;
+    var tree = flex_tree(&nodes[0], 2);
+    var refs: void*[2] = default;
+    refs[0] = paired_node(p, config);
+    var id = flex_add_configured(&tree, 0, &local);
+    if minimum {
+        set_points(p, refs[0], &nodes[0], 10, 80);
+        nodes[0].style.axis = FlexAxis.Row;
+        nodes[0].style.items = FlexAlign.Start;
+        send(p, refs[0], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &keys.row);
+        send(p, refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[convert(usize, FlexAlign.Start)]);
+        refs[1] = paired_node(p, config);
+        id = flex_add_configured(&tree, 0, &local);
+        var args: u64[2] = { bits(u64, refs[1]), 0 };
+        send(p, refs[0], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &args[0]);
+        require_result(p, flex_insert_child(&tree, 1, id, 0), "child");
+        arg = convert(u64, bits(u32, convert(f32, 17)));
+        send(p, refs[1], "setFlexBasis", "(F)V", &arg);
+        nodes[1].style.basis = flex_points(17);
+        arg = convert(u64, bits(u32, convert(f32, 1)));
+        send(p, refs[1], "setFlexShrink", "(F)V", &arg);
+        flex_set_shrink(&tree, id, 1);
+    }
+    var receiver = refs[id-1];
+    var state: Transport = { minimum: minimum, trace: { tree: &tree, view: &views[id-1], index: id-1,
+        sequence: p.sequence, env: p.env, ..default }, ..default };
+    var signature = "(Lcom/facebook/yoga/YogaMeasureFunction;)V";
+    flex_set_measure(&tree, id, bits(usize, &state), report_measure);
+    if minimum {
+        send(p, receiver, "setMeasureFunction", signature, &keys.measure.callback);
+        flex_set_min_measure(&tree, id, report_minimum);
+    }
+    var response: JavaRecorder = default;
+    for (var pass: u32 = 0; pass < 6; pass++) {
+        p.phase = pass;
+        if pass == 0 || pass == 4 {
+            if pass == 4 { sample = { width: 12.5, height: 0 }; }
+            response = answer(p, &state, keys.array, sample, raw, previous, totals);
+            if minimum { p.sequence.minimum = response.list; }
+            send(p, receiver, minimum ? "setMinContentMeasureFunction" : "setMeasureFunction", signature, &response.callback);
+            if pass == 4 {
+                send(p, receiver, "dirty", "()V", null);
+                require_result(p, flex_mark_dirty(&tree, id), "edit measured node");
+            }
+        }
+        push_frame(p);
+        defer pop_frame(p);
+        set_direction(p, refs[0], &tree, 1, pass < 2 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        dirty_flags(p, &refs[0], &nodes[0], tree.count);
+        p.subject = 1;
+        calculate(p, refs[0], &tree, 1, &views[0], 2);
+        if minimum { p.subject = 2; check_view(p, receiver, &views[1]); }
+        dirty_flags(p, &refs[0], &nodes[0], tree.count);
+        check_inputs(p, keys.array, pass, &refs[0], tree.count);
+        var ordinary = check_trace(p, keys.array, minimum ? keys.measure : response, &state.trace.measure, "ordinary");
+        var intrinsic: u32 = 0;
+        if minimum { intrinsic = check_trace(p, keys.array, response, &state.trace.minimum, "minimum"); }
+        if pass % 2 != 0 {
+            require_result(p, ordinary == 0 && intrinsic == 0 && log.count == 0, "cached repeat");
+        } else {
+            require_result(p, ordinary == 1 && intrinsic == (minimum ? 1 : 0), "callback count");
+            // A minimum probe can precede the first published direction.
+            var seen = pass == 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+            require_result(p, state.trace.measure.values[0] == seen && (!minimum ||
+                state.trace.minimum.values[0] == (pass == 0 ? FlexDirection.Inherit : seen)), "callback direction");
+        }
+        totals.direct += ordinary;
+        totals.minimum += intrinsic;
+        if p.cases <= 4 {
+            printf("case=%u phase=%u width=%08x height=%08x\n", p.cases, pass,
+                bits(u32, views[id-1].width), bits(u32, views[id-1].height));
+            printf("direct=%u minimum=%u logs=%u published_dir=%u\n", ordinary, intrinsic,
+                convert(u32, log.count), convert(u32, views[id-1].direction));
+            if ordinary != 0 { printf("measure_dir=%u\n", convert(u32, state.trace.measure.values[0]), 0, 0, 0); }
+            if intrinsic != 0 { printf("minimum_dir=%u\n", convert(u32, state.trace.minimum.values[0]), 0, 0, 0); }
+        }
+        warnings(p, keys.array, list, &log, id, totals);
+        for (var i: usize = 0; i < tree.count; i++) { set_seen(p, refs[i], &views[i]); }
+    }
+    set_logger(p, config, klass, null);
+    // The last response's local handle expires with this frame.
+    p.sequence.minimum = keys.minimum.list;
+}
+
+export fn __wrap_main(argc: i32, argv: u8**): i32 {
+    var previous = argc == 4 && strcmp(argv[3], "--unsigned") == 0;
+    if argc != 3 && !previous { return 2; }
+    var options: Option[4] = default;
+    options[0].text = "-Xcheck:jni";
+    options[1].text = argv[1];
+    options[2].text = argv[2];
+    options[3].text = "-XX:-UsePerfData";
+    var args: Arguments = { version: 0x00010006, count: 4, options: &options[0], ignore: 0 };
+    var vm: FlexJavaVM* = null;
+    var sequence: CallbackSequence = default;
+    var p: Probe = { sequence: &sequence, inspect: true, ..default };
+    if JNI_CreateJavaVM(&vm, &p.env, &args) != 0 { return 3; }
+    setup(&p);
+    var keys = recorders(&p);
+    var totals: Totals = default;
+    var words: u32[3] = { 0x80000000, 0x7fc01234, 0xffc01234 };
+    var negative = bits(f32, words[0]);
+    var nan = bits(f32, words[1]);
+    var other = bits(f32, words[2]);
+    var samples: FlexSize[14] = {
+        { width: 12.5, height: negative }, { width: 12.5, height: -1 },
+        { width: 12.5, height: 0 }, { width: 12.5, height: 3 },
+        { width: 12.5, height: nan }, { width: 12.5, height: other },
+        { width: negative, height: 3 }, { width: -1, height: 3 },
+        { width: nan, height: 3 }, { width: other, height: 3 },
+        { width: 100, height: 100 }, { width: 100.5, height: 100.5 },
+        { width: bits(f32, 1), height: bits(f32, 1) }, { width: 1000000, height: 1000000 }
+    };
+    for (var i: usize = 0; i < sizeof(decltype(samples)) / sizeof(FlexSize); i++) {
+        for (var k: u32 = 0; k < 8; k++) {
+            history(&p, &keys, &totals, samples[i], k % 2 != 0, k % 4 >= 2, previous, k < 4 ? 0 : 1);
+        }
+    }
+    printf("cases=%u views=%u edges=%u warnings=%u\n", p.cases, p.snapshots, p.edges, totals.warnings);
+    printf("ordinary=%u minimum=%u geometry_misses=%u trace_misses=%u\n",
+        totals.direct, totals.minimum, p.offsets, p.trace_misses);
+    printf("log_misses=%u packed_misses=%u seen_misses=%u direction_misses=%u\n",
+        totals.logs, totals.packed, p.seen_misses, p.wrong_direction);
+    var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    if close(vm) != 0 { return 4; }
+    return p.offsets + p.trace_misses + totals.logs + totals.packed + p.seen_misses + p.wrong_direction == 0 ? 0 : 1;
+}

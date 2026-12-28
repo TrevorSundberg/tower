@@ -2416,9 +2416,9 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
         var at = child.item.basis;
         var span = flex_area_length(strip, *lane);
         var area = flex_size(horizontal, span, FlexUndefined);
-        // Non-stretched flex and lane containers still fit the track
-        // offer. A new span changes their layout cache key.
-        child.item.bounded_column = child.first != 0 && !flex_track_grid(child);
+        // A non-stretched container still receives the track's offer.
+        // Its children can need layout even when its own size is unchanged.
+        child.item.bounded_column = child.first != 0;
         child.item.offered = FlexUndefined;
         flex_compute(tree, id, area, flex_lane_request(child, grid, horizontal, span), node.layout.direction);
         var align = horizontal ? flex_grid_justify(child, grid) : child.item.align;
@@ -2533,8 +2533,12 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
     // to resolve percentage tracks before measuring dependent rows.
     var offered_width = owner.width - flex_span(node.layout.margin, true);
     var width_limit = flex_bound(node, true, offered_width, owner.width) - flex_frame(node, true);
+    var repeat_columns = false;
     if inner.width != inner.width && node.style.width.unit != FlexUnit.MaxContent &&
         columns.extent > width_limit {
+        // The clamp supplies a definite width to the row measurement.
+        // Percentage columns still need the final two-axis sizing pass.
+        repeat_columns = !preview && flex_percentage_tracks(&columns);
         var frame = flex_frame(node, true);
         request.width = flex_bound(node, true, flex_max(columns.minimum, width_limit) + frame, owner.width);
         inner.width = request.width - frame;
@@ -2571,7 +2575,8 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         if reordered { flex_grid_restore_order(tree, node); }
         return;
     }
-    var resolve = flex_grid_resolve_again(&columns, used.width) || flex_grid_resolve_again(&rows, used.height);
+    var resolve = repeat_columns || flex_grid_resolve_again(&columns, used.width) ||
+        flex_grid_resolve_again(&rows, used.height);
     // Resolving a percentage track can change the cross-axis offer deep
     // inside a nested grid, even for a previously definite outer axis.
     if resolve && measure_columns {
@@ -2597,7 +2602,7 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         flex_prepare(child, area.width, node.layout.direction);
         var align = child.item.align;
         var justify = flex_grid_justify(child, grid);
-        child.item.bounded_column = child.first != 0 && !flex_track_grid(child);
+        child.item.bounded_column = child.first != 0;
         var size: FlexSize = { width: flex_grid_request(child, true, area.width, justify),
             height: flex_grid_request(child, false, area.height, align) };
         flex_grid_transfer(child, area, &size);

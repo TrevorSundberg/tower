@@ -8,6 +8,21 @@ import pixels;
 enum FlexJavaUnit: u8 { Undefined, Point, Percent, Auto, MaxContent, FitContent, Stretch }
 struct FlexJavaValue { value: f32; unit: FlexJavaUnit; }
 
+// YogaMeasureOutput.make widens the signed height bits to a Long. A
+// sign bit, including negative zero, overwrites the entire width word.
+fn flex_java_measure_output(width: f32, height: f32): u64 {
+    var low = bits(u32, height);
+    var high: u32 = low < 0x80000000 ? bits(u32, width) : 0xffffffff;
+    return (convert(u64, high) << 32) | convert(u64, low);
+}
+
+// A JVM callback can also construct its own Long. Decode verbatim
+// before native dimension validation, without applying make again.
+fn flex_java_measure_size(output: u64): FlexSize {
+    return { width: bits(f32, convert(u32, output >> 32)),
+        height: bits(f32, convert(u32, output & 0xffffffff)) };
+}
+
 fn flex_java_value(source: FlexLength, out: FlexJavaValue*): bool {
     if out == null { return false; }
     var unit: FlexJavaUnit;

@@ -1104,6 +1104,10 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
 fn flex_grid_resolve_again(strip: FlexStrip*, used: f32): bool {
     if strip.definite { return false; }
     if strip.extent != used || (!strip.lanes && strip.gap.unit == FlexUnit.Percent) { return true; }
+    return flex_percentage_tracks(strip);
+}
+
+fn flex_percentage_tracks(strip: FlexStrip*): bool {
     for (var i = strip.first; i < strip.limit; i++) {
         var track = flex_track_at(strip, i);
         if (track.min.unit == FlexTrackUnit.Percent && flex_finite(track.min.value)) ||

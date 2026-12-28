@@ -197,3 +197,55 @@ test() {
     assert(offered.mode == FlexMode.AtMost && offered.value == 22, "missing stacking-axis limit");
     assert(nodes[2].layout.size.height == 22 && !nodes[1].layout.overflow);
 }
+
+// lane_grid 3. Reusing the label's size does not skip its new-layout
+// notification when the non-stretched grid receives a different offer.
+test() {
+    for (var depth = 1; depth <= 2; depth++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.grid_lanes = true;
+        tree.scale = 0;
+        var wide: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 75 }, ..default };
+        var fixed: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 16 }, ..default };
+        var outer: FlexGrid = default;
+        outer.columns.tracks = { data: &wide, count: 1 };
+        var inner: FlexGrid = { justify_self: FlexAlign.Start, ..default };
+        inner.columns.tracks = { data: &fixed, count: 1 };
+        var parent: usize = 0;
+        for (var i = 0; i <= depth; i++) {
+            parent = flex_add(&tree, parent);
+            var box = flex_edit(&tree, parent);
+            box.display_lanes = i == 0;
+            box.display_grid = i != 0;
+            box.grid = i == depth ? &inner : &outer;
+        }
+        var visits: LaneVisits = { tree: &tree, ..default };
+        var label = flex_add(&tree, parent);
+        flex_set_measure(&tree, label, bits(usize, &visits), lane_text);
+        var leaf = flex_node(&tree, label);
+        flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+        var measured = visits.count;
+        leaf.new_layout = false;
+        flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+        assert(!leaf.new_layout && measured > 0);
+        flex_layout(&tree, 1, 32, FlexUndefined, FlexDirection.Ltr);
+        assert(leaf.new_layout && leaf.layout.size.width == 16);
+        assert(visits.count == measured);
+        if depth == 1 {
+            // lane_grid 243. The 24-point offer clamps the intrinsic
+            // width. The final 50% track needs three more cached visits.
+            var half: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 50 }, ..default };
+            inner.columns.tracks = { data: &half, count: 1 };
+            flex_edit(&tree, parent).grid = &inner;
+            flex_set_measure(&tree, label, 37, lane_half_height);
+            flex_mark_dirty(&tree, label);
+            var events: FlexEvents = default;
+            tree.events = &events;
+            flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+            flex_layout(&tree, 1, 32, FlexUndefined, FlexDirection.Ltr);
+            assert(leaf.layout.size.width == 12 && leaf.layout.size.height == 6);
+            assert(events.current.cached_measures == 20);
+        }
+    }
+}

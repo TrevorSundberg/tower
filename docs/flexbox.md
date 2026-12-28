@@ -1027,8 +1027,17 @@ in the owner suite. `open` has no credited equivalent.
   [JVM driver](../scaffolding/tests/flexbox/java_getters.tower).
   All 224 histories matched, including a throw in a later item, retry
   and a callback-free cached repeat. The earlier library failed 152.
-- [ ] Combine deeper regular grids inside lanes with callback interruption,
-  percentage owners and changing shared configuration.
+- [x] Compare [regular grids in lanes](../scaffolding/tests/flexbox/lane_grid.tower)
+  across both axes, two grid depths, percentage and fixed offers, scale
+  edits, spanning labels and mixed min/max tracks. Each Linux x64 mode
+  matched 3,840 histories, 46,080 layouts, 188,928 node checks, 78,720
+  checks before layout, 67,220 callback entries and 835,524 visits.
+  The previous version differed on 1,302 histories. Of those, 262
+  differed only in the event trace. Run seed `3` to see a 16-point grid
+  keep its width as the lane changes from 60 to 24 points. Seed `243`
+  also needs the percentage pass after a width clamp.
+- [ ] Interrupt a measurement in these grids and compare the layout,
+  retained measurements and native events through retry.
 - [ ] Extend grid callback comparisons to edited nested baseline groups,
   especially when visibility and spanning items change in the same pass.
 - [ ] Extend grid coverage to more mixtures of subpixel constraints,
@@ -1266,8 +1275,11 @@ in the owner suite. `open` has no credited equivalent.
   measurements. Record receiver, argument bits, modes, order and result
   bits or exception identity. Distinguish a normal return of NaN from
   an exception raised by the callback.
-- [ ] Compare native events during interrupted layouts and measure the
-  effects of signed JVM size packing on invalid results.
+- [x] Compare [signed JVM measurements](flexbox-bindings.md#packed-measurements)
+  with raw results on 112 histories. Compare the constructor, accessors,
+  layouts, warnings and callback traces. Unsigned packing changed
+  geometry in 12 histories.
+- [ ] Compare native events during interrupted layouts.
 - [x] Replay [43 automatic minimum tests](../scaffolding/tests/flexbox/registered_minimum.tower)
   against C++ at 183 checkpoints, including 58 layouts, 595 node
   observations and 75 callbacks. Distinguish ordinary measurements,
@@ -1616,19 +1628,19 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 226 library tests, the 175 checks in the
+Run the 227 library tests, the 175 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 39 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-five [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
+six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 39 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 449 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 451 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 134 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 166 and
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 135 tests,
+[components](../scaffolding/tests/flexbox/component_suite.tower) 167 and
 [sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 149.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -1685,10 +1697,10 @@ clang++-19 "$out/default_warnings.o" "$out/guest-writer.o" "$out/host.o" \
   "$base/yoga/libyogacore.a" -o "$out/default_warnings" || exit 1
 clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
-for name in grid_bidi grid_limits grid_fractional lane_queries lane_spans lane_descendants lane_wrappers; do
+for name in grid_bidi grid_limits grid_fractional lane_queries lane_spans lane_descendants lane_grid lane_wrappers; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
   wrap=()
-  case "$name" in grid_fractional|lane_spans|lane_descendants) wrap=(-Wl,--wrap="$event") ;; esac
+  case "$name" in grid_fractional|lane_spans|lane_descendants|lane_grid) wrap=(-Wl,--wrap="$event") ;; esac
   clang++-19 -fuse-ld=lld "$out/$name.o" "$out/host.o" "${wrap[@]}" \
     "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
   "$out/$name" || exit 1
@@ -1706,6 +1718,10 @@ done
 "$out/lane_descendants" --start --one || exit 1
 "$out/lane_descendants" --grid --start || exit 1
 "$out/lane_descendants" --grid --start --one || exit 1
+status=0
+"$out/lane_grid" --omit 1 480 > "$out/lane_grid-control.log" || status=$?
+test "$status" = 1 || exit 1
+grep -q 'streams=480 failed=480$' "$out/lane_grid-control.log" || exit 1
 clang++-19 -fuse-ld=lld "$out/registered_children.o" "$out/host.o" \
   "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" -Wl,--wrap="$event" \
   "$base/yoga/libyogacore.a" -o "$out/registered_children" || exit 1
