@@ -238,29 +238,33 @@ fn flex_record_sample(history: FlexHistory*, owner: FlexSize, limit: FlexSize,
     history.count++;
 }
 
+// Measurements belong to a leaf even when its callback is removed or
+// replaced. The current callback determines which offers are reusable.
+fn flex_leaf_cache(tree: FlexTree*, node: FlexNode*): void {
+    var cache = &node.measurement;
+    var version = flex_version(node);
+    if cache.valid && !cache.container && cache.version == version && cache.fused == tree.fused_sizes &&
+        cache.direction == node.owner_direction && cache.scale == flex_scale(tree, node) &&
+        cache.errata == flex_errata(tree, node) { return; }
+    node.history.count = 0;
+    *cache = { valid: true, version: version, fused: tree.fused_sizes, direction: node.owner_direction,
+        scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
+}
+
 // Keep empty queries even before a listener attaches. Later resizes
 // can reuse them and expose the occupancy of this history.
 fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
     size: FlexSize): FlexSize {
     var id = flex_event_id(tree, node);
-    var cache = &node.measurement;
     var history = &node.history;
-    var version = flex_version(node);
-    if !cache.valid || !cache.container || cache.preview || cache.version != version ||
-        cache.fused != tree.fused_sizes ||
-        cache.direction != node.owner_direction || cache.scale != flex_scale(tree, node) ||
-        cache.errata != flex_errata(tree, node) {
-        history.count = 0;
-        *cache = { valid: true, container: true, version: version, fused: tree.fused_sizes, direction: node.owner_direction,
-            scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
-    }
+    flex_leaf_cache(tree, node);
     var limit: FlexSize = {
         width: flex_empty_limit(node, true, owner.width, flex_or(size.width + flex_span(node.layout.margin, true), available.width)),
         height: flex_empty_limit(node, false, owner.height, flex_or(size.height + flex_span(node.layout.margin, false), available.height))
     };
-    var modes: u32 = 0;
-    if size.width == size.width { modes |= 1; }
-    if size.height == size.height { modes |= 4; }
+    var x = flex_constrain(size.width, limit.width, 0);
+    var y = flex_constrain(size.height, limit.height, 0);
+    var modes = convert(u32, x.mode) | (convert(u32, y.mode) << 2);
     var hit = flex_exact_sample(node, owner, limit, modes);
     if hit != null {
         flex_observe(tree, id, FlexVisit.CachedMeasure, 0);
@@ -279,17 +283,20 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available
 
 fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
     size: FlexSize, layout: bool, reason: FlexReason): FlexSize {
-    var w = flex_frame(node, true);
-    var h = flex_frame(node, false);
-    if node.measure == null {
-        if !layout { return flex_empty_query(tree, node, owner, available, size); }
-        return { width: flex_bound(node, true, flex_or(size.width, w), owner.width),
-            height: flex_bound(node, false, flex_or(size.height, h), owner.height) };
+    var measured = node.measure != null;
+    if !measured && !layout { return flex_empty_query(tree, node, owner, available, size); }
+    // An empty layout uses its original request, before capping offers
+    // for the shared cache. Its insets are grouped by edge.
+    var result: FlexSize = default;
+    if !measured {
+        result = { width: flex_bound(node, true, flex_or(size.width, flex_frame(node, true)), owner.width),
+            height: flex_bound(node, false, flex_or(size.height, flex_frame(node, false)), owner.height) };
+        if node.first != 0 { return result; }
     }
     // The measurement boundary groups each type of inset. Sizing
     // bounds above group by edge, which can round differently.
-    w = flex_span(node.layout.padding, true) + flex_span(node.layout.border, true);
-    h = flex_span(node.layout.padding, false) + flex_span(node.layout.border, false);
+    var w = flex_span(node.layout.padding, true) + flex_span(node.layout.border, true);
+    var h = flex_span(node.layout.padding, false) + flex_span(node.layout.border, false);
     var margin = flex_size(true, flex_span(node.layout.margin, true), flex_span(node.layout.margin, false));
     var space = flex_size(true, available.width - margin.width, available.height - margin.height);
     var outer = available;
@@ -329,16 +336,16 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var limit_y: FlexConstraint = { mode: y.mode, value: flex_or(size.height + margin.height, outer.height) };
     var cache = &node.measurement;
     var history = &node.history;
-    var scale = flex_scale(tree, node);
-    var errata = flex_errata(tree, node);
-    var version = flex_version(node);
-    if layout { node.last_hit = FlexHit.None; }
-    if !cache.valid || cache.container || cache.direction != node.owner_direction || scale != cache.scale ||
-        errata != cache.errata || version != cache.version {
-        history.count = 0;
-        *cache = { scale: scale, version: version, direction: node.owner_direction,
-            errata: errata, valid: true, ..default };
-    } else {
+    flex_leaf_cache(tree, node);
+    if !measured && cache.layout && cache.x.mode == limit_x.mode && cache.y.mode == limit_y.mode &&
+        flex_near(cache.x.value, limit_x.value) && flex_near(cache.y.value, limit_y.value) &&
+        flex_sample_owner(node, cache.frame, owner) {
+        node.last_hit = FlexHit.Layout;
+        return cache.size;
+    }
+    // Keep the published constraint even for an empty leaf. Attaching
+    // a callback later permits reuse under a compatible offer.
+    if measured && (cache.layout || history.count != 0) {
         var hit: FlexSize = default;
         var source = flex_cached_result(node, owner, limit_x, limit_y, margin, &hit);
         if source != FlexHit.None {
@@ -351,7 +358,7 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
         }
     }
     var content: FlexSize = default;
-    if size.width != size.width || size.height != size.height {
+    if measured && (size.width != size.width || size.height != size.height) {
         if tree.events != null {
             flex_send(tree.events, { kind: FlexEventKind.MeasureBegin, id: flex_event_id(tree, node), ..default });
         }
@@ -367,8 +374,10 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
         }
         if tree.events != null { flex_observe_measure(tree, node, x, y, content, reason); }
     }
-    var result: FlexSize = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
-        height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
+    if measured {
+        result = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
+            height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
+    }
     history.edge_width = owner.width;
     if history.count == 8 {
         // The peak includes the incoming slot before the history wraps.
@@ -448,13 +457,17 @@ fn flex_auto_margin(node: FlexNode*, row: bool, reverse: bool): bool {
 // A child's layout instead removes the physical margins of its resolved
 // direction. Totals can differ when a logical edge masks a physical one.
 fn flex_margin_span(node: FlexNode*, row: bool, width: f32): f32 {
+    return flex_margin_span_at(node, node.layout.margin, row, width);
+}
+
+fn flex_margin_span_at(node: FlexNode*, margin: FlexSides, row: bool, width: f32): f32 {
     if row && node.layout.direction == FlexDirection.Rtl {
         var m = &node.style.margin;
         if flex_get(m, FlexEdge.Start).unit != FlexUnit.Unset || flex_get(m, FlexEdge.End).unit != FlexUnit.Unset {
             return flex_span(flex_sides(m, width, false, true), true);
         }
     }
-    return flex_span(node.layout.margin, row);
+    return flex_span(margin, row);
 }
 
 fn flex_row_can_shrink(tree: FlexTree*, row: FlexNode*): bool {
@@ -541,12 +554,18 @@ fn flex_fused_size(base: f32, rate: f32, share: f32): f32 {
     return convert(f32, sum);
 }
 
+// Apply the same rounding policy to grid gutters, shrink weights and
+// the size each flexible item receives.
+fn flex_accumulate(tree: FlexTree*, total: f32, factor: f32, basis: f32): f32 {
+    return tree.fused_sizes ? flex_fused_size(total, factor, basis) : total + factor * basis;
+}
+
 struct FlexSpacing { start: f32; between: f32; }
 fn flex_spacing(align: FlexAlign, count: usize, space: f32): FlexSpacing {
     var n = convert(f32, count);
     if align == FlexAlign.End { return { start: space, between: 0 }; }
     if align == FlexAlign.Center { return { start: space / 2, between: 0 }; }
-    if space <= 0 || count == 0 { return default; }
+    if !(space > 0) || count == 0 { return default; }
     if align == FlexAlign.Between && count > 1 { return { start: 0, between: space / (n - 1) }; }
     if align == FlexAlign.Around { return { start: space / (2 * n), between: space / n }; }
     if align == FlexAlign.Evenly { return { start: space / (n + 1), between: space / (n + 1) }; }

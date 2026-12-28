@@ -185,16 +185,24 @@ with the copy of TypeScript installed in the reference workspace.
 )
 ```
 
-The `java_values` program checks three constants, 65,536 pairs and
-131,072 hash codes against `YogaValue` through OpenJDK. The optional
+The `java_values` program checks three constants, 115,712 pairs and
+231,424 pair hash codes against `YogaValue` through OpenJDK. It keeps
+the original 65,536 pairs and compares every combination of seven units
+and 32 float payloads on both sides. The optional
 [`flexbox.jvm_values`](../scaffolding/library/flexbox/jvm_values.tower)
-adapter accepts the four units exposed to Java. Point and percentage
-keys distinguish signed zeros and treat all NaNs as equal. Auto and
-undefined values ignore their payload in comparisons. The JVM hash
-uses that field even for manually constructed keyword values.
+adapter maps all seven public Java units. Fit-content has code 5 and
+stretch has code 6. Style getters return NaN for keywords. Values
+constructed directly in Java can carry any payload. Equality ignores
+that payload for auto and undefined. All other units distinguish signed
+zeros and treat all NaNs as equal. The JVM hash uses the payload even
+for manually constructed keyword values.
 
 The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
 uses the original native library through OpenJDK with `-Xcheck:jni`.
+It checks 63 authored size reads for width, height, their four min/max
+bounds and flex basis. The checks compare the unit object and raw float
+bits at defaults, after 35 setters, on a copy, and after resetting the
+source and reading both nodes.
 It checks geometry, direction and seen state. For each computed edge,
 it compares float bits or the IllegalArgumentException and message.
 
@@ -208,6 +216,17 @@ The last group includes 72 ordinary measurements, 24 dedicated
 minimum queries and 36 baseline reads across 132 successful layouts.
 Six more calls check exception identity and retry. The checks also
 cover a minimum query serviced by an ordinary measure function.
+
+Nine more histories check 12 named Kotlin cases through the public
+JVM methods. They cover style and layout direction, flex direction,
+all ten justification codes in each of three fields, reset and
+measured-node rounding. The 16 layout snapshots add 432 edge queries
+including nine expected rejections. The fixed-size root retains an
+object and both callback registrations before reset. Reset clears
+all three. Neither callback runs on this root. In a 100-point row
+of three equal shares the measured child gets 34 pixels, then 33
+with default rounding and 34 again after reassigning the same
+measure function on a fresh tree.
 
 For the optional [Tower adapter](../scaffolding/library/flexbox/jvm_getters.tower),
 keep a stationary, default-initialized `FlexJavaLayout` for each
@@ -239,9 +258,14 @@ reads `view.direction` directly.
 The optional [Node-API adapter](../scaffolding/library/flexbox/node_layout.tower)
 borrows JavaScript handles in a single synchronous scope. Allocate a
 `FlexJsHost` with the active environment and zero status. Register with
-`flex_js_attach` on a private node with an unused context. Keep a fresh
-`FlexJsSample` for each function and share it among that function's
-registrations. Keep the host, samples and bindings stationary. Call
+`flex_js_attach` on a private node with an unused context. Give each
+node one `FlexJsNode` and each function one `FlexJsSample`, shared
+across that function's registrations. `flex_js_set_callbacks` can set
+the initial callbacks or replace them on the same binding between
+layouts. Pass the existing sample to keep its cached answer when
+changing the dirtied listener. A new measure function needs its own
+sample. Replacing it leaves the layout clean until a dirty mark or
+another invalidation. Keep the host, samples and bindings stationary. Call
 `flex_js_detach` before the handle scope closes. The adapter owns the
 context slot while attached. On a host error check the first status
 and any pending exception. The retry example uses `flex_try_layout` to
@@ -255,6 +279,10 @@ It adds no registrations to the inventory.
   and layout flags. Additional checks include 32 histories sharing a
   callback result, an unconstrained measurement receiving two calls,
   failure and retry on the Tower side, and 98 collected weak references.
+  The ordered histories check prepending children, parent and child
+  identity, a second measure registration on the same child and
+  removal of the dirtied listener by reset. A separate history checks
+  cached answers and callback replacement under unchanged constraints.
   A seven-layout history samples five measurements and ten dirtied
   callbacks. Compare the authored width, computed rectangle, leading
   padding, overflow and dirty and new-layout flags on the live objects.
@@ -269,8 +297,12 @@ It adds no registrations to the inventory.
   thrown object identities and seven collected weak references.
 * [Ten cases](../scaffolding/tests/flexbox/node_grid.tower) check
   grid styles. The program reads 96 line values and 46 justification
-  values and compares 14 layouts, 12 more with typed track inputs
-  and two checking dirty flags after assigning grid line zero.
+  values and compares 15 layouts, 12 more with typed track inputs
+  and two checking dirty flags after assigning grid line zero. Both
+  nested minmax rejections preserve the computed layout. A child
+  renders at the previous width of 100 and then at 60 after a valid edit.
+  Another 24 getter failures and 72 layouts check error priority,
+  partial edits and retry for template and automatic rows and columns.
 * [One playground case](../scaffolding/tests/flexbox/node_playground.tower)
   checks two layouts against the website helper. Omitting its path
   reports a skip.
@@ -285,11 +317,28 @@ whereas a field that needed floating storage can retain negative zero
 after a keyword assignment. The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
 keeps flex-start and flex-end distinct from the logical start and end.
 An omitted justify-items value reads as stretch. Explicit auto survives
-a round trip. Keep
-one initially empty `FlexJsGrid` per fresh or reset style. Give
-`flex_js_set_tracks` scratch space separate from every live list of
-tracks. After a successful replacement, keep the grid and the array
-it references stationary for the lifetime of those references.
+a round trip. Keep one initially empty `FlexJsGrid` per fresh or reset
+style. Call `flex_js_set_tracks` with a dense array, stable track types
+and a scratch buffer disjoint from every live track list. Avoid
+reentering layout or changing the input during conversion.
+
+**The grid can borrow scratch even when the setter returns false.**
+Insufficient storage and nested minmax rejection leave the list alone.
+After the nesting check the setter resizes the list and dirties the
+node. A subsequent throwing value getter leaves earlier writes in place.
+Inspect the selected list after either return value.
+
+```tower
+var axis = columns ? &grid.data.columns : &grid.data.rows;
+var list = automatic ? axis.automatic : axis.tracks;
+var borrowed = list.count != 0 && list.data == scratch;
+```
+
+If `borrowed` is true, keep the buffer stationary and alive until
+the last reference to it is gone. Use another disjoint buffer for a
+retry. Keep the grid itself stationary while the node references it.
+To decode without editing a node, use `flex_js_tracks` with separate
+storage and consume its output only on success.
 These checks exercise Node 22 with synchronous handles. Browser hosting and
 cross-thread callback use remain open.
 

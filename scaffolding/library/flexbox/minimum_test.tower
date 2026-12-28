@@ -512,6 +512,25 @@ test() {
         if i == 0 { count = log.own; }
         else { assert(count != 0 && log.own == count); }
     }
+
+    // Keep a live minimum across the wrap. Changing a feature outside
+    // this row's sizing path advances the revision without a style edit.
+    var retained: MinTrial = default;
+    min_row(&retained, true);
+    retained.config.version = ~convert(u32, 0);
+    assert(min_result(&retained).width == 30 && retained.calls == 1);
+    retained.word = 35;
+    flex_config_fit_content(&retained.config, true);
+    assert(retained.config.version == 0 && !retained.nodes[0].dirty && !retained.nodes[1].dirty);
+    assert(min_result(&retained).width == 35 && retained.calls == 2);
+
+    // An equal write reuses the root. A new owner width reuses the word.
+    retained.nodes[1].new_layout = false;
+    flex_config_fit_content(&retained.config, true);
+    assert(retained.config.version == 0 && min_result(&retained).width == 35);
+    assert(retained.calls == 2 && !retained.nodes[1].new_layout);
+    flex_edit(&retained.tree, 1).width = flex_points(25);
+    assert(min_result(&retained).width == 35 && retained.calls == 2);
 }
 
 // Unused caller storage is arbitrary, including old tombstones.

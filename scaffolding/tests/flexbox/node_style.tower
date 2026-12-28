@@ -23,9 +23,9 @@ fn start_style(c: StyleCase*, env: void*, yoga: void*, web: bool): void {
     assert(napi_open_handle_scope(env, &c.scope) == 0);
     c.host.env = env;
     c.config = flex_config();
-    c.policy = no_args(env, property(env, yoga, "Config"), "create");
     c.factory = property(env, yoga, "Node");
     if web {
+        c.policy = no_args(env, property(env, yoga, "Config"), "create");
         c.config.web_defaults = true;
         var yes: void*;
         assert(napi_get_boolean(env, true, &yes) == 0);
@@ -40,12 +40,9 @@ fn end_style(c: StyleCase*): void {
     assert(napi_close_handle_scope(c.host.env, c.scope) == 0);
 }
 
-fn add_box(c: StyleCase*, parent: usize, width: f32, height: f32): usize {
+fn box_size(c: StyleCase*, id: usize, width: f32, height: f32): void {
     var env = c.host.env;
-    var id = flex_add_configured(&c.tree, parent, &c.config);
-    var ref = one(env, c.factory, "create", c.policy);
-    c.refs[id] = ref;
-    c.styles[id] = { tree: &c.tree, id: id, ..default };
+    var ref = c.refs[id];
     if width == width {
         var input = number(env, convert(f64, width));
         assert(flex_js_set_dimension(&c.host, &c.styles[id], FlexDimension.Width, input), "setWidth");
@@ -56,18 +53,33 @@ fn add_box(c: StyleCase*, parent: usize, width: f32, height: f32): usize {
         assert(flex_js_set_dimension(&c.host, &c.styles[id], FlexDimension.Height, input), "setHeight");
         one(env, ref, "setHeight", input);
     }
-    if parent != 0 {
-        var args: void*[2] = { ref, no_args(env, c.refs[parent], "getChildCount") };
-        method(env, c.refs[parent], "insertChild", 2, &args[0]);
-    }
+}
+
+fn append_box(c: StyleCase*, parent: usize, id: usize): void {
+    insert_child(c.host.env, &c.tree, &c.refs[0], parent, id, flex_child_count(&c.tree, parent));
+}
+
+fn add_box(c: StyleCase*, parent: usize, width: f32, height: f32): usize {
+    var env = c.host.env;
+    var id = flex_add_configured(&c.tree, 0, c.policy == null ? null : &c.config);
+    c.refs[id] = c.policy == null ? no_args(env, c.factory, "create") : one(env, c.factory, "create", c.policy);
+    c.styles[id] = { tree: &c.tree, id: id, ..default };
+    box_size(c, id, width, height);
+    if parent != 0 { append_box(c, parent, id); }
     return id;
 }
 
 fn style_layout(c: StyleCase*, width: f32, height: f32, direction: FlexDirection): void {
+    style_layout_args(c, width, height, direction, 3);
+}
+
+fn default_layout(c: StyleCase*, width: f32, height: f32): void {
+    style_layout_args(c, width, height, FlexDirection.Ltr, 2);
+}
+
+fn style_layout_args(c: StyleCase*, width: f32, height: f32, direction: FlexDirection, arity: usize): void {
     var env = c.host.env;
-    var args: void*[3] = { number(env, convert(f64, width)), number(env, convert(f64, height)),
-        number(env, convert(f64, convert(u32, direction))) };
-    method(env, c.refs[1], "calculateLayout", 3, &args[0]);
+    reference_layout(env, c.refs[1], width, height, direction, arity);
     flex_layout(&c.tree, 1, width, height, direction);
     for (var id: usize = 1; id <= c.tree.count; id++) {
         var node = flex_node(&c.tree, id);
@@ -120,6 +132,8 @@ fn computed_edges(env: void*, yoga: void*): void {
                 var actual = flex_js_computed_edge(&c.host, c.nodes[0].layout, key, convert(FlexEdge, side));
                 var reference = one(env, c.refs[1], getters[i], number(env, convert(f64, side)));
                 assert(equal(env, actual, reference), getters[i]);
+                var lead = turn == 0 ? FlexEdge.Left : FlexEdge.Right;
+                assert(numeric(env, actual) == (side == convert(u32, lead) || side == convert(u32, FlexEdge.Start) ? 10 : 0));
             }
         }
     }
@@ -133,6 +147,7 @@ fn errata_masks(env: void*, yoga: void*): void {
         var c: StyleCase = default;
         start_style(&c, env, yoga, false);
         defer end_style(&c);
+        c.policy = no_args(env, property(env, yoga, "Config"), "create");
         for (var i = 0; i < (mode == 2 ? 2 : 1); i++) {
             var full = mode != 1 && i == 0;
             var mask = full ? all : none;
@@ -152,13 +167,16 @@ fn basis_auto(env: void*, yoga: void*): void {
     add_box(&c, 0, FlexUndefined, FlexUndefined);
     var style = &c.nodes[0].style;
     check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    assert(style.basis.unit == FlexUnit.Auto);
     var ten = number(env, 10);
     assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Basis, ten));
     one(env, c.refs[1], "setFlexBasis", ten);
     check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    assert(style.basis.unit == FlexUnit.Points && style.basis.value == 10);
     flex_set_dimension(&c.tree, 1, FlexDimension.Basis, flex_auto());
     no_args(env, c.refs[1], "setFlexBasisAuto");
     check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    assert(style.basis.unit == FlexUnit.Auto);
 }
 
 fn baseline_reference(env: void*, yoga: void*): void {
@@ -168,24 +186,31 @@ fn baseline_reference(env: void*, yoga: void*): void {
         var c: StyleCase = default;
         start_style(&c, env, yoga, false);
         defer end_style(&c);
-        add_box(&c, 0, 1000, 1000);
-        add_box(&c, 1, 500, 600);
-        add_box(&c, 1, 500, 800);
-        add_box(&c, 3, 500, axis == 0 ? 300 : 500);
-        var last = add_box(&c, 3, 500, 400);
-        c.nodes[0].style.items = FlexAlign.Baseline;
-        one(env, c.refs[1], "setAlignItems", property(env, yoga, "ALIGN_BASELINE"));
-        for (var id: usize = 1; id <= c.tree.count; id++) {
+        c.policy = no_args(env, property(env, yoga, "Config"), "create");
+        var heights: f32[5] = { 1000, 600, 800, axis == 0 ? 300 : 500, 400 };
+        for (var i: usize = 0; i < sizeof(decltype(heights)) / sizeof(f32); i++) {
+            var id = add_box(&c, 0, FlexUndefined, FlexUndefined);
             var row = id == 1 || (id == 3 && axis != 0);
-            flex_node(&c.tree, id).style.axis = row ? FlexAxis.Row : FlexAxis.Column;
+            flex_edit(&c.tree, id).axis = row ? FlexAxis.Row : FlexAxis.Column;
             one(env, c.refs[id], "setFlexDirection", property(env, yoga, row ? "FLEX_DIRECTION_ROW" : "FLEX_DIRECTION_COLUMN"));
+            box_size(&c, id, id == 1 ? 1000 : 500, heights[i]);
+            if id == 1 {
+                flex_edit(&c.tree, 1).items = FlexAlign.Baseline;
+                one(env, c.refs[1], "setAlignItems", property(env, yoga, "ALIGN_BASELINE"));
+            } else {
+                if id == 5 {
+                    flex_node(&c.tree, id).reference_baseline = true;
+                    one(env, c.refs[id], "setIsReferenceBaseline", yes);
+                    assert(boolean(env, no_args(env, c.refs[id], "isReferenceBaseline")));
+                }
+                append_box(&c, id <= 3 ? 1 : 3, id);
+            }
         }
-        flex_node(&c.tree, last).reference_baseline = true;
-        one(env, c.refs[last], "setIsReferenceBaseline", yes);
-        assert(boolean(env, no_args(env, c.refs[last], "isReferenceBaseline")));
         style_layout(&c, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
-        assert(c.nodes[1].layout.position.top == (axis == 0 ? 100 : 0));
-        assert(c.nodes[2].layout.position.top == (axis == 0 ? 0 : 200));
+        assert(c.nodes[1].layout.position.left == 0 && c.nodes[1].layout.position.top == (axis == 0 ? 100 : 0));
+        assert(c.nodes[2].layout.position.left == 500 && c.nodes[2].layout.position.top == (axis == 0 ? 0 : 200));
+        assert(c.nodes[3].layout.position.left == 0 && c.nodes[3].layout.position.top == 0);
+        assert(c.nodes[4].layout.position.left == (axis == 0 ? 0 : 500) && c.nodes[4].layout.position.top == (axis == 0 ? 300 : 0));
     }
 }
 
@@ -201,7 +226,13 @@ fn caught(host: FlexJsHost*, status: i32): void* {
     return error;
 }
 
+extern fn napi_is_error(env: void*, value: void*, result: bool*): i32;
+
 fn compare_error(env: void*, a: void*, b: void*): void {
+    var yes: bool;
+    assert(napi_is_error(env, a, &yes) == 0 && yes);
+    assert(napi_is_error(env, b, &yes) == 0 && yes);
+    assert(equal(env, property(env, a, "constructor"), property(env, b, "constructor")), "exception constructor");
     assert(equal(env, property(env, a, "name"), property(env, b, "name")), "exception class");
     assert(equal(env, property(env, a, "message"), property(env, b, "message")), "exception message");
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Optional Node-API adapter for synchronous layouts. All handles are
-// borrowed in one active scope. Keep the tree private, the registrations
-// stationary and the samples alive through the last layout. Detach before
-// scope exit. Share one fresh sample across nodes using the same function.
+// borrowed in one active scope. Keep a private tree, one stationary
+// registration per node, and samples alive through the last layout.
+// Detach before scope exit. Share one sample per function across nodes.
 import model;
 import pixels;
 import node_api;
@@ -96,20 +96,32 @@ fn flex_js_dirty(context: usize, id: usize): void {
     flex_js_ok(host, napi_call_function(host.env, receiver, binding.dirtied, 1, &binding.object, null));
 }
 
-// The registration owns the node's context slot while attached. Reject
-// other uses of that slot, including baseline and minimum callbacks.
-fn flex_js_attach(tree: FlexTree*, id: usize, binding: FlexJsNode*): bool {
+// Set the initial callbacks or replace them between layouts on the same
+// registration. Pass the current sample to retain its function's cached
+// answer. A different function needs its own sample. No implicit dirtying.
+fn flex_js_set_callbacks(tree: FlexTree*, id: usize, binding: FlexJsNode*, sample: FlexJsSample*, dirtied: void*): bool {
     var node = flex_node(tree, id);
     if binding == null || binding.host == null || binding.host.env == null ||
-        binding.host.status != 0 || node.context != 0 || node.measure != null ||
-        node.measure_min != null || node.baseline != null || node.dirtied != null ||
-        (binding.sample != null && binding.sample.callback == null) ||
-        (binding.dirtied != null && binding.object == null) { return false; }
-    if !flex_assign_measure(tree, id, bits(usize, binding), binding.sample == null ? null : flex_js_measure) {
+        binding.host.status != 0 || node.measure_min != null || node.baseline != null ||
+        (sample != null && sample.callback == null) || (dirtied != null && binding.object == null) { return false; }
+    if node.context == 0 {
+        if node.measure != null || node.dirtied != null { return false; }
+    } else if node.context != bits(usize, binding) ||
+        (node.measure != null && node.measure != flex_js_measure) ||
+        (node.dirtied != null && node.dirtied != flex_js_dirty) { return false; }
+    if !flex_assign_measure(tree, id, bits(usize, binding), sample == null ? null : flex_js_measure) {
         return false;
     }
-    if binding.dirtied != null { node.dirtied = flex_js_dirty; }
+    binding.sample = sample;
+    binding.dirtied = dirtied;
+    node.dirtied = dirtied == null ? null : flex_js_dirty;
     return true;
+}
+
+// Attaching requires a free context even if the caller owns the slot.
+fn flex_js_attach(tree: FlexTree*, id: usize, binding: FlexJsNode*): bool {
+    return binding != null && flex_node(tree, id).context == 0 &&
+        flex_js_set_callbacks(tree, id, binding, binding.sample, binding.dirtied);
 }
 
 fn flex_js_detach(tree: FlexTree*, id: usize, binding: FlexJsNode*): bool {

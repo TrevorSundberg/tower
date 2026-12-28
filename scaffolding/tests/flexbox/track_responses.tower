@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MIT
+// Simultaneous intrinsic changes on three grid children. Run one seed for
+// detailed callback and visit order, or a closed range for summary counts.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// Two columns from ten track definitions, four row pairs, four parent
+// offers, two placements, two sets of callbacks and three minimum policies.
+var ResponseTrackCount: usize = 10;
+var ResponseRows: usize = 4;
+var ResponseOffers: usize = 4;
+var ResponseLayouts: usize = 7;
+enum ResponsePolicy: u8 { Visible, Scroll, Minimum }
+
+struct ResponseCounts {
+    histories: usize; failed: usize; states: usize; offers: usize; streams: usize;
+    visits: usize; calls: usize; layouts: usize; events: usize; reasons: VisitFailures;
+}
+
+fn response_size(unit: FlexTrackUnit, value: f32): FlexTrackSize {
+    return { unit: unit, value: value };
+}
+
+fn response_history(seed: u32, detail: bool, total: ResponseCounts*): void {
+    var auto_size: FlexTrackSize = default;
+    var content = response_size(FlexTrackUnit.MaxContent, 0);
+    var fraction = response_size(FlexTrackUnit.Fr, 1);
+    var tracks: FlexTrack[ResponseTrackCount] = {
+        default, { min: content, ..default }, { min: fraction, ..default },
+        { min: response_size(FlexTrackUnit.FitContent, 18), ..default },
+        { min: auto_size, max: response_size(FlexTrackUnit.Points, 32), range: true },
+        { min: response_size(FlexTrackUnit.Points, 12), max: content, range: true },
+        { min: content, max: fraction, range: true },
+        { min: response_size(FlexTrackUnit.Points, 7), max: auto_size, range: true },
+        { min: response_size(FlexTrackUnit.Percent, 35), ..default },
+        { min: response_size(FlexTrackUnit.Points, 25), ..default }
+    };
+    var rows: usize[ResponseRows * 2] = {0, 1, 9, 0, 3, 4, 2, 5};
+    var plan = convert(usize, seed - 1);
+    var n = sizeof(decltype(tracks)) / sizeof(FlexTrack);
+    var columns: FlexTrack[2] = {tracks[plan % n], tracks[(plan / n) % n]};
+    plan /= n * n;
+    var row_pair = (plan % ResponseRows) * 2;
+    var bands: FlexTrack[2] = {tracks[rows[row_pair]], tracks[rows[row_pair + 1]]};
+    plan /= ResponseRows;
+    var offer = plan % ResponseOffers;
+    plan /= ResponseOffers;
+    var span = (plan & 1) != 0;
+    var responsive = (plan & 2) != 0;
+    var policy = convert(ResponsePolicy, plan / 4);
+    var spec: FlexGrid = default;
+    spec.columns.tracks = { data: &columns[0], count: sizeof(decltype(columns)) / sizeof(FlexTrack) };
+    spec.rows.tracks = { data: &bands[0], count: sizeof(decltype(bands)) / sizeof(FlexTrack) };
+    var last: FlexGrid = default;
+    last.columns.end = flex_grid_line(2, true);
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &spec;
+    root.column_gap = flex_points(3);
+    root.row_gap = flex_points(5);
+
+    var original: FlexSize[3] = {{width: 27, height: 13}, {width: 16, height: 22}, {width: 64, height: 9}};
+    var revised: FlexSize[3] = {{width: 11, height: 30}, {width: 39, height: 7}, {width: 49, height: 21}};
+    var own: Trace[3] = default;
+    var native: Trace[3] = default;
+    var order: u32 = 0;
+    var other_order: u32 = 0;
+    var count = sizeof(decltype(own)) / sizeof(Trace);
+    for (var i: usize = 0; i < count; i++) {
+        own[i].intrinsic = original[i];
+        own[i].response = i == 1 ? Response.Constrained : Response.Fixed;
+        if responsive { own[i].response = i == 1 ? Response.FromHeight : Response.FromWidth; }
+        native[i] = own[i];
+        own[i].sequence = &order;
+        native[i].sequence = &other_order;
+        var id = flex_add(&tree, 1);
+        var style = flex_edit(&tree, id);
+        if span && i + 1 == count { style.grid = &last; }
+        if policy == ResponsePolicy.Scroll && i != 1 {
+            style.overflow = i == 0 ? FlexOverflow.Scroll : FlexOverflow.Hidden;
+        }
+        if policy == ResponsePolicy.Minimum && i != 0 {
+            style.min_width = flex_points(i == 1 ? 7 : 15);
+            style.min_height = flex_points(i == 1 ? 11 : 10);
+        }
+        flex_set_measure(&tree, id, bits(usize, &own[i]), trace_measure);
+    }
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < count; i++) {
+        YGNodeSetContext(refs[i + 2], &native[i]);
+        YGNodeSetMeasureFunc(refs[i + 2], reference_measure);
+    }
+    var local: Observed = default;
+    var remote: Observed = default;
+    YGNodeSetContext(refs[1], bits(Trace*, &remote));
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Listener rejected", 0); }
+    tree.events = &events;
+    var state: Comparison = { name: "track-state", seed: convert(usize, seed), verbose: detail, ..default };
+    var callbacks = state;
+    callbacks.name = "track-offer";
+    var stream = state;
+    stream.name = "track-event";
+    for (var pass: usize = 0; pass < ResponseLayouts; pass++) {
+        state.pass = pass;
+        if pass == 2 || pass == 5 {
+            // Reverse notification order while restoring the original content.
+            for (var index: usize = 0; index < count; index++) {
+                var i = pass == 2 ? index : count - 1 - index;
+                own[i].intrinsic = pass == 2 ? revised[i] : original[i];
+                native[i].intrinsic = own[i].intrinsic;
+                flex_mark_dirty(&tree, i + 2);
+                YGNodeMarkDirty(refs[i + 2]);
+            }
+            state.name = "track-edit";
+            compare_nodes(&tree, &refs[0], &state, false);
+            state.pass = pass;
+            state.name = "track-state";
+        }
+        var owner: FlexSize = { width: 73, height: 61 };
+        if (offer & 1) != 0 { owner.width = FlexUndefined; }
+        if (offer & 2) != 0 { owner.height = FlexUndefined; }
+        if pass == 3 || pass == 4 { owner = { width: 46, height: 39 }; }
+        local = default;
+        remote = { refs: &refs[0], nodes: tree.count, ..default };
+        compare_tree(&tree, &refs[0], &state, owner, pass == 4 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        callbacks.pass = pass;
+        for (var i: usize = 0; i < count; i++) {
+            callbacks.node = i + 2;
+            compare_calls(&callbacks, &own[i], &native[i]);
+            total.calls += native[i].count;
+            own[i].count = 0;
+            native[i].count = 0;
+        }
+        order = 0;
+        other_order = 0;
+        stream.pass = pass;
+        inspect_events(&stream, &local, &remote, &total.reasons, detail);
+        total.events += remote.count;
+        total.layouts++;
+    }
+    if state.errors != 0 { total.states++; }
+    if callbacks.errors != 0 { total.offers++; }
+    if stream.errors != 0 { total.streams++; }
+    if state.errors + callbacks.errors + stream.errors != 0 {
+        printf("FAILED %s seed=%zu state=%zu offers=%zu %s=%u\n", "tracks", state.seed, state.errors,
+            callbacks.errors, "events", convert(u32, stream.errors), 0);
+        total.failed++;
+    }
+    total.histories++;
+    total.visits += state.visits;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var policies = convert(usize, ResponsePolicy.Minimum) + 1;
+    var limit = convert(u32, ResponseTrackCount * ResponseTrackCount * ResponseRows * ResponseOffers * 4 * policies);
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
+    if argc > 3 || first == 0 || last > limit || last < first { return 2; }
+    var total: ResponseCounts = default;
+    for (var seed = first; seed <= last; seed++) { response_history(seed, argc == 2, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "tracks", total.histories, total.layouts,
+        total.visits, "calls", convert(u32, total.calls), 0);
+    printf("%s states=%zu offers=%zu streams=%zu %s=%u visits=%u\n", "tracks", total.states, total.offers,
+        total.streams, "failures", convert(u32, total.failed), convert(u32, total.events));
+    report_measures("tracks", &total.reasons);
+    return total.failed == 0 ? 0 : 1;
+}

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
-import .flexbox;
-import model;
-import config;
-import pixels;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.pixels;
 
 struct Allocation {
     tree: FlexTree;
@@ -246,4 +246,98 @@ test() {
         allocation_run(&a);
         assert(a.storage[1].layout.size.width == 40 && a.storage[2].layout.size.width == 40);
     }
+}
+
+// A second item hits its minimum on the final distribution. Its
+// neighbour keeps its assigned share even though the row now overflows.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 210, 40, true, false);
+    a.options.scale = 0;
+    allocation_length(&a, 100, 85, 1);
+    allocation_length(&a, 100, 65, 1);
+    allocation_length(&a, 100, 0, 1);
+    allocation_run(&a);
+    assert(a.storage[1].layout.size.width == 85);
+    assert(a.storage[2].layout.size.width == 65);
+    assert(a.storage[3].layout.size.width == 62.5);
+    assert(a.storage[0].layout.overflow);
+}
+
+// An infinite item has no defined size delta. Adding two finite items
+// can instead overflow the line while both deltas are still zero.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 128, 40, false, false);
+    a.options.scale = 0;
+    a.storage[0].style.justify = FlexAlign.Around;
+    var child = allocation_child(&a, 1);
+    child.width = flex_points(24);
+    child.min_width = flex_percent(bits(f32, 0x7c000000));
+    flex_layout(&a.tree, 1, 128, 40, FlexDirection.Ltr);
+    assert(!a.storage[0].layout.overflow);
+    assert(a.storage[1].layout.position.left == 0);
+    assert(a.storage[1].layout.size.width == bits(f32, 0x7f800000));
+
+    var half = flex_points(bits(f32, 0x7f000000));
+    flex_edit(&a.tree, 2).min_width = half;
+    allocation_child(&a, 1).width = half;
+    flex_layout(&a.tree, 1, 128, 40, FlexDirection.Ltr);
+    assert(a.storage[0].layout.overflow);
+    assert(a.storage[2].layout.position.left == half.value);
+}
+
+// The sole flexible item starts from zero. Its percentage minimum
+// yields less space than its padding, which still occupies 2.5 points.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 17.5, 12, true, false);
+    flex_config_add(&a.options, FlexClampBasis);
+    a.options.scale = 0;
+    a.storage[0].style.justify = FlexAlign.Center;
+    var first = allocation_child(&a, 1);
+    first.grow = 1;
+    first.shrink = 3;
+    first.min_width = flex_percent(1);
+    flex_set(&first.padding, FlexEdge.All, flex_points(1.25));
+    allocation_child(&a, 1).width = flex_points(96);
+    allocation_run(&a);
+    assert(a.storage[1].layout.size.width == 2.5);
+    assert(a.storage[1].layout.position.left == -40.5);
+}
+
+// Reduction of minimum seed 2147484124. The first limit consumes
+// the deficit. Centering still uses the original 175-point basis,
+// but the nested percentage padding resolves against 54 points.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 62, 24, true, false);
+    a.options.scale = 0;
+    a.storage[0].style.justify = FlexAlign.Center;
+    allocation_length(&a, 175, 49, 1).max_width = flex_points(54);
+    var nested = allocation_child(&a, 2);
+    nested.basis = flex_points(25);
+    flex_set(&nested.padding, FlexEdge.Vertical, flex_percent(9));
+    allocation_child(&a, 1).width = flex_points(13);
+    allocation_run(&a);
+    assert(a.storage[1].layout.position.left == -63);
+    assert(a.storage[1].layout.size.width == 54);
+    assert(a.storage[2].layout.size.height == 25);
+}
+
+// Reduction of share_limits seed 2147471264. The first two items
+// exhaust the running weight. The last starts at its minimum with
+// zero basis and still participates in the reservation.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 19, 24, true, false);
+    flex_config_errata(&a.options, FlexClampBasis | FlexRunningTotals | FlexIgnoreSmallFactors);
+    allocation_length(&a, 10, 8, 1);
+    allocation_length(&a, 10, 0, 1);
+    allocation_length(&a, 0, 10, 1).max_width = flex_points(14);
+    allocation_run(&a);
+    assert(!a.storage[0].layout.overflow);
+    assert(a.storage[1].layout.size.width == 8);
+    assert(a.storage[2].layout.size.width == 0);
+    assert(a.storage[3].layout.size.width == 10);
 }

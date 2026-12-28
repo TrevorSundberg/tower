@@ -297,7 +297,8 @@ test() {
     grid.columns.tracks = { data: &track, count: 1 };
     grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
     var strip = flex_strip(&node, &grid, true);
-    flex_repeat(&strip, &node, 1000000, FlexUndefined);
+    var tree: FlexTree = default;
+    flex_repeat(&tree, &strip, &node, 1000000, FlexUndefined);
     assert(strip.limit == 10000 && strip.extra == 9999);
 }
 
@@ -933,4 +934,149 @@ test() {
     flex_set_edge(&tree, 3, FlexEdgeProperty.Inset, FlexEdge.Top, flex_auto());
     flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
     assert(nodes[2].layout.position.top == 111);
+}
+
+// track_responses 1604 and 1646. Two measured cells and a wider label
+// underneath them. Both track minima and growth limits matter.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+        var tracks: FlexTrack[2] = default;
+        if mode == 0 { tracks[0].min = { unit: FlexTrackUnit.FitContent, value: 18 }; }
+        else {
+            tracks[0] = { min: { unit: FlexTrackUnit.Points, value: 12 },
+                max: { unit: FlexTrackUnit.MaxContent, ..default }, range: true };
+            tracks[1] = { max: { unit: FlexTrackUnit.Points, value: 32 }, range: true, ..default };
+        }
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: sizeof(decltype(tracks)) / sizeof(FlexTrack) };
+        var wide: FlexGrid = default;
+        wide.columns.end = flex_grid_line(2, true);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.column_gap = flex_points(3);
+        var labels: FlexSize[3] = {{width: 27, height: 10}, {width: 16, height: 10}, {width: 64, height: 10}};
+        foreach (var &label in &labels) {
+            flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, label), grid_visit_label);
+        }
+        flex_edit(&tree, tree.count).grid = &wide;
+        flex_layout(&tree, 1, 73, 61, FlexDirection.Ltr);
+        if mode == 0 {
+            assert(nodes[1].layout.raw.width == 36 && nodes[2].layout.raw.width == 34, "fit-content floor");
+        } else {
+            assert(nodes[1].layout.raw.width == 21 && nodes[2].layout.raw.width == 49, "fixed minimum");
+            labels[0].width = 11;
+            labels[1].width = 39;
+            labels[2].width = 49;
+            for (var id: usize = 2; id <= tree.count; id++) { flex_mark_dirty(&tree, id); }
+            flex_layout(&tree, 1, 46, 39, FlexDirection.Ltr);
+            assert(nodes[1].layout.raw.width == 12 && nodes[2].layout.raw.width == 34);
+            assert(nodes[3].layout.raw.width == 49 && nodes[0].layout.overflow);
+        }
+    }
+}
+
+// track_responses 12816. Measure for the available track before imposing
+// the child's larger minimum on its published width.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var trace: GridTrace = { tree: &tree, ..default };
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 12 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    flex_edit(&tree, flex_add(&tree, 1)).min_width = flex_points(15);
+    flex_set_measure(&tree, 2, bits(usize, &trace), grid_sample);
+    flex_layout(&tree, 1, 46, 39, FlexDirection.Ltr);
+    assert(trace.count > 0 && trace.samples[0].width.mode == FlexMode.Exactly);
+    assert(trace.samples[0].width.value == 12 && nodes[1].layout.raw.width == 15);
+}
+
+// repeat_precision 129, 173 and 193. Columns addressed from the start
+// and end coincide once rounding allows just a single repetition.
+test() {
+    var tracks: FlexTrack[5];
+    foreach (var &track in &tracks) { *track = flex_test_track(1); }
+    var count = sizeof(decltype(tracks)) / sizeof(FlexTrack);
+    tracks[count - 1] = flex_test_track(32);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: count };
+    grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: count - 1, count: 1 };
+    var first: FlexGrid = default;
+    var last: FlexGrid = default;
+    first.columns.start = flex_grid_line(convert(i32, count), false);
+    last.columns.start = flex_grid_line(-2, false);
+    first.rows.start = flex_grid_line(1, false);
+    last.rows.start = first.rows.start;
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &first;
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &last;
+    root.column_gap = flex_points(1);
+    flex_layout(&tree, 1, 73, 20, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.left == 41);
+    flex_edit(&tree, 1).column_gap = flex_points(bits(f32, 0x3f800010));
+    flex_layout(&tree, 1, 73, 20, FlexDirection.Ltr);
+    assert(bits(u32, nodes[2].layout.position.left) == 0x41000008, "gap above repeat threshold");
+    flex_edit(&tree, 1).column_gap = flex_points(bits(f32, 0x3f80000b));
+    flex_layout(&tree, 1, 73, 20, FlexDirection.Ltr);
+    assert(bits(u32, nodes[2].layout.position.left) == 0x42240002);
+    tree.fused_sizes = true;
+    flex_layout(&tree, 1, 73, 20, FlexDirection.Ltr);
+    assert(bits(u32, nodes[2].layout.position.left) == 0x41000006, "fused gap budget");
+
+    // Seed 2487. Two collapsed columns still leave a gutter between
+    // the first and last visible tracks.
+    tracks[0] = flex_test_track(8);
+    tracks[1] = flex_test_track(24);
+    grid.columns.tracks.count = 2;
+    grid.columns.repeat = { mode: FlexRepeatMode.Fit, start: 0, count: 2 };
+    first.columns.start = flex_grid_line(1, false);
+    flex_edit(&tree, 2).grid = &first;
+    flex_edit(&tree, 1).column_gap = flex_points(bits(f32, 0x3f800004));
+    flex_layout(&tree, 1, 67, 20, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x40ffffff, "gutter across collapsed tracks");
+}
+
+// lane_ties 1. Each neighboring pair is within the tie tolerance. The
+// two outer lanes are farther apart, so the middle one wins the first
+// placement and the cursor moves to the last.
+test() {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    tree.grid_lanes = true;
+    tree.scale = 0;
+    var tracks: FlexTrack[3];
+    var cells: FlexGrid[3] = default;
+    var count = sizeof(decltype(tracks)) / sizeof(FlexTrack);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: count };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_lanes = true;
+    root.grid = &grid;
+    var heights: f32[3] = {bits(f32, 0x412000a0), bits(f32, 0x41200050), 10};
+    for (var i: usize = 0; i < count; i++) {
+        tracks[i] = flex_test_track(20);
+        cells[i].columns.start = flex_grid_line(convert(i32, i + 1), false);
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.grid = &cells[i];
+        item.height = flex_points(heights[i]);
+    }
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(3);
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(4);
+    flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+    assert(nodes[4].layout.position.left == 20 && nodes[4].layout.position.top == heights[1], "lane tolerance");
+    assert(nodes[5].layout.position.left == 40 && nodes[5].layout.position.top == 10);
+    flex_edit(&tree, 3).height = flex_points(11);
+    flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
+    assert(nodes[4].layout.position.left == 40 && nodes[5].layout.position.left == 0);
 }

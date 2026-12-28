@@ -70,11 +70,9 @@ struct Pair {
     actual: Trace[5]; reference: Trace[5];
 }
 
-fn add(pair: Pair*, parent: usize, w: f32, h: f32): usize {
+fn set_size(pair: Pair*, id: usize, w: f32, h: f32): void {
     var env = pair.host.env;
-    var id = flex_add(&pair.tree, parent);
-    var node = no_args(env, pair.factory, "create");
-    pair.refs[id] = node;
+    var node = pair.refs[id];
     if w == w {
         flex_set_dimension(&pair.tree, id, FlexDimension.Width, flex_points(w));
         one(env, node, "setWidth", number(env, convert(f64, w)));
@@ -83,11 +81,19 @@ fn add(pair: Pair*, parent: usize, w: f32, h: f32): usize {
         flex_set_dimension(&pair.tree, id, FlexDimension.Height, flex_points(h));
         one(env, node, "setHeight", number(env, convert(f64, h)));
     }
-    if parent != 0 {
-        var root = pair.refs[parent];
-        var args: void*[2] = { node, no_args(env, root, "getChildCount") };
-        method(env, root, "insertChild", 2, &args[0]);
-    }
+}
+
+fn insert(pair: Pair*, child: usize, index: usize): void {
+    insert_child(pair.host.env, &pair.tree, &pair.refs[0], 1, child, index);
+}
+
+fn add(pair: Pair*, parent: usize, w: f32, h: f32): usize {
+    var env = pair.host.env;
+    var id = flex_add(&pair.tree, 0);
+    var node = no_args(env, pair.factory, "create");
+    pair.refs[id] = node;
+    set_size(pair, id, w, h);
+    if parent != 0 { insert_child(env, &pair.tree, &pair.refs[0], parent, id, flex_child_count(&pair.tree, parent)); }
     pair.bindings[id] = { host: &pair.host, object: object(env), ..default };
     pair.actual[id].owner = pair.bindings[id].object;
     pair.reference[id].owner = node;
@@ -102,22 +108,35 @@ fn begin_pair(pair: Pair*, env: void*, yoga: void*, w: f32, h: f32): void {
     add(pair, 0, w, h);
 }
 
-fn listen(pair: Pair*, id: usize, measuring: bool, answer: void*, dirtied: bool): void {
+fn register_measure(pair: Pair*, id: usize, answer: void*, sample: FlexJsSample*, actual: Trace*, reference: Trace*): void {
     var env = pair.host.env;
     var binding = &pair.bindings[id];
-    if measuring {
-        pair.actual[id].answer = answer;
-        pair.reference[id].answer = answer;
-        binding.sample = &pair.samples[id];
-        *binding.sample = { callback: callback(env, &pair.actual[id], false), ..default };
-        one(env, pair.refs[id], "setMeasureFunc", callback(env, &pair.reference[id], false));
-    }
-    if dirtied {
-        binding.dirtied = callback(env, &pair.actual[id], true);
-        pair.reference[id].handler = callback(env, &pair.reference[id], true);
-        one(env, pair.refs[id], "setDirtiedFunc", pair.reference[id].handler);
-    }
-    assert(flex_js_attach(&pair.tree, id, binding));
+    actual.answer = answer;
+    reference.answer = answer;
+    *sample = { callback: callback(env, actual, false), ..default };
+    one(env, pair.refs[id], "setMeasureFunc", callback(env, reference, false));
+    var listener = flex_node(&pair.tree, id).context == 0 ? null : binding.dirtied;
+    assert(flex_js_set_callbacks(&pair.tree, id, binding, sample, listener));
+}
+
+fn listen_measure(pair: Pair*, id: usize, answer: void*): void {
+    register_measure(pair, id, answer, &pair.samples[id], &pair.actual[id], &pair.reference[id]);
+}
+
+fn listen_dirty(pair: Pair*, id: usize): void {
+    var env = pair.host.env;
+    var binding = &pair.bindings[id];
+    pair.reference[id].handler = callback(env, &pair.reference[id], true);
+    one(env, pair.refs[id], "setDirtiedFunc", pair.reference[id].handler);
+    var sample = flex_node(&pair.tree, id).context == 0 ? null : binding.sample;
+    assert(flex_js_set_callbacks(&pair.tree, id, binding, sample, callback(env, &pair.actual[id], true)));
+}
+
+fn square_answer(env: void*, side: f64): void* {
+    var result = object(env);
+    assert(napi_set_named_property(env, result, "width", number(env, side)) == 0);
+    assert(napi_set_named_property(env, result, "height", number(env, side)) == 0);
+    return result;
 }
 
 fn finish_pair(pair: Pair*): void {
@@ -133,13 +152,9 @@ fn finish_pair(pair: Pair*): void {
     assert(napi_close_handle_scope(env, pair.scope) == 0);
 }
 
-fn pair_layout(pair: Pair*, width: f32, height: f32): void* {
+fn pair_layout(pair: Pair*, width: f32, height: f32, arity: usize): void* {
     var env = pair.host.env;
-    if width == width {
-        var args: void*[3] = { number(env, convert(f64, width)), number(env, convert(f64, height)),
-            number(env, convert(f64, convert(u32, FlexDirection.Ltr))) };
-        method(env, pair.refs[1], "calculateLayout", 3, &args[0]);
-    } else { no_args(env, pair.refs[1], "calculateLayout"); }
+    reference_layout(env, pair.refs[1], width, height, FlexDirection.Ltr, arity);
     var backup: FlexBackup[4];
     var result = flex_try_layout(&pair.tree, 1, width, height, FlexDirection.Ltr,
         { context: bits(usize, &pair.host), inspect: flex_js_status }, &backup[0], sizeof(decltype(backup)) / sizeof(FlexBackup));
@@ -166,21 +181,24 @@ fn pair_layout(pair: Pair*, width: f32, height: f32): void* {
     return root;
 }
 
-fn layout(pair: Pair*): void* { return pair_layout(pair, FlexUndefined, FlexUndefined); }
+fn layout(pair: Pair*): void* { return pair_layout(pair, FlexUndefined, FlexUndefined, 3); }
 
 fn incomplete(env: void*, yoga: void*): void {
     var pair: Pair = default;
     begin_pair(&pair, env, yoga, 100, 100);
+    for (var i: usize = 0; i < 3; i++) { add(&pair, 0, FlexUndefined, FlexUndefined); }
+    for (var id: usize = 2; id <= 4; id++) { insert(&pair, id, flex_child_count(&pair.tree, 1)); }
     for (var i: usize = 0; i < 3; i++) {
-        var child = add(&pair, 1, FlexUndefined, FlexUndefined);
         var result = object(env);
         if i < 2 { assert(napi_set_named_property(env, result, i == 0 ? "height" : "width", number(env, 10)) == 0); }
-        listen(&pair, child, true, result, false);
+        listen_measure(&pair, i + 2, result);
     }
     layout(&pair);
     for (var id: usize = 2; id <= 4; id++) {
         var size = flex_node(&pair.tree, id).layout.size;
         assert(pair.actual[id].count == 1 && size.width == 100 && size.height == (id == 2 ? 10 : 0));
+        assert(numeric(env, no_args(env, pair.refs[id], "getComputedWidth")) == convert(f64, size.width));
+        assert(numeric(env, no_args(env, pair.refs[id], "getComputedHeight")) == convert(f64, size.height));
     }
     finish_pair(&pair);
 }
@@ -194,22 +212,38 @@ fn align_start(pair: Pair*, id: usize): void {
     set_number(pair, id, "setAlignItems", 1);
 }
 
+fn aligned_pair(pair: Pair*, env: void*, yoga: void*): void {
+    begin_pair(pair, env, yoga, FlexUndefined, FlexUndefined);
+    align_start(pair, 1);
+    set_size(pair, 1, 100, 100);
+}
+
+fn aligned_child(pair: Pair*): usize {
+    var id = add(pair, 0, FlexUndefined, FlexUndefined);
+    align_start(pair, id);
+    set_size(pair, id, 50, 20);
+    return id;
+}
+
 fn flexible(env: void*, yoga: void*): void {
     for (var row = 0; row < 2; row++) {
         var pair: Pair = default;
-        begin_pair(&pair, env, yoga, 100, 100);
-        var child = add(&pair, 1, FlexUndefined, FlexUndefined);
+        begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined);
+        if row != 0 {
+            flex_edit(&pair.tree, 1).axis = FlexAxis.Row;
+            set_number(&pair, 1, "setFlexDirection", 2);
+            align_start(&pair, 1);
+        }
+        set_size(&pair, 1, 100, 100);
+        var child = add(&pair, 0, FlexUndefined, FlexUndefined);
+        listen_measure(&pair, child, row == 0 ? square_answer(env, 100) : null);
         flex_set_grow(&pair.tree, child, 1);
         set_number(&pair, child, "setFlexGrow", 1);
         if row == 0 {
             flex_set_shrink(&pair.tree, child, 1);
             set_number(&pair, child, "setFlexShrink", 1);
-        } else {
-            align_start(&pair, 1);
-            flex_edit(&pair.tree, 1).axis = FlexAxis.Row;
-            set_number(&pair, 1, "setFlexDirection", 2);
         }
-        listen(&pair, child, true, null, false);
+        insert(&pair, child, 0);
         layout(&pair);
         assert(pair.actual[child].count == (row == 0 ? 0 : 1));
         finish_pair(&pair);
@@ -227,30 +261,38 @@ fn overflow(env: void*, yoga: void*): void {
     for (var mode = 0; mode < 4; mode++) {
         var pair: Pair = default;
         begin_pair(&pair, env, yoga, 200, 100);
+        flex_edit(&pair.tree, 1).axis = FlexAxis.Column;
+        set_number(&pair, 1, "setFlexDirection", 0);
+        if mode != 3 {
+            flex_edit(&pair.tree, 1).wrap = FlexWrap.NoWrap;
+            set_number(&pair, 1, "setFlexWrap", 0);
+        }
         var height: f32 = mode == 3 ? 80 : 40;
-        var a = add(&pair, 1, 80, height);
-        var b = add(&pair, 1, 80, height);
+        var a = add(&pair, 0, 80, height);
         if mode != 3 {
             margin(&pair, a, FlexEdge.Top, 10);
             margin(&pair, a, FlexEdge.Bottom, mode == 0 ? 15 : 10);
-            margin(&pair, b, FlexEdge.Bottom, 5);
         }
+        insert(&pair, a, 0);
+        var b = add(&pair, 0, 80, height);
+        if mode != 3 { margin(&pair, b, FlexEdge.Bottom, 5); }
         if mode == 1 {
             flex_set_shrink(&pair.tree, b, 1);
             set_number(&pair, b, "setFlexShrink", 1);
         }
-        var snapshot = pair_layout(&pair, 200, 100);
+        insert(&pair, b, 1);
+        var snapshot = pair_layout(&pair, 200, 100, 3);
         assert(boolean(env, property(env, snapshot, "hadOverflow")) == (mode != 1));
         if mode == 2 {
             flex_set_shrink(&pair.tree, b, 1);
             set_number(&pair, b, "setFlexShrink", 1);
-            var updated = pair_layout(&pair, 200, 100);
+            var updated = pair_layout(&pair, 200, 100, 3);
             assert(!equal(env, updated, snapshot), "fresh computed object");
             assert(!boolean(env, property(env, updated, "hadOverflow")));
             assert(boolean(env, property(env, snapshot, "hadOverflow")), "previous snapshot");
         }
         // A default owner offer should preserve the explicit-size result.
-        var fresh = layout(&pair);
+        var fresh = pair_layout(&pair, FlexUndefined, FlexUndefined, 0);
         assert(boolean(env, property(env, fresh, "hadOverflow")) == (mode == 0 || mode == 3));
         finish_pair(&pair);
     }
@@ -260,6 +302,11 @@ fn mark(pair: Pair*, id: usize): void {
     assert(flex_mark_dirty(&pair.tree, id));
     no_args(pair.host.env, pair.refs[id], "markDirty");
     assert(pair.host.status == 0);
+    for (var i: usize = 1; i <= pair.tree.count; i++) {
+        var node = flex_node(&pair.tree, i);
+        assert(node.dirty == boolean(pair.host.env, no_args(pair.host.env, pair.refs[i], "isDirty")));
+        assert(node.new_layout == boolean(pair.host.env, no_args(pair.host.env, pair.refs[i], "hasNewLayout")));
+    }
 }
 
 // Keep only values across callback scopes. A dirtied callback runs while
@@ -329,8 +376,9 @@ fn during_callbacks(env: void*, yoga: void*): void {
     var answer = object(env);
     assert(napi_set_named_property(env, answer, "width", number(env, 24)) == 0);
     assert(napi_set_named_property(env, answer, "height", number(env, 14)) == 0);
-    listen(&pair, 1, false, null, true);
-    listen(&pair, leaf, true, answer, true);
+    listen_dirty(&pair, 1);
+    listen_measure(&pair, leaf, answer);
+    listen_dirty(&pair, leaf);
     var edits: void*[3] = { flex_js_string(&pair.host, "50%"), number(env, 37), flex_js_string(&pair.host, "auto") };
     // First measure, three width edits, changed padding, repeated dirtiness
     // with a cached JS answer, then a clean layout with no callbacks.
@@ -377,24 +425,34 @@ fn during_callbacks(env: void*, yoga: void*): void {
 fn dirtied(env: void*, yoga: void*, weak: void**): void {
     for (var mode = 0; mode < 4; mode++) {
         var pair: Pair = default;
-        begin_pair(&pair, env, yoga, 100, 100);
-        align_start(&pair, 1);
+        aligned_pair(&pair, env, yoga);
         var leaf: usize = 1;
+        var retired: FlexJsSample = default;
+        var prior: Trace[2] = default;
         if mode == 1 || mode == 2 {
-            align_start(&pair, add(&pair, 1, 50, 20));
-            leaf = add(&pair, 1, 50, 20);
-            align_start(&pair, leaf);
+            leaf = aligned_child(&pair);
+            if mode == 2 {
+                register_measure(&pair, leaf, square_answer(env, 0), &retired, &prior[0], &prior[1]);
+            } else { listen_measure(&pair, leaf, square_answer(env, 0)); }
+            insert(&pair, leaf, 0);
+            var sibling = aligned_child(&pair);
+            if mode == 2 { listen_measure(&pair, leaf, square_answer(env, 0)); }
+            insert(&pair, sibling, 0);
+            assert(flex_child_at(&pair.tree, 1, 1) == leaf);
         }
-        if mode != 0 { listen(&pair, leaf, true, null, false); }
+        if mode == 3 { listen_measure(&pair, leaf, square_answer(env, 0)); }
         layout(&pair);
         var watch: usize = mode == 2 ? leaf : 1;
         var binding = &pair.bindings[watch];
-        if watch == leaf && mode != 0 { assert(flex_js_detach(&pair.tree, watch, binding)); }
-        listen(&pair, watch, watch == leaf, null, true);
+        listen_dirty(&pair, watch);
+        if mode == 0 { listen_measure(&pair, leaf, square_answer(env, 0)); }
+        assert(!flex_node(&pair.tree, watch).dirty && !boolean(env, no_args(env, pair.refs[watch], "isDirty")));
         if mode == 2 {
             assert(pair.actual[watch].dirty == 0 && pair.reference[watch].dirty == 0);
             flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(110));
             set_number(&pair, 1, "setWidth", 110);
+            assert(pair.storage[0].dirty && boolean(env, no_args(env, pair.refs[1], "isDirty")));
+            assert(!flex_node(&pair.tree, leaf).dirty && !boolean(env, no_args(env, pair.refs[leaf], "isDirty")));
         }
         assert(pair.actual[watch].dirty == 0 && pair.reference[watch].dirty == 0);
         mark(&pair, leaf);
@@ -405,19 +463,71 @@ fn dirtied(env: void*, yoga: void*, weak: void**): void {
             layout(&pair);
             assert(flex_reset(&pair.tree, 1));
             no_args(env, pair.refs[1], "reset");
-            binding.dirtied = null;
+            assert(pair.storage[0].context == 0 && pair.storage[0].measure == null && pair.storage[0].dirtied == null);
             align_start(&pair, 1);
-            flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(100));
-            flex_set_dimension(&pair.tree, 1, FlexDimension.Height, flex_points(100));
-            set_number(&pair, 1, "setWidth", 100);
-            set_number(&pair, 1, "setHeight", 100);
-            listen(&pair, watch, true, null, false);
+            set_size(&pair, 1, 100, 100);
+            listen_measure(&pair, watch, square_answer(env, 0));
             mark(&pair, leaf);
         }
-        mark(&pair, leaf);
+        if mode != 2 { mark(&pair, leaf); }
         assert(pair.actual[watch].dirty == 1 && pair.reference[watch].dirty == 1);
+
+        // Force observable work after the named assertions. A fixed height
+        // would leave both the retired and replacement measurements unused.
+        if mode == 2 {
+            flex_set_dimension(&pair.tree, leaf, FlexDimension.Height, flex_auto());
+            no_args(env, pair.refs[leaf], "setHeightAuto");
+            layout(&pair);
+            assert(prior[0].count == 0 && prior[1].count == 0 && retired.result == null, "retired measure");
+            assert(pair.actual[leaf].count == 1 && flex_node(&pair.tree, leaf).layout.size.height == 0, "replacement measure");
+        }
+        if mode == 3 {
+            // A reset node may already be dirty. Mark again after a clean pass.
+            layout(&pair);
+            mark(&pair, leaf);
+            assert(pair.actual[watch].dirty == 1 && pair.reference[watch].dirty == 1);
+        }
         finish_pair(&pair);
     }
+}
+
+// Keep an old answer live under unchanged constraints. Replacing just
+// the listener must preserve it, changing the measurement must not.
+fn replacement_cache(env: void*, yoga: void*): void {
+    var pair: Pair = default;
+    begin_pair(&pair, env, yoga, 100, 100);
+    var id = add(&pair, 1, FlexUndefined, FlexUndefined);
+    listen_measure(&pair, id, square_answer(env, 12));
+    layout(&pair);
+    var binding = &pair.bindings[id];
+    var original = binding.sample;
+    var leaf = flex_node(&pair.tree, id);
+    assert(leaf.layout.size.height == 12 && pair.actual[id].count == 1);
+    listen_dirty(&pair, id);
+    var listener = binding.dirtied;
+    var empty: FlexJsSample = default;
+    assert(!flex_js_attach(&pair.tree, id, binding));
+    assert(!flex_js_set_callbacks(&pair.tree, id, &pair.bindings[1], original, null));
+    assert(!flex_js_set_callbacks(&pair.tree, id, binding, &empty, null));
+    assert(!flex_js_set_callbacks(&pair.tree, 1, &pair.bindings[1], original, null));
+    assert(binding.sample == original && binding.dirtied == listener && pair.storage[0].context == 0 && !leaf.dirty);
+    mark(&pair, id);
+    layout(&pair);
+    assert(pair.actual[id].count == 1 && pair.actual[id].dirty == 1 && leaf.layout.size.height == 12);
+    var next: FlexJsSample = default;
+    register_measure(&pair, id, square_answer(env, 27), &next, &pair.actual[id], &pair.reference[id]);
+    assert(!leaf.dirty && !boolean(env, no_args(env, pair.refs[id], "isDirty")));
+    layout(&pair);
+    assert(leaf.layout.size.height == 12 && pair.actual[id].count == 1);
+    mark(&pair, id);
+    layout(&pair);
+    assert(leaf.layout.size.height == 27 && pair.actual[id].count == 2 && pair.actual[id].dirty == 2);
+    assert(flex_js_set_callbacks(&pair.tree, id, binding, &next, null));
+    no_args(env, pair.refs[id], "unsetDirtiedFunc");
+    mark(&pair, id);
+    layout(&pair);
+    assert(leaf.layout.size.height == 27 && pair.actual[id].count == 2 && pair.actual[id].dirty == 2);
+    finish_pair(&pair);
 }
 
 // Shared JS functions also share the last result object. Observe
@@ -460,7 +570,7 @@ fn callback_cache(env: void*, yoga: void*, weak: void**): void {
 fn unconstrained(env: void*, yoga: void*): void {
     var pair: Pair = default;
     begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined);
-    listen(&pair, 1, true, null, false);
+    listen_measure(&pair, 1, null);
     layout(&pair);
     assert(pair.actual[1].count == 2, "NaN is unequal to itself");
     assert(pair.storage[0].layout.size.width == 10 && pair.storage[0].layout.size.height == 10);
@@ -470,23 +580,25 @@ fn unconstrained(env: void*, yoga: void*): void {
 fn seen(env: void*, yoga: void*): void {
     for (var mode = 0; mode < 6; mode++) {
         var pair: Pair = default;
-        begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined);
-        if mode == 2 || mode == 3 { layout(&pair); }
+        var first: usize = 0;
         if mode == 5 {
-            align_start(&pair, 1);
-            flex_set_dimension(&pair.tree, 1, FlexDimension.Width, flex_points(100));
-            flex_set_dimension(&pair.tree, 1, FlexDimension.Height, flex_points(100));
-            set_number(&pair, 1, "setWidth", 100);
-            set_number(&pair, 1, "setHeight", 100);
-            align_start(&pair, add(&pair, 1, 50, 20));
-            align_start(&pair, add(&pair, 1, 50, 20));
+            aligned_pair(&pair, env, yoga);
+            var last = aligned_child(&pair);
+            insert(&pair, last, 0);
+            first = aligned_child(&pair);
+            insert(&pair, first, 0);
+            assert(flex_child_at(&pair.tree, 1, 1) == last);
+        } else { begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined); }
+        if mode == 2 || mode == 3 { pair_layout(&pair, FlexUndefined, FlexUndefined, 2); }
+        for (var id: usize = 1; id <= pair.tree.count; id++) {
+            assert(flex_node(&pair.tree, id).new_layout && boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
         }
         for (var id: usize = 1; id <= pair.tree.count; id++) {
-            var node = flex_node(&pair.tree, id);
-            assert(node.new_layout && boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
-            node.new_layout = false;
+            flex_node(&pair.tree, id).new_layout = false;
             no_args(env, pair.refs[id], "markLayoutSeen");
-            assert(!node.new_layout && !boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
+        }
+        for (var id: usize = 1; id <= pair.tree.count; id++) {
+            assert(!flex_node(&pair.tree, id).new_layout && !boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
         }
         if mode == 4 {
             assert(flex_reset(&pair.tree, 1));
@@ -494,12 +606,12 @@ fn seen(env: void*, yoga: void*): void {
             assert(pair.storage[0].new_layout && boolean(env, no_args(env, pair.refs[1], "hasNewLayout")));
         }
         if mode == 5 {
-            flex_set_dimension(&pair.tree, 2, FlexDimension.Height, flex_points(30));
-            set_number(&pair, 2, "setHeight", 30);
+            set_size(&pair, first, FlexUndefined, 30);
         }
         if mode == 1 || mode == 3 || mode == 5 {
-            layout(&pair);
+            pair_layout(&pair, FlexUndefined, FlexUndefined, 2);
             for (var id: usize = 1; id <= pair.tree.count; id++) { assert(flex_node(&pair.tree, id).new_layout); }
+            if mode == 5 { assert(pair.storage[1].layout.position.top == 30); }
         }
         finish_pair(&pair);
     }
@@ -511,7 +623,7 @@ fn pending(env: void*, yoga: void*): void {
     var pair: Pair = default;
     begin_pair(&pair, env, yoga, 100, 100);
     var leaf = add(&pair, 1, FlexUndefined, FlexUndefined);
-    listen(&pair, leaf, true, null, false);
+    listen_measure(&pair, leaf, null);
     var thrown = object(env);
     pair.actual[leaf].failure = thrown;
     var backup: FlexBackup[2];
@@ -540,6 +652,7 @@ fn compare_wrapper(env: void*, info: void*): void* {
     during_callbacks(env, yoga);
     unconstrained(env, yoga);
     pending(env, yoga);
+    replacement_cache(env, yoga);
     var weak: void*[98];
     dirtied(env, yoga, &weak[0]);
     for (var i: usize = 2; i < sizeof(decltype(weak)) / sizeof(void*); i += 3) {

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// Sweep representable gaps around automatic repetition thresholds.
+// A child addressed from each end exposes the count without reading
+// either implementation's private track data.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+import oracle;
+import trees;
+
+var RepeatGapSteps: u32 = 65;
+var RepeatPrefixCases: u32 = 5;
+var RepeatGroupCases: u32 = 2;
+var RepeatWideSteps: u32 = 9;
+var RepeatWideCounts: u32 = 3;
+
+fn repeat_precision(seed: u32, wide: bool, verbose: bool): Comparison {
+    var plan = seed - 1;
+    var columns = (plan & 1) == 0;
+    var fit = (plan & 2) != 0;
+    plan /= 4;
+    var one: f32 = 1;
+    var steps = wide ? RepeatWideSteps : RepeatGapSteps;
+    var gap = bits(f32, bits(u32, one) + plan % steps - steps / 2);
+    plan /= steps;
+    var fixed = convert(usize, RepeatPrefixCases - 1 - plan % RepeatPrefixCases);
+    plan /= RepeatPrefixCases;
+    var group = convert(usize, 1 + plan % RepeatGroupCases);
+    // Exercise a long interior run of collapsed tracks and the cap.
+    // The last extent deliberately requests one group beyond the cap.
+    var repetitions: usize[RepeatWideCounts] = {3, 257, 10001};
+    var groups: usize = wide ? repetitions[plan / RepeatGroupCases] : 2;
+    var tracks: FlexTrack[RepeatPrefixCases - 1 + RepeatGroupCases] = default;
+    for (var i: usize = 0; i < fixed + group; i++) {
+        var points: f32 = i < fixed ? 1 : group == 1 ? 32 : i == fixed ? 8 : 24;
+        tracks[i].min = { unit: FlexTrackUnit.Points, value: points };
+    }
+    var grid: FlexGrid = default;
+    var axis = columns ? &grid.columns : &grid.rows;
+    axis.tracks = { data: &tracks[0], count: fixed + group };
+    axis.repeat = { mode: fit ? FlexRepeatMode.Fit : FlexRepeatMode.Fill, start: fixed, count: group };
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    if columns { root.column_gap = flex_points(gap); }
+    else { root.row_gap = flex_points(gap); }
+    var cells: FlexGrid[2] = default;
+    var first = true;
+    foreach (var &cell in &cells) {
+        var along = columns ? &cell.columns : &cell.rows;
+        var across = columns ? &cell.rows : &cell.columns;
+        along.start.value = first ? convert(i32, fixed + 1) : -2;
+        across.start.value = 1;
+        first = false;
+        flex_edit(&tree, flex_add(&tree, 1)).grid = cell;
+    }
+    var refs: ReferenceNode*[4];
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: wide ? "repeat-wide" : "repeat-threshold", seed: convert(usize, seed), verbose: verbose, ..default };
+    var edge = convert(f32, 2 * fixed + groups * (32 + group) - 1);
+    var size = bits(u32, edge);
+    var extents: f32[5] = {edge, bits(f32, size - 1), bits(f32, size + 1), edge, edge};
+    foreach (var extent in &extents) {
+        var owner: FlexSize = { width: columns ? extent : 20, height: columns ? 20 : extent };
+        compare_tree(&tree, &refs[0], &c, owner, c.pass == 3 ? FlexDirection.Rtl : FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wide = argc > 1 && strcmp(argv[1], "--wide") == 0;
+    if wide { argv++; argc--; }
+    if argc > 3 { return 2; }
+    var gaps = wide ? RepeatWideSteps * RepeatWideCounts : RepeatGapSteps;
+    var limit = 4 * gaps * RepeatPrefixCases * RepeatGroupCases;
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
+    if first == 0 || first > last || last > limit { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = repeat_precision(seed, wide, argc == 2);
+        if c.errors != 0 { failed++; }
+        visits += c.visits;
+        layouts += c.pass;
+    }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", wide ? "repeat-wide" : "repeat-threshold",
+        convert(usize, last - first + 1), layouts, visits, "failures", convert(u32, failed), 0);
+    return failed == 0 ? 0 : 1;
+}

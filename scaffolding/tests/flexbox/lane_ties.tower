@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+// Neighboring heights can be tied pairwise without all candidates
+// being tied to the smallest. Compare placements and the next cursor.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+import oracle;
+import trees;
+
+var LaneChoices: usize = 8;
+
+fn lane_size(style: FlexStyle*, columns: bool, points: f32): void {
+    if columns { style.height = flex_points(points); }
+    else { style.width = flex_points(points); }
+}
+
+fn lane_history(seed: u32, verbose: bool): Comparison {
+    var plan = seed - 1;
+    var columns = (plan & 1) == 0;
+    var span = (plan & 2) != 0;
+    plan /= 4;
+    var advance = plan % 3;
+    plan /= 3;
+    var steps = LaneChoices;
+    var offsets: u32[LaneChoices] = {80, 0, 1, 52, 53, 104, 105, 160};
+    var middle = offsets[plan % steps];
+    var high = middle + offsets[plan / steps];
+    var base: f32 = 10;
+    var levels: f32[4] = {bits(f32, bits(u32, base) + high), bits(f32, bits(u32, base) + middle), base, base};
+    var nodes: FlexNode[9];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    tree.grid_lanes = true;
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_lanes = true;
+    var grid: FlexGrid = default;
+    root.grid = &grid;
+    var tracks: FlexTrack[4] = default;
+    var count: usize = span ? 4 : 3;
+    var axis = columns ? &grid.columns : &grid.rows;
+    axis.tracks = { data: &tracks[0], count: count };
+    // Zero-size items advance the cursor without filling any lane.
+    for (var i: u32 = 0; i < advance; i++) {
+        lane_size(flex_edit(&tree, flex_add(&tree, 1)), columns, 0);
+    }
+    var cells: FlexGrid[4] = default;
+    var changed = tree.count + 2;
+    for (var i: usize = 0; i < count; i++) {
+        tracks[i].min = { unit: FlexTrackUnit.Points, value: 20 };
+        var cell = columns ? &cells[i].columns : &cells[i].rows;
+        cell.start.value = convert(i32, i + 1);
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.grid = &cells[i];
+        lane_size(item, columns, levels[i]);
+    }
+    var placement: FlexGrid = default;
+    var free = flex_edit(&tree, flex_add(&tree, 1));
+    if span {
+        var along = columns ? &placement.columns : &placement.rows;
+        along.end = { value: 2, span: true, ..default };
+        free.grid = &placement;
+    }
+    lane_size(free, columns, 3);
+    lane_size(flex_edit(&tree, flex_add(&tree, 1)), columns, 4);
+    var refs: ReferenceNode*[10];
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    var owner: FlexSize = { width: 80, height: 80 };
+    var c: Comparison = { name: "lane-ties", seed: convert(usize, seed), verbose: verbose, ..default };
+    for (var pass = 0; pass < 5; pass++) {
+        if pass == 3 || pass == 4 {
+            var value = pass == 3 ? base + 1 : levels[1];
+            lane_size(flex_edit(&tree, changed), columns, value);
+            if columns { YGNodeStyleSetHeight(refs[changed], value); }
+            else { YGNodeStyleSetWidth(refs[changed], value); }
+        }
+        compare_tree(&tree, &refs[0], &c, owner, pass == 2 ? FlexDirection.Rtl : FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var steps = LaneChoices;
+    var limit = convert(u32, steps * steps * 4 * 3);
+    var low: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var high: u32 = argc > 2 ? seed_value(argv[2]) : argc == 2 ? low : limit;
+    if low == 0 || high < low || high > limit { return 2; }
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    var failed: usize = 0;
+    for (var seed = low; seed <= high; seed++) {
+        var c = lane_history(seed, argc == 2);
+        visits += c.visits;
+        layouts += c.pass;
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "lane-ties",
+        convert(usize, high + 1 - low), layouts, visits, "failures", convert(u32, failed), 0);
+    return failed == 0 ? 0 : 1;
+}

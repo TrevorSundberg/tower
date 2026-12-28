@@ -557,8 +557,7 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
         if main == flex_frame(node, flow.row) {
             main = flex_limits(node, flow.row, main, flow.limit_owner);
         }
-        var legacy = flex_legacy_weights(policy);
-        if legacy && id == flexible {
+        if id == flexible {
             // The single flexible item starts at zero even if it has
             // borders. Its actual box still has to fit its frame.
             basis = 0;
@@ -695,6 +694,12 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
     for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
         var node = flex_node(tree, id);
         var margin = node.layout.margin;
+        // A measured cache hit keeps its last published edge values.
+        // Position in the current line with this owner's percentages.
+        if node.visited && node.measure != null && node.last_hit != FlexHit.None &&
+            !flex_same(node.history.edge_width, flow.inner.width) {
+            margin = flex_sides(&node.style.margin, flow.inner.width, node.layout.direction == FlexDirection.Rtl, true);
+        }
         var cross_room = line.cross - flex_span(margin, !row);
         var cross = node.item.auto_cross ? cross_room : node.item.cross;
         if node.measure != null && node.item.stretch_fit && !node.item.auto_cross {
@@ -713,7 +718,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         }
         // The constraint crossing the parent/child boundary is the
         // margin box. Preserve its float32 precision on both sides.
-        var margins = flex_margin_span(node, row, flow.inner.width);
+        var margins = flex_margin_span_at(node, margin, row, flow.inner.width);
         var stretch_main = node.item.loose ? flex_along(node.layout.raw, row) : node.item.main;
         var requested = flex_size(row, stretch_main + margins - flex_span(margin, row), cross);
         if flex_direct_measure(parent, node) {
@@ -794,7 +799,8 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // A near-equal constraint can hit the child's previous cache
         // entry. Align its measured margin box, including that rounding.
         cross = flex_along(node.layout.raw, !row);
-        var room = line.cross - (cross + flex_margin_span(node, !row, flow.inner.width));
+        var cross_margin = flex_margin_span_at(node, margin, !row, flow.inner.width);
+        var room = line.cross - (cross + cross_margin);
         var align = node.item.align;
         var offset: f32 = 0;
         if align == FlexAlign.Center { offset = room / 2; }
@@ -812,7 +818,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             align == FlexAlign.Around || align == FlexAlign.Evenly || align == FlexAlign.LogicalStart ||
             align == FlexAlign.LogicalEnd) {
             var extent = flow.exact_cross ? flow.cross : line.cross;
-            cross_pos = natural_start + shift + lead + (extent - (cross + flex_margin_span(node, !row, flow.inner.width)));
+            cross_pos = natural_start + shift + lead + (extent - (cross + cross_margin));
         }
         if node.item.align == FlexAlign.Baseline {
             cross_pos = line_start + shift + flex_node(tree, line.first).item.ascent - flex_baseline(tree, node);
@@ -2004,8 +2010,8 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         (owner.width != owner.width || node.style.width.unit == FlexUnit.MaxContent);
     var inner = flex_inner(node, request);
     var flow = flex_flow(node, inner);
-    flex_repeat(&columns, node, inner.width, owner.width);
-    flex_repeat(&rows, node, inner.height, owner.height);
+    flex_repeat(tree, &columns, node, inner.width, owner.width);
+    flex_repeat(tree, &rows, node, inner.height, owner.height);
     var measure_columns = false;
     var lanes = node.style.display_lanes && flex_uses_lanes(tree, node);
     node.baseline_child = 0;
@@ -2161,7 +2167,7 @@ fn flex_report_layout(tree: FlexTree*, id: usize, node: FlexNode*, cached: bool)
     if node.measure != null && node.last_hit == FlexHit.Measurement {
         tree.events.current.cached_layouts++;
         flex_send(tree.events, { kind: FlexEventKind.Visit, id: id, visit: FlexVisit.Layout, ..default });
-    } else if cached || (node.measure != null && node.last_hit == FlexHit.Layout) {
+    } else if cached || node.last_hit == FlexHit.Layout {
         flex_observe(tree, id, FlexVisit.CachedLayout, 0);
     } else { flex_observe(tree, id, FlexVisit.Layout, 1 + convert(u32, node.history.count)); }
 }
@@ -2194,6 +2200,9 @@ fn flex_compute_at_height(tree: FlexTree*, id: usize, owner: FlexSize, request: 
     var definite = flex_height_basis(tree, node, owner, request);
     var needs_offer = node.item.loose || (node.measure != null && request.height != request.height);
     var offered = !node.item.loose && needs_offer ? limit : node.item.offered;
+    // A callback can reuse a looser offer or a measurement slot. After
+    // removal compare against the actual layout offer, not that hit.
+    if node.measure == null && node.last_hit != FlexHit.None { reuse = false; }
     if reuse && !node.dirty && node.cached && node.last_direction == direction && node.last_errata == policy
         && node.last_loose == node.item.loose && (!needs_offer || flex_near(node.last_offer, offered))
         && node.last_scale == scale && node.last_web_basis == web && node.last_version == version
@@ -2216,6 +2225,7 @@ fn flex_compute_at_height(tree: FlexTree*, id: usize, owner: FlexSize, request: 
     }
     if node.links != null { flex_own_children(tree, id); }
     node.zeroed = false;
+    node.last_hit = FlexHit.None;
     node.last_direction = direction;
     node.last_owner = owner;
     node.last_definite = definite;
@@ -2267,12 +2277,17 @@ fn flex_compute_at_height(tree: FlexTree*, id: usize, owner: FlexSize, request: 
     node.new_layout = true;
     node.dirty = false;
     if tree.events != null { flex_report_layout(tree, id, node, false); }
+    if node.measure == null { node.last_hit = FlexHit.None; }
     // A new layout also retires a full history of container measurements.
     if node.measurement.container && node.history.count == 8 { node.history.count = 0; }
     return true;
 }
 
 fn flex_publish(tree: FlexTree*, id: usize, left: f64, top: f64): void {
+    flex_publish_branch(tree, id, left, top, true);
+}
+
+fn flex_publish_branch(tree: FlexTree*, id: usize, left: f64, top: f64, descendants: bool): void {
     var node = flex_node(tree, id);
     // Unvisited descendants of a cached child retain their published
     // lengths when the ancestor moves to a different pixel boundary.
@@ -2293,9 +2308,9 @@ fn flex_publish(tree: FlexTree*, id: usize, left: f64, top: f64): void {
         node.layout.size.height = flex_extent(top, node.layout.size.height, scale, text);
     }
     // A cached box can still refer to an earlier tree's descendants.
-    if node.links != null { return; }
+    if !descendants || node.links != null { return; }
     for (var child = node.first; child != 0; child = flex_node(tree, child).sibling) {
-        flex_publish(tree, child, left, top);
+        flex_publish_branch(tree, child, left, top, true);
     }
 }
 
@@ -2325,9 +2340,12 @@ fn flex_layout_root(tree: FlexTree*, id: usize, width: f32, height: f32, directi
     if root.style.height.unit == FlexUnit.MaxContent { h = FlexUndefined; }
     var request: FlexSize = { width: flex_bound(root, true, w, width), height: flex_bound(root, false, h, height) };
     if root.measure != null { request = { width: w, height: h }; }
-    if !flex_compute(tree, id, owner, request, direction) { root.visited = false; return; }
+    var changed = flex_compute(tree, id, owner, request, direction);
+    if !changed && root.parent != 0 { root.visited = false; return; }
     var x = flex_offset(root, true, width);
     var y = flex_offset(root, false, height);
     root.origin = { left: m.left + x, right: m.right + x, top: m.top + y, bottom: m.bottom + y };
-    flex_publish(tree, id, 0, 0);
+    // A cached root may have changed its text rounding policy. Leave
+    // previously published descendants alone until their next layout.
+    flex_publish_branch(tree, id, 0, 0, changed);
 }

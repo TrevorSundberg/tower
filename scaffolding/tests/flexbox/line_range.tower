@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// Keep every authored value finite. One step in a percentage can make
+// its multiplication overflow. Two finite siblings can instead overflow
+// when the line adds their sizes. The two cases consume space differently.
+import tower;
+import oracle;
+import style_checks;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+enum Source: u8 { Size, Minimum, Basis, Sum, Margin }
+
+fn write_size(tree: FlexTree*, ref: ReferenceNode*, id: usize, row: bool, source: Source, value: f32): void {
+    var length = source == Source.Sum ? flex_points(value) : flex_percent(value);
+    if source == Source.Margin {
+        var edge = row ? FlexEdge.Left : FlexEdge.Top;
+        flex_set_edge(tree, id, FlexEdgeProperty.Margin, edge, length);
+        YGNodeStyleSetMarginPercent(ref, convert(u32, edge), value);
+    } else if source == Source.Basis {
+        flex_set_dimension(tree, id, FlexDimension.Basis, length);
+        YGNodeStyleSetFlexBasisPercent(ref, value);
+    } else if source == Source.Minimum {
+        flex_set_dimension(tree, id, row ? FlexDimension.MinWidth : FlexDimension.MinHeight, length);
+        if row { YGNodeStyleSetMinWidthPercent(ref, value); }
+        else { YGNodeStyleSetMinHeightPercent(ref, value); }
+    } else {
+        flex_set_dimension(tree, id, row ? FlexDimension.Width : FlexDimension.Height, length);
+        if row { oracle_length(ref, length, YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent); }
+        else { oracle_length(ref, length, YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent); }
+    }
+}
+
+fn line_history(seed: u32, verbose: bool): Comparison {
+    var source = convert(Source, (seed - 1) % 5);
+    // Low bits select the axis, policy and justification. Higher bits
+    // select two shrink factors, pixel rounding, wrapping and floors.
+    var mask = (seed - 1) / 5;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var policies: u32[4] = { FlexDefaultErrata, 0, FlexClampBasis, FlexIgnoreSmallFactors };
+    var align: FlexAlign[4] = { FlexAlign.Start, FlexAlign.Center, FlexAlign.End, FlexAlign.Around };
+    tree.errata = policies[(mask >> 2) & 3];
+    tree.scale = (mask & 1024) == 0 ? 0 : 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = convert(FlexAxis, mask & 3);
+    root.items = FlexAlign.Start;
+    root.justify = align[(mask >> 4) & 3];
+    if (mask & 2048) != 0 { root.wrap = FlexWrap.Wrap; }
+    var row = (mask & 2) != 0;
+    var factors: f32[4] = { 0, 1, 0.25, 2 };
+    for (var i: usize = 0; i < 2; i++) {
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.width = flex_points(24);
+        style.height = flex_points(14);
+        style.shrink = factors[(mask >> (6 + i * 2)) & 3];
+        if (mask & 4096) != 0 {
+            flex_set(&style.padding, FlexEdge.All, flex_points(1.25));
+            if i == 1 {
+                style.min_width = flex_points(10);
+                style.min_height = flex_points(6);
+            }
+        }
+    }
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "range", seed: convert(usize, seed), verbose: verbose, ..default };
+    var high: u32 = source == Source.Sum ? 0x7f000000 : 0x7c000000;
+    var sizes: f32[6] = { 33, bits(f32, high - 1), bits(f32, high), bits(f32, 0x7f7fffff), bits(f32, 1), 33 };
+    for (var step: usize = 0; step < sizeof(decltype(sizes)) / sizeof(f32); step++) {
+        var value = sizes[step];
+        write_size(&tree, refs[2], 2, row, source, value);
+        if source == Source.Sum { write_size(&tree, refs[3], 3, row, source, value); }
+        compare_style(&c, &nodes[1].style, refs[2]);
+        compare_nodes(&tree, &refs[0], &c, false);
+        var owner: FlexSize = { width: 128, height: 128 };
+        compare_tree(&tree, &refs[0], &c, owner, step == 3 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if verbose {
+            var item = &nodes[1].item;
+            printf("LINE %s step=%zu source=%zu mask=%zu %s base=%08x bound=%08x\n",
+                c.name, step, convert(usize, source), convert(usize, mask), "bits",
+                bits(u32, item.basis), bits(u32, item.hypothetical));
+            printf("STATE %s step=%zu parent=%zu reference=%zu %s assigned=%08x remainder=%08x\n",
+                c.name, step, convert(usize, nodes[0].layout.overflow), convert(usize, YGNodeLayoutGetHadOverflow(refs[1])),
+                "bits", bits(u32, item.main), bits(u32, item.remaining));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var histories: u32 = 5 * 8192;
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 2 ? first : histories;
+    if first > histories { return 2; }
+    var bad: usize = 0;
+    var visits: usize = 0;
+    var errors: usize = 0;
+    for (var i = first; i <= last; i++) {
+        var c = line_history(i, argc == 2);
+        if c.errors != 0 { bad++; }
+        visits += c.visits;
+        errors += c.errors;
+    }
+    printf("%s histories=%zu visits=%zu errors=%zu %s=%u\n", "range", convert(usize, last - first + 1),
+        visits, errors, "failures", convert(u32, bad), 0);
+    return bad == 0 ? 0 : 1;
+}

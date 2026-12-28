@@ -312,6 +312,94 @@ fn event_empty(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
 }
 fn event_baseline(context: usize, w: f32, h: f32): f32 { return 0; }
 
+// The row reuses its old basis after removing a measure function. A
+// measurement cache hit is insufficient for an unmeasured final layout.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var child = flex_add(tree, 1);
+    var peer = flex_add(tree, 1);
+    flex_edit(tree, peer).width = flex_points(10);
+    flex_set_measure(tree, child, 0, event_measure);
+    assert(event_layout(&r, 100, 50).callbacks == 1);
+    flex_set_measure(tree, child, 0, null);
+    assert(!r.nodes[1].dirty && !r.nodes[1].text);
+    flex_set_dimension(tree, peer, FlexDimension.Height, flex_points(7));
+    var stats = event_layout(&r, 100, 50);
+    assert(stats.callbacks == 0 && stats.cached_measures == 1);
+    assert(r.nodes[2].layout.position.left == 19 && r.nodes[1].layout.size.height == 0);
+    flex_set_edge(tree, child, FlexEdgeProperty.Padding, FlexEdge.Top, flex_points(1));
+    event_layout(&r, 100, 50);
+    assert(r.nodes[2].layout.position.left == 0 && r.nodes[1].layout.size.height == 1);
+    flex_set_measure(tree, child, 0, event_measure);
+    flex_set_dimension(tree, peer, FlexDimension.Height, flex_points(9));
+    assert(event_layout(&r, 100, 50).callbacks == 0);
+    assert(r.nodes[2].layout.position.left == 0 && r.nodes[1].layout.size.height == 1);
+    assert(flex_mark_dirty(tree, child));
+    assert(event_layout(&r, 100, 50).callbacks == 1);
+    assert(r.nodes[2].layout.position.left == 19 && r.nodes[1].layout.size.height == 9);
+}
+
+// A root cache hit republishes the same raw dimensions under the
+// current text rounding rule. Its callback need not run again.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.scale = 1.25;
+    var root = flex_add(tree, 0);
+    flex_set_measure(tree, root, 0, event_measure);
+    assert(event_layout(&r, 113, FlexUndefined).callbacks == 1);
+    assert(r.nodes[0].layout.raw.width == 113 && r.nodes[0].layout.size.width == 113.6);
+    flex_set_measure(tree, root, 0, null);
+    assert(event_layout(&r, 113, FlexUndefined).cached_layouts == 1);
+    assert(r.nodes[0].layout.raw.width == 113 && r.nodes[0].layout.size.width == 112.8);
+    flex_set_measure(tree, root, 0, event_empty);
+    assert(event_layout(&r, 113, FlexUndefined).cached_layouts == 1);
+    assert(r.nodes[0].layout.size.width == 113.6 && r.nodes[0].layout.size.height == 8);
+}
+
+// The second layout can reuse an unconstrained answer. Clearing the
+// callback then requires an exact-width entry, which is still absent.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var root = flex_add(tree, 0);
+    flex_set_measure(tree, root, 0, event_measure);
+    assert(event_layout(&r, FlexUndefined, FlexUndefined).callbacks == 1);
+    assert(event_layout(&r, 19, FlexUndefined).cached_layouts == 1);
+    assert(r.nodes[0].layout.size.height == 8);
+    flex_set_measure(tree, root, 0, null);
+    assert(event_layout(&r, 19, FlexUndefined).layouts == 1);
+    assert(r.nodes[0].layout.size.width == 19 && r.nodes[0].layout.size.height == 0);
+}
+
+// An older basis survives a narrower layout. Its reuse preserves the
+// published margin getter while placement resolves the current margin.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.scale = 0;
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Baseline;
+    var child = flex_add(tree, 1);
+    flex_set_measure(tree, child, 0, event_measure);
+    flex_set_edge(tree, child, FlexEdgeProperty.Margin, FlexEdge.Right, flex_percent(2.5));
+    var peer = flex_edit(tree, flex_add(tree, 1));
+    peer.width = flex_points(18);
+    peer.height = flex_points(13);
+    assert(event_layout(&r, 120, 80).callbacks == 1);
+    assert(r.nodes[1].layout.margin.right == 3 && r.nodes[2].layout.position.left == 22);
+    assert(event_layout(&r, 100, 60).callbacks == 1);
+    assert(r.nodes[1].layout.margin.right == 2.5 && r.nodes[2].layout.position.left == 21.5);
+    var stats = event_layout(&r, 120, 80);
+    assert(stats.callbacks == 0 && stats.cached_measures == 1);
+    assert(r.nodes[1].layout.margin.right == 2.5 && r.nodes[2].layout.position.left == 22);
+}
+
 struct RootOffers {
     fill: bool; count: usize;
     widths: FlexConstraint[4]; heights: FlexConstraint[4];

@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: MIT
+// Retain each tree through repeated writes, identity changes, removals,
+// reattachments and independent invalidations. Link with the visit_trace
+// event wrapper. --equal uses identical answers from distinct functions.
+// --misroute is the same run with the wrong second function on Tower.
+// Supply one seed for a detailed replay or two for an inclusive range.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+
+enum Shape: u8 { Root, Row, Column, Baseline, Combined, FixedBaseline, StretchRow, StretchColumn }
+enum Variant: u8 { Plain, Margin, Height, Caps, Border, Width, Edges, Minimum }
+enum Change: u8 { First, Second, Remove, Invalidate, Other, Reuse, Reverse, Broad, Narrow, Peer }
+enum Action: u8 { Dirty, MeasureA, MeasureB, BaselineA, BaselineB }
+struct Entry {
+    action: Action; id: usize; x: FlexConstraint; y: FlexConstraint;
+    result: FlexSize; dirty: bool; fresh: bool;
+}
+struct Record { calls: Entry[48]; count: usize; equal: bool; }
+struct Target { log: Record*; id: usize; local: FlexNode*; remote: ReferenceNode*; }
+struct Totals {
+    passes: usize; nodes: usize; visits: usize; events: VisitFailures;
+    dirty: usize; measured: usize; baselines: usize;
+    second: usize; second_passes: usize; second_histories: usize;
+    state_errors: usize; call_errors: usize; failed: usize;
+}
+
+// The context never chooses the callback identity. Separate functions on
+// each side identify themselves at invocation, including on equal results.
+fn append(target: Target*, entry: Entry): void {
+    var log = target.log;
+    if log.count == sizeof(decltype(log.calls)) / sizeof(Entry) { trap("Callback trace overflow", 0); }
+    entry.id = target.id;
+    log.calls[log.count++] = entry;
+}
+
+fn reference_target(node: ReferenceNode*): Target* {
+    return bits(Target*, YGNodeGetContext(node));
+}
+
+fn on_dirty(context: usize, id: usize): void {
+    var target = bits(Target*, context);
+    if target.id != id { trap("Dirtied callback target changed", 0); }
+    append(target, { action: Action.Dirty, dirty: target.local.dirty, fresh: target.local.new_layout, ..default });
+}
+
+fn native_dirty(node: ReferenceNode*): void {
+    append(reference_target(node), { action: Action.Dirty, dirty: YGNodeIsDirty(node),
+        fresh: YGNodeGetHasNewLayout(node), ..default });
+}
+
+fn probe(target: Target*, action: Action, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var second = action == Action.MeasureB && !target.log.equal;
+    var size: FlexSize = { width: second ? 37.75 : 23.25, height: second ? 17.25 : 11.75 };
+    if x.mode == FlexMode.Exactly || x.value < size.width { size.width = x.value; }
+    if y.mode == FlexMode.Exactly || y.value < size.height { size.height = y.value; }
+    append(target, { action: action, x: x, y: y, result: size, ..default });
+    return size;
+}
+
+fn measure_a(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return probe(bits(Target*, context), Action.MeasureA, x, y);
+}
+fn measure_b(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return probe(bits(Target*, context), Action.MeasureB, x, y);
+}
+
+// The Linux x86-64 C callback returns the pair in the low bits of XMM0.
+fn packed(size: FlexSize): f64 {
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+fn native_a(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    return packed(probe(reference_target(node), Action.MeasureA, { value: w, mode: convert(FlexMode, wm) },
+        { value: h, mode: convert(FlexMode, hm) }));
+}
+fn native_b(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    return packed(probe(reference_target(node), Action.MeasureB, { value: w, mode: convert(FlexMode, wm) },
+        { value: h, mode: convert(FlexMode, hm) }));
+}
+
+fn offset(target: Target*, action: Action, w: f32, h: f32): f32 {
+    var value = action == Action.BaselineB && !target.log.equal ? h * 0.75 : h * 0.25;
+    append(target, { action: action, x: { value: w, ..default }, y: { value: h, ..default },
+        result: { height: value, ..default }, ..default });
+    return value;
+}
+fn baseline_a(context: usize, w: f32, h: f32): f32 { return offset(bits(Target*, context), Action.BaselineA, w, h); }
+fn baseline_b(context: usize, w: f32, h: f32): f32 { return offset(bits(Target*, context), Action.BaselineB, w, h); }
+fn base_a(node: ReferenceNode*, w: f32, h: f32): f32 { return offset(reference_target(node), Action.BaselineA, w, h); }
+fn base_b(node: ReferenceNode*, w: f32, h: f32): f32 { return offset(reference_target(node), Action.BaselineB, w, h); }
+
+fn install(tree: FlexTree*, target: Target*, shape: Shape, action: Change, wrong: bool): void {
+    var id = target.id;
+    var ref = target.remote;
+    if shape != Shape.Baseline && shape != Shape.FixedBaseline {
+        var context = bits(usize, target);
+        if action == Change.Remove {
+            flex_set_measure(tree, id, context, null);
+            YGNodeSetMeasureFunc(ref, null);
+        } else if action == Change.First {
+            flex_set_measure(tree, id, context, measure_a);
+            YGNodeSetMeasureFunc(ref, native_a);
+        } else {
+            flex_set_measure(tree, id, context, wrong ? measure_a : measure_b);
+            YGNodeSetMeasureFunc(ref, native_b);
+        }
+    }
+    if shape == Shape.Baseline || shape == Shape.Combined || shape == Shape.FixedBaseline {
+        if action == Change.Remove {
+            target.local.baseline = null;
+            YGNodeSetBaselineFunc(ref, null);
+        } else if action == Change.First {
+            target.local.baseline = baseline_a;
+            YGNodeSetBaselineFunc(ref, base_a);
+        } else {
+            target.local.baseline = wrong ? baseline_a : baseline_b;
+            YGNodeSetBaselineFunc(ref, base_b);
+        }
+    }
+}
+
+fn check_calls(c: Comparison*, a: Record*, b: Record*, totals: Totals*): void {
+    var before = totals.second;
+    c.node = 0;
+    compare_number(c, "callback-count", convert(f32, a.count), convert(f32, b.count));
+    for (var i: usize = 0; i < b.count; i++) {
+        var y = b.calls[i];
+        if y.action == Action.Dirty { totals.dirty++; }
+        else if y.action == Action.MeasureA || y.action == Action.MeasureB { totals.measured++; }
+        else { totals.baselines++; }
+        if y.action == Action.MeasureB || y.action == Action.BaselineB { totals.second++; }
+        if i >= a.count { continue; }
+        var x = a.calls[i];
+        c.node = y.id;
+        if c.verbose && x.action != y.action {
+            printf("CALL %s seed=%zu pass=%zu index=%zu %s got=%u ref=%u\n",
+                c.name, c.seed, c.pass, i, "action", convert(u32, x.action), convert(u32, y.action));
+        }
+        compare_flag(c, "callback-node", x.id == y.id);
+        compare_flag(c, "callback-identity", x.action == y.action);
+        compare_flag(c, "dirtied-state", x.dirty == y.dirty && x.fresh == y.fresh);
+        compare_flag(c, "modes", x.x.mode == y.x.mode && x.y.mode == y.y.mode);
+        compare_number(c, "input-width", x.x.value, y.x.value);
+        compare_number(c, "input-height", x.y.value, y.y.value);
+        compare_number(c, "answer-width", x.result.width, y.result.width);
+        compare_number(c, "answer-height", x.result.height, y.result.height);
+    }
+    if totals.second != before { totals.second_passes++; }
+}
+
+// Every variant retains one tree, including fixed shapes where a
+// function can be installed and invalidated without being called.
+fn dimensions(leaf: FlexNode*, shape: Shape, variant: Variant, flags: u32): void {
+    var fixed = (flags & 1) != 0;
+    if fixed { leaf.style.width = flex_points(29); }
+    if shape == Shape.FixedBaseline {
+        if !fixed { leaf.style.width = flex_points(11); }
+        leaf.style.height = flex_points(17);
+    }
+    if (flags & 8) != 0 { flex_set(&leaf.style.padding, FlexEdge.Horizontal, flex_points(2)); }
+    if variant == Variant.Margin { flex_set(&leaf.style.margin, FlexEdge.All, flex_points(2.5)); }
+    if variant == Variant.Height { leaf.style.height = flex_points(33); }
+    if variant == Variant.Caps { leaf.style.max_width = flex_points(34); leaf.style.max_height = flex_points(18); }
+    if variant == Variant.Border { flex_set(&leaf.style.border, FlexEdge.All, flex_points(1.5)); }
+    if variant == Variant.Width { leaf.style.width = flex_percent(fixed ? 62.5 : 37.5); }
+    if variant == Variant.Edges {
+        flex_set(&leaf.style.padding, FlexEdge.Left, flex_percent(2.5));
+        flex_set(&leaf.style.margin, FlexEdge.Right, flex_percent(2.5));
+    }
+    if variant == Variant.Minimum { leaf.style.min_width = flex_points(12); leaf.style.min_height = flex_points(5); }
+}
+
+fn run_changes(seed: u32, equal: bool, wrong: bool, detail: bool, totals: Totals*): void {
+    var index = seed - 1;
+    var shapes = convert(u32, Shape.StretchColumn) + 1;
+    var shape = convert(Shape, index % shapes);
+    var flags = index / shapes;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = (flags & 2) != 0 ? 1.25 : 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var id: usize = 1;
+    var owner: FlexSize = { width: 120, height: 80 };
+    if shape == Shape.Root {
+        owner.height = FlexUndefined;
+        if (flags & 4) != 0 { owner.width = FlexUndefined; }
+    } else {
+        var reverse = (flags & 4) != 0;
+        root.axis = reverse ? FlexAxis.RowReverse : FlexAxis.Row;
+        if shape == Shape.Column || shape == Shape.StretchColumn {
+            root.axis = reverse ? FlexAxis.ColumnReverse : FlexAxis.Column;
+        }
+        root.items = shape == Shape.Row || shape == Shape.Column ? FlexAlign.Start : FlexAlign.Baseline;
+        if shape == Shape.StretchRow || shape == Shape.StretchColumn { root.items = FlexAlign.Stretch; }
+        id = flex_add(&tree, 1);
+        var peer = flex_edit(&tree, flex_add(&tree, 1));
+        peer.width = flex_points(18);
+        peer.height = flex_points(13);
+    }
+    var leaf = &nodes[id - 1];
+    dimensions(leaf, shape, convert(Variant, flags >> 6), flags);
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var a: Record = { equal: equal, ..default };
+    var b = a;
+    var local: Target[4];
+    var native: Target[4];
+    for (var n: usize = 1; n <= tree.count; n++) {
+        var node = flex_node(&tree, n);
+        local[n] = { log: &a, id: n, local: node, remote: refs[n] };
+        native[n] = { log: &b, id: n, remote: refs[n], ..default };
+        node.context = bits(usize, &local[n]);
+        node.dirtied = on_dirty;
+        YGNodeSetContext(refs[n], bits(Trace*, &native[n]));
+        YGNodeSetDirtiedFunc(refs[n], native_dirty);
+    }
+    if shape == Shape.Baseline {
+        flex_set_measure(&tree, id, leaf.context, measure_a);
+        YGNodeSetMeasureFunc(refs[id], native_a);
+    }
+    var left: Observed = default;
+    var right: Observed = default;
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &left), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &right, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var steps: Change[35] = {
+        Change.First, Change.Reuse, Change.First, Change.Second, Change.Invalidate,
+        Change.Second, Change.First, Change.Other, Change.Invalidate,
+        Change.Remove, Change.Remove, Change.Other, Change.Invalidate,
+        Change.Second, Change.Second, Change.Other, Change.Invalidate,
+        Change.First, Change.Reverse, Change.Remove, Change.First, Change.Invalidate,
+        Change.Remove, Change.Other, Change.Second, Change.Other, Change.Reuse,
+        Change.Invalidate, Change.Reuse,
+        Change.Broad, Change.Invalidate, Change.Narrow, Change.Remove, Change.Peer, Change.Broad };
+    if (flags & 32) != 0 { steps[0] = Change.Remove; }
+    var c: Comparison = { name: "changes", seed: convert(usize, seed), verbose: detail, ..default };
+    var pass: usize = 0;
+    var before = totals.second;
+    var direction = FlexDirection.Ltr;
+    foreach (var step in &steps) {
+        a.count = 0;
+        b.count = 0;
+        left = default;
+        right = { refs: &refs[0], nodes: tree.count, ..default };
+        if step == Change.Invalidate {
+            if leaf.measure != null {
+                for (var repeat = 0; repeat < 2; repeat++) {
+                    if !flex_mark_dirty(&tree, id) { trap("Expected measured leaf", 0); }
+                    YGNodeMarkDirty(refs[id]);
+                }
+            } else {
+                var padding = convert(f32, pass + 1);
+                flex_set_edge(&tree, id, FlexEdgeProperty.Padding, FlexEdge.Top, flex_points(padding));
+                YGNodeStyleSetPadding(refs[id], convert(u32, FlexEdge.Top), padding);
+            }
+        } else if step == Change.Broad {
+            owner = { width: shape == Shape.Root ? FlexUndefined : 120, height: shape == Shape.Root ? FlexUndefined : 80 };
+        } else if step == Change.Narrow {
+            // A measured root may accept the old unconstrained answer.
+            // An unmeasured root subsequently needs the exact offer.
+            owner = { width: shape == Shape.Root ? (equal ? 23.25 : 37.75) : 100,
+                height: shape == Shape.Root ? FlexUndefined : 60 };
+        } else if step == Change.Other || step == Change.Peer {
+            if step == Change.Other && (shape == Shape.Root || (flags & 16) != 0) {
+                if shape == Shape.Root && (flags & 16) != 0 && owner.width == owner.width {
+                    owner.width = FlexUndefined;
+                } else { owner.width = owner.width == owner.width ? owner.width - 7 : 112; }
+                if shape != Shape.Root { owner.height -= 4; }
+            }
+            else if shape != Shape.Root {
+                var height = convert(f32, 15 + pass);
+                flex_set_dimension(&tree, 3, FlexDimension.Height, flex_points(height));
+                YGNodeStyleSetHeight(refs[3], height);
+            }
+        } else if step == Change.Reverse { direction = FlexDirection.Rtl; }
+        else if step != Change.Reuse { install(&tree, &local[id], shape, step, wrong); }
+        c.pass = pass;
+        var initial = c.errors;
+        if pass != 0 { compare_nodes(&tree, &refs[0], &c, false); }
+        else {
+            c.node = id;
+            compare_flag(&c, "measure", (leaf.measure != null) == YGNodeHasMeasureFunc(refs[id]));
+            compare_flag(&c, "baseline", (leaf.baseline != null) == YGNodeHasBaselineFunc(refs[id]));
+            compare_flag(&c, "dirty", leaf.dirty == YGNodeIsDirty(refs[id]));
+        }
+        c.pass = pass;
+        compare_tree(&tree, &refs[0], &c, owner, direction);
+        c.pass = pass;
+        if c.errors != initial { totals.state_errors++; }
+        var after = c.errors;
+        check_calls(&c, &a, &b, totals);
+        if c.errors != after { totals.call_errors++; }
+        inspect_events(&c, &left, &right, &totals.events, detail);
+        totals.visits += right.count;
+        if detail {
+            printf("STEP %s seed=%zu pass=%zu differences=%zu %s=%u ref=%u\n",
+                c.name, c.seed, pass, c.errors - initial, "calls", convert(u32, a.count), convert(u32, b.count));
+        }
+        pass++;
+    }
+    for (var n: usize = 1; n <= tree.count; n++) { YGNodeSetDirtiedFunc(refs[n], null); }
+    if c.errors != 0 { totals.failed++; }
+    if totals.second != before { totals.second_histories++; }
+    totals.passes += pass;
+    totals.nodes += c.visits;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--misroute") == 0;
+    var equal = wrong || (argc > 1 && strcmp(argv[1], "--equal") == 0);
+    var offset: i32 = equal ? 2 : 1;
+    if argc > offset + 2 { return 2; }
+    var first: u32 = argc > offset ? seed_value(argv[offset]) : 1;
+    var limit = (convert(u32, Shape.StretchColumn) + 1) * 64 * (convert(u32, Variant.Minimum) + 1);
+    var last: u32 = argc > offset + 1 ? seed_value(argv[offset + 1]) : argc > offset ? first : limit;
+    if first == 0 || last < first || last > limit { return 2; }
+    var totals: Totals = default;
+    for (var seed = first; seed <= last; seed++) { run_changes(seed, equal, wrong, argc == offset + 1, &totals); }
+    printf("%s passes=%zu state=%zu callbacks=%zu %s=%u stats=%u\n", "changes", totals.passes,
+        totals.state_errors, totals.call_errors, "order", convert(u32, totals.events.order), convert(u32, totals.events.stats));
+    printf("%s measured=%zu baseline=%zu dirty=%zu\n", "calls",
+        totals.measured, totals.baselines, totals.dirty, "", 0, 0);
+    printf("%s calls=%zu passes=%zu histories=%zu\n", "second",
+        totals.second, totals.second_passes, totals.second_histories, "", 0, 0);
+    report_measures("changes", &totals.events);
+    printf("%s histories=%zu nodes=%zu visits=%zu %s=%u\n", "changes",
+        convert(usize, last - first + 1), totals.nodes, totals.visits, "failed", convert(u32, totals.failed), 0);
+    return totals.failed == 0 ? 0 : 1;
+}

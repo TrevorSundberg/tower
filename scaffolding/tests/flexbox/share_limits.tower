@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MIT
+// Resize one flexible line through both surplus and deficit. A mix of
+// bounds can change which siblings divide the space on the next layout.
+import tower;
+import oracle;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn weight(state: u32*, decimal: bool): f32 {
+    var choices: f32[9] = {0, 0, 0.125, 0.25, 0.5, 1, 1, 2, 3};
+    if decimal { choices = {0, 0, 0.10, 0.25, 0.85, 1, 1.2, 2, 3}; }
+    return choices[next_number(state, convert(u32, sizeof(decltype(choices)) / sizeof(f32)))];
+}
+
+fn share_history(seed: u32, decimal: bool, verbose: bool): Comparison {
+    var nodes: FlexNode[8];
+    var refs: ReferenceNode*[9];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    var c: Comparison = { name: "shares", seed: convert(usize, seed), verbose: verbose, ..default };
+    var state = seed;
+    var rule = (seed - 1) % 8;
+    tree.scale = (seed & 8) == 0 ? 0 : 1.5;
+    tree.errata = (rule & 1) == 0 ? 0 : FlexClampBasis;
+    if (rule & 2) != 0 { tree.errata |= FlexRunningTotals; }
+    if (rule & 4) != 0 { tree.errata |= FlexIgnoreSmallFactors; }
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = convert(FlexAxis, next_number(&state, 4));
+    var row = root.axis == FlexAxis.Row || root.axis == FlexAxis.RowReverse;
+    root.justify = next_number(&state, 2) == 0 ? FlexAlign.Center : FlexAlign.Between;
+    root.items = FlexAlign.Start;
+    var count = 2 + next_number(&state, 6);
+    if verbose {
+        printf("GROUP %s seed=%zu row=%zu length=%zu %s policy=%u scale=%x\n", c.name,
+            c.seed, convert(usize, row), convert(usize, count), "settings", tree.errata, bits(u32, tree.scale));
+    }
+    for (var i: u32 = 0; i < count; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        child.grow = weight(&state, decimal);
+        child.shrink = weight(&state, decimal);
+        var length = flex_points(convert(f32, next_number(&state, 129)));
+        var minimum: FlexLength = default;
+        var maximum: FlexLength = default;
+        if next_number(&state, 2) == 0 { minimum = flex_points(convert(f32, next_number(&state, 49))); }
+        if next_number(&state, 2) == 0 { maximum = flex_points(convert(f32, 48 + next_number(&state, 65))); }
+        if decimal && (i & 1) == 0 { flex_set(&child.padding, FlexEdge.All, flex_points(1.25)); }
+        if decimal && (seed & 16) != 0 {
+            if minimum.unit != FlexUnit.Unset { minimum = flex_percent(minimum.value); }
+            if maximum.unit != FlexUnit.Unset { maximum = flex_percent(maximum.value); }
+        }
+        if row {
+            child.width = length;
+            child.height = flex_points(12);
+            child.min_width = minimum;
+            child.max_width = maximum;
+        } else {
+            child.height = length;
+            child.width = flex_points(12);
+            child.min_height = minimum;
+            child.max_height = maximum;
+        }
+        if verbose {
+            printf("ITEM %s length=%zu min=%zu max=%zu %s grow=%x shrink=%x\n", c.name,
+                convert(usize, length.value), minimum.unit == FlexUnit.Unset ? 0 : convert(usize, minimum.value),
+                maximum.unit == FlexUnit.Unset ? 999 : convert(usize, maximum.value), "bits",
+                bits(u32, child.grow), bits(u32, child.shrink));
+        }
+    }
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    var offers: f32[6] = {127, 17.5, 655, 0, 255.25, 127};
+    foreach (var offer in &offers) {
+        var owner: FlexSize = row ? { width: offer, height: 40 } : { width: 40, height: offer };
+        compare_tree(&tree, &refs[0], &c, owner, offer == 655 ? FlexDirection.Rtl : FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var decimal = argc > 1 && strcmp(argv[1], "--decimal") == 0;
+    if decimal { argv++; argc--; }
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 65536);
+    if first > last { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var errors: usize = 0;
+    for (var i = first;; i++) {
+        var c = share_history(i, decimal, argc == 2);
+        if c.errors != 0 { failed++; }
+        visits += c.visits;
+        errors += c.errors;
+        if i == last { break; }
+    }
+    printf("%s histories=%zu visits=%zu errors=%zu %s=%u\n", decimal ? "decimal" : "shares", convert(usize, last - first + 1),
+        visits, errors, "failures", convert(u32, failed), 0);
+    return failed == 0 ? 0 : 1;
+}

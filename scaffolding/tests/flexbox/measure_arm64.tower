@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+// Test-only Linux AArch64 adapter for the comparison programs that
+// return two f32 bit patterns in one f64. AAPCS64 returns YGSize in
+// s0 and s1. Use the system libffi closure ABI for that return only.
+// Do not link this into fixture drivers that install C++ callbacks.
+import tower;
+
+var PackedMeasure: type = function(f64, void*, f32, u32, f32, u32);
+struct FfiType { size: usize; alignment: u16; kind: u16; fields: FfiType**; }
+
+// Linux Arm64 libffi 3.4. Use its public type and ABI identifiers.
+var SysV: u32 = 1;
+var FloatKind: u16 = 2;
+var Unsigned32Kind: u16 = 9;
+var StructKind: u16 = 13;
+var PointerKind: u16 = 14;
+// The call interface and closure are opaque, pointer-aligned records.
+struct Interface { words: u64[4]; }
+struct Closure { words: u64[6]; }
+extern fn ffi_prep_cif(cif: Interface*, abi: u32, count: u32, result: FfiType*, args: FfiType**): i32;
+extern fn ffi_closure_alloc(size: usize, address: void**): Closure*;
+extern fn ffi_closure_free(closure: Closure*): void;
+extern fn ffi_prep_closure_loc(closure: Closure*, cif: Interface*,
+    call: function(void, Interface*, u32*, void**, MeasureEntry*), data: MeasureEntry*, address: void*): i32;
+
+struct MeasureEntry {
+    packed: PackedMeasure;
+    closure: Closure*;
+    address: void*;
+    next: MeasureEntry*;
+}
+
+// One interface per single-threaded comparison process. The original
+// node contexts belong to the probe, including during clones.
+struct MeasureRun {
+    cif: Interface;
+    pointer: FfiType;
+    number: FfiType;
+    mode: FfiType;
+    size: FfiType;
+    fields: FfiType*[3];
+    arguments: FfiType*[5];
+    entries: MeasureEntry*;
+    ready: bool;
+}
+
+fn new_run(): MeasureRun* {
+    var run = alloc(MeasureRun, 1);
+    if run == null { trap("Missing measurement state", 0); }
+    *run = default;
+    return run;
+}
+
+fn shared_run(): MeasureRun* { return comptime(new_run()); }
+
+fn unpack(cif: Interface*, result: u32*, args: void**, entry: MeasureEntry*): void {
+    var pair = entry.packed(*bits(void**, args[0]), *bits(f32*, args[1]),
+        *bits(u32*, args[2]), *bits(f32*, args[3]), *bits(u32*, args[4]));
+    var raw = bits(u64, pair);
+    result[0] = convert(u32, raw & 4294967295);
+    result[1] = convert(u32, raw >> 32);
+}
+
+// Repeated assignments of the same callback must preserve its address.
+fn address_for(packed: PackedMeasure): void* {
+    if packed == null { return null; }
+    var run = shared_run();
+    if !run.ready { trap("Measurement outside comparison", 0); }
+    var previous = run.entries;
+    while previous != null {
+        if previous.packed == packed { return previous.address; }
+        previous = previous.next;
+    }
+    var entry = alloc(MeasureEntry, 1);
+    if entry == null { trap("Missing measurement entry", 0); }
+    entry.packed = packed;
+    entry.closure = ffi_closure_alloc(sizeof(Closure), &entry.address);
+    if entry.closure == null { trap("Cannot allocate measurement callback", 0); }
+    if ffi_prep_closure_loc(entry.closure, &run.cif, unpack, entry, entry.address) != 0 {
+        trap("Cannot prepare measurement callback", 0);
+    }
+    entry.next = run.entries;
+    run.entries = entry;
+    return entry.address;
+}
+
+extern fn __real_YGNodeSetMeasureFunc(node: void*, callback: void*): void;
+extern fn __real_YGNodeSetMinContentMeasureFunc(node: void*, callback: void*): void;
+extern fn __real_main(argc: i32, argv: u8**): i32;
+
+export fn __wrap_YGNodeSetMeasureFunc(node: void*, packed: PackedMeasure): void {
+    __real_YGNodeSetMeasureFunc(node, address_for(packed));
+}
+export fn __wrap_YGNodeSetMinContentMeasureFunc(node: void*, packed: PackedMeasure): void {
+    __real_YGNodeSetMinContentMeasureFunc(node, address_for(packed));
+}
+
+export fn __wrap_main(argc: i32, argv: u8**): i32 {
+    var run = shared_run();
+    run.pointer = { size: sizeof(void*), alignment: 8, kind: PointerKind, fields: null };
+    run.number = { size: sizeof(f32), alignment: 4, kind: FloatKind, fields: null };
+    run.mode = { size: sizeof(u32), alignment: 4, kind: Unsigned32Kind, fields: null };
+    run.fields = { &run.number, &run.number, null };
+    run.size = { kind: StructKind, fields: &run.fields[0], ..default };
+    run.arguments = { &run.pointer, &run.number, &run.mode, &run.number, &run.mode };
+    var count = convert(u32, sizeof(decltype(run.arguments)) / sizeof(FfiType*));
+    if ffi_prep_cif(&run.cif, SysV, count, &run.size, &run.arguments[0]) != 0 ||
+        run.size.size != 8 || run.size.alignment != 4 {
+        trap("Unexpected Arm64 measurement signature", 0);
+    }
+    run.ready = true;
+    defer {
+        run.ready = false;
+        while run.entries != null {
+            var entry = run.entries;
+            run.entries = entry.next;
+            ffi_closure_free(entry.closure);
+            free(entry);
+        }
+    }
+    return __real_main(argc, argv);
+}

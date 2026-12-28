@@ -2,6 +2,9 @@
 // Node-API assertions shared by the paired wrapper checks.
 import tower;
 import ..library.testing;
+import ..library.flexbox.children;
+import ..library.flexbox.model;
+import ..library.flexbox.node_api;
 import ..library.flexbox.node_layout;
 import ..library.flexbox.node_style;
 
@@ -85,6 +88,33 @@ fn object(env: void*): void* {
 
 fn no_args(env: void*, receiver: void*, key: u8*): void* {
     return method(env, receiver, key, 0, null);
+}
+
+// Retain creation IDs even when a later child is inserted at the front.
+fn insert_child(env: void*, tree: FlexTree*, refs: void**, parent: usize, child: usize, index: usize): void {
+    var root = refs[parent];
+    var count = flex_child_count(tree, parent);
+    assert(convert(f64, count) == numeric(env, no_args(env, root, "getChildCount")));
+    var args: void*[2] = { refs[child], number(env, convert(f64, index)) };
+    assert(flex_insert_child(tree, parent, child, index));
+    method(env, root, "insertChild", 2, &args[0]);
+    assert(flex_child_count(tree, parent) == count + 1 && flex_child_at(tree, parent, index) == child, "requested child index");
+    assert(convert(f64, count + 1) == numeric(env, no_args(env, root, "getChildCount")));
+    for (var i: usize = 0; i <= count; i++) {
+        var id = flex_child_at(tree, parent, i);
+        assert(flex_node(tree, id).parent == parent && equal(env, no_args(env, refs[id], "getParent"), root));
+        assert(equal(env, one(env, root, "getChild", number(env, convert(f64, i))), refs[id]), "child order");
+    }
+}
+
+fn reference_layout(env: void*, root: void*, width: f32, height: f32, direction: FlexDirection, arity: usize): void {
+    var missing: void*;
+    assert(napi_get_undefined(env, &missing) == 0);
+    var args: void*[3] = { width == width ? number(env, convert(f64, width)) : missing,
+        height == height ? number(env, convert(f64, height)) : missing,
+        number(env, convert(f64, convert(u32, direction))) };
+    assert(arity <= 3);
+    method(env, root, "calculateLayout", arity, &args[0]);
 }
 
 fn check_layout(env: void*, actual: void*, reference: void*): void {

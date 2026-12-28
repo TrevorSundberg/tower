@@ -67,6 +67,41 @@ fn host_constant(api: ValueApi*, name: u8*, source: FlexLength): bool {
     return !flex_java_pending(env) && h == flex_java_value_hash(local);
 }
 
+// Cross every constructor unit and payload. Native style getters remove
+// keyword payloads, whereas the constructor preserves them for equality.
+fn all_java_units(api: ValueApi*): bool {
+    var order: FlexUnit[7] = { FlexUnit.Unset, FlexUnit.Points, FlexUnit.Percent, FlexUnit.Auto,
+        FlexUnit.MaxContent, FlexUnit.FitContent, FlexUnit.Stretch };
+    var values: f32[32];
+    var seed: u32 = 373;
+    for (var i: u32 = 0; i < 32; i++) {
+        seed = seed * 1664525 + 1013904223;
+        values[i] = value_sample(seed, i);
+    }
+    var count = convert(u32, sizeof(decltype(order)) / sizeof(FlexUnit) * 32);
+    for (var i: u32 = 0; i < count; i++) {
+        var a: FlexJavaValue = { unit: convert(FlexJavaUnit, i / 32), value: values[i % 32] };
+        var styled: FlexJavaValue = default;
+        var payload = a.unit == FlexJavaUnit.Point || a.unit == FlexJavaUnit.Percent ? a.value : FlexUndefined;
+        if !flex_java_value({ unit: order[i / 32], value: a.value }, &styled) || styled.unit != a.unit {
+            printf("source=%u actual-unit=%u expected-unit=%u\n", convert(u32, order[i / 32]), convert(u32, styled.unit), i / 32);
+            return false;
+        }
+        if bits(u32, styled.value) != bits(u32, payload) {
+            printf("unit=%u actual=%08x expected=%08x\n", i / 32, bits(u32, styled.value), bits(u32, payload));
+            return false;
+        }
+        for (var j: u32 = 0; j < count; j++) {
+            var b: FlexJavaValue = { unit: convert(FlexJavaUnit, j / 32), value: values[j % 32] };
+            if !value_pair(api, a, b) {
+                printf("cross pair=%u left=%08x right=%08x\n", i * count + j, bits(u32, a.value), bits(u32, b.value));
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 fn compare_java_values(env: FlexJavaEnv*): bool {
     var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
     var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[33]);
@@ -82,7 +117,9 @@ fn compare_java_values(env: FlexJavaEnv*): bool {
     if !host_constant(&api, "UNDEFINED", default) || !host_constant(&api, "ZERO", flex_points(0)) ||
         !host_constant(&api, "AUTO", flex_auto()) { return false; }
     var sample: FlexJavaValue = { unit: FlexJavaUnit.Point, value: 5 };
-    if flex_java_value({ unit: FlexUnit.Stretch, value: 1 }, &sample) || sample.value != 5 { return false; }
+    if flex_java_value(flex_auto(), null) ||
+        flex_java_value({ unit: convert(FlexUnit, 255), ..default }, &sample) ||
+        sample.unit != FlexJavaUnit.Point || sample.value != 5 || !all_java_units(&api) { return false; }
     var seed: u32 = 373;
     for (var i: u32 = 0; i < 65536; i++) {
         seed = seed * 1664525 + 1013904223;
@@ -115,6 +152,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     var ok = compare_java_values(env);
     var destroy = bits(function(i32, FlexJavaVM*), vm.slots[3]);
     if destroy(vm) != 0 || !ok { return 1; }
-    puts("JVM values constants=3 pairs=65536 hashes=131072 differences=0");
+    puts("JVM values constants=3 units=7 pairs=115712 hashes=231424 differences=0");
     return 0;
 }

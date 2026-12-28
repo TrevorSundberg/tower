@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
 import enum_names;
+import jvm_values;
 import model;
 import pixels;
 import slots;
@@ -167,6 +168,14 @@ test() {
     foreach (var &slot in &slots) { round_length(&pool, slot, flex_points(262144)); }
     for (var i = 0; i < 3; i++) {
         var keyword: FlexLength = { unit: tags[i], ..default };
+        var host: FlexJavaValue = default;
+        assert(flex_java_value(keyword, &host));
+        assert(convert(u32, host.unit) == 4 + convert(u32, i) && host.value != host.value);
+        assert(bits(u32, flex_java_value_hash(host)) == 0x7fc00000 + convert(u32, host.unit));
+        var raw: FlexJavaValue = { unit: host.unit, value: 1 };
+        assert(!flex_java_value_equal(host, raw));
+        raw.value = bits(f32, 0xffc00001);
+        assert(flex_java_value_equal(host, raw));
         round_length(&pool, &fresh[i], keyword);
         foreach (var &slot in &slots) { round_length(&pool, slot, keyword); }
     }

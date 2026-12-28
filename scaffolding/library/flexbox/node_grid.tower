@@ -67,6 +67,17 @@ fn flex_js_track_field(host: FlexJsHost*, object: void*, key: u8*): f64 {
     return flex_js_numeric(host, field);
 }
 
+fn flex_js_nested_track(host: FlexJsHost*): bool {
+    return flex_js_throw(host, "A minmax() grid track was given a minmax() track as one of its sides. CSS minmax() does not nest. Give each side a type of Auto, Points, Percent or Fr.");
+}
+
+fn flex_js_minmax(host: FlexJsHost*, item: void*): bool {
+    var kind = flex_js_kind(host, item);
+    if kind == FlexJsUndefined || kind == FlexJsNull { return false; }
+    var code = flex_js_get(host, item, "type");
+    return flex_js_kind(host, code) == FlexJsNumber && flex_js_numeric(host, code) == convert(f64, convert(u32, FlexTrackUnit.MinMax));
+}
+
 fn flex_js_track_size(host: FlexJsHost*, item: void*, nested: bool, result: FlexTrackSize*): bool {
     var kind = flex_js_kind(host, item);
     if host.status != 0 { return false; }
@@ -81,9 +92,7 @@ fn flex_js_track_size(host: FlexJsHost*, item: void*, nested: bool, result: Flex
         convert(f64, convert(u32, code)) != code { return flex_js_throw(host, "Unknown grid track type"); }
     var unit = convert(FlexTrackUnit, convert(u32, code));
     if unit == FlexTrackUnit.MinMax {
-        if nested {
-            return flex_js_throw(host, "A minmax() grid track was given a minmax() track as one of its sides. CSS minmax() does not nest. Give each side a type of Auto, Points, Percent or Fr.");
-        }
+        if nested { return flex_js_nested_track(host); }
         *result = { unit: unit, ..default };
         return true;
     }
@@ -97,15 +106,26 @@ fn flex_js_track_size(host: FlexJsHost*, item: void*, nested: bool, result: Flex
     return true;
 }
 
-// Decode into separate candidate storage. Only publish with
-// flex_replace_tracks after all conversions and validation succeed.
-fn flex_js_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, capacity: usize, out: FlexTracks*): bool {
-    var count: u32;
-    if host.status != 0 || !flex_js_ok(host, napi_get_array_length(host.env, input, &count)) { return false; }
-    var length = convert(usize, count);
+// Nested ranges reject the whole list before any numeric getter runs.
+fn flex_js_check_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, capacity: usize, count: u32*): bool {
+    if host.status != 0 || !flex_js_ok(host, napi_get_array_length(host.env, input, count)) { return false; }
+    var length = convert(usize, *count);
     if length > capacity || (length != 0 && candidate == null) {
         return flex_js_throw(host, "Insufficient grid track storage");
     }
+    for (var i: u32 = 0; i < *count; i++) {
+        var item: void*;
+        if !flex_js_ok(host, napi_get_element(host.env, input, i, &item)) { return false; }
+        if flex_js_minmax(host, item) &&
+            (flex_js_minmax(host, flex_js_get(host, item, "min")) || flex_js_minmax(host, flex_js_get(host, item, "max"))) {
+            return flex_js_nested_track(host);
+        }
+        if host.status != 0 { return false; }
+    }
+    return true;
+}
+
+fn flex_js_fill_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, count: u32): bool {
     for (var i: u32 = 0; i < count; i++) {
         var item: void*;
         if !flex_js_ok(host, napi_get_element(host.env, input, i, &item)) { return false; }
@@ -124,16 +144,37 @@ fn flex_js_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, capaci
         }
         candidate[convert(usize, i)] = track;
     }
-    *out = { data: candidate, count: length };
     return true;
 }
 
-// The scratch array must be disjoint from every live track list. It
-// becomes the new borrowed storage only after successful conversion.
+// Standalone decoding has no node to mutate.
+fn flex_js_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, capacity: usize, out: FlexTracks*): bool {
+    var count: u32;
+    if !flex_js_check_tracks(host, input, candidate, capacity, &count) ||
+        !flex_js_fill_tracks(host, input, candidate, count) { return false; }
+    *out = { data: candidate, count: convert(usize, count) };
+    return true;
+}
+
+// Use storage disjoint from every live list. Once the count is set the
+// node borrows this array even if a later getter throws. A completed
+// prefix survives, and the untouched suffix keeps its resized values.
 fn flex_js_set_tracks(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*, columns: bool,
     automatic: bool, input: void*, scratch: FlexTrack*, capacity: usize): bool {
-    var list: FlexTracks = default;
-    if !flex_js_tracks(host, input, scratch, capacity, &list) { return false; }
-    if flex_replace_tracks(target.tree, target.id, &grid.data, columns, automatic, list) { return true; }
-    return flex_js_throw(host, "Invalid grid tracks");
+    var count: u32;
+    if !flex_js_check_tracks(host, input, scratch, capacity, &count) { return false; }
+    var prior: FlexTracks = default;
+    var current = flex_node(target.tree, target.id).style.grid;
+    if current != null {
+        var axis = columns ? &current.columns : &current.rows;
+        prior = automatic ? axis.automatic : axis.tracks;
+    }
+    var list: FlexTracks = { data: scratch, count: convert(usize, count) };
+    for (var i: usize = 0; i < list.count; i++) {
+        scratch[i] = i < prior.count ? prior.data[i] : default;
+    }
+    if !flex_replace_tracks(target.tree, target.id, &grid.data, columns, automatic, list) {
+        return flex_js_throw(host, "Invalid grid tracks");
+    }
+    return host.status == 0 && flex_js_fill_tracks(host, input, scratch, count);
 }

@@ -274287,3 +274287,255 @@ each with no axioms. Four substitutions in the complete branch price
 export failed in both kernels. The earlier tree hit 900 s with 226
 browser passes. After main advanced to `650531741`, I preserved the
 incoming journal and repeated the proof checks on the combined tree.
+
+### December 28 · Flexbox shares, callback changes and grid track limits
+
+The preceding Flexbox commit 61449c64740fabd564739cf9d932b6f73aec2767
+on d4ae89f3 passed the 00:13 UTC local gate on tree
+0d1080b62ef412589ba1c27008c8b2c15544319b in 803.338 seconds.
+The cold 23:58 run reached 116 of 129 generated steps before timeout.
+Jenkins 1264 passed in 1,181.063 seconds. The archive gateway returned
+404 for site.sha256 and the public receipt still named d9eec2ad at
+00:48 UTC. Public deployment of 61449c64 remains unverified. See the
+receipts in ../flexbox-evidence/swarm/mixed/basis.md. Fast-forwarded to
+6505317411b7d09d854de0cf08c36962520ba0b3. Kept Yoga read-only at
+d2023f775376c1e8bf7895983a0f2d34052d22c1. The following experiments
+used separate snapshots on Linux x64, Clang 19 with contraction off
+or enabled, the corresponding C++ archives and Tower objects.
+
+One previously setter-only value, the greatest finite binary32
+percentage on a minimum height, changed the overflow flag. Reproduced
+it with all 20 edits followed by layout. In line_range.tower the old
+tree failed 17,744 of 40,960 histories in each mode. A first attempt
+to special-case an infinite deficit passed 5,120 histories but failed
+5,280 after adding fractional shrink, padding and minimums. The
+distinction is in the deltas. A child of infinite size can have an
+undefined delta. A sum of finite children can overflow with all deltas
+still zero. Space distribution alignments need a positive remainder.
+
+Checked the size and factor decisions against the pinned FlexLine.cpp,
+FlexBasis.h and CalculateLayout.cpp. Share space from a snapshot or
+running weights according to policy. Reserve at the selected bounds,
+then distribute once more. Reconstruct small fractional weights after
+a large sibling freezes. An initially zero weight can still have an
+active factor when a minimum applies. The early return for empty
+pools retains measured sizes during refit. Resetting them to the
+hypothetical size regressed 805 of the 8,192 percentage histories.
+In the direct reduction, a row of width 128 with an unspecified owner
+placed the child at 52. With owner width 128 both engines returned 0.
+Preserve that explicit owner in the regression.
+
+share_limits.tower changes the width or height of one row or column
+six times under eight combinations of three policies. Initial x64
+failures on 65,536 histories were 26,156 and 26,169. On a further
+65,536 histories with decimal factors, percentage constraints and
+padding, the first candidate still missed 89 and 7,183. Apply the
+target's contraction policy to the accumulated weights and their
+removal too. Use zero for a sole fully flexible child's shortcut
+under all eligible policies, with the padding floor applied during
+allocation. Both variants and the extended finite histories then
+matched. The line work reuses the existing item scratch space.
+
+The private grid, callback and wrapper experiments are in
+../flexbox-evidence/swarm/{track-responses,callback-changes,js-sequences}.
+The track matrix changed three measured children together across
+19,200 histories. Separate a fixed minimum from an intrinsic growth
+limit, including fit-content caps and zero contributions. Keep the
+original offer when resolving deferred percentages. A trial credited
+a tiny recombination error as growth and failed 15 earlier placement
+reductions. The corrected trial matched all 19, plus 4,718,592
+placement histories per mode. track_responses.tower went from 4,463
+failed histories to zero per mode.
+
+In callback_changes.tower 2,924 of 4,096 histories failed per mode
+before the change. Preserve compatible measurements when attaching,
+replacing and removing functions. Check the original constraints for
+reuse without a function. Reapply the root's text rounding even on a
+cached layout. A measured child can retain its published margin getter
+while placement uses its current owner's percentage. The corrected
+run matched 143,360 layouts per mode. Deliberately routing calls to
+the wrong function failed all 3,648 histories that used it even with
+identical answers. No new node storage. Callback contexts still cross
+a foreign lifetime boundary. The optional Node adapter borrows one
+stable registration per node for the synchronous scope.
+
+The paired Node runs now observe insert order, callback replacement
+and recovery from invalid track lists. Deliberate append and damaged
+track mutations escaped the former checks and failed the new ones.
+The Java companion now maps all seven YogaUnit values explicitly.
+Java FitContent and Stretch have the opposite order from the internal
+units. The old four-unit conversion missed this. Preserve constructor
+payloads except for equality on Undefined and Auto. The getter checks
+exercise all seven size fields, including reset and copy.
+
+The original x64 callback probes pack two floats into a double. On
+Linux Arm64 the reference returns two separate float registers.
+Without adaptation the eight-tree check failed six trees. The new
+measure_arm64.tower uses one libffi closure per distinct function in
+the single-threaded comparison process, outside the library. Preserve
+null and repeated assignments and leave the original node contexts
+alone. Initial trials rejected global initialization and checked
+narrowing of the low word. Allocate the shared record at compile time
+and mask the low word before conversion. All 22 original callback
+programs then matched on emulated Arm64 in both modes. Reversing two
+reasons or changing one result bit still fails. Native Arm64 and GPU
+hardware execution remain unverified. See the separate experiments
+in ../flexbox-evidence/swarm/measure-arm64.
+
+The integrated snapshot has 174 Flexbox inputs under
+../flexbox-evidence/swarm/mixed/responses. Ran the original tests
+again from the pinned builds. Native passed 1,685 plus 5 fatal and 5
+JNI, JUnit 1,214, Jest 1,135 including four benchmarks and the
+generator 3. Keep three skipped registrations of the same grid case.
+The 213 layout and 182 component tests passed with one and four jobs.
+The first host invocation passed an extra JVM argument and exited 2
+at argument validation. Both Tower drivers already enable JNI checks.
+The corrected commands matched 115,712 Java pairs and 231,424 hashes,
+plus all 63 new size reads. All 37 handwritten JS cases passed.
+
+The wider automatic-minimum comparison then found 5 failures with
+separate rounding and 42 with fused sizes per 1,179,648 histories.
+Reverting the callback change on 35 seeds gave identical traces.
+Changing the remaining space allocation to use the hypothetical
+size fixed the samples but lost 26 and 33 of the share histories.
+Account for the basis on the line before capping the child's offer.
+The reduction of seed 2147484124 uses a centered 62-point row. The
+175-point basis determines the left edge of −63. Resolving the
+grandchild's padding against the 54-point cap changes its height
+from 31.5 to 25. Both minimum sweeps then matched. The larger point
+matrix found another failure in both modes on seed 2147471264.
+A running shrink divisor exhausted by two siblings is positive zero
+in the signed calculation. A third with zero basis still contributes
+a minimum. In a 19-point row the corrected widths are 8, 0 and 10
+without overflow. Both reductions are native regressions. See
+../flexbox-evidence/swarm/mixed/responses/reductions.md.
+
+A throwing JS property getter exposed partial writes to a track list.
+Validate nested minmax before replacing the list. A value read can
+throw later, after publication of the count and some tracks. Expose
+ownership on failure so a caller can retain the buffer until a valid
+retry or release. The new 24 throwing histories and 72 layouts check
+exception identity, priority, dirty flags, retained widths and retry.
+Track pointer identity is a Tower-side assertion. The tests assume
+stable dense arrays and do not cover arbitrary reentrant getters.
+
+Froze 174 inputs at ../flexbox-evidence/swarm/mixed/limits. Repeated
+the pinned originals with unchanged counts. The 213 and 184 CI groups
+pass with one and four compiler jobs. The separate 263 library and
+134 observer tests match the same 397 declarations under interpretation
+and both native job counts. The 1,182 HTML cases, 1,094 generated Java
+and 1,094 generated JS cases match with separate and fused sizes on
+Linux x64 and under QEMU Arm64, with one original skip per suite.
+The 673 companion entries include 99 Kotlin unit cases, 15 with both
+unit and host checks and six driver cases. They do not imply identical
+host setup. See the by-name evidence and comparison commands under
+mixed/limits. Fast-forwarded to f6f24cab with the same test inputs.
+
+After the named checks, reviewed precision at the repeat threshold
+against yoga/algorithm/grid/AutoRepeat.cpp. A width of 73, four
+one-point tracks, a repeated 32-point track and gap 0x3f800010
+put the last cell at about 41 instead of 8. Group the fixed and
+repeated gutters independently with the configured rounding policy.
+This narrowed 164 and 168 mismatched histories to 144 per mode.
+The remaining bit difference came from subtracting the final gutter
+around collapsed auto-fit tracks. Keep the visible end in the strip
+and recover the rounded next line from the stored cursor in constant
+time. The first trial searched past the empty run per child. Matched
+2,600 threshold histories plus 1,080 with 3, 257 or 10,001 requested
+groups per x64 mode. The last request exercises the 10,000-group cap.
+
+For lanes, ties within the tolerance are not transitive. The first of
+three lanes can be close to the second, and the second to the third,
+yet the first and third do not tie. The pinned GridLanesLayout.cpp
+selects relative to the overall minimum. Track that minimum and move
+the earliest candidate in cursor order when it leaves the tolerance.
+Each start is examined at most twice. In lane_ties seed 1 the first
+auto item moves from 40 to 20 and the next one from 0 to 40.
+Both x64 modes went from 68 failures to zero per 768 histories.
+Reproductions and rejected trials are in ../flexbox-evidence/swarm/
+track-responses/{repeat-precision,lane-ties}.
+
+The C++ and binding index audits are in callback-changes/
+limits-index-review.md and js-sequences/limits-audit.md under the
+same evidence root. Retain the fresh-tree outcome when the revision
+wraps. Also change a measured minimum from 30 to 35 in the same tree
+across a maximum to zero revision transition. Replacing inequality
+with less than still passed the old tests and failed the new witness.
+Yoga's global generation is distinct from our local revision.
+The host audit prompted nine extra OpenJDK histories over 12 named
+cases in jvm-contracts. They check real setter and getter sequences,
+including reset of attached data and callbacks and measured thirds
+of 34, 33 and 34 pixels. Fixed root callbacks are registered and
+cleared without invocation. All six injected faults were detected.
+Kotlin mapping now has 90 unit, 24 combined and six driver entries.
+
+The combined candidate in ../flexbox-evidence/swarm/mixed/lanes
+contains 176 Flexbox inputs. The ordinary test entry exceeded the
+compiler's Foundation component budget at enum_names.tower with
+265 library declarations. Moved the whole distribution test module
+and updated its two imports in the suite entries. Only those three
+test files differ between the snapshots. The regroup directory
+retains the final inputs and the normalized file and line list.
+All 399 pass with the original CI partition of 215 layout and 184
+component tests and with 251 library and 148 observer declarations.
+Matched interpreter and native execution, one and four jobs, and
+the deterministic smoke example. Heavy jobs shared CPUs during the
+test runs. These are correctness measurements. The isolated recipe
+owns the CI time limits.
+
+Reran the pinned original builds with Clang 19, OpenJDK 17 and
+Node 22.23.5. All 4,043 enabled unit registrations passed. Retain
+the three upstream skips. The 3,370 generated matches, 673 companion
+mappings, 22 additional workload rows and one fuzz entry match the
+ledger. Rebuilt the original FuzzLayout.cpp as an external input.
+The two modes agree on all 70,828 distinct x64 numeric inputs and
+on the initial 5,292 under QEMU. Running the reference requires
+separate callback ABI conventions on those targets. Rebuilding the
+Arm64 example independently reproduced all three comparison objects.
+
+Ran the disjoint slots and deliberate overlap under both interpreters
+in Stronghold. The overlap is rejected. Five runs on independent
+trees matched 132,538 visits, 5,224 calls and 6,144 baselines per
+1,024 trees. Ten owner access runs gave one million reads and one
+million writes. Five more runs each with thread and address sanitizer
+instrumentation had no reports. The allocation and callback tests
+retain ordinary Tower across caller-owned storage, host lifetimes
+and independent worker access. No proof of arbitrary shared edits.
+The 65,536 UI histories per mode again matched a full layout and
+incremental Yoga. One label width change moves three screen boxes
+despite twenty new-layout flags. Temporal validation still requires
+real recorded edits, switch decisions and output writes after parity.
+
+In the lanes snapshot the 504 main range jobs passed. Across all
+22 x64 families, each policy matched 28,377,088 histories with zero
+failures. Node visits were 2,233,156,667 separate and 2,233,156,977
+fused. Under QEMU Arm64 the 12 primary families matched 2,359,296
+histories with 297,372,148 visits per policy. Separately matched
+4,456,448 deep histories over 1,024 configurations and 521,588,736
+visits per x64 mode. All 186 positive pairs agreed across targets,
+and both targets detected all six controls. The repeat and lane
+runs add 4,448 histories per mode outside those family totals.
+The event logs include 10,308,427 direct payloads and 411,840
+replays per x64 mode. These counts overlap the comparison programs.
+
+Alternated Tower and C++ on CPU 12 five times after draining the
+stress jobs. For 1,057 nodes the median setup was 0.965 and 0.779 ms
+respectively. Median unchanged times for 1,024 requests were 0.124
+and 0.127 ms. Width edits took 101.260 and 64.620 ms, or 10,113 and
+15,847 edits/s. Tower allocated one 1,133,104-byte arena and made
+zero counted edit allocations. Yoga used 1,289 scalar allocations
+of 752,344 bytes total at setup and 2,048 of 524,288 bytes total
+during edits. Median whole-process peak RSS was 4,684 and 5,676 KiB.
+The counting limits in docs/flexbox.md still apply.
+
+On idle CPUs the 215 layout and 184 component tests passed in
+16.47 and 17.80 seconds with one job, then 15.70 and 15.91 with
+four. The same 399 declarations passed in each configuration.
+Fast-forwarded f6f24cab to 150cc2db for the Stronghold work,
+retaining both journal entries. Rechecked the frozen Flexbox
+sources, tools and guides. See ../flexbox-evidence/swarm/mixed/
+lanes/{commands.md,verification.md,qualification.md,cases.html}
+for the by-name index, exact commands, reports and gate history.
+Further tests should cover overlapping spans, host methods and
+shared-graph callback order. Performance, Temporal and GPU work
+follow correctness.

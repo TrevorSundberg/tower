@@ -108,12 +108,8 @@ fn history(c: Comparison*, negative: bool): void {
         compare_style(c, &nodes[1].style, refs[2]);
         compare_number(c, "dirtied-order", convert(f32, actual), convert(f32, other));
         compare_nodes(&tree, &refs[0], c, false);
-        // Keep the final six finite magnitudes at the style boundary.
-        // Laying them out would also exercise overflow in the solver.
-        if i < 14 {
-            c.pass = i + 1;
-            compare_tree(&tree, &refs[0], c, offer, FlexDirection.Ltr);
-        }
+        c.pass = i + 1;
+        compare_tree(&tree, &refs[0], c, offer, FlexDirection.Ltr);
     }
     for (var id: usize = 1; id <= 2; id++) { YGNodeSetDirtiedFunc(refs[id], null); }
 }

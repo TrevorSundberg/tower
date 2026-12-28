@@ -99,7 +99,7 @@ fn compare_playground(env: void*, yoga: void*): void {
         assert(valid == (i == 0));
         if valid { assert(flex_replace_tracks(&c.tree, 1, &grid, true, false, list)); }
         assert(boolean(env, no_args(env, c.refs[1], "isDirty")) == c.nodes[0].dirty);
-        style_layout(&c, 100, 20, FlexDirection.Ltr);
+        default_layout(&c, 100, 20);
         assert(c.nodes[1].layout.size.width == 100 && numeric(env, no_args(env, c.refs[2], "getComputedWidth")) == 100);
     }
     puts("node-playground cases=1 layouts=2 failures=0");

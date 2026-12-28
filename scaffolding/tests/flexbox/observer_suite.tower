@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Direct lifecycle, event, style and host checks are also part of the component CI run.
+// Lifecycle, distribution, event, style and host checks are also part of the component CI run.
 import children_test;
+import distribution_test;
 import events_test;
 import jvm_getters_test;
 import model_test;
