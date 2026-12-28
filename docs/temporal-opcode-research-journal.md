@@ -278643,3 +278643,51 @@ pin. No Windows CI builds it natively yet; the Windows tooling workflow could. A
 native macOS compiler remains open. A location-independent spelling for colliding
 module-local names would change canonical Foundation output and is not part of
 this change.
+## 2026-12-29 · One module shader for all entries, described by tables
+
+With `--one-module`, entry points now get short names like the rest of the
+text, named last because the text names each of them once, and each entry
+of the manifest gives its `entry_point`. As a generated Tower module,
+`--one-module` now describes the entries with tables of small numbers
+instead of three functions per entry: the enums `ShaderEntryIndex` and
+`ShaderOverrideIndex` name the entries and the module's pipeline constants
+where the program is compiled, and `shader_module_at`, `shader_binding_at`,
+`shader_override_at`, `shader_override_index` and `shader_module_override`
+read the tables. A binding is `kind | group << 3 | binding << 6`, and each
+table has the narrowest unsigned type that holds it. Strings are tables of
+bytes that hold their NULs, with a table of where each starts, because a
+library module cannot initialize a table of pointers at compile time. The
+records carry no Tower names; `shader_entry_name` and
+`shader_override_name` return them from tables that a program keeps only
+if it calls them, since every table is its own data segment for the linker. The pipeline constants of
+one module need different names for the enum. Compute entries print
+`@compute@workgroup_size`, without the space.
+
+#### Why
+
+The h264-mp4-encoder's WebGPU bundle holds the driver and the one WGSL
+module of its 21 passes in about 30 KB of compressed WebAssembly. The
+encoder's pass manifest, which reads every record of its 20 entries,
+compiled to 9.5 KB of code and data beside the text: 201 records of 20
+bytes with two pointers each, their strings, and the code that copies them.
+With the tables it is 3.9 KB, and with the text it compresses 3.0 KB smaller
+with gzip. The text loses 107 bytes.
+
+WebGPU accepts pipeline constants for overrides that the entry point does
+not use, so a host can give every pipeline the module's constants: in
+Chrome, a key that names no override of the module and a used override
+without a value are still rejected, as the specification says.
+
+#### Evidence
+
+`cmake/TowerModuleShaderTests.cmake` now also generates the tables for the
+compute fixture, compiles them as a library, and runs
+`compute_one_test.tower` beside them, which checks
+the entries, their stages and workgroups, the kind of each binding per entry
+(a buffer that one entry writes and another only reads), the pipeline
+constants of the module and of each entry, the names, and that the text
+declares every entry point under its short name. The encoder's passes,
+emitted this way, stay byte-identical to the reference passes in the GPU
+lockstep comparison (254 dispatches at 64x48 BT.709 RGBA and 17x33 BT.601
+BGRA), and the fixtures' outputs compile and create pipelines in Chrome's
+WebGPU and WebGL2.

@@ -915,7 +915,7 @@ fn sw_function(w: SmWriter*, f: SmFunction*): void {
     if f.entry != SmEntry.None {
         if wgsl {
             if f.entry == SmEntry.Compute {
-                sw_text(w, "@compute @workgroup_size(");
+                sw_text(w, "@compute@workgroup_size(");
                 sw_number(w, convert(u64, f.workgroup[0]));
                 if f.workgroup[1] != 1 || f.workgroup[2] != 1 { sw_byte(w, 44); sw_number(w, convert(u64, f.workgroup[1])); }
                 if f.workgroup[2] != 1 { sw_byte(w, 44); sw_number(w, convert(u64, f.workgroup[2])); }
@@ -924,7 +924,8 @@ fn sw_function(w: SmWriter*, f: SmFunction*): void {
                 sw_text(w, f.entry == SmEntry.Fragment ? "@fragment " : "@vertex ");
             }
             sw_text(w, "fn ");
-            sw_text(w, f.source_name);
+            // Entry points keep their Tower names, except in one module for all entries.
+            if f.name != 0 { sw_name(w, f.name, true); } else { sw_text(w, f.source_name); }
             sw_byte(w, 40);
             var first = true;
             for (var field: u32 = 0; field < 8; field++) {

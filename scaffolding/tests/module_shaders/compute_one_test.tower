@@ -1,0 +1,75 @@
+// The tables that `--emit wgsl-module --one-module` writes for compute.tower: CTest copies this file
+// next to the generated compute_one.tower and runs it with --test.
+import tower;
+import library.testing;
+import library.graphics.shader_module_info;
+import compute_one;
+
+fn same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// Whether the text has `fn NAME(`.
+fn declares(code: u8*, name: u8*): bool {
+    for (var i: usize = 0; code[i] != 0; i++) {
+        if code[i] != 102 || code[i + 1] != 110 || code[i + 2] != 32 { continue; }
+        var k: usize = 0;
+        while name[k] != 0 && code[i + 3 + k] == name[k] { k++; }
+        if name[k] == 0 && code[i + 3 + k] == 40 { return true; }
+    }
+    return false;
+}
+
+fn kind_of(entry: usize, binding: u32): ShaderBindingKind {
+    var info = shader_module_at(entry);
+    for (var k: usize = 0; k < info.binding_count; k++) {
+        var b = shader_binding_at(entry, k);
+        if b.binding == binding && b.group == 0 { return b.kind; }
+    }
+    return convert(ShaderBindingKind, 99);
+}
+
+fn uses(entry: usize, constant: usize): bool {
+    var info = shader_module_at(entry);
+    for (var k: usize = 0; k < info.override_count; k++) {
+        if shader_override_index(entry, k) == constant { return true; }
+    }
+    return false;
+}
+
+test() {
+    assert(shader_module_count() == 3);
+    var blocks = shader_module_at(ShaderEntryIndex.blocks);
+    var totals = shader_module_at(ShaderEntryIndex.totals);
+    var picture = shader_module_at(ShaderEntryIndex.convert_picture);
+    assert(blocks.stage == ShaderModuleStage.Compute && blocks.workgroup_x == 64 && blocks.workgroup_y == 1 && blocks.workgroup_z == 1);
+    assert(picture.workgroup_x == 8 && picture.workgroup_y == 8);
+    // One text, which declares every entry point under its short name.
+    var code = shader_shared_code();
+    assert(blocks.code == code && totals.code == code && blocks.code_length == totals.code_length);
+    assert(declares(code, blocks.entry) && declares(code, totals.entry) && declares(code, picture.entry));
+    assert(!same(blocks.entry, "blocks") && !same(blocks.entry, totals.entry));
+    assert(same(shader_entry_name(ShaderEntryIndex.totals), "totals"));
+    // Each entry declares the buffers its own way: blocks writes `levels` and uses `lists` atomically,
+    // totals only reads `levels`.
+    assert(kind_of(ShaderEntryIndex.blocks, 0) == ShaderBindingKind.Uniform);
+    assert(kind_of(ShaderEntryIndex.blocks, 1) == ShaderBindingKind.DynamicUniform);
+    assert(kind_of(ShaderEntryIndex.blocks, 3) == ShaderBindingKind.Storage);
+    assert(kind_of(ShaderEntryIndex.totals, 3) == ShaderBindingKind.ReadOnlyStorage);
+    assert(kind_of(ShaderEntryIndex.totals, 4) == ShaderBindingKind.ReadOnlyStorage);
+    assert(kind_of(ShaderEntryIndex.convert_picture, 5) == ShaderBindingKind.Texture);
+    assert(shader_binding_at(ShaderEntryIndex.blocks, 0).name == null);
+    // The pipeline constants of the module, and those of each entry.
+    assert(shader_module_override_count() == 3);
+    var columns = shader_module_override(ShaderOverrideIndex.COLUMNS);
+    assert(columns.type == ShaderOverrideType.U32 && !columns.has_default && columns.id[0] >= 65 && columns.id[0] <= 90);
+    assert(shader_module_override(ShaderOverrideIndex.SWAPPED).type == ShaderOverrideType.Bool);
+    assert(same(shader_override_name(ShaderOverrideIndex.ROWS), "ROWS"));
+    assert(uses(ShaderEntryIndex.convert_picture, ShaderOverrideIndex.SWAPPED) && uses(ShaderEntryIndex.convert_picture, ShaderOverrideIndex.ROWS));
+    assert(uses(ShaderEntryIndex.blocks, ShaderOverrideIndex.COLUMNS) && !uses(ShaderEntryIndex.blocks, ShaderOverrideIndex.SWAPPED));
+    assert(totals.override_count == 0);
+    var first = shader_override_at(ShaderEntryIndex.convert_picture, 0);
+    assert(same(first.id, shader_module_override(shader_override_index(ShaderEntryIndex.convert_picture, 0)).id));
+}

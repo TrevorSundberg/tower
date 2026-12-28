@@ -118,15 +118,34 @@ every entry, `shader_ENTRY()` with a `ShaderModuleInfo`, `shader_ENTRY_binding(i
 `library.graphics.shader_module_info`. Import several generated modules under different names
 (`import generated_a as a;`).
 
-With `--one-module` (WGSL), all entries share one text: structs, helpers, constants and overrides appear
-once, the manifest's `code` is at its top level, and every `ShaderModuleInfo.code` is the same string
-(`shader_shared_code()`). Create the shader module once and give each pipeline its `entryPoint`. A
-storage or workgroup variable that entries use in different ways is declared once per way, at the same
-binding, which WGSL allows as long as no entry point uses two of them, and a helper that reaches such
-variables has a copy for each combination that entries call it with.
+With `--one-module` (WGSL), all entries share one text: structs, helpers, constants and overrides
+appear once, and entry points get short names too. A storage or workgroup variable that entries use in
+different ways is declared once per way, at the same binding, which WGSL allows as long as no entry
+point uses two of them, and a helper that reaches such variables has a copy for each combination that
+entries call it with. Create the shader module once and give each pipeline its entry point. The
+manifest's `code` is at its top level, and each entry has its `entry_point`.
 
-In WGSL, set each override with the pipeline's `constants`, keyed by its `id`; an entry needs only the
-overrides in its own list. A GLSL text starts with exactly `#version 300 es\n`. Insert
+As a Tower module, `--one-module` describes the entries with tables of small numbers rather than a
+function per entry, so that a program carries little more than the text:
+
+```tower
+import .generated.shaders as gpu;
+
+var info = gpu.shader_module_at(gpu.ShaderEntryIndex.blocks);   // entry: the entry point; code: shared
+var binding = gpu.shader_binding_at(gpu.ShaderEntryIndex.blocks, 0);
+var constant = gpu.shader_module_override(gpu.ShaderOverrideIndex.COLUMNS);   // constant.id: its key
+var index = gpu.shader_override_index(gpu.ShaderEntryIndex.blocks, 0);         // a ShaderOverrideIndex
+```
+
+`ShaderEntryIndex` and `ShaderOverrideIndex` name the entries and the module's pipeline constants;
+`shader_module_count()`, `shader_module_override_count()`, `shader_override_at(entry, i)` and
+`shader_shared_code()` complete the set. The records carry no Tower names (`name`, and a binding's
+`id`, are null): `shader_entry_name(i)` and `shader_override_name(i)` return them, and a program keeps
+their text only if it calls them.
+
+In WGSL, set each override with the pipeline's `constants`, keyed by its `id`. An entry needs only the
+overrides in its own list, and a pipeline can also be given every constant of the module, since WebGPU
+ignores the constants that its entry point does not use. A GLSL text starts with exactly `#version 300 es\n`. Insert
 `#define ID VALUE` for every override after that line (`640u` for `u32`, `-3` for `i32`, a value with a
 point or an exponent for `f32`, `true` or `false` for `bool`). A GLSL fragment entry writes `out T o_`,
 a texture is `uniform highp sampler2D ID`, and a plain uniform is `uniform T ID`, whose location is
@@ -135,5 +154,6 @@ found by its `id`.
 ## Tests
 
 `scaffolding/tests/module_shaders` compiles a compute fixture and a graphics fixture in every output
-form, runs the intrinsics' CPU bodies in the interpreter, and checks that each entry of `refusals.tower`
+form, reads the tables that `--one-module` writes for the compute fixture (`compute_one_test.tower`),
+runs the intrinsics' CPU bodies in the interpreter, and checks that each entry of `refusals.tower`
 stops with its own message (`cmake/TowerModuleShaderTests.cmake`).

@@ -8,6 +8,24 @@ import tower;
 //   fn shader_ENTRY(): ShaderModuleInfo
 //   fn shader_ENTRY_binding(index: usize): ShaderBindingInfo     (index < binding_count)
 //   fn shader_ENTRY_override(index: usize): ShaderOverrideInfo   (index < override_count)
+//
+// With --one-module, every entry point is in one WGSL text and the generated module describes
+// them with tables of small numbers instead:
+//   enum ShaderEntryIndex: u32 { ENTRY, ... }        the entries, as shader_module_at numbers them
+//   enum ShaderOverrideIndex: u32 { NAME, ... }      the pipeline constants of the module
+//   fn shader_shared_code(): u8*
+//   fn shader_module_count(): usize
+//   fn shader_module_at(index: usize): ShaderModuleInfo          (entry: the short WGSL name)
+//   fn shader_binding_at(entry: usize, index: usize): ShaderBindingInfo
+//   fn shader_override_at(entry: usize, index: usize): ShaderOverrideInfo
+//   fn shader_override_index(entry: usize, index: usize): usize  (a ShaderOverrideIndex)
+//   fn shader_module_override_count(): usize
+//   fn shader_module_override(index: usize): ShaderOverrideInfo
+//   fn shader_entry_name(index: usize): u8*      fn shader_override_name(index: usize): u8*
+// Their records carry no Tower names (name, and a binding's id, are null): the enums name entries
+// and pipeline constants where the program is compiled, and a program that needs the names as
+// text calls the last two, whose tables it keeps only then. A pipeline can be given every
+// constant of the module, since WebGPU ignores the constants that its entry point does not use.
 
 enum ShaderModuleStage: u32 { Compute, Fragment, Vertex }
 
@@ -45,4 +63,15 @@ struct ShaderModuleInfo {
     override_count: usize;
     code_length: usize;
     code: u8*;                 // NUL-terminated module text
+}
+
+// A binding in the tables of --one-module: kind | group << 3 | binding << 6.
+fn shader_binding_unpack(packed: u32): ShaderBindingInfo {
+    return {name: null, id: null, group: (packed >> 3) & 7, binding: packed >> 6, kind: convert(ShaderBindingKind, packed & 7)};
+}
+
+// A pipeline constant in the tables of --one-module: its WGSL identifier, its type (plus 16
+// when it has a default) and the bits of its default.
+fn shader_override_unpack(id: u8*, described: u32, default_bits: u32): ShaderOverrideInfo {
+    return {name: null, id: id, type: convert(ShaderOverrideType, described & 15), default_bits: default_bits, has_default: described >= 16};
 }
