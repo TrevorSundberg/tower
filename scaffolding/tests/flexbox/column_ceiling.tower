@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+// The root alternates between supplying a finite ceiling and measuring
+// content without a ceiling. The inner row has no declared height.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+fn ceiling_case(seed: u32, detail: bool): Comparison {
+    var options = seed - 1;
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    tree.errata = 0;
+    var row = (options & 1) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    for (var i: usize = 0; i < 2; i++) {
+        var style = flex_edit(&tree, flex_add(&tree, i));
+        style.width = flex_points(150);
+        style.axis = row;
+        style.items = FlexAlign.Start;
+    }
+    var panel = flex_edit(&tree, flex_add(&tree, 2));
+    panel.width = flex_points(100);
+    if (options & 2) != 0 { panel.axis = FlexAxis.ColumnReverse; }
+    var item = flex_edit(&tree, flex_add(&tree, 3));
+    item.basis = flex_points(100);
+    var percent = flex_edit(&tree, flex_add(&tree, 4));
+    percent.height = flex_percent(50);
+    var content = flex_edit(&tree, flex_add(&tree, 5));
+    content.height = flex_points((options & 4) == 0 ? 80 : 120);
+    var config = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "ceiling", seed: convert(usize, seed), verbose: detail, ..default };
+    var owner: FlexSize = {width: FlexUndefined, height: FlexUndefined};
+    var dir = (options & 8) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    for (var pass: usize = 0; pass < 8; pass++) {
+        if pass % 2 == 0 {
+            var unbounded = (pass % 4 == 2) != ((options & 16) != 0);
+            if unbounded {
+                flex_set_dimension(&tree, 1, FlexDimension.Height, flex_auto());
+                YGNodeStyleSetHeightAuto(refs[1]);
+            } else {
+                flex_set_dimension(&tree, 1, FlexDimension.Height, flex_points(240));
+                YGNodeStyleSetHeight(refs[1], 240);
+            }
+        }
+        if pass != 0 { compare_nodes(&tree, &refs[0], &c, false); }
+        c.pass = pass;
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+        if detail {
+            printf("BOX %s case=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
+                "ceiling", convert(usize, seed), pass, 3, "height",
+                bits(u32, nodes[2].layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(refs[3])));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var end: u32 = argc == 2 ? first : 32;
+    if argc > 2 || first == 0 || first > 32 { return 2; }
+    var failed: usize = 0;
+    var checked: usize = 0;
+    for (var seed = first; seed <= end; seed++) {
+        var result = ceiling_case(seed, argc == 2);
+        checked += result.visits;
+        if result.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu checks=%zu failures=%zu %s=%u\n", "ceiling", convert(usize, end - first + 1),
+        checked, failed, "passes", 8, 0);
+    return failed == 0 ? 0 : 1;
+}

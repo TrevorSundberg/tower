@@ -1567,3 +1567,147 @@ test() {
         assert(run.log.entries[i].visit == (i == 4 ? FlexVisit.Measure : FlexVisit.Layout));
     }
 }
+
+// A row with natural width fits a nested item, then uses the same
+// allocation to place it. The second traversal must reuse the line.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.height = flex_points(100);
+    flex_add(tree, 1);
+    var leaf = flex_edit(tree, flex_add(tree, 2));
+    leaf.width = flex_points(8);
+    leaf.height = flex_points(16);
+    run.log.count = 0;
+    var stats = event_layout(&run, FlexUndefined, FlexUndefined);
+    assert(stats.measures == 3 && stats.cached_measures == 0);
+    assert(stats.layouts == 3 && run.log.count == 8);
+    expect_flex(&run.log, 1, 3, FlexEventKind.Visit);
+    for (var i: usize = 2; i <= 3; i++) {
+        expect_flex(&run.log, i, 2, FlexEventKind.Visit);
+        assert(run.log.entries[i].visit == FlexVisit.Measure);
+    }
+    assert(run.nodes[0].layout.raw.width == 8);
+}
+
+// A definite basis on the grandchild does not remove the growing
+// panel's exact-size measurement after allocation.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    flex_add(tree, 0);
+    flex_set_grow(tree, flex_add(tree, 1), 1);
+    flex_edit(tree, flex_add(tree, 2)).basis = flex_points(10);
+    run.log.count = 0;
+    var stats = event_layout(&run, 100, 100);
+    assert(stats.measures == 3 && stats.max_cache == 3 && run.log.count == 8);
+    for (var i: usize = 1; i <= 2; i++) {
+        expect_flex(&run.log, i, 2, FlexEventKind.Visit);
+        assert(run.log.entries[i].visit == FlexVisit.Measure);
+    }
+    assert(run.nodes[1].layout.raw.height == 100 && run.nodes[2].layout.raw.height == 10);
+}
+
+// Scrolling changes the height limit used to measure the basis.
+// The assigned size and its layout are still reusable.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    flex_add(tree, 0);
+    flex_set_grow(tree, flex_add(tree, 1), 1);
+    var leaf = flex_edit(tree, flex_add(tree, 2));
+    leaf.width = flex_points(20);
+    leaf.height = flex_points(20);
+    event_layout(&run, 100, 100);
+    for (var i: usize = 0; i < 3; i++) { run.nodes[i].new_layout = false; }
+    flex_edit(tree, 1).overflow = FlexOverflow.Scroll;
+    run.log.count = 0;
+    var stats = event_layout(&run, 100, 100);
+    assert(stats.measures == 1 && stats.cached_measures == 1 && stats.max_cache == 3);
+    assert(stats.layouts == 1 && stats.cached_layouts == 1 && run.log.count == 6);
+    for (var i: usize = 1; i <= 3; i++) { expect_flex(&run.log, i, 2, FlexEventKind.Visit); }
+    assert(run.log.entries[1].visit == FlexVisit.Measure);
+    assert(run.log.entries[2].visit == FlexVisit.CachedMeasure);
+    assert(run.log.entries[3].visit == FlexVisit.CachedLayout);
+    assert(!run.nodes[2].new_layout && run.nodes[1].layout.raw.height == 100);
+}
+
+// A flex line previews an emptied grid for its basis and its fit. Only
+// the final stretch publishes the grid's layout.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.width = flex_points(100);
+    root.height = root.width;
+    flex_edit(tree, flex_add(tree, 1)).display_grid = true;
+    flex_edit(tree, flex_add(tree, 2)).height = flex_points(50);
+    event_layout(&r, FlexUndefined, FlexUndefined);
+    assert(r.nodes[1].layout.size.height == 50);
+    flex_edit(tree, 3).hidden = true;
+    r.log.count = 0;
+    var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    assert(r.nodes[1].layout.size.height == 0 && !r.nodes[2].dirty);
+    assert(stats.measures == 2 && stats.layouts == 2 && r.log.count == 6);
+    for (var i = 1; i <= 3; i++) {
+        expect_flex(&r.log, i, 2, FlexEventKind.Visit);
+        assert(r.log.entries[i].visit == (i == 3 ? FlexVisit.Layout : FlexVisit.Measure));
+    }
+}
+
+// A row can use the full column offer to determine the height before
+// max-width limits the item. The reverse transfer uses bounded height.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.display_grid = true;
+        root.width = flex_points(100);
+        root.height = root.width;
+        var item = flex_edit(tree, flex_add(tree, 1));
+        item.ratio = i == 0 ? 0.5 : 2;
+        if i == 0 { item.max_width = flex_points(25); }
+        else { item.max_height = flex_points(20); }
+        var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+        var size = r.nodes[1].layout.raw;
+        if i == 0 {
+            assert(size.width == 25 && size.height == 200 && r.nodes[0].layout.overflow);
+            assert(stats.measures == 2 && stats.cached_measures == 6);
+        } else {
+            assert(size.width == 40 && size.height == 20 && !r.nodes[0].layout.overflow);
+            assert(stats.measures == 3 && stats.cached_measures == 5);
+        }
+    }
+}
+
+// Resolve each baseline immediately after its own measurement.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var slot: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 49 }, ..default };
+    var columns: FlexTrack[2] = {slot, slot};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: 2 };
+    var root = flex_edit(tree, flex_add(tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.items = FlexAlign.Baseline;
+    for (var i: usize = 0; i < 2; i++) {
+        flex_set_measure(tree, flex_add(tree, 1), 0, event_measure);
+        r.nodes[i + 1].baseline = event_baseline;
+    }
+    r.log.count = 0;
+    var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+    assert(stats.callbacks == 2);
+    var next: usize = 0;
+    for (var i: usize = 0; i < r.log.count; i++) {
+        var kind = r.log.entries[i].kind;
+        if kind != FlexEventKind.MeasureBegin && kind != FlexEventKind.BaselineBegin { continue; }
+        expect_flex(&r.log, i, 2 + next / 2, next % 2 == 0 ? FlexEventKind.MeasureBegin : FlexEventKind.BaselineBegin);
+        next++;
+    }
+    assert(next == 4);
+}

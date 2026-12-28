@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: MIT
+// Hosted paired checks. 1..14 relayout, 15..17 shared configuration,
+// 18 fit-content cache revision, 19..30 alternate the six fit-content
+// examples with the feature off and on. A single id traces every visit.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+enum Replay: u8 {
+    None, WebBasis, RoundedRoot, RoundedLabel, OwnedChild, ClearMinimum,
+    ContainingBlock, PublishStatic, Padding, MinimumWidth, MinimumHeight,
+    DeclareRow, AutoColumn, CachedContent, TurnOwner, NewScale, Stretch,
+    ReplaceConfig, Toggle, Half, Grow, Shrink, Scroll, WrappedText, WideText
+}
+
+struct Revision {
+    tree: FlexTree; nodes: FlexNode[5]; refs: ReferenceNode*[6];
+    config: FlexConfig; replacement: FlexConfig;
+    source: ReferenceConfig*; second: ReferenceConfig*;
+    measured: usize; own: Trace; native: Trace;
+}
+
+struct ReplayTotals {
+    runs: usize; layouts: usize; nodes: usize; calls: usize;
+    visits: usize; failed: usize; stream: VisitFailures;
+}
+
+fn revision_box(r: Revision*, parent: usize): FlexStyle* {
+    var t = &r.tree;
+    var id = r.source == null ? flex_add(t, parent) : flex_add_configured(t, parent, &r.config);
+    return flex_edit(t, id);
+}
+
+fn rectangle(style: FlexStyle*, w: f32, h: f32): void {
+    style.width = flex_points(w);
+    style.height = flex_points(h);
+}
+
+fn sides(a: f32, b: f32, c: f32, d: f32): FlexEdges {
+    var edges: FlexEdges = default;
+    var values: f32[4] = {a, b, c, d};
+    for (var i: usize = 0; i < 4; i++) { edges.values[i] = flex_points(values[i]); }
+    return edges;
+}
+
+// Absolute grandchild of a containing block, with an intervening
+// static node. Each level contributes a different box to the offsets.
+fn framed_branch(r: Revision*, root: FlexStyle*): void {
+    root.position = FlexPosition.Absolute;
+    var a = revision_box(r, 1);
+    var b = revision_box(r, 2);
+    var c = revision_box(r, 3);
+    rectangle(a, 500, 500);
+    rectangle(b, 200, 200);
+    b.position = FlexPosition.Static;
+    c.position = FlexPosition.Absolute;
+    a.margin = sides(4, 5, 9, 1); b.margin = sides(8, 6, 3, 9); c.margin = sides(9, 12, 4, 7);
+    a.padding = sides(2, 9, 11, 13); b.padding = sides(1, 7, 9, 4); c.padding = sides(5, 3, 8, 10);
+    a.border = sides(5, 6, 7, 8); b.border = sides(8, 10, 2, 1); c.border = sides(2, 1, 5, 9);
+    c.width = flex_percent(41);
+    c.height = flex_percent(63);
+    flex_set(&c.inset, FlexEdge.Left, flex_points(2));
+    flex_set(&c.inset, FlexEdge.Right, flex_points(12));
+}
+
+fn revision_label(r: Revision*, parent: usize, w: f32, h: f32): void {
+    revision_box(r, parent);
+    r.measured = r.tree.count;
+    r.own.response = Response.Fixed;
+    r.own.intrinsic = { width: w, height: h };
+    r.native = r.own;
+}
+
+// A text offer caps width only in AtMost mode. Record the original
+// constraints before returning the text dimensions to each engine.
+fn text_response(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var size = trace_measure(context, x, y);
+    if x.mode == FlexMode.AtMost && x.value < size.width { size.width = x.value; }
+    return size;
+}
+
+fn native_text(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var size = text_response(bits(usize, YGNodeGetContext(node)),
+        { mode: convert(FlexMode, wm), value: w }, { mode: convert(FlexMode, hm), value: h });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn revision_fit(r: Revision*, root: FlexStyle*, kind: Replay): void {
+    root.width = flex_points(100);
+    if kind == Replay.Scroll {
+        root.overflow = FlexOverflow.Scroll;
+        root.height = flex_points(500);
+        revision_box(r, 1).height = flex_points(100);
+        revision_box(r, 1);
+        revision_box(r, 3);
+        revision_label(r, 4, 50, 50);
+    } else if kind == Replay.WrappedText || kind == Replay.WideText {
+        root.height = flex_points(100);
+        if kind == Replay.WrappedText { revision_box(r, 1); }
+        else { root.axis = FlexAxis.Row; root.overflow = FlexOverflow.Scroll; }
+        revision_label(r, r.tree.count, 200, 20);
+    } else {
+        var pair = kind == Replay.Grow;
+        root.height = flex_points(pair ? 400 : (kind == Replay.Shrink ? 200 : 300));
+        for (var i = 0; i < (pair ? 2 : 1); i++) {
+            var wrapper = revision_box(r, 1);
+            if pair || kind == Replay.Toggle { wrapper.grow = 1; }
+            if kind == Replay.Shrink { wrapper.shrink = 1; }
+            var share: f32 = pair && i == 0 ? 25 : (kind == Replay.Shrink ? 100 : 50);
+            revision_box(r, r.tree.count).height = flex_percent(share);
+        }
+        if kind == Replay.Toggle || kind == Replay.Shrink {
+            revision_box(r, 1).height = flex_points(kind == Replay.Toggle ? 100 : 150);
+        }
+    }
+}
+
+fn revision_setup(r: Revision*, kind: Replay): void {
+    var root = revision_box(r, 0);
+    if kind == Replay.ContainingBlock { framed_branch(r, root); return; }
+    if kind == Replay.PublishStatic {
+        rectangle(root, 100, 100);
+        var outer = revision_box(r, 1);
+        var peer = revision_box(r, 2);
+        var inner = revision_box(r, 2);
+        var child = revision_box(r, 4);
+        outer.position = FlexPosition.Static; inner.position = outer.position;
+        peer.position = FlexPosition.Absolute; child.position = peer.position;
+        rectangle(outer, 10, 10); rectangle(peer, 5, 5); rectangle(inner, 5, 5);
+        child.width = flex_percent(1); child.height = flex_points(1);
+        return;
+    }
+    if kind == Replay.NewScale || kind == Replay.ReplaceConfig {
+        rectangle(root, 50, 50);
+        root.axis = FlexAxis.Row;
+        if kind == Replay.NewScale { revision_box(r, 1).grow = 1; }
+        else { revision_label(r, 1, 25, 25); }
+        revision_box(r, 1).grow = 1;
+        return;
+    }
+    if convert(u8, kind) >= convert(u8, Replay.Toggle) { revision_fit(r, root, kind); return; }
+    var item = revision_box(r, 1);
+    if kind == Replay.WebBasis {
+        root.width = flex_percent(100); root.height = root.width; item.basis = root.width;
+    } else if kind == Replay.RoundedRoot {
+        flex_set(&root.margin, FlexEdge.Left, flex_points(0.4));
+        rectangle(item, 80.4, 33.4);
+    } else if kind == Replay.RoundedLabel {
+        r.nodes[1].text = true;
+        flex_set(&item.margin, FlexEdge.Left, flex_points(1024.7));
+        rectangle(item, 1024.3, 20);
+    } else if kind == Replay.OwnedChild {
+        flex_set(&root.padding, FlexEdge.Left, flex_points(50.3));
+        flex_set(&root.padding, FlexEdge.Top, flex_points(20.4));
+        rectangle(item, 40.4, 30.3);
+    } else if kind == Replay.ClearMinimum {
+        item.min_height = flex_points(10); item.max_height = item.min_height;
+    } else if kind == Replay.Stretch {
+        rectangle(root, 500, 500);
+        item.items = FlexAlign.Start;
+        for (var i: usize = 2; i < 4; i++) {
+            var child = revision_box(r, i);
+            child.grow = 1; child.shrink = 1;
+        }
+    } else if kind == Replay.CachedContent {
+        root.width = flex_points(100);
+        revision_box(r, 2).height = flex_points(100);
+    } else if kind == Replay.Padding || kind == Replay.MinimumWidth {
+        root.width = flex_points(100);
+        item.width = flex_points(50);
+        if kind == Replay.Padding { flex_set(&item.padding, FlexEdge.Left, flex_percent(50)); }
+        else { item.min_width = flex_percent(100); revision_box(r, 2).height = flex_points(10); }
+    } else {
+        root.axis = FlexAxis.Row;
+        root.height = flex_points(kind == Replay.MinimumHeight ? 100 : 300);
+        if kind != Replay.MinimumHeight { root.items = FlexAlign.Start; }
+        if kind == Replay.MinimumHeight || kind == Replay.DeclareRow {
+            if kind == Replay.DeclareRow {
+                item.items = root.items; item.axis = root.axis;
+                item = revision_box(r, 2);
+                revision_box(r, 2).height = flex_points(120);
+            }
+            item.height = flex_points(50); item.min_height = flex_percent(100);
+        } else {
+            var slot = revision_box(r, 2);
+            if kind == Replay.AutoColumn { rectangle(item, 100, 100); }
+            else { root.width = flex_points(300); slot.width = flex_points(50); }
+            revision_box(r, 3).height = flex_percent(50);
+            revision_box(r, 4).height = flex_points(100);
+        }
+    }
+}
+
+fn revision_scale(config: FlexConfig*, ref: ReferenceConfig*, scale: f32): void {
+    if !flex_config_scale(config, scale) { trap("Scale edit failed", 0); }
+    YGConfigSetPointScaleFactor(ref, scale);
+}
+
+fn revision_open(r: Revision*, kind: Replay, enabled: bool, scale: f32): void {
+    r.tree = flex_tree(&r.nodes[0], 5);
+    r.tree.fused_sizes = oracle_fused_sizes();
+    r.config = flex_config();
+    if kind != Replay.OwnedChild && kind != Replay.ClearMinimum && kind != Replay.PublishStatic {
+        r.source = YGConfigNew();
+        if kind == Replay.Stretch { flex_config_errata(&r.config, FlexStretchBasis); }
+        if kind == Replay.DeclareRow || kind == Replay.AutoColumn || kind == Replay.TurnOwner {
+            flex_config_remove(&r.config, FlexIndefinitePercentHeight);
+        }
+        YGConfigSetErrata(r.source, r.config.errata);
+        flex_config_web_basis(&r.config, kind == Replay.WebBasis);
+        YGConfigSetExperimentalFeatureEnabled(r.source, 0, r.config.web_basis);
+        flex_config_fit_content(&r.config, enabled);
+        YGConfigSetExperimentalFeatureEnabled(r.source, 1, enabled);
+        revision_scale(&r.config, r.source, scale);
+    }
+    revision_setup(r, kind);
+    for (var id: usize = 1; id <= r.tree.count; id++) {
+        var box = flex_node(&r.tree, id);
+        var n = r.source == null ? YGNodeNew() : YGNodeNewWithConfig(r.source);
+        r.refs[id] = n;
+        oracle_style(n, &box.style);
+        if box.text { YGNodeSetNodeType(n, 1); }
+        if id == r.measured {
+            YGNodeSetContext(n, &r.native);
+            if kind == Replay.WrappedText || kind == Replay.WideText {
+                flex_set_measure(&r.tree, id, bits(usize, &r.own), text_response);
+                YGNodeSetMeasureFunc(n, native_text);
+            } else {
+                flex_set_measure(&r.tree, id, bits(usize, &r.own), trace_measure);
+                YGNodeSetMeasureFunc(n, reference_measure);
+            }
+        }
+        if id > 1 {
+            var parent = r.refs[box.parent];
+            YGNodeInsertChild(parent, n, YGNodeGetChildCount(parent));
+        }
+    }
+}
+
+fn revision_close(r: Revision*): void {
+    YGNodeSetContext(r.refs[1], null);
+    YGNodeFreeRecursive(r.refs[1]);
+    if r.source != null { YGConfigFree(r.source); }
+    if r.second != null { YGConfigFree(r.second); }
+}
+
+fn revision_edit(r: Revision*, kind: Replay, pass: usize, stale: bool): void {
+    var tree = &r.tree;
+    var nodes = &r.refs[0];
+    if kind == Replay.ClearMinimum {
+        flex_set_dimension(tree, 2, FlexDimension.MinHeight, default);
+        YGNodeStyleSetMinHeight(nodes[2], FlexUndefined);
+    } else if kind == Replay.ContainingBlock && pass == 2 {
+        rectangle(flex_edit(tree, 2), 456, 432);
+        YGNodeStyleSetWidth(nodes[2], 456);
+        YGNodeStyleSetHeight(nodes[2], 432);
+    } else if kind == Replay.PublishStatic || kind == Replay.CachedContent {
+        // Only the new-layout bits explicitly consumed by the viewer
+        // change. The absolute peer at id 3 in the static case is retained.
+        for (var id: usize = 1; id <= tree.count; id++) {
+            if (id == 3) != (kind == Replay.CachedContent) { continue; }
+            flex_node(tree, id).new_layout = false;
+            YGNodeSetHasNewLayout(nodes[id], false);
+        }
+        if kind == Replay.PublishStatic {
+            flex_set_dimension(tree, 1, FlexDimension.Width, flex_points(110));
+            YGNodeStyleSetWidth(nodes[1], 110);
+        }
+    } else if kind == Replay.Padding || kind == Replay.MinimumWidth {
+        var w: f32 = kind == Replay.Padding ? 60 : 200;
+        flex_set_dimension(tree, 1, FlexDimension.Width, flex_points(w));
+        YGNodeStyleSetWidth(nodes[1], w);
+    } else if kind == Replay.MinimumHeight || kind == Replay.DeclareRow || kind == Replay.Scroll {
+        var at: usize = kind == Replay.MinimumHeight ? 1 : 2;
+        var h: f32 = kind == Replay.DeclareRow ? 120 : 200;
+        if !stale { flex_set_dimension(tree, at, FlexDimension.Height, flex_points(h)); }
+        YGNodeStyleSetHeight(nodes[at], h);
+    } else if kind == Replay.AutoColumn {
+        flex_set_dimension(tree, 2, FlexDimension.Height, flex_auto());
+        YGNodeStyleSetHeightAuto(nodes[2]);
+    } else if kind == Replay.TurnOwner {
+        var axis = pass == 1 ? FlexAxis.Row : FlexAxis.Column;
+        flex_edit(tree, 2).axis = axis;
+        YGNodeStyleSetFlexDirection(nodes[2], convert(u32, axis));
+    } else if kind == Replay.NewScale {
+        revision_scale(&r.config, r.source, 1.5);
+    } else if kind == Replay.Stretch {
+        flex_config_errata(&r.config, 0);
+        YGConfigSetErrata(r.source, 0);
+    } else if kind == Replay.ReplaceConfig {
+        r.replacement = flex_config();
+        r.second = YGConfigNew();
+        revision_scale(&r.replacement, r.second, 1);
+        revision_scale(&r.replacement, r.second, 1.5);
+        revision_scale(&r.replacement, r.second, 1);
+        for (var id: usize = 1; id <= tree.count; id++) {
+            if !flex_set_config(tree, id, &r.replacement) { trap("Replacement failed", 0); }
+            YGNodeSetConfig(nodes[id], r.second);
+        }
+    } else if kind == Replay.Toggle {
+        flex_config_fit_content(&r.config, true);
+        YGConfigSetExperimentalFeatureEnabled(r.source, 1, true);
+    }
+}
+
+fn revision_steps(kind: Replay): usize {
+    if kind == Replay.ContainingBlock { return 4; }
+    if kind == Replay.OwnedChild || kind == Replay.TurnOwner { return 3; }
+    if convert(u8, kind) >= convert(u8, Replay.Half) && kind != Replay.Scroll { return 1; }
+    return 2;
+}
+
+fn revision_case(id: usize, scale: f32, detail: bool, stale: bool, total: ReplayTotals*): void {
+    var kind = convert(Replay, id <= 18 ? id : 19 + (id - 19) / 2);
+    var r: Revision = default;
+    revision_open(&r, kind, id >= 19 && id % 2 == 0, scale);
+    defer revision_close(&r);
+    var tree = &r.tree;
+    var refs = &r.refs[0];
+    var local: Observed = default;
+    var remote: Observed = default;
+    // All of these roots are unmeasured. The event recorder can use
+    // their context even when the case uses the immutable default config.
+    YGNodeSetContext(refs[1], bits(Trace*, &remote));
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var state: Comparison = { name: "relayout", seed: id, verbose: detail, ..default };
+    var stream = state;
+    stream.name = "relayout-event";
+    var offers = state;
+    offers.name = "relayout-call";
+    offers.node = r.measured;
+    var steps = revision_steps(kind);
+    var visits: usize = 0;
+    for (var pass: usize = 0; pass < steps; pass++) {
+        if pass != 0 {
+            revision_edit(&r, kind, pass, stale);
+            state.pass = pass;
+            state.name = "relayout-before";
+            compare_nodes(tree, refs, &state, false);
+        }
+        var w: f32 = kind == Replay.WebBasis ? 100 : FlexUndefined;
+        var h = FlexUndefined;
+        if pass != 0 && kind == Replay.WebBasis { h = 100; }
+        if pass != 0 && kind == Replay.CachedContent { h = 300; }
+        var root: usize = kind == Replay.OwnedChild && pass == 1 ? 2 : 1;
+        var dir = kind == Replay.ContainingBlock && pass % 2 == 1 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        local = default;
+        remote = { refs: refs, nodes: tree.count, ..default };
+        flex_layout(tree, root, w, h, dir);
+        YGNodeCalculateLayout(refs[root], w, h, convert(u32, dir));
+        state.pass = pass;
+        state.name = "relayout";
+        compare_nodes(tree, refs, &state, false);
+        offers.pass = pass;
+        if r.measured != 0 { compare_calls(&offers, &r.own, &r.native); }
+        stream.pass = pass;
+        inspect_events(&stream, &local, &remote, &total.stream, detail);
+        visits += remote.count;
+        if detail {
+            for (var n: usize = 1; n <= tree.count; n++) {
+                var box = &r.nodes[n - 1].layout;
+                printf("RECT %s id=%zu pass=%zu node=%zu %s width=%08x height=%08x\n",
+                    state.name, id, pass, n, "size", bits(u32, box.size.width), bits(u32, box.size.height));
+                printf("RECT %s id=%zu pass=%zu node=%zu %s left=%08x top=%08x\n",
+                    state.name, id, pass, n, "position", bits(u32, box.position.left), bits(u32, box.position.top));
+            }
+        }
+    }
+    total.runs++;
+    total.nodes += state.visits;
+    total.layouts += steps;
+    total.calls += r.native.count;
+    total.visits += visits;
+    var errors = state.errors + stream.errors + offers.errors;
+    if errors > 0 { total.failed++; }
+    printf("%s id=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", errors == 0 ? "PASS" : "FAIL",
+        id, steps, state.visits, "calls", convert(u32, r.native.count), convert(u32, visits));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var stale = argc > 1 && strcmp(argv[1], "--stale-owner") == 0;
+    if stale { argc--; argv++; }
+    var first: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : (stale ? 11 : 1);
+    var last: usize = argc == 2 || stale ? first : 30;
+    if argc > 2 || first < 1 || first > 30 || (stale && first != 11) { return 2; }
+    var total: ReplayTotals = default;
+    for (var id = first; id <= last; id++) {
+        revision_case(id, id == 3 ? 3 : 1, argc == 2, stale, &total);
+        if id == 2 { revision_case(id, 2, argc == 2, stale, &total); }
+    }
+    printf("TOTAL %s registrations=%zu trees=%zu layouts=%zu %s=%u nodes=%u\n", "relayout",
+        last - first + 1, total.runs, total.layouts, "failed", convert(u32, total.failed), convert(u32, total.nodes));
+    printf("TOTAL %s callbacks=%zu visits=%zu order=%zu %s=%u payloads=%u\n", "relayout",
+        total.calls, total.visits, total.stream.order, "statistics", convert(u32, total.stream.stats),
+        convert(u32, total.stream.payload));
+    return total.failed == 0 ? 0 : 1;
+}

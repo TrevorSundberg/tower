@@ -1,0 +1,1023 @@
+// SPDX-License-Identifier: MIT
+// Linux x86-64, pinned Yoga archive and TestUtil with the visit_trace wrapper.
+// [--wrong-release] [case]. An individual case prints its visit stream.
+// In upstream registration order within each file, using these case ranges.
+// 1–3 YGDirtied, 4–15 YGDirtyMarking, 16–17 YGNodeChild,
+// 18–21 YGNodeOwner (cloned_parent through reset_node), 22 YGOrder,
+// 23–26 YGTreeMutation, 27 YGZeroOutLayoutRecursively, 28–30 YGCloneNode,
+// 31–33 YGContentsNodeHasNewLayout, 34–38 YGPersistence,
+// 39–47 YGPersistentNodeCloning. Cases 48–50 reduce listener discrepancies.
+import tower;
+import trees;
+import oracle;
+import style_checks;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.pixels;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.children;
+import ..library.flexbox.style;
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeReset(node: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
+extern fn YGNodeSetChildren(parent: ReferenceNode*, children: ReferenceNode**, count: usize): void;
+extern fn YGNodeCopyStyle(dst: ReferenceNode*, src: ReferenceNode*): void;
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+extern fn YGConfigSetLogger(config: ReferenceConfig*,
+    callback: function(i32, ReferenceConfig*, ReferenceNode*, u32, u8*, void*)): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+
+// The private operations in YGDirtiedTest are present as out-of-line
+// methods in both reference archives. The first argument is this.
+extern fn _ZN8facebook4yoga4Node8setDirtyEb(node: ReferenceNode*, dirty: bool): void;
+extern fn _ZN8facebook4yoga4Node21markDirtyAndPropagateEv(node: ReferenceNode*): void;
+extern fn _ZN8facebook4yoga4Node11insertChildEPS1_m(node: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
+    callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
+extern fn _ZN8facebook4yoga4test8TestUtil18startCountingNodesEv(): void;
+extern fn _ZN8facebook4yoga4test8TestUtil17stopCountingNodesEv(): i32;
+
+struct Request { source: usize; owner: usize; slot: usize; }
+struct Stream {
+    visits: Observed; created: usize; released: usize; ids: usize[48];
+    copies: usize; requests: Request[48];
+}
+struct Trial {
+    c: Comparison; tree: FlexTree; config: ReferenceConfig*; refs: ReferenceNode*[49];
+    local: Stream; native: Stream; hook: VisitHook; settings: FlexConfig; other: ReferenceConfig*;
+    changed: usize; watched: Trace; layouts: usize; visits: usize; wrong: bool; detail: bool;
+    service: FlexConfig;
+}
+
+fn local_event(context: usize, event: FlexEvent): void {
+    var log = bits(Stream*, context);
+    if event.kind == FlexEventKind.Created { log.created++; }
+    if event.kind == FlexEventKind.Released { log.ids[log.released++] = event.id; }
+    capture(bits(usize, &log.visits), event);
+}
+
+// Assign independent native IDs as the publisher announces allocations,
+// including implicit copies during layout. Clear slots synchronously.
+fn native_event(context: usize, node: ReferenceNode*, kind: u32): void {
+    var log = bits(Stream*, context);
+    var refs = log.visits.refs;
+    if kind == 0 {
+        if log.created == 48 { trap("Native graph grew past the fixture limit", 0); }
+        log.created++;
+        log.visits.nodes = log.created;
+        refs[log.created] = node;
+    } else if kind == 1 {
+        for (var id: usize = 1; id <= log.created; id++) {
+            if refs[id] == node {
+                refs[id] = null;
+                log.ids[log.released++] = id;
+                return;
+            }
+        }
+        trap("Native release outside the tracked graph", 0);
+    }
+}
+
+fn verify(p: Trial*): void {
+    var c = &p.c;
+    var t = &p.tree;
+    compare_flag(c, "allocation", t.count == p.local.created && t.count == p.native.created);
+    compare_flag(c, "dirty-notifications", p.changed == p.watched.count);
+    compare_slots(t, &p.refs[0], c, false, true);
+    for (var id: usize = 1; id <= t.count; id++) {
+        if p.refs[id] == null || t.nodes[id - 1].released { continue; }
+        c.node = id;
+        var s = &t.nodes[id - 1].style;
+        check_value(c, "width-style", s.width, YGNodeStyleGetWidth(p.refs[id]));
+        check_value(c, "height-style", s.height, YGNodeStyleGetHeight(p.refs[id]));
+        check_value(c, "min-width", s.min_width, YGNodeStyleGetMinWidth(p.refs[id]));
+        compare_flag(c, "display", YGNodeStyleGetDisplay(p.refs[id]) == (s.contents ? 2 : convert(u32, s.hidden)));
+    }
+}
+
+fn layout(p: Trial*, root: usize, size: f32): void {
+    offered(p, root, size, size);
+}
+
+fn offered(p: Trial*, root: usize, w: f32, h: f32): void {
+    p.local.visits = default;
+    p.native.visits = { refs: &p.refs[0], nodes: p.native.created, ..default };
+    flex_layout(&p.tree, root, w, h, FlexDirection.Ltr);
+    YGNodeCalculateLayout(p.refs[root], w, h, 1);
+    var failures: VisitFailures = default;
+    inspect_events(&p.c, &p.local.visits, &p.native.visits, &failures, p.detail);
+    compare_flag(&p.c, "copy-count", p.local.copies == p.native.copies);
+    for (var i: usize = 0; i < p.native.copies; i++) {
+        var a = p.local.requests[i];
+        var b = p.native.requests[i];
+        p.c.node = i;
+        compare_flag(&p.c, "clone-request", a.source == b.source && a.owner == b.owner && a.slot == b.slot);
+    }
+    p.layouts++;
+    p.visits += p.native.visits.count;
+    verify(p);
+}
+
+fn release(p: Trial*, root: usize, recursive: bool): void {
+    var start = p.native.released;
+    flex_release(&p.tree, root, recursive);
+    if recursive { YGNodeFreeRecursive(p.refs[root]); }
+    else { YGNodeFree(p.refs[root]); }
+    var c = &p.c;
+    compare_flag(c, "release-count", p.local.released == p.native.released);
+    for (var i = start; i < p.native.released; i++) {
+        c.node = i;
+        // Negative control alters a captured ID only. Both graphs and
+        // the observer's live reference table remain unchanged.
+        var local = p.wrong && i == 0 ? 0 : p.local.ids[i];
+        compare_number(c, "release-id", convert(f32, local), convert(f32, p.native.ids[i]));
+    }
+    verify(p);
+}
+
+fn attach(p: Trial*, owner: usize, child: usize, index: usize): void {
+    if !flex_insert_child(&p.tree, owner, child, index) { trap("Child insertion rejected", 0); }
+    YGNodeInsertChild(p.refs[owner], p.refs[child], index);
+}
+
+fn box(p: Trial*, owner: usize, w: f32, h: f32): usize {
+    var id = flex_add_configured(&p.tree, 0, p.service.clone != null ? &p.service : null);
+    var ref = YGNodeNewWithConfig(p.config);
+    if p.refs[id] != ref { trap("Unexpected reference allocation", 0); }
+    if w == w {
+        flex_set_dimension(&p.tree, id, FlexDimension.Width, flex_points(w));
+        YGNodeStyleSetWidth(ref, w);
+    }
+    if h == h {
+        flex_set_dimension(&p.tree, id, FlexDimension.Height, flex_points(h));
+        YGNodeStyleSetHeight(ref, h);
+    }
+    if owner != 0 { attach(p, owner, id, flex_child_count(&p.tree, owner)); }
+    return id;
+}
+
+fn blank(p: Trial*, owner: usize): usize {
+    return box(p, owner, FlexUndefined, FlexUndefined);
+}
+
+fn cloned(p: Trial*, source: usize): usize {
+    var id = flex_clone(&p.tree, source);
+    var ref = YGNodeClone(p.refs[source]);
+    if p.refs[id] != ref { trap("Unexpected clone identity", 0); }
+    verify(p);
+    return id;
+}
+
+fn width(p: Trial*, id: usize, w: f32): void {
+    flex_set_dimension(&p.tree, id, FlexDimension.Width, flex_points(w));
+    YGNodeStyleSetWidth(p.refs[id], w);
+    verify(p);
+}
+
+fn display(p: Trial*, id: usize, mode: u32): void {
+    var node = flex_node(&p.tree, id);
+    if node.style.hidden != (mode == 1) || node.style.contents != (mode == 2) {
+        var s = flex_edit(&p.tree, id);
+        s.hidden = mode == 1;
+        s.contents = mode == 2;
+    }
+    YGNodeStyleSetDisplay(p.refs[id], mode);
+    verify(p);
+}
+
+fn start_items(p: Trial*): void {
+    flex_edit(&p.tree, 1).items = FlexAlign.Start;
+    YGNodeStyleSetAlignItems(p.refs[1], 1);
+}
+
+fn row(p: Trial*): void {
+    flex_edit(&p.tree, 1).axis = FlexAxis.Row;
+    YGNodeStyleSetFlexDirection(p.refs[1], convert(u32, FlexAxis.Row));
+}
+
+fn remove(p: Trial*, owner: usize, id: usize, present: bool): void {
+    compare_flag(&p.c, "membership", flex_remove_child(&p.tree, owner, id) == present);
+    YGNodeRemoveChild(p.refs[owner], p.refs[id]);
+    verify(p);
+}
+
+fn clear_list(p: Trial*, id: usize): void {
+    flex_remove_children(&p.tree, id);
+    YGNodeRemoveAllChildren(p.refs[id]);
+    verify(p);
+}
+
+fn changed(context: usize, id: usize): void {
+    var count = bits(usize*, context);
+    *count += 1;
+}
+
+fn reference_changed(node: ReferenceNode*): void { YGNodeGetContext(node).count++; }
+
+fn silent(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 { return 0; }
+fn silent_native(config: ReferenceConfig*, node: ReferenceNode*, level: u32, text: u8*, args: void*): i32 { return 0; }
+
+// Cases 1–7 share the same row of initial dimensions. A callback is
+// installed after the first layout only for the first three histories.
+fn propagation(p: Trial*, n: usize): void {
+    box(p, 0, 100, 100);
+    start_items(p);
+    if n != 1 {
+        box(p, 1, 50, 20);
+        box(p, 1, 50, 20);
+    }
+    if n >= 6 { box(p, 2, 25, 20); }
+    layout(p, 1, FlexUndefined);
+    if n <= 3 {
+        var id: usize = n == 3 ? 2 : 1;
+        var node = flex_node(&p.tree, id);
+        node.context = bits(usize, &p.changed);
+        node.dirtied = changed;
+        YGNodeSetContext(p.refs[id], &p.watched);
+        YGNodeSetDirtiedFunc(p.refs[id], reference_changed);
+        verify(p);
+        var targets: usize[3] = { 1, 3, 2 };
+        for (var step: usize = 0; step < (n == 3 ? 3 : 2); step++) {
+            var target = n == 3 ? targets[step] : n;
+            flex_dirty(&p.tree, target);
+            if n == 1 { _ZN8facebook4yoga4Node8setDirtyEb(p.refs[target], true); }
+            else { _ZN8facebook4yoga4Node21markDirtyAndPropagateEv(p.refs[target]); }
+            compare_flag(&p.c, "reference-count", p.watched.count == (n == 3 && step < 2 ? 0 : 1));
+            verify(p);
+        }
+        node.dirtied = null;
+        node.context = 0;
+        YGNodeSetDirtiedFunc(p.refs[id], null);
+        YGNodeSetContext(p.refs[id], null);
+    } else if n <= 5 {
+        width(p, 2, n == 4 ? 20 : 50);
+        if n == 4 { layout(p, 1, FlexUndefined); }
+    } else {
+        if n == 6 {
+            flex_config_errata(&p.settings, FlexStretchBasis);
+            YGConfigSetErrata(p.other, 1);
+        } else {
+            p.settings.logger = silent;
+            YGConfigSetLogger(p.other, silent_native);
+        }
+        if !flex_set_config(&p.tree, 2, &p.settings) { trap("Config replacement rejected", 0); }
+        YGNodeSetConfig(p.refs[2], p.other);
+        compare_flag(&p.c, "configuration", flex_node(&p.tree, 2).config == &p.settings && YGNodeGetConfig(p.refs[2]) == p.other);
+        verify(p);
+        if n == 6 { layout(p, 1, FlexUndefined); }
+    }
+}
+
+fn growing(p: Trial*, id: usize): void {
+    flex_set_grow(&p.tree, id, 1);
+    YGNodeStyleSetFlexGrow(p.refs[id], 1);
+}
+
+fn visibility(p: Trial*): void {
+    box(p, 0, FlexUndefined, 100);
+    row(p);
+    growing(p, blank(p, 0));
+    growing(p, blank(p, 0));
+    blank(p, 3);
+    box(p, 4, 8, 16);
+    attach(p, 1, 2, 0);
+    attach(p, 1, 3, 0);
+    for (var i: u32 = 0; i < 4; i++) {
+        display(p, 2, i & 1);
+        display(p, 3, 1 - (i & 1));
+        layout(p, 1, FlexUndefined);
+    }
+}
+
+fn dirty_history(p: Trial*, n: usize): void {
+    if n <= 7 { propagation(p, n); }
+    else if n == 8 { visibility(p); }
+    else if n == 9 {
+        box(p, 0, 50, 50);
+        start_items(p);
+        box(p, 1, 50, 25);
+        layout(p, 1, FlexUndefined);
+        var outside = blank(p, 0);
+        remove(p, 1, outside, false);
+        release(p, outside, false);
+        remove(p, 1, 2, true);
+        release(p, 2, false);
+    } else if n == 10 {
+        box(p, 0, 50, 50);
+        for (var i = 0; i < 2; i++) {
+            flex_set_dimension(&p.tree, 1, FlexDimension.MinWidth, flex_points(FlexUndefined));
+            YGNodeStyleSetMinWidth(p.refs[1], FlexUndefined);
+            if i == 0 { layout(p, 1, FlexUndefined); }
+            else { verify(p); }
+        }
+    } else if n <= 13 {
+        box(p, 0, 100, 100);
+        box(p, 1, 50, n == 12 ? 25 : 50);
+        if n == 12 { box(p, 1, 50, 25); }
+        layout(p, 1, FlexUndefined);
+        if n == 11 { remove(p, 1, 2, true); }
+        if n == 12 { clear_list(p, 1); }
+        release(p, 2, false);
+        if n == 12 { release(p, 3, false); }
+    } else if n == 14 {
+        blank(p, 0);
+        blank(p, 1);
+        blank(p, 2);
+        layout(p, 1, FlexUndefined);
+        release(p, 2, true);
+    } else {
+        box(p, 0, 100, 100);
+        blank(p, 1);
+        box(p, 2, 10, 10);
+        display(p, 2, 2);
+        layout(p, 1, FlexUndefined);
+        width(p, 3, 20);
+        layout(p, 1, FlexUndefined);
+    }
+}
+
+fn child_history(p: Trial*, n: usize): void {
+    if n == 16 { blank(p, 0); } else { box(p, 0, 200, 200); }
+    box(p, 1, 100, 100);
+    layout(p, 1, FlexUndefined);
+    remove(p, 1, 2, true);
+    if n == 17 {
+        attach(p, 1, 2, 0);
+        verify(p);
+        layout(p, 1, FlexUndefined);
+    } else {
+        release(p, 1, true);
+        release(p, 2, true);
+    }
+}
+
+fn owner_history(p: Trial*, n: usize): void {
+    if n == 20 {
+        box(p, 0, 100, 100);
+        box(p, 1, FlexUndefined, 10);
+        box(p, 1, FlexUndefined, 20);
+        layout(p, 1, FlexUndefined);
+        var snapshot = cloned(p, 1);
+        var extra = blank(p, 0);
+        attach(p, snapshot, extra, 0);
+        verify(p);
+        clear_list(p, snapshot);
+        layout(p, 1, FlexUndefined);
+        release(p, extra, false);
+        release(p, snapshot, false);
+        return;
+    }
+    blank(p, 0);
+    blank(p, 1);
+    if n == 21 {
+        remove(p, 1, 2, true);
+        if !flex_reset(&p.tree, 2) { trap("Detached reset rejected", 0); }
+        YGNodeReset(p.refs[2]);
+        verify(p);
+        release(p, 2, false);
+    } else {
+        var snapshot = cloned(p, 1);
+        if n == 18 { release(p, snapshot, true); }
+        else {
+            var extra = blank(p, snapshot);
+            verify(p);
+            release(p, snapshot, false);
+            release(p, extra, false);
+        }
+    }
+}
+
+fn ordering(p: Trial*): void {
+    blank(p, 0);
+    row(p);
+    box(p, 1, 10, FlexUndefined);
+    box(p, 1, 20, FlexUndefined);
+    layout(p, 1, FlexUndefined);
+    for (var next = 0; next >= -1; next--) {
+        flex_set_order(&p.tree, 3, next);
+        YGNodeStyleSetOrder(p.refs[3], next);
+        verify(p);
+    }
+    layout(p, 1, FlexUndefined);
+    width(p, 2, 20);
+    if !flex_copy_style(&p.tree, 2, &flex_node(&p.tree, 3).style, null) { trap("Unable to copy order", 0); }
+    YGNodeCopyStyle(p.refs[2], p.refs[3]);
+    verify(p);
+}
+
+fn replace_list(p: Trial*, ids: usize*, count: usize): void {
+    var refs: ReferenceNode*[3];
+    for (var i: usize = 0; i < count; i++) { refs[i] = p.refs[ids[i]]; }
+    if !flex_set_children(&p.tree, 1, ids, count) { trap("Invalid replacement", 0); }
+    YGNodeSetChildren(p.refs[1], count == 0 ? null : &refs[0], count);
+    verify(p);
+}
+
+fn replacement(p: Trial*, n: usize): void {
+    blank(p, 0);
+    var first: usize[3] = { 2, 3, 4 };
+    var count: usize = n == 26 ? 3 : 2;
+    for (var i: usize = 0; i < count; i++) { blank(p, 0); }
+    replace_list(p, &first[0], count);
+    if n == 24 { replace_list(p, null, 0); }
+    if n == 25 {
+        var start = blank(p, 0);
+        var second: usize[2] = { start, blank(p, 0) };
+        replace_list(p, &second[0], 2);
+    }
+    if n == 26 {
+        var second: usize[3] = { 4, 3, blank(p, 0) };
+        replace_list(p, &second[0], 3);
+    }
+    release(p, 1, true);
+    if n != 23 { release(p, 2, false); }
+    if n == 24 || n == 25 { release(p, 3, false); }
+}
+
+fn disappear(p: Trial*): void {
+    box(p, 0, 200, 200);
+    row(p);
+    box(p, 1, 100, 100);
+    flex_set_edge(&p.tree, 2, FlexEdgeProperty.Margin, FlexEdge.Top, flex_points(10));
+    flex_set_edge(&p.tree, 2, FlexEdgeProperty.Padding, FlexEdge.Top, flex_points(10));
+    YGNodeStyleSetMargin(p.refs[2], 1, 10);
+    YGNodeStyleSetPadding(p.refs[2], 1, 10);
+    layout(p, 1, 100);
+    display(p, 2, 1);
+    layout(p, 1, 100);
+}
+
+fn absolute_copy(p: Trial*, n: usize): void {
+    box(p, 0, 100, 100);
+    var depth: usize = n == 28 ? 1 : (n == 29 ? 2 : 3);
+    var parent: usize = 1;
+    for (var i: usize = 0; i < depth; i++) {
+        var size: f32 = n == 28 ? 10 : 50 - 10 * convert(f32, i);
+        if n == 29 && i == 1 { size = FlexUndefined; }
+        parent = box(p, parent, size, size);
+        flex_edit(&p.tree, parent).position = FlexPosition.Static;
+        YGNodeStyleSetPositionType(p.refs[parent], 0);
+    }
+    if n == 29 {
+        growing(p, parent);
+        for (var i = 0; i < 2; i++) {
+            parent = blank(p, parent);
+            display(p, parent, 2);
+        }
+    }
+    var leaf = box(p, parent, FlexUndefined, 1);
+    var pct: f32 = n == 29 ? 50 : 1;
+    var style = flex_edit(&p.tree, leaf);
+    style.position = FlexPosition.Absolute;
+    style.width = flex_percent(pct);
+    YGNodeStyleSetPositionType(p.refs[leaf], 2);
+    YGNodeStyleSetWidthPercent(p.refs[leaf], pct);
+    layout(p, 1, FlexUndefined);
+    var copy = cloned(p, 1);
+    width(p, copy, n == 29 ? 200 : 110);
+    layout(p, copy, FlexUndefined);
+    // Confirm every cloned edge points to its own parent, even if
+    // both implementations were to retain the same borrowed branch.
+    for (var id = copy; id <= p.tree.count; id++) {
+        var ref = p.refs[id];
+        for (var j: usize = 0; j < YGNodeGetChildCount(ref); j++) {
+            compare_flag(&p.c, "exclusive-child", YGNodeGetOwner(YGNodeGetChild(ref, j)) == ref);
+        }
+    }
+    release(p, copy, true);
+}
+
+// Consume exactly the layout flags an application would acknowledge.
+fn consumed(p: Trial*): void {
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        if p.refs[id] != null {
+            flex_node(&p.tree, id).new_layout = false;
+            YGNodeSetHasNewLayout(p.refs[id], false);
+        }
+    }
+    verify(p);
+}
+
+fn publication(p: Trial*, n: usize): void {
+    var extent: f32 = n == 32 ? 100 : 200;
+    box(p, 0, extent, extent);
+    var parent: usize = 1;
+    if n == 31 {
+        parent = blank(p, 1);
+        growing(p, parent);
+    } else {
+        var count = n == 32 ? 1 : 2;
+        for (var i = 0; i < count; i++) {
+            var size: f32 = i == 0 ? 50 : 30;
+            parent = box(p, parent, size, size);
+            flex_edit(&p.tree, parent).position = FlexPosition.Static;
+            YGNodeStyleSetPositionType(p.refs[parent], 0);
+        }
+    }
+    var transparent = blank(p, parent);
+    display(p, transparent, 2);
+    var size: f32 = n == 31 ? 20 : 10;
+    var leaf = box(p, transparent, size, size);
+    if n == 32 {
+        flex_edit(&p.tree, leaf).position = FlexPosition.Absolute;
+        YGNodeStyleSetPositionType(p.refs[leaf], 2);
+        for (var edge: u32 = 2; edge <= 3; edge++) {
+            flex_set_edge(&p.tree, leaf, FlexEdgeProperty.Inset, convert(FlexEdge, edge), flex_points(0));
+            YGNodeStyleSetPosition(p.refs[leaf], edge, 0);
+        }
+    }
+    layout(p, 1, extent);
+    consumed(p);
+    if n == 32 {
+        width(p, 1, 150);
+        offered(p, 1, 150, 100);
+    } else {
+        flex_edit(&p.tree, 1).overflow = FlexOverflow.Scroll;
+        YGNodeStyleSetOverflow(p.refs[1], 2);
+        verify(p);
+        layout(p, 1, extent);
+    }
+}
+
+fn basis(p: Trial*, id: usize, value: f32): void {
+    flex_set_dimension(&p.tree, id, FlexDimension.Basis, flex_points(value));
+    YGNodeStyleSetFlexBasis(p.refs[id], value);
+}
+
+fn persistence(p: Trial*, n: usize): void {
+    if n == 35 {
+        blank(p, 0);
+        verify(p);
+        var a = cloned(p, 1);
+        blank(p, a);
+        verify(p);
+        var b = cloned(p, a);
+        var sibling = blank(p, b);
+        verify(p);
+        var last = cloned(p, b);
+        remove(p, last, sibling, true);
+        layout(p, last, FlexUndefined);
+        layout(p, b, FlexUndefined);
+        release(p, last, true);
+        release(p, b, true);
+        release(p, a, true);
+        return;
+    }
+    box(p, 0, 100, 100);
+    blank(p, 1);
+    blank(p, 1);
+    if n != 37 {
+        growing(p, 2);
+        growing(p, 3);
+        basis(p, 2, n == 34 ? 50 : 15);
+    }
+    if n == 36 {
+        growing(p, blank(p, 3));
+        basis(p, 4, 10);
+        basis(p, blank(p, 3), 25);
+    }
+    layout(p, 1, FlexUndefined);
+    if n == 36 {
+        var top = cloned(p, 2);
+        var bottom = cloned(p, 3);
+        var root = cloned(p, 1);
+        flex_set_grow(&p.tree, top, 0);
+        YGNodeStyleSetFlexGrow(p.refs[top], 0);
+        basis(p, top, 40);
+        clear_list(p, root);
+        attach(p, root, top, 0);
+        attach(p, root, bottom, 1);
+        verify(p);
+        layout(p, root, FlexUndefined);
+        release(p, root, true);
+    } else {
+        var root = cloned(p, 1);
+        if n == 34 {
+            width(p, root, 100);
+            layout(p, root, FlexUndefined);
+            width(p, root, 150);
+            flex_set_dimension(&p.tree, root, FlexDimension.Height, flex_points(200));
+            YGNodeStyleSetHeight(p.refs[root], 200);
+            verify(p);
+        } else { release(p, 1, false); }
+        layout(p, root, FlexUndefined);
+        release(p, root, true);
+        if n == 37 {
+            release(p, 2, false);
+            release(p, 3, false);
+        }
+    }
+}
+
+// The private insertion operation keeps the first owner of a shared
+// descendant. Both fixture constructors call it only on dirty parents.
+fn share(p: Trial*, owner: usize, child: usize, index: usize): void {
+    if !flex_insert_shared(&p.tree, owner, child, index) { trap("Shared edge rejected", 0); }
+    _ZN8facebook4yoga4Node11insertChildEPS1_m(p.refs[owner], p.refs[child], index);
+    verify(p);
+}
+
+fn mixed(p: Trial*): void {
+    blank(p, 0);
+    var peer = blank(p, 0);
+    var panel = blank(p, 1);
+    blank(p, panel);
+    blank(p, peer);
+    blank(p, peer);
+    share(p, peer, panel, 1);
+    layout(p, peer, FlexUndefined);
+    release(p, peer, true);
+}
+
+fn locate(log: Stream*, node: ReferenceNode*): usize {
+    for (var id: usize = 1; id <= log.created; id++) {
+        if log.visits.refs[id] == node { return id; }
+    }
+    trap("Unregistered clone source", 0);
+    return 0;
+}
+
+fn record_clone(log: Stream*, source: usize, owner: usize, slot: usize): void {
+    if log.copies == 48 { trap("Clone trace overflow", 0); }
+    log.requests[log.copies++] = { source: source, owner: owner, slot: slot };
+}
+
+fn local_clone(context: usize, source: usize, owner: usize, index: usize): usize {
+    var p = bits(Trial*, context);
+    if flex_child_at(&p.tree, owner, index) != source { trap("Invalid local clone source", 0); }
+    record_clone(&p.local, source, owner, index);
+    return flex_clone(&p.tree, source);
+}
+
+fn native_clone(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
+    var log = bits(Stream*, YGConfigGetContext(YGNodeGetConfig(owner)).context);
+    if YGNodeGetChild(owner, index) != source { trap("Invalid native clone source", 0); }
+    record_clone(log, locate(log, source), locate(log, owner), index);
+    return YGNodeClone(source);
+}
+
+// Acknowledging visible output stops at a hidden parent. The IDs of
+// descendants can remain shared when their cleared layouts are pending.
+fn acknowledge(p: Trial*, root: usize): void {
+    var node = flex_node(&p.tree, root);
+    node.new_layout = false;
+    YGNodeSetHasNewLayout(p.refs[root], false);
+    if node.style.hidden { return; }
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(&p.tree, pos)) {
+        acknowledge(p, pos.id);
+    }
+}
+
+fn expect_copies(p: Trial*, start: usize, sources: usize*, count: usize): void {
+    compare_flag(&p.c, "requested-count", p.native.copies == start + count);
+    for (var i: usize = 0; i < count && start + i < p.native.copies; i++) {
+        compare_flag(&p.c, "requested-identity", p.native.requests[start + i].source == sources[i]);
+    }
+}
+
+fn pending(p: Trial*, id: usize): void {
+    var node = flex_node(&p.tree, id);
+    p.c.node = id;
+    compare_flag(&p.c, "pending-zero", node.new_layout && node.layout.size.width == 0 && node.layout.size.height == 0);
+}
+
+fn assign(p: Trial*, parent: usize, child: usize, slot: usize): void {
+    if flex_node(&p.tree, child).parent != 0 { share(p, parent, child, slot); }
+    else { attach(p, parent, child, slot); }
+}
+
+fn rebuilt(p: Trial*, source: usize, first: usize, second: usize): usize {
+    var id = cloned(p, source);
+    clear_list(p, id);
+    assign(p, id, first, 0);
+    if second != 0 { assign(p, id, second, 1); }
+    verify(p);
+    return id;
+}
+
+fn start_hidden(p: Trial*): void {
+    layout(p, 1, FlexUndefined);
+    expect_copies(p, 0, null, 0);
+    acknowledge(p, 1);
+    verify(p);
+}
+
+fn unchanged_neighbor(p: Trial*): void {
+    box(p, 0, 100, 100);
+    var holder = blank(p, 1);
+    flex_edit(&p.tree, holder).position = FlexPosition.Absolute;
+    YGNodeStyleSetPositionType(p.refs[holder], 2);
+    box(p, holder, FlexUndefined, 1);
+    var adjacent = box(p, holder, FlexUndefined, 1);
+    var id = adjacent;
+    for (var i = 0; i < 3; i++) { id = blank(p, id); }
+    layout(p, 1, FlexUndefined);
+    expect_copies(p, 0, null, 0);
+    var other = box(p, 0, FlexUndefined, 2);
+    var content = rebuilt(p, holder, other, adjacent);
+    var root = rebuilt(p, 1, content, 0);
+    layout(p, root, FlexUndefined);
+    expect_copies(p, 0, &adjacent, 1);
+    release(p, root, true);
+}
+
+fn transparent_leaf(p: Trial*): void {
+    blank(p, 0);
+    var leaf = blank(p, 1);
+    display(p, leaf, 2);
+    layout(p, 1, FlexUndefined);
+    expect_copies(p, 0, null, 0);
+    var peer = blank(p, 0);
+    share(p, peer, leaf, 0);
+    layout(p, peer, 100);
+    expect_copies(p, 0, &leaf, 1);
+    release(p, peer, true);
+}
+
+fn sibling_history(p: Trial*, reverse: bool): void {
+    box(p, 0, 100, 100);
+    box(p, 1, FlexUndefined, 1);
+    var hidden = blank(p, 1);
+    var panel = blank(p, hidden);
+    if reverse {
+        flex_edit(&p.tree, 1).wrap = FlexWrap.Reverse;
+        YGNodeStyleSetFlexWrap(p.refs[1], 2);
+    } else {
+        blank(p, panel);
+        var sub = blank(p, panel);
+        blank(p, sub);
+    }
+    display(p, hidden, 1);
+    start_hidden(p);
+    var roots: usize[3] = { 1, 0, 0 };
+    var steps: usize = reverse ? 1 : 2;
+    for (var i: usize = 1; i <= steps; i++) {
+        var old = roots[i - 1];
+        var shared = flex_child_at(&p.tree, old, 1);
+        var sibling = box(p, 0, FlexUndefined, convert(f32, 1 + i));
+        roots[i] = rebuilt(p, old, sibling, shared);
+        layout(p, roots[i], FlexUndefined);
+        if !reverse { acknowledge(p, roots[i]); verify(p); }
+        expect_copies(p, i - 1, &shared, 1);
+    }
+    for (var id = panel; id <= (reverse ? 4 : 7); id++) { pending(p, id); }
+    for (var i = steps; i > 0; i--) { release(p, roots[i], true); }
+}
+
+fn inserted_hidden(p: Trial*): void {
+    box(p, 0, 100, 100);
+    var hidden = blank(p, 1);
+    var panel = blank(p, hidden);
+    var sub = blank(p, panel);
+    var nested = blank(p, sub);
+    var neighbor = blank(p, hidden);
+    var leaf = blank(p, neighbor);
+    display(p, hidden, 1);
+    start_hidden(p);
+    var extra = box(p, 0, 50, 50);
+    var changed_sub = rebuilt(p, sub, nested, extra);
+    var changed_panel = rebuilt(p, panel, changed_sub, 0);
+    var changed_hidden = rebuilt(p, hidden, changed_panel, neighbor);
+    var root = rebuilt(p, 1, changed_hidden, 0);
+    layout(p, root, FlexUndefined);
+    expect_copies(p, 0, null, 0);
+    pending(p, extra);
+    pending(p, leaf);
+    release(p, root, true);
+}
+
+fn toggled(p: Trial*, hidden: bool): usize {
+    var root = box(p, 0, 100, 100);
+    box(p, root, FlexUndefined, 1);
+    var group = blank(p, root);
+    var panel = blank(p, group);
+    var fixed = box(p, panel, 10, 20);
+    var fluid = box(p, panel, FlexUndefined, 15);
+    growing(p, fluid);
+    box(p, fluid, 7, 7);
+    flex_edit(&p.tree, panel).axis = FlexAxis.Row;
+    YGNodeStyleSetFlexDirection(p.refs[panel], convert(u32, FlexAxis.Row));
+    var all = convert(u32, FlexEdge.All);
+    flex_set_edge(&p.tree, panel, FlexEdgeProperty.Padding, FlexEdge.All, flex_points(5));
+    YGNodeStyleSetPadding(p.refs[panel], all, 5);
+    flex_set_edge(&p.tree, fixed, FlexEdgeProperty.Margin, FlexEdge.All, flex_points(3));
+    YGNodeStyleSetMargin(p.refs[fixed], all, 3);
+    display(p, group, convert(u32, hidden));
+    return root;
+}
+
+fn same_boxes(p: Trial*, a: usize, b: usize): void {
+    var x = &flex_node(&p.tree, a).layout;
+    var y = &flex_node(&p.tree, b).layout;
+    p.c.node = a;
+    compare_number(&p.c, "shown-left", x.position.left, y.position.left);
+    compare_number(&p.c, "shown-top", x.position.top, y.position.top);
+    compare_number(&p.c, "shown-width", x.size.width, y.size.width);
+    compare_number(&p.c, "shown-height", x.size.height, y.size.height);
+    var count = flex_child_count(&p.tree, a);
+    compare_flag(&p.c, "shown-count", count == flex_child_count(&p.tree, b));
+    for (var i: usize = 0; i < count; i++) {
+        var other = flex_child_at(&p.tree, b, i);
+        if other != 0 { same_boxes(p, flex_child_at(&p.tree, a, i), other); }
+    }
+}
+
+fn reveal(p: Trial*): void {
+    var root = toggled(p, true);
+    start_hidden(p);
+    var sibling = box(p, 0, FlexUndefined, 2);
+    var still = rebuilt(p, root, sibling, flex_child_at(&p.tree, root, 1));
+    layout(p, still, FlexUndefined);
+    acknowledge(p, still);
+    verify(p);
+    var visible = cloned(p, flex_child_at(&p.tree, still, 1));
+    display(p, visible, 0);
+    var shown = rebuilt(p, still, sibling, visible);
+    layout(p, shown, FlexUndefined);
+    var control = toggled(p, false);
+    var first = flex_child_at(&p.tree, control, 0);
+    flex_set_dimension(&p.tree, first, FlexDimension.Height, flex_points(2));
+    YGNodeStyleSetHeight(p.refs[first], 2);
+    layout(p, control, FlexUndefined);
+    compare_number(&p.c, "shown-fill", flex_node(&p.tree, flex_child_at(&p.tree, control, 1)).layout.size.width, 100);
+    same_boxes(p, shown, control);
+    release(p, control, true);
+    release(p, shown, true);
+    release(p, still, true);
+}
+
+fn reapplied(p: Trial*, id: usize): usize {
+    if !flex_set_config(&p.tree, id, &p.service) { trap("Config rejected", 0); }
+    YGNodeSetConfig(p.refs[id], p.config);
+    verify(p);
+    return id;
+}
+
+fn hidden_paths(p: Trial*, n: usize): void {
+    if n == 46 {
+        flex_config_scale(&p.service, 2);
+        YGConfigSetPointScaleFactor(p.config, 2);
+    }
+    box(p, 0, 100, 100);
+    var hidden = blank(p, 1);
+    var a = blank(p, hidden);
+    var b = blank(p, a);
+    if n == 45 {
+        blank(p, b);
+        blank(p, a);
+        display(p, a, 2);
+    }
+    if n == 46 { blank(p, a); }
+    display(p, hidden, 1);
+    if n == 47 {
+        layout(p, 1, FlexUndefined);
+        consumed(p);
+    } else { start_hidden(p); }
+    var root: usize = 0;
+    if n == 46 {
+        var leaf = reapplied(p, cloned(p, b));
+        var group = reapplied(p, rebuilt(p, a, leaf, 5));
+        var shadow = reapplied(p, rebuilt(p, hidden, group, 0));
+        root = reapplied(p, rebuilt(p, 1, shadow, 0));
+    } else { root = rebuilt(p, 1, hidden, 0); }
+    layout(p, root, FlexUndefined);
+    if n == 45 {
+        var wanted: usize[4] = { hidden, a, b, 6 };
+        expect_copies(p, 0, &wanted[0], 4);
+        for (var id: usize = 3; id <= 6; id++) { pending(p, id); }
+    } else if n == 46 { expect_copies(p, 0, null, 0); }
+    else {
+        var wanted: usize[3] = { hidden, a, b };
+        expect_copies(p, 0, &wanted[0], 3);
+        var branch = flex_child_at(&p.tree, flex_child_at(&p.tree, root, 0), 0);
+        pending(p, branch);
+        pending(p, flex_child_at(&p.tree, branch, 0));
+    }
+    release(p, root, true);
+}
+
+// Reduced listener discrepancies. All three are single-branch graphs
+// without cloning, display changes, or edits to the child list.
+fn constraint_history(p: Trial*, n: usize): void {
+    if n == 48 {
+        // Natural row width, exact height. Fitting the final line must
+        // not record a second cached stretch for the same container.
+        box(p, 0, FlexUndefined, 100);
+        row(p);
+        blank(p, 1);
+        box(p, 2, 8, 16);
+        layout(p, 1, FlexUndefined);
+    } else {
+        box(p, 0, 100, 100);
+        growing(p, blank(p, 1));
+        if n == 49 {
+            // The grandchild's fixed basis does not preclude a second,
+            // fully constrained measurement of its parent after growth.
+            basis(p, blank(p, 2), 10);
+        } else {
+            box(p, 2, 20, 20);
+        }
+        layout(p, 1, FlexUndefined);
+        if n == 50 {
+            // A fresh unconstrained height request before two cache hits.
+            consumed(p);
+            flex_edit(&p.tree, 1).overflow = FlexOverflow.Scroll;
+            YGNodeStyleSetOverflow(p.refs[1], 2);
+            layout(p, 1, FlexUndefined);
+        }
+    }
+}
+
+struct Totals {
+    cases: usize; stages: usize; nodes: usize; layouts: usize; visits: usize;
+    released: usize; notifications: usize; failed: usize; errors: usize; copies: usize;
+}
+
+fn run(n: usize, wrong: bool, detail: bool, totals: Totals*): void {
+    var nodes: FlexNode[48];
+    var links: FlexLink[64];
+    var listener: FlexListener;
+    var events = flex_events(&listener, 1);
+    var p: Trial = default;
+    p.c = { name: "children", seed: n, verbose: true, ..default };
+    p.wrong = wrong;
+    p.detail = detail;
+    p.tree = flex_tree(&nodes[0], 48);
+    p.tree.fused_sizes = oracle_fused_sizes();
+    flex_share_storage(&p.tree, &links[0], 64);
+    if !flex_listen(&events, bits(usize, &p.local), local_event) { trap("Cannot observe local events", 0); }
+    p.tree.events = &events;
+    p.native.visits.refs = &p.refs[0];
+    p.hook = { context: bits(usize, &p.native), publish: native_event, log: &p.native.visits };
+    p.settings = flex_config();
+    p.config = YGConfigNew();
+    p.other = YGConfigNew();
+    defer YGConfigFree(p.config);
+    defer YGConfigFree(p.other);
+    YGConfigSetContext(p.config, &p.hook);
+    YGConfigSetContext(p.other, &p.hook);
+    if n >= 39 && n <= 47 {
+        p.service = flex_config();
+        p.service.context = bits(usize, &p);
+        p.service.clone = local_clone;
+        YGConfigSetCloneNodeFunc(p.config, native_clone);
+    }
+    _ZN8facebook4yoga4test8TestUtil18startCountingNodesEv();
+
+    if n <= 15 { dirty_history(&p, n); }
+    else if n <= 17 { child_history(&p, n); }
+    else if n <= 21 { owner_history(&p, n); }
+    else if n == 22 { ordering(&p); }
+    else if n <= 26 { replacement(&p, n); }
+    else if n == 27 { disappear(&p); }
+    else if n <= 30 { absolute_copy(&p, n); }
+    else if n <= 33 { publication(&p, n); }
+    else if n <= 37 { persistence(&p, n); }
+    else if n == 38 { mixed(&p); }
+    else if n == 39 { unchanged_neighbor(&p); }
+    else if n == 40 { transparent_leaf(&p); }
+    else if n <= 42 { sibling_history(&p, n == 42); }
+    else if n == 43 { inserted_hidden(&p); }
+    else if n == 44 { reveal(&p); }
+    else if n <= 47 { hidden_paths(&p, n); }
+    else { constraint_history(&p, n); }
+
+    if p.refs[1] != null { release(&p, 1, true); }
+    var outstanding = _ZN8facebook4yoga4test8TestUtil17stopCountingNodesEv();
+    compare_flag(&p.c, "allocation-balance", outstanding == 0 && p.tree.released == p.tree.count);
+    printf("CASE %s seed=%zu stages=%zu nodes=%zu %s=%u released=%u\n", p.c.name, n, p.c.pass, p.c.visits,
+        "errors", convert(u32, p.c.errors), convert(u32, p.native.released));
+    totals.cases++;
+    totals.stages += p.c.pass;
+    totals.nodes += p.c.visits;
+    totals.layouts += p.layouts;
+    totals.visits += p.visits;
+    totals.notifications += p.watched.count;
+    totals.released += p.native.released;
+    totals.copies += p.native.copies;
+    totals.errors += p.c.errors;
+    if p.c.errors != 0 { totals.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong-release") == 0;
+    if wrong { argc--; argv++; }
+    var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
+    if argc > 2 || chosen > 50 { return 2; }
+    var totals: Totals = default;
+    for (var i: usize = 1; i <= 50; i++) {
+        if chosen == 0 || chosen == i { run(i, wrong, chosen != 0, &totals); }
+    }
+    printf("TOTAL %s cases=%zu stages=%zu nodes=%zu %s=%u errors=%u\n", "children", totals.cases,
+        totals.stages, totals.nodes, "failed", convert(u32, totals.failed), convert(u32, totals.errors));
+    printf("TOTAL %s layouts=%zu visits=%zu releases=%zu %s=%u clones=%u\n", "children", totals.layouts,
+        totals.visits, totals.released, "dirty", convert(u32, totals.notifications), convert(u32, totals.copies));
+    return totals.failed == 0 ? 0 : 1;
+}

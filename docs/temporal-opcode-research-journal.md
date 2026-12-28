@@ -275628,3 +275628,171 @@ The optional proof export also identifies the last store for
 every whole-word read in all six checked comparison chains,
 including writes of equal values. See the
 [Stronghold journal](research/stronghold-proofs-proposal.md).
+
+## Flexbox measured offers and ordered child events · 2026-12-28 UTC
+
+### Previous gate and cache contention
+
+The first restart after `b992b8a2fc37` was too early. A process
+group check missed descendants still using the precommit cache.
+The 08:02:07 run on `9ce3c75e6b6b050c4ecf3b595681166de91ca869`
+failed writing `builds/tools-language/bin/check_core`. No commit.
+I waited for the workers and checked /proc for remaining handles,
+working directories and executables, checked both settled log digests
+and the lock, and verified the unchanged staged tree. Let the full gate
+finish if main moves again. Check every worker before any restart.
+
+The 08:07:40 retry on parent `7450a2b39bc99854ebf9199babf309595e4819dc`
+passed the full recipe in 857.192 s with zero queue delay. Address
+and thread sanitizer lanes took 59 s and 257 s. Native 163/163,
+selected 30/30 including all six Flexbox runs, browser 227 passed
+and one skipped. The local archive SHA-256 was
+`9b4ccad40b873ed22cc75fd74013de0029a0607f9abf917b1338ebae672df70d`.
+The pre-push hook checked the same tree and base. Pushed
+`8f558594b179ead0b2b7bf5eee061623ad940a9d` at 08:22 UTC. A fresh
+Git archive and the compiler produced by that gate gave byte-identical
+objects for 207 programs and one Arm64 adapter. The moved installed
+kit passed all six Flexbox entries. The local evidence is under
+`../flexbox-evidence/swarm/after-26c3/verified` on worker 6.
+
+### Restoring the wider checks
+
+Continuing on worker 6 against the same read-only Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. The three investigations
+used `tests/YGRelayoutTest.cpp`, the grid, baseline, event and lifetime
+tests, and the matching sizing, placement and cache paths in
+`yoga/algorithm`. The previous two HTML failures came from treating a
+wrapping column as a simple stretch and dropping an available height
+when a percentage remained indefinite. A subsequent broadening of the
+offer introduced failures with minimum, root limit and response trees.
+The guarded combination under `after-26c3/combined-guarded` preserves
+the percentage owner separately from the intrinsic limit. It carries
+a finite offer through fitting a row when width is definite, preserves
+a computed point basis on a subsequent bounded pass and checks a
+changed indefinite offer before reusing a measurement. It clears the
+two HTML failures and all six failing driver runs, including minimum
+seeds 58 and 2921. The new 32-history column check resizes through
+the finite, unbounded and restored cases.
+
+The grid probe exposed baseline order across siblings and extra visits
+for grids with no visible children. A capped cell uses the original
+width offer when projecting its height. The replays also distinguish
+a child's measured dimensions from its rounded dimensions when
+reused as a root. Observing a retired node compares its identity and
+release state without following a freed pointer. Six new unit tests
+and an expanded rounding assertion cover the small reproductions.
+The [coverage ledger](flexbox.md#coverage-ledger) lists all counts.
+
+I also added `registered_deficit.tower` for the four fractional shrink,
+minimum width, frozen item and border suites. A reserved name and the
+fixed diagnostic signature failed the first compiles. Corrected the
+order of repeated inputs in the small-factor case and reran the test.
+The flag case needs no layout. The remaining 16 registrations gave
+53 trees, then 636 layouts with edits per mode. Deliberately changing
+the last measured width failed all 53. All reports match on native x64
+and QEMU Arm64 with fused and separate arithmetic. The standalone
+entry is the sole addition between the 195-file comparison archive and
+the 196-file final archive. The two archives share the same library.
+
+### Verification in progress
+
+All generated HTML, Java and JavaScript checks matched on both
+architectures. Pinned test runners returned 4,043 passes and the same
+three upstream skips. Forcing them in isolated copies reproduces
+39 against 38 in all three. CI groups 123, 164 and 147 agree by
+source and line with 224 library, 173 observer and 37 grid tests.
+All 434 passed interpreted and native with one and four jobs. The
+first worker command checked an Arm64 link log before it existed.
+It exited before building. Reran after linking. The first documented
+host link attempted to intercept layout events in the state-only
+column probe. Omitted the wrapper for that executable and linked
+the child lifetime probe with the pin's test utility object. The first
+guide check expected a prior report directory. Created the report
+with the initial check and kept the refreshed report separately.
+
+### Remote result and additional investigations
+
+Jenkins queue 5326 waited 59.126 seconds. Build 1283 on `8f558594`
+passed native 163/163, selected 30/30 and all six Flexbox entries
+(37.11 to 48.91 seconds). Playwright passed 227 and skipped one.
+The deployment verifier matched 303 assets before Jenkins interrupted
+it at the 20-minute limit. Terminal result ABORTED after 1,202.750
+seconds including cancellation. Both public receipt queries at
+08:43:34 UTC still reported `d9eec2ad215981b8ccb387fd3d052c25579b784e`
+with archive `8f2df4570cee009f2e376a37515f7aff69b14e958c8f84848ac1952dee358e9b`.
+No publication claim. The 107-entry manifest for this release is
+`verified/release-evidence.sha256`, SHA-256
+`957c1cc07c3e9963ed2e283d6ee8a6f552c388f55f70b71a99737e619b19fdaa`.
+Fetched and fast-forwarded to `fd36abdc`, keeping the concurrent
+Intgine journal section and verifying all 196 Flexbox files again.
+
+The second investigation beyond these changes is private. Of 103 more
+native names, four of 43 automatic minimums differed on the candidate
+and five differed on the prior release. Thirty-seven measure names
+exposed two event or callback differences. Of 23 baseline names, 11
+had extra visit or counter differences. Both versions have the same
+affected measurement and baseline names. One already failing nested
+baseline changed from 129 to 130 total stream differences over the 23
+cases. With edits the aggregate fell from 411 to 404. The original
+geometry assertions alone miss these. On 3,072 additional measurement
+histories, both versions had the same 2,688 failing IDs including
+880 with a state discrepancy. An isolated fix cleared the matrix.
+Combining all three fixes exposed a further offer mismatch in
+automatic minimum case 29. Restoring the minimum bound on the exact
+stretch offer cleared that mismatch. Check this combined path beyond
+`more-guarded` before adoption. Leave the 103 names outside this
+change's new live counts. Physical Arm64, platform wrappers, general
+callback histories, Temporal integration and GPU validation remain open.
+
+### Combined candidate verification on worker 6
+
+By-name joins used the first six inventory columns and source rows,
+then compared replay ordinals and reference names. The 115 new live
+names are disjoint. Among the 673 companions, 272 have both unit and
+driver checks, 70 driver only and 331 unit only. The first join check
+assumed file order rather than matching the same names. Corrected
+the sort and the preview path. The index initially linked the new
+distribution driver against the earlier snapshot. Pointed the links
+to the 196-file archive. Chromium at widths 390 and 1280 verified the
+filters, all 89 local links and the full 4,069-row index.
+
+The main 280 paired status and output comparisons (22 deliberate
+errors) passed on native Linux x64 and QEMU Arm64. Six separate
+distribution checks include two more deliberate failures. The
+combined 286 outcomes include 24 controls. Both size policies
+passed the full 504-range run and supplements, giving 28,377,088
+trees or histories per x64 policy and 2,359,296 per QEMU Arm64
+policy. Node observations were 2,233,156,667 and 2,233,156,977 on
+x64 and 297,372,148 per emulated policy with zero differences.
+The overlapping 1,024-mask sweep matched 4,456,448 histories and
+521,588,736 observations per mode. Five independent 1,024-tree runs
+matched scalar and threaded output. Stronghold accepted the supported
+slot paths and rejected the overlap control. Direct owner-access and
+instrumented worker tests passed. Five alternating CPU 12 measurements
+of 1,024 width edits on 1,057 nodes gave median 101.971 ms for Tower
+and 71.869 ms for Yoga. Counted edit allocations were zero and 2,048.
+
+Reproduction uses the [Linux commands](flexbox.md#reproduction-on-linux-x64)
+with the prior gate compiler, Node 22.23.5, LLVM 19 and QEMU on worker
+6. Full commands, manifests and diagnostics stay in the sibling
+`flexbox-evidence/swarm/after-26c3/expanded` directory. The independent
+checks under `more-guarded` now match all 103 extra names, 3,072
+multi-pass control histories and the 286 x64 samples. They still need
+wider qualification. Reconciled `56015aab` without changing the frozen
+Flexbox sources and revalidated 125 local guide links. Next run the
+tracked hook with Node 22 on PATH and CPUs 0–31, compare the resulting
+Git archive against the tested inputs and check the moved installation.
+
+### Gate attempts before the Stronghold update
+
+The 09:01:20 run on parent `56015aab` and staged tree
+`6874a430d553738d7d098255629537e5add2a23c` timed out in the platform
+checks after 900 seconds. Browser tests had passed 227 with one
+skip. Checked that every worker was gone, the cache lock was free
+and log digests were stable. With the same inputs the 09:16:41
+full rerun passed in 792.062 seconds. Its archive SHA-256 was
+`09bf968c54ad666d764ea6fff1e82081ec2859e1b922e3ef2bdd37094cab3b66`.
+Main advanced during that run and the hook correctly rejected the
+commit. Preserved both attempts and the receipt. Verified the
+196 inputs again after fast-forwarding to `d49ac90a` and preserving
+the Stronghold journal entry. The new tree requires a fresh gate.

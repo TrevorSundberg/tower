@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: MIT
+// Hosted companion histories from the handwritten grid layout tests.
+// Each series starts cold. Both engines retain their own state between
+// the edits of a series. The CLI accepts one 1-based case number.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.sizing;
+
+struct Sheet {
+    tree: FlexTree; nodes: FlexNode[13]; grid: FlexGrid; cell: FlexGrid;
+    cols: FlexTrack[12]; rows: FlexTrack[2]; names: FlexArea[2];
+}
+
+fn box(s: Sheet*, parent: usize, w: f32, h: f32): FlexStyle* {
+    var style = flex_edit(&s.tree, flex_add(&s.tree, parent));
+    if w >= 0 { style.width = flex_points(w); }
+    if h >= 0 { style.height = flex_points(h); }
+    return style;
+}
+
+fn fixed_track(size: f32): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Points, value: size }, ..default };
+}
+
+fn template(s: Sheet*, count: usize, width: f32, rows: usize, height: f32): void {
+    s.grid.columns.tracks = { data: &s.cols[0], count: count };
+    s.grid.rows.tracks = { data: &s.rows[0], count: rows };
+    for (var i: usize = 0; i < count; i++) { s.cols[i] = fixed_track(width); }
+    for (var i: usize = 0; i < rows; i++) { s.rows[i] = fixed_track(height); }
+}
+
+// 1–6. Height feedback and shared baselines with an optional wrapper.
+fn feedback(s: Sheet*, root: FlexStyle*, key: usize): void {
+    if key <= 2 {
+        root.width = flex_points(100);
+        root.height = root.width;
+        root.justify = FlexAlign.LogicalStart;
+        template(s, 0, 0, 1, 1);
+        s.rows[0].min.unit = FlexTrackUnit.Fr;
+        var cell = box(s, 1, -1, -1);
+        if key == 1 { flex_set(&cell.padding, FlexEdge.Left, flex_points(10)); }
+        return;
+    }
+    root.items = FlexAlign.Baseline;
+    template(s, key == 3 ? 3 : 2, key == 6 ? 50 : 100, 0, 0);
+    if key == 6 {
+        root.width = flex_points(100);
+        box(s, 1, -1, -1);
+        box(s, 1, -1, 20);
+        return;
+    }
+    root.position = FlexPosition.Absolute;
+    var item = box(s, 1, key == 5 ? -1 : 100, key == 5 ? -1 : (key == 3 ? 50 : 60));
+    if key == 4 {
+        flex_set(&root.padding, FlexEdge.Top, flex_points(20));
+        flex_set(&root.padding, FlexEdge.Bottom, flex_points(20));
+    } else { flex_set(&item.margin, FlexEdge.Top, flex_points(10)); }
+    if key == 5 { box(s, 2, 80, 60); }
+    box(s, 1, 100, key == 3 ? 30 : (key == 4 ? 40 : 20));
+}
+
+// 7–10 and 17. Repeat declarations, a named area, explicit minimum,
+// and distribution past the limit at a half-pixel rounding boundary.
+fn declaration(s: Sheet*, root: FlexStyle*, key: usize): void {
+    var child = box(s, 1, -1, -1);
+    if key == 10 {
+        template(s, 0, 0, 1, 0);
+        s.rows[0].min.unit = FlexTrackUnit.Fr;
+        root.width = flex_points(100);
+        child.min_height = flex_points(0);
+        box(s, 2, -1, 50);
+    } else if key == 17 {
+        s.tree.scale = 2;
+        template(s, 2, 0, 2, 20);
+        s.cols[0] = { range: true, max: s.rows[0].min, ..default };
+        s.cols[1] = default;
+        root.width = flex_points(300);
+        root.justify = FlexAlign.Start;
+        s.cell.columns.start = flex_grid_line(2, true);
+        child.grid = &s.cell;
+        child.min_width = flex_points(100.25);
+        box(s, 1, -1, -1);
+        box(s, 1, -1, -1);
+    } else if key == 9 {
+        template(s, 2, 40, 0, 0);
+        s.cols[1] = fixed_track(60);
+        s.names[0] = { name: "a", top: 1, bottom: 2, left: 1, right: 2 };
+        s.names[1] = { name: "b", top: 1, bottom: 2, left: 2, right: 3 };
+        s.grid.areas = { names: &s.names[0], count: 2, width: 2, height: 1 };
+        child.grid = &s.cell;
+        s.cell.area = "b";
+    } else if key == 7 {
+        template(s, 1, 100, 0, 0);
+        root.width = flex_points(300);
+        s.cell.columns.start = flex_grid_line(-2, false);
+        child.grid = &s.cell;
+        s.grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+    } else {
+        template(s, 2, 100, 0, 0);
+        s.grid.columns.repeat = { mode: FlexRepeatMode.Fit, start: 1, count: 2 };
+    }
+}
+
+// 11–12 and 18–21. The same overflow flag can follow track growth,
+// descendant overflow, or the rounding of several equal shares.
+fn pressure(s: Sheet*, root: FlexStyle*, key: usize, sample: usize): void {
+    if key == 11 {
+        template(s, 3, 11.1111, 1, 33.3333);
+        flex_set(&root.padding, FlexEdge.All, flex_points(40));
+    } else if key == 12 {
+        var offers: f32[9] = {33.3, 100, 101, 1000, 1234.5, 4096, 10000, 30000, 5};
+        var offer = offers[sample / 11];
+        var count: usize = sample == 88 ? 6 : 2 + sample % 11;
+        root.width = flex_points(offer);
+        template(s, count, 1, 0, 0);
+        for (var i: usize = 0; i < count; i++) {
+            s.cols[i].range = true;
+            s.cols[i].max = fixed_track(offer).min;
+        }
+    } else {
+        root.width = flex_points(key == 20 ? 110 : (key == 21 ? 100 : 200));
+        root.height = flex_points(100);
+        if key == 18 { template(s, 1, 150, 1, 150); }
+        if key == 19 {
+            box(s, 1, 100, 50);
+            box(s, 2, 100, 80);
+        }
+        if key == 20 { s.grid.columns.tracks = { data: &s.cols[0], count: 6 }; }
+        if key == 21 {
+            var child = box(s, 1, -1, -1);
+            child.max_height = flex_points(20);
+            child.ratio = 2;
+        }
+    }
+    for (var i: usize = 0; i < s.grid.columns.tracks.count; i++) { box(s, 1, -1, -1); }
+}
+
+// 13–16. The effective containing block need not be the grid itself.
+fn build(s: Sheet*, key: usize, sample: usize): void {
+    s.tree = flex_tree(&s.nodes[0], 13);
+    var root = box(s, 0, -1, -1);
+    var grid = root;
+    if key >= 13 && key <= 16 {
+        root.width = flex_points(key == 13 ? 300 : 200);
+        root.height = flex_points(key == 13 ? 300 : 100);
+        if key == 13 || key == 16 {
+            grid = box(s, 1, key == 16 ? 100 : -1, key == 16 ? 60 : -1);
+        }
+        if key == 13 {
+            if sample == 1 { grid.position = FlexPosition.Static; }
+            box(s, 2, 50, 50);
+        } else {
+            var child = box(s, s.tree.count, -1, -1);
+            child.position = FlexPosition.Absolute;
+            grid.position = key == 15 ? FlexPosition.Relative : FlexPosition.Static;
+            if key == 15 {
+                s.tree.errata = FlexAbsoluteInnerSize;
+                flex_set(&grid.padding, FlexEdge.Horizontal, flex_points(10));
+                flex_set(&grid.padding, FlexEdge.Vertical, flex_points(20));
+            }
+            child.width = key == 14 ? flex_points(40) : flex_percent(50);
+            if key != 16 { child.height = key == 14 ? flex_points(50) : flex_percent(50); }
+        }
+    } else if key <= 6 { feedback(s, root, key); }
+    else if key <= 10 || key == 17 { declaration(s, root, key); }
+    else { pressure(s, root, key, sample); }
+    grid.display_grid = true;
+    grid.grid = &s.grid;
+}
+
+fn edit(s: Sheet*, refs: ReferenceNode**, key: usize, pass: usize): void {
+    if key == 7 {
+        var index: usize = pass == 0 ? 1 : (pass == 1 ? ~convert(usize, 0) : 0);
+        var length: usize = pass == 1 ? 2 : 1;
+        s.grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: index, count: length };
+        flex_dirty(&s.tree, 1);
+        YGNodeStyleSetGridTemplateColumnsAutoRepeat(refs[1], 1, index, length);
+    } else if pass != 0 {
+        if key == 9 {
+            s.cell.area = null;
+            flex_dirty(&s.tree, 2);
+            YGNodeStyleSetGridArea(refs[2], null);
+        } else if key == 13 {
+            flex_edit(&s.tree, 3).hidden = true;
+            YGNodeStyleSetDisplay(refs[3], 1);
+        } else {
+            var size: f32 = pass == 1 ? 100 : 250;
+            if !flex_set_track(&s.tree, 1, pass == 2, false, 0, fixed_track(size)) { trap("Track edit failed", 0); }
+            if pass == 1 { YGNodeStyleSetGridTemplateRow(refs[1], 0, 1, size); }
+            else { YGNodeStyleSetGridTemplateColumn(refs[1], 0, 1, size); }
+        }
+    }
+}
+
+// One timeline for both callback types makes cross-node order visible.
+struct Mark { node: usize; width: f32; height: f32; order: u32; }
+struct Signals { trace: Trace; marks: Mark[16]; marked: usize; order: u32; }
+struct Endpoint { signals: Signals*; id: usize; wrap: bool; }
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+
+fn baseline(context: usize, w: f32, h: f32): f32 {
+    var target = bits(Endpoint*, context);
+    var side = target.signals;
+    if side.marked >= sizeof(decltype(side.marks)) / sizeof(Mark) { trap("Too many baselines", 0); }
+    side.order++;
+    side.marks[side.marked] = { node: target.id, width: w, height: h, order: side.order };
+    side.marked++;
+    return target.wrap ? h : h / 2;
+}
+
+fn line(node: ReferenceNode*, w: f32, h: f32): f32 {
+    return baseline(bits(usize, YGNodeGetContext(node)), w, h);
+}
+
+fn measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var target = bits(Endpoint*, context);
+    var trace = &target.signals.trace;
+    if target.wrap {
+        var narrow = x.mode != FlexMode.Undefined && x.value <= 50;
+        trace.intrinsic = { width: narrow ? 50 : 150, height: narrow ? 30 : 10 };
+    }
+    return trace_measure(bits(usize, trace), x, y);
+}
+
+fn text(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var value = measure(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, value.width)) | (convert(u64, bits(u32, value.height)) << 32));
+}
+
+fn listen(tree: FlexTree*, refs: ReferenceNode**, key: usize, targets: Endpoint*, sides: Signals*): void {
+    var start: usize = key == 5 || key == 16 ? 3 : 2;
+    var amount: usize = key >= 3 && key <= 5 ? 2 : (key == 2 || key == 6 || key == 16 ? 1 : 0);
+    for (var i: usize = 0; i < 2; i++) {
+        var trace = &sides[i].trace;
+        trace.sequence = &sides[i].order;
+        trace.response = key == 2 ? Response.FromHeight : Response.Fixed;
+        trace.intrinsic = { width: key == 2 ? 10 : 20, height: 10 };
+    }
+    for (var i: usize = 0; i < amount; i++) {
+        var id = start + i;
+        var local = &targets[2 * i];
+        var remote = &targets[2 * i + 1];
+        *local = { signals: &sides[0], id: id, wrap: key == 6 };
+        *remote = { signals: &sides[1], id: id, wrap: key == 6 };
+        var node = flex_node(tree, id);
+        node.context = bits(usize, local);
+        YGNodeSetContext(refs[id], bits(Trace*, remote));
+        if key == 2 || key == 6 || key == 16 {
+            flex_set_measure(tree, id, node.context, measure);
+            YGNodeSetMeasureFunc(refs[id], text);
+        }
+        if key >= 3 && key <= 6 {
+            node.baseline = baseline;
+            YGNodeSetBaselineFunc(refs[id], line);
+        }
+    }
+}
+
+fn compare_signals(c: Comparison*, a: Signals*, b: Signals*): void {
+    c.node = c.seed == 16 ? 3 : 2;
+    compare_calls(c, &a.trace, &b.trace);
+    compare_number(c, "baseline-count", convert(f32, a.marked), convert(f32, b.marked));
+    for (var i: usize = 0; i < a.marked && i < b.marked; i++) {
+        var x = a.marks[i];
+        var y = b.marks[i];
+        c.node = y.node;
+        compare_flag(c, "baseline-order", x.node == y.node && x.order == y.order);
+        compare_number(c, "baseline-width", x.width, y.width);
+        compare_number(c, "baseline-height", x.height, y.height);
+    }
+}
+
+// Check the published outcomes independently of agreement between
+// engines. This also guards against omissions in the setup adapter.
+fn rect(c: Comparison*, nodes: FlexNode*, id: usize, x: f32, y: f32, w: f32, h: f32): void {
+    var layout = &nodes[id - 1].layout;
+    c.node = id;
+    compare_number(c, "witness-x", layout.position.left, x);
+    compare_number(c, "witness-y", layout.position.top, y);
+    compare_number(c, "witness-w", layout.size.width, w);
+    compare_number(c, "witness-h", layout.size.height, h);
+}
+
+fn expect(c: Comparison*, s: Sheet*, sample: usize, seen: Observed*, signals: Signals*): void {
+    var key = c.seed;
+    var root = &s.nodes[0].layout;
+    var item = &s.nodes[1].layout;
+    var tip = &s.nodes[s.tree.count - 1].layout;
+    c.node = 2;
+    if key <= 2 {
+        compare_number(c, "witness-width", item.size.width, key == 1 ? 10 : 50);
+        if key == 1 { compare_flag(c, "witness-measures", seen.summary.measures == 2); }
+    } else if key <= 5 {
+        var nodes = &s.nodes[0];
+        rect(c, nodes, 1, 0, 0, key == 3 ? 300 : 200, key == 3 ? 60 : (key == 4 ? 100 : 70));
+        rect(c, nodes, 2, 0, key == 4 ? 20 : 10, 100, key == 3 ? 50 : 60);
+        if key == 5 { rect(c, nodes, 3, 0, 0, 80, 60); }
+        rect(c, nodes, s.tree.count, 100, key == 3 ? 20 : 30, 100, key == 3 ? 30 : (key == 4 ? 40 : 20));
+    } else if key == 6 {
+        compare_flag(c, "witness-wrap", item.position.top == 0 && tip.position.top == 10 && root.size.height == 30);
+    } else if key == 7 || key == 9 {
+        var left: f32 = key == 7 ? (c.pass == 2 ? 200 : 0) : (c.pass == 0 ? 40 : 0);
+        compare_number(c, "witness-left", item.position.left, left);
+    } else if key == 8 {
+        compare_number(c, "witness-width", root.size.width, 200);
+    } else if key == 10 {
+        compare_flag(c, "witness-row", root.size.height == 0 && item.size.height == 0 && tip.size.height == 50);
+    } else if key == 13 {
+        compare_number(c, "witness-width", tip.size.width, c.pass == 0 ? 50 : 0);
+        compare_flag(c, "witness-clean", !s.nodes[2].dirty);
+    } else if key == 14 || key == 15 {
+        compare_number(c, "witness-width", tip.size.width, key == 14 ? 40 : 90);
+        compare_number(c, "witness-height", tip.size.height, key == 14 ? 50 : 30);
+    } else if key == 16 {
+        compare_flag(c, "witness-offer", signals.trace.count == 1 && signals.trace.calls[0].width.value == 100);
+        compare_number(c, "witness-width", tip.size.width, 100);
+    } else if key == 17 {
+        compare_flag(c, "witness-shares", s.nodes[2].layout.size.width == 20 && tip.size.width == 80.5);
+    } else {
+        if key == 19 { compare_flag(c, "witness-item-overflow", item.overflow); }
+        c.node = 1;
+        var excess = key == 19 || (key == 18 && c.pass != 1) || (key == 12 && sample == 88);
+        compare_flag(c, "witness-overflow", root.overflow == excess);
+    }
+}
+
+struct Counts {
+    histories: usize; layouts: usize; nodes: usize; events: usize; lines: usize;
+    witness: usize; errors: usize; callbacks: usize; streams: usize;
+}
+
+fn exercise(name: u8*, key: usize, sample: usize, total: Counts*, detail: bool): void {
+    var s: Sheet = default;
+    build(&s, key, sample);
+    var refs: ReferenceNode*[14];
+    var cfg = oracle_open(&s.tree, &refs[0], 14);
+    defer oracle_close(cfg, &refs[0]);
+    var local: Observed = default;
+    var remote: Observed = default;
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    s.tree.events = &events;
+    var signals: Signals[2] = default;
+    var targets: Endpoint[4];
+    listen(&s.tree, &refs[0], key, &targets[0], &signals[0]);
+    var c: Comparison = { name: name, seed: key, verbose: true, ..default };
+    var passes: usize = key == 7 || key == 18 ? 3 : (key == 9 || key == 13 ? 2 : 1);
+    var stream = c;
+    var witness = c;
+    var visits: VisitFailures = default;
+    total.histories++;
+    for (var pass: usize = 0; pass < passes; pass++) {
+        local = default;
+        remote = { nodes: s.tree.count, refs: &refs[0], ..default };
+        edit(&s, &refs[0], key, pass);
+        compare_tree(&s.tree, &refs[0], &c, {width: FlexUndefined, height: FlexUndefined}, FlexDirection.Ltr);
+        stream.pass = pass;
+        witness.pass = pass;
+        inspect_events(&stream, &local, &remote, &visits, detail);
+        expect(&witness, &s, sample, &local, &signals[0]);
+        total.events += remote.count;
+    }
+    c.pass = passes - 1;
+    compare_signals(&c, &signals[0], &signals[1]);
+    if c.errors + stream.errors + witness.errors != 0 {
+        printf("FAILED %s case=%zu sample=%zu passes=%zu\n", name, key, sample, passes, "", 0, 0);
+    }
+    total.layouts += passes;
+    total.nodes += c.visits;
+    total.lines += signals[1].marked;
+    total.callbacks += signals[1].trace.count;
+    total.witness += witness.errors;
+    total.errors += c.errors;
+    total.streams += stream.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var names: u8*[21] = {
+        "grid_does_not_remeasure_empty_item_width_after_sizing_rows",
+        "grid_remeasures_width_when_callback_depends_on_row_size",
+        "grid_align_baseline_with_margin", "grid_align_baseline_with_padding",
+        "grid_align_baseline_nested_child", "grid_align_baseline_of_item_that_wraps_in_its_column",
+        "grid_auto_repeat_outside_the_track_list_is_ignored", "grid_auto_fit_outside_the_track_list_collapses_nothing",
+        "grid_area_can_be_unset", "grid_zero_fr_row_of_item_with_zero_min_height",
+        "grid_sized_by_its_tracks_with_padding_has_no_overflow", "grid_filled_by_its_tracks_has_no_overflow",
+        "grid_child_hidden_after_layout_is_zeroed", "grid_static_root_lays_out_absolute_child",
+        "grid_absolute_child_percentage_against_inner_size", "grid_static_leaves_absolute_child_to_containing_block",
+        "grid_spanning_item_beyond_limits_reaches_exact_size", "grid_tracks_larger_than_container",
+        "grid_item_overflow_reaches_container", "grid_stretched_auto_tracks_have_no_overflow",
+        "grid_bounded_aspect_ratio_has_no_overflow"
+    };
+    var count = sizeof(decltype(names)) / sizeof(u8*);
+    var first: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 1;
+    var last = argc == 2 ? first : count;
+    if argc > 2 || first < 1 || first > count { return 2; }
+    var total: Counts = default;
+    for (var key = first; key <= last; key++) {
+        var samples: usize = key == 12 ? 89 : (key == 13 ? 2 : 1);
+        var before = total;
+        var name = names[key - 1];
+        for (var sample: usize = 0; sample < samples; sample++) { exercise(name, key, sample, &total, argc == 2); }
+        var errors = total.errors - before.errors + total.streams - before.streams + total.witness - before.witness;
+        printf("CASE %s histories=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", name, samples,
+            total.layouts - before.layouts, total.nodes - before.nodes, "errors", convert(u32, errors),
+            convert(u32, total.events - before.events));
+    }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u baselines=%u\n", "native-grid", total.histories,
+        total.layouts, total.nodes, "measures", convert(u32, total.callbacks), convert(u32, total.lines));
+    printf("%s visits=%zu witness-errors=%zu state-or-callback-errors=%zu %s=%u\n", "native-grid", total.events,
+        total.witness, total.errors, "stream-errors", convert(u32, total.streams), 0);
+    return total.witness + total.errors + total.streams == 0 ? 0 : 1;
+}

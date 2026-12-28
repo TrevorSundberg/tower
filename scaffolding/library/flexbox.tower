@@ -100,11 +100,6 @@ fn flex_plain_dimension(unit: FlexUnit): bool {
 // any single flexible item that can safely skip its content basis.
 fn flex_plain_box(tree: FlexTree*, node: FlexNode*, sharing: bool): bool {
     var s = &node.style;
-    // With strict height resolution, a bounded intrinsic measurement
-    // cannot supply the missing definite height of an auto column.
-    if s.height.unit == FlexUnit.Percent && (flex_errata(tree, node) & FlexIndefinitePercentHeight) == 0 {
-        return false;
-    }
     // A fit-content row can consult these leaves again to establish
     // its minimum. Keep that unbounded content pass separate.
     if node.measure != null && (flex_errata(tree, node) & FlexPreserveRowWidth) == 0 { return false; }
@@ -116,7 +111,8 @@ fn flex_plain_box(tree: FlexTree*, node: FlexNode*, sharing: bool): bool {
         (s.min_width.unit == FlexUnit.Unset || (node.first != 0 && s.min_width.unit == FlexUnit.Points) ||
             (node.measure != null && s.min_width.unit == FlexUnit.Percent)) &&
         s.max_height.unit == FlexUnit.Unset &&
-        (s.min_height.unit == FlexUnit.Unset || s.min_height.unit == FlexUnit.Points) &&
+        (s.min_height.unit == FlexUnit.Unset || s.min_height.unit == FlexUnit.Points ||
+            (node.first == 0 && s.height.unit == FlexUnit.Points && s.min_height.unit == FlexUnit.Percent)) &&
         (s.max_width.unit == FlexUnit.Unset || s.max_width.unit == FlexUnit.Points ||
             (node.measure != null && s.max_width.unit == FlexUnit.Percent)) &&
         flex_plain_dimension(s.width.unit) && flex_plain_dimension(s.height.unit);
@@ -167,18 +163,21 @@ fn flex_short_stretch(tree: FlexTree*, node: FlexNode*, row: bool, offer: f32): 
 // A container's intrinsic measurement and final layout may have
 // different constraints. Remember both so a basis query on a clone
 // does not take ownership of descendants whose layout still fits.
-fn flex_natural(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize,
+fn flex_natural(tree: FlexTree*, id: usize, owner: FlexSize, offer: FlexSize, request: FlexSize,
     direction: FlexDirection, main_height: bool, scroll: bool): FlexSize {
     var node = flex_node(tree, id);
     // With an exact offer on one axis and no room on the other,
     // a fit-content measurement is already forced to its minimum.
-    var width = scroll && !main_height ? FlexUndefined : owner.width - flex_span(node.layout.margin, true);
-    var height = scroll && main_height ? FlexUndefined : owner.height - flex_span(node.layout.margin, false);
+    // A scrolling parent gives its column an unbounded content height
+    // while supplying its own height for percentage resolution.
+    if scroll && main_height { offer.height = FlexUndefined; }
+    var width = scroll && !main_height ? FlexUndefined : offer.width - flex_span(node.layout.margin, true);
+    var height = offer.height - flex_span(node.layout.margin, false);
     if (request.width == request.width || (width <= 0 && node.style.width.unit != FlexUnit.MaxContent))
         && (request.height == request.height || (height <= 0 && node.style.height.unit != FlexUnit.MaxContent)) {
         // The content does not contribute, but the basis still consumes
         // a measurement slot. Keep the original limits as its cache key.
-        return flex_preview(tree, id, owner, request, direction, FlexPass.FixedBasis);
+        return flex_preview_offer(tree, id, owner, offer, request, direction, FlexPass.FixedBasis);
     }
     var cache = &node.measurement;
     var scale = flex_scale(tree, node);
@@ -189,6 +188,7 @@ fn flex_natural(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize,
     if cache.valid && cache.container && !cache.preview && !node.dirty && cache.version == version &&
         cache.scale == scale && cache.errata == policy && cache.direction == direction &&
         cache.web == web && cache.lanes == lanes && cache.fused == tree.fused_sizes &&
+        (node.last_definite || flex_same(node.last_offer, offer.height)) &&
         flex_same_size(cache.frame, owner) && flex_same(cache.x.value, request.width) &&
         flex_same(cache.y.value, request.height) { return cache.size; }
     // A new height offer can require a fresh basis without changing
@@ -202,16 +202,16 @@ fn flex_natural(tree: FlexTree*, id: usize, owner: FlexSize, request: FlexSize,
     // An intrinsic ratio panel needs its content basis before the
     // parent decides how much of the line to allocate.
     if !flex_grid_enabled(tree, node) && node.style.ratio > 0 && intrinsic {
-        return flex_preview(tree, id, owner, request, direction, FlexPass.Basis);
+        return flex_preview_offer(tree, id, owner, offer, request, direction, FlexPass.Basis);
     }
     if !flex_grid_enabled(tree, node) && !(node.style.ratio > 0) && ((policy & FlexStretchBasis) != 0 ||
         measure_only || node.item.bounded_column || (column && !main_height && !scroll &&
             node.style.wrap != FlexWrap.NoWrap) ||
         (scroll && node.cached && !node.dirty && !intrinsic) ||
         (main_height && column && request.width >= 0 && request.height != request.height)) {
-        return flex_preview(tree, id, owner, request, direction, FlexPass.Basis);
+        return flex_preview_offer(tree, id, owner, offer, request, direction, FlexPass.Basis);
     }
-    flex_compute(tree, id, owner, request, direction);
+    flex_compute_request(tree, id, owner, request, direction, offer, false);
     if baseline && !flex_grid_enabled(tree, node) {
         // A percentage inset on a descendant can move its baseline
         // once the intrinsic width of this row is known.
@@ -358,7 +358,10 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
         if main < 0 { main = 0; }
         if main >= 0 && node.style.content_box { main += flex_frame(node, flow.row); }
         var reuse_basis = false;
-        var resolved_basis = main >= 0 && flow.main == flow.main;
+        var strict_basis = !flow.row && !item_web && node.style.basis.unit == FlexUnit.Points &&
+            (policy & FlexIndefinitePercentHeight) == 0;
+        var resolved_basis = main >= 0 &&
+            (flow.main == flow.main || (strict_basis && flow.measure_limit.height >= 0));
         if resolved_basis && id != flexible && !item_web {
             reuse_basis = node.has_basis;
             if !node.has_basis {
@@ -459,9 +462,12 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
             node.style.basis.unit == FlexUnit.Points &&
             !leaf && !flex_grid_enabled(tree, node) && align != FlexAlign.Baseline && cross != cross);
         if main == main && cross != cross {
+            // With a definite cross limit the root row can fit a panel
+            // directly, even when its own width comes from the line.
             defer_measure = defer_measure || leaf ||
                 (bounded && ((!flow.preview && flow.exact_cross && flow.main >= 0) ||
-                    ((flow.preview || stretch || width >= 0) && flex_plain_measure(tree, node))));
+                    ((flow.preview || stretch || width >= 0 || (flow.row && flow.exact_cross && parent.parent == 0)) &&
+                        flex_plain_measure(tree, node))));
         }
         if defer_measure { cross = flex_frame(node, !flow.row); }
         // Transferring an aspect ratio can determine both constraints.
@@ -496,16 +502,18 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
                 // A finite offer can pass through an auto-height box
                 // even when percentages in that box remain unresolved.
                 var offer = flow.inner;
-                if flow.intrinsic_main && offer.height != offer.height { offer.height = flow.measure_limit.height; }
+                if (flow.intrinsic_main || (flow.row && (policy & FlexIndefinitePercentHeight) == 0) ||
+                    (!flow.row && !flow.preview && parent.item.bounded_column && !parent.last_definite)) &&
+                    offer.height != offer.height { offer.height = flow.measure_limit.height; }
                 if parent.config != null && parent.config.fit_content && !flow.row &&
                     parent.style.overflow != FlexOverflow.Scroll && request.height != request.height &&
                     offer.height >= 0 && flex_in_scroll_column(tree, node) && flex_empty_columns(tree, node) {
                     offer.height = FlexUndefined;
                     if node.dirty { node.layout.overflow = false; }
                 }
-                var probe = grid_probe && flex_grid_probe_container(tree, node) && !(node.style.ratio > 0);
+                var probe = flex_grid_fit(tree, node, grid_probe);
                 natural = probe ? flex_preview(tree, id, offer, request, parent.layout.direction, FlexPass.Grid) :
-                    flex_natural(tree, id, offer, request, parent.layout.direction, !flow.row,
+                    flex_natural(tree, id, flow.inner, offer, request, parent.layout.direction, !flow.row,
                         parent.style.overflow == FlexOverflow.Scroll);
                 var horizontal = node.style.axis == FlexAxis.Row || node.style.axis == FlexAxis.RowReverse;
                 var fit = horizontal && (flex_web_basis(tree, node) || (local & FlexPreserveRowWidth) == 0);
@@ -564,6 +572,12 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
         }
         var minimum: f32 = (policy & FlexLegacyMinimum) == 0 ? FlexUndefined : 0;
         var basis = reuse_basis ? main : flex_max(main, flex_frame(node, flow.row));
+        // An unbounded column replaces a point basis with the natural
+        // measurement. A later bounded pass reuses that basis until dirty.
+        if strict_basis && id != flexible && flow.measure_limit.height != flow.measure_limit.height {
+            node.resolved_basis = basis;
+            node.has_basis = true;
+        }
         if node.style.content_box && (policy & FlexOuterBounds) != 0 &&
             flex_depends_on_width(&node.style.padding) && !flex_same(flow.limit_width, width) {
             // The legacy percentage basis also applies to the padding
@@ -630,10 +644,13 @@ fn flex_bounded_column(tree: FlexTree*, parent: FlexNode*, child: FlexNode*, mea
     if child.first == 0 || (child.style.axis != FlexAxis.Column && child.style.axis != FlexAxis.ColumnReverse) ||
         child.style.display_grid || child.style.display_lanes || child.style.ratio > 0 ||
         parent.style.display_grid || parent.style.display_lanes ||
-        parent.style.overflow == FlexOverflow.Scroll || child.style.position == FlexPosition.Absolute { return false; }
+        child.style.position == FlexPosition.Absolute { return false; }
     // An intervening auto column must pass on the height offer
     // used to find line breaks, even if that column never wraps.
     var column = parent.style.axis == FlexAxis.Column || parent.style.axis == FlexAxis.ColumnReverse;
+    // Scroll only releases the intrinsic offer. The width of a
+    // stretched column is still exact when fitting the line.
+    if parent.style.overflow == FlexOverflow.Scroll { return column && measure; }
     if column && (measure || child.style.wrap != FlexWrap.NoWrap) &&
         (parent.style.wrap != FlexWrap.NoWrap || parent.wrap_limit) { return true; }
     if parent.style.wrap != FlexWrap.NoWrap { return false; }
@@ -662,6 +679,13 @@ fn flex_fit_item(parent: FlexNode*, child: FlexNode*): bool {
     // rounded measurement than the one fitting this line.
     if (parent.item.bounded_column || parent.parent == 0) &&
         child.measure != null && child.item.measure_cross && !(child.style.ratio > 0) { return true; }
+    // A definite row width can assign a child's final width before the
+    // child's content determines the indefinite height of the row.
+    if parent.parent == 0 && (parent.last_request.height >= 0 ||
+        (!parent.last_definite && parent.last_request.width >= 0)) && child.item.bounded_column &&
+        child.item.measure_cross && (parent.style.axis == FlexAxis.Row || parent.style.axis == FlexAxis.RowReverse) {
+        return true;
+    }
     if !(parent.last_request.width >= 0 || (parent.item.bounded_column && parent.last_owner.width >= 0)) { return false; }
     // A row of known width can fit an empty leaf with a fixed height
     // before its stretched siblings, even while finding its own height.
@@ -830,7 +854,11 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         var restretch = loose && node.item.auto_cross && !flex_near(line.cross, flex_along(node.layout.raw, !row));
         if !fitted && (!loose || restretch || !flex_near(requested.width + flex_span(margin, true), node.layout.raw.width) ||
             !flex_near(requested.height + flex_span(margin, false), node.layout.raw.height)) {
-            flex_compute_request(tree, id, flow.inner, requested, parent.layout.direction, flow.inner, loose);
+            var caps = flow.inner;
+            if row && requested.height != requested.height && !parent.last_definite {
+                caps.height = flow.measure_limit.height;
+            }
+            flex_compute_request(tree, id, flow.inner, requested, parent.layout.direction, caps, loose);
         }
         if node.item.fit_overflow { node.layout.overflow = true; }
         // With an exact cross constraint a stretch measurement uses only
@@ -1148,14 +1176,15 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
         // its allocated main size. The line's eventual cross size may
         // be smaller than the exact offer used for the original basis.
         var fit_cross = !flow.exact_cross || (item.bounded_column && flow.wrap_overflow);
-        var probe = grid_probe && flex_grid_probe_container(tree, child) && !(child.style.ratio > 0);
+        var probe = flex_grid_fit(tree, child, grid_probe);
         if height >= 0 && child.measure != null && child.style.max_height.unit == FlexUnit.Percent {
             item.main = flex_bound(child, false, item.main, height);
             item.hypothetical = item.main;
         }
-        // Refit can replace the parent's offer in a nested layout. At
-        // the root, reuse the measurement unless the allocation changed.
-        var retained = flow.refit && parent.parent == 0 && item.main == item.hypothetical;
+        // Refit can replace the parent's offer in a nested layout.
+        // Keep the original fit when a root or indefinite owner
+        // allocates the same main extent without a new percentage basis.
+        var retained = flow.refit && (parent.parent == 0 || !parent.last_definite) && item.main == item.hypothetical;
         var query_leaf = child.measure != null && !retained;
         // Keep the owner for the percentage cap separate from the panel
         // width used to bound the result. They can differ after line fitting.
@@ -1219,7 +1248,10 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             var margins = flex_span(child.layout.margin, flow.row);
             var exact = flex_size(flow.row, item.main + margins - margins, item.cross);
             flex_preview(tree, id, flow.inner, exact, flow.direction, FlexPass.Cross);
-        } else if item.auto_cross && flow.exact_cross && (probe || item.bounded_column || item.deferred) &&
+        } else if !flow.refit && item.auto_cross && flow.exact_cross &&
+            (probe || item.bounded_column || item.deferred ||
+                (!flow.row && flow.wrap == FlexWrap.NoWrap && child.first != 0 &&
+                    !flex_grid_enabled(tree, child) && item.measured)) &&
             (flow.wrap == FlexWrap.NoWrap || !flow.wrap_overflow) {
             // Even when a definite basis skips the initial query, the
             // stretched box records its exact fit in the measurement cache.
@@ -1275,7 +1307,11 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             // The main size assigned by distribution can change an intrinsic
             // measurement, including which descendants fit on a line.
             var request = flex_size(flow.row, item.main, FlexUndefined);
-            var result = flex_preview(tree, id, flow.inner, request, flow.direction, FlexPass.Cross);
+            var offer = flow.inner;
+            if flow.row && offer.height != offer.height && (flex_errata(tree, parent) & FlexIndefinitePercentHeight) == 0 {
+                offer.height = flow.measure_limit.height;
+            }
+            var result = flex_preview_offer(tree, id, flow.inner, offer, request, flow.direction, FlexPass.Cross);
             item.cross = flex_along(result, !flow.row);
             // A wrapped line can exhaust its main offer even with
             // an exact cross axis. Its loose fit can still reuse
@@ -1321,7 +1357,8 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             var offer = direct ? FlexUndefined : item.cross;
             // The finite offer of an auto-height row need not establish
             // a height against which the child's percentages can resolve.
-            var limit = direct && flow.row && parent.parent == 0 ? flow.measure_limit.height : flow.inner.height;
+            var limit = direct && flow.row && (parent.parent == 0 || !parent.last_definite) ?
+                flow.measure_limit.height : flow.inner.height;
             var caps: FlexSize = { width: maximum_owner, height: limit };
             flex_compute_request(tree, id, flow.inner, flex_size(flow.row, main, offer), parent.layout.direction, caps, false);
             item.cross = flex_along(child.layout.raw, !flow.row);
@@ -1398,7 +1435,7 @@ fn flex_offer(owner: FlexSize, pass: FlexPass): FlexSize {
     return owner;
 }
 
-fn flex_preview_contents(tree: FlexTree*, id: usize, owner: FlexSize, size: FlexSize,
+fn flex_preview_contents(tree: FlexTree*, id: usize, owner: FlexSize, offer: FlexSize, size: FlexSize,
     direction: FlexDirection, pass: FlexPass): FlexSize {
     var node = flex_node(tree, id);
     flex_own_children(tree, id);
@@ -1407,7 +1444,7 @@ fn flex_preview_contents(tree: FlexTree*, id: usize, owner: FlexSize, size: Flex
     flex_prepare(node, owner.width, direction);
     node.layout.overflow = false;
     if flex_track_grid(node) { flex_grid_container(tree, node, owner, size, true); }
-    else { flex_container(tree, id, owner, size, pass); }
+    else { flex_container(tree, id, owner, offer, size, pass); }
     var result = node.layout.raw;
     // Scratch edge resolution during measurement does not publish a
     // different containing width for descendants skipped by layout.
@@ -1439,6 +1476,13 @@ fn flex_exhausted_cross(node: FlexNode*, row: bool, offer: f32): bool {
 
 fn flex_preview(tree: FlexTree*, id: usize, owner: FlexSize, size: FlexSize,
     direction: FlexDirection, pass: FlexPass): FlexSize {
+    return flex_preview_offer(tree, id, owner, flex_offer(owner, pass), size, direction, pass);
+}
+
+// A scrolling column can have a definite height and an unlimited offer.
+// An auto column can instead have a finite offer and no percentage owner.
+fn flex_preview_offer(tree: FlexTree*, id: usize, owner: FlexSize, offer: FlexSize, size: FlexSize,
+    direction: FlexDirection, pass: FlexPass): FlexSize {
     var node = flex_node(tree, id);
     var cache = &node.measurement;
     var history = &node.history;
@@ -1453,7 +1497,6 @@ fn flex_preview(tree: FlexTree*, id: usize, owner: FlexSize, size: FlexSize,
     // and constraints can be shared by basis and cross-axis queries.
     var basis = pass == FlexPass.Basis || pass == FlexPass.FixedBasis;
     if pass == FlexPass.Grid || (basis && !flex_plain_measure(tree, node)) { mode |= 8; }
-    var offer = flex_offer(owner, pass);
     var limit: FlexSize = { width: flex_or(size.width, offer.width), height: flex_or(size.height, offer.height) };
     if node.item.bounded_column && size.width != size.width {
         limit.width = flex_panel_limit(tree, node, offer.width);
@@ -1493,7 +1536,7 @@ fn flex_preview(tree: FlexTree*, id: usize, owner: FlexSize, size: FlexSize,
         exact = true;
     }
     if exact { flex_clear_contents(tree, node, false); }
-    var result = exact ? size : flex_preview_contents(tree, id, owner, size, direction, pass);
+    var result = exact ? size : flex_preview_contents(tree, id, owner, offer, size, direction, pass);
     cache.version = flex_version(node);
     cache.web = flex_web_basis(tree, node);
     var slots = convert(u32, history.count) + 1;
@@ -1532,7 +1575,7 @@ fn flex_child_uses_width(tree: FlexTree*, root: FlexNode*): bool {
     return false;
 }
 
-fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, size: FlexSize, pass: FlexPass): void {
+fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: FlexSize, size: FlexSize, pass: FlexPass): void {
     var node = flex_node(tree, container);
     var preview = pass != FlexPass.Layout;
     node.baseline_child = 0;
@@ -1552,7 +1595,6 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, size: Flex
     var fit_width = !preview && !node.item.loose && node.parent != 0 && size.width != size.width &&
         owner.width >= 0 && node.item.bounded_column;
     var constrained = preview || node.item.loose || fit_height || fit_width;
-    var offer = flex_offer(owner, pass);
     var offered_box = size;
     if constrained {
         // A loose percentage sets the offer for descendants while the
@@ -1569,7 +1611,10 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, size: Flex
         }
     }
     var basis_probe = pass == FlexPass.Basis || pass == FlexPass.Grid;
-    if !definite && (!constrained || basis_probe) {
+    // A content-sized panel can be measured under a ceiling even
+    // though no percentage height resolves against that ceiling.
+    if !definite && (!constrained || basis_probe ||
+        (node.item.bounded_column && node.style.wrap == FlexWrap.NoWrap)) {
         basis.height = FlexUndefined;
     }
     // For an auto root the maximum, including any content-box frame,
@@ -1614,8 +1659,9 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, size: Flex
             - flex_frame(node, true));
     }
     if basis.height != basis.height && node.style.height.unit != FlexUnit.MaxContent {
-        flow.measure_limit.height = flex_max(0, offer.height - flex_span(node.layout.margin, false)
-            - flex_frame(node, false));
+        var limit_height = offer.height - flex_span(node.layout.margin, false);
+        if !definite && node.item.bounded_column { limit_height = flex_or(size.height, limit_height); }
+        flow.measure_limit.height = flex_max(0, limit_height - flex_frame(node, false));
     }
     if node.style.overflow == FlexOverflow.Scroll {
         flow.measure_limit = flex_size(flow.row, FlexUndefined, flow.cross);
@@ -1789,7 +1835,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, size: Flex
         // The measured width establishes the percentage basis for the
         // second pass. Height can still depend on reflow at that width.
         size.width = node.layout.raw.width;
-        flex_container(tree, container, owner, size, pass);
+        flex_container(tree, container, owner, offer, size, pass);
         return;
     }
     if preview { return; }
@@ -1852,11 +1898,39 @@ fn flex_grid_probe_container(tree: FlexTree*, child: FlexNode*): bool {
     return flex_track_grid(child) || (child.first != 0 && !flex_grid_enabled(tree, child));
 }
 
+// A grid can supply a flex basis without committing its descendants.
+// Use its measurement history for both collection and line fitting.
+fn flex_grid_fit(tree: FlexTree*, child: FlexNode*, nested: bool): bool {
+    return !(child.style.ratio > 0) && (flex_track_grid(child) ||
+        (nested && flex_grid_probe_container(tree, child)));
+}
+
+// Empty ratio items derive their contribution from the opposite offer.
+// A ratio container or measured leaf still needs its intrinsic content.
+fn flex_grid_intrinsic_ratio(tree: FlexTree*, child: FlexNode*): bool {
+    return child.style.ratio > 0 &&
+        (child.measure != null || child.first != 0 || flex_grid_enabled(tree, child));
+}
+
+// Resolve the missing axis before a track query. An authored width
+// already includes its bounds. An inline stretch transfers the offered
+// width before its own maximum is applied at the measurement boundary.
+fn flex_grid_transfer(child: FlexNode*, area: FlexSize, request: FlexSize*): void {
+    var ratio = child.style.ratio;
+    if !(ratio > 0) { return; }
+    if request.width != request.width && request.height >= 0 {
+        request.width = flex_bound(child, true, request.height * ratio, area.width);
+    } else if request.height != request.height && request.width >= 0 {
+        var source = flex_specified(child, true, area.width);
+        if source != source { source = area.width - flex_span(child.layout.margin, true); }
+        request.height = flex_bound(child, false, source / ratio, area.height);
+    }
+}
+
 // Empty leaves also populate the measurement history. A track may skip
 // their probe entirely or repeat it with the same cross-axis constraint.
 fn flex_grid_probe_item(tree: FlexTree*, child: FlexNode*): bool {
-    return flex_grid_probe_container(tree, child) || child.measure != null ||
-        (child.first == 0 && child.baseline == null && !flex_grid_enabled(tree, child));
+    return flex_track_grid(child) || !flex_grid_enabled(tree, child);
 }
 
 fn flex_grid_probe_width(tree: FlexTree*, node: FlexNode*, id: usize, height: f32): f32 {
@@ -1865,6 +1939,7 @@ fn flex_grid_probe_width(tree: FlexTree*, node: FlexNode*, id: usize, height: f3
     var request: FlexSize = { width: flex_specified(child, true, FlexUndefined),
         height: flex_grid_request(child, false, height, align) };
     var area: FlexSize = { width: FlexUndefined, height: height };
+    flex_grid_transfer(child, area, &request);
     var size = flex_grid_probe_container(tree, child) ?
         flex_preview(tree, id, area, request, node.layout.direction, FlexPass.Grid) :
         flex_measure_leaf(tree, child, area, area, request, false, FlexReason.Child);
@@ -1880,7 +1955,7 @@ fn flex_grid_widths(tree: FlexTree*, node: FlexNode*, head: usize,
         var pending = 0;
         for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
             var child = flex_node(tree, id);
-            if !flex_grid_probe_item(tree, child) || child.style.ratio > 0 { continue; }
+            if !flex_grid_probe_item(tree, child) || flex_grid_intrinsic_ratio(tree, child) { continue; }
             // An earlier row pass may have resolved percentage margins
             // at the old width. Each column pass starts with no width.
             if rank == 1 { flex_prepare(child, FlexUndefined, node.layout.direction); }
@@ -1902,19 +1977,20 @@ fn flex_grid_widths(tree: FlexTree*, node: FlexNode*, head: usize,
 }
 
 fn flex_grid_probe_height(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, id: usize,
-    width: f32, container: bool): f32 {
+    width: f32, publish: bool): f32 {
     var child = flex_node(tree, id);
     flex_prepare(child, width, node.layout.direction);
     var height = flex_specified(child, false, FlexUndefined);
     var request: FlexSize = { width: flex_grid_request(child, true, width, flex_grid_justify(child, grid)),
         height: height };
     var area: FlexSize = { width: width, height: FlexUndefined };
+    flex_grid_transfer(child, area, &request);
     // A baseline can depend on the committed positions of descendants.
-    if flex_grid_probe_container(tree, child) && child.item.align != FlexAlign.Baseline {
-        height = flex_preview(tree, id, area, request, node.layout.direction, FlexPass.Grid).height;
-    } else if container {
+    if publish {
         flex_compute(tree, id, area, request, node.layout.direction);
         height = child.layout.raw.height;
+    } else if flex_grid_probe_container(tree, child) {
+        height = flex_preview(tree, id, area, request, node.layout.direction, FlexPass.Grid).height;
     } else {
         height = flex_measure_leaf(tree, child, area, area, request, false, FlexReason.Child).height;
     }
@@ -1931,21 +2007,21 @@ fn flex_grid_heights(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, head: us
         var pending = 0;
         for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
             var child = flex_node(tree, id);
-            if child.style.ratio > 0 { continue; }
-            var container = child.first != 0 || flex_grid_enabled(tree, child) || child.baseline != null;
+            if flex_grid_intrinsic_ratio(tree, child) { continue; }
+            var publish = !flex_grid_probe_item(tree, child);
             // Save even an unmeasured span's offer for cross-axis feedback.
             if rank == 1 { child.item.offered = flex_measure_span(columns, child.item.column); }
             var queries: FlexGridQueries = { max_content: true, ..default };
-            if !container || (flex_grid_probe_container(tree, child) && child.item.align != FlexAlign.Baseline) {
+            if !publish {
                 queries = flex_grid_queries(rows, child, available, rank, &pending);
             } else if rank != 1 { continue; }
             if !flex_grid_needs_size(queries) { continue; }
             var width = child.item.offered;
             var outer = FlexUndefined;
-            if queries.limited_minimum { outer = flex_grid_probe_height(tree, node, grid, id, width, container); }
-            if queries.intrinsic_floor { outer = flex_max(outer, flex_grid_probe_height(tree, node, grid, id, width, container)); }
-            if queries.intrinsic_growth { outer = flex_max(outer, flex_grid_probe_height(tree, node, grid, id, width, container)); }
-            if queries.max_content { outer = flex_max(outer, flex_grid_probe_height(tree, node, grid, id, width, container)); }
+            if queries.limited_minimum { outer = flex_grid_probe_height(tree, node, grid, id, width, publish); }
+            if queries.intrinsic_floor { outer = flex_max(outer, flex_grid_probe_height(tree, node, grid, id, width, publish)); }
+            if queries.intrinsic_growth { outer = flex_max(outer, flex_grid_probe_height(tree, node, grid, id, width, publish)); }
+            if queries.max_content { outer = flex_max(outer, flex_grid_probe_height(tree, node, grid, id, width, publish)); }
             child.item.cross = outer;
         }
         rank = pending;
@@ -1960,9 +2036,10 @@ fn flex_grid_feedback(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, head: u
     var strip = horizontal ? columns : rows;
     for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
         var child = flex_node(tree, id);
-        if child.style.ratio > 0 { continue; }
-        // An empty item's width is independent of changes in its row height.
-        if horizontal && child.measure == null && !flex_grid_probe_container(tree, child) { continue; }
+        if flex_grid_intrinsic_ratio(tree, child) { continue; }
+        // A ratio can transfer a resolved row height into a new width.
+        if horizontal && child.measure == null && !(child.style.ratio > 0) &&
+            !flex_grid_probe_container(tree, child) { continue; }
         var lane = horizontal ? child.item.column : child.item.row;
         var intrinsic = false;
         for (var i = lane.first; i < lane.first + lane.span; i++) {
@@ -1987,14 +2064,17 @@ fn flex_grid_feedback(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, head: u
                 child.baseline != null || child.item.align == FlexAlign.Baseline { return true; }
             // The earlier offer can already have fallen out of the
             // measurement cache, especially after content changes.
-            var old = flex_grid_probe_height(tree, node, grid, id, child.item.offered, probe);
-            if !flex_near(old, flex_grid_probe_height(tree, node, grid, id, width, probe)) { return true; }
+            var old = flex_grid_probe_height(tree, node, grid, id, child.item.offered, false);
+            if !flex_near(old, flex_grid_probe_height(tree, node, grid, id, width, false)) { return true; }
         }
     }
     return false;
 }
 
-fn flex_grid_baselines(tree: FlexTree*, head: usize, rows: FlexStrip*): void {
+// Baselines use full layouts at the resolved column widths. Querying
+// intrinsic row sizes is a separate pass and can reuse those layouts.
+fn flex_grid_row_sizes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, head: usize,
+    columns: FlexStrip*, rows: FlexStrip*, available: f32): void {
     for (var i = rows.first; i < rows.limit; i++) {
         rows.bands[i - rows.first].offset = FlexUndefined;
     }
@@ -2006,6 +2086,10 @@ fn flex_grid_baselines(tree: FlexTree*, head: usize, rows: FlexStrip*): void {
             item.align = FlexAlign.Start;
         }
         if item.align != FlexAlign.Baseline { continue; }
+        if !(child.style.ratio > 0) {
+            var width = flex_measure_span(columns, item.column);
+            item.cross = flex_grid_probe_height(tree, node, grid, id, width, true);
+        }
         var band = &rows.bands[item.row.first - rows.first];
         var bottom = child.layout.margin.bottom;
         item.baseline = item.cross - bottom;
@@ -2014,12 +2098,14 @@ fn flex_grid_baselines(tree: FlexTree*, head: usize, rows: FlexStrip*): void {
         }
         band.offset = flex_max(band.offset, item.baseline);
     }
+    flex_grid_heights(tree, node, grid, head, columns, rows, available);
     for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
         var item = &flex_node(tree, id).item;
         if item.align != FlexAlign.Baseline { continue; }
         item.ascent = rows.bands[item.row.first - rows.first].offset - item.baseline;
         item.cross += item.ascent;
     }
+    flex_grid_size(tree, head, rows, available);
 }
 
 fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*, strip: FlexStrip*,
@@ -2083,16 +2169,12 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
 
 fn flex_grid_finish_tracks(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, head: usize,
     columns: FlexStrip*, rows: FlexStrip*, inner: FlexSize, measure_columns: bool): void {
-    flex_grid_heights(tree, node, grid, head, columns, rows, inner.height);
-    flex_grid_baselines(tree, head, rows);
-    flex_grid_size(tree, head, rows, inner.height);
+    flex_grid_row_sizes(tree, node, grid, head, columns, rows, inner.height);
     if measure_columns && flex_grid_feedback(tree, node, grid, head, columns, rows, inner, true) {
         flex_grid_widths(tree, node, head, columns, rows, inner, true);
         flex_grid_size(tree, head, columns, inner.width);
         if flex_grid_feedback(tree, node, grid, head, columns, rows, inner, false) {
-            flex_grid_heights(tree, node, grid, head, columns, rows, inner.height);
-            flex_grid_baselines(tree, head, rows);
-            flex_grid_size(tree, head, rows, inner.height);
+            flex_grid_row_sizes(tree, node, grid, head, columns, rows, inner.height);
         }
     }
 }
@@ -2131,7 +2213,7 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         var size: FlexSize = { width: flex_specified(child, true, FlexUndefined),
             height: flex_specified(child, false, FlexUndefined) };
         var intrinsic: FlexSize = { width: FlexUndefined, height: FlexUndefined };
-        if !lanes && !(child.style.ratio > 0) && flex_grid_probe_item(tree, child) {
+        if !lanes && !flex_grid_intrinsic_ratio(tree, child) && flex_grid_probe_item(tree, child) {
             measure_columns = true;
         } else if child.first != 0 || flex_grid_enabled(tree, child) || (child.measure != null && child.style.ratio > 0) {
             flex_compute(tree, id, intrinsic, size, node.layout.direction);
@@ -2173,7 +2255,11 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
     flex_grid_finish_tracks(tree, node, grid, flow.first, &columns, &rows, inner, measure_columns);
     // A fit-content clamp applies after the natural track pass, including
     // feedback from the rows. Run both axes again with the bounded width.
-    var width_limit = owner.width - flex_span(node.layout.margin, true) - flex_frame(node, true);
+    // The fit-content offer is bounded by the grid itself. Even when
+    // its parent is wide enough, a smaller cap can force another pass
+    // to resolve percentage tracks before measuring dependent rows.
+    var offered_width = owner.width - flex_span(node.layout.margin, true);
+    var width_limit = flex_bound(node, true, offered_width, owner.width) - flex_frame(node, true);
     if inner.width != inner.width && node.style.width.unit != FlexUnit.MaxContent &&
         columns.extent > width_limit {
         var frame = flex_frame(node, true);
@@ -2311,7 +2397,10 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
     var web = flex_web_basis(tree, node);
     var lanes = flex_uses_lanes(tree, node);
     var definite = flex_height_basis(tree, node, owner, request);
-    var needs_offer = node.item.loose || (node.measure != null && request.height != request.height);
+    // A definite ceiling can change while an auto-height panel's
+    // percentage owner is still undefined.
+    var needs_offer = node.item.loose || (request.height != request.height &&
+        (node.measure != null || (node.parent != 0 && node.first != 0 && !definite)));
     var offered = !node.item.loose && needs_offer ? limit : node.item.offered;
     // A callback can reuse a looser offer or a measurement slot. After
     // removal compare against the actual layout offer, not that hit.
@@ -2379,7 +2468,7 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
         node.layout.raw = flex_measure_offer(tree, node, owner, available, request, true, reason, caps.width);
     } else {
         node.layout.overflow = false;
-        flex_container(tree, id, owner, request, FlexPass.Layout);
+        flex_container(tree, id, owner, caps, request, FlexPass.Layout);
     }
     // A nested callback can change a shared configuration while
     // descendants are being claimed. Cache the completed pass.
@@ -2472,7 +2561,13 @@ fn flex_layout_root(tree: FlexTree*, id: usize, width: f32, height: f32, directi
         request.width = natural.width;
     }
     var changed = flex_compute(tree, id, owner, request, direction);
-    if !changed && root.parent != 0 { root.visited = false; return; }
+    if !changed && root.parent != 0 {
+        // A direct layout of a cached child republishes its measurement.
+        // Its parent still owns the rounded position and descendant placement.
+        root.layout.size = root.layout.raw;
+        root.visited = false;
+        return;
+    }
     var x = flex_offset(root, true, width);
     var y = flex_offset(root, false, height);
     root.origin = { left: m.left + x, right: m.right + x, top: m.top + y, bottom: m.bottom + y };

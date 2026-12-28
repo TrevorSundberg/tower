@@ -796,6 +796,12 @@ test() {
         label_run(&t);
         var edges = t.nodes[1].layout.position;
         assert(edges.left == 50 && edges.top == 20, "retained child position");
+        var size = t.nodes[1].layout.size;
+        if pass == 0 {
+            assert(size.width == 41 && size.height == 31, "owner rounds both child edges");
+        } else {
+            assert(size.width == 40.4 && size.height == 30.3, "cached child exposes measured dimensions");
+        }
     }
 }
 

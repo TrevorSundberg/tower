@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+// Baseline sequence across two independently wrapping children.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// One timeline for both callback types makes cross-node order visible.
+struct Mark { node: usize; width: f32; height: f32; order: u32; }
+struct Signals { trace: Trace; marks: Mark[16]; marked: usize; order: u32; }
+struct Endpoint { signals: Signals*; id: usize; wrap: bool; }
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+
+fn baseline(context: usize, w: f32, h: f32): f32 {
+    var target = bits(Endpoint*, context);
+    var side = target.signals;
+    if side.marked >= sizeof(decltype(side.marks)) / sizeof(Mark) { trap("Too many baselines", 0); }
+    side.order++;
+    side.marks[side.marked] = { node: target.id, width: w, height: h, order: side.order };
+    side.marked++;
+    return target.wrap ? h : h / 2;
+}
+
+fn line(node: ReferenceNode*, w: f32, h: f32): f32 {
+    return baseline(bits(usize, YGNodeGetContext(node)), w, h);
+}
+
+fn measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var target = bits(Endpoint*, context);
+    var trace = &target.signals.trace;
+    if target.wrap {
+        var narrow = x.mode != FlexMode.Undefined && x.value <= 50;
+        trace.intrinsic = { width: narrow ? 50 : 150, height: narrow ? 30 : 10 };
+    }
+    return trace_measure(bits(usize, trace), x, y);
+}
+
+fn text(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var value = measure(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, value.width)) | (convert(u64, bits(u32, value.height)) << 32));
+}
+
+fn compare_signals(c: Comparison*, a: Signals*, b: Signals*): void {
+    c.node = 2;
+    compare_calls(c, &a.trace, &b.trace);
+    compare_number(c, "baseline-count", convert(f32, a.marked), convert(f32, b.marked));
+    for (var i: usize = 0; i < a.marked && i < b.marked; i++) {
+        var x = a.marks[i];
+        var y = b.marks[i];
+        c.node = y.node;
+        compare_flag(c, "baseline-order", x.node == y.node && x.order == y.order);
+        compare_number(c, "baseline-width", x.width, y.width);
+        compare_number(c, "baseline-height", x.height, y.height);
+    }
+}
+
+
+struct Result { cases: usize; failures: usize; changes: usize; callbacks: usize; streams: usize; nodes: usize; visits: usize; }
+fn run(seed: usize, detail: bool, result: Result*): void {
+    var bits_ = seed - 1;
+    var tracks: FlexTrack[2] = default;
+    var row: FlexTrack = default;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    if (bits_ & 1) != 0 {
+        row.min = { unit: FlexTrackUnit.Points, value: 50 };
+        grid.rows.tracks = { data: &row, count: 1 };
+    }
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = (bits_ & 2) != 0 ? 1 : 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_grid = true;
+    root.items = FlexAlign.Baseline;
+    var values: f32[4] = {49, 50, 50.25, 90};
+    var signals: Signals[2] = default;
+    var targets: Endpoint[4];
+    for (var i: usize = 0; i < 2; i++) {
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        var width = values[(bits_ >> (2 + 2 * i)) & 3];
+        tracks[i].min = { unit: FlexTrackUnit.Points, value: width };
+        if i == 0 && (bits_ & 64) != 0 { flex_set(&style.margin, FlexEdge.Top, flex_points(5)); }
+    }
+    var refs: ReferenceNode*[4];
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(cfg, &refs[0]);
+    for (var i: usize = 0; i < 2; i++) {
+        signals[i].trace.sequence = &signals[i].order;
+        signals[i].trace.response = Response.Fixed;
+        var id = i + 2;
+        var local = &targets[2 * i];
+        var remote = &targets[2 * i + 1];
+        *local = { signals: &signals[0], id: id, wrap: true };
+        *remote = { signals: &signals[1], id: id, wrap: true };
+        flex_set_measure(&tree, id, bits(usize, local), measure);
+        YGNodeSetContext(refs[id], bits(Trace*, remote));
+        YGNodeSetMeasureFunc(refs[id], text);
+        flex_node(&tree, id).baseline = baseline;
+        YGNodeSetBaselineFunc(refs[id], line);
+    }
+    var own: Observed = default;
+    var other: Observed = default;
+    var hook: VisitHook = { log: &other, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var c: Comparison = { name: "pair", seed: seed, verbose: detail, ..default };
+    var stream = c;
+    var callback = c;
+    var visits: VisitFailures = default;
+    var initial = tracks[0];
+    var dir = (bits_ & 128) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    for (var pass: usize = 0; pass < 4; pass++) {
+        own = default;
+        other = { nodes: tree.count, refs: &refs[0], ..default };
+        if pass >= 2 {
+            var track = initial;
+            if pass == 2 { track.min.value = initial.min.value <= 50 ? 51 : 48; }
+            if !flex_set_track(&tree, 1, true, false, 0, track) { trap("Track edit failed", 0); }
+            YGNodeStyleSetGridTemplateColumn(refs[1], 0, 1, track.min.value);
+        }
+        compare_tree(&tree, &refs[0], &c, { width: FlexUndefined, height: FlexUndefined }, dir);
+        stream.pass = pass;
+        callback.pass = pass;
+        compare_signals(&callback, &signals[0], &signals[1]);
+        for (var i: usize = 0; i < 2; i++) {
+            signals[i].marked = 0;
+            signals[i].trace.count = 0;
+            signals[i].order = 0;
+        }
+        inspect_events(&stream, &own, &other, &visits, detail);
+        result.visits += other.count;
+    }
+    result.cases++;
+    result.nodes += c.visits;
+    result.changes += c.errors;
+    result.callbacks += callback.errors;
+    result.streams += stream.errors;
+    if c.errors + stream.errors + callback.errors != 0 { result.failures++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc == 2 ? first : 256;
+    var result: Result = default;
+    for (var id = first; id <= last; id++) { run(id, argc == 2, &result); }
+    printf("%s histories=%zu failures=%zu nodes=%zu %s=%u\n", "pair", result.cases,
+        result.failures, result.nodes, "visits", convert(u32, result.visits), 0);
+    printf("%s states=%zu callbacks=%zu stream=%zu\n", "pair", result.changes, result.callbacks, result.streams, "", 0, 0);
+    return result.failures == 0 ? 0 : 1;
+}

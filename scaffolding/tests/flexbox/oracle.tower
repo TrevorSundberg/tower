@@ -335,8 +335,18 @@ fn compare_tree(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, owner: F
 // A mutation can change ownership, flags and part of the old layout
 // before the next calculation. Observe without consuming those flags.
 fn compare_nodes(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume: bool): void {
+    compare_slots(tree, refs, c, consume, false);
+}
+
+// Release tests clear reference slots from the deallocation listener.
+// Keep retired IDs for checking identity without reading a dead node.
+fn compare_slots(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, consume: bool, allow_retired: bool): void {
     for (var id: usize = 1; id <= tree.count; id++) {
         c.node = id;
+        if allow_retired && (tree.nodes[id - 1].released || refs[id] == null) {
+            compare_flag(c, "released", tree.nodes[id - 1].released && refs[id] == null);
+            continue;
+        }
         c.visits++;
         var node = flex_node(tree, id);
         var ref = refs[id];
