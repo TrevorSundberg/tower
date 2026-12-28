@@ -64,6 +64,28 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
   scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
+install(FILES
+  scaffolding/library/adler32_test.tower scaffolding/library/bit_reader_test.tower scaffolding/library/block_texture_test.tower
+  scaffolding/library/color_text_test.tower scaffolding/library/easing_test.tower scaffolding/library/exponential_test.tower
+  scaffolding/library/float_decimal_test.tower scaffolding/library/float_math_test.tower scaffolding/library/grid_line_test.tower
+  scaffolding/library/image_test.tower scaffolding/library/inflate_test.tower scaffolding/library/job_lists_test.tower
+  scaffolding/library/jobs_test.tower scaffolding/library/json_cases.tower scaffolding/library/json_map_cases.tower
+  scaffolding/library/json_map_test.tower scaffolding/library/json_syntax_test.tower scaffolding/library/json_test.tower
+  scaffolding/library/lzx_test.tower scaffolding/library/mdct_test.tower scaffolding/library/ogg_test.tower
+  scaffolding/library/overlap_shapes_test.tower scaffolding/library/overlap_world_test.tower scaffolding/library/png_test.tower
+  scaffolding/library/random_test.tower scaffolding/library/slice_test.tower scaffolding/library/stable_sort_test.tower
+  scaffolding/library/text_map_test.tower scaffolding/library/trigonometry_test.tower scaffolding/library/utf8_test.tower
+  scaffolding/library/vorbis_test.tower scaffolding/library/xxhash_test.tower scaffolding/library/zlib_test.tower
+  DESTINATION scc-suite/share/tower/library ${scc_install})
+install(FILES
+  scaffolding/library/graphics/texture_atlas_test.tower
+  DESTINATION scc-suite/share/tower/library/graphics ${scc_install})
+install(FILES
+  scaffolding/tests/library_suites/formats_suite.tower scaffolding/tests/library_suites/values_suite.tower
+  scaffolding/tests/library_suites/json_suite.tower scaffolding/tests/library_suites/jobs_suite.tower
+  DESTINATION scc-suite/share/tower/tests/library_suites ${scc_install})
+install(FILES scaffolding/host/jobs_portable.tower scaffolding/host/jobs_memory.tower scaffolding/host/work_portable.tower
+  DESTINATION scc-suite/share/tower/host ${scc_install})
 install(DIRECTORY scaffolding/library/flexbox DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES scaffolding/tests/flexbox/layout_suite.tower scaffolding/tests/flexbox/component_suite.tower
   scaffolding/tests/flexbox/sizing_suite.tower scaffolding/tests/flexbox/children_test.tower

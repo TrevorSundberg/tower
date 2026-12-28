@@ -1,0 +1,35 @@
+import library.testing;
+import trigonometry;
+
+fn close(value: f64, wanted: f64): bool {
+    var error = value - wanted;
+    return error <= 2.3e-16 && error >= -2.3e-16;
+}
+
+// Reference values in every quadrant, for both signs and for large angles.
+test() {
+    assert(sine(0.0) == 0.0 && cosine(0.0) == 1.0);
+    assert(close(sine(0.5), 0.479425538604203) && close(cosine(0.5), 0.8775825618903728));
+    assert(close(sine(1.0), 0.8414709848078965) && close(cosine(1.0), 0.5403023058681398));
+    assert(close(sine(2.0), 0.9092974268256817) && close(cosine(2.0), -0.4161468365471424));
+    assert(close(sine(3.0), 0.1411200080598672) && close(cosine(3.0), -0.9899924966004454));
+    assert(close(sine(-4.0), 0.7568024953079282) && close(cosine(-4.0), -0.6536436208636119));
+    assert(close(sine(100.0), -0.5063656411097588) && close(cosine(100.0), 0.8623188722876839));
+    assert(close(sine(1000000.0), -0.34999350217129294) && close(cosine(1000000.0), 0.9367521275331447));
+}
+
+// The f64 nearest to pi is not pi. The sine of the difference, 1.2246467991e-16, must
+// survive to nine digits. A reduction with a single constant would lose all of them.
+test() {
+    var value = sine(3.141592653589793);
+    assert(value > 1.22464679e-16 && value < 1.22464681e-16);
+    assert(cosine(3.141592653589793) == -1.0);
+}
+
+// An angle out of range gives NaN, which is not equal to itself.
+test() {
+    var value = sine(1e10);
+    assert(value != value);
+    value = cosine(-1e300 * 1e300);
+    assert(value != value);
+}

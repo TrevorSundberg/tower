@@ -1,0 +1,49 @@
+import tower;
+
+// Every level opens one more block, and each condition is captured in a local
+// of the block around it. The compiler's stack of open blocks grows on the way
+// down, at a different kind of block in each function.
+fn below(value: i32, limit: i32): bool { return value < limit; }
+
+fn direct(limit: i32): i32 {
+    var total = 0;
+    if var below(0, limit) { if var below(1, limit) { if var below(2, limit) { if var below(3, limit) {
+        if var below(4, limit) { if var below(5, limit) { if var below(6, limit) { if var below(7, limit) {
+            if var below(8, limit) { total += 9; } else { total += 8; }
+        } else { total += 7; } } else { total += 6; } } else { total += 5; } } else { total += 4; }
+    } else { total += 3; } } else { total += 2; } } else { total += 1; } } else {}
+    return total;
+}
+
+fn loops(limit: i32): i32 {
+    var total = 0;
+    var a = 0;
+    while below(a, limit) { var b = 0;
+        while below(b, limit) { var c = 0;
+            while below(c, limit) { var d = 0;
+                while below(d, limit) { var e = 0;
+                    while below(e, limit) { total += 1; e++; }
+                    d++; }
+                c++; }
+            b++; }
+        a++; }
+    return total;
+}
+
+fn shifted(limit: i32): i32 {
+    var total = 0;
+    { var a = 0;
+        while below(a, limit) { var b = 0;
+            while below(b, limit) { var c = 0;
+                while below(c, limit) { var d = 0;
+                    while below(d, limit) { total += 1; d++; }
+                    c++; }
+                b++; }
+            a++; }
+    }
+    return total;
+}
+
+for (var i = 0 .. 10) { print(direct(i)); }
+print(loops(2));
+print(shifted(3));

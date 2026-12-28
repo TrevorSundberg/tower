@@ -1,0 +1,45 @@
+import library.testing;
+import tower;
+import text_map;
+
+// Published FNV-1a 32-bit reference values.
+test() {
+    assert(text_hash("", 0) == 2166136261);
+    assert(text_hash("a", 1) == 3826002220);
+    assert(text_hash("foobar", 6) == 3214735720);
+}
+
+test() {
+    var map: TextMap = default;
+    defer map.dispose();
+    var value: u32 = 9;
+    assert(!map.get("x", 1, &value));
+    assert(value == 9);
+    assert(map.put("x", 1, 1));
+    assert(map.put("xy", 2, 2));
+    assert(map.put("", 0, 3));
+    assert(map.get("x", 1, &value) && value == 1);
+    assert(map.get("xyz", 2, &value) && value == 2);
+    assert(map.get("", 0, &value) && value == 3);
+    assert(!map.get("xyz", 3, &value));
+    assert(map.put("x", 1, 7));
+    assert(map.count == 3);
+    assert(map.get("x", 1, &value) && value == 7);
+}
+
+// Growth keeps every key. Two-byte keys cover many colliding slots.
+test() {
+    var map: TextMap = default;
+    defer map.dispose();
+    var keys: u8[8192];
+    for (var i: usize = 0; i < 4096; i++) {
+        keys[i * 2] = convert(u8, i & 255);
+        keys[i * 2 + 1] = convert(u8, i >> 8);
+        assert(map.put(&keys[i * 2], 2, convert(u32, i)));
+    }
+    assert(map.count == 4096);
+    for (var i: usize = 0; i < 4096; i++) {
+        var value: u32 = 0;
+        assert(map.get(&keys[i * 2], 2, &value) && value == convert(u32, i));
+    }
+}

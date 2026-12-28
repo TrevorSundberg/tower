@@ -1,0 +1,192 @@
+import tower;
+import compiler.foundation_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+extern fn strlen(text: u8*): usize;
+
+// The typed program between one checked Tower entry and both device writers.
+// Lowering decides every rule that can differ between devices, so SPIR-V and
+// WGSL print the same operations. An operation's index is its value.
+enum ShaderScalar: u8 { None, Bool, U32, I32, F32 }
+
+enum ShaderCode: u8 {
+    None, Const, Input,
+    // The binary group keeps the order of the Foundation operators.
+    Add, Sub, Mul, Div, Rem, And, Or, Xor, Eq, Ne, Lt, Le, Gt, Ge, Shl, Shr,
+    Select, Convert, Bitcast, Math,
+    LoadLocal, StoreLocal, FillLocal, LoadAt, StoreAt,
+    LoadWord, LoadQuad, StoreWord, Extract, ExtractAt, Last,
+    Sample, SampleLevel, Fetch, TextureSize, StoreTexel, ImageSize,
+    Barrier, Discard, Output,
+    If, Else, EndIf, Loop, Continuing, EndLoop, Break, Continue,
+}
+
+enum ShaderMath: u8 {
+    Sqrt, InverseSqrt, Sin, Cos, Tan, Asin, Acos, Atan, Atan2, Exp, Exp2, Log, Log2, Pow,
+    Floor, Ceil, Trunc, Round, Abs, Min, Max, Count,
+}
+
+// `word` holds what is not a value: a literal, a resource, a leaf or a component.
+struct ShaderOp {
+    code: ShaderCode; type: ShaderScalar; lanes: u8; live: bool;
+    word: u32; first: u32; count: u32;
+}
+
+enum ShaderResourceKind: u8 { None, Uniform, Storage, StorageMut, Texture, Sampler, Image, Workgroup }
+struct ShaderResource {
+    kind: ShaderResourceKind; live: bool;
+    quads: bool; // Read as four-word elements. Every element starts on a quad.
+    group: u32; binding: u32; detail: u32;
+    stride: u32; // Bytes in one element of an array, or in the whole uniform record.
+}
+
+enum ShaderPortKind: u8 { Location, Position, Vertex, Instance, Global, Local, Group, Groups, LocalIndex }
+struct ShaderPort { kind: ShaderPortKind; type: ShaderScalar; lanes: u8; flat: bool; live: bool; location: u32; }
+
+// A local record is a run of scalar leaves. Only an object that some address
+// reaches with a computed index is stored as an array on the device.
+struct ShaderLeaf { object: u32; offset: u32; type: ShaderScalar; width: u8; loaded: bool; known: u32; }
+struct ShaderObject {
+    first: u32; count: u32; size: u32;
+    unit: u32; // Width of every leaf when they can share an array, or zero.
+    element: ShaderScalar; dynamic: bool; loaded: bool;
+}
+
+struct ShaderProgram {
+    stage: u32; size: u32[3];
+    ops: vector(ShaderOp); args: vector(u32);
+    resources: vector(ShaderResource);
+    inputs: vector(ShaderPort); outputs: vector(ShaderPort);
+    objects: vector(ShaderObject); leaves: vector(ShaderLeaf);
+    math: bool; // The SPIR-V extended instruction set is used.
+    image_query: bool; derivatives: bool;
+}
+
+var ShaderQuadBytes: u32 = 16;
+var ShaderWordBytes: u32 = 4;
+
+fn shader_program_dispose(p: ShaderProgram*): void {
+    vector_dispose(&p.ops); vector_dispose(&p.args); vector_dispose(&p.resources);
+    vector_dispose(&p.inputs); vector_dispose(&p.outputs);
+    vector_dispose(&p.objects); vector_dispose(&p.leaves);
+}
+
+fn shader_op_arg(p: ShaderProgram*, op: ShaderOp*, index: u32): u32 { return p.args.data[op.first + index]; }
+
+fn shader_code_control(code: ShaderCode): bool {
+    return convert(u8, code) >= convert(u8, ShaderCode.If);
+}
+fn shader_code_effect(code: ShaderCode): bool {
+    return code == ShaderCode.StoreWord || code == ShaderCode.StoreTexel || code == ShaderCode.Barrier
+        || code == ShaderCode.Discard || code == ShaderCode.Output;
+}
+fn shader_code_binary(code: ShaderCode): bool {
+    return convert(u8, code) >= convert(u8, ShaderCode.Add) && convert(u8, code) <= convert(u8, ShaderCode.Shr);
+}
+
+fn shader_leaf_loaded(p: ShaderProgram*, leaf: ShaderLeaf*): bool {
+    var object = &p.objects.data[leaf.object];
+    return object.dynamic ? object.loaded : leaf.loaded;
+}
+
+// Keep operations that reach an output, a buffer or an exit. A store is kept
+// once something reads its variable, so repeat until no new read appears.
+fn shader_program_prune(p: ShaderProgram*): bool {
+    var ends: vector(usize) = default;
+    defer vector_dispose(&ends);
+    var changed = true;
+    while changed {
+        changed = false;
+        ends.length = 0;
+        var i = p.ops.length;
+        while i > 1 {
+            i--;
+            var op = &p.ops.data[i];
+            // An open selection is live once anything inside it is.
+            if op.code == ShaderCode.EndIf { if !vector_push(&ends, i) { return false; } continue; }
+            if op.code == ShaderCode.Else { continue; }
+            if op.code == ShaderCode.If {
+                var end = ends.data[ends.length - 1];
+                ends.length--;
+                if p.ops.data[end].live && !op.live { op.live = true; changed = true; }
+                if !op.live { continue; }
+            }
+            var live = op.live || shader_code_effect(op.code) || (shader_code_control(op.code) && op.code != ShaderCode.If);
+            if op.code == ShaderCode.StoreLocal { live = shader_leaf_loaded(p, &p.leaves.data[op.word]); }
+            if op.code == ShaderCode.StoreAt { live = p.objects.data[op.word].loaded; }
+            if op.code == ShaderCode.FillLocal {
+                var object = &p.objects.data[op.word];
+                live = object.loaded;
+                for (var k = object.first; k < object.first + object.count; k++) { live = live || p.leaves.data[k].loaded; }
+            }
+            if !live { continue; }
+            if !op.live { op.live = true; changed = true; }
+            if ends.length != 0 { p.ops.data[ends.data[ends.length - 1]].live = true; }
+            if op.code == ShaderCode.LoadLocal {
+                var leaf = &p.leaves.data[op.word];
+                if !leaf.loaded || !p.objects.data[leaf.object].loaded { changed = true; }
+                leaf.loaded = true;
+                p.objects.data[leaf.object].loaded = true;
+            }
+            if op.code == ShaderCode.LoadAt {
+                var object = &p.objects.data[op.word];
+                if !object.loaded { changed = true; }
+                object.loaded = true;
+            }
+            for (var k = op.first; k < op.first + op.count; k++) { p.ops.data[p.args.data[k]].live = true; }
+        }
+    }
+    // Else and EndIf follow their selection.
+    ends.length = 0;
+    for (var i: usize = 1; i < p.ops.length; i++) {
+        var op = &p.ops.data[i];
+        if op.code == ShaderCode.If { if !vector_push(&ends, i) { return false; } }
+        if op.code == ShaderCode.Else || op.code == ShaderCode.EndIf {
+            op.live = p.ops.data[ends.data[ends.length - 1]].live;
+            if op.code == ShaderCode.EndIf { ends.length--; }
+        }
+        if !op.live { continue; }
+        var code = op.code;
+        if code == ShaderCode.Input { p.inputs.data[op.word / 4].live = true; }
+        if code == ShaderCode.LoadWord || code == ShaderCode.LoadQuad || code == ShaderCode.StoreWord || code == ShaderCode.Last
+            || code == ShaderCode.Fetch || code == ShaderCode.StoreTexel { p.resources.data[op.word].live = true; }
+        if code == ShaderCode.TextureSize || code == ShaderCode.ImageSize { p.resources.data[op.word / 4].live = true; p.image_query = true; }
+        if code == ShaderCode.Sample || code == ShaderCode.SampleLevel {
+            p.resources.data[op.word & 0xffff].live = true; p.resources.data[op.word >> 16].live = true;
+        }
+        if code == ShaderCode.Sample { p.derivatives = true; }
+        if code == ShaderCode.Math { p.math = true; }
+        if code == ShaderCode.Convert && op.type != ShaderScalar.F32 { p.math = true; }
+    }
+    return true;
+}
+
+// Text assembly shared by both writers. A failed append is remembered, so a
+// writer checks once at the end.
+struct ShaderWriter { out: ByteBuffer*; ok: bool; }
+fn shader_put_text(w: ShaderWriter*, text: u8*): void { w.ok = w.ok && bytes_append(w.out, text, strlen(text)); }
+fn shader_put_number(w: ShaderWriter*, value: u32): void { w.ok = w.ok && host_json_unsigned(w.out, convert(u64, value)); }
+
+// `$0` to `$3` print an argument in decimal.
+fn shader_put(w: ShaderWriter*, pattern: u8*, a: u32, b: u32, c: u32, d: u32): void {
+    var values: u32[4] = {a, b, c, d};
+    var start: usize = 0;
+    var i: usize = 0;
+    while pattern[i] != 0 {
+        if pattern[i] == *"$" && pattern[i + 1] >= *"0" && pattern[i + 1] <= *"3" {
+            w.ok = w.ok && bytes_append(w.out, pattern + start, i - start);
+            shader_put_number(w, values[pattern[i + 1] - *"0"]);
+            i += 2;
+            start = i;
+            continue;
+        }
+        i++;
+    }
+    w.ok = w.ok && bytes_append(w.out, pattern + start, i - start);
+}
+fn shader_put1(w: ShaderWriter*, pattern: u8*, a: u32): void { shader_put(w, pattern, a, 0, 0, 0); }
+fn shader_put2(w: ShaderWriter*, pattern: u8*, a: u32, b: u32): void { shader_put(w, pattern, a, b, 0, 0); }
+fn shader_put3(w: ShaderWriter*, pattern: u8*, a: u32, b: u32, c: u32): void { shader_put(w, pattern, a, b, c, 0); }

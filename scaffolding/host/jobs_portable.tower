@@ -1,0 +1,6 @@
+import tower;
+import work_portable;
+import jobs_memory;
+
+// For hosts without threads, such as a browser page without shared memory.
+// jobs_open then grants one worker and every kernel runs on the caller.

@@ -278,7 +278,8 @@ if(TARGET towerc)
   set_tests_properties(tower-semantic-iteration-companions PROPERTIES
     FAIL_REGULAR_EXPRESSION "0 tests selected")
   set(output_cases generation-layout-frontier generic-cast-inference generic-pointer-alias type-return-dependencies
-    type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text hygiene syntax_holes run_blocks)
+    type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text hygiene syntax_holes run_blocks
+    type_layout_order nested_branch_blocks)
   foreach(workers IN ITEMS 1 4)
     foreach(example IN ITEMS successor capacity)
       add_test(NAME tower-checked-${example}-${workers}
@@ -357,6 +358,7 @@ if(TARGET towerc)
     tower_companion_test(tower-semantic-layout-registry compiler/semantic_layout_test.tower ${workers} --test-suffix _spec.tower)
     tower_companion_test(tower-default-initialization compiler/semantic_expressions_test.tower ${workers})
     tower_companion_test(tower-check-hooks tests/check_hooks_cases/check_hooks.tower ${workers})
+    tower_companion_test(tower-shader-host library/graphics/shader_host_test.tower ${workers})
     set(aggregate_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_aggregates_test.tower")
     add_test(NAME tower-named_initialization_test-${workers}
       COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
@@ -380,5 +382,8 @@ if(TARGET towerc)
           "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
           ${expected} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
     endforeach()
+    # glibc then overwrites freed memory, so a stale pointer into the compiler's
+    # stack of open blocks is seen. Other C libraries ignore the variable.
+    set_tests_properties(tower-nested_branch_blocks-${workers} PROPERTIES ENVIRONMENT "MALLOC_PERTURB_=165")
   endforeach()
 endif()

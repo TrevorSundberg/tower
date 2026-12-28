@@ -1,0 +1,66 @@
+import tower;
+import adler32;
+import bytes;
+import bytes_types;
+import deflate;
+import format_error;
+import inflate;
+
+// RFC 1950 zlib streams: a two-byte header, deflate data and an Adler-32 of the
+// uncompressed bytes. Preset dictionaries are unsupported. Input bytes after
+// the stream are ignored.
+
+fn zlib_check_header(data: u8*, length: usize): FormatError {
+    if length < 2 { return FormatError.Truncated; }
+    var header = (convert(u32, data[0]) << 8) | data[1];
+    if (data[0] & 15) != 8 || (data[0] >> 4) > 7 || header % 31 != 0 { return FormatError.BadSignature; }
+    return (data[1] & 32) != 0 ? FormatError.Unsupported : FormatError.None;
+}
+
+fn zlib_check_tail(data: u8*, length: usize, out: u8*, out_length: usize): FormatError {
+    if length < 4 { return FormatError.Truncated; }
+    var stored = (convert(u32, data[0]) << 24) | (convert(u32, data[1]) << 16) | (convert(u32, data[2]) << 8) | data[3];
+    return stored == adler32_update(1, out, out_length) ? FormatError.None : FormatError.BadChecksum;
+}
+
+// Decompress into storage the caller owns. `produced` receives the byte count,
+// also after an error. More than out_length bytes is TooLarge.
+fn zlib_decompress_span(data: u8*, length: usize, out: u8*, out_length: usize, produced: usize*): FormatError {
+    *produced = 0;
+    try zlib_check_header(data, length);
+    var result = inflate_span(data + 2, length - 2, out, out_length);
+    *produced = result.produced;
+    try result.error;
+    var tail = result.consumed + 2;
+    return zlib_check_tail(data + tail, length - tail, out, result.produced);
+}
+
+// Replace the buffer's contents. The result may not exceed `limit` bytes. An
+// error leaves the buffer empty but keeps its storage.
+fn zlib_decompress(data: u8*, length: usize, limit: usize, out: ByteBuffer*): FormatError {
+    out.length = 0;
+    try zlib_check_header(data, length);
+    var result = inflate_bytes(data + 2, length - 2, limit, out);
+    try result.error;
+    var tail = result.consumed + 2;
+    var error = zlib_check_tail(data + tail, length - tail, out.data, out.length);
+    if error != FormatError.None { out.length = 0; }
+    return error;
+}
+
+// Append a zlib stream. A failure leaves the buffer's length unchanged.
+fn zlib_append(data: u8*, length: usize, out: ByteBuffer*): FormatError {
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    if !deflate_compress(data, length, &body) || !bytes_reserve(out, out.length + body.length + 6) {
+        return FormatError.OutOfMemory;
+    }
+    var check = adler32_update(1, data, length);
+    var head: u8[2] = {0x78, 0x01};
+    bytes_append(out, &head[0], 2);
+    bytes_append(out, body.data, body.length);
+    for (var shift: u32 = 32; shift != 0; shift -= 8) {
+        bytes_push(out, convert(u8, (check >> (shift - 8)) & 255));
+    }
+    return FormatError.None;
+}

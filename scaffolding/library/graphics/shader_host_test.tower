@@ -1,0 +1,65 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import shader;
+import shader_host;
+
+fn texel(value: f32): f32_4 { return {r: value, g: value * 2.0, b: 0.0, a: 1.0}; }
+
+// Read-only words plus one input, as a compute entry sees them.
+[compute_shader(4, 1, 1).storage(0, 0).storage_mut(0, 1)]
+fn doubled(input: ComputeInput, words: u32*, output: u32*): void { output[input.global.x] = words[input.global.x] * 2; }
+
+[fragment_shader().texture(0, 0).sampler(0, 1)]
+fn lit(input: LitVarying, image: Texture2D*, state: Sampler*): f32_4 {
+    if input.uv.x < 0.0 { discard_fragment(); }
+    return sample_level(image, state, input.uv, 0.0);
+}
+struct LitVarying { position: f32_4; uv: f32_2; }
+
+// Samples and loads.
+test() {
+    var texels: f32_4[4] = {texel(0.0), texel(1.0), texel(2.0), texel(3.0)};
+    var image: HostTexture = {width: 2, height: 2, texels: &texels[0]};
+    var texture = host_texture(&image);
+    var nearest: HostSampler = {linear: false, repeat: false};
+    var linear: HostSampler = {linear: true, repeat: false};
+    var wrapping: HostSampler = {linear: true, repeat: true};
+    assert(sample_level(texture, host_sampler(&nearest), {x: 0.75, y: 0.25}, 0.0).r == 1.0);
+    // The middle of a 2x2 image is the mean of its four texels.
+    assert(sample_level(texture, host_sampler(&linear), {x: 0.5, y: 0.5}, 0.0).r == 1.5);
+    // The left edge repeats the first column when clamped and averages both when wrapped.
+    assert(sample_level(texture, host_sampler(&linear), {x: 0.0, y: 0.25}, 0.0).r == 0.0);
+    assert(sample_level(texture, host_sampler(&wrapping), {x: 0.0, y: 0.25}, 0.0).r == 0.5);
+    assert(load_texel(texture, 9, 1, 0).r == 3.0);
+    assert(texture_size(texture, 0).x == 2);
+}
+
+// Stores inside the image.
+test() {
+    var texels: f32_4[2] = default;
+    var image: HostTexture = {width: 2, height: 1, texels: &texels[0]};
+    store_texel(host_image(&image), 1, 0, texel(4.0));
+    store_texel(host_image(&image), 2, 0, texel(9.0));
+    assert(texels[1].g == 8.0);
+    assert(texels[0].r == 0.0);
+    assert(image_size(host_image(&image)).x == 2);
+}
+
+// Runs entries.
+test() {
+    var words: u32[4] = {1, 2, 3, 4};
+    var output: u32[4] = default;
+    for (var i: u32 = 0; i < 4; i++) { var input: ComputeInput = default; input.global.x = i; doubled(input, &words[0], &output[0]); }
+    assert(output[3] == 8);
+    var texels: f32_4[1] = {texel(5.0)};
+    var image: HostTexture = {width: 1, height: 1, texels: &texels[0]};
+    var state: HostSampler = default;
+    var input: LitVarying = default;
+    assert(lit(input, host_texture(&image), host_sampler(&state)).r == 5.0);
+    assert(!host_fragment_discarded());
+    input.uv.x = -1.0;
+    lit(input, host_texture(&image), host_sampler(&state));
+    assert(host_fragment_discarded());
+    assert(!host_fragment_discarded());
+}

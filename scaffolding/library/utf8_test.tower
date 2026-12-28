@@ -1,0 +1,48 @@
+import library.testing;
+import bytes;
+import bytes_types;
+import utf8;
+
+// The examples in RFC 3629: one, two, three and four bytes.
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(utf8_append(&out, 65) && utf8_append(&out, 233));
+    assert(utf8_append(&out, 8364) && utf8_append(&out, 144308));
+    var wanted: u8[10] = {65, 195, 169, 226, 130, 172, 240, 163, 142, 180};
+    assert(out.length == 10);
+    for (var i: usize = 0 .. 10) { assert(out.data[i] == wanted[i]); }
+    assert(bytes_push(&out, 0));
+    assert(utf8_count(out.data) == 4);
+    assert(utf8_offset(out.data, 0) == 0 && utf8_offset(out.data, 2) == 3);
+    assert(utf8_offset(out.data, 3) == 6 && utf8_offset(out.data, 9) == 10);
+}
+
+// Surrogates and numbers past the last code point are refused.
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(!utf8_append(&out, 55296) && !utf8_append(&out, 57343) && !utf8_append(&out, 1114112));
+    assert(out.length == 0);
+    assert(utf8_append(&out, 57344) && utf8_append(&out, 1114111) && out.length == 7);
+}
+
+// Decodes one code point and checks how far it moved.
+fn decodes(text: u8*, length: usize, code: u32, moved: usize): bool {
+    var at: usize = 0;
+    return utf8_next(text, length, &at) == code && at == moved;
+}
+
+test() {
+    assert(decodes("A", 1, 65, 1) && decodes("é", 2, 233, 2) && decodes("€", 3, 8364, 3) && decodes("😀", 4, 128512, 4));
+    assert(decodes("é", 1, 65533, 1) && decodes("😀", 3, 65533, 1), "cut off by the length");
+    var bad: u8[4][7] = {
+        {128, 65, 65, 65},             // continuation byte without a start
+        {192, 175, 65, 65},            // overlong, two bytes
+        {224, 128, 175, 65},           // overlong, three bytes
+        {240, 128, 128, 175},          // overlong, four bytes
+        {237, 160, 128, 65},           // surrogate U+D800
+        {244, 144, 128, 128},          // U+110000
+        {195, 65, 65, 65}};            // missing continuation byte
+    for (var i: usize = 0; i < 7; i++) { assert(decodes(&bad[i][0], 4, 65533, 1), "invalid bytes move by one"); }
+}

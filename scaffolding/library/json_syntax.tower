@@ -1,0 +1,145 @@
+import tower;
+import json;
+import json_map;
+import json_types;
+
+// JSON in Tower source, read by Tower's own parser. A mistake in the text is an
+// ordinary syntax error at its line and column.
+//
+//     var text: syntax(JsonTree) = {"Power": 60, "Tags": ["a", "b"]};
+//     var document = comptime(json_syntax_document(text));
+//     var lamp = comptime(json_syntax_constant(lamp_default(), lamp_members, text));
+//
+// One evaluation takes about a third of the steps that json_read needs for the
+// same text. Tower's comments are allowed in the text, unlike in a JSON file.
+
+[contextual][string] token JsonPlainString = /"[^"\\\x00-\x1f]*"/;
+[contextual][string] token JsonEscapedString = /"[^"\\\x00-\x1f]*\\["\\\/bfnrtu]([^"\\\x00-\x1f]|\\["\\\/bfnrtu])*"/;
+[contextual][number] token JsonInteger = /-?(0|[1-9][0-9]*)/;
+[contextual][number] token JsonReal = /-?(0|[1-9][0-9]*)(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)/;
+parse JsonString = JsonPlainString | JsonEscapedString;
+parse JsonTree = JsonObject | JsonArray | JsonString | JsonInteger | JsonReal | 'true' | 'false' | 'null';
+parse JsonObject = '{' '}' | '{' $first:JsonPair $rest:JsonNextPair* '}';
+parse JsonPair = $name:JsonString ':' $value:JsonTree;
+parse JsonNextPair = ',' $pair:JsonPair;
+parse JsonArray = '[' ']' | '[' $first:JsonTree $rest:JsonNextItem* ']';
+parse JsonNextItem = ',' $value:JsonTree;
+
+// One evaluation has a fixed number of steps, so the code below stores fields
+// one by one and keeps offsets as u32.
+struct JsonSyntaxBuild {
+    reader: JsonReader;
+    source: u8*;
+    nodes: JsonNode*;
+    base: u32;      // where the text starts among all sources
+    count: u32;
+}
+
+// A string has the parsed rule JsonString. Gives a node without its `next`.
+fn json_syntax_string(build: JsonSyntaxBuild*, string: syntax(), start: u32, index: u32): void {
+    var node = &build.nodes[index];
+    node.start = start;
+    node.kind = JsonKind.String;
+    node.integer = false;
+    node.used = false;
+    if string is syntax(JsonPlainString) {
+        node.length = convert(u32, syntax_info(string).source_end) - build.base - start - 2;
+        return;
+    }
+    // Only a \u escape can still be wrong. The first error stays.
+    node.length = 0;
+    if build.reader.document.error.message == null { json_string(&build.reader, start, index); }
+}
+
+// The nodes of json_read, in the same order.
+fn json_syntax_value(build: JsonSyntaxBuild*, tree: syntax()): void {
+    var index = build.count++;
+    var start = convert(u32, syntax_info(tree).source_start) - build.base;
+    var node = &build.nodes[index];
+    node.next = index + 1;
+    var c = build.source[start];
+    if c == b'"' { json_syntax_string(build, tree, start, index); return; }
+    node.start = start;
+    node.integer = false;
+    node.used = false;
+    if c != b'{' && c != b'[' {
+        node.length = convert(u32, syntax_info(tree).source_end) - build.base - start;
+        if c <= b'9' { node.kind = JsonKind.Number; node.integer = tree is syntax(JsonInteger); }
+        else { node.kind = c == b'n' ? JsonKind.Null : JsonKind.Bool; }
+        return;
+    }
+    var object = c == b'{';
+    node.kind = object ? JsonKind.Object : JsonKind.Array;
+    node.length = 0;
+    var body = tree[0];
+    if syntax_info(body).child_count == 2 { return; }
+    var rest = body[2];
+    var count = convert(u32, syntax_info(rest).child_count);
+    var entry = body[1];
+    for (var i: u32 = 0;; i++) {
+        if object {
+            var name = build.count++;
+            json_syntax_string(build, entry[0], convert(u32, syntax_info(entry).source_start) - build.base, name);
+            var place = &build.nodes[name];
+            place.next = json_hash(build.reader.document.text + place.start + 1, place.length);
+            entry = entry[2];
+        }
+        json_syntax_value(build, entry);
+        if i == count { break; }
+        entry = rest[i][1];
+    }
+    node.length = count + 1;
+    node.next = build.count;
+    if !object || count == 0 { return; }
+    var repeated = json_repeated_name(&build.reader, index);
+    if repeated != 0 && build.reader.document.error.message == null {
+        json_fail(&build.reader, build.nodes[repeated].start, "Repeated member name");
+    }
+}
+
+// For `comptime`: the document that json_read gives for the same text. The grammar
+// leaves the digits and surrogates of \u escapes and repeated names to this
+// function. For these the result is false and `error` has the place, counted from
+// the start of the text.
+fn json_syntax_read(document: JsonDocument*, tree: syntax(JsonTree)): bool {
+    var base = syntax_info(tree).source_start;
+    *document = { source: syntax_info(tree).text, length: syntax_info(tree).source_end - base, ..default };
+    document.text = document.source;
+    // A value and what separates it from the next one take at least two bytes.
+    document.nodes = alloc(JsonNode, document.length / 2 + 1);
+    var build: JsonSyntaxBuild = { source: document.source, nodes: document.nodes, base: convert(u32, base), ..default };
+    build.reader.document = document;
+    json_syntax_value(&build, tree);
+    free(build.reader.names);
+    if document.error.message != null {
+        free(document.nodes);
+        document.nodes = null;
+        return false;
+    }
+    document.count = build.count;
+    document.nodes = realloc(JsonNode, document.nodes, document.count);
+    return true;
+}
+
+// The same, but an error stops the compiler.
+fn json_syntax_document(tree: syntax(JsonTree)): JsonDocument {
+    var document: JsonDocument = default;
+    if !json_syntax_read(&document, tree) {
+        var report: JsonReport = { errors: 1, ..default };
+        json_say_place(&report, document.error.at, default);
+        json_say(&report, document.error.message);
+        json_stop(&report);
+    }
+    return document;
+}
+
+// For `comptime`: the struct in a text, on top of `value`. Any problem, also an
+// unknown member, stops the compiler with the report.
+fn json_syntax_constant(T: type, value: T, members: function(void, JsonMap*, T*), tree: syntax(JsonTree)): T {
+    var document = json_syntax_document(tree);
+    var memory: JsonMemory = default;
+    var report: JsonReport = default;
+    json_load_value(&value, members, json_root(&document), &memory, &report);
+    json_stop(&report);
+    return value;
+}

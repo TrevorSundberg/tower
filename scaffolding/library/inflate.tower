@@ -1,0 +1,326 @@
+import tower;
+import bit_reader;
+import bytes_types;
+import format_error;
+
+// RFC 1951 deflate decoder, the counterpart of deflate.tower. The input is one
+// complete stream. Codes that are over-subscribed or incomplete are rejected,
+// except the single one-bit distance code the format allows. All tables live
+// in the call, so any number of threads may decode at once.
+
+// `consumed` counts input bytes including the final partial byte.
+struct InflateResult { error: FormatError; consumed: usize; produced: usize; }
+
+var InflateRootBits: u32 = 10;
+var InflateMaximumBits: usize = 15;
+var InflateMaximumMatch: usize = 258;
+
+// Table entry: bits 0-7 code length, 8-11 extra bit count, 12-15 kind,
+// 16-31 value. A code longer than InflateRootBits finds InflateKindLong and is
+// resolved by comparing against the canonical limits.
+var InflateKindInvalid: u32 = 0;
+var InflateKindLiteral: u32 = 1;
+var InflateKindBase: u32 = 2;
+var InflateKindEnd: u32 = 3;
+var InflateKindLong: u32 = 4;
+
+enum InflateAlphabet: u32 { CodeLengths, Literals, Distances }
+
+struct InflateTable {
+    root: u32[1024];
+    limit: u32[17];      // First left-justified 16-bit code too large for this length.
+    offset: i32[16];     // Add to a code of this length to index `sorted`.
+    sorted: u32[288];    // Entries in canonical order.
+}
+
+// `capacity` bytes at `data` may be written. Growth stops at `limit`.
+struct InflateOutput { data: u8*; length: usize; capacity: usize; limit: usize; }
+
+struct InflateState {
+    reader: BitReader;
+    output: InflateOutput;
+    literals: InflateTable;
+    distances: InflateTable;
+}
+
+fn inflate_symbol_entry(alphabet: InflateAlphabet, symbol: usize, width: u32): u32 {
+    var kind = InflateKindLiteral;
+    var extra: u32 = 0;
+    var value = convert(u32, symbol);
+    if alphabet == InflateAlphabet.Literals && symbol >= 256 {
+        // Lengths 3-10 have no extra bits. Then every four codes share one more
+        // extra bit. Code 285 is 258 exactly, and 286-287 never appear.
+        var index = convert(u32, symbol) - 257;
+        kind = InflateKindBase;
+        if symbol == 256 { kind = InflateKindEnd; value = 0; }
+        else if index < 8 { value = index + 3; }
+        else if index < 28 {
+            extra = index / 4 - 1;
+            value = ((4 + index % 4) << extra) + 3;
+        } else if index == 28 { value = 258; }
+        else { kind = InflateKindInvalid; }
+    }
+    if alphabet == InflateAlphabet.Distances {
+        // The same idea with two codes for each extra bit. 30-31 never appear.
+        kind = symbol < 30 ? InflateKindBase : InflateKindInvalid;
+        extra = value < 4 ? 0 : value / 2 - 1;
+        value = value < 4 ? value + 1 : ((2 + value % 2) << extra) + 1;
+        if kind == InflateKindInvalid { extra = 0; value = 0; }
+    }
+    return width | (extra << 8) | (kind << 12) | (value << 16);
+}
+
+fn inflate_reverse16(value: u32): u32 {
+    var v = ((value >> 1) & 0x5555) | ((value & 0x5555) << 1);
+    v = ((v >> 2) & 0x3333) | ((v & 0x3333) << 2);
+    v = ((v >> 4) & 0x0f0f) | ((v & 0x0f0f) << 4);
+    return ((v >> 8) & 0x00ff) | ((v & 0x00ff) << 8);
+}
+
+fn inflate_build(table: InflateTable*, widths: u8*, symbols: usize, alphabet: InflateAlphabet): bool {
+    var counts: u32[16] = default;
+    for (var i: usize = 0; i < symbols; i++) { counts[widths[i]]++; }
+    counts[0] = 0;
+    var left: i32 = 1;
+    var longest: usize = 0;
+    var code: u32 = 0;
+    var index: u32 = 0;
+    var next: u32[16] = default;
+    for (var width: usize = 1; width <= InflateMaximumBits; width++) {
+        left = left * 2 - convert(i32, counts[width]);
+        if left < 0 { return false; }
+        if counts[width] != 0 { longest = width; }
+        code <<= 1;
+        next[width] = index;
+        table.offset[width] = convert(i32, index) - convert(i32, code);
+        code += counts[width];
+        index += counts[width];
+        table.limit[width] = code << convert(u32, 16 - width);
+    }
+    table.limit[16] = 0xffffffff;
+    if left > 0 && (alphabet == InflateAlphabet.CodeLengths || longest > 1) { return false; }
+    for (var i: usize = 0; i < symbols; i++) {
+        var width: usize = widths[i];
+        if width == 0 { continue; }
+        table.sorted[next[width]] = inflate_symbol_entry(alphabet, i, convert(u32, width));
+        next[width]++;
+    }
+    var root_size: u32 = 1 << InflateRootBits;
+    fill(&table.root[0], 0, sizeof(decltype(table.root)));
+    var at: usize = 0;
+    code = 0;
+    for (var width: u32 = 1; width <= convert(u32, longest); width++) {
+        code <<= 1;
+        for (var n: u32 = 0; n < counts[width]; n++) {
+            var reversed = inflate_reverse16(code << (16 - width));
+            if width <= InflateRootBits {
+                var step: u32 = 1 << width;
+                for (var slot = reversed; slot < root_size; slot += step) { table.root[slot] = table.sorted[at]; }
+            } else { table.root[reversed & (root_size - 1)] = InflateKindLong << 12; }
+            code++;
+            at++;
+        }
+    }
+    return true;
+}
+
+fn inflate_entry(table: InflateTable*, held: u64): u32 {
+    var entry = table.root[held & 1023];
+    if ((entry >> 12) & 15) != InflateKindLong { return entry; }
+    var code = inflate_reverse16(convert(u32, held & 0xffff));
+    var width: usize = InflateRootBits + 1;
+    while code >= table.limit[width] { width++; }
+    if width > InflateMaximumBits { return 0; }
+    return table.sorted[convert(i32, code >> convert(u32, 16 - width)) + table.offset[width]];
+}
+
+fn inflate_fixed_tables(state: InflateState*): bool {
+    var widths: u8[288];
+    for (var i: usize = 0; i < 288; i++) { widths[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8; }
+    if !inflate_build(&state.literals, &widths[0], 288, InflateAlphabet.Literals) { return false; }
+    fill(&widths[0], 5, 32);
+    return inflate_build(&state.distances, &widths[0], 32, InflateAlphabet.Distances);
+}
+
+fn inflate_dynamic_tables(state: InflateState*): FormatError {
+    var reader = &state.reader;
+    var literal_count = reader.read(5) + 257;
+    var distance_count = reader.read(5) + 1;
+    var length_count = reader.read(4) + 4;
+    if reader.exhausted { return FormatError.Truncated; }
+    if literal_count > 286 || distance_count > 30 { return FormatError.Corrupt; }
+    var widths: u8[320] = default;
+    var order: u8[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+    for (var i: usize = 0; i < length_count; i++) { widths[order[i]] = convert(u8, reader.read(3)); }
+    if reader.exhausted { return FormatError.Truncated; }
+    // The distance table is scratch until the real one replaces it below.
+    var lengths = &state.distances;
+    if !inflate_build(lengths, &widths[0], 19, InflateAlphabet.CodeLengths) { return FormatError.Corrupt; }
+    fill(&widths[0], 0, 19);
+    var total = literal_count + distance_count;
+    var filled: u32 = 0;
+    while filled < total {
+        reader.refill();
+        // A complete code leaves no invalid entry to find here.
+        var entry = lengths.root[reader.bits & 1023];
+        reader.drop(entry & 255);
+        var symbol = entry >> 16;
+        if symbol < 16 {
+            if reader.exhausted { return FormatError.Truncated; }
+            widths[filled] = convert(u8, symbol);
+            filled++;
+            continue;
+        }
+        var repeat = symbol == 16 ? reader.read(2) + 3 : symbol == 17 ? reader.read(3) + 3 : reader.read(7) + 11;
+        if reader.exhausted { return FormatError.Truncated; }
+        if repeat > total - filled || (symbol == 16 && filled == 0) { return FormatError.Corrupt; }
+        fill(&widths[filled], symbol == 16 ? widths[filled - 1] : 0, repeat);
+        filled += repeat;
+    }
+    if widths[256] == 0 { return FormatError.Corrupt; }
+    if !inflate_build(&state.literals, &widths[0], literal_count, InflateAlphabet.Literals)
+        || !inflate_build(&state.distances, &widths[literal_count], distance_count, InflateAlphabet.Distances) {
+        return FormatError.Corrupt;
+    }
+    return FormatError.None;
+}
+
+// False only when memory runs out. At the limit the capacity stays put and the
+// caller finds that the next write does not fit.
+fn inflate_grow(output: InflateOutput*, needed: usize): bool {
+    if needed <= output.capacity || output.capacity == output.limit { return true; }
+    var capacity = output.capacity > output.limit / 2 ? output.limit : output.capacity * 2;
+    if capacity < needed { capacity = needed; }
+    if capacity < 1024 { capacity = 1024; }
+    if capacity > output.limit { capacity = output.limit; }
+    var next = realloc(u8, output.data, capacity);
+    if next == null { return false; }
+    output.data = next;
+    output.capacity = capacity;
+    return true;
+}
+
+// Repeat the `distance` bytes before `to`. Whole words are copied while eight
+// spare bytes remain, so bytes after the match may change. They are unwritten
+// output that later symbols fill.
+fn inflate_copy(to: u8*, distance: usize, length: usize, room: usize): void {
+    var done: usize = 0;
+    var from = to - distance;
+    if room >= length + 8 {
+        if distance < 8 {
+            while done < 8 { to[done] = from[done]; done++; }
+            // A period shorter than a word also repeats at its multiples.
+            var period = distance;
+            while period < 8 { period += distance; }
+            from = to - period;
+        }
+        while done < length {
+            *bits(u64*, to + done) = *bits(u64*, from + done);
+            done += 8;
+        }
+        return;
+    }
+    while done < length { to[done] = from[done]; done++; }
+}
+
+fn inflate_codes(state: InflateState*): FormatError {
+    var literals = &state.literals;
+    var distances = &state.distances;
+    // Copies stay in registers. They are stored back at every exit.
+    var reader = state.reader;
+    var output = state.output;
+    defer { state.reader = reader; state.output = output; }
+    loop {
+        // One refill covers the longest length and distance pair, 48 bits.
+        reader.refill();
+        if output.capacity - output.length < InflateMaximumMatch {
+            if !inflate_grow(&output, output.length + InflateMaximumMatch) { return FormatError.OutOfMemory; }
+        }
+        var entry = inflate_entry(literals, reader.bits);
+        var kind = (entry >> 12) & 15;
+        // An invalid entry near the end may only be missing its last bits.
+        if kind == InflateKindInvalid { return reader.count < 15 ? FormatError.Truncated : FormatError.Corrupt; }
+        reader.drop(entry & 255);
+        if reader.exhausted { return FormatError.Truncated; }
+        if kind == InflateKindLiteral {
+            if output.length == output.capacity { return FormatError.TooLarge; }
+            output.data[output.length] = convert(u8, (entry >> 16) & 255);
+            output.length++;
+            continue;
+        }
+        if kind == InflateKindEnd { return FormatError.None; }
+        var length: usize = (entry >> 16) + reader.read((entry >> 8) & 15);
+        entry = inflate_entry(distances, reader.bits);
+        if ((entry >> 12) & 15) != InflateKindBase {
+            return reader.count < 15 ? FormatError.Truncated : FormatError.Corrupt;
+        }
+        reader.drop(entry & 255);
+        var distance: usize = (entry >> 16) + reader.read((entry >> 8) & 15);
+        if reader.exhausted { return FormatError.Truncated; }
+        if distance > output.length { return FormatError.Corrupt; }
+        if length > output.capacity - output.length { return FormatError.TooLarge; }
+        inflate_copy(output.data + output.length, distance, length, output.capacity - output.length);
+        output.length += length;
+    }
+}
+
+fn inflate_stored(state: InflateState*): FormatError {
+    var reader = &state.reader;
+    var output = &state.output;
+    var at = reader.align();
+    if reader.length - at < 4 { return FormatError.Truncated; }
+    var from = reader.data + at;
+    var size = convert(u32, from[0]) | (convert(u32, from[1]) << 8);
+    var check = convert(u32, from[2]) | (convert(u32, from[3]) << 8);
+    if size != (check ^ 0xffff) { return FormatError.Corrupt; }
+    if reader.length - at - 4 < size { return FormatError.Truncated; }
+    if !inflate_grow(output, output.length + size) { return FormatError.OutOfMemory; }
+    if output.capacity - output.length < size { return FormatError.TooLarge; }
+    if size != 0 { copy(output.data + output.length, from + 4, size); }
+    output.length += size;
+    reader.at = at + 4 + size;
+    return FormatError.None;
+}
+
+fn inflate_blocks(state: InflateState*): FormatError {
+    var reader = &state.reader;
+    loop {
+        var last = reader.read(1);
+        var kind = reader.read(2);
+        if reader.exhausted { return FormatError.Truncated; }
+        if kind == 3 { return FormatError.Corrupt; }
+        if kind == 0 { try inflate_stored(state); }
+        else {
+            if kind == 1 { inflate_fixed_tables(state); }
+            else { try inflate_dynamic_tables(state); }
+            try inflate_codes(state);
+        }
+        if last != 0 { return FormatError.None; }
+    }
+}
+
+// Write into storage the caller owns. More than out_length bytes is TooLarge.
+fn inflate_span(data: u8*, length: usize, out: u8*, out_length: usize): InflateResult {
+    var state: InflateState;
+    state.reader = bit_reader(data, length);
+    state.output = {out, 0, out_length, out_length};
+    var error = inflate_blocks(&state);
+    return {error, state.reader.align(), state.output.length};
+}
+
+// Replace the buffer's contents, allocating as output appears. Producing more
+// than `limit` bytes is TooLarge, which bounds what hostile input can use.
+// Any error leaves the buffer empty but keeps its storage.
+fn inflate_bytes(data: u8*, length: usize, limit: usize, out: ByteBuffer*): InflateResult {
+    var state: InflateState;
+    state.reader = bit_reader(data, length);
+    var capacity = out.capacity < limit ? out.capacity : limit;
+    state.output = {out.data, 0, capacity, limit};
+    var error = inflate_blocks(&state);
+    if state.output.data != out.data || state.output.capacity > out.capacity {
+        out.data = state.output.data;
+        out.capacity = state.output.capacity;
+    }
+    out.length = error == FormatError.None ? state.output.length : 0;
+    return {error, state.reader.align(), out.length};
+}

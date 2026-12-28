@@ -1,0 +1,15 @@
+// Math and containers.
+// One program for many short tests, so that the shared library compiles once.
+import ..library.easing_test;
+import ..library.exponential_test;
+import ..library.float_math_test;
+import ..library.grid_line_test;
+import ..library.mdct_test;
+import ..library.overlap_shapes_test;
+import ..library.overlap_world_test;
+import ..library.random_test;
+import ..library.slice_test;
+import ..library.stable_sort_test;
+import ..library.text_map_test;
+import ..library.trigonometry_test;
+import ..library.graphics.texture_atlas_test;

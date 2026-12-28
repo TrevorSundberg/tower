@@ -1,0 +1,78 @@
+import tower;
+import library.testing;
+import json;
+import json_map;
+import json_map_cases;
+import json_syntax;
+import json_types;
+
+// Tower's parser and json_read must make the same nodes.
+fn json_same_document(document: JsonDocument*): void {
+    var other: JsonDocument = default;
+    defer json_dispose(&other);
+    assert(json_read(&other, document.source, document.length), "json_read accepts the text");
+    assert(other.count == document.count, "Node count");
+    for (var i: usize = 0 .. other.count) {
+        var a = &document.nodes[i];
+        var b = &other.nodes[i];
+        assert(a.start == b.start && a.length == b.length && a.next == b.next && a.kind == b.kind && a.integer == b.integer, "Node");
+        if a.kind != JsonKind.String { continue; }
+        for (var at: usize = 0 .. a.length) { assert(document.text[a.start + 1 + at] == other.text[b.start + 1 + at], "Decoded text"); }
+    }
+}
+
+var Mixed: syntax(JsonTree) = { "a": [1, -2.5e3, 0, -0, 1E+2, 0.5], "b" : { "c": null, "d": true, "e": false },
+    "": [], "long name of a member": {}, "f": [[], [[1]], {"g": ["x"]}], "é": "ü 日本" };
+var MixedDocument: JsonDocument = comptime(json_syntax_document(Mixed));
+test() { json_same_document(&MixedDocument); }
+
+var Escaped: syntax(JsonTree) = ["plain", "\"\\\/\b\f\n\r\t", "\u00e9\uD83D\uDE00\u0041", {"\u0061b": "after", "c": ""}];
+var EscapedDocument: JsonDocument = comptime(json_syntax_document(Escaped));
+test() {
+    json_same_document(&EscapedDocument);
+    assert(json_is(json_element(json_root(&EscapedDocument), 2), "é😀A"), "Escapes are decoded");
+    assert(json_is(json_member(json_element(json_root(&EscapedDocument), 3), "ab"), "after"), "A name with an escape");
+}
+
+var One: syntax(JsonTree) = 7;
+var OneDocument: JsonDocument = comptime(json_syntax_document(One));
+test() { json_same_document(&OneDocument); }
+
+// More than eight members use a hash table to look for repeated names.
+var Wide: syntax(JsonTree) = {"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9,"j":10,"k":11};
+var WideDocument: JsonDocument = comptime(json_syntax_document(Wide));
+test() { json_same_document(&WideDocument); }
+
+var Row: syntax(JsonTree) = {"Label": "top", "Bulbs": [{"Watts": 1.5}, {"Color": [1, 0, 0]}]};
+var StaticRow: LampRow = comptime(json_syntax_constant(default(LampRow), row_members, Row));
+test() {
+    assert(StaticRow.label == "top" && StaticRow.bulbs.length == 2, "A struct from the tree");
+    assert(StaticRow.bulbs.data[0].watts == 1.5 && StaticRow.bulbs.data[1].watts == 40.0 && StaticRow.bulbs.data[1].color.y == 0.0, "Its list");
+}
+
+// What the grammar accepts and json_read refuses.
+fn json_syntax_error(tree: syntax(JsonTree)): JsonError {
+    var document: JsonDocument = default;
+    if json_syntax_read(&document, tree) { return default; }
+    return document.error;
+}
+test() {
+    var fine = comptime(json_syntax_error(syntax(JsonTree, {"a": 1, "b": {"a": 1}})));
+    assert(fine.message == null, "Equal names in different objects");
+    var twice = comptime(json_syntax_error(syntax(JsonTree, {"a": 1,
+  "b": 2, "\u0061": 3, "b": 4})));
+    assert(twice.message == "Repeated member name" && twice.at.line == 2 && twice.at.column == 11, "A repeated name");
+    var half = comptime(json_syntax_error(syntax(JsonTree, ["x", "\ud800", "\udc00"])));
+    assert(half.message == "Unpaired surrogate in a \\u escape" && half.at.line == 1 && half.at.column == 8, "An unpaired surrogate");
+    var digits = comptime(json_syntax_error(syntax(JsonTree, ["\u00g0"])));
+    assert(digits.message == "Expected four hexadecimal digits after \\u" && digits.at.line == 1, "A digit that is not hexadecimal");
+}
+
+var Commented: syntax(JsonTree) = [ // the first
+  1, /* and */ 2 ];
+var CommentedDocument: JsonDocument = comptime(json_syntax_document(Commented));
+test() {
+    var root = json_root(&CommentedDocument);
+    var last: i32 = 0;
+    assert(json_count(root) == 2 && json_get(json_element(root, 1), &last) && last == 2, "Comments are skipped");
+}

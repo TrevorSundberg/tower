@@ -193,7 +193,12 @@ fn sem_run_statement_output(c: SemanticContext*, site: void*, entry: SyntaxCheck
     defer entity_release(output);
     var error = entity_attach_result(output, site, "__run_expanded");
     if error != WorkBudgetError.None { sem_type_resource(c, site, error); return null; }
-    return sem_run_publish(c, site, sem_unwrap(output));
+    var checked = sem_run_publish(c, site, sem_unwrap(output));
+    // The attached output shares no entity with the trees that the function
+    // built on its way, except by its own references. Release them here. A
+    // program can apply run functions thousands of times.
+    sem_run_quote_dispose(row);
+    return checked;
 }
 
 // Preserve the original parser entity when the chosen block is already in

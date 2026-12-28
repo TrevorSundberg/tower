@@ -1288,18 +1288,38 @@ fn sem_syntax_lookup_build(c: SemanticContext*, query: FoundationNode*, entities
     return sem_syntax_table_lookup(c, query, &records, *hex);
 }
 
+// A set of entities with one bit for each entity id. The walk below visits the
+// whole program just when all of it is in memory. A table of the nodes would
+// need about sixty bytes for each.
+fn sem_node_set_has(set: vector(u64)*, node: void*): bool {
+    var id = entity_id(node);
+    return id / 64 < set.length && (set.data[id / 64] >> (convert(u64, id) % 64) & 1) != 0;
+}
+
+fn sem_node_set_add(c: SemanticContext*, set: vector(u64)*, node: void*): bool {
+    var id = entity_id(node);
+    var words = id / 64 + 1;
+    if words > set.length {
+        if !set.reserve(words) { sem_type_resource(c, node, WorkBudgetError.Memory); return false; }
+        fill(&set.data[set.length], 0, (words - set.length) * sizeof(u64));
+        set.length = words;
+    }
+    set.data[id / 64] |= convert(u64, 1) << (convert(u64, id) % 64);
+    return true;
+}
+
 // The Foundation nodes that can run after compilation. Every root item is
 // reached except an ordinary function declaration; tests and exported and
 // external functions are reached too. Operands, bodies, calls, function
 // values and declarations reach the rest. A stage leaves only its result in
 // the graph, so a function that only stages call is not reached.
-fn sem_syntax_runtime_nodes(c: SemanticContext*): SemanticTable* {
-    var reached = sem_table(c);
+// The caller disposes the set, which starts empty.
+fn sem_syntax_runtime_nodes(c: SemanticContext*, reached: vector(u64)*): bool {
     var pending = sem_list(c);
     var wrappers = sem_list(c);
-    if !sem_ok(c) || reached == null { return null; }
+    if !sem_ok(c) { return false; }
     foreach (var item in &sem_get(c.program.root).items) {
-        if !sem_push_checked(c, wrappers, item) { return null; }
+        if !sem_push_checked(c, wrappers, item) { return false; }
         while wrappers.length != 0 {
             wrappers.length--;
             var node = wrappers.data[wrappers.length];
@@ -1307,36 +1327,36 @@ fn sem_syntax_runtime_nodes(c: SemanticContext*): SemanticTable* {
             if value == null {
                 // A wrapper such as an attributed declaration holds its node below.
                 for (var i: usize = sem_child_count(node); i != 0; i--) {
-                    if !sem_push_checked(c, wrappers, sem_child(node, i - 1)) { return null; }
+                    if !sem_push_checked(c, wrappers, sem_child(node, i - 1)) { return false; }
                 }
                 continue;
             }
             if value.kind == KFunction && !value.exported && !value.external && !sem_is(node, "TowerTest") { continue; }
-            if !sem_push_checked(c, pending, node) { return null; }
+            if !sem_push_checked(c, pending, node) { return false; }
         }
     }
     while pending.length != 0 {
         pending.length--;
         var node = pending.data[pending.length];
-        if sem_find(reached, null, node) != null { continue; }
-        if sem_entry(c, reached, null, node) == null { return null; }
+        if sem_node_set_has(reached, node) { continue; }
+        if !sem_node_set_add(c, reached, node) { return false; }
         var value = sem_get(node);
         if value == null { continue; }
         var fields: void*[8] = {value.binding, value.left, value.right, value.third, value.value, value.target,
             value.body, value.otherwise};
         foreach (var field in &fields) {
-            if field != null && !sem_push_checked(c, pending, field) { return null; }
+            if field != null && !sem_push_checked(c, pending, field) { return false; }
         }
-        foreach (var child in &value.items) { if !sem_push_checked(c, pending, child) { return null; } }
-        foreach (var child in &value.locals) { if !sem_push_checked(c, pending, child) { return null; } }
-        foreach (var child in &value.parameters) { if !sem_push_checked(c, pending, child) { return null; } }
-        foreach (var child in &value.attributes) { if !sem_push_checked(c, pending, child) { return null; } }
+        foreach (var child in &value.items) { if !sem_push_checked(c, pending, child) { return false; } }
+        foreach (var child in &value.locals) { if !sem_push_checked(c, pending, child) { return false; } }
+        foreach (var child in &value.parameters) { if !sem_push_checked(c, pending, child) { return false; } }
+        foreach (var child in &value.attributes) { if !sem_push_checked(c, pending, child) { return false; } }
     }
-    return reached;
+    return true;
 }
 
-fn sem_syntax_runtime_use(runtime: SemanticTable*, component: void*): bool {
-    return sem_find(runtime, null, entity_component_owner(component)) != null;
+fn sem_syntax_runtime_use(runtime: vector(u64)*, component: void*): bool {
+    return sem_node_set_has(runtime, entity_component_owner(component));
 }
 
 fn sem_syntax_erased_handler(c: SemanticContext*, node: void*): bool {
@@ -1353,7 +1373,7 @@ var SyntaxLookupNodesPerRow: usize = 10;
 // Each lookup function spends about ten nodes per row. Diagnose a capture too
 // large for run-time lookups at its first query instead of an unrelated node.
 fn sem_syntax_lookup_budget(c: SemanticContext*, kind: void*, registry: void*, count: usize, entities: vector(void*)*, roots: vector(void*)*,
-    runtime: SemanticTable*): bool {
+    runtime: vector(u64)*): bool {
     var used: bool[SyntaxProperty.Invalid] = default;
     var functions: usize = 0;
     var tables: usize = 0;
@@ -1453,12 +1473,12 @@ fn sem_syntax_materialized_children(c: SemanticContext*, root: CapturedSyntax*, 
     }
 }
 
-fn sem_syntax_materialized_handles(c: SemanticContext*, runtime: SemanticTable*, handles: vector(SyntaxLookupRecord)*): void {
-    for (var i: usize = 0; i < runtime.capacity && sem_ok(c); i++) {
-        var entry = runtime.entries[i];
-        if entry == null { continue; }
-        var value = sem_get(entry.entity);
-        if value != null && value.kind == KOperand && value.constant && value.type.scalar == SSyntax && value.type.pointers == 0 {
+fn sem_syntax_materialized_handles(c: SemanticContext*, kind: void*, runtime: vector(u64)*, handles: vector(SyntaxLookupRecord)*): void {
+    for (var i: usize = 0; i < entity_query_count(kind) && sem_ok(c); i++) {
+        var component = entity_query_at(kind, i);
+        var value = bits(FoundationNode*, entity_component_data(component));
+        if value.kind == KOperand && value.constant && value.type.scalar == SSyntax && value.type.pointers == 0
+            && sem_syntax_runtime_use(runtime, component) {
             sem_syntax_keep_handle(c, handles, value.bits);
         }
     }
@@ -1484,8 +1504,10 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     var names = sem_list(c);
     var entities = sem_list(c);
     var roots = sem_list(c);
-    var runtime = sem_syntax_runtime_nodes(c);
-    if !sem_ok(c) || runtime == null { return; }
+    var runtime_nodes: vector(u64) = default;
+    defer runtime_nodes.dispose();
+    var runtime = &runtime_nodes;
+    if !sem_syntax_runtime_nodes(c, runtime) || !sem_ok(c) { return; }
     var items = false;
     var units = false;
     var walks = false;
@@ -1507,7 +1529,7 @@ fn sem_publish_syntax_queries(c: SemanticContext*): void {
     var handles: vector(SyntaxLookupRecord) = default;
     defer handles.dispose();
     // An ordered walk already covers every descendant of each captured root.
-    if live_query && !walks { sem_syntax_materialized_handles(c, runtime, &handles); }
+    if live_query && !walks { sem_syntax_materialized_handles(c, kind, runtime, &handles); }
     var remaining = handles.length;
     var captures = entity_query_count(registry);
     for (var i: usize = 0; remaining != 0 && i < captures; i++) {

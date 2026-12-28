@@ -1,0 +1,17 @@
+import tower;
+import trigonometry;
+
+// Sine easing curves for animation. A curve maps time from 0 to 1 to progress
+// from 0 to 1. Times outside that range are not clamped.
+enum Easing: u32 { Linear, In, Out, InOut }
+
+fn ease(easing: Easing, time: f32): f32 {
+    var half_pi = 1.5707963267948966;
+    var t = convert(f64, time);
+    match easing {
+        Easing.In => { return convert(f32, 1.0 - cosine(t * half_pi)); }
+        Easing.Out => { return convert(f32, sine(t * half_pi)); }
+        Easing.InOut => { return convert(f32, 0.5 - 0.5 * cosine(t * 2.0 * half_pi)); }
+        _ => { return time; }
+    }
+}

@@ -1,0 +1,1299 @@
+import tower;
+import shader_ir;
+import compiler.foundation_tags;
+import compiler.foundation_types;
+import compiler.semantic_program_types;
+import library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn semantic_size(type: FoundationType*): usize;
+
+// Every call is inlined and every local record is split into scalars, so a
+// pointer is always a known object plus at most one computed index. Recursion
+// has no meaning on a device and is refused.
+enum ShaderSpace: u8 { None, Local, Buffer, Handle }
+
+// The address is index * scale + offset bytes into the object. `limit` counts
+// the bytes that stay inside the selected field or array.
+struct ShaderPointer {
+    space: ShaderSpace; object: u32;
+    index: u32; scale: u32; offset: u32; limit: u32;
+    // The array that the last subscript selected from. Another subscript on
+    // the result continues from the same array, as it does on the CPU.
+    stride: u32; raw: u32; elements: u32;
+    base_index: u32; base_scale: u32; base_offset: u32;
+}
+// A storage array takes its length from the bound range.
+var ShaderRuntimeLimit: u32 = 0xffffffff;
+
+struct ShaderType { type: ShaderScalar; width: u8; signed: bool; }
+
+enum ShaderBindingKind: u8 { Value, Pointer, Object }
+struct ShaderBinding { declaration: void*; kind: ShaderBindingKind; value: u32; pointer: ShaderPointer; }
+
+struct ShaderChange { leaf: u32; known: u32; }
+
+struct ShaderFrame {
+    function: FoundationNode*; caller: ShaderFrame*;
+    bindings: vector(ShaderBinding);
+    changed: vector(void*); // Locals that are assigned or whose address is taken.
+    result: u32; // One-based object holding a scalar result.
+    wrapped: bool; // Returns leave a loop around the whole body.
+    left: u32; // One-based object that records a return from an inner loop.
+    depth: u32; // Source loops around the current statement.
+}
+
+struct ShaderLowering {
+    program: ShaderProgram*;
+    error: u8*; at: usize;
+    frame: ShaderFrame*;
+    changes: vector(ShaderChange);
+    pure: vector(u32); // Reusable operations that dominate the current one.
+    escaped: vector(u32); // Leaves changed on a path that left its selection.
+    jumped: bool; // The current path has already left this block.
+    constants: vector(u32);
+    globals: vector(ShaderBinding);
+    root: void*;
+    globals_ready: bool;
+    expected_types: void*[3]; // Texture, sampler and image records.
+}
+
+// A continuation is what remains of the function after a nested block.
+struct ShaderRest { block: void*; at: usize; next: ShaderRest*; }
+// `else if` is a bare statement and every other body is a block.
+fn shader_body_count(block: void*): usize {
+    var n = sem_get(block);
+    return n.kind == KBlock ? n.items.length : 1;
+}
+fn shader_body_item(block: void*, index: usize): void* {
+    var n = sem_get(block);
+    return n.kind == KBlock ? n.items.data[index] : block;
+}
+
+fn shader_fail(s: ShaderLowering*, n: FoundationNode*, message: u8*): bool {
+    if s.error == null {
+        s.error = message;
+        if n != null && n.start != 0 { s.at = n.start; }
+    }
+    return false;
+}
+fn shader_no_memory(s: ShaderLowering*): bool { return shader_fail(s, null, "shader emission allocation failed"); }
+
+fn shader_scalar_type(t: FoundationType*): ShaderType {
+    if t.pointers != 0 { return default; }
+    if t.scalar == SU32 { return {ShaderScalar.U32, 4, false}; }
+    if t.scalar == SI32 { return {ShaderScalar.I32, 4, true}; }
+    if t.scalar == SF32 { return {ShaderScalar.F32, 4, true}; }
+    if t.scalar == SBool { return {ShaderScalar.Bool, 1, false}; }
+    if t.scalar == SU8 { return {ShaderScalar.U32, 1, false}; }
+    if t.scalar == SI8 { return {ShaderScalar.I32, 1, true}; }
+    if t.scalar == SU16 { return {ShaderScalar.U32, 2, false}; }
+    if t.scalar == SI16 { return {ShaderScalar.I32, 2, true}; }
+    // Addresses and counts keep their CPU width in memory and 32 bits as values.
+    if t.scalar == SUSize { return {ShaderScalar.U32, 8, false}; }
+    return default;
+}
+fn shader_type_error(t: FoundationType*): u8* {
+    if t.scalar == SF64 { return "f64 is unavailable in a shader; use f32"; }
+    if t.scalar == SU64 || t.scalar == SI64 { return "64-bit integers are unavailable in a shader; use u32 or i32"; }
+    if t.scalar == SFunction { return "Function values are unavailable in a shader; call the function by name"; }
+    return "This type is unavailable in a shader";
+}
+
+// ---- Operations ----
+
+fn shader_emit(s: ShaderLowering*, code: ShaderCode, type: ShaderScalar, word: u32, args: u32*, count: u32): u32 {
+    var p = s.program;
+    var op: ShaderOp = {code: code, type: type, lanes: 1, live: false, word: word, first: convert(u32, p.args.length), count: count};
+    for (var i: u32 = 0; i < count; i++) {
+        if args[i] == 0 { shader_no_memory(s); return 0; }
+        if !vector_push(&p.args, args[i]) { shader_no_memory(s); return 0; }
+    }
+    if !vector_push(&p.ops, op) { shader_no_memory(s); return 0; }
+    return convert(u32, p.ops.length - 1);
+}
+
+var ShaderReuseWindow: usize = 96;
+fn shader_pure(s: ShaderLowering*, code: ShaderCode, type: ShaderScalar, lanes: u8, word: u32, args: u32*, count: u32): u32 {
+    var p = s.program;
+    var i = s.pure.length;
+    var stop = i > ShaderReuseWindow ? i - ShaderReuseWindow : 0;
+    while i > stop {
+        i--;
+        var op = &p.ops.data[s.pure.data[i]];
+        if op.code != code || op.type != type || op.word != word || op.count != count { continue; }
+        var same = true;
+        for (var k: u32 = 0; k < count; k++) { same = same && p.args.data[op.first + k] == args[k]; }
+        if same { return s.pure.data[i]; }
+    }
+    var id = shader_emit(s, code, type, word, args, count);
+    if id == 0 { return 0; }
+    p.ops.data[id].lanes = lanes;
+    if !vector_push(&s.pure, id) { shader_no_memory(s); return 0; }
+    return id;
+}
+
+fn shader_constant(s: ShaderLowering*, type: ShaderScalar, word: u32): u32 {
+    var p = s.program;
+    for (var i: usize = 0; i < s.constants.length; i++) {
+        var op = &p.ops.data[s.constants.data[i]];
+        if op.type == type && op.word == word { return s.constants.data[i]; }
+    }
+    if type == ShaderScalar.F32 && (word & 0x7f800000) == 0x7f800000 {
+        shader_fail(s, null, "Infinity and NaN constants are unavailable in WGSL");
+        return 0;
+    }
+    var id = shader_emit(s, ShaderCode.Const, type, word, null, 0);
+    if id != 0 && !vector_push(&s.constants, id) { shader_no_memory(s); return 0; }
+    return id;
+}
+fn shader_u32(s: ShaderLowering*, word: u32): u32 { return shader_constant(s, ShaderScalar.U32, word); }
+fn shader_known(s: ShaderLowering*, id: u32, word: u32*): bool {
+    var op = &s.program.ops.data[id];
+    if id == 0 || op.code != ShaderCode.Const { return false; }
+    *word = op.word;
+    return true;
+}
+
+fn shader_fold(code: ShaderCode, type: ShaderScalar, a: u32, b: u32, result: u32*): bool {
+    if type == ShaderScalar.F32 {
+        var x = bits(f32, a); var y = bits(f32, b);
+        match code {
+            ShaderCode.Add => { *result = bits(u32, x + y); }
+            ShaderCode.Sub => { *result = bits(u32, x - y); }
+            ShaderCode.Mul => { *result = bits(u32, x * y); }
+            ShaderCode.Div => { *result = bits(u32, x / y); }
+            ShaderCode.Eq => { *result = x == y ? 1 : 0; }
+            ShaderCode.Ne => { *result = x != y ? 1 : 0; }
+            ShaderCode.Lt => { *result = x < y ? 1 : 0; }
+            ShaderCode.Le => { *result = x <= y ? 1 : 0; }
+            ShaderCode.Gt => { *result = x > y ? 1 : 0; }
+            ShaderCode.Ge => { *result = x >= y ? 1 : 0; }
+            _ => { return false; }
+        }
+        return true;
+    }
+    var signed = type == ShaderScalar.I32;
+    var x = bits(i32, a); var y = bits(i32, b);
+    match code {
+        ShaderCode.Add => { *result = a + b; }
+        ShaderCode.Sub => { *result = a - b; }
+        ShaderCode.Mul => { *result = a * b; }
+        ShaderCode.And => { *result = a & b; }
+        ShaderCode.Or => { *result = a | b; }
+        ShaderCode.Xor => { *result = a ^ b; }
+        ShaderCode.Eq => { *result = a == b ? 1 : 0; }
+        ShaderCode.Ne => { *result = a != b ? 1 : 0; }
+        ShaderCode.Lt => { *result = (signed ? x < y : a < b) ? 1 : 0; }
+        ShaderCode.Le => { *result = (signed ? x <= y : a <= b) ? 1 : 0; }
+        ShaderCode.Gt => { *result = (signed ? x > y : a > b) ? 1 : 0; }
+        ShaderCode.Ge => { *result = (signed ? x >= y : a >= b) ? 1 : 0; }
+        ShaderCode.Div => {
+            // Division by zero returns the dividend on both devices.
+            if b == 0 || (signed && b == 0xffffffff) { *result = b == 0 ? a : 0 - a; }
+            else { *result = signed ? bits(u32, x / y) : a / b; }
+        }
+        ShaderCode.Rem => {
+            if b == 0 || (signed && b == 0xffffffff) { *result = 0; }
+            else { *result = signed ? bits(u32, x % y) : a % b; }
+        }
+        ShaderCode.Shl => { *result = a << (b & 31); }
+        ShaderCode.Shr => { *result = signed ? bits(u32, x >> bits(i32, b & 31)) : a >> (b & 31); }
+        _ => { return false; }
+    }
+    return true;
+}
+
+fn shader_comparison(code: ShaderCode): bool {
+    return convert(u8, code) >= convert(u8, ShaderCode.Eq) && convert(u8, code) <= convert(u8, ShaderCode.Ge);
+}
+
+fn shader_binary_op(s: ShaderLowering*, code: ShaderCode, a: u32, b: u32): u32 {
+    if a == 0 || b == 0 { return 0; }
+    var type = s.program.ops.data[a].type;
+    var result = shader_comparison(code) ? ShaderScalar.Bool : type;
+    var x: u32 = 0; var y: u32 = 0; var word: u32 = 0;
+    var left = shader_known(s, a, &x); var right = shader_known(s, b, &y);
+    if left && right && shader_fold(code, type, x, y, &word) { return shader_constant(s, result, word); }
+    if type != ShaderScalar.F32 && right {
+        var identity = y == 0 && (code == ShaderCode.Add || code == ShaderCode.Sub || code == ShaderCode.Or
+            || code == ShaderCode.Xor || code == ShaderCode.Shl || code == ShaderCode.Shr);
+        if identity || (y == 1 && (code == ShaderCode.Mul || code == ShaderCode.Div)) { return a; }
+    }
+    if type != ShaderScalar.F32 && right && y == 0 {
+        if code == ShaderCode.Div { return a; }
+        if code == ShaderCode.Rem || code == ShaderCode.Mul || code == ShaderCode.And { return shader_constant(s, type, 0); }
+    }
+    if type == ShaderScalar.U32 && right && y != 0 && (y & (y - 1)) == 0 {
+        if code == ShaderCode.Rem { return shader_binary_op(s, ShaderCode.And, a, shader_u32(s, y - 1)); }
+        if code == ShaderCode.Div {
+            var shift: u32 = 0;
+            while (y >> shift) != 1 { shift++; }
+            return shader_binary_op(s, ShaderCode.Shr, a, shader_u32(s, shift));
+        }
+    }
+    if type != ShaderScalar.F32 && left {
+        if x == 0 && (code == ShaderCode.Add || code == ShaderCode.Or || code == ShaderCode.Xor) { return b; }
+        if x == 1 && code == ShaderCode.Mul { return b; }
+    }
+    var args: u32[2] = {a, b};
+    return shader_pure(s, code, result, 1, 0, &args[0], 2);
+}
+
+// Out of range saturates, as it does on both devices.
+fn shader_saturate(value: f32, type: ShaderScalar): u32 {
+    if type == ShaderScalar.I32 {
+        if value >= 2147483648.0 { return 0x7fffffff; }
+        return value <= -2147483648.0 ? 0x80000000 : bits(u32, convert(i32, value));
+    }
+    return value >= 4294967296.0 ? 0xffffffff : value <= 0.0 ? 0 : convert(u32, value);
+}
+
+fn shader_unary(s: ShaderLowering*, code: ShaderCode, type: ShaderScalar, a: u32): u32 {
+    if a == 0 { return 0; }
+    var from = s.program.ops.data[a].type;
+    if from == type { return a; }
+    var word: u32 = 0;
+    if shader_known(s, a, &word) {
+        if code == ShaderCode.Bitcast { return shader_constant(s, type, word); }
+        if from == ShaderScalar.F32 { return shader_constant(s, type, shader_saturate(bits(f32, word), type)); }
+        if type == ShaderScalar.F32 {
+            var value = from == ShaderScalar.I32 ? convert(f32, bits(i32, word)) : convert(f32, word);
+            return shader_constant(s, type, bits(u32, value));
+        }
+    }
+    // Two reinterpretations in a row return the original value.
+    var op = &s.program.ops.data[a];
+    if code == ShaderCode.Bitcast && op.code == ShaderCode.Bitcast {
+        var inner = s.program.args.data[op.first];
+        if s.program.ops.data[inner].type == type { return inner; }
+    }
+    return shader_pure(s, code, type, 1, 0, &a, 1);
+}
+
+fn shader_select(s: ShaderLowering*, test: u32, yes: u32, no: u32): u32 {
+    if test == 0 || yes == 0 || no == 0 { return 0; }
+    var word: u32 = 0;
+    if shader_known(s, test, &word) { return word != 0 ? yes : no; }
+    if yes == no { return yes; }
+    var args: u32[3] = {test, yes, no};
+    return shader_pure(s, ShaderCode.Select, s.program.ops.data[yes].type, 1, 0, &args[0], 3);
+}
+
+fn shader_math(s: ShaderLowering*, kind: ShaderMath, args: u32*, count: u32): u32 {
+    if args[0] == 0 { return 0; }
+    var type = s.program.ops.data[args[0]].type;
+    var a: u32 = 0; var b: u32 = 0;
+    if type == ShaderScalar.U32 && count == 2 && shader_known(s, args[0], &a) && shader_known(s, args[1], &b) {
+        return shader_u32(s, kind == ShaderMath.Min ? (a < b ? a : b) : (a > b ? a : b));
+    }
+    return shader_pure(s, ShaderCode.Math, type, 1, convert(u32, kind), args, count);
+}
+fn shader_minimum(s: ShaderLowering*, a: u32, b: u32): u32 {
+    var args: u32[2] = {a, b};
+    return a == 0 || b == 0 ? 0 : shader_math(s, ShaderMath.Min, &args[0], 2);
+}
+
+// Keep a narrow integer in the range its Tower type can hold.
+fn shader_narrow(s: ShaderLowering*, value: u32, t: ShaderType): u32 {
+    if value == 0 || t.width >= 4 || t.type == ShaderScalar.Bool { return value; }
+    var mask: u32 = t.width == 1 ? 0xff : 0xffff;
+    if t.type == ShaderScalar.U32 { return shader_binary_op(s, ShaderCode.And, value, shader_u32(s, mask)); }
+    var shift = shader_u32(s, t.width == 1 ? 24 : 16);
+    return shader_binary_op(s, ShaderCode.Shr, shader_binary_op(s, ShaderCode.Shl, value, shift), shift);
+}
+
+// ---- Local objects ----
+
+fn shader_add_leaves(s: ShaderLowering*, object: u32, t: FoundationType*, offset: u32): bool {
+    var p = s.program;
+    var scalar = shader_scalar_type(t);
+    if scalar.type != ShaderScalar.None {
+        var leaf: ShaderLeaf = {object: object, offset: offset, type: scalar.type, width: scalar.width, ..default};
+        return vector_push(&p.leaves, leaf) || shader_no_memory(s);
+    }
+    if t.pointers != 0 || t.record == null { return shader_fail(s, null, shader_type_error(t)); }
+    var record = sem_get(t.record);
+    if t.scalar == SArray {
+        var stride = convert(u32, semantic_size(&record.element));
+        if record.size > 65536 { return shader_fail(s, null, "A local shader array is at most 64 KiB"); }
+        for (var i: u32 = 0; i < convert(u32, record.length); i++) {
+            if !shader_add_leaves(s, object, &record.element, offset + i * stride) { return false; }
+        }
+        return true;
+    }
+    if t.scalar != SStruct { return shader_fail(s, null, shader_type_error(t)); }
+    foreach (var entity in &record.items) {
+        var field = sem_get(entity);
+        if !shader_add_leaves(s, object, &field.type, offset + convert(u32, field.byte_offset)) { return false; }
+    }
+    return true;
+}
+
+// Returns a one-based object number.
+fn shader_object(s: ShaderLowering*, t: FoundationType*): u32 {
+    var p = s.program;
+    var number = convert(u32, p.objects.length);
+    var first = convert(u32, p.leaves.length);
+    if !shader_add_leaves(s, number, t, 0) { return 0; }
+    var object: ShaderObject = {first: first, count: convert(u32, p.leaves.length) - first, size: convert(u32, semantic_size(t)), ..default};
+    // Leaves can share a device array when they have one width. Mixed types
+    // are stored as words.
+    if object.count != 0 {
+        var head = &p.leaves.data[first];
+        object.unit = head.width;
+        object.element = head.type;
+        for (var i = first; i < first + object.count; i++) {
+            var leaf = &p.leaves.data[i];
+            if leaf.width != object.unit { object.unit = 0; break; }
+            if leaf.type != object.element { object.element = ShaderScalar.U32; }
+        }
+        if object.unit != 4 && object.unit != 0 {
+            for (var i = first; i < first + object.count; i++) { if p.leaves.data[i].type != head.type { object.unit = 0; break; } }
+        }
+    }
+    if !vector_push(&p.objects, object) { shader_no_memory(s); return 0; }
+    return number + 1;
+}
+
+fn shader_set_known(s: ShaderLowering*, leaf: u32, value: u32): bool {
+    var entry = &s.program.leaves.data[leaf];
+    if entry.known == value { return true; }
+    var change: ShaderChange = {leaf: leaf, known: entry.known};
+    if !vector_push(&s.changes, change) { return shader_no_memory(s); }
+    entry.known = value;
+    return true;
+}
+
+// Return to the state at a branch and list what the branch changed.
+fn shader_rewind(s: ShaderLowering*, mark: usize, touched: vector(u32)*): bool {
+    while s.changes.length > mark {
+        var change = &s.changes.data[s.changes.length - 1];
+        s.program.leaves.data[change.leaf].known = change.known;
+        if !vector_push(touched, change.leaf) { return shader_no_memory(s); }
+        s.changes.length--;
+    }
+    return true;
+}
+fn shader_forget(s: ShaderLowering*, touched: vector(u32)*, from: usize): bool {
+    for (var i = from; i < touched.length; i++) { if !shader_set_known(s, touched.data[i], 0) { return false; } }
+    return true;
+}
+fn shader_forget_all(s: ShaderLowering*): bool {
+    for (var i: usize = 0; i < s.program.leaves.length; i++) {
+        if s.program.leaves.data[i].known != 0 && !shader_set_known(s, convert(u32, i), 0) { return false; }
+    }
+    return true;
+}
+
+fn shader_find_leaf(s: ShaderLowering*, object: u32, offset: u32): u32 {
+    var p = s.program;
+    var low = p.objects.data[object].first;
+    var high = low + p.objects.data[object].count;
+    while low < high {
+        var middle = low + (high - low) / 2;
+        if p.leaves.data[middle].offset < offset { low = middle + 1; } else { high = middle; }
+    }
+    if low < p.objects.data[object].first + p.objects.data[object].count && p.leaves.data[low].offset == offset { return low; }
+    return ShaderRuntimeLimit;
+}
+
+fn shader_cast(s: ShaderLowering*, value: u32, type: ShaderScalar): u32 {
+    if value == 0 || s.program.ops.data[value].type == type { return value; }
+    if type == ShaderScalar.Bool || s.program.ops.data[value].type == ShaderScalar.Bool {
+        shader_fail(s, null, "A shader cannot reinterpret a bool"); return 0;
+    }
+    return shader_unary(s, ShaderCode.Bitcast, type, value);
+}
+
+fn shader_store_leaf(s: ShaderLowering*, leaf: u32, value: u32): bool {
+    if value == 0 { return false; }
+    if shader_emit(s, ShaderCode.StoreLocal, ShaderScalar.None, leaf, &value, 1) == 0 { return false; }
+    return shader_set_known(s, leaf, value);
+}
+
+// ---- Addresses ----
+
+fn shader_scaled(s: ShaderLowering*, index: u32, scale: u32, offset: u32, unit: u32): u32 {
+    if scale % unit != 0 || offset % unit != 0 { return 0; }
+    if index == 0 { return shader_u32(s, offset / unit); }
+    var scaled = shader_binary_op(s, ShaderCode.Mul, index, shader_u32(s, scale / unit));
+    return shader_binary_op(s, ShaderCode.Add, scaled, shader_u32(s, offset / unit));
+}
+
+// The last whole element of `stride` bytes in the bound range.
+fn shader_last(s: ShaderLowering*, resource: u32, stride: u32): u32 {
+    var size = shader_u32(s, stride);
+    return size == 0 ? 0 : shader_pure(s, ShaderCode.Last, ShaderScalar.U32, 1, resource, &size, 1);
+}
+
+fn shader_common(a: u32, b: u32): u32 {
+    while b != 0 { var next = a % b; a = b; b = next; }
+    return a;
+}
+
+// Select one element. An index outside the array reads or writes the last
+// element on both devices, and a constant one is an error.
+fn shader_subscript(s: ShaderLowering*, n: FoundationNode*, at: ShaderPointer*, index: u32, stride: u32, elements: u32): bool {
+    if index == 0 { return false; }
+    if stride == 0 { return shader_fail(s, n, "This pointer has no elements to index"); }
+    if at.space == ShaderSpace.Handle { return shader_fail(s, n, "Textures, samplers and images cannot be indexed"); }
+    index = shader_cast(s, index, ShaderScalar.U32);
+    if at.stride == stride && elements == 0 {
+        // Continue from the element that an earlier subscript selected.
+        index = shader_binary_op(s, ShaderCode.Add, at.raw, index);
+        elements = at.elements;
+        at.index = at.base_index; at.scale = at.base_scale; at.offset = at.base_offset;
+    } else {
+        if elements == 0 { elements = at.limit == ShaderRuntimeLimit ? ShaderRuntimeLimit : at.limit / stride; }
+        at.base_index = at.index; at.base_scale = at.scale; at.base_offset = at.offset;
+    }
+    if index == 0 { return false; }
+    at.stride = stride; at.raw = index; at.elements = elements; at.limit = stride;
+    var word: u32 = 0;
+    var known = shader_known(s, index, &word);
+    if elements != ShaderRuntimeLimit {
+        if known && word >= elements { return shader_fail(s, n, "This constant index is outside the array"); }
+        if elements == 0 { return shader_fail(s, n, "This array has no elements"); }
+        if !known { index = shader_minimum(s, index, shader_u32(s, elements - 1)); }
+    } else {
+        if !known || word != 0 {
+            index = shader_minimum(s, index, shader_last(s, at.object, stride));
+            known = false;
+        }
+    }
+    if index == 0 { return false; }
+    if known { at.offset += word * stride; return true; }
+    if at.index == 0 { at.index = index; at.scale = stride; return true; }
+    var common = shader_common(at.scale, stride);
+    var left = shader_binary_op(s, ShaderCode.Mul, at.index, shader_u32(s, at.scale / common));
+    var right = shader_binary_op(s, ShaderCode.Mul, index, shader_u32(s, stride / common));
+    at.index = shader_binary_op(s, ShaderCode.Add, left, right);
+    at.scale = common;
+    return at.index != 0;
+}
+
+fn shader_same_type(a: FoundationType*, b: FoundationType*): bool {
+    return a.scalar == b.scalar && a.pointers == b.pointers && a.record == b.record;
+}
+
+fn shader_find_binding(s: ShaderLowering*, declaration: void*): ShaderBinding* {
+    var bindings = &s.frame.bindings;
+    var i = bindings.length;
+    while i != 0 {
+        i--;
+        if bindings.data[i].declaration == declaration { return &bindings.data[i]; }
+    }
+    return null;
+}
+
+// The location named by an expression, as opposed to its value.
+fn shader_place(s: ShaderLowering*, entity: void*, at: ShaderPointer*): bool {
+    var n = sem_get(entity);
+    if n.kind == KLoad { return shader_address(s, n.value, at); }
+    if n.kind == KField {
+        if !(n.indirect ? shader_address(s, n.left, at) : shader_place(s, n.left, at)) { return false; }
+        if at.space == ShaderSpace.Handle { return shader_fail(s, n, "Textures, samplers and images have no fields"); }
+        at.offset += convert(u32, n.byte_offset);
+        at.limit = convert(u32, semantic_size(&n.type));
+        at.stride = 0;
+        return true;
+    }
+    if n.kind == KIndex {
+        var left = sem_get(n.left);
+        var elements: u32 = 0;
+        if n.indirect { if !shader_address(s, n.left, at) { return false; } }
+        else {
+            if !shader_place(s, n.left, at) { return false; }
+            if left.type.scalar != SArray || left.type.record == null { return shader_fail(s, n, "Expected an array to index"); }
+            elements = convert(u32, sem_get(left.type.record).length);
+        }
+        return shader_subscript(s, n, at, shader_value(s, n.right), convert(u32, semantic_size(&n.type)), elements);
+    }
+    if n.kind == KOperand && !n.constant {
+        var declaration = n.binding ?? entity;
+        var entry = shader_find_binding(s, declaration) ?? shader_global(s, n, declaration);
+        if entry == null { return false; }
+        if entry.kind != ShaderBindingKind.Object { return shader_fail(s, n, "Expected a variable in shader memory"); }
+        *at = {space: ShaderSpace.Local, object: entry.value, limit: s.program.objects.data[entry.value].size, ..default};
+        return true;
+    }
+    return shader_fail(s, n, "This expression has no address in a shader");
+}
+
+// The value of a pointer expression.
+fn shader_address(s: ShaderLowering*, entity: void*, at: ShaderPointer*): bool {
+    var n = sem_get(entity);
+    if n.kind == KAddress { return shader_place(s, n.value, at); }
+    if n.kind == KBits || n.kind == KConvert {
+        if sem_get(n.value).type.pointers == 0 { return shader_fail(s, n, "A shader cannot make a pointer from an integer"); }
+        if !shader_address(s, n.value, at) { return false; }
+        // A view with another element size starts a new array at this address.
+        if at.limit != ShaderRuntimeLimit { at.stride = 0; }
+        return true;
+    }
+    if n.kind == KBinary && (n.op == OAdd || n.op == OSub) && sem_get(n.left).type.pointers != 0 {
+        if !shader_address(s, n.left, at) { return false; }
+        var index = shader_value(s, n.right);
+        if n.op == OSub && index != 0 { index = shader_binary_op(s, ShaderCode.Sub, shader_u32(s, 0), shader_cast(s, index, ShaderScalar.U32)); }
+        var element = n.type;
+        element.pointers--;
+        return shader_subscript(s, n, at, index, convert(u32, semantic_size(&element)), 0);
+    }
+    if n.kind == KOperand && !n.constant {
+        var entry = shader_find_binding(s, n.binding);
+        if entry != null && entry.kind == ShaderBindingKind.Pointer { *at = entry.pointer; return true; }
+        return shader_fail(s, n, "A shader pointer must name one buffer or local and cannot be reassigned");
+    }
+    if n.kind == KOperand { return shader_fail(s, n, "A null pointer is unavailable in a shader"); }
+    if n.kind == KString { return shader_fail(s, n, "Text is unavailable in a shader"); }
+    if n.kind == KCall { return shader_fail(s, n, "A shader function cannot return a pointer"); }
+    return shader_fail(s, n, "This pointer expression is unavailable in a shader");
+}
+
+// Words of a buffer. Read-only data whose elements start on 16 bytes is read
+// a quad at a time, which is also the only layout a uniform block allows.
+fn shader_buffer_word(s: ShaderLowering*, at: ShaderPointer*, offset: u32): u32 {
+    var p = s.program;
+    var resource = &p.resources.data[at.object];
+    if !resource.quads {
+        var index = shader_scaled(s, at.index, at.scale, offset, ShaderWordBytes);
+        if index == 0 { return 0; }
+        if resource.kind == ShaderResourceKind.Storage {
+            return shader_pure(s, ShaderCode.LoadWord, ShaderScalar.U32, 1, at.object, &index, 1);
+        }
+        return shader_emit(s, ShaderCode.LoadWord, ShaderScalar.U32, at.object, &index, 1);
+    }
+    if at.index == 0 || at.scale % ShaderQuadBytes == 0 {
+        var quad = shader_scaled(s, at.index, at.scale, offset - offset % ShaderQuadBytes, ShaderQuadBytes);
+        if quad == 0 { return 0; }
+        var loaded = shader_pure(s, ShaderCode.LoadQuad, ShaderScalar.U32, 4, at.object, &quad, 1);
+        return loaded == 0 ? 0 : shader_pure(s, ShaderCode.Extract, ShaderScalar.U32, 1, offset % ShaderQuadBytes / ShaderWordBytes, &loaded, 1);
+    }
+    var word = shader_scaled(s, at.index, at.scale, offset, ShaderWordBytes);
+    var quad = shader_binary_op(s, ShaderCode.Shr, word, shader_u32(s, 2));
+    if quad == 0 { return 0; }
+    var args: u32[2] = {shader_pure(s, ShaderCode.LoadQuad, ShaderScalar.U32, 4, at.object, &quad, 1),
+        shader_binary_op(s, ShaderCode.And, word, shader_u32(s, 3))};
+    return args[0] == 0 || args[1] == 0 ? 0 : shader_pure(s, ShaderCode.ExtractAt, ShaderScalar.U32, 1, 0, &args[0], 2);
+}
+
+fn shader_load(s: ShaderLowering*, n: FoundationNode*, at: ShaderPointer*, t: ShaderType): u32 {
+    var p = s.program;
+    if at.space == ShaderSpace.Handle { shader_fail(s, n, "Read a texture with load_texel or sample_level"); return 0; }
+    if at.space == ShaderSpace.Buffer {
+        if t.width > 4 { shader_fail(s, n, "usize has another width on the device; store u32 in shader buffers"); return 0; }
+        if t.width == 4 {
+            if (at.index != 0 && at.scale % 4 != 0) || at.offset % 4 != 0 { shader_fail(s, n, "This buffer field is not aligned to four bytes"); return 0; }
+            return shader_cast(s, shader_buffer_word(s, at, at.offset), t.type);
+        }
+        var shift: u32;
+        var word: u32;
+        if at.index == 0 || at.scale % 4 == 0 {
+            word = shader_buffer_word(s, at, at.offset - at.offset % 4);
+            shift = shader_u32(s, at.offset % 4 * 8);
+        } else {
+            var byte = shader_scaled(s, at.index, at.scale, at.offset, 1);
+            var whole = *at;
+            whole.index = shader_binary_op(s, ShaderCode.Shr, byte, shader_u32(s, 2));
+            whole.scale = 4;
+            word = shader_buffer_word(s, &whole, 0);
+            shift = shader_binary_op(s, ShaderCode.Mul, shader_binary_op(s, ShaderCode.And, byte, shader_u32(s, 3)), shader_u32(s, 8));
+        }
+        var part = shader_binary_op(s, ShaderCode.Shr, word, shift);
+        if t.type == ShaderScalar.Bool {
+            return shader_binary_op(s, ShaderCode.Ne, shader_binary_op(s, ShaderCode.And, part, shader_u32(s, 0xff)), shader_u32(s, 0));
+        }
+        return shader_narrow(s, shader_cast(s, part, t.type), t);
+    }
+    var object = &p.objects.data[at.object];
+    if at.index == 0 {
+        var leaf = shader_find_leaf(s, at.object, at.offset);
+        if leaf == ShaderRuntimeLimit || p.leaves.data[leaf].width != t.width {
+            shader_fail(s, n, "A shader local must be read through its own field types"); return 0;
+        }
+        var value = p.leaves.data[leaf].known;
+        if value == 0 {
+            value = shader_emit(s, ShaderCode.LoadLocal, p.leaves.data[leaf].type, leaf, null, 0);
+            if value == 0 || !shader_set_known(s, leaf, value) { return 0; }
+        }
+        return shader_cast(s, value, t.type);
+    }
+    if object.unit != t.width || at.scale % object.unit != 0 || at.offset % object.unit != 0 {
+        shader_fail(s, n, "A shader local with fields of different widths cannot be indexed"); return 0;
+    }
+    object.dynamic = true;
+    var element = object.element;
+    var index = shader_scaled(s, at.index, at.scale, at.offset, object.unit);
+    return index == 0 ? 0 : shader_cast(s, shader_emit(s, ShaderCode.LoadAt, element, at.object, &index, 1), t.type);
+}
+
+fn shader_store(s: ShaderLowering*, n: FoundationNode*, at: ShaderPointer*, t: ShaderType, value: u32): bool {
+    var p = s.program;
+    if value == 0 { return false; }
+    if at.space == ShaderSpace.Handle { return shader_fail(s, n, "Write an image with store_texel"); }
+    if at.space == ShaderSpace.Buffer {
+        var kind = p.resources.data[at.object].kind;
+        if kind != ShaderResourceKind.StorageMut && kind != ShaderResourceKind.Workgroup {
+            return shader_fail(s, n, "This buffer is read-only; declare its slot with storage_mut");
+        }
+        if t.width != 4 { return shader_fail(s, n, "Two invocations can share a word, so a shader writes only 32-bit buffer fields"); }
+        var args: u32[2] = {shader_scaled(s, at.index, at.scale, at.offset, ShaderWordBytes), shader_cast(s, value, ShaderScalar.U32)};
+        if args[0] == 0 && s.error == null { return shader_fail(s, n, "This buffer field is not aligned to four bytes"); }
+        return shader_emit(s, ShaderCode.StoreWord, ShaderScalar.None, at.object, &args[0], 2) != 0;
+    }
+    if at.index == 0 {
+        var leaf = shader_find_leaf(s, at.object, at.offset);
+        if leaf == ShaderRuntimeLimit || p.leaves.data[leaf].width != t.width {
+            return shader_fail(s, n, "A shader local must be written through its own field types");
+        }
+        return shader_store_leaf(s, leaf, shader_cast(s, value, p.leaves.data[leaf].type));
+    }
+    var object = &p.objects.data[at.object];
+    if object.unit != t.width || at.scale % object.unit != 0 || at.offset % object.unit != 0 {
+        return shader_fail(s, n, "A shader local with fields of different widths cannot be indexed");
+    }
+    object.dynamic = true;
+    var element = object.element; var first = object.first; var end = first + object.count;
+    var args: u32[2] = {shader_scaled(s, at.index, at.scale, at.offset, object.unit), shader_cast(s, value, element)};
+    if shader_emit(s, ShaderCode.StoreAt, ShaderScalar.None, at.object, &args[0], 2) == 0 { return false; }
+    for (var i = first; i < end; i++) { if !shader_set_known(s, i, 0) { return false; } }
+    return true;
+}
+
+// ---- Values ----
+
+fn shader_value(s: ShaderLowering*, entity: void*): u32 {
+    var n = sem_get(entity);
+    if s.error != null { return 0; }
+    if n.kind == KCall { return shader_call(s, n); }
+    if n.type.pointers != 0 { shader_fail(s, n, "A pointer cannot be used as a value in a shader"); return 0; }
+    if n.kind == KSizeOf { return shader_u32(s, convert(u32, semantic_size(&n.element))); }
+    var t = shader_scalar_type(&n.type);
+    if t.type == ShaderScalar.None { shader_fail(s, n, shader_type_error(&n.type)); return 0; }
+    if n.kind == KOperand {
+        if n.constant {
+            if t.width == 8 && n.bits > 0xffffffff { shader_fail(s, n, "A usize constant has 32 bits in a shader"); return 0; }
+            var word = convert(u32, n.bits & 0xffffffff);
+            if t.signed && t.width < 4 { var shift: u32 = 32 - convert(u32, t.width) * 8; word = bits(u32, bits(i32, word << shift) >> bits(i32, shift)); }
+            var id = shader_constant(s, t.type, word);
+            if id == 0 && n.start != 0 { s.at = n.start; }
+            return id;
+        }
+        var entry = shader_find_binding(s, n.binding);
+        if entry != null && entry.kind == ShaderBindingKind.Value { return entry.value; }
+    }
+    if n.kind == KOperand || n.kind == KLoad || n.kind == KField || n.kind == KIndex {
+        var at: ShaderPointer = default;
+        return shader_place(s, entity, &at) ? shader_load(s, n, &at, t) : 0;
+    }
+    if n.kind == KBinary {
+        if sem_get(n.left).type.pointers != 0 { shader_fail(s, n, "Pointers cannot be compared in a shader"); return 0; }
+        var left = shader_value(s, n.left);
+        var right = left == 0 ? 0 : shader_value(s, n.right);
+        if right == 0 { return 0; }
+        var code = convert(ShaderCode, convert(u8, ShaderCode.Add) + convert(u8, n.op));
+        var from = s.program.ops.data[left].type;
+        if from == ShaderScalar.Bool && !(code == ShaderCode.Eq || code == ShaderCode.Ne || code == ShaderCode.And || code == ShaderCode.Or || code == ShaderCode.Xor) {
+            shader_fail(s, n, "This operator does not take bool in a shader"); return 0;
+        }
+        if from == ShaderScalar.F32 && (code == ShaderCode.Rem || code == ShaderCode.And || code == ShaderCode.Or || code == ShaderCode.Xor) {
+            shader_fail(s, n, "This operator does not take f32 in a shader"); return 0;
+        }
+        var value = shader_binary_op(s, code, left, right);
+        if value == 0 && s.at == 0 { s.at = n.start; }
+        return shader_comparison(code) ? value : shader_narrow(s, value, t);
+    }
+    if n.kind == KConvert || n.kind == KBits { return shader_conversion(s, n, t); }
+    shader_fail(s, n, "This expression is unavailable in a shader");
+    return 0;
+}
+
+fn shader_conversion(s: ShaderLowering*, n: FoundationNode*, t: ShaderType): u32 {
+    var source = sem_get(n.value);
+    if source.type.pointers != 0 { shader_fail(s, n, "A pointer cannot become a number in a shader"); return 0; }
+    var from = shader_scalar_type(&source.type);
+    if from.type == ShaderScalar.None { shader_fail(s, n, shader_type_error(&source.type)); return 0; }
+    var value = shader_value(s, n.value);
+    if value == 0 { return 0; }
+    if n.kind == KBits {
+        if from.width != t.width && !(from.type != ShaderScalar.F32 && t.type != ShaderScalar.F32) {
+            shader_fail(s, n, "bits needs two types of one width"); return 0;
+        }
+        return shader_narrow(s, shader_cast(s, value, t.type), t);
+    }
+    if t.type == ShaderScalar.Bool {
+        if from.type == ShaderScalar.Bool { return value; }
+        if from.type == ShaderScalar.F32 { return shader_binary_op(s, ShaderCode.Ne, value, shader_constant(s, ShaderScalar.F32, 0)); }
+        return shader_binary_op(s, ShaderCode.Ne, value, shader_constant(s, from.type, 0));
+    }
+    if from.type == ShaderScalar.Bool {
+        var one: u32 = t.type == ShaderScalar.F32 ? 0x3f800000 : 1;
+        return shader_select(s, value, shader_constant(s, t.type, one), shader_constant(s, t.type, 0));
+    }
+    // Integers keep their low bits. A float saturates at the target's range.
+    if from.type == ShaderScalar.F32 && t.type != ShaderScalar.F32 { return shader_narrow(s, shader_unary(s, ShaderCode.Convert, t.type, value), t); }
+    if t.type == ShaderScalar.F32 { return shader_unary(s, ShaderCode.Convert, t.type, value); }
+    return shader_narrow(s, shader_cast(s, value, t.type), t);
+}
+
+// ---- Calls ----
+
+// `llvm.sin.f32` and `sinf` are both the f32 operation `sin`.
+fn shader_math_name(name: u8*, base: u8*): bool {
+    var intrinsic = shader_starts(name, "llvm.");
+    var text = intrinsic ? name + 5 : name;
+    var i: usize = 0;
+    while base[i] != 0 { if text[i] != base[i] { return false; } i++; }
+    return sem_equal(text + i, intrinsic ? ".f32" : "f");
+}
+fn shader_intrinsic(name: u8*, count: u32*): ShaderMath {
+    *count = 1;
+    if shader_math_name(name, "sqrt") { return ShaderMath.Sqrt; }
+    if shader_math_name(name, "sin") { return ShaderMath.Sin; }
+    if shader_math_name(name, "cos") { return ShaderMath.Cos; }
+    if shader_math_name(name, "tan") { return ShaderMath.Tan; }
+    if shader_math_name(name, "asin") { return ShaderMath.Asin; }
+    if shader_math_name(name, "acos") { return ShaderMath.Acos; }
+    if shader_math_name(name, "atan") { return ShaderMath.Atan; }
+    if shader_math_name(name, "exp") { return ShaderMath.Exp; }
+    if shader_math_name(name, "exp2") { return ShaderMath.Exp2; }
+    if shader_math_name(name, "log") { return ShaderMath.Log; }
+    if shader_math_name(name, "log2") { return ShaderMath.Log2; }
+    if shader_math_name(name, "floor") { return ShaderMath.Floor; }
+    if shader_math_name(name, "ceil") { return ShaderMath.Ceil; }
+    if shader_math_name(name, "trunc") { return ShaderMath.Trunc; }
+    if shader_math_name(name, "roundeven") || shader_math_name(name, "rint") { return ShaderMath.Round; }
+    if shader_math_name(name, "fabs") { return ShaderMath.Abs; }
+    *count = 2;
+    if shader_math_name(name, "atan2") { return ShaderMath.Atan2; }
+    if shader_math_name(name, "pow") { return ShaderMath.Pow; }
+    if shader_math_name(name, "minnum") || shader_math_name(name, "fmin") { return ShaderMath.Min; }
+    if shader_math_name(name, "maxnum") || shader_math_name(name, "fmax") { return ShaderMath.Max; }
+    return ShaderMath.Count;
+}
+
+fn shader_handle(s: ShaderLowering*, n: FoundationNode*, argument: usize, resource: u32*): bool {
+    var at: ShaderPointer = default;
+    if !shader_address(s, n.items.data[argument], &at) { return false; }
+    if at.space != ShaderSpace.Handle { return shader_fail(s, n, "Expected a texture, sampler or image parameter of the entry"); }
+    *resource = at.object;
+    return true;
+}
+
+// Write four device lanes through the result pointer of a protocol call.
+fn shader_store_quad(s: ShaderLowering*, n: FoundationNode*, argument: usize, quad: u32): bool {
+    if quad == 0 { return false; }
+    var at: ShaderPointer = default;
+    if !shader_address(s, n.items.data[argument], &at) { return false; }
+    for (var i: u32 = 0; i < 4; i++) {
+        var lane = at;
+        lane.offset += i * ShaderWordBytes;
+        var part = shader_pure(s, ShaderCode.Extract, ShaderScalar.F32, 1, i, &quad, 1);
+        if !shader_store(s, n, &lane, {ShaderScalar.F32, 4, true}, part) { return false; }
+    }
+    return true;
+}
+
+fn shader_texture_axis(s: ShaderLowering*, texture: u32, level: u32, axis: u32): u32 {
+    return level == 0 ? 0 : shader_pure(s, ShaderCode.TextureSize, ShaderScalar.U32, 1, texture * 4 + axis, &level, 1);
+}
+fn shader_image_axis(s: ShaderLowering*, image: u32, axis: u32): u32 {
+    return shader_pure(s, ShaderCode.ImageSize, ShaderScalar.U32, 1, image * 4 + axis, null, 0);
+}
+// The nearest texel inside the level.
+fn shader_inside(s: ShaderLowering*, value: u32, size: u32): u32 {
+    return shader_minimum(s, value, shader_binary_op(s, ShaderCode.Sub, size, shader_u32(s, 1)));
+}
+
+fn shader_starts(text: u8*, prefix: u8*): bool {
+    for (var i: usize = 0; prefix[i] != 0; i++) { if text[i] != prefix[i] { return false; } }
+    return true;
+}
+
+fn shader_axis(s: ShaderLowering*, n: FoundationNode*, argument: usize, axis: u32*): bool {
+    var id = shader_value(s, n.items.data[argument]);
+    if id == 0 { return false; }
+    return shader_known(s, id, axis) && *axis < 2 || shader_fail(s, n, "The axis must be the constant 0 or 1");
+}
+
+// The declared extern calls of library.graphics.shader. Void calls return one.
+fn shader_protocol(s: ShaderLowering*, n: FoundationNode*, name: u8*): u32 {
+    var p = s.program;
+    var texture: u32 = 0; var state: u32 = 0;
+    var fragment = p.stage == 2;
+    if sem_equal(name, "tower_shader_sample_level_v1") || sem_equal(name, "tower_shader_sample_v1") {
+        var level = sem_equal(name, "tower_shader_sample_level_v1");
+        if !level && !fragment { shader_fail(s, n, "sample needs screen derivatives, which only a fragment stage has; use sample_level"); return 0; }
+        if !shader_handle(s, n, 0, &texture) || !shader_handle(s, n, 1, &state) { return 0; }
+        var args: u32[3] = {shader_value(s, n.items.data[2]), shader_value(s, n.items.data[3]), level ? shader_value(s, n.items.data[4]) : 0};
+        var quad = shader_emit(s, level ? ShaderCode.SampleLevel : ShaderCode.Sample, ShaderScalar.F32, texture | state << 16, &args[0], level ? 3 : 2);
+        if quad != 0 { p.ops.data[quad].lanes = 4; }
+        return shader_store_quad(s, n, level ? 5 : 4, quad) ? 1 : 0;
+    }
+    if sem_equal(name, "tower_shader_load_texel_v1") {
+        if !shader_handle(s, n, 0, &texture) { return 0; }
+        var level = shader_value(s, n.items.data[3]);
+        var args: u32[3] = {
+            shader_inside(s, shader_value(s, n.items.data[1]), shader_texture_axis(s, texture, level, 0)),
+            shader_inside(s, shader_value(s, n.items.data[2]), shader_texture_axis(s, texture, level, 1)), level};
+        var quad = shader_emit(s, ShaderCode.Fetch, ShaderScalar.F32, texture, &args[0], 3);
+        if quad != 0 { p.ops.data[quad].lanes = 4; }
+        return shader_store_quad(s, n, 4, quad) ? 1 : 0;
+    }
+    var axis: u32 = 0;
+    if sem_equal(name, "tower_shader_texture_size_v1") {
+        if !shader_handle(s, n, 0, &texture) || !shader_axis(s, n, 2, &axis) { return 0; }
+        return shader_texture_axis(s, texture, shader_value(s, n.items.data[1]), axis);
+    }
+    if sem_equal(name, "tower_shader_image_size_v1") {
+        if !shader_handle(s, n, 0, &texture) || !shader_axis(s, n, 1, &axis) { return 0; }
+        return shader_image_axis(s, texture, axis);
+    }
+    if sem_equal(name, "tower_shader_store_texel_v1") {
+        if !shader_handle(s, n, 0, &texture) { return 0; }
+        var at: ShaderPointer = default;
+        var args: u32[6] = {shader_value(s, n.items.data[1]), shader_value(s, n.items.data[2]), 0, 0, 0, 0};
+        if !shader_address(s, n.items.data[3], &at) { return 0; }
+        for (var i: u32 = 0; i < 4; i++) {
+            var lane = at;
+            lane.offset += i * ShaderWordBytes;
+            args[i + 2] = shader_load(s, n, &lane, {ShaderScalar.F32, 4, true});
+        }
+        // Vulkan leaves a store outside the image undefined without a feature.
+        var wide = shader_binary_op(s, ShaderCode.Lt, args[0], shader_image_axis(s, texture, 0));
+        var high = shader_binary_op(s, ShaderCode.Lt, args[1], shader_image_axis(s, texture, 1));
+        var inside = shader_binary_op(s, ShaderCode.And, wide, high);
+        if inside == 0 || shader_emit(s, ShaderCode.If, ShaderScalar.None, 0, &inside, 1) == 0
+            || shader_emit(s, ShaderCode.StoreTexel, ShaderScalar.None, texture, &args[0], 6) == 0
+            || shader_emit(s, ShaderCode.Else, ShaderScalar.None, 0, null, 0) == 0 { return 0; }
+        return shader_emit(s, ShaderCode.EndIf, ShaderScalar.None, 0, null, 0) != 0 ? 1 : 0;
+    }
+    if sem_equal(name, "tower_shader_discard_v1") {
+        if !fragment { shader_fail(s, n, "discard_fragment needs a fragment stage"); return 0; }
+        s.jumped = true;
+        return shader_emit(s, ShaderCode.Discard, ShaderScalar.None, 0, null, 0) != 0 ? 1 : 0;
+    }
+    if sem_equal(name, "tower_shader_workgroup_barrier_v1") {
+        if p.stage != 3 { shader_fail(s, n, "workgroup_barrier needs a compute stage"); return 0; }
+        return shader_emit(s, ShaderCode.Barrier, ShaderScalar.None, 0, null, 0) != 0 ? 1 : 0;
+    }
+    shader_fail(s, n, "Unknown shader operation");
+    return 0;
+}
+
+fn shader_external(s: ShaderLowering*, n: FoundationNode*, callee: FoundationNode*): u32 {
+    var name = sem_name(callee);
+    if shader_starts(name, "tower_shader_") { return shader_protocol(s, n, name); }
+    var count: u32 = 0;
+    var math = shader_intrinsic(name, &count);
+    if math != ShaderMath.Count && n.items.length == count {
+        var args: u32[2] = default;
+        for (var k: u32 = 0; k < count; k++) {
+            args[k] = shader_value(s, n.items.data[k]);
+            if args[k] == 0 { return 0; }
+        }
+        return shader_math(s, math, &args[0], count);
+    }
+    // These conversions saturate on the CPU as every conversion does here.
+    var unsigned = sem_equal(name, "llvm.fptoui.sat.i32.f32");
+    if unsigned || sem_equal(name, "llvm.fptosi.sat.i32.f32") {
+        return shader_unary(s, ShaderCode.Convert, unsigned ? ShaderScalar.U32 : ShaderScalar.I32, shader_value(s, n.items.data[0]));
+    }
+    shader_fail(s, n, "This external function is unavailable in a shader");
+    return 0;
+}
+
+// Record the locals that need storage. Every other one is a single value.
+fn shader_scan(s: ShaderLowering*, f: ShaderFrame*, entity: void*): bool {
+    if entity == null { return true; }
+    var n = sem_get(entity);
+    if n.kind == KAssign || n.kind == KAddress {
+        var place = sem_get(n.kind == KAssign ? n.target : n.value);
+        while (place.kind == KField || place.kind == KIndex) && !place.indirect { place = sem_get(place.left); }
+        if place.kind == KOperand && !place.constant && !vector_push(&f.changed, place.binding) { return shader_no_memory(s); }
+    }
+    foreach (var child in &n.items) { if !shader_scan(s, f, child) { return false; } }
+    if n.kind == KOperand || n.kind == KFunctionReference { return true; }
+    return shader_scan(s, f, n.value) && shader_scan(s, f, n.left) && shader_scan(s, f, n.right)
+        && shader_scan(s, f, n.body) && shader_scan(s, f, n.otherwise) && shader_scan(s, f, n.target);
+}
+fn shader_is_changed(f: ShaderFrame*, declaration: void*): bool {
+    foreach (var entry in &f.changed) { if entry == declaration { return true; } }
+    return false;
+}
+
+fn shader_bind(s: ShaderLowering*, f: ShaderFrame*, entry: ShaderBinding): bool {
+    return vector_push(&f.bindings, entry) || shader_no_memory(s);
+}
+fn shader_frame_dispose(f: ShaderFrame*): void { vector_dispose(&f.bindings); vector_dispose(&f.changed); }
+
+fn shader_call(s: ShaderLowering*, n: FoundationNode*): u32 {
+    if n.value != null || n.binding == null { shader_fail(s, n, "A shader calls functions by name"); return 0; }
+    var callee = sem_get(n.binding);
+    if callee.external { return shader_external(s, n, callee); }
+    if callee.body == null || callee.parameters.length != n.items.length { shader_fail(s, n, "Expected a defined function"); return 0; }
+    for (var f = s.frame; f != null; f = f.caller) {
+        if f.function == callee { shader_fail(s, n, "A shader function cannot call itself, directly or through another function"); return 0; }
+    }
+    var frame: ShaderFrame = {function: callee, caller: s.frame, ..default};
+    defer shader_frame_dispose(&frame);
+    if !shader_scan(s, &frame, callee.body) { return 0; }
+    for (var i: usize = 0; i < n.items.length; i++) {
+        var declaration = callee.parameters.data[i];
+        var type = &sem_get(declaration).type;
+        var entry: ShaderBinding = {declaration: declaration, ..default};
+        if type.pointers != 0 {
+            if shader_is_changed(&frame, declaration) { shader_fail(s, n, "A shader function cannot change a pointer parameter"); return 0; }
+            entry.kind = ShaderBindingKind.Pointer;
+            if !shader_address(s, n.items.data[i], &entry.pointer) { return 0; }
+        } else {
+            var value = shader_value(s, n.items.data[i]);
+            if value == 0 { return 0; }
+            entry.kind = ShaderBindingKind.Value;
+            entry.value = value;
+            if shader_is_changed(&frame, declaration) {
+                var object = shader_object(s, type);
+                if object == 0 { return 0; }
+                entry.kind = ShaderBindingKind.Object;
+                entry.value = object - 1;
+                if !shader_store_leaf(s, s.program.objects.data[object - 1].first, value) { return 0; }
+            }
+        }
+        if !shader_bind(s, &frame, entry) { return 0; }
+    }
+    if callee.type.scalar != SVoid || callee.type.pointers != 0 {
+        if callee.type.pointers != 0 { shader_fail(s, n, "A shader function cannot return a pointer"); return 0; }
+        frame.result = shader_object(s, &callee.type);
+        if frame.result == 0 { return 0; }
+    }
+    if !shader_function(s, &frame) {
+        // A library function has its own source; keep the innermost location.
+        if s.at == 0 { s.at = n.start; }
+        return 0;
+    }
+    if s.jumped || frame.result == 0 { return 1; }
+    var at: ShaderPointer = {space: ShaderSpace.Local, object: frame.result - 1, limit: 4, ..default};
+    return shader_load(s, n, &at, shader_scalar_type(&callee.type));
+}
+
+// ---- Statements ----
+
+fn shader_has_return(entity: void*): bool {
+    if entity == null { return false; }
+    var n = sem_get(entity);
+    if n.kind == KReturn { return true; }
+    if n.kind != KBlock && n.kind != KIf && n.kind != KLoop { return false; }
+    foreach (var child in &n.items) { if shader_has_return(child) { return true; } }
+    return shader_has_return(n.body) || shader_has_return(n.otherwise);
+}
+fn shader_must_return(entity: void*): bool {
+    if entity == null { return false; }
+    var n = sem_get(entity);
+    if n.kind == KReturn { return true; }
+    if n.kind == KIf { return shader_must_return(n.body) && shader_must_return(n.otherwise); }
+    if n.kind == KBlock { foreach (var child in &n.items) { if shader_must_return(child) { return true; } } }
+    return false;
+}
+fn shader_rest_empty(rest: ShaderRest*): bool {
+    for (; rest != null; rest = rest.next) { if rest.at < shader_body_count(rest.block) { return false; } }
+    return true;
+}
+
+// Early returns become nested selections when one side always returns. A
+// return inside a loop, or on part of both paths, needs an enclosing loop.
+fn shader_needs_loop(rest: ShaderRest*): bool {
+    for (; rest != null; rest = rest.next) {
+        for (var i = rest.at; i < shader_body_count(rest.block); i++) {
+            var entity = shader_body_item(rest.block, i);
+            var n = sem_get(entity);
+            if n.kind == KReturn { return false; }
+            if !shader_has_return(entity) { continue; }
+            if n.kind == KLoop { return true; }
+            var after: ShaderRest = {block: rest.block, at: i + 1, next: rest.next};
+            if n.kind == KBlock {
+                var inner: ShaderRest = {block: entity, at: 0, next: &after};
+                return shader_needs_loop(&inner);
+            }
+            var yes = shader_must_return(n.body);
+            var no = shader_must_return(n.otherwise);
+            if !yes && !no && !shader_rest_empty(&after) { return true; }
+            if shader_side_needs_loop(n.body, yes ? null : &after) { return true; }
+            return shader_side_needs_loop(n.otherwise, no ? null : &after);
+        }
+    }
+    return false;
+}
+fn shader_side_needs_loop(entity: void*, next: ShaderRest*): bool {
+    if entity == null { return next != null && shader_needs_loop(next); }
+    var side: ShaderRest = {block: entity, at: 0, next: next};
+    return shader_needs_loop(&side);
+}
+
+fn shader_function(s: ShaderLowering*, f: ShaderFrame*): bool {
+    var caller = s.frame;
+    s.frame = f;
+    defer s.frame = caller;
+    var body: ShaderRest = {block: f.function.body, at: 0, next: null};
+    if !shader_needs_loop(&body) { return shader_tail(s, &body); }
+    f.wrapped = true;
+    var changes = s.changes.length; var pure = s.pure.length; var escaped = s.escaped.length;
+    if shader_emit(s, ShaderCode.Loop, ShaderScalar.None, 0, null, 0) == 0 { return false; }
+    if !shader_statement(s, f.function.body) { return false; }
+    if !s.jumped && shader_emit(s, ShaderCode.Break, ShaderScalar.None, 0, null, 0) == 0 { return false; }
+    if shader_emit(s, ShaderCode.EndLoop, ShaderScalar.None, 0, null, 0) == 0 { return false; }
+    s.jumped = false;
+    return shader_leave_loop(s, changes, pure, escaped);
+}
+
+// Values set before a loop stay known only when nothing in it changed them.
+fn shader_leave_loop(s: ShaderLowering*, changes: usize, pure: usize, escaped: usize): bool {
+    if !shader_rewind(s, changes, &s.escaped) || !shader_forget(s, &s.escaped, escaped) { return false; }
+    s.pure.length = pure;
+    return true;
+}
+
+fn shader_return(s: ShaderLowering*, n: FoundationNode*): bool {
+    var f = s.frame;
+    if n.value == null { return true; }
+    var value = shader_value(s, n.value);
+    if value == 0 { return false; }
+    return shader_store_leaf(s, s.program.objects.data[f.result - 1].first, value);
+}
+
+// Lower the rest of a function in which every return is the last action on
+// its path.
+fn shader_tail(s: ShaderLowering*, rest: ShaderRest*): bool {
+    for (; rest != null; rest = rest.next) {
+        for (var i = rest.at; i < shader_body_count(rest.block); i++) {
+            var entity = shader_body_item(rest.block, i);
+            var n = sem_get(entity);
+            if n.kind == KReturn { return shader_return(s, n); }
+            if !shader_has_return(entity) {
+                if !shader_statement(s, entity) { return false; }
+                if s.jumped { return true; }
+                continue;
+            }
+            var after: ShaderRest = {block: rest.block, at: i + 1, next: rest.next};
+            if n.kind == KBlock {
+                var inner: ShaderRest = {block: entity, at: 0, next: &after};
+                return shader_tail(s, &inner);
+            }
+            return shader_selection(s, n, true, shader_must_return(n.body) ? null : &after, shader_must_return(n.otherwise) ? null : &after);
+        }
+    }
+    return true;
+}
+
+fn shader_side(s: ShaderLowering*, entity: void*, tail: bool, next: ShaderRest*): bool {
+    if !tail { return entity == null || shader_statement(s, entity); }
+    if entity == null { return next == null || shader_tail(s, next); }
+    var side: ShaderRest = {block: entity, at: 0, next: next};
+    return shader_tail(s, &side);
+}
+
+fn shader_selection(s: ShaderLowering*, n: FoundationNode*, tail: bool, yes_next: ShaderRest*, no_next: ShaderRest*): bool {
+    var test = shader_value(s, n.value);
+    if test == 0 { return false; }
+    var word: u32 = 0;
+    if shader_known(s, test, &word) {
+        return word != 0 ? shader_side(s, n.body, tail, yes_next) : shader_side(s, n.otherwise, tail, no_next);
+    }
+    if shader_emit(s, ShaderCode.If, ShaderScalar.None, 0, &test, 1) == 0 { return false; }
+    var changes = s.changes.length; var pure = s.pure.length;
+    var touched: vector(u32) = default;
+    defer vector_dispose(&touched);
+    if !shader_side(s, n.body, tail, yes_next) { return false; }
+    var yes_left = s.jumped;
+    // A path that already left does not reach the join, but an enclosing loop
+    // still sees what it changed.
+    if !shader_rewind(s, changes, yes_left ? &s.escaped : &touched) { return false; }
+    s.pure.length = pure; s.jumped = false;
+    if shader_emit(s, ShaderCode.Else, ShaderScalar.None, 0, null, 0) == 0 || !shader_side(s, n.otherwise, tail, no_next) { return false; }
+    var no_left = s.jumped;
+    if !shader_rewind(s, changes, no_left ? &s.escaped : &touched) { return false; }
+    s.pure.length = pure; s.jumped = yes_left && no_left;
+    if shader_emit(s, ShaderCode.EndIf, ShaderScalar.None, 0, null, 0) == 0 { return false; }
+    return shader_forget(s, &touched, 0);
+}
+
+fn shader_loop(s: ShaderLowering*, n: FoundationNode*): bool {
+    var f = s.frame;
+    // The body can run again after any path, so nothing stored earlier is known.
+    if !shader_forget_all(s) { return false; }
+    var returns = f.wrapped && shader_has_return(n.body);
+    if returns && f.left == 0 {
+        f.left = shader_flag(s);
+        if f.left == 0 { return false; }
+    }
+    if returns && !shader_store_leaf(s, s.program.objects.data[f.left - 1].first, shader_constant(s, ShaderScalar.Bool, 0)) { return false; }
+    if returns && !shader_forget_all(s) { return false; }
+    var changes = s.changes.length; var pure = s.pure.length; var escaped = s.escaped.length;
+    if shader_emit(s, ShaderCode.Loop, ShaderScalar.None, 0, null, 0) == 0 { return false; }
+    f.depth++;
+    if !shader_statement(s, n.body) { return false; }
+    f.depth--;
+    if shader_emit(s, ShaderCode.EndLoop, ShaderScalar.None, 0, null, 0) == 0 { return false; }
+    s.jumped = false;
+    if !shader_leave_loop(s, changes, pure, escaped) || !shader_forget_all(s) { return false; }
+    if !returns { return true; }
+    var at: ShaderPointer = {space: ShaderSpace.Local, object: f.left - 1, limit: 1, ..default};
+    var left = shader_load(s, n, &at, {ShaderScalar.Bool, 1, false});
+    return left != 0 && shader_emit(s, ShaderCode.If, ShaderScalar.None, 0, &left, 1) != 0
+        && shader_emit(s, ShaderCode.Break, ShaderScalar.None, 0, null, 0) != 0
+        && shader_emit(s, ShaderCode.Else, ShaderScalar.None, 0, null, 0) != 0
+        && shader_emit(s, ShaderCode.EndIf, ShaderScalar.None, 0, null, 0) != 0;
+}
+fn shader_flag(s: ShaderLowering*): u32 {
+    var t: FoundationType = {scalar: SBool, ..default};
+    return shader_object(s, &t);
+}
+
+fn shader_declare(s: ShaderLowering*, entity: void*, n: FoundationNode*): bool {
+    var f = s.frame;
+    var entry: ShaderBinding = {declaration: entity, ..default};
+    if n.type.pointers != 0 {
+        if n.value == null || shader_is_changed(f, entity) { return shader_fail(s, n, "A shader pointer must name one buffer or local and cannot be reassigned"); }
+        entry.kind = ShaderBindingKind.Pointer;
+        return shader_address(s, n.value, &entry.pointer) && shader_bind(s, f, entry);
+    }
+    var scalar = shader_scalar_type(&n.type).type != ShaderScalar.None;
+    if scalar && n.value != null && !shader_is_changed(f, entity) {
+        entry.kind = ShaderBindingKind.Value;
+        entry.value = shader_value(s, n.value);
+        return entry.value != 0 && shader_bind(s, f, entry);
+    }
+    var value: u32 = 0;
+    if n.value != null {
+        if !scalar { return shader_fail(s, n, shader_type_error(&n.type)); }
+        value = shader_value(s, n.value);
+        if value == 0 { return false; }
+    }
+    var object = shader_object(s, &n.type);
+    if object == 0 { if s.at == 0 { s.at = n.start; } return false; }
+    entry.kind = ShaderBindingKind.Object;
+    entry.value = object - 1;
+    if value != 0 && !shader_store_leaf(s, s.program.objects.data[object - 1].first, value) { return false; }
+    return shader_bind(s, f, entry);
+}
+
+var ShaderFillWords: u32 = 64;
+fn shader_fill(s: ShaderLowering*, n: FoundationNode*): bool {
+    var p = s.program;
+    var at: ShaderPointer = default;
+    if !shader_address(s, n.left, &at) { return false; }
+    var byte: u32 = 1; var size: u32 = 0;
+    var byte_id = shader_value(s, n.right); var size_id = shader_value(s, n.value);
+    if byte_id == 0 || size_id == 0 { return false; }
+    if !shader_known(s, byte_id, &byte) || byte != 0 || !shader_known(s, size_id, &size) || at.space == ShaderSpace.Handle {
+        return shader_fail(s, n, "A shader can only fill memory of a known size with zero");
+    }
+    if at.space == ShaderSpace.Local && at.index == 0 {
+        var object = p.objects.data[at.object];
+        var whole = at.offset == 0 && size == object.size;
+        if whole && shader_emit(s, ShaderCode.FillLocal, ShaderScalar.None, at.object, null, 0) == 0 { return false; }
+        for (var i = object.first; i < object.first + object.count; i++) {
+            var leaf = p.leaves.data[i];
+            if leaf.offset < at.offset || leaf.offset >= at.offset + size { continue; }
+            var zero = shader_constant(s, leaf.type, 0);
+            if whole ? !shader_set_known(s, i, zero) : !shader_store_leaf(s, i, zero) { return false; }
+        }
+        return true;
+    }
+    if size % 4 != 0 || size / 4 > ShaderFillWords { return shader_fail(s, n, "A shader fills at most 256 bytes of a buffer at once"); }
+    for (var i: u32 = 0; i < size; i += 4) {
+        var word = at;
+        word.offset += i;
+        if !shader_store(s, n, &word, {ShaderScalar.U32, 4, false}, shader_u32(s, 0)) { return false; }
+    }
+    return true;
+}
+
+// A multi-word shift reaches Foundation as a counted loop of doublings or
+// halvings. Emit the single device shift that it computes.
+fn shader_shift_loop(s: ShaderLowering*, n: FoundationNode*, done: bool*): bool {
+    *done = false;
+    var body = &sem_get(n.body).items;
+    if body.length != 6 { return true; }
+    var test = sem_get(body.data[0]); var leave = sem_get(body.data[1]); var step = sem_get(body.data[2]);
+    var store = sem_get(body.data[3]); var less = sem_get(body.data[4]); var next = sem_get(body.data[5]);
+    if test.kind != KDeclare || leave.kind != KIf || step.kind != KDeclare || store.kind != KAssign || less.kind != KDeclare || next.kind != KAssign { return true; }
+    var equal = sem_get(test.value); var by = sem_get(step.value); var minus = sem_get(less.value);
+    if equal == null || by == null || minus == null || equal.kind != KBinary || equal.op != OEq || by.kind != KBinary || minus.kind != KBinary || minus.op != OSub { return true; }
+    var count = sem_get(equal.left); var zero = sem_get(equal.right);
+    var value = sem_get(by.left); var two = sem_get(by.right); var one = sem_get(minus.right);
+    if count.kind != KOperand || count.constant || !zero.constant || zero.bits != 0 || value.kind != KOperand || value.constant
+        || !two.constant || two.bits != 2 || !one.constant || one.bits != 1 { return true; }
+    var multiply = by.op == OMul;
+    if !multiply && !(by.op == ODiv && value.type.scalar == SU32) { return true; }
+    var left = sem_get(leave.body);
+    if left.items.length != 1 || sem_get(left.items.data[0]).kind != KBreak || sem_get(minus.left).binding != count.binding
+        || sem_get(leave.value).binding != body.data[0] || sem_get(store.target).binding != value.binding || sem_get(store.value).binding != body.data[2]
+        || sem_get(next.target).binding != count.binding || sem_get(next.value).binding != body.data[4] { return true; }
+    var amount = shader_cast(s, shader_value(s, equal.left), ShaderScalar.U32);
+    var shifted = shader_binary_op(s, multiply ? ShaderCode.Shl : ShaderCode.Shr, shader_value(s, by.left),
+        shader_binary_op(s, ShaderCode.And, amount, shader_u32(s, 31)));
+    if shifted == 0 { return false; }
+    // The loop's own count is below 32, because Tower masks it first.
+    var at: ShaderPointer = default;
+    if !shader_place(s, by.left, &at) || !shader_store(s, n, &at, shader_scalar_type(&value.type), shifted) { return false; }
+    at = default;
+    if !shader_place(s, equal.left, &at) || !shader_store(s, n, &at, shader_scalar_type(&count.type), shader_constant(s, shader_scalar_type(&count.type).type, 0)) { return false; }
+    *done = true;
+    return true;
+}
+
+fn shader_statement(s: ShaderLowering*, entity: void*): bool {
+    var n = sem_get(entity);
+    var f = s.frame;
+    if s.error != null { return false; }
+    if n.kind == KBlock {
+        foreach (var child in &n.items) {
+            if !shader_statement(s, child) { return false; }
+            if s.jumped { return true; }
+        }
+        return true;
+    }
+    if n.kind == KDeclare { return shader_declare(s, entity, n); }
+    if n.kind == KAssign {
+        var t = shader_scalar_type(&sem_get(n.target).type);
+        if t.type == ShaderScalar.None {
+            return shader_fail(s, n, sem_get(n.target).type.pointers != 0 ? "A shader pointer cannot be reassigned" : shader_type_error(&sem_get(n.target).type));
+        }
+        var at: ShaderPointer = default;
+        if !shader_place(s, n.target, &at) { return false; }
+        return shader_store(s, n, &at, t, shader_value(s, n.value));
+    }
+    if n.kind == KIf { return shader_selection(s, n, false, null, null); }
+    if n.kind == KLoop {
+        var done = false;
+        if !shader_shift_loop(s, n, &done) { return false; }
+        return done || shader_loop(s, n);
+    }
+    if n.kind == KBreak || n.kind == KContinue {
+        s.jumped = true;
+        return shader_emit(s, n.kind == KBreak ? ShaderCode.Break : ShaderCode.Continue, ShaderScalar.None, 0, null, 0) != 0;
+    }
+    if n.kind == KReturn {
+        if !shader_return(s, n) { return false; }
+        if f.depth != 0 && !shader_store_leaf(s, s.program.objects.data[f.left - 1].first, shader_constant(s, ShaderScalar.Bool, 1)) { return false; }
+        s.jumped = true;
+        return shader_emit(s, ShaderCode.Break, ShaderScalar.None, 0, null, 0) != 0;
+    }
+    if n.kind == KCall { return shader_call(s, n) != 0; }
+    if n.kind == KFill { return shader_fill(s, n); }
+    if n.kind == KPrint { return shader_fail(s, n, "print is unavailable in a shader"); }
+    if n.kind == KTrap { return shader_fail(s, n, "trap is unavailable in a shader"); }
+    if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree { return shader_fail(s, n, "Heap memory is unavailable in a shader"); }
+    return shader_fail(s, n, "This statement is unavailable in a shader");
+}
+
+// ---- Module tables ----
+
+fn shader_global(s: ShaderLowering*, n: FoundationNode*, declaration: void*): ShaderBinding* {
+    foreach (var &entry in &s.globals) { if entry.declaration == declaration { return entry; } }
+    shader_fail(s, n, "A shader cannot read this module variable; pass it in a uniform or storage buffer");
+    return null;
+}

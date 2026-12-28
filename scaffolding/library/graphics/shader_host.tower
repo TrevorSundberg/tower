@@ -1,0 +1,72 @@
+import tower;
+import library.float_vectors;
+import shader;
+
+// Runs shader entries on the CPU for tests and tools. Link this module and
+// call the entry as a function. The caller owns every texel array.
+// A texture has one level, so `sample` and `sample_level` read level zero.
+struct HostTexture { width: u32; height: u32; texels: f32_4*; }
+struct HostSampler { linear: bool; repeat: bool; }
+// `discard_fragment` returns here, so read this mark after each fragment.
+struct HostFragment { discarded: bool; }
+
+fn host_texture(texture: HostTexture*): Texture2D* { return bits(Texture2D*, texture); }
+fn host_image(image: HostTexture*): StorageImage2D* { return bits(StorageImage2D*, image); }
+fn host_sampler(state: HostSampler*): Sampler* { return bits(Sampler*, state); }
+
+fn host_wrap(value: i32, size: u32, repeat: bool): u32 {
+    var length = convert(i32, size);
+    if repeat { var rest = value % length; return convert(u32, rest < 0 ? rest + length : rest); }
+    return convert(u32, value < 0 ? 0 : value >= length ? length - 1 : value);
+}
+fn host_floor(value: f32): i32 {
+    var whole = convert(i32, value);
+    return convert(f32, whole) > value ? whole - 1 : whole;
+}
+
+export fn tower_shader_sample_level_v1(texture: Texture2D*, state: Sampler*, u: f32, v: f32, level: f32, color: f32_4*): void {
+    var t = bits(HostTexture*, texture);
+    var s = bits(HostSampler*, state);
+    var x = u * convert(f32, t.width); var y = v * convert(f32, t.height);
+    if !s.linear {
+        *color = t.texels[host_wrap(host_floor(y), t.height, s.repeat) * t.width + host_wrap(host_floor(x), t.width, s.repeat)];
+        return;
+    }
+    x -= 0.5; y -= 0.5;
+    var left = host_floor(x); var top = host_floor(y);
+    var right_weight = x - convert(f32, left); var low_weight = y - convert(f32, top);
+    var x0 = host_wrap(left, t.width, s.repeat); var x1 = host_wrap(left + 1, t.width, s.repeat);
+    var y0 = host_wrap(top, t.height, s.repeat) * t.width; var y1 = host_wrap(top + 1, t.height, s.repeat) * t.width;
+    var upper = t.texels[y0 + x0] * (1.0 - right_weight) + t.texels[y0 + x1] * right_weight;
+    var lower = t.texels[y1 + x0] * (1.0 - right_weight) + t.texels[y1 + x1] * right_weight;
+    *color = upper * (1.0 - low_weight) + lower * low_weight;
+}
+export fn tower_shader_sample_v1(texture: Texture2D*, state: Sampler*, u: f32, v: f32, color: f32_4*): void {
+    tower_shader_sample_level_v1(texture, state, u, v, 0.0, color);
+}
+export fn tower_shader_load_texel_v1(texture: Texture2D*, x: u32, y: u32, level: u32, color: f32_4*): void {
+    var t = bits(HostTexture*, texture);
+    *color = t.texels[(y < t.height ? y : t.height - 1) * t.width + (x < t.width ? x : t.width - 1)];
+}
+export fn tower_shader_texture_size_v1(texture: Texture2D*, level: u32, axis: u32): u32 {
+    var t = bits(HostTexture*, texture);
+    return axis == 0 ? t.width : t.height;
+}
+export fn tower_shader_store_texel_v1(image: StorageImage2D*, x: u32, y: u32, color: f32_4*): void {
+    var t = bits(HostTexture*, image);
+    if x < t.width && y < t.height { t.texels[y * t.width + x] = *color; }
+}
+export fn tower_shader_image_size_v1(image: StorageImage2D*, axis: u32): u32 {
+    var t = bits(HostTexture*, image);
+    return axis == 0 ? t.width : t.height;
+}
+var host_fragment: HostFragment = default;
+export fn tower_shader_discard_v1(): void { host_fragment.discarded = true; }
+fn host_fragment_discarded(): bool {
+    var result = host_fragment.discarded;
+    host_fragment.discarded = false;
+    return result;
+}
+// Invocations run one after another here, so a test runs the code before and
+// after a barrier as separate loops over the workgroup.
+export fn tower_shader_workgroup_barrier_v1(): void {}

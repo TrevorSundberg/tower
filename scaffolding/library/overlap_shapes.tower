@@ -1,0 +1,30 @@
+import tower;
+import float_vectors;
+
+// Whether two filled shapes share a point. Shapes that only touch at an edge or
+// corner overlap. Sizes must not be negative. A NaN never overlaps.
+
+struct Box2 { center: f32_2; half: f32_2; }
+struct Circle2 { center: f32_2; radius: f32; }
+
+fn boxes_overlap(a: Box2, b: Box2): bool {
+    return a.center.x - a.half.x <= b.center.x + b.half.x && b.center.x - b.half.x <= a.center.x + a.half.x &&
+        a.center.y - a.half.y <= b.center.y + b.half.y && b.center.y - b.half.y <= a.center.y + a.half.y;
+}
+
+fn circles_overlap(a: Circle2, b: Circle2): bool {
+    var gap = a.center - b.center;
+    var reach = a.radius + b.radius;
+    return gap.x * gap.x + gap.y * gap.y <= reach * reach;
+}
+
+// Compare the radius with the distance from the center to the nearest point of
+// the box, which is zero on an axis where the center lies within the box.
+fn box_circle_overlap(box: Box2, circle: Circle2): bool {
+    var out = circle.center - box.center;
+    out.x = (out.x < 0.0 ? -out.x : out.x) - box.half.x;
+    out.y = (out.y < 0.0 ? -out.y : out.y) - box.half.y;
+    if out.x < 0.0 { out.x = 0.0; }
+    if out.y < 0.0 { out.y = 0.0; }
+    return out.x * out.x + out.y * out.y <= circle.radius * circle.radius;
+}

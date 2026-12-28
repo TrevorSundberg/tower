@@ -574,6 +574,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if link == null {
         return 1;
     }
+    link.wasm_memory_bytes = options.wasm_memory_bytes;
     // Explicit app objects can supply the frame ABI to a script archive.
     for (var at: usize = 0; at < options.link_count; at++) { driver_link_input(link, options.links[at]); }
     if package.inputs.values.length != 0 {
@@ -622,7 +623,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
     var package_shader = driver_same(options.emit, "shader");
-    var shader = package_shader || driver_same(options.emit, "spirv");
+    var shader = package_shader || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl");
     if options.providers != null && state.packaged { driver_error("--providers requires Tower source input", ""); return 1; }
     if options.object_target != null && !driver_same(options.source + driver_extension(options.source), ".tower") {
         driver_error("Selected object requires a .tower source: ", options.source); return 1;

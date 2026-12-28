@@ -1,0 +1,34 @@
+import tower;
+import library.float_vectors;
+import library.float_constructors;
+import library.graphics.shader;
+
+struct Frame { camera: f32_4; viewport: f32_4; rows: f32_4[3]; }
+
+[varyings().flat(1).flat(2)]
+struct SpriteVarying { position: f32_4; uv: f32_2; tint: f32_4; glow: f32_4; }
+
+fn word_f32(words: u32*, at: u32): f32 { return bits(f32, words[at]); }
+
+[vertex_shader().uniform(0, 0).storage(0, 1)]
+fn sprite_vertex(input: VertexInput, frame: Frame*, words: u32*): SpriteVarying {
+    var base = input.instance * 8;
+    var corner: f32_2 = {x: convert(f32, input.vertex & 1), y: convert(f32, (input.vertex >> 1) & 1)};
+    var origin: f32_2 = {x: word_f32(words, base), y: word_f32(words, base + 1)};
+    var size: f32_2 = {x: word_f32(words, base + 2), y: word_f32(words, base + 3)};
+    var world = origin + corner * size;
+    var result: SpriteVarying;
+    result.position = f32_4((world.x - frame.camera.r) * frame.viewport.r, (world.y - frame.camera.g) * frame.viewport.g, 0.0, 1.0);
+    result.uv = corner * f32_2(convert(f32, words[base + 4] & 0xffff), convert(f32, words[base + 4] >> 16));
+    var packed = words[base + 5];
+    result.tint = f32_4(convert(f32, packed & 255), convert(f32, (packed >> 8) & 255), convert(f32, (packed >> 16) & 255), convert(f32, packed >> 24)) / 255.0;
+    result.glow = frame.rows[words[base + 6]];
+    return result;
+}
+
+[fragment_shader().texture(0, 2)]
+fn sprite_pixel(input: SpriteVarying, atlas: Texture2D*): f32_4 {
+    var x = convert(u32, input.uv.x);
+    var y = convert(u32, input.uv.y);
+    return load_texel(atlas, x, y, 0) * input.tint + input.glow;
+}

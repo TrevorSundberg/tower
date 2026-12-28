@@ -1,0 +1,10 @@
+import tower;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+fn dump(path: u8*, data: u8*, size: usize): void {
+    var file = fopen(path, "wb");
+    if file == null { trap("Cannot open a dump file", 0); }
+    fwrite(data, 1, size, file);
+    fclose(file);
+}

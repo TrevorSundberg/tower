@@ -1,0 +1,624 @@
+import tower;
+import byte_span;
+import decimal_text;
+import float_bits;
+import float_decimal;
+import float_text;
+import hex_text;
+import json_types;
+
+// Strict RFC 8259 reader. It accepts exactly one value and rejects comments,
+// trailing commas, a byte order mark, invalid UTF-8, unpaired surrogate escapes
+// and, unless allowed, repeated member names. It uses no recursion, global state
+// or host functions, so `comptime` can run it on a string literal.
+//
+//     var document: JsonDocument = default;
+//     defer json_dispose(&document);
+//     if !json_read(&document, text, length) { ... document.error ... }
+//     var mass: f32 = 1.0;
+//     var ok = json_get(json_member(json_root(&document), "Mass"), &mass);
+
+var JsonFailed: usize = maxof(usize);
+var JsonNone: u32 = maxof(u32);
+var JsonSmallObject: u32 = 8;
+
+struct JsonReader {
+    document: JsonDocument*;
+    capacity: usize;
+    names: u32*;          // hash table over the names of one large object
+    names_capacity: usize;
+}
+
+fn json_locate_offset(source: u8*, offset: usize): JsonLocation {
+    var at: JsonLocation = { offset: offset, line: 1, column: 1 };
+    for (var i: usize = 0 .. offset) {
+        if source[i] == b'\n' { at.line++; at.column = 1; }
+        else if (source[i] & 192) != 128 { at.column++; }
+    }
+    return at;
+}
+
+fn json_fail(reader: JsonReader*, at: usize, message: u8*): usize {
+    reader.document.error = { message: message, at: json_locate_offset(reader.document.source, at) };
+    return JsonFailed;
+}
+
+fn json_space(text: u8*, at: usize, length: usize): usize {
+    while at < length {
+        var c = text[at];
+        if c > 32 || c != b' ' && c != b'\n' && c != b'\r' && c != b'\t' { return at; }
+        at++;
+    }
+    return at;
+}
+
+// Skip characters that a string holds as they are: printable ASCII other than
+// the quote and the backslash. A word may stop early, never late.
+fn json_plain(text: u8*, at: usize, length: usize): usize {
+    var ones: u64 = 0x0101_0101_0101_0101;
+    while length - at >= 8 {
+        var word: u64;
+        copy(&word, text + at, 8);
+        var quote = word ^ ones * b'"';
+        var slash = word ^ ones * b'\\';
+        var stop = (quote - ones & ~quote) | (slash - ones & ~slash) | (word - ones * 32 & ~word) | word;
+        if (stop & ones * 128) != 0 { break; }
+        at += 8;
+    }
+    while at < length {
+        var c = text[at];
+        if c < 32 || c >= 128 || c == b'"' || c == b'\\' { return at; }
+        at++;
+    }
+    return at;
+}
+
+// The length of one well-formed character of two to four bytes, or zero.
+fn json_wide(text: u8*, size: usize): usize {
+    var first = text[0];
+    if first < 194 || first > 244 { return 0; }
+    var count: usize = first < 224 ? 2 : (first < 240 ? 3 : 4);
+    if size < count { return 0; }
+    for (var i: usize = 1 .. count) { if (text[i] & 192) != 128 { return 0; } }
+    // Overlong forms, surrogates and values above U+10FFFF differ in byte two.
+    var second = text[1];
+    if first == 224 && second < 160 || first == 237 && second > 159 { return 0; }
+    if first == 240 && second < 144 || first == 244 && second > 143 { return 0; }
+    return count;
+}
+
+fn json_put_character(out: u8*, scalar: u32): usize {
+    if scalar < 0x80 { out[0] = convert(u8, scalar); return 1; }
+    var count: usize = scalar < 0x800 ? 2 : (scalar < 0x10000 ? 3 : 4);
+    for (var i = count - 1; i != 0; i--) {
+        out[i] = convert(u8, scalar & 63 | 128);
+        scalar >>= 6;
+    }
+    out[0] = convert(u8, scalar | (count == 2 ? 192 : (count == 3 ? 224 : 240)));
+    return count;
+}
+
+// Four hexadecimal digits, or a negative value.
+fn json_unit(text: u8*, at: usize, length: usize): i32 {
+    if length - at < 4 { return -1; }
+    var unit = 0;
+    for (var i = at .. at + 4) {
+        var digit = hex_value(text[i]);
+        if digit < 0 { return -1; }
+        unit = unit * 16 + digit;
+    }
+    return unit;
+}
+
+// Decode the escape at `at`, a backslash. Returns the offset after it.
+fn json_escape(reader: JsonReader*, at: usize, out: usize*): usize {
+    var source = reader.document.source;
+    var length = reader.document.length;
+    if at + 1 == length { return json_fail(reader, at, "Unterminated string"); }
+    var c = source[at + 1];
+    var plain: u8 = 0;
+    if c == b'"' || c == b'\\' || c == b'/' { plain = c; }
+    else if c == b'n' { plain = b'\n'; }
+    else if c == b't' { plain = b'\t'; }
+    else if c == b'r' { plain = b'\r'; }
+    else if c == b'b' { plain = 8; }
+    else if c == b'f' { plain = 12; }
+    if plain != 0 {
+        reader.document.text[*out] = plain;
+        *out += 1;
+        return at + 2;
+    }
+    if c != b'u' { return json_fail(reader, at, "Unknown escape in a string"); }
+    var unit = json_unit(source, at + 2, length);
+    if unit < 0 { return json_fail(reader, at, "Expected four hexadecimal digits after \\u"); }
+    var end = at + 6;
+    var scalar = convert(u32, unit);
+    if scalar >= 55296 && scalar < 57344 {
+        var low = -1;
+        if scalar < 56320 && length - end >= 6 && source[end] == b'\\' && source[end + 1] == b'u' {
+            low = json_unit(source, end + 2, length);
+        }
+        if low < 56320 || low > 57343 { return json_fail(reader, at, "Unpaired surrogate in a \\u escape"); }
+        scalar = 0x10000 + (scalar - 55296) * 1024 + (convert(u32, low) - 56320);
+        end += 6;
+    }
+    *out += json_put_character(reader.document.text + *out, scalar);
+    return end;
+}
+
+// Read the string whose quote is at `at` into `index`. Returns the offset after
+// the closing quote.
+fn json_string(reader: JsonReader*, at: usize, index: u32): usize {
+    var document = reader.document;
+    var source = document.source;
+    var length = document.length;
+    var start = at + 1;
+    var escaped = false;
+    var out = start;   // the end of the decoded text once a string has an escape
+    at = start;
+    loop {
+        var run = at;
+        at = json_plain(source, at, length);
+        while at < length && source[at] >= 128 {
+            var count = json_wide(source + at, length - at);
+            if count == 0 { return json_fail(reader, at, "Invalid UTF-8 in a string"); }
+            at = json_plain(source, at + count, length);
+        }
+        if escaped {
+            copy(document.text + out, source + run, at - run);
+            out += at - run;
+        }
+        if at == length { return json_fail(reader, start - 1, "Unterminated string"); }
+        if source[at] == b'"' { break; }
+        if source[at] != b'\\' { return json_fail(reader, at, "A control character in a string must be escaped"); }
+        if !escaped {
+            if document.text == source {
+                var text = alloc(u8, length);
+                if text == null { return json_fail(reader, at, "Out of memory"); }
+                copy(text, source, length);
+                document.text = text;
+            }
+            escaped = true;
+            out = at;
+        }
+        at = json_escape(reader, at, &out);
+        if at == JsonFailed { return at; }
+    }
+    document.nodes[index].length = convert(u32, (escaped ? out : at) - start);
+    return at + 1;
+}
+
+fn json_digit(text: u8*, at: usize, length: usize): bool {
+    return at < length && text[at] >= b'0' && text[at] <= b'9';
+}
+
+fn json_number(reader: JsonReader*, at: usize, index: u32): usize {
+    var text = reader.document.source;
+    var length = reader.document.length;
+    var start = at;
+    var integer = true;
+    if text[at] == b'-' { at++; }
+    if !json_digit(text, at, length) { return json_fail(reader, at, "Expected a digit"); }
+    if text[at] == b'0' {
+        at++;
+        if json_digit(text, at, length) { return json_fail(reader, at, "A number cannot have a leading zero"); }
+    }
+    while json_digit(text, at, length) { at++; }
+    if at < length && text[at] == b'.' {
+        integer = false;
+        at++;
+        if !json_digit(text, at, length) { return json_fail(reader, at, "Expected a digit after the decimal point"); }
+        while json_digit(text, at, length) { at++; }
+    }
+    if at < length && (text[at] == b'e' || text[at] == b'E') {
+        integer = false;
+        at++;
+        if at < length && (text[at] == b'+' || text[at] == b'-') { at++; }
+        if !json_digit(text, at, length) { return json_fail(reader, at, "Expected a digit in the exponent"); }
+        while json_digit(text, at, length) { at++; }
+    }
+    var node = &reader.document.nodes[index];
+    node.integer = integer;
+    node.length = convert(u32, at - start);
+    return at;
+}
+
+fn json_word(text: u8*, size: usize, word: u8*, count: usize): bool {
+    return size >= count && bytes_equal(text, word, count);
+}
+
+fn json_scalar(reader: JsonReader*, at: usize, index: u32): usize {
+    var text = reader.document.source + at;
+    var size = reader.document.length - at;
+    var node = &reader.document.nodes[index];
+    node.next = index + 1;
+    var c = text[0];
+    if c == b'"' { node.kind = JsonKind.String; return json_string(reader, at, index); }
+    if c == b'-' || c >= b'0' && c <= b'9' { node.kind = JsonKind.Number; return json_number(reader, at, index); }
+    node.kind = JsonKind.Bool;
+    node.length = 4;
+    if json_word(text, size, "true", 4) { return at + 4; }
+    if json_word(text, size, "false", 5) { node.length = 5; return at + 5; }
+    node.kind = JsonKind.Null;
+    if json_word(text, size, "null", 4) { return at + 4; }
+    return json_fail(reader, at, "Expected a JSON value");
+}
+
+// Names with equal text have equal hashes. A document keeps them, so lookups and
+// the search for repeated names compare text only when the hashes match.
+fn json_hash(data: u8*, length: usize): u32 {
+    var multiplier: u64 = 11400714819323198485;
+    var hash = convert(u64, length) * multiplier;
+    var word: u64 = 0;
+    var at: usize = 0;
+    while length - at > 8 {
+        copy(&word, data + at, 8);
+        hash = (hash ^ word) * multiplier;
+        hash ^= hash >> 32;
+        at += 8;
+    }
+    if length >= 8 { copy(&word, data + length - 8, 8); }
+    else {
+        word = 0;
+        for (var i: usize = 0 .. length) { word = word << 8 | data[i]; }
+    }
+    hash = (hash ^ word) * multiplier;
+    return convert(u32, hash >> 32);
+}
+
+fn json_same_name(document: JsonDocument*, left: u32, right: u32): bool {
+    var a = &document.nodes[left];
+    var b = &document.nodes[right];
+    return a.next == b.next && a.length == b.length
+        && bytes_equal(document.text + a.start + 1, document.text + b.start + 1, a.length);
+}
+
+// The later of two equal names in a closed object, zero when all differ, or
+// JsonNone when the table cannot grow.
+fn json_repeated_name(reader: JsonReader*, object: u32): u32 {
+    var document = reader.document;
+    var nodes = document.nodes;
+    var end = nodes[object].next;
+    if nodes[object].length <= JsonSmallObject {
+        // Most small objects have names whose hashes fall in distinct bits.
+        var seen: u64 = 0;
+        var clash = false;
+        for (var name = object + 1; name < end; name = nodes[name + 1].next) {
+            var bit = convert(u64, 1) << (nodes[name].next & 63);
+            clash ||= (seen & bit) != 0;
+            seen |= bit;
+        }
+        if !clash { return 0; }
+        for (var name = object + 1; name < end; name = nodes[name + 1].next) {
+            for (var prior = object + 1; prior < name; prior = nodes[prior + 1].next) {
+                if json_same_name(document, prior, name) { return name; }
+            }
+        }
+        return 0;
+    }
+    var needed: usize = 16;
+    while needed < convert(usize, nodes[object].length) * 2 { needed *= 2; }
+    if needed > reader.names_capacity {
+        var names = realloc(u32, reader.names, needed);
+        if names == null { return JsonNone; }
+        reader.names = names;
+        reader.names_capacity = needed;
+    }
+    // Zero marks a free slot. No name has index zero, which is the root value.
+    fill(reader.names, 0, needed * sizeof(u32));
+    for (var name = object + 1; name < end; name = nodes[name + 1].next) {
+        var slot = convert(usize, nodes[name].next) & needed - 1;
+        while reader.names[slot] != 0 {
+            if json_same_name(document, reader.names[slot], name) { return name; }
+            slot = slot + 1 & needed - 1;
+        }
+        reader.names[slot] = name;
+    }
+    return 0;
+}
+
+fn json_push(reader: JsonReader*, at: usize, kind: JsonKind): bool {
+    var document = reader.document;
+    if document.count == reader.capacity {
+        var capacity = reader.capacity < 16 ? 16 : reader.capacity * 2;
+        var nodes = realloc(JsonNode, document.nodes, capacity);
+        if nodes == null { json_fail(reader, at, "Out of memory"); return false; }
+        document.nodes = nodes;
+        reader.capacity = capacity;
+    }
+    document.nodes[document.count] = { start: convert(u32, at), length: 0, next: 0, kind: kind, integer: false, used: false };
+    document.count++;
+    return true;
+}
+
+fn json_values(reader: JsonReader*, options: JsonOptions): usize {
+    var document = reader.document;
+    var text = document.source;
+    var length = document.length;
+    var parent = JsonNone;  // an open container keeps its own parent in `next`
+    var object = false;
+    var depth: usize = 0;
+    var at = json_space(text, 0, length);
+    loop {
+        if object {
+            if at == length || text[at] != b'"' { return json_fail(reader, at, "Expected a member name in double quotes"); }
+            var name = convert(u32, document.count);
+            if !json_push(reader, at, JsonKind.String) { return JsonFailed; }
+            at = json_string(reader, at, name);
+            if at == JsonFailed { return at; }
+            var node = &document.nodes[name];
+            node.next = json_hash(document.text + node.start + 1, node.length);
+            at = json_space(text, at, length);
+            if at == length || text[at] != b':' { return json_fail(reader, at, "Expected ':' after a member name"); }
+            at = json_space(text, at + 1, length);
+        }
+        if at == length { return json_fail(reader, at, "Expected a JSON value before the end of the text"); }
+        var index = convert(u32, document.count);
+        var opening = text[at] == b'{' || text[at] == b'[';
+        if !json_push(reader, at, text[at] == b'{' ? JsonKind.Object : JsonKind.Array) { return JsonFailed; }
+        if opening {
+            if depth == options.depth { return json_fail(reader, at, "Arrays and objects are nested too deeply"); }
+            object = text[at] == b'{';
+            at = json_space(text, at + 1, length);
+            if at == length || text[at] != (object ? b'}' : b']') {
+                document.nodes[index].next = parent;
+                parent = index;
+                depth++;
+                continue;
+            }
+            document.nodes[index].next = index + 1;
+            at++;
+            object = parent != JsonNone && document.nodes[parent].kind == JsonKind.Object;
+        } else {
+            at = json_scalar(reader, at, index);
+            if at == JsonFailed { return at; }
+        }
+        // One value is complete. Close every container that ends here.
+        loop {
+            at = json_space(text, at, length);
+            if parent == JsonNone { return at; }
+            document.nodes[parent].length++;
+            var close: u8 = object ? b'}' : b']';
+            if at < length && text[at] == b',' {
+                at = json_space(text, at + 1, length);
+                if at < length && text[at] == close { return json_fail(reader, at, "Expected another entry after ','"); }
+                break;
+            }
+            if at == length || text[at] != close {
+                return json_fail(reader, at, object ? "Expected ',' or '}' in an object" : "Expected ',' or ']' in an array");
+            }
+            at++;
+            var closed = parent;
+            parent = document.nodes[closed].next;
+            document.nodes[closed].next = convert(u32, document.count);
+            if object && !options.duplicates {
+                var repeated = json_repeated_name(reader, closed);
+                if repeated == JsonNone { return json_fail(reader, at, "Out of memory"); }
+                if repeated != 0 { return json_fail(reader, document.nodes[repeated].start, "Repeated member name"); }
+            }
+            depth--;
+            object = parent != JsonNone && document.nodes[parent].kind == JsonKind.Object;
+        }
+    }
+}
+
+// Read one value from exactly `length` bytes. Failure leaves a document with an
+// error and no nodes. The previous contents are not released.
+fn json_read_with(document: JsonDocument*, source: u8*, length: usize, options: JsonOptions): bool {
+    *document = { source: source, length: length, text: source, ..default };
+    var reader: JsonReader = { document: document, ..default };
+    defer free(reader.names);
+    var end = JsonFailed;
+    if length >= JsonNone { json_fail(&reader, 0, "The text is longer than 4 GiB"); }
+    else { end = json_values(&reader, options); }
+    if end != JsonFailed && end != length { end = json_fail(&reader, end, "Unexpected text after the JSON value"); }
+    if end == JsonFailed {
+        var error = document.error;
+        json_dispose(document);
+        *document = { source: source, length: length, text: source, error: error, ..default };
+        return false;
+    }
+    document.nodes = realloc(JsonNode, document.nodes, document.count) ?? document.nodes;
+    return true;
+}
+
+fn json_read(document: JsonDocument*, source: u8*, length: usize): bool {
+    return json_read_with(document, source, length, { depth: JsonDepthLimit, duplicates: false });
+}
+
+fn json_dispose(document: JsonDocument*): void {
+    free(document.nodes);
+    if document.text != document.source { free(document.text); }
+    *document = default;
+}
+
+fn json_root(document: JsonDocument*): JsonValue {
+    if document.count == 0 { return default; }
+    return { document: document, index: 0 };
+}
+
+fn json_node(value: JsonValue): JsonNode* {
+    return value.document == null ? null : &value.document.nodes[value.index];
+}
+
+fn json_kind(value: JsonValue): JsonKind {
+    return value.document == null ? JsonKind.Missing : json_node(value).kind;
+}
+
+fn json_exists(value: JsonValue): bool { return value.document != null; }
+
+// The entries of an array or object, and zero for any other kind.
+fn json_count(value: JsonValue): usize {
+    var kind = json_kind(value);
+    return kind == JsonKind.Array || kind == JsonKind.Object ? json_node(value).length : 0;
+}
+
+// Where a value starts, for reporting errors about its contents.
+fn json_locate(value: JsonValue): JsonLocation {
+    if value.document == null { return default; }
+    return json_locate_offset(value.document.source, json_node(value).start);
+}
+
+// A string's decoded text, or the spelling of a number, true, false or null.
+// Arrays, objects and missing values have no text.
+fn json_text(value: JsonValue): JsonText {
+    var node = json_node(value);
+    if node == null || node.kind == JsonKind.Array || node.kind == JsonKind.Object { return default; }
+    var quote: usize = node.kind == JsonKind.String ? 1 : 0;
+    return { data: value.document.text + node.start + quote, length: node.length };
+}
+
+// Whether the value is a string with exactly this text.
+fn json_is(value: JsonValue, text: JsonText): bool {
+    return json_kind(value) == JsonKind.String && json_text(value) == text;
+}
+
+// The member with this name, or a missing value. When repeated names are
+// allowed the last one is found.
+fn json_member(object: JsonValue, name: JsonText): JsonValue {
+    if json_kind(object) != JsonKind.Object { return default; }
+    var document = object.document;
+    var nodes = document.nodes;
+    var hash = json_hash(name.data, name.length);
+    var end = nodes[object.index].next;
+    var found: JsonValue = default;
+    for (var at = object.index + 1; at < end; at = nodes[at + 1].next) {
+        if nodes[at].next == hash && nodes[at].length == name.length
+            && bytes_equal(document.text + nodes[at].start + 1, name.data, name.length) {
+            found = { document: document, index: at + 1 };
+        }
+    }
+    return found;
+}
+
+// The name of a member's value that json_member, json_first, json_next or
+// foreach returned from an object. Do not call this on an array's element.
+fn json_name(member: JsonValue): JsonText {
+    if member.document == null || member.index == 0 { return default; }
+    return json_text({ document: member.document, index: member.index - 1 });
+}
+
+// Array elements by position. This walks the array; use foreach to visit all.
+fn json_element(array: JsonValue, position: usize): JsonValue {
+    if json_kind(array) != JsonKind.Array || position >= json_count(array) { return default; }
+    var at = array.index + 1;
+    for (var i: usize = 0 .. position) { at = array.document.nodes[at].next; }
+    return { document: array.document, index: at };
+}
+
+// The digits before the exponent, ignoring leading zeros. `power` places the
+// decimal point after the last kept digit. `more` marks a dropped nonzero digit.
+var JsonDigitLimit: usize = 800; // later digits only matter for being nonzero
+struct JsonDecimal { mantissa: u64; power: i64; negative: bool; more: bool; count: usize; }
+
+// `digits` may be null. Otherwise it receives up to JsonDigitLimit digits.
+fn json_decimal(text: JsonText, digits: u8*): JsonDecimal {
+    var result: JsonDecimal = default;
+    var limit: usize = digits == null ? 19 : JsonDigitLimit;
+    var at: usize = 0;
+    var fraction = false;
+    if text.data[0] == b'-' { result.negative = true; at = 1; }
+    for (; at < text.length; at++) {
+        var c = text.data[at];
+        if c == b'.' { fraction = true; continue; }
+        if c == b'e' || c == b'E' { break; }
+        if result.count == limit {
+            result.more ||= c != b'0';
+            if !fraction { result.power++; }
+            continue;
+        }
+        if fraction { result.power--; }
+        if result.count == 0 && c == b'0' { continue; }
+        if digits != null { digits[result.count] = c; }
+        result.mantissa = result.mantissa * 10 + (c - b'0');
+        result.count++;
+    }
+    if at == text.length { return result; }
+    at++;
+    var minus = text.data[at] == b'-';
+    if minus || text.data[at] == b'+' { at++; }
+    var exponent: i64 = 0;
+    for (; at < text.length; at++) {
+        // No text is long enough to bring a larger exponent back into range.
+        if exponent < 1_000_000_000_000 { exponent = exponent * 10 + (text.data[at] - b'0'); }
+    }
+    result.power += minus ? -exponent : exponent;
+    return result;
+}
+
+// Correctly rounded bits of a number for width 32 or 64. The width decides the
+// rounding, so an f32 is never rounded twice. False when it overflows.
+fn json_float_bits(text: JsonText, width: u32, raw: u64*): bool {
+    var decimal = json_decimal(text, null);
+    if !decimal.more {
+        *raw = float_decimal(decimal.mantissa, decimal.power, decimal.negative, width);
+        return (*raw & float_layout(width).infinity) != float_layout(width).infinity;
+    }
+    var digits: u8[832];
+    decimal = json_decimal(text, &digits[1]);
+    digits[0] = decimal.negative ? b'-' : b'+';
+    var end = decimal.count + 1;
+    if decimal.more { digits[end++] = b'1'; decimal.power--; }
+    digits[end++] = b'e';
+    end += decimal_signed(&digits[end], decimal.power);
+    digits[end] = 0;
+    var status: FloatParseStatus;
+    *raw = float_parse(&digits[0], width, &status);
+    return status == FloatParseStatus.Valid;
+}
+
+// The magnitude of a number spelled without a fraction or an exponent.
+fn json_magnitude(value: JsonValue, negative: bool*, magnitude: u64*): bool {
+    if json_kind(value) != JsonKind.Number || !json_node(value).integer { return false; }
+    var text = json_text(value);
+    *negative = text.data[0] == b'-';
+    var total: u64 = 0;
+    for (var at: usize = *negative ? 1 : 0; at < text.length; at++) {
+        var digit = text.data[at] - b'0';
+        if total > (maxof(u64) - digit) / 10 { return false; }
+        total = total * 10 + digit;
+    }
+    *magnitude = total;
+    return true;
+}
+
+// Store a value of type T: bool, any integer, f32, f64, JsonText or JsonValue.
+// Returns false and leaves `out` unchanged when the value is missing, has
+// another kind or does not fit. An integer must be spelled as one: 2, not 2.0.
+fn json_get(T: type, value: JsonValue, out: T*): bool {
+    comptime if type_value(T) == type_value(bool) {
+        if json_kind(value) != JsonKind.Bool { return false; }
+        *out = json_text(value).length == 4;
+        return true;
+    } else if type_value(T) == type_value(f32) || type_value(T) == type_value(f64) {
+        var raw: u64 = 0;
+        if json_kind(value) != JsonKind.Number || !json_float_bits(json_text(value), convert(u32, sizeof(T) * 8), &raw) { return false; }
+        comptime if type_value(T) == type_value(f32) { *out = bits(f32, convert(u32, raw)); }
+        else { *out = bits(f64, raw); }
+        return true;
+    } else if type_value(T) == type_value(JsonText) {
+        if json_kind(value) != JsonKind.String { return false; }
+        *out = json_text(value);
+        return true;
+    } else if type_value(T) == type_value(JsonValue) {
+        if value.document == null { return false; }
+        *out = value;
+        return true;
+    } else {
+        // Not minof(T) and maxof(T): a generic call here can stop the compiler with
+        // "waiting for an unfinished compiler query".
+        var low: T = type_layout(T).min;
+        var high: T = type_layout(T).max;
+        var negative = false;
+        var magnitude: u64 = 0;
+        if !json_magnitude(value, &negative, &magnitude) { return false; }
+        if negative && magnitude != 0 {
+            if low == 0 || magnitude - 1 > convert(u64, high) { return false; }
+            *out = convert(T, bits(i64, 0 - magnitude));
+            return true;
+        }
+        if magnitude > convert(u64, high) { return false; }
+        *out = convert(T, magnitude);
+        return true;
+    }
+}

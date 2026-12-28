@@ -1,0 +1,62 @@
+import tower;
+
+// Reads fields packed from the least significant bit of each byte upward, as
+// deflate and Vorbis store them. Borrows the bytes. Reading past the end gives
+// zero bits and sets `exhausted`, so a caller can check once after a group.
+struct BitReader {
+    data: u8*;
+    length: usize;
+    at: usize;       // Next byte to load into `bits`.
+    bits: u64;       // Unread bits, lowest first. Bits above `count` are either
+    count: u32;      // zero or already equal to the bytes at `at`.
+    exhausted: bool;
+}
+
+fn bit_reader(data: u8*, length: usize): BitReader {
+    return {data: data, length: length, ..default};
+}
+
+// Afterwards `count` is at least 56 unless the input has ended.
+fn BitReader_refill(reader: BitReader*): void {
+    if reader.length - reader.at >= 8 {
+        reader.bits |= *bits(u64*, reader.data + reader.at) << reader.count;
+        reader.at += (63 - reader.count) >> 3;
+        reader.count |= 56;
+        return;
+    }
+    while reader.count < 56 && reader.at < reader.length {
+        reader.bits |= convert(u64, reader.data[reader.at]) << reader.count;
+        reader.at++;
+        reader.count += 8;
+    }
+}
+
+// Discard bits that a previous refill made available.
+fn BitReader_drop(reader: BitReader*, width: u32): void {
+    if width > reader.count {
+        reader.exhausted = true;
+        reader.bits = 0;
+        reader.count = 0;
+        reader.at = reader.length;
+        return;
+    }
+    reader.bits >>= width;
+    reader.count -= width;
+}
+
+// Zero to 32 bits.
+fn BitReader_read(reader: BitReader*, width: u32): u32 {
+    if reader.count < width { reader.refill(); }
+    var value = convert(u32, reader.bits & ((convert(u64, 1) << width) - 1));
+    reader.drop(width);
+    return value;
+}
+
+// Drop the rest of the current byte and return the offset of the next one.
+// The reader continues from there after `at` is moved forward.
+fn BitReader_align(reader: BitReader*): usize {
+    reader.at -= reader.count >> 3;
+    reader.bits = 0;
+    reader.count = 0;
+    return reader.at;
+}

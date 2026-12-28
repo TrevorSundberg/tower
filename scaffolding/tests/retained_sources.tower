@@ -1,6 +1,8 @@
 import tower;
 
-struct RetainedWorldProbe { gate: void*; active: usize; peak: usize; }
+// `entities` counts what the checks of the last compilation had added to
+// `store` when they began to finish. `parsed` is the count before the checks.
+struct RetainedWorldProbe { gate: void*; active: usize; peak: usize; store: void*; parsed: usize; entities: usize; }
 
 extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
 

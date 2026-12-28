@@ -14,3 +14,6 @@ extern fn driver_emit_word_shader_layout(program: SemanticProgram*, name: u8*, r
 extern fn driver_emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup*, indexed: IndexedWordStorage*,
     package: PackageGraphicsInterface*, parameters: ComputeParameters*, pair: WordStoragePair*, infer_storage: bool, allow_bound_words: bool): u8*;
+// `general` tells whether the entry carries a library.graphics.shader
+// attribute. When it does not, nothing is emitted and null is returned.
+extern fn driver_emit_shader_entry(program: SemanticProgram*, name: u8*, stage: u8*, wgsl: bool, result: ByteBuffer*, entry_start: usize*, general: bool*): u8*;

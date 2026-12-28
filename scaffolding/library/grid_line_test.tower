@@ -1,0 +1,41 @@
+import library.testing;
+import grid_line;
+
+test() {
+    // y is x / 2, and halves go to the later cell.
+    var x: i32[5] = {0, 1, 2, 3, 4};
+    var y: i32[5] = {0, 1, 1, 2, 2};
+    var count: i32 = 0;
+    for (var line = grid_line({0, 0}, {4, 2}); line.valid; line.next()) {
+        assert(count < 5 && line.cell.x == x[count] && line.cell.y == y[count], "shallow line");
+        count++;
+    }
+    assert(count == 5, "both ends are included");
+    count = 0;
+    for (var line = grid_line({3, 3}, {3, 3}); line.valid; line.next()) { count++; }
+    assert(count == 1, "one cell");
+    var far = grid_line({-2000000000, 0}, {100000000, 3});
+    assert(far.cell_at(far.steps).x == 100000000 && far.cell_at(far.steps).y == 3 && far.cell_at(700000000).y == 1, "long lines do not overflow");
+}
+
+test() {
+    // Every direction ends at the target and stays within half a cell of the
+    // true line: |cross| <= longest / 2, doubled to stay in integers.
+    for (var ty: i32 = -9; ty <= 9; ++ty) {
+        for (var tx: i32 = -9; tx <= 9; ++tx) {
+            var longest: i32 = tx < 0 ? -tx : tx;
+            var tall: i32 = ty < 0 ? -ty : ty;
+            if tall > longest { longest = tall; }
+            var count: i32 = 0;
+            var last = grid_line({0, 0}, {tx, ty});
+            for (var line = last; line.valid; line.next()) {
+                var cross = line.cell.x * ty - line.cell.y * tx;
+                if cross < 0 { cross = -cross; }
+                assert(cross * 2 <= longest, "near the true line");
+                last = line;
+                count++;
+            }
+            assert(last.cell.x == tx && last.cell.y == ty && count == longest + 1, "reaches the target one cell at a time");
+        }
+    }
+}

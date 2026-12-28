@@ -1,0 +1,305 @@
+import tower;
+import library.testing;
+import bytes;
+import bytes_types;
+import float_vectors;
+import json_map;
+import json_types;
+import slice;
+
+// Cases for library.json_map. json_map_test.tower runs them in the interpreter,
+// and a native check program can call them under a sanitizer.
+
+enum LampMode: u8 { Off, Steady, Blinking }
+struct LampBulb { watts: f32; color: f32_3; hours: u32; }
+struct LampRow { label: JsonText; bulbs: slice(LampBulb); }
+struct LampBase { width: i32; corners: i8[2][2]; }
+struct Lamp {
+    name: u8*;
+    power: f32;
+    precise: f64;
+    lit: bool;
+    mode: LampMode;
+    serial: u64;
+    base: LampBase;
+    rows: slice(LampRow);
+    tags: slice(JsonText);
+}
+
+fn bulb_members(map: JsonMap*, bulb: LampBulb*): void {
+    json_field(map, "Watts", &bulb.watts);
+    json_field(map, "Color", &bulb.color);
+    json_field(map, "Hours", &bulb.hours);
+}
+fn row_members(map: JsonMap*, row: LampRow*): void {
+    json_need(map, "Label");
+    json_field(map, "Label", &row.label);
+    json_list(map, "Bulbs", &row.bulbs, { watts: 40.0, color: {1.0, 1.0, 1.0}, hours: 0 }, bulb_members);
+}
+fn base_members(map: JsonMap*, base: LampBase*): void {
+    json_field(map, "Width", &base.width);
+    json_field(map, "Corners", &base.corners);
+}
+fn lamp_members(map: JsonMap*, lamp: Lamp*): void {
+    json_tag(map, "type", "Lamp");
+    json_field(map, "Name", &lamp.name);
+    json_field(map, "Power", &lamp.power);
+    json_field(map, "Precise", &lamp.precise);
+    json_field(map, "Lit", &lamp.lit);
+    json_names(map, "Mode", &lamp.mode, "Off Steady Blinking");
+    json_field(map, "Serial", &lamp.serial);
+    json_object(map, "Base", &lamp.base, base_members);
+    json_list(map, "Rows", &lamp.rows, default, row_members);
+    json_values(map, "Tags", &lamp.tags);
+}
+fn lamp_default(): Lamp {
+    return { name: "plain", power: 60.0, lit: true, mode: LampMode.Steady, base: { width: 7, ..default }, ..default };
+}
+
+fn lamp_load(lamp: Lamp*, text: u8*, memory: JsonMemory*, report: JsonReport*): bool {
+    *lamp = lamp_default();
+    return json_load(lamp, lamp_members, text, json_text_of(text).length, memory, report);
+}
+
+// A failed assertion shows the lines that the report has instead.
+fn lamp_report_is(report: JsonReport*, text: u8*): void {
+    bytes_push(&report.text, 0);
+    report.text.length--;
+    assert(text_equal(report.text.data, text), report.text.data);
+}
+
+// A failed load reports exactly these lines and changes nothing.
+fn lamp_rejects(text: u8*, lines: u8*): void {
+    var lamp: Lamp = default;
+    var memory: JsonMemory = default;
+    var report: JsonReport = { file: "lamp.json", ..default };
+    defer bytes_dispose(&report.text);
+    assert(!lamp_load(&lamp, text, &memory, &report), text);
+    lamp_report_is(&report, lines);
+    assert(report.errors != 0 && memory.blocks.length == 0 && memory.blocks.data == null, "A failed load keeps nothing");
+    assert(lamp.power == 60.0 && lamp.name == "plain" && lamp.rows.length == 0 && lamp.rows.data == null, "A failed load changes nothing");
+}
+
+var LampText: u8* = "{\n  \"type\": \"Lamp\",\n  \"Name\": \"Hängelampe \\\"9\\\"\",\n  \"Power\": 0.1,\n  \"Precise\": 0.1,\n  \"Lit\": false,\n  \"Mode\": \"Blinking\",\n  \"Serial\": 18446744073709551615,\n  \"Base\": {\"Width\": -3, \"Corners\": [[-128, 127], [0, 1]]},\n  \"Rows\": [\n    {\n      \"Label\": \"top\",\n      \"Bulbs\": [\n        {\"Watts\": 40, \"Color\": [1, 0.5, 0], \"Hours\": 4294967295},\n        {\"Watts\": 1.5, \"Color\": [1, 1, 1], \"Hours\": 0}\n      ]\n    },\n    {\"Label\": \"\", \"Bulbs\": []}\n  ],\n  \"Tags\": [\"a\", \"\", \"long tag\"]\n}\n";
+
+fn json_map_round_trip_cases(): void {
+    var lamp: Lamp = default;
+    var memory: JsonMemory = default;
+    defer json_release(&memory);
+    var report: JsonReport = default;
+    defer bytes_dispose(&report.text);
+    assert(lamp_load(&lamp, LampText, &memory, &report) && report.errors == 0 && report.unknown == 0, "Load");
+    assert(report.text.length == 0, "Nothing to report");
+    assert(lamp.name == "Hängelampe \"9\"" && lamp.power == 0.1 && lamp.precise == 0.1 && !lamp.lit, "Plain members");
+    assert(lamp.mode == LampMode.Blinking && lamp.serial == maxof(u64), "Enum and u64");
+    assert(lamp.base.width == -3 && lamp.base.corners[0][0] == -128 && lamp.base.corners[0][1] == 127 && lamp.base.corners[1][1] == 1, "Nested struct and arrays");
+    assert(lamp.rows.length == 2 && lamp.rows.data[0].bulbs.length == 2 && lamp.rows.data[1].bulbs.length == 0 && lamp.rows.data[1].bulbs.data == null, "Lists");
+    assert(lamp.rows.data[0].bulbs.data[0].color.y == 0.5 && lamp.rows.data[0].bulbs.data[0].hours == maxof(u32) && lamp.rows.data[0].bulbs.data[1].watts == 1.5, "List items");
+    assert(lamp.tags.length == 3 && lamp.tags.data[1].length == 0 && lamp.tags.data[2] == "long tag", "Texts");
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(json_save(&lamp, lamp_members, JsonLayout.Auto, &out, &report), "Save");
+    var wanted = json_text_of(LampText);
+    var written: JsonText = { data: out.data, length: out.length };
+    assert(written == wanted, "Saving a loaded struct gives the same text");
+    // A text that is null is written as null, and so keeps the default when it is read.
+    lamp.name = null;
+    out.length = 0;
+    assert(json_save(&lamp, lamp_members, JsonLayout.Compact, &out, &report), "Save a null text");
+    var second: Lamp = lamp_default();
+    var second_memory: JsonMemory = default;
+    defer json_release(&second_memory);
+    assert(json_load(&second, lamp_members, out.data, out.length, &second_memory, &report) && second.name == "plain", "Null keeps the default");
+}
+
+struct LampPlace { at: vec(i32, 2); size: vec(u32, 3); sides: vec(bool, 4); path: f32_2[2]; grid: f32_2[3][4]; steps: i16[3]; after: u16; }
+fn place_members(map: JsonMap*, place: LampPlace*): void {
+    json_field(map, "At", &place.at);
+    json_field(map, "Size", &place.size);
+    json_field(map, "Sides", &place.sides);
+    json_field(map, "Path", &place.path);
+}
+fn grid_members(map: JsonMap*, place: LampPlace*): void {
+    json_field(map, "Grid", &place.grid);
+    json_field(map, "Steps", &place.steps);
+}
+fn json_map_vector_cases(): void {
+    var text = "{\"At\":[-1,2],\"Size\":[3,4,4294967295],\"Sides\":[true,false,false,true],\"Path\":[[0,1.5],[2,-3]]}";
+    var place: LampPlace = default;
+    var memory: JsonMemory = default;
+    var report: JsonReport = default;
+    assert(json_load(&place, place_members, text, json_text_of(text).length, &memory, &report), "Vectors");
+    assert(place.at.x == -1 && place.at.y == 2 && place.size.z == maxof(u32), "Integer lanes");
+    assert(place.sides.r && !place.sides.g && !place.sides.b && place.sides.a, "Bool lanes");
+    assert(place.path[0].y == 1.5 && place.path[1].x == 2.0 && place.path[1].y == -3.0, "An array of vectors");
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(json_save(&place, place_members, JsonLayout.Compact, &out, &report), "Save vectors");
+    var written: JsonText = { data: out.data, length: out.length };
+    assert(written == json_text_of(text), "Vectors are written back");
+}
+
+// Four rows of three points: each depth has another length. Nothing is written past the
+// last number.
+fn json_map_grid_cases(): void {
+    var text = "{\"Grid\":[[[0,1],[2,3],[4,5]],[[6,7],[8,9],[10,11]],[[12,13],[14,15],[16,17]],[[18,19],[20,21],[22,23]]],\"Steps\":[-1,2,-3]}";
+    var place: LampPlace = { after: 54321, ..default };
+    var memory: JsonMemory = default;
+    var report: JsonReport = default;
+    assert(json_load(&place, grid_members, text, json_text_of(text).length, &memory, &report), "A grid of vectors");
+    for (var i = 0 .. 12) {
+        var point = place.grid[i / 3][i % 3];
+        assert(point.x == convert(f32, i * 2) && point.y == convert(f32, i * 2 + 1), "A point of the grid");
+    }
+    assert(place.steps[0] == -1 && place.steps[2] == -3 && place.after == 54321, "Only the array is written");
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(json_save(&place, grid_members, JsonLayout.Compact, &out, &report), "Save a grid");
+    var written: JsonText = { data: out.data, length: out.length };
+    assert(written == json_text_of(text), "The grid is written back");
+}
+
+// The ends of the range of each integer type, and the first number past them.
+struct LampCounts { a: i8; b: i16; c: i32; d: i64; e: u8; f: u16; g: u32; h: u64; i: usize; }
+fn counts_members(map: JsonMap*, counts: LampCounts*): void {
+    json_field(map, "a", &counts.a);
+    json_field(map, "b", &counts.b);
+    json_field(map, "c", &counts.c);
+    json_field(map, "d", &counts.d);
+    json_field(map, "e", &counts.e);
+    json_field(map, "f", &counts.f);
+    json_field(map, "g", &counts.g);
+    json_field(map, "h", &counts.h);
+    json_field(map, "i", &counts.i);
+}
+fn counts_load(text: u8*, counts: LampCounts*): usize {
+    var memory: JsonMemory = default;
+    var report: JsonReport = default;
+    defer bytes_dispose(&report.text);
+    json_load(counts, counts_members, text, json_text_of(text).length, &memory, &report);
+    return report.errors;
+}
+fn json_map_integer_cases(): void {
+    var texts: u8*[2] = {
+        "{\"a\":-128,\"b\":-32768,\"c\":-2147483648,\"d\":-9223372036854775808,\"e\":0,\"f\":0,\"g\":0,\"h\":0,\"i\":0}",
+        "{\"a\":127,\"b\":32767,\"c\":2147483647,\"d\":9223372036854775807,\"e\":255,\"f\":65535,\"g\":4294967295,\"h\":18446744073709551615,\"i\":4294967295}"
+    };
+    var counts: LampCounts = default;
+    for (var i: usize = 0 .. 2) {
+        assert(counts_load(texts[i], &counts) == 0, texts[i]);
+        if i == 0 { assert(counts.a == minof(i8) && counts.b == minof(i16) && counts.c == minof(i32) && counts.d == minof(i64) && counts.h == 0, "Lowest"); }
+        else { assert(counts.a == maxof(i8) && counts.b == maxof(i16) && counts.d == maxof(i64) && counts.e == maxof(u8) && counts.h == maxof(u64), "Highest"); }
+        var out: ByteBuffer = default;
+        defer bytes_dispose(&out);
+        var report: JsonReport = default;
+        assert(json_save(&counts, counts_members, JsonLayout.Compact, &out, &report), "Save integers");
+        var written: JsonText = { data: out.data, length: out.length };
+        assert(written == json_text_of(texts[i]), "Integers are written back");
+    }
+    var kept = counts;
+    assert(counts_load("{\"a\":-129,\"b\":-32769,\"c\":-2147483649,\"d\":-9223372036854775809,\"e\":-1,\"f\":-1,\"g\":-1,\"h\":-1,\"i\":-1}", &counts) == 9, "One too low");
+    assert(counts_load("{\"a\":128,\"b\":32768,\"c\":2147483648,\"d\":9223372036854775808,\"e\":256,\"f\":65536,\"g\":4294967296,\"h\":18446744073709551616,\"i\":18446744073709551616}", &counts) == 9, "One too high");
+    assert(counts_load("{\"a\":1.0,\"b\":1e1,\"c\":\"1\",\"d\":true,\"e\":[1]}", &counts) == 5, "Not whole numbers");
+    assert(counts.a == kept.a && counts.d == kept.d && counts.h == kept.h, "A failed load changes no number");
+    assert(counts_load("{\"a\":-0,\"e\":-0,\"h\":-0}", &counts) == 0 && counts.a == 0 && counts.e == 0 && counts.h == 0, "Minus zero is zero");
+}
+
+fn json_map_default_cases(): void {
+    var lamp: Lamp = default;
+    var memory: JsonMemory = default;
+    var report: JsonReport = default;
+    defer bytes_dispose(&report.text);
+    assert(lamp_load(&lamp, "{\"type\":\"Lamp\",\"Power\":null,\"Base\":{},\"Rows\":[{\"Label\":\"x\",\"Bulbs\":[{},{\"Hours\":3}]}]}", &memory, &report), "Load");
+    assert(report.unknown == 0 && lamp.name == "plain" && lamp.power == 60.0 && lamp.lit && lamp.mode == LampMode.Steady, "Absent and null members");
+    assert(lamp.base.width == 7 && lamp.tags.data == null, "Defaults of a nested struct");
+    assert(lamp.rows.data[0].bulbs.data[0].watts == 40.0 && lamp.rows.data[0].bulbs.data[1].watts == 40.0 && lamp.rows.data[0].bulbs.data[1].hours == 3, "Blank items");
+    json_release(&memory);
+    // An empty list replaces a default list.
+    var bulb: LampBulb = default;
+    var row: LampRow = { label: "a", bulbs: {data: &bulb, length: 1} };
+    assert(json_load(&row, row_members, "{\"Label\":\"b\"}", 13, &memory, &report) && row.bulbs.length == 1 && row.bulbs.data == &bulb, "An absent list");
+    json_release(&memory);
+    assert(json_load(&row, row_members, "{\"Label\":\"b\",\"Bulbs\":[]}", 24, &memory, &report) && row.bulbs.length == 0 && row.bulbs.data == null, "An empty list");
+    json_release(&memory);
+}
+
+fn json_map_unknown_cases(): void {
+    var lamp: Lamp = default;
+    var memory: JsonMemory = default;
+    defer json_release(&memory);
+    var report: JsonReport = { file: "a/b.json", ..default };
+    defer bytes_dispose(&report.text);
+    var text = "{\"type\":\"Lamp\",\n \"power\": 1, \"Power\": 2,\n \"Rows\": [{\"Label\": \"é\", \"Extra\": {\"Label\": 1}}]}";
+    assert(lamp_load(&lamp, text, &memory, &report) && lamp.power == 2.0 && report.errors == 0 && report.unknown == 2, "Unknown members do not stop a load");
+    lamp_report_is(&report, "a/b.json:3:26: \"Extra\" is unknown\na/b.json:2:2: \"power\" is unknown\n");
+}
+
+fn json_map_error_cases(): void {
+    lamp_rejects("{\"type\":\"Lamp\",\n\"Power\" 1}", "lamp.json:2:9: Expected ':' after a member name\n");
+    lamp_rejects("[]", "lamp.json:1:1: must be an object\n");
+    lamp_rejects("{}", "lamp.json:1:1: \"type\" must be \"Lamp\"\n");
+    lamp_rejects("{\"type\":\"Desk\"}", "lamp.json:1:9: \"type\" must be \"Lamp\"\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Power\":\"1\"}", "lamp.json:1:24: \"Power\" must be a number in range\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Power\":1e39}", "lamp.json:1:24: \"Power\" must be a number in range\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Name\":1}", "lamp.json:1:23: \"Name\" must be a text\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Name\":\"a\\u0000b\"}", "lamp.json:1:23: \"Name\" must not contain a zero character\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Lit\":1}", "lamp.json:1:22: \"Lit\" must be true or false\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Serial\":-1}", "lamp.json:1:25: \"Serial\" must be a whole number in range\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Mode\":\"steady\"}", "lamp.json:1:23: \"Mode\" must be one of: Off Steady Blinking\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Mode\":\"\"}", "lamp.json:1:23: \"Mode\" must be one of: Off Steady Blinking\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Base\":3}", "lamp.json:1:23: \"Base\" must be an object\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Base\":{\"Corners\":[[1,2]]}}", "lamp.json:1:34: \"Corners\" must be a list of 2\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Base\":{\"Corners\":[[1,2],[3,4],[5,6]]}}", "lamp.json:1:34: \"Corners\" must be a list of 2\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Base\":{\"Corners\":[[1,2],[3,300]]}}", "lamp.json:1:44: \"Corners\" must be a whole number in range\n");
+    lamp_rejects("{\"type\":\"Lamp\",\"Rows\":{}}", "lamp.json:1:23: \"Rows\" must be a list\n");
+    // Every problem of a file is reported, and the texts and lists read so far are released.
+    lamp_rejects("{\"type\":\"Lamp\", \"Tags\":[\"a\",2],\n\"Name\": \"new\",\n\"Rows\":[{\"Label\":\"x\",\"Bulbs\":[{\"Color\":[1,2]},7]},{}]}",
+        "lamp.json:3:40: \"Color\" must be a list of 3\nlamp.json:3:47: \"Bulbs\" must be an object\nlamp.json:3:51: \"Label\" is missing\nlamp.json:1:29: \"Tags\" must be a text\n");
+}
+
+fn json_map_save_error_cases(): void {
+    var lamp = lamp_default();
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var report: JsonReport = { file: "out.json", ..default };
+    defer bytes_dispose(&report.text);
+    lamp.mode = convert(LampMode, 3);
+    assert(!json_save(&lamp, lamp_members, JsonLayout.Compact, &out, &report) && report.errors == 1, "An enum without a name");
+    lamp.mode = LampMode.Off;
+    lamp.precise = bits(f64, 9218868437227405312);
+    assert(!json_save(&lamp, lamp_members, JsonLayout.Compact, &out, &report) && report.errors == 2, "Infinity");
+    lamp_report_is(&report, "out.json: An enum value has no name\nout.json: NaN and infinity have no JSON spelling\n");
+}
+
+fn json_map_constant_cases(): void {
+    var lamp = comptime(json_constant(lamp_default(), lamp_members, LampText, "lamp.json"));
+    assert(lamp.name == "Hängelampe \"9\"" && lamp.mode == LampMode.Blinking, "A struct loaded while compiling");
+    assert(lamp.rows.length == 2 && lamp.rows.data[0].bulbs.data[1].watts == 1.5 && lamp.tags.data[2] == "long tag", "Its lists and texts");
+}
+
+// Loads texts with a few changed bytes. Each one either loads or names a problem.
+// Returns how many loaded.
+fn json_map_damage_cases(rounds: usize, seed: u64): usize {
+    var length = json_text_of(LampText).length;
+    var text = alloc(u8, length);
+    defer free(text);
+    var letters: u8* = "{}[]\",:0-9aeLt. \\";
+    var state = seed;
+    var loaded: usize = 0;
+    for (var round: usize = 0 .. rounds) {
+        copy(text, LampText, length);
+        for (var i: usize = 0 .. 1 + round % 3) {
+            state = state * 6364136223846793005 + 1442695040888963407;
+            text[convert(usize, state >> 33) % length] = letters[convert(usize, state >> 20 & 15)];
+        }
+        var lamp = lamp_default();
+        var memory: JsonMemory = default;
+        defer json_release(&memory);
+        var report: JsonReport = default;
+        defer bytes_dispose(&report.text);
+        var valid = json_load(&lamp, lamp_members, text, length, &memory, &report);
+        assert(valid == (report.errors == 0) && (report.text.length == 0) == (report.errors + report.unknown == 0), "Every problem is reported");
+        if valid { loaded++; }
+    }
+    return loaded;
+}

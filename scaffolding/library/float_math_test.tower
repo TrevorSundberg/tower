@@ -1,0 +1,28 @@
+import library.testing;
+import float_math;
+
+test() {
+    assert(round_even(0.5) == 0 && round_even(1.5) == 2 && round_even(2.5) == 2 && round_even(3.5) == 4, "halves go to even");
+    assert(round_even(-0.5) == 0 && round_even(-1.5) == -2 && round_even(-2.5) == -2, "negative halves go to even");
+    assert(round_even(2.4) == 2 && round_even(2.6) == 3 && round_even(-2.4) == -2 && round_even(-2.6) == -3, "nearest");
+    assert(round_even(0.0) == 0 && round_even(16777215.0) == 16777215, "whole numbers stay");
+}
+
+// The intrinsics exist only in native code. Below 4194304 the arithmetic form
+// agrees with the intrinsic.
+test() {
+    assert(f32_sqrt(9.0) == 3.0 && f32_sqrt(0.25) == 0.5 && f32_sqrt(0.0) == 0.0, "exact roots");
+    assert(f32_sqrt(2.0) == 11863283.0 / 8388608.0, "a correctly rounded root");
+    var none = f32_sqrt(-1.0);
+    assert(none != none, "a negative number has no root");
+    assert(f32_floor(1.5) == 1.0 && f32_floor(-1.5) == -2.0 && f32_floor(3.0) == 3.0 && f32_floor(-0.25) == -1.0, "floor");
+    assert(f32_abs(-2.5) == 2.5 && f32_abs(2.5) == 2.5, "magnitude");
+    assert(f32_to_i32(2.9) == 2 && f32_to_i32(-2.9) == -2, "the fraction is dropped");
+    assert(f32_to_i32(3000000000.0) == 2147483647 && f32_to_i32(-3000000000.0) == -2147483647 - 1, "out of range saturates");
+    assert(f32_to_i32(none) == 0, "NaN gives zero");
+    assert(f32_to_i32_small(4194303.5) == 4194303 && f32_to_i32_small(-4194303.5) == -4194303, "the ends of the range");
+    for (var i = -4000 .. 4001) {
+        var value = convert(f32, i) / 4.0;
+        assert(f32_to_i32_small(value) == f32_to_i32(value), "both conversions agree");
+    }
+}

@@ -1,0 +1,50 @@
+import library.testing;
+import .host.jobs_portable;
+import atomics;
+import jobs;
+import job_lists;
+import vector;
+
+struct Pair { index: u32; square: u32; }
+
+// Two workers may finish pieces in any order. The owner still reads them by
+// piece number.
+test() {
+    var lists: job_lists(Pair);
+    assert(lists_open(&lists, 2));
+    lists_begin(&lists, 4);
+    var order: u32[3] = {2, 0, 3};
+    for (var i: u32 = 0; i < 3; ++i) {
+        var piece = order[i];
+        var worker = i & 1;
+        var first = lists_start(&lists, worker);
+        for (var k: u32 = 0; k <= piece; ++k) { *lists_add(&lists, worker) = {index: piece * 10 + k, square: k * k}; }
+        lists_finish(&lists, worker, piece, first);
+    }
+    assert(lists_total(&lists) == 8);
+    var count: u32;
+    var items = lists_piece(&lists, 0, &count);
+    assert(count == 1 && items[0].index == 0);
+    lists_piece(&lists, 1, &count);
+    assert(count == 0);
+    items = lists_piece(&lists, 2, &count);
+    assert(count == 3 && items[2].index == 22 && items[2].square == 4);
+    items = lists_piece(&lists, 3, &count);
+    assert(count == 4 && items[0].index == 30 && items[3].index == 33);
+    // A later run adds pieces and leaves the others alone.
+    assert(lists_extend(&lists, 2) == 4);
+    var late = lists_start(&lists, 0);
+    *lists_add(&lists, 0) = {index: 50, square: 0};
+    lists_finish(&lists, 0, 5, late);
+    lists_piece(&lists, 4, &count);
+    assert(count == 0);
+    items = lists_piece(&lists, 5, &count);
+    assert(count == 1 && items[0].index == 50);
+    items = lists_piece(&lists, 2, &count);
+    assert(count == 3 && items[2].index == 22);
+    lists_begin(&lists, 1);
+    assert(lists_total(&lists) == 0);
+    lists_piece(&lists, 0, &count);
+    assert(count == 0);
+    lists_close(&lists);
+}

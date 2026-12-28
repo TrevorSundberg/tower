@@ -1,0 +1,35 @@
+import library.testing;
+import float_vectors;
+import overlap_shapes;
+
+test() {
+    var a: Box2 = {center: {0.0, 0.0}, half: {5.0, 5.0}};
+    var b: Box2 = {center: {10.0, 0.0}, half: {5.0, 5.0}};
+    assert(boxes_overlap(a, b) && boxes_overlap(b, a), "boxes that share an edge overlap");
+    b.center.x = 10.5;
+    assert(!boxes_overlap(a, b) && !boxes_overlap(b, a), "a gap on x");
+    b.center = {0.0, -10.5};
+    assert(!boxes_overlap(a, b) && !boxes_overlap(b, a), "a gap on y");
+    b = {center: {1.0, 1.0}, half: {0.0, 0.0}};
+    assert(boxes_overlap(a, b) && boxes_overlap(b, a), "a point inside");
+}
+
+test() {
+    // A 3-4-5 triangle puts the centers exactly 5 apart.
+    var a: Circle2 = {center: {0.0, 0.0}, radius: 2.0};
+    var b: Circle2 = {center: {3.0, 4.0}, radius: 3.0};
+    assert(circles_overlap(a, b), "circles that touch overlap");
+    b.radius = 2.5;
+    assert(!circles_overlap(a, b), "separate circles");
+}
+
+test() {
+    var box: Box2 = {center: {0.0, 0.0}, half: {5.0, 5.0}};
+    assert(box_circle_overlap(box, {center: {0.0, 0.0}, radius: 1.0}), "circle inside");
+    assert(box_circle_overlap(box, {center: {0.0, -10.0}, radius: 5.0}), "circle touches a face");
+    assert(!box_circle_overlap(box, {center: {-10.5, 0.0}, radius: 5.0}), "circle beyond a face");
+    // Past the corner by (3, 4), which is exactly 5 away.
+    assert(box_circle_overlap(box, {center: {8.0, 9.0}, radius: 5.0}), "circle touches a corner");
+    // Both bounds overlap here, but the corner is sqrt(32) away.
+    assert(!box_circle_overlap(box, {center: {9.0, 9.0}, radius: 5.0}), "circle misses a corner");
+}

@@ -1,0 +1,369 @@
+import library.testing;
+import tower;
+import bytes;
+import bytes_types;
+import deflate;
+import format_error;
+import {OggTestFirst, OggTestLast, OggTestWriter} from ogg_test;
+import vorbis;
+
+// The streams here are made up: hand-written headers that use every feature the
+// decoder supports, then audio packets of pseudo-random bytes, which are valid
+// because a packet may end anywhere. libvorbis decoded the same bytes to give
+// the expected samples.
+
+fn vorbis_test_bits(length: usize): DeflateBits { return {limit: length, ok: true, ..default}; }
+
+fn vorbis_test_name(bits_out: DeflateBits*, kind: u32): void {
+    deflate_put(bits_out, kind, 8);
+    var name = "vorbis";
+    for (var i: usize = 0; i < 6; i++) { deflate_put(bits_out, name[i], 8); }
+}
+
+fn vorbis_test_put_all(bits_out: DeflateBits*, values: u32*, count: usize, width: u32): void {
+    for (var i: usize = 0; i < count; i++) { deflate_put(bits_out, values[i], width); }
+}
+
+// In pieces, because deflate_put holds at most 32 bits with up to 7 left over.
+fn vorbis_test_put24(bits_out: DeflateBits*, value: u32): void {
+    deflate_put(bits_out, value & 65535, 16);
+    deflate_put(bits_out, value >> 16, 8);
+}
+
+fn vorbis_test_put32(bits_out: DeflateBits*, value: u32): void {
+    deflate_put(bits_out, value & 65535, 16);
+    deflate_put(bits_out, value >> 16, 16);
+}
+
+// A small whole number times 2 to the power -8.
+fn vorbis_test_float(bits_out: DeflateBits*, value: i32): void {
+    var mantissa = bits(u32, value < 0 ? -value : value);
+    vorbis_test_put32(bits_out, mantissa | (780 << 21) | (value < 0 ? convert(u32, 1) << 31 : 0));
+}
+
+fn vorbis_test_book(bits_out: DeflateBits*, dimensions: u32, entries: u32): void {
+    vorbis_test_put24(bits_out, 5653314);
+    deflate_put(bits_out, dimensions, 16);
+    vorbis_test_put24(bits_out, entries);
+}
+
+fn vorbis_test_books(bits_out: DeflateBits*): void {
+    deflate_put(bits_out, 6 - 1, 8);
+    // 0: scalar, four entries.
+    vorbis_test_book(bits_out, 1, 4);
+    var widths: u32[4] = {0, 1, 2, 2};
+    deflate_put(bits_out, 0, 2);
+    vorbis_test_put_all(bits_out, &widths[0], 4, 5);
+    deflate_put(bits_out, 0, 4);
+    // 1: scalar, 32 entries with ordered lengths 4, 5 and 6.
+    vorbis_test_book(bits_out, 1, 32);
+    deflate_put(bits_out, 1, 1);
+    deflate_put(bits_out, 3, 5);
+    deflate_put(bits_out, 8, 6);
+    deflate_put(bits_out, 8, 5);
+    deflate_put(bits_out, 16, 5);
+    deflate_put(bits_out, 0, 4);
+    // 2: residue classes, two digits of three values.
+    vorbis_test_book(bits_out, 2, 9);
+    deflate_put(bits_out, 0, 2);
+    for (var i: u32 = 0; i < 9; i++) { deflate_put(bits_out, i == 2 || i == 6 ? 3 : 2, 5); }
+    deflate_put(bits_out, 0, 4);
+    // 3: pairs from a grid of four values.
+    vorbis_test_book(bits_out, 2, 16);
+    deflate_put(bits_out, 0, 2);
+    for (var i: u32 = 0; i < 16; i++) { deflate_put(bits_out, 3, 5); }
+    deflate_put(bits_out, 1, 4);
+    vorbis_test_float(bits_out, -24);
+    vorbis_test_float(bits_out, 16);
+    deflate_put(bits_out, 1, 4);
+    deflate_put(bits_out, 0, 1);
+    var grid: u32[4] = {0, 1, 2, 3};
+    vorbis_test_put_all(bits_out, &grid[0], 4, 2);
+    // 4: listed vectors of four running sums, with one entry unused.
+    vorbis_test_book(bits_out, 4, 6);
+    deflate_put(bits_out, 2, 2);
+    for (var i: u32 = 0; i < 6; i++) {
+        deflate_put(bits_out, i == 3 ? 0 : 1, 1);
+        if i != 3 { deflate_put(bits_out, i < 3 ? i : i - 1 - (i / 5), 5); }
+    }
+    deflate_put(bits_out, 2, 4);
+    vorbis_test_float(bits_out, -7);
+    vorbis_test_float(bits_out, 1);
+    deflate_put(bits_out, 3, 4);
+    deflate_put(bits_out, 1, 1);
+    for (var i: u32 = 0; i < 24; i++) { deflate_put(bits_out, (i * 11 + 3) & 15, 4); }
+    // 5: codes of 11 and 12 bits, longer than the decoder's first table.
+    vorbis_test_book(bits_out, 4, 3072);
+    deflate_put(bits_out, 1, 1);
+    deflate_put(bits_out, 10, 5);
+    deflate_put(bits_out, 1024, 12);
+    deflate_put(bits_out, 2048, 12);
+    deflate_put(bits_out, 1, 4);
+    vorbis_test_float(bits_out, -15);
+    vorbis_test_float(bits_out, 5);
+    deflate_put(bits_out, 2, 4);
+    deflate_put(bits_out, 0, 1);
+    var steps: u32[7] = {3, 0, 6, 1, 5, 2, 4};
+    vorbis_test_put_all(bits_out, &steps[0], 7, 3);
+}
+
+fn vorbis_test_floors(bits_out: DeflateBits*, last_kind: u32): void {
+    deflate_put(bits_out, 3 - 1, 6);
+    // 0: two partition classes, the second choosing between no book and book 1.
+    deflate_put(bits_out, 1, 16);
+    deflate_put(bits_out, 2, 5);
+    deflate_put(bits_out, 0, 4);
+    deflate_put(bits_out, 1, 4);
+    deflate_put(bits_out, 1, 3);
+    deflate_put(bits_out, 0, 2);
+    deflate_put(bits_out, 2, 8);
+    deflate_put(bits_out, 2, 3);
+    deflate_put(bits_out, 1, 2);
+    deflate_put(bits_out, 0, 8);
+    deflate_put(bits_out, 0, 8);
+    deflate_put(bits_out, 2, 8);
+    deflate_put(bits_out, 0, 2);
+    deflate_put(bits_out, 6, 4);
+    var first: u32[5] = {10, 40, 3, 20, 55};
+    vorbis_test_put_all(bits_out, &first[0], 5, 6);
+    // 1: four choices, and points that stop before a long block ends.
+    deflate_put(bits_out, 1, 16);
+    deflate_put(bits_out, 1, 5);
+    deflate_put(bits_out, 0, 4);
+    deflate_put(bits_out, 3, 3);
+    deflate_put(bits_out, 2, 2);
+    deflate_put(bits_out, 0, 8);
+    var choices: u32[4] = {2, 0, 2, 2};
+    vorbis_test_put_all(bits_out, &choices[0], 4, 8);
+    deflate_put(bits_out, 3, 2);
+    deflate_put(bits_out, 5, 4);
+    var second: u32[4] = {8, 16, 24, 28};
+    vorbis_test_put_all(bits_out, &second[0], 4, 5);
+    // 2: only the two ends.
+    deflate_put(bits_out, last_kind, 16);
+    deflate_put(bits_out, 0, 5);
+    deflate_put(bits_out, 1, 2);
+    deflate_put(bits_out, 6, 4);
+}
+
+fn vorbis_test_residue(bits_out: DeflateBits*, kind: u32, begin: u32, end: u32, partition: u32): void {
+    deflate_put(bits_out, kind, 16);
+    vorbis_test_put24(bits_out, begin);
+    vorbis_test_put24(bits_out, end);
+    vorbis_test_put24(bits_out, partition - 1);
+    deflate_put(bits_out, 3 - 1, 6);
+    deflate_put(bits_out, 2, 8);
+    // Class 0 is empty, 1 has passes 0 and 1, 2 has passes 0 and 3.
+    deflate_put(bits_out, 0, 4);
+    deflate_put(bits_out, 3, 4);
+    deflate_put(bits_out, 1 | 8, 4);
+    deflate_put(bits_out, 1, 5);
+    var books: u32[4] = {3, 4, 5, 3};
+    vorbis_test_put_all(bits_out, &books[0], 4, 8);
+}
+
+// A submap's unused time field, floor and residue.
+fn vorbis_test_submap(bits_out: DeflateBits*, floor: u32, residue: u32): void {
+    deflate_put(bits_out, 0, 8);
+    deflate_put(bits_out, floor, 8);
+    deflate_put(bits_out, residue, 8);
+}
+
+fn vorbis_test_mappings(bits_out: DeflateBits*, channels: u32): void {
+    var coupled = channels == 3;
+    deflate_put(bits_out, 3 - 1, 6);
+    // 0: one submap, coupling channels 0 and 1.
+    deflate_put(bits_out, 0, 17);
+    deflate_put(bits_out, coupled ? 1 : 0, 1);
+    if coupled { deflate_put(bits_out, 0, 8); deflate_put(bits_out, 0, 2); deflate_put(bits_out, 1, 2); }
+    deflate_put(bits_out, 0, 2);
+    vorbis_test_submap(bits_out, 0, coupled ? 2 : 1);
+    // 1: channels 0 and 2 in one submap, 1 in another, coupled twice.
+    deflate_put(bits_out, 0, 16);
+    deflate_put(bits_out, coupled ? 1 : 0, 1);
+    if coupled { deflate_put(bits_out, 1, 4); }
+    deflate_put(bits_out, coupled ? 1 : 0, 1);
+    if coupled {
+        deflate_put(bits_out, 1, 8);
+        var pairs: u32[4] = {0, 2, 1, 0};
+        vorbis_test_put_all(bits_out, &pairs[0], 4, 2);
+    }
+    deflate_put(bits_out, 0, 2);
+    if coupled {
+        var submaps: u32[3] = {0, 1, 0};
+        vorbis_test_put_all(bits_out, &submaps[0], 3, 4);
+    }
+    vorbis_test_submap(bits_out, 1, 2);
+    if coupled { vorbis_test_submap(bits_out, 2, 1); }
+    // 2: nothing coupled.
+    deflate_put(bits_out, 0, 18);
+    deflate_put(bits_out, 0, 2);
+    vorbis_test_submap(bits_out, 2, 0);
+}
+
+fn vorbis_test_finish(bits_out: DeflateBits*): void {
+    deflate_put(bits_out, 1, 1);
+    if bits_out.count != 0 { deflate_put(bits_out, 0, 8 - bits_out.count); }
+    assert(bits_out.ok && !bits_out.larger);
+}
+
+// The three header packets, for blocks of 64 and 128. The last floor's type is
+// 1 in a stream that decodes.
+fn vorbis_test_headers(file: OggTestWriter*, channels: u32, last_kind: u32): void {
+    var first = vorbis_test_bits(64);
+    defer bytes_dispose(&first.output);
+    vorbis_test_name(&first, 1);
+    vorbis_test_put32(&first, 0);
+    deflate_put(&first, channels, 8);
+    vorbis_test_put32(&first, 8000);
+    for (var i: u32 = 0; i < 6; i++) { deflate_put(&first, 0, 16); }
+    deflate_put(&first, 6 | (7 << 4), 8);
+    vorbis_test_finish(&first);
+    file.packet(OggTestFirst, 0, first.output.data, first.output.length);
+    var comment = vorbis_test_bits(64);
+    defer bytes_dispose(&comment.output);
+    vorbis_test_name(&comment, 3);
+    vorbis_test_put32(&comment, 0);
+    vorbis_test_put32(&comment, 0);
+    vorbis_test_finish(&comment);
+    file.packet(0, 0, comment.output.data, comment.output.length);
+    var setup = vorbis_test_bits(4096);
+    defer bytes_dispose(&setup.output);
+    vorbis_test_name(&setup, 5);
+    vorbis_test_books(&setup);
+    deflate_put(&setup, 0, 6);
+    deflate_put(&setup, 0, 16);
+    vorbis_test_floors(&setup, last_kind);
+    deflate_put(&setup, 3 - 1, 6);
+    vorbis_test_residue(&setup, 0, 0, 64, 8);
+    vorbis_test_residue(&setup, 1, 4, 60, 4);
+    vorbis_test_residue(&setup, 2, 12, 180, 12);
+    vorbis_test_mappings(&setup, channels);
+    // Mode i uses mapping i. Mode 0 is the short block.
+    deflate_put(&setup, 3 - 1, 6);
+    for (var i: u32 = 0; i < 3; i++) {
+        deflate_put(&setup, i == 0 ? 0 : 1, 1);
+        vorbis_test_put32(&setup, 0);
+        deflate_put(&setup, i, 8);
+    }
+    vorbis_test_finish(&setup);
+    file.packet(0, 0, setup.output.data, setup.output.length);
+}
+
+// 24 audio packets, one to a page. The stream starts at `position` and its last
+// page trims ten frames. Returns the number of frames left.
+fn vorbis_test_stream(file: OggTestWriter*, channels: u32, position: i64): i64 {
+    vorbis_test_headers(file, channels, 1);
+    var modes = "012001122021001210220110";
+    var seed: u32 = channels;
+    var frames: i64 = 0;
+    var previous: i64 = 0;
+    for (var i: usize = 0; i < 24; i++) {
+        var mode: u32 = modes[i] - b'0';
+        var size: i64 = mode == 0 ? 64 : 128;
+        if previous != 0 { frames += (previous + size) / 4; }
+        previous = size;
+        var packet = vorbis_test_bits(256);
+        deflate_put(&packet, 0, 1);
+        deflate_put(&packet, mode, 2);
+        if mode != 0 {
+            deflate_put(&packet, i == 0 || modes[i - 1] == b'0' ? 0 : 1, 1);
+            deflate_put(&packet, i == 23 || modes[i + 1] == b'0' ? 0 : 1, 1);
+        }
+        for (var j: usize = 0; j < 30 + (i % 5) * 20; j++) {
+            seed = seed * 1103515245 + 12345;
+            deflate_put(&packet, (seed >> 16) & 255, 8);
+        }
+        vorbis_test_finish(&packet);
+        if i == 23 { frames -= 10; }
+        file.packet(i == 23 ? OggTestLast : 0, position + frames, packet.output.data, packet.output.length);
+        bytes_dispose(&packet.output);
+    }
+    return frames;
+}
+
+fn vorbis_test_near(value: f64, expected_value: f64, tolerance: f64): bool {
+    return value - expected_value < tolerance && expected_value - value < tolerance;
+}
+
+// Sums over every sample, so that no sample can be wrong unnoticed.
+fn vorbis_test_sums(channels: u32, position: i64, weighted_sum: f64, size_sum: f64): void {
+    var file: OggTestWriter = {serial: 77, ..default};
+    defer file.dispose();
+    assert(vorbis_test_stream(&file, channels, position) == 1206);
+    var sound: VorbisSound;
+    assert(vorbis_decode(file.out.data, file.out.length, 1205, &sound) == FormatError.TooLarge);
+    assert(vorbis_decode(file.out.data, file.out.length, 1206, &sound) == FormatError.None);
+    defer vorbis_sound_dispose(&sound);
+    assert(sound.frames == 1206 && sound.channels == channels && sound.sample_rate == 8000);
+    var weighted = 0.0;
+    var sizes = 0.0;
+    for (var i: usize = 0; i < 1206 * sound.channels; i++) {
+        var value = convert(f64, sound.samples[i]);
+        weighted += value * convert(f64, convert(i32, (i * 37) % 101) - 50);
+        sizes += value < 0.0 ? -value : value;
+    }
+    assert(vorbis_test_near(weighted, weighted_sum, 0.0001), "the samples differ from libvorbis");
+    assert(vorbis_test_near(sizes, size_sum, 0.0001), "the samples differ from libvorbis");
+    // Pieces of any size join to the same samples, also after a rewind.
+    var decoder: VorbisDecoder* = null;
+    assert(vorbis_open(file.out.data, file.out.length, &decoder) == FormatError.None);
+    defer vorbis_close(decoder);
+    var pieces: usize[3] = {1, 100, 47};
+    var block: f32[300];
+    for (var turn: usize = 0; turn < 2; turn++) {
+        var at: usize = 0;
+        for (var i: usize = 0; at < (turn == 0 ? 500 : 1206); i++) {
+            var written: usize = 0;
+            assert(vorbis_read(decoder, &block[0], pieces[i % 3], &written) == FormatError.None);
+            assert(written == pieces[i % 3] || at + written == 1206);
+            for (var j: usize = 0; j < written * sound.channels; j++) {
+                assert(block[j] == sound.samples[at * sound.channels + j], "a piece differs from the whole");
+            }
+            at += written;
+            assert(decoder.position == at);
+        }
+        if turn == 0 { vorbis_rewind(decoder); }
+    }
+}
+
+test() { vorbis_test_sums(1, 0, -10.965857192, 11.507829478); }
+test() { vorbis_test_sums(3, 1000, 16.780610611, 13.609362062); }
+
+// A cut file still streams up to the cut, then reports it at every read.
+test() {
+    var file: OggTestWriter = {serial: 77, ..default};
+    defer file.dispose();
+    vorbis_test_stream(&file, 1, 0);
+    var sound: VorbisSound;
+    var length = file.out.length - 200;
+    assert(vorbis_decode(file.out.data, length, 5000, &sound) == FormatError.Truncated && sound.samples == null);
+    var decoder: VorbisDecoder* = null;
+    assert(vorbis_open(file.out.data, length, &decoder) == FormatError.None && !decoder.complete);
+    defer vorbis_close(decoder);
+    var samples: f32[1206];
+    var written: usize = 0;
+    assert(vorbis_read(decoder, &samples[0], 1206, &written) == FormatError.Truncated);
+    assert(written > 500 && written < 1206 && decoder.position == written);
+    assert(vorbis_read(decoder, &samples[0], 1, &written) == FormatError.Truncated && written == 0);
+    vorbis_rewind(decoder);
+    assert(vorbis_read(decoder, &samples[0], 100, &written) == FormatError.None && written == 100);
+}
+
+// Headers that cannot be decoded.
+test() {
+    var kinds: u32[2] = {0, 2};
+    var errors: FormatError[2] = {FormatError.Unsupported, FormatError.Corrupt};
+    for (var i: usize = 0; i < 2; i++) {
+        var file: OggTestWriter = default;
+        vorbis_test_headers(&file, 1, kinds[i]);
+        var decoder: VorbisDecoder* = null;
+        assert(vorbis_open(file.out.data, file.out.length, &decoder) == errors[i] && decoder == null);
+        file.dispose();
+    }
+    var other: OggTestWriter = default;
+    defer other.dispose();
+    other.packet(OggTestFirst, 0, "OpusHead", 8);
+    var decoder: VorbisDecoder* = null;
+    assert(vorbis_open(other.out.data, other.out.length, &decoder) == FormatError.BadSignature);
+}

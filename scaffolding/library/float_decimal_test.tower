@@ -1,0 +1,61 @@
+import tower;
+import library.testing;
+import decimal_text;
+import float_bits;
+import float_decimal;
+
+// The fewest digits, and the power of ten of the first one.
+fn shortest_is(raw: u64, width: u32, wanted: u8*, power: i32): void {
+    var digits: DecimalText;
+    var exponent: i32 = 0;
+    var count = float_shortest_digits(raw, width, &digits[0], &exponent);
+    digits[count] = 0;
+    assert(text_equal(&digits[0], wanted) && exponent == power, wanted);
+}
+
+test() {
+    shortest_is(bits(u64, 0.1), Float64Width, "1", -1);
+    shortest_is(bits(u64, 100.0), Float64Width, "1", 2);
+    shortest_is(bits(u64, 0.30000000000000004), Float64Width, "30000000000000004", -1);
+    shortest_is(1, Float64Width, "5", -324);
+    shortest_is(bits(u64, 1.7976931348623157e308), Float64Width, "17976931348623157", 308);
+    // 2^-44: the nearest decimal of 16 digits does not read back, the next one does.
+    shortest_is(bits(u64, 5.684341886080802e-14), Float64Width, "5684341886080802", -14);
+    var tenth: f32 = 0.1;
+    var most: f32 = 3.4028235e38;
+    shortest_is(bits(u32, tenth), Float32Width, "1", -1);
+    shortest_is(bits(u32, most), Float32Width, "34028235", 38);
+    shortest_is(1, Float32Width, "1", -45);
+}
+
+test() {
+    assert(float_decimal(1, -1, false, Float64Width) == bits(u64, 0.1), "0.1");
+    assert(float_decimal(17976931348623157, 292, false, Float64Width) == bits(u64, 1.7976931348623157e308), "The largest f64");
+    assert(float_decimal(17976931348623159, 292, false, Float64Width) == Float64Infinity, "Past the largest f64");
+    assert(float_decimal(5, -324, false, Float64Width) == 1 && float_decimal(2, -324, false, Float64Width) == 0, "The smallest f64");
+    // Halfway between two values, the even one counts.
+    assert(float_decimal(9007199254740993, 0, false, Float64Width) == bits(u64, 9007199254740992.0), "2^53 + 1");
+    assert(float_decimal(9007199254740995, 0, false, Float64Width) == bits(u64, 9007199254740996.0), "2^53 + 3");
+    var even: f32 = 16777216.0;
+    assert(float_decimal(16777217, 0, false, Float32Width) == bits(u32, even), "2^24 + 1 as f32");
+    assert(float_decimal(0, 5, true, Float64Width) == bits(u64, -0.0), "Minus zero");
+    assert(float_decimal(25, -1, true, Float32Width) == 3223322624, "-2.5 as f32");
+}
+
+// Each value reads back from its shortest digits.
+test() {
+    var state: u64 = 7;
+    for (var round = 0 .. 12) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        var width = (round & 1) == 0 ? Float64Width : Float32Width;
+        var layout = float_layout(width);
+        var raw = (width == Float64Width ? state ^ state >> 29 : state >> 32) & ~layout.sign;
+        if raw == 0 || (raw & layout.infinity) == layout.infinity { continue; }
+        var digits: DecimalText;
+        var exponent: i32 = 0;
+        var count = float_shortest_digits(raw, width, &digits[0], &exponent);
+        var mantissa: u64 = 0;
+        for (var i: usize = 0 .. count) { mantissa = mantissa * 10 + (digits[i] - b'0'); }
+        assert(float_decimal(mantissa, convert(i64, exponent) - convert(i64, count) + 1, false, width) == raw, "Reads back");
+    }
+}

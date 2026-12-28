@@ -1,0 +1,81 @@
+import tower;
+
+// Small deterministic generators for games, tests and simulations. They use no
+// global state, so each worker or entity can own one. Not for cryptography.
+
+// PCG32 (XSH RR 64/32). Each stream number selects a different sequence, so
+// parallel jobs can share a seed and take their job index as the stream. The
+// top bit of the stream number is ignored.
+//
+// Random_next, Random_seed and Random_below are adapted from the PCG library for C:
+//
+//   Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
+//
+//   Permission is hereby granted, free of charge, to any person obtaining a copy
+//   of this software and associated documentation files (the "Software"), to deal
+//   in the Software without restriction, including without limitation the rights
+//   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+//   copies of the Software, and to permit persons to whom the Software is
+//   furnished to do so, subject to the following conditions:
+//
+//   The above copyright notice and this permission notice shall be included in all
+//   copies or substantial portions of the Software.
+//
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+//   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+//   SOFTWARE.
+struct Random { state: u64; increment: u64; }
+
+fn Random_next(random: Random*): u32 {
+    var old = random.state;
+    random.state = old * 6364136223846793005 + random.increment;
+    var mixed = convert(u32, (((old >> 18) ^ old) >> 27) & 4294967295);
+    var turn = convert(u32, old >> 59);
+    return (mixed >> turn) | (mixed << ((32 - turn) & 31));
+}
+
+fn Random_seed(random: Random*, seed: u64, stream: u64): void {
+    random.state = 0;
+    random.increment = (stream << 1) | 1;
+    Random_next(random);
+    random.state += seed;
+    Random_next(random);
+}
+
+// Uniform in 0..bound without modulo bias. A zero bound returns zero.
+fn Random_below(random: Random*, bound: u32): u32 {
+    if bound == 0 { return 0; }
+    var threshold = (0 - bound) % bound;
+    loop {
+        var value = Random_next(random);
+        if value >= threshold { return value % bound; }
+    }
+}
+
+// Uniform in [0, 1) with 24 random bits, so the result is exact in f32.
+fn Random_unit(random: Random*): f32 {
+    return convert(f32, Random_next(random) >> 8) * 0.000000059604644775390625;
+}
+
+// From low up to high. Rounding can return high itself.
+fn Random_range(random: Random*, low: f32, high: f32): f32 {
+    return low + Random_unit(random) * (high - low);
+}
+
+// Always false at 0 and always true at 1.
+fn Random_chance(random: Random*, probability: f32): bool {
+    return Random_unit(random) < probability;
+}
+
+// The 15-bit generator behind Microsoft's C rand(). Use it to reproduce programs
+// that depend on that exact sequence. Prefer Random for new code.
+struct LinearRandom { seed: u32; }
+
+fn LinearRandom_next(random: LinearRandom*): u32 {
+    random.seed = random.seed * 214013 + 2531011;
+    return (random.seed >> 16) & 32767;
+}

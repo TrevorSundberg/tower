@@ -1,0 +1,631 @@
+import tower;
+import library.testing;
+import decimal_text;
+import float_bits;
+import float_decimal;
+import float_text;
+import json;
+import json_types;
+import json_writer;
+import bytes;
+import bytes_types;
+
+// Cases for library.json, grouped like the public JSONTestSuite: texts a parser
+// must accept, texts it must reject, and choices RFC 8259 leaves to the parser.
+// json_test.tower runs them in the interpreter. A native check program can call
+// the same functions under a sanitizer.
+
+fn json_case_read(document: JsonDocument*, text: u8*): bool {
+    return json_read(document, text, json_text_of(text).length);
+}
+
+fn json_accept(text: u8*): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(json_case_read(&document, text), text);
+    json_case_shape(json_root(&document));
+}
+
+fn json_reject(text: u8*, message: u8*, line: usize, column: usize): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(!json_case_read(&document, text), text);
+    assert(text_equal(document.error.message, message), text);
+    assert(document.error.at.line == line && document.error.at.column == column, text);
+    assert(document.count == 0 && !json_exists(json_root(&document)), text);
+}
+
+// Every container's entries must fill exactly the nodes it claims. Returns the
+// index after the value.
+fn json_case_shape(value: JsonValue): u32 {
+    var node = json_node(value);
+    var next = value.index + 1;
+    var count: usize = 0;
+    foreach (var &item in &value) {
+        if node.kind == JsonKind.Object {
+            assert(json_name(*item).data != null, "Member name");
+            next++;
+        }
+        assert(item.index == next, "Node order");
+        next = json_case_shape(*item);
+        count++;
+    }
+    assert(node.next == next && json_count(value) == count, "Container extent");
+    return next;
+}
+
+fn json_accept_cases(): void {
+    json_accept("[]");
+    json_accept("{}");
+    json_accept(" [] ");
+    json_accept("[[]   ]");
+    json_accept("[\"\"]");
+    json_accept("[1, null, 1, false, true]");
+    json_accept("{\"\":0}");
+    json_accept("{\"a\":[]}");
+    json_accept("{\"a\":\"b\",\"b\":{\"a\":[{\"a\":1}]}}");
+    json_accept("[-0]");
+    json_accept("[0e+1, 0e1, 1E22, 1E-2, 1E+2, 123e45, 123.456e78, -1, -0.1, 1e-2]");
+    json_accept("[-0.000000000000000000000000000000000000000000000000000000000000000000000000000001]");
+    json_accept("\"alone\"");
+    json_accept("42");
+    json_accept("-0.1");
+    json_accept("null");
+    json_accept("true");
+    json_accept("\n\t\r false \n");
+    json_accept("[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\", \"\\u0060\\u012a\\u12AB\", \"a/*b*/c\"]");
+    json_accept("[\"é\", \"日本\", \"😀\"]");
+}
+
+fn json_reject_cases(): void {
+    var value = "Expected a JSON value";
+    var ended = "Expected a JSON value before the end of the text";
+    var in_array = "Expected ',' or ']' in an array";
+    var in_object = "Expected ',' or '}' in an object";
+    var name = "Expected a member name in double quotes";
+    var again = "Expected another entry after ','";
+    json_reject("", ended, 1, 1);
+    json_reject(" \n ", ended, 2, 2);
+    json_reject("[", ended, 1, 2);
+    json_reject("[1", in_array, 1, 3);
+    json_reject("[1,", ended, 1, 4);
+    json_reject("[1,]", again, 1, 4);
+    json_reject("[1,,2]", value, 1, 4);
+    json_reject("[,1]", value, 1, 2);
+    json_reject("[1 2]", in_array, 1, 4);
+    json_reject("[1}", in_array, 1, 3);
+    json_reject("[1:2]", in_array, 1, 3);
+    json_reject("[]]", "Unexpected text after the JSON value", 1, 3);
+    json_reject("[] []", "Unexpected text after the JSON value", 1, 4);
+    json_reject("1 // note", "Unexpected text after the JSON value", 1, 3);
+    json_reject("// note\n1", value, 1, 1);
+    json_reject("{", name, 1, 2);
+    json_reject("{\"a\"", "Expected ':' after a member name", 1, 5);
+    json_reject("{\"a\" 1}", "Expected ':' after a member name", 1, 6);
+    json_reject("{\"a\":", ended, 1, 6);
+    json_reject("{\"a\":}", value, 1, 6);
+    json_reject("{\"a\":1", in_object, 1, 7);
+    json_reject("{\"a\":1,}", again, 1, 8);
+    json_reject("{\"a\":1,,}", name, 1, 8);
+    json_reject("{\"a\":1 \"b\":2}", in_object, 1, 8);
+    json_reject("{\"a\":1]", in_object, 1, 7);
+    json_reject("{a:1}", name, 1, 2);
+    json_reject("{1:1}", name, 1, 2);
+    json_reject("{'a':1}", name, 1, 2);
+    json_reject("['a']", value, 1, 2);
+    json_reject("[tru]", value, 1, 2);
+    json_reject("[True]", value, 1, 2);
+    json_reject("[truex]", in_array, 1, 6);
+    json_reject("[nul", value, 1, 2);
+    json_reject("[NaN]", value, 1, 2);
+    json_reject("[Infinity]", value, 1, 2);
+    json_reject("[-Infinity]", "Expected a digit", 1, 3);
+    json_reject("[+1]", value, 1, 2);
+    json_reject("[.5]", value, 1, 2);
+    json_reject("[-]", "Expected a digit", 1, 3);
+    json_reject("-", "Expected a digit", 1, 2);
+    json_reject("[-.5]", "Expected a digit", 1, 3);
+    json_reject("[012]", "A number cannot have a leading zero", 1, 3);
+    json_reject("[-012]", "A number cannot have a leading zero", 1, 4);
+    json_reject("[1.]", "Expected a digit after the decimal point", 1, 4);
+    json_reject("[1.e1]", "Expected a digit after the decimal point", 1, 4);
+    json_reject("1.", "Expected a digit after the decimal point", 1, 3);
+    json_reject("[1e]", "Expected a digit in the exponent", 1, 4);
+    json_reject("[1e+]", "Expected a digit in the exponent", 1, 5);
+    json_reject("[1.5e", "Expected a digit in the exponent", 1, 6);
+    json_reject("[0x42]", in_array, 1, 3);
+    json_reject("[1_000]", in_array, 1, 3);
+    json_reject("[\"abc", "Unterminated string", 1, 2);
+    json_reject("[\"abc]\n", "A control character in a string must be escaped", 1, 7);
+    json_reject("[\"a\tb\"]", "A control character in a string must be escaped", 1, 4);
+    json_reject("[\"0123456789\tabcdefghijklmnopqrstuvwxyz\"]", "A control character in a string must be escaped", 1, 13);
+    json_reject("[\"\\x41\"]", "Unknown escape in a string", 1, 3);
+    json_reject("[\"\\", "Unterminated string", 1, 3);
+    json_reject("[\"\\u12", "Expected four hexadecimal digits after \\u", 1, 3);
+    json_reject("[\"\\u12G4\"]", "Expected four hexadecimal digits after \\u", 1, 3);
+    json_reject("[\"é\\q\"]", "Unknown escape in a string", 1, 4);
+    json_reject("{\n  \"a\": 1,\n  \"é\": [tru]\n}", value, 3, 9);
+}
+
+// Raw bytes that no Tower literal can spell, in a string that starts at the
+// second character of the text.
+fn json_bytes(bytes: u8*, count: usize): JsonError {
+    var text = alloc(u8, count + 4);
+    defer free(text);
+    text[0] = b'[';
+    text[1] = b'"';
+    copy(text + 2, bytes, count);
+    text[count + 2] = b'"';
+    text[count + 3] = b']';
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    if json_read(&document, text, count + 4) { return default; }
+    return document.error;
+}
+
+fn json_utf8_cases(): void {
+    var good: u8[4][8] = {
+        {194, 128, 32, 32}, {223, 191, 32, 32}, {224, 160, 128, 32}, {237, 159, 191, 32},
+        {238, 128, 128, 32}, {239, 191, 191, 32}, {240, 144, 128, 128}, {244, 143, 191, 191}};
+    foreach (var &row in &good) { assert(json_bytes(&(*row)[0], 4).message == null, "Valid UTF-8"); }
+    // Stray and missing continuation bytes, overlong forms, surrogates, values
+    // above U+10FFFF, and bytes that never occur in UTF-8.
+    var bad: u8[4][13] = {
+        {128, 32, 32, 32}, {191, 32, 32, 32}, {194, 32, 32, 32}, {224, 160, 32, 32}, {240, 144, 128, 32},
+        {192, 175, 32, 32}, {193, 191, 32, 32}, {224, 159, 191, 32}, {240, 143, 191, 191},
+        {237, 160, 128, 32}, {244, 144, 128, 128}, {245, 128, 128, 128}, {255, 32, 32, 32}};
+    foreach (var &row in &bad) {
+        var error = json_bytes(&(*row)[0], 4);
+        assert(error.message == "Invalid UTF-8 in a string" && error.at.offset == 2 && error.at.column == 3, "Invalid UTF-8");
+    }
+    var cut: u8[1] = {239};
+    assert(json_bytes(&cut[0], 1).message == "Invalid UTF-8 in a string", "Cut character");
+    // A byte order mark and a UTF-16 text are not JSON text.
+    var mark: u8[5] = {239, 187, 191, 123, 125};
+    var wide: u8[4] = {91, 0, 93, 0};
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(!json_read(&document, &mark[0], 5) && document.error.at.offset == 0, "Byte order mark");
+    assert(!json_read(&document, &wide[0], 4) && document.error.at.offset == 1, "UTF-16");
+}
+
+fn json_string_text(source: u8*, wanted: u8*): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(json_case_read(&document, source), source);
+    assert(json_is(json_root(&document), wanted), source);
+    // Only a string with an escape pays for a copy of the text.
+    var escaped = false;
+    for (var i: usize = 0; source[i] != 0; i++) { escaped ||= source[i] == b'\\'; }
+    assert((document.text != document.source) == escaped, source);
+}
+
+fn json_string_cases(): void {
+    json_string_text("\"plain text\"", "plain text");
+    json_string_text("\"0123456789abcdef é 0123456789\"", "0123456789abcdef é 0123456789");
+    json_string_text("\"a\\\"b\\\\c\\/d\\ne\\tf\\rg\"", "a\"b\\c/d\ne\tf\rg");
+    json_string_text("\"\\u0041\\u00e9\\u65E5\\ud83d\\ude00!\"", "Aé日😀!");
+    json_string_text("\"0123456789abcdef\\n0123456789abcdef\"", "0123456789abcdef\n0123456789abcdef");
+    json_reject("\"\\ud800\"", "Unpaired surrogate in a \\u escape", 1, 2);
+    json_reject("\"x\\udc00\"", "Unpaired surrogate in a \\u escape", 1, 3);
+    json_reject("\"\\ud800\\u0041\"", "Unpaired surrogate in a \\u escape", 1, 2);
+    json_reject("\"\\ud800\\n\"", "Unpaired surrogate in a \\u escape", 1, 2);
+    json_reject("\"\\ud800\\ud800\"", "Unpaired surrogate in a \\u escape", 1, 2);
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(json_case_read(&document, "[\"a\\u0000b\\b\\f\", \"second\\n\", \"third\"]"));
+    var first = json_text(json_element(json_root(&document), 0));
+    assert(first.length == 5 && first.data[1] == 0 && first.data[3] == 8 && first.data[4] == 12, "Control escapes");
+    // Decoding one string leaves the others in place, and errors found later by
+    // the caller still report positions in the original text.
+    assert(json_is(json_element(json_root(&document), 1), "second\n"));
+    var third = json_element(json_root(&document), 2);
+    assert(json_is(third, "third") && json_locate(third).line == 1 && json_locate(third).column == 30, "Location");
+}
+
+fn json_f64_bits(source: u8*, wanted: u64): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    var value: f64 = 0.0;
+    assert(json_case_read(&document, source) && json_get(json_root(&document), &value), source);
+    assert(bits(u64, value) == wanted, source);
+}
+
+fn json_f32_bits(source: u8*, wanted: u32): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    var value: f32 = 0.0;
+    assert(json_case_read(&document, source) && json_get(json_root(&document), &value), source);
+    assert(bits(u32, value) == wanted, source);
+}
+
+fn json_number_cases(): void {
+    json_f64_bits("0", 0);
+    json_f64_bits("-0", Float64Sign);
+    json_f64_bits("-0.0e5", Float64Sign);
+    json_f64_bits("0.1", 4591870180066957722);
+    json_f64_bits("1e22", 4936209963552724370);
+    json_f64_bits("1e23", 4950912855330343670);
+    json_f64_bits("0.30000000000000004", 4599075939470750516);
+    json_f64_bits("0.3", 4599075939470750515);
+    json_f64_bits("9007199254740993", 4845873199050653696);          // ties to even
+    json_f64_bits("9007199254740993.00000000000000000000001", 4845873199050653697);
+    json_f64_bits("1.7976931348623157e308", Float64Infinity - 1);
+    json_f64_bits("2.2250738585072014e-308", 4503599627370496);
+    json_f64_bits("2.2250738585072011e-308", 4503599627370495);
+    json_f64_bits("4.9e-324", 1);
+    json_f64_bits("2.4703282292062327e-324", 0);
+    json_f64_bits("1e-400", 0);
+    json_f64_bits("123456789012345678901234567890", 5042042089369253694);
+    // The f32 midpoint 1 + 2^-24 and its neighbours. Rounding through f64 first
+    // would turn the second of these into the first.
+    json_f32_bits("1.000000059604644775390625", 1065353216);
+    json_f32_bits("1.00000005960464477539062500000000000000000001", 1065353217);
+    json_f32_bits("16777217", 1266679808);
+    json_f32_bits("16777217.0000000001", 1266679809);
+    json_f32_bits("3.4028234663852886e38", Float32Infinity - 1);
+    json_f32_bits("1e-45", 1);
+    json_f32_bits("-1.5", 3217031168);
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(json_case_read(&document, "[1e400, -1e400, 1e39, 9223372036854775807, -9223372036854775808, 9223372036854775808, 18446744073709551615, 18446744073709551616, 255, 256, -1, -0, 2.0, 1e2, true, null, \"1\", -128, -129, 127, 128, -2147483648, -2147483649, -9223372036854775809]"));
+    var root = json_root(&document);
+    var wide: f64 = 7.0;
+    var single: f32 = 7.0;
+    assert(!json_get(json_element(root, 0), &wide) && !json_get(json_element(root, 1), &wide) && wide == 7.0, "f64 overflow");
+    assert(!json_get(json_element(root, 2), &single) && single == 7.0 && json_get(json_element(root, 2), &wide), "f32 overflow");
+    var signed: i64 = 5;
+    assert(json_get(json_element(root, 3), &signed) && signed == maxof(i64), "Largest i64");
+    assert(json_get(json_element(root, 4), &signed) && signed == minof(i64), "Smallest i64");
+    assert(!json_get(json_element(root, 5), &signed) && signed == minof(i64), "i64 overflow keeps the old value");
+    var unsigned: u64 = 5;
+    assert(json_get(json_element(root, 5), &unsigned) && unsigned == 9223372036854775808, "u64 above i64");
+    assert(json_get(json_element(root, 6), &unsigned) && unsigned == maxof(u64), "Largest u64");
+    assert(!json_get(json_element(root, 7), &unsigned), "u64 overflow");
+    var byte: u8 = 5;
+    assert(json_get(json_element(root, 8), &byte) && byte == 255 && !json_get(json_element(root, 9), &byte), "u8 range");
+    assert(!json_get(json_element(root, 10), &byte) && json_get(json_element(root, 11), &byte) && byte == 0, "u8 sign");
+    assert(!json_get(json_element(root, 12), &signed) && !json_get(json_element(root, 13), &signed), "Integers are spelled as integers");
+    var small: i8 = 5;
+    assert(json_get(json_element(root, 17), &small) && small == -128 && !json_get(json_element(root, 18), &small), "i8 low end");
+    assert(json_get(json_element(root, 19), &small) && small == 127 && !json_get(json_element(root, 20), &small), "i8 high end");
+    var middle: i32 = 5;
+    assert(json_get(json_element(root, 21), &middle) && middle == minof(i32) && !json_get(json_element(root, 22), &middle), "i32 low end");
+    assert(!json_get(json_element(root, 21), &unsigned) && !json_get(json_element(root, 23), &signed), "Signs and i64 underflow");
+    var flag = false;
+    assert(json_get(json_element(root, 14), &flag) && flag, "bool");
+    assert(!json_get(json_element(root, 14), &wide) && !json_get(json_element(root, 15), &wide)
+        && !json_get(json_element(root, 16), &wide) && !json_get(json_element(root, 3), &flag), "Mistyped values");
+}
+
+// The fast path must agree with float_parse wherever it gives an answer.
+// Returns how often it did.
+fn json_decimal_cases(rounds: usize, seed: u64): usize {
+    var decided: usize = 0;
+    var state = seed;
+    for (var round: usize = 0 .. rounds) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        var mantissa = state >> convert(u32, state & 63);
+        state = state * 6364136223846793005 + 1442695040888963407;
+        var power = convert(i64, state >> 32 & 63) - 32;
+        var width = (state >> 40 & 1) == 0 ? Float32Width : Float64Width;
+        var text: u8[64];
+        var end = decimal_unsigned(&text[0], mantissa);
+        text[end++] = b'e';
+        end += decimal_signed(&text[end], power);
+        text[end] = 0;
+        var status: FloatParseStatus;
+        var wanted = float_parse(&text[0], width, &status);
+        var raw: u64 = 0;
+        if !float_decimal_bits(mantissa, power, false, width, &raw) { continue; }
+        assert(raw == wanted, "Fast decimal conversion");
+        decided++;
+    }
+    return decided;
+}
+
+// 1 + 2^-24, an f32 midpoint, with a last digit far past those that are kept.
+fn json_long_number_cases(): void {
+    var text: u8[1000];
+    var midpoint = "1.000000059604644775390625";
+    var end = json_text_of(midpoint).length;
+    copy(&text[0], midpoint, end);
+    while end < 999 { text[end++] = b'0'; }
+    for (var last: u8 = b'0' .. b'2') {
+        text[999] = last;
+        var document: JsonDocument = default;
+        defer json_dispose(&document);
+        var value: f32 = 0.0;
+        assert(json_read(&document, &text[0], 1000) && json_get(json_root(&document), &value));
+        assert(bits(u32, value) == 1065353216 + (last - b'0'), "Digit 1000 decides a tie");
+    }
+}
+
+fn json_lookup_cases(): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    assert(json_case_read(&document, "{\"a\": 1, \"long member name\": {\"x\": [10, [20, 21], 30]}, \"\\u0062\": 3, \"\": 4}"));
+    var root = json_root(&document);
+    var names: u8*[4] = {"a", "long member name", "b", ""};
+    var at: usize = 0;
+    foreach (var &member in &root) {
+        assert(json_name(*member) == json_text_of(names[at]), "Member order");
+        assert(json_member(root, names[at]).index == member.index, "Member lookup");
+        at++;
+    }
+    assert(at == 4 && json_count(root) == 4);
+    var list = json_member(json_member(root, "long member name"), "x");
+    var number = 0;
+    assert(json_count(list) == 3 && json_get(json_element(list, 2), &number) && number == 30, "Element after a nested array");
+    assert(json_get(json_element(json_element(list, 1), 1), &number) && number == 21);
+    // Failed lookups stay missing instead of reading somewhere else.
+    assert(!json_exists(json_member(root, "A")) && !json_exists(json_member(root, "long member nam")));
+    assert(!json_exists(json_element(list, 3)) && !json_exists(json_member(list, "x")) && !json_exists(json_element(root, 0)));
+    var missing = json_member(json_member(json_member(root, "none"), "x"), "y");
+    assert(json_kind(missing) == JsonKind.Missing && !json_get(missing, &number) && !json_is(missing, "") && json_count(missing) == 0);
+    foreach (var &item in &missing) { assert(false, "Entries of a missing value"); }
+}
+
+fn json_repeated_cases(): void {
+    json_reject("{\"a\":1,\"a\":2}", "Repeated member name", 1, 8);
+    json_reject("{\"a\":1,\n \"\\u0061\":2}", "Repeated member name", 2, 2);
+    json_reject("[{\"x\":{\"b\":1,\"c\":2,\"b\":3}}]", "Repeated member name", 1, 20);
+    json_accept("{\"a\":{\"a\":{\"a\":1}},\"b\":{\"a\":1}}");
+    // Large objects use a table. These names share their first and last bytes.
+    json_reject("{\"data/a1.piece\":1,\"data/a2.piece\":1,\"data/a3.piece\":1,\"data/a4.piece\":1,\"data/a5.piece\":1,\"data/a6.piece\":1,\"data/a7.piece\":1,\"data/a8.piece\":1,\"data/a9.piece\":1,\n\"data/a3.piece\":1}", "Repeated member name", 2, 1);
+    json_accept("{\"data/a1.piece\":1,\"data/a2.piece\":1,\"data/a3.piece\":1,\"data/a4.piece\":1,\"data/a5.piece\":1,\"data/a6.piece\":1,\"data/a7.piece\":1,\"data/a8.piece\":1,\"data/a9.piece\":1,\n\"data/b3.piece\":1}");
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    var text = "{\"a\":1,\"b\":2,\"a\":3}";
+    assert(json_read_with(&document, text, json_text_of(text).length, { depth: 1, duplicates: true }));
+    var number = 0;
+    assert(json_get(json_member(json_root(&document), "a"), &number) && number == 3 && json_count(json_root(&document)) == 3, "The last repeated name wins");
+}
+
+// `depth` arrays, or objects when `object` is set, closed only if `closed`.
+fn json_nested(depth: usize, object: bool, closed: bool, limit: usize): bool {
+    var step: usize = object ? 5 : 1;
+    var size = depth * step + 1 + (closed ? depth : 0);
+    var text = alloc(u8, size);
+    defer free(text);
+    for (var i: usize = 0 .. depth) { copy(text + i * step, object ? "{\"a\":" : "[", step); }
+    text[depth * step] = b'0';
+    for (var i = depth * step + 1 .. size) { text[i] = object ? b'}' : b']'; }
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    var ok = json_read_with(&document, text, size, { depth: limit, duplicates: false });
+    if ok { assert(document.count == depth * (object ? 2 : 1) + 1, "Nested nodes"); }
+    return ok;
+}
+
+fn json_nesting_cases(large: usize): void {
+    assert(json_nested(16, false, true, 16) && !json_nested(17, false, true, 16), "Array depth limit");
+    assert(json_nested(16, true, true, 16) && !json_nested(17, true, true, 16), "Object depth limit");
+    assert(json_nested(large, false, true, large) && json_nested(large, true, true, large), "Deep nesting");
+    assert(!json_nested(large, false, false, large) && !json_nested(large, true, false, large), "Unclosed nesting");
+    assert(!json_nested(large, false, true, large - 1), "Depth limit");
+}
+
+fn json_sample(): u8* {
+    return "{\"type\": \"Piece\", \"é\\n\": [1, -2.5e-3, 1e300, true, false, null, \"\\ud83d\\ude00\"], \"o\": {\"a\": [], \"b\": {}, \"c\": [[1], {\"x\": \"0123456789abcdef\"}]}}";
+}
+
+// Every shorter copy of a complete object is incomplete. Exact-size heap copies
+// let a sanitizer catch a read past the end.
+fn json_truncation_cases(): void {
+    var sample = json_sample();
+    var length = json_text_of(sample).length;
+    for (var size: usize = 0 .. length) {
+        var text = alloc(u8, size == 0 ? 1 : size);
+        copy(text, sample, size);
+        var document: JsonDocument = default;
+        assert(!json_read(&document, text, size), "Truncated text");
+        assert(document.error.at.offset <= size && document.error.message != null, "Truncation error");
+        json_dispose(&document);
+        free(text);
+    }
+}
+
+// Damaged text must fail cleanly or produce a well-formed tree.
+fn json_mutation_cases(rounds: usize, seed: u32): usize {
+    var sample = json_sample();
+    var length = json_text_of(sample).length;
+    var accepted: usize = 0;
+    var state = seed;
+    var marks = "{}[],:\"\\";
+    for (var round: usize = 0 .. rounds) {
+        var text = alloc(u8, length);
+        copy(text, sample, length);
+        for (var edits = (state >> 5) % 4 + 1; edits != 0; edits--) {
+            state = state * 1664525 + 1013904223;
+            var at = convert(usize, state >> 8) % length;
+            state = state * 1664525 + 1013904223;
+            var kind = state >> 28;
+            // Structural bytes find more paths than uniform random ones.
+            if kind < 8 { text[at] = marks[kind]; }
+            else if kind < 12 { text[at] = convert(u8, state >> 16 & 255); }
+            else { text[at] = text[convert(usize, state >> 12) % length]; }
+        }
+        var document: JsonDocument = default;
+        if json_read(&document, text, length) { json_case_shape(json_root(&document)); accepted++; }
+        json_dispose(&document);
+        free(text);
+    }
+    return accepted;
+}
+
+fn json_same_output(out: ByteBuffer*, wanted: u8*): void {
+    var same = JsonText_equal({ data: out.data, length: out.length }, wanted);
+    if !same { bytes_push(out, 0); }
+    assert(same, out.data);
+}
+
+// Reading `source` and writing it with this layout gives `wanted`.
+fn json_layout_case(source: u8*, layout: JsonLayout, wanted: u8*): void {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var writer: JsonWriter = default;
+    assert(json_case_read(&document, source), source);
+    json_writer_open(&writer, &out, layout);
+    json_put(&writer, json_root(&document));
+    assert(json_writer_close(&writer), source);
+    json_same_output(&out, wanted);
+}
+
+fn json_layout_cases(): void {
+    var small = "{ \"a\":[1,2, 0.5] ,\"b\":{\"type\":\"M\",\"v\":1.50},\"c\":{},\"d\":[],\"e\":[[1,2],[3]],\"f\":[{\"x\":1}]}";
+    json_layout_case(small, JsonLayout.Compact, "{\"a\":[1,2,0.5],\"b\":{\"type\":\"M\",\"v\":1.50},\"c\":{},\"d\":[],\"e\":[[1,2],[3]],\"f\":[{\"x\":1}]}");
+    json_layout_case(small, JsonLayout.Line, "{\"a\": [1, 2, 0.5], \"b\": {\"type\": \"M\", \"v\": 1.50}, \"c\": {}, \"d\": [], \"e\": [[1, 2], [3]], \"f\": [{\"x\": 1}]}\n");
+    json_layout_case(small, JsonLayout.Auto, "{\n  \"a\": [1, 2, 0.5],\n  \"b\": {\"type\": \"M\", \"v\": 1.50},\n  \"c\": {},\n  \"d\": [],\n  \"e\": [[1, 2], [3]],\n  \"f\": [\n    {\"x\": 1}\n  ]\n}\n");
+    json_layout_case("\"alone\"", JsonLayout.Auto, "\"alone\"\n");
+    // A line of exactly 100 columns fits and one more does not. Columns count
+    // characters, not bytes.
+    json_layout_case("[\"é234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234\"]", JsonLayout.Auto,
+        "[\"é234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234\"]\n");
+    json_layout_case("[1,\"é23456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123\"]", JsonLayout.Auto,
+        "[1, \"é23456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123\"]\n");
+    json_layout_case("[1,\"é234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234\"]", JsonLayout.Auto,
+        "[\n  1,\n  \"é234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234\"\n]\n");
+}
+
+fn json_writer_cases(): void {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var writer: JsonWriter = default;
+    json_writer_open(&writer, &out, JsonLayout.Auto);
+    json_begin_object(&writer, JsonLayout.Lines);
+    json_put_name(&writer, "text");
+    var raw: u8[6] = {b'"', b'\\', 0, 31, 9, b'/'};
+    var text: JsonText = { data: &raw[0], length: 6 };
+    json_put(&writer, text);
+    json_put_name(&writer, "numbers");
+    json_begin_array(&writer, JsonLayout.Auto);
+    json_put(&writer, true);
+    json_put_null(&writer);
+    json_put(&writer, maxof(u64));
+    json_put(&writer, minof(i64));
+    var byte: u8 = 200;
+    json_put(&writer, byte);
+    json_put(&writer, "é");
+    json_end(&writer);
+    json_put_name(&writer, "runs");
+    json_begin_array(&writer, JsonLayout.Lines);
+    for (var i = 0 .. 2) {
+        json_begin_array(&writer, JsonLayout.Compact);
+        json_put(&writer, i);
+        json_put(&writer, -5);
+        json_end(&writer);
+    }
+    json_put_raw(&writer, "[7,8]");
+    json_end(&writer);
+    json_end(&writer);
+    assert(json_writer_close(&writer), "Writer calls");
+    json_same_output(&out, "{\n  \"text\": \"\\\"\\\\\\u0000\\u001f\\t/\",\n  \"numbers\": [true, null, 18446744073709551615, -9223372036854775808, 200, \"é\"],\n  \"runs\": [\n    [0,-5],\n    [1,-5],\n    [7,8]\n  ]\n}\n");
+}
+
+fn json_float_case(raw: u64, width: u32, wanted: u8*): void {
+    var text: u8[41];
+    text[json_float_text(raw, width, &text[0])] = 0;
+    assert(text_equal(&text[0], wanted), wanted);
+}
+
+fn json_float_cases(): void {
+    var single: f32[20] = {0.0, -0.0, 1.0, -2.0, 0.1, 0.3, 1.5, 100.0, 16777216.0, 1e10, 1e21, 1e20, 1e-7, 1e-6, 3.4028235e38, 1e-45,
+        1.1754944e-38, 0.33333334, 9.5367432e-7, 22399.0625};
+    var single_text: u8*[20] = {"0", "-0", "1", "-2", "0.1", "0.3", "1.5", "100", "16777216", "10000000000", "1e21",
+        "100000000000000000000", "1e-7", "0.000001", "3.4028235e38", "1e-45", "1.1754944e-38", "0.33333334", "9.536743e-7", "22399.062"};
+    for (var i = 0 .. countof(single)) { json_float_case(bits(u32, single[i]), Float32Width, single_text[i]); }
+    // 2^-44 is the usual power of two whose nearest 16-digit decimal does not
+    // read back, although another 16-digit decimal does.
+    var double: f64[10] = {0.1, 0.30000000000000004, 5e-324, 1.7976931348623157e308, 9007199254740993.0, 123456789.125, 1e23,
+        5.684341886080802e-14, 2.9802322387695312e-8, 2.2250738585072014e-308};
+    var double_text: u8*[10] = {"0.1", "0.30000000000000004", "5e-324", "1.7976931348623157e308", "9007199254740992", "123456789.125", "1e23",
+        "5.684341886080802e-14", "2.9802322387695312e-8", "2.2250738585072014e-308"};
+    for (var i = 0 .. countof(double)) { json_float_case(bits(u64, double[i]), Float64Width, double_text[i]); }
+}
+
+// What the writer prints must read back as the same bits.
+fn json_round_trip_cases(rounds: usize, seed: u64): void {
+    var state = seed;
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    for (var round: usize = 0 .. rounds) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        var wide = bits(f64, state ^ state >> 29);
+        var narrow = bits(f32, convert(u32, state >> 32));
+        // NaN and infinity have no spelling.
+        if (bits(u64, wide) & Float64Infinity) == Float64Infinity || (bits(u32, narrow) & Float32Infinity) == Float32Infinity { continue; }
+        out.length = 0;
+        var writer: JsonWriter = default;
+        json_writer_open(&writer, &out, JsonLayout.Compact);
+        json_begin_array(&writer, JsonLayout.Compact);
+        json_put(&writer, wide);
+        json_put(&writer, narrow);
+        json_put(&writer, state);
+        json_end(&writer);
+        assert(json_writer_close(&writer), "Round trip write");
+        var document: JsonDocument = default;
+        defer json_dispose(&document);
+        assert(json_read(&document, out.data, out.length), "Round trip read");
+        var wide_back: f64 = 0.0;
+        var narrow_back: f32 = 0.0;
+        var state_back: u64 = 0;
+        var root = json_root(&document);
+        assert(json_get(json_element(root, 0), &wide_back) && bits(u64, wide_back) == bits(u64, wide), "f64 round trip");
+        assert(json_get(json_element(root, 1), &narrow_back) && bits(u32, narrow_back) == bits(u32, narrow), "f32 round trip");
+        assert(json_get(json_element(root, 2), &state_back) && state_back == state, "u64 round trip");
+    }
+}
+
+fn json_writer_error(message: u8*, writer: JsonWriter*): void {
+    assert(!json_writer_close(writer), message);
+    assert(text_equal(writer.error, message), message);
+    writer.out.length = 0;
+    json_writer_open(writer, writer.out, JsonLayout.Compact);
+}
+
+// The first mistake is kept and reported by json_writer_close.
+fn json_writer_error_cases(): void {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var writer: JsonWriter = default;
+    json_writer_open(&writer, &out, JsonLayout.Compact);
+    json_writer_error("A JSON text needs a value", &writer);
+    json_put(&writer, 1);
+    json_put(&writer, 2);
+    json_writer_error("A JSON text holds one value", &writer);
+    json_begin_array(&writer, JsonLayout.Auto);
+    json_writer_error("An array or object is still open", &writer);
+    json_begin_object(&writer, JsonLayout.Auto);
+    json_put(&writer, 1);
+    json_end(&writer);
+    json_writer_error("A value in an object needs a member name", &writer);
+    json_begin_object(&writer, JsonLayout.Auto);
+    json_put_name(&writer, "a");
+    json_end(&writer);
+    json_writer_error("A member name needs a value", &writer);
+    json_begin_array(&writer, JsonLayout.Auto);
+    json_put_name(&writer, "a");
+    json_end(&writer);
+    json_writer_error("A member name is out of place", &writer);
+    json_put(&writer, 1);
+    json_end(&writer);
+    json_writer_error("No array or object is open", &writer);
+    var bad: u8[2] = {195, 40};
+    var text: JsonText = { data: &bad[0], length: 2 };
+    json_put(&writer, text);
+    json_writer_error("Invalid UTF-8 in a string", &writer);
+    json_begin_array(&writer, JsonLayout.Auto);
+    json_put(&writer, bits(f32, convert(u32, Float32Infinity)));
+    json_put(&writer, bits(f64, Float64Infinity + 1));
+    json_end(&writer);
+    assert(writer.error == "NaN and infinity have no JSON spelling" && out.length == 11, "Infinity is written as null");
+    json_writer_error("NaN and infinity have no JSON spelling", &writer);
+    var missing: JsonValue = default;
+    json_put(&writer, missing);
+    json_writer_error("A missing value cannot be written", &writer);
+    json_put(&writer, true);
+    assert(json_writer_close(&writer) && out.length == 4, "A reopened writer starts clean");
+}

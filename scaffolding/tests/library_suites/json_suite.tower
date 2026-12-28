@@ -1,0 +1,6 @@
+// JSON and the number conversions it needs.
+// One program for many short tests, so that the shared library compiles once.
+import ..library.float_decimal_test;
+import ..library.json_test;
+import ..library.json_map_test;
+import ..library.json_syntax_test;

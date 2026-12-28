@@ -1,0 +1,38 @@
+import library.testing;
+import random;
+import stable_sort;
+
+struct Card { rank: i32; dealt: u32; }
+fn Card_compare(a: Card, b: Card): i32 { return a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0; }
+
+// Every length around the run and merge boundaries, with many equal ranks.
+test() {
+    var random: Random;
+    random.seed(11, 3);
+    var cards: Card[300];
+    var scratch: Card[300];
+    for (var count: usize = 0; count <= 300; count++) {
+        var sum: i64 = 0;
+        for (var i: usize = 0; i < count; i++) {
+            cards[i] = {rank: convert(i32, random.below(9)) - 4, dealt: convert(u32, i)};
+            sum += convert(i64, cards[i].rank) * 1000 + convert(i64, cards[i].dealt);
+        }
+        stable_sort(&cards[0], &scratch[0], count);
+        for (var i: usize = 0; i < count; i++) {
+            sum -= convert(i64, cards[i].rank) * 1000 + convert(i64, cards[i].dealt);
+            if i == 0 { continue; }
+            assert(cards[i - 1].rank <= cards[i].rank, "ranks rise");
+            assert(cards[i - 1].rank != cards[i].rank || cards[i - 1].dealt < cards[i].dealt, "equal ranks keep their order");
+        }
+        assert(sum == 0, "no card is lost or repeated");
+    }
+}
+
+// Numbers use their own `<`, and reversed input is the longest path.
+test() {
+    var values: u64[100];
+    var scratch: u64[100];
+    for (var i: usize = 0; i < 100; i++) { values[i] = convert(u64, 99 - i); }
+    stable_sort(&values[0], &scratch[0], 100);
+    for (var i: usize = 0; i < 100; i++) { assert(values[i] == convert(u64, i), "numbers rise"); }
+}

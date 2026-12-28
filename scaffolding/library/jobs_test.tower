@@ -1,0 +1,30 @@
+import library.testing;
+import .host.jobs_portable;
+import jobs;
+
+struct Sum { pieces: u32; total: u32; last: u32; grain: u32; }
+
+fn sum_kernel(context: void*, worker: u32, begin: u32, end: u32): void {
+    var sum = bits(Sum*, context);
+    assert(worker == 0);
+    assert(begin == sum.last && begin % sum.grain == 0 && end > begin && end - begin <= sum.grain);
+    sum.last = end;
+    sum.pieces++;
+    for (var i = begin; i < end; ++i) { sum.total += i; }
+}
+
+// A host without threads grants one worker, and pieces run in order. The
+// threaded behavior needs a real host and has its own program.
+test() {
+    var jobs: Jobs;
+    assert(!jobs_open(&jobs, 0));
+    assert(jobs_open(&jobs, 4));
+    assert(jobs.workers == 1);
+    var sum: Sum = {grain: 16, ..default};
+    jobs_run(&jobs, 0, 16, sum_kernel, bits(void*, &sum));
+    assert(sum.pieces == 0);
+    jobs_run(&jobs, 31, 16, sum_kernel, bits(void*, &sum));
+    assert(sum.pieces == 2 && sum.last == 31 && sum.total == 465);
+    jobs_close(&jobs);
+    assert(jobs.workers == 0);
+}

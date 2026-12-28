@@ -2745,6 +2745,9 @@ return `true` on success with an explicit conditional.
 The playground has **Match** and **Collections** examples. Imported library files
 appear in the builtin tree and can be opened or edited there.
 
+[Library modules](library-modules.md) lists the modules for file formats, JSON, math,
+containers and parallel loops.
+
 ## Compile-time limits
 
 One `comptime(...)` evaluation may run 1,000,000 interpreter steps

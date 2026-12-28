@@ -1,0 +1,28 @@
+import library.testing;
+import adler32;
+
+// "Wikipedia" is the worked example of the Wikipedia article on Adler-32. The
+// others agree with zlib.
+test() {
+    assert(adler32_update(1, null, 0) == 1);
+    assert(adler32_update(1, "Wikipedia", 9) == 300286872);
+    assert(adler32_update(1, "a", 1) == 6422626);
+    assert(adler32_update(1, "123456789", 9) == 152961502);
+}
+
+// Largest byte values across the point where the sums must be reduced.
+test() {
+    var size: usize = 5552 * 2 + 3;
+    var data = alloc(u8, size);
+    defer free(data);
+    fill(data, 255, size);
+    var whole = adler32_update(1, data, size);
+    var low: u32 = 1;
+    var high: u32 = 0;
+    for (var i: usize = 0; i < size; i++) {
+        low = (low + 255) % 65521;
+        high = (high + low) % 65521;
+    }
+    assert(whole == (high << 16 | low), "blocks agree with one byte at a time");
+    assert(adler32_update(adler32_update(1, data, 5553), data + 5553, size - 5553) == whole, "chunks continue");
+}

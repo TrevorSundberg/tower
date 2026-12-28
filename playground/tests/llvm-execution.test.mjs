@@ -52,6 +52,7 @@ const cases = [
   fixture('narrow output', 'scaffolding/tests/narrow_output.tower'),
   fixture('floating output', 'scaffolding/tests/floating_output.tower'),
   fixture('named field initialization', 'scaffolding/tests/named_initialization.tower', 'zero'),
+  fixture('unwritten module variables', 'scaffolding/tests/unwritten_module_variables.tower', 'zero'),
   fixture('resumable control bodies', 'scaffolding/tests/body_continuation.tower', 'zero'),
   fixture('struct values', 'scaffolding/tests/struct_values.tower', 'zero'),
   fixture('known bindings', 'scaffolding/tests/known_bindings.tower', 'zero'),

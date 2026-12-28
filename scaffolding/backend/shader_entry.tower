@@ -1,0 +1,317 @@
+import tower;
+import shader_ir;
+import shader_lowering;
+import compiler.foundation_tags;
+import compiler.foundation_types;
+import compiler.semantic_program_types;
+import library.vector;
+
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+// Reads the declarations of library.graphics.shader and binds one entry.
+// They are found by name and matched by nominal type.
+struct ShaderProtocol {
+    entry: void*; varyings: void*; vertex: void*; compute: void*;
+    texture: void*; state: void*; image: void*;
+}
+
+var ShaderSlotMaximum: u32 = 16;
+var ShaderWorkgroupMaximum: u32 = 256; // The WebGPU limit for one axis and for the product.
+var ShaderWorkgroupBytes: u32 = 16384;
+var ShaderUniformBytes: u32 = 65536;
+
+fn shader_witness(program: SemanticProgram*, name: u8*): FoundationNode* {
+    foreach (var entity in &program.functions) {
+        var n = sem_get(entity);
+        if n.external && sem_equal(sem_name(n), name) { return n; }
+    }
+    return null;
+}
+fn shader_witness_record(witness: FoundationNode*, index: usize): void* {
+    if witness == null || index >= witness.parameters.length { return null; }
+    var t = &sem_get(witness.parameters.data[index]).type;
+    return t.scalar == SStruct && t.pointers == 1 ? t.record : null;
+}
+
+fn shader_protocol_read(program: SemanticProgram*, protocol: ShaderProtocol*): bool {
+    var entry = shader_witness(program, "tower_shader_entry_v1");
+    if entry == null { return false; }
+    var inputs = shader_witness(program, "tower_shader_stage_inputs_v1");
+    var resources = shader_witness(program, "tower_shader_resources_v1");
+    *protocol = {
+        entry: shader_witness_record(entry, 0), varyings: shader_witness_record(entry, 1),
+        vertex: shader_witness_record(inputs, 0), compute: shader_witness_record(inputs, 1),
+        texture: shader_witness_record(resources, 0), state: shader_witness_record(resources, 1), image: shader_witness_record(resources, 2)};
+    return protocol.entry != null && protocol.varyings != null && protocol.vertex != null && protocol.compute != null
+        && protocol.texture != null && protocol.state != null && protocol.image != null;
+}
+
+// The entry that `name` selects when it carries a shader attribute.
+fn shader_entry_find(program: SemanticProgram*, name: u8*, protocol: ShaderProtocol*): FoundationNode* {
+    if !shader_protocol_read(program, protocol) { return null; }
+    foreach (var entity in &program.functions) {
+        var n = sem_get(entity);
+        if !n.external && n.body != null && sem_equal(sem_name(n), name) && foundation_attribute_get(n, protocol.entry) != null { return n; }
+    }
+    return null;
+}
+
+fn shader_metadata(value: FoundationNode*, index: usize): FoundationNode* { return sem_get(sem_get(value.items.data[index]).value); }
+fn shader_metadata_word(value: FoundationNode*, index: usize): u32 { return convert(u32, shader_metadata(value, index).bits & 0xffffffff); }
+
+fn shader_record(t: FoundationType*, record: void*): bool { return t.scalar == SStruct && t.pointers == 1 && t.record == record; }
+
+// One to four 32-bit numbers of one type.
+fn shader_lanes(t: FoundationType*, port: ShaderPort*): bool {
+    var scalar = shader_scalar_type(t);
+    port.lanes = 1;
+    if scalar.type != ShaderScalar.None {
+        port.type = scalar.type;
+        return scalar.width == 4;
+    }
+    if t.scalar != SStruct || t.pointers != 0 || t.record == null { return false; }
+    var record = sem_get(t.record);
+    if record.items.length == 0 || record.items.length > 4 { return false; }
+    for (var i: usize = 0; i < record.items.length; i++) {
+        var field = sem_get(record.items.data[i]);
+        var lane = shader_scalar_type(&field.type);
+        if lane.width != 4 || field.byte_offset != i * 4 || (i != 0 && lane.type != port.type) { return false; }
+        port.type = lane.type;
+    }
+    port.lanes = convert(u8, record.items.length);
+    return true;
+}
+
+fn shader_port(s: ShaderLowering*, ports: vector(ShaderPort)*, port: ShaderPort): bool {
+    return vector_push(ports, port) || shader_no_memory(s);
+}
+
+// The first field is the clip position or fragment coordinate. The others are
+// locations in declaration order.
+fn shader_varying_ports(s: ShaderLowering*, protocol: ShaderProtocol*, t: FoundationType*, ports: vector(ShaderPort)*): bool {
+    var record = sem_get(t.record);
+    var marks = foundation_attribute_get(record, protocol.varyings);
+    var mask: u32 = marks == null ? 0 : shader_metadata_word(marks, 0);
+    for (var i: u32 = 0; i < convert(u32, record.items.length); i++) {
+        var port: ShaderPort = default;
+        if !shader_lanes(&sem_get(record.items.data[i]).type, &port) { return shader_fail(s, sem_get(record.items.data[i]), "A varying is one to four f32, i32 or u32 values"); }
+        if i == 0 {
+            if port.type != ShaderScalar.F32 || port.lanes != 4 { return shader_fail(s, record, "The first varying field must be the f32_4 position"); }
+            port.kind = ShaderPortKind.Position;
+        } else {
+            port.location = i - 1;
+            port.flat = port.type != ShaderScalar.F32 || ((mask >> (i - 1)) & 1) != 0;
+        }
+        if !shader_port(s, ports, port) { return false; }
+    }
+    if record.items.length == 0 || record.items.length > 17 { return shader_fail(s, record, "A varying record has a position and at most 16 locations"); }
+    return (mask >> convert(u32, record.items.length - 1)) == 0 || shader_fail(s, record, "flat names a location that this record does not have");
+}
+
+// Every leaf of a stage input is an operation; pruning drops the unused ones.
+fn shader_bind_input(s: ShaderLowering*, f: ShaderFrame*, declaration: void*): bool {
+    var p = s.program;
+    var t = sem_get(declaration).type;
+    t.pointers = 0;
+    var object = shader_object(s, &t);
+    if object == 0 { return false; }
+    var leaf = p.objects.data[object - 1].first;
+    for (var i: u32 = 0; i < convert(u32, p.inputs.length); i++) {
+        for (var lane: u32 = 0; lane < p.inputs.data[i].lanes; lane++) {
+            var id = shader_emit(s, ShaderCode.Input, p.inputs.data[i].type, i * 4 + lane, null, 0);
+            if id == 0 || !shader_store_leaf(s, leaf, id) { return false; }
+            leaf++;
+        }
+    }
+    return shader_bind_object(s, f, declaration, object - 1);
+}
+fn shader_bind_object(s: ShaderLowering*, f: ShaderFrame*, declaration: void*, object: u32): bool {
+    var at: ShaderPointer = {space: ShaderSpace.Local, object: object, limit: s.program.objects.data[object].size, ..default};
+    return shader_bind(s, f, {declaration: declaration, kind: ShaderBindingKind.Pointer, value: 0, pointer: at});
+}
+
+fn shader_input_ports(s: ShaderLowering*, protocol: ShaderProtocol*, n: FoundationNode*): bool {
+    var inputs = &s.program.inputs;
+    if s.program.stage == 1 {
+        if !shader_record(&n.type, protocol.vertex) { return shader_fail(s, n, "A vertex entry takes VertexInput before its resources"); }
+        return shader_port(s, inputs, {kind: ShaderPortKind.Vertex, type: ShaderScalar.U32, lanes: 1, ..default})
+            && shader_port(s, inputs, {kind: ShaderPortKind.Instance, type: ShaderScalar.U32, lanes: 1, ..default});
+    }
+    if s.program.stage == 2 {
+        if n.type.scalar != SStruct || n.type.pointers != 1 { return shader_fail(s, n, "A fragment entry takes a varying record before its resources"); }
+        return shader_varying_ports(s, protocol, &n.type, inputs);
+    }
+    if !shader_record(&n.type, protocol.compute) { return shader_fail(s, n, "A compute entry takes ComputeInput before its resources"); }
+    return shader_port(s, inputs, {kind: ShaderPortKind.Global, type: ShaderScalar.U32, lanes: 3, ..default})
+        && shader_port(s, inputs, {kind: ShaderPortKind.Local, type: ShaderScalar.U32, lanes: 3, ..default})
+        && shader_port(s, inputs, {kind: ShaderPortKind.Group, type: ShaderScalar.U32, lanes: 3, ..default})
+        && shader_port(s, inputs, {kind: ShaderPortKind.Groups, type: ShaderScalar.U32, lanes: 3, ..default})
+        && shader_port(s, inputs, {kind: ShaderPortKind.LocalIndex, type: ShaderScalar.U32, lanes: 1, ..default});
+}
+
+fn shader_bind_slot(s: ShaderLowering*, f: ShaderFrame*, protocol: ShaderProtocol*, slot: FoundationNode*, declaration: void*): bool {
+    var p = s.program;
+    var n = sem_get(declaration);
+    var kind = shader_metadata_word(slot, 0);
+    if kind == 0 || kind > convert(u32, ShaderResourceKind.Workgroup) { return shader_fail(s, n, "Unknown shader slot"); }
+    var resource: ShaderResource = {kind: convert(ShaderResourceKind, convert(u8, kind)), group: shader_metadata_word(slot, 1),
+        binding: shader_metadata_word(slot, 2), detail: shader_metadata_word(slot, 3), ..default};
+    var number = convert(u32, p.resources.length);
+    foreach (var &other in &p.resources) {
+        if other.kind != ShaderResourceKind.Workgroup && resource.kind != ShaderResourceKind.Workgroup
+            && other.group == resource.group && other.binding == resource.binding { return shader_fail(s, n, "Two resources use this group and binding"); }
+    }
+    if n.type.pointers != 1 { return shader_fail(s, n, "A shader resource parameter is a pointer"); }
+    var at: ShaderPointer = {space: ShaderSpace.Buffer, object: number, ..default};
+    match resource.kind {
+        ShaderResourceKind.Texture => {
+            at.space = ShaderSpace.Handle;
+            if !shader_record(&n.type, protocol.texture) { return shader_fail(s, n, "A texture slot needs a Texture2D* parameter"); }
+        }
+        ShaderResourceKind.Sampler => {
+            at.space = ShaderSpace.Handle;
+            if !shader_record(&n.type, protocol.state) { return shader_fail(s, n, "A sampler slot needs a Sampler* parameter"); }
+        }
+        ShaderResourceKind.Image => {
+            at.space = ShaderSpace.Handle;
+            if !shader_record(&n.type, protocol.image) { return shader_fail(s, n, "An image slot needs a StorageImage2D* parameter"); }
+            if resource.detail == 0 || resource.detail > 4 { return shader_fail(s, n, "Unknown storage image format"); }
+            if p.stage == 1 { return shader_fail(s, n, "A vertex stage cannot write an image"); }
+        }
+        _ => {
+            if shader_record(&n.type, protocol.texture) || shader_record(&n.type, protocol.state) || shader_record(&n.type, protocol.image) {
+                return shader_fail(s, n, "This buffer slot needs a pointer to data");
+            }
+            var element = n.type;
+            element.pointers = 0;
+            resource.stride = convert(u32, semantic_size(&element));
+            if resource.stride == 0 { return shader_fail(s, n, "A shader buffer element has no size"); }
+            at.limit = ShaderRuntimeLimit;
+            if resource.kind == ShaderResourceKind.Uniform {
+                resource.quads = true;
+                at.limit = resource.stride;
+                if resource.stride % ShaderQuadBytes != 0 { return shader_fail(s, n, "A uniform record must be a multiple of 16 bytes; add padding fields"); }
+                if resource.stride > ShaderUniformBytes { return shader_fail(s, n, "A uniform record is at most 64 KiB"); }
+            }
+            if resource.kind == ShaderResourceKind.Storage { resource.quads = resource.stride % ShaderQuadBytes == 0; }
+            if resource.kind == ShaderResourceKind.StorageMut && p.stage == 1 { return shader_fail(s, n, "A vertex stage cannot write a buffer"); }
+            if resource.kind == ShaderResourceKind.Workgroup {
+                if p.stage != 3 { return shader_fail(s, n, "Workgroup memory needs a compute stage"); }
+                if resource.detail == 0 || resource.detail > ShaderWorkgroupBytes / resource.stride || resource.stride % 4 != 0 {
+                    return shader_fail(s, n, "Workgroup memory holds 1 element to 16 KiB of 32-bit fields");
+                }
+                at.limit = resource.detail * resource.stride;
+            }
+        }
+    }
+    if !vector_push(&p.resources, resource) { return shader_no_memory(s); }
+    if shader_is_changed(f, declaration) { return shader_fail(s, n, "A shader pointer cannot be reassigned"); }
+    return shader_bind(s, f, {declaration: declaration, kind: ShaderBindingKind.Pointer, value: 0, pointer: at});
+}
+
+// A fragment returns one color, or a record with one color for each target.
+fn shader_color_ports(s: ShaderLowering*, n: FoundationNode*, t: FoundationType*): bool {
+    var outputs = &s.program.outputs;
+    var port: ShaderPort = default;
+    if shader_lanes(t, &port) { return shader_port(s, outputs, port); }
+    if t.scalar != SStruct || t.record == null { return shader_fail(s, n, "A fragment entry returns f32_4 or a record of colors"); }
+    foreach (var field in &sem_get(t.record).items) {
+        if !shader_lanes(&sem_get(field).type, &port) || port.location >= 8 { return shader_fail(s, sem_get(field), "A fragment target is one to four f32, i32 or u32 values, and there are at most eight"); }
+        if !shader_port(s, outputs, port) { return false; }
+        port.location++;
+    }
+    return true;
+}
+
+fn shader_outputs(s: ShaderLowering*, object: u32): bool {
+    var p = s.program;
+    var leaf = p.objects.data[object].first;
+    for (var i: u32 = 0; i < convert(u32, p.outputs.length); i++) {
+        var args: u32[4] = default;
+        var lanes = convert(u32, p.outputs.data[i].lanes);
+        for (var lane: u32 = 0; lane < lanes; lane++) {
+            var at: ShaderPointer = {space: ShaderSpace.Local, object: object, offset: p.leaves.data[leaf].offset, ..default};
+            args[lane] = shader_load(s, null, &at, {p.leaves.data[leaf].type, 4, false});
+            if args[lane] == 0 { return false; }
+            leaf++;
+        }
+        if shader_emit(s, ShaderCode.Output, ShaderScalar.None, i, &args[0], lanes) == 0 { return false; }
+    }
+    return true;
+}
+
+fn shader_lower_entry(s: ShaderLowering*, protocol: ShaderProtocol*, selected: FoundationNode*): bool {
+    var p = s.program;
+    var entry = foundation_attribute_get(selected, protocol.entry);
+    if entry.items.length != 6 { return shader_fail(s, selected, "Unknown version of library.graphics.shader"); }
+    p.stage = shader_metadata_word(entry, 0);
+    var volume: u32 = 1;
+    for (var i: usize = 0; i < 3; i++) {
+        p.size[i] = shader_metadata_word(entry, i + 1);
+        if p.stage == 3 {
+            if p.size[i] == 0 || p.size[i] > ShaderWorkgroupMaximum { return shader_fail(s, selected, "Each workgroup axis is 1 to 256"); }
+            volume *= p.size[i];
+        }
+    }
+    if volume > ShaderWorkgroupMaximum { return shader_fail(s, selected, "A workgroup has at most 256 invocations"); }
+    if p.stage == 0 || p.stage > 3 { return shader_fail(s, selected, "Unknown shader stage"); }
+    var count = shader_metadata_word(entry, 4);
+    if count > ShaderSlotMaximum { return shader_fail(s, selected, "A shader entry has at most 16 resource slots"); }
+
+    // Operation zero means no value.
+    if !vector_push(&p.ops, default) { return shader_no_memory(s); }
+    var frame: ShaderFrame = {function: selected, ..default};
+    defer shader_frame_dispose(&frame);
+    if !shader_scan(s, &frame, selected.body) { return false; }
+    s.frame = &frame;
+
+    var parameters = &selected.parameters;
+    var direct = selected.type.scalar != SVoid || selected.type.pointers != 0;
+    if direct && selected.type.pointers != 0 { return shader_fail(s, selected, "A shader entry cannot return a pointer"); }
+    if parameters.length < count { return shader_fail(s, selected, "Each resource slot needs one parameter"); }
+    // Tower passes a returned record through a last parameter.
+    var extra = parameters.length - count;
+    var record = p.stage != 3 && !direct && extra != 0;
+    if record { extra--; }
+    if extra > 1 { return shader_fail(s, selected, "Each resource parameter needs one slot, in the same order"); }
+    // One record alone could be an input or a result, so ask for both.
+    if record && extra == 0 && (p.stage == 2 || shader_record(&sem_get(parameters.data[0]).type, protocol.vertex)) {
+        return shader_fail(s, selected, p.stage == 1 ? "A vertex entry returns a varying record" : "A fragment entry takes a varying record and returns a color");
+    }
+    if p.stage != 3 && !record && !direct { return shader_fail(s, selected, p.stage == 1 ? "A vertex entry returns a varying record" : "A fragment entry returns a color"); }
+    if p.stage == 3 && direct { return shader_fail(s, selected, "A compute entry returns void"); }
+    if extra == 1 {
+        if !shader_input_ports(s, protocol, sem_get(parameters.data[0])) || !shader_bind_input(s, &frame, parameters.data[0]) { return false; }
+    }
+    var slots = shader_metadata(entry, 5);
+    for (var i: usize = 0; i < count; i++) {
+        if !shader_bind_slot(s, &frame, protocol, shader_metadata(slots, i), parameters.data[extra + i]) { return false; }
+    }
+    if p.stage != 3 {
+        var declaration = parameters.length == 0 ? null : parameters.data[parameters.length - 1];
+        var t = record ? sem_get(declaration).type : selected.type;
+        t.pointers = 0;
+        if p.stage == 1 {
+            if t.scalar != SStruct || t.record == null { return shader_fail(s, selected, "A vertex entry returns a varying record"); }
+            if !shader_varying_ports(s, protocol, &t, &p.outputs) { return false; }
+        } else if !shader_color_ports(s, selected, &t) { return false; }
+        frame.result = shader_object(s, &t);
+        if frame.result == 0 || (record && !shader_bind_object(s, &frame, declaration, frame.result - 1)) { return false; }
+    }
+    if !shader_function(s, &frame) { return false; }
+    return s.jumped || p.stage == 3 || shader_outputs(s, frame.result - 1);
+}
+
+// Returns an error and its source offset, or null.
+fn shader_lower(protocol: ShaderProtocol*, selected: FoundationNode*, p: ShaderProgram*, at: usize*): u8* {
+    var s: ShaderLowering = {program: p, ..default};
+    defer {
+        vector_dispose(&s.changes); vector_dispose(&s.pure); vector_dispose(&s.escaped);
+        vector_dispose(&s.constants); vector_dispose(&s.globals);
+    }
+    if !shader_lower_entry(&s, protocol, selected) || s.error != null {
+        *at = s.at != 0 ? s.at : selected.start;
+        return s.error ?? "shader emission allocation failed";
+    }
+    return shader_program_prune(p) ? null : "shader emission allocation failed";
+}

@@ -275899,3 +275899,179 @@ control swaps two equally priced reads at distinct addresses.
 The output would stay the same but the check fails on both layouts.
 The remaining gap here is the translation from typed Foundation
 to the projected operations.
+
+### December 28 · Lay out a generic struct only after its fields
+
+A native build of a large program read a vector's data pointer and its
+length from the same address. The checked form gave `vector(T)` for one
+`T` the size 1 and every field the offset 0, silently and the same way
+at one and two jobs. A debugger watch on the layout requests led to the
+order of two pumps. One names a new generic struct and the next one
+declares its fields. `sem_layout_all`, which a `for` loop without a
+declaration runs when its scope opens, can come between them. It laid
+out a record with no fields and stored that as Succeeded.
+The parts come from bf024a108, 19c144a00 and 6081ceb46. This follows
+from reading them; the old states were not built.
+
+`sem_type_fields` now marks a record Started and then Ready. A layout
+requested before Ready stops with the name of the type.
+`sem_layout_all` skips such records and returns to them, and the end of
+the semantic run checks that each struct has a layout for all fields.
+LLVM lowering refuses a field access whose copied offset is not the
+declared one. A struct without fields still has the size 1.
+
+`tests/type_layout_order.tower` prints 357, 357, 60 and 60. With the
+bootstrap compiler and a native build without this change the second
+line is 77, at one and four jobs. It takes about 1.6 s. Layouts in the
+large program then agreed with its LLVM text in every place compared.
+There is no test that requests an unfinished layout directly, and none
+for the LLVM check.
+
+### December 28 · Library modules for formats, math, containers and jobs
+
+Games and tools written in Tower needed readers for common file formats, JSON,
+deterministic math and a parallel loop. These modules had been developed and used
+in another project against an older copy of the library. This change brings them
+here without anything specific to that project. [Library modules](library-modules.md)
+lists them. They fill gaps next to `deflate`, `gzip`, `crc32` and `zip_archive`,
+which stay as they are. Cameras, matrices, sprites, windows, input, sound output
+and files follow separately.
+
+Decisions and their reasons:
+
+- `inflate` is new because the library could write deflate streams and not read
+  them. Test streams come from zlib, and LZX streams from makecab.
+- `float_decimal` prints the shortest decimal text that reads back to the same
+  `f32` or `f64`. It uses `float_text`, which is unchanged.
+- `json_map` first generated one reader and one writer for each member type. That
+  took about 4,000 template nodes for each further type, so a program with many
+  types reached the limit of 65,536. It now keeps one shared body that works on a
+  description of the member. A further type takes about 220 nodes.
+- The library had no public JSON module. `intgine/authored_json` indexes a borrowed
+  document, optionally with comments, for one group of importers, and
+  `tests/fixture_json_rows` reads test rows. Both stay. They could move to `json`
+  later, but `authored_json` also accepts comments, which `json` refuses.
+- `jobs` keeps its threads inside one `work_pool` batch while it is open. Joining
+  after every short batch made the owner wait for threads that had not started.
+- The tests run in four programs. Each module on its own would compile the shared
+  library again, twice for each registration. The suites have 119 tests. The two
+  tests of `jobs` have a program of their own, because its host defines the buffer
+  functions that the archive of the native tests also contains.
+
+### December 28 · Compiler memory, a stale block and portable shader entries
+
+Checking a program of 32,052 lines, imports included, peaked at
+2,295,716 KB. The peaks here are the maximum resident sizes that `time`
+reports. Of its 3.45 million nodes, many were trees that `run`
+functions had built on the way to an output, and they stayed until the
+end of the check. A `match` applies such a function again for each arm.
+Each output now releases the trees of its row when it is attached. The
+check then took 1,763,836 KB. The set of nodes that can run after
+compilation was a table, filled when all of the program was in memory.
+One bit for each entity id brought the peak to 1,734,756 KB. The
+Foundation text was the same before and after. No test fails without
+the second change: it only saves memory. Its proof is a comparison of
+the Foundation text that both compilers print for files of this
+repository, made on 63d91ad6d. 234 files gave the same text or, for
+five of them, the same error. 241 were skipped because they import the
+compiler and take long. Four of those were compared too and were the
+same. In
+`retained_sources_test` twenty more uses of a function add 500
+entities, whether it builds such trees or not. Without the release it
+was 820 and 18,640.
+
+AddressSanitizer showed that `sem_body_enter` read the surrounding block
+through a frame pointer after `reserve` had moved the stack of open
+blocks. The value of a `while`, `if var` or `match` condition is stored
+in that block. The read came in with 0e3faca6c. The block is now read
+before the stack can move. `tests/nested_branch_blocks.tower` runs with
+MALLOC_PERTURB_=165, which makes glibc overwrite freed memory. It
+crashed with the bootstrap compiler and passes now.
+
+A module variable without a value got the LLVM initializer `undef`. Its
+first read is undefined, so this was not a conformance error, but LLVM
+removed the read and the code behind it without a message. Such storage
+now starts as zero. `tests/unwritten_module_variables.tower` runs
+optimized and unoptimized.
+
+`library/graphics/shader.tower` describes vertex, fragment and compute
+entries that compile to SPIR-V for Vulkan 1.1 and to WGSL from one
+source. It covers uniform and storage buffers, sampled and storage
+textures, varyings, workgroup memory and `f32` functions. Lowering
+decides every rule that can differ between devices, such as division by
+zero, wide shifts and conversions, so both writers print one meaning.
+An entry that a device cannot run is refused at the source location.
+`shader_host.tower` runs the same entries on the CPU. The fixtures in
+`tests/shader_entries` compile to both targets, and `spirv-val` reads
+the modules where it is installed. The older word entries keep their
+own path.
+
+### December 28 · Choose how much memory a wasm32 program can grow to
+
+The driver linked every wasm32 program with a maximum memory of 256 MiB.
+A program that needed more stopped in its allocator, and no option changed
+that. `--wasm-memory-bytes N` now sets the maximum. N is a multiple of 65536
+up to 4294967296, and the default is unchanged. The driver refuses other
+values, and the option with a target that is not wasm32.
+
+`driver_options_native_test.tower` covers the values that are accepted and
+refused. It takes 2.8 s and fails without the change, with the value
+dropped, and with the page rule removed. A small program was linked by hand
+for each limit. Its memory section had the maximum 268435456 by default and
+then 536870912, 2147483648 and 4294967296. Below the 4 MiB that the program
+needs at its start the linker refuses the output. No automatic test reads the
+linked file. `tests/driver.tower` has two new checks of the linker argument.
+No program was run past 256 MiB with this
+build.
+
+### December 28 · What had been checked of the four entries above
+
+The change with the four entries above comes from a computer with 8 cores
+and 12 GB for Linux. The complete recipe takes about 40 minutes there,
+and main moved before its end in every attempt. The repository owner
+therefore had this change and the next one committed and pushed without
+the hooks. No complete run of the recipe had passed on the final tree.
+This entry lists what ran before that.
+
+Five runs of the recipe on that computer had the whole change. Their
+bases were a189a0b5b, 55e1643f7, 5714653ea, 7450a2b39 and 8f558594b.
+The time limits of the whole run were raised, those of the single tests
+were not.
+
+All five passed the native, AddressSanitizer and ThreadSanitizer lanes,
+the language suite, the IDE reactor tests, the link checks and the hook
+checks. The next phases were not reached by every run, and each run that
+finished one of them passed it: WASI in four runs; Node, the bootstrap
+comparison, the package handoffs, the opcode tests for x86-64 and the
+linker handoffs in two; the opcode tests for wasm32 in one.
+
+In two phases tests of main ran into their time limits while the
+computer was full, without a wrong value and without an error:
+
+- Three of the 38 selected language tests, on a189a0b5b and 55e1643f7:
+  `flexbox-layout` with one and four jobs and `flexbox-components` with
+  one. Their limit is 60 seconds, and they need about 20 alone. In the
+  three later runs this phase had a higher priority. All 38 passed then,
+  the slowest in 42 seconds.
+- Two browser tests. The whole suite ran once, on 55e1643f7: 226 of 228
+  passed, one skips itself on narrow screens, and
+  `graphics-projects.spec.mjs:238` waited 45 seconds for a status on the
+  mobile project. `foundation-upgrade.spec.mjs:60` waited 10 seconds in
+  vain on 5714653ea and 7450a2b39, after it had passed on 55e1643f7.
+  Repeated alone on the last tree, they passed in 32 and 11 seconds.
+
+No run with the whole change finished `check-intgine` at the end of the
+language checks. So none reached the hosted ELF check after it, nor the
+splice timings, the atlas receiver on SwiftShader and the deployment
+check at the end of the recipe. With the first of the four entries alone
+all five had passed.
+
+Three things differed from the recipe. Chromium found no hardware WebGPU
+adapter on that Linux, so all browser test files except
+`compiler-first-edit` and `compiler-project` ran from Windows, headless,
+in the same pinned version. The linker handoffs used LLD 19.1.7 from
+Debian 12, because with the 19.1.1 of Ubuntu 24.04 four of the 14
+reference images differ. And the tar file that
+`check-published-linker.sh` compares by its digest was packed by hand:
+GNU tar 1.35 leaves the device fields of ordinary files empty, while the
+digest belongs to an older version that writes zeros.

@@ -1,0 +1,14 @@
+import tower;
+import library.testing;
+import json_map_cases;
+
+test() { json_map_round_trip_cases(); }
+test() { json_map_vector_cases(); }
+test() { json_map_integer_cases(); }
+test() { json_map_grid_cases(); }
+test() { json_map_default_cases(); }
+test() { json_map_unknown_cases(); }
+test() { json_map_error_cases(); }
+test() { json_map_save_error_cases(); }
+test() { json_map_constant_cases(); }
+test() { assert(json_map_damage_cases(40, 5) < 40, "Damage is noticed"); }

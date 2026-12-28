@@ -1,0 +1,241 @@
+import tower;
+import float_vectors;
+import vector;
+import overlap_shapes;
+
+// Tracks which boxes and circles overlap as they move, and reports each pair
+// once when it begins and once when it ends.
+//
+// Sort and sweep on x. The order survives between steps, so a step costs a few
+// swaps instead of a full sort. Bounds are packed in sweep order, and the inner
+// loop rejects on both axes before it reads a row. Results depend only on the
+// rows, never on earlier orders.
+//
+// Zero-initialize an OverlapWorld and dispose it once. One thread at a time.
+
+enum OverlapShape: u8 { Box, Circle }
+
+// Zero is never a live row. An id stops working when its row is removed, even
+// after the slot is used again.
+struct OverlapId { slot: u32; generation: u32; }
+
+struct OverlapRow {
+    position: f32_2;
+    half: f32_2;           // a circle keeps its radius in both lanes
+    owner: u64;            // for the caller
+    generation: u32;
+    shape: OverlapShape;
+    active: bool;          // an inactive row begins no overlaps but keeps those it has
+    alive: bool;
+}
+
+// `first` is the shape further right when a pair begins, and the lower slot
+// when it ends.
+struct OverlapEvent { began: bool; first: OverlapId; second: OverlapId; }
+
+struct OverlapBounds { min_x: f32; max_x: f32; min_y: f32; max_y: f32; }
+
+struct OverlapWorld {
+    rows: vector(OverlapRow);         // by slot
+    free_slots: vector(u32);
+    order: vector(u32);               // live slots by left edge
+    bounds: vector(OverlapBounds);    // in sweep order
+    sweeping: vector(u32);
+    pairs: vector(u64);               // sorted, lower slot in the high half
+    events: vector(OverlapEvent);     // from the last step, begun pairs first
+    pairs_tested: u64;                // in the last step
+}
+
+fn OverlapWorld_dispose(world: OverlapWorld*): void {
+    world.rows.dispose(); world.free_slots.dispose(); world.order.dispose(); world.bounds.dispose();
+    world.sweeping.dispose(); world.pairs.dispose(); world.events.dispose();
+    *world = default;
+}
+
+// The live row, or null. Change position, half, owner and active in place. The
+// pointer lasts until the next add.
+fn OverlapWorld_row(world: OverlapWorld*, id: OverlapId): OverlapRow* {
+    if id.slot >= world.rows.length { return null; }
+    var row = &world.rows.data[id.slot];
+    return row.alive && row.generation == id.generation ? row : null;
+}
+
+fn overlap_id(world: OverlapWorld*, slot: u32): OverlapId { return {slot: slot, generation: world.rows.data[slot].generation}; }
+
+// Zero means out of memory, and nothing changed.
+fn overlap_add(world: OverlapWorld*, shape: OverlapShape, half: f32_2, position: f32_2, owner: u64): OverlapId {
+    // Room to free every slot is claimed here, so a removal cannot fail.
+    var needed = world.rows.length + 1;
+    if !world.order.reserve(needed) || !world.free_slots.reserve(needed) || !world.rows.reserve(needed) ||
+        !world.bounds.reserve(needed) || !world.sweeping.reserve(needed) { return default; }
+    var slot = convert(u32, world.rows.length);
+    var generation: u32 = 1;
+    if world.free_slots.length != 0 {
+        world.free_slots.length--;
+        slot = world.free_slots.data[world.free_slots.length];
+        generation = world.rows.data[slot].generation;
+    } else {
+        world.rows.length = needed;
+    }
+    world.rows.data[slot] = {
+        position: position, half: half, owner: owner, generation: generation, shape: shape, active: true, alive: true
+    };
+    world.order.push(slot);
+    return {slot: slot, generation: generation};
+}
+fn OverlapWorld_add_box(world: OverlapWorld*, size: f32_2, position: f32_2, owner: u64): OverlapId {
+    return overlap_add(world, OverlapShape.Box, size * 0.5, position, owner);
+}
+fn OverlapWorld_add_circle(world: OverlapWorld*, radius: f32, position: f32_2, owner: u64): OverlapId {
+    var half: f32_2 = {radius, radius};
+    return overlap_add(world, OverlapShape.Circle, half, position, owner);
+}
+
+fn overlap_key(a: u32, b: u32): u64 {
+    return a < b ? (convert(u64, a) << 32) | convert(u64, b) : (convert(u64, b) << 32) | convert(u64, a);
+}
+fn overlap_low(key: u64): u32 { return convert(u32, key >> 32); }
+fn overlap_high(key: u64): u32 { return convert(u32, key & 4294967295); }
+
+// Append every row that overlaps this one as of the last step. False means out
+// of memory.
+fn OverlapWorld_touching(world: OverlapWorld*, id: OverlapId, touching: vector(OverlapId)*): bool {
+    if world.row(id) == null { return true; }
+    for (var i: usize = 0; i < world.pairs.length; ++i) {
+        var low = overlap_low(world.pairs.data[i]);
+        var high = overlap_high(world.pairs.data[i]);
+        if low != id.slot && high != id.slot { continue; }
+        if !touching.push(overlap_id(world, low == id.slot ? high : low)) { return false; }
+    }
+    return true;
+}
+
+// Remove a row and its pairs at once, without events. Ask `touching` first to
+// tell the others. Unknown ids do nothing.
+fn OverlapWorld_remove(world: OverlapWorld*, id: OverlapId): void {
+    var row = world.row(id);
+    if row == null { return; }
+    var kept: usize = 0;
+    for (var i: usize = 0; i < world.pairs.length; ++i) {
+        var key = world.pairs.data[i];
+        if overlap_low(key) == id.slot || overlap_high(key) == id.slot { continue; }
+        world.pairs.data[kept] = key;
+        kept++;
+    }
+    world.pairs.length = kept;
+    kept = 0;
+    for (var i: usize = 0; i < world.order.length; ++i) {
+        var slot = world.order.data[i];
+        if slot == id.slot { continue; }
+        world.order.data[kept] = slot;
+        kept++;
+    }
+    world.order.length = kept;
+    row.alive = false;
+    row.generation++;
+    if row.generation == 0 { row.generation = 1; }
+    world.free_slots.push(id.slot);
+}
+
+fn overlap_rows(a: OverlapRow*, b: OverlapRow*): bool {
+    if a.shape == OverlapShape.Box {
+        var box: Box2 = {center: a.position, half: a.half};
+        if b.shape == OverlapShape.Box { return boxes_overlap(box, {center: b.position, half: b.half}); }
+        return box_circle_overlap(box, {center: b.position, radius: b.half.x});
+    }
+    var circle: Circle2 = {center: a.position, radius: a.half.x};
+    if b.shape == OverlapShape.Circle { return circles_overlap(circle, {center: b.position, radius: b.half.x}); }
+    return box_circle_overlap({center: b.position, half: b.half}, circle);
+}
+
+// Equal edges order by slot, so the order has no memory of earlier steps.
+fn overlap_sort(world: OverlapWorld*): void {
+    for (var i: usize = 1; i < world.order.length; ++i) {
+        var slot = world.order.data[i];
+        var left = world.rows.data[slot].position.x - world.rows.data[slot].half.x;
+        var at = i;
+        while at > 0 {
+            var before = world.order.data[at - 1];
+            var edge = world.rows.data[before].position.x - world.rows.data[before].half.x;
+            if !(left < edge || (left == edge && slot < before)) { break; }
+            world.order.data[at] = before;
+            --at;
+        }
+        world.order.data[at] = slot;
+    }
+}
+
+// The first pair not below `key`.
+fn overlap_find(world: OverlapWorld*, key: u64): usize {
+    var begin: usize = 0;
+    var end = world.pairs.length;
+    while begin < end {
+        var middle = begin + (end - begin) / 2;
+        if world.pairs.data[middle] < key { begin = middle + 1; } else { end = middle; }
+    }
+    return begin;
+}
+
+// Insert a pair and its event, or neither. False means out of memory.
+fn overlap_begin(world: OverlapWorld*, first: u32, second: u32): bool {
+    var key = overlap_key(first, second);
+    var at = overlap_find(world, key);
+    if at < world.pairs.length && world.pairs.data[at] == key { return true; }
+    if !world.events.reserve(world.events.length + 1) || !world.pairs.push(key) { return false; }
+    for (var i = world.pairs.length - 1; i > at; --i) { world.pairs.data[i] = world.pairs.data[i - 1]; }
+    world.pairs.data[at] = key;
+    return world.events.push({began: true, first: overlap_id(world, first), second: overlap_id(world, second)});
+}
+
+// Find the pairs that began or ended since the last step and list them in
+// `events`. After a false result, which means out of memory, the events so far
+// are valid and the next step reports the rest.
+fn OverlapWorld_step(world: OverlapWorld*): bool {
+    world.events.length = 0;
+    world.pairs_tested = 0;
+    overlap_sort(world);
+    var count = world.order.length;
+    for (var i: usize = 0; i < count; ++i) {
+        var row = &world.rows.data[world.order.data[i]];
+        world.bounds.data[i] = {
+            min_x: row.position.x - row.half.x, max_x: row.position.x + row.half.x,
+            min_y: row.position.y - row.half.y, max_y: row.position.y + row.half.y
+        };
+    }
+    var live: usize = 0;
+    for (var i: usize = 0; i < count; ++i) {
+        var slot = world.order.data[i];
+        var row = &world.rows.data[slot];
+        if !row.active { continue; }
+        var box = world.bounds.data[i];
+        var kept: usize = 0;
+        for (var k: usize = 0; k < live; ++k) {
+            var j = world.sweeping.data[k];
+            var other = &world.bounds.data[j];
+            if other.max_x < box.min_x { continue; }
+            world.sweeping.data[kept] = j;
+            kept++;
+            world.pairs_tested++;
+            if other.min_y > box.max_y || box.min_y > other.max_y { continue; }
+            var other_slot = world.order.data[j];
+            if !overlap_rows(row, &world.rows.data[other_slot]) { continue; }
+            if !overlap_begin(world, slot, other_slot) { return false; }
+        }
+        world.sweeping.data[kept] = convert(u32, i);
+        live = kept + 1;
+    }
+    var kept: usize = 0;
+    var ok = true;
+    for (var i: usize = 0; i < world.pairs.length; ++i) {
+        var key = world.pairs.data[i];
+        var low = overlap_low(key);
+        var high = overlap_high(key);
+        var ended = !overlap_rows(&world.rows.data[low], &world.rows.data[high]);
+        if ended && world.events.push({began: false, first: overlap_id(world, low), second: overlap_id(world, high)}) { continue; }
+        if ended { ok = false; }
+        world.pairs.data[kept] = key;
+        kept++;
+    }
+    world.pairs.length = kept;
+    return ok;
+}

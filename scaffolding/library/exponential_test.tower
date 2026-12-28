@@ -1,0 +1,17 @@
+import tower;
+import library.testing;
+import library.exponential;
+
+fn close_to(value: f32, wanted: f32): bool { var off = value - wanted; return off <= wanted * 0.000001 && off >= -wanted * 0.000001; }
+
+test() {
+    assert(power_of_two(0.0) == 1.0 && power_of_two(1.0) == 2.0 && power_of_two(-1.0) == 0.5 && power_of_two(10.0) == 1024.0, "whole powers are exact");
+    assert(close_to(power_of_two(0.5), 1.4142135) && close_to(power_of_two(-0.5), 0.70710678), "half an octave");
+    assert(close_to(power_of_two(0.083333336), 1.0594631) && close_to(power_of_two(0.58333331), 1.4983071), "a semitone and a fifth");
+    assert(close_to(power_of_two(-0.75), 0.59460356) && close_to(power_of_two(3.3), 9.8491554), "either side of a whole power");
+    assert(power_of_two(-126.0) > 0.0 && power_of_two(-127.0) == 0.0 && power_of_two(127.9) > 300000000000000000000000000000000000000.0, "the ends of the range");
+    assert(power_of_two(128.0) > 340000000000000000000000000000000000000.0, "infinity past the end");
+    var last = power_of_two(-1.0); var falls = 0;
+    for (var i = -999 .. 1000) { var value = power_of_two(convert(f32, i) / 1000.0); if value <= last { falls++; } last = value; }
+    assert(falls == 0, "rises everywhere");
+}

@@ -1029,13 +1029,18 @@ fn sem_type_header(c: SemanticContext*, n: void*, name: u8*): void {
     if !sem_push_checked(c, &c.program.types, n) { return; }
 }
 
+// The value of a struct's entry in fields_done. A type joins the registry with
+// its name alone, and its layout has a meaning only once every field is known.
+var StructFieldsStarted: usize = 1;
+var StructFieldsReady: usize = 2;
+
 fn sem_type_fields(c: SemanticContext*, n: void*): void {
     var state: SemanticEntry* = sem_state(c, c.fields_done, n);
     if !sem_ok(c) { return; }
     if state.number != 0 {
         return;
     }
-    state.number = 1;
+    state.number = StructFieldsStarted;
     var t: FoundationNode* = sem_get(n);
     var names: SemanticTable* = sem_table(c);
     if !sem_ok(c) { return; }
@@ -1075,6 +1080,7 @@ fn sem_type_fields(c: SemanticContext*, n: void*): void {
         }
         if !sem_push_checked(c, &t.items, field) { return; }
     }
+    state.number = StructFieldsReady;
 }
 
 fn sem_round(size: usize, alignment: usize): usize {

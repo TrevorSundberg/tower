@@ -438,6 +438,12 @@ copied inputs/target and exposed retained objects; original driver input snapsho
 import caches, compiler/LLVM heaps and linker memory remain outside that count.
 It is neither an OS memory limit nor a promise that compilation fits in 256 MiB.
 
+`--wasm-memory-bytes N` sets the most memory a linked wasm32 program can grow to. N is
+a multiple of 65536 up to 4294967296, and the default is 268435456 (256 MiB). The
+linker refuses a value below what the program needs at its start. Above 2 GiB a page
+must read addresses as unsigned, because WebAssembly passes them to JavaScript as
+signed numbers.
+
 The packaged driver measures the first unit's charged peak and uses it to
 estimate how many later frontends can run together. At `aeba5225`, the default
 cap admitted four later units after a light entry, then failed during their

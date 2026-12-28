@@ -1,0 +1,59 @@
+import tower;
+import library.float_vectors;
+import library.float_constructors;
+import library.graphics.shader;
+
+extern fn `llvm.floor.f32`(value: f32): f32;
+extern fn `llvm.sqrt.f32`(value: f32): f32;
+extern fn `llvm.fabs.f32`(value: f32): f32;
+
+struct Pass { size: f32_2; count: u32; mode: u32; taps: f32_4[8]; }
+[varyings()]
+struct Screen { position: f32_4; uv: f32_2; }
+
+fn clamp01(value: f32): f32 { return value < 0.0 ? 0.0 : value > 1.0 ? 1.0 : value; }
+
+// One triangle covers the target. The top left corner has uv (0, 0).
+[vertex_shader()]
+fn screen_vertex(input: VertexInput): Screen {
+    var x = convert(f32, (input.vertex << 1) & 2); var y = convert(f32, input.vertex & 2);
+    return {position: f32_4(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0), uv: f32_2(x, y)};
+}
+
+[fragment_shader().uniform(0, 0).texture(0, 1).texture(0, 2).texture(0, 3).sampler(0, 4)]
+fn filter_pixel(input: Screen, pass: Pass*, scene: Texture2D*, light: Texture2D*, mask: Texture2D*, linear: Sampler*): f32_4 {
+    var uv = input.position.rg / pass.size;
+    var sum: f32_4 = default;
+    var total: f32 = 0.0;
+    for (var i: u32 = 0; i < pass.count; i++) {
+        var tap = pass.taps[i];
+        sum = sum + sample_level(scene, linear, uv + tap.rg, 0.0) * tap.b;
+        total += tap.b;
+    }
+    sum = sum / total;
+    var glow = sample_level(light, linear, uv, 0.0);
+    var hold = load_texel(mask, convert(u32, input.position.r), convert(u32, input.position.g), 0);
+    var edge = `llvm.fabs.f32`(uv.x - 0.5) + `llvm.sqrt.f32`(glow.r);
+    if pass.mode == 1 { return f32_4(clamp01(sum.r + glow.r * edge), clamp01(sum.g * hold.g), `llvm.floor.f32`(sum.b * 8.0) / 8.0, hold.a); }
+    return sum;
+}
+
+// Two render targets, and fragments that leave without a color.
+struct Targets { color: f32_4; index: f32_4; }
+[fragment_shader().uniform(0, 0)]
+fn hole_pixel(input: Screen, pass: Pass*): Targets {
+    var x = convert(u32, input.position.r); var y = convert(u32, input.position.g);
+    if ((x / 4 + y / 4) & 1) == 0 { discard_fragment(); }
+    var result: Targets = default;
+    result.color = f32_4(convert(f32, x), convert(f32, y), pass.taps[y & 7].b, 1.0);
+    result.index = f32_4(input.uv.x, input.uv.y, 0.0, 1.0);
+    return result;
+}
+
+[compute_shader(8, 8, 1).uniform(0, 0).texture(0, 1).sampler(0, 4).image(0, 5, ImageFormat.Rgba8)]
+fn shrink(input: ComputeInput, pass: Pass*, scene: Texture2D*, linear: Sampler*, output: StorageImage2D*): void {
+    var size = image_size(output);
+    var u = (convert(f32, input.global.x) + 0.5) / convert(f32, size.x); var v = (convert(f32, input.global.y) + 0.5) / convert(f32, size.y);
+    var color = sample_level(scene, linear, {x: u, y: v}, 0.0) * pass.taps[1].b;
+    store_texel(output, input.global.x, input.global.y, color);
+}

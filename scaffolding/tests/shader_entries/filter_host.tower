@@ -1,0 +1,37 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader;
+import library.graphics.shader_host;
+import filter;
+import dump;
+fn random(state: u32*): u32 { *state = *state * 1664525 + 1013904223; return *state >> 9; }
+fn noise(bytes: u8*, texels: f32_4*, count: u32, seed: u32*): void {
+    for (var i: u32 = 0; i < count; i++) {
+        for (var k: u32 = 0; k < 4; k++) { bytes[i * 4 + k] = convert(u8, random(seed) & 255); }
+        texels[i] = {r: convert(f32, bytes[i * 4]) / 255.0, g: convert(f32, bytes[i * 4 + 1]) / 255.0, b: convert(f32, bytes[i * 4 + 2]) / 255.0, a: convert(f32, bytes[i * 4 + 3]) / 255.0};
+    }
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    var seed: u32 = 3;
+    var pass: Pass = {size: {x: 32.0, y: 24.0}, count: 5, mode: 1, taps: default};
+    for (var i: u32 = 0; i < 8; i++) { pass.taps[i] = {r: (convert(f32, i) - 2.0) / 64.0, g: (convert(f32, i & 1)) / 32.0, b: 0.25 + convert(f32, i) * 0.125, a: 0.0}; }
+    var sb: u8[1024]; var st: f32_4[256]; noise(&sb[0], &st[0], 16 * 16, &seed); var scene: HostTexture = {width: 16, height: 16, texels: &st[0]};
+    var lb: u8[256]; var lt: f32_4[64]; noise(&lb[0], &lt[0], 8 * 8, &seed); var light: HostTexture = {width: 8, height: 8, texels: &lt[0]};
+    var mb: u8[3072]; var mt: f32_4[768]; noise(&mb[0], &mt[0], 32 * 24, &seed); var mask: HostTexture = {width: 32, height: 24, texels: &mt[0]};
+    var linear: HostSampler = {linear: true, repeat: false};
+    var target: f32_4[768] = default; var color: f32_4[768] = default; var index: f32_4[768] = default; var small: f32_4[126] = default;
+    for (var y: u32 = 0; y < 24; y++) { for (var x: u32 = 0; x < 32; x++) {
+        var input: Screen = {position: {r: convert(f32, x) + 0.5, g: convert(f32, y) + 0.5, b: 0.0, a: 1.0}, uv: {x: (convert(f32, x) + 0.5) / 32.0, y: (convert(f32, y) + 0.5) / 24.0}};
+        target[y * 32 + x] = filter_pixel(input, &pass, host_texture(&scene), host_texture(&light), host_texture(&mask), host_sampler(&linear));
+        var pair = hole_pixel(input, &pass);
+        if !host_fragment_discarded() { color[y * 32 + x] = pair.color; index[y * 32 + x] = pair.index; }
+    } }
+    var image: HostTexture = {width: 14, height: 9, texels: &small[0]};
+    for (var y: u32 = 0; y < 16; y++) { for (var x: u32 = 0; x < 16; x++) {
+        var input: ComputeInput = default; input.global = {x: x, y: y, z: 0};
+        shrink(input, &pass, host_texture(&scene), host_sampler(&linear), host_image(&image));
+    } }
+    dump("filter.pass.bin", bits(u8*, &pass), sizeof(Pass)); dump("filter.scene.bin", &sb[0], 1024); dump("filter.light.bin", &lb[0], 256); dump("filter.mask.bin", &mb[0], 3072);
+    dump("filter.target.bin", bits(u8*, &target[0]), 12288); dump("filter.color.bin", bits(u8*, &color[0]), 12288); dump("filter.index.bin", bits(u8*, &index[0]), 12288); dump("filter.small.bin", bits(u8*, &small[0]), 2016);
+    return 0;
+}

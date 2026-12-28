@@ -1,0 +1,97 @@
+import tower;
+import atomics;
+import jobs;
+import vector;
+
+// Output lists for jobs.tower kernels. Each worker appends to its own storage
+// without locks. Each piece records where its output lies, so the owner reads
+// everything back in piece order. That order does not depend on the number of
+// workers or on timing.
+//
+//     lists_begin(&lists, pieces);                      // owner
+//     var first = lists_start(&lists, worker);          // kernel
+//     *lists_add(&lists, worker) = value;               // kernel
+//     lists_finish(&lists, worker, piece, first);       // kernel, once a piece
+//     lists_piece(&lists, piece, &count)                // owner, or a later run
+//
+// Pointers returned to the owner stay valid until the next lists_begin.
+
+struct ListPiece { lane: u32; first: u32; count: u32; }
+
+fn list_lane(T: type): type {
+    // Pad to 64 bytes so that workers do not share a cache line.
+    struct Lane { items: vector(T); pad: usize[5]; }
+    return Lane;
+}
+
+fn job_lists(T: type): type {
+    struct Result {
+        lanes: list_lane(T)*;
+        lane_count: u32;
+        pieces: vector(ListPiece);
+    }
+    return Result;
+}
+
+fn lists_open(T: type, lists: job_lists(T)*, workers: u32): bool {
+    *lists = default;
+    lists.lanes = alloc(list_lane(T), convert(usize, workers));
+    if lists.lanes == null { return false; }
+    lists.lane_count = workers;
+    for (var i: u32 = 0; i < workers; ++i) { lists.lanes[i] = default; }
+    return true;
+}
+
+fn lists_close(T: type, lists: job_lists(T)*): void {
+    for (var i: u32 = 0; i < lists.lane_count; ++i) { vector_dispose(&lists.lanes[i].items); }
+    free(lists.lanes);
+    vector_dispose(&lists.pieces);
+    *lists = default;
+}
+
+// Drop the previous output and make room for this many pieces, all empty.
+fn lists_begin(T: type, lists: job_lists(T)*, pieces: u32): void {
+    for (var i: u32 = 0; i < lists.lane_count; ++i) { lists.lanes[i].items.length = 0; }
+    if !vector_reserve(&lists.pieces, convert(usize, pieces)) { trap("Out of memory for job lists", 0); }
+    fill(lists.pieces.data, 0, convert(usize, pieces) * sizeof(ListPiece));
+    lists.pieces.length = convert(usize, pieces);
+}
+
+// Adds empty pieces for one more run and returns the first of them. The output of
+// earlier runs stays.
+fn lists_extend(T: type, lists: job_lists(T)*, pieces: u32): u32 {
+    var first = lists.pieces.length;
+    if !vector_reserve(&lists.pieces, first + convert(usize, pieces)) { trap("Out of memory for job lists", 0); }
+    fill(&lists.pieces.data[first], 0, convert(usize, pieces) * sizeof(ListPiece));
+    lists.pieces.length = first + convert(usize, pieces);
+    return convert(u32, first);
+}
+
+fn lists_start(T: type, lists: job_lists(T)*, worker: u32): u32 {
+    return convert(u32, lists.lanes[worker].items.length);
+}
+
+// Space for one more item. The pointer is valid until the next add.
+fn lists_add(T: type, lists: job_lists(T)*, worker: u32): T* {
+    var items = &lists.lanes[worker].items;
+    if items.length == items.capacity && !vector_reserve(items, items.length + 1) { trap("Out of memory for job lists", 0); }
+    ++items.length;
+    return &items.data[items.length - 1];
+}
+
+fn lists_finish(T: type, lists: job_lists(T)*, worker: u32, piece: u32, first: u32): void {
+    lists.pieces.data[piece] = {lane: worker, first: first,
+        count: convert(u32, lists.lanes[worker].items.length) - first};
+}
+
+fn lists_piece(T: type, lists: job_lists(T)*, piece: u32, count: u32*): T* {
+    var place = &lists.pieces.data[piece];
+    *count = place.count;
+    return &lists.lanes[place.lane].items.data[place.first];
+}
+
+fn lists_total(T: type, lists: job_lists(T)*): u32 {
+    var total: usize = 0;
+    for (var i: u32 = 0; i < lists.lane_count; ++i) { total += lists.lanes[i].items.length; }
+    return convert(u32, total);
+}

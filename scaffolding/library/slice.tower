@@ -1,0 +1,34 @@
+import tower;
+
+// A borrowed run of elements in memory that something else owns. Copying it
+// copies the view. `foreach (var &item in &view)` visits it in order.
+fn slice(T: type): type {
+    struct Result {
+        data: T*;
+        length: usize;
+    }
+    return Result;
+}
+
+fn slice_iteration(T: type): type {
+    struct Result {
+        data: T*;
+        length: usize;
+        index: usize;
+    }
+    return Result;
+}
+fn slice_iterate_begin(T: type, source: slice(T)*, state: slice_iteration(T)*): void {
+    state.data = source.data;
+    state.length = source.length;
+    state.index = 0;
+}
+fn slice_iterate_next(T: type, source: slice(T)*, state: slice_iteration(T)*): bool {
+    if state.index == state.length { return false; }
+    state.index++;
+    return true;
+}
+fn slice_iterate_element(T: type, source: slice(T)*, state: slice_iteration(T)*): T* {
+    return &state.data[state.index - 1];
+}
+fn slice_iterate_end(T: type, source: slice(T)*, state: slice_iteration(T)*): void {}

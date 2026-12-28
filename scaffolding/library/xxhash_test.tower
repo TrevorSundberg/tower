@@ -1,0 +1,35 @@
+import library.testing;
+import xxhash;
+
+// The first three are published values. The rest come from xxHash's own library,
+// version 0.8.2, one length for each part of the hash, without and with a seed.
+test() {
+    assert(xxhash64(0, null, 0) == 17241709254077376921);
+    assert(xxhash64(0, "a", 1) == 15154266338359012955);
+    assert(xxhash64(0, "abc", 3) == 4952883123889572249);
+
+    var buffer: u8[101];
+    for (var i: usize = 0 .. 101) { buffer[i] = convert(u8, (i * 7 + 3) & 255); }
+    assert(xxhash64(0, &buffer[0], 1) == 2244420788148980662);
+    assert(xxhash64(0, &buffer[0], 14) == 14407530675655301652);
+    assert(xxhash64(0, &buffer[0], 101) == 13462618003463723596);
+    assert(xxhash64(12345, null, 0) == 10761433736200290445);
+    assert(xxhash64(12345, &buffer[0], 1) == 10449046484013805636);
+    assert(xxhash64(12345, &buffer[0], 14) == 55595939350110103);
+    assert(xxhash64(12345, &buffer[0], 101) == 319136163157742246);
+}
+
+// The address does not matter, and every byte does.
+test() {
+    var buffer: u8[72];
+    for (var i: usize = 0 .. 72) { buffer[i] = convert(u8, (i * 7 + 3) & 255); }
+    var moved: u8[72];
+    for (var i: usize = 0 .. 71) { moved[i + 1] = buffer[i]; }
+    var whole = xxhash64(5, &buffer[0], 71);
+    assert(xxhash64(5, &moved[1], 71) == whole, "an odd address");
+    for (var i: usize = 0 .. 71) {
+        buffer[i] = buffer[i] ^ 16;
+        assert(xxhash64(5, &buffer[0], 71) != whole, "one changed bit");
+        buffer[i] = buffer[i] ^ 16;
+    }
+}

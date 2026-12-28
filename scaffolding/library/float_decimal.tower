@@ -1,0 +1,145 @@
+import tower;
+import decimal_text;
+import float_bits;
+import float_text;
+
+// Exact conversions between floating values and short decimals. `raw` holds the bits
+// of an f32 or f64, and `width` says which. Nothing is allocated, and there is no
+// global state.
+//
+// float_text writes 9 or 17 digits. float_shortest_digits finds the fewest that read
+// back as the same bits, such as 0.1 instead of 0.10000000000000001. float_decimal is
+// the way back for a number that is already split into digits and a power of ten.
+
+// Every decimal digit of a finite nonzero value, least significant first.
+// `exponent` receives the power of ten of the last one stored.
+fn float_exact_digits(value: FloatParts, layout: FloatLayout, exact: u8*, exponent: i32*): usize {
+    var number: FloatBig;
+    float_big_set(&number, value.significand);
+    var binary_power = value.exponent - convert(i32, layout.fraction);
+    var scale: i32 = 0;
+    if binary_power >= 0 { float_big_shift(&number, convert(u32, binary_power)); }
+    else {
+        scale = -binary_power;
+        for (var i: i32 = 0; i < scale; i++) { float_big_multiply(&number, FloatDecimalOddFactor, 0); }
+    }
+    var count: usize = 0;
+    loop { exact[count++] = float_big_decimal(&number); if number.length == 0 { break; } }
+    *exponent = convert(i32, count) - scale - 1;
+    return count;
+}
+
+fn float_power_of_ten(power: i64): f64 {
+    var result: f64 = 1.0;
+    if (power & 1) != 0 { result *= 10.0; }
+    if (power & 2) != 0 { result *= 100.0; }
+    if (power & 4) != 0 { result *= 10000.0; }
+    if (power & 8) != 0 { result *= 100000000.0; }
+    if (power & 16) != 0 { result *= 10000000000000000.0; }
+    return result;
+}
+
+// The correctly rounded bits of mantissa * 10^power when 64-bit arithmetic can
+// decide them. Returns false for the rest, which float_parse handles.
+fn float_decimal_bits(mantissa: u64, power: i64, negative: bool, width: u32, raw: u64*): bool {
+    var layout = float_layout(width);
+    if mantissa == 0 { *raw = float_signed(0, negative, layout); return true; }
+    var count = power < 0 ? -power : power;
+    // Both operands are exact in these ranges, so one operation rounds once.
+    if width == Float64Width && count <= 22 && mantissa <= 9007199254740992 {
+        var scale = float_power_of_ten(count);
+        var value = convert(f64, mantissa);
+        value = power < 0 ? value / scale : value * scale;
+        *raw = bits(u64, negative ? -value : value);
+        return true;
+    }
+    if width == Float32Width && count <= 10 && mantissa <= 16777216 {
+        var scale = convert(f32, float_power_of_ten(count));
+        var value = convert(f32, mantissa);
+        value = power < 0 ? value / scale : value * scale;
+        *raw = bits(u32, negative ? -value : value);
+        return true;
+    }
+    if count > 27 { return false; }
+    var five: u64 = 1; // 5^27 is below 2^63
+    for (var i: i64 = 0 .. count) { five *= FloatDecimalOddFactor; }
+    var exponent = convert(i32, layout.fraction + FloatGuardBits) + convert(i32, power);
+    if power >= 0 {
+        if mantissa > maxof(u64) / five { return false; }
+        *raw = float_pack(negative, exponent, mantissa * five, layout);
+        return true;
+    }
+    var quotient = mantissa / five;
+    var rest = mantissa % five;
+    var enough = convert(u64, 1) << (layout.fraction + FloatGuardBits + 1);
+    while quotient < enough {
+        rest <<= 1;
+        quotient <<= 1;
+        if rest >= five { rest -= five; quotient |= 1; }
+        exponent--;
+    }
+    if rest != 0 { quotient |= 1; }
+    *raw = float_pack(negative, exponent, quotient, layout);
+    return true;
+}
+
+// The correctly rounded bits of mantissa * 10^power, infinity on overflow.
+fn float_decimal(mantissa: u64, power: i64, negative: bool, width: u32): u64 {
+    var raw: u64 = 0;
+    if float_decimal_bits(mantissa, power, negative, width, &raw) { return raw; }
+    var text: u8[48];
+    text[0] = negative ? FloatDecimalMinus : FloatDecimalPlus;
+    var end = 1 + decimal_unsigned(&text[1], mantissa);
+    text[end++] = FloatDecimalExponent;
+    end += decimal_signed(&text[end], power);
+    text[end] = 0;
+    var status: FloatParseStatus;
+    raw = float_parse(&text[0], width, &status);
+    return status == FloatParseStatus.Overflow ? float_signed(float_layout(width).infinity, negative, float_layout(width)) : raw;
+}
+
+// The decimal of `length` digits closest to the value that reads back as
+// `magnitude`, or zero when there is none. `exact` holds the value's digits.
+fn float_short_digits(exact: u8*, count: usize, length: usize, exponent: i32, width: u32, magnitude: u64): u64 {
+    var digits: u64 = 0;
+    for (var at = count; at != count - length; at--) { digits = digits * 10 + (exact[at - 1] - FloatDecimalZero); }
+    var rest = count - length;
+    if rest == 0 { return digits; }
+    var up = exact[rest - 1] > FloatDecimalZero + 5;
+    if exact[rest - 1] == FloatDecimalZero + 5 {
+        up = (digits & 1) != 0; // an exact tie goes to the even digit
+        for (var i: usize = 1 .. rest) { up ||= exact[i - 1] != FloatDecimalZero; }
+    }
+    // Below a power of two the value's interval is half as wide, so the nearest
+    // decimal can miss it when the one on the other side does not.
+    var power = exponent - convert(i32, length) + 1;
+    var near = up ? digits + 1 : digits;
+    var far = up ? digits : digits + 1;
+    if float_decimal(near, power, false, width) == magnitude { return near; }
+    return float_decimal(far, power, false, width) == magnitude ? far : 0;
+}
+
+// The fewest significant digits that read back as the same bits, and of those
+// the closest to the value. `raw` must be finite and nonzero. Digits go to
+// `output`, which holds DecimalDigitCapacity bytes, most significant first and
+// without trailing zeros. `exponent` receives the power of ten of the first.
+fn float_shortest_digits(raw: u64, width: u32, output: u8*, exponent: i32*): usize {
+    var layout = float_layout(width);
+    var magnitude = raw & ~layout.sign;
+    var exact: float_exact_decimal_storage();
+    var count = float_exact_digits(float_unpack(raw, layout), layout, &exact[0], exponent);
+    // If some length works, so does every longer one.
+    var high = width == Float32Width ? Float32DecimalDigits : Float64DecimalDigits;
+    if count < high { high = count; }
+    var low: usize = 1;
+    while low < high {
+        var middle = (low + high) / 2;
+        if float_short_digits(&exact[0], count, middle, *exponent, width, magnitude) != 0 { high = middle; }
+        else { low = middle + 1; }
+    }
+    var digits = float_short_digits(&exact[0], count, low, *exponent, width, magnitude);
+    // A carry such as 99 to 100 moves the first digit up.
+    if decimal_digit_count(digits) > low { *exponent += 1; }
+    while digits % 10 == 0 { digits /= 10; }
+    return decimal_unsigned(output, digits);
+}

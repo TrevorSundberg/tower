@@ -303,7 +303,9 @@ fn sem_publish_check_queries(c: SemanticContext*): void {
     defer stubs.dispose();
     var builders: vector(void*) = default;
     defer builders.dispose();
-    var runtime: SemanticTable* = null;
+    // Empty until the first question about a syntax construction.
+    var runtime: vector(u64) = default;
+    defer runtime.dispose();
     var pending: vector(void*) = default;
     defer pending.dispose();
     var fn_count = c.program.functions.length;
@@ -330,9 +332,8 @@ fn sem_publish_check_queries(c: SemanticContext*): void {
             if value.kind == KSyntaxProperty && value.op >= CheckedPropertyBase {
                 var building = value.op == SyntaxBuildOperation;
                 if building {
-                    runtime ??= sem_syntax_runtime_nodes(c);
-                    if runtime == null || !sem_ok(c) { return; }
-                    if sem_find(runtime, null, node) != null { sem_fail(c, node, "Constructing syntax requires a grammar run"); return; }
+                    if runtime.length == 0 && !sem_syntax_runtime_nodes(c, &runtime) || !sem_ok(c) { return; }
+                    if sem_node_set_has(&runtime, node) { sem_fail(c, node, "Constructing syntax requires a grammar run"); return; }
                 }
                 var stub = sem_checked_trap_stub(c, &value.type, building ? &builders : &stubs,
                     building ? "Constructing syntax requires a grammar run" : "Checked-tree query requires a compile-time check hook");

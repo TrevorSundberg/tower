@@ -1,0 +1,33 @@
+import tower;
+
+// Reading a module variable before its first write has no portable result.
+// Every execution mode here starts module storage at zero, so the modes agree
+// and optimization keeps the code behind the read. Prints 0.
+struct Pair { x: i32; y: i32; }
+struct Record { small: u8; pair: Pair; data: f32[3]; next: Record*; }
+var count: i32;
+var ratio: f32;
+var ready: bool;
+var address: u8*;
+var pair: Pair;
+var words: u32[4];
+var record: Record;
+var late: Pair;
+var failures = 0;
+
+fn bump(): i32 { count++; return count; }
+fn use_late(): i32 { return late.x + late.y; }
+
+if count != 0 { print(101); failures++; }
+if ratio != 0.0 { print(102); failures++; }
+if ready { print(103); failures++; }
+if address != null { print(104); failures++; }
+if pair.x != 0 || pair.y != 0 { print(105); failures++; }
+for (var i: usize = 0; i < 4; i++) { if words[i] != 0 { print(106); failures++; } }
+var bytes = bits(u8*, &record);
+for (var i: usize = 0; i < sizeof(Record); i++) { if bytes[i] != 0 { print(107); failures++; } }
+if bump() != 1 || bump() != 2 { print(108); failures++; }
+if use_late() != 0 { print(109); failures++; }
+late = { x: 3, y: 4 };
+if use_late() != 7 { print(110); failures++; }
+print(failures);

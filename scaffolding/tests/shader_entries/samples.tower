@@ -1,0 +1,40 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader;
+
+struct Grid { columns: u32; rows: u32; scale: f32; pad: u32; }
+struct Tile { position: f32_4; cell: vec(i32, 2); uv: f32_2; id: u32; }
+
+// Tiles of a grid as two triangles each, with integer varyings.
+[vertex_shader().uniform(0, 0)]
+fn tile_vertex(input: VertexInput, grid: Grid*): Tile {
+    var corner = input.vertex == 4 ? 2 : input.vertex == 5 ? 1 : input.vertex; // 0 1 2, 3 2 1
+    var x = input.instance % grid.columns; var y = input.instance / grid.columns;
+    var u = convert(f32, corner & 1); var v = convert(f32, corner >> 1);
+    var result: Tile;
+    result.position = {r: (convert(f32, x) + u) * 2.0 / convert(f32, grid.columns) - 1.0, g: (convert(f32, y) + v) * 2.0 / convert(f32, grid.rows) - 1.0, b: 0.0, a: 1.0};
+    result.cell = {x: convert(i32, x) - 2, y: convert(i32, y) - 1};
+    result.uv = {x: (convert(f32, x) + u) * grid.scale, y: (convert(f32, y) + v) * grid.scale};
+    result.id = input.instance * 1000003;
+    return result;
+}
+
+// Repeat addressing, nearest filtering, the automatic level and the texture size.
+[fragment_shader().texture(0, 1).sampler(0, 2).sampler(0, 3)]
+fn tile_pixel(input: Tile, image: Texture2D*, nearest: Sampler*, smooth: Sampler*): f32_4 {
+    var size = texture_size(image, 0);
+    var hard = sample_level(image, nearest, input.uv, 0.0);
+    var soft = sample(image, smooth, input.uv);
+    if input.cell.x < 0 { return hard; }
+    return {r: soft.r, g: soft.g + convert(f32, input.cell.x * 10 + input.cell.y), b: convert(f32, input.id % 4096), a: convert(f32, size.x * 100 + size.y)};
+}
+
+[compute_shader(4, 4, 1).image(0, 0, ImageFormat.Rgba16Float).image(0, 1, ImageFormat.Rgba32Float).image(0, 2, ImageFormat.R32Float)]
+fn formats(input: ComputeInput, half: StorageImage2D*, full: StorageImage2D*, single: StorageImage2D*): void {
+    var x = convert(f32, input.global.x); var y = convert(f32, input.global.y);
+    var color: f32_4 = {r: x * 0.5 - 3.0, g: y * 128.0, b: x * y, a: 1.0};
+    store_texel(half, input.global.x, input.global.y, color);
+    // The last row and column fall outside this image.
+    store_texel(full, input.global.x + 1, input.global.y + 1, color / 3.0);
+    store_texel(single, input.global.x, input.global.y, color);
+}

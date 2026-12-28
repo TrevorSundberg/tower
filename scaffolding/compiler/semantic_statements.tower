@@ -1216,7 +1216,7 @@ fn sem_run(c: SemanticContext*): void {
             if !sem_push_checked(c, statements, head) { return; }
         }
     }
-    sem_layout_all(c);
+    sem_layout_finish(c);
     var step90 = foundation_nodes_prepend(statements, c.generated.data, c.generated.length);
     sem_require(step90);
 }

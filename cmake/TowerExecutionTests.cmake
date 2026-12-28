@@ -84,6 +84,25 @@ function(tower_execution_tests)
       ENVIRONMENT "TEMPORAL_FILE=${file_dir}/input.bin")
     set_tests_properties(tower-temporal-file-compile tower-temporal-file-repair PROPERTIES
       LABELS "native;focused;temporal" TIMEOUT 120)
+    # Optimization must not remove code that reads module storage before a write.
+    foreach(level IN ITEMS optimized unoptimized)
+      set(level_option "")
+      if(level STREQUAL "unoptimized")
+        set(level_option --no-optimize)
+      endif()
+      set(product "${file_dir}/unwritten-${level}")
+      add_test(NAME tower-unwritten-module-variables-${level}-compile COMMAND towerc
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/unwritten_module_variables.tower" --jobs 1 ${level_option}
+        --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+        --cc "${CMAKE_C_COMPILER}" --emit exe -o "${product}")
+      set_tests_properties(tower-unwritten-module-variables-${level}-compile PROPERTIES
+        FIXTURES_SETUP unwritten_${level})
+      add_test(NAME tower-unwritten-module-variables-${level} COMMAND "${product}")
+      set_tests_properties(tower-unwritten-module-variables-${level} PROPERTIES
+        FIXTURES_REQUIRED unwritten_${level} PASS_REGULAR_EXPRESSION "^0\n$")
+      set_tests_properties(tower-unwritten-module-variables-${level}-compile
+        tower-unwritten-module-variables-${level} PROPERTIES LABELS "native;focused" TIMEOUT 120)
+    endforeach()
     add_test(NAME tower-temporal-fare-compile COMMAND towerc
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/temporal_receipt/checks.tower" --jobs 1
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"

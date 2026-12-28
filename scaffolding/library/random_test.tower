@@ -1,0 +1,57 @@
+import library.testing;
+import random;
+
+// The first outputs of the published pcg32 demo with seed 42 and stream 54.
+test() {
+    var random: Random;
+    Random_seed(&random, 42, 54);
+    assert(Random_next(&random) == 2707161783);
+    assert(Random_next(&random) == 2068313097);
+    assert(Random_next(&random) == 3122475824);
+    assert(Random_next(&random) == 2211639955);
+    assert(Random_next(&random) == 3215226955);
+    assert(Random_next(&random) == 3421331566);
+}
+
+// The first values of Microsoft's rand() after srand(1).
+test() {
+    var random: LinearRandom = {seed: 1};
+    assert(LinearRandom_next(&random) == 41);
+    assert(LinearRandom_next(&random) == 18467);
+    assert(LinearRandom_next(&random) == 6334);
+    assert(LinearRandom_next(&random) == 26500);
+    assert(LinearRandom_next(&random) == 19169);
+}
+
+// Bounds, ranges and chance limits hold, and every small value appears.
+test() {
+    var random: Random;
+    Random_seed(&random, 7, 1);
+    var seen: u32 = 0;
+    for (var i = 0; i < 500; i++) {
+        var value = Random_below(&random, 6);
+        assert(value < 6);
+        seen |= convert(u32, 1) << value;
+        var unit = Random_unit(&random);
+        assert(unit >= 0.0 && unit < 1.0);
+        var ranged = Random_range(&random, -2.0, 3.0);
+        assert(ranged >= -2.0 && ranged <= 3.0);
+        assert(!Random_chance(&random, 0.0));
+        assert(Random_chance(&random, 1.0));
+    }
+    assert(seen == 63, "each of the six values was drawn");
+    assert(Random_below(&random, 0) == 0);
+}
+
+// Streams differ and a repeated seed gives the same sequence.
+test() {
+    var a: Random; var b: Random; var c: Random;
+    Random_seed(&a, 99, 3); Random_seed(&b, 99, 3); Random_seed(&c, 99, 4);
+    var different = 0;
+    for (var i = 0; i < 64; i++) {
+        var value = Random_next(&a);
+        assert(value == Random_next(&b));
+        if value != Random_next(&c) { different++; }
+    }
+    assert(different > 60);
+}

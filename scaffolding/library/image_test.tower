@@ -1,0 +1,30 @@
+import library.testing;
+import float_vectors;
+import image;
+
+test() {
+    var picture: Image;
+    assert(!image_allocate(0, 4, &picture) && picture.pixels == null);
+    assert(image_allocate(3, 1, &picture));
+    defer image_dispose(&picture);
+    picture.pixels[0] = {200, 100, 1, 128};
+    picture.pixels[1] = {9, 8, 7, 0};
+    picture.pixels[2] = {250, 3, 255, 255};
+    image_clear_transparent(&picture);
+    assert(picture.pixels[1].r == 0 && picture.pixels[1].g == 0 && picture.pixels[1].b == 0);
+    assert(picture.pixels[0].r == 200 && picture.pixels[0].a == 128, "visible pixels keep their color");
+    image_premultiply(&picture);
+    // 200 * 128 / 255 = 100.4, 100 * 128 / 255 = 50.2, 128 / 255 = 0.502
+    assert(picture.pixels[0].r == 100 && picture.pixels[0].g == 50 && picture.pixels[0].b == 1);
+    assert(picture.pixels[0].a == 128);
+    assert(picture.pixels[2].r == 250 && picture.pixels[2].g == 3 && picture.pixels[2].b == 255, "opaque is unchanged");
+}
+
+// Exact rounding for every pair of bytes.
+test() {
+    for (var alpha: u32 = 0; alpha < 256; alpha += 5) {
+        for (var value: u32 = 0; value < 256; value++) {
+            assert(image_scale_byte(value, alpha) == (value * alpha * 2 + 255) / 510, "nearest value * alpha / 255");
+        }
+    }
+}

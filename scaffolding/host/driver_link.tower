@@ -20,6 +20,7 @@ struct DriverLink {
     output: u8*;
     root: u8*;
     wasm: bool;
+    wasm_memory_bytes: u8*;
     windows: bool;
     timing: DriverTiming*;
     timings: bool;
@@ -182,7 +183,7 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
         driver_argument(args, "", "--stack-first");
         driver_argument(args, "", "-z");
         driver_argument(args, "", "stack-size=4194304");
-        driver_argument(args, "", "--max-memory=268435456");
+        driver_argument(args, "--max-memory=", link.wasm_memory_bytes != null ? link.wasm_memory_bytes : "268435456");
     } else {
         if link.windows {
             driver_argument(args, "", "/entry:mainCRTStartup");

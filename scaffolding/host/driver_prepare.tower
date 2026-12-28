@@ -46,6 +46,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.UnitRetainedBytes => {
                 driver_error("Invalid finite --unit-retained-bytes value: ", options.argument);
             }
+            DriverOptionError.WasmMemoryBytes => {
+                driver_error("--wasm-memory-bytes needs a multiple of 65536 up to 4294967296, got: ", options.argument);
+            }
             DriverOptionError.NumericSemantics => {
                 driver_error("Expected --numeric-semantics native or deterministic, got: ", options.argument);
             }
@@ -159,6 +162,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         }
     }
     var webgpu = driver_same(options.target, "webgpu-spirv");
+    var wgsl = driver_same(options.target, "webgpu-wgsl");
     if options.workgroup_size != null {
         if (!package && !webgpu && !driver_same(options.target, "vulkan1.1"))
             || (options.shader_stage != null && !driver_same(options.shader_stage, "compute")) {
@@ -168,29 +172,27 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("Expected --workgroup-size 1x1x1, 2x1x1 or 8x8x1, got: ", options.workgroup_size); return 1;
         }
     }
-    if package && (webgpu || driver_same(options.target, "vulkan1.1")) {
+    if package && (webgpu || wgsl || driver_same(options.target, "vulkan1.1")) {
         driver_error("--emit shader requires an application triple", ""); return 1;
     }
-    if package || webgpu || driver_same(options.target, "vulkan1.1") {
+    if package || webgpu || wgsl || driver_same(options.target, "vulkan1.1") {
         if options.numeric_semantics == NumericSemantics.Deterministic {
             driver_error("Deterministic numeric semantics are unsupported for shader emission", ""); return 1;
         }
-        if webgpu && options.shader_stage == null {
-            driver_error("webgpu-spirv requires --shader-stage compute, vertex or fragment", ""); return 1;
-        }
-        options.shader_stage = options.shader_stage ?? "compute";
-        if !driver_same(options.shader_stage, "compute") && !driver_same(options.shader_stage, "vertex")
+        // An entry with a shader attribute names its own stage, so a missing
+        // option is settled after the source is checked.
+        if options.shader_stage != null && !driver_same(options.shader_stage, "compute") && !driver_same(options.shader_stage, "vertex")
             && !driver_same(options.shader_stage, "fragment") {
             driver_error(package ? "Unknown package shader stage: " : webgpu ? "Unknown WebGPU shader stage: " : "Unknown Vulkan shader stage: ", options.shader_stage); return 1;
         }
         var windows_vulkan = !package && !webgpu && driver_same(target, "x86_64-pc-windows-msvc");
-        if !windows_vulkan && strstr(target, "linux") == null {
+        if !wgsl && !windows_vulkan && strstr(target, "linux") == null {
             driver_error(options.target, !package && !webgpu ? " requires a Linux or Windows x64 host" : " requires a Linux host"); return 1;
         }
         if options.symbol == null && (options.entry == null || options.entry[0] == 0) {
             driver_error(options.target, package ? " requires --entry or --symbol" : " requires --entry exported_function"); return 1;
         }
-        if (!package && !driver_same(options.emit, "spirv")) || options.source[0] == 0
+        if (!package && !driver_same(options.emit, wgsl ? "wgsl" : "spirv")) || options.source[0] == 0
             || options.unit_count != 0 || options.unit_retained_policy || options.link_count != 0 || options.link_executable
             || options.interpret || options.library || options.check_format || options.test_mode != DriverTestMode.None
             || options.raw[0] != 0 || options.optimized[0] != 0 || options.sysroot[0] != 0
@@ -199,9 +201,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
                 : " requires a single Tower source and SPIR-V output"); return 1;
         }
     } else {
-        if options.shader_stage != null { driver_error("--shader-stage requires --target vulkan1.1 or webgpu-spirv", ""); return 1; }
-        if options.entry != null || driver_same(options.emit, "spirv") {
-            driver_error("--entry and SPIR-V output require --target vulkan1.1 or webgpu-spirv", ""); return 1;
+        if options.shader_stage != null { driver_error("--shader-stage requires --target vulkan1.1, webgpu-spirv or webgpu-wgsl", ""); return 1; }
+        if options.entry != null || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") {
+            driver_error("--entry and shader output require --target vulkan1.1, webgpu-spirv or webgpu-wgsl", ""); return 1;
         }
     }
     if options.execution_profile != null {
@@ -255,6 +257,10 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     }
     if options.unit_retained_policy && options.unit_count == 0 {
         driver_error("--unit-retained-bytes requires additional --unit sources", "");
+        return 1;
+    }
+    if options.wasm_memory_bytes != null && strstr(options.target, "wasm32") != options.target {
+        driver_error("--wasm-memory-bytes requires a wasm32 target, got: ", options.target);
         return 1;
     }
     if !test_file_rule_valid(&options.test_rule) {

@@ -1,0 +1,203 @@
+import tower;
+import float_vectors;
+import trigonometry;
+
+// Inverse modified discrete cosine transform for block sizes that are powers of
+// two from 64 to 65536, as Vorbis and similar codecs use:
+//
+//   y[i] = sum over k < n/2 of x[k] * cos(pi / (2n) * (2i + 1 + n/2) * (2k + 1))
+//
+// for i < n. Nothing is scaled. The outer quarters of y repeat the inner half:
+// y[n/2 - 1 - i] = -y[i] and y[n - 1 - i] = y[n/2 + i]. So the transform returns
+// only h[i] = y[n/4 + i] for i < n/2.
+//
+// A plan is read-only after mdct_open, and any number of threads may share it.
+// Each caller brings its own scratch storage. The work is one complex transform
+// of n/4 points between two rotations, written in steps of four lanes that a
+// compiler turns into vector instructions.
+struct Mdct {
+    size: usize;          // n
+    rotation: f32*;       // n/4 cosines, then n/4 sines.
+    twiddles: f32*;       // For each radix-4 pass: m values each of c1 s1 c2 s2 c3 s3.
+}
+
+struct ComplexLanes { real: f32_4; imaginary: f32_4; }
+
+fn mdct_lanes(data: f32*): f32_4* { return bits(f32_4*, data); }
+
+fn ComplexLanes_add(a: ComplexLanes, b: ComplexLanes): ComplexLanes { return {a.real + b.real, a.imaginary + b.imaginary}; }
+
+fn ComplexLanes_subtract(a: ComplexLanes, b: ComplexLanes): ComplexLanes {
+    return {a.real - b.real, a.imaginary - b.imaginary};
+}
+
+fn ComplexLanes_multiply(a: ComplexLanes, b: ComplexLanes): ComplexLanes {
+    return {a.real * b.real - a.imaginary * b.imaginary, a.real * b.imaginary + a.imaginary * b.real};
+}
+
+fn mdct_load(real: f32*, imaginary: f32*, at: usize): ComplexLanes {
+    return {*mdct_lanes(real + at), *mdct_lanes(imaginary + at)};
+}
+
+fn mdct_store(real: f32*, imaginary: f32*, at: usize, value: ComplexLanes): void {
+    *mdct_lanes(real + at) = value.real;
+    *mdct_lanes(imaginary + at) = value.imaginary;
+}
+
+fn mdct_scratch_length(size: usize): usize { return size; }
+
+// False for an unsupported size or when memory runs out. Call mdct_close after
+// a success.
+fn mdct_open(size: usize, plan: Mdct*): bool {
+    *plan = default;
+    if size < 64 || size > 65536 || (size & (size - 1)) != 0 { return false; }
+    var points = size / 4;
+    // The passes need fewer than 2 * points twiddle values in total.
+    var storage = alloc(f32, points * 4);
+    if storage == null { return false; }
+    plan.size = size;
+    plan.rotation = storage;
+    plan.twiddles = storage + points * 2;
+    var turn = 6.283185307179586;
+    for (var k: usize = 0; k < points; k++) {
+        var angle = sine_cosine(turn * (convert(f64, convert(i32, k)) + 0.125) / convert(f64, convert(i32, size)));
+        plan.rotation[k] = convert(f32, angle.cosine);
+        plan.rotation[points + k] = convert(f32, angle.sine);
+    }
+    var next = plan.twiddles;
+    for (var length = points; length >= 4; length /= 4) {
+        var quarter = length / 4;
+        for (var p: usize = 0; p < quarter; p++) {
+            for (var power: usize = 1; power < 4; power++) {
+                var angle = sine_cosine(turn * convert(f64, convert(i32, p * power)) / convert(f64, convert(i32, length)));
+                next[(power * 2 - 2) * quarter + p] = convert(f32, angle.cosine);
+                next[(power * 2 - 1) * quarter + p] = convert(f32, angle.sine);
+            }
+        }
+        next += quarter * 6;
+    }
+    return true;
+}
+
+fn mdct_close(plan: Mdct*): void {
+    free(plan.rotation);
+    *plan = default;
+}
+
+struct MdctButterfly { a: ComplexLanes; b: ComplexLanes; c: ComplexLanes; d: ComplexLanes; }
+
+// Four-point transform with positive exponents, before the twiddles.
+fn mdct_butterfly(a: ComplexLanes, b: ComplexLanes, c: ComplexLanes, d: ComplexLanes): MdctButterfly {
+    var sum = a + c;
+    var difference = a - c;
+    var other = b + d;
+    var turned = b - d;
+    return {sum + other,
+        {difference.real - turned.imaginary, difference.imaginary + turned.real},
+        sum - other,
+        {difference.real + turned.imaginary, difference.imaginary - turned.real}};
+}
+
+// Columns to rows of a 4 x 4 block at out[0], out[4], out[8] and out[12].
+fn mdct_store_transposed(out: f32*, a: f32_4, b: f32_4, c: f32_4, d: f32_4): void {
+    *mdct_lanes(out) = {a.x, b.x, c.x, d.x};
+    *mdct_lanes(out + 4) = {a.y, b.y, c.y, d.y};
+    *mdct_lanes(out + 8) = {a.z, b.z, c.z, d.z};
+    *mdct_lanes(out + 12) = {a.w, b.w, c.w, d.w};
+}
+
+// Stockham passes from `from` to `to` and back, so no reordering is needed.
+// Returns the buffer holding the result. Each is `points` reals then as many
+// imaginary parts.
+fn mdct_transform(plan: Mdct*, points: usize, from: f32*, to: f32*): f32* {
+    // First pass: stride one, so vectors run across the twiddles.
+    var quarter = points / 4;
+    var w = plan.twiddles;
+    var real = from;
+    var imaginary = from + points;
+    for (var p: usize = 0; p < quarter; p += 4) {
+        var r = mdct_butterfly(mdct_load(real, imaginary, p), mdct_load(real, imaginary, p + quarter),
+            mdct_load(real, imaginary, p + quarter * 2), mdct_load(real, imaginary, p + quarter * 3));
+        r.b = r.b * mdct_load(w, w + quarter, p);
+        r.c = r.c * mdct_load(w + quarter * 2, w + quarter * 3, p);
+        r.d = r.d * mdct_load(w + quarter * 4, w + quarter * 5, p);
+        mdct_store_transposed(to + p * 4, r.a.real, r.b.real, r.c.real, r.d.real);
+        mdct_store_transposed(to + points + p * 4, r.a.imaginary, r.b.imaginary, r.c.imaginary, r.d.imaginary);
+    }
+    w += quarter * 6;
+    var swap = from;
+    from = to;
+    to = swap;
+    // Later passes: stride at least four, so one twiddle serves whole vectors.
+    var stride: usize = 4;
+    for (var length = points / 4; length >= 4; length /= 4) {
+        quarter = length / 4;
+        real = from;
+        imaginary = from + points;
+        var step = stride * quarter;
+        for (var p: usize = 0; p < quarter; p++) {
+            var c1 = w[p];
+            var s1 = w[quarter + p];
+            var c2 = w[quarter * 2 + p];
+            var s2 = w[quarter * 3 + p];
+            var c3 = w[quarter * 4 + p];
+            var s3 = w[quarter * 5 + p];
+            var first: ComplexLanes = {{c1, c1, c1, c1}, {s1, s1, s1, s1}};
+            var second: ComplexLanes = {{c2, c2, c2, c2}, {s2, s2, s2, s2}};
+            var third: ComplexLanes = {{c3, c3, c3, c3}, {s3, s3, s3, s3}};
+            var source = stride * p;
+            var target = stride * p * 4;
+            for (var q: usize = 0; q < stride; q += 4) {
+                var at = source + q;
+                var r = mdct_butterfly(mdct_load(real, imaginary, at), mdct_load(real, imaginary, at + step),
+                    mdct_load(real, imaginary, at + step * 2), mdct_load(real, imaginary, at + step * 3));
+                var put = target + q;
+                mdct_store(to, to + points, put, r.a);
+                mdct_store(to, to + points, put + stride, r.b * first);
+                mdct_store(to, to + points, put + stride * 2, r.c * second);
+                mdct_store(to, to + points, put + stride * 3, r.d * third);
+            }
+        }
+        w += quarter * 6;
+        stride *= 4;
+        swap = from;
+        from = to;
+        to = swap;
+    }
+    if stride == points { return from; }
+    // An odd power of two leaves one two-point pass, whose twiddles are all one.
+    for (var q: usize = 0; q < stride; q += 4) {
+        var a = mdct_load(from, from + points, q);
+        var b = mdct_load(from, from + points, q + stride);
+        mdct_store(to, to + points, q, a + b);
+        mdct_store(to, to + points, q + stride, a - b);
+    }
+    return to;
+}
+
+// Read n/2 coefficients and write n/2 samples, the inner half h described above.
+// `scratch` holds mdct_scratch_length(n) floats. No two of the three buffers may
+// overlap.
+fn mdct_inverse_half(plan: Mdct*, coefficients: f32*, out: f32*, scratch: f32*): void {
+    var points = plan.size / 4;
+    var half = plan.size / 2;
+    var rotation = plan.rotation;
+    for (var k: usize = 0; k < points; k += 4) {
+        // The real parts are the odd coefficients from the end backward.
+        var high = coefficients + (half - 8 - k * 2);
+        var low = coefficients + k * 2;
+        var value: ComplexLanes = {{high[7], high[5], high[3], high[1]}, {low[0], low[2], low[4], low[6]}};
+        mdct_store(scratch, scratch + points, k, value * mdct_load(rotation, rotation + points, k));
+    }
+    var result = mdct_transform(plan, points, scratch, scratch + half);
+    for (var j: usize = 0; j < points; j += 4) {
+        // Even samples ascend from the front. Odd ones come from the far end.
+        var front = mdct_load(result, result + points, j) * mdct_load(rotation, rotation + points, j);
+        var at = points - 4 - j;
+        var back = mdct_load(result, result + points, at) * mdct_load(rotation, rotation + points, at);
+        var even = front.real;
+        var odd = back.imaginary;
+        *mdct_lanes(out + j * 2) = {even.x, -odd.w, even.y, -odd.z};
+        *mdct_lanes(out + j * 2 + 4) = {even.z, -odd.y, even.w, -odd.x};
+    }
+}

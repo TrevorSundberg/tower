@@ -280,6 +280,11 @@ fn backend_address(b: Backend*, entity: void*): void* {
         place = true;
     }
     if place {
+        // The offset was copied from the declaration. It must be the final one.
+        if field && n.binding != null && sem_get(n.binding).byte_offset != n.byte_offset {
+            backend_fail(b, "Field access was checked before the layout of its struct");
+            return LLVMConstNull(b.pointer_type);
+        }
         var base: void* = null;
         if n.indirect {
             base = backend_read(b, n.left);
@@ -313,7 +318,10 @@ fn backend_address(b: Backend*, entity: void*): void* {
             var type = backend_type(b, &definition.type);
             global = LLVMAddGlobal(b.module, type, name.data);
             LLVMSetLinkage(global, 8);
-            LLVMSetInitializer(global, LLVMGetUndef(type));
+            // Reading a module variable before its first write has no portable
+            // result. Zero is one the rules allow, and the interpreter has it.
+            // Undefined storage lets LLVM remove whatever depends on the read.
+            LLVMSetInitializer(global, LLVMConstNull(type));
             LLVMSetAlignment(global, convert(u32, semantic_alignment(&definition.type)));
             backend_require(b, backend_associate(&b.globals, binding, global));
             vector_dispose(&name);

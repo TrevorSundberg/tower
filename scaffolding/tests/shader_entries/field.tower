@@ -1,0 +1,74 @@
+import tower;
+import library.float_vectors;
+import library.float_constructors;
+import library.graphics.shader;
+
+// Integer and control-flow coverage for one compute entry with five read-only
+// buffers and one written buffer.
+struct Settings { width: u32; height: u32; bias: i32; rounds: u32; offsets: i32[4]; scales: f32_4[2]; }
+struct Particle { position: f32_2; mass: f32; color: u32; kind: u8; tag: i8; level: u16; } // 20 bytes
+struct Range { first: u32; count: u32; }
+struct Pair { low: i32; high: i32; }
+
+fn hash(value: u32): u32 {
+    var h = value * 2654435761;
+    h ^= h >> 15;
+    h *= 2246822519;
+    return h ^ (h >> 13);
+}
+fn split(value: i32, by: i32): Pair {
+    if by == 0 { return {low: value, high: 0}; }
+    return {low: value / by, high: value % by};
+}
+// Returns from inside a nested loop.
+fn find(words: u32*, range: Range, wanted: u32): i32 {
+    for (var i: u32 = 0; i < range.count; i++) {
+        if words[range.first + i] % 7 == 3 { continue; }
+        for (var bit: u32 = 0; bit < 4; bit++) {
+            if ((words[range.first + i] >> (bit * 8)) & 15) == wanted { return convert(i32, i * 4 + bit); }
+        }
+    }
+    return -1;
+}
+fn blend(a: u32, b: u32, weight: u32): u32 {
+    var result: u32 = 0;
+    for (var shift: u32 = 0; shift < 32; shift += 8) {
+        var x = (a >> shift) & 255; var y = (b >> shift) & 255;
+        result |= ((x * (255 - weight) + y * weight) / 255) << shift;
+    }
+    return result;
+}
+
+[compute_shader(8, 8, 1).uniform(0, 0).storage(0, 1).storage(0, 2).storage(0, 3).storage(0, 4).storage(0, 5).storage_mut(0, 6)]
+fn field(input: ComputeInput, settings: Settings*, words: u32*, signs: i32*, particles: Particle*, ranges: Range*, tints: f32_4*, output: u32*): void {
+    var x = input.global.x; var y = input.global.y;
+    if x >= settings.width || y >= settings.height { return; }
+    var cell = y * settings.width + x;
+    var seed = hash(words[cell] ^ (x << 16) ^ y);
+    var signed = signs[cell] + settings.bias;
+    var parts = split(signed, settings.offsets[cell & 3]);
+    var particle = &particles[seed % 16];
+    var found = find(words, ranges[cell % 8], particle.level & 15);
+    var history: u32[4] = default;
+    for (var i: u32 = 0; i < settings.rounds; i++) {
+        var slot = (seed >> (i & 31)) & 3;
+        history[slot] += seed ^ i;
+        if history[slot] % 5 == 0 { continue; }
+        if history[0] > 0xf0000000 { break; }
+        seed = hash(seed + history[(slot + 1) & 3]);
+    }
+    var color: u32;
+    if particle.kind > 200 { color = blend(particle.color, seed, 64); }
+    else if particle.kind > 100 { color = blend(seed, particle.color, 200) ^ bits(u32, convert(i32, particle.tag)); }
+    else { color = particle.color + 0x01010101; }
+    var tint = tints[cell % 6] * settings.scales[particle.kind & 1];
+    var base = cell * 8;
+    output[base] = seed;
+    output[base + 1] = bits(u32, parts.low);
+    output[base + 2] = bits(u32, parts.high);
+    output[base + 3] = bits(u32, found);
+    output[base + 4] = color;
+    output[base + 5] = history[0] ^ history[1] ^ history[2] ^ history[3];
+    output[base + 6] = bits(u32, particle.position.x * particle.mass + tint.b);
+    output[base + 7] = bits(u32, signed >> 3) + bits(u32, signed << 2) + (signed < 0 ? 1 : 0) + bits(u32, convert(i32, particle.tag)) + input.local.x + input.group.y * 16 + input.local_index * 256;
+}

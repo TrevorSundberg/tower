@@ -1,0 +1,22 @@
+import library.testing;
+import tower;
+import slice;
+
+struct Entry { key: u32; weight: f32; }
+
+test() {
+    var entries: Entry[3] = {{1, 0.5}, {2, 1.5}, {3, 2.0}};
+    var view: slice(Entry) = {data: &entries[0], length: 3};
+    var total: f32 = 0.0;
+    var keys: u32 = 0;
+    foreach (var &entry in &view) { total += entry.weight; keys = keys * 10 + entry.key; }
+    assert(total == 4.0);
+    assert(keys == 123);
+}
+
+test() {
+    var view: slice(u8) = default;
+    var visits: usize = 0;
+    foreach (var &item in &view) { visits++; }
+    assert(visits == 0);
+}

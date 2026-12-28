@@ -1,0 +1,4 @@
+// The parallel loop and its worker lists.
+// Their host has its own copy of the compiler's buffer functions, so they cannot share a program that links those.
+import ..library.job_lists_test;
+import ..library.jobs_test;

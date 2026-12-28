@@ -1,0 +1,134 @@
+import tower;
+import library.float_vectors;
+
+// One attribute turns an ordinary function into a shader entry. Its resource
+// parameters follow the stage input in the order of the slots:
+//
+//     [vertex_shader().uniform(0, 0).storage(0, 1)]
+//     fn sprite(input: VertexInput, frame: Frame*, words: u32*): SpriteVarying
+//
+// The same function runs on the CPU with ordinary pointers.
+enum ShaderEntryStage: u32 { Vertex = 1, Fragment = 2, Compute = 3 }
+enum ShaderSlotKind: u32 { Uniform = 1, Storage = 2, StorageMut = 3, Texture = 4, Sampler = 5, Image = 6, Workgroup = 7 }
+enum ImageFormat: u32 { Rgba8 = 1, Rgba16Float = 2, Rgba32Float = 3, R32Float = 4 }
+
+// `detail` holds an image format or the element count of workgroup memory.
+struct ShaderSlot { kind: u32; group: u32; binding: u32; detail: u32; }
+var ShaderSlotLimit: usize = 16;
+struct ShaderEntry {
+    stage: u32;
+    size_x: u32; size_y: u32; size_z: u32;
+    count: u32;
+    slots: ShaderSlot[ShaderSlotLimit];
+}
+
+fn vertex_shader(): ShaderEntry { return {stage: convert(u32, ShaderEntryStage.Vertex), ..default}; }
+fn fragment_shader(): ShaderEntry { return {stage: convert(u32, ShaderEntryStage.Fragment), ..default}; }
+fn compute_shader(x: u32, y: u32, z: u32): ShaderEntry {
+    return {stage: convert(u32, ShaderEntryStage.Compute), size_x: x, size_y: y, size_z: z, ..default};
+}
+
+fn shader_slot(entry: ShaderEntry, kind: ShaderSlotKind, group: u32, binding: u32, detail: u32): ShaderEntry {
+    var result = entry;
+    if result.count >= convert(u32, ShaderSlotLimit) { trap("A shader entry has at most 16 resource slots", 0); }
+    result.slots[result.count] = {kind: convert(u32, kind), group: group, binding: binding, detail: detail};
+    result.count++;
+    return result;
+}
+
+// A read-only record. Its size is a multiple of 16 bytes.
+fn ShaderEntry_uniform(entry: ShaderEntry, group: u32, binding: u32): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.Uniform, group, binding, 0);
+}
+// A read-only array whose length comes from the bound range.
+fn ShaderEntry_storage(entry: ShaderEntry, group: u32, binding: u32): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.Storage, group, binding, 0);
+}
+fn ShaderEntry_storage_mut(entry: ShaderEntry, group: u32, binding: u32): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.StorageMut, group, binding, 0);
+}
+fn ShaderEntry_texture(entry: ShaderEntry, group: u32, binding: u32): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.Texture, group, binding, 0);
+}
+fn ShaderEntry_sampler(entry: ShaderEntry, group: u32, binding: u32): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.Sampler, group, binding, 0);
+}
+// A write-only storage image.
+fn ShaderEntry_image(entry: ShaderEntry, group: u32, binding: u32, format: ImageFormat): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.Image, group, binding, convert(u32, format));
+}
+// Memory shared by one compute workgroup. Write an element before reading it:
+// WebGPU clears this memory and Vulkan does not.
+fn ShaderEntry_workgroup(entry: ShaderEntry, count: u32): ShaderEntry {
+    return shader_slot(entry, ShaderSlotKind.Workgroup, 0, 0, count);
+}
+
+// Marks the f32 fields that are not interpolated. Integer fields never are.
+struct ShaderVaryings { flat_mask: u32; }
+fn varyings(): ShaderVaryings { return default; }
+fn ShaderVaryings_flat(value: ShaderVaryings, location: u32): ShaderVaryings {
+    if location >= 32 { trap("A varying location is at most 31", 0); }
+    return {flat_mask: value.flat_mask | (1 << location)};
+}
+
+// Both indices include the first vertex and first instance of the draw.
+struct VertexInput { vertex: u32; instance: u32; }
+struct ComputeInput {
+    global: vec(u32, 3);
+    local: vec(u32, 3);
+    group: vec(u32, 3);
+    groups: vec(u32, 3);
+    local_index: u32;
+}
+
+struct Texture2D {}
+struct Sampler {}
+struct StorageImage2D {}
+
+// These signatures give the compiler the nominal types above. Nothing calls them.
+extern fn tower_shader_entry_v1(entry: ShaderEntry*, varyings: ShaderVaryings*): void;
+extern fn tower_shader_stage_inputs_v1(vertex: VertexInput*, compute: ComputeInput*): void;
+extern fn tower_shader_resources_v1(texture: Texture2D*, state: Sampler*, image: StorageImage2D*): void;
+
+extern fn tower_shader_sample_level_v1(texture: Texture2D*, state: Sampler*, u: f32, v: f32, level: f32, color: f32_4*): void;
+extern fn tower_shader_sample_v1(texture: Texture2D*, state: Sampler*, u: f32, v: f32, color: f32_4*): void;
+extern fn tower_shader_load_texel_v1(texture: Texture2D*, x: u32, y: u32, level: u32, color: f32_4*): void;
+extern fn tower_shader_texture_size_v1(texture: Texture2D*, level: u32, axis: u32): u32;
+extern fn tower_shader_store_texel_v1(image: StorageImage2D*, x: u32, y: u32, color: f32_4*): void;
+extern fn tower_shader_image_size_v1(image: StorageImage2D*, axis: u32): u32;
+extern fn tower_shader_discard_v1(): void;
+extern fn tower_shader_workgroup_barrier_v1(): void;
+
+// Filtering and addressing come from the bound sampler. Works in every stage.
+fn sample_level(texture: Texture2D*, state: Sampler*, uv: f32_2, level: f32): f32_4 {
+    var color: f32_4;
+    tower_shader_sample_level_v1(texture, state, uv.x, uv.y, level, &color);
+    return color;
+}
+// Chooses the level from screen-space derivatives. Fragment stages only.
+fn sample(texture: Texture2D*, state: Sampler*, uv: f32_2): f32_4 {
+    var color: f32_4;
+    tower_shader_sample_v1(texture, state, uv.x, uv.y, &color);
+    return color;
+}
+// Reads one texel without a sampler. Coordinates past the edge read the edge.
+fn load_texel(texture: Texture2D*, x: u32, y: u32, level: u32): f32_4 {
+    var color: f32_4;
+    tower_shader_load_texel_v1(texture, x, y, level, &color);
+    return color;
+}
+fn texture_size(texture: Texture2D*, level: u32): vec(u32, 2) {
+    return {x: tower_shader_texture_size_v1(texture, level, 0), y: tower_shader_texture_size_v1(texture, level, 1)};
+}
+// A texel outside the image is ignored.
+fn store_texel(image: StorageImage2D*, x: u32, y: u32, color: f32_4): void {
+    var value = color;
+    tower_shader_store_texel_v1(image, x, y, &value);
+}
+fn image_size(image: StorageImage2D*): vec(u32, 2) {
+    return {x: tower_shader_image_size_v1(image, 0), y: tower_shader_image_size_v1(image, 1)};
+}
+// Ends this fragment without a color.
+fn discard_fragment(): void { tower_shader_discard_v1(); }
+// Waits for the whole workgroup and publishes its workgroup memory.
+fn workgroup_barrier(): void { tower_shader_workgroup_barrier_v1(); }

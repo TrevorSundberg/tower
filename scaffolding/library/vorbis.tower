@@ -1,0 +1,1032 @@
+import tower;
+import bit_reader;
+import float_vectors;
+import format_error;
+import mdct;
+import ogg;
+import trigonometry;
+import vector;
+
+// Vorbis I audio in an Ogg file held in memory, decoded whole or in pieces.
+//
+// Reads mono to 255 channels, every block size, floor type 1, residue types 0 to
+// 2, both codebook lookup types and channel coupling. Floor type 0, which only
+// encoders older than Vorbis 1.0 wrote, is Unsupported. Samples are f32 around
+// -1 to 1 and are not clipped. Channels keep the order of the file.
+//
+// A decoder owns all of its state, so threads may run separate decoders at once.
+// The file's bytes are borrowed until vorbis_close.
+
+var VorbisRootBits: u32 = 10;
+var VorbisTableLimit: usize = 16777216;  // Entries and vector values of all codebooks.
+var VorbisPasses: usize = 8;
+var VorbisNoBook: i32 = -1;
+
+struct VorbisCodebook {
+    dimensions: usize;
+    entries: usize;
+    root_mask: u64;
+    root: u32*;          // entry * 256 + code length, or 0 for a longer code.
+    long_count: usize;   // Codes longer than the root, sorted.
+    long_codes: u32*;    // Left-justified, first bit most significant.
+    long_entries: u32*;  // entry * 256 + code length
+    vectors: f32*;       // entries * dimensions, or null for a scalar book.
+}
+
+struct VorbisFloor {
+    partitions: usize;
+    partition_class: u8[32];
+    dimensions: u8[16];
+    subclass_bits: u8[16];
+    master_book: u8[16];
+    subclass_books: i32[8][16];
+    multiplier: i32;
+    count: usize;        // Points on the curve.
+    x: i32[65];
+    order: u8[65];       // Points by ascending x.
+    low: u8[65];         // Nearest earlier points on either side.
+    high: u8[65];
+}
+
+struct VorbisResidue {
+    kind: u32;
+    begin: usize;
+    end: usize;
+    partition: usize;
+    classes: usize;
+    class_book: usize;
+    books: i32[8][64];
+}
+
+struct VorbisMapping {
+    couplings: usize;
+    magnitude: u8[256];
+    angle: u8[256];
+    submaps: usize;
+    channel_submap: u8[256];
+    floors: u8[16];
+    residues: u8[16];
+}
+
+struct VorbisMode { long_block: bool; mapping: usize; }
+
+struct VorbisDecoder {
+    channels: usize;
+    sample_rate: u32;
+    frames: u64;             // Total length, from the last page.
+    complete: bool;          // False if the file lacks its last page.
+    position: u64;           // Next frame that a read returns.
+
+    ogg: OggReader;
+    audio: OggMark;          // The first audio packet.
+    owned: vector(void*);
+    failed_allocation: bool;
+    block: usize[2];
+    transform: Mdct[2];
+    window: f32*[2];         // Rising half, block / 2 values.
+    decibels: f32*;          // Floor curve steps.
+    books: VorbisCodebook*;
+    book_count: usize;
+    table_values: usize;     // Counted against VorbisTableLimit.
+    floors: VorbisFloor*;
+    floor_count: usize;
+    residues: VorbisResidue*;
+    residue_count: usize;
+    mappings: VorbisMapping*;
+    mapping_count: usize;
+    modes: VorbisMode[64];
+    mode_count: u32;
+
+    // Working storage. Each channel's part is block[1] / 2 values long.
+    spectrum: f32*;
+    interleaved: f32*;
+    halves: f32*;
+    overlap: f32*;
+    pcm: f32*;
+    scratch: f32*;
+    classes: u8*;
+    curve_y: i32*;           // 65 per channel.
+    curve_used: bool*;       // 65 per channel.
+    silent: bool*;           // The channel has no floor in this packet.
+    previous: usize;         // Size of the block in `overlap`, or 0.
+    ready: usize;            // Frames in `pcm`.
+    taken: usize;            // Frames of them already returned.
+    ended: bool;
+    error: FormatError;      // Repeated by every read after a failure.
+}
+
+// Everything allocated here is freed by vorbis_close.
+fn vorbis_allocate(T: type, decoder: VorbisDecoder*, count: usize): T* {
+    var data = alloc(T, count + 1);
+    if data == null || !vector_push(&decoder.owned, bits(void*, data)) {
+        free(data);
+        decoder.failed_allocation = true;
+        return null;
+    }
+    fill(data, 0, (count + 1) * sizeof(T));
+    return data;
+}
+
+// Bits needed to store a value.
+fn vorbis_width(value: u32): u32 {
+    var width: u32 = 0;
+    while value != 0 { width++; value >>= 1; }
+    return width;
+}
+
+fn vorbis_reverse(value: u32): u32 {
+    var v = ((value >> 1) & 0x55555555) | ((value & 0x55555555) << 1);
+    v = ((v >> 2) & 0x33333333) | ((v & 0x33333333) << 2);
+    v = ((v >> 4) & 0x0f0f0f0f) | ((v & 0x0f0f0f0f) << 4);
+    v = ((v >> 8) & 0x00ff00ff) | ((v & 0x00ff00ff) << 8);
+    return (v >> 16) | (v << 16);
+}
+
+// The format's own 32-bit float: 21-bit mantissa, 10-bit exponent, sign.
+fn vorbis_unpack_float(value: u32): f32 {
+    var mantissa = convert(f64, value & 0x1fffff);
+    var exponent = convert(i32, (value >> 21) & 1023) - 788;
+    var scale = 1.0;
+    while exponent > 0 { scale *= 2.0; exponent--; }
+    while exponent < 0 { scale *= 0.5; exponent++; }
+    mantissa *= scale;
+    return convert(f32, (value >> 31) != 0 ? -mantissa : mantissa);
+}
+
+// The largest n with n to the power `dimensions` at most `entries`.
+fn vorbis_lookup_values(entries: usize, dimensions: usize): usize {
+    var n: usize = 1;
+    loop {
+        var power: usize = 1;
+        for (var i: usize = 0; i < dimensions && power <= entries; i++) { power *= n + 1; }
+        // One to any power stays 1, so a long vector ends the search at once.
+        if power > entries { return n; }
+        n++;
+    }
+}
+
+// Give each used entry the lowest free code of its length, in entry order.
+// `codes` receives them with the first bit most significant.
+fn vorbis_assign_codes(widths: u8*, entries: usize, codes: u32*, used: usize*): bool {
+    var next: u32[33] = default;
+    *used = 0;
+    for (var i: usize = 0; i < entries; i++) {
+        var width: usize = widths[i];
+        if width == 0 { continue; }
+        var code = next[width];
+        if width < 32 && (code >> convert(u32, width)) != 0 { return false; }
+        codes[i] = code;
+        *used += 1;
+        // Shorter codes now start after this one.
+        for (var j = width; j > 0; j--) {
+            if (next[j] & 1) != 0 {
+                next[j] = j == 1 ? next[1] + 1 : next[j - 1] << 1;
+                break;
+            }
+            next[j]++;
+        }
+        // Longer codes that were going to extend this one move as well.
+        for (var j = width + 1; j < 33; j++) {
+            if (next[j] >> 1) != code { break; }
+            code = next[j];
+            next[j] = next[j - 1] << 1;
+        }
+    }
+    // One used entry may leave its tree incomplete. No other book may.
+    if *used == 1 { return true; }
+    for (var j: usize = 1; j < 33; j++) {
+        if (next[j] & (0xffffffff >> convert(u32, 32 - j))) != 0 { return false; }
+    }
+    return true;
+}
+
+// A few bytes of header can declare huge tables. Bound them all together.
+fn vorbis_count_table(decoder: VorbisDecoder*, rows: usize, columns: usize): bool {
+    if rows > (VorbisTableLimit - decoder.table_values) / columns { return false; }
+    decoder.table_values += rows * columns;
+    return true;
+}
+
+fn vorbis_build_codes(decoder: VorbisDecoder*, book: VorbisCodebook*, widths: u8*): FormatError {
+    var codes = alloc(u32, book.entries);
+    if codes == null { return FormatError.OutOfMemory; }
+    defer free(codes);
+    var used: usize = 0;
+    if !vorbis_assign_codes(widths, book.entries, codes, &used) { return FormatError.Corrupt; }
+    var root_size: usize = 1 << VorbisRootBits;
+    book.root_mask = root_size - 1;
+    book.root = vorbis_allocate(u32, decoder, root_size);
+    if book.root == null { return FormatError.OutOfMemory; }
+    for (var i: usize = 0; i < book.entries; i++) {
+        var width: u32 = widths[i];
+        if width > VorbisRootBits { book.long_count++; }
+        if width == 0 || width > VorbisRootBits { continue; }
+        var step: usize = 1 << width;
+        var slot: usize = vorbis_reverse(codes[i] << (32 - width));
+        // The only code of a book decodes from either bit.
+        if used == 1 { slot = 0; step = 1; }
+        while slot < root_size {
+            book.root[slot] = convert(u32, i) * 256 + width;
+            slot += step;
+        }
+    }
+    if book.long_count == 0 { return FormatError.None; }
+    book.long_codes = vorbis_allocate(u32, decoder, book.long_count);
+    book.long_entries = vorbis_allocate(u32, decoder, book.long_count);
+    if decoder.failed_allocation { return FormatError.OutOfMemory; }
+    // Sort by code. Codes are unique, so mark them with a heap of indices.
+    var sorted = alloc(u32, book.long_count);
+    if sorted == null { return FormatError.OutOfMemory; }
+    defer free(sorted);
+    var count: usize = 0;
+    for (var i: usize = 0; i < book.entries; i++) {
+        var width: u32 = widths[i];
+        if width > VorbisRootBits { sorted[count] = codes[i] << (32 - width); count++; }
+    }
+    vector_sort_u32(sorted, count);
+    copy(book.long_codes, sorted, count * sizeof(u32));
+    for (var i: usize = 0; i < book.entries; i++) {
+        var width: u32 = widths[i];
+        if width <= VorbisRootBits { continue; }
+        var at = vorbis_find_code(book, codes[i] << (32 - width));
+        book.long_entries[at] = convert(u32, i) * 256 + width;
+    }
+    return FormatError.None;
+}
+
+// The last long code not above `code`.
+fn vorbis_find_code(book: VorbisCodebook*, code: u32): usize {
+    var low: usize = 0;
+    var high = book.long_count;
+    while high - low > 1 {
+        var middle = (low + high) / 2;
+        if book.long_codes[middle] <= code { low = middle; } else { high = middle; }
+    }
+    return low;
+}
+
+// Decode one entry number. At the end of the packet the reader is exhausted
+// and the result means nothing.
+fn vorbis_entry(book: VorbisCodebook*, reader: BitReader*): usize {
+    if reader.count < 32 { reader.refill(); }
+    var found = book.root[reader.bits & book.root_mask];
+    if found == 0 {
+        if book.long_count == 0 { reader.exhausted = true; return 0; }
+        found = book.long_entries[vorbis_find_code(book, vorbis_reverse(convert(u32, reader.bits & 0xffffffff)))];
+    }
+    reader.drop(found & 255);
+    return found >> 8;
+}
+
+fn vorbis_read_widths(reader: BitReader*, widths: u8*, entries: usize): bool {
+    if reader.read(1) == 0 {
+        var sparse = reader.read(1) != 0;
+        for (var i: usize = 0; i < entries; i++) {
+            if sparse && reader.read(1) == 0 { continue; }
+            widths[i] = convert(u8, reader.read(5) + 1);
+            if reader.exhausted { return false; }
+        }
+        return true;
+    }
+    // Ordered: runs of ever longer codes.
+    var width = reader.read(5) + 1;
+    var at: usize = 0;
+    while at < entries {
+        var run: usize = reader.read(vorbis_width(convert(u32, entries - at)));
+        if reader.exhausted || run > entries - at || width > 32 { return false; }
+        fill(widths + at, convert(u8, width), run);
+        at += run;
+        width++;
+    }
+    return true;
+}
+
+fn vorbis_read_codebook(decoder: VorbisDecoder*, reader: BitReader*, book: VorbisCodebook*): FormatError {
+    if reader.read(24) != 0x564342 { return reader.exhausted ? FormatError.Truncated : FormatError.Corrupt; }
+    book.dimensions = reader.read(16);
+    book.entries = reader.read(24);
+    if reader.exhausted { return FormatError.Truncated; }
+    if book.dimensions == 0 || book.entries == 0 { return FormatError.Corrupt; }
+    if !vorbis_count_table(decoder, book.entries, 1) { return FormatError.TooLarge; }
+    var widths = alloc(u8, book.entries);
+    if widths == null { return FormatError.OutOfMemory; }
+    defer free(widths);
+    fill(widths, 0, book.entries);
+    if !vorbis_read_widths(reader, widths, book.entries) {
+        return reader.exhausted ? FormatError.Truncated : FormatError.Corrupt;
+    }
+    try vorbis_build_codes(decoder, book, widths);
+    var lookup = reader.read(4);
+    if lookup > 2 { return FormatError.Corrupt; }
+    if lookup == 0 { return FormatError.None; }
+    var minimum = vorbis_unpack_float(reader.read(32));
+    var delta = vorbis_unpack_float(reader.read(32));
+    var width = reader.read(4) + 1;
+    var cumulative = reader.read(1) != 0;
+    if !vorbis_count_table(decoder, book.entries, book.dimensions) { return FormatError.TooLarge; }
+    var total = book.entries * book.dimensions;
+    var values = lookup == 1 ? vorbis_lookup_values(book.entries, book.dimensions) : total;
+    // Check before allocating from a count the file may have made up.
+    if (reader.length - reader.at + 8) * 8 / width < values { return FormatError.Truncated; }
+    var multiplicands = alloc(f32, values);
+    if multiplicands == null { return FormatError.OutOfMemory; }
+    defer free(multiplicands);
+    for (var i: usize = 0; i < values; i++) { multiplicands[i] = convert(f32, convert(i32, reader.read(width))); }
+    if reader.exhausted { return FormatError.Truncated; }
+    book.vectors = vorbis_allocate(f32, decoder, total);
+    if book.vectors == null { return FormatError.OutOfMemory; }
+    for (var entry: usize = 0; entry < book.entries; entry++) {
+        var last: f32 = 0.0;
+        var rest = entry;
+        for (var i: usize = 0; i < book.dimensions; i++) {
+            var index = lookup == 1 ? rest % values : entry * book.dimensions + i;
+            rest /= values;
+            var value = multiplicands[index] * delta + minimum + last;
+            if cumulative { last = value; }
+            book.vectors[entry * book.dimensions + i] = value;
+        }
+    }
+    return FormatError.None;
+}
+
+fn vorbis_read_floor(decoder: VorbisDecoder*, reader: BitReader*, floor: VorbisFloor*): FormatError {
+    var kind = reader.read(16);
+    if reader.exhausted { return FormatError.Truncated; }
+    if kind == 0 { return FormatError.Unsupported; }
+    if kind != 1 { return FormatError.Corrupt; }
+    floor.partitions = reader.read(5);
+    var classes: usize = 0;
+    for (var i: usize = 0; i < floor.partitions; i++) {
+        floor.partition_class[i] = convert(u8, reader.read(4));
+        if floor.partition_class[i] >= classes { classes = convert(usize, floor.partition_class[i]) + 1; }
+    }
+    for (var i: usize = 0; i < classes; i++) {
+        floor.dimensions[i] = convert(u8, reader.read(3) + 1);
+        floor.subclass_bits[i] = convert(u8, reader.read(2));
+        if floor.subclass_bits[i] != 0 {
+            floor.master_book[i] = convert(u8, reader.read(8));
+            if floor.master_book[i] >= decoder.book_count { return FormatError.Corrupt; }
+        }
+        var subclasses: usize = 1 << convert(u32, floor.subclass_bits[i]);
+        for (var j: usize = 0; j < subclasses; j++) {
+            floor.subclass_books[i][j] = convert(i32, reader.read(8)) - 1;
+            if floor.subclass_books[i][j] >= convert(i32, decoder.book_count) { return FormatError.Corrupt; }
+        }
+    }
+    floor.multiplier = convert(i32, reader.read(2) + 1);
+    var range_bits = reader.read(4);
+    floor.x[0] = 0;
+    floor.x[1] = 1 << range_bits;
+    floor.count = 2;
+    for (var i: usize = 0; i < floor.partitions; i++) {
+        for (var j: usize = 0; j < floor.dimensions[floor.partition_class[i]]; j++) {
+            if floor.count == 65 { return FormatError.Corrupt; }
+            floor.x[floor.count] = convert(i32, reader.read(range_bits));
+            floor.count++;
+        }
+    }
+    if reader.exhausted { return FormatError.Truncated; }
+    for (var i: usize = 0; i < floor.count; i++) {
+        var at = i;
+        while at > 0 && floor.x[floor.order[at - 1]] > floor.x[i] {
+            floor.order[at] = floor.order[at - 1];
+            at--;
+        }
+        if at > 0 && floor.x[floor.order[at - 1]] == floor.x[i] { return FormatError.Corrupt; }
+        floor.order[at] = convert(u8, i);
+        // Points 0 and 1 are the ends, so later points always have neighbours.
+        if i < 2 { continue; }
+        floor.low[i] = 0;
+        floor.high[i] = 1;
+        for (var j: usize = 0; j < i; j++) {
+            if floor.x[j] < floor.x[i] && floor.x[j] > floor.x[floor.low[i]] { floor.low[i] = convert(u8, j); }
+            if floor.x[j] > floor.x[i] && floor.x[j] < floor.x[floor.high[i]] { floor.high[i] = convert(u8, j); }
+        }
+    }
+    return FormatError.None;
+}
+
+fn vorbis_read_residue(decoder: VorbisDecoder*, reader: BitReader*, residue: VorbisResidue*): FormatError {
+    residue.kind = reader.read(16);
+    residue.begin = reader.read(24);
+    residue.end = reader.read(24);
+    residue.partition = reader.read(24) + 1;
+    residue.classes = reader.read(6) + 1;
+    residue.class_book = reader.read(8);
+    if reader.exhausted { return FormatError.Truncated; }
+    if residue.kind > 2 || residue.class_book >= decoder.book_count || residue.end < residue.begin {
+        return FormatError.Corrupt;
+    }
+    var cascade: u32[64];
+    for (var i: usize = 0; i < residue.classes; i++) {
+        cascade[i] = reader.read(3);
+        if reader.read(1) != 0 { cascade[i] |= reader.read(5) << 3; }
+    }
+    for (var i: usize = 0; i < residue.classes; i++) {
+        for (var pass: usize = 0; pass < VorbisPasses; pass++) {
+            residue.books[i][pass] = VorbisNoBook;
+            if ((cascade[i] >> convert(u32, pass)) & 1) == 0 { continue; }
+            var index = reader.read(8);
+            if index >= decoder.book_count { return FormatError.Corrupt; }
+            var book = &decoder.books[index];
+            if book.vectors == null || residue.partition % book.dimensions != 0 { return FormatError.Corrupt; }
+            residue.books[i][pass] = convert(i32, index);
+        }
+    }
+    return reader.exhausted ? FormatError.Truncated : FormatError.None;
+}
+
+fn vorbis_read_mapping(decoder: VorbisDecoder*, reader: BitReader*, mapping: VorbisMapping*): FormatError {
+    if reader.read(16) != 0 { return FormatError.Corrupt; }
+    mapping.submaps = reader.read(1) != 0 ? reader.read(4) + 1 : 1;
+    if reader.read(1) != 0 {
+        mapping.couplings = reader.read(8) + 1;
+        var width = vorbis_width(convert(u32, decoder.channels - 1));
+        for (var i: usize = 0; i < mapping.couplings; i++) {
+            var magnitude = reader.read(width);
+            var angle = reader.read(width);
+            if reader.exhausted { return FormatError.Truncated; }
+            if magnitude == angle || magnitude >= decoder.channels || angle >= decoder.channels { return FormatError.Corrupt; }
+            mapping.magnitude[i] = convert(u8, magnitude);
+            mapping.angle[i] = convert(u8, angle);
+        }
+    }
+    if reader.read(2) != 0 { return FormatError.Corrupt; }
+    if mapping.submaps > 1 {
+        for (var i: usize = 0; i < decoder.channels; i++) {
+            mapping.channel_submap[i] = convert(u8, reader.read(4));
+            if mapping.channel_submap[i] >= mapping.submaps { return FormatError.Corrupt; }
+        }
+    }
+    for (var i: usize = 0; i < mapping.submaps; i++) {
+        reader.read(8);  // An unused time configuration.
+        mapping.floors[i] = convert(u8, reader.read(8));
+        mapping.residues[i] = convert(u8, reader.read(8));
+        if mapping.floors[i] >= decoder.floor_count || mapping.residues[i] >= decoder.residue_count {
+            return FormatError.Corrupt;
+        }
+    }
+    return reader.exhausted ? FormatError.Truncated : FormatError.None;
+}
+
+// Every header starts with its type and the codec's name.
+fn vorbis_open_header(packet: OggPacket*, kind: u8): bool {
+    if packet.length < 7 || packet.data[0] != kind { return false; }
+    var name = "vorbis";
+    for (var i: usize = 0; i < 6; i++) { if packet.data[i + 1] != name[i] { return false; } }
+    return true;
+}
+
+fn vorbis_read_identification(decoder: VorbisDecoder*, packet: OggPacket*): FormatError {
+    if !vorbis_open_header(packet, 1) { return FormatError.BadSignature; }
+    var reader = bit_reader(packet.data + 7, packet.length - 7);
+    var version = reader.read(32);
+    decoder.channels = reader.read(8);
+    decoder.sample_rate = reader.read(32);
+    for (var i: usize = 0; i < 3; i++) { reader.read(32); }  // Bit rate hints.
+    var small = reader.read(4);
+    var large = reader.read(4);
+    var framed = reader.read(1);
+    if reader.exhausted { return FormatError.Truncated; }
+    if version != 0 { return FormatError.Unsupported; }
+    if decoder.channels == 0 || decoder.sample_rate == 0 || framed == 0 { return FormatError.Corrupt; }
+    if small < 6 || large > 13 || small > large { return FormatError.Corrupt; }
+    decoder.block[0] = 1 << small;
+    decoder.block[1] = 1 << large;
+    return FormatError.None;
+}
+
+fn vorbis_read_setup(decoder: VorbisDecoder*, packet: OggPacket*): FormatError {
+    if !vorbis_open_header(packet, 5) { return FormatError.Corrupt; }
+    var bit_source = bit_reader(packet.data + 7, packet.length - 7);
+    var reader = &bit_source;
+    decoder.book_count = reader.read(8) + 1;
+    decoder.books = vorbis_allocate(VorbisCodebook, decoder, decoder.book_count);
+    if decoder.books == null { return FormatError.OutOfMemory; }
+    for (var i: usize = 0; i < decoder.book_count; i++) { try vorbis_read_codebook(decoder, reader, &decoder.books[i]); }
+    var transforms = reader.read(6) + 1;
+    for (var i: u32 = 0; i < transforms; i++) { if reader.read(16) != 0 { return FormatError.Corrupt; } }
+    decoder.floor_count = reader.read(6) + 1;
+    decoder.floors = vorbis_allocate(VorbisFloor, decoder, decoder.floor_count);
+    if decoder.floors == null { return FormatError.OutOfMemory; }
+    for (var i: usize = 0; i < decoder.floor_count; i++) { try vorbis_read_floor(decoder, reader, &decoder.floors[i]); }
+    decoder.residue_count = reader.read(6) + 1;
+    decoder.residues = vorbis_allocate(VorbisResidue, decoder, decoder.residue_count);
+    if decoder.residues == null { return FormatError.OutOfMemory; }
+    for (var i: usize = 0; i < decoder.residue_count; i++) {
+        try vorbis_read_residue(decoder, reader, &decoder.residues[i]);
+    }
+    decoder.mapping_count = reader.read(6) + 1;
+    decoder.mappings = vorbis_allocate(VorbisMapping, decoder, decoder.mapping_count);
+    if decoder.mappings == null { return FormatError.OutOfMemory; }
+    for (var i: usize = 0; i < decoder.mapping_count; i++) {
+        try vorbis_read_mapping(decoder, reader, &decoder.mappings[i]);
+    }
+    decoder.mode_count = reader.read(6) + 1;
+    for (var i: u32 = 0; i < decoder.mode_count; i++) {
+        var mode = &decoder.modes[i];
+        mode.long_block = reader.read(1) != 0;
+        var fixed = reader.read(32);  // Window and transform types.
+        mode.mapping = reader.read(8);
+        if reader.exhausted { return FormatError.Truncated; }
+        if fixed != 0 || mode.mapping >= decoder.mapping_count { return FormatError.Corrupt; }
+    }
+    if reader.read(1) == 0 { return reader.exhausted ? FormatError.Truncated : FormatError.Corrupt; }
+    return FormatError.None;
+}
+
+fn vorbis_prepare(decoder: VorbisDecoder*): FormatError {
+    var channels = decoder.channels;
+    var half = decoder.block[1] / 2;
+    decoder.spectrum = vorbis_allocate(f32, decoder, channels * half);
+    decoder.interleaved = vorbis_allocate(f32, decoder, channels * half);
+    decoder.halves = vorbis_allocate(f32, decoder, channels * half);
+    decoder.overlap = vorbis_allocate(f32, decoder, channels * half);
+    decoder.pcm = vorbis_allocate(f32, decoder, channels * half);
+    decoder.scratch = vorbis_allocate(f32, decoder, mdct_scratch_length(decoder.block[1]));
+    // A partition has at least one value, and class groups may run past the end.
+    decoder.classes = vorbis_allocate(u8, decoder, channels * half);
+    decoder.curve_y = vorbis_allocate(i32, decoder, channels * 65);
+    decoder.curve_used = vorbis_allocate(bool, decoder, channels * 65);
+    decoder.silent = vorbis_allocate(bool, decoder, channels);
+    decoder.decibels = vorbis_allocate(f32, decoder, 256);
+    for (var i: usize = 0; i < 2; i++) { decoder.window[i] = vorbis_allocate(f32, decoder, decoder.block[i] / 2); }
+    if decoder.failed_allocation { return FormatError.OutOfMemory; }
+    // 256 steps of 140 / 256 dB, ending at one.
+    var level = 1.0;
+    for (var i: usize = 256; i > 0; i--) {
+        decoder.decibels[i - 1] = convert(f32, level);
+        level /= 1.064985635350429;
+    }
+    var quarter_turn = 1.5707963267948966;
+    for (var i: usize = 0; i < 2; i++) {
+        if !mdct_open(decoder.block[i], &decoder.transform[i]) { return FormatError.OutOfMemory; }
+        var length = decoder.block[i] / 2;
+        for (var j: usize = 0; j < length; j++) {
+            var inner = sine((convert(f64, convert(i32, j)) + 0.5) / convert(f64, convert(i32, length)) * quarter_turn);
+            decoder.window[i][j] = convert(f32, sine(quarter_turn * inner * inner));
+        }
+    }
+    return FormatError.None;
+}
+
+// The block size of an audio packet, or 0 for a packet to pass over.
+fn vorbis_packet_block(decoder: VorbisDecoder*, packet: OggPacket*): usize {
+    var reader = bit_reader(packet.data, packet.length);
+    if reader.read(1) != 0 { return 0; }
+    var mode = reader.read(vorbis_width(decoder.mode_count - 1));
+    if reader.exhausted || mode >= decoder.mode_count { return 0; }
+    return decoder.block[decoder.modes[mode].long_block ? 1 : 0];
+}
+
+// A stream cut from the middle of a longer one starts at a later position. The
+// first page that states one tells where its own first frame lies.
+fn vorbis_first_position(decoder: VorbisDecoder*): i64 {
+    var total: i64 = 0;
+    var previous: usize = 0;
+    var start: i64 = 0;
+    while !ogg_ended(&decoder.ogg) {
+        var packet: OggPacket;
+        if ogg_next_packet(&decoder.ogg, &packet) != FormatError.None { break; }
+        var block = vorbis_packet_block(decoder, &packet);
+        if block != 0 {
+            if previous != 0 { total += convert(i64, (previous + block) / 4); }
+            previous = block;
+        }
+        if packet.granule != OggNoGranule {
+            // The last page may instead state less, to trim the end.
+            if packet.granule > total && !packet.last { start = packet.granule - total; }
+            break;
+        }
+    }
+    ogg_restore(&decoder.ogg, decoder.audio);
+    return start;
+}
+
+fn vorbis_open_stream(decoder: VorbisDecoder*, data: u8*, length: usize): FormatError {
+    try ogg_open(data, length, &decoder.ogg);
+    var packet: OggPacket;
+    try ogg_next_packet(&decoder.ogg, &packet);
+    try vorbis_read_identification(decoder, &packet);
+    try ogg_next_packet(&decoder.ogg, &packet);
+    if !vorbis_open_header(&packet, 3) { return FormatError.Corrupt; }
+    try ogg_next_packet(&decoder.ogg, &packet);
+    try vorbis_read_setup(decoder, &packet);
+    try vorbis_prepare(decoder);
+    decoder.audio = ogg_mark(&decoder.ogg);
+    var last = ogg_final_granule(&decoder.ogg, &decoder.complete);
+    var first = vorbis_first_position(decoder);
+    decoder.frames = last > first ? convert(u64, last - first) : 0;
+    // Every packet takes at least one byte, so this many frames cannot follow.
+    if decoder.frames / (decoder.block[1] / 2) > length { return FormatError.Corrupt; }
+    return FormatError.None;
+}
+
+// On success the caller owns the decoder and ends with vorbis_close. On an error
+// it is null.
+fn vorbis_open(data: u8*, length: usize, out: VorbisDecoder**): FormatError {
+    *out = null;
+    var decoder = alloc(VorbisDecoder, 1);
+    if decoder == null { return FormatError.OutOfMemory; }
+    fill(decoder, 0, sizeof(VorbisDecoder));
+    var error = vorbis_open_stream(decoder, data, length);
+    if error != FormatError.None { vorbis_close(decoder); return error; }
+    *out = decoder;
+    return FormatError.None;
+}
+
+fn vorbis_close(decoder: VorbisDecoder*): void {
+    if decoder == null { return; }
+    ogg_close(&decoder.ogg);
+    for (var i: usize = 0; i < 2; i++) { mdct_close(&decoder.transform[i]); }
+    for (var i: usize = 0; i < decoder.owned.length; i++) { free(decoder.owned.data[i]); }
+    vector_dispose(&decoder.owned);
+    free(decoder);
+}
+
+// Return to the first frame. Nothing is allocated and nothing can fail.
+fn vorbis_rewind(decoder: VorbisDecoder*): void {
+    ogg_restore(&decoder.ogg, decoder.audio);
+    decoder.position = 0;
+    decoder.previous = 0;
+    decoder.ready = 0;
+    decoder.taken = 0;
+    decoder.ended = false;
+    decoder.error = FormatError.None;
+}
+
+fn vorbis_curve_range(floor: VorbisFloor*): i32 {
+    var ranges: i32[4] = {256, 128, 86, 64};
+    return ranges[floor.multiplier - 1];
+}
+
+// Decode a channel's curve points. False means the channel is silent.
+fn vorbis_read_curve(decoder: VorbisDecoder*, floor: VorbisFloor*, reader: BitReader*, y: i32*, used: bool*): bool {
+    if reader.read(1) == 0 { return false; }
+    var range = vorbis_curve_range(floor);
+    var width = vorbis_width(convert(u32, range - 1));
+    y[0] = convert(i32, reader.read(width));
+    y[1] = convert(i32, reader.read(width));
+    var at: usize = 2;
+    for (var i: usize = 0; i < floor.partitions; i++) {
+        var class: usize = floor.partition_class[i];
+        var bits_each: u32 = floor.subclass_bits[class];
+        var mask: usize = (convert(usize, 1) << bits_each) - 1;
+        var choice: usize = 0;
+        if bits_each != 0 { choice = vorbis_entry(&decoder.books[floor.master_book[class]], reader); }
+        for (var j: usize = 0; j < floor.dimensions[class]; j++) {
+            var book = floor.subclass_books[class][choice & mask];
+            choice >>= bits_each;
+            y[at] = book == VorbisNoBook ? 0 : convert(i32, vorbis_entry(&decoder.books[book], reader));
+            at++;
+        }
+    }
+    if reader.exhausted { return false; }
+    used[0] = true;
+    used[1] = true;
+    for (var i: usize = 2; i < floor.count; i++) {
+        var low: usize = floor.low[i];
+        var high: usize = floor.high[i];
+        // The value is a correction to the line between its neighbours.
+        var rise = y[high] - y[low];
+        var run = floor.x[high] - floor.x[low];
+        var offset = (rise < 0 ? -rise : rise) * (floor.x[i] - floor.x[low]) / run;
+        var predicted = y[low] + (rise < 0 ? -offset : offset);
+        var value = y[i];
+        used[i] = value != 0;
+        if value == 0 { y[i] = predicted; continue; }
+        used[low] = true;
+        used[high] = true;
+        var above = range - predicted;
+        var room = (above < predicted ? above : predicted) * 2;
+        if value >= room { value = above > predicted ? value : predicted - value + above - 1; }
+        else { value = predicted + ((value & 1) != 0 ? -((value + 1) >> 1) : value >> 1); }
+        // Damaged data can leave the range, which the level table relies on.
+        y[i] = value < 0 ? 0 : value >= range ? range - 1 : value;
+    }
+    for (var i: usize = 0; i < 2; i++) { y[i] = y[i] >= range ? range - 1 : y[i]; }
+    return true;
+}
+
+// Multiply the spectrum by the line from (x0, y0) up to but excluding x1.
+fn vorbis_apply_line(decibels: f32*, spectrum: f32*, x0: i32, y0: i32, x1: i32, y1: i32, limit: i32): void {
+    var run = x1 - x0;
+    var rise = y1 - y0;
+    var base = rise / run;
+    var step = rise < 0 ? base - 1 : base + 1;
+    var remainder = (rise < 0 ? -rise : rise) - (base < 0 ? -base : base) * run;
+    var end = x1 < limit ? x1 : limit;
+    var error = 0;
+    var y = y0;
+    for (var x = x0; x < end; x++) {
+        spectrum[x] *= decibels[y];
+        error += remainder;
+        y += error >= run ? step : base;
+        error -= error >= run ? run : 0;
+    }
+}
+
+fn vorbis_apply_curve(decoder: VorbisDecoder*, floor: VorbisFloor*, y: i32*, used: bool*, spectrum: f32*, half: i32): void {
+    var x0: i32 = 0;
+    var y0 = y[0] * floor.multiplier;
+    for (var i: usize = 1; i < floor.count; i++) {
+        var point: usize = floor.order[i];
+        if !used[point] { continue; }
+        var x1 = floor.x[point];
+        var y1 = y[point] * floor.multiplier;
+        if x0 < half { vorbis_apply_line(decoder.decibels, spectrum, x0, y0, x1, y1, half); }
+        x0 = x1;
+        y0 = y1;
+    }
+    if x0 < half { vorbis_apply_line(decoder.decibels, spectrum, x0, y0, half, y0, half); }
+}
+
+// Add `count` consecutive codebook vectors to out.
+fn vorbis_add_vectors(book: VorbisCodebook*, reader: BitReader*, out: f32*, count: usize): void {
+    var local = *reader;
+    var dimensions = book.dimensions;
+    var vectors = book.vectors;
+    for (var i: usize = 0; i < count; i++) {
+        var entry = vorbis_entry(book, &local);
+        if local.exhausted { break; }
+        var from = vectors + entry * dimensions;
+        if dimensions == 2 {
+            out[0] += from[0];
+            out[1] += from[1];
+        } else if dimensions == 4 {
+            var lanes = bits(f32_4*, out);
+            *lanes = *lanes + *bits(f32_4*, from);
+        } else {
+            for (var j: usize = 0; j < dimensions; j++) { out[j] += from[j]; }
+        }
+        out += dimensions;
+    }
+    *reader = local;
+}
+
+// Decode one residue into `vectors` spans of `size` values each, one span after
+// another in `out`, or one interleaved span for type 2. Running out of bits is a
+// normal way for a packet to end: what was decoded so far stands.
+fn vorbis_read_spans(decoder: VorbisDecoder*, residue: VorbisResidue*, reader: BitReader*, out: f32**, muted: bool*,
+    spans: usize, size: usize): void {
+    var begin = residue.begin < size ? residue.begin : size;
+    var end = residue.end < size ? residue.end : size;
+    var partitions = (end - begin) / residue.partition;
+    var class_book = &decoder.books[residue.class_book];
+    var group = class_book.dimensions;
+    for (var pass: usize = 0; pass < VorbisPasses; pass++) {
+        var at: usize = 0;
+        while at < partitions {
+            if pass == 0 {
+                for (var span: usize = 0; span < spans; span++) {
+                    if muted[span] { continue; }
+                    var code = vorbis_entry(class_book, reader);
+                    if reader.exhausted { return; }
+                    // The last partition of the group is the lowest digit.
+                    for (var i = group; i > 0; i--) {
+                        var digit = code % residue.classes;
+                        code /= residue.classes;
+                        if at + i - 1 < partitions { decoder.classes[span * partitions + at + i - 1] = convert(u8, digit); }
+                    }
+                }
+            }
+            var stop = at + group < partitions ? at + group : partitions;
+            while at < stop {
+                for (var span: usize = 0; span < spans; span++) {
+                    if muted[span] { continue; }
+                    var index = residue.books[decoder.classes[span * partitions + at]][pass];
+                    if index == VorbisNoBook { continue; }
+                    var book = &decoder.books[index];
+                    var to = out[span] + begin + at * residue.partition;
+                    var count = residue.partition / book.dimensions;
+                    if residue.kind != 0 { vorbis_add_vectors(book, reader, to, count); }
+                    else {
+                        // libvorbis drops a type 0 partition that the packet cuts short.
+                        var ahead = *reader;
+                        for (var i: usize = 0; i < count && !ahead.exhausted; i++) { vorbis_entry(book, &ahead); }
+                        if ahead.exhausted { *reader = ahead; return; }
+                        for (var i: usize = 0; i < count; i++) {
+                            var entry = vorbis_entry(book, reader);
+                            for (var j: usize = 0; j < book.dimensions; j++) {
+                                to[i + j * count] += book.vectors[entry * book.dimensions + j];
+                            }
+                        }
+                    }
+                    if reader.exhausted { return; }
+                }
+                at++;
+            }
+        }
+    }
+}
+
+// Decode the residue of the channels in one submap.
+fn vorbis_read_submap(decoder: VorbisDecoder*, mapping: VorbisMapping*, submap: usize, reader: BitReader*, muted: bool*,
+    half: usize): void {
+    var stride = decoder.block[1] / 2;
+    var residue = &decoder.residues[mapping.residues[submap]];
+    var out: f32*[255];
+    var skipped: bool[255];
+    var spans: usize = 0;
+    var needed = false;
+    for (var channel: usize = 0; channel < decoder.channels; channel++) {
+        if mapping.channel_submap[channel] != submap { continue; }
+        out[spans] = decoder.spectrum + channel * stride;
+        skipped[spans] = muted[channel];
+        needed = needed || !muted[channel];
+        spans++;
+    }
+    if !needed { return; }
+    if residue.kind != 2 || spans == 1 {
+        vorbis_read_spans(decoder, residue, reader, &out[0], &skipped[0], spans, half);
+        return;
+    }
+    // Type 2 stores one span with the channels interleaved.
+    var mixed = decoder.interleaved;
+    fill(mixed, 0, spans * half * sizeof(f32));
+    var never = false;
+    vorbis_read_spans(decoder, residue, reader, &mixed, &never, 1, spans * half);
+    if spans == 2 {
+        var left = out[0];
+        var right = out[1];
+        for (var i: usize = 0; i < half; i++) {
+            left[i] = mixed[i * 2];
+            right[i] = mixed[i * 2 + 1];
+        }
+        return;
+    }
+    for (var span: usize = 0; span < spans; span++) {
+        var to = out[span];
+        for (var i: usize = 0; i < half; i++) { to[i] = mixed[i * spans + span]; }
+    }
+}
+
+// Turn a magnitude and an angle back into two channels.
+fn vorbis_uncouple(magnitude: f32*, angle: f32*, count: usize): void {
+    for (var i: usize = 0; i < count; i++) {
+        var m = magnitude[i];
+        var a = angle[i];
+        var signed = m > 0.0 ? a : -a;
+        magnitude[i] = a > 0.0 ? m : m + signed;
+        angle[i] = a > 0.0 ? m - signed : m;
+    }
+}
+
+// Overlap the inner half `h` of a new block with the saved quarter `p` of the
+// one before, and write (previous + size) / 4 frames. mdct.tower explains how
+// the outer quarters follow from the inner ones. `window` rises over the
+// smaller block's half.
+fn vorbis_overlap(p: f32*, previous: usize, h: f32*, size: usize, window: f32*, out: f32*): void {
+    var span = (previous < size ? previous : size) / 2;
+    var half = span / 2;
+    var before = previous / 4 - half;
+    copy(out, p, before * sizeof(f32));
+    out += before;
+    var falling = p + before;
+    for (var i: usize = 0; i < half; i++) {
+        out[i] = falling[i] * window[span - 1 - i] - h[half - 1 - i] * window[i];
+    }
+    out += half;
+    var upper = window + half;
+    for (var i: usize = 0; i < half; i++) {
+        out[i] = falling[half - 1 - i] * window[half - 1 - i] + h[i] * upper[i];
+    }
+    copy(out + half, h + half, (size / 4 - half) * sizeof(f32));
+}
+
+// Decode one audio packet into `pcm`. The first block only fills `overlap`.
+fn vorbis_decode_packet(decoder: VorbisDecoder*, packet: OggPacket*): FormatError {
+    decoder.ready = 0;
+    decoder.taken = 0;
+    // Other packet types and empty packets carry no sound.
+    if packet.length == 0 || (packet.data[0] & 1) != 0 { return FormatError.None; }
+    var reader = bit_reader(packet.data, packet.length);
+    reader.read(1);
+    var mode_index = reader.read(vorbis_width(decoder.mode_count - 1));
+    if mode_index >= decoder.mode_count { return FormatError.Corrupt; }
+    var mode = &decoder.modes[mode_index];
+    // A long block states its neighbours' sizes, which their own modes repeat.
+    if mode.long_block { reader.read(2); }
+    if reader.exhausted { return FormatError.None; }
+    var which: usize = mode.long_block ? 1 : 0;
+    var size = decoder.block[which];
+    var half = size / 2;
+    var stride = decoder.block[1] / 2;
+    var channels = decoder.channels;
+    var mapping = &decoder.mappings[mode.mapping];
+    var muted: bool[256];
+    for (var channel: usize = 0; channel < channels; channel++) {
+        var floor = &decoder.floors[mapping.floors[mapping.channel_submap[channel]]];
+        decoder.silent[channel] = !vorbis_read_curve(decoder, floor, &reader, decoder.curve_y + channel * 65,
+            decoder.curve_used + channel * 65);
+        muted[channel] = decoder.silent[channel];
+        fill(decoder.spectrum + channel * stride, 0, half * sizeof(f32));
+    }
+    // Coupled channels are both stored if either is heard.
+    for (var i: usize = 0; i < mapping.couplings; i++) {
+        var a: usize = mapping.magnitude[i];
+        var b: usize = mapping.angle[i];
+        if !muted[a] || !muted[b] { muted[a] = false; muted[b] = false; }
+    }
+    for (var i: usize = 0; i < mapping.submaps; i++) { vorbis_read_submap(decoder, mapping, i, &reader, &muted[0], half); }
+    for (var i = mapping.couplings; i > 0; i--) {
+        vorbis_uncouple(decoder.spectrum + mapping.magnitude[i - 1] * stride,
+            decoder.spectrum + mapping.angle[i - 1] * stride, half);
+    }
+    var smaller: usize = which == 1 && decoder.previous == decoder.block[1] ? 1 : 0;
+    for (var channel: usize = 0; channel < channels; channel++) {
+        var spectrum = decoder.spectrum + channel * stride;
+        var h = decoder.halves + channel * stride;
+        if decoder.silent[channel] { fill(h, 0, half * sizeof(f32)); }
+        else {
+            var floor = &decoder.floors[mapping.floors[mapping.channel_submap[channel]]];
+            vorbis_apply_curve(decoder, floor, decoder.curve_y + channel * 65, decoder.curve_used + channel * 65, spectrum,
+                convert(i32, half));
+            mdct_inverse_half(&decoder.transform[which], spectrum, h, decoder.scratch);
+        }
+        var saved = decoder.overlap + channel * stride;
+        if decoder.previous != 0 {
+            vorbis_overlap(saved, decoder.previous, h, size, decoder.window[smaller], decoder.pcm + channel * stride);
+        }
+        copy(saved, h + size / 4, size / 4 * sizeof(f32));
+    }
+    if decoder.previous != 0 { decoder.ready = (decoder.previous + size) / 4; }
+    decoder.previous = size;
+    return FormatError.None;
+}
+
+// Write up to `frames` interleaved frames and store how many in `written`.
+// Fewer than asked with no error means the stream has ended. After an error,
+// `written` frames are still valid and later reads repeat the error.
+fn vorbis_read(decoder: VorbisDecoder*, out: f32*, frames: usize, written: usize*): FormatError {
+    *written = 0;
+    var channels = decoder.channels;
+    var stride = decoder.block[1] / 2;
+    while *written < frames {
+        if decoder.taken == decoder.ready {
+            if decoder.error != FormatError.None { return decoder.error; }
+            if decoder.ended || ogg_ended(&decoder.ogg) { return FormatError.None; }
+            var packet: OggPacket;
+            decoder.error = ogg_next_packet(&decoder.ogg, &packet);
+            if decoder.error == FormatError.None { decoder.error = vorbis_decode_packet(decoder, &packet); }
+            if decoder.error != FormatError.None { decoder.ready = 0; decoder.taken = 0; }
+            // The last page may end the sound inside its final block.
+            var left = decoder.frames - decoder.position;
+            if decoder.complete && decoder.ready >= left {
+                decoder.ready = convert(usize, left);
+                decoder.ended = true;
+            }
+            continue;
+        }
+        var count = decoder.ready - decoder.taken;
+        if count > frames - *written { count = frames - *written; }
+        var from = decoder.pcm + decoder.taken;
+        if channels == 1 { copy(out, from, count * sizeof(f32)); }
+        else if channels == 2 {
+            var right = from + stride;
+            for (var i: usize = 0; i < count; i++) { out[i * 2] = from[i]; out[i * 2 + 1] = right[i]; }
+        } else {
+            for (var channel: usize = 0; channel < channels; channel++) {
+                var source = from + channel * stride;
+                for (var i: usize = 0; i < count; i++) { out[i * channels + channel] = source[i]; }
+            }
+        }
+        out += count * channels;
+        *written += count;
+        decoder.taken += count;
+        decoder.position += count;
+    }
+    return FormatError.None;
+}
+
+struct VorbisSound {
+    samples: f32*;       // Interleaved. The owner calls vorbis_sound_dispose.
+    frames: usize;
+    channels: usize;
+    sample_rate: u32;
+}
+
+fn vorbis_sound_dispose(sound: VorbisSound*): void {
+    free(sound.samples);
+    *sound = default;
+}
+
+// Decode a whole file. More than frame_limit frames is TooLarge. An error leaves
+// the sound empty.
+fn vorbis_decode(data: u8*, length: usize, frame_limit: usize, out: VorbisSound*): FormatError {
+    *out = default;
+    var decoder: VorbisDecoder* = null;
+    try vorbis_open(data, length, &decoder);
+    defer vorbis_close(decoder);
+    if !decoder.complete { return FormatError.Truncated; }
+    if decoder.frames > frame_limit { return FormatError.TooLarge; }
+    var frames = convert(usize, decoder.frames);
+    if frames > ~convert(usize, 0) / 1024 { return FormatError.TooLarge; }
+    var samples = alloc(f32, frames * decoder.channels + 1);
+    if samples == null { return FormatError.OutOfMemory; }
+    var written: usize = 0;
+    var error = vorbis_read(decoder, samples, frames, &written);
+    if error != FormatError.None { free(samples); return error; }
+    *out = {samples, written, decoder.channels, decoder.sample_rate};
+    return FormatError.None;
+}

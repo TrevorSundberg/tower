@@ -1,0 +1,61 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader;
+import library.graphics.shader_host;
+import sprite;
+import dump;
+
+fn random(state: u32*): u32 { *state = *state * 1664525 + 1013904223; return *state >> 8; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var frame: Frame;
+    var W: u32 = 64; var H: u32 = 48;
+    frame.camera = {r: 0.0, g: 0.0, b: 0.0, a: 0.0};
+    // World units are pixels. Clip space y points down.
+    frame.camera = {r: 32.0, g: 24.0, b: 0.0, a: 0.0};
+    frame.viewport = {r: 2.0 / 64.0, g: 2.0 / 48.0, b: 0.0, a: 0.0};
+    frame.rows[0] = {r: 0.0, g: 0.0, b: 0.0, a: 0.0};
+    frame.rows[1] = {r: 0.25, g: -0.5, b: 0.125, a: 0.0};
+    frame.rows[2] = {r: -0.125, g: 0.5, b: 1.5, a: 0.25};
+    var seed: u32 = 77;
+    var words: u32[64];
+    for (var i: u32 = 0; i < 8; i++) {
+        var w = &words[i * 8];
+        w[0] = bits(u32, convert(f32, random(&seed) % 40) + 0.3);
+        w[1] = bits(u32, convert(f32, random(&seed) % 28) + 0.7);
+        w[2] = bits(u32, convert(f32, random(&seed) % 20 + 3) + 0.17);
+        w[3] = bits(u32, convert(f32, random(&seed) % 18 + 3) + 0.13);
+        w[4] = (random(&seed) % 15 + 1) | ((random(&seed) % 11 + 1) << 16);
+        w[5] = random(&seed) * 256 + random(&seed) % 256;
+        w[6] = i % 3;
+        w[7] = 0;
+    }
+    var bytes: u8[16 * 12 * 4];
+    var texels: f32_4[16 * 12];
+    for (var i: u32 = 0; i < 16 * 12; i++) {
+        for (var k: u32 = 0; k < 4; k++) { bytes[i * 4 + k] = convert(u8, random(&seed) & 255); }
+        texels[i] = {r: convert(f32, bytes[i * 4]) / 255.0, g: convert(f32, bytes[i * 4 + 1]) / 255.0, b: convert(f32, bytes[i * 4 + 2]) / 255.0, a: convert(f32, bytes[i * 4 + 3]) / 255.0};
+    }
+    var atlas: HostTexture = {width: 16, height: 12, texels: &texels[0]};
+    var target: f32_4[64 * 48] = default;
+    // Axis-aligned quads: interpolate each varying across the rectangle.
+    for (var first: u32 = 2; first < 8; first++) {
+        var a = sprite_vertex({vertex: 0, instance: first}, &frame, &words[0]);
+        var b = sprite_vertex({vertex: 1, instance: first}, &frame, &words[0]);
+        var c = sprite_vertex({vertex: 2, instance: first}, &frame, &words[0]);
+        for (var y: u32 = 0; y < H; y++) { for (var x: u32 = 0; x < W; x++) {
+            var px = (convert(f32, x) + 0.5) / 32.0 - 1.0; var py = (convert(f32, y) + 0.5) / 24.0 - 1.0;
+            var s = (px - a.position.r) / (b.position.r - a.position.r);
+            var t = (py - a.position.g) / (c.position.g - a.position.g);
+            if s < 0.0 || s >= 1.0 || t < 0.0 || t >= 1.0 { continue; }
+            var input = a;
+            input.uv = a.uv + (b.uv - a.uv) * s + (c.uv - a.uv) * t;
+            target[y * W + x] = sprite_pixel(input, host_texture(&atlas));
+        } }
+    }
+    dump("sprite.frame.bin", bits(u8*, &frame), sizeof(Frame));
+    dump("sprite.words.bin", bits(u8*, &words[0]), 256);
+    dump("sprite.atlas.bin", &bytes[0], 768);
+    dump("sprite.target.bin", bits(u8*, &target[0]), 49152);
+    return 0;
+}

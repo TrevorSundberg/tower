@@ -1,0 +1,21 @@
+import tower;
+import library.graphics.shader;
+
+// Reads a record inside the literal that replaces it.
+struct AliasPair { x: i32; y: i32; }
+struct AliasItem { a: i32; b: i32; c: i32; }
+fn alias_make(x: i32, y: i32): AliasPair { return {x, y}; }
+[compute_shader(1, 1, 1).storage(0, 0).storage_mut(0, 1)]
+fn alias(input: ComputeInput, values: i32*, output: i32*): void {
+    var pair: AliasPair = {values[0], values[1]};
+    pair = {pair.y, pair.x};
+    output[0] = pair.x; output[1] = pair.y;
+    var other: AliasPair = {values[0], values[1]};
+    other = alias_make(other.y, other.x);
+    output[2] = other.x; output[3] = other.y;
+    var item: AliasItem = {values[2], 6, 7};
+    var p = &item;
+    *p = {a: p.a, ..default};
+    output[4] = item.a;
+    output[5] = 77;
+}

@@ -1,0 +1,99 @@
+import library.testing;
+import float_vectors;
+import vector;
+import overlap_world;
+import random;
+
+fn began(world: OverlapWorld*, a: OverlapId, b: OverlapId, kind: bool): i32 {
+    var count: i32 = 0;
+    for (var i: usize = 0; i < world.events.length; ++i) {
+        var event = &world.events.data[i];
+        if event.began != kind { continue; }
+        if (event.first.slot == a.slot && event.second.slot == b.slot) || (event.first.slot == b.slot && event.second.slot == a.slot) { count++; }
+    }
+    return count;
+}
+
+test() {
+    var world: OverlapWorld = default;
+    defer world.dispose();
+    var a = world.add_box({10.0, 10.0}, {0.0, 0.0}, 1);
+    var b = world.add_box({10.0, 10.0}, {10.0, 0.0}, 2);
+    var c = world.add_circle(5.0, {0.0, 10.0}, 3);
+    assert(world.step() && world.events.length == 2, "two pairs begin");
+    assert(began(&world, a, b, true) == 1 && began(&world, a, c, true) == 1, "each pair begins once");
+    assert(world.step() && world.events.length == 0, "a held pair is silent");
+    world.row(b).position.x = 100.0;
+    assert(world.step() && world.events.length == 1 && began(&world, a, b, false) == 1, "a pair ends once");
+    // Inactive rows begin nothing and keep what they have.
+    world.row(b).active = false;
+    world.row(b).position.x = 0.0;
+    assert(world.step() && world.events.length == 0, "inactive begins nothing");
+    world.row(b).active = true;
+    assert(world.step() && began(&world, a, b, true) == 1, "active again");
+    world.row(b).active = false;
+    assert(world.step() && world.events.length == 0, "inactive keeps its pairs");
+    var touching: vector(OverlapId) = default;
+    defer touching.dispose();
+    assert(world.touching(a, &touching) && touching.length == 2, "everything that touches a");
+    world.remove(b);
+    assert(world.row(b) == null && world.pairs.length == 1, "removal drops the pairs");
+    var d = world.add_circle(1.0, {500.0, 0.0}, 4);
+    assert(d.slot == b.slot && world.row(b) == null && world.row(d).owner == 4, "an old id does not reach a reused slot");
+    world.remove(b);
+    assert(world.row(d) != null, "removing an old id does nothing");
+}
+
+test() {
+    // The bounds overlap at the corner and the shapes do not, so nothing begins.
+    var world: OverlapWorld = default;
+    defer world.dispose();
+    world.add_box({10.0, 10.0}, {0.0, 0.0}, 0);
+    world.add_circle(5.0, {9.0, 9.0}, 0);
+    assert(world.step() && world.events.length == 0 && world.pairs_tested == 1, "a near miss sends nothing");
+}
+
+// Compare every step with a test of all pairs. Tests are interpreted, so this
+// stays small.
+test() {
+    var random: Random;
+    random.seed(99, 0);
+    var world: OverlapWorld = default;
+    defer world.dispose();
+    var ids: OverlapId[40];
+    for (var i: usize = 0; i < 40; ++i) {
+        var at: f32_2 = {random.range(-150.0, 150.0), random.range(-150.0, 150.0)};
+        var size: f32_2 = {random.range(1.0, 60.0), random.range(1.0, 60.0)};
+        ids[i] = i % 3 == 0 ? world.add_circle(size.x * 0.5, at, 0) : world.add_box(size, at, 0);
+    }
+    var held: u64 = 0;
+    var all: u64 = 0;
+    var tested: u64 = 0;
+    for (var frame: i32 = 0; frame < 8; ++frame) {
+        for (var i: usize = 0; i < 40; ++i) {
+            var row = world.row(ids[i]);
+            row.position.x += random.range(-20.0, 20.0);
+            row.position.y += random.range(-20.0, 20.0);
+        }
+        if frame % 3 == 1 {
+            var at = convert(usize, random.below(40));
+            world.remove(ids[at]);
+            ids[at] = world.add_circle(20.0, {0.0, 0.0}, 0);
+        }
+        assert(world.step(), "step");
+        tested += world.pairs_tested;
+        var found: usize = 0;
+        for (var i: usize = 0; i < world.rows.length; ++i) {
+            for (var j = i + 1; j < world.rows.length; ++j) {
+                all++;
+                if !overlap_rows(&world.rows.data[i], &world.rows.data[j]) { continue; }
+                assert(found < world.pairs.length && world.pairs.data[found] == overlap_key(convert(u32, i), convert(u32, j)), "no overlap is missed");
+                found++;
+            }
+        }
+        assert(found == world.pairs.length, "no separated pair is kept");
+        held += convert(u64, found);
+    }
+    assert(held > 60, "the comparison saw overlaps");
+    assert(tested * 2 < all, "the sweep skips most pairs");
+}

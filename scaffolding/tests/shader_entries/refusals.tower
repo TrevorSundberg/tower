@@ -1,0 +1,40 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader;
+
+struct Words { a: u32; b: u32; c: u32; d: u32; }
+struct Odd { a: u32; b: u32; c: u32; }
+struct Bytes { a: u8; b: u8; c: u16; }
+struct Bare { uv: f32_2; }
+[varyings().flat(3)] struct Extra { position: f32_4; uv: f32_2; }
+struct Good { position: f32_4; uv: f32_2; }
+var table: u32;
+extern fn puts(text: u8*): i32;
+fn endless(x: u32): u32 { return x == 0 ? 0 : endless(x - 1); }
+fn pick(a: u32*, b: u32*): u32* { return a; }
+
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn recursion(input: ComputeInput, o: u32*): void { o[0] = endless(input.global.x); }
+[compute_shader(1, 1, 1).storage(0, 0).storage_mut(0, 1)] fn read_only(input: ComputeInput, i: u32*, o: u32*): void { i[0] = o[0]; }
+[compute_shader(1, 1, 1).uniform(0, 0)] fn odd_uniform(input: ComputeInput, i: Odd*): void {}
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn small_write(input: ComputeInput, o: Bytes*): void { o[0].a = 1; }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn wide(input: ComputeInput, o: u32*): void { var x: u64 = 5; o[0] = convert(u32, x); }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn moved(input: ComputeInput, o: u32*): void { var p = o; p = p + 1; *p = 1; }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn pointer_result(input: ComputeInput, o: u32*): void { *pick(o, o) = 1; }
+[compute_shader(1, 1, 1).uniform(0, 0).storage_mut(0, 1)] fn outside(input: ComputeInput, i: u32_4*, o: u32*): void { o[0] = i.values[4]; }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn global(input: ComputeInput, o: u32*): void { o[0] = table; }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn external(input: ComputeInput, o: u32*): void { o[0] = bits(u32, puts("x")); }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn trapping(input: ComputeInput, o: u32*): void { if input.global.x > 4 { trap("no", 0); } o[0] = 1; }
+[compute_shader(1, 1, 1).storage_mut(0, 0).storage(0, 0)] fn twice(input: ComputeInput, a: u32*, b: u32*): void {}
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn unbound(input: ComputeInput, a: u32*, b: u32*): void {}
+[compute_shader(1, 1, 1).texture(0, 0)] fn not_texture(input: ComputeInput, a: u32*): void {}
+[compute_shader(64, 8, 1)] fn too_large(input: ComputeInput): void {}
+[compute_shader(1, 1, 1)] fn returns(input: ComputeInput): u32 { return 1; }
+[vertex_shader()] fn no_position(input: VertexInput): Bare { return default; }
+[vertex_shader()] fn no_location(input: VertexInput): Extra { return default; }
+[vertex_shader().storage_mut(0, 0)] fn vertex_write(input: VertexInput, o: u32*): Good { return default; }
+[vertex_shader().texture(0, 0).sampler(0, 1)] fn vertex_sample(input: VertexInput, t: Texture2D*, s: Sampler*): Good { var g: Good = default; g.position = sample(t, s, {x: 0.0, y: 0.0}); return g; }
+[fragment_shader()] fn fragment_barrier(input: Good): f32_4 { workgroup_barrier(); return default; }
+[fragment_shader()] fn infinite(input: Good): f32_4 { var x: f32 = 1.0e30; return {r: x * x, g: 0.0, b: 0.0, a: 0.0}; }
+[fragment_shader()] fn no_color(input: Good): void {}
+fn plain(x: u32): u32 { return x; }
+struct u32_4 { values: u32[4]; }

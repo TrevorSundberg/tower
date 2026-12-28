@@ -1,0 +1,96 @@
+import library.testing;
+import adler32;
+import bytes;
+import bytes_types;
+import format_error;
+import hex_text;
+import lzx;
+
+fn lzx_test_bytes(text: u8*, out: ByteBuffer*): void {
+    out.length = 0;
+    for (var i: usize = 0; text[i] != 0; i += 2) {
+        assert(bytes_push(out, convert(u8, hex_value(text[i]) * 16 + hex_value(text[i + 1]))));
+    }
+}
+
+// The chunks below were cut from cabinets that Windows' makecab wrote for
+// generated inputs. Adler-32 identifies each input.
+fn lzx_test_chunk(decoder: LzxDecoder*, text: u8*, size: usize, checksum: u32): u32 {
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    lzx_test_bytes(text, &packed);
+    var out = alloc(u8, size);
+    defer free(out);
+    assert(lzx_decode_chunk(decoder, packed.data, packed.length, out, size) == FormatError.None, "a valid chunk");
+    return adler32_update(checksum, out, size);
+}
+
+fn lzx_test_single(window_bits: u32, text: u8*, size: usize, checksum: u32): void {
+    var decoder = alloc(LzxDecoder, 1);
+    defer free(decoder);
+    assert(lzx_open(window_bits, decoder) == FormatError.None);
+    assert(lzx_test_chunk(decoder, text, size, 1) == checksum, "the output differs");
+    lzx_close(decoder);
+    // No prefix can produce every byte.
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    lzx_test_bytes(text, &packed);
+    var out = alloc(u8, size);
+    defer free(out);
+    for (var cut: usize = 0; cut + 2 < packed.length; cut += 1 + packed.length / 25) {
+        assert(lzx_open(window_bits, decoder) == FormatError.None);
+        assert(lzx_decode_chunk(decoder, packed.data, cut, out, size) != FormatError.None, "a cut chunk");
+        lzx_close(decoder);
+    }
+}
+
+// The same sentence sixty times with a rising number.
+test() {
+    lzx_test_single(15, "5b80808d0010628600000000434200004a4374b27e184e7aa931741404c51734bf41adbf000400000c010000cc103f29827e415d4edbdfdf0004000000000d000855d83bfd3dfd7efdfb5b8ee2f387117dbef5f89b0edf7838dcb4edf137e0d7dff3eeaf90dfb2fa5453565558575a59ff5265f869fc2a94b9582683e2949948a542988b693224529489582a83b99526486242998ba532985a6989242a94b95826830098", 2150, 92329947);
+}
+
+// Random bytes.
+test() {
+    lzx_test_single(16, "5b80808d0030d0124c0000000100000001000000e7eee7615ef35f30e49b482e15cae75007201e12617b0feda7e1647796ff022bea8ed02a82a175930f2337cd3794c52208006d6b1af0c0cbd625658aac2c9faa07d13c447e33051eeef95a60e56143d6c43bcad76c008a9b0a6b5fc933154a6de28404a897c525262e6a7c07bcbee841f745c55d4e9f747f615164c6f728d718353713827ac883d7fb9659234074f5258f6c68082389d2e47f1e175a90bc432fb946e6a9471109f3b79f110a26f6229fa3452526e7bc1642aeb42bf227d50fff07c3c20624292e3b83d5a9c6eae1ec2a0f9e2cf60b7539fef88205bc9a496756afe2ff7ba7cf8065dc666dc470a26b4544feb314208d5639e6f18c6dd3c3fca1e7a426108e158fb59e0945cfe8610c887948183be437bc276566f3835b05f1125b738bb151c9722cd2c642e6e800", 301, 2699202694);
+}
+
+// x86 functions that all call one address, so call translation matters.
+test() {
+    lzx_test_single(17, "5b80808d01200213000800000000303100000000be2d8c1a533daa6a86aaaadac38355d543559a6d3d9c55555555d54355558f53bb54206c000080060000aa00c641be1efb35d6ff40bf004000000000060021887670f77dfcdf14b444240e3ee60742f97fc3cecf1f4012416422fa50a948221660e4918c36a2447d8e70e2918f04029248421989242498a492935282677d4ad85989252cb8a493976202894c3499a4269bd882934e72d989273cf8a4949f82028a504419a528a318699f1ff748792529a528c294539a798a2a50482595a9aa428a5558b9252b8268652bae70e29541be029658c2198b2c6498a596b3d2828b5a6c59a52db7b802975ce2998b2e74d8a597bbf2828b5e7cd9a52fbff803986002c08f4ffcfcc819cc18fa0a438c61883924318a216631c630a690c73803996422998c329458a699cb32838c669cd9a633cf78039a6842198d34a498a69ad352838d6aac59a635d7b8039b6c62998d36b4d8a69bdb72838d6ebcd9a637dff8c790e000239c7186290e38c620e79ce496a30e73ce69e739e840239d75a6a90e3ad660e79decb6a30e77dee9e73bf080239e43c6439e79ca83887ace490f3deab0679ef6dee30f7cfa89b19f9ffbfcc1d19f9ffdcbe7f0ff6d5b38a8f40f", 4400, 4202482294);
+}
+
+// Two chunks share a window and trees.
+test() {
+    var decoder = alloc(LzxDecoder, 1);
+    defer free(decoder);
+    assert(lzx_open(21, decoder) == FormatError.None);
+    defer lzx_close(decoder);
+    var checksum = lzx_test_chunk(decoder, "5b80808d092042320dd8008000004512005000002832b42a546db4f6bdaeffefec7d6ba11c5a556d77ddeeaeaeaeeeaedaaed1825a04b5d6b6a155db2475a5a242122e892d8e426b00002400000004000732fa0980c6d18eb4018e3637d4dfef08b4000000008201a9aa3f980375949d7f137f7f2c69723d9ea589a82516f54c451d493cb4f9b5942a31a628a5c4a0a4d4fe74d4331422678d7fd019173a74474987a774744b46c7bdff1bc9cffd4203dad149434d69a62d083a19ad68a03b5a6948292db4a543c7a3150d34470b0d69a525b634e8985af14033b4d090765ad24b538e69159134a30b0d6947250d34a598b673f3240d4992922424494992922424494992922424494992922424494992922424494992922424494992922424494e920088", 32768, 1);
+    checksum = lzx_test_chunk(decoder, "c79d555672e3a71b8ff3feaad49d1badbbb1b2956fb8f206466f57f6f14a2c5ff806a66f6ffc00e727705804114b2c63948516b3d0724e5a880c8770700a0ec70771711216478771711aa8c593b5b085468a21209223240959a2b630e2965cde890b9cc7c8812397399294335339399698739339399a9cb3d339399ea0f3133a3aa274320ee9b99442975deab98b2f78e82593bdf9c4287ca509a1f48a28fc32ca5f00434a600453ca609c6230a8148630a91cc618c41493cc62d361391d1dd48d49a33a3aabadc3e33a3baf1c03277676646867ce63edd4818c9ddbdcc1d19d9ddddee1f19d9edfe001119e9ee1e221319e9ee3e441519e9ee5e661719e9ee7e881919e32914c4619ca2c53cc6599c14633ce6cd319673c01cd34a18c4634aa9486cdf4ea31731a35d5a4068ff5d55cb31a7b58b4061ed7edc9f31a36dbb8074f6cf7747c8f1bd9e033133e7c68d446cdf856b1cf6df990c34a3ee67073077d7dd2d647877d7ddadec7077e7ee2e647877e7eeaefc76efc156c9324feef3f67", 4900, checksum);
+    assert(checksum == 3378760536, "the output differs");
+}
+
+test() {
+    var decoder = alloc(LzxDecoder, 1);
+    defer free(decoder);
+    assert(lzx_open(14, decoder) == FormatError.Unsupported && lzx_open(22, decoder) == FormatError.Unsupported);
+    assert(lzx_open(15, decoder) == FormatError.None);
+    defer lzx_close(decoder);
+    var data: u8[8] = default;
+    var out: u8[8];
+    assert(lzx_decode_chunk(decoder, &data[0], 8, &out[0], 32769) == FormatError.TooLarge);
+    assert(lzx_decode_chunk(decoder, &data[0], 8, &out[0], 8) == FormatError.Corrupt, "block type zero");
+}
+
+// One uncompressed block written by hand: no call translation, type 3, five
+// bytes, padding, the three recent distances, the bytes and a pad byte.
+test() {
+    var packed: u8[22] = {0, 0x30, 0x50, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, b'T', b'o', b'w', b'e', b'r', 0};
+    var decoder = alloc(LzxDecoder, 1);
+    defer free(decoder);
+    assert(lzx_open(15, decoder) == FormatError.None);
+    defer lzx_close(decoder);
+    var out: u8[5];
+    assert(lzx_decode_chunk(decoder, &packed[0], 22, &out[0], 5) == FormatError.None);
+    assert(bytes_compare(&out[0], 5, "Tower", 5) == 0);
+}

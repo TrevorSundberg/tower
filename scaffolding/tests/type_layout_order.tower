@@ -1,0 +1,53 @@
+import tower;
+
+// A generic struct gets its name in one step of checking and its fields in the
+// next one. The two bodies with loops reach a loop without a declaration in its
+// first part while a type of another body has its name only. That loop lays out
+// all new types, and must leave this one until its fields are known. A layout
+// without fields has the size 1, and `middle` and `last` share one address.
+fn Triple(T: type): type {
+    struct Result { first: T*; middle: usize; last: usize; }
+    return Result;
+}
+
+struct Left { x: u32; }
+struct Right { x: u32; }
+fn left(): Left { return {x: 1}; }
+fn right(): Right { return {x: 1}; }
+
+fn show(T: type, value: Triple(T)*): void {
+    value.middle = 5;
+    value.last = 7;
+    print(convert(i32, sizeof(Triple(T)) / sizeof(usize) * 100 + value.middle * 10 + value.last));
+}
+
+fn once(T: type, seed: T): void { var a: Triple(T) = default; show(&a); }
+fn nested(T: type, seed: T): void { var a: Triple(Triple(Triple(T))) = default; show(&a); }
+fn use_left(): void { var s = left(); once(s); }
+fn use_right(): void { var s = right(); nested(s); }
+
+fn same(T: type, n: T): T { return n; }
+
+fn late_loops(): usize {
+    var n: usize = 0;
+    var a = same(n);
+    n = same(n);
+    var b = same(n);
+    var c = same(n);
+    var d = same(n);
+    for (; same(n) < 50; ++n) {}
+    for (; same(n) < 60; ++n) {}
+    return n;
+}
+
+fn early_loops(): usize {
+    var n: usize = 0;
+    for (; same(n) < 50; ++n) {}
+    for (; same(n) < 60; ++n) {}
+    return n;
+}
+
+use_left();
+use_right();
+print(convert(i32, late_loops()));
+print(convert(i32, early_loops()));

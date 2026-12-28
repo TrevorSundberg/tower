@@ -1,0 +1,160 @@
+import library.testing;
+import tower;
+import bytes;
+import bytes_types;
+import format_error;
+import ogg;
+
+// Writes Ogg pages. vorbis_test uses it too.
+struct OggTestWriter {
+    out: ByteBuffer;
+    serial: u32;
+    sequence: u32;
+    checksum: OggReader;  // Only its CRC table.
+}
+
+var OggTestContinued: u8 = 1;
+var OggTestFirst: u8 = 2;
+var OggTestLast: u8 = 4;
+
+fn ogg_test_u32(at: u8*, value: u32): void {
+    for (var i: u32 = 0; i < 4; i++) { at[i] = convert(u8, (value >> (i * 8)) & 255); }
+}
+
+// A page with the given segment sizes, whose body is the next bytes of `body`.
+fn OggTestWriter_page(writer: OggTestWriter*, flags: u8, granule: i64, lacing: u8*, segments: usize, body: u8*): void {
+    if writer.checksum.crc[0][1] == 0 { ogg_build_crc(&writer.checksum); }
+    var start = writer.out.length;
+    var header: u8[27] = default;
+    copy(&header[0], "OggS", 4);
+    header[5] = flags;
+    var position = bits(u64, granule);
+    ogg_test_u32(&header[6], convert(u32, position & 4294967295));
+    ogg_test_u32(&header[10], convert(u32, position >> 32));
+    ogg_test_u32(&header[14], writer.serial);
+    ogg_test_u32(&header[18], writer.sequence);
+    header[26] = convert(u8, segments);
+    writer.sequence++;
+    var size: usize = 0;
+    for (var i: usize = 0; i < segments; i++) { size += lacing[i]; }
+    assert(bytes_append(&writer.out, &header[0], 27) && bytes_append(&writer.out, lacing, segments));
+    assert(bytes_append(&writer.out, body, size));
+    var page = writer.out.data + start;
+    ogg_test_u32(page + 22, ogg_crc(&writer.checksum, 0, page, writer.out.length - start));
+}
+
+// A page holding one whole packet.
+fn OggTestWriter_packet(writer: OggTestWriter*, flags: u8, granule: i64, data: u8*, length: usize): void {
+    var lacing: u8[255];
+    assert(length / 255 < 255);
+    fill(&lacing[0], 255, length / 255);
+    lacing[length / 255] = convert(u8, length % 255);
+    writer.page(flags, granule, &lacing[0], length / 255 + 1, data);
+}
+
+fn OggTestWriter_dispose(writer: OggTestWriter*): void { bytes_dispose(&writer.out); }
+
+// The published check value of CRC-32/CKSUM, which complements its result.
+test() {
+    var reader = alloc(OggReader, 1);
+    defer free(reader);
+    ogg_build_crc(reader);
+    assert((ogg_crc(reader, 0, "123456789", 9) ^ 4294967295) == 1985902208);
+}
+
+// Two streams side by side. The first holds packets of 3, 0, 255, 700 and 1
+// bytes, of which the fourth covers three pages and the last page ends early.
+fn ogg_test_fixture(out: OggTestWriter*, body: u8*): void {
+    for (var i: usize = 0; i < 1000; i++) { body[i] = convert(u8, (i * 7 + i / 256) & 255); }
+    var other: OggTestWriter = {serial: 9, ..default};
+    out.serial = 5;
+    var first: u8[4] = {3, 0, 255, 0};
+    out.page(OggTestFirst, 40, &first[0], 4, body);
+    var single: u8 = 200;
+    other.page(OggTestFirst, 7, &single, 1, body);
+    bytes_append(&out.out, other.out.data, other.out.length);
+    var second: u8 = 255;
+    out.page(0, -1, &second, 1, body + 258);
+    out.page(OggTestContinued, -1, &second, 1, body + 513);
+    var third: u8[2] = {190, 1};
+    out.page(OggTestContinued | OggTestLast, 90, &third[0], 2, body + 768);
+    other.dispose();
+}
+
+fn ogg_test_packet(reader: OggReader*, data: u8*, length: usize, granule: i64, last: bool): void {
+    var packet: OggPacket;
+    assert(!ogg_ended(reader));
+    assert(ogg_next_packet(reader, &packet) == FormatError.None);
+    assert(packet.length == length && packet.granule == granule && packet.last == last);
+    for (var i: usize = 0; i < length; i++) { assert(packet.data[i] == data[i], "a packet's bytes"); }
+}
+
+test() {
+    var file: OggTestWriter = default;
+    var body: u8[1000];
+    ogg_test_fixture(&file, &body[0]);
+    defer file.dispose();
+    var reader = alloc(OggReader, 1);
+    defer free(reader);
+    assert(ogg_open(file.out.data, file.out.length, reader) == FormatError.None);
+    defer ogg_close(reader);
+    var complete = false;
+    assert(ogg_final_granule(reader, &complete) == 90 && complete);
+    ogg_test_packet(reader, &body[0], 3, -1, false);
+    var mark = ogg_mark(reader);
+    for (var turn: usize = 0; turn < 2; turn++) {
+        ogg_test_packet(reader, &body[3], 0, -1, false);
+        ogg_test_packet(reader, &body[3], 255, 40, false);
+        ogg_test_packet(reader, &body[258], 700, -1, false);
+        ogg_test_packet(reader, &body[958], 1, 90, true);
+        assert(ogg_ended(reader));
+        ogg_restore(reader, mark);
+    }
+}
+
+// Read every packet. Returns the first error.
+fn ogg_test_drain(reader: OggReader*, data: u8*, length: usize): FormatError {
+    var error = ogg_open(data, length, reader);
+    while error == FormatError.None && !ogg_ended(reader) {
+        var packet: OggPacket;
+        error = ogg_next_packet(reader, &packet);
+    }
+    ogg_close(reader);
+    return error;
+}
+
+// No damaged byte goes unnoticed, and every cut is a truncation.
+test() {
+    var file: OggTestWriter = default;
+    var body: u8[1000];
+    ogg_test_fixture(&file, &body[0]);
+    defer file.dispose();
+    var reader = alloc(OggReader, 1);
+    defer free(reader);
+    assert(ogg_test_drain(reader, file.out.data, file.out.length) == FormatError.None);
+    for (var i: usize = 0; i < file.out.length; i += i < 60 ? 1 : 37) {
+        file.out.data[i] ^= 16;
+        assert(ogg_test_drain(reader, file.out.data, file.out.length) != FormatError.None, "a damaged byte");
+        file.out.data[i] ^= 16;
+        assert(ogg_test_drain(reader, file.out.data, i) == FormatError.Truncated, "a cut file");
+    }
+}
+
+// Pages that do not follow each other.
+test() {
+    var file: OggTestWriter = default;
+    var body: u8[600] = default;
+    var reader = alloc(OggReader, 1);
+    defer free(reader);
+    defer file.dispose();
+    file.packet(OggTestFirst, 0, &body[0], 300);
+    file.sequence = 2;
+    file.packet(OggTestLast, 0, &body[0], 300);
+    assert(ogg_test_drain(reader, file.out.data, file.out.length) == FormatError.Corrupt, "a missing page");
+    file.out.length = 0;
+    file.sequence = 0;
+    file.packet(OggTestFirst, 0, &body[0], 300);
+    file.packet(OggTestContinued | OggTestLast, 0, &body[0], 300);
+    assert(ogg_test_drain(reader, file.out.data, file.out.length) == FormatError.Corrupt, "nothing to continue");
+    assert(ogg_test_drain(reader, "RIFF", 4) == FormatError.BadSignature);
+}

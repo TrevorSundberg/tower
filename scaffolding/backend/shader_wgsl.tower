@@ -1,0 +1,307 @@
+import tower;
+import shader_ir;
+import library.vector;
+import library.bytes_types;
+
+// Prints a lowered program as one WGSL module with the entry point `main`.
+fn wgsl_scalar(type: ShaderScalar): u8* {
+    match type {
+        ShaderScalar.Bool => { return "bool"; }
+        ShaderScalar.I32 => { return "i32"; }
+        ShaderScalar.F32 => { return "f32"; }
+        _ => { return "u32"; }
+    }
+}
+fn wgsl_type(w: ShaderWriter*, type: ShaderScalar, lanes: u32): void {
+    if lanes > 1 { shader_put1(w, "vec$0<", lanes); }
+    shader_put_text(w, wgsl_scalar(type));
+    if lanes > 1 { shader_put_text(w, ">"); }
+}
+
+// A hexadecimal float names the exact value in both WGSL and SPIR-V assembly.
+fn shader_put_float(w: ShaderWriter*, word: u32): void {
+    if (word >> 31) != 0 { shader_put_text(w, "-"); }
+    var exponent = (word >> 23) & 255;
+    var fraction = (word & 0x7fffff) << 1;
+    if exponent == 0 && fraction == 0 { shader_put_text(w, "0x0p+0"); return; }
+    var digits: u8[7] = default;
+    for (var i: u32 = 0; i < 6; i++) {
+        var digit = (fraction >> (20 - i * 4)) & 15;
+        digits[i] = convert(u8, digit < 10 ? 48 + digit : 87 + digit);
+    }
+    shader_put_text(w, exponent == 0 ? "0x0." : "0x1.");
+    shader_put_text(w, &digits[0]);
+    if exponent >= 127 { shader_put1(w, "p+$0", exponent - 127); }
+    else { shader_put1(w, "p-$0", exponent == 0 ? 126 : 127 - exponent); }
+}
+
+fn wgsl_value(w: ShaderWriter*, p: ShaderProgram*, id: u32): void {
+    var op = &p.ops.data[id];
+    if op.code != ShaderCode.Const { shader_put1(w, "v$0", id); return; }
+    if op.type == ShaderScalar.Bool { shader_put_text(w, op.word != 0 ? "true" : "false"); return; }
+    if op.type == ShaderScalar.U32 { shader_put1(w, "$0u", op.word); return; }
+    if op.type == ShaderScalar.F32 { shader_put_text(w, "("); shader_put_float(w, op.word); shader_put_text(w, "f)"); return; }
+    // The most negative i32 is not a literal with a suffix.
+    if (op.word >> 31) != 0 { shader_put1(w, "i32(-$0)", 0 - op.word); return; }
+    shader_put1(w, "$0i", op.word);
+}
+fn wgsl_arg(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*, index: u32): void { wgsl_value(w, p, p.args.data[op.first + index]); }
+fn wgsl_args(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*, first: u32, count: u32): void {
+    for (var i: u32 = 0; i < count; i++) {
+        if i != 0 { shader_put_text(w, ", "); }
+        wgsl_arg(w, p, op, first + i);
+    }
+}
+
+fn wgsl_operator(code: ShaderCode): u8* {
+    match code {
+        ShaderCode.Add => { return " + "; } ShaderCode.Sub => { return " - "; } ShaderCode.Mul => { return " * "; }
+        ShaderCode.Div => { return " / "; } ShaderCode.Rem => { return " % "; } ShaderCode.And => { return " & "; }
+        ShaderCode.Or => { return " | "; } ShaderCode.Xor => { return " ^ "; } ShaderCode.Eq => { return " == "; }
+        ShaderCode.Ne => { return " != "; } ShaderCode.Lt => { return " < "; } ShaderCode.Le => { return " <= "; }
+        ShaderCode.Gt => { return " > "; } ShaderCode.Ge => { return " >= "; } ShaderCode.Shl => { return " << "; }
+        _ => { return " >> "; }
+    }
+}
+fn wgsl_function(kind: ShaderMath): u8* {
+    match kind {
+        ShaderMath.Sqrt => { return "sqrt("; } ShaderMath.InverseSqrt => { return "inverseSqrt("; } ShaderMath.Sin => { return "sin("; }
+        ShaderMath.Cos => { return "cos("; } ShaderMath.Tan => { return "tan("; } ShaderMath.Asin => { return "asin("; }
+        ShaderMath.Acos => { return "acos("; } ShaderMath.Atan => { return "atan("; } ShaderMath.Atan2 => { return "atan2("; }
+        ShaderMath.Exp => { return "exp("; } ShaderMath.Exp2 => { return "exp2("; } ShaderMath.Log => { return "log("; }
+        ShaderMath.Log2 => { return "log2("; } ShaderMath.Pow => { return "pow("; } ShaderMath.Floor => { return "floor("; }
+        ShaderMath.Ceil => { return "ceil("; } ShaderMath.Trunc => { return "trunc("; } ShaderMath.Round => { return "round("; }
+        ShaderMath.Abs => { return "abs("; } ShaderMath.Min => { return "min("; } _ => { return "max("; }
+    }
+}
+fn wgsl_format(format: u32): u8* {
+    return format == 1 ? "rgba8unorm" : format == 2 ? "rgba16float" : format == 3 ? "rgba32float" : "r32float";
+}
+
+fn wgsl_resources(w: ShaderWriter*, p: ShaderProgram*): void {
+    for (var i: u32 = 0; i < convert(u32, p.resources.length); i++) {
+        var r = &p.resources.data[i];
+        if !r.live { continue; }
+        if r.kind == ShaderResourceKind.Workgroup {
+            shader_put2(w, "var<workgroup> r$0: array<u32, $1>;\n", i, r.detail * r.stride / ShaderWordBytes);
+            continue;
+        }
+        shader_put2(w, "@group($0) @binding($1) var", r.group, r.binding);
+        match r.kind {
+            ShaderResourceKind.Uniform => { shader_put2(w, "<uniform> r$0: array<vec4<u32>, $1>", i, r.stride / ShaderQuadBytes); }
+            ShaderResourceKind.Storage => { shader_put1(w, r.quads ? "<storage, read> r$0: array<vec4<u32>>" : "<storage, read> r$0: array<u32>", i); }
+            ShaderResourceKind.StorageMut => { shader_put1(w, "<storage, read_write> r$0: array<u32>", i); }
+            ShaderResourceKind.Texture => { shader_put1(w, " r$0: texture_2d<f32>", i); }
+            ShaderResourceKind.Sampler => { shader_put1(w, " r$0: sampler", i); }
+            _ => { shader_put1(w, " r$0: texture_storage_2d<", i); shader_put_text(w, wgsl_format(r.detail)); shader_put_text(w, ", write>"); }
+        }
+        shader_put_text(w, ";\n");
+    }
+}
+
+fn wgsl_port(w: ShaderWriter*, port: ShaderPort*, prefix: u8*, index: u32, end: u8*): void {
+    match port.kind {
+        ShaderPortKind.Location => {
+            shader_put1(w, "@location($0) ", port.location);
+            if port.flat { shader_put_text(w, "@interpolate(flat) "); }
+        }
+        ShaderPortKind.Position => { shader_put_text(w, "@builtin(position) "); }
+        ShaderPortKind.Vertex => { shader_put_text(w, "@builtin(vertex_index) "); }
+        ShaderPortKind.Instance => { shader_put_text(w, "@builtin(instance_index) "); }
+        ShaderPortKind.Global => { shader_put_text(w, "@builtin(global_invocation_id) "); }
+        ShaderPortKind.Local => { shader_put_text(w, "@builtin(local_invocation_id) "); }
+        ShaderPortKind.Group => { shader_put_text(w, "@builtin(workgroup_id) "); }
+        ShaderPortKind.Groups => { shader_put_text(w, "@builtin(num_workgroups) "); }
+        _ => { shader_put_text(w, "@builtin(local_invocation_index) "); }
+    }
+    shader_put_text(w, prefix);
+    shader_put1(w, "$0: ", index);
+    wgsl_type(w, port.type, convert(u32, port.lanes));
+    shader_put_text(w, end);
+}
+
+fn wgsl_locals(w: ShaderWriter*, p: ShaderProgram*): void {
+    for (var i: u32 = 0; i < convert(u32, p.objects.length); i++) {
+        var object = &p.objects.data[i];
+        if object.dynamic && object.loaded {
+            shader_put1(w, "    var o$0: array<", i);
+            shader_put_text(w, wgsl_scalar(object.element));
+            shader_put1(w, ", $0>;\n", object.size / object.unit);
+        }
+        if object.dynamic { continue; }
+        for (var k = object.first; k < object.first + object.count; k++) {
+            if !p.leaves.data[k].loaded { continue; }
+            shader_put1(w, "    var l$0: ", k);
+            shader_put_text(w, wgsl_scalar(p.leaves.data[k].type));
+            shader_put_text(w, ";\n");
+        }
+    }
+}
+
+// A leaf of an array object is one element, which can have another type.
+fn wgsl_leaf(w: ShaderWriter*, p: ShaderProgram*, index: u32): void {
+    var leaf = &p.leaves.data[index];
+    var object = &p.objects.data[leaf.object];
+    if object.dynamic { shader_put2(w, "o$0[$1u]", leaf.object, leaf.offset / object.unit); }
+    else { shader_put1(w, "l$0", index); }
+}
+fn wgsl_cast_open(w: ShaderWriter*, p: ShaderProgram*, leaf: ShaderLeaf*, to: ShaderScalar): bool {
+    var object = &p.objects.data[leaf.object];
+    if !object.dynamic || object.element == leaf.type { return false; }
+    shader_put_text(w, "bitcast<"); shader_put_text(w, wgsl_scalar(to)); shader_put_text(w, ">(");
+    return true;
+}
+
+fn wgsl_statement(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*): bool {
+    match op.code {
+        ShaderCode.StoreLocal => {
+            var leaf = &p.leaves.data[op.word];
+            wgsl_leaf(w, p, op.word); shader_put_text(w, " = ");
+            var cast = wgsl_cast_open(w, p, leaf, p.objects.data[leaf.object].element);
+            wgsl_arg(w, p, op, 0); shader_put_text(w, cast ? ");" : ";");
+        }
+        ShaderCode.FillLocal => {
+            var object = &p.objects.data[op.word];
+            if object.dynamic {
+                shader_put1(w, "o$0 = array<", op.word); shader_put_text(w, wgsl_scalar(object.element));
+                shader_put1(w, ", $0>();", object.size / object.unit);
+                return true;
+            }
+            for (var k = object.first; k < object.first + object.count; k++) {
+                if !p.leaves.data[k].loaded { continue; }
+                shader_put1(w, "l$0 = ", k); shader_put_text(w, wgsl_scalar(p.leaves.data[k].type)); shader_put_text(w, "(); ");
+            }
+        }
+        ShaderCode.StoreAt => { shader_put1(w, "o$0[", op.word); wgsl_arg(w, p, op, 0); shader_put_text(w, "] = "); wgsl_arg(w, p, op, 1); shader_put_text(w, ";"); }
+        ShaderCode.StoreWord => { shader_put1(w, "r$0[", op.word); wgsl_arg(w, p, op, 0); shader_put_text(w, "] = "); wgsl_arg(w, p, op, 1); shader_put_text(w, ";"); }
+        ShaderCode.StoreTexel => {
+            shader_put1(w, "textureStore(r$0, vec2<u32>(", op.word); wgsl_args(w, p, op, 0, 2);
+            shader_put_text(w, "), vec4<f32>("); wgsl_args(w, p, op, 2, 4); shader_put_text(w, "));");
+        }
+        ShaderCode.Barrier => { shader_put_text(w, "workgroupBarrier();"); }
+        // A discarded fragment keeps running as a helper, so leave explicitly.
+        ShaderCode.Discard => { shader_put_text(w, "discard; return out;"); }
+        ShaderCode.Output => {
+            var port = &p.outputs.data[op.word];
+            shader_put1(w, "out.o$0 = ", op.word); wgsl_type(w, port.type, op.count); shader_put_text(w, "(");
+            if port.kind == ShaderPortKind.Position {
+                // Tower clip space points y down on every device.
+                wgsl_arg(w, p, op, 0); shader_put_text(w, ", -"); wgsl_arg(w, p, op, 1); shader_put_text(w, ", "); wgsl_args(w, p, op, 2, 2);
+            } else { wgsl_args(w, p, op, 0, op.count); }
+            shader_put_text(w, ");");
+        }
+        ShaderCode.If => { shader_put_text(w, "if "); wgsl_arg(w, p, op, 0); shader_put_text(w, " {"); }
+        ShaderCode.Else => { shader_put_text(w, "} else {"); }
+        ShaderCode.EndIf => { shader_put_text(w, "}"); }
+        ShaderCode.Loop => { shader_put_text(w, "loop {"); }
+        ShaderCode.Continuing => { shader_put_text(w, "continuing {"); }
+        ShaderCode.EndLoop => { shader_put_text(w, "}"); }
+        ShaderCode.Break => { shader_put_text(w, "break;"); }
+        ShaderCode.Continue => { shader_put_text(w, "continue;"); }
+        _ => { return false; }
+    }
+    return true;
+}
+
+fn wgsl_expression(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*): bool {
+    if shader_code_binary(op.code) {
+        var shift = op.code == ShaderCode.Shl || op.code == ShaderCode.Shr;
+        wgsl_arg(w, p, op, 0);
+        shader_put_text(w, op.code == ShaderCode.Xor && op.type == ShaderScalar.Bool ? " != " : wgsl_operator(op.code));
+        var cast = shift && p.ops.data[shader_op_arg(p, op, 1)].type != ShaderScalar.U32;
+        if cast { shader_put_text(w, "bitcast<u32>("); }
+        wgsl_arg(w, p, op, 1);
+        if cast { shader_put_text(w, ")"); }
+        return true;
+    }
+    match op.code {
+        ShaderCode.Input => {
+            shader_put1(w, "in$0", op.word / 4);
+            if p.inputs.data[op.word / 4].lanes > 1 { shader_put1(w, "[$0]", op.word % 4); }
+        }
+        ShaderCode.Select => { shader_put_text(w, "select("); wgsl_arg(w, p, op, 2); shader_put_text(w, ", "); wgsl_arg(w, p, op, 1); shader_put_text(w, ", "); wgsl_arg(w, p, op, 0); shader_put_text(w, ")"); }
+        ShaderCode.Convert => {
+            // WGSL stops at the largest float below the integer limit. Select
+            // the limit itself, as the CPU and the SPIR-V output do.
+            var limited = op.type != ShaderScalar.F32;
+            if limited { shader_put_text(w, "select("); }
+            shader_put_text(w, wgsl_scalar(op.type)); shader_put_text(w, "("); wgsl_arg(w, p, op, 0); shader_put_text(w, ")");
+            if limited {
+                shader_put_text(w, op.type == ShaderScalar.I32 ? ", 2147483647i, " : ", 4294967295u, ");
+                wgsl_arg(w, p, op, 0);
+                shader_put_text(w, op.type == ShaderScalar.I32 ? " > 0x1.fffffep+30f)" : " > 0x1.fffffep+31f)");
+            }
+        }
+        ShaderCode.Bitcast => { shader_put_text(w, "bitcast<"); shader_put_text(w, wgsl_scalar(op.type)); shader_put_text(w, ">("); wgsl_arg(w, p, op, 0); shader_put_text(w, ")"); }
+        ShaderCode.Math => { shader_put_text(w, wgsl_function(convert(ShaderMath, convert(u8, op.word)))); wgsl_args(w, p, op, 0, op.count); shader_put_text(w, ")"); }
+        ShaderCode.LoadLocal => {
+            var cast = wgsl_cast_open(w, p, &p.leaves.data[op.word], op.type);
+            wgsl_leaf(w, p, op.word);
+            if cast { shader_put_text(w, ")"); }
+        }
+        ShaderCode.LoadAt => { shader_put1(w, "o$0[", op.word); wgsl_arg(w, p, op, 0); shader_put_text(w, "]"); }
+        ShaderCode.LoadWord => { shader_put1(w, "r$0[", op.word); wgsl_arg(w, p, op, 0); shader_put_text(w, "]"); }
+        ShaderCode.LoadQuad => { shader_put1(w, "r$0[", op.word); wgsl_arg(w, p, op, 0); shader_put_text(w, "]"); }
+        ShaderCode.Extract => { wgsl_arg(w, p, op, 0); shader_put1(w, "[$0]", op.word); }
+        ShaderCode.ExtractAt => { wgsl_arg(w, p, op, 0); shader_put_text(w, "["); wgsl_arg(w, p, op, 1); shader_put_text(w, "]"); }
+        ShaderCode.Last => {
+            var unit = p.resources.data[op.word].quads ? ShaderQuadBytes : ShaderWordBytes;
+            var stride = p.ops.data[shader_op_arg(p, op, 0)].word;
+            shader_put1(w, "arrayLength(&r$0)", op.word);
+            if stride % unit != 0 { shader_put1(w, " * $0u", unit); unit = 1; }
+            if stride != unit { shader_put1(w, " / $0u", stride / unit); }
+            shader_put_text(w, " - 1u");
+        }
+        ShaderCode.Sample => { shader_put2(w, "textureSample(r$0, r$1, vec2<f32>(", op.word & 0xffff, op.word >> 16); wgsl_args(w, p, op, 0, 2); shader_put_text(w, "))"); }
+        ShaderCode.SampleLevel => {
+            shader_put2(w, "textureSampleLevel(r$0, r$1, vec2<f32>(", op.word & 0xffff, op.word >> 16);
+            wgsl_args(w, p, op, 0, 2); shader_put_text(w, "), "); wgsl_arg(w, p, op, 2); shader_put_text(w, ")");
+        }
+        ShaderCode.Fetch => { shader_put1(w, "textureLoad(r$0, vec2<u32>(", op.word); wgsl_args(w, p, op, 0, 2); shader_put_text(w, "), "); wgsl_arg(w, p, op, 2); shader_put_text(w, ")"); }
+        ShaderCode.TextureSize => { shader_put1(w, "textureDimensions(r$0, ", op.word / 4); wgsl_arg(w, p, op, 0); shader_put1(w, ")[$0]", op.word % 4); }
+        ShaderCode.ImageSize => { shader_put2(w, "textureDimensions(r$0)[$1]", op.word / 4, op.word % 4); }
+        _ => { return false; }
+    }
+    return true;
+}
+
+fn shader_write_wgsl(p: ShaderProgram*, out: ByteBuffer*): u8* {
+    var writer: ShaderWriter = {out: out, ok: true};
+    var w = &writer;
+    if p.derivatives { shader_put_text(w, "diagnostic(off, derivative_uniformity);\n"); }
+    wgsl_resources(w, p);
+    var returns = p.outputs.length != 0;
+    if returns {
+        shader_put_text(w, "struct Out {\n");
+        for (var i: u32 = 0; i < convert(u32, p.outputs.length); i++) { shader_put_text(w, "    "); wgsl_port(w, &p.outputs.data[i], "o", i, ",\n"); }
+        shader_put_text(w, "}\n");
+    }
+    if p.stage == 3 { shader_put3(w, "@compute @workgroup_size($0, $1, $2)\n", p.size[0], p.size[1], p.size[2]); }
+    else { shader_put_text(w, p.stage == 1 ? "@vertex\n" : "@fragment\n"); }
+    shader_put_text(w, "fn main(");
+    var first = true;
+    for (var i: u32 = 0; i < convert(u32, p.inputs.length); i++) {
+        if !p.inputs.data[i].live { continue; }
+        if !first { shader_put_text(w, ", "); }
+        first = false;
+        wgsl_port(w, &p.inputs.data[i], "in", i, "");
+    }
+    shader_put_text(w, returns ? ") -> Out {\n    var out: Out;\n" : ") {\n");
+    wgsl_locals(w, p);
+    var depth: u32 = 1;
+    for (var i: u32 = 1; i < convert(u32, p.ops.length); i++) {
+        var op = &p.ops.data[i];
+        if !op.live || op.code == ShaderCode.Const { continue; }
+        if op.code == ShaderCode.Else || op.code == ShaderCode.EndIf || op.code == ShaderCode.EndLoop { depth--; }
+        for (var k: u32 = 0; k < depth; k++) { shader_put_text(w, "    "); }
+        if op.code == ShaderCode.If || op.code == ShaderCode.Else || op.code == ShaderCode.Loop || op.code == ShaderCode.Continuing { depth++; }
+        if !wgsl_statement(w, p, op) {
+            shader_put1(w, "let v$0 = ", i);
+            if !wgsl_expression(w, p, op) { return "WGSL has no form for a lowered operation"; }
+            shader_put_text(w, ";");
+        }
+        shader_put_text(w, "\n");
+    }
+    shader_put_text(w, returns ? "    return out;\n}\n" : "}\n");
+    return writer.ok ? null : "shader emission allocation failed";
+}

@@ -745,6 +745,7 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
     cursor.next++;
     // Growing the stack can move frames. Save the parent before reserve
     // and reacquire it only after finishing/popping the child.
+    var parent = cursor.subject;
     if !result.blocks.reserve(result.blocks.length + 1) {
         return sem_work_resource(c, result.subject, WorkBudgetError.Memory);
     }
@@ -754,7 +755,7 @@ fn sem_body_enter(c: SemanticContext*, result: SemanticBodyWork*, node: void*, p
     var body = node;
     if branch {
         frame.kind = SemanticBodyBlockKind.IfThen;
-        if !sem_if_begin_value(c, node, result.prepared_value, cursor.subject) {
+        if !sem_if_begin_value(c, node, result.prepared_value, parent) {
             result.blocks.length--;
             return true;
         }

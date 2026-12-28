@@ -1,0 +1,42 @@
+import tower;
+
+// Scalar f32 math that the language has no operator for.
+
+// The nearest integer, with halves going to the even one. The value must fit
+// in i32.
+fn round_even(value: f32): i32 {
+    var whole = convert(i32, value);
+    var part = value - convert(f32, whole);
+    var odd = (whole & 1) != 0;
+    if part > 0.5 || (part == 0.5 && odd) { return whole + 1; }
+    if part < -0.5 || (part == -0.5 && odd) { return whole - 1; }
+    return whole;
+}
+
+// The functions below lower to LLVM intrinsics. Loops that use them vectorize,
+// and shaders can use them too. f32_floor becomes a C library call on targets
+// without a rounding instruction, such as baseline x86-64.
+// The interpreter has no binding for them, so test their callers in native code.
+extern fn `llvm.sqrt.f32`(value: f32): f32;
+extern fn `llvm.floor.f32`(value: f32): f32;
+extern fn `llvm.fabs.f32`(value: f32): f32;
+extern fn `llvm.fptosi.sat.i32.f32`(value: f32): i32;
+
+// Correctly rounded. A negative value gives NaN.
+fn f32_sqrt(value: f32): f32 { return `llvm.sqrt.f32`(value); }
+fn f32_floor(value: f32): f32 { return `llvm.floor.f32`(value); }
+fn f32_abs(value: f32): f32 { return `llvm.fabs.f32`(value); }
+
+// Drops the fraction. Out of range gives the nearest i32 and NaN gives zero.
+// An ordinary convert(i32, value) traps there, which also stops vectorization.
+fn f32_to_i32(value: f32): i32 { return `llvm.fptosi.sat.i32.f32`(value); }
+
+// Drops the fraction of a value below 4194304 in magnitude. Pure arithmetic, so
+// it vectorizes on every target. Larger values and NaN give a meaningless result.
+fn f32_to_i32_small(value: f32): i32 {
+    var size = `llvm.fabs.f32`(value);
+    // Adding 2^23 rounds to the nearest integer and leaves it in the low bits.
+    var rounded = bits(i32, size + 8388608.0) - 1258291200;
+    var whole = rounded - (convert(f32, rounded) > size ? 1 : 0);
+    return value < 0.0 ? 0 - whole : whole;
+}

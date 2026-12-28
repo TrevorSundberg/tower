@@ -1,0 +1,57 @@
+import tower;
+import float_vectors;
+
+// An 8-bit RGBA picture in memory. Rows run top to bottom without padding and
+// each pixel holds red, green, blue, alpha in memory order. The owner calls
+// image_dispose. Alpha is straight unless image_premultiply was applied.
+struct Image {
+    width: u32;
+    height: u32;
+    pixels: vec(u8, 4)*;
+}
+
+// Zero-size and unrepresentable pictures also return false. Pixels start
+// uninitialized.
+fn image_allocate(width: u32, height: u32, out: Image*): bool {
+    *out = default;
+    if width == 0 || height == 0 { return false; }
+    var limit = ~convert(usize, 0) / sizeof(vec(u8, 4));
+    if convert(usize, height) > limit / width { return false; }
+    out.pixels = alloc(vec(u8, 4), convert(usize, width) * height);
+    if out.pixels == null { return false; }
+    out.width = width;
+    out.height = height;
+    return true;
+}
+
+fn image_dispose(image: Image*): void {
+    free(image.pixels);
+    *image = default;
+}
+
+fn image_count(image: Image*): usize { return convert(usize, image.width) * image.height; }
+
+// value * alpha / 255, rounded to nearest, for bytes.
+fn image_scale_byte(value: u32, alpha: u32): u32 {
+    var product = value * alpha + 128;
+    return (product + (product >> 8)) >> 8;
+}
+
+fn image_premultiply(image: Image*): void {
+    var words = bits(u32*, image.pixels);
+    for (var i: usize = 0; i < image_count(image); i++) {
+        var word = words[i];
+        var alpha = word >> 24;
+        words[i] = image_scale_byte(word & 255, alpha) | (image_scale_byte((word >> 8) & 255, alpha) << 8)
+            | (image_scale_byte((word >> 16) & 255, alpha) << 16) | (word & 0xff00_0000);
+    }
+}
+
+// Give every fully transparent pixel the value zero, so hidden colors cannot
+// bleed into neighbours when a picture is filtered.
+fn image_clear_transparent(image: Image*): void {
+    var words = bits(u32*, image.pixels);
+    for (var i: usize = 0; i < image_count(image); i++) {
+        words[i] = words[i] < 0x0100_0000 ? 0 : words[i];
+    }
+}

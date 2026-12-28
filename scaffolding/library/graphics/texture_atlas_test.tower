@@ -1,0 +1,47 @@
+import library.testing;
+import library.random;
+import library.vector;
+import texture_atlas;
+
+fn overlaps(a: AtlasRect, b: AtlasRect): bool {
+    return a.page == b.page && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+// Random placing and freeing never overlaps, never leaves the page, and freeing
+// everything gives whole pages back.
+test() {
+    var atlas = atlas_open(256, 8, 3);
+    defer atlas_close(&atlas);
+    var random: Random;
+    random.seed(5, 9);
+    var rects: AtlasRect[64];
+    var count: usize = 0;
+    for (var turn: u32 = 0; turn < 4000; turn++) {
+        if count < 64 && random.chance(0.6) {
+            var rect: AtlasRect;
+            if !atlas_place(&atlas, 1 + random.below(90), 1 + random.below(90), &rect) { continue; }
+            assert(rect.page < atlas.pages && rect.x + rect.width <= 256 && rect.y + rect.height <= 256, "inside a page");
+            for (var i: usize = 0; i < count; i++) { assert(!overlaps(rect, rects[i]), "apart from every other"); }
+            rects[count++] = rect;
+        } else if count > 0 {
+            var at = convert(usize, random.below(convert(u32, count)));
+            assert(atlas_free(&atlas, rects[at]), "a placed rectangle can be freed");
+            rects[at] = rects[--count];
+        }
+    }
+    while count > 0 { assert(atlas_free(&atlas, rects[--count])); }
+    assert(atlas.shelves.length == convert(usize, atlas.pages), "empty pages have one shelf");
+    var whole: AtlasRect;
+    for (var i: u32 = 0; i < 3; i++) { assert(atlas_place(&atlas, 256, 256, &whole), "every page is free again"); }
+    assert(!atlas_place(&atlas, 1, 1, &whole), "full");
+}
+
+// Equal tiles fill a page without waste.
+test() {
+    var atlas = atlas_open(512, 8, 1);
+    defer atlas_close(&atlas);
+    var rect: AtlasRect;
+    for (var i: u32 = 0; i < 16; i++) { assert(atlas_place(&atlas, 128, 128, &rect)); }
+    assert(!atlas_place(&atlas, 1, 1, &rect), "sixteen tiles fill the page");
+    assert(!atlas_place(&atlas, 513, 1, &rect) && !atlas_place(&atlas, 0, 1, &rect), "too large or empty");
+}

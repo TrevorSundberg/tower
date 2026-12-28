@@ -1,0 +1,327 @@
+import tower;
+import format_error;
+
+// Microsoft LZX, as stored in cabinet files. A stream is a sequence of chunks
+// that each decompress to at most 32768 bytes and share one window, so decode
+// them in order. Every chunk but the last must produce exactly 32768 bytes.
+// Handles verbatim, aligned and uncompressed blocks, blocks that span chunks,
+// and x86 call translation. One decoder belongs to one thread at a time.
+
+var LzxChunkBytes: usize = 32768;
+var LzxRootBits: u32 = 9;
+var LzxMinimumMatch: usize = 2;
+var LzxCallOpcode: u8 = 232;
+var LzxLengthSymbols: usize = 249;
+// Literals plus eight length headers for each of at most 50 position slots.
+var LzxMainSymbols: usize = 656;
+
+enum LzxBlock: u32 { None, Verbatim, Aligned, Uncompressed }
+
+// Canonical codes of up to 16 bits, first bit most significant.
+struct LzxTable {
+    root: u16[512];      // symbol * 32 + width, or zero for a longer code.
+    limit: u32[18];      // First left-justified 16-bit code too large for a width.
+    offset: i32[17];     // Add to a code of this width to index `sorted`.
+    sorted: u16[656];
+}
+
+// Sixteen-bit little-endian words, most significant bit first.
+struct LzxBits {
+    data: u8*;
+    length: usize;
+    at: usize;
+    bits: u64;           // Left-justified unread bits.
+    count: u32;
+    exhausted: bool;
+}
+
+struct LzxDecoder {
+    window: u8*;
+    window_size: usize;
+    main_symbols: usize;
+    written: usize;          // Bytes produced so far.
+    recent: usize[3];        // The three latest match distances.
+    block: LzxBlock;
+    block_size: usize;
+    block_left: usize;
+    started: bool;           // The stream header has been read.
+    call_size: i32;          // Nonzero when x86 calls were translated.
+    main_widths: u8[656];    // Each block codes its widths as changes to these.
+    length_widths: u8[249];
+    main: LzxTable;
+    lengths: LzxTable;
+    aligned: LzxTable;
+}
+
+fn LzxBits_refill(reader: LzxBits*): void {
+    while reader.count <= 48 && reader.at + 2 <= reader.length {
+        var word = convert(u64, reader.data[reader.at]) | (convert(u64, reader.data[reader.at + 1]) << 8);
+        reader.bits |= word << (48 - reader.count);
+        reader.at += 2;
+        reader.count += 16;
+    }
+}
+
+fn LzxBits_drop(reader: LzxBits*, width: u32): void {
+    if width > reader.count { reader.exhausted = true; reader.bits = 0; reader.count = 0; return; }
+    reader.bits <<= width;
+    reader.count -= width;
+}
+
+// Zero to 24 bits. Past the end the result is zero and `exhausted` is set.
+fn LzxBits_read(reader: LzxBits*, width: u32): u32 {
+    if width == 0 { return 0; }
+    if reader.count < width { reader.refill(); }
+    var value = convert(u32, reader.bits >> (64 - width));
+    reader.drop(width);
+    return value;
+}
+
+// False if the widths describe more codes than fit. An incomplete code is
+// accepted, because encoders write empty trees, but its gaps do not decode.
+fn lzx_build(table: LzxTable*, widths: u8*, symbols: usize): bool {
+    var counts: u32[17] = default;
+    for (var i: usize = 0; i < symbols; i++) { counts[widths[i]]++; }
+    counts[0] = 0;
+    var next: u32[17] = default;
+    var code: u32 = 0;
+    var index: u32 = 0;
+    for (var width: usize = 1; width <= 16; width++) {
+        code <<= 1;
+        next[width] = index;
+        table.offset[width] = convert(i32, index) - convert(i32, code);
+        code += counts[width];
+        index += counts[width];
+        if code > convert(u32, 1) << convert(u32, width) { return false; }
+        table.limit[width] = code << convert(u32, 16 - width);
+    }
+    table.limit[17] = 0xffff_ffff;
+    for (var i: usize = 0; i < symbols; i++) {
+        var width: usize = widths[i];
+        if width == 0 { continue; }
+        table.sorted[next[width]] = convert(u16, i);
+        next[width]++;
+    }
+    fill(&table.root[0], 0, sizeof(decltype(table.root)));
+    var slot: u32 = 0;
+    var at: usize = 0;
+    for (var width: u32 = 1; width <= LzxRootBits; width++) {
+        for (var n: u32 = 0; n < counts[width]; n++) {
+            var entry = convert(u16, convert(u32, table.sorted[at]) * 32 + width);
+            var copies: u32 = 1 << (LzxRootBits - width);
+            for (var i: u32 = 0; i < copies; i++) { table.root[slot] = entry; slot++; }
+            at++;
+        }
+    }
+    return true;
+}
+
+// The caller has refilled. A code with no symbol sets `exhausted`.
+fn lzx_symbol(table: LzxTable*, reader: LzxBits*): u32 {
+    var entry: u32 = table.root[reader.bits >> 55];
+    if entry != 0 {
+        reader.drop(entry & 31);
+        return entry >> 5;
+    }
+    var code = convert(u32, reader.bits >> 48);
+    var width: usize = 1;
+    while code >= table.limit[width] { width++; }
+    if width > 16 { reader.exhausted = true; return 0; }
+    reader.drop(convert(u32, width));
+    return table.sorted[convert(i32, code >> convert(u32, 16 - width)) + table.offset[width]];
+}
+
+// Widths first to last-1 arrive as differences modulo 17 with run lengths.
+fn lzx_read_widths(reader: LzxBits*, widths: u8*, first: usize, last: usize, scratch: LzxTable*): bool {
+    var small: u8[20];
+    for (var i: usize = 0; i < 20; i++) { small[i] = convert(u8, reader.read(4)); }
+    if !lzx_build(scratch, &small[0], 20) { return false; }
+    var at = first;
+    while at < last {
+        reader.refill();
+        var symbol = lzx_symbol(scratch, reader);
+        var repeat: usize = 1;
+        if symbol == 17 { repeat = reader.read(4) + 4; }
+        if symbol == 18 { repeat = reader.read(5) + 20; }
+        if symbol == 19 {
+            repeat = reader.read(1) + 4;
+            reader.refill();
+            symbol = lzx_symbol(scratch, reader);
+            if symbol > 16 { return false; }
+        }
+        if reader.exhausted || repeat > last - at { return false; }
+        var value = symbol > 16 ? 0 : convert(u8, (widths[at] + 17 - symbol) % 17);
+        fill(widths + at, value, repeat);
+        at += repeat;
+    }
+    return true;
+}
+
+// window_bits is 15 to 21. The caller owns the decoder and calls lzx_close.
+fn lzx_open(window_bits: u32, decoder: LzxDecoder*): FormatError {
+    fill(decoder, 0, sizeof(LzxDecoder));
+    if window_bits < 15 || window_bits > 21 { return FormatError.Unsupported; }
+    var slots: usize = window_bits == 21 ? 50 : window_bits == 20 ? 42 : window_bits * 2;
+    decoder.window_size = convert(usize, 1) << window_bits;
+    decoder.main_symbols = 256 + slots * 8;
+    decoder.window = alloc(u8, decoder.window_size);
+    if decoder.window == null { return FormatError.OutOfMemory; }
+    for (var i: usize = 0; i < 3; i++) { decoder.recent[i] = 1; }
+    return FormatError.None;
+}
+
+fn lzx_close(decoder: LzxDecoder*): void {
+    free(decoder.window);
+    decoder.window = null;
+}
+
+fn lzx_begin_block(decoder: LzxDecoder*, reader: LzxBits*): FormatError {
+    // An uncompressed block of odd size is padded to a whole word.
+    if decoder.block == LzxBlock.Uncompressed && decoder.block_size % 2 == 1 { reader.at++; }
+    var kind = reader.read(3);
+    var size = reader.read(24);
+    if reader.exhausted { return FormatError.Truncated; }
+    if kind == 0 || kind > 3 || size == 0 { return FormatError.Corrupt; }
+    decoder.block = convert(LzxBlock, kind);
+    decoder.block_size = size;
+    decoder.block_left = size;
+    if decoder.block == LzxBlock.Uncompressed {
+        // Between one and sixteen padding bits lead to the next word.
+        reader.refill();
+        var padding = reader.count % 16;
+        reader.drop(padding == 0 ? 16 : padding);
+        reader.at -= reader.count / 8;
+        reader.bits = 0;
+        reader.count = 0;
+        if reader.exhausted || reader.length < reader.at || reader.length - reader.at < 12 { return FormatError.Truncated; }
+        for (var i: usize = 0; i < 3; i++) {
+            var from = reader.data + reader.at + i * 4;
+            decoder.recent[i] = convert(usize, from[0]) | (convert(usize, from[1]) << 8) | (convert(usize, from[2]) << 16)
+                | (convert(usize, from[3]) << 24);
+        }
+        reader.at += 12;
+        return FormatError.None;
+    }
+    if decoder.block == LzxBlock.Aligned {
+        var widths: u8[8];
+        for (var i: usize = 0; i < 8; i++) { widths[i] = convert(u8, reader.read(3)); }
+        if !lzx_build(&decoder.aligned, &widths[0], 8) { return FormatError.Corrupt; }
+    }
+    // The length table is scratch until its own widths have been read.
+    var scratch = &decoder.lengths;
+    var valid = lzx_read_widths(reader, &decoder.main_widths[0], 0, 256, scratch)
+        && lzx_read_widths(reader, &decoder.main_widths[0], 256, decoder.main_symbols, scratch)
+        && lzx_read_widths(reader, &decoder.length_widths[0], 0, LzxLengthSymbols, scratch)
+        && lzx_build(&decoder.main, &decoder.main_widths[0], decoder.main_symbols)
+        && lzx_build(&decoder.lengths, &decoder.length_widths[0], LzxLengthSymbols);
+    if valid { return FormatError.None; }
+    return reader.exhausted ? FormatError.Truncated : FormatError.Corrupt;
+}
+
+fn lzx_distance(decoder: LzxDecoder*, reader: LzxBits*, slot: u32): usize {
+    if slot < 3 {
+        var chosen = decoder.recent[slot];
+        decoder.recent[slot] = decoder.recent[0];
+        decoder.recent[0] = chosen;
+        return chosen;
+    }
+    // Slots 4 to 37 add a bit every second slot. Later ones always add 17.
+    var extra: u32 = slot < 4 ? 0 : slot < 36 ? slot / 2 - 1 : 17;
+    var base: usize = slot < 4 ? slot : slot < 36 ? convert(usize, 2 + slot % 2) << extra
+        : convert(usize, slot - 34) << 17;
+    reader.refill();
+    var low: u32 = 0;
+    if decoder.block == LzxBlock.Aligned && extra >= 3 {
+        low = reader.read(extra - 3) << 3;
+        reader.refill();
+        low += lzx_symbol(&decoder.aligned, reader);
+    } else { low = reader.read(extra); }
+    decoder.recent[2] = decoder.recent[1];
+    decoder.recent[1] = decoder.recent[0];
+    decoder.recent[0] = base + low - 2;
+    return decoder.recent[0];
+}
+
+// Decode `count` bytes of a compressed block into the window at `position`.
+fn lzx_decode_run(decoder: LzxDecoder*, reader: LzxBits*, position: usize, count: usize): FormatError {
+    var window = decoder.window;
+    var mask = decoder.window_size - 1;
+    var done: usize = 0;
+    while done < count {
+        reader.refill();
+        var symbol = lzx_symbol(&decoder.main, reader);
+        if reader.exhausted { return FormatError.Truncated; }
+        if symbol < 256 {
+            window[position + done] = convert(u8, symbol);
+            done++;
+            continue;
+        }
+        var length: usize = symbol & 7;
+        if length == 7 { length += lzx_symbol(&decoder.lengths, reader); }
+        length += LzxMinimumMatch;
+        var distance = lzx_distance(decoder, reader, (symbol - 256) >> 3);
+        if reader.exhausted { return FormatError.Truncated; }
+        if length > count - done || distance == 0 || distance > decoder.window_size
+            || distance > decoder.written + done { return FormatError.Corrupt; }
+        // The run itself never wraps, but its source may.
+        for (var i: usize = 0; i < length; i++) {
+            window[position + done] = window[(position + done - distance) & mask];
+            done++;
+        }
+    }
+    return FormatError.None;
+}
+
+// Encoders replace the relative target of each x86 near call with an absolute
+// one, which repeats more often. Undo that. `base` is the stream position.
+fn lzx_restore_calls(out: u8*, length: usize, base: i32, call_size: i32): void {
+    if length <= 10 { return; }
+    var at: usize = 0;
+    while at < length - 10 {
+        if out[at] != LzxCallOpcode { at++; continue; }
+        var target = bits(i32*, out + at + 1);
+        var position = base + convert(i32, at);
+        var absolute = *target;
+        if absolute >= -position && absolute < call_size {
+            *target = absolute >= 0 ? absolute - position : absolute + call_size;
+        }
+        at += 5;
+    }
+}
+
+// Decompress one chunk into exactly out_length bytes. After an error the
+// decoder must be closed.
+fn lzx_decode_chunk(decoder: LzxDecoder*, data: u8*, length: usize, out: u8*, out_length: usize): FormatError {
+    if out_length > LzxChunkBytes { return FormatError.TooLarge; }
+    // Only a short last chunk leaves the position off a chunk boundary.
+    if decoder.written % LzxChunkBytes != 0 { return FormatError.Corrupt; }
+    var reader: LzxBits = {data: data, length: length, ..default};
+    if !decoder.started {
+        decoder.started = true;
+        if reader.read(1) == 1 {
+            var high = reader.read(16);
+            decoder.call_size = bits(i32, (high << 16) | reader.read(16));
+        }
+    }
+    var position = decoder.written & (decoder.window_size - 1);
+    var done: usize = 0;
+    while done < out_length {
+        if decoder.block_left == 0 { try lzx_begin_block(decoder, &reader); }
+        var count = decoder.block_left < out_length - done ? decoder.block_left : out_length - done;
+        if decoder.block == LzxBlock.Uncompressed {
+            if reader.length < reader.at || reader.length - reader.at < count { return FormatError.Truncated; }
+            copy(decoder.window + position + done, reader.data + reader.at, count);
+            reader.at += count;
+        } else { try lzx_decode_run(decoder, &reader, position + done, count); }
+        done += count;
+        decoder.written += count;
+        decoder.block_left -= count;
+    }
+    if out_length != 0 { copy(out, decoder.window + position, out_length); }
+    // Translation stops after 32768 chunks, which is 1 GiB.
+    var start = decoder.written - out_length;
+    if decoder.call_size != 0 && start < 1 << 30 {
+        lzx_restore_calls(out, out_length, convert(i32, start), decoder.call_size);
+    }
+    return FormatError.None;
+}

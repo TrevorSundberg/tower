@@ -1,0 +1,102 @@
+import library.testing;
+import adler32;
+import bytes;
+import bytes_types;
+import deflate;
+import hex_text;
+import format_error;
+import inflate;
+
+// Streams marked zlib were written by zlib 1.3 with a raw deflate window. Their
+// contents are identified by the Adler-32 zlib gave for the input.
+
+fn unhex(text: u8*, out: ByteBuffer*): void {
+    out.length = 0;
+    for (var i: usize = 0; text[i] != 0; i += 2) {
+        assert(bytes_push(out, convert(u8, hex_value(text[i]) * 16 + hex_value(text[i + 1]))));
+    }
+}
+
+fn inflate_test_case(text: u8*, size: usize, checksum: u32): void {
+    var packed: ByteBuffer = default;
+    var plain: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    defer bytes_dispose(&plain);
+    unhex(text, &packed);
+    var result = inflate_bytes(packed.data, packed.length, 1 << 20, &plain);
+    assert(result.error == FormatError.None && result.consumed == packed.length, "the stream decodes to its end");
+    assert(plain.length == size && adler32_update(1, plain.data, plain.length) == checksum, "contents");
+    // An exact span succeeds and a span one byte short does not.
+    var span = alloc(u8, size);
+    defer free(span);
+    result = inflate_span(packed.data, packed.length, span, size);
+    assert(result.error == FormatError.None && result.produced == size, "an exact span");
+    assert(bytes_compare(span, size, plain.data, size) == 0, "both forms agree");
+    result = inflate_span(packed.data, packed.length, span, size - 1);
+    assert(result.error == FormatError.TooLarge, "one byte short");
+    assert(inflate_bytes(packed.data, packed.length, size - 1, &plain).error == FormatError.TooLarge && plain.length == 0,
+        "the growth limit");
+    // Every proper prefix ends early. Step through long inputs.
+    for (var cut: usize = 0; cut < packed.length; cut += 1 + packed.length / 40) {
+        result = inflate_span(packed.data, cut, span, size);
+        assert(result.error == FormatError.Truncated, "a cut stream is truncated");
+    }
+}
+
+// zlib, fixed codes, with an overlapping match.
+test() { inflate_test_case("0bc92f4f2d522841271501", 24, 1950681382); }
+
+// zlib, Huffman only. Fibonacci symbol counts force 15-bit codes, which do not
+// fit the root table.
+test() {
+    inflate_test_case("05c181611b310c04c1da125bfa2781bbddfeabf10c7647104c3583b615ab0aa86020a6595df521b58dcad5a03457010f4ea50e46544b8deca734b5d565b019868e2b6ad5160511a86bf451d41e4cc5aa40d1e26e5900555741a1aca4458bc1424a2ca2259dabaa56aba6db7585555bec9383fb2b0031265b5c97eaee2676450779cce88a7141464d4c6c14bdfda6aebe895a2ba910683788a8a55a555741366bf6a0a7a282d4d288e8504cf7024b65a9abaded396dfceebc086a544daba5ae76bdae2df66b7127948838c2f50aad166f0477d3381abcd628a85a5e4d8883b2ba1c4d71c9474bc4cd5110486ebb1855ca5befaa7891aaba11a55a2c6a14e9c9857d55396cf04c3c5e80a8a01bd18aaa6e524a19145d903222c5b6da161ab8585b4c9fa88ce576b06a24f62ad30aa954b148b528d8808a3960555b4512eb9a5ab5225b1b6bddc04c8dec1ba915927ec5b2415128aa2b8a325d918dac0ad4622b51589b0e9a8e9ada2ca54129289a1562315447b58e8588b65346afaa04694d57ee8a9d1d459251704540d756952ded7431c56d15b4e2e642f528a868f168bfd2ab6ec5ad6fb28045f11e5594166b5562052b88a215ca118dc43cdfdb6cc52c295a5b663202561df5d09185225945ebfaabaea0da74dda7caeb01c1eaf2aa19fb945cb5e67ddd8fabaa4b1956a35a6eeb3062b66af709d8228ab634daadc99d8ea2ead0eda8718a29a6b2380a43d380c43d8d9a366ab50072492cb3629351c1b18500dbf2db62b3a222b60e1af25895a2a3115ed555045ba44a39f8d680f8d838a0165518d512dd16ae18db084235a616f4984b55c5b272bbd2d86e2d0a0b1915b44db7e63556758f281e15dd5a5527e5f28a6e8f2bfa0fa9d6b1c668e026525587b51a1cdc255aab0f0b4529be0607655427a4eac6e3a5d6dcab5cc2d551338e05c5bb556fbf9182c60d8a3756512d4378c959099554ef82578b840aab8daafa1f1ddb3b59ed2008403175533b5c51abd1e544a4112ac51a4159dfe822996e6d2b89c9e8cadda5ab451b445154d4d3c867025e41c8892a4514f59811730dc211a1205621223f6e2a46d4004a7434223fb4828eb524d33a6d6d2fa27591d608161144405f2b88705955dc62255110b506b7d81853bca382bdba53e9168810a4eb801111493bbe821eb96cb5082c7e15962817da5a68dbe793a8d952ec8b11241dbc827f", 2583, 2721388315);
+}
+
+// zlib, dynamic codes with matches of many lengths and distances.
+test() {
+    inflate_test_case("ed96214804411486c16d46a3e516e30599796f6676d77260346eb41c1e9e881cdce10882e5c068345a0e8c46a3e5c06d46a3e5c068749be5343a3fff358b7075f979fbdef7bff967eaf1656ef2f1497e713acc2f8e06a3617e3a1e1dc79f8f4793c968187737eb1f8965129b4884495c225126a91289a33f0a89c6338df844139846d33a05ed38eda7649a908e55314d99d2b114b23580997316a845515b97766595a34ce7b31c789592b21c3930b7811b03b5287629a12f0a5e0566acb8cdb09994bd03f642d93b07b5f89a97695f42d97b496714cade17292fa1ec03b017ca3e602dcabec0be28fb0267e46b0fbc94b2af80bd52f615f8a87cef0d2c85f2c537b061ca37dfc2baaae74712f86be03238484a0db00aa752cb15271c26a516580f79e178f60430c1f1f00990648ebb5040283aee4209f9ea56e40f44b5e30164c005c713c8c205e278048981dea80ba20626a52e883329376f783a820b9eba2001ab5117a480debcf2b085493d75412abc78a90b8a2e787ef95af0d4172b221e7ae33781c2be797e15b85fdb9b6d76f6e3e3f2b0d99bd7ed7dbf9b7d2cdedbadde55b33dfd8c1bb383ec65761dcfa777cd57efb61d2cceb287fe4efb3a7f6ade96129f3b37d94de739caf2ad799abfb63bfd87ec6c31686f7b5fcdddf43c5ecf5eb283d946fc9c6e3757bdadf67df19175fbf76d3ddf6b0e978f71bff367ffafd76fb6f59bed9fbed9be01", 3184, 2297175505);
+}
+
+// Two stored blocks written by hand, then nothing.
+test() { inflate_test_case("000300fcff616263010200fdff6465", 5, 96993776); }
+
+fn inflate_test_error(text: u8*, wanted: FormatError): void {
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    unhex(text, &packed);
+    var out: u8[64];
+    assert(inflate_span(packed.data, packed.length, &out[0], 64).error == wanted, "a malformed stream has the wrong error");
+}
+
+test() {
+    inflate_test_error("07", FormatError.Corrupt);                  // Block type 3.
+    inflate_test_error("010300fdff616263", FormatError.Corrupt);    // Stored length check.
+    inflate_test_error("010400fbff616263", FormatError.Truncated);  // Stored data is short.
+    inflate_test_error("030200", FormatError.Corrupt);            // Distance before the start.
+    inflate_test_error("fdffffffffffffff", FormatError.Corrupt);    // Too many symbols.
+    inflate_test_error("05e08101000000000000", FormatError.Corrupt); // Over-subscribed lengths.
+}
+
+// Round trips through this library's encoder at sizes around its block and
+// window limits.
+test() {
+    var sizes: usize[6] = {0, 1, 7, 300, 32769, 66000};
+    for (var n: usize = 0; n < 6; n++) {
+        var size = sizes[n];
+        var plain = alloc(u8, size + 1);
+        defer free(plain);
+        var seed: u32 = 9;
+        for (var i: usize = 0; i < size; i++) {
+            seed = seed * 1103515245 + 12345;
+            // Runs of repeats between stretches of noise.
+            plain[i] = (i / 64) % 3 == 0 ? convert(u8, (seed >> 16) & 255) : convert(u8, i / 64 & 15);
+        }
+        var packed: ByteBuffer = default;
+        var again: ByteBuffer = default;
+        defer bytes_dispose(&packed);
+        defer bytes_dispose(&again);
+        assert(deflate_compress(plain, size, &packed));
+        assert(inflate_bytes(packed.data, packed.length, size, &again).error == FormatError.None);
+        assert(bytes_compare(plain, size, again.data, again.length) == 0, "a round trip changed the data");
+    }
+}

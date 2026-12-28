@@ -1,0 +1,45 @@
+import library.testing;
+import adler32;
+import block_texture;
+import float_vectors;
+import format_error;
+import hex_text;
+import image;
+
+// Random blocks cropped to 7 x 6. FFmpeg decodes the same bytes to within one
+// step, the rounding the formats leave open.
+fn block_test_case(format: BlockFormat, text: u8*, checksum: u32): void {
+    var data: u8[64];
+    var length = block_texture_bytes(format, 7, 6);
+    for (var i: usize = 0; i < length; i++) { data[i] = convert(u8, hex_value(text[i * 2]) * 16 + hex_value(text[i * 2 + 1])); }
+    assert(text[length * 2] == 0, "the size formula");
+    var picture: Image;
+    assert(block_texture_decode(format, &data[0], length, 7, 6, &picture) == FormatError.None);
+    assert(adler32_update(1, bits(u8*, picture.pixels), 7 * 6 * 4) == checksum, "decoded pixels");
+    image_dispose(&picture);
+    assert(block_texture_decode(format, &data[0], length - 1, 7, 6, &picture) == FormatError.Truncated);
+}
+
+test() {
+    block_test_case(BlockFormat.Bc1, "7942bdf22106f0847762f0f3cb4d764dc7072051159a0f89f2c6dacae344bb31", 18634678);
+    block_test_case(BlockFormat.Bc2,
+        "1245fd6f84df9ad7c5b3d076ac0e8f53a7356c88913f20f6f72db022d24d0a96dad43c1617c1a98e78129e0327371065d095864f15ada0b846c1c0ebc5348adc",
+        4036775996);
+    block_test_case(BlockFormat.Bc3,
+        "799adf849bad05d4a10ac0441eaaeeb4b48efa0b1f0abd80e998a35aba5ea0bd8799c1350d439e71897aa75fde3134a4aa72e05628ac6fe68a733d1161a15d8e",
+        2765635018);
+}
+
+// Red and blue end points in three-color order: index 3 is transparent.
+test() {
+    var data: u8[8] = {0x1f, 0, 0, 0xf8, 0b11100100, 0, 0, 0};
+    var picture: Image;
+    assert(block_texture_decode(BlockFormat.Bc1, &data[0], 8, 4, 1, &picture) == FormatError.None);
+    defer image_dispose(&picture);
+    assert(picture.pixels[0].b == 255 && picture.pixels[0].r == 0 && picture.pixels[0].a == 255);
+    assert(picture.pixels[1].r == 255 && picture.pixels[2].r == 127 && picture.pixels[2].b == 127);
+    assert(picture.pixels[3].a == 0 && picture.pixels[3].r == 0);
+    var none: Image;
+    assert(block_texture_decode(convert(BlockFormat, 9), &data[0], 8, 4, 4, &none) == FormatError.Unsupported);
+    assert(block_texture_decode(BlockFormat.Bc1, &data[0], 8, 0, 4, &none) == FormatError.Corrupt);
+}

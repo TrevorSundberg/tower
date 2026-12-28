@@ -22,12 +22,28 @@ extern fn compiler_node_world(node: void*): void*;
 // 8192 fields. Keep smaller layouts on the caller, including mixed frontiers.
 var SemanticLayoutParallelFields: usize = 8192;
 
+// A struct or enum written in source whose fields or representation are not all
+// known yet. Its layout would be the one of an empty struct, and nothing would
+// compute it again.
+fn sem_layout_unfinished(c: SemanticContext*, subject: void*): bool {
+    var record = sem_is(subject, "CoreStruct");
+    if !record && !sem_is(subject, "CoreEnum") { return false; }
+    var state = sem_find(c.fields_done, null, subject);
+    return state == null || state.number == 0 || record && state.number != StructFieldsReady;
+}
+
 // Admit owned payload storage before exposing a query to its consumers. A
 // partial failure stays on the context for disposal; no worker can receive it.
 fn sem_layout_prepare(c: SemanticContext*, subject: void*, site: void*): SemanticLayoutWork* {
     var type = sem_get(subject);
     if type == null || compiler_node_world(subject) != compiler_node_world(c.program.root) {
         sem_type_resource(c, subject, WorkBudgetError.Invalid);
+        return null;
+    }
+    // Every consumer waits for the fields first. Stop here if one did not,
+    // because a wrong size and wrong offsets would reach the program silently.
+    if sem_layout_unfinished(c, subject) {
+        sem_fail(c, subject, sem_cat(c, "Layout of '", sem_cat(c, sem_name(type), "' was requested before its fields were checked")));
         return null;
     }
     var error: WorkBudgetError;
@@ -255,10 +271,24 @@ fn sem_layout_all(c: SemanticContext*): void {
     var pending: vector(usize) = default;
     defer pending.dispose();
     var index = c.layout_checked;
+    // The first type that still waits for its fields. A later call takes it up.
+    var waiting = c.program.types.length;
     while index < c.program.types.length {
         var type = c.program.types.data[index];
-        if sem_get(type).type.record != null && sem_get(type).type.scalar != SFunction {
-            var query = sem_layout_discover(c, sem_get(type).type.record);
+        var record = sem_get(type).type.record;
+        if record != null && sem_get(type).type.scalar != SFunction {
+            var known = work_find(&c.queries, record, SemanticQuery.Layout, 0);
+            if known == 0 {
+                var fields = sem_declaration_layout_waiting(c, record);
+                if !sem_ok(c) { return; }
+                if fields != 0 {
+                    // Failed fields keep their own diagnostic and get no layout.
+                    if waiting > index && work_task(&c.queries, fields).state != WorkState.Failed { waiting = index; }
+                    index++;
+                    continue;
+                }
+            }
+            var query = sem_layout_discover(c, record);
             if query == 0 { return; }
             if work_task(&c.queries, query).state != WorkState.Succeeded {
                 if !pending.push(query) { sem_type_resource(c, type, WorkBudgetError.Memory); return; }
@@ -268,7 +298,28 @@ fn sem_layout_all(c: SemanticContext*): void {
     }
     if pending.length != 0 { sem_layout_execute(c); }
     foreach(var query in &pending) { if sem_ok(c) { sem_layout_cycle(c, query); } }
-    if sem_ok(c) { c.layout_checked = index; }
+    if sem_ok(c) { c.layout_checked = waiting; }
+}
+
+// No declaration can still add fields. Lay out every type that an earlier call
+// left, and prove that each layout describes all fields of its struct.
+fn sem_layout_finish(c: SemanticContext*): void {
+    c.layout_checked = 0;
+    sem_layout_all(c);
+    for (var index: usize = 0; index < c.program.types.length && sem_ok(c); index++) {
+        var record = sem_get(c.program.types.data[index]).type.record;
+        if record == null || sem_get(record).type.scalar != SStruct { continue; }
+        var known = work_find(&c.queries, record, SemanticQuery.Layout, 0);
+        if known == 0 || work_task(&c.queries, known).state != WorkState.Succeeded {
+            sem_declaration_report(c, record);
+            if sem_ok(c) { sem_fail(c, record, sem_cat(c, "No layout for '", sem_cat(c, sem_name(sem_get(record)), "'"))); }
+            return;
+        }
+        var layout = bits(SemanticLayoutWork*, entity_component_data(entity_component_get(record, c.layout_results)));
+        if layout.offsets.length != sem_get(record).items.length {
+            sem_fail(c, record, sem_cat(c, "The layout of '", sem_cat(c, sem_name(sem_get(record)), "' does not cover all its fields")));
+        }
+    }
 }
 
 fn sem_layout_dispose(c: SemanticContext*): void {

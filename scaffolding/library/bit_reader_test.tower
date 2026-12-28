@@ -1,0 +1,61 @@
+import library.testing;
+import bit_reader;
+
+// 0xb5 = 10110101 and 0x3c = 00111100, read from the low bit upward.
+test() {
+    var data: u8[2] = {0b1011_0101, 0b0011_1100};
+    var reader = bit_reader(&data[0], 2);
+    assert(reader.read(1) == 1);
+    assert(reader.read(3) == 0b010);
+    assert(reader.read(0) == 0);
+    assert(reader.read(8) == 0b1100_1011, "a field crosses the byte boundary");
+    assert(!reader.exhausted);
+    assert(reader.read(4) == 0b0011 && !reader.exhausted, "the last bit is still inside");
+    assert(reader.read(1) == 0 && reader.exhausted, "one bit more is past the end");
+}
+
+// Every split of a long input agrees with picking the bits out one at a time.
+test() {
+    var data: u8[40];
+    for (var i: usize = 0; i < 40; i++) { data[i] = convert(u8, (i * 73 + 41) & 255); }
+    for (var width: u32 = 1; width <= 32; width++) {
+        var reader = bit_reader(&data[0], 40);
+        var position: u32 = 0;
+        while position + width <= 320 {
+            var wanted: u32 = 0;
+            for (var bit: u32 = 0; bit < width; bit++) {
+                var at = position + bit;
+                wanted |= ((convert(u32, data[at >> 3]) >> (at & 7)) & 1) << bit;
+            }
+            assert(reader.read(width) == wanted, "a field differs from its bits");
+            position += width;
+        }
+        assert(!reader.exhausted);
+    }
+}
+
+test() {
+    var data: u8[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    var reader = bit_reader(&data[0], 12);
+    assert(reader.read(3) == 1);
+    assert(reader.align() == 1, "three bits use up the first byte");
+    reader.at += 2;
+    assert(reader.read(8) == 4, "reading continues at the moved offset");
+    var empty = bit_reader(null, 0);
+    assert(empty.read(5) == 0 && empty.exhausted);
+}
+
+// The bytes after the end are all ones, so using any of them shows.
+test() {
+    var data: u8[40];
+    fill(&data[0], 255, 40);
+    for (var length: usize = 0; length <= 24; length++) {
+        for (var width: u32 = 4; width <= 8; width += 4) {
+            var reader = bit_reader(&data[0], length);
+            for (var left = length * 8; left != 0; left -= width) {
+                assert(reader.read(width) == (1 << width) - 1 && !reader.exhausted, "a field inside");
+            }
+            assert(reader.read(width) == 0 && reader.exhausted, "a byte past the end was used");
+        }
+    }
+}

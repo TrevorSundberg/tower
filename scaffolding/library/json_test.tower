@@ -1,0 +1,20 @@
+import tower;
+import json_cases;
+
+test() { json_accept_cases(); }
+test() { json_reject_cases(); }
+test() { json_utf8_cases(); }
+test() { json_string_cases(); }
+test() { json_number_cases(); }
+test() { json_long_number_cases(); }
+test() { json_decimal_cases(40, 3); }
+test() { json_lookup_cases(); }
+test() { json_repeated_cases(); }
+test() { json_nesting_cases(300); }
+test() { json_truncation_cases(); }
+test() { json_mutation_cases(40, 7); }
+test() { json_layout_cases(); }
+test() { json_writer_cases(); }
+test() { json_writer_error_cases(); }
+test() { json_float_cases(); }
+test() { json_round_trip_cases(10, 11); }

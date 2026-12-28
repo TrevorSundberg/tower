@@ -1,0 +1,26 @@
+import tower;
+
+// RFC 1950 Adler-32. Pass 1 for the first chunk and the previous return value
+// for each following chunk.
+fn adler32_update(previous: u32, data: u8*, length: usize): u32 {
+    var prime: u32 = 65521;
+    var low = previous & 0xffff;
+    var high = previous >> 16;
+    var at: usize = 0;
+    while at < length {
+        // 5552 is the most bytes whose weighted sum still fits in 32 bits.
+        var size: u32 = length - at > 5552 ? 5552 : convert(u32, length - at);
+        var bytes = data + at;
+        var sum: u32 = 0;
+        var weighted: u32 = 0;
+        for (var i: u32 = 0; i < size; i++) {
+            var value: u32 = bytes[i];
+            sum += value;
+            weighted += (size - i) * value;
+        }
+        high = convert(u32, (convert(u64, size) * low + high + weighted) % prime);
+        low = (low + sum) % prime;
+        at += size;
+    }
+    return (high << 16) | low;
+}

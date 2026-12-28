@@ -1,0 +1,10 @@
+import tower;
+
+// work_buffer asks its host for memory through these names. A program that is
+// not the compiler has no compiler host, so forward them to the allocator.
+export fn compiler_buffer_allocation_size(bytes: usize): usize { return bytes; }
+export fn compiler_buffer_allocate(bytes: usize): void* { return bits(void*, alloc(u8, bytes)); }
+export fn compiler_buffer_free(memory: void*): void { free(memory); }
+export fn compiler_buffer_alignment(): usize { return 16; }
+// Every pool here is opened with its own kernel.
+export fn work_kernel_execute(job: void*): void { trap("This pool has no default kernel", 0); }

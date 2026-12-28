@@ -1,0 +1,20 @@
+import tower;
+import library.graphics.shader;
+extern fn `llvm.sqrt.f32`(v: f32): f32; extern fn `llvm.sin.f32`(v: f32): f32; extern fn `llvm.cos.f32`(v: f32): f32; extern fn `llvm.exp.f32`(v: f32): f32; extern fn `llvm.exp2.f32`(v: f32): f32;
+extern fn `llvm.log.f32`(v: f32): f32; extern fn `llvm.log2.f32`(v: f32): f32; extern fn `llvm.pow.f32`(a: f32, b: f32): f32; extern fn `llvm.floor.f32`(v: f32): f32; extern fn `llvm.ceil.f32`(v: f32): f32;
+extern fn `llvm.trunc.f32`(v: f32): f32; extern fn `llvm.roundeven.f32`(v: f32): f32; extern fn `llvm.fabs.f32`(v: f32): f32; extern fn `llvm.minnum.f32`(a: f32, b: f32): f32; extern fn `llvm.maxnum.f32`(a: f32, b: f32): f32;
+extern fn atan2f(y: f32, x: f32): f32; extern fn tanf(v: f32): f32; extern fn asinf(v: f32): f32; extern fn acosf(v: f32): f32; extern fn atanf(v: f32): f32;
+extern fn `llvm.fptosi.sat.i32.f32`(v: f32): i32;
+fn mix(a: f32, b: f32, t: f32): f32 { return a + (b - a) * t; }
+
+[compute_shader(64, 1, 1).storage(0, 0).storage_mut(0, 1)]
+fn math(input: ComputeInput, values: f32*, output: f32*): void {
+    var i = input.global.x;
+    var a = values[i]; var p = `llvm.fabs.f32`(a) + 0.01; var u = a / 8.0;
+    var o = &output[i * 24];
+    o[0] = `llvm.sqrt.f32`(p); o[1] = `llvm.sin.f32`(a); o[2] = `llvm.cos.f32`(a); o[3] = `llvm.exp.f32`(u); o[4] = `llvm.exp2.f32`(u);
+    o[5] = `llvm.log.f32`(p); o[6] = `llvm.log2.f32`(p); o[7] = `llvm.pow.f32`(p, u); o[8] = `llvm.floor.f32`(a); o[9] = `llvm.ceil.f32`(a);
+    o[10] = `llvm.trunc.f32`(a); o[11] = `llvm.roundeven.f32`(a); o[12] = `llvm.fabs.f32`(a); o[13] = `llvm.minnum.f32`(a, 1.0); o[14] = `llvm.maxnum.f32`(a, u);
+    o[15] = atan2f(a, p + 1.0); o[16] = tanf(u); o[17] = asinf(u); o[18] = acosf(u); o[19] = atanf(a);
+    o[20] = convert(f32, `llvm.fptosi.sat.i32.f32`(a * 100.0)); o[21] = mix(a, p, 0.25); o[22] = a - `llvm.floor.f32`(a); o[23] = -a;
+}

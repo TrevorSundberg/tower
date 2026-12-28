@@ -19,12 +19,16 @@ import .compiler.grammar_types;
 extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
 extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
 extern fn printf(format: u8*, workers: usize, peak: usize): i32;
+extern fn compiler_world_store(world: void*): void*;
+extern fn entity_store_count(store: void*): usize;
 
 fn retained_world_observe(context: void*, phase: GrammarPhase, entering: bool, first: usize, second: usize): void {
+    var probe = bits(RetainedWorldProbe*, context);
+    if phase == GrammarPhase.SemanticRun && entering { probe.parsed = entity_store_count(probe.store); }
+    if phase == GrammarPhase.SemanticFinish && entering { probe.entities = entity_store_count(probe.store) - probe.parsed; }
     // LR kernels do not recursively dispatch LR work. Count overlapping events,
     // under the ordinary host gate, rather than treating queue width as overlap.
     if phase != GrammarPhase.LookaheadKernel { return; }
-    var probe = bits(RetainedWorldProbe*, context);
     work_gate_enter(probe.gate);
     if entering {
         probe.active++;
@@ -311,6 +315,42 @@ fn retained_world_capture_escape(session: ExecutionSession*, world: void*, modul
     retained_world_expect(session, world, modules, budget, source, "7\n", false);
 }
 
+fn retained_text(buffer: ByteBuffer*, text: u8*): bool { return bytes_append(buffer, text, strlen(text)); }
+
+// The number of entities that `uses` applications of one run function need.
+fn retained_world_run_size(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*, probe: RetainedWorldProbe*,
+    rule: u8*, uses: usize): usize {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var wanted: ByteBuffer = default;
+    defer bytes_dispose(&wanted);
+    execution_check(retained_text(&source, "import tower;") && retained_text(&source, rule), "Run function source");
+    for (var i: usize = 0; i < uses; i++) {
+        execution_check(retained_text(&source, " show 5;") && retained_text(&wanted, "5\n"), "Run function applications");
+    }
+    execution_check(bytes_push(&source, 0) && bytes_push(&wanted, 0), "Run function text");
+    probe.entities = 0;
+    retained_world_expect(session, world, modules, budget, source.data, wanted.data, false);
+    execution_check(probe.entities != 0, "Entities counted before the last checks");
+    return probe.entities;
+}
+
+// A run function can build many trees on the way to its output. They must not
+// stay until the end of the compilation: a program can apply such a function
+// thousands of times.
+fn retained_world_run_trees(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*, probe: RetainedWorldProbe*): void {
+    var plain = "parse Statement |= 'show' $value:CoreOperand ';' => run { replace { print($value); }; };";
+    var working = "parse Statement |= 'show' $value:CoreOperand ';' => run { var steps = syntax(CoreBlock, { print($value); }); for (var i = 0 .. 8) { var next = syntax(CoreBlock, { $steps print($value); }); steps = next; } replace { print($value); }; };";
+    var few: usize = 2;
+    var many: usize = 22;
+    var wanted = retained_world_run_size(session, world, modules, budget, probe, plain, many)
+        - retained_world_run_size(session, world, modules, budget, probe, plain, few);
+    var actual = retained_world_run_size(session, world, modules, budget, probe, working, many)
+        - retained_world_run_size(session, world, modules, budget, probe, working, few);
+    printf("Entities for twenty applications: plain=%zu working=%zu\n", wanted, actual);
+    execution_check(actual == wanted, "Trees built on the way to a run function's output are released with its output");
+}
+
 fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     execution_check(work_thread_available() && work_thread_capacity() >= workers, "Retained source native transport capacity");
     var signal = work_signal_open(); execution_check(signal != null, "Retained budget signal");
@@ -325,6 +365,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     execution_check(compiler_world_create_result(workers, &budget, &world) == WorkBudgetError.None, "Retained world creation");
     var modules = frontend_modules_create();
     execution_check(modules != null, "Retained module owner");
+    probe.store = compiler_world_store(world);
     compiler_world_grammar(world).observer = {context: bits(void*, &probe), event: retained_world_observe};
     execution_world_prepare(world, modules, request);
     var name = "retained_dep.tower";
@@ -376,7 +417,10 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     retained_world_field_address(&session, world, modules, &budget);
     retained_world_abi_type(&session, world, modules, &budget);
     retained_world_target_width(&session, world, modules, &budget, request.root);
-    if workers == 1 { configured_import_checks(request, world, modules); }
+    if workers == 1 {
+        retained_world_run_trees(&session, world, modules, &budget, &probe);
+        configured_import_checks(request, world, modules);
+    }
     execution_close_checked(&session);
     retained_world_drained(world, &budget);
     execution_check(probe.active == 0 && (workers == 1 || probe.peak >= 2), "Retained native LR work actually overlaps and drains");

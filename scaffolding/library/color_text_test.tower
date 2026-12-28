@@ -1,0 +1,54 @@
+import library.testing;
+import tower;
+import float_vectors;
+import color_text;
+
+fn same(text: u8*, length: usize, r: u8, g: u8, b: u8, a: u8): bool {
+    var color: vec(u8, 4) = {1, 2, 3, 4};
+    return color_from_text(text, length, &color) && color.x == r && color.y == g && color.z == b && color.w == a;
+}
+fn refused(text: u8*, length: usize): bool {
+    var color: vec(u8, 4) = {1, 2, 3, 4};
+    return !color_from_text(text, length, &color) && color.x == 1 && color.w == 4;
+}
+
+// Values from CSS Color Module Level 4.
+test() {
+    assert(same("aliceblue", 9, 240, 248, 255, 255));
+    assert(same("CornflowerBlue", 14, 100, 149, 237, 255));
+    assert(same("YELLOWGREEN", 11, 154, 205, 50, 255));
+    assert(same("Green", 5, 0, 128, 0, 255));
+    assert(same("greenyellow", 5, 0, 128, 0, 255));
+    assert(same("Transparent", 11, 0, 0, 0, 0));
+}
+
+test() {
+    assert(same("#123", 4, 0x11, 0x22, 0x33, 255));
+    assert(same("#1234", 5, 0x11, 0x22, 0x33, 0x44));
+    assert(same("#a1B2c3", 7, 0xa1, 0xb2, 0xc3, 255));
+    assert(same("#a1b2c3d4", 9, 0xa1, 0xb2, 0xc3, 0xd4));
+}
+
+test() {
+    assert(refused("", 0));
+    assert(refused("#", 1));
+    assert(refused("#12", 3));
+    assert(refused("#12345", 6));
+    assert(refused("#12345g", 7));
+    assert(refused("greenish", 8));
+    assert(refused("gree", 4));
+    assert(refused("green", 0));
+}
+
+// The table is sorted, or the search would miss names.
+test() {
+    for (var i: usize = 0; i < countof(NamedColors); i++) {
+        var named = &NamedColors[i];
+        var name = named.name;
+        var length: usize = 0;
+        while name[length] != 0 { length++; }
+        var color: vec(u8, 4) = default;
+        assert(color_from_text(name, length, &color));
+        assert(color.x == named.red && color.y == named.green && color.z == named.blue && color.w == 255);
+    }
+}
