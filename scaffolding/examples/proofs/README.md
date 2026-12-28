@@ -3632,6 +3632,38 @@ on both paths and the byte sources of loads under the model's layout
 and allocation conditions. The caller proof assumes a valid starting
 heap and handles allocation failure separately.
 
+To see which references you can still read, look for `input32Access`
+and `input64Access` in `Branch.lean`. Each entry gives the local slot,
+the array index and whether the reference is still current. In this
+example the entry `⟨2,0,false⟩` marks `same` as stale even if the sale
+writes the original price. The entry `⟨3,1,true⟩` keeps `second` current.
+
+[`ActualAccess.recorded`](../../tests/proof_lean_observed_join.tower)
+checks the compiler's full list against a separate calculation that
+starts each arm with the permissions from before the comparison.
+It includes stale and unused references, and excludes names created
+inside the arms. `ObservedJoin.recorded` checks which elements the
+compiler visited, in order, and which name it renewed for each.
+
+`Immediate.lastUse` connects that bit to the loan rules. If the last
+thing you do after the comparison is read or write that element through
+the saved name, both paths must allow it. Later reads can still rule
+out a write. For example, two names may both be current now, yet
+writing through one would invalidate a later read through the other.
+
+[`Continuation.allTails`](../../tests/proof_lean_continuation.tower)
+covers any finite sequence of modeled reference bindings, reads and
+writes after the comparison. It starts with the reported permissions
+and the earlier bindings. The answer agrees with applying the loan
+rules separately to both complete paths. `Continuation.tails` checks
+the example's actual sequence on both target widths. For instance,
+you can read through `same` before a write through `first` while
+both are current. A read through `same` after that write needs a
+fresh binding. A name made inside one arm cannot escape it.
+
+These extra proofs cover a single comparison and rely on the compiler
+reporting its instructions and observations faithfully.
+
 [`BoundedAdmission.equivalent`](../../tests/proof_lean_bounded_admission.tower)
 relates acceptance and rejection to the original loan rule and the
 space needed for its version counters. The [sparse join](../../tests/proof_lean_touched_join.tower)

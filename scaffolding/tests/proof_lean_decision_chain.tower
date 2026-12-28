@@ -46,6 +46,8 @@ import proof_lean_writer_initialize;
 import proof_lean_writer_rollback;
 import proof_lean_writer_relocate;
 import proof_lean_writer_replace;
+import proof_lean_observed_join;
+import proof_lean_continuation;
 
 // Keep the call and loan proof text in the second object so the primary
 // exporter has room for the admission walk and its observation controls.
@@ -338,6 +340,8 @@ export fn lean_fork_loans(): void {
     lean_writer_rollback();
     lean_writer_relocate();
     lean_writer_replace();
+    lean_observed_join();
+    lean_loan_continuation();
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
 }
 

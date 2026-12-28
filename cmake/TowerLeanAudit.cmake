@@ -2702,7 +2702,18 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
         Replace.replaced Replace.trans Replace.closing Replace.closeOwn
         Replace.publish Replace.issued Replace.success Replace.denial
         Replace.acceptedGrant Replace.safe Replace.cleanup Replace.follows
-        Replace.accepted Replace.projected Replace.controls)
+        Replace.accepted Replace.projected Replace.controls
+        ObservedJoin.permission ObservedJoin.ordered ObservedJoin.expired
+        ObservedJoin.each ObservedJoin.decoded ObservedJoin.checked
+        ObservedJoin.recorded ObservedJoin.projected
+        ActualAccess.included ActualAccess.complete ActualAccess.verified
+        ActualAccess.uniform ActualAccess.recorded ActualAccess.projected
+        ActualAccess.controls Immediate.controls Immediate.path
+        Immediate.lastUse Immediate.projected
+        Continuation.hasGrant Continuation.restore Continuation.allTails
+        Continuation.projected Continuation.visible Continuation.safeAccess
+        Continuation.valid Continuation.readHere Continuation.acceptedTail
+        Continuation.tails Continuation.controls)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
     endforeach()
   endif()

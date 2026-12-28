@@ -274270,3 +274270,20 @@ byte of the saved Foundation text and tried to start Fast twice. All
 three failed at the intended assertions. Both pointer widths passed
 the IDE tests for clean execution state and rejection of invalid reuse.
 The 120 s limit is unchanged.
+
+### 2026-12-28 · Stronghold permissions after a comparison
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--stronghold-permissions-after-a-comparison)
+records the compiler's visited elements and saved references after
+one comparison. Independent replay checks the lists on both target
+widths and relates each bit to the loan rules for a final use.
+Changing a stale bit alone failed on each width. Compiler reporting
+and host memory remain trusted. Ordinary builds skip proof capture.
+
+The same export now also checks any finite sequence of modeled
+accesses after that comparison. It derives bounds and exclusivity of
+writes and checks read versions. All 15 examples added eleven results
+each with no axioms. Four substitutions in the complete branch price
+export failed in both kernels. The earlier tree hit 900 s with 226
+browser passes. After main advanced to `650531741`, I preserved the
+incoming journal and repeated the proof checks on the combined tree.

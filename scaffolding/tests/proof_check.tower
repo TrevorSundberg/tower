@@ -559,6 +559,8 @@ fn startup_controls(proof: HeapProof*): bool {
 fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: bool, loans: bool): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
+    narrow.owner.capture_join = loans;
+    wide.owner.capture_join = loans;
     defer close_heap_proof(&narrow);
     defer close_heap_proof(&wide);
     var last_use = audit == HeapAudit.LastUse || audit == HeapAudit.BindingTime;
@@ -576,6 +578,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
     }
     if loans && !conditional {
         return heap_problem("For --check-loans, use a comparison before the array update.");
+    }
+    if loans && !multiple && (!narrow.owner.joined || !wide.owner.joined) {
+        return heap_problem("Expected the completed Stronghold array join for both target widths.");
     }
     if loans && multiple && (guards == 0 || !direct_guard) {
         return heap_problem("For --check-loans with multiple comparisons, use a guarded transfer without a separate copy helper.");
@@ -689,7 +694,13 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                         } else if conditional {
                             if guards != 0 { lean_guarded_fork(); }
                             lean_conditional_recorded(guards != 0);
-                            if loans { lean_fork_loans(); }
+                            if loans {
+                                puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
+                                emit_join_rows(&narrow.owner, "input32");
+                                emit_join_rows(&wide.owner, "input64");
+                                puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
+                                lean_fork_loans();
+                            }
                         } else {
                             if guards != 0 { lean_guarded_line(); }
                             lean_loan_recorded(guards != 0);

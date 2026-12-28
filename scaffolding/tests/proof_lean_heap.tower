@@ -1077,6 +1077,8 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.owner.order.dispose();
     proof.owner.slots.dispose();
     proof.owner.comparisons.dispose();
+    proof.owner.join_rows.dispose();
+    proof.owner.join_bindings.dispose();
     proof.observed.choices.dispose();
     proof.projection.code.dispose();
     meaning_close(&proof.meaning);
@@ -1484,6 +1486,10 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             capture.events.observe_word = record_word_use;
             capture.events.observe_restore = record_restore;
             capture.events.observe_choice = record_choice;
+            if proof.owner.capture_join {
+                capture.events.observe_join = record_join;
+                capture.events.observe_first_bindings = record_join_binding;
+            }
             capture.events.observe_local_binding = record_local_binding;
             capture.events.observe_local_read = record_local_price;
             capture.events.observe_local_store = record_local_store;

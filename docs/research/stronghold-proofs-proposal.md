@@ -20211,3 +20211,180 @@ The replay records, commands and hashes are in
 `stronghold-resume-results/relocation`. The separate
 `stronghold-live-results/qualify` log records the exact staged tree,
 upstream base, timings and outcome of the full recipe.
+
+### 2026-12-28 · Stronghold permissions after a comparison
+
+**Question.** Which saved names may the programmer still use after an
+`if`? In [branch price](../../scaffolding/examples/proofs/stronghold_access/branch_price.tower)
+the checker kept `first` and `second` and invalidated `same`. The
+old proof already derived permissions from the two projected arms.
+It could miss a compiler error that left a different permission on a
+name nobody used again.
+
+**What changed.** During `--record-bindings FILE --check-loans`, the
+[array checker](../../scaffolding/stronghold/array_owner.tower) now
+reports each visited element, its two writer tags and the name it
+renewed. It reports the number visited at completion. The observer
+also reads the current bit for every surviving saved name before the
+continuation, using the same version comparison as a read or copy.
+The callbacks receive scalars and cannot choose a writer. Ordinary
+builds leave them null. They pay for the larger event record and
+null tests. The extra list storage and frame walk are confined to
+proof capture. Multiple comparisons can collect the first trace,
+but only the single-comparison export certifies these lists.
+
+**Proof.** [ObservedJoin and ActualAccess](../../scaffolding/tests/proof_lean_observed_join.tower)
+compare complete ordered lists on each width by kernel reduction.
+Checking membership alone would miss duplicate or reordered records.
+The first calculation derives the visited elements in first-write
+order, both tags and the renewal from both arms. It excludes expired
+locals. Under the previous placement and successful grant assumptions
+the initialized log decodes to that same ordered list. An initial
+membership proof via `List.mem_map` depended on `propext` and
+`Quot.sound`. Induction over the rows with `Relocate.splitRange`
+removed both dependencies.
+
+The second calculation scans the shared prefix, then each arm from
+the same incoming permissions. It uses neither the reported writers
+nor the chosen path or output. `ActualAccess.verified` proves coverage
+of every incoming name and equivalence to validity on both arms.
+`ActualAccess.uniform` pairs this with safety for all fitting initial
+prices of the same length, holding the projected body, slots and helper
+fixed. `Immediate.lastUse` compares the bit with the explicit loan
+rules over each entire path followed by one final read or write
+through that name. Its proof uses preservation of the original binding
+through local declarations, scan composition and the equivalence of
+the forward scan and loan rules. Two names can each permit a final
+write even though a write through one precludes a later read through
+the other. `Immediate.controls` checks that distinction.
+
+**How to reproduce.** Use the [single comparison instructions](../../scaffolding/examples/proofs/README.md#check-a-reference-after-one-comparison).
+With Lean 4.37.0, the Linux x64 seed, LLVM 19 and the parser-only proof
+build with `TOWER_LEAN_KERNEL=ON`, run the following from that build.
+
+```sh
+ctest --no-tests=error -V -R '^tower-proof-(lean-)?(branch-price|branch-call|choose-price|optional-offer|offer-helper|guarded-offer|guarded-sequence|local-offer|local-price|guarded-changes|price-changes)$'
+leanchecker --from-export recorded_branch_price.ndjson
+```
+
+**Evidence and limits.** Each of the 19 new declarations passed the
+axiom audit. In separate exports, substituting a natural number for
+each proof one at a time failed in Lean's independent replay and
+Tower's checker at one and four workers. The two extra programs cover
+an already stale alias untouched by either arm and overlapping writes
+on the two arms with nine distinct indices. Flipping only the stale
+alias's bit in the complete export failed kernel reduction on each
+width. Six more cases exercise both orders of the last write,
+reading through its own name and reading through the other name.
+Five invalid variants in the two groups produced no proof output.
+On source and emitted Foundation with both interpreters, ordinary
+Tower ran all 44 cases. Stronghold matched output in 24 valid runs
+and rejected the 20 invalid runs before output. All three Stronghold
+driver suites passed. The initial manual link omitted
+`CMAKE_PROJECT_scaffolding_INCLUDE` and lacked `backend_static_bytes`.
+Reconfiguring with `cmake/TowerBackend.cmake` and the native recipe's
+driver, execution and format options fixed the link.
+
+The first integrated final-use audit listed its negative control
+last even though the exporter printed it first. The exact report
+check caught the order change despite a successful Lean exit.
+After correcting the registration, all nine single-comparison
+examples and the six extra programs passed Lean, independent
+Lean replay and both Tower worker counts. The branch price record
+had 1,140 axiom reports and 6,660 declarations. Replacing each
+of the two list equalities and the final-use proof separately
+in that complete export failed in all three replays. The two
+multi-comparison exports were unchanged. After integrating
+`61449c647` the rebuilt exporter produced byte-identical proof
+sources for all 17 programs and all 11 native tests passed.
+
+The compiler's projection, completeness of the observations and the
+underlying typed Foundation remain trusted. The proofs do not inspect
+host storage or prove that each stored version equals the physical
+instruction position. A consistent but wrong pair of stamps could
+preserve the observed bit. Check those stamps and cleared scratch
+entries next. No claim here covers arbitrary pointers, nested owners,
+parallel programs or machine code. The optional proof route remains
+separate from an ordinary `--profile stronghold` build.
+
+Local evidence is in `stronghold-resume-results/relocation/paths`.
+The exact-tree logs and timings are in `stronghold-live-results/qualify`.
+For the preceding relocation proof, Jenkins #1262 passed on
+`7dd79a08b` in 1,184.178 s after 1,092.033 s in queue. Both archive
+readbacks returned HTTP 404 and the public receipt still named
+`d9eec2ad2`. Publication remains unverified.
+
+**Sequences of later uses.** On the new base I added a
+[continuation proof](../../scaffolding/tests/proof_lean_continuation.tower)
+to the same export. The question is whether the observed bits suffice
+when there are more operations after the first read or write. Rebuild
+the version table with zero for every current reference, one for every
+other reference, and zero for each element. This table has the same
+entries as the model's join. `restore` derives that fact from exact
+coverage, the range of every bound index, and the two independent
+scans. It needs no equality axiom for functions. `allTails` uses
+pointwise equivalence and the two-path loan rule. It proves the same
+Boolean answer for every finite continuation of modeled binds, reads,
+named or indexed writes and skips, including rejected continuations.
+Both answers include the scope check. A branch-local name must not
+appear after the join, including as a new declaration of the same slot.
+
+`safeAccess` requires an observed positive bit for later uses of
+existing names. Every write is in range. A named write rules out
+later uses of any other existing reference to that element. An
+indexed write rules out later uses of all existing references to
+it. A new binding can still read the new value. `readHere` derives
+a live binding, a valid scan state, the bound on the index and
+agreement with the latest write version at every reference read.
+`acceptedTail` derives success for the recorded continuation from
+bounded admission and the matching observation. `tails` applies
+that implication to both compiler projections. These are statements
+about the loan model. They do not extend the instruction set, prove
+physical stamp values or discharge the trust in the projection.
+
+In the separate experiment Lean resolved an unqualified `verified`
+to an unrelated array theorem. Qualifying `ActualAccess.verified`
+fixed the type error. The eleven results then had no axiom dependencies.
+Lean's independent replay and Tower at one and four workers accepted
+2,628 declarations. Replacing each proof separately with `Nat.zero`
+failed at the expected declaration in all three replays. The original
+and changed records are identified in
+`stronghold-resume-results/relocation/paths/continuation`.
+
+After integrating the continuation proof, all 15 programs passed
+the registered audit commands, Lean replay and Tower at both worker
+counts. For each program the old proof text and axiom report match
+after removing the added section, and the new section matches the
+standalone proof. Branch price now has 1,151 axiom reports and
+6,680 declarations. Individual substitutions for `allTails`,
+`safeAccess`, `readHere` and `tails` in the full export failed at
+the corresponding declarations in all three replays. The eleven
+native examples passed in 16.54 s and the two multi-comparison
+exports retained their earlier hashes.
+
+The first local comparison assumed a fixed argument count and one
+axiom count for every example. Some registered commands carry an
+extra flag, and the helper and guarded examples already have more
+proofs. I ran the omitted commands and verified each example against
+its own baseline plus exactly eleven new results. The independent
+full-record check also initially expected eleven substitutions,
+the count from the standalone test. I checked the four requested
+full-record changes again by exact name, line and type error. No
+change to the registered audit. See
+`stronghold-resume-results/relocation/paths/full/verified`.
+
+**Local qualification.** The first tree, `cc282d060` on `61449c647`,
+reached 900 s after 226 browser passes, one skip and 93 of the 129
+build steps for the compiled language exercises. All four Stronghold
+browser groups passed. Core with both sanitizers passed in 538 s,
+bootstrap comparison in 456 s, Windows and Apple handoffs in 588 s
+and the x86 and Wasm differential suites in 312 and 223 s. Node had
+556 passes and two skips. The three longest browser cases still
+exercise distinct shader reads, comment edits and operation edits.
+Keep their shared recipe and manifest setup and distinct transport
+contexts. No tests removed. See `live511-checkpoints.log` and
+`live511-slowest.log` in the qualification directory. No receipt or
+commit. During the retry main advanced to `650531741` between fetch
+and preflight. The hook stopped before the build. I reconciled both
+journal entries and verified the other changes before adding the
+proof of later accesses. Repeat the full recipe on the combined tree.

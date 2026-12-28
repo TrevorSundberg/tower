@@ -50,7 +50,9 @@ struct ArrayEvents {
     observe_local_read: function(bool, void*, usize, u64);
     observe_local_store: function(bool, void*, usize, u64, usize);
     observe_local_call: function(bool, void*, ArrayCopySite*);
-    observe_choice: function(bool, void*, u32, usize, u64, bool, void*);
+    observe_choice: function(bool, void*, u32, usize, u64, bool, void*, usize);
+    observe_join: function(bool, void*, usize, usize, usize, usize);
+    observe_first_bindings: function(bool, void*, usize, usize, bool);
     observe: function(bool, void*, bool, u64, usize);
     observe_reborrow: function(bool, void*, usize, usize, u64);
     observe_index: function(bool, void*, u64);
@@ -570,6 +572,11 @@ fn array_saved_slot(operand: void*, w: u32, layout: ArrayLayout*, refs: SavedEle
     return true;
 }
 
+// Use the same version check for access, reborrowing and proof capture.
+fn saved_element_current(saved: SavedElement*, writes: usize*): bool {
+    return saved.write == writes[saved.index];
+}
+
 // Both explicit reads and arguments need the original reference, with
 // no intervening write through another name. Check the declaration.
 fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout*, refs: SavedElement*,
@@ -577,8 +584,8 @@ fn array_saved_access(nodes: void**, operand: void*, w: u32, layout: ArrayLayout
     var stale = "Stronghold needs this access through the saved reference. Take its address from the initialized array before using it.";
     var id: usize = 0;
     if !array_saved_slot(operand, w, layout, refs, &id) { return stale; }
-    var conflict = writes[refs[id].index];
-    if conflict != refs[id].write {
+    if !saved_element_current(&refs[id], writes) {
+        var conflict = writes[refs[id].index];
         var write = sem_get(nodes[conflict]);
         if write.kind == KCall {
             *at = write.start;
@@ -1351,16 +1358,15 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
     if result.events.record != null && result.events.observe_choice == null {
         return "Use --record-bindings to prove both paths of the array comparison.";
     }
-    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 0, source, sem_get(compare.right).bits, direct, choice) { return full; }
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 0, source, sem_get(compare.right).bits, direct, choice, 0) { return full; }
     var issue = check_price_arm(branch.body, owner, false, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
     if issue != null { return issue; }
-    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 1, 0, 0, false, choice) { return full; }
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 1, 0, 0, false, choice, 0) { return full; }
     // With no else the skipped path makes no writes or local bindings.
     if branch.otherwise != null {
         issue = check_price_arm(branch.otherwise, owner, true, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
         if issue != null { return issue; }
     }
-    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 2, 0, 0, false, choice) { return full; }
     // A reference survives only if every arm that wrote this element
     // used that very same slot. No data or condition values enter the join.
     foreach (var index in touched) {
@@ -1371,12 +1377,37 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
             readers[index] = default;
         }
         writes[index] = i+2;
+        var renewed: usize = 0;
         if state.left == 0 || state.right == 0 || state.left == state.right {
             var writer = state.left == 0 ? state.right : state.left;
             // A branch-local writer has no binding in the continuation.
-            if writer >= 2 && refs[writer-2].ordinal != 0 { refs[writer-2].write = i+2; }
+            if writer >= 2 && refs[writer-2].ordinal != 0 {
+                refs[writer-2].write = i+2;
+                renewed = writer;
+            }
         }
+        // Report only scalar values after the decision. The observer
+        // cannot supply a writer or retain a pointer to the scratch tables.
+        if result.events.observe_join != null
+            && !result.events.observe_join(result.events.context, index, state.left, state.right, renewed) { return full; }
     }
+    // The optional single-comparison audit sees the actual access test
+    // even for stale or untouched aliases never used in the continuation.
+    // Walk the frame once, only when collecting this proof.
+    if result.events.observe_first_bindings != null {
+        var slot = layout.seen.length;
+        while slot != 0 {
+            slot--;
+            var saved = &refs[slot];
+            if saved.ordinal == 0 { continue; }
+            if convert(u64, saved.index) >= result.count { return invalid; }
+            if !result.events.observe_first_bindings(result.events.context, slot, saved.index,
+                saved_element_current(saved, writes)) { return full; }
+        }
+        result.events.observe_first_bindings = null;
+        result.events.observe_join = null;
+    }
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 2, 0, 0, false, choice, touched.length) { return full; }
     touched.length = 0;
     return null;
 }
@@ -1452,7 +1483,7 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                 && array_refers(sem_get(nodes[i+1]).value, row, w, SUSize, 1) {
                 var origin = sem_get(row).value;
                 *at = sem_get(origin).start;
-                if refs[destination].write != writes.data[refs[destination].index] {
+                if !saved_element_current(&refs[destination], writes.data) {
                     return "Stronghold cannot copy this reference after a write through another name. Copy the writing reference or take a fresh address.";
                 }
                 if !array_alias(row, layout.frame.locals.data[destination], w, layout)
