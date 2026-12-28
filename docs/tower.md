@@ -1607,7 +1607,17 @@ print(comptime(last_digit(2))); // 7
 
 Here `&digits[2]` forms the end pointer. Reading or assigning `digits[2]`
 during evaluation reports `Compile-time array index is out of bounds`.
-Raw pointers carry no array length. Run-time indexing is unchanged.
+Raw pointers carry no array length.
+
+Run-time indexing is unchecked by default. `towerc --array-bounds checked`
+applies the same rule to run-time fixed-array indexing, in LLVM, object and
+executable output and with `--interpret`: an index past the last element,
+or a negative one, traps with `Array index is out of bounds`, and an
+explicit address may still point just past the last element. Indexing
+through a raw pointer stays unchecked. Test and sanitizer builds can use it
+to find index errors that stay inside a larger object, such as a write past
+one array field into the next field. The default `--array-bounds unchecked`
+keeps the existing code.
 
 Inside an explicit stage, ordinary `alloc`, `realloc` and `free` operate on
 the invocation's heap. A helper can build a graph, follow its shared or cyclic

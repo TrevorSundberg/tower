@@ -117,6 +117,7 @@ struct Backend {
     omit_tower_imports: bool; // Traps become llvm.trap; print and the tower.* imports are absent.
     object_addressing: bool; // Addresses stay within their object (or one past): inbounds GEPs.
     small_aggregates: bool; // Internal functions return small aggregates as integer values.
+    checked_indexing: bool; // A fixed-array index outside its array traps.
     simd: BackendSimd; // library.simd128 lowering for this target; Off for interpreter reconstruction.
     simd_record: void*; // The SimdLowering attribute record bound by the library witness.
     simd_records: vector(void*); // 16-byte vector records whose locals receive the SROA hint.

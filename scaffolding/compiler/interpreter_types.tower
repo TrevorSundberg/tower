@@ -112,6 +112,7 @@ struct IMState {
     graph: IMGraphObserver*;
     opcodes: TemporalOpcodeHistory*;
     entry_result: u64;
+    checked_indexing: bool; // A run-time fixed-array index outside its array fails (--array-bounds checked).
 }
 
 fn im_copy_vector(T: type, out: work_vector(T)*, input: work_vector(T)*,

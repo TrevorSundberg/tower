@@ -322,6 +322,13 @@ fn driver_compile_interpret(state: DriverCompilation*): i32 {
         driver_compile_execution_report(state);
         return 1;
     }
+    if options.checked_indexing {
+        if execution.fast != null {
+            driver_error("--array-bounds checked runs in the graph interpreter, but a package runs in the fast interpreter", "");
+            return 1;
+        }
+        execution.machine.checked_indexing = true;
+    }
     while !execution.machine.done {
         if execution.fast != null {
             fast_interpreter_step(&execution.machine, execution.fast, 10000);
@@ -449,7 +456,8 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         || (options.static_relocation && !backend_set_static_relocation(state.backend))
         || (options.no_tower_imports && !backend_omit_tower_imports(state.backend))
         || (options.object_addressing && !backend_set_object_addressing(state.backend))
-        || (options.small_aggregates && !backend_set_small_aggregates(state.backend)) {
+        || (options.small_aggregates && !backend_set_small_aggregates(state.backend))
+        || (options.checked_indexing && !backend_set_checked_indexing(state.backend)) {
         driver_backend_failed(state);
         return 1;
     }

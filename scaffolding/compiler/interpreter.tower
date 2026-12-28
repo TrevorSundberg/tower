@@ -1298,6 +1298,10 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
                 ix_fail(m, "Compile-time array index is out of bounds", n.start);
                 return 0;
             }
+            if m.state.checked_indexing && n.index_limit != 0 && index >= convert(u64, n.index_limit) {
+                ix_fail(m, "Array index is out of bounds", n.start);
+                return 0;
+            }
             var delta = index *convert(u64, im_type_size(&n.type));
             pointer = pointer + delta;
         }

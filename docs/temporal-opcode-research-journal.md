@@ -278730,3 +278730,44 @@ now also passes in the interpreter. The bootstrap comparison units compile to
 byte-identical IR and objects with the pin and with this compiler for
 x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
 aarch64-apple-darwin.
+
+### 2026-12-28 · Opt-in run-time checks of fixed-array indices
+
+A review of the h264 port's muxer found that an index one past a fixed array
+field went unnoticed both compiled and in `--interpret`: `h.small[5]` with
+`small: u8[4]` wrote into the next field, `after`. Foundation pointers are
+raw addresses, and run-time bounds were never part of the foundation
+semantics ("Raw memory", foundation.md; the roadmap item for fixed arrays
+with explicit bounds behavior is still open). The C original ran its tests
+under UBSan, whose `-fsanitize=bounds` catches exactly this case; AddressSan
+cannot, because the write stays inside one allocation.
+
+The limits already exist. Semantic lowering records on every fixed-array
+index node the exclusive bound `index_limit`: the element count, one more
+where the program takes the element's address (so an end pointer stays
+legal), and zero for raw pointer indexing and compiler-generated copies.
+Compile-time evaluation already fails with `Compile-time array index is out
+of bounds` when an index reaches it, after sign extension, so a negative
+index exceeds every bound.
+
+`towerc --array-bounds checked` applies the same limit at run time. The LLVM
+backend compares the index, widened to 64 bits before any narrowing to the
+address width, with the limit and calls the Tower trap with `Array index is
+out of bounds` and the node's source offset. The graph interpreter checks
+the same condition under `--interpret`. `--interpret-fast`, the other
+emitters, `--test`, multi-unit builds, Stronghold and temporal profiles
+reject the option instead of ignoring it. The default `unchecked` keeps the
+output byte for byte. Checking by default would change the output of every
+program, including the bootstrap comparison units, and would cost a compare
+and a branch per access wherever LLVM cannot prove the index in range.
+
+What ran: `tower-driver-codegen-policies` builds two programs natively and
+runs them in the interpreter. The review's out-of-bounds write prints 7
+unchecked and fails with `Array index is out of bounds` checked, in both. An
+in-bounds program that forms the end pointer `&a[4]` of a `u8[4]` and reads
+every element runs unchanged with the check. The review's own reproducer
+traps natively and reports `bounds.tower:5:1: Array index is out of bounds`
+in the interpreter. The bootstrap comparison units compile to
+byte-identical IR and objects with the pin and with this compiler for
+x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
+aarch64-apple-darwin.

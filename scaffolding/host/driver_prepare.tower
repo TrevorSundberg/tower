@@ -63,6 +63,24 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
     return true;
 }
 
+// Checked fixed-array indexing applies where an index is executed: LLVM,
+// object and executable output of one source, and the graph interpreter.
+fn driver_array_bounds_valid(options: DriverOptions*): bool {
+    if !options.checked_indexing { return true; }
+    var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
+        || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
+    if options.interpret && options.fast {
+        driver_error("--array-bounds checked runs in the graph interpreter; use --interpret instead of --interpret-fast", "");
+        return false;
+    }
+    if !compiled || options.test_mode != DriverTestMode.None || options.unit_count != 0 || options.link_executable
+        || options.check_format || options.stronghold || options.execution_profile != null {
+        driver_error("--array-bounds checked applies to LLVM, object and executable output of one source and to --interpret; remove it from this request", "");
+        return false;
+    }
+    return true;
+}
+
 // CLI-only composition of the existing parser. 0 continues, 1 is failure,
 // 2 is an already-reported successful --help/--version early exit.
 export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): i32 {
@@ -95,6 +113,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.SmallAggregates => {
                 driver_error("Expected --small-aggregates memory or registers, got: ", options.argument);
+            }
+            DriverOptionError.ArrayBounds => {
+                driver_error("Expected --array-bounds unchecked or checked, got: ", options.argument);
             }
             DriverOptionError.AddressSemantics => {
                 driver_error("Expected --address-semantics wrapping or object, got: ", options.argument);
@@ -148,6 +169,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_error("--api and --webidl require --providers", ""); return 1;
     }
     if !driver_codegen_policies_valid(options) { return 1; }
+    if !driver_array_bounds_valid(options) { return 1; }
     if driver_same(options.emit, "shader-object") {
         if options.providers == null || options.source[0] == 0 || options.output[0] == 0 || options.link_count != 0
             || options.symbol != null || options.execution_profile != null || options.interpret

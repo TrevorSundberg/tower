@@ -101,3 +101,16 @@ export fn backend_set_small_aggregates(b: Backend*): bool {
     b.small_aggregates = true;
     return true;
 }
+
+// A fixed-array index must stay below the limit that semantic lowering
+// recorded: the array length, or one more where the program takes the
+// element's address. Raw pointer indexing has no limit and stays unchecked.
+export fn backend_set_checked_indexing(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "Temporal execution profiles keep fixed-array indexing unchecked");
+        return false;
+    }
+    b.checked_indexing = true;
+    return true;
+}

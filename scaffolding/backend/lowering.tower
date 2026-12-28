@@ -335,6 +335,16 @@ fn backend_address(b: Backend*, entity: void*): void* {
         if index {
             var right = sem_get(n.right);
             var value = backend_read(b, n.right);
+            if b.checked_indexing && n.index_limit != 0 {
+                // Compare in 64 bits before any narrowing to the address width.
+                // Sign extension makes a negative index exceed every limit.
+                var wide = LLVMBuildIntCast2(b.builder, value, b.i64, backend_signed(&right.type), "");
+                var inside = LLVMBuildICmp(b.builder, 36, wide, LLVMConstInt(b.i64, convert(u64, n.index_limit), 0), "");
+                var offset_before = b.source_offset;
+                b.source_offset = n.start;
+                backend_guard(b, inside, "Array index is out of bounds");
+                b.source_offset = offset_before;
+            }
             value = LLVMBuildIntCast2(b.builder, value, b.size_type, backend_signed(&right.type), "");
             offset = backend_scale(b, value, semantic_size(&n.type));
         }
