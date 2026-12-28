@@ -140,6 +140,8 @@ fn ide_completion_checks(): void {
     q_offer(&f, "import tower; import library.float_vectors; var p: vec(bool, 3) = default; p.xy = {true, false}; p.|", "z", true);
     q_offer(&f, "import tower; import library.float_vectors; var p: vec(i32, 2) = {1, 2}; p.yx += p; p.|", "y", true);
     q_labels(&f, "import tower; import library.vector_lanes as v; var x: v.lane_|", "lane_destination|lane_mask_type|lane_type");
+    names = q_complete(&f, "import tower; import library.float_vectors; import library.vector_lanes as v; var a: f32_3 = default; var mask = v.less_lanes(a, a); mask.|");
+    utility_check(q_has(names, "z") && !q_has(names, "w"), "A comparison mask keeps the three lanes of its input");
     q_file(&f, "lib/choose.tower", "import tower; fn choose(): type { if true { return i32; } return u32; } fn choose_value(T: type): bool { return true; }");
     q_labels(&f, "import tower; import lib.choose; var v: choo|", "choose");
 

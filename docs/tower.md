@@ -416,8 +416,8 @@ for its own record. The operator result must fit the store's value parameter.
 
 Use an open import of `library.vector_lanes` for `lanesof`. It accepts
 a type or a value and returns a compile-time `usize`. A scalar contributes
-one lane. A vector made by `vec(T, N)` contributes `N` lanes. Supported
-scalar types are `f32`, `i32`, `u32` and `bool`.
+one lane. A vector made by `vec(T, N)` contributes `N` lanes for `N` equal
+to 2, 3 or 4. Supported scalar types are `f32`, `i32`, `u32` and `bool`.
 
 ```tower
 import tower;
@@ -473,6 +473,31 @@ diagnostic points to the target, as in
 If the arithmetic fails, it points to the start of the
 [compound assignment](../scaffolding/tests/semantic_invalid/generic_type_update.tower#L6).
 An explicit `comptime(e)` keeps its stage location for interpreter errors.
+
+### Comparing vector lanes
+
+Use `less_lanes(a, b)` to compare corresponding lanes of two vectors.
+The result has one Boolean per lane. To name its type, pass the input
+vector type to `lane_mask_type`. For example, `lane_mask_type(f32_3)`
+returns `vec(bool, 3)`.
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes as lanes;
+
+var a: f32_3 = {1, 5, 6};
+var b: f32_3 = {3, 5, 4};
+var mask: lanes.lane_mask_type(f32_3) = lanes.less_lanes(a, b);
+print(mask.x);  // true
+print(mask.y);  // false
+print(mask.z);  // false
+```
+
+`lane_mask_type` accepts vectors of 2, 3, 4, 8 or 16 lanes with Boolean,
+integer (`i8` through `i64` or `u8` through `u64`) or floating-point
+(`f32` or `f64`) elements. A scalar is an error. Use `mask.lanes[i]`
+to read a lane of an 8- or 16-lane mask.
 
 ### Reducing Boolean masks
 

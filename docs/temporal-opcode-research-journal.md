@@ -277878,3 +277878,37 @@ candidate still fails.
 
 To reproduce, run `bash playground/scripts/build-wasm.sh --ide-test-only`
 and `npm run test:ide --prefix playground -- "$PWD/build/browser-wasi/tower.wasm"`.
+
+### 2026-12-28 · Completing vector comparison masks
+
+On Linux x64 the IDE reactor reproduced the Jenkins 1296 mismatch with
+Node 24.22.3. Updating just the two expected lists made the full suite
+pass. The identical list changes landed in 994bfd544 while this work
+was being tested. This follow-up keeps those checks and covers the
+inferred mask type, highlighting and strict comparison behavior.
+
+The [completion check](../scaffolding/tests/ide_completion_checks.tower)
+also asks for members of the result of `less_lanes` once, requiring `z`
+and excluding `w` for three lanes. The editor highlights a call to the type function.
+The new scope check failed on the old grammar and passed after the addition.
+
+On 67fe0f639 with these changes, `bash playground/scripts/build-wasm.sh --ide-test-only`
+took 5.76 s with cached inputs and `npm run test:ide` in the Playground
+took 23.55 s. Both grammar fixtures passed with Node 22.23.5. The
+[example](tower.md#comparing-vector-lanes) printed true, false, false under
+both interpreters, Linux x64 and WASI. Separate checks covered widths
+2, 4, 8 and 16. Both interpreters rejected a scalar at the type call and
+a fourth field at the field name. Wide masks support indexed access.
+The existing scalar and short-vector limits on `any`, `all` and `lanesof`
+still apply.
+
+The first comparison check shared the generic loop in `statement_forms`.
+Both native interpreters and WASI passed, but the browser compilers hit
+the cumulative 65,536-node template limit at a later `bits_lanes` call.
+I left that program intact and put a strict comparison of negative,
+zero and positive inputs in [operators](../scaffolding/tests/operators.tower).
+The four Foundation and LLVM/Wasm checks for these two programs passed
+in 17 s with the release reactors on d88261039. Substituting
+`less_equal_lanes` in a private copy made both native interpreters
+fail the new assertion. The template limit and all expected output stay
+unchanged.

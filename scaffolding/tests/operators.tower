@@ -1,4 +1,6 @@
 import tower;
+import library.float_vectors;
+import library.vector_lanes as lanes;
 
 // The host compares this observable trace across both interpreters, Foundation
 // reconstruction, raw/optimized LLVM and generated Wasm/native execution.
@@ -147,3 +149,8 @@ print(-maximum64);
 print(-minimum);
 print(true ? 0: u);
 print((false ? null: p == null ? null: p) == p);
+
+// A lane equal to the limit must fail a strict comparison.
+var signs: f32_3 = {-1, 0, 1};
+var negative: lanes.lane_mask_type(f32_3) = lanes.less_lanes(signs, {0, 0, 0});
+if !negative.x || negative.y || negative.z { trap("Three-lane comparison mask", 0); }
