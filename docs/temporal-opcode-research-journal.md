@@ -278434,3 +278434,102 @@ phase_game.tower observer, release_report.tower, compiler and object
 hashes, spanrelease-samples, finalcheck and the rejected variants.
 Qualification records the staged tree, exact upstream, commands, timings
 and all results separately under evidence/qualification.
+## 2026-12-28 · Bridge fibers without JavaScript Promise Integration (asyncify)
+
+Implementation and evidence, following the bridge follow-up entry above
+("Optional fibers"), whose fiber checks were skipped on engines without JSPI.
+
+### Why
+
+The h264-mp4-encoder port runs its Node tests as Tower modules that wait in
+fibers, and the package supports Node 20.16 and 22.3, which have neither
+`WebAssembly.Suspending` nor `WebAssembly.promising`. With fibers tied to
+JSPI, nothing tested those versions any more.
+
+### Implementation
+
+`library/js/fibers.mjs` gains a second backend for modules transformed by
+Binaryen's asyncify pass, `wasm-opt --asyncify
+--pass-arg=asyncify-imports@env.jsb_await -O1`, in which `jsb_await` is the
+only import that unwinds. `instantiate` uses it for a module that exports
+`asyncify_start_unwind` and gives such a module a plain `jsb_await` import
+instead of the Suspending one. The Tower side and the fiber API are unchanged.
+
+- A fiber runs `jsb_async_callback` directly. When it waits, `jsb_await`
+  starts an unwind into the fiber's own asyncify data (64 KiB from
+  `jsb_stack_reserve`, asyncify's two pointers first): each frame saves its
+  locals and returns, and the export returns to `startFiber`, which stops
+  the unwind, keeps the fiber's shadow stack pointer and restores the
+  starter's context and stack pointer, as a JSPI suspension does.
+- The reaction to the awaited value runs with nothing below it. It makes the
+  fiber's context and stack pointer current, starts a rewind and calls
+  `jsb_async_callback` again; the frames come back up to the `jsb_await`
+  call, which stops the rewind and returns the fiber's id to `jsb_resume`
+  as with JSPI.
+- An end settles a promise that `settleFiber` follows as it follows the
+  promise of `WebAssembly.promising`, so results, traps, `js_rethrow()` and
+  the number of promise reactions are those of the JSPI backend. A trap
+  while unwinding resets asyncify's state and rejects the fiber.
+- Binaryen (version 132) folds the immutable globals and appends its two, so
+  the stack pointer stays the first mutable `i32` global (checked at -O1,
+  -O2 and -O3), which `exportStackPointer` exports at instantiation. A build
+  that exports it before wasm-opt, as the h264 port's does, needs no patch.
+
+In `scaffolding/tests/js_bridge`, the Makefile makes
+`fiber_checks.asyncify.wasm` when `WASM_OPT` names a wasm-opt (by default the
+one on the `PATH`; the `binaryen` npm package's `bin/wasm-opt` works through
+Node), and `fiber_run.mjs` runs it wherever it exists, besides the JSPI run
+where the engine has JSPI. With neither, it still reports the checks as
+skipped. `docs/javascript-bridge.md` describes both backends and the checks.
+
+### Validation
+
+Windows 11, Node 20.16.0, 22.3.0 and 26.15.1 from the nodejs.org zips
+(SHA-256 checked against `SHASUMS256.txt`), binaryen 132.0.0 from npm, and
+towerc built from this tree with `playground/scripts/build_linux_x64.sh` in
+the `tower_build` image. The fiber checks passed with asyncify on all three
+versions and with JSPI on 26.15.1. The bridge checks (ES module and CommonJS
+hosts) passed on 20.16.0 and 26.15.1. On 22.3.0 both stop at "gzip
+compresses", as they do without this change (they use neither `fibers.mjs`
+nor `js_async`): Node 22.3.0's `CompressionStream("gzip")` returns 8,192 bytes
+for the check's 1,000 bytes, where 20.16.0 and 26.15.1 return 293, while its
+`DecompressionStream` decompresses correctly. The Makefile's targets built the
+checks and the asyncify variant in the `tower_build` image, whose Node 22.24
+then passed the bridge checks and ran the fiber checks with asyncify, which
+were skipped there before. Negative control: resuming on the root stack
+pointer instead of the fiber's makes the fiber checks trap. In the h264 port,
+two Tower test files built with this towerc and run with this `fibers.mjs`
+passed on Node 20.16 (asyncify) and 26.15.1 (JSPI). With the same
+`fibers.mjs`, all 327 of the port's Tower tests pass against the C reference
+on Node 26 (JSPI, and asyncify forced), 22.3 and 20.16, and the reference's
+own JavaScript suite passes the same 283 tests on 20.16 and 22.3.
+
+### A Node 20 crash in concurrent marking
+
+Node 20.16.0 (V8 11.3.244.8) on Windows ended with a segmentation fault
+(exit 139) right after a WASI program had finished: the h264 port's
+`stress.wasm` under `node:wasi` with `returnOnExit`, whose allocator grows
+its memory from 2 to 501 pages, while another wasm memory of 65 pages lived
+in the same process. A bare `new WebAssembly.Memory({initial: 65})` kept
+alive was enough; one of 1 page was not, and the maximum did not matter.
+`--no-concurrent-marking` and `--single-threaded-gc` (and
+`--single-threaded`) avoided it; `--no-concurrent-sweeping`,
+`--no-parallel-scavenge`, `--no-concurrent-recompilation`,
+`--no-wasm-tier-up`, `--no-liftoff`, `--no-wasm-lazy-compilation` and
+`--no-wasm-dynamic-tiering` did not. Node 22.3.0 (V8 12.4) never crashed.
+Not reproduced: the WASI program alone, run from a promise reaction, from
+inside another wasm export or below 6,000 JavaScript frames, and a memory
+grown from JavaScript (500 or 5,000 one-page grows, with allocation churn)
+beside the 65-page memory. The h264 port runs that one WASI child with
+`--no-concurrent-marking` on V8 11. Any Node 20 process that runs a
+memory-growing WASI program beside a wasm memory of a few MB may need the
+same.
+
+### Limitations
+
+asyncify instruments every function that can reach `jsb_await`, every
+function with an indirect call included, so transformed modules are larger
+and slower on those paths; it suits tests and tools, not libraries. A waiting
+fiber's locals must fit its 64 KiB of asyncify data (an overflow traps).
+JavaScript frames still cannot be suspended, as with JSPI. The variant needs
+Binaryen at build time; Tower has no such pass of its own.

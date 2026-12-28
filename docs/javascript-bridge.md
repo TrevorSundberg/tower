@@ -212,11 +212,15 @@ undefined)` as a fiber at once and returns a promise for its result; inside
 it, `js_await(value)` suspends the fiber until the value settles and returns
 the fulfilled value, or a failed value with the reason pending.
 `js_async_function` makes a JavaScript function that starts a fiber on each
-call and returns its promise. Fibers need JavaScript Promise Integration
-(`WebAssembly.Suspending` and `WebAssembly.promising`) and a module
-instantiated by `instantiate` from
+call and returns its promise. Fibers need a module instantiated by
+`instantiate` from
 [`library/js/fibers.mjs`](../scaffolding/library/js/fibers.mjs), an extension of
-the core bridge; without them `js_async` fails with a `TypeError`.
+the core bridge, and a way to suspend WebAssembly: JavaScript Promise
+Integration (`WebAssembly.Suspending` and `WebAssembly.promising`), or, on
+any engine, a module that Binaryen's asyncify pass transformed (`wasm-opt
+--asyncify --pass-arg=asyncify-imports@env.jsb_await`), which `instantiate`
+recognizes by its `asyncify_start_unwind` export. Without either, `js_async`
+fails with a `TypeError`.
 
 Each fiber has its own scope context and pending exception, and its own
 shadow stack in linear memory, because fibers interleave. `fibers.mjs`
@@ -227,6 +231,10 @@ at a time. A resumed fiber calls `jsb_resume` before anything else, which
 makes its stack and context current again within the same task. `js_await`
 works only in the fiber's own code: a callback that JavaScript calls inside a
 fiber gets a failed value, because JavaScript frames cannot be suspended.
+With asyncify, a waiting fiber's frames unwind into 64 KiB of asyncify data
+of its own, and their shadow stack stays as with JSPI; the reaction to the
+awaited value makes the fiber's context and stack pointer current and
+rewinds the frames up to the wait.
 
 ## Engines
 
@@ -237,7 +245,8 @@ Node 20.16 or 22.3 and later. Before Chrome 93 the `cause` of `js_error_text`
 is ignored, as `new Error(message, {cause})` is there. Firefox before 114
 cannot start `worker.mjs` as a module worker; bundle it into a classic worker
 script for those versions. Features that need newer engines stay in separate,
-optional modules that a program imports explicitly, such as the fibers.
+optional modules that a program imports explicitly, such as the fibers, which
+need JavaScript Promise Integration unless the module was built with asyncify.
 
 ## Measurements
 
@@ -301,8 +310,11 @@ a resume that live across the next wait, nested fibers, `Promise.all` of
 fibers, rejections, refused waits in callbacks, traps before and after
 waiting, async functions, `must` and `js_rethrow`, and timer entries that
 run while fibers wait, again ending with no live slots. `fiber_run.mjs` runs
-it in Node and reports it as skipped by name where Node lacks JavaScript
-Promise Integration; the browser page runs it after the core checks. `run.mjs` (ES module) and `run.cjs` (CommonJS) run it in Node;
+it in Node with JavaScript Promise Integration where Node has it, and its
+asyncify variant `fiber_checks.asyncify.wasm` wherever that exists (the
+Makefile makes it when `WASM_OPT` names Binaryen's wasm-opt, by default the
+one on the `PATH`); with neither, it reports the checks as skipped by name.
+The browser page runs it after the core checks. `run.mjs` (ES module) and `run.cjs` (CommonJS) run it in Node;
 `browsers.mjs` serves `scaffolding/` with
 `script-src 'self' 'wasm-unsafe-eval'` and runs `page.html` headless through
 Playwright, checking that `eval` is refused and that no other violation

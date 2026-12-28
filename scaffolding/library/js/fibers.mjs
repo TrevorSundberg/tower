@@ -1,12 +1,21 @@
 // Optional fibers for Tower modules (library/js_async.tower): Tower code that
-// waits for promises with JavaScript Promise Integration (WebAssembly.Suspending
-// and WebAssembly.promising). The core bridge (bridge.mjs) needs none of this.
-// Programs that use js_async, such as tests, import `instantiate` from here
-// instead of bridge.mjs. ES2019 syntax, like the core.
+// waits for promises. A fiber's WebAssembly is suspended either with
+// JavaScript Promise Integration (WebAssembly.Suspending and
+// WebAssembly.promising), or, in a module that Binaryen's asyncify pass
+// transformed (wasm-opt --asyncify --pass-arg=asyncify-imports@env.jsb_await),
+// on any engine: there the fiber's frames unwind into a buffer of its own when
+// it waits, and rewind from it when it resumes. instantiate uses asyncify for
+// a module that exports asyncify_start_unwind. The core bridge (bridge.mjs)
+// needs none of this. Programs that use js_async, such as tests, import
+// `instantiate` from here instead of bridge.mjs. ES2019 syntax, like the core.
 import {createBridge} from './bridge.mjs';
 
 const FAILED = 0, UNDEFINED = 1;
 const FIBER_STACK_BYTES = 1 << 18;
+// The locals of a waiting fiber's frames, which asyncify saves after its own
+// two pointers (where the next local goes, and the end).
+const ASYNCIFY_BYTES = 1 << 16;
+const UNWINDING = 1, REWINDING = 2;
 const decoder = new TextDecoder(), encoder = new TextEncoder();
 
 // A fiber runs its Tower callback through the export jsb_async_callback,
@@ -24,13 +33,25 @@ const decoder = new TextDecoder(), encoder = new TextEncoder();
 // context at the root stack pointer. Several fibers can wait at once only when
 // the module exports __stack_pointer (see exportStackPointer); otherwise one
 // fiber at a time shares the stack.
-function fibers(internals) {
+//
+// With asyncify, the same happens without suspending the engine: jsb_await
+// makes the fiber's wasm unwind (each frame saves its locals in the fiber's
+// asyncify data and returns), so the export that ran the fiber returns, and
+// the fiber's frames keep their shadow stack. The reaction to the awaited
+// value makes the fiber's context and stack pointer current and calls
+// jsb_async_callback again while rewinding: the frames come back from the
+// data, up to the jsb_await call, which returns the fiber's id as with JSPI.
+// `asyncify` (option) says that the module was transformed, which instantiate
+// tells from its exports; without the option, jsb_await is Suspending wherever
+// the engine has JSPI.
+function fibers(internals, {asyncify: transformed = false} = {}) {
   const {root, createContext, env, attached, slot, put, get, fail, takeException, closeScope} = internals;
   const running = new Map();  // id -> fiber
-  let nextFiber = 1, waiting = 0, rootStack = 0, stackPointer = null, promisingCallback = null;
+  let nextFiber = 1, waiting = 0, rootStack = 0, stackPointer = null, promisingCallback = null, asyncify = null;
   attached.push(exports => {
     stackPointer = exports.__stack_pointer instanceof WebAssembly.Global ? exports.__stack_pointer : null;
     rootStack = stackPointer ? stackPointer.value : 0;
+    asyncify = typeof exports.asyncify_start_unwind === 'function' ? exports : null;
   });
 
   function closeFiber(fiber) {
@@ -50,6 +71,10 @@ function fibers(internals) {
       internals.exports.jsb_stack_release(fiber.stack);
       fiber.stack = 0;
     }
+    if (fiber.data) {
+      internals.exports.jsb_stack_release(fiber.data);
+      fiber.data = 0;
+    }
     if (!fiber.returned) throw threw ? error : new Error('A Tower fiber ended without its result');
     if (fiber.failed) throw fiber.error;
     return fiber.result;
@@ -57,16 +82,24 @@ function fibers(internals) {
   // Starts callback(word, argument) as a fiber; the result is a promise for its result.
   function startFiber(callback, word, argument, putArgument) {
     const exports = internals.exports;
-    if (typeof WebAssembly.promising !== 'function' || !exports.jsb_async_callback)
-      throw new TypeError('This JavaScript engine cannot suspend WebAssembly (no WebAssembly.promising)');
+    if (!exports.jsb_async_callback || !asyncify && typeof WebAssembly.promising !== 'function')
+      throw new TypeError('This JavaScript engine cannot suspend WebAssembly (no WebAssembly.promising), and the module has no asyncify');
     if (!stackPointer && waiting)
       throw new Error('Tower fibers can wait at the same time only when the module exports __stack_pointer');
     const fiber = {id: nextFiber++, context: createContext(), outer: internals.current, outerStack: 0, stack: 0, top: 0,
-      suspended: false, done: false, returned: false, ok: false, value: undefined, result: undefined, failed: false, error: undefined};
+      suspended: false, done: false, returned: false, ok: false, value: undefined, result: undefined, failed: false, error: undefined,
+      callback, word, argument: UNDEFINED, data: 0, ended: null};
     if (stackPointer) {
       fiber.stack = exports.jsb_stack_reserve(FIBER_STACK_BYTES) >>> 0;
       if (!fiber.stack) throw new RangeError('No memory for the stack of a Tower fiber');
       fiber.outerStack = stackPointer.value;
+    }
+    if (asyncify) {
+      fiber.data = exports.jsb_stack_reserve(ASYNCIFY_BYTES) >>> 0;
+      if (!fiber.data) {
+        if (fiber.stack) exports.jsb_stack_release(fiber.stack);
+        throw new RangeError('No memory for the asyncify data of a Tower fiber');
+      }
     }
     fiber.context.fiber = fiber;
     fiber.context.marks.push(0);  // the fiber's own scope, closed when it ends
@@ -75,11 +108,17 @@ function fibers(internals) {
     internals.current = fiber.context;
     if (stackPointer) stackPointer.value = fiber.stack + FIBER_STACK_BYTES;
     let promise;
-    try {
-      if (!promisingCallback) promisingCallback = WebAssembly.promising(exports.jsb_async_callback);
-      promise = promisingCallback(callback, word, putArgument ? put(argument) : argument);
-    } catch (error) {
-      promise = Promise.reject(error);
+    if (asyncify) {
+      promise = new Promise((resolve, reject) => { fiber.ended = {resolve, reject}; });
+      fiber.argument = putArgument ? put(argument) : argument;
+      runAsyncify(fiber, false);
+    } else {
+      try {
+        if (!promisingCallback) promisingCallback = WebAssembly.promising(exports.jsb_async_callback);
+        promise = promisingCallback(callback, word, putArgument ? put(argument) : argument);
+      } catch (error) {
+        promise = Promise.reject(error);
+      }
     }
     // It returned because the fiber waits, ended, or trapped.
     internals.current = outer;
@@ -89,6 +128,34 @@ function fibers(internals) {
       closeFiber(fiber);
     }
     return promise.then(() => settleFiber(fiber, false), error => settleFiber(fiber, true, error));
+  }
+  // Runs a fiber's wasm (asyncify) until it waits, ends, traps or throws:
+  // first from its start, then, `rewinding`, from the jsb_await call where it
+  // waits, its frames restored from its data. An end settles fiber.ended, as
+  // the end of WebAssembly.promising's call settles its promise.
+  function runAsyncify(fiber, rewinding) {
+    let threw = false, error;
+    try {
+      if (rewinding) asyncify.asyncify_start_rewind(fiber.data);
+      internals.exports.jsb_async_callback(fiber.callback, fiber.word, fiber.argument);
+    } catch (caught) {
+      threw = true;
+      error = caught;
+    }
+    const state = asyncify.asyncify_get_state();
+    if (state === UNWINDING) asyncify.asyncify_stop_unwind();
+    else if (state === REWINDING) asyncify.asyncify_stop_rewind();
+    if (state === UNWINDING && !threw) {
+      // It waits: its frames are in its data, and its stack keeps their memory.
+      if (stackPointer) fiber.top = stackPointer.value;
+      return;
+    }
+    if (fiber.suspended) {  // it trapped while unwinding: it will not resume
+      fiber.suspended = false;
+      --waiting;
+    }
+    if (threw) fiber.ended.reject(error);
+    else fiber.ended.resolve();
   }
   // Whether the current code may wait: the fiber's id, or 0 with the reason
   // pending. JavaScript frames cannot be suspended (the engine refuses before
@@ -152,6 +219,51 @@ function fibers(internals) {
     fiber.value = undefined;
     return ok ? put(value) : fail(value);
   }
+  // jsb_await of an asyncify module. Called by a fiber that readyToWait
+  // admitted, it makes the fiber unwind, and resumes it once the value settles;
+  // called again while the fiber rewinds, it ends the rewinding and gives the
+  // id to jsb_resume, which then only takes the value (the fiber's context and
+  // stack are current already).
+  function awaitAsyncify(id, handle) {
+    if (asyncify.asyncify_get_state() === REWINDING) {
+      asyncify.asyncify_stop_rewind();
+      return id;
+    }
+    const fiber = running.get(id);
+    fiber.ok = false;
+    fiber.value = undefined;
+    let value;
+    try { value = get(handle); } catch (error) { value = Promise.reject(error); }
+    fiber.suspended = true;
+    ++waiting;
+    Promise.resolve(value).then(result => resumeAsyncify(fiber, true, result), error => resumeAsyncify(fiber, false, error));
+    const pointers = new Int32Array(internals.exports.memory.buffer, fiber.data, 2);
+    pointers[0] = fiber.data + 8;
+    pointers[1] = fiber.data + ASYNCIFY_BYTES;
+    asyncify.asyncify_start_unwind(fiber.data);
+    return 0;
+  }
+  // The reaction to the value that a fiber waits for (asyncify). Nothing runs
+  // below a promise reaction, so the root context and stack pointer come back
+  // when the fiber waits again or ends.
+  function resumeAsyncify(fiber, ok, value) {
+    if (!fiber.suspended || fiber.done) return;
+    fiber.suspended = false;
+    --waiting;
+    fiber.ok = ok;
+    fiber.value = value;
+    fiber.outer = root;
+    fiber.outerStack = rootStack;
+    internals.current = fiber.context;
+    if (stackPointer) stackPointer.value = fiber.top;
+    runAsyncify(fiber, true);
+    internals.current = root;
+    if (stackPointer) stackPointer.value = rootStack;
+    if (!fiber.suspended && !fiber.done) {  // it trapped or threw
+      fiber.done = true;
+      closeFiber(fiber);
+    }
+  }
   // The fiber's last call: its result while its slots live.
   function returnFiber(handle) {
     const fiber = internals.current.fiber;
@@ -181,8 +293,10 @@ function fibers(internals) {
     try { return slot(startFiber(callback, context, UNDEFINED, false)); } catch (error) { return fail(error); }
   };
   env.jsb_await_ready = readyToWait;
-  // Without JavaScript Promise Integration no fiber exists, and nothing waits.
-  env.jsb_await = typeof WebAssembly.Suspending === 'function' ? new WebAssembly.Suspending(awaitValue) : () => 0;
+  // Without JavaScript Promise Integration or asyncify no fiber exists, and
+  // nothing waits.
+  env.jsb_await = !transformed && typeof WebAssembly.Suspending === 'function' ? new WebAssembly.Suspending(awaitValue) :
+    (id, handle) => asyncify ? awaitAsyncify(id, handle) : 0;
   env.jsb_resume = resumeFiber;
   env.jsb_async_return = returnFiber;
 }
@@ -268,10 +382,12 @@ function exportStackPointer(source) {
 }
 
 // Instantiate a Tower module with the bridge and fibers. Bytes get the stack
-// pointer export first, so that several fibers can wait at once.
+// pointer export first, so that several fibers can wait at once. A module that
+// exports asyncify_start_unwind gets fibers by asyncify.
 async function instantiate(source, {imports, print, start = true} = {}) {
-  const bridge = createBridge({print, extensions: [fibers]});
   const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(exportStackPointer(source));
+  const asyncify = WebAssembly.Module.exports(module).some(({name}) => name === 'asyncify_start_unwind');
+  const bridge = createBridge({print, extensions: [internals => fibers(internals, {asyncify})]});
   const instance = await WebAssembly.instantiate(module, bridge.imports(imports));
   bridge.attach(instance, module);
   if (start) bridge.start();

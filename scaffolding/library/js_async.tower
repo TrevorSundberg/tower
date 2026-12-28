@@ -10,11 +10,15 @@ import js;
 // starts such a fiber on every call and returns its promise, for JavaScript
 // code that awaits a Tower handler.
 //
-// Fibers need JavaScript Promise Integration (WebAssembly.Suspending and
-// WebAssembly.promising), in Node 25 and Chrome and Edge 137 and later, and a
-// module instantiated by library/js/fibers.mjs instead of bridge.mjs. Without
-// them js_async fails with a TypeError. Code that must run on every engine the
-// core bridge supports keeps to then() callbacks; fibers suit tests and tools.
+// Fibers need a module instantiated by library/js/fibers.mjs instead of
+// bridge.mjs, and a way to suspend WebAssembly: JavaScript Promise Integration
+// (WebAssembly.Suspending and WebAssembly.promising), in Node 25 and Chrome
+// and Edge 137 and later, or, on any engine, a module that Binaryen's asyncify
+// pass transformed (wasm-opt --asyncify
+// --pass-arg=asyncify-imports@env.jsb_await; see fibers.mjs). Without either,
+// js_async fails with a TypeError. Code that must run on every engine the core
+// bridge supports, without such a build step, keeps to then() callbacks;
+// fibers suit tests and tools.
 //
 // Each fiber runs on a shadow stack of its own in linear memory, which
 // fibers.mjs switches, because fibers interleave: a fiber that waits keeps its
