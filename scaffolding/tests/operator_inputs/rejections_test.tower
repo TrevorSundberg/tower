@@ -154,6 +154,9 @@ test() {
     // A struct operator needs the type's operator function, which takes the
     // left operand's type first.
     expect_rejection("operator_inputs/operator_missing", "Binary operators require scalar or pointer operands; to define this one for Pair, declare a function 'Pair_add'");
+    expect_rejection("default_inputs/invalid/compound_reset",
+        "Compound assignment on aggregate 'A' needs the function 'A_add_scalar'. Use '=' to replace the value.");
+    expect_error_offset("45");
     expect_rejection("operator_inputs/operator_signature", "An operator function takes the left operand's type and one more parameter; 'Pair_add' does not");
     expect_rejection("operator_inputs/operator_lane_mismatch", "Expected lanes2(u32), got lanes2(i32); use an explicit conversion");
     expect_rejection("operator_inputs/operator_divisor_range", "Integer literal out of range for u8");

@@ -303,6 +303,10 @@ into `a`, `f *= 2.0` stores `T_multiply_scalar(f, 2.0)`, and `&=`, `|=`,
 once, before the right operand, so `cells[i++] += v` advances `i` once. The
 function must return the target's type.
 
+Use `a = default;` to reset a struct. For a variable `a` of type `A`,
+`a += default;` calls `A_add_scalar` with the default value of its second
+parameter. An explicit `a += default(A);` calls `A_add` with a default `A`.
+
 `&`, `|` and `^` call `T_bit_and`, `T_bit_or` and `T_bit_xor`, with the same `_scalar`
 rule as `+`, and `~v` calls `T_bit_not(v)`. `v << n`, `v >> n` and `v >>> n` call
 `T_shift_left_scalar`, `T_shift_right_scalar` and `T_shift_right_unsigned_scalar` for a

@@ -278240,3 +278240,22 @@ Unrolling of short loops over local arrays, sharper copy propagation and
 single-array structs printed as arrays would shorten the output further.
 Chrome crashed the page when `getCompilationInfo()` was called a second
 time on one shader module, so hosts call it at most once.
+
+## 2026-12-28 · A missing compound operator on a struct
+
+The invalid [default reset](../scaffolding/tests/default_inputs/invalid/compound_reset.tower)
+stopped at byte 45 with a scalar-only requirement after compound assignment
+began accepting structs. The checker now names the aggregate and the missing
+function and explains how to replace the whole value with `=`.
+
+The [operator checks](../scaffolding/tests/operator_inputs/rejections_test.tower)
+reuse that file to pin the diagnostic, byte offset and absence of execution.
+The existing default test keeps its error category and offset. I reproduced
+its failure with a portable compiler built from ad614f6e0. Both checks passed
+after the change with Node 22 and 24.
+
+For a variable `a` of type `A`, I defined both `A_add_scalar(A, i32)` and
+`A_add(A, A)`. Starting at 7, adding `default`, 3, `{5}` and `default(A)`,
+then resetting with `a = default;`, produced 7, 10, 15, 15 and 0 in both
+interpreters, Linux x64 and WASI. The old and new compilers emitted identical
+Foundation for this program.

@@ -674,8 +674,8 @@ fn sem_operator_apply(c: SemanticContext*, n: void*, first: void*, right: void*,
     var function = sem_operator_instance(c, n, first, wanted, 2, sem_operator_generic(c, op));
     if !sem_ok(c) { return null; }
     if function == null {
-        sem_fail(c, n, sem_cat(c, "Compound assignment requires scalar operands; to define this one for ", sem_cat(c, sem_name(sem_get(type.record)),
-            sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
+        sem_fail(c, n, sem_cat(c, "Compound assignment on aggregate '", sem_cat(c, sem_name(sem_get(type.record)),
+            sem_cat(c, "' needs the function '", sem_cat(c, wanted, "'. Use '=' to replace the value.")))));
         return null;
     }
     var signature = sem_get(function);
