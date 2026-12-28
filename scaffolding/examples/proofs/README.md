@@ -3645,6 +3645,22 @@ It includes stale and unused references, and excludes names created
 inside the arms. `ObservedJoin.recorded` checks which elements the
 compiler visited, in order, and which name it renewed for each.
 
+To see which write renewed `first`, look for `input32Stamps`. In
+[branch price](stronghold_access/branch_price.tower) the row starts
+with `⟨0,21,21`. Element zero and the renewed reference both carry
+the position of the `if` in the typed array body. The four remaining
+fields describe temporary writer and reader state. A zero in the
+third field means no reference was renewed. The reader fields also
+read as zero when there is no reader table.
+
+Try replacing `defer free(prices);` with `free(prices);` just after
+the last print inside the allocation check. Run the same proof command.
+The position drops to 20 because the initial empty block disappears.
+The permissions stay the same.
+[`PhysicalPosition.captured`](../../tests/proof_lean_physical_position.tower)
+checks both versions against the original instructions, including
+skipped guards. It checks the position even when neither arm writes.
+
 `Immediate.lastUse` connects that bit to the loan rules. If the last
 thing you do after the comparison is read or write that element through
 the saved name, both paths must allow it. Later reads can still rule

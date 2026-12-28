@@ -43,6 +43,21 @@ struct ArrayCopySite {
     second: u64;
 }
 
+// A copy of the scalar fields after the join. No pointer into the
+// compiler's reference, writer or reader tables escapes to the recorder.
+struct ArrayJoinRow {
+    index: usize;
+    left: usize;
+    right: usize;
+    renewed: usize;
+    write: usize;
+    saved: usize;
+    after_left: usize;
+    after_right: usize;
+    last: usize;
+    pending: usize;
+}
+
 // The recorder only supplies callbacks. It cannot preload a checked
 // length, owner, reference count or decision into the walk.
 struct ArrayEvents {
@@ -51,7 +66,7 @@ struct ArrayEvents {
     observe_local_store: function(bool, void*, usize, u64, usize);
     observe_local_call: function(bool, void*, ArrayCopySite*);
     observe_choice: function(bool, void*, u32, usize, u64, bool, void*, usize);
-    observe_join: function(bool, void*, usize, usize, usize, usize);
+    observe_join: function(bool, void*, ArrayJoinRow);
     observe_first_bindings: function(bool, void*, usize, usize, bool);
     observe: function(bool, void*, bool, u64, usize);
     observe_reborrow: function(bool, void*, usize, usize, u64);
@@ -1358,7 +1373,8 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
     if result.events.record != null && result.events.observe_choice == null {
         return "Use --record-bindings to prove both paths of the array comparison.";
     }
-    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 0, source, sem_get(compare.right).bits, direct, choice, 0) { return full; }
+    // Report the branch index even when neither arm touches any elements.
+    if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 0, source, sem_get(compare.right).bits, direct, choice, i+2) { return full; }
     var issue = check_price_arm(branch.body, owner, false, nodes, w, layout, refs, scratch, writes, writers, touched, budget, result, at);
     if issue != null { return issue; }
     if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 1, 0, 0, false, choice, 0) { return full; }
@@ -1388,8 +1404,17 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
         }
         // Report only scalar values after the decision. The observer
         // cannot supply a writer or retain a pointer to the scratch tables.
-        if result.events.observe_join != null
-            && !result.events.observe_join(result.events.context, index, state.left, state.right, renewed) { return full; }
+        if result.events.observe_join != null {
+            var cleared = writers[index];
+            var after: ArmReaders = default;
+            if scratch.data != null { after = bits(ArmReaders*, scratch.data)[index]; }
+            var saved: usize = 0;
+            if renewed >= 2 { saved = refs[renewed-2].write; }
+            var row: ArrayJoinRow = {index:index, left:state.left, right:state.right, renewed:renewed,
+                write:writes[index], saved:saved, after_left:cleared.left, after_right:cleared.right,
+                last:after.last, pending:after.pending};
+            if !result.events.observe_join(result.events.context, row) { return full; }
+        }
     }
     // The optional single-comparison audit sees the actual access test
     // even for stale or untouched aliases never used in the continuation.

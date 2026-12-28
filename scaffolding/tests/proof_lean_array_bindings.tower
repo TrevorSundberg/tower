@@ -13,6 +13,8 @@ struct OwnerCode {
     target: usize;
     slots: usize;
     arguments: usize;
+    leading_empty: bool;
+    comparison: usize;
     ids: vector(u64);
     rows: vector(u64);
 }
@@ -60,6 +62,10 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
             if !operand_row(code, node.kind, target, source.constant ? 1 : 0)
                 || !code.rows.push(source.constant ? source.bits : slot_of(node.value)) { return false; }
         } else if node.kind == KIf {
+            // Guard calls have their own condition. Only the single
+            // comparison proof consumes this independent typed index.
+            var compare = sem_get(sem_get(sem_get(node.value).binding).value).kind == KBinary;
+            if compare { code.comparison = i; }
             var nested = sem_get(node.body);
             if !operand_row(code, node.kind, slot_of(node.value), convert(u64, nested.items.length))
                 || !owner_rows(code, nested, 0) { return false; }
@@ -67,7 +73,7 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
                 var alternative = sem_get(node.otherwise);
                 if !code.rows.push(convert(u64, alternative.kind)) || !code.rows.push(convert(u64, alternative.items.length))
                     || !owner_rows(code, alternative, 0) { return false; }
-            } else if sem_get(sem_get(sem_get(node.value).binding).value).kind == KBinary {
+            } else if compare {
                 // A missing alternative has its own marker. An explicit
                 // empty block uses KBlock,0. A guarded transfer uses a
                 // call for its test and keeps its original fixed rows.
@@ -96,7 +102,9 @@ fn project_array_arm(code: OwnerCode*, a: void**): bool {
         if !code.ids.push(convert(u64, sem_get(a[i]).index)) { return false; }
     }
     var count = sem_get(sem_get(sem_get(a[0]).value).right).bits;
-    return code.rows.push(count) && owner_rows(code, sem_get(sem_get(a[4]).body), 0);
+    var body = sem_get(sem_get(a[4]).body);
+    code.leading_empty = body.items.length != 0 && sem_get(body.items.data[0]).kind == KBlock;
+    return code.rows.push(count) && owner_rows(code, body, 0);
 }
 
 // Record the outer scalar separately. The declaration order in the

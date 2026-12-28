@@ -16,7 +16,6 @@ import proof_lean_aliases;
 import proof_lean_tally;
 import proof_lean_borrowed_pair;
 import proof_lean_borrow_paths;
-import proof_lean_shared_calls;
 import proof_lean_caller_access;
 import proof_lean_pair_admission;
 import proof_lean_live_vectors;
@@ -75,11 +74,12 @@ static_assert(offsetof(SavedElement, ordinal) == 0 && offsetof(SavedElement, ind
 // the same typed projections between the body and its audit.
 extern fn lean_array_calls(direct: bool, score: bool): void;
 extern fn lean_call_paths(): void;
+extern fn lean_shared_controls(): void;
 extern fn lean_guard_rules(conditional: bool): void;
 extern fn lean_guarded_line(): void;
 extern fn lean_guarded_fork(): void;
 extern fn lean_decision_chain(): void;
-extern fn lean_fork_loans(): void;
+extern fn lean_fork_loans(guarded: bool): void;
 extern fn lean_guarded_groups(): void;
 extern fn lean_group_rows(): void;
 extern fn lean_checked_groups(): void;
@@ -696,10 +696,10 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, exam
                             lean_conditional_recorded(guards != 0);
                             if loans {
                                 puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
-                                emit_join_rows(&narrow.owner, "input32");
-                                emit_join_rows(&wide.owner, "input64");
+                                emit_join_rows(&narrow.owner, "input32", narrow.code.leading_empty, narrow.code.comparison);
+                                emit_join_rows(&wide.owner, "input64", wide.code.leading_empty, wide.code.comparison);
                                 puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
-                                lean_fork_loans();
+                                lean_fork_loans(guards != 0);
                             }
                         } else {
                             if guards != 0 { lean_guarded_line(); }

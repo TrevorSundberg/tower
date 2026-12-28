@@ -20388,3 +20388,120 @@ commit. During the retry main advanced to `650531741` between fetch
 and preflight. The hook stopped before the build. I reconciled both
 journal entries and verified the other changes before adding the
 proof of later accesses. Repeat the full recipe on the combined tree.
+
+### 2026-12-28 · Checking the actual version written at a Stronghold branch
+
+**Starting point.** Commit `150cc2db1` passed the local release recipe
+in 790.947 s on tree `f7fd0be97` against `f6f24cab4`. Jenkins #1269
+selected this commit and passed in 1,132.482 s after a 1 ms queue wait.
+All 303 local site assets matched. Three archive and checksum requests
+via the Jenkins gateway returned HTTP 404. The public receipt still
+named `d9eec2ad2`. Publication of that revision remains unverified.
+See `stronghold-live-results/qualify/RESULTS.md` beside the checkout.
+
+**Problem.** A reference can pass an equality test when the element
+and the reference have the same *wrong* write version. Counting just
+the operations that ran in [guarded sequence](../../scaffolding/examples/proofs/stronghold_access/guarded_sequence.tower)
+would predict 30. The checker uses 29. It counts the call and the
+conditional for each guarded transfer, even when the transfer skips
+its five nested instructions.
+
+**Decision.** During loan proof capture, the [array checker](../../scaffolding/stronghold/array_owner.tower)
+passes a row of scalars by value after each touched element. It reads
+back the element's version, the renewed name's version and the four
+writer and reader fields. A zero for the name when no name was
+renewed, or for the readers when there is no reader storage, records
+absence. These observations cannot establish the contents of unrelated
+slots. The extra reads require the existing optional observer.
+The checker also reports the branch index on entry. The independent
+[typed traversal](../../scaffolding/tests/proof_lean_array_bindings.tower)
+records the index of the conditional fed by the comparison and
+whether a deferred release left an empty block up front. An empty
+write list still has to pass both index comparisons.
+
+**Proof.** [PhysicalPosition](../../scaffolding/tests/proof_lean_physical_position.tower)
+derives the number of complete outer instructions from the same
+reconstruction used to validate the program. The proof covers all
+ten prefix operations. It accounts for nested local uses, private
+helper arguments, direct loads, named comparisons and guarded copies.
+The conditional must consume the flag from the immediately preceding
+less-than test. The header word contributes no instruction. When
+there are guards the proof uses the original frame. Otherwise it uses
+the physical rows. The independently reported leading block contributes
+one to the index when present. `captured` proves that both reported
+positions agree with that count, that the touched elements exactly
+match the independent writer calculation in order, and that each
+observed index is in bounds. Each of those rows has the branch's
+version, the same saved version exactly when renewed, and zeros for
+the four temporary fields. Replacing deferred cleanup with an explicit
+final release in [branch price](../../scaffolding/examples/proofs/stronghold_access/branch_price.tower)
+moves both observed positions from 21 to 20 without changing permissions.
+
+**Limits.** This is a decomposition of a reconstructed frame under
+the single-comparison proof premises. It relies on faithful projection
+of typed Foundation, including the leading block, and on faithful
+observations and kernel implementations. It does not assert unique
+parsing of arbitrary word streams, verify the host loads, certificate
+generation or machine code, or cover all builds admitted by the
+profile. The new evidence is required for the registered single
+comparison loan audits. Ordinary builds keep the same admission rules.
+The two existing multi-comparison exports remain byte-identical.
+
+**Replay.** Follow [the example](../../scaffolding/examples/proofs/README.md#check-a-reference-after-one-comparison)
+or enable `TOWER_LEAN_KERNEL` with Lean 4.37.0 in a Linux x64
+RelWithDebInfo parser-only Ninja build with LLVM 19 and the repository
+bootstrap. Build `tower-proof-check` and `tower-check-lean`. Run
+the nine CTest commands with `-DFORK_LOANS=ON` in separate output
+directories. Use the branch price command with a changed
+`-DRECORD_ENTRY` for each additional case. Replay each resulting
+NDJSON with `leanchecker --from-export` as well as the Tower checks
+at one and four workers. The exact commands, inputs and reports
+are in `stronghold-resume-results/relocation/paths/stamps/integrated`
+beside this checkout.
+
+- All 16 array programs passed on both widths. Removing the eight
+  observation definitions and the new section recovered the old
+  proof text exactly. The axiom audits retained all previous results
+  and added 13 per ordinary example or 17 when guarded. The complete
+  guarded sequence had 1,187 axiom-free reports and 6,863 checked
+  declarations. The two proof objects now split the shared-call
+  emitters differently to stay within the seed's semantic memory
+  limit. The shared-reference audit passed with 211 results and
+  2,428 declarations. Twelve native tests passed in 21.40 s.
+- Lean rejected 18 modified guarded observations and six changes
+  in the read-only case at the new comparison. These included
+  simultaneous changes to both versions and both indices. All 17
+  individual proof replacements in the full guarded export failed
+  at the intended declaration in Lean and Tower at both worker counts.
+- An initial Lean application inferred the realized program where
+  the original was required. Naming the original source explicitly
+  on both widths resolved that elaboration error. A local comparison
+  first invoked the later chain with a single-comparison option.
+  I reran `price_changes` with plain `--record-bindings` and
+  `guarded_changes` with `--guarded-example` as registered. Both
+  hashes matched the preceding build. No test was removed.
+
+**Next.** Connect the observed renewal of an individual name
+directly to that name's permission for later reads and writes,
+including another name for the very same element. Then extend
+the connection through more decisions. The universal theorem
+from profile admission to safe execution remains open.
+
+**Proof cost.** On this Linux x64 Xeon E5-2697A v4, I compared
+the previous exporter from `0afd2a018` with the new one, using the
+same bootstrap, serial runtime and checksummed inputs. I ran one
+warm-up, then three measurements per configuration in alternating
+order with no competing builds. All 48 runs matched the expected
+proof or replay output. Median export time in seconds went from
+3.06 to 3.20 for branch price and 3.11 to 3.10 for nine touched
+elements. Replay with one worker went from 7.75 to 7.33 and
+8.18 to 8.43. Four workers took 3.53 to 3.47 and 3.89 to 3.86.
+The largest observed RSS for the new exporter was 105,748 KiB.
+For replay it was 305,604 KiB. The optional row vector keeps six
+extra host words per capacity slot, or 384 extra bytes at capacity
+eight per width, and no extra vector. The comparison record adds
+one host word per slot. The new proof adds 717,450 and 718,982
+export bytes respectively. These short runs do not establish a
+speedup or application performance. The `performance` directory
+records the exact binaries by hash, per-run wall and CPU time,
+peak RSS and context switches.

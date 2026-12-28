@@ -150,6 +150,7 @@ fn lean_array_contract(): void {
 
 struct ArrayComparison {
     branch: void*;
+    position: usize;
     has_else: bool;
     slot: usize;
     limit: u64;
@@ -157,15 +158,6 @@ struct ArrayComparison {
     decision: bool;
     left_prints: usize;
     right_prints: usize;
-}
-
-// First-touch order, the two final writer tags and the tag renewed
-// for the continuation. A zero renewal means no name was refreshed.
-struct ArrayJoinRow {
-    index: usize;
-    left: usize;
-    right: usize;
-    renewed: usize;
 }
 
 struct ArrayJoinBinding {
@@ -270,15 +262,16 @@ fn record_word_use(data: void*, save: bool, slot: usize): bool {
 
 // Separate the prefix, both arms and continuation in declaration order.
 // The independent row projection records the actual branch and arm sizes.
-fn record_choice(data: void*, part: u32, slot: usize, limit: u64, direct: bool, branch: void*, touched: usize): bool {
+// The last field is the branch index at entry and the touch count at exit.
+fn record_choice(data: void*, part: u32, slot: usize, limit: u64, direct: bool, branch: void*, extent: usize): bool {
     var d = bits(ArrayProjection*, data);
     if d.arm != part || part > 2 { return false; }
     if part == 0 {
-        var test: ArrayComparison = {slot:slot, limit:limit, direct:direct,
+        var test: ArrayComparison = {slot:slot, limit:limit, direct:direct, position:extent,
             branch:branch, has_else:sem_get(branch).otherwise != null, ..default};
         if !d.comparisons.push(test) { return false; }
     } else if part == 2 && d.capture_join && d.comparisons.length == 1 {
-        if d.joined || touched != d.join_rows.length { return false; }
+        if d.joined || extent != d.join_rows.length { return false; }
         d.joined = true;
     }
     d.arm = part == 2 ? 0 : part+1;
@@ -286,10 +279,9 @@ fn record_choice(data: void*, part: u32, slot: usize, limit: u64, direct: bool, 
 }
 
 // Only the single-comparison proof consumes a join trace.
-fn record_join(data: void*, index: usize, left: usize, right: usize, renewed: usize): bool {
+fn record_join(data: void*, row: ArrayJoinRow): bool {
     var d = bits(ArrayProjection*, data);
     if !d.capture_join || d.arm != 2 || d.comparisons.length != 1 { return false; }
-    var row: ArrayJoinRow = {index:index, left:left, right:right, renewed:renewed};
     return !d.joined && d.join_rows.push(row);
 }
 
@@ -300,7 +292,18 @@ fn record_join_binding(data: void*, slot: usize, index: usize, current: bool): b
     return d.join_bindings.push(binding);
 }
 
-fn emit_join_rows(d: ArrayProjection*, name: u8*): void {
+fn emit_join_rows(d: ArrayProjection*, name: u8*, leading_empty: bool, branch: usize): void {
+    lean_text("def "); lean_text(name); lean_text("Empty : Bool := "); puts(leading_empty ? "true" : "false");
+    lean_text("def "); lean_text(name); lean_text("BranchIndex : Nat := "); lean_index(branch); puts("");
+    lean_text("def "); lean_text(name); lean_text("Choice : Nat := "); lean_index(d.comparisons.data[0].position); puts("");
+    lean_text("def "); lean_text(name); lean_text("Stamps : List (Nat × Nat × Nat × Nat × Nat × Nat × Nat) := [");
+    foreach (var &row in &d.join_rows) {
+        lean_text("⟨"); lean_index(row.index); lean_text(","); lean_index(row.write);
+        lean_text(","); lean_index(row.saved); lean_text(","); lean_index(row.after_left);
+        lean_text(","); lean_index(row.after_right); lean_text(","); lean_index(row.last);
+        lean_text(","); lean_index(row.pending); lean_text("⟩,");
+    }
+    puts("]");
     lean_text("def "); lean_text(name); lean_text("Join : List (Nat × Nat × Nat × Nat) := [");
     foreach (var &row in &d.join_rows) {
         lean_text("⟨"); lean_index(row.index); lean_text(","); lean_index(row.left);

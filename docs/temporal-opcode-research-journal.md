@@ -274539,3 +274539,16 @@ for the by-name index, exact commands, reports and gate history.
 Further tests should cover overlapping spans, host methods and
 shared-graph callback order. Performance, Temporal and GPU work
 follow correctness.
+
+### 2026-12-28 · Which write renewed the Stronghold reference?
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--checking-the-actual-version-written-at-a-stronghold-branch)
+records the independent branch index, versions and temporary fields
+observed after each touched element. The proof counts instructions
+in the original array body, including skipped guards. The position
+still has to agree when neither arm writes. All 16 programs passed
+on both widths. Lean rejected 24 observation changes. Lean and Tower
+rejected all 17 individual substitutions for proofs in the guarded
+sequence. This covers the single-comparison loan audits, assuming a
+faithful compiler record. The previous revision `150cc2db1` passed
+Jenkins #1269. Its public deployment remains unverified.

@@ -4,7 +4,7 @@ import utility_checks;
 // Materialize the arguments before any parameter is bound. The helper
 // then copies each pointer into a temporary, loads it, computes a scalar
 // and unwinds its own frame before the caller can write again.
-fn lean_shared_calls(): void {
+export fn lean_shared_calls(): void {
     lean_shared_arguments();
     lean_shared_loads();
     lean_shared_helper();
@@ -957,7 +957,7 @@ fn lean_shared_trace(): void {
     puts("#print axioms SharedRead.bothWidths");
 }
 
-fn lean_shared_controls(): void {
+export fn lean_shared_controls(): void {
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel");
     puts("open NamedLoans WriteInterval ArgumentList");
     puts("namespace SharedRead");

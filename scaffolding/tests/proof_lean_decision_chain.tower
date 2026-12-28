@@ -48,6 +48,8 @@ import proof_lean_writer_relocate;
 import proof_lean_writer_replace;
 import proof_lean_observed_join;
 import proof_lean_continuation;
+import proof_lean_physical_position;
+import proof_lean_shared_calls;
 
 // Keep the call and loan proof text in the second object so the primary
 // exporter has room for the admission walk and its observation controls.
@@ -304,7 +306,7 @@ fn lean_fork_log(): void {
 }
 
 // Single conditionals share the writer log and arithmetic with chains.
-export fn lean_fork_loans(): void {
+export fn lean_fork_loans(guarded: bool): void {
     puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement ElementCall CallerFlow");
     puts("set_option maxRecDepth 32768");
@@ -342,6 +344,7 @@ export fn lean_fork_loans(): void {
     lean_writer_replace();
     lean_observed_join();
     lean_loan_continuation();
+    lean_physical_position(guarded);
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
 }
 
