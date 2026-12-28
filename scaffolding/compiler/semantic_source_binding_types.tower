@@ -1,6 +1,21 @@
 import tower;
 import semantic_known_types;
 import .library.vector;
+import .library.work_arena_api;
+import .library.work_arena_types;
+import .library.work_budget_types;
+
+// Link only a complete pair. A denied chunk must leave the earlier
+// selectors on this path intact for the worker that owns the failure.
+fn sem_projection_bind(path: SemanticProjectionPath*, arena: WorkArena*, operand: void*, declaration: void*): WorkBudgetError {
+    var storage: u8* = null;
+    var error = work_arena_allocate_result(arena, sizeof(SemanticIndexBinding), alignof(SemanticIndexBinding), &storage);
+    if error != WorkBudgetError.None { return error; }
+    var binding = bits(SemanticIndexBinding*, storage);
+    *binding = {operand, declaration, path.indices};
+    path.indices = binding;
+    return WorkBudgetError.None;
+}
 
 struct SemanticProjectionUse {
     site: void*;

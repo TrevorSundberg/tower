@@ -1861,6 +1861,25 @@ reads 31 even though the first tree's run-time value has reached 37.
 The [empty slot](../scaffolding/tests/semantic_invalid/staged_array_index.tower)
 in a staged array has no allocation to update.
 
+Inside a function, a local initialized by `comptime` can name the row.
+The initializer still reads 31. The write follows the pointer in row 1
+and updates the same allocation seen through `right`.
+
+```tower
+fn update_row(): void {
+    var row = comptime(trees.roots[1].right.value - 30);
+    trees.roots[row].left.value += 2;
+}
+update_row();
+print(trees.roots[1].right.value); // 39
+```
+
+The index must keep its original integer value. [Assigning to the local](../scaffolding/tests/semantic_invalid/staged_array_local_write.tower)
+or [taking its address](../scaffolding/tests/semantic_invalid/staged_array_local_escape.tower)
+prevents this use, even if the assignment comes later. Each arm of a
+conditional can use a different local. A [deferred write](../scaffolding/tests/comptime_storage_stages.tower)
+uses the declaration in scope where the index appears.
+
 Every possible path must cross a relocated pointer before the write or
 address operation. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
 or [null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)

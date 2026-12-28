@@ -7,7 +7,7 @@ import .library.work_budget;
 fn module_loop_query_checks(root: u8*): void {
     var write = "This write prevents compile-time capture";
     var address = "Taking this address prevents compile-time capture";
-    var cases: LoopQueryFailure[19];
+    var cases: LoopQueryFailure[21];
     cases[0] = {path: "/tests/semantic_invalid/while_type.tower", location: "value {",
         message: "Expected bool, got i32; use an explicit conversion"};
     cases[1] = {path: "/tests/semantic_invalid/module_for_condition_scalar.tower", location: "value;",
@@ -34,6 +34,8 @@ fn module_loop_query_checks(root: u8*): void {
     cases[16] = {path: "/tests/semantic_invalid/staged_array_dynamic.tower", location: "table.values[index()]", message: write};
     cases[17] = {path: "/tests/semantic_invalid/staged_array_choice.tower", location: "&table.values[first()", message: address};
     cases[18] = {path: "/tests/semantic_invalid/staged_array_index.tower", location: "table.values[comptime(1)]", message: write};
+    cases[19] = {path: "/tests/semantic_invalid/staged_array_local_write.tower", location: "table.slots[row]", message: write};
+    cases[20] = {path: "/tests/semantic_invalid/staged_array_local_escape.tower", location: "&table.slots[row]", message: address};
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     defer vector_dispose(&foundation); defer vector_dispose(&bedrock);

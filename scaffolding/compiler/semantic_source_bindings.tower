@@ -16,6 +16,7 @@ import lr_types;
 import .library.vector;
 import .library.work_graph;
 import .library.work_budget_types;
+import .library.work_arena_api;
 import .library.stack;
 
 // Lexical mutation/escape facts do not require storage layout or initializer
@@ -81,6 +82,48 @@ fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPa
     return null;
 }
 
+// Bind the selector in the same scope as the write. Retain only the two
+// syntax identities. The joined mutation proof decides whether the local
+// remained fixed, and body checking supplies its type and value.
+fn sem_source_index(c: SemanticContext*, job: SemanticKnownWork*, path: SemanticProjectionPath*, operand: void*): void {
+    if operand == null || !sem_ok(c) { return; }
+    var number = sem_surface_unwrap(operand);
+    if !sem_is(number, "CoreLocation") { return; }
+    var name = sem_member(number, "name");
+    if name == null { return; }
+    var text = sem_identifier(c, name);
+    if text == null { return; }
+    var declaration = sem_local(c, name, text);
+    if declaration == null || !sem_is(declaration, "CoreDeclare") { return; }
+    var value = sem_member(declaration, "value");
+    if value == null { return; }
+    value = sem_surface_unwrap(value);
+    if !sem_is(value, "CoreRequiredValue") || sem_attached_run(value) != null { return; }
+    var error = sem_projection_bind(path, &job.scratch, number, declaration);
+    if error != WorkBudgetError.None { sem_scratch_error(c, name, error); }
+}
+
+fn sem_projection_choice(node: void*): bool {
+    return sem_is(node, "TowerExpression") && sem_attached_run(node) == null && sem_member(node, "condition") != null;
+}
+
+fn sem_source_indices(c: SemanticContext*, job: SemanticKnownWork*, path: SemanticProjectionPath*): void {
+    var node = path.first;
+    while node != null && node != path.last && sem_ok(c) {
+        if sem_is(node, "CoreLocation") {
+            var index = sem_member(node, "index");
+            if index != null {
+                var choice = sem_surface_unwrap(index);
+                if sem_projection_choice(choice) {
+                    sem_source_index(c, job, path, sem_member(choice, "body"));
+                    sem_source_index(c, job, path, sem_member(choice, "otherwise"));
+                } else { sem_source_index(c, job, path, index); }
+            }
+        }
+        node = sem_parent(node);
+    }
+}
+
 fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, site: void*, address: bool): void {
     var path: SemanticProjectionPath = default;
     var declaration = sem_source_place(c, place, &path);
@@ -88,7 +131,9 @@ fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, 
         if path.first != null {
             var value = sem_member(declaration, "value");
             if value == null || !sem_is(sem_surface_unwrap(value), "CoreRequiredValue") { path = default; }
+            else if job.owner != null { sem_source_indices(c, job, &path); }
         }
+        if !sem_ok(c) { return; }
         sem_known_mutation(c, job, declaration, site, address, path);
         return;
     }
@@ -305,10 +350,17 @@ fn sem_source_bindings_prepare(c: SemanticContext*, pipeline: SemanticSourceBind
             }
         }
     }
-    // The coordinator retains these uses until the capture queries drain.
-    // Worker scratch and mutations are released as soon as we publish.
+    // The coordinator retains projections and their selector identities
+    // until capture queries drain. The worker mutation vectors retire on publication.
     if projections != 0 {
         pipeline.projections = bits(SemanticProjectionUse*, sem_allocate(c, projections * sizeof(SemanticProjectionUse)));
+        if pipeline.projections == null { return; }
+        foreach(var job in jobs) {
+            if job.scratch.first != null && !work_arena_append(&c.scratch.arena, &job.scratch) {
+                sem_known_admission_error(c, job.subject, WorkBudgetError.Invalid);
+                return;
+            }
+        }
     }
 }
 

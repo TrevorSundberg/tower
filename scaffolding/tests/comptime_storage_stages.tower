@@ -128,4 +128,19 @@ trees.roots[comptime(grove.roots[1].left.value - 30)].left.value += 2;
 var target = &grove.roots[comptime(trees.roots[1].left.value - 28)].right.value;
 *target += 5;
 if *alias != 37 || grove.roots[3].left.value != 36 || grove.roots[1].left.value != 31 { failures++; }
+// A local stage sees the original 31. The deferred write uses a different
+// declaration with the same spelling, while the condition still runs once.
+fn update_rows(): usize {
+    var row = comptime(trees.roots[1].right.value - 30);
+    var other = comptime(3);
+    var calls: usize = 0;
+    {
+        var row = comptime(3);
+        defer { trees.roots[row].left.value += 1; }
+    }
+    var cell = &trees.roots[calls++ == 0 ? row : other].right.value;
+    *cell += 2;
+    return calls;
+}
+if update_rows() != 1 || *alias != 39 || trees.roots[3].right.value != 34 || initial != 31 { failures++; }
 print(failures);

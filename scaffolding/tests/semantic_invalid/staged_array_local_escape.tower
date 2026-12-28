@@ -1,0 +1,13 @@
+import tower;
+
+struct Table { slots: i32*[2]; }
+var table = comptime(init(Table) { slots: {alloc(i32, 1), null} });
+var original = comptime(table.slots[0]);
+fn change(): void {
+    var row = comptime(0);
+    var alias = &row;
+    var cell = &table.slots[row][0];
+    *cell = 7;
+}
+change();
+print(*original);

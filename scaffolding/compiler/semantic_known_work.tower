@@ -255,7 +255,7 @@ fn sem_known_job(c: SemanticContext*, kind: void*, subject: void*, root: void*, 
     result.action = action;
     result.kernel.kind = CompilerKernelKind.KnownBinding;
     result.kernel.payload = bits(void*, result);
-    if action == SemanticKnownAction.Publish {
+    if action == SemanticKnownAction.Publish || action == SemanticKnownAction.Bind {
         if !work_arena_init(&result.scratch, compiler_world_work_budget(compiler_node_world(c.program.root)),
             SemanticKnownArenaChunkBytes) {
             sem_known_admission_error(c, subject, WorkBudgetError.Invalid); return null;

@@ -94,7 +94,8 @@ fn staged_children(): usize {
     var book = prepare(recipes(saved));
     var first = prepare(book.entries[1][15].fields[0]);
     var start = prepare(syntax_info(first).source_start);
-    book.entries[1][15].fields[0] = unit;
+    var entry = prepare(1);
+    book.entries[entry][15].fields[0] = unit;
     var shared = *slot == unit && first == amount && book.entries[0] == null;
     book.entries[shared ? prepare(2) : 1][15].fields[0] = first;
     if !shared || *slot != original || syntax_info(*slot).source_start != start { return 0; }

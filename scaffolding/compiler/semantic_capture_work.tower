@@ -216,18 +216,34 @@ fn sem_capture_relocated_pointer(c: SemanticContext*, literal: void*): bool {
     return storage != null && storage.target != null;
 }
 
-fn sem_capture_index(c: SemanticContext*, operand: void*, element: u64*, pending: bool*): bool {
+fn sem_capture_index(c: SemanticContext*, operand: void*, binding: SemanticIndexBinding*, element: u64*, pending: bool*): bool {
     if operand == null { return false; }
     var number = sem_surface_unwrap(operand);
-    if sem_is(number, "CoreRequiredValue") && sem_attached_run(number) == null {
+    while binding != null && binding.operand != number { binding = binding.next; }
+    var value: FoundationNode* = null;
+    if binding != null {
+        var proof = sem_source_binding(c, binding.declaration);
+        if proof == null || proof.owner == null || !proof.immutable || proof.projected != null { return false; }
+        if pending != null { *pending = true; return false; }
+        // The final reference must still name the very same declaration.
+        var reference = sem_get(number);
+        if reference == null || reference.kind != KOperand || reference.binding != binding.declaration { return false; }
+        var declaration = sem_get(binding.declaration);
+        if declaration == null || declaration.kind != KDeclare || declaration.global || declaration.value == null { return false; }
+        value = sem_get(declaration.value);
+        if value == null || value.kind != KOperand || !semantic_type_equal(&value.type, &declaration.type) { return false; }
+    } else if sem_is(number, "CoreRequiredValue") && sem_attached_run(number) == null {
         // An index may itself read this capture's original allocation. Let
         // required stages finish before checking the run-time write target.
         if pending != null { *pending = true; return false; }
         var result = sem_evaluation_get(c, number);
         if result == null || result.ready == null || !result.ready.ready || result.ready.failed
             || result.aggregate || result.literal == null { return false; }
-        var value = sem_get(result.literal);
-        if value == null || !value.constant || !semantic_integer(&value.type) || value.type.record != null { return false; }
+        value = sem_get(result.literal);
+        if value == null { return false; }
+    }
+    if value != null {
+        if !value.constant || !semantic_integer(&value.type) || value.type.record != null { return false; }
         var mask = semantic_mask(&value.type);
         *element = value.bits & mask;
         return !semantic_signed(&value.type) || *element <= mask / 2;
@@ -271,15 +287,15 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
             var operand = sem_member(node, "index");
             if operand == null { return false; }
             var choice = sem_surface_unwrap(operand);
-            if sem_is(choice, "TowerExpression") && sem_attached_run(choice) == null && sem_member(choice, "condition") != null {
-                if !sem_capture_index(c, sem_member(choice, "body"), &element, pending)
-                    || !sem_capture_index(c, sem_member(choice, "otherwise"), &alternate, pending) { return false; }
+            if sem_projection_choice(choice) {
+                if !sem_capture_index(c, sem_member(choice, "body"), path.indices, &element, pending)
+                    || !sem_capture_index(c, sem_member(choice, "otherwise"), path.indices, &alternate, pending) { return false; }
                 if alternate < element {
                     var swap = element;
                     element = alternate;
                     alternate = swap;
                 }
-            } else if !sem_capture_index(c, choice, &element, pending) { return false; }
+            } else if !sem_capture_index(c, choice, path.indices, &element, pending) { return false; }
         } else { return false; }
         loop {
             var index = *cursor;

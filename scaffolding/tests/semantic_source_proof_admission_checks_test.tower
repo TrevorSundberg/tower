@@ -4,13 +4,41 @@ import semantic_admission_result;
 import .compiler.semantic_context_types;
 import .compiler.semantic_program_types;
 import .compiler.semantic_query_api;
+import .compiler.semantic_known_types;
+import .compiler.semantic_source_binding_types;
 import .compiler.semantic_work_ids;
 import .compiler.foundation_tags;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_graph;
+import .library.work_arena_api;
+import .library.work_arena_types;
+
+fn source_proof_index_storage(trial: SourceProofTrial*, result: SemanticAdmissionResult*): void {
+    var arena: WorkArena = default;
+    sem_require(work_arena_init(&arena, &trial.budget, 256));
+    defer work_arena_dispose(&arena);
+    var path: SemanticProjectionPath = default;
+    var operand = trial.context.program.root;
+    source_proof_reserve_remaining(trial);
+    semantic_admission_check(sem_projection_bind(&path, &arena, operand, trial.subject) == WorkBudgetError.Capacity
+        && path.indices == null && arena.first == null, "Denied first selector publishes no binding", result);
+    sem_require(work_budget_release(&trial.budget, &trial.pressure));
+    sem_require(sem_projection_bind(&path, &arena, operand, trial.subject) == WorkBudgetError.None);
+    var first = path.indices;
+    // Fill the chunk to force the other arm to request a new grant.
+    var chunk = arena.last;
+    sem_require(work_arena_allocate(&arena, chunk.storage.capacity - chunk.used, 1) != null);
+    source_proof_reserve_remaining(trial);
+    semantic_admission_check(sem_projection_bind(&path, &arena, trial.subject, operand) == WorkBudgetError.Capacity
+        && arena.last == chunk && path.indices == first && first.operand == operand
+        && first.declaration == trial.subject && first.next == null,
+        "Denied selector growth preserves the first declaration and operand", result);
+    sem_require(work_budget_release(&trial.budget, &trial.pressure));
+}
 
 fn source_proof_healthy(trial: SourceProofTrial*, result: SemanticAdmissionResult*): usize {
+    source_proof_index_storage(trial, result);
     var context = &trial.context;
     var graph = &context.queries;
     var query = sem_source_binding_request(context, trial.subject);

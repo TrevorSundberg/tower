@@ -28,9 +28,14 @@ struct SemanticKnownBinding {
 }
 
 struct SemanticKnownCandidate { subject: void*; ordinal: usize; }
-// Borrow the operation and the declaration it resolves to in this world.
+// Pair each index with the declaration visible at that use.
+struct SemanticIndexBinding {
+    operand: void*;
+    declaration: void*;
+    next: SemanticIndexBinding*;
+}
+struct SemanticProjectionPath { first: void*; last: void*; indices: SemanticIndexBinding*; }
 // The declaration alone cannot identify which use blocked capture.
-struct SemanticProjectionPath { first: void*; last: void*; }
 struct SemanticMutation { declaration: void*; site: void*; address: bool; path: SemanticProjectionPath; }
 struct SemanticKnownPatch { subject: void*; literal: void*; declaration: bool; }
 
@@ -61,8 +66,8 @@ struct SemanticKnownWork {
     patches: vector(SemanticKnownPatch);
     query_reads: vector(usize);
     storage: vector(SemanticKnownStorage);
-    // Publish scratch never escapes the worker. The receipt remains available
-    // for source-ordered failure selection after all readers have joined.
+    // Bind transfers index identities to the coordinator after joining.
+    // Publish scratch stays private. Both keep source-ordered failures.
     scratch: WorkArena;
     resource_error: WorkBudgetError;
     resource_offset: usize;

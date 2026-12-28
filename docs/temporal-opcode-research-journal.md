@@ -280067,3 +280067,58 @@ from 3.98 to 4.12 ms. This reduces a reproduced long stall, with no
 claim of uniform speedup or eliminating future runtime stalls. For
 the command log, per-process results, diagnostic failures and control
 patches see `scan_diagnostics` beside the qualification evidence.
+
+### 2026-12-28 · A fixed local index into staged storage
+
+The [forest example](tower.md#writes-through-a-staged-pointer) used to
+need `trees.roots[comptime(row)]` even when the function had already
+initialized `row` with `comptime`. The capture check runs outside the
+function's lexical scope. Looking up a name there can select a different
+declaration, especially inside a deferred statement.
+
+The source binding pass now pairs the selector's parser entity with its
+local declaration while the scope is live. It records both arms of a
+conditional independently. Each worker allocates these pairs in its own
+budgeted arena. After the workers join, the coordinator takes ownership
+of the chunks before disposing the mutation lists. The first allocation
+and a subsequent growth can each fail without publishing a partial pair.
+
+The checker requires an unmodified local with an explicit stage. Once
+the body is checked, the reference must still name that declaration and
+its constant integer initializer must match the declared type. The
+existing relocation check follows every possible row to an allocation.
+It still rejects an empty slot, a replacement of the pointer itself,
+a reassigned selector or an address escape. The condition runs once at
+the write. This uses the existing indexing grammar and target storage.
+
+* [Staged storage](../scaffolding/tests/comptime_storage_stages.tower)
+  checks a shadowed index in a deferred write, a conditional address,
+  one evaluation, the shared value 39 and the original value 31.
+* [Imported grammar](../scaffolding/tests/syntax_staged_children.tower)
+  uses `prepare(1)` and checks the original syntax entity and source
+  offset through an alias after restoring the child.
+* [Query diagnostics](../scaffolding/tests/module_loop_query_checks_test.tower)
+  check the write and address sites on two target widths. Removing just
+  the assignment or address escape made both controls print 7.
+  [Admission checks](../scaffolding/tests/semantic_source_proof_admission_checks_test.tower)
+  deny the initial grant and a second chunk in the same trial.
+
+Against ef9adc0f7, the unmodified compiler rejected the guide's write.
+Graph with one worker and Fast for wasm32-wasi with four agreed on
+54 accepted and 56 rejected programs across lexical, mutation and
+relocation cases. The guide and shared storage fixture also ran on Linux
+x64 and WASI, and passed a source format and reopen check.
+
+Measured complete `towerc --interpret` processes on an idle Ryzen 5
+9600X with Clang 19.1.7 Release builds, identical executable location and
+resources, fixed affinity and checked output. Four measured runs per
+cell after warmup, alternating builds and spelling. For 1, 64 and 256
+writes, one-worker median wall times in milliseconds were 282.5, 289.5,
+315 before and 284.5, 289, 316 after on identical explicit indices.
+Using the local directly took 285, 288.5, 308. Four workers took 303,
+312.5, 338 before, 305.5, 313.5, 334 after and 303.5, 315, 329 with
+the local. These short functions saw no benefit from extra workers.
+At 256 writes, peak resident memory for the explicit index with four
+workers was 128156 KiB before and 128200 KiB after. The local used
+125380 KiB. Raw elapsed, CPU, switch counts, memory and source hashes
+are in the Language audit for 2026-12-28 under `selector-binding/cost`.
