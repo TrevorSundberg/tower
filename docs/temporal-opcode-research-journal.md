@@ -275612,3 +275612,19 @@ graph, 0.61% and 1.43% for repeated record writes, and 0.49% and
 1.28% for the statement control at one and four jobs respectively.
 All 84 outputs matched. The control also took longer, so these
 measurements do not isolate the time spent checking a projection.
+
+### 2026-12-28 · Stronghold follows a shared array element to its print
+
+[The proof and checks](research/stronghold-proofs-proposal.md#2026-12-28--from-a-named-array-copy-to-the-later-print)
+now cover a named copy in either arm, intervening comparisons and
+both later readers. The projected rows determine the positions.
+In the [checkout example](../scaffolding/examples/proofs/stronghold_access/checkout_price.tower),
+the final print of the list price observes the same initialized
+bytes. A legal later overwrite is a separate case. Changing only
+the second of two repeated copy sources preserved output but
+failed the original name claim on both widths. General build
+admission and concurrency are still outside this theorem.
+The optional proof export also identifies the last store for
+every whole-word read in all six checked comparison chains,
+including writes of equal values. See the
+[Stronghold journal](research/stronghold-proofs-proposal.md).

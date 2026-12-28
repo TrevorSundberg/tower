@@ -1,0 +1,37 @@
+import tower;
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 32;
+    prices[1] = 42;
+
+    // The shelf and receipt share the list price. The offer is separate.
+    var shelf = &prices[0];
+    var receipt = shelf;
+    var offer = &prices[1];
+    if *offer < 20 {
+        print(*shelf);
+    }
+
+    // Cap expensive offers at the list price.
+    if *offer < 32 {
+        print(*offer);
+    } else {
+        print(*offer);
+        *offer = *receipt;
+    }
+    if *offer < 20 {
+        print(*offer);
+    }
+
+    // Show the final offer next to the price for the chosen display.
+    if *offer < 25 {
+        print(*offer);
+        print(*receipt);
+    } else {
+        print(*offer);
+        print(*shelf);
+    }
+    print(*offer);
+}

@@ -21013,3 +21013,203 @@ nine individual substitutions of `Nat.zero` for a proof.
 See `stronghold-resume-results/relocation/paths/copy-pairs`.
 The experiment is outside this commit. Deriving the ordered
 positions of that copy and both later reads together remains open.
+
+### 2026-12-28 · From a named array copy to the later print
+
+**Question.** If two names will read the same price on different
+paths, can we establish which names the compiler used and which bytes
+the program prints? In [checkout](../../scaffolding/examples/proofs/stronghold_access/checkout_price.tower)
+the assignment is in an `else` arm after a print. A further comparison
+separates that assignment from the display. Both display arms print
+the offer before the selected list price. [Shared price](../../scaffolding/examples/proofs/stronghold_access/shared_price.tower)
+exercises a copy at the start of the opposite arm and adjacent tests.
+
+**Result.** In the sequential Foundation array projection,
+[OrderedCopy.display](../../scaffolding/tests/proof_lean_ordered_copy.tower)
+takes a successful `verifyChain`, the two distinct earlier names of
+one element, the selected copy and read positions in the decision
+list, and evidence that the final comparison and each arm up to
+its print leave that element alone. These premises can be reduced
+directly for the two examples. The theorem has no recorded value,
+numeric instruction offset or particular branch outcome as a premise.
+
+* `PairRows.atCut` consumes the arm prefix and decodes the linked
+  destination, source, load and store. It checks the operand slots
+  and their element indices. Equal contents cannot identify a name.
+* `OrderedCopy.inOrder` starts at the end of the initializer, with the
+  actual tests and empty scope. The deterministic `front` computation
+  consumes the complete earlier comparisons and then the intervening
+  comparisons, including untaken arms. Both readers start in the
+  correct outer scope. The remaining program must extend to the
+  recorded final slot. A search for any matching subsequence would
+  allow an earlier copy to stand in for a later one.
+* `fromCheck` uses the two later reads to derive that the copy writes
+  elsewhere. The shared element remains in bounds, initialized and
+  byte-for-byte unchanged up to the last comparison. This holds for
+  each fitting set of initial words, successful allocation satisfying
+  the layout hypotheses and path through the checked chain.
+* `printed` follows that run through the selected arm to its actual
+  in-bounds read. `exactPosition` counts earlier prints. Saved words
+  count when displayed. `copyAndPrint` shows that an executed named
+  copy of the protected element in that interval leaves the same
+  word at the destination immediately after the store as the later
+  print shows. Later writes to the destination are permitted. The
+  theorem does not require that a conditional copy execute.
+
+**Why stop at a write?** A final arm may legally write through
+`receipt` before printing it, while the alternative reads through
+`shelf`. With prices 24 and 18 and the earlier copy skipped, the
+modified arm printed 18. Both layouts passed the model checker.
+Lean rejected the stronger preservation claim for each because
+the final prefix wrote to the protected slot. This is a safe
+program that changed a value.
+
+**Checks.** Use the repository's optional Lean 4.37 and independent
+Tower replay configuration. Build `tower-proof-check` and
+`tower-check-lean`, then run
+
+```sh
+ctest --test-dir build/proofs --output-on-failure \
+  -R '^tower-proof-(lean-)?(checkout-price|shared-price|price-changes|capped-price|trial-price|guarded-changes)$'
+```
+
+Replay `recorded_checkout_price.ndjson` with
+`leanchecker --from-export` as well. The new `--checkout-example`
+flag requests a witness about this specific source shape. It is
+used only with `--record-bindings` in the test exporter. The old
+three-comparison witness and every existing audit remain required.
+
+In a repeated quote test, changing only the second copy to use
+the other name changed only word 182 (zero based) of 250 in each
+projection. The version tables, tests and output stayed equal.
+Both variants passed `verifyChain`. The second-copy witness for
+the original name passed on the original and failed on the
+substitution for both widths. All eight source and Foundation
+interpreter runs printed identical values. The separate arm tests
+matched 40 expectations, including reverse assignments with equal
+values and the assignment both taken and skipped. Added a regular
+driver check for the checkout print and refusal of the reversed
+assignment from Tower and raw Foundation.
+
+The independently exported 22 new named proofs included 2,206
+declarations. Replacing each proof in turn with the term for
+`Nat.zero` failed at that declaration in Lean and in Tower with
+one and four workers. The initial local substitution harness
+selected a different namespace with the same short name. The
+corrected run resolved both prefixes under `Lifetime` and checked
+every replacement. See `stronghold-resume-results/relocation/paths/ordered-positions`
+in the workspace, especially `controls`, `registered/integrated`
+and `registered/altered`.
+
+**Trust and next check.** This proves a conditional statement
+about the checked model. The Foundation projection, correspondence
+of its semantics with actual operations, kernel implementations,
+runtime and backend remain trusted or open. The production
+`--profile stronghold` build does not yet demand a checked
+certificate for every admitted instruction. The next step is to
+derive the positional witnesses from the admission data and check
+their completeness for the supported projection. General objects,
+pointer provenance across allocations, loops, separate callees,
+concurrent access and universal type preservation remain open.
+
+**Replay.** The six plain exports took 7.07 s together. On the
+proof build from `5714653ea` each of the six commands passed the
+Lean audit, independent Lean replay and matching one and four
+worker Tower replays. Checkout reported 1,079 axiom-free names
+and 6,488 declarations. Shared price reported 1,082 and 6,494.
+The other three short chains each reported 1,078 and 6,483.
+Guarded changes reported 2,203 and 9,890. Removing just the new
+proof block and audits in a comparison of the emitted files
+recovered the previous output byte for byte. The counts include
+common definitions and proofs. They do not measure the fraction
+of Tower that is safe.
+
+The prior shared price change `5714653ea` passed the complete
+local recipe on `fcaddd4bfb74184f47894f38368c9dcc5eb5c8db`
+against `26c3d5e39` in 791.983 s with 227 browser passes and
+one skip. See `stronghold-live-results/qualify/live530-checkpoints.log`
+and the archive receipt beside it. Jenkins assigned it to
+build 1281 after queue item 5322. Integrated `7450a2b39` before
+qualifying the checkout change. All proof input hashes matched.
+
+**Decisions during qualification.** Jenkins 1281 passed the
+Stronghold browser groups but missed the Wasm temporal import
+scan limit at revision 24. Repair took 1,786,557 ns against a
+1,699,626.5 ns limit. No site receipt for the shared price
+revision. The first local checkout run reached the 900 s limit
+with 222 browser passes. The compiler edit checks require
+independent cold contexts for healthy and faulty transfers. The
+shader check already shares its inputs. Kept the distinct cases
+and reused verified build inputs for the complete rerun. Stopped
+that run when Flexbox `8f558594b` arrived, integrated it and
+retained both sets of timings under `stronghold-live-results/qualify`
+as `live531-checkpoints.log` and `live532-checkpoints.log`.
+Neither attempt counts as qualification.
+
+In a separate experiment under `stronghold-resume-results/relocation/paths/derive-witness`,
+`SeekF.tower` generates a complete search of this specific copy
+and print pattern. `Both.tower` tests repeated and ineligible
+copies. `TakenB.tower` relates every eligible match to the same
+execution chosen by the actual comparisons. The two kernels
+accepted all 19 axiom-free results and rejected all 19 individual
+substitutions with `Nat.zero`. This is a prototype for deriving
+the witnesses from the projected decisions. Integration with
+the registered proof exporter and the admission path remains open.
+
+**Whole words.** The follow-up standalone experiment in
+`stronghold-resume-results/relocation/paths/whole-word` identifies
+the last store by allocation identity, address and order. All bytes
+of an in-bounds aligned read come from that one earlier store.
+Overwriting an element with an equal value changes its source. In
+checkout the last two loads both return 32, one from the initializer
+at position 0, the other from the store at position 6. Lean and
+Tower checked 20 initial results and 10 about the numbered guest
+export, and rejected the 30 individual substitutions. Direct
+recursion over the list eliminated the dependencies on choice and
+propositional extensionality observed in a preliminary lookup.
+In `word-coverage`, the same 30-statement proof body imports the six
+registered chain projections separately. All passed both kernels for
+both widths with no axioms. There is no search over program values.
+The result requires a checked single-owner word-array projection.
+General object layouts, mixed widths, concurrent mutation and the
+production compiler connection remain open.
+
+The cold run on `8f558594b` timed out with 220 browser passes.
+The full rerun passed core in 353 s before Intgine advanced the
+target. Retained `live533-checkpoints.log` and
+`live534-checkpoints.log`, then integrated `fd36abdc4`. Neither
+incomplete run is a passing receipt.
+
+**Generalizing from the two display sites.** The compiler now
+also emits [the whole-word proof](../../scaffolding/tests/proof_lean_array_read_origins.tower)
+in its optional proof exporter for the six comparison chains.
+`WholeWord.automatic` takes the existing `VerifiedChain`. It derives
+the result for all initial words that fit, including a modeled
+run along every comparison route. For the actual route it also
+checks every eligible named copy and later display in the same run.
+`RecordedReads` connects the supplied certificate's scalar indices
+and byte offsets to that run's last stores and to the heap at the
+point of the load. The quantified statements for other inputs
+concern the model. No additional program-specific switches or
+hand-selected positions are needed for this result.
+
+In a separate checkout, the first integrated audit failed because
+two imported modules defined `fill`. Qualifying the array initializer
+fixed the rewrite. All six regular exporter tests passed in 20.89 s.
+The integrated checkout result grew from 1,079 to 1,109 axiom-free
+names and 6,572 declarations. Lean's default checker and Tower
+with one and four workers accepted the export. Each also rejected
+all 30 individual substitutions on the standalone checkout export
+at the expected declaration. See `word-coverage` beside the earlier
+experiments. The driver uses the same admission walk without a
+listener. Ordinary Stronghold admission still does not require
+a certificate. Extending the correspondence to every accepted
+operation remains open.
+
+Qualification of `788a9c0fc` on `fd36abdc4` reached 198 browser
+passes, native and sanitizer checks, bootstrap, language, Node,
+WASI, linker and target checks before compiler changes advanced
+main to `56015aabe`. Stopped the superseded run, reconciled the
+journal and included the checked generalization for the fresh run.
+No receipt from the superseded run. Timings are in
+`live535-checkpoints.log` and `live535-slowest.log`.

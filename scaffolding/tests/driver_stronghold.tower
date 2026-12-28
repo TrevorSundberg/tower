@@ -574,6 +574,12 @@ fn profile_shared_price(compiler: u8*): void {
     profile_output(compiler, "shared-price.foundation", "--interpret-fast", null, "16\n16\n16\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*r);} if *r<12 {*q=*r;} if *r<25 {print(*q);} else {print(*p);} print(*r);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
+    // The second arm prints before it copies. A test and two reads of
+    // the offer separate that copy from the later use of the shelf price.
+    driver_units_fixture("checkout.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=32; a[1]=42; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*p);} if *r<32 {print(*r);} else {print(*r); *r=*q;} if *r<20 {print(*r);} if *r<25 {print(*r); print(*q);} else {print(*r); print(*p);} print(*r);}");
+    profile_output(compiler, "checkout.tower", "--interpret", null, "42\n32\n32\n32\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=32; a[1]=42; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*p);} if *r<32 {print(*r);} else {print(*r); *q=*r;} if *r<20 {print(*r);} if *r<25 {print(*r); print(*q);} else {print(*r); print(*p);} print(*r);}", "path to this use");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
 }
 
 fn profile_copies(compiler: u8*): void {

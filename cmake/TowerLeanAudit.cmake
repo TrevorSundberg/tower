@@ -1844,6 +1844,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         set(module "recorded_price_changes")
                       elseif(SHARED_PRICE)
                         set(module "recorded_shared_price")
+                      elseif(CHECKOUT_PRICE)
+                        set(module "recorded_checkout_price")
                       elseif(LOCAL_PRICE)
                         set(module "recorded_local_price")
                       elseif(BRANCH_CALL)
@@ -1892,6 +1894,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       list(APPEND inputs --guarded-example)
                     elseif(SHARED_PRICE)
                       list(APPEND inputs --shared-example)
+                    elseif(CHECKOUT_PRICE)
+                      list(APPEND inputs --checkout-example)
                     elseif(FORK_LOANS)
                       list(APPEND inputs --check-loans)
                     endif()
@@ -2201,7 +2205,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allForkInputs
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.inputResults
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bothInputs)
-                      if(PRICE_CHANGES OR TRIAL_PRICE OR CAPPED_PRICE OR GUARDED_CHANGES OR SHARED_PRICE)
+                      if(PRICE_CHANGES OR TRIAL_PRICE OR CAPPED_PRICE OR GUARDED_CHANGES OR SHARED_PRICE OR CHECKOUT_PRICE)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader
@@ -2394,6 +2398,31 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                             list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.SharedAfter.${name}")
                           endforeach()
                         endif()
+                        foreach(name IN ITEMS PairRows.roundTrip PairRows.atCut PairRows.controls
+                            OrderedCopy.scopeAt OrderedCopy.dropEarlier OrderedCopy.underPrefix
+                            OrderedCopy.usedOn OrderedCopy.bothNeeded OrderedCopy.readArm
+                            OrderedCopy.inOrder OrderedCopy.skipEarlier OrderedCopy.distinctWrite
+                            OrderedCopy.fromCheck OrderedCopy.reachRead OrderedCopy.observeLater
+                            OrderedCopy.dropBefore OrderedCopy.exactPosition OrderedCopy.copyAndPrint
+                            OrderedCopy.printed OrderedCopy.display OrderedCopy.prefixControls)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
+                        endforeach()
+                        if(SHARED_PRICE OR CHECKOUT_PRICE)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OrderedCopy.bothWidths")
+                        endif()
+                        foreach(name IN ITEMS
+                            AutoCopy.atSite AutoCopy.sameResult WholeWord.joined
+                            WholeWord.fillActions WholeWord.stepActions WholeWord.bodyActions
+                            WholeWord.fresh WholeWord.afterRead WholeWord.afterWrite
+                            WholeWord.withinBounds WholeWord.nextLive WholeWord.regroupActions
+                            WholeWord.cut WholeWord.snoc WholeWord.different
+                            WholeWord.atEnd WholeWord.extend WholeWord.findLast
+                            WholeWord.allReads WholeWord.whole WholeWord.fromCheck
+                            WholeWord.renumber WholeWord.entryMarked WholeWord.numberJoin
+                            WholeWord.splitMarked WholeWord.seePrefix WholeWord.counted
+                            WholeWord.exported WholeWord.automatic WholeWord.bothRecords)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
+                        endforeach()
                       endif()
                     endif()
                   elseif(SWAP_PRICES)

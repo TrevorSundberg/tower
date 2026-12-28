@@ -2,10 +2,12 @@ import tower;
 import utility_checks;
 import proof_lean_chain_writers;
 import proof_lean_shared_intervals;
+import proof_lean_ordered_copy;
+import proof_lean_array_read_origins;
 
 // Match saved and current versions at every comparison, then check
 // what the caller may use after any two of those comparisons.
-fn lean_chain_versions(guarded: bool, shared_example: bool): void {
+fn lean_chain_versions(guarded: bool, shared_example: bool, checkout: bool): void {
     lean_checked_positions();
     lean_carry_versions();
     lean_keep_versions();
@@ -15,6 +17,8 @@ fn lean_chain_versions(guarded: bool, shared_example: bool): void {
     lean_shared_intervals(shared_example);
     puts("end Stamped");
     puts("end ObservedChain");
+    lean_ordered_copy(shared_example, checkout);
+    lean_array_read_origins();
 }
 
 fn lean_checked_positions(): void {
@@ -407,7 +411,7 @@ fn lean_first_versions(guarded: bool): void {
     puts("   confirm (by decide +kernel) (by decide +kernel) (by decide +kernel) (by rfl) projectedIntervals.2⟩");
 }
 
-fn lean_chain_versions_audit(shared_example: bool): void {
+fn lean_chain_versions_audit(shared_example: bool, checkout: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.atRow");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.reflected");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.single");
@@ -430,4 +434,6 @@ fn lean_chain_versions_audit(shared_example: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.Coverage.certified");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.Coverage.complete");
     lean_shared_intervals_audit(shared_example);
+    lean_ordered_copy_audit(shared_example || checkout);
+    lean_array_read_origins_audit();
 }

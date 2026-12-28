@@ -4201,6 +4201,31 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" --shared
   lean Shared.lean
 ```
 
+### Does the copy still use the right price after another comparison?
+
+In [checkout](stronghold_access/checkout_price.tower), the shelf and
+receipt share the list price. The offer starts at 42. The program
+prints it, caps it at 32, then checks the adjusted price before choosing
+which reference to display. The output is 42, 32, 32, 32.
+
+Try swapping the two sides of `*offer = *receipt;`. The assignment
+now changes the shared list price. Stronghold reports the later
+read through `shelf`. To keep the list price, write to `offer`.
+
+The [proof](../../tests/proof_lean_ordered_copy.tower) identifies
+the copy and both later reads by their positions in the projected
+instructions. It follows the bytes up to the selected print. This
+last step checks that the chosen branch leaves the list price alone
+until the print. A write through the only remaining reference could
+be safe and still change what gets printed.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/checkout_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" --checkout-example > Checkout.lean &&
+  lean Checkout.lean
+```
+
 ### How long can I use a reference created inside a branch?
 
 [Swap two prices](stronghold_access/local_price.tower) saves both

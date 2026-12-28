@@ -2501,7 +2501,7 @@ fn lean_chain_load_events(): void {
     puts("");
 }
 
-export fn lean_chain_recorded(guarded: bool, shared_example: bool): void {
+export fn lean_chain_recorded(guarded: bool, shared_example: bool, checkout: bool): void {
     if !guarded {
         puts("def capacity32 := physical32Slots");
         puts("def capacity64 := physical64Slots");
@@ -2564,10 +2564,10 @@ export fn lean_chain_recorded(guarded: bool, shared_example: bool): void {
     lean_access_table();
     puts("end ActualAccess");
     lean_observed_chain();
-    lean_chain_versions(guarded, shared_example);
+    lean_chain_versions(guarded, shared_example, checkout);
 }
 
-export fn lean_chain_audit(shared_example: bool): void {
+export fn lean_chain_audit(shared_example: bool, checkout: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directSummary");
@@ -2733,5 +2733,5 @@ export fn lean_chain_audit(shared_example: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.severalChoices");
     lean_repeated_audit();
     lean_observed_chain_audit();
-    lean_chain_versions_audit(shared_example);
+    lean_chain_versions_audit(shared_example, checkout);
 }
