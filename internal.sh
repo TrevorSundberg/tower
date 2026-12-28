@@ -217,8 +217,17 @@ check_opcode_targets() {
   PATH="$llvm_bin:$PATH" "$native/towerc" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
   for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
     release_phase_boundary "temporal opcode differential tests for $target"
-    TOWER_BUILD_JOBS="$target_compile_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
-      bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
+    TOWER_BUILD_JOBS="$recorder_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+      nice -n 5 bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
+  done
+  release_phase_boundary
+}
+check_generic_targets() {
+  local target
+  for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
+    release_phase_boundary "generic temporal opcode differential and interval tests for $target"
+    TOWER_BUILD_JOBS="$((budget < 4 ? budget : 4))" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+      bash scaffolding/tests/native_generic/run.sh "$native/towerc" "$repo/build/native-generic/$target" "$target"
   done
   release_phase_boundary
 }
@@ -273,6 +282,7 @@ check_node_exports() {
   (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
   release_phase_boundary
 }
+export recorder_jobs=1
 export target_compile_jobs=1
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
@@ -284,7 +294,7 @@ if (( budget >= 12 )); then
   comparison_jobs=4
   node_jobs=5
   node_deps="site comparison"
-  release_goals=(platforms browser node-exports opcode-targets)
+  release_goals=(platforms browser node-exports opcode-targets generic-targets)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
     # Leave a release lane for site packaging as soon as its reactors are built.
@@ -304,9 +314,9 @@ if (( budget >= 12 )); then
     # None of those fixtures are produced by CTest or the sanitizer lanes.
     node_jobs=6
     node_deps='site-inputs compiler-project script-image threaded'
-    # Start both serial opcode targets in the first slot after browser and handoffs.
-    # The shorter bootstrap comparison can take the later slot.
-    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports ide-tests platforms linkers wasi comparison)
+    # Both differential suites consume the finished native compiler.
+    # Run the longer recorder lane while the site is being built.
+    release_goals=(reactors browser native-language opcode-targets core handoffs generic-targets node-exports ide-tests platforms linkers wasi comparison)
     browser_dep=
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
@@ -317,21 +327,22 @@ if (( budget >= 12 )); then
     if (( memory_bytes < 32 * 1024 ** 3 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports
-    else
-      # With six slots, starting Node during site packaging can hold the
-      # opcode slot until a core lane finishes. Let the three longer goals
-      # (browser, handoffs and opcode-targets) take the first three slots.
-      if (( release_lanes == 6 )); then node_deps=site; fi
-      # Bound each of the WASI and opcode builds to three compilers.
-      # A cold serial WASI build can hold the slot needed by platforms.
-      # The two opcode targets still run one after the other.
-      target_compile_jobs=3
+    elif (( release_lanes == 6 )); then
+      # Leave the site boundary's first slots to the browser, handoffs
+      # and generic targets. The recorder can already use native inputs.
+      node_deps=site
     fi
+    # One recorder compiler peaked at 1.2 GiB. Allow three on hosts
+    # with room for the concurrent lanes, at lower priority than core
+    # tests. The native and Wasm matrices still run one after the other.
+    if (( memory_bytes >= 20 * 1024 ** 3 )); then recorder_jobs=3; fi
+    # A cold WASI build can hold the slot needed by platform tests.
+    if (( memory_bytes >= 32 * 1024 ** 3 )); then target_compile_jobs=$recorder_jobs; fi
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
   export -f run_core_lane
-  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_platforms check_opcode_targets check_generic_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -356,7 +367,7 @@ if (( budget >= 12 )); then
     timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms opcode-targets handoffs browser node-exports linkers
+.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms opcode-targets generic-targets handoffs browser node-exports linkers
 packages:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; install_playground_packages
 native-inputs:
@@ -393,9 +404,10 @@ site-inputs: $(site_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site_inputs
 site: site-inputs $(if $(strip $(site_deps)),compiler-project script-image threaded)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) package_site
-# Release the packaged browser suite before starting the independent opcode matrices.
-opcode-targets: $(if $(strip $(site_deps)),site)
+opcode-targets: $(if $(strip $(site_deps)),native-inputs)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" opcode-targets "$$LINENO" "$$BASH_COMMAND"' ERR; check_opcode_targets
+generic-targets: $(if $(strip $(site_deps)),site)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" generic-targets "$$LINENO" "$$BASH_COMMAND"' ERR; check_generic_targets
 # Independent fixture builds can use more of the executor after native-check joins.
 platforms: $(core_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget >= 14 ? 4 : 2)) check_platforms
@@ -421,6 +433,7 @@ else
   package_site
   check_platforms
   check_opcode_targets
+  check_generic_targets
   check_node_exports
   check_browser_release
 fi

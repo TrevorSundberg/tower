@@ -18,7 +18,9 @@ export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_NULL_EXITS=1
 cp "$t/../../compiler/utf8.tower" 0000000.tower
 bash "$t/ordinary.sh" "$p" "$n" . worker worker
 # Select a conditional sample explicitly. Keep the full sweep denominator.
-bash "$t/sweep.sh" "$p" "$tc" sweep decimal 2048 0000000.tower 55296 20000
+sweep_status=0
+bash "$t/sweep.sh" --legacy "$p" "$tc" sweep decimal 2048 0000000.tower 55296 20000 || sweep_status=$?
+if (( sweep_status != 0 && sweep_status != 3 )); then exit "$sweep_status"; fi
 supported=(sweep/out/*.tower)
 test "${#supported[@]}" -ge 256
 cp "${supported[@]:0:256}" .
@@ -62,3 +64,4 @@ SLICE_LEARN_DIR="$PWD" "$p/session" ../0000000.tower ../0000000.foundation \
 test "$rc" = 1
 grep '^path=refused ' mismatch.log
 cmp accepted.o ../0000000.foundation.o
+exit "$sweep_status"

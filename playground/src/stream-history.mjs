@@ -8,11 +8,16 @@ export async function createStreamHistory(key, source) {
     moduleReady = undefined;
     throw error;
   });
-  let memory;
+  let memory, guest;
   const instance = await WebAssembly.instantiate(await moduleReady, {env:{
     stream_guest_byte(address) {
       const index = Number(address);
-      return index >= 0 && index < memory.length ? memory[index] : -1;
+      if (index >= 0 && index < memory.length) return memory[index];
+      const byte = guest.workerBuffer?.(index, 1);
+      if (!byte) return -1;
+      const value = byte[0];
+      memory = guest.memory();
+      return value;
     },
   },tower:{
     trap(){ throw new Error('Stream history trapped'); },
@@ -51,9 +56,10 @@ export async function createStreamHistory(key, source) {
     imports:{
       tower_stream_enter(context, site, input, count, output, table, size) {
         memory = context.memory();
+        guest = context;
         let hit;
         try { hit = api.stream_enter(owner,Number(site),BigInt(input),BigInt(count),BigInt(output),BigInt(table),BigInt(size)); }
-        finally { memory = undefined; }
+        finally { memory = guest = undefined; }
         if (hit < 0) throw new Error('Cannot grow stream history');
         return hit;
       },

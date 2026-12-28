@@ -48,6 +48,14 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           returnType,
           stdin: stdinReaders.get(handle),
           memory: () => new Uint8Array(exports.memory.buffer, exports.tw_exec_memory(handle), exports.tw_exec_memory_size(handle)),
+          workerBuffer(pointer, length, prefix) {
+            if (!exports.tw_exec_worker_memory || !Number.isSafeInteger(pointer) || !Number.isSafeInteger(length)
+                || pointer < 0 || length < 0 || pointer > 0xffffffff || length > 0xffffffff) return null;
+            if (prefix) length = Math.min(length, exports.tw_exec_worker_remaining(handle, pointer));
+            const address = exports.tw_exec_worker_memory(handle, pointer, length) >>> 0;
+            // Mapping a new range may have grown the Wasm memory.
+            return address ? new Uint8Array(exports.memory.buffer, address, length) : null;
+          },
           allocate: size => exports.tw_exec_allocate(handle, size),
           free: pointer => exports.tw_exec_deallocate(handle, Number(pointer)),
           output: (bytes,stream) => {
@@ -258,8 +266,13 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           receipt.rewindSource = executionSite(receipt.rewindSource);
           const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id,text);
           pending = {...display,id,text}; running = undefined;
-          return {stream,trace,opcodeReceipt:receipt,result:{status:'done',error:'',output:text,
-            steps:receipt.reexecuted,outputTruncated:receipt.truncated}};
+          // A trap is this revision's result. The engine keeps its history,
+          // so the next edit repairs from it like any other revision.
+          const trap = receipt.trap;
+          const result = {status:trap ? 'error' : 'done',error:trap ? trap.message : '',output:text,
+            steps:receipt.reexecuted,outputTruncated:receipt.truncated};
+          return {stream,trace,opcodeReceipt:receipt,
+            result:trap ? moduleDiagnostic({...result,errorOffset:trap.offset},sourceMaps.get(handle)) : result};
         },
         discardRunning() { if (running) cancel(); }
       };

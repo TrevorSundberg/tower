@@ -353,6 +353,11 @@ function(tower_driver_integrate)
         "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}" bash "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/native_opcodes/run.sh"
         "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_BINARY_DIR}/native-opcode-check")
       list(APPEND scalar_tests tower-native-opcode-repair)
+      add_test(NAME tower-native-generic-repair COMMAND "${CMAKE_COMMAND}" -E env
+        "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}" bash "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/native_generic/run.sh"
+        "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_BINARY_DIR}/native-generic-check")
+      # About a hundred fixtures, each compiled twice: longer than the focused limit.
+      set_tests_properties(tower-native-generic-repair PROPERTIES TIMEOUT 1800 LABELS "native;temporal")
       set_tests_properties(${scalar_tests}
         PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
     endif()

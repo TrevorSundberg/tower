@@ -1,0 +1,33 @@
+import tower;
+import ..compiler.compiler_kernel;
+import ..compiler.semantic_known_types;
+import ..compiler.semantic_known_work;
+import ..compiler.semantic_context_types;
+import ..compiler.semantic_context;
+import ..compiler.semantic_modules;
+import ..compiler.semantic_support;
+import ..compiler.semantic_types;
+import ..compiler.semantic_program_types;
+import ..compiler.foundation_types;
+import ..library.vector;
+
+// The binding service uses the production work queue and its ordinary
+// kernel. Keep unrelated compiler services out of this linked guest.
+export fn work_kernel_execute(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    if kernel.kind != CompilerKernelKind.KnownBinding { trap("Unexpected semantic compiler kernel", 0); }
+    semantic_known_kernel(bits(SemanticKnownWork*, kernel.payload));
+}
+
+// sem_source_scan resolves module writes through the declarations that
+// sem_run normally indexes before the proof. This guest stops at the proof.
+export fn bind_source_globals(context: SemanticContext*): void {
+    foreach (var item in &sem_get(context.program.root).items) {
+        if !sem_is(item, "CoreDeclare") || sem_type_binding(context, item) { continue; }
+        if !sem_shape(context, item, "name") { trap("Missing module binding name", 0); }
+        var name = sem_identifier(context, sem_member(item, "name"));
+        if !sem_ok(context) || !sem_define(context, context.globals, item, name) {
+            trap("Cannot bind module variable", 0);
+        }
+    }
+}

@@ -1,1 +1,2 @@
-pre-commit
+#!/bin/sh
+exec git hook run pre-commit

@@ -1,3 +1,5 @@
+import {guestBytes} from './host-bytes.mjs';
+
 // The same synchronous platform ABI as library/platform.tower. Browser hosts
 // supply byte streams; no filesystem or network access is implied.
 // MVP Wasm import/export descriptor for exactly () -> void, with no code body.
@@ -34,10 +36,9 @@ export function stdinReader(stdin = '') {
 }
 
 function guestBuffer(name, context, pointer, length) {
-  const p = Number(pointer), n = Number(length), memory = context.memory();
-  if (!Number.isSafeInteger(p) || !Number.isSafeInteger(n) || p < 0 || n < 0 || p > memory.length || n > memory.length-p)
-    throw new Error(name + ' buffer is outside execution memory');
-  return memory.subarray(p, p+n);
+  const buffer = guestBytes(context, pointer, length);
+  if (!buffer) throw new Error(name + ' buffer is outside execution memory');
+  return buffer;
 }
 
 export function platformImports(write) {

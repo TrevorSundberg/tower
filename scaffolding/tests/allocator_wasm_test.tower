@@ -69,6 +69,33 @@ test() {
     abi_assert(reused != null, 29, "Reuse committed storage");
     abi_assert(guest_wasm_pages() == pages, 30, "Reuse without growing memory");
     guest_heap_free(&heap, reused);
+    // Release alternating blocks in order. One larger hole lies inside
+    // the skipped prefix. Allocation must find it and retire the hint.
+    var slots: void*[4*GuestReleaseGroup+6];
+    var wide = 2*(GuestReleaseGroup-1);
+    for (var i: usize = 0 .. countof(slots)) {
+        slots[i] = guest_heap_allocate(&heap, i == wide ? 224 : 64, 1);
+        abi_assert(slots[i] != null, 43, "Reserve interleaved allocations");
+    }
+    for (var i: usize = 0; i < countof(slots); i += 2) { guest_heap_free(&heap, slots[i]); }
+    abi_assert(heap.available.hint == bits(GuestBlock*, slots[wide])-1, 44, "Reuse a free-list prefix on ordered releases");
+    var split = guest_heap_allocate(&heap, 128, 1);
+    abi_assert(split == slots[wide] && heap.available.hint == null, 45, "Split the first fitting hole and drop its hint");
+    // Free the two neighbours, then merge both into the split block.
+    guest_heap_free(&heap, slots[wide+1]);
+    guest_heap_free(&heap, slots[wide-1]);
+    guest_heap_free(&heap, split);
+    var joined = guest_heap_allocate(&heap, 224+4*(64+sizeof(GuestBlock)), 1);
+    abi_assert(joined == slots[wide-2], 46, "Recognize the full coalesced span");
+    guest_heap_free(&heap, joined);
+    // The last release establishes another hint. Freeing the first
+    // remaining block must still start from the head.
+    guest_heap_free(&heap, slots[countof(slots)-1]);
+    abi_assert(heap.available.hint != null, 48, "Keep the preceding blocks after a tail merge");
+    for (var i: usize = 1; i < countof(slots)-1; i += 2) {
+        if i != wide-1 && i != wide+1 { guest_heap_free(&heap, slots[i]); }
+    }
+    abi_assert(heap.available == null && heap.cursor == begin, 47, "Withdraw the merged tail");
     // A context can keep its committed storage if someone else grew memory,
     // but must not claim the new foreign suffix when it needs more storage.
     var foreign_previous = `llvm.wasm.memory.grow.i32`(0, 1);
@@ -78,4 +105,17 @@ test() {
     abi_assert(next == null, 32, "Refuse the foreign suffix");
     abi_assert(heap.limit == limit, 33, "Keep the owned limit after foreign growth");
     abi_assert(heap.cursor == begin, 34, "Keep the cursor after foreign growth");
+    // Growth commits at least an eighth of the committed pages, up to the
+    // 4 GiB limit. Small memories, like this one, grow by the request.
+    abi_assert(guest_wasm_grow_target(2, 3) == 3, 35, "Grow a small memory by the request");
+    abi_assert(guest_wasm_grow_target(800, 801) == 900, 36, "Grow by an eighth of the committed pages");
+    abi_assert(guest_wasm_grow_target(800, 1000) == 1000, 37, "Grow by a request larger than the step");
+    abi_assert(guest_wasm_grow_target(65000, 65001) == 65536, 38, "Cap growth at the 4 GiB limit");
+    // A step past the maximum memory retries once with the needed pages.
+    var now = guest_wasm_pages();
+    abi_assert(guest_wasm_commit(now, now + 1, 65536) == now + 1, 39, "Retry a refused step with the needed pages");
+    abi_assert(guest_wasm_pages() == now + 1, 40, "Commit exactly the needed pages");
+    now = guest_wasm_pages();
+    abi_assert(guest_wasm_commit(now, 65536, 65536) == 0, 41, "Refuse a request past the maximum memory");
+    abi_assert(guest_wasm_pages() == now, 42, "Keep the page count after a refused request");
 }

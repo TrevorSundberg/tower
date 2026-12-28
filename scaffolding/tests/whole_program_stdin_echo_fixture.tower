@@ -1,0 +1,21 @@
+import tower;
+import library.platform;
+
+// The playground's stdin example. The result of each platform write feeds
+// the loop that advances the offset, so the backend replaces an effect call
+// whose value a later phi still names. The temporal guest must compile and
+// repair edits that change how many bytes each read returns.
+var buffer: u8[8];
+loop {
+    var received = platform_read(0, &buffer[0], sizeof(decltype(buffer)));
+    if received == 0 { break; }
+    if received < 0 { trap("Could not read stdin", 0); }
+
+    var count = convert(usize, received);
+    var offset: usize = 0;
+    while offset < count {
+        var written = platform_write(1, &buffer[offset], count - offset);
+        if written <= 0 { trap("Could not write stdout", 0); }
+        offset += convert(usize, written);
+    }
+}

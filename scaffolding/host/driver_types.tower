@@ -67,4 +67,5 @@ struct DriverOptions {
     webidl: bool;
     symbol: u8*;
     object_target: u8*;
+    temporal_generic: bool; // tower.temporal.opcodes.v2 selects the generic temporal lowering.
 }

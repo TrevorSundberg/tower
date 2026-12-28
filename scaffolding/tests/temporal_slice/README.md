@@ -1,6 +1,10 @@
 # Temporal compiler recording experiment
 
-This Linux x64 test links the ordinary compiler driver, parser, semantic workers, Foundation formatter, C emitter and Tower native backend into one LLVM guest. By default the guest runs once with one worker and returns. The test then submits equal-length changes to the entry source. Its only compiler interfaces at replay time are the source and result byte buffers. No compiler stage, spelling lookup or program-specific patcher runs in the repair loop.
+The Linux x64 tests run compiler routines as LLVM guests. The default
+[`--compiler`](#compile-to-foundation-on-the-generic-llvm-host) build uses
+the shared host and fresh Foundation comparison. The older experiment
+under [Run locally](#run-locally) requires `--legacy` and still has
+fixed-width and path restrictions.
 
 ## Direction
 
@@ -16,15 +20,319 @@ Reuse shifted occurrences only while their inputs match. A failed shortcut
 continues through ordinary execution at the affected occurrence, without
 restarting the compiler or replaying the rest of the run.
 
-Run the compiler as a guest of the [shared serial LLVM host](../native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep).
-The `--sweep` driver accepts the original mixed corpus and the
-`generate DIR splices functions` corpus, including insertions, deletions
-and unequal replacements. It checks each publication against a separate
-fresh execution. Report the [acceptance checks](../../../docs/temporal-acceptance-status.md#acceptance-criteria-from-december-21)
+Run compiler guests on the generic LLVM host. Retire redundant special
+cases as the shared engine covers them. The [serial LLVM host](../native_opcodes/retained_frontend.md#reproduce-a-compiler-sweep)
+also runs the compiler. Its `--sweep` driver accepts the original mixed
+corpus and the `generate DIR splices functions` corpus, including
+insertions, deletions and unequal replacements. Compare each publication
+with an independent fresh execution outside repair.
+Report the [acceptance checks](../../../docs/temporal-acceptance-status.md#acceptance-criteria-from-december-21)
 for every edit, including changes in length. A correct artifact from a full
 rebuild still counts as a fallback.
 
+## Compile to Foundation on the generic LLVM host
+
+Use LLVM 19 and a Release native build with `TOWER_EXECUTION_TESTS=ON`.
+From the repository root, run the following in a new output directory.
+
+```bash
+n=$PWD/build/native
+p=$PWD/build/slice-compiler
+cmake --build "$n" --target towerc tower-execution-services
+bash scaffolding/tests/temporal_slice/build.sh "$p" "$n" --compiler resize resize-loop diagnostics mixed
+for corpus in operand-body operand-call number-small alias-producer messages; do
+    "$p/compiler/check" --check-time "resize-$corpus" --compiler || exit 1
+    "$p/compiler/check" --check-time "$corpus" --compiler || exit 1
+done
+for corpus in undo-operand-call undo-alias-producer held-out-decimal; do
+    "$p/compiler/check" --check-time "$corpus" --compiler || exit 1
+done
+```
+
+With just the output directory and the native build, `build.sh` runs
+`--compiler resize`. Add `--compiler` without a corpus name to run both
+`resize` and all 424 `mixed` proposals. Both commands build the same guest.
+
+The [host](parse_host.tower) loads the checked-in language modules and pins
+the selected syntax sessions until the last checker closes. Single-source
+fixtures use `import tower;` or `import foundation_syntax;`. The imported
+project has both Tower and Foundation available.
+The input header borrows the immutable lexicon, LR runtime, grammar,
+replacement templates and names from those language modules. An import-only
+request identifies the original [type declarations](resource_selection.tower)
+that the compiler retains. The imported vocabulary keeps spellings and
+counts visible function declarations on either side of the retained
+source boundary. The compiler assigns control names in function bodies
+before pruning unused imports. The `resize-loop` sequence isolates
+`step01` from the 24-function corpus to check those names on each edit.
+The function-body and call fixtures declare their own types.
+
+`undo-operand-call` checks the two transitions in [operands.sh](operands.sh)
+from revision 1 to 2 and from 1 to 6. Each starts its own session and
+includes a cancelled proposal, a parent repeat, publication and undo.
+`undo-alias-producer` checks the original dependency sequence, including
+the change from 281 to 1 that the old driver refused. `held-out-decimal`
+uses revision 0 as the initial input and submits revisions 321 through
+2368 from [held-out.sh](held-out.sh) in order.
+
+The compiler-only `diagnostics` series opens with an extra semicolon
+after a function. It cancels a fix, accepts the deletion and inserts
+the token again. Later edits remove a delimiter, change the unexpected
+token, preview an unresolved name, publish two semantic errors and
+restore the valid operand. Invalid images must write the ordinary
+compiler's exact diagnostic to stderr. Valid inputs must write Foundation
+to stdout. A resource failure or guest trap fails the test.
+
+The [diagnostic reader](parse_diagnostic.tower) lends the live parser
+stack to the compiler's bounded lookahead probe before releasing the
+forest. The host pins grammar descriptions, token names, LR contexts
+and hints for the session. The guest selects the diagnostic using the
+current source and the compiler's formatter. It reads no output from
+the reference compiler. The parser-only guest keeps its binary summary.
+
+For a single source, those declarations precede the editable source.
+For `alias-producer`, the [module guest](compile_modules.tower) reads
+the unchanged main file and dependency-ordered module sources. It binds
+`import dep as origin` and evaluates `comptime(origin.plus(7))` in
+the consumer while edits change only the implementation in `dep.tower`.
+After an import the guest looks up the resolved dependency in the pinned
+language list. A match selects the lexicon, parser table, replacements
+and diagnostics for following declarations in that module. Ordinary
+dependencies leave the caller's grammar unchanged.
+
+The compiler's `resize-alias-producer` series switches only the language
+import in `dep.tower` to Foundation. It cancels and publishes the diagnostic
+for a binary expression in a return, introduces a local for the operand
+and restores Tower. It also previews, publishes and removes a stray token.
+With a multibyte comment before the declaration, it renames `plus` to
+`plus2` in the dependency, cancels and then publishes the missing-name
+diagnostic in the unchanged caller. Restoring `plus` and changing its
+coefficient checks that the caller observes the restored producer.
+The fixtures use fixed language modules, explicit conversions and
+template replacements. Computed grammar bodies and edits to the
+language modules themselves are outside this guest's coverage.
+
+The [reader](parse_reader.tower) creates the mutable world and constructs
+the original parser entities. It builds used templates in the guest's
+world and calls the compiler's syntax expander, including for nested
+replacements. The [guest](emit_foundation.tower) runs
+semantic checking, attaches source comments and emits ordinary Foundation.
+The checker uses a separate world to compile the original source with its
+imports and compare all emitted bytes. It also compares the plain LLVM
+module and a separate fresh recording. Only the checker runs the oracles.
+The edited session records once. The counter advances at the guest entry
+inside the recorder. The host diagnoses any attempt to open the recorder
+again on the same live session before it can clear that history. Compiler
+runs set the same 16,777,216-row limit before either recording. Allow
+several GiB of memory for both histories.
+
+Run `"$p/compiler/check" --check-time limit-functions --compiler` to
+exercise the recording boundary. The original 24-function source and a
+coefficient edit must stop at row 16,777,217 with no writes. Deleting
+23 functions must yield ordinary Foundation. Restoring them in a preview
+must hit the same stop and cancellation must recover the short program.
+Check the terminal row in both the pending and collected preview. It
+must carry the fault and step-limit flags and have no memory access.
+Only this named series expects a step limit. The plain module still compiles
+each large image to completion for comparison with the reference compiler.
+Its output never enters the edited history.
+
+Each corpus uses the [same source generator](corpus.tower) as the retained
+experiment. Check the trace for proposal, publication and cancellation
+counts. A cancelled preview is compared before discard and after
+reclamation. Its parent must match again after the inverse edit. The
+`discard_revision` lines distinguish pending bytes, which include
+retired parent rows, from retained bytes in the collected history.
+The peak measurement includes preparation and collection. The
+`restore_revision` line checks the inverse edit separately against a
+fresh recording of the parent. The final `generic` line keeps publication
+counts separate from the `discard_*` and `restore_*` timing counts.
+Each `resize-*` sequence puts a UTF-8 comment before the field,
+inserts a digit, cancels a shorter replacement,
+deletes the inserted digit, shortens the field, repeats that edit and
+restores the original. These runs end at Foundation. C emission, object
+generation and linking need separate checks.
+
+### Check each proposal with the command-line compiler
+
+Use the `--compiler` build above and a new result directory per run.
+The following short sweeps include a discarded preview at proposal 11
+and a publication at 12.
+
+```bash
+t=scaffolding/tests/temporal_slice
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/numeric" small 12
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/decimal" decimal 12 "$t/diagnostic_guest.tower" 55296 20000
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/lengths" resize 12
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/alias-lengths" resize-alias 12
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/function-lengths" resize-functions 12
+```
+
+`small` changes the coefficient in one function. `decimal` finds all
+whole occurrences of the field in the original Tower source and replaces
+them together, starting with the supplied number. `resize` cycles through
+the mixed edits after a UTF-8 comment. It grows a string, shortens two
+numbers, renames a local and its use, combines the changes and undoes them.
+
+`resize-alias` edits only `dep.tower`. It shortens and grows the operand
+of `plus`, introduces a forward call to a new function and undoes both.
+Each CLI process compiles the unchanged `main.tower` beside the proposed
+dependency in a separate directory under `src/`. Proposal 11 previews
+the helper and proposal 12 restores the original producer.
+
+`resize-functions` inserts and removes `step01` and its call alongside
+`step00` from the original generator. Proposal 11 previews the removal.
+Proposal 12 restores the initial file. The full 24-function cases remain
+separate.
+
+The host keeps the accepted input and one proposal. Every eleventh
+proposal is cancelled. The next edit starts from the surviving parent.
+The host writes each user source and the edited guest's settled Foundation
+bytes to `out/`, including cancelled previews. The script checks both
+file counts, compiles each source with a separate `towerc` process and
+compares the resulting `.cold` file with `.repaired`. The initial pair
+is `0000.cold` and `main.foundation`. Allow disk space for these files
+when increasing the count.
+
+The 24-function `large` and `distinct` sources can exceed the row budget.
+When both histories stop on the first excess row with no writes, the
+script reports `initial_limit` or counts the proposal in `recording_limits`.
+Only the independent unbounded module has Foundation to compare with the
+CLI. Its output goes to a separate `.limit-plain` file. No `.repaired`
+file is written for a stop. Use `limit-functions` to test recovery from
+the limit. A failed compiler sweep exits with an error. If
+`compiler/check` is missing or cannot execute, the sweep fails even
+when the build directory contains an older `session`.
+The script checks the publication and cancellation totals and appends
+the counts of repaired and stopped proposals to `session.log`. A linked
+compiler run reports missed deadlines for publications, discarded
+previews and parent restorations in `over_time`, `discard_over_time`
+and `restore_over_time`. A nonzero total makes the run fail in both
+timing and peak modes. The script checks all three totals independently.
+For a separate `--compiler --check-peak` build it detects the allocator
+probe in `compiler/peak.ll` and requires a complete measurement receipt.
+Each short sweep above requires `initial_limit=0 repaired=12 recording_limits=0`.
+Only `large` and `distinct` accept matching recording limits. The other
+compiler sweeps still compare the exported files with the CLI and exit
+nonzero if any image stopped before emitting Foundation.
+
+### Check message executables after a compiler sweep
+
+Use the same compiler build and a fresh output directory. Run from the
+repository root with LLVM 19 on `PATH`. Set `count=2048` for the full run.
+
+```bash
+count=12
+bash "$t/sweep.sh" "$p" "$n/towerc" "$p/messages" decimal "$count" "$t/message_guest.tower" 55296 20000
+"$n/towerc" "$t/check_messages.tower" --library --jobs 1 --emit object -o "$p/check_messages.o"
+llc -filetype=obj -relocation-model=pic "$p/memory.ll" -o "$p/memory.o"
+clang -fuse-ld=lld "$p/check_messages.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_messages"
+(cd "$p/messages/out" && "$p/check_messages" "$n/towerc" ../session.log 4 "$count")
+```
+
+The final two arguments select four workers and the expected proposal
+count. The checker reconciles every publication, discard and restoration
+and checks each step's timing result against the required zero totals
+before building each proposal from its source and repaired Foundation.
+Both executables must match byte for byte and print the exact message,
+including `diagnostic 20010` without a newline for cancelled proposal 11.
+These ordinary backend builds run after the retained compiler session.
+
+## Parse mixed source on the generic LLVM host
+
+For a shorter test, use the same native build and a separate directory.
+
+```bash
+p=$PWD/build/slice-parser
+bash scaffolding/tests/temporal_slice/build.sh "$p" "$n" --parser resize mixed
+"$p/parse/check" --check-time messages --parser
+```
+
+The [binding guest](parse.tower) uses the same scanner and syntax trees.
+It runs the production source binding query and checks every producer.
+Each result includes the tree digest, source position, binding count and
+number of immutable bindings. The two assignment controls in `resize`
+change a local assignment target and remove a module-level increment.
+The checker compares the output with the plain module and compares the
+live history with a separate fresh recording after publication and
+after each cancellation. The edited session records once.
+
+Read `$p/parse/mixed.trace` for the 424 proposals and
+`$p/parse/resize.trace` for the 16 resize proposals. Both use the
+[same source generator](corpus.tower) and batch order as the retained
+compiler. This mode stops at the binding proof.
+
+## Measure peak host allocations
+
+Pass `--check-peak` after `--compiler`, `--parser` or `--pattern` in a separate build.
+For the full generic fixtures, pass it after the target in the
+[generic runner](../native_generic/run.sh). Use a new directory per run.
+
+```bash
+bash scaffolding/tests/native_generic/run.sh "$n/towerc" "$PWD/build/peak-linux" x86_64-pc-linux-gnu --check-peak
+bash scaffolding/tests/native_generic/run.sh "$n/towerc" "$PWD/build/peak-wasm" wasm32-unknown-unknown --check-peak
+```
+
+Wasm needs the WASI SDK 34 `WASI_LIBC` archive. Each `peak_revision` line
+compares the host's maximum requested payload during preparation and
+publication with the sum of the prior and fresh histories. This includes
+scratch retained from earlier edits and both payloads of a moving resize.
+It excludes the measurement headers, allocator metadata, page rounding,
+stacks, the fixed session handle and the independent oracles. The
+checker fails for any excess at or above 90% re-execution. Run the
+time check separately without the allocation probe. For the generic
+fixtures, use `--check-time` in place of `--check-peak` and a new output
+directory. Without either flag the runner completes the differential
+checks and reports timing misses in `over_time`. Any nonzero count
+fails temporal acceptance, even if the differential checks pass.
+
+The `rot13_unoptimized.sparse.*.trace` cases insert an uppercase letter
+before a lowercase run and then undo the edit. The only other uppercase
+letters are at the far end of the input. The checker limits the number
+of read index chunks examined during the search and verifies that the
+final write keeps its occurrence. Quadrupling the lowercase run must
+leave both probe counts unchanged.
+
+The `rot13.prefixes.trace` fixture alternates byte-zero splices and
+complete input images. It changes a repeated prefix while preserving
+the same binary trailer. Check for 117 publications and 11 discarded
+previews. The native and Wasm runs should agree on every input length,
+including the initial image.
+
+## Compile a token pattern on the generic LLVM host
+
+The Linux x64 [pattern guest](pattern.tower) creates a one-worker compiler
+world, reads the entire pattern, invokes the production parser and regex
+lowering, then matches the generated lexer table against `12345abc_65`.
+Its output is a native `usize` match length or the compiler diagnostic.
+The world and the allocator execute inside the instrumented module.
+
+With LLVM 19 and a Release build configured with `TOWER_EXECUTION_TESTS=ON`,
+use a new output directory for the initial build.
+
+```bash
+n=$PWD/build/native
+p=$PWD/build/slice-pattern
+cmake --build "$n" --target towerc tower-execution-services
+bash scaffolding/tests/temporal_slice/build.sh "$p" "$n" --pattern
+```
+
+The [linked module entry](../native_generic/linked.tower) instruments the
+same optimized bitcode used for the ordinary oracle. The shared checker
+compares each edit and restored discard with fresh history. The series
+includes insertion, deletion, undo, a repeat, invalid syntax, Unicode and
+invalid UTF-8. Read the receipts in `$p/pattern/guest.trace`. Run further
+images on the same executable with, for example,
+`"$p/pattern/check" --check-time revisions '[0-9]+' '[0-2]+' '[0-9]+'`.
+
+This guest exercises one compiler entry. Use the Foundation guest above
+to exercise the compiler with an imported grammar.
+
 ## Run locally
+
+The following historical controls use a separate build. Select it with
+`--legacy` after both paths in `build.sh` and before the paths in
+`run.sh` and `sweep.sh`. Only these controls support direct C output.
 
 Use a Release native build with `towerc`, the sibling objects and its `share` directory. Each output directory must be new. LLVM 19 tools, clang, lld and GNU time are required.
 
@@ -32,7 +340,7 @@ Use a Release native build with `towerc`, the sibling objects and its `share` di
 t=scaffolding/tests/temporal_slice
 n=$PWD/build/native
 p=$PWD/build/slice-test
-bash "$t/build.sh" "$p" "$n"
+bash "$t/build.sh" "$p" "$n" --legacy
 bash "$t/words.sh" "$p" "$n" "$p/words"
 bash "$t/aggregates.sh" "$p" "$n" "$p/aggregates"
 bash "$t/arrays.sh" "$p" "$n" "$p/arrays"
@@ -41,15 +349,22 @@ bash "$t/searches.sh" "$p" "$n" "$p/searches"
 bash "$t/window.sh" "$p" "$n" "$p/window"
 bash "$t/schedules.sh" "$p" "$n" "$p/schedules"
 bash "$t/probes.sh" "$p" "$n" "$p/probes"
-bash "$t/run.sh" "$p" "$n/towerc" "$p/comments" text-small text-large
-bash "$t/sweep.sh" "$p" "$n/towerc" "$p/numeric" small 64000
-bash "$t/sweep.sh" "$p" "$n/towerc" "$p/functions" distinct 100000
+bash "$t/run.sh" --legacy "$p" "$n/towerc" "$p/comments" text-small text-large
+bash "$t/sweep.sh" --legacy "$p" "$n/towerc" "$p/numeric" small 64000
+bash "$t/sweep.sh" --legacy "$p" "$n/towerc" "$p/functions" distinct 100000
 bash "$t/operands.sh" "$p" "$n/towerc" "$p/operands"
 ```
 
-`run.sh` generates 321 files per workload, obtains fresh compiler outputs for all of them, then checks edits, repeats, cancellations and undo. It exits nonzero on **any** refusal. Use `number-small` or `number-large` to reproduce known refusals. `SINGLE_STEP=1` disables direct traversal between ready operations. `TRACE_SLICE=1` prints the operation sequence.
+`run.sh --legacy` generates 321 files per workload, obtains fresh compiler outputs for all of them, then checks edits, repeats, cancellations and undo. It exits nonzero on **any** refusal. Use `number-small` or `number-large` to reproduce known refusals. `SINGLE_STEP=1` disables direct traversal between ready operations. `TRACE_SLICE=1` prints the operation sequence.
 
-`sweep.sh` measures coverage. It reports accepted, cancelled and refused proposals separately. Every successful candidate is saved with its source, then compared with the result of a fresh uninstrumented process. Any wrong answer, failed oracle or absence of successful publications fails the sweep. A successful sweep can have many refusals. The `large` workload reuses one numeric spelling throughout and currently fails this check. The `distinct` workload has the same 24 functions with different literals. The deterministic generator draws eight digits from 2 through 9 to exercise edits away from the leading-zero lexer transition. It never consults replay results.
+`sweep.sh --legacy` reports accepted, cancelled and refused proposals separately.
+It compares every saved candidate with a fresh uninstrumented process.
+Wrong output, a failed oracle, zero publications or **any refusal** fails
+the sweep. Exit 3 means some proposals were refused and the saved
+samples passed their comparisons. The diagnostic and paired drivers
+finish checking those samples and propagate the failure.
+
+The `large` workload reuses one numeric spelling throughout and currently fails this check. The `distinct` workload has the same 24 functions with different literals. The deterministic generator draws eight digits from 2 through 9 to exercise edits away from the leading-zero lexer transition. It never consults replay results.
 
 Set `SLICE_REFUSALS=1` to trace the first failed check for each refused sweep proposal. Reason 0 indicates a local guard. Reasons 1, 2 and 3 indicate a collision, lost writer or changed ordering with the listed peer. For indexed empty-slot checks, the next line gives the recorded and proposed byte offsets, scan, fill region and writer stamp. A zero stamp identifies a read.
 
@@ -290,7 +605,7 @@ the build instructions above.
 SLICE_PAGE_FILTER=1 SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_COMMUTE=1 \
 SLICE_PROBES=1 SLICE_RESTART=1 SLICE_SKIP_PREFIX=1 SLICE_EARLY_EXIT=1 \
 SLICE_PREFIXES=1 SLICE_GROUPS=1 SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 \
-SLICE_NULL_EXITS=1 bash "$t/sweep.sh" "$p" "$n/towerc" "$p/bounds" \
+SLICE_NULL_EXITS=1 bash "$t/sweep.sh" --legacy "$p" "$n/towerc" "$p/bounds" \
     decimal 600 scaffolding/compiler/utf8.tower 55296 55400
 ```
 
@@ -389,7 +704,7 @@ Enable `SLICE_GROUPS=1` to compile two through sixteen independent operations on
 ```bash
 SLICE_GROUPS=1 bash "$t/operands.sh" "$p" "$n/towerc" "$p/grouped"
 SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_AUDIT=1 SLICE_GROUPS=1 \
-    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/grouped-functions" distinct 100000
+    bash "$t/sweep.sh" --legacy "$p" "$n/towerc" "$p/grouped-functions" distinct 100000
 ```
 
 The fixtures test repeatable workloads under the serial Linux ABI. A sweep is a comparison of the supported portion of the edit space. Measure the refusal rate before interpreting latency. For example, in the initial distinct-literal run only 191 of 100000 proposals reached an output, including 19 cancelled candidates.
@@ -417,7 +732,7 @@ Foundation remains the default. For a second compiler output, run the same gener
 ```bash
 SLICE_EMIT=c SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 \
     SLICE_GROUPS=1 SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 \
-    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/c-functions" distinct 100000
+    bash "$t/sweep.sh" --legacy "$p" "$n/towerc" "$p/c-functions" distinct 100000
 ```
 
 For every successful candidate, including cancellations, the harness compares the full repaired C file to a fresh `towerc --jobs 1 --emit c --no-optimize` result. It compiles the repaired C with Clang and compares the program's stdout with a fresh Tower interpreter run. These verification processes run outside the replay timer. The test programs are generated locally and take no input.
@@ -548,7 +863,7 @@ a four-slot stress sequence with cancellation and undo.
 
 ### Recording cost and history replacement
 
-Set `SLICE_INLINE=1` on `build.sh` to inline checks for missing producers
+Set `SLICE_INLINE=1` on the `--legacy` build to inline checks for missing producers
 at scalar and guard sites. The worker sentinel still calls the host even
 with a zero argument. The build keeps the regular runtime object for
 separately linked guests. Inlining makes the compiler object larger and
@@ -665,7 +980,7 @@ bytes after each installation. These three figures exclude guard plans.
 The runtime reports plan bytes separately and includes them in
 `final_retained`. Peak RSS also covers temporary recording memory, the
 guest and its generated machine code. The recycling and mixed tests
-invoke the checker built by build.sh.
+invoke the checker built with `--legacy`.
 
 Once recording and helper generation finish, the session trims unused
 capacity in the table of blocked destinations, instruction sites and
@@ -694,7 +1009,7 @@ write counts and path decisions when comparing two builds.
 ### Edits that change source length
 
 Run `bash scaffolding/tests/temporal_slice/resize.sh BUILD TOWERC OUT`
-with a private build from build.sh, an ordinary compiler and a new
+with a private `--legacy` build, an ordinary compiler and a new
 directory. The generator varies the first literal from five to eight
 digits in 1,024 programs, moving two subsequent statements. Each file
 is compiled independently to Foundation. The recorded compiler sees
@@ -1070,7 +1385,7 @@ clang -fuse-ld=lld "$p/check_messages.o" "$n/"{runtime-allocate,runtime-trap}.o 
     export SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 SLICE_SEARCH=1 SLICE_ARRAY_READS=1
     export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1 SLICE_NULL_EXITS=1
     export SLICE_EXTEND=1 SLICE_WALK=1 SLICE_REFUSALS=1 SLICE_REPORTS=1,6,18,19,66,154
-    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/messages" decimal 2048 "$t/message_guest.tower" 55296 20000
+    bash "$t/sweep.sh" --legacy "$p" "$n/towerc" "$p/messages" decimal 2048 "$t/message_guest.tower" 55296 20000
 )
 (cd "$p/messages/out" && "$p/check_messages" "$n/towerc" ../session.log 4)
 ```
@@ -1167,10 +1482,20 @@ reads, cancellation and undo.
 For the compiler, `"$p/generate" DIR mixed functions` writes a base program
 and 320 equal-width source variants into an existing directory. The corpus
 changes two operands, a string and a local name, leaving a later function
-alone. The general `run.sh` driver takes `mixed-functions` and includes the
+alone. The historical `run.sh --legacy` driver takes `mixed-functions` and includes the
 base in its proposal list. To exercise a refused first edit, omit that
 first pair. Here is the 424-proposal coverage run with 320 input changes.
 The base and the ordinary references are created before recording.
+
+Use `"$p/generate" DIR mixed resize` to generate the separate resize
+series or pass `mixed-resize` to `run.sh --legacy`. After a UTF-8 comment it inserts
+a byte into the string, replaces eight digits with two, extends both
+uses of a name and deletes three digits in the second function. Each
+edit has an undo. The combined edit shifts the intermediate bytes while
+preserving total size. It is followed by a no-op and an undo. The
+generic LLVM suite also feeds these images to the compiler's source and
+UTF-8 checks. Those two checks cover only the input scans. The full
+compiler still needs a passing run on the same images.
 
 ```bash
 (
@@ -1191,9 +1516,9 @@ The base and the ordinary references are created before recording.
   "$p/session" "$d/0000.tower" "$d/base.foundation" \
       "$d/"{0001..0320}.{tower,cold} > "$d/session.log" || status=$?
   cmp "$d/base.foundation" "$d/0000.cold"
-  test "$status" = 3 || test "$status" = 0
   grep -Fx 'parent_repeats=29' "$d/session.log"
   grep '^proposals=424 ' "$d/session.log"
+  exit "$status"
 )
 ```
 
@@ -1243,7 +1568,7 @@ directory for each sweep so old reports cannot obscure the result.
 
 ### Repairing a lookup that encounters a new writer
 
-Use a fresh private build with `SLICE_BRANCHES=1 bash "$t/build.sh" "$p" "$n"`.
+Use a fresh private build with `SLICE_BRANCHES=1 bash "$t/build.sh" "$p" "$n" --legacy`.
 The transform emits the checked load's continuation, successor edges, phi
 inputs and live values. During recording, the runtime explores the
 read-only path from that load using observed words and their producers.
@@ -1606,7 +1931,7 @@ each field table and overwrites one byte of a single observed word.
 ### Rejoining a later visit of a lookup
 
 For the [Linux message sweep](#exact-message-output-on-linux-x64), build
-with `SLICE_BRANCHES=1`. Before invoking `sweep.sh` add these settings
+with `SLICE_BRANCHES=1`. Before invoking `sweep.sh --legacy` add these settings
 after its other exports.
 
 ```sh
@@ -1787,7 +2112,7 @@ its ninth argument. Regenerate any instrumented guest objects built
 against the eight-argument callback.
 
 For a fresh `p`, set `SLICE_BRANCHES=1 SLICE_FILTERED_SCANS=1` when
-running `bash "$t/build.sh" "$p" "$n"`. Build `check_binary` as in the
+running `bash "$t/build.sh" "$p" "$n" --legacy`. Build `check_binary` as in the
 signed guest test. Then run the following in the repository root.
 
 ```bash

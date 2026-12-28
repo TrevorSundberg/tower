@@ -151,6 +151,7 @@ test('platform reads UTF-8 stdin independently for each execution', async () => 
   }
   const openStdin = () => stdinReader('λ\0');
   programs.set('reader', {source:text, openStdin, llvm:await executeWasm(compiled, undefined, {stdin:openStdin()})});
+  programs.set('worker', {source:await source('scaffolding/tests/platform_worker_io'), stdin:'λxy'});
   await runPlatformChecks('platform_reads_test', programs);
 });
 test('pure Wasm exports bind directly as external imports, and tables can supply the function', async () => {

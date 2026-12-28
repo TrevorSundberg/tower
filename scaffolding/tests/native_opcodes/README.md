@@ -294,10 +294,19 @@ node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/bulk_expre
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/parity.serial.wasm parity.serial
 ```
 
-The sparse host linked into the Playground still refuses an edit that
-reaches a trap. Its guard test checks the diagnostic and that neither
-the failed proposal nor an older ticket can replace accepted output.
-That refusal is an open acceptance failure.
+The older sparse host still refuses an edit that reaches a trap. Its
+guard test checks the diagnostic and protects the old output. That
+refusal remains an acceptance failure for the sparse host.
+
+The Playground in this tree links the generic v2 host. The serial and
+[generic checks](../native_generic/check.tower) share the inputs, exact
+splice boundaries and expected diagnostics in [literal_edits.tower](literal_edits.tower).
+Run the generic suite on each target with `scaffolding/tests/native_generic/run.sh`.
+The `bulk_expression.diagnostics.trace` and `parity.diagnostics.trace`
+files cover 79 and 16 publications respectively. Each edit also runs
+through the other transport as a discarded preview. Check the previous
+revision after undo, including its trap if present. Appending an unread
+byte and removing it again must dispatch no guest work.
 
 The [Tower checks](compiler_splices.tower) compare output, occurrence order,
 control, producers, a semantic digest and retained bytes at every revision.

@@ -1,0 +1,29 @@
+import tower;
+import library.platform;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+
+// 00, 01, 20 (hex) must print 0, 1, 0. The first edit narrows the gap
+// after the branch. The second inserts enough operations to relabel the
+// old join. The signal's last use still follows that join.
+fn run(): void {
+    var input: u8[1];
+    if platform_read(0, &input[0], 1) != 1 { trap("Expected one byte", 0); }
+    var signal = work_signal_open();
+    if signal == null { trap("Cannot open signal", 0); }
+    var count = convert(u32, input[0]);
+    if (count & 1) == 0 {
+        for (var i: u32 = 0; i <= count; i++) {
+            if work_signal_try(signal) { trap("Unexpected permit", 0); }
+        }
+    } else {
+        work_signal_post(signal);
+    }
+    var value: u8 = work_signal_try(signal) ? b'1' : b'0';
+    work_signal_close(signal);
+    platform_write(1, &value, 1);
+}
+run();

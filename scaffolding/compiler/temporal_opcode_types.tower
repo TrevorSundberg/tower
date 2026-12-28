@@ -15,11 +15,12 @@ struct CheckedFlowIndex { functions: work_vector(CheckedFunctionFlow); }
 
 enum TemporalOpcode: u8 {
     Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
-    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin, FastRegisterJoin, Select, InputWord, TransferWord, Projection
+    Forward, Guard, Print, Write, Fixed, Result, Lifetime, LifetimeByte, TransferByte, AccessShape, Control, LiteralByte, RetainedByte, StdinObservation, BackendScalar, ArgumentStore, ReturnJoin, FastRegisterJoin, Select, InputWord, TransferWord, Projection,
+    // An executed trap statement. Its operands are the message pointer and the
+    // reported offset. While active it ends the run at its position.
+    Trap
 }
 var OpcodeControlToggle: u8 = 4;
-// On a checked Graph guard the two low bits describe materialized arms.
-var GraphEntryReturnArm: u8 = 4;
 var TemporalWholeWord: u32 = 8;
 struct TemporalOperand { producer: usize; lane: u32; }
 // The low four bits identify byte lanes 0..7 or the whole word (8).
@@ -42,12 +43,60 @@ fn opcode_unpack_operand(packed: usize): TemporalOperand {
     return {producer:packed >> OpcodeLaneBits,lane:convert(u32,packed & ((1 << OpcodeLaneBits)-1))};
 }
 struct TemporalUse { packed_operand: usize; consumer: usize; next: u32; previous: u32; }
+// The interpreter can detach a large borrowed edge table directly into
+// short links. Splitting the operand keeps its full 32 bits without padding.
+// The native recorder, cold run and compaction output use full-width edges.
+struct TemporalShortUse {
+    low: u16;
+    high: u16;
+    consumer: u16;
+    next: u16;
+    previous: u16;
+}
+
+struct TemporalUses {
+    data: TemporalUse*;
+    small: TemporalShortUse*;
+    length: usize;
+    capacity: usize;
+    reservation: WorkReservation;
+}
+
+var OpcodeShortLimit: usize = convert(usize, maxof(u16));
+
+fn TemporalUses_width(edges: TemporalUses*): usize {
+    return edges.small == null ? sizeof(TemporalUse) : sizeof(TemporalShortUse);
+}
+
+fn TemporalUses_at(edges: TemporalUses*, index: usize): TemporalUse {
+    if edges.small == null { return edges.data[index]; }
+    var use = &edges.small[index];
+    return {packed_operand: convert(usize, use.low) | (convert(usize, use.high) << 16),
+        consumer: convert(usize, use.consumer), next: convert(u32, use.next), previous: convert(u32, use.previous)};
+}
+
+fn opcode_short_use_fits(use: TemporalUse): bool {
+    return use.packed_operand <= OpcodeEdgeLimit && use.consumer <= OpcodeShortLimit
+        && convert(usize, use.next) <= OpcodeShortLimit && convert(usize, use.previous) <= OpcodeShortLimit;
+}
+
+fn TemporalUses_set(edges: TemporalUses*, index: usize, use: TemporalUse): void {
+    if edges.small == null { edges.data[index] = use; return; }
+    if !opcode_short_use_fits(use) { trap("Temporal edge exceeds reserved width", 0); }
+    edges.small[index] = {low: convert(u16, use.packed_operand & OpcodeShortLimit), high: convert(u16, use.packed_operand >> 16),
+        consumer: convert(u16, use.consumer), next: convert(u16, use.next), previous: convert(u16, use.previous)};
+}
+
+fn TemporalUses_clear(edges: TemporalUses*, start: usize, count: usize): void {
+    if edges.small == null { fill(edges.data+start, 0, count*sizeof(TemporalUse)); }
+    else { fill(edges.small+start, 0, count*sizeof(TemporalShortUse)); }
+}
+
 struct TemporalOccurrence {
     value: u64;
     // Scalar values keep the compact word above. Aggregate or target-sized
     // values own an explicit byte span in TemporalOpcodeHistory.values. The
     // offset is stable for the lifetime of this history revision.
-    value_offset: usize;
     value_length: usize;
     kind: TemporalOpcode;
     dormant: bool;
@@ -71,27 +120,87 @@ struct TemporalOccurrence {
     operation: usize;
 }
 struct TemporalByteVersion { address: usize; packed_source: usize; version: usize; }
+struct TemporalRegionByte { address: usize; binding: usize; }
 struct TemporalFrozenSpan { address: usize; length: usize; packed_source: usize; first_version: usize; }
+// Rows [row, row+count) have the public IDs [public, public+count).
+struct TemporalPublicSpan { row: usize; public: usize; count: usize; }
 struct TemporalVersionLink { packed_source: usize; previous: usize; }
 struct TemporalWriterSamples {
     addresses: work_vector(usize);
     ends: work_vector(usize); // exclusive end of each address's slice of bindings
     bindings: work_vector(usize); // version << 1, with low bit set while attached
+    // A hint per sampled address: one past the slot its last lookup found.
+    fingers: work_vector(usize);
 }
-struct TemporalSampleRange { begin: usize; end: usize; }
+// The bindings of one sampled address and that address's index plus one.
+struct TemporalSampleRange { begin: usize; end: usize; index: usize; }
 struct TemporalWriterProbes { addresses: usize; samples: usize; reaching: usize; }
 struct TemporalAllocation { start: usize; size: usize; birth: usize; }
+// A Graph repair re-executes a changed decision's region with the ordinary
+// interpreter. While a region records, its rows start dormant and keep their
+// byte versions detached. Memory edges are placeholders: the creating
+// dispatch selects every byte in execution order. Allocation lookups see the
+// region's own births and deaths, then the candidate as of the decision.
+// A Graph repair places new rows after earlier positions without moving the
+// dense order. Each placed block keeps consecutive IDs at consecutive
+// positions and shifts later positions. Publication installs the result.
+// Every field is a usize, so the history keeps blocks in a usize vector.
+struct TemporalOrderBlock {
+    start: usize; // current position of the first row
+    anchor: usize; // dense rows before the block
+    after: usize; // placed rows through the end of this block
+    first: usize; // first row ID
+    count: usize;
+    handle: usize;
+}
+
+struct TemporalRegionRecorder {
+    // A callee can rejoin its caller after a return without a thread operation.
+    call_after: usize;
+    call_result: usize;
+    // Callers rebuilt beneath a decision that may reach a thread operation.
+    callers: usize;
+    decision: usize;
+    // Base-frame site whose flow reaches the decision's join. Null when the
+    // region ends at the base frame's return.
+    join: void*;
+    joined: bool;
+    returned: bool;
+    // The region runs past the recorded end of a stopped run to the end of
+    // the program. Its machine holds the frames below its decision's.
+    open_end: bool;
+    // Births inside the region, and allocations it ended (birth zero).
+    live: work_vector(TemporalAllocation);
+    owner: void*;
+    allocation: function(usize, void*, usize);
+    // A bulk region records direct producers, as a fresh recording does.
+    // memory holds each byte the region read or wrote, sorted by address.
+    // binding is the decision's packed source until the first write and
+    // the newest local version afterwards. A birth imports its surviving
+    // bytes as a fresh birth does.
+    bulk: bool;
+    memory: work_vector(TemporalRegionByte);
+    // A private region appends packed operands after the existing edge table.
+    // Materialize their reverse links before inspecting users or placing rows.
+    pending_operands: work_vector(u32);
+    narrow_operands: usize;
+    collect_edges: bool;
+    before: function(TemporalOperand, void*, usize);
+    imports: function(bool, void*, void*, usize, usize, usize);
+    // Rows up to first precede the region. A recording that copies such a
+    // row's value reads the candidate's value through value.
+    first: usize;
+    value: function(u64, void*, usize);
+}
 struct TemporalLifetimeRange {
     start: usize;
     size: usize;
     prefix_end: usize;
     events: work_vector(usize);
+    // The slot the last position search returned. A repair visits rows in
+    // position order, so the next search usually ends there or one later.
+    finger: usize;
 }
-// Alternate packed control edges. Retained only while the jump bypasses
-// the occurrence or supplies the control predecessor of its continuation.
-struct TemporalExitEdge { guard: usize; first: usize; last: usize; previous: usize; taken: bool; }
-struct TemporalPackedExit { guard: usize; jump: usize; first: usize; replaced: usize; landing: usize; cut_on_entry: bool; }
-struct TemporalExitRegister { guard: usize; consumer: usize; argument: usize; original: usize; selected: usize; }
 struct TemporalControlGroup { guard: u32; first: u32; last: u32; }
 struct TemporalControlSpan { first: u32; last: u32; next: u32; }
 struct TemporalControlRanges {
@@ -123,15 +232,45 @@ struct TemporalDefinitionLinks { pages: u32[32]; }
 struct TemporalDefinitionIndex {
     words: work_vector(u32); root: u32;
 }
+// The prefix is dense for recording and compacting. A growing repair
+// appends to pages without copying its earlier occurrences on each growth.
+var TemporalRowPageSize: usize = 128;
+// Only the interpreter adds pages. The native recorder always exposes a
+// contiguous array. Capacity describes the dense prefix, length the whole
+// sequence. Use at() and slots() for a possibly paged history.
+struct TemporalRowPages {
+    data: WorkBuffer*; length: usize; capacity: usize; reservation: WorkReservation;
+}
+struct TemporalRows {
+    data: TemporalOccurrence*; length: usize; capacity: usize; reservation: WorkReservation;
+    pages: TemporalRowPages;
+}
+fn TemporalRows_slots(rows: TemporalRows*): usize {
+    return rows.capacity + rows.pages.length*TemporalRowPageSize;
+}
+fn TemporalRows_at(rows: TemporalRows*, index: usize): TemporalOccurrence* {
+    if index < rows.capacity { return &rows.data[index]; }
+    var offset = index-rows.capacity;
+    return bits(TemporalOccurrence*, rows.pages.data[offset/TemporalRowPageSize].data) + offset%TemporalRowPageSize;
+}
+
+fn TemporalRows_iterate_begin(rows: TemporalRows*, index: usize*): void { *index = 0; }
+fn TemporalRows_iterate_next(rows: TemporalRows*, index: usize*): bool {
+    if *index == rows.length { return false; }
+    (*index)++;
+    return true;
+}
+fn TemporalRows_iterate_element(rows: TemporalRows*, index: usize*): TemporalOccurrence* {
+    return rows.at(*index-1);
+}
+fn TemporalRows_iterate_end(rows: TemporalRows*, index: usize*): void {}
+
 struct TemporalOpcodeHistory {
     checked: CheckedFlowIndex*;
     children: TemporalControlRanges;
-    packed_exits: work_vector(TemporalPackedExit);
     definitions: TemporalDefinitionIndex;
     register_arguments: work_vector(u32); // Caller producers of register-resident Fast parameters.
-    exit_edges: work_vector(TemporalExitEdge);
-    exit_registers: work_vector(TemporalExitRegister);
-    rows: work_vector(TemporalOccurrence);
+    rows: TemporalRows;
     // Initialized word IDs are consecutive within each global. Births are
     // sorted by their first such ID, independently of the guest addresses.
     initial_births: work_vector(usize);
@@ -142,14 +281,41 @@ struct TemporalOpcodeHistory {
     // a Graph candidate is staged.
     values: WorkBuffer;
     value_bytes: usize;
+    // Aggregate rows address their retained bytes by row ID. A scalar-only
+    // history never allocates an offset column.
+    value_offsets: work_vector(usize);
     // Row IDs and positions outside the displaced interval have identity order.
     order_prefix: usize;
     // Both maps use one u32 per ID until an insertion needs a wider ID.
     order_wide: bool;
     order: work_vector(u32);
     positions: work_vector(u32);
-    appended_versions: work_vector(usize);
-    edges: work_vector(TemporalUse);
+    // Placed blocks in position order, the slot of each block handle, and
+    // the block handles in order of their first IDs. Placed IDs after
+    // order_base fall in disjoint blocks, so a binary search over
+    // order_pieces finds an ID's block. Accepted revisions keep their blocks
+    // until a rebuild numbers the rows in occurrence order.
+    // order_list holds each block's words; order_anchors has one anchor per
+    // block, contiguous for the dense-row search, and gives the block count.
+    order_list: work_vector(usize);
+    order_anchors: work_vector(usize);
+    order_slots: work_vector(u32);
+    order_pieces: work_vector(u32);
+    order_base: usize;
+    order_placed: usize;
+    // The last slot found for a dense row and for a position, and the last
+    // piece (plus one) found for a placed ID.
+    order_finger: usize;
+    order_at_finger: usize;
+    order_piece_finger: usize;
+    // A copy lane that a repair created and whose byte version does not
+    // follow its transfer's first version: pairs of lane ID and version, in
+    // ID order.
+    lane_versions: work_vector(usize);
+    // Rows the last acceptance found unreachable. They stay dormant in place
+    // until a rebuild reclaims them, and live counts leave them out.
+    dead_rows: usize;
+    edges: TemporalUses;
     // Graph and Fast keep public edge pages dense when a write changes size.
     // One Fenwick entry sums operand counts for a group of completed blocks.
     edge_blocks: work_vector(u32);
@@ -161,6 +327,9 @@ struct TemporalOpcodeHistory {
     lifetime_bytes: usize;
     versions: work_vector(TemporalVersionLink);
     writer_samples: TemporalWriterSamples;
+    // Rows created or retired by interpreter repairs since the chains were
+    // last sampled.
+    sample_debt: usize;
     // Fixed writer order only. Each byte's version field becomes an exclusive
     // end in this packed array of overwritten definitions, oldest first.
     versions_frozen: bool;
@@ -185,6 +354,34 @@ struct TemporalOpcodeHistory {
     entry_return_join: usize;
     failed: bool;
     occurrence_limit_reached: bool;
+    // A private repair reads the accepted uses until it first changes one.
+    borrowed_edges: bool;
+    // Keep scheduling active through a repair that removes its last sync.
+    // Publication resets this flag from the number of live operations.
+    threaded: bool;
+    // Borrowed while a Graph repair records a region. Null otherwise.
+    region: TemporalRegionRecorder*;
+    // A Graph or Fast compaction renumbers surviving rows in occurrence
+    // order. The rows that survived the last compaction or the cold recording.
+    compacted_rows: usize;
+    // Counts placements that moved execution positions.
+    order_stamp: usize;
+    // Thread, signal and gate operations recorded by im_sync_call.
+    live_sync: usize;
+    // Receipts and opcode pages name a row by a public ID that it keeps
+    // while its stream lives, through every compaction. Spans map rows
+    // [1, public_rows] to their IDs in row order, and public_by_id lists the
+    // same spans in ID order. Row public_rows+k has ID public_next+k, so a
+    // fresh recording's rows are their own IDs. public_issued also counts
+    // the IDs of cancelled candidates, and the next candidate's rows follow
+    // it. public_finger is the last span found for a row. public_spans holds
+    // each span's words, as order_list holds each block's.
+    public_spans: work_vector(usize);
+    public_by_id: work_vector(u32);
+    public_rows: usize;
+    public_next: usize;
+    public_issued: usize;
+    public_finger: usize;
 }
 
 fn opcode_recording_error(h: TemporalOpcodeHistory*, fallback: u8*): u8* {
@@ -200,6 +397,105 @@ fn opcode_order_lookup(h: TemporalOpcodeHistory*, entries: work_vector(u32)*, id
     return slot < entries.length ? convert(usize,entries.data[slot]) : id;
 }
 
+fn opcode_order_blocks(h: TemporalOpcodeHistory*): TemporalOrderBlock* {
+    return bits(TemporalOrderBlock*,h.order_list.data);
+}
+
+// Placed blocks move positions until publication installs them.
+fn opcode_order_position(h: TemporalOpcodeHistory*, id: usize): usize {
+    var count = h.order_anchors.length;
+    if count == 0 || id > h.order_placed { return opcode_order_lookup(h,&h.positions,id); }
+    var blocks = opcode_order_blocks(h);
+    if id > h.order_base {
+        // A repair visits placed rows mostly in ID order, so the last piece
+        // usually holds the next ID.
+        var piece = h.order_piece_finger;
+        var block: TemporalOrderBlock* = null;
+        if piece != 0 && piece <= h.order_pieces.length {
+            block = &blocks[convert(usize,h.order_slots.data[convert(usize,h.order_pieces.data[piece-1])])];
+            if id < block.first || id-block.first >= block.count { block = null; }
+        }
+        if block == null {
+            piece = opcode_order_piece(h,id);
+            h.order_piece_finger = piece;
+            block = &blocks[convert(usize,h.order_slots.data[convert(usize,h.order_pieces.data[piece-1])])];
+        }
+        return block.start+(id-block.first);
+    }
+    // A dense row moves past every block placed after an earlier dense row.
+    var base = opcode_order_lookup(h,&h.positions,id);
+    var slot = h.order_finger;
+    var anchors = h.order_anchors.data;
+    if slot > count || (slot != 0 && anchors[slot-1] >= base) || (slot < count && anchors[slot] < base) {
+        var lo: usize = 0;
+        var hi = count;
+        while lo < hi {
+            var mid = lo+(hi-lo)/2;
+            if anchors[mid] < base { lo = mid+1; } else { hi = mid; }
+        }
+        slot = lo;
+        h.order_finger = slot;
+    }
+    return slot == 0 ? base : base+blocks[slot-1].after;
+}
+// The number of blocks whose first placed ID is at or before an ID.
+fn opcode_order_piece(h: TemporalOpcodeHistory*, id: usize): usize {
+    var blocks = opcode_order_blocks(h);
+    var lo: usize = 0;
+    var hi = h.order_pieces.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if blocks[convert(usize,h.order_slots.data[convert(usize,h.order_pieces.data[mid])])].first <= id { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_order_at(h: TemporalOpcodeHistory*, position: usize): usize {
+    var count = h.order_anchors.length;
+    if count == 0 || position > h.order_placed { return opcode_order_lookup(h,&h.order,position); }
+    var blocks = opcode_order_blocks(h);
+    var slot = h.order_at_finger;
+    if slot > count || (slot != 0 && blocks[slot-1].start > position) || (slot < count && blocks[slot].start <= position) {
+        slot = opcode_order_slot(h,position);
+        h.order_at_finger = slot;
+    }
+    if slot == 0 { return opcode_order_lookup(h,&h.order,position); }
+    var block = &blocks[slot-1];
+    if position-block.start < block.count { return block.first+(position-block.start); }
+    return opcode_order_lookup(h,&h.order,position-block.after);
+}
+
+// The number of placed blocks that start at or before a position.
+fn opcode_order_slot(h: TemporalOpcodeHistory*, position: usize): usize {
+    var lo: usize = 0;
+    var hi = h.order_anchors.length;
+    var blocks = opcode_order_blocks(h);
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if blocks[mid].start <= position { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+// A prefix of operands with small producer IDs occupies two slots per
+// word. Keep its last odd operand in the low half. Later full words do
+// not relocate or reinterpret any earlier slot.
+fn opcode_pending_count(region: TemporalRegionRecorder*): usize {
+    return region.pending_operands.length+region.narrow_operands/2;
+}
+
+fn opcode_pending_operand(region: TemporalRegionRecorder*, index: usize): usize {
+    var narrow = region.narrow_operands;
+    var words = region.pending_operands.data;
+    if index >= narrow { return convert(usize, words[index-narrow/2]); }
+    var pair = words[index/2];
+    return index%2 == 0 ? convert(usize, pair & convert(u32, maxof(u16))) : convert(usize, pair >> 16);
+}
+
 fn opcode_edge_operand(h: TemporalOpcodeHistory*, index: usize): TemporalOperand {
-    return opcode_unpack_operand(h.edges.data[index].packed_operand);
+    if h.region != null && index >= h.edges.length {
+        return opcode_unpack_operand(opcode_pending_operand(h.region, index-h.edges.length));
+    }
+    var edge = h.edges.at(index);
+    return opcode_unpack_operand(edge.packed_operand);
 }

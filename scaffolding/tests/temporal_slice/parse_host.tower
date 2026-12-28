@@ -1,0 +1,931 @@
+import tower;
+import ..compiler.semantic_program_types;
+import corpus;
+import sample_files;
+import resource_selection;
+import parse_types;
+import ..library.vector;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..backend.native_generic_types;
+import ..compiler.lr_types;
+import ..compiler.syntax_types;
+import ..compiler.lr_runtime;
+import ..compiler.lr_grammar;
+import ..compiler.syntax_lexer;
+import ..compiler.syntax_session_types;
+import ..compiler.syntax_version_types;
+import ..compiler.syntax_emission_types;
+import ..compiler.syntax_view;
+import ..library.work_budget_types;
+import ..compiler.syntax_expansion_types;
+import ..compiler.parser_types;
+import ..compiler.component_kinds;
+import ..compiler.parser_table_types;
+import ..compiler.frontend_revision_types;
+import ..compiler.module_read_status;
+import ..host.driver_files;
+
+extern fn check_generated(images: vector(ByteBuffer)*, count: i32, limit: usize, peak: bool, generate: function(bool, usize, ByteBuffer*),
+    verify: function(bool, u32, u8*, usize, ByteBuffer*), stopped: function(bool, u8*, usize, ByteBuffer*)): i32;
+extern fn check_linked(images: vector(ByteBuffer)*, cancel: u8*, peak: bool, limit: usize,
+    verify: function(bool, u32, u8*, usize, ByteBuffer*)): i32;
+extern fn check_linked_limits(images: vector(ByteBuffer)*, cancel: u8*, peak: bool, limit: usize,
+    verify: function(bool, u32, u8*, usize, ByteBuffer*), stopped: function(bool, ByteBuffer*)): i32;
+extern fn tower_generic_global_v1(address: u8*, size: u64, flags: u32): void;
+extern fn compiler_world_create_workers(limit: usize): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn frontend_world_clear(world: void*): bool;
+extern fn frontend_modules_create(): void*;
+extern fn frontend_modules_bind_world(environment: void*, world: void*): bool;
+extern fn frontend_modules_configure(environment: void*, entry: u8*, library: u8*): void;
+extern fn frontend_modules_source(environment: void*, name: u8*, text: u8*, length: usize): bool;
+extern fn frontend_modules_destroy(environment: void*): void;
+extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
+extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*): void;
+extern fn syntax_session_open(world: void*, environment: void*, source: u8*, module: void*, mode: u32): SyntaxSession*;
+extern fn syntax_next(session: void*): void*;
+extern fn syntax_get_error(session: void*): u8*;
+extern fn syntax_destroy(session: void*): void;
+extern fn entity_release(entity: void*): usize;
+extern fn frontend_modules_read_with(environment: void*, context: void*, reader: function(u32, void*, u8*, vector(u8)*)): void;
+fn absent(context: void*, path: u8*, text: vector(u8)*): u32 { return ModuleMissing; }
+extern fn __real_tower_generic_run_v1(): void;
+extern fn syntax_replacement_input(owner: void*): SyntaxExpansionInput*;
+extern fn entity_child_name(node: void*, index: usize): u8*;
+extern fn entity_child_count(node: void*): usize;
+extern fn entity_child_at(node: void*, index: usize): void*;
+extern fn node_match_label(match_data: ParserMatchData*): u8*;
+extern fn compiler_node_get(entity: void*, kind: u32): void*;
+extern fn syntax_revision_overlay_result(base: FrontendRevision*, rules: SyntaxRuleView*, count: usize,
+    tokens: void**, token_count: usize, kind: void*, error: WorkBudgetError*): FrontendRevision*;
+extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;
+extern fn syntax_version_description(version: SyntaxVersion*, revision: FrontendRevision*, index: usize, name_only: bool): u8*;
+extern fn compiler_buffer_free(memory: void*): void;
+extern fn frontend_revision_release(revision: FrontendRevision*): void;
+extern fn syntax_emission_terminal(emission: SyntaxEmission*, name: u8*): u32;
+
+fn require(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
+
+// The generic entry hook runs synchronously, on this single owner, while
+// the session still pins the language version and every table below.
+var active: ParserInput* = null;
+
+// The ordinary reference compiler has a separate world. Building a source
+// can retire module roots in its environment, while active still borrows
+// the pinned grammar in the host's world.
+struct ReferenceCompiler { world: void*; modules: void*; declarations: ByteBuffer; errors: vector(u8*); sweep: CompilerSweep*; }
+var reference: ReferenceCompiler* = null;
+var CompilerGuestRows: usize = 16777216;
+
+fn attach_header(input: ByteBuffer*): void {
+    require(bytes_append(input, bits(u8*, active), sizeof(ParserInput)), "Cannot attach grammar handles");
+    if reference != null && reference.declarations.length != 0 {
+        require(bytes_append(input, reference.declarations.data, reference.declarations.length), "Cannot attach resource declarations");
+    }
+}
+
+fn check_foundation(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var prefix = sizeof(ParserInput)+reference.declarations.length;
+    if image.length < prefix { return false; }
+    var source = image.data+prefix;
+    var size = image.length-prefix;
+    if active.entry_size != 0 {
+        require(frontend_modules_source(reference.modules, "dep.tower", source, size), "Cannot retain reference dependency");
+        source = image.data+sizeof(ParserInput);
+        size = active.entry_size;
+    }
+    foreach (var input in &reference.errors) {
+        if input == image.data {
+            return stream == 2 && matches_diagnostic(reference.world, reference.modules, source, size, bytes, length);
+        }
+    }
+    return stream == 1 && matches_foundation(reference.world, reference.modules, source, size, bytes, length);
+}
+
+fn check_series(images: vector(ByteBuffer)*, cancel: vector(u8)*, peak: bool,
+    verify: function(bool, u32, u8*, usize, ByteBuffer*)): i32 {
+    if reference != null { return check_linked(images, cancel.data, peak, CompilerGuestRows, check_foundation); }
+    return check_linked(images, cancel.data, peak, 0, verify);
+}
+
+fn lend(T: type, data: T*, count: usize): void {
+    if count == 0 { return; }
+    require(data != null && count <= maxof(usize)/sizeof(T), "Invalid compiler input span");
+    tower_generic_global_v1(bits(u8*, data), convert(u64, count * sizeof(T)), GenericGlobalConstant);
+}
+
+fn template_nodes(nodes: vector(TemplateNode)*, tree: void*, role: u8*): void {
+    var data = sem_match(tree);
+    require(data != null, "Missing template match");
+    var count = entity_child_count(tree);
+    require(nodes.push(init(TemplateNode){id: data.id, start: data.start, length: data.length, rule: data.rule,
+        alternative: data.alternative, label: node_match_label(data), role: role, children: count}), "Cannot retain template");
+    for (var i: usize = 0 .. count) { template_nodes(nodes, entity_child_at(tree, i), entity_child_name(tree, i)); }
+}
+
+fn template_term(node: SyntaxNode*): TemplateTerm {
+    require(node != null, "Missing grammar term");
+    return init(TemplateTerm){kind: node.kind, start: node.start, end: node.end,
+        text: node.text.data, length: node.text.length, literal: node.literal};
+}
+
+fn pin_templates(header: ParserInput*, source: SyntaxExpansionInput*, rules: vector(TemplateRule)*, nodes: vector(TemplateNode)*): void {
+    if source == null { return; }
+    for (var i: usize = 0 .. source.count) {
+        var rule = source.rules[i];
+        var item: TemplateRule = default;
+        if rule != null {
+            item.declaration = {rule: rule.rule, category: rule.category, start: rule.start, end: rule.end,
+                count: rule.count, captures: rule.captures, source_vocabulary: rule.source_vocabulary, ..default};
+            item.computed = rule.check_body != null || rule.run_body != null || rule.tree == null;
+            item.first = nodes.length;
+            if !item.computed { template_nodes(nodes, rule.tree, null); }
+            if rule.source_vocabulary {
+                var sequence = bits(SyntaxNode*, compiler_node_get(rule.alternative, CompilerSyntax));
+                item.alternative = template_term(sequence);
+                foreach (var term in &sequence.items) {
+                    require(item.terms.push(template_term(bits(SyntaxNode*, compiler_node_get(term, CompilerSyntax)))),
+                        "Cannot retain grammar term");
+                }
+            }
+        }
+        require(rules.push(item), "Cannot retain grammar rule");
+    }
+    header.templates = rules.data;
+    header.count = rules.length;
+    header.nodes = nodes.data;
+    header.node_count = nodes.length;
+}
+
+fn lend_text(text: u8*): void {
+    if text != null { lend(text, strlen(text)+1); }
+}
+
+// Resolve grammar entities once in their owning world. The guest borrows
+// only immutable LR contexts, token spellings, descriptions and attributes.
+fn pin_diagnostics(view: ParserDiagnostics*, session: SyntaxSession*, table: ParserHostTable*, definitions: FrontendRevision*): void {
+    var version = session.pins.version;
+    var emission = bits(SyntaxEmission*, version.emission);
+    view.states = table.states.data;
+    view.state_count = table.states.length;
+    // A shared table transfers the packed context rows to its structure.
+    var storage = table.structure == null ? &table.context_storage : &table.structure.context_storage;
+    view.contexts = storage.data;
+    view.context_bytes = storage.capacity;
+    view.emission = emission;
+    view.operand = syntax_emission_terminal(emission, "SyntaxOperand");
+    view.statements = syntax_revision_rule(definitions, "Statement", strlen("Statement")) != null;
+    foreach (var &row in &emission.productions) {
+        while view.rules.length <= row.index {
+            require(view.rules.push(init(RuleText){..default}), "Cannot index grammar descriptions");
+        }
+        var rule = syntax_revision_rule(definitions, row.name, strlen(row.name));
+        if rule == null || row.alternative >= rule.count { continue; }
+        var text = &view.rules.data[row.index];
+        text.full = syntax_version_description(version, definitions, row.index, false);
+        text.name = syntax_version_description(version, definitions, row.index, true);
+        require(text.full != null && text.name != null, "Cannot describe grammar production");
+        var alternative = bits(SyntaxNode*, compiler_node_get(rule.alternatives[row.alternative], CompilerSyntax));
+        if alternative == null || alternative.attributes.length == 0 { continue; }
+        var attribute = bits(SyntaxNode*, compiler_node_get(alternative.attributes.data[0], CompilerSyntax));
+        text.before = bits(SyntaxNode*, compiler_node_get(attribute.items.data[0], CompilerSyntax)).text;
+        text.hint = bits(SyntaxNode*, compiler_node_get(attribute.items.data[1], CompilerSyntax)).text;
+    }
+}
+
+fn lend_diagnostics(view: ParserDiagnostics*): void {
+    lend(view, 1);
+    lend(view.states, view.state_count);
+    lend(view.contexts, view.context_bytes);
+    var emission = view.emission;
+    lend(&emission.productions, 1);
+    lend(emission.productions.data, emission.productions.length);
+    foreach (var &row in &emission.productions) { lend_text(row.name); }
+    var lexical = &emission.lexical;
+    lend(lexical, 1);
+    lend(lexical.ids.data, lexical.ids.length);
+    lend(lexical.by_id.data, lexical.by_id.length);
+    foreach (var entry in &lexical.by_id) {
+        lend(&entry.literal, 1);
+        lend(&entry.text, 1);
+        lend_text(entry.text.data);
+    }
+    lend(lexical.token_names.data, lexical.token_names.length);
+    foreach (var name in &lexical.token_names) { lend_text(name); }
+    lend(lexical.holes.data, lexical.holes.length);
+    foreach (var name in &lexical.holes) { lend_text(name); }
+    lend_text(lexical.identifier);
+    lend_text(lexical.string);
+    lend(view.rules.data, view.rules.length);
+    foreach (var &text in &view.rules) {
+        lend_text(text.full);
+        lend_text(text.name);
+        lend(text.before.data, text.before.length);
+        lend(text.hint.data, text.hint.length);
+    }
+}
+
+fn lend_language(view: ParserInput*): void {
+    lend_text(view.provider);
+    if view.diagnostics != null { lend_diagnostics(view.diagnostics); }
+    if view.vocabulary != null {
+        lend(view.vocabulary, 1);
+        lend(view.vocabulary.source.data, view.vocabulary.source.length);
+        lend(view.vocabulary.generated.data, view.vocabulary.generated.length);
+    }
+    lend(view.templates, view.count);
+    lend(view.nodes, view.node_count);
+    for (var i: usize = 0 .. view.count) {
+        var rule = &view.templates[i].declaration;
+        lend_text(rule.rule);
+        lend_text(rule.category);
+        lend(rule.captures, rule.count);
+        for (var j: usize = 0 .. rule.count) { lend_text(rule.captures[j].name); }
+        var item = &view.templates[i];
+        lend(item.alternative.text, item.alternative.length);
+        lend(item.terms.data, item.terms.length);
+        foreach (var &term in &item.terms) { lend(term.text, term.length); }
+    }
+    for (var i: usize = 0 .. view.node_count) {
+        lend_text(view.nodes[i].label);
+        lend_text(view.nodes[i].role);
+    }
+    var grammar = view.grammar;
+    lend(grammar, 1);
+    lend(grammar.names.data, grammar.names.length);
+    foreach (var name in &grammar.names) {
+        lend(name, 1);
+        lend(name.text, strlen(name.text)+1);
+    }
+    lend(grammar.rule_metadata, grammar.rule_metadata_storage.capacity/sizeof(LRGrammarRule));
+    lend(grammar.symbol_metadata.data, grammar.symbol_metadata.length);
+    foreach (var &symbol in &grammar.symbol_metadata) {
+        if symbol.capture != null { lend(symbol.capture, strlen(symbol.capture)+1); }
+    }
+    var runtime = view.runtime;
+    var lexicon = view.lexicon;
+    lend(runtime, 1);
+    lend(runtime.states.data, runtime.states.length);
+    lend(runtime.rules.data, runtime.rules.length);
+    for (var i: usize = 0; i < runtime.states.length; i++) {
+        var state = &runtime.states.data[i];
+        lend(state.gotos.data, state.gotos.length);
+    }
+    for (var i: usize = 0; i < runtime.rows.length; i++) {
+        var row = runtime.rows.data[i];
+        lend(row, 1);
+        lend(row.actions.data, row.actions.length);
+        lend(row.direct.data, row.direct.length);
+    }
+    lend(lexicon, 1);
+    lend(lexicon.tokens.data, lexicon.tokens.length);
+    lend(lexicon.literals.data, lexicon.literals.length);
+    lend(lexicon.starts.data, lexicon.starts.length);
+    foreach (var &item in &lexicon.tokens) {
+        if item.style != null { lend(item.style, strlen(item.style)+1); }
+        var table = item.table;
+        lend(table, 1);
+        lend(table.alphabet.data, table.alphabet.length);
+        lend(table.transitions.data, table.transitions.length);
+        lend(table.accepting.data, table.accepting.length);
+    }
+    foreach (var &item in &lexicon.literals) { lend(item.text, item.length); }
+    foreach (var &item in &lexicon.starts) { lend(item.text, item.length); }
+}
+
+export fn __wrap_tower_generic_run_v1(): void {
+    lend_language(active);
+    for (var view = active.next; view != null; view = view.next) {
+        lend(view, 1);
+        lend_language(view);
+    }
+    __real_tower_generic_run_v1();
+}
+
+fn install_input(modules: void*, name: u8*, path: u8*): ByteBuffer {
+    var text: ByteBuffer = default;
+    require(driver_read_file(path, &text) && frontend_modules_source(modules, name, text.data, text.length), "Cannot install module");
+    return text;
+}
+
+fn check_parse(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    if stream != 1 || length != sizeof(ParseSummary) { return false; }
+    var parsed = bits(ParseSummary*, bytes);
+    // Import, three functions and print. The scanner leaves the final LF.
+    return parsed.error == 0 && parsed.constructs == 5 && parsed.tokens == 108 && parsed.reductions == 172 && parsed.nodes == 263
+        && parsed.bindings == 3 && parsed.immutable == 3
+        && parsed.consumed+1+sizeof(ParserInput) == size;
+}
+
+// Only the assignment target changes. The local is immutable exactly when
+// the shorter assignment writes the parameter. Cancel the inverse, then undo.
+var AssignLocal = "import tower;\nfn f(x: i32): i32 { var loc_1000 = x; loc_1000 = x + 1; return loc_1000; }\n";
+var AssignParameter = "import tower;\nfn f(x: i32): i32 { var loc_1000 = x; x = x + 1; return loc_1000; }\n";
+
+fn check_assignment(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    if stream != 1 || length != sizeof(ParseSummary) { return false; }
+    var parsed = bits(ParseSummary*, bytes);
+    var parameter = size == sizeof(ParserInput)+strlen(AssignParameter);
+    return (parameter || size == sizeof(ParserInput)+strlen(AssignLocal))
+        && parsed.error == 0 && parsed.constructs == 2 && parsed.consumed+1+sizeof(ParserInput) == size
+        && parsed.bindings == 1 && parsed.immutable == convert(usize, parameter);
+}
+
+// Only the loop body changes. Resolving length++ requires the module
+// declaration. With a break instead, both bindings are immutable.
+var IncrementGlobal = "import tower;\nvar message = \"text\";\nvar length: usize = 0;\nwhile message[length] != 0 { length++; }\n";
+var BreakLoop = "import tower;\nvar message = \"text\";\nvar length: usize = 0;\nwhile message[length] != 0 { break; }\n";
+
+fn check_increment(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    if stream != 1 || length != sizeof(ParseSummary) { return false; }
+    var parsed = bits(ParseSummary*, bytes);
+    var exits = size == sizeof(ParserInput)+strlen(BreakLoop);
+    return (exits || size == sizeof(ParserInput)+strlen(IncrementGlobal))
+        && parsed.error == 0 && parsed.constructs == 4 && parsed.consumed+1+sizeof(ParserInput) == size
+        && parsed.bindings == 2 && parsed.immutable == 1+convert(usize, exits);
+}
+
+fn binding_edits(images: vector(ByteBuffer)*, cancel: vector(u8)*, peak: bool,
+    written: u8*, unwritten: u8*, verify: function(bool, u32, u8*, usize, ByteBuffer*)): i32 {
+    for (var i: usize = 0 .. 5) {
+        var input: ByteBuffer = default;
+        require(bytes_append(&input, bits(u8*, active), sizeof(ParserInput)), "Cannot attach grammar handles");
+        append(&input, i == 1 || i == 3 ? unwritten : written);
+        require(images.push(input) && cancel.push(convert(u8, i == 2)), "Cannot retain binding inputs");
+    }
+    var status = check_linked(images, cancel.data, peak, 0, verify);
+    foreach (var &image in images) { bytes_dispose(image); }
+    images.length = 0;
+    cancel.length = 0;
+    return status;
+}
+
+enum ParseSeries: u32 { Mixed, Resize, AliasProducer, Number, Body, Messages, Loop, Diagnostics, Call, Decimal, Functions }
+
+fn check_counts(bytes: u8*, length: usize, size: usize, constructs: usize, bindings: usize): bool {
+    if length != sizeof(ParseSummary) { return false; }
+    var parsed = bits(ParseSummary*, bytes);
+    return parsed.error == 0 && parsed.constructs == constructs && parsed.consumed+1+sizeof(ParserInput) == size
+        && parsed.bindings == bindings && parsed.immutable == bindings;
+}
+
+fn check_number(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    return stream == 1 && check_counts(bytes, length, size, 3, 1);
+}
+
+fn check_loop(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    if stream != 1 || length != sizeof(ParseSummary) { return false; }
+    var parsed = bits(ParseSummary*, bytes);
+    return parsed.error == 0 && parsed.constructs == 3 && parsed.consumed+1+sizeof(ParserInput) == image.length
+        && parsed.bindings == 2 && parsed.immutable == 0;
+}
+
+fn check_producer(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    return stream == 1 && check_counts(bytes, length, size, 2, 0);
+}
+
+fn check_body(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    // Import, i32 declaration, function and print.
+    return stream == 1 && check_counts(bytes, length, size, 4, 1);
+}
+
+fn check_message(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    var size = image.length;
+    if stream != 1 || length != sizeof(ParseSummary) { return false; }
+    var parsed = bits(ParseSummary*, bytes);
+    return parsed.error == 0 && parsed.constructs == 7 && parsed.tokens == 92 && parsed.reductions == 146
+        && parsed.nodes == 225 && parsed.bindings == 2 && parsed.immutable == 1
+        && parsed.consumed+1+sizeof(ParserInput) == size;
+}
+
+// Build one proposal at a time. The generated images include pinned
+// declarations, but the independent CLI must receive only the user file.
+struct CompilerSweep {
+    directory: u8*;
+    output: ByteBuffer;
+    original: ByteBuffer;
+    offsets: vector(usize);
+    width: usize;
+    first: usize;
+    large: bool;
+    distinct: bool;
+    resize: bool;
+    functions: bool;
+    current: ByteBuffer*;
+    index: usize;
+    saved: usize;
+}
+
+extern fn strtoul(source: u8*, end: u8**, radix: i32): usize;
+fn sweep_number(text: u8*, limit: usize): usize {
+    var end: u8* = null;
+    var value = strtoul(text, &end, 10);
+    require(text[0] >= 48 && text[0] <= 57 && *end == 0 && value > 0 && value < limit, "Invalid sweep number");
+    return value;
+}
+
+fn sweep_input(index: usize, image: ByteBuffer*): bool {
+    var sweep = reference.sweep;
+    require(index == sweep.saved, "Missing compiler sweep output");
+    sweep.index = index;
+    sweep.current = image;
+    attach_header(image);
+    if sweep.width != 0 {
+        if index == 0 { require(bytes_append(image, sweep.original.data, sweep.original.length), "Cannot retain decimal source"); }
+        else { decimal_source(image, &sweep.original, &sweep.offsets, sweep.width, sweep.first+index-1); }
+    } else if sweep.resize {
+        mixed_source(image, index%(MixedResizeEdits+1), MixedSeries.Resize);
+    } else if active.entry_size != 0 {
+        alias_body(image, index, true);
+    } else if sweep.functions {
+        // Insert the original loop and its call, edit a coefficient,
+        // remove the loop with another edit, then restore step00.
+        var step = index%4;
+        append(image, "// café\n");
+        program_functions(image, false, 0, step == 1 || step == 2 ? 2 : 1, step < 2 ? 0 : index, false);
+    } else {
+        program(image, false, sweep.large, index, sweep.distinct);
+    }
+    return index != 0 && sweep_cancel(index);
+}
+
+fn sweep_result(stream: u32, bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    return check_foundation(stream, bytes, length, image) && save_sweep(bytes, length, image, false);
+}
+
+// The guest and the fresh recording both stopped with no writes.
+// Only the independent unbounded run has bytes for the CLI comparison.
+fn sweep_limit(bytes: u8*, length: usize, image: ByteBuffer*): bool {
+    return check_foundation(1, bytes, length, image) && save_sweep(bytes, length, image, true);
+}
+
+fn save_sweep(bytes: u8*, length: usize, image: ByteBuffer*, stopped: bool): bool {
+    var sweep = reference.sweep;
+    // Restoring a discarded proposal checks the parent again. It does
+    // not produce another sample or advance the proposal sequence.
+    if image != sweep.current { return true; }
+    require(sweep.index == sweep.saved, "Duplicate compiler sweep output");
+    var prefix = sizeof(ParserInput)+reference.declarations.length;
+    if sweep.index == 0 {
+        var path: ByteBuffer = default; defer bytes_dispose(&path);
+        append(&path, sweep.directory);
+        if active.entry_size != 0 {
+            append(&path, "/src/main.tower");
+            require(bytes_push(&path, 0) && driver_write_file(path.data, image.data+sizeof(ParserInput), active.entry_size),
+                "Cannot save unchanged compiler entry");
+            path.length = 0;
+            append(&path, sweep.directory);
+        }
+        append(&path, active.entry_size != 0 ? "/src/dep.tower" : "/src/0000.tower");
+        require(bytes_push(&path, 0) && driver_write_file(path.data, image.data+prefix, image.length-prefix), "Cannot save initial source");
+        path.length = 0;
+        append(&path, sweep.directory);
+        append(&path, stopped ? "/main.limit-plain" : "/main.foundation");
+        require(bytes_push(&path, 0) && driver_write_file(path.data, bytes, length), "Cannot save initial Foundation");
+    } else {
+        save_sample(sweep.output.data, sweep.index, ".tower", image.data+prefix, image.length-prefix);
+        save_sample(sweep.output.data, sweep.index, stopped ? ".limit-plain" : ".repaired", bytes, length);
+    }
+    sweep.saved++;
+    return true;
+}
+
+fn compiler_sweep(argc: i32, argv: u8**, peak: bool): i32 {
+    require(argc == 6 || argc == 9, "Expected output directory, workload and count");
+    var sweep: CompilerSweep = {directory:argv[3], ..default};
+    defer {
+        reference.sweep = null;
+        bytes_dispose(&sweep.output);
+        bytes_dispose(&sweep.original);
+        sweep.offsets.dispose();
+    }
+    append(&sweep.output, sweep.directory);
+    append(&sweep.output, "/out");
+    require(bytes_push(&sweep.output, 0), "Cannot retain sweep directory");
+    var count = sweep_number(argv[5], 10000000);
+    if strcmp(argv[4], "decimal") == 0 {
+        require(argc == 9 && driver_read_file(argv[6], &sweep.original), "Expected decimal source, field and start");
+        var limit = decimal_offsets(&sweep.original, argv[7], &sweep.offsets);
+        sweep.width = strlen(argv[7]);
+        sweep.first = sweep_number(argv[8], limit);
+        require(sweep.first >= limit/10 && count <= limit-sweep.first, "Decimal sweep exceeds field width");
+    } else {
+        sweep.distinct = strcmp(argv[4], "distinct") == 0;
+        sweep.large = sweep.distinct || strcmp(argv[4], "large") == 0;
+        sweep.resize = strcmp(argv[4], "resize") == 0;
+        sweep.functions = strcmp(argv[4], "resize-functions") == 0;
+        require(argc == 6 && (sweep.large || sweep.resize || sweep.functions || active.entry_size != 0
+            || strcmp(argv[4], "small") == 0), "Unknown compiler sweep");
+    }
+    reference.sweep = &sweep;
+    // Both buffers belong to the generator. The checker may use a
+    // different allocator to measure the edited execution.
+    var slots: ByteBuffer[2] = default;
+    defer { bytes_dispose(&slots[0]); bytes_dispose(&slots[1]); }
+    var images: vector(ByteBuffer) = {data:&slots[0], length:countof(slots), capacity:countof(slots)};
+    var result = check_generated(&images, convert(i32, count+1), CompilerGuestRows, peak, sweep_input, sweep_result, sweep_limit);
+    require(sweep.saved == count+1, "Incomplete compiler sweep");
+    return result;
+}
+
+// The decimal sweep starts with the unmodified source. Every eleventh
+// proposal is discarded. Its successor edits the last publication.
+fn message_sweep(images: vector(ByteBuffer)*, cancel: vector(u8)*, peak: bool): i32 {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    require(driver_read_file("scaffolding/tests/temporal_slice/message_guest.tower", &source), "Missing message guest");
+    var offsets: vector(usize) = default; defer offsets.dispose();
+    var field = "55296";
+    var first: usize = 20000;
+    var count: usize = 2048;
+    var limit = decimal_offsets(&source, field, &offsets);
+    require(offsets.length == 1 && first >= limit/10 && count <= limit-first, "Invalid message sweep");
+    for (var k: usize = 0; k <= count; k++) {
+        var input: ByteBuffer = default;
+        attach_header(&input);
+        if k == 0 { require(bytes_append(&input, source.data, source.length), "Cannot retain message guest"); }
+        else { decimal_source(&input, &source, &offsets, strlen(field), first+k-1); }
+        require(images.push(input) && cancel.push(convert(u8, k != 0 && sweep_cancel(k))), "Cannot retain message input");
+    }
+    return check_series(images, cancel, peak, check_message);
+}
+
+fn add_root(images: vector(ByteBuffer)*, cancel: vector(u8)*, step: usize, series: ParseSeries, discard: bool): void {
+    var input: ByteBuffer = default;
+    attach_header(&input);
+    match series {
+        ParseSeries.AliasProducer => { alias_producer(&input, step); }
+        ParseSeries.Number => { program(&input, false, false, step, false); }
+        ParseSeries.Body => { source_operand(&input, step, "body"); }
+        ParseSeries.Call => { source_operand(&input, step, "call"); }
+        ParseSeries.Decimal => { source_operand(&input, step, "decimal"); }
+        _ => { mixed_source(&input, step, series == ParseSeries.Resize ? MixedSeries.Resize : MixedSeries.Fixed); }
+    }
+    require(images.push(input) && cancel.push(convert(u8, discard)), "Cannot retain parser inputs");
+}
+
+// Start with the ordinary fixture. Insert a digit, cancel a shortening,
+// undo the insertion, replace the field, repeat it, and restore the source.
+// The leading UTF-8 comment is part of every revision.
+fn resize_field(images: vector(ByteBuffer)*, cancel: vector(u8)*, series: ParseSeries): void {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var field = "33333333";
+    match series {
+        ParseSeries.AliasProducer => { alias_producer(&source, 0); }
+        ParseSeries.Number => { program(&source, false, false, 0, false); }
+        ParseSeries.Loop => { program_functions(&source, false, 1, 1, 0, false); }
+        ParseSeries.Body => { source_operand(&source, 0, "body"); }
+        ParseSeries.Call => { source_operand(&source, 0, "call"); }
+        ParseSeries.Messages => {
+            require(driver_read_file("scaffolding/tests/temporal_slice/message_guest.tower", &source), "Missing message guest");
+            field = "55296";
+        }
+        _ => { trap("Expected a single editable field", 0); }
+    }
+    var offsets: vector(usize) = default; defer offsets.dispose();
+    decimal_offsets(&source, field, &offsets);
+    require(offsets.length == 1, "Expected one field");
+    var at = offsets.data[0];
+    var end = at + strlen(field);
+    for (var i: usize = 0 .. 7) {
+        var image: ByteBuffer = default;
+        attach_header(&image);
+        append(&image, "// café\n");
+        require(bytes_append(&image, source.data, at), "Cannot retain field prefix");
+        if i == 2 || i == 4 || i == 5 { append(&image, "17"); }
+        else {
+            append(&image, field);
+            if i == 1 { append(&image, "6"); }
+        }
+        require(bytes_append(&image, source.data+end, source.length-end)
+            && images.push(image) && cancel.push(convert(u8, i == 2)), "Cannot retain resized input");
+    }
+    if reference != null && series == ParseSeries.AliasProducer {
+        // Keep main fixed. Change only the dependency's language, cancel
+        // and publish its syntax error, then use a Foundation operand.
+        // Switch back to Tower before testing a stray token and undo.
+        for (var i: usize = 0 .. 7) {
+            var image: ByteBuffer = default;
+            attach_header(&image);
+            append(&image, "// café\n");
+            if i < 3 {
+                append(&image, "import foundation;\nfn plus(x: i32): i32 { ");
+                append(&image, i == 2 ? "var y: i32 = x + 33333333; return y;" : "return x + 33333333;");
+                append(&image, " }\n");
+            } else {
+                require(bytes_append(&image, source.data, source.length), "Cannot retain dependency");
+                if i == 4 || i == 5 { append(&image, ";"); }
+            }
+            if i < 2 || i == 4 || i == 5 {
+                require(reference.errors.push(image.data), "Cannot retain dependency diagnostic");
+            }
+            require(images.push(image) && cancel.push(convert(u8, i == 0 || i == 4)), "Cannot retain dependency edit");
+        }
+        // Only dep changes. Cancel and then publish a missing member of
+        // origin, restore the binding, and change its compile-time result.
+        var names: DiagnosticEdit[4] = {
+            {"plus2(x: i32): i32 { return x + 33333333; }\n", true, true},
+            {"plus2(x: i32): i32 { return x + 33333333; }\n", true, false},
+            {"plus(x: i32): i32 { return x + 33333333; }\n", false, false},
+            {"plus(x: i32): i32 { return x + 17; }\n", false, false}
+        };
+        diagnostic_edits(images, cancel, "// café\nimport tower;\nfn ", &names[0], countof(names));
+    }
+}
+
+struct DiagnosticEdit { tail: u8*; invalid: bool; preview: bool; }
+
+fn diagnostic_edits(images: vector(ByteBuffer)*, cancel: vector(u8)*, prefix: u8*, edits: DiagnosticEdit*, count: usize): void {
+    for (var i: usize = 0 .. count) {
+        var image: ByteBuffer = default;
+        attach_header(&image);
+        append(&image, prefix);
+        append(&image, edits[i].tail);
+        require(images.push(image) && cancel.push(convert(u8, edits[i].preview)), "Cannot retain diagnostic edit");
+        if edits[i].invalid { require(reference.errors.push(image.data), "Cannot retain diagnostic case"); }
+    }
+}
+
+// Start on a syntax error. Cancel a fix, publish it, then alternate
+// malformed constructs, ordinary diagnostics and successful compilations.
+fn diagnostic_series(images: vector(ByteBuffer)*, cancel: vector(u8)*, peak: bool): i32 {
+    var edits: DiagnosticEdit[17] = {
+        {"7; }\n;", true, false}, {"7; }\n", false, true}, {"7; }\n", false, false},
+        {"71; }\n", false, false}, {"71; }\n;", true, true}, {"71; }\n;", true, false},
+        {"71 }\n", true, false}, {"71; ", true, false}, {"71; }\n", false, false},
+        {"71; }\n雪", true, false}, {"71 ] }\n", true, false}, {"71; }\n", false, false},
+        {"preview; }\n", true, true}, {"missing; }\n", true, false}, {"other; }\n", true, false},
+        {"71; }\n", false, false}, {"7; }\n", false, false}
+    };
+    diagnostic_edits(images, cancel, "// café\nimport foundation_syntax;\nvar i32: type = integer_type(32, 1);\nfn step(): i32 { return ",
+        &edits[0], countof(edits));
+    return check_linked(images, cancel.data, peak, CompilerGuestRows, check_foundation);
+}
+
+// The imported operand from the README and the two calls from operands.sh.
+// Include the original cancellation, parent repeat, publication and undo.
+fn undo_batch(series: ParseSeries, peak: bool, change: usize): i32 {
+    var images: vector(ByteBuffer) = default;
+    var cancel: vector(u8) = default;
+    defer {
+        foreach (var &image in &images) { bytes_dispose(image); }
+        images.dispose();
+        cancel.dispose();
+    }
+    var imported: usize[9] = {0, 0, change, 0, change, 1, change, 0, change};
+    var calls: usize[8] = {1, 1, change, 1, change, change, 1, 1};
+    var alias = series == ParseSeries.AliasProducer;
+    var count = alias ? countof(imported) : countof(calls);
+    for (var i: usize = 0 .. count) { add_root(&images, &cancel, alias ? imported[i] : calls[i], series, i == 2); }
+    return check_linked(&images, cancel.data, peak, CompilerGuestRows, check_foundation);
+}
+
+var short_program: ByteBuffer* = null;
+fn function_limit(image: ByteBuffer*): bool { return image != short_program; }
+
+// Edit a stopped 24-function program, delete 23 functions to finish,
+// then cancel a preview that restores all 24 and stops again.
+fn function_series(images: vector(ByteBuffer)*, cancel: vector(u8)*, peak: bool): i32 {
+    for (var i: usize = 0 .. 4) {
+        var input: ByteBuffer = default;
+        attach_header(&input);
+        program(&input, false, i != 2, i == 1 ? 1 : 0, false);
+        require(images.push(input) && cancel.push(convert(u8, i == 3)), "Cannot retain function edit");
+    }
+    short_program = &images.data[2];
+    defer { short_program = null; }
+    return check_linked_limits(images, cancel.data, peak, CompilerGuestRows, check_foundation, function_limit);
+}
+
+fn run_batch(series: ParseSeries, peak: bool, resize: bool): i32 {
+    var images: vector(ByteBuffer) = default;
+    var cancel: vector(u8) = default;
+    defer {
+        foreach (var &image in &images) { bytes_dispose(image); }
+        images.dispose();
+        cancel.dispose();
+    }
+    if series == ParseSeries.Diagnostics { return diagnostic_series(&images, &cancel, peak); }
+    if series == ParseSeries.Functions { return function_series(&images, &cancel, peak); }
+    if series == ParseSeries.Decimal {
+        // held-out.sh evaluates the disjoint decimal suffix in file order.
+        add_root(&images, &cancel, 0, series, false);
+        for (var step: usize = 321; step <= 2368; step++) { add_root(&images, &cancel, step, series, false); }
+        return check_linked(&images, cancel.data, peak, CompilerGuestRows, check_foundation);
+    }
+    if resize {
+        resize_field(&images, &cancel, series);
+        if series == ParseSeries.Messages { return check_series(&images, &cancel, peak, check_message); }
+        if series == ParseSeries.Loop { return check_series(&images, &cancel, peak, check_loop); }
+    } else if series == ParseSeries.Messages { return message_sweep(&images, &cancel, peak); }
+    if series == ParseSeries.Resize && reference == null {
+        var status = binding_edits(&images, &cancel, peak, AssignLocal, AssignParameter, check_assignment);
+        if status != 0 { return status; }
+        status = binding_edits(&images, &cancel, peak, IncrementGlobal, BreakLoop, check_increment);
+        if status != 0 { return status; }
+    }
+    if !resize { original_batch(&images, &cancel, series); }
+    if series == ParseSeries.Call { return check_linked(&images, cancel.data, peak, CompilerGuestRows, check_foundation); }
+    if series == ParseSeries.AliasProducer { return check_series(&images, &cancel, peak, check_producer); }
+    if series == ParseSeries.Number { return check_series(&images, &cancel, peak, check_number); }
+    if series == ParseSeries.Body { return check_series(&images, &cancel, peak, check_body); }
+    return check_series(&images, &cancel, peak, check_parse);
+}
+
+// Match the batch order in session.tower, including cancellations and
+// their unchanged parents. The mixed run omits the base proposal.
+fn original_batch(images: vector(ByteBuffer)*, cancel: vector(u8)*, series: ParseSeries): void {
+    add_root(images, cancel, 0, series, false);
+    var first: usize = series == ParseSeries.Mixed || series == ParseSeries.AliasProducer ? 1 : 0;
+    var last: usize = series == ParseSeries.Resize ? MixedResizeEdits : 320;
+    if series == ParseSeries.AliasProducer { last = 281; }
+    var previous: usize = 0;
+    for (var step = first; step <= last; step++) {
+        var k = step-first;
+        if k%11 == 1 {
+            add_root(images, cancel, step, series, true);
+            add_root(images, cancel, previous, series, false);
+        }
+        add_root(images, cancel, step, series, false);
+        previous = step;
+        if k%7 == 3 {
+            add_root(images, cancel, first, series, false);
+            previous = first;
+        }
+    }
+}
+
+extern fn frontend_module_dependency_at(module: void*, index: usize): void*;
+
+struct LanguageOwner {
+    session: SyntaxSession*;
+    header: ParserInput;
+    templates: vector(TemplateRule);
+    nodes: vector(TemplateNode);
+    diagnostics: ParserDiagnostics;
+    definitions: FrontendRevision*;
+}
+
+fn release_language(owner: LanguageOwner*): void {
+    foreach (var &text in &owner.diagnostics.rules) {
+        if text.full != null { compiler_buffer_free(text.full); }
+        if text.name != null { compiler_buffer_free(text.name); }
+    }
+    owner.diagnostics.rules.dispose();
+    if owner.definitions != null { frontend_revision_release(owner.definitions); }
+    owner.nodes.dispose();
+    foreach (var &item in &owner.templates) { item.terms.dispose(); }
+    owner.templates.dispose();
+    if owner.session != null { syntax_destroy(bits(void*, owner.session)); }
+}
+
+fn pin_language(owner: LanguageOwner*, world: void*, modules: void*, request: u8*, words: SemanticVocabulary*): void {
+    var session = syntax_session_open(world, modules, request, null, SyntaxFoundationBaseline);
+    require(session != null, "Cannot open syntax session");
+    owner.session = session;
+    loop {
+        var node = syntax_next(bits(void*, session));
+        if node == null { break; }
+        entity_release(node);
+    }
+    var failure = syntax_get_error(bits(void*, session));
+    require(failure[0] == 0, failure);
+    var version = session.pins.version;
+    require(version != null && version.lexicon != null && version.table != null, "Missing imported syntax version");
+    var table = bits(ParserHostTable*, version.table);
+    var header = &owner.header;
+    *header = {lexicon: bits(SyntaxLexicon*, version.lexicon), runtime: bits(LRRuntime*, table.runtime),
+        grammar: bits(LRGrammar*, table.grammar), ..default};
+    require(header.grammar != null && header.runtime != null && header.runtime.budget == null, "Expected a live unbudgeted table");
+    if words == null { return; }
+    var error = WorkBudgetError.None;
+    owner.definitions = syntax_revision_overlay_result(session.pins.bedrock,
+        session.pins.grammar ?. rules.data, session.pins.grammar ?. rules.length ?? 0, null, 0, version.kinds.syntax, &error);
+    require(owner.definitions != null, "Cannot pin diagnostic grammar");
+    pin_diagnostics(&owner.diagnostics, session, table, owner.definitions);
+    header.diagnostics = &owner.diagnostics;
+    if version.replacements != null {
+        header.vocabulary = words;
+        pin_templates(header, syntax_replacement_input(version.replacements), &owner.templates, &owner.nodes);
+    }
+}
+
+fn language_provider(owner: LanguageOwner*): u8* {
+    var module = owner.session.inputs.module;
+    require(module != null && frontend_module_import_count(module) == 1, "Expected one language provider");
+    return frontend_module_name(frontend_module_dependency_at(module, 0));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var sweeping = (argc == 6 || argc == 9) && strcmp(argv[2], "--sweep") == 0;
+    require((sweeping || argc == 3 || (argc == 4 && (strcmp(argv[3], "--compiler") == 0 || strcmp(argv[3], "--parser") == 0)))
+        && (strcmp(argv[1], "--check-peak") == 0 || strcmp(argv[1], "--check-time") == 0),
+        "Expected measurement and corpus");
+    var series = ParseSeries.Mixed;
+    var compiler = sweeping || (argc == 4 && strcmp(argv[3], "--compiler") == 0);
+    var name = argv[2];
+    var prefix = "resize-";
+    var resize = strlen(name) > strlen(prefix) && memcmp(name, prefix, strlen(prefix)) == 0;
+    if resize { name += strlen(prefix); }
+    if sweeping { series = strcmp(argv[4], "resize-alias") == 0 ? ParseSeries.AliasProducer : ParseSeries.Number; }
+    else if !resize && strcmp(name, "resize") == 0 { series = ParseSeries.Resize; }
+    else if strcmp(name, "alias-producer") == 0 { series = ParseSeries.AliasProducer; }
+    else if strcmp(name, "number-small") == 0 { series = ParseSeries.Number; }
+    else if resize && strcmp(name, "loop") == 0 { series = ParseSeries.Loop; }
+    else if strcmp(name, "operand-body") == 0 { series = ParseSeries.Body; }
+    else if compiler && !resize && strcmp(name, "diagnostics") == 0 { series = ParseSeries.Diagnostics; }
+    else if compiler && !resize && strcmp(name, "undo-alias-producer") == 0 { series = ParseSeries.AliasProducer; }
+    else if compiler && !resize && strcmp(name, "undo-operand-call") == 0 { series = ParseSeries.Call; }
+    else if compiler && !resize && strcmp(name, "held-out-decimal") == 0 { series = ParseSeries.Decimal; }
+    else if compiler && !resize && strcmp(name, "limit-functions") == 0 { series = ParseSeries.Functions; }
+    else if compiler && strcmp(name, "operand-call") == 0 { series = ParseSeries.Call; }
+    else if strcmp(name, "messages") == 0 { series = ParseSeries.Messages; }
+    else { require(!resize && strcmp(name, "mixed") == 0, "Unknown compiler corpus"); }
+    var world = compiler_world_create_workers(1);
+    require(world != null, "Cannot create compiler world");
+    defer require(frontend_world_clear(world) && compiler_world_dispose(world), "World cleanup failed");
+    var modules = frontend_modules_create();
+    require(modules != null && frontend_modules_bind_world(modules, world), "Cannot bind world");
+    defer frontend_modules_destroy(modules);
+    frontend_modules_configure(modules, "input.tower", ".tower");
+    frontend_modules_read_with(modules, null, absent);
+    var bedrock = install_input(modules, ".tower/bedrock.tower", "scaffolding/bedrock.tower");
+    defer bytes_dispose(&bedrock);
+    var foundation = install_input(modules, ".tower/foundation.tower", "scaffolding/foundation.tower");
+    defer bytes_dispose(&foundation);
+    var syntax_source = install_input(modules, ".tower/foundation_syntax.tower", "scaffolding/foundation_syntax.tower");
+    defer bytes_dispose(&syntax_source);
+    var types = install_input(modules, ".tower/types.tower", "scaffolding/types.tower");
+    defer bytes_dispose(&types);
+    var language = install_input(modules, ".tower/tower.tower", "scaffolding/tower.tower");
+    defer bytes_dispose(&language);
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    require(syntax_baseline_install(world, modules, bedrock.data, false, &diagnostic) &&
+        syntax_baseline_install(world, modules, foundation.data, true, &diagnostic), "Cannot install grammar");
+    var bare = series == ParseSeries.Body || series == ParseSeries.Diagnostics || series == ParseSeries.Call || series == ParseSeries.Decimal;
+    var language_import = bare ? "import foundation_syntax;" : "import tower;";
+    var type_bytes: usize = 0;
+    var words: SemanticVocabulary = default;
+    defer { words.source.dispose(); words.generated.dispose(); }
+    var oracle: ReferenceCompiler = default;
+    defer {
+        reference = null;
+        bytes_dispose(&oracle.declarations);
+        oracle.errors.dispose();
+        if oracle.modules != null { frontend_modules_destroy(oracle.modules); }
+        if oracle.world != null { require(frontend_world_clear(oracle.world) && compiler_world_dispose(oracle.world), "Reference cleanup failed"); }
+    }
+    if compiler {
+        oracle.world = compiler_world_create_workers(1);
+        oracle.modules = frontend_modules_create();
+        require(oracle.world != null && oracle.modules != null && frontend_modules_bind_world(oracle.modules, oracle.world),
+            "Cannot create reference compiler");
+        frontend_modules_configure(oracle.modules, series == ParseSeries.AliasProducer ? "main.tower" : "input.tower", ".tower");
+        frontend_modules_read_with(oracle.modules, null, absent);
+        require(frontend_modules_source(oracle.modules, ".tower/bedrock.tower", bedrock.data, bedrock.length)
+            && frontend_modules_source(oracle.modules, ".tower/foundation.tower", foundation.data, foundation.length)
+            && frontend_modules_source(oracle.modules, ".tower/foundation_syntax.tower", syntax_source.data, syntax_source.length)
+            && frontend_modules_source(oracle.modules, ".tower/types.tower", types.data, types.length)
+            && frontend_modules_source(oracle.modules, ".tower/tower.tower", language.data, language.length)
+            && syntax_baseline_install(oracle.world, oracle.modules, bedrock.data, false, &diagnostic)
+            && syntax_baseline_install(oracle.world, oracle.modules, foundation.data, true, &diagnostic),
+            "Cannot install reference compiler inputs");
+        if !bare {
+            type_bytes = resource_prefix(world, modules, language_import, ".tower/types.tower", types.length, &words);
+            if series != ParseSeries.AliasProducer {
+                require(bytes_append(&oracle.declarations, types.data, type_bytes) && bytes_push(&oracle.declarations, 10),
+                    "Cannot retain resource source");
+            }
+        }
+        reference = &oracle;
+    }
+    var primary: LanguageOwner = default;
+    var foundation_view: LanguageOwner = default;
+    defer { release_language(&foundation_view); release_language(&primary); }
+    pin_language(&primary, world, modules, language_import, compiler ? &words : null);
+    if compiler && series == ParseSeries.AliasProducer {
+        primary.header.entry_size = project_header(&oracle.declarations, primary.session.inputs.module, type_bytes);
+        primary.header.provider = language_provider(&primary);
+        pin_language(&foundation_view, world, modules, "import foundation;", &words);
+        foundation_view.header.provider = language_provider(&foundation_view);
+        primary.header.next = &foundation_view.header;
+    }
+    active = &primary.header;
+    defer { active = null; }
+    var peak = strcmp(argv[1], "--check-peak") == 0;
+    if sweeping { return compiler_sweep(argc, argv, peak); }
+    if strcmp(name, "undo-alias-producer") == 0 { return undo_batch(series, peak, 281); }
+    if strcmp(name, "undo-operand-call") == 0 {
+        var status = undo_batch(series, peak, 2);
+        if status != 0 { return status; }
+        return undo_batch(series, peak, 6);
+    }
+    return run_batch(series, peak, resize);
+}

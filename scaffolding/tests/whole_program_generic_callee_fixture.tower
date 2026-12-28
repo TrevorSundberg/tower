@@ -1,0 +1,46 @@
+import tower;
+import library.platform;
+
+// The first byte chooses the function a stored function value calls for
+// every later byte. An edit to it changes the indirect call's target in each
+// visit; an edit to a later byte changes only that byte's call. The warn
+// target writes to stderr, so a target change also moves output between
+// streams.
+fn put(stream: u32, c: u8): void {
+    var b = c;
+    platform_write(stream, &b, 1);
+}
+
+fn upper(c: u8): u8 {
+    if c >= b'a' && c <= b'z' { return c - 32; }
+    return c;
+}
+
+fn rotate(c: u8): u8 {
+    if c >= b'a' && c <= b'z' { return b'a' + (c - b'a' + 13) % 26; }
+    return c;
+}
+
+fn warn(c: u8): u8 {
+    put(2, c);
+    return b'.';
+}
+
+fn same(c: u8): u8 { return c; }
+
+struct Mapper { apply: function(u8, u8); calls: u32; }
+
+var input: u8[24];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var mapper: Mapper = {apply: same, calls: 0};
+if count > 0 {
+    if input[0] == b'u' { mapper.apply = upper; }
+    else if input[0] == b'r' { mapper.apply = rotate; }
+    else if input[0] == b'w' { mapper.apply = warn; }
+}
+for (var i: i64 = 1; i < count; i++) {
+    put(1, mapper.apply(input[convert(usize, i)]));
+    mapper.calls++;
+}
+put(1, b'0' + convert(u8, mapper.calls % 10));
+put(1, 10);

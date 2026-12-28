@@ -1,0 +1,83 @@
+import tower;
+import ..compiler.semantic_program_types;
+import ..compiler.lr_types;
+import ..compiler.lr_runtime;
+import ..compiler.lr_grammar;
+import ..compiler.parser_table_types;
+import ..compiler.syntax_types;
+import ..compiler.syntax_lexer;
+import ..compiler.syntax_expansion_types;
+import ..compiler.syntax_emission_types;
+import ..library.vector;
+
+// Immutable, preorder grammar input. Only scalar match fields and borrowed
+// strings cross the boundary. No host entity belongs to the guest world.
+struct TemplateNode {
+    id: u32;
+    start: usize;
+    length: usize;
+    rule: usize;
+    alternative: usize;
+    label: u8*;
+    role: u8*;
+    children: usize;
+}
+struct TemplateTerm {
+    kind: u32;
+    start: usize;
+    end: usize;
+    text: u8*;
+    length: usize;
+    literal: bool;
+}
+struct TemplateRule {
+    declaration: SyntaxExpansionRule;
+    first: usize;
+    computed: bool;
+    alternative: TemplateTerm;
+    terms: vector(TemplateTerm);
+}
+// The session pins the grammar and owns the descriptions. Index by
+// production number, including the gaps occupied by generated helpers.
+struct RuleText {
+    full: u8*;
+    name: u8*;
+    before: vector(u8);
+    hint: vector(u8);
+}
+struct ParserDiagnostics {
+    states: ParserHostState*;
+    state_count: usize;
+    contexts: u8*;
+    context_bytes: usize;
+    emission: SyntaxEmission*;
+    operand: u32;
+    statements: bool;
+    rules: vector(RuleText);
+}
+struct ParserInput {
+    lexicon: SyntaxLexicon*;
+    runtime: LRRuntime*;
+    grammar: LRGrammar*;
+    entry_size: usize;
+    templates: TemplateRule*;
+    count: usize;
+    nodes: TemplateNode*;
+    node_count: usize;
+    vocabulary: SemanticVocabulary*;
+    diagnostics: ParserDiagnostics*;
+    // Immutable language views keyed by the resolved resource module.
+    provider: u8*;
+    next: ParserInput*;
+}
+struct ParseSummary {
+    constructs: usize;
+    tokens: usize;
+    reductions: usize;
+    consumed: usize;
+    error: usize;
+    digest: u64;
+    nodes: usize;
+    bindings: usize;
+    immutable: usize;
+}

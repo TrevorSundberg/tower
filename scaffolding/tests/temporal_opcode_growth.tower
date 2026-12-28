@@ -1,0 +1,238 @@
+import tower;
+import temporal_opcode_graph_test;
+import execution_graph_temporal_test;
+import execution_world;
+import execution_support;
+import execution_fixture_input;
+import .compiler.execution_session;
+import .compiler.frontend_revision_types;
+import .compiler.temporal_opcodes;
+import .compiler.execution_graph_temporal;
+import .compiler.temporal_opcode_types;
+import .compiler.temporal_opcode_repair;
+import .library.work_vector;
+import .library.work_vector_types;
+import .host.driver_platform;
+import .host.driver_request;
+import .host.driver_support;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.work_budget;
+import .library.work_budget_types;
+
+extern fn printf(format: u8*, a: usize, b: usize): i32;
+
+struct GrowthStep {
+    elapsed: u64; dispatched: usize; start: usize; peak: usize;
+    recordings: usize; root_stepped: bool;
+}
+struct GrowthTotals {
+    edits: usize; high: usize; late: usize; excess: usize;
+    recordings: usize; fallbacks: usize;
+}
+
+// Exercise both representations outside the measured edit interval.
+fn growth_link_widths(): void {
+    var budget: WorkBudget = default;
+    var held: WorkReservation = default;
+    execution_check(work_budget_init(&budget, 1, 8*1024*1024, 1), "open link budget");
+    var accepted: TemporalUses = default;
+    execution_check(accepted.reserve(&budget, 1), "reserve accepted link");
+    var marker: TemporalUse = {packed_operand: OpcodeEdgeLimit, consumer: OpcodeShortLimit,
+        next: maxof(u16), previous: maxof(u16)};
+    accepted.set(0, marker);
+    accepted.length = 1;
+    var h: TemporalOpcodeHistory = {budget: &budget, limit: 512, edges: accepted, borrowed_edges: true, ..default};
+    var slab: usize = 1024;
+    execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &held)
+        && !opcode_detach_uses(&h, slab) && h.borrowed_edges && h.edges.data == accepted.data
+        && work_budget_release(&budget, &held), "denied detach retains accepted links");
+    execution_check(opcode_detach_uses(&h, slab) && !h.borrowed_edges && h.edges.small != null,
+        "detach directly into short links");
+    var saved = h.edges.at(0);
+    execution_check(saved.packed_operand == marker.packed_operand && saved.consumer == marker.consumer
+        && saved.next == marker.next && saved.previous == marker.previous, "round trip both halves and maximum links");
+    h.edges.clear(0, 1);
+    h.edges.length = 0;
+    var producer = opcode_row(&h, TemporalOpcode.Constant, null, 31, 0);
+    var reader = opcode_row(&h, TemporalOpcode.Forward, null, 31, 0);
+    opcode_edge(&h, reader, opcode_word(producer));
+    opcode_edge(&h, reader, opcode_word(producer));
+    execution_check(!h.failed && h.edges.at(0).previous == 2 && h.edges.at(1).next == 1
+        && work_vector_reserve(&h.initial_users, &budget, 1), "link short readers in both directions");
+    h.initial_users.data[0] = 0;
+    h.initial_users.length = 1;
+    var tagged = opcode_word(OpcodeInitialWord);
+    execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &held), "deny widening");
+    opcode_rebind_use(&h, 1, tagged);
+    execution_check(h.failed && h.edges.small != null && h.edges.at(1).next == 1 && h.edges.at(0).previous == 2
+        && opcode_edge_operand(&h, 0).producer == producer && work_budget_release(&budget, &held),
+        "failed widening preserves both chains");
+    h.failed = false;
+    opcode_rebind_use(&h, 1, tagged);
+    execution_check(!h.failed && h.edges.small == null && h.edges.at(1).next == 0 && *opcode_user_head(&h, tagged) == 1
+        && opcode_edge_operand(&h, 0).producer == OpcodeInitialWord && accepted.at(0).packed_operand == marker.packed_operand,
+        "retry moves only the rebound reader to a full width producer");
+    opcode_history_close(&h);
+    var prior: GraphTemporalRun = default;
+    prior.history = {budget: &budget, edges: accepted, borrowed_edges: true, ..default};
+    execution_check(opcode_detach_uses(&prior.history, slab) && prior.history.edges.small != null,
+        "open compact accepted links");
+    var old = prior.history.edges.small;
+    var retained = budget.used_bytes;
+    for (var attempt: usize = 0 .. 2) {
+        var trial: GraphTemporalRun = default;
+        trial.repair.resized = true;
+        trial.repair.resized_edges = OpcodeShortLimit+1;
+        execution_check(graph_prepare_links(&trial, &prior.history) && trial.history.edges.data != null
+            && trial.history.edges.at(0).packed_operand == OpcodeEdgeLimit && prior.history.edges.small == old
+            && graph_staged_index_bytes(&trial) == trial.history.edges.capacity*sizeof(TemporalUse),
+            "reserve slot 65536 without modifying the accepted compact array");
+        if attempt == 1 {
+            graph_take_stable_history(&trial, &prior);
+            execution_check(prior.history.edges.capacity == 0 && trial.history.edges.at(0).consumer == OpcodeShortLimit,
+                "publish widened links exactly once");
+        }
+        opcode_history_close(&trial.history);
+        if attempt == 0 {
+            execution_check(budget.used_bytes == retained && prior.history.edges.small == old
+                && prior.history.edges.at(0).previous == marker.previous, "cancellation keeps the compact lease and values");
+        }
+    }
+    accepted.dispose();
+    execution_check(work_budget_dispose(&budget), "release short and wide link storage");
+}
+
+// The metered world is private and serial. Charge every reservation from input
+// admission through publication. The two oracles start after this interval.
+fn growth_step(session: ExecutionSession*, revision: u32, image: u8*, budget: WorkBudget*): GrowthStep {
+    var step: GrowthStep = default;
+    var graph = session.graph_temporal;
+    var recordings = graph.whole_recordings;
+    var steps = session.machine.steps;
+    if budget != null {
+        execution_check(session.machine.budget == budget, "growth recording uses the measured world");
+        step.start = budget.used_bytes;
+        budget.peak_bytes = step.start;
+    }
+    var start = driver_clock();
+    execution_check(graph_test_begin(session, 1, revision, image), "begin schedule growth");
+    step.dispatched = graph_test_finish(session);
+    var end = driver_clock();
+    if budget != null { step.peak = budget.peak_bytes; }
+    execution_check(start != 0 && end > start, "invalid schedule growth clock");
+    step.elapsed = end-start;
+    execution_check(session.graph_temporal == graph && graph.whole_recordings >= recordings,
+        "growth lost the recording counter");
+    step.recordings = graph.whole_recordings-recordings;
+    // Both engines step a separate machine for repair regions.
+    step.root_stepped = session.machine.steps != steps;
+    return step;
+}
+
+fn growth_series(request: DriverRequest*, source: u8*, images: u8**, count: usize, fast: bool,
+    budget: WorkBudget*, totals: GrowthTotals*): void {
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    opcode_compile_editable(request, &session, source, 8, fast, "enable thread growth");
+    for (var i: usize = 0 .. count) {
+        var old = i == 0 ? 0 : opcode_index_bytes(&session.graph_temporal.accepted.history);
+        var repair = growth_step(&session, convert(u32, i+1), images[i], budget);
+        var run = session.graph_temporal.accepted;
+        if i == 0 {
+            execution_check(repair.recordings == 1 && repair.root_stepped, "observe initial growth recording");
+        } else if repair.recordings != 0 || repair.root_stepped {
+            totals.fallbacks++;
+            printf("growth_fallback fast=%zu index=%zu ", convert(usize, fast), i);
+            printf("recordings=%zu root_stepped=%zu\n", repair.recordings, convert(usize, repair.root_stepped));
+        }
+        execution_check(run.had_prior == (i != 0) && run.history.rows.length != 0, "growth edit lost its retained history");
+        var fresh: ExecutionSession = default;
+        defer opcode_oracle_close(&fresh);
+        opcode_fresh_session(&fresh, &session);
+        var record = growth_step(&fresh, 1, images[i], budget);
+        execution_check(record.recordings == 1 && record.root_stepped, "observe fresh growth recording");
+        totals.recordings += repair.recordings+record.recordings;
+        var cold = fresh.graph_temporal.accepted;
+        opcode_compare_history(run, cold);
+        opcode_thread_oracle(&session, images[i], 70000);
+        if i == 0 { continue; }
+        var bytes = opcode_index_bytes(&cold.history);
+        var guest = cold.history.guest_rows;
+        var high = guest != 0 && repair.dispatched >= guest-guest/10;
+        var late = high && repair.elapsed > record.elapsed+record.elapsed/2+500000;
+        var excess = high && repair.peak-repair.start > bytes;
+        totals.edits++;
+        if high { totals.high++; }
+        if late { totals.late++; }
+        if excess { totals.excess++; }
+        printf("growth fast=%zu metered=%zu ", convert(usize, fast), convert(usize, budget != null));
+        printf("edit=%zu index=%zu ", totals.edits, i);
+        printf("before=%zu after=%zu ", strlen(images[i-1]), strlen(images[i]));
+        printf("dispatched=%zu fresh_guest=%zu ", repair.dispatched, guest);
+        printf("recordings=%zu root_stepped=%zu ", repair.recordings, convert(usize, repair.root_stepped));
+        printf("repair_ns=%zu fresh_ns=%zu ", convert(usize, repair.elapsed), convert(usize, record.elapsed));
+        printf("old_bytes=%zu rows=%zu ", old, cold.history.rows.length);
+        printf("live_bytes=%zu fresh_bytes=%zu ", opcode_index_bytes(&run.history), bytes);
+        if budget != null {
+            printf("start=%zu peak=%zu ", repair.start, repair.peak);
+            printf("extra=%zu fresh_extra=%zu ", repair.peak-repair.start, record.peak-record.start);
+        }
+        printf("high_work=%zu over_time=%zu ", convert(usize, high), convert(usize, late));
+        printf("over_peak=%zu compacted=%zu\n", convert(usize, excess), convert(usize, run.compacted));
+    }
+}
+
+fn growth_pass(request: DriverRequest*, source: u8*, budget: WorkBudget*): bool {
+    var grown = "AB#X12aZ9876543210";
+    var loads: u8*[9] = {"", grown, "", grown, "A", grown, "", grown, ""};
+    // Different round counts cross row and operand capacity boundaries.
+    var varied: u8*[25] = {"", "AA", "", "AAA", "", "AAAA", "", "AAAAA", "", "AAAAAA", "",
+        "BBB", "", "BBBB", "", "BBBBB", "", "BBBBBB", "", "CCCC", "", "CCCCC", "", "CCCCCC", ""};
+    var totals: GrowthTotals = default;
+    execution_fixture_input(request, "thread_growth_input.tower");
+    for (var engine: usize = 0 .. 2) {
+        growth_series(request, source, &loads[0], countof(loads), engine != 0, budget, &totals);
+        growth_series(request, source, &varied[0], countof(varied), engine != 0, budget, &totals);
+    }
+    printf("growth_summary metered=%zu edits=%zu ", convert(usize, budget != null), totals.edits);
+    printf("recordings=%zu fallbacks=%zu ", totals.recordings, totals.fallbacks);
+    printf("high_work=%zu over_time=%zu ", totals.high, totals.late);
+    printf("over_peak=%zu measured=%zu\n", totals.excess, budget == null ? 0 : totals.high);
+    return totals.late == 0 && totals.excess == 0 && totals.fallbacks == 0;
+}
+
+fn temporal_opcode_growth(request: DriverRequest*): i32 {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", request.root, "tests/whole_program_thread_rounds_fixture.tower")
+        && driver_read_file(path.data, &source), "read thread rounds fixture");
+    var timed = growth_pass(request, source.data, null);
+    var budget: WorkBudget = default;
+    var world: void* = null;
+    execution_check(work_budget_init(&budget, 1, 1024*1024*1024, 1)
+        && compiler_world_create_result(1, &budget, &world) == WorkBudgetError.None, "open serial growth world");
+    var measured = *request;
+    measured.modules = frontend_modules_create();
+    execution_check(measured.modules != null, "open growth modules");
+    execution_world_prepare(world, measured.modules, request);
+    var metered = growth_pass(&measured, source.data, &budget);
+    frontend_modules_destroy(measured.modules);
+    execution_check(frontend_world_clear(world) && compiler_world_dispose(world) && work_budget_dispose(&budget),
+        "release schedule growth reservations");
+    return timed && metered ? 0 : 1;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { puts("usage: tower-temporal-growth <scaffolding>"); return 2; }
+    growth_link_widths();
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    execution_check(driver_request_path(&source, "", argv[1], "foundation.tower"), "growth resource path");
+    var options: DriverOptions = {source: source.data, bedrock: "", foundation: "", jobs: 1, ..default};
+    var request: DriverRequest = default;
+    defer driver_request_close(&request);
+    execution_check(driver_request_open(&request, &options, argv[1]) && driver_request_prepare(&request)
+        && driver_install_grammar(&request, false, SyntaxFoundationBaseline), "prepare growth fixture");
+    return temporal_opcode_growth(&request);
+}

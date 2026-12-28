@@ -5,7 +5,10 @@ import { foreignArgument, invokeForeign } from './foreign.mjs';
 import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
+export const maxRawBytes = 8 * 1024 * 1024;
+
 // LLVM and LLD run in their own WASM instance, with only an in-memory filesystem.
+
 export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bedrock, {tower, builtins = {}} = {}) {
   const wasi = new TowerWASI({ log });
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
@@ -27,7 +30,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     try { new Uint8Array(e.memory.buffer).set(bytes, p); return action(p); }
     finally { e.free(p); }
   }
-  function objectReceipt(trace, includeRaw = true) {
+  function objectReceipt(trace, includeRaw = true, captureLargeRaw) {
     if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
     const read = trace ? e.frontend_object_trace_reads : e.frontend_object_reads;
     const owner = trace || modules.environment;
@@ -43,7 +46,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       const raw = e.tw_llvm_before();
       const end = memory.indexOf(0,raw);
       if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
-      return {reads,readSize:size,lookupVersion:trace ? 1 : undefined,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
+      const text = memory.subarray(raw,end+1);
+      return {reads,readSize:size,lookupVersion:trace ? 1 : undefined,
+        raw:end === raw ? undefined : text.length <= maxRawBytes ? text.slice() : captureLargeRaw?.(text)};
     } finally { e.free(p); }
   }
   return {
@@ -53,8 +58,14 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     compileTemporalFoundation(project, source, optimize, target) {
       return this.compileTemporalProject(project, source, optimize, 'foundation', target);
     },
-    compileTemporalProject(project, source, optimize, emit = 'object', target, inputs = {}) {
-      return modules.withProject(project,() => this.compile(source,{emit,target,optimize,inputs,executionProfile:'tower.temporal.opcodes.v1'}));
+    // An object uses the generic temporal profile, whose host reruns a changed
+    // decision's code to its join and schedules guest threads itself. A call
+    // it cannot track is a compile error; there is no other object profile.
+    // Foundation keeps the checked top-level profile the interpreters read.
+    compileTemporalProject(project, source, optimize, emit = 'object', target, inputs = {}, executionProfile) {
+      const compile = profile => modules.withProject(project,() => this.compile(source,{emit,target,optimize,inputs,executionProfile:profile}));
+      if (executionProfile !== undefined) return compile(executionProfile);
+      return compile(emit === 'object' ? 'tower.temporal.opcodes.v2' : 'tower.temporal.opcodes.v1');
     },
     dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
     scriptRoots: modules.scriptRoots,
@@ -146,10 +157,13 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? (emit === 'object' ? 'tower.temporal.opcodes.v2' : 'tower.temporal.opcodes.v1') : undefined, previousRaw, captureLargeRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
-      if (executionProfile !== undefined && (executionProfile !== 'tower.temporal.opcodes.v1' || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
+      if (executionProfile !== undefined && (!['tower.temporal.opcodes.v1','tower.temporal.opcodes.v2'].includes(executionProfile) || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
         throw new Error('Temporal opcodes require a top-level object or Foundation');
+      // The checked top-level profile is the Foundation request; an object records with the generic profile.
+      if (emit === 'object' && executionProfile === 'tower.temporal.opcodes.v1')
+        throw new Error('A temporal object uses tower.temporal.opcodes.v2; tower.temporal.opcodes.v1 requests Foundation');
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
       try {
@@ -173,7 +187,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       let trace;
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
-        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (executionProfile ? 32 : 0);
+        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0) | (executionProfile ? 32 : 0) | (executionProfile === 'tower.temporal.opcodes.v2' ? 64 : 0);
         const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
         if (collectObject && canTrace) trace = e.frontend_object_trace_open(modules.environment);
         let response;
@@ -182,12 +196,13 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
         } else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
         const result = JSON.parse(string(response));
-        if (executionProfile && result.status !== 'error' && result.executionProfile !== executionProfile)
+        // A Foundation request maps source ranges; only an object carries the selected lowering.
+        if (executionProfile && result.status !== 'error' && result.executionProfile !== (emit === 'foundation' ? 'tower.temporal.opcodes.v1' : executionProfile))
           throw new Error('Selected compiler did not emit the requested temporal profile');
         if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
-        const receipt = collectObject ? objectReceipt(trace, collect !== 'reads') : undefined;
+        const receipt = collectObject ? objectReceipt(trace, collect !== 'reads', captureLargeRaw) : undefined;
         const inspection = inspect ? {sourceMap:modules.sourceMap(), before:string(e.tw_llvm_before()),
           after:string(e.tw_llvm_after()), disassembly:e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : ''} : undefined;
         return {...result, receipt, ...inspection,

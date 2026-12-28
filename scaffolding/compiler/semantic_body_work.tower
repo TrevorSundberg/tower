@@ -920,7 +920,12 @@ fn sem_body_restore(c: SemanticContext*, local: SemanticBodyScope*): void {
 fn sem_body_scope_begin(c: SemanticContext*, ordinal: usize): void {
     c.control_reserved = c.control_names;
     c.control_names = null;
-    c.control_prefix = sem_cat(c, "vc", sem_cat(c, sem_decimal(c, convert(u64, sem_visible_ordinal(c, ordinal))), "_"));
+    // Control names are assigned before unused imported functions are
+    // pruned. Keep retained helpers and post-pruning lowering unshifted.
+    var visible = sem_visible_ordinal(c, ordinal);
+    var imports = c.imported_vocabulary;
+    if imports != null && visible >= imports.first_local { visible += imports.omitted_functions; }
+    c.control_prefix = sem_cat(c, "vc", sem_cat(c, sem_decimal(c, convert(u64, visible)), "_"));
     if !sem_ok(c) { return; }
     c.deferred = null;
     c.deferring = 0;

@@ -64,7 +64,7 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
   # Let CTest schedule them together and enforce the IR and package fixtures.
   driver_jobs=$((TOWER_BUILD_JOBS < 3 ? TOWER_BUILD_JOBS : 3))
   ctest --parallel "$driver_jobs" --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-stronghold(-units|-references)?|tower-stronghold-lifetimes|tower-driver-dynamic-shift-.*|tower-driver-float-width-deterministic|tower-driver-native-values-native|tower-graph-temporal|tower-strict-float-selector-.*|tower-temporal-scalar-.*)$' --no-tests=error --output-on-failure
-  ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-fast(-retirement)?|heap-checkpoint(-retirement)?)$' --no-tests=error --output-on-failure
+  ctest --test-dir "$native" -R '^tower-temporal-(opcodes|heap-opcodes|heap-retirement|heap-fast(-retirement)?)$' --no-tests=error --output-on-failure
   ctest --test-dir "$native" -R "^tower-compiler-source-opcodes$" --no-tests=error --output-on-failure
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
     executable="$TOWER_RELEASE_CHECK_DIR/verify_release"

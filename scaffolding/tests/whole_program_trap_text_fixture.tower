@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+// Keep the same trap across changes to its text, terminator and address.
+var text = alloc(u8, 4112);
+fill(text, b'a', 4112);
+var byte: u8 = 0;
+var n = platform_read(0, &byte, 1);
+text[0] = byte;
+text[4097] = byte == b'U' ? b'a' : 0;
+var at: usize = byte == b'O' ? 4112 : 0;
+trap(text+at, convert(u32, n));

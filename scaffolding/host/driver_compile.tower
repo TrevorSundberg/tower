@@ -434,6 +434,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_backend_failed(state);
         return 1;
     }
+    if options.temporal_generic && !backend_enable_temporal_generic(state.backend) {
+        driver_backend_failed(state);
+        return 1;
+    }
     if !backend_set_numeric_semantics(state.backend, options.numeric_semantics) {
         driver_backend_failed(state);
         return 1;

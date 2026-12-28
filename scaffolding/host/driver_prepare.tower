@@ -229,6 +229,10 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalOpcodesV1)) {
                 options.profile = BackendExecutionProfile.TemporalOpcodesV1;
             }
+            if driver_same(profile.data, "tower.temporal.opcodes.v2") {
+                options.profile = BackendExecutionProfile.TemporalOpcodesV1;
+                options.temporal_generic = true;
+            }
             if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalScalarV1)) {
                 options.profile = BackendExecutionProfile.TemporalScalarV1;
             }

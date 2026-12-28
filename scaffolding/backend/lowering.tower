@@ -827,7 +827,9 @@ fn backend_statement(b: Backend*, entity: void*): void {
         args[0] = backend_read(b, n.left);
         args[1] = LLVMBuildIntCast2(b.builder, backend_read(b, n.right), b.size_type, 0, "");
         backend_call_values(b, b.trap_fn, &args[0], 2);
-        LLVMBuildUnreachable(b.builder);
+        // Keep the successor for generic join analysis. The trap hook
+        // stops the guest before it can take that edge.
+        if b.execution_profile != BackendExecutionProfile.TemporalOpcodesV1 || !b.temporal_generic { LLVMBuildUnreachable(b.builder); }
         return;
     }
     var `match` = n.kind == KFunction;

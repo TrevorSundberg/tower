@@ -57,7 +57,7 @@ fn heap_producers(run: GraphTemporalRun*): void {
     var deaths: usize = 0;
     execution_check(h.input.length == 8, "eight bulk byte producers");
     for (var i: usize = 0; i < h.rows.length; i++) {
-        var row = &h.rows.data[i];
+        var row = h.rows.at(i);
         if row.kind == TemporalOpcode.Lifetime && row.detail >= InterpreterStackBytes {
             if row.value != 0 {
                 execution_check(born < 3, "three heap births");
@@ -72,8 +72,8 @@ fn heap_producers(run: GraphTemporalRun*): void {
             var observed = sizeof(decltype(before_growth))/sizeof(usize);
             if copied < observed {
                 execution_check(born == 2 && row.count == 1
-                    && row.address == h.rows.data[births[0]-1].detail+copied
-                    && row.detail == h.rows.data[births[1]-1].detail+copied
+                    && row.address == h.rows.at(births[0]-1).detail+copied
+                    && row.detail == h.rows.at(births[1]-1).detail+copied
                     && opcode_edge_operand(h,convert(usize,row.first)).producer == before_growth[copied], "realloc preserves each initialized source version");
                 grown_bytes[copied] = i+1;
             }
@@ -91,10 +91,10 @@ fn heap_producers(run: GraphTemporalRun*): void {
         moved++;
     }
     execution_check(moved == 12 && copied == 16 && born == 3 && deaths == born && h.live.length == 0, "all moves and heap lifetimes");
-    var out = &h.rows.data[run.writes.data[0].occurrence-1];
-    var marker = &h.rows.data[run.writes.data[run.writes.length-1].occurrence-1];
+    var out = h.rows.at(run.writes.data[0].occurrence-1);
+    var marker = h.rows.at(run.writes.data[run.writes.length-1].occurrence-1);
     execution_check(out.allocation == births[1] && marker.allocation == births[2]
-        && marker.address == h.rows.data[births[0]-1].detail && births[0] != births[2],
+        && marker.address == h.rows.at(births[0]-1).detail && births[0] != births[2],
         "same physical address in distinct allocation lifetimes");
     execution_check(out.count == 3+8 && marker.count == 3+1, "write argument and byte edges");
     for (var i: usize = 0; i < convert(usize,out.count)-3; i++) {
@@ -103,11 +103,11 @@ fn heap_producers(run: GraphTemporalRun*): void {
     }
     var lo = opcode_edge_operand(h,convert(usize,out.first)+3+1);
     var hi = opcode_edge_operand(h,convert(usize,out.first)+3+2);
-    var alias = &h.rows.data[lo.producer-1];
+    var alias = h.rows.at(lo.producer-1);
     var final_store = opcode_edge_operand(h,convert(usize,marker.first)+3).producer;
     execution_check(lo.producer == hi.producer && lo.lane == 0 && hi.lane == 1
         && alias.kind == TemporalOpcode.Store && alias.detail == out.address+1 && alias.allocation == births[1]
-        && h.rows.data[final_store-1].kind == TemporalOpcode.Store && h.rows.data[final_store-1].allocation == births[2],
+        && h.rows.at(final_store-1).kind == TemporalOpcode.Store && h.rows.at(final_store-1).allocation == births[2],
         "equal-value unaligned store and new-lifetime marker are the observed producers");
     printf("first_birth=%zu grown_birth=%zu ", births[0], births[1]);
     printf("reused_birth=%zu alias_store=%zu ", births[2], lo.producer);
@@ -119,46 +119,48 @@ fn heap_marker_order(run: GraphTemporalRun*, marker: TemporalOccurrence*): bool 
 }
 
 fn heap_fast_activation(session: ExecutionSession*, run: GraphTemporalRun*, write: usize, marker: usize): void {
-    var controlled = &run.history.rows.data[write-1];
+    var controlled = run.history.rows.at(write-1);
     var guard = controlled.control;
     var f = bits(FMState*, session.machine.graph.backend);
     var branch_pc = run.history.instructions.data[guard-1]-1;
     var pc = fm_decode(f, branch_pc).next;
     var join = f.recording.joins.data[branch_pc];
-    foreach (var id in &run.repair.dispatched) {
-        var arm = &run.history.rows.data[id-1];
-        if arm.control != guard { continue; }
-        execution_check(run.history.instructions.data[id-1] == pc+1 && arm.invocation == controlled.invocation
-            && arm.node == f.recording.sites.data[pc], "activation dispatched the selected PC, source and invocation");
+    // The activated arm is re-executed by the Fast recorder, so its live
+    // rows follow the guard in program order.
+    var h = &run.history;
+    var created: usize = 0;
+    for (var pos = opcode_position(h, guard)+1; pos <= h.rows.length; pos++) {
+        var id = opcode_at(h, pos);
+        var arm = h.rows.at(id-1);
+        if arm.control != guard || arm.dormant || opcode_is_recorder(arm) { continue; }
+        execution_check(h.instructions.data[id-1] == pc+1 && arm.invocation == controlled.invocation
+            && arm.node == f.recording.sites.data[pc], "activation recorded the selected PC, source and invocation");
         var ins = fm_decode(f, pc);
         pc = ins.op == FMJump ? ins.a : ins.next;
+        created++;
     }
-    execution_check(pc == join && run.changes.length == 1 && !run.changes.data[0].before && run.changes.data[0].after,
-        "all selected packed instructions dispatched up to the join and the write was added");
+    execution_check(pc == join && created == run.repair.created && run.changes.length == 1 && !run.changes.data[0].before && run.changes.data[0].after,
+        "all selected packed instructions recorded up to the join and the write was added");
     printf("branch_pc=%zu join_pc=%zu ", branch_pc, join);
     printf("write_pc=%zu marker_pc=%zu\n", run.history.instructions.data[write-1]-1,
         run.history.instructions.data[marker-1]-1);
 }
 
-fn heap_fast_tail_reused(session: ExecutionSession*, run: GraphTemporalRun*, write: usize): bool {
+fn heap_fast_tail_reused(session: ExecutionSession*, run: GraphTemporalRun*, guard: usize): bool {
     var h = &run.history;
-    var guard = h.rows.data[write-1].control;
     var f = bits(FMState*, session.machine.graph.backend);
     var join = f.recording.joins.data[h.instructions.data[guard-1]-1];
     for (var pos = opcode_position(h, guard)+1; pos <= h.rows.length; pos++) {
         var id = opcode_at(h, pos);
         if id > h.instructions.length || h.instructions.data[id-1] != join+1
-            || h.rows.data[id-1].invocation != h.rows.data[guard-1].invocation { continue; }
+            || h.rows.at(id-1).invocation != h.rows.at(guard-1).invocation { continue; }
         foreach (var dispatch in &run.repair.dispatched) { if opcode_position(h, dispatch) >= pos { return false; } }
         return true;
     }
     return false;
 }
 
-enum HeapEngine: u32 { Graph, Fast, Checkpoint }
-fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngine, retirement: bool, unseen: bool): bool {
-    var checkpoint = engine == HeapEngine.Checkpoint;
-    var fast = engine == HeapEngine.Fast;
+fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, fast: bool, retirement: bool, unseen: bool): bool {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
@@ -168,6 +170,8 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
     execution_check(free_site != null, "independent free and allocation tail");
     var tail = base + bits(usize, free_site) - bits(usize, source);
     var removed: GraphWrite = default;
+    // The decision that selects the removable write.
+    var removed_guard: usize = 0;
     var marker: usize = 0;
     var marker_birth: usize = 0;
     var marker_store: usize = 0;
@@ -206,13 +210,12 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
             && clean.output.data[main_size+extra] == 33, "fresh literal memory bytes and ordered stdout/stderr");
         var start = driver_clock();
         if rev == 0 {
-            execution_check(checkpoint ? execution_session_graph_enable(&session, 1) :
-                (temporal_opcode_request(&session.program, session.program.root, 1, &request)
-                    && opcode_test_enable(&session, request, fast)), "enable checked heap entry");
+            execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &request)
+                && opcode_test_enable(&session, request, fast), "enable checked heap entry");
         }
         var ticket = convert(u32, 2*rev+1);
         execution_check(graph_test_begin(&session, 1, ticket, text), "admit heap edit");
-        if retirement && !checkpoint && !unseen && rev == 1 {
+        if retirement && !unseen && rev == 1 {
             var displayed = session.graph_temporal.accepted;
             for (var steps: usize = 0; steps < 10000 && !session.machine.done && !session.machine.failed; steps++) {
                 execution_session_graph_step(&session, 7);
@@ -232,6 +235,14 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
         graph_test_finish(&session);
         var elapsed = driver_clock()-start;
         var run = session.graph_temporal.accepted;
+        // A compacted revision renumbers the rows it keeps. The receipt names
+        // the previous revision's writes by their previous numbers.
+        var previous_removed = removed;
+        removed.occurrence = graph_current_id(run, removed.occurrence);
+        removed_guard = graph_current_id(run, removed_guard);
+        marker = graph_current_id(run, marker);
+        marker_birth = graph_current_id(run, marker_birth);
+        marker_store = graph_current_id(run, marker_store);
         execution_check(clean.machine.entry_result == run.result && execution_equal(&clean.output, &run.output)
             && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length)
             && run.writes.length == writes, "result, entire terminal memory and effects match fresh run");
@@ -242,106 +253,95 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
                 "write offset, stream, source and extent");
             offset += w.length;
         }
-        var guest = run.locations.length-run.reused;
-        var bytes = run.checkpoint_bytes;
-        var reused = run.reused;
+        execution_check(session.graph_temporal.whole_recordings == 1 && run.had_prior == (rev != 0),
+            "heap edits repair the initial recording");
+        var guest = rev == 0 ? run.history.guest_rows : run.repair.dispatched.length;
+        var bytes = opcode_index_bytes(&run.history);
         var independent: usize = 0;
-        if checkpoint {
-            execution_check(run.checkpoints.length == 1, "stock checkpoint control");
-            for (var i = run.reused; i < run.locations.length; i++) {
-                var node = run.locations.data[i];
-                if node != null && sem_get(node) != null && sem_get(node).start >= tail { independent++; }
+        if rev == 0 {
+            history_bytes = bytes;
+            marker = run.writes.data[writes-1].occurrence;
+            heap_producers(run);
+        }
+        if taken {
+            // A repair re-executes a re-entered arm and records its write
+            // again. An arm that stays selected keeps its write.
+            var reentered = retirement && rev != 0 && !(unseen ? create[rev-1] : withdraw[rev-1]);
+            if removed.occurrence != 0 { execution_check((removed.occurrence != run.writes.data[1].occurrence) == reentered, "conditional write identity follows its decision"); }
+            removed = run.writes.data[1];
+            removed_guard = run.history.rows.at(removed.occurrence-1).control;
+        }
+        var marker_row = *run.history.rows.at(marker-1);
+        execution_check(heap_marker_order(run, &marker_row), "marker consumes the preceding write");
+        if retirement && fast {
+            if rev != 0 { execution_check(heap_fast_tail_reused(&session, run, removed_guard), "zero dispatches from the packed join onward"); }
+            var source_store = opcode_edge_operand(&run.history,convert(usize,marker_row.first)+3).producer;
+            if rev == 0 { marker_birth = marker_row.allocation; marker_store = source_store; }
+            execution_check(marker_row.allocation == marker_birth && source_store == marker_store,
+                "marker retains the allocation birth and byte producer through the flip");
+            execution_check(run.history.guest_rows == convert(usize, clean.machine.steps), "one active guest occurrence per clean Fast dispatch");
+            if !taken && rev != 0 {
+                marker_row.previous_effect = removed.occurrence;
+                execution_check(!heap_marker_order(run, &marker_row), "unchanged bytes with retired predecessor are rejected");
             }
-            if rev > 0 && (retirement || slot != 2) { execution_check(independent != 0, "checkpoint reexecutes later independent work"); }
-        } else {
-            execution_check(run.checkpoints.length == 0, "opcode request recorded no checkpoints");
-            guest = rev == 0 ? run.history.guest_rows : run.repair.dispatched.length;
-            reused = run.history.guest_rows-guest;
-            bytes = opcode_index_bytes(&run.history);
-            if rev == 0 {
-                history_bytes = bytes;
-                marker = run.writes.data[writes-1].occurrence;
+            if rev == (unseen ? 2 : 3) {
+                execution_check(guest == 0 && run.changes.length == 0, "identical branch input leaves no dispatches or marks");
+            }
+            if rev == (unseen ? 1 : 2) {
+                heap_fast_activation(&session, run, removed.occurrence, marker);
                 heap_producers(run);
             }
-            if taken {
-                if removed.occurrence != 0 { execution_check(removed.occurrence == run.writes.data[1].occurrence, "restored conditional write identity"); }
-                removed = run.writes.data[1];
-            }
-            var marker_row = run.history.rows.data[marker-1];
-            execution_check(heap_marker_order(run, &marker_row), "marker consumes the preceding write");
-            if retirement && fast {
-                if rev != 0 { execution_check(heap_fast_tail_reused(&session, run, removed.occurrence), "zero dispatches from the packed join onward"); }
-                var source_store = opcode_edge_operand(&run.history,convert(usize,marker_row.first)+3).producer;
-                if rev == 0 { marker_birth = marker_row.allocation; marker_store = source_store; }
-                execution_check(marker_row.allocation == marker_birth && source_store == marker_store,
-                    "marker retains the allocation birth and byte producer through the flip");
-                execution_check(run.history.guest_rows == convert(usize, clean.machine.steps), "one active guest occurrence per clean Fast dispatch");
-                if !taken && rev != 0 {
-                    marker_row.previous_effect = removed.occurrence;
-                    execution_check(!heap_marker_order(run, &marker_row), "unchanged bytes with retired predecessor are rejected");
+        }
+        if !retirement { execution_check(bytes == history_bytes, "fixed-topology index capacity does not grow across edits"); }
+        if rev == 0 {
+            for (var i: usize = 0; i < run.history.rows.length; i++) {
+                var row = run.history.rows.at(i);
+                if fast && !opcode_is_recorder(row) {
+                    execution_check(i < run.history.instructions.length && run.history.instructions.data[i] != 0,
+                        "fresh Fast occurrence has a packed instruction");
                 }
-                if rev == (unseen ? 2 : 3) {
-                    execution_check(guest == 0 && run.changes.length == 0, "identical branch input leaves no dispatches or marks");
-                }
-                if rev == (unseen ? 1 : 2) {
-                    heap_fast_activation(&session, run, removed.occurrence, marker);
-                    heap_producers(run);
+                if !opcode_is_recorder(row) && row.node != null && sem_get(row.node).start >= tail {
+                    independent++;
+                    printf("independent_id=%zu source=%zu\n", i+1, sem_get(row.node).start-base);
                 }
             }
-            if !retirement { execution_check(bytes == history_bytes, "fixed-topology index capacity does not grow across edits"); }
-            if rev == 0 {
-                for (var i: usize = 0; i < run.history.rows.length; i++) {
-                    var row = &run.history.rows.data[i];
-                    if fast && !opcode_is_recorder(row) {
-                        execution_check(i < run.history.instructions.length && run.history.instructions.data[i] != 0,
-                            "fresh Fast occurrence has a packed instruction");
-                    }
-                    if !opcode_is_recorder(row) && row.node != null && sem_get(row.node).start >= tail {
-                        independent++;
-                        printf("independent_id=%zu source=%zu\n", i+1, sem_get(row.node).start-base);
-                    }
-                }
-                if fast { execution_check(run.history.guest_rows == convert(usize,clean.machine.steps), "one Fast row per packed step"); }
-                execution_check(independent != 0, "fresh recording contains the independent tail");
+            if fast { execution_check(run.history.guest_rows == convert(usize,clean.machine.steps), "one Fast row per packed step"); }
+            execution_check(independent != 0, "fresh recording contains the independent tail");
+        }
+        foreach (var id in &run.repair.dispatched) {
+            var row = run.history.rows.at(id-1);
+            execution_check(retirement || id <= removed.occurrence, "fixed-path edit dispatched inside the independent allocation tail");
+            if row.node != null && sem_get(row.node).start >= tail { independent++; }
+            if rev == 1 {
+                if fast { printf("packed_pc=%zu occurrence=%zu ", run.history.instructions.data[id-1]-1, id); }
+                printf("dispatch=%zu kind=%zu ", id, convert(usize,row.kind));
+                printf("absolute_source=%zu width=%zu\n", row.node == null ? 0 : sem_get(row.node).start, convert(usize,width));
             }
-            foreach (var id in &run.repair.dispatched) {
-                var row = &run.history.rows.data[id-1];
-                execution_check(retirement || id <= removed.occurrence, "fixed-path edit dispatched inside the independent allocation tail");
-                if row.node != null && sem_get(row.node).start >= tail { independent++; }
-                if rev == 1 {
-                    if fast { printf("packed_pc=%zu occurrence=%zu ", run.history.instructions.data[id-1]-1, id); }
-                    printf("dispatch=%zu kind=%zu ", id, convert(usize,row.kind));
-                    printf("absolute_source=%zu width=%zu\n", row.node == null ? 0 : sem_get(row.node).start, convert(usize,width));
-                }
+        }
+        execution_check((rev == 0 || independent == 0) && run.writes.data[writes-1].occurrence == marker, "independent tail retained");
+        if slot == 2 { execution_check(guest == 0 && run.changes.length == 0, "identical input leaves no marks"); }
+        if !retirement && rev != 0 && slot != 2 {
+            execution_check(run.changes.length == 2, "main and alias writes changed");
+            for (var i: usize = 0; i < run.changes.length; i++) {
+                var change = &run.changes.data[i];
+                execution_check(change.before && change.after && change.ordinal == i
+                    && change.previous.occurrence == graph_previous_id(run, run.writes.data[i].occurrence), "sparse write retains its occurrence");
             }
-            execution_check((rev == 0 || independent == 0) && run.writes.data[writes-1].occurrence == marker, "independent tail retained");
-            if slot == 2 { execution_check(guest == 0 && run.changes.length == 0, "identical input leaves no marks"); }
-            if !retirement && rev != 0 && slot != 2 {
-                execution_check(run.changes.length == 2, "main and alias writes changed");
-                for (var i: usize = 0; i < run.changes.length; i++) {
-                    var change = &run.changes.data[i];
-                    execution_check(change.before && change.after && change.ordinal == i
-                        && change.previous.occurrence == run.writes.data[i].occurrence, "sparse write retains its occurrence");
-                }
-            }
-            if !taken && rev != 0 {
-                execution_check(run.history.rows.data[marker-1].previous_effect == run.writes.data[0].occurrence,
-                    "surviving marker follows stdout after retirement");
-                execution_check(run.changes.length == 1, "only the retired write marked");
-                var change = &run.changes.data[0];
-                execution_check(change.before && !change.after && change.previous.occurrence == removed.occurrence
-                    && change.previous.stream == removed.stream && change.previous.offset == removed.offset
-                    && change.previous.length == removed.length && change.previous.node == removed.node, "exact removed write coordinates and identity");
-            }
+        }
+        if !taken && rev != 0 {
+            execution_check(run.history.rows.at(marker-1).previous_effect == run.writes.data[0].occurrence,
+                "surviving marker follows stdout after retirement");
+            execution_check(run.changes.length == 1, "only the retired write marked");
+            var change = &run.changes.data[0];
+            execution_check(change.before && !change.after && change.previous.occurrence == previous_removed.occurrence
+                && change.previous.stream == removed.stream && change.previous.offset == removed.offset
+                && change.previous.length == removed.length && change.previous.node == removed.node, "exact removed write coordinates and identity");
         }
         printf("width=%zu rev=%zu ", convert(usize,width), rev);
         printf("ordinary_ns=%zu retained_ns=%zu ", convert(usize,fresh), convert(usize,elapsed));
-        printf("dispatch=%zu reused=%zu ", guest, reused);
-        if checkpoint { printf("checkpoint_bytes=%zu checkpoints=%zu ", bytes, run.checkpoints.length); }
-        else {
-            printf("index_bytes=%zu guest_rows=%zu ", bytes, run.history.guest_rows);
-            if rev != 0 { printf("recorder=%zu changed_memory=%zu ", run.repair.recorder_dispatches, run.repair.memory_bytes_changed); }
-        }
+        printf("dispatch=%zu reused=%zu ", guest, run.reused);
+        printf("index_bytes=%zu guest_rows=%zu ", bytes, run.history.guest_rows);
+        if rev != 0 { printf("recorder=%zu changed_memory=%zu ", run.repair.recorder_dispatches, run.repair.memory_bytes_changed); }
         printf("independent=%zu input_reads=%zu ", independent, run.input.reads.length);
         printf("ordinary_steps=%zu writes=%zu\n", convert(usize,clean.machine.steps), writes);
         if rev == 0 {
@@ -370,14 +370,12 @@ fn temporal_heap_oracle(req: DriverRequest*, suite: u8*): i32 {
     execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_heap_move_fixture.tower")
         && driver_read_file(path.data, &source), "load ordinary heap program");
     execution_fixture_input(req, "heap_oracle.tower");
-    var checkpoint = strcmp(suite, "heap-checkpoint") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0;
     var fast = strcmp(suite, "heap-fast") == 0 || strcmp(suite, "heap-fast-retirement") == 0;
-    var engine = checkpoint ? HeapEngine.Checkpoint : (fast ? HeapEngine.Fast : HeapEngine.Graph);
     var retirement = strstr(suite, "-retirement") != null;
     var ok = true;
     for (var width: u32 = 4; width <= 8; width += 4) {
-        if !heap_revisions(req, source.data, width, engine, retirement, false) { ok = false; }
-        if fast && retirement && !heap_revisions(req, source.data, width, engine, true, true) { ok = false; }
+        if !heap_revisions(req, source.data, width, fast, retirement, false) { ok = false; }
+        if fast && retirement && !heap_revisions(req, source.data, width, fast, true, true) { ok = false; }
     }
     return ok ? 0 : 1;
 }

@@ -1,8 +1,9 @@
 import tower;
 import text;
 
-// LLVM19 C ABI values. Independent of the IR pass pipeline; fixed at creation.
-enum BackendCodegen: u32 { None = 0, Default = 2 }
+// LLVM19 C ABI values, independent of the IR pass pipeline. Callers select
+// None or Default; the temporal opcode profile raises None to Less on Wasm.
+enum BackendCodegen: u32 { None = 0, Less = 1, Default = 2 }
 
 // Source exports and their checked imports share this namespace. The
 // compiler entry, runtime and platform imports keep their existing ABI.

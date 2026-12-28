@@ -1,19 +1,8 @@
 import tower;
 import .library.base64;
+import temporal_filter_types;
 
-// One reproducible sequence for both interpreters and both compiled targets.
-// Each output effect has a fixed width in these two filters. A surviving
-// ordinal must keep its own ID even when the input changes control flow.
-struct FilterImage {
-    input: u8[18];
-    size: usize;
-    output: u8[24];
-    length: usize;
-    writers: usize[24];
-}
-var FilterTrials: usize = 96;
-
-fn filter_edit(prior: FilterImage*, next: FilterImage*, trial: usize, width: usize): void {
+export fn filter_edit(prior: FilterImage*, next: FilterImage*, trial: usize, width: usize): void {
     *next = default;
     var seed = (trial*25173+13849)&65535;
     var keep = (seed >> 4)%(prior.size+1);
@@ -42,7 +31,7 @@ fn filter_edit(prior: FilterImage*, next: FilterImage*, trial: usize, width: usi
     }
 }
 
-fn filter_mark(marks: usize*, at: usize, count: usize, id: usize, length: usize): bool {
+export fn filter_mark(marks: usize*, at: usize, count: usize, id: usize, length: usize): bool {
     if id == 0 || count == 0 || at > length || count > length-at { return false; }
     for (var i = at; i < at+count; i++) {
         if marks[i] != 0 { return false; }
@@ -51,7 +40,7 @@ fn filter_mark(marks: usize*, at: usize, count: usize, id: usize, length: usize)
     return true;
 }
 
-fn filter_receipt(prior: FilterImage*, next: FilterImage*, width: usize, marks: usize*, dispatch: usize*,
+export fn filter_receipt(prior: FilterImage*, next: FilterImage*, width: usize, marks: usize*, dispatch: usize*,
     executed: usize, reads: usize): bool {
     // A partial group takes an extra short read before the final empty one.
     var expected_reads = width == 4 ? (next.size+2)/3+1+convert(usize,next.size%3!=0) : next.size+1;

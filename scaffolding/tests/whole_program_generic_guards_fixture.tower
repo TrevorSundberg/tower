@@ -1,0 +1,64 @@
+import tower;
+import library.platform;
+
+// Three-byte records: an operation and two operand bytes. Every operation
+// is in range for the base image and reaches its trap only after an edit:
+// integer division and remainder by zero, i8 division overflow, and float
+// to integer conversions at both ends of u8, i16 and i64. The 'f' and 'i'
+// operations take the other strict float helpers through infinity, NaN and
+// the widest integers, which they return as values.
+var Record: usize = 3;
+
+fn put(data: u8*, size: usize): void {
+    platform_write(1, data, size);
+}
+
+var input: u8[27];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var size: usize = 0;
+if count > 0 { size = convert(usize, count); }
+for (var at: usize = 0; at+Record <= size; at += Record) {
+    var op = input[at];
+    var a = input[at+1];
+    var b = input[at+2];
+    if op == b'd' {
+        var quotient = (convert(i32, a) - 48) / (convert(i32, b) - 48);
+        put(bits(u8*, &quotient), sizeof(i32));
+    } else if op == b'r' {
+        var remainder = convert(u32, a) % (convert(u32, b) - 48);
+        put(bits(u8*, &remainder), sizeof(u32));
+    } else if op == b'o' {
+        var small = bits(u8, bits(i8, a) / bits(i8, b));
+        put(&small, 1);
+    } else if op == b'u' {
+        // From -1 to 256: a byte from -0.98 to 255.98.
+        var byte = convert(u8, convert(f64, a) - 1.0 + convert(f64, b) / 64.0);
+        put(&byte, 1);
+    } else if op == b's' {
+        // From -32896.5 to 32893.5: an i16 from -32768.5 to 32767.5.
+        var wide = convert(i16, convert(f32, (convert(i32, a) - 128) * 257 + convert(i32, b)) - 0.5);
+        put(bits(u8*, &wide), sizeof(i16));
+    } else if op == b'w' {
+        // Multiples of 2^55 around -2^63 and 2^63.
+        var scaled = convert(f64, convert(i32, a) - 128) * 72057594037927936.0 + convert(f64, convert(i32, b) - 128) * 36028797018963968.0;
+        var whole = convert(i64, scaled);
+        put(bits(u8*, &whole), sizeof(i64));
+    } else if op == b'f' {
+        var ratio = convert(f32, convert(i32, a) - 48) / convert(f32, convert(i32, b) - 48);
+        var widened = convert(f64, ratio);
+        put(bits(u8*, &ratio), sizeof(f32));
+        put(bits(u8*, &widened), sizeof(f64));
+    } else if op == b'g' {
+        var ratio = convert(f32, convert(i32, a) - 48) / convert(f32, convert(i32, b) - 48);
+        var narrow = bits(u8, convert(i8, ratio));
+        put(&narrow, 1);
+    } else if op == b'i' {
+        var large = ((convert(i64, a) - 128) << 56) | convert(i64, b);
+        var single = convert(f32, large);
+        var double = convert(f64, bits(u64, large));
+        put(bits(u8*, &single), sizeof(f32));
+        put(bits(u8*, &double), sizeof(f64));
+    } else {
+        put(&op, 1);
+    }
+}

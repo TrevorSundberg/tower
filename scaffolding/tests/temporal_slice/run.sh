@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Foreign compiler invocations and timing. All edited sources and assertions are Tower-owned.
 set -euo pipefail
+[[ ${1:-} == --legacy ]] || { echo "Use sweep.sh for the compiler guest or run.sh --legacy for historical controls" >&2; exit 2; }
+shift
 p=$(realpath "${1:?private build}")
+[[ -x $p/session ]] || { echo "Build with --legacy first" >&2; exit 2; }
 tc=$(realpath "${2:?ordinary towerc}")
 d=$(realpath -ms "${3:?new output directory}")
 mkdir "$d"

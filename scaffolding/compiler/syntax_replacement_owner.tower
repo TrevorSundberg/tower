@@ -4,6 +4,7 @@ import lr_tree;
 import parser_nodes;
 import regex_lowering;
 import syntax_emission;
+import syntax_emission_types;
 import syntax_expansion_types;
 import syntax_nodes;
 import syntax_replacement_types;

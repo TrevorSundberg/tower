@@ -23,23 +23,143 @@ extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: Found
 
 struct TemporalOperandSelection { row: usize; address: usize; allocation: usize; first: usize; destination: usize; kept: u32; edge_delta: u32; }
 struct TemporalChangedCallSite { first: usize; last: usize; }
-var OpcodeRestoredChildren: u8 = 64;
 var OpcodeValueDirty: u8 = 1;
 var OpcodeMemoryDirty: u8 = 2;
-var OpcodePackedControl: u8 = 32;
 var OpcodeReturnDirty: u8 = 8;
 var OpcodeFrameImportsDirty: u8 = 16;
+// A row this revision created and already dispatched, which a schedule
+// region then retired: its dispatch undoes the creation's effects.
+var OpcodeUndoCreate: u8 = 32;
+// A row whose work this revision already applied, which a schedule region
+// moved the repair back before: the repair passes it without dispatching.
+var OpcodeSettled: u8 = 64;
+// A temporal run retains its ordered output to diff later revisions. Ordinary
+// platform writes have no 64 KiB print limit, so the retained bytes have their own.
+var TemporalOutputLimit: usize = 16777216;
+
+// Every reader of a never-written byte uses row 1, the initial-memory word,
+// so its use list spans the history. After a repair's second wake of that
+// list, the byte lanes of its Load readers are indexed by address. A Load's
+// address changes only when the repair publishes its selections, and until
+// then the repair links no existing byte lane to row 1: it only appends new
+// uses, which each lookup indexes first. Readers whose recorded addresses a
+// repair revises in place (writes, lifetime, retained and transfer bytes)
+// stay on a list that each wake checks as the full walk does.
+// Each read takes three words: its byte, its use and the next read in its
+// bucket (plus one).
+var OpcodeInitialReadWords: usize = 3;
+struct TemporalInitialReads {
+    owner: TemporalOpcodeHistory*;
+    buckets: work_vector(u32);
+    reads: work_vector(usize);
+    others: work_vector(u32);
+    scanned: usize;
+    walks: usize;
+    built: bool;
+    failed: bool;
+}
+
+// A dispatch is a physical row ID. A small live history may still
+// have wide IDs after many edits. Widen before the first such append
+// or a compaction that can map a small ID to a wider one.
+struct TemporalDispatches {
+    storage: WorkBuffer;
+    length: usize;
+    wide: bool;
+}
+
+fn TemporalDispatches_at(list: TemporalDispatches*, index: usize): usize {
+    if list.wide { return bits(usize*, list.storage.data)[index]; }
+    return convert(usize, bits(u16*, list.storage.data)[index]);
+}
+
+fn TemporalDispatches_set(list: TemporalDispatches*, index: usize, id: usize): void {
+    if !list.wide && id > convert(usize, maxof(u16)) { trap("Dispatch ID exceeds its reserved width", 0); }
+    if list.wide { bits(usize*, list.storage.data)[index] = id; }
+    else { bits(u16*, list.storage.data)[index] = convert(u16, id); }
+}
+
+fn TemporalDispatches_reserve(list: TemporalDispatches*, budget: WorkBudget*, count: usize, largest: usize): bool {
+    if count == 0 { return true; }
+    var storage = &list.storage;
+    if !list.wide && largest > convert(usize, maxof(u16)) {
+        if count > ~convert(usize, 0)/sizeof(usize) || count < list.length
+            || work_buffer_resize(storage, budget, count*sizeof(usize), list.length*sizeof(u16)) != WorkBudgetError.None { return false; }
+        for (var i = list.length; i > 0; i--) {
+            bits(usize*, storage.data)[i-1] = list.at(i-1);
+        }
+        list.wide = true;
+    }
+    var width = list.wide ? sizeof(usize) : sizeof(u16);
+    var capacity = storage.capacity/width;
+    return count <= capacity || work_buffer_grow_elements(storage, budget, list.length, capacity, count,
+        width, alignof(usize)) == WorkBudgetError.None;
+}
+
+fn TemporalDispatches_push(list: TemporalDispatches*, budget: WorkBudget*, id: usize): bool {
+    if !list.reserve(budget, list.length+1, id) { return false; }
+    list.set(list.length, id);
+    list.length++;
+    return true;
+}
+
+// Materialize the original machine-word ABI only for callers that need it.
+fn TemporalDispatches_copy_ids(list: TemporalDispatches*, out: work_vector(usize)*, budget: WorkBudget*): bool {
+    if !out.reserve(budget, list.length) { return false; }
+    for (var i: usize = 0 .. list.length) { out.data[i] = list.at(i); }
+    out.length = list.length;
+    return true;
+}
+
+struct TemporalDispatchCursor { index: usize; id: usize; }
+fn TemporalDispatches_iterate_begin(list: TemporalDispatches*, cursor: TemporalDispatchCursor*): void { *cursor = default; }
+fn TemporalDispatches_iterate_next(list: TemporalDispatches*, cursor: TemporalDispatchCursor*): bool {
+    if cursor.index == list.length { return false; }
+    cursor.id = list.at(cursor.index++);
+    return true;
+}
+fn TemporalDispatches_iterate_element(list: TemporalDispatches*, cursor: TemporalDispatchCursor*): usize* { return &cursor.id; }
+fn TemporalDispatches_iterate_end(list: TemporalDispatches*, cursor: TemporalDispatchCursor*): void {}
 
 struct TemporalOpcodeRepair {
     moved: TemporalMovedMemory;
+    initial: TemporalInitialReads;
     selections: work_vector(TemporalOperandSelection);
     sources: work_vector(TemporalOperand);
     resized: bool;
     resized_writes: usize;
+    // The operand table length publication can reach with resized writes,
+    // calculated by opcode_plan_edges. Zero until it runs.
+    resized_edges: usize;
     relocated_operands: usize;
     literal_layout: bool;
+    // An allocator call whose decision changes shape: a block created or
+    // released, or a reallocation moved or kept in place. Its enclosing
+    // decision runs its region again.
     ready: work_vector(usize);
     heap_length: usize;
+    // The positions of the heap's ordered prefix, as of a history and its
+    // placement count.
+    ready_keys: work_vector(usize);
+    ready_owner: TemporalOpcodeHistory*;
+    ready_stamp: usize;
+    // The placement epoch of each key. A key from an earlier epoch is
+    // refreshed when the heap next compares it.
+    ready_epochs: work_vector(usize);
+    ready_epoch: usize;
+    // A placed region's rows wait as one run instead of one heap entry
+    // each: next ID, last ID and the next ID's position. A run's IDs hold
+    // consecutive positions until another placement, which run_stamp
+    // detects. Runs before run_head are done. run_chosen is set when
+    // opcode_first_ready selected the first run.
+    runs: work_vector(usize);
+    run_owner: TemporalOpcodeHistory*;
+    run_stamp: usize;
+    run_chosen: usize;
+    run_head: usize;
+    // The last row opcode_queue_ordered queued and its position.
+    ordered_last: usize;
+    ordered_position: usize;
     queue_failed: bool;
     edits: TemporalEditRows;
     // Candidate aggregate values live here until the repair is accepted or
@@ -47,10 +167,13 @@ struct TemporalOpcodeRepair {
     // allocation and gives every consumer one coherent byte revision.
     values: WorkBuffer;
     value_bytes: usize;
-    dispatched: work_vector(usize);
+    dispatched: TemporalDispatches;
     previous_effects: TemporalEditRows;
     last_effect: usize;
     changed_calls: work_vector(TemporalChangedCallSite);
+    // Changed call sites by a hash of their node and invocation; the value
+    // is one past the site's index in changed_calls.
+    call_sites: TemporalEditRows;
     call_ordinals: TemporalEditRows;
     created: usize;
     retired: usize;
@@ -58,6 +181,8 @@ struct TemporalOpcodeRepair {
     retired_lanes: usize;
     new_guest_slots: usize;
     new_byte_slots: usize;
+    // Heap blocks the allocator layout replay moved.
+    moved_blocks: usize;
     arm_tasks: usize;
     cursor: usize;
     refused_node: void*;
@@ -67,6 +192,8 @@ struct TemporalOpcodeRepair {
     tasks: usize;
     inspected: usize;
     edges_checked: usize;
+    // Only the interpreters have checked nodes for allocator decisions.
+    allocator_partner: function(usize, TemporalOpcodeHistory*, usize);
     track_write_bytes: bool;
     write_edges: work_vector(u32);
     recorder_dispatches: usize;
@@ -76,19 +203,32 @@ struct TemporalOpcodeRepair {
     pending: usize;
 }
 
+fn opcode_initial_close(x: TemporalInitialReads*): void {
+    x.buckets.dispose();
+    x.reads.dispose();
+    x.others.dispose();
+    *x = default;
+}
+
 fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
     opcode_moved_close(&r.moved);
+    opcode_initial_close(&r.initial);
     r.selections.dispose();
     r.sources.dispose();
     r.ready.dispose();
+    r.ready_keys.dispose();
+    r.ready_epochs.dispose();
+    r.runs.dispose();
     r.edits.entries.dispose();
     r.edits.buckets.dispose();
     work_buffer_dispose(&r.values);
     r.value_bytes = 0;
-    r.dispatched.dispose();
+    work_buffer_dispose(&r.dispatched.storage); r.dispatched = default;
     r.previous_effects.entries.dispose();
     r.previous_effects.buckets.dispose();
     r.changed_calls.dispose();
+    r.call_sites.entries.dispose();
+    r.call_sites.buckets.dispose();
     r.write_edges.dispose();
     r.call_ordinals.entries.dispose();
     r.call_ordinals.buckets.dispose();
@@ -98,6 +238,7 @@ fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): void
     r.edits.budget = h.budget;
     r.previous_effects.budget = h.budget;
     r.call_ordinals.budget = h.budget;
+    r.call_sites.budget = h.budget;
     r.last_effect = h.last_effect;
 }
 
@@ -123,6 +264,73 @@ fn opcode_queue_flags(r: TemporalOpcodeRepair*, id: usize, flags: u8): void {
         r.pending++;
     }
     edit.flags |= flags;
+}
+
+// Flag a row that a run covers. It waits without a heap entry.
+fn opcode_flag_run_row(r: TemporalOpcodeRepair*, id: usize, flags: u8): void {
+    var edit = opcode_edit_touch(&r.edits,id);
+    if edit == null { return; }
+    if edit.flags == 0 { r.pending++; }
+    edit.flags |= flags;
+}
+
+// Bring the runs' positions up to date after a placement. A placement
+// keeps the order of existing rows, so the runs stay sorted.
+fn opcode_runs_current(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): void {
+    if r.run_owner == h && r.run_stamp == h.order_stamp { return; }
+    for (var i = r.run_head; i < r.runs.length; i += 3) { r.runs.data[i+2] = opcode_position(h, r.runs.data[i]); }
+    r.run_owner = h;
+    r.run_stamp = h.order_stamp;
+}
+
+// Rows first..last hold consecutive positions. Unflagged ones are skipped
+// when the run reaches them, as a duplicate heap entry is. Runs stay
+// sorted by position, so the repair compares only the first one. A walk
+// appends at the end.
+fn opcode_queue_run(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: usize, last: usize): void {
+    if first == 0 || first > last { return; }
+    opcode_runs_current(h, r);
+    if r.run_head == r.runs.length { r.run_head = 0; r.runs.length = 0; }
+    if !r.runs.reserve(r.edits.budget, r.runs.length+3) { r.queue_failed = true; return; }
+    var position = opcode_position(h, first);
+    var at = r.runs.length;
+    while at > r.run_head && r.runs.data[at-1] > position {
+        for (var k: usize = 0 .. 3) { r.runs.data[at+k] = r.runs.data[at-3+k]; }
+        at -= 3;
+    }
+    r.runs.data[at] = first;
+    r.runs.data[at+1] = last;
+    r.runs.data[at+2] = position;
+    r.runs.length += 3;
+}
+
+// Queue a row in a walk. A row that directly follows the last run extends
+// it, and two adjacent rows past the last run start one. Others wait in
+// the heap, so the walk never inserts a run before another.
+fn opcode_queue_ordered(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, flags: u8): void {
+    var edit = opcode_edit_touch(&r.edits,id);
+    if edit == null { return; }
+    if edit.flags != 0 { edit.flags |= flags; return; }
+    edit.flags = flags;
+    r.pending++;
+    opcode_runs_current(h, r);
+    var position = opcode_position(h, id);
+    var n = r.runs.length;
+    var end = n > r.run_head ? r.runs.data[n-1]+(r.runs.data[n-2]-r.runs.data[n-3]) : 0;
+    if n > r.run_head && r.runs.data[n-2]+1 == id && end+1 == position {
+        r.runs.data[n-2] = id;
+    } else if r.ordered_last+1 == id && r.ordered_position+1 == position && (n == r.run_head || position > end) {
+        opcode_queue_run(h, r, id, id);
+    } else if !r.ready.push(r.edits.budget, id) { r.queue_failed = true; }
+    r.ordered_last = id;
+    r.ordered_position = position;
+}
+
+// Queue a row whose flags already hold dispatched work: a schedule region
+// moved the repair back before it.
+fn opcode_requeue(r: TemporalOpcodeRepair*, id: usize): void {
+    if !r.ready.push(r.edits.budget, id) { r.queue_failed = true; return; }
+    r.pending++;
 }
 
 fn opcode_flags(r: TemporalOpcodeRepair*, id: usize): u8 {
@@ -158,8 +366,8 @@ fn opcode_candidate_address(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
 
 fn opcode_stored_bytes(h: TemporalOpcodeHistory*, id: usize): u8* {
     if id == 0 || id > h.rows.length { return null; }
-    var row = &h.rows.data[id-1];
-    return row.value_length == 0 ? null : h.values.data+row.value_offset;
+    var row = h.rows.at(id-1);
+    return row.value_length == 0 ? null : h.values.data+h.value_offsets.data[id-1];
 }
 
 fn opcode_candidate_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
@@ -173,7 +381,7 @@ fn opcode_candidate_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, i
 fn opcode_candidate_bytes_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): usize {
     var edit = opcode_edit_find(&r.edits,id);
     if edit != null && edit.changed { return edit.value_length; }
-    return id == 0 || id > h.rows.length ? 0 : h.rows.data[id-1].value_length;
+    return id == 0 || id > h.rows.length ? 0 : h.rows.at(id-1).value_length;
 }
 
 fn opcode_repair_reserve_bytes(r: TemporalOpcodeRepair*, h: TemporalOpcodeHistory*, needed: usize): bool {
@@ -186,9 +394,9 @@ fn opcode_repair_reserve_bytes(r: TemporalOpcodeRepair*, h: TemporalOpcodeHistor
 
 fn opcode_wake_value_uses(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, next: usize, old: u8*, data: u8*, length: usize): void {
     while next != 0 {
-        var edge = &h.edges.data[next-1];
+        var edge = h.edges.at(next-1);
         r.edges_checked++;
-        var consumer = &h.rows.data[edge.consumer-1];
+        var consumer = h.rows.at(edge.consumer-1);
         if consumer.kind == TemporalOpcode.Projection {
             var offset = consumer.address;
             var size = consumer.extent;
@@ -219,7 +427,7 @@ fn opcode_result_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, leng
 
 fn opcode_finish_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, length: usize): void {
     var offset = r.value_bytes;
-    if id == 0 || id > h.rows.length || length == 0 || h.rows.data[id-1].value_length != length
+    if id == 0 || id > h.rows.length || length == 0 || h.rows.at(id-1).value_length != length
         || offset > r.values.capacity || length > r.values.capacity-offset { r.edits.failed = true; return; }
     var data = r.values.data+offset;
     var old = opcode_candidate_bytes(h,r,id);
@@ -231,11 +439,11 @@ fn opcode_finish_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     edit.value_length = length;
     edit.changed = true;
     edit.value = 0;
-    opcode_wake_value_uses(h,r,convert(usize,h.rows.data[id-1].users),old,data,length);
+    opcode_wake_value_uses(h,r,convert(usize,h.rows.at(id-1).users),old,data,length);
 }
 
 fn opcode_change_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, data: u8*, length: usize): void {
-    if id == 0 || id > h.rows.length || data == null || h.rows.data[id-1].value_length != length {
+    if id == 0 || id > h.rows.length || data == null || h.rows.at(id-1).value_length != length {
         r.edits.failed = true; return;
     }
     var target = opcode_result_bytes(h,r,length);
@@ -247,49 +455,123 @@ fn opcode_change_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
 // A recorded SSA value has a fixed target layout. The dispatch checks it
 // before publication so acceptance cannot allocate or fail.
 fn opcode_publish_value_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): void {
-    var row = &h.rows.data[id-1];
-    copy(h.values.data+row.value_offset,opcode_candidate_bytes(h,r,id),row.value_length);
+    var row = h.rows.at(id-1);
+    copy(h.values.data+h.value_offsets.data[id-1],opcode_candidate_bytes(h,r,id),row.value_length);
 }
 
 fn opcode_queue(r: TemporalOpcodeRepair*, id: usize): void {
     opcode_queue_flags(r, id, OpcodeValueDirty);
 }
 
+// The current position of the heap entry in a slot.
+fn opcode_ready_key(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, at: usize): usize {
+    if r.ready_epochs.data[at] != r.ready_epoch {
+        r.ready_keys.data[at] = opcode_position(h, r.ready.data[at]);
+        r.ready_epochs.data[at] = r.ready_epoch;
+    }
+    return r.ready_keys.data[at];
+}
+
+fn opcode_ready_move(r: TemporalOpcodeRepair*, to: usize, from: usize): void {
+    r.ready.data[to] = r.ready.data[from];
+    r.ready_keys.data[to] = r.ready_keys.data[from];
+    r.ready_epochs.data[to] = r.ready_epochs.data[from];
+}
+
 // New occurrences receive their execution positions before the next pop.
 // Insertion preserves the relative order of occurrences already in the heap.
-fn opcode_first_ready(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize {
+// The heap keeps each ordered entry's position. A placement moves positions
+// but keeps their order, so it starts a new epoch and each key is refreshed
+// when the heap next compares it.
+fn opcode_heap_first(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize {
     var q = &r.ready;
     if q.length == 1 { return q.data[0]; }
+    var keys = &r.ready_keys;
+    var epochs = &r.ready_epochs;
+    if r.heap_length > q.length { r.heap_length = 0; }
+    if !keys.reserve(r.edits.budget, q.length) || !epochs.reserve(r.edits.budget, q.length) { r.queue_failed = true; return 0; }
+    if r.ready_owner != h || r.ready_stamp != h.order_stamp {
+        r.ready_epoch++;
+        r.ready_owner = h;
+        r.ready_stamp = h.order_stamp;
+    }
     while r.heap_length < q.length {
         var at = r.heap_length++;
         var id = q.data[at];
         var position = opcode_position(h, id);
         while at != 0 {
             var parent = (at-1)/2;
-            if opcode_position(h, q.data[parent]) <= position { break; }
-            q.data[at] = q.data[parent];
+            if opcode_ready_key(h, r, parent) <= position { break; }
+            opcode_ready_move(r, at, parent);
             at = parent;
         }
         q.data[at] = id;
+        keys.data[at] = position;
+        epochs.data[at] = r.ready_epoch;
     }
+    keys.length = q.length;
+    epochs.length = q.length;
     return q.length == 0 ? 0 : q.data[0];
 }
 
+// The heap or a run, whichever holds the earliest position. Equal
+// positions name the same row twice, and the repair skips the second.
+fn opcode_first_ready(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize {
+    var top = opcode_heap_first(h, r);
+    r.run_chosen = 0;
+    if r.run_head == r.runs.length { return top; }
+    opcode_runs_current(h, r);
+    var best = ~convert(usize, 0);
+    if top != 0 { best = r.ready.length > 1 ? opcode_ready_key(h, r, 0) : opcode_position(h, top); }
+    if r.runs.data[r.run_head+2] < best { r.run_chosen = 1; }
+    return r.run_chosen == 0 ? top : r.runs.data[r.run_head];
+}
+
 fn opcode_next_ready(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): usize {
-    var first = opcode_first_ready(h,r);
-    if first == 0 { return 0; }
+    var first = opcode_first_ready(h, r);
+    if first == 0 || r.run_chosen == 0 { return first == 0 ? 0 : opcode_heap_next(h, r, first); }
+    var at = r.run_head;
+    r.run_chosen = 0;
+    if first < r.runs.data[at+1] {
+        r.runs.data[at]++;
+        r.runs.data[at+2]++;
+        // Runs that overlap keep the first one first.
+        while at+3 < r.runs.length && r.runs.data[at+5] < r.runs.data[at+2] {
+            for (var k: usize = 0 .. 3) {
+                var swap = r.runs.data[at+k];
+                r.runs.data[at+k] = r.runs.data[at+3+k];
+                r.runs.data[at+3+k] = swap;
+            }
+            at += 3;
+        }
+        return first;
+    }
+    r.run_head += 3;
+    if r.run_head == r.runs.length { r.run_head = 0; r.runs.length = 0; }
+    return first;
+}
+
+fn opcode_heap_next(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: usize): usize {
     var q = &r.ready;
     var last = q.data[--q.length];
+    // A single entry skips the keys and leaves nothing to order.
+    var key = q.length < r.heap_length ? opcode_ready_key(h, r, q.length) : 0;
     r.heap_length = q.length;
+    r.ready_keys.length = q.length;
+    r.ready_epochs.length = q.length;
     var at: usize = 0;
     while at < q.length/2 {
         var child = at*2+1;
-        if child+1 < q.length && opcode_position(h,q.data[child+1]) < opcode_position(h,q.data[child]) { child++; }
-        if opcode_position(h,last) <= opcode_position(h,q.data[child]) { break; }
-        q.data[at] = q.data[child];
+        if child+1 < q.length && opcode_ready_key(h, r, child+1) < opcode_ready_key(h, r, child) { child++; }
+        if key <= opcode_ready_key(h, r, child) { break; }
+        opcode_ready_move(r, at, child);
         at = child;
     }
-    if q.length != 0 { q.data[at] = last; }
+    if q.length != 0 {
+        q.data[at] = last;
+        r.ready_keys.data[at] = key;
+        r.ready_epochs.data[at] = r.ready_epoch;
+    }
     return first;
 }
 
@@ -317,7 +599,7 @@ fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
         opcode_wake_uses(h,r,convert(usize,h.initial_users.data[id-OpcodeInitialWord]),previous,value);
         return;
     }
-    var source = &h.rows.data[id-1];
+    var source = h.rows.at(id-1);
     var whole = source.users;
     if (source.kind == TemporalOpcode.InputWord && source.first != 0) || source.kind == TemporalOpcode.TransferWord {
         var first = source.first;
@@ -336,12 +618,18 @@ fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
 
 fn opcode_wake_uses(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, next: usize, previous: u64, value: u64): void {
     while next != 0 {
-        var edge = &h.edges.data[next-1];
+        var edge = h.edges.at(next-1);
         r.edges_checked++;
         var lane = opcode_unpack_operand(edge.packed_operand).lane;
         if opcode_projection(previous, lane) != opcode_projection(value, lane) {
-            var consumer = &h.rows.data[edge.consumer-1];
+            var consumer = h.rows.at(edge.consumer-1);
             opcode_queue(r, edge.consumer);
+            // An allocator decision replays at the birth or death it records
+            // first, so the repair reaches that row before the call.
+            if consumer.kind == TemporalOpcode.Fixed && consumer.called == null && r.allocator_partner != null {
+                var partner = r.allocator_partner(h, edge.consumer);
+                if partner != 0 { opcode_queue(r, partner); }
+            }
             if r.track_write_bytes {
                 // The first three arguments are the stream, address and length.
                 if consumer.kind == TemporalOpcode.Write && next-1 >= convert(usize,consumer.first)+3
@@ -381,20 +669,131 @@ fn opcode_recorded_range(row: TemporalOccurrence*, id: usize): TemporalReadRange
 // at the destination subscribed to its predecessor. Check the specific byte
 // edge so a scalar/address use of the same producer cannot dirty the reader.
 fn opcode_wake_byte_users(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, producer: usize, address: usize, store: usize): void {
-    var next = convert(usize,h.rows.data[producer-1].users);
+    opcode_wake_byte_range_users(h, r, producer, address, 1, store);
+}
+
+// Wake one use if it reads a byte of the range after position at.
+fn opcode_wake_byte_use(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, index: usize, address: usize, width: usize, at: usize): void {
+    var edge = h.edges.at(index);
+    var id = edge.consumer;
+    var row = h.rows.at(id-1);
+    var range = opcode_recorded_range(row, id);
+    // The byte test needs no position lookup.
+    var first = convert(usize,row.first)+opcode_selection_prefix(row);
+    if index < first || index-first >= range.length { return; }
+    var byte = range.address+(index-first);
+    if byte < address || byte-address >= width { return; }
+    if opcode_position(h, id) <= at { return; }
+    if range.before != id && opcode_position(h, range.before) <= at { return; }
+    // A dormant reader without pending work has none to redo: a creation
+    // selects its bytes again.
+    if row.dormant && opcode_edit_find(&r.edits, id) == null { return; }
+    opcode_queue_flags(r, id, OpcodeMemoryDirty);
+}
+
+fn opcode_initial_rehash(x: TemporalInitialReads*, budget: WorkBudget*, count: usize): bool {
+    if !x.buckets.reserve(budget, count) { return false; }
+    fill(x.buckets.data, 0, count*sizeof(u32));
+    x.buckets.length = count;
+    for (var i: usize = 0; i < x.reads.length; i += OpcodeInitialReadWords) {
+        var at = x.reads.data[i] & (count-1);
+        x.reads.data[i+2] = convert(usize, x.buckets.data[at]);
+        x.buckets.data[at] = convert(u32, i/OpcodeInitialReadWords+1);
+    }
+    return true;
+}
+
+fn opcode_initial_add(h: TemporalOpcodeHistory*, x: TemporalInitialReads*, index: usize): bool {
+    var id = h.edges.at(index).consumer;
+    var row = h.rows.at(id-1);
+    var kind = row.kind;
+    if kind != TemporalOpcode.Load {
+        if kind == TemporalOpcode.Write || kind == TemporalOpcode.LifetimeByte || kind == TemporalOpcode.RetainedByte
+            || kind == TemporalOpcode.TransferByte { return x.others.push(h.budget, convert(u32, index)); }
+        return true;
+    }
+    var range = opcode_recorded_range(row, id);
+    var first = convert(usize,row.first)+opcode_selection_prefix(row);
+    if index < first || index-first >= range.length { return true; }
+    var count = x.reads.length/OpcodeInitialReadWords;
+    if count >= x.buckets.length && !opcode_initial_rehash(x, h.budget, x.buckets.length*2) { return false; }
+    if !x.reads.reserve(h.budget, x.reads.length+OpcodeInitialReadWords) { return false; }
+    var byte = range.address+(index-first);
+    var at = byte & (x.buckets.length-1);
+    var read = x.reads.data+x.reads.length;
+    read[0] = byte;
+    read[1] = index;
+    read[2] = convert(usize, x.buckets.data[at]);
+    x.reads.length += OpcodeInitialReadWords;
+    x.buckets.data[at] = convert(u32, count+1);
+    return true;
+}
+
+// Index row 1's uses, then each use appended since. False when the walk
+// must serve this wake: the first one in a repair, or a failed index.
+fn opcode_initial_ready(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+    var x = &r.initial;
+    if x.failed { return false; }
+    if !x.built || x.owner != h {
+        x.walks++;
+        if x.walks == 1 { return false; }
+        var walks = x.walks;
+        opcode_initial_close(x);
+        x.walks = walks;
+        x.owner = h;
+        if !opcode_initial_rehash(x, h.budget, 64) { x.failed = true; return false; }
+        var next = convert(usize,h.rows.at(0).users);
+        while next != 0 {
+            var index = next-1;
+            next = convert(usize,h.edges.at(index).next);
+            r.edges_checked++;
+            if !opcode_initial_add(h, x, index) { x.failed = true; return false; }
+        }
+        x.scanned = h.edges.length;
+        x.built = true;
+    }
+    for (var index = x.scanned; index < h.edges.length; index++) {
+        var edge = h.edges.at(index);
+        if edge.consumer == 0 || opcode_unpack_operand(edge.packed_operand).producer != 1 { continue; }
+        r.edges_checked++;
+        if !opcode_initial_add(h, x, index) { x.failed = true; return false; }
+    }
+    x.scanned = h.edges.length;
+    return true;
+}
+
+// One pass serves every byte of a store's range. A reader after the store
+// that read one of these bytes from the producer read it from the byte's
+// displaced writer, so no other producer needs this pass.
+fn opcode_wake_byte_range_users(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, producer: usize, address: usize, width: usize, store: usize): void {
+    var at = opcode_position(h, store);
+    if producer == 1 && opcode_initial_ready(h, r) && width <= r.initial.reads.length/OpcodeInitialReadWords {
+        var x = &r.initial;
+        for (var lane: usize = 0 .. width) {
+            var byte = address+lane;
+            var entry = convert(usize, x.buckets.data[byte & (x.buckets.length-1)]);
+            while entry != 0 {
+                var read = x.reads.data+(entry-1)*OpcodeInitialReadWords;
+                entry = read[2];
+                if read[0] != byte { continue; }
+                var index = read[1];
+                r.edges_checked++;
+                if opcode_unpack_operand(h.edges.at(index).packed_operand).producer == 1 { opcode_wake_byte_use(h, r, index, address, width, at); }
+            }
+        }
+        for (var i: usize = 0 .. x.others.length) {
+            var index = convert(usize, x.others.data[i]);
+            r.edges_checked++;
+            if opcode_unpack_operand(h.edges.at(index).packed_operand).producer == 1 { opcode_wake_byte_use(h, r, index, address, width, at); }
+        }
+        return;
+    }
+    var next = convert(usize,h.rows.at(producer-1).users);
     while next != 0 {
         var index = next-1;
-        var edge = &h.edges.data[index];
-        next = convert(usize,edge.next);
+        next = convert(usize,h.edges.at(index).next);
         r.edges_checked++;
-        var id = edge.consumer;
-        if opcode_position(h, id) <= opcode_position(h, store) { continue; }
-        var row = &h.rows.data[id-1];
-        var range = opcode_recorded_range(row, id);
-        if opcode_position(h, range.before) <= opcode_position(h, store) || address < range.address || address-range.address >= range.length { continue; }
-        if index == convert(usize,row.first)+opcode_selection_prefix(row)+(address-range.address) {
-            opcode_queue_flags(r, id, OpcodeMemoryDirty);
-        }
+        opcode_wake_byte_use(h, r, index, address, width, at);
     }
 }
 
@@ -410,12 +809,12 @@ fn opcode_next_birth(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, addres
         var range = &h.lifetimes.data[--slot];
         if range.prefix_end <= address { break; }
         if address-range.start >= range.size { continue; }
-        var at = opcode_event_slot(h,&range.events,first);
+        var at = opcode_range_event_slot(h,range,first);
         for (var i = at; i < range.events.length; i++) {
             var id = range.events.data[i];
             var position = opcode_position(h,id);
             if position >= best { break; }
-            var row = &h.rows.data[id-1];
+            var row = h.rows.at(id-1);
             r.inspected++;
             if row.value == 0 || opcode_dormant(row,r,id) { continue; }
             birth = id; best = position;
@@ -428,9 +827,12 @@ fn opcode_next_birth(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, addres
 fn opcode_prepare_later_birth(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, address: usize, store: usize): bool {
     var id = opcode_next_birth(h,r,address,store);
     if id == 0 { return true; }
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     if address-row.detail < row.extent || opcode_memory_before_counted(h,address,id,&r.moved.probes).producer != 1 { return true; }
-    if row.node == null || row.invocation == 0 || row.detail >= InterpreterStackBytes { return false; }
+    // Every frame, heap or literal birth imports the surviving bytes past its
+    // initialized prefix. Its owner adds the newly imported producers. A
+    // checked interpreter owner also imports into an unnamed heap birth.
+    if row.node == null && h.checked == null { return false; }
     opcode_queue(r,id);
     opcode_set_flags(r,id,opcode_flags(r,id) | OpcodeFrameImportsDirty);
     return true;
@@ -438,7 +840,7 @@ fn opcode_prepare_later_birth(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
 
 fn opcode_record_selection(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, address: usize, allocation: usize): bool {
     return r.selections.push(h.budget, init(TemporalOperandSelection){
-        row: id, address: address, allocation: allocation, first: r.sources.length, destination: h.rows.data[id-1].detail, ..default });
+        row: id, address: address, allocation: allocation, first: r.sources.length, destination: h.rows.at(id-1).detail, ..default });
 }
 
 // Compare selected producer/lane pairs even when the stored value is equal.
@@ -454,10 +856,20 @@ fn opcode_changed_binding(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, e
     return false;
 }
 
+// A worker stack exists only for the lifetime of its frames. Historical
+// accesses use the allocation selected at this occurrence, never a later
+// worker reusing the same slot.
+fn opcode_outside(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, bound: u64, address: u64, count: u64): bool {
+    if im_outside(bound, address, count) { return true; }
+    return im_worker_address(address) && opcode_allocation_at(h, im_worker_floor(address), id, &r.edits) == 0;
+}
+
 // This recorder query compares the consumed byte versions before any guest
 // dispatch. If their projections match, only the subscription can need repair.
 fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, input: TemporalStdin*, problem: u8**): bool {
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
+    // Equal bytes cannot discharge a change in the write's memory bound.
+    if row.kind == TemporalOpcode.Write && opcode_outside(h, r, id, convert(u64, row.extent), convert(u64, row.address), row.value) { return false; }
     var range = opcode_recorded_range(row, id);
     var first = convert(usize,row.first)+opcode_selection_prefix(row);
     // An edge on the old memory producer can also queue an ordinary value
@@ -467,9 +879,9 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
             var old = opcode_edge_operand(h,at);
             if opcode_projection(opcode_stored_value(h,old.producer), old.lane) != opcode_read_operand(h, r, at) { return false; }
         }
-        if row.kind == TemporalOpcode.RetainedByte && row.extent < temporal_stdin_read_at(input,h.rows.data[row.operation-1].detail).count { return false; }
+        if row.kind == TemporalOpcode.RetainedByte && row.extent < temporal_stdin_read_at(input,h.rows.at(row.operation-1).detail).count { return false; }
         if row.kind == TemporalOpcode.TransferByte && row.operation != 0 {
-            var operation = &h.rows.data[row.operation-1];
+            var operation = h.rows.at(row.operation-1);
             var offset = opcode_position(h, id)-opcode_position(h, row.operation)-1;
             var source = convert(usize, opcode_read_operand(h, r, convert(usize,operation.first)+2))+offset;
             var destination = convert(usize, opcode_read_operand(h, r, convert(usize,operation.first)))+offset;
@@ -481,6 +893,8 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
         var old = opcode_edge_operand(h,first+i);
         var next = opcode_selected_byte(h, &r.moved, range.address+i, range.before);
         r.edges_checked++;
+        // An import that lost its last writer retires in its dispatch.
+        if next.producer == 1 && row.kind == TemporalOpcode.LifetimeByte { return false; }
         if opcode_projection(opcode_stored_value(h,old.producer), old.lane)
             != opcode_projection(opcode_candidate_value(h,r,next.producer), next.lane) { return false; }
         if old.producer != next.producer || old.lane != next.lane { rebound = true; }
@@ -501,34 +915,51 @@ fn opcode_reuse_memory_inputs(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair
 // The ordinal belongs to a call site in one invocation. Changing that site's
 // membership can move the ordinal of a later call whose guest work is reused.
 fn opcode_changed_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): bool {
-    var row = &h.rows.data[id-1];
-    foreach (var &seen in &r.changed_calls) {
-        var other = &h.rows.data[seen.first-1];
+    var row = h.rows.at(id-1);
+    // A region creates many calls in many invocations. Find the site by its
+    // hash, and scan only when another site has the same hash.
+    var key = bits(usize, row.node) ^ (row.invocation*2654435761);
+    var entry = opcode_edit_touch(&r.call_sites, key);
+    if entry == null { return false; }
+    var index = convert(usize, entry.value);
+    var scan = false;
+    if index != 0 {
+        var seen = &r.changed_calls.data[index-1];
+        var other = h.rows.at(seen.first-1);
+        scan = other.node != row.node || other.invocation != row.invocation;
+    }
+    for (var i: usize = 0; i < r.changed_calls.length && (index != 0 && (scan || i == 0)); i++) {
+        var seen = &r.changed_calls.data[scan ? i : index-1];
+        var other = h.rows.at(seen.first-1);
         if other.node == row.node && other.invocation == row.invocation {
             if opcode_position(h,id) < opcode_position(h,seen.first) { seen.first = id; }
             if opcode_position(h,id) > opcode_position(h,seen.last) { seen.last = id; }
             return true;
         }
     }
-    return work_vector_push(&r.changed_calls,h.budget,init(TemporalChangedCallSite){first:id,last:id});
+    if !work_vector_push(&r.changed_calls,h.budget,init(TemporalChangedCallSite){first:id,last:id}) { return false; }
+    if index == 0 { entry.value = convert(u64, r.changed_calls.length); }
+    return true;
 }
 
 fn opcode_order_calls(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
     defer r.changed_calls.dispose();
+    defer r.call_sites.entries.dispose();
+    defer r.call_sites.buckets.dispose();
     foreach (var &seen in &r.changed_calls) {
-        var site = &h.rows.data[seen.first-1];
+        var site = h.rows.at(seen.first-1);
         var ordinal: usize = 0;
         var first = opcode_call_slot(h,seen.first);
         if first == h.call_order.length || convert(usize,h.call_order.data[first]) != seen.first { return false; }
         for (var at = first; at != 0; at--) {
-            var row = &h.rows.data[convert(usize,h.call_order.data[at-1])-1];
+            var row = h.rows.at(convert(usize,h.call_order.data[at-1])-1);
             r.inspected++;
             if row.node != site.node || row.invocation != site.invocation { break; }
             if !row.dormant { ordinal = row.detail; break; }
         }
         var last = opcode_position(h,seen.last);
         for (var at = first; at < h.call_order.length; at++) {
-            var id = convert(usize,h.call_order.data[at]); var row = &h.rows.data[id-1];
+            var id = convert(usize,h.call_order.data[at]); var row = h.rows.at(id-1);
             r.inspected++;
             if row.node != site.node || row.invocation != site.invocation { break; }
             if opcode_dormant(row,r,id) { continue; }
@@ -553,117 +984,12 @@ fn opcode_call_detail(r: TemporalOpcodeRepair*, id: usize, previous: usize): usi
 // A packed entry can acquire a return join at the end of its recording.
 // Nested calls keep the join on the individual invocation.
 fn opcode_return_join(h: TemporalOpcodeHistory*, invocation: usize): usize {
-    if invocation != 0 { return h.rows.data[invocation-1].operation; }
+    if invocation != 0 { return h.rows.at(invocation-1).operation; }
     if h.instructions.length != 0 {
         var last = opcode_at(h,h.rows.length);
-        if h.rows.data[last-1].kind == TemporalOpcode.ReturnJoin { return last; }
+        if h.rows.at(last-1).kind == TemporalOpcode.ReturnJoin { return last; }
     }
     return h.entry_return_join;
-}
-
-// A consumer outside either straight-line arm must have selected a memory
-// version that can be rebound when its producer disappears.
-fn opcode_change_arm(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: usize, enabled: bool, taken: bool): u8* {
-    var decision = &h.rows.data[guard-1];
-    var n = decision.node == null ? null : sem_get(decision.node);
-    if n == null || (n.kind != KIf && n.kind != KLoop) { return "Temporal repair requires a new control path"; }
-    var restoring_exit = (opcode_flags(r,guard) & OpcodePackedControl) != 0;
-    var span = opcode_control_head(h,guard);
-    var cursor: usize = 0; var end: usize = 0;
-    while cursor != end || span != 0 {
-        if cursor == end {
-            var range = h.children.spans.data[convert(usize,span)-1];
-            span = range.next;
-            cursor = convert(usize,range.first)-1; end = convert(usize,range.last);
-        }
-        var i = cursor++;
-        var row = &h.rows.data[i];
-        r.inspected++;
-        var creating = enabled && row.taken_arm == taken;
-        // Packed exit restoration has already selected its jump and any
-        // saved ranges. Only the children outside those ranges need a toggle.
-        if restoring_exit && (opcode_flags(r,i+1) & OpcodeControlToggle) != 0 { continue; }
-        if row.dormant != creating { continue; }
-        var kind = row.kind;
-        // The transfer's byte count owns lane activation inside this branch.
-        if kind == TemporalOpcode.TransferByte && row.operation != 0 { continue; }
-        var returning = (kind == TemporalOpcode.Forward && row.node != null && sem_get(row.node).kind == KReturn)
-            || (h.instructions.length != 0 && kind == TemporalOpcode.Result);
-        var invocation = row.invocation;
-        var whole_call = invocation != 0 && (opcode_flags(r,invocation) & OpcodeControlToggle) != 0;
-        var join = returning ? opcode_return_join(h,invocation) : 0;
-        var supported = kind == TemporalOpcode.Address || kind == TemporalOpcode.Load || kind == TemporalOpcode.Store
-            || kind == TemporalOpcode.Convert || kind == TemporalOpcode.Binary || kind == TemporalOpcode.Print || kind == TemporalOpcode.Write || kind == TemporalOpcode.Guard
-            || (kind == TemporalOpcode.Constant && row.node != null)
-            || (kind == TemporalOpcode.Forward && row.node != null && (!returning || whole_call || ((decision.operation != 0 || (decision.known_arms & GraphEntryReturnArm) != 0) && join != 0)))
-            || (kind == TemporalOpcode.ReturnJoin && whole_call)
-            || (kind == TemporalOpcode.Fixed && row.called != null && row.count == 0);
-        if kind == TemporalOpcode.Control && row.node != null {
-            var statement = sem_get(row.node).kind;
-            supported = statement == KLoop || ((statement == KBreak || statement == KContinue || statement == KJump)
-                && decision.operation != 0 && n.kind == KIf);
-        }
-        // Initialization follows the first surviving evaluation of the site.
-        // The allocator dispatcher changes these recorder rows together.
-        if row.node != null && sem_get(row.node).kind == KString {
-            if kind == TemporalOpcode.LiteralByte || kind == TemporalOpcode.Lifetime || kind == TemporalOpcode.LifetimeByte { continue; }
-            if kind == TemporalOpcode.Constant { r.literal_layout = true; }
-        }
-        if kind == TemporalOpcode.Lifetime || kind == TemporalOpcode.LifetimeByte {
-            // Only an entire recorded call can withdraw its stack frame.
-            // Other heap allocation and free operations require their own dependency records.
-            supported = row.invocation != 0 && row.node != null && row.node == h.rows.data[row.invocation-1].node
-                && h.rows.data[row.invocation-1].control == guard
-                && (opcode_flags(r,row.invocation) & OpcodeControlToggle) != 0;
-            if !supported { return "Temporal repair requires a new control path for an allocation lifetime"; }
-        }
-        if h.instructions.length != 0 {
-            supported = kind == TemporalOpcode.FastRegisterJoin || kind == TemporalOpcode.Constant || kind == TemporalOpcode.BackendScalar || kind == TemporalOpcode.Load
-                || kind == TemporalOpcode.Control || kind == TemporalOpcode.Guard || kind == TemporalOpcode.Store || kind == TemporalOpcode.Write || kind == TemporalOpcode.Print
-                || (kind == TemporalOpcode.Result && (join != 0 || whole_call))
-                || (whole_call && (kind == TemporalOpcode.ArgumentStore || kind == TemporalOpcode.ReturnJoin
-                    || kind == TemporalOpcode.Lifetime || kind == TemporalOpcode.LifetimeByte));
-        }
-        if kind == TemporalOpcode.ReadCount || (kind == TemporalOpcode.AccessShape && (row.operation != 0 || row.dormant)) || kind == TemporalOpcode.StdinObservation
-            || kind == TemporalOpcode.InputByte || kind == TemporalOpcode.RetainedByte {
-            supported = row.node != null && sem_get(row.node).kind == KCall;
-        }
-        if opcode_is_transfer(row) { supported = true; }
-        if !supported { r.refused_node = row.node; return "Temporal repair requires a new control path"; }
-        if join != 0 { opcode_queue_flags(r,join,OpcodeValueDirty | OpcodeReturnDirty); }
-        if row.called != null && !opcode_changed_call(h, r, i+1) { return "Cannot retain changed temporal call site"; }
-        var next = convert(usize,row.users);
-        while next != 0 {
-            var use = &h.edges.data[next-1];
-            var consumer = &h.rows.data[use.consumer-1];
-            r.edges_checked++;
-            var control = consumer.control;
-            // Checked and packed decisions both retire their active
-            // descendants. A packed register join also rebinds its input.
-            if consumer.kind == TemporalOpcode.FastRegisterJoin && consumer.address == guard { control = guard; }
-            while control != 0 && control != guard {
-                r.inspected++;
-                control = h.rows.data[control-1].control;
-            }
-            var moves_together = (opcode_flags(r,use.consumer) & OpcodeControlToggle) != 0
-                && consumer.dormant == creating;
-            if control != guard && use.consumer != join && !moves_together {
-                var range = opcode_recorded_range(consumer, use.consumer);
-                var first = convert(usize,consumer.first)+opcode_selection_prefix(consumer);
-                if (kind != TemporalOpcode.Store && kind != TemporalOpcode.ArgumentStore && kind != TemporalOpcode.LifetimeByte && kind != TemporalOpcode.InputByte && kind != TemporalOpcode.RetainedByte) || next-1 < first || next-1-first >= range.length {
-                    r.refused_node = consumer.node;
-                    r.refused_edge = next;
-                    return "Temporal repair requires a new control path for an escaping value";
-                }
-            }
-            next = convert(usize,use.next);
-        }
-        opcode_queue_flags(r,i+1,OpcodeControlToggle);
-        if !opcode_is_recorder(row) {
-            if creating { r.created++; } else { r.retired++; }
-        }
-    }
-    return null;
 }
 
 // Version slots append in producer-ID order. Moving or withdrawing a byte
@@ -682,8 +1008,10 @@ fn opcode_first_version(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id:
 
 // A store owns one version link per scalar lane. Dormant slots keep these
 // links detached. Reattach them at their topological position on activation.
-fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, creating: bool): u8* {
-    var row = &h.rows.data[id-1];
+// A store created outside memory binds its versions at the faulting bytes,
+// as a fresh recording does, and reports outside: no reader reaches them.
+fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, creating: bool, outside: bool*): u8* {
+    var row = h.rows.at(id-1);
     // Version links record the actual store width, including packed scratch
     // and parameter stores that have no checked assignment node.
     var address = row.detail;
@@ -692,25 +1020,41 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     if version == 0 { return "Missing conditional store versions"; }
     var width: usize = 0;
     while version+width <= h.versions.length && opcode_unpack_operand(h.versions.data[version+width-1].packed_source).producer == id { width++; }
+    var faulting = false;
     if creating {
         var a = row.count == 1 ? convert(u64, row.detail) : opcode_read_operand(h, r, convert(usize,row.first));
-        if row.count == 2 && (a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a) { return "Address outside interpreter memory"; }
-        address = a;
+        faulting = row.count == 2 && opcode_outside(h, r, id, convert(u64, row.extent), a, convert(u64, width));
+        if faulting && (outside == null || a > convert(u64, ~convert(usize, 0)-width)) { return "Address outside interpreter memory"; }
+        if faulting { *outside = true; }
+        address = convert(usize, a);
         if !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.edits)) {
             return "Cannot restore conditional store subscription";
         }
     }
+    // A store this revision created or relocated, and which a schedule
+    // region now retires, has its versions at its selected address.
+    if !creating && row.count == 2 && width != 0 && !opcode_has_binding(h, &r.moved, address, id, 0) {
+        for (var i = r.selections.length; i != 0; i--) {
+            if r.selections.data[i-1].row == id { address = r.selections.data[i-1].address; break; }
+        }
+    }
+    // A store a repair created where it faulted outside memory bound no
+    // bytes. A recorded one keeps its recorded bindings.
+    var faulted = !creating && row.count == 2 && opcode_outside(h, r, id, convert(u64, row.extent), convert(u64, address), convert(u64, width));
+    // A displaced producer's readers of any byte in the range wake in one
+    // pass, so consecutive lanes with the same producer skip it.
+    var woken: usize = 0;
+    if !creating { opcode_wake_byte_range_users(h, r, id, address, width, id); }
     for (var lane: usize = 0 .. width) {
         var byte = address+lane;
         if creating {
-            var displaced = opcode_memory_before_counted(h,byte,id,&r.moved.probes);
-            if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, byte, id) { return "Temporal repair requires a new allocation lifetime byte"; }
-            opcode_wake_byte_users(h, r, displaced.producer, byte, id);
+            // The candidate's own earlier writers displace this one first. A
+            // recorded producer's readers were woken by the first new writer.
+            var displaced = opcode_selected_byte(h, &r.moved, byte, id);
+            if !faulting && displaced.producer == 1 && !opcode_prepare_later_birth(h, r, byte, id) { return "Temporal repair requires a new allocation lifetime byte"; }
+            if displaced.producer != woken { opcode_wake_byte_range_users(h, r, displaced.producer, address, width, id); woken = displaced.producer; }
             if !opcode_insert_binding(h, &r.moved, byte, version+lane) { return "Cannot insert conditional store version"; }
-        } else {
-            opcode_wake_byte_users(h, r, id, byte, id);
-            if opcode_unlink_binding(h, &r.moved, byte, id, lane) == 0 { return "Cannot retire conditional store version"; }
-        }
+        } else if opcode_unlink_binding(h, &r.moved, byte, id, lane) == 0 && !faulted { return "Cannot retire conditional store version"; }
     }
     return null;
 }
@@ -723,7 +1067,10 @@ fn opcode_toggle_byte(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: u
         return null;
     }
     var displaced = opcode_selected_byte(h, &r.moved, address, id);
-    if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, address, id) { return "Temporal repair requires a new allocation lifetime byte"; }
+    // A new import is the first writer a later birth sees when that birth
+    // recorded none, so the chain of imports continues through it.
+    if (displaced.producer == 1 || h.rows.at(id-1).kind == TemporalOpcode.LifetimeByte)
+        && !opcode_prepare_later_birth(h, r, address, id) { return "Temporal repair requires a new allocation lifetime byte"; }
     opcode_wake_byte_users(h, r, displaced.producer, address, id);
     var version = opcode_first_version(h, r, id);
     if version != 0 && opcode_insert_binding(h, &r.moved, address, version) { return null; }
@@ -731,7 +1078,7 @@ fn opcode_toggle_byte(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: u
 }
 
 fn opcode_retire_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
-    var old = h.rows.data[id-1].detail;
+    var old = h.rows.at(id-1).detail;
     if !opcode_moved_open(h, &r.moved) { return "Cannot stage copy destination versions"; }
     opcode_wake_byte_users(h, r, id, old, id);
     if opcode_unlink_binding(h, &r.moved, old, id, convert(usize, TemporalWholeWord)) == 0 { return "Cannot retire copy byte version"; }
@@ -739,24 +1086,43 @@ fn opcode_retire_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, 
     return null;
 }
 
-fn opcode_copy_shape(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
-    var op = &h.rows.data[id-1];
+// A transfer whose bytes leave memory faults before it applies any lane.
+fn opcode_copy_outside(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): bool {
+    var op = h.rows.at(id-1);
     var first = convert(usize,op.first);
     var destination = opcode_read_operand(h, r, first);
-    var live = !opcode_dormant(op,r,id);
+    var size = opcode_read_operand(h, r, first+1);
+    var source = op.count == 3 ? opcode_read_operand(h, r, first+2) : destination;
+    var bound = convert(u64, op.extent);
+    return opcode_outside(h, r, id, bound, source, size) || opcode_outside(h, r, id, bound, destination, size);
+}
+
+// A faulting transfer applies no lane: it retires every lane it had.
+fn opcode_copy_shape(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, faulting: bool): u8* {
+    var op = h.rows.at(id-1);
+    var first = convert(usize,op.first);
+    var destination = opcode_read_operand(h, r, first);
+    var live = !opcode_dormant(op,r,id) && !faulting;
     var size = live ? opcode_read_operand(h, r, first+1) : 0;
     var source = op.count == 3 ? opcode_read_operand(h, r, first+2) : destination;
-    var old_dest = h.rows.data[opcode_edge_operand(h,first).producer-1].value;
-    var old_size = op.dormant ? 0 : h.rows.data[opcode_edge_operand(h,first+1).producer-1].value;
-    var old_source = op.count == 3 ? h.rows.data[opcode_edge_operand(h,first+2).producer-1].value : old_dest;
+    // A transfer's value counts the lanes it applied. A faulting revision
+    // leaves them as they were while its operands move on, so compare each
+    // lane with its own recorded addresses.
+    var old_size = op.dormant ? 0 : op.value;
     var bound = convert(u64, op.extent);
-    if live && (source > bound || destination > bound || size > bound-source || size > bound-destination) { return "Address outside interpreter memory"; }
+    if live && (opcode_outside(h, r, id, bound, source, size) || opcode_outside(h, r, id, bound, destination, size)) { return "Address outside interpreter memory"; }
     var position = opcode_position(h, id);
     var limit = convert(usize, size > old_size ? size : old_size);
     for (var i: usize = 0 .. limit) {
         var lane = opcode_at(h, position+1+i);
         var toggled = (convert(u64, i) < size) != (convert(u64, i) < old_size);
-        if !toggled && old_dest == destination && old_source == source { continue; }
+        if !toggled {
+            if convert(u64, i) >= size { continue; }
+            var recorded = h.rows.at(lane-1);
+            r.inspected++;
+            if convert(u64, recorded.detail) == destination+convert(u64, i)
+                && (op.count != 3 || convert(u64, recorded.address) == source+convert(u64, i)) { continue; }
+        }
         opcode_queue(r, lane);
         if toggled {
             opcode_set_flags(r, lane, opcode_flags(r, lane) | OpcodeControlToggle);
@@ -767,15 +1133,16 @@ fn opcode_copy_shape(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: us
 }
 
 fn opcode_place_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, address: usize, creating: bool): u8* {
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     if !opcode_moved_open(h, &r.moved) { return "Cannot stage copy destination versions"; }
     var displaced = opcode_memory_before_counted(h,address,id,&r.moved.probes);
     if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, address, id) { return "Temporal repair requires a new allocation lifetime byte"; }
     opcode_wake_byte_users(h, r, displaced.producer, address, id);
     if creating {
         // All lanes of a recorded copy received consecutive version links.
-        var initial = h.rows.length-h.appended_versions.length;
-        var version = id > initial ? h.appended_versions.data[id-initial-1] : h.rows.data[row.operation-1].detail+(id-row.operation-1);
+        // A repair notes the version of each lane it created.
+        var version = opcode_lane_version(h, id);
+        if version == 0 { version = h.rows.at(row.operation-1).detail+(id-row.operation-1); }
         if version == 0 || version > h.versions.length || opcode_unpack_operand(h.versions.data[version-1].packed_source).producer != id
             || !opcode_insert_binding(h, &r.moved, address, version) { return "Cannot restore copy byte version"; }
     } else {
@@ -790,14 +1157,218 @@ fn opcode_place_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, i
 // Reevaluate one ready dynamic occurrence through the ordinary scalar rules.
 // A changed access shape requires structural repair. Refusal leaves the
 // accepted topology and every accepted value live.
+fn opcode_allocator_row(row: TemporalOccurrence*): bool {
+    if row.kind != TemporalOpcode.Fixed || row.node == null { return false; }
+    var kind = sem_get(row.node).kind;
+    return kind == KAllocate || kind == KReallocate || kind == KFree;
+}
+
+// Heap births and deaths outside a whole call. Their allocator decisions are
+// replayed in execution order, which checks every surviving address.
+fn opcode_heap_lifetime(row: TemporalOccurrence*): bool {
+    return (row.kind == TemporalOpcode.Lifetime || row.kind == TemporalOpcode.LifetimeByte)
+        && im_heap_address(row.detail) && (row.node == null || sem_get(row.node).kind != KString);
+}
+
+// A string literal's use, birth, initializing bytes or imports. Only these
+// kinds can name a literal, so others skip the node lookup.
+fn opcode_literal_occurrence(row: TemporalOccurrence*): bool {
+    var kind = row.kind;
+    return row.node != null && (kind == TemporalOpcode.Constant || kind == TemporalOpcode.Lifetime || kind == TemporalOpcode.LiteralByte
+        || kind == TemporalOpcode.LifetimeByte) && sem_get(row.node).kind == KString;
+}
+
+// An allocator call repeats its recorded decision when it sees its recorded
+// operands, or when a changed element count still needs the same block. The
+// allocator replay checks that the heap state before it is unchanged too.
+fn opcode_recorded_operands(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): bool {
+    var row = h.rows.at(id-1);
+    var first = convert(usize, row.first);
+    for (var i: usize = 0 .. convert(usize, row.count)) {
+        var op = opcode_edge_operand(h, first+i);
+        if opcode_read_operand(h, r, first+i) != opcode_projection(h.rows.at(op.producer-1).value, op.lane) { return false; }
+    }
+    return true;
+}
+
+fn opcode_same_allocation(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, n: FoundationNode*): bool {
+    var row = h.rows.at(id-1);
+    if !opcode_allocator_row(row) { return false; }
+    var first = convert(usize, row.first);
+    if opcode_recorded_operands(h, r, id) { return true; }
+    if n.kind == KFree || row.value == 0 { return false; }
+    var size = convert(u64, semantic_size(&n.element));
+    var count = opcode_read_operand(h, r, first);
+    if size == 0 || count == 0 || count > convert(u64, InterpreterHeapBytes)/size { return false; }
+    var bytes = convert(usize, count*size);
+    var result = convert(usize, row.value);
+    var birth = opcode_allocation_at(h, result, id, &r.edits);
+    if birth == 0 || h.rows.at(birth-1).kind != TemporalOpcode.Lifetime || h.rows.at(birth-1).detail != result { return false; }
+    var block = convert(u64, im_align(bytes));
+    var pointer: u64 = 0;
+    if n.kind == KReallocate && row.count > 1 {
+        var op = opcode_edge_operand(h, first+1);
+        pointer = opcode_read_operand(h, r, first+1);
+        if pointer != opcode_projection(h.rows.at(op.producer-1).value, op.lane) { return false; }
+    }
+    // Without a previous block the request allocates.
+    if pointer == 0 { return h.rows.at(birth-1).value == block; }
+    // A request that fits its block keeps it in place.
+    if convert(u64, result) == pointer { return convert(u64, bytes) <= h.rows.at(birth-1).value; }
+    // A moved block was larger than the old one and has the same size again.
+    var old = opcode_allocation_at(h, convert(usize, pointer), birth, &r.edits);
+    return old != 0 && h.rows.at(birth-1).value == block && convert(u64, bytes) > h.rows.at(old-1).value;
+}
+
+// The heap birth or death an allocator call recorded just before its row, or
+// zero. A free's death directly precedes it.
+fn opcode_allocator_partner(h: TemporalOpcodeHistory*, id: usize): usize {
+    if !opcode_allocator_row(h.rows.at(id-1)) { return 0; }
+    var position = opcode_position(h, id);
+    if sem_get(h.rows.at(id-1).node).kind == KFree {
+        var at = opcode_free_follows(h) ? position+1 : position-1;
+        if at == 0 || at > h.rows.length { return 0; }
+        var death = opcode_at(h, at);
+        return opcode_heap_death(h, death) && h.rows.at(death-1).invocation == h.rows.at(id-1).invocation ? death : 0;
+    }
+    return opcode_allocator_birth(h, id);
+}
+
+// A moving reallocation ends its old block just before its result.
+fn opcode_reallocation_death(h: TemporalOpcodeHistory*, row: TemporalOccurrence*, invocation: usize): bool {
+    return row.kind == TemporalOpcode.Lifetime && row.value == 0 && im_heap_address(row.detail) && row.invocation == invocation
+        && (row.node == null || sem_get(row.node).kind != KString);
+}
+
+// A reallocation to no bytes frees its block just before its result: a
+// live death with no live birth before it.
+fn opcode_reallocation_freed(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): usize {
+    var position = opcode_position(h, id);
+    if position < 2 { return 0; }
+    var death = opcode_at(h, position-1);
+    var row = h.rows.at(death-1);
+    if !opcode_reallocation_death(h, row, h.rows.at(id-1).invocation) || opcode_dormant(row, r, death) { return 0; }
+    var birth = opcode_allocator_birth(h, id);
+    return birth == 0 || opcode_dormant(h.rows.at(birth-1), r, birth) ? death : 0;
+}
+
+// Graph records a statement before it runs, so a free's death follows it.
+// Fast records an instruction after it runs, so the death precedes it.
+fn opcode_free_follows(h: TemporalOpcodeHistory*): bool { return h.instructions.length == 0; }
+
+fn opcode_heap_death(h: TemporalOpcodeHistory*, id: usize): bool {
+    var row = h.rows.at(id-1);
+    return row.kind == TemporalOpcode.Lifetime && row.value == 0 && row.count != 0 && im_heap_address(row.detail)
+        && (row.node == null || sem_get(row.node).kind != KString);
+}
+
+// The heap birth an allocation or a moving reallocation recorded before its
+// result, or zero. A moving reallocation's copy lanes and old block's death
+// lie between them.
+fn opcode_allocator_birth(h: TemporalOpcodeHistory*, id: usize): usize {
+    var invocation = h.rows.at(id-1).invocation;
+    var moving = sem_get(h.rows.at(id-1).node).kind == KReallocate;
+    var ended = false;
+    var copied = false;
+    for (var at = opcode_position(h, id)-1; at != 0; at--) {
+        var before = opcode_at(h, at);
+        var row = h.rows.at(before-1);
+        if row.kind == TemporalOpcode.LifetimeByte { continue; }
+        if moving && !ended && !copied && opcode_reallocation_death(h, row, invocation) { ended = true; continue; }
+        if moving && ended && row.kind == TemporalOpcode.TransferByte && row.operation == 0 && row.invocation == invocation { copied = true; continue; }
+        if row.kind != TemporalOpcode.Lifetime || row.value == 0 || !im_heap_address(row.detail)
+            || row.invocation != invocation || (row.node != null && sem_get(row.node).kind == KString) { return 0; }
+        if ended != copied { return 0; }
+        return before;
+    }
+    return 0;
+}
+
+// The block size an allocation requests for its current operands, or zero
+// when the allocator returns null.
+fn opcode_allocation_block(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u64 {
+    var n = sem_get(h.rows.at(id-1).node);
+    var size = convert(u64, semantic_size(&n.element));
+    var count = opcode_read_operand(h, r, convert(usize, h.rows.at(id-1).first));
+    if size == 0 || count > convert(u64, InterpreterHeapBytes)/size { return 0; }
+    var bytes = convert(usize, count*size);
+    return convert(u64, im_align(bytes == 0 ? 1 : bytes));
+}
+
+// During the allocator layout replay an allocation's result is its birth's
+// placed address, and a free must end the block its operand names.
+fn opcode_layout_allocator(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, n: FoundationNode*, value: u64*): u8* {
+    var row = h.rows.at(id-1);
+    // The layout replay placed, created or retired an allocation's birth:
+    // without a live one the allocation returns null.
+    if n.kind == KAllocate {
+        var birth = opcode_allocator_birth(h, id);
+        *value = birth != 0 && !opcode_dormant(h.rows.at(birth-1), r, birth) ? convert(u64, h.rows.at(birth-1).detail) : 0;
+        return null;
+    }
+    if n.kind == KFree {
+        var pointer = opcode_read_operand(h, r, convert(usize, row.first));
+        var death = opcode_allocator_partner(h, id);
+        var ended = death != 0 && !opcode_dormant(h.rows.at(death-1), r, death);
+        var birth = ended ? opcode_edge_operand(h, convert(usize, h.rows.at(death-1).first)).producer : 0;
+        if ended ? convert(u64, h.rows.at(birth-1).detail) == pointer : pointer == 0 { *value = row.value; return null; }
+        // The layout replay retired this free's death: its operand names no
+        // live block.
+        if !ended { return "Invalid allocation passed to free"; }
+        // The layout replay moved the death to the block its operand names
+        // before the free dispatches.
+        return "Temporal free names a block its replayed death does not end";
+    }
+    // A moving reallocation's result is its placed birth. One of a null
+    // pointer without a live birth failed.
+    var birth = opcode_allocator_birth(h, id);
+    if birth != 0 && !opcode_dormant(h.rows.at(birth-1), r, birth) { *value = convert(u64, h.rows.at(birth-1).detail); return null; }
+    var pointer = row.count > 1 ? opcode_read_operand(h, r, convert(usize, row.first)+1) : 0;
+    if pointer == 0 { *value = 0; return null; }
+    // Without a new block the request kept the block its pointer names, when
+    // it fits there, or failed. A request for no bytes freed it.
+    var count = opcode_read_operand(h, r, convert(usize, row.first));
+    var element = convert(u64, semantic_size(&n.element));
+    var block = pointer > convert(u64, ~convert(usize, 0)) ? 0 : opcode_allocation_at(h, convert(usize, pointer), id, &r.edits);
+    if count == 0 && opcode_reallocation_freed(h, r, id) != 0 { *value = 0; return null; }
+    if count != 0 && block != 0 && convert(u64, h.rows.at(block-1).detail) == pointer && h.rows.at(block-1).kind == TemporalOpcode.Lifetime {
+        *value = element == 0 || count <= h.rows.at(block-1).value/element ? pointer : 0;
+        return null;
+    }
+    // A pointer that names no live block faults, as it does when recorded:
+    // its result is null and the revision stops there.
+    if count == 0 || block == 0 || convert(u64, h.rows.at(block-1).detail) != pointer || h.rows.at(block-1).kind != TemporalOpcode.Lifetime {
+        *value = 0;
+        if m.fault == null {
+            m.fault = count == 0 ? "Invalid allocation passed to free" : "Invalid allocation passed to realloc";
+            m.fault_offset = convert(u64, n.start);
+        }
+        return null;
+    }
+    // The layout replay decided the outcome at its first row; the block's
+    // birth is a live heap block, so the request was placed there.
+    return "Temporal reallocation outcome without its replayed decision";
+}
+
 fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, input: TemporalStdin*): u8* {
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     var first = convert(usize,row.first);
     var a: u64 = row.count == 0 ? 0 : opcode_read_operand(h, r, first);
     var value = a;
     var n = row.node == null ? null : sem_get(row.node);
     var creating = (opcode_flags(r,id) & OpcodeControlToggle) != 0;
-    if creating && row.count == 0 { value = row.value; }
+    if creating && (row.count == 0 || row.kind == TemporalOpcode.AccessShape) { value = row.value; }
+    // A call through a function value runs its recorded callee only while
+    // that value is unchanged.
+    if row.called != null && row.count != 0 && (row.kind == TemporalOpcode.Control || row.kind == TemporalOpcode.Fixed) {
+        // A region recorded the new call with the candidate selector. Its
+        // producer can still hold the previous value until publication.
+        // Both interpreters encode the checked function as its index + 1.
+        if !opcode_recorded_operands(h, r, id) && (!creating || h.checked == null || a != convert(u64, sem_get(row.called).index)+1) {
+            return "Temporal repair requires a changed callee";
+        }
+        if row.kind == TemporalOpcode.Control { value = row.value; }
+    }
     if row.kind == TemporalOpcode.ReturnJoin && (creating || (opcode_flags(r,id) & OpcodeReturnDirty) != 0) {
         // When a return activates or retires, select the one reached in this
         // invocation. Equal results still move the caller's dependency.
@@ -805,7 +1376,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var begin = opcode_position(h, row.invocation);
         for (var pos = opcode_position(h, id)-1; pos > begin; pos--) {
             var candidate = opcode_at(h, pos);
-            var path = &h.rows.data[candidate-1];
+            var path = h.rows.at(candidate-1);
             r.inspected++;
             if path.invocation != row.invocation || opcode_dormant(path, r, candidate) { continue; }
             if path.kind != TemporalOpcode.Result && (path.kind != TemporalOpcode.Forward
@@ -818,15 +1389,21 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         value = opcode_candidate_value(h,r,chosen);
     }
     if row.kind == TemporalOpcode.Constant && n != null && n.kind == KString { value = convert(u64, row.address); }
+    // A trap records its offset, the second operand, in both interpreters.
+    if row.kind == TemporalOpcode.Trap { value = opcode_read_operand(h, r, first+1); }
     if creating && row.kind == TemporalOpcode.LiteralByte {
         var error = opcode_toggle_byte(h, r, id, row.address, true);
         if error != null { return error; }
     }
     var input_lane = row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.RetainedByte;
-    if row.kind == TemporalOpcode.ReadCount { value = convert(u64, temporal_stdin_read_at(input,row.detail).count); }
+    if row.kind == TemporalOpcode.ReadCount {
+        value = convert(u64, temporal_stdin_read_at(input,row.detail).count);
+        // A read on an unknown stream fails.
+        if row.operation != 0 && opcode_read_operand(h, r, convert(usize, h.rows.at(row.operation-1).first)) != 0 { value = ~convert(u64, 0); }
+    }
     if creating && row.kind == TemporalOpcode.StdinObservation {
-        var read = temporal_stdin_read_at(input,h.rows.data[row.operation-1].detail);
-        var offset = h.rows.data[id].extent;
+        var read = temporal_stdin_read_at(input,h.rows.at(row.operation-1).detail);
+        var offset = h.rows.at(id).extent;
         value = offset < read.count ? convert(u64, temporal_stdin_byte(input,read.cursor+offset)) : 0;
     }
     if input_lane {
@@ -834,7 +1411,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
             var problem = opcode_toggle_byte(h, r, id, row.address, true);
             if problem != null { return problem; }
         }
-        var read = temporal_stdin_read_at(input,h.rows.data[row.operation-1].detail);
+        var read = temporal_stdin_read_at(input,h.rows.at(row.operation-1).detail);
         var delivered = row.extent < read.count;
         if creating || delivered != (row.kind == TemporalOpcode.InputByte)
             || (!delivered && opcode_changed_binding(h, r, first, row.address, 1, id)) {
@@ -846,14 +1423,37 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         }
     }
     if row.kind == TemporalOpcode.Write {
-        if a != 1 && a != 2 { return "Temporal repair requires retiring an output effect"; }
         var address = opcode_read_operand(h, r, first+1);
         var length = opcode_read_operand(h, r, first+2);
-        if address > convert(u64, row.extent) || length > convert(u64, row.extent)-address {
-            return "Temporal Graph platform buffer is outside execution memory";
+        // A write on an unknown stream fails and names no bytes.
+        if a != 1 && a != 2 {
+            if creating || row.address != ~convert(usize, 0) || convert(usize, row.count) != opcode_selection_prefix(row) {
+                if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: ~convert(usize, 0),
+                    first: r.sources.length, ..default }) {
+                    return "Cannot retain changed temporal write";
+                }
+                r.resized = true;
+            }
+            length = ~convert(u64, 0);
         }
-        if length > convert(u64, InterpreterOutputLimit) { return "Temporal Graph output limit exceeded"; }
-        if creating || address != convert(u64, row.address) || length != row.value
+        // A buffer outside memory faults as a fresh recording records it:
+        // the write names no address and no bytes.
+        else if opcode_outside(h, r, id, convert(u64, row.extent), address, length) {
+            if creating || row.address != ~convert(usize, 0) {
+                if !r.selections.push(h.budget, init(TemporalOperandSelection){ row: id, address: ~convert(usize, 0),
+                    first: r.sources.length, ..default }) {
+                    return "Cannot retain changed temporal write";
+                }
+                r.resized = true;
+            }
+            if m.fault == null {
+                m.fault = "Address outside interpreter memory";
+                m.fault_offset = n == null ? 0 : convert(u64, n.start);
+            }
+            value = length;
+        }
+        else if length > convert(u64, TemporalOutputLimit) { return "Temporal Graph output limit exceeded"; }
+        else if creating || address != convert(u64, row.address) || length != row.value
             || opcode_changed_binding(h, r, first+3, row.address, length, id) {
             var kept: usize = 0;
             if !creating && address == convert(u64,row.address) && !r.moved.opened {
@@ -869,15 +1469,39 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
                     return "Cannot retain temporal write byte producer";
                 }
             }
-            if length != row.value { r.resized = true; }
+            // A write that faulted before keeps no byte operands.
+            if length != row.value || convert(usize, row.count) != opcode_selection_prefix(row)+convert(usize, length) { r.resized = true; }
         }
         value = length;
     }
     if (row.kind == TemporalOpcode.Fixed && !(creating && row.called != null && row.count == 0)) || (row.kind == TemporalOpcode.AccessShape && !creating) {
-        if !opcode_is_transfer(row) { return "Temporal repair requires a changed call or range"; }
-        var error = opcode_copy_shape(h, r, id);
-        if error != null { return error; }
-        value = row.value;
+        if r.literal_layout && opcode_allocator_row(row) && row.called == null {
+            var problem = opcode_layout_allocator(m, h, r, id, n, &value);
+            if problem != null { return problem; }
+        }
+        else if opcode_same_allocation(h, r, id, n) || row.called != null { value = row.value; }
+        else if opcode_allocator_row(row) {
+            // The repair loop replays the allocator layout before it
+            // dispatches a changed allocation.
+            return "Changed temporal allocation outside the layout replay";
+        }
+        else {
+            // A shape row keeps its recorded stream. A transfer repairs its lanes.
+            if !opcode_is_transfer(row) { return "Temporal repair requires a changed external stream"; }
+            if !opcode_dormant(row, r, id) && opcode_copy_outside(h, r, id) {
+                // A transfer outside memory faults as a fresh recording
+                // records it: it applies no lane and the revision stops
+                // there.
+                var error = opcode_copy_shape(h, r, id, true);
+                if error != null { return error; }
+                value = 0;
+                if m.fault == null { m.fault = "Address outside interpreter memory"; m.fault_offset = n == null ? 0 : convert(u64, n.start); }
+            } else {
+                var error = opcode_copy_shape(h, r, id, false);
+                if error != null { return error; }
+                value = opcode_dormant(row, r, id) ? row.value : opcode_read_operand(h, r, first+1);
+            }
+        }
     }
     if row.kind == TemporalOpcode.Lifetime { value = row.value; }
     if creating && row.kind == TemporalOpcode.LifetimeByte {
@@ -885,7 +1509,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         if problem != null { return problem; }
     }
     if creating && (row.kind == TemporalOpcode.Store || row.kind == TemporalOpcode.ArgumentStore) && row.count == 1 {
-        var problem = opcode_toggle_store(h, r, id, true);
+        var problem = opcode_toggle_store(h, r, id, true, null);
         if problem != null { return problem; }
     }
     if row.kind == TemporalOpcode.LifetimeByte || row.kind == TemporalOpcode.TransferByte {
@@ -894,7 +1518,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var before = row.kind == TemporalOpcode.LifetimeByte ? id : row.extent;
         var destination = row.detail;
         if row.kind == TemporalOpcode.TransferByte && row.operation != 0 {
-            var operation = &h.rows.data[row.operation-1];
+            var operation = h.rows.at(row.operation-1);
             var offset = opcode_position(h, id)-opcode_position(h, row.operation)-1;
             if !filling { source = convert(usize, opcode_read_operand(h, r, convert(usize,operation.first)+2))+offset; }
             destination = convert(usize, opcode_read_operand(h, r, convert(usize,operation.first)))+offset;
@@ -906,6 +1530,12 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         if creating || destination != row.detail || (row.kind == TemporalOpcode.TransferByte && source != row.address)
             || (!filling && opcode_changed_binding(h, r, first, source, 1, before)) {
             var operand = filling ? opcode_edge_operand(h,first) : opcode_selected_byte(h, &r.moved, source, before);
+            // A birth imports only bytes that have a writer before it, as a
+            // fresh recording does. An import whose last writer retired retires.
+            if row.kind == TemporalOpcode.LifetimeByte && operand.producer == 1 && !creating {
+                opcode_set_flags(r, id, opcode_flags(r, id) ^ OpcodeControlToggle);
+                return opcode_toggle_byte(h, r, id, row.detail, false);
+            }
             var allocation = creating || destination != row.detail ? opcode_allocation_at(h, destination, id, &r.edits) : row.allocation;
             if !opcode_record_selection(h, r, id, source, allocation) || !r.sources.push(h.budget, operand) {
                 return "Cannot retain selected memory byte";
@@ -914,9 +1544,14 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
             value = opcode_projection(opcode_candidate_value(h,r,operand.producer), operand.lane);
         }
     }
+    // A load or store outside memory faults as a fresh recording records it:
+    // it names the faulting bytes, a load reads the interpreter's zero and the
+    // revision stops there.
+    var outside = false;
     if row.kind == TemporalOpcode.Load {
         var width = convert(usize,row.count)-1;
-        if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
+        outside = opcode_outside(h, r, id, convert(u64, row.extent), a, convert(u64, width));
+        if outside && a > convert(u64, ~convert(usize, 0)-width) { return "Address outside interpreter memory"; }
         var address = convert(usize, a);
         var selected = creating || address != row.detail || opcode_changed_binding(h, r, first+1, address, width, id);
         if selected && !r.selections.push(h.budget, init(TemporalOperandSelection){
@@ -932,42 +1567,53 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
             }
             value |= opcode_projection(opcode_candidate_value(h,r,operand.producer), operand.lane) << (i*8);
         }
+        if outside { value = 0; }
     }
     if row.kind == TemporalOpcode.Store && row.count == 2 {
         if creating {
-            var error = opcode_toggle_store(h, r, id, true);
+            var error = opcode_toggle_store(h, r, id, true, &outside);
             if error != null { return error; }
+        }
+        // A recorded store outside memory faulted. It faults again while
+        // its address stays there.
+        if !creating && a == convert(u64, row.detail) && row.extent != 0
+            && opcode_outside(h, r, id, convert(u64, row.extent), a, convert(u64, sizeof(u64))) {
+            var version = opcode_first_version(h, r, id);
+            var width: usize = 0;
+            while version != 0 && version+width <= h.versions.length
+                && opcode_unpack_operand(h.versions.data[version+width-1].packed_source).producer == id { width++; }
+            outside = opcode_outside(h, r, id, convert(u64, row.extent), a, convert(u64, width));
         }
         if !creating && a != convert(u64, row.detail) {
             if row.extent == 0 || n == null { return "Temporal repair requires a recorded store memory bound"; }
             var target = n.kind == KAssign ? sem_get(n.target) : n;
             var width = semantic_size(&target.type);
-            if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
+            outside = opcode_outside(h, r, id, convert(u64, row.extent), a, convert(u64, width));
+            if outside && a > convert(u64, ~convert(usize, 0)-width) { return "Address outside interpreter memory"; }
             var address = convert(usize, a);
             if !opcode_moved_open(h, &r.moved)
                 || !opcode_record_selection(h, r, id, address, opcode_allocation_at(h, address, id, &r.edits)) {
                 return "Cannot retain relocated store versions";
             }
+            // Its versions move to the faulting bytes, which no reader reaches.
             for (var lane: usize = 0 .. width) {
                 var byte = address+lane;
-                var displaced = opcode_memory_before_counted(h,byte,id,&r.moved.probes);
-                if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, byte, id) {
-                    return "Temporal repair requires a new allocation lifetime byte";
+                if !outside {
+                    var displaced = opcode_memory_before_counted(h,byte,id,&r.moved.probes);
+                    if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, byte, id) {
+                        return "Temporal repair requires a new allocation lifetime byte";
+                    }
+                    opcode_wake_byte_users(h, r, displaced.producer, byte, id);
                 }
                 opcode_wake_byte_users(h, r, id, row.detail+lane, id);
-                opcode_wake_byte_users(h, r, displaced.producer, byte, id);
                 if !opcode_move_binding(h, &r.moved, row.detail+lane, byte, id, lane) { return "Cannot relocate temporal store byte"; }
             }
         }
         value = opcode_read_operand(h, r, first+1);
     }
-    if creating && row.kind == TemporalOpcode.Control && n != null && n.kind == KLoop && h.instructions.length == 0 {
-        var error = opcode_change_arm(h, r, id, true, false);
-        if error != null { return error; }
-    }
-    if row.kind == TemporalOpcode.Guard && (opcode_flags(r,id) & OpcodePackedControl) == 0 && (creating || (opcode_flags(r,id) & OpcodeRestoredChildren) != 0 || (row.value != 0) != (value != 0)) {
-        var error = opcode_change_arm(h, r, id, true, value != 0);
-        if error != null { return error; }
+    if outside && m.fault == null {
+        m.fault = "Address outside interpreter memory";
+        m.fault_offset = n == null ? 0 : convert(u64, n.start);
     }
     if row.kind == TemporalOpcode.Address {
         if n.kind == KField { value += convert(u64, n.byte_offset); }
@@ -994,7 +1640,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     if opcode_is_recorder(row) {
         r.recorder_dispatches++;
         dispatched = input_lane || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.AccessShape ? 0 : row.operation;
-        if dispatched != 0 && r.dispatched.length != 0 && r.dispatched.data[r.dispatched.length-1] == dispatched {
+        if dispatched != 0 && r.dispatched.length != 0 && r.dispatched.at(r.dispatched.length-1) == dispatched {
             dispatched = 0;
         }
     }
@@ -1035,7 +1681,7 @@ fn opcode_sift_selection(rows: TemporalOperandSelection*, root: usize, end: usiz
 // Staging follows execution order. After an insertion stable IDs can differ
 // from that order. Sort only the selected operands, in their own storage.
 fn opcode_sort_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
-    if h.order.length == 0 { return true; }
+    if h.order.length == 0 && h.order_list.length == 0 { return true; }
     for (var i: usize = 1 .. r.selections.length) {
         if r.selections.data[i-1].row <= r.selections.data[i].row { continue; }
         var rows = r.selections.data;
@@ -1062,10 +1708,10 @@ fn opcode_select_location(row: TemporalOccurrence*, selection: TemporalOperandSe
 // A write with spare slots records its capacity in the first unused edge.
 // Fully occupied cold slices need no extra storage.
 fn opcode_write_capacity(h: TemporalOpcodeHistory*, id: usize): usize {
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     var end = convert(usize,row.first)+convert(usize,row.count);
     if end < h.edges.length {
-        var marker = &h.edges.data[end];
+        var marker = h.edges.at(end);
         if marker.consumer == 0 && marker.packed_operand == id { return convert(usize,marker.next); }
     }
     return convert(usize,row.count);
@@ -1076,16 +1722,16 @@ fn opcode_grown_capacity(old: usize, needed: usize): usize {
     return old <= OpcodeEdgeLimit/2 && 2*old > needed ? 2*old : needed;
 }
 
-// Reserve the exact publication bound while the prior revision still owns all
+// Compute the exact publication bound while the prior revision still owns all
 // active links. Delta is the cumulative change in public edge ordinals mod 2^32.
-fn opcode_resize_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+fn opcode_plan_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
     if !r.resized { return true; }
     var end = h.edges.length;
     var delta: u32 = 0;
     foreach (var &s in &r.selections) {
-        var row = &h.rows.data[s.row-1];
+        var row = h.rows.at(s.row-1);
         if row.kind == TemporalOpcode.Write {
-            var needed = opcode_selection_prefix(row)+convert(usize,opcode_candidate_value(h,r,s.row));
+            var needed = opcode_selection_prefix(row)+opcode_write_bytes(h, r, s);
             delta += convert(u32,needed)-row.count;
             var old = opcode_write_capacity(h,s.row);
             var cap = opcode_grown_capacity(old,needed);
@@ -1097,11 +1743,12 @@ fn opcode_resize_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): boo
         }
         s.edge_delta = delta;
     }
-    return work_vector_reserve(&h.edges,h.budget,end);
+    r.resized_edges = end;
+    return true;
 }
 
 fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, s: TemporalOperandSelection*, needed: usize): void {
-    var row = &h.rows.data[s.row-1];
+    var row = h.rows.at(s.row-1);
     var first = convert(usize,row.first);
     var count = convert(usize,row.count);
     var old = opcode_write_capacity(h,s.row);
@@ -1111,14 +1758,14 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
     var unchanged = opcode_selection_prefix(row)+convert(usize,s.kept);
     if cap > old && first+old != previous_end {
         var dest = previous_end;
-        fill(h.edges.data+dest,0,cap*sizeof(TemporalUse));
+        h.edges.clear(dest, cap);
         h.edges.length += cap;
         for (var i: usize = 0 .. count) {
-            var packed = h.edges.data[first+i].packed_operand;
+            var packed = h.edges.at(first+i).packed_operand;
             opcode_unlink_use(h,first+i+1);
-            h.edges.data[first+i] = default;
+            h.edges.set(first+i, default);
             if i < unchanged {
-                h.edges.data[dest+i] = {packed_operand:packed,consumer:s.row,..default};
+                h.edges.set(dest+i, init(TemporalUse){packed_operand:packed,consumer:s.row,..default});
                 opcode_link_use(h,dest+i+1);
             }
         }
@@ -1128,36 +1775,41 @@ fn opcode_publish_write_length(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepai
         kept = unchanged;
     } else {
         if cap > old {
-            fill(h.edges.data+previous_end,0,(cap-old)*sizeof(TemporalUse));
+            h.edges.clear(previous_end, cap-old);
             h.edges.length += cap-old;
         }
         for (var i = needed; i < count; i++) {
             opcode_unlink_use(h,first+i+1);
-            h.edges.data[first+i] = default;
+            h.edges.set(first+i, default);
         }
     }
     for (var i = unchanged; i < needed; i++) {
         var next = r.sources.data[s.first+i-unchanged];
         if i < kept { opcode_rebind_use(h,first+i+1,next); }
         else {
-            h.edges.data[first+i] = {packed_operand:opcode_pack_operand(next),consumer:s.row,..default};
+            h.edges.set(first+i, init(TemporalUse){packed_operand:opcode_pack_operand(next),consumer:s.row,..default});
             opcode_link_use(h,first+i+1);
         }
     }
-    if cap > needed { h.edges.data[first+needed] = {packed_operand:s.row,next:cap,..default}; }
+    if cap > needed { h.edges.set(first+needed, init(TemporalUse){packed_operand:s.row,next:cap,..default}); }
     h.unused_edges += h.edges.length-previous_end+count-needed;
     opcode_update_edge_block(h,s.row,row.count,needed);
     row.count = needed;
     r.resized_writes++;
 }
 
+// The byte operands a selected write keeps: none for a faulted buffer.
+fn opcode_write_bytes(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, s: TemporalOperandSelection*): usize {
+    return s.address == ~convert(usize, 0) ? 0 : convert(usize, opcode_candidate_value(h, r, s.row));
+}
+
 fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): void {
     foreach (var &selection in &r.selections) {
-        var row = &h.rows.data[selection.row-1];
+        var row = h.rows.at(selection.row-1);
         var begin = opcode_selection_prefix(row);
         opcode_select_location(row, selection);
         if r.resized && row.kind == TemporalOpcode.Write {
-            var needed = begin+convert(usize,opcode_candidate_value(h,r,selection.row));
+            var needed = begin+opcode_write_bytes(h, r, selection);
             if needed != convert(usize,row.count) { opcode_publish_write_length(h,r,selection,needed); continue; }
         }
         begin += convert(usize,selection.kept);
@@ -1169,4 +1821,5 @@ fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*
     }
     r.selections.dispose();
     r.sources.dispose();
+    opcode_initial_close(&r.initial);
 }

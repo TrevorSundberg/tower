@@ -1,14 +1,18 @@
 import interpreter_types;
 import tower;
 import interpreter_abi;
+import interpreter_fibers;
 import type_object_index_api;
 import .library.work_vector_types;
 import .library.work_vector;
 import .library.work_budget_types;
+import .library.work_buffer_types;
+import .library.work_buffer;
 
 // Owned execution-space bytes. Target addresses are offsets into this buffer;
 // this is host containment, not foundation object/lifetime safety metadata.
 export fn im_memory_size(m: IMState*): usize {
+    if m.graph != null && m.graph.memory != null { return m.graph.memory_size; }
     return m.memory.length;
 }
 
@@ -16,7 +20,37 @@ export fn im_memory(m: IMState*): u8* {
     return m.memory.data;
 }
 
+export fn im_mapped_bytes(m: IMState*, address: usize, count: usize): u8* {
+    if !im_worker_address(convert(u64, address)) { return m.memory.data+address; }
+    var k = m.fibers;
+    if !im_live_worker(m, convert(u64, address)) { return null; }
+    var slot = (address-InterpreterFiberBase)/InterpreterFiberStackBytes;
+    var at = address%InterpreterFiberStackBytes;
+    if count > InterpreterFiberStackBytes-at { return null; }
+    if count == 0 { return m.memory.data; }
+    if k.storage.length <= slot {
+        if !im_storage_result(m, k.storage.reserve_result(m.budget, slot+1)) { return null; }
+        while k.storage.length <= slot {
+            k.storage.data[k.storage.length] = default;
+            k.storage.length++;
+        }
+    }
+    var area = &k.storage.data[slot];
+    var end = at+count;
+    if end > area.length {
+        if !im_storage_result(m, area.reserve_result(m.budget, end)) { return null; }
+        fill(area.data+area.length, 0, end-area.length);
+        area.length = end;
+    }
+    return area.data+at;
+}
+
 export fn im_memory_resize(m: IMState*, count: usize): bool {
+    if m.graph != null && m.graph.memory != null {
+        if count > InterpreterHeapBytes { return false; }
+        m.graph.memory_size = count;
+        return true;
+    }
     var result = m.memory.reserve_result(m.budget, count);
     var ok = im_storage_result(m, result);
     if ok {
@@ -33,7 +67,7 @@ export fn im_memory_resize(m: IMState*, count: usize): bool {
 // A power-of-two lookup policy; storage belongs to the invocation's world.
 var InterpreterNodeCacheEntries: usize = 256;
 
-fn im_node_cache_init(m: IMState*): bool {
+export fn im_node_cache_init(m: IMState*): bool {
     if !im_storage_result(m, m.node_cache.reserve_result(m.budget, InterpreterNodeCacheEntries)) {
         return false;
     }
@@ -54,6 +88,9 @@ export fn interpreter_storage_dispose(m: IMState*): void {
         frame.address_producers.dispose();
     }
     m.frames.dispose();
+    im_fibers_dispose(m.fibers);
+    m.fibers = null;
+    m.stack_limit = 0;
     m.node_cache.dispose();
     m.function_values.dispose();
     type_object_index_dispose(&m.type_values);
@@ -63,46 +100,6 @@ export fn interpreter_storage_dispose(m: IMState*): void {
     m.sequenced.dispose();
     m.memory.dispose();
     m.budget = null;
-}
-
-// Copy a continuation without its guest bytes. The caller supplies those
-// separately on restore. All node keys borrow the same checked program.
-export fn im_copy_continuation(out: IMState*, input: IMState*): bool {
-    if input.opcodes != null { return false; }
-    *out = *input;
-    out.memory = default;
-    out.allocations = default;
-    out.free_blocks = default;
-    out.strings = default;
-    out.sequenced = default;
-    out.frames = default;
-    out.node_cache = default;
-    out.function_values = default;
-    out.type_values.values = default;
-    var budget = input.budget;
-    if !out.frames.reserve(budget, input.frames.length) { return false; }
-    if out.frames.capacity != 0 { fill(out.frames.data, 0, out.frames.capacity * sizeof(IMFrame)); }
-    out.frames.length = input.frames.length;
-    for (var i: usize = 0 .. input.frames.length) {
-        var frame = &out.frames.data[i];
-        var original = &input.frames.data[i];
-        *frame = *original;
-        frame.tasks = default;
-        frame.values = default;
-        frame.addresses = default;
-        if !im_copy_vector(&frame.tasks, &original.tasks, original.tasks.length, budget)
-            || !im_copy_vector(&frame.values, &original.values, original.values.length, budget)
-            || !im_copy_vector(&frame.addresses, &original.addresses, original.addresses.length, budget) {
-            return false;
-        }
-    }
-    return im_node_cache_init(out)
-        && im_copy_vector(&out.allocations, &input.allocations, input.allocations.length, budget)
-        && im_copy_vector(&out.free_blocks, &input.free_blocks, input.free_blocks.length, budget)
-        && im_copy_vector(&out.strings, &input.strings, input.strings.length, budget)
-        && im_copy_vector(&out.sequenced, &input.sequenced, input.sequenced.length, budget)
-        && im_copy_vector(&out.function_values, &input.function_values, input.function_values.length, budget)
-        && im_copy_vector(&out.type_values.values, &input.type_values.values, input.type_values.values.length, budget);
 }
 
 fn im_storage_result(m: IMState*, result: WorkBudgetError): bool {
@@ -221,6 +218,16 @@ export fn im_frame_call(m: IMState*): void* {
 export fn im_frame_push(m: IMState*, function: void*, base: usize, offset: usize, call: void*): bool {
     var needed = m.frames.length + 1;
     var previous = m.frames.capacity;
+    // Each suspended worker owns its own frame vector. A worker which
+    // only calls imports needs just its entry frame. Grow normally if a
+    // nested Tower call actually pushes another frame.
+    if previous == 0 && m.fibers != null && m.fibers.loaded > 1 && alignof(IMFrame) <= compiler_buffer_alignment() {
+        var initial: WorkBuffer = default;
+        if !im_storage_result(m, work_buffer_resize(&initial, m.budget, sizeof(IMFrame), 0)) { return false; }
+        m.frames.data = bits(IMFrame*, initial.data);
+        m.frames.capacity = 1;
+        m.frames.reservation = initial.reservation;
+    }
     // Growth requires every existing depth to be active, so the vector's live
     // prefix includes all retained per-depth owners before it copies storage.
     var result = needed == 0 ? WorkBudgetError.Invalid
@@ -243,6 +250,44 @@ export fn im_frame_push(m: IMState*, function: void*, base: usize, offset: usize
     m.frames.length = needed;
     m.frame_count = needed;
     m.task_count = 0;
+    return true;
+}
+
+// Copy a frame's scheduling, values and producers into another frame,
+// reusing its storage. Both frames borrow the same checked program.
+export fn im_frame_assign(out: IMFrame*, input: IMFrame*, budget: WorkBudget*): bool {
+    out.invocation = input.invocation;
+    out.has_return_guard = input.has_return_guard;
+    out.checked_flow = input.checked_flow;
+    out.flow_control = input.flow_control;
+    out.flow_ready = input.flow_ready;
+    out.function = input.function;
+    out.base = input.base;
+    out.call_offset = input.call_offset;
+    out.call = input.call;
+    return im_copy_vector(&out.tasks, &input.tasks, input.tasks.length, budget)
+        && im_copy_vector(&out.values, &input.values, input.values.length, budget)
+        && im_copy_vector(&out.addresses, &input.addresses, input.addresses.length, budget)
+        && im_copy_vector(&out.call_counts, &input.call_counts, input.call_counts.length, budget)
+        && im_copy_vector(&out.value_producers, &input.value_producers, input.value_producers.length, budget)
+        && im_copy_vector(&out.address_producers, &input.address_producers, input.address_producers.length, budget);
+}
+
+export fn im_frame_dispose(frame: IMFrame*): void {
+    frame.tasks.dispose();
+    frame.values.dispose();
+    frame.addresses.dispose();
+    frame.call_counts.dispose();
+    frame.value_producers.dispose();
+    frame.address_producers.dispose();
+}
+
+// Push a copy of a saved frame. Its depth keeps its storage.
+export fn im_frame_restore(m: IMState*, input: IMFrame*): bool {
+    if !im_frame_push(m, input.function, input.base, input.call_offset, input.call) { return false; }
+    var frame = im_frame(m);
+    if !im_frame_assign(frame, input, m.budget) { return false; }
+    m.task_count = frame.tasks.length;
     return true;
 }
 
@@ -273,7 +318,7 @@ export fn im_task_push(m: IMState*, node: void*, loop_resume: bool, phase: usize
     var task = &frame.tasks.data[frame.tasks.length];
     task.node = node;
     task.loop_resume = convert(u64, loop_resume);
-    task.control = m.opcodes == null ? 0 : m.opcodes.control;
+    task.control = m.opcodes != null ? m.opcodes.control : (m.replay == null ? 0 : m.replay.control);
     task.phase = phase;
     task.offset = offset;
     frame.tasks.length = needed;

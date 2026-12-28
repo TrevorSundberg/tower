@@ -21,12 +21,26 @@ import ..library.work_vector_types;
 // CLI interposition experiment. The artifact matrix uses the native client.
 extern fn strstr(text: u8*, part: u8*): u8*;
 
+// Each scan below accepts its first recording before proposing any edits.
+// Cancelled previews must also leave the original machine idle.
+fn check_scan_initial(graph: ExecutionGraphTemporal*): u64 {
+    assert(graph.whole_recordings == 1 && graph.machine.steps > 0 && !graph.accepted.had_prior
+        && graph.accepted.history.rows.length != 0, "Expected one fresh scan on the root machine");
+    return graph.machine.steps;
+}
+
+fn check_scan_edit(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, steps: u64): void {
+    assert(graph.whole_recordings == 1 && graph.machine.steps == steps, "Scan edit fell back to a whole recording");
+    assert(run.had_prior, "Scan edit must repair its parent");
+}
+
 // Deny the candidate's output allocations after begin. The accepted run and
 // its history keep their original owners. Reserve space for the diagnostic
 // before exhausting the serial test budget.
 fn check_output_budget(owner: SourceOpcodeOwner*, image: SourceSnapshot, changing: bool): void {
     var session = &owner.session;
     var accepted = session.graph_temporal.accepted;
+    var steps = session.machine.steps;
     owner.input++;
     assert(execution_session_graph_begin(session, 1, owner.input, image));
     var budget: WorkBudget = default;
@@ -50,6 +64,7 @@ fn check_output_budget(owner: SourceOpcodeOwner*, image: SourceSnapshot, changin
             && run.output.data == accepted.output.data && run.repair.dispatched.length == 0,
             "Identical input borrows displayed output under allocation denial");
     }
+    check_scan_edit(session.graph_temporal, session.graph_temporal.candidate, steps);
     assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
     session.machine.budget = previous;
     work_vector_move(&session.error, &previous_error);
@@ -65,23 +80,27 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     assert(driver_request_path(&path, "", root, fixture) && driver_read_file(path.data, &file));
     path.length = 0;
     assert(driver_request_path(&path, "", root, program));
-    var handle = source_opcode_open(root, path.data, false);
+    var handle = source_opcode_open(root, path.data);
     defer source_opcode_close(handle);
     var result = entry ? file.length : 1;
     var match_at = strstr(file.data, original);
     assert(match_at != null);
     var old = match_at[operand_offset];
     var owner = bits(SourceOpcodeOwner*, handle);
+    var session = &owner.session;
+    var graph = session.graph_temporal;
+    var steps: u64 = 0;
     for (var i: usize = 0; i < 4; i++) {
         if i == 2 { match_at[operand_offset] = change; }
         if i == 3 { match_at[operand_offset] = old; }
         assert(source_opcode_run(handle, file.data, file.length) == result, "Source preflight result");
-        var run = owner.session.graph_temporal.accepted;
-        assert(run.history.rows.length != 0 && run.checkpoints.length == 0
+        var run = graph.accepted;
+        if i == 0 { steps = check_scan_initial(graph); }
+        else { check_scan_edit(graph, run, steps); }
+        assert(run.history.rows.length != 0
             && run.repair.dispatched.length == (i < 2 ? 0 : reruns), "Source opcode dispatch cutoff");
+        check_fresh_trace(handle, file.data, file.length);
     }
-    var session = &owner.session;
-    var graph = session.graph_temporal;
     var accepted = graph.accepted;
     var saved_rows = accepted.history.rows.length;
     match_at[operand_offset] = 0;
@@ -92,8 +111,9 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
         while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 1024); }
         assert(!session.machine.failed, "NUL edit must reach the checked validator's early return");
         var changed = graph.candidate;
-        assert(graph_prepare_result(graph) && changed.checkpoints.length == 0
+        assert(graph_prepare_result(graph)
             && changed.output.length == sizeof(usize) && changed.repair.dispatched.length > 0);
+        check_scan_edit(graph, changed, steps);
         var actual: usize;
         copy(&actual, changed.output.data, sizeof(usize));
         assert(actual == wanted, "NUL position or validity");
@@ -101,15 +121,67 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
             assert(execution_session_graph_cancel(session) && graph.accepted == accepted && graph.candidate == null);
             copy(&actual, accepted.output.data, sizeof(usize));
             assert(actual == result && accepted.history.rows.length == saved_rows, "Cancelling NUL edit preserves accepted scan");
+            match_at[operand_offset] = old;
+            check_fresh_trace(handle, file.data, file.length);
+            match_at[operand_offset] = 0;
         } else { assert(graph_accept(graph)); }
     }
+    check_fresh_trace(handle, file.data, file.length);
     puts("branch_outcome=accepted");
     match_at[operand_offset] = old;
     assert(source_opcode_run(handle, file.data, file.length) == result && graph.accepted.repair.dispatched.length > 0,
         "Restore after branch edit");
+    check_scan_edit(graph, graph.accepted, steps);
+    check_fresh_trace(handle, file.data, file.length);
     check_output_budget(owner, init(SourceSnapshot){data: file.data, size: file.length}, false);
     assert(source_opcode_run(handle, file.data, file.length) == result
         && session.graph_temporal.accepted.repair.dispatched.length == 0, "Output denial preserves reuse");
+    check_scan_edit(graph, graph.accepted, steps);
+    check_fresh_trace(handle, file.data, file.length);
+}
+
+fn check_trace_depth(h: TemporalOpcodeHistory*, row: TemporalOccurrence*): usize {
+    var level: usize = 0;
+    for (var call = row.invocation; call != 0 && call <= h.rows.length; call = h.rows.at(call-1).invocation) { level++; }
+    return level;
+}
+
+// The accepted history's live occurrences match a fresh recording of the
+// same input in occurrence order: kind, value and call depth, then the output.
+fn check_fresh_trace(handle: void*, input: u8*, length: usize): void {
+    // Share the frozen checked program. Each reference owns a new machine,
+    // input, history and output and closes before the next proposal.
+    var graph = bits(SourceOpcodeOwner*, handle).session.graph_temporal;
+    var fresh = source_opcode_site(handle);
+    defer source_opcode_close(fresh);
+    source_opcode_run(fresh, input, length);
+    var other = bits(SourceOpcodeOwner*, fresh).session.graph_temporal;
+    check_scan_initial(other);
+    var f = graph_opcode_history(other, other.accepted);
+    var h = graph_opcode_history(graph, graph.accepted);
+    assert(!h.failed && !f.failed && h.rows.length-h.dead_rows == f.rows.length && h.guest_rows == f.guest_rows,
+        "Repaired and fresh scans have different live or guest row counts");
+    var bytes = opcode_index_bytes(f);
+    assert(opcode_index_bytes(h) <= bytes+bytes/8+4096, "Repaired scan exceeds the fresh history size bound");
+    assert(interpreter_history_digest(h, null) == interpreter_history_digest(f, null), "Repaired and fresh scans have different semantic digests");
+    var at: usize = 1;
+    var live: usize = 0;
+    for (var position: usize = 1; position <= h.rows.length; position++) {
+        var row = h.rows.at(opcode_at(h, position)-1);
+        if row.dormant { continue; }
+        while at <= f.rows.length && f.rows.at(opcode_at(f, at)-1).dormant { at++; }
+        assert(at <= f.rows.length, "Repaired history has no more occurrences than a fresh recording");
+        var peer = f.rows.at(opcode_at(f, at++)-1);
+        assert(row.kind == peer.kind && row.value == peer.value && row.value_length == peer.value_length
+            && check_trace_depth(h, row) == check_trace_depth(f, peer), "Repaired occurrence matches a fresh recording");
+        live++;
+    }
+    while at <= f.rows.length && f.rows.at(opcode_at(f, at)-1).dormant { at++; }
+    var output = &graph.accepted.output;
+    var wanted = &other.accepted.output;
+    assert(at > f.rows.length && output.length == wanted.length, "Repaired history ends with a fresh recording");
+    for (var i: usize = 0; i < output.length; i++) { assert(output.data[i] == wanted.data[i]); }
+    printf("candidate_fresh_trace live=%zu fresh=%zu\n", live, f.rows.length, 0, 0, 0, 0);
 }
 
 // Exercise the evidence reader while the displayed history still owns its
@@ -119,13 +191,18 @@ fn check_candidate_reads(root: u8*): void {
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
     assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/candidate_read_scan.tower"));
-    var handle = source_opcode_open(root, path.data, false);
+    var handle = source_opcode_open(root, path.data);
     defer source_opcode_close(handle);
     var owner = bits(SourceOpcodeOwner*, handle);
     var s = &owner.session;
     var graph = s.graph_temporal;
     assert(source_opcode_run(handle, "0AB.", 4) == 65);
+    var steps = check_scan_initial(graph);
+    check_fresh_trace(handle, "0AB.", 4);
     check_output_budget(owner, init(SourceSnapshot){data:"0CB.",size:4}, true);
+    check_fresh_trace(handle, "0AB.", 4);
+    // The rows the first edit's arm records.
+    var first_visit: usize = 0;
     for (var pass: usize = 0; pass < 2; pass++) {
         var input = pass == 0 ? "1AB!" : "0AB!";
         var displayed = graph.accepted;
@@ -135,6 +212,7 @@ fn check_candidate_reads(root: u8*): void {
         while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 7); }
         assert(graph_prepare_result(graph));
         var candidate = graph.candidate;
+        check_scan_edit(graph, candidate, steps);
         var r = &candidate.repair;
         assert(r.resized == (pass == 0));
         var counts = source_opcode_dispatch_evidence(graph, owner.detail);
@@ -158,12 +236,12 @@ fn check_candidate_reads(root: u8*): void {
                 }
                 continue;
             }
-            var old = &displayed.history.rows.data[id-1];
+            var old = displayed.history.rows.at(id-1);
             if row.kind != TemporalOpcode.Load || row.count != 2 || old.value != (pass == 0 ? 65 : 66)
                 || row.value != (pass == 0 ? 66 : 65) { continue; }
             var at = row.first+1;
             var operand = opcode_view_operand(h,r,id,1,selection);
-            if h.rows.data[operand.producer-1].kind != TemporalOpcode.InputByte { continue; }
+            if h.rows.at(operand.producer-1).kind != TemporalOpcode.InputByte { continue; }
             load_id = id;
             previous_source = opcode_edge_operand(&displayed.history,convert(usize,old.first)+1).producer;
             candidate_source = operand.producer;
@@ -173,6 +251,7 @@ fn check_candidate_reads(root: u8*): void {
         printf("candidate_read rows_before=%zu new_id=%zu newly_executed=%zu load=%zu before_producer=%zu candidate_producer=%zu\n",
             extent, new_id, appended, load_id, previous_source, candidate_source);
         if appended != 0 {
+            first_visit = appended;
             assert(new_id > extent);
             printf("candidate_first_visit id=%zu producer=%zu order=%zu accepted_rows=%zu\n",
                 new_id, new_producer, opcode_position(h, new_id), extent, 0, 0);
@@ -183,34 +262,50 @@ fn check_candidate_reads(root: u8*): void {
         assert(wanted == (pass == 0 ? 67 : 66) && displayed.history.rows.length == extent);
         if pass == 0 {
             assert(execution_session_graph_cancel(s) && graph.accepted == displayed && graph.candidate == null);
-            var old = &displayed.history.rows.data[load_id-1];
+            var old = displayed.history.rows.at(load_id-1);
             assert(displayed.history.rows.length == extent && opcode_edge_operand(&displayed.history,convert(usize,old.first)+1).producer == previous_source);
             var original: usize;
             copy(&original, displayed.output.data, sizeof(usize));
             assert(original == 65 && source_opcode_run(handle, "0AB.", 4) == original && graph.accepted.repair.dispatched.length == 0);
+            check_scan_edit(graph, graph.accepted, steps);
+            check_fresh_trace(handle, "0AB.", 4);
             assert(source_opcode_run(handle, input, 4) == wanted);
         } else { assert(graph_accept(graph)); }
+        check_scan_edit(graph, graph.accepted, steps);
+        check_fresh_trace(handle, input, 4);
         var published = &graph.accepted.history;
-        var load = &published.rows.data[load_id-1];
+        var load = published.rows.at(load_id-1);
         assert(opcode_edge_operand(published,convert(usize,load.first)+1).producer == candidate_source);
     }
     assert(source_opcode_run(handle, "0AB.", 4) == 65);
+    check_scan_edit(graph, graph.accepted, steps);
+    check_fresh_trace(handle, "0AB.", 4);
     owner.input++;
     assert(execution_session_graph_begin(s, 1, owner.input, init(SourceSnapshot){ data: "0AB!", size: 4 }));
     while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 7); }
     assert(graph_prepare_result(graph));
+    check_scan_edit(graph, graph.candidate, steps);
     var restored = source_opcode_dispatch_evidence(graph, owner.detail);
-    assert(restored.new_rows == 0 && restored.reactivated != 0);
+    // A changed decision re-executes its region (P2). The "0AB." revision
+    // retired the arm's rows, and no later revision reaches retired rows, so
+    // the revisit records the arm again: exactly its first visit's rows, not
+    // a rerun of the scan. Reactivating them would count the same.
+    assert(first_visit != 0 && restored.new_rows+restored.reactivated == first_visit);
     printf("candidate_revisit newly_executed=%zu reactivated=%zu\n", restored.new_rows, restored.reactivated, 0, 0, 0, 0);
     assert(execution_session_graph_cancel(s) && source_opcode_run(handle, "0AB.", 4) == 65
         && graph.accepted.repair.dispatched.length == 0);
+    check_scan_edit(graph, graph.accepted, steps);
+    check_fresh_trace(handle, "0AB.", 4);
+    assert(source_opcode_run(handle, "0AB!", 4) == 66 && graph.accepted.repair.dispatched.length != 0);
+    check_scan_edit(graph, graph.accepted, steps);
+    check_fresh_trace(handle, "0AB!", 4);
 }
 
 fn check_coordinates(root: u8*): void {
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
     assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/location_scan.tower"));
-    var handle = source_opcode_open(root, path.data, false);
+    var handle = source_opcode_open(root, path.data);
     defer source_opcode_close(handle);
     var session = &bits(SourceOpcodeOwner*, handle).session;
     var file: u8[6] = {195, 169, 10, 97, 98, 99};
@@ -221,7 +316,7 @@ fn check_coordinates(root: u8*): void {
         if i == 3 { file[5] = 101; }
         source_opcode_location(handle, &file[0], sizeof(decltype(file)), 4, &line, &column);
         var run = session.graph_temporal.accepted;
-        assert(line == 2 && column == 2 && run.checkpoints.length == 0 && run.history.rows.length > 0);
+        assert(line == 2 && column == 2 && session.graph_temporal.whole_recordings == 1 && run.history.rows.length > 0);
         assert(run.repair.changed_bytes == (i >= 2 ? 1 : 0)
             && (run.repair.dispatched.length != 0) == (i == 2), "Reached diagnostic prefix");
     }
@@ -231,7 +326,7 @@ fn check_literal_sites(root: u8*): void {
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
     assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/literal_scan.tower"));
-    var program = source_opcode_open(root, path.data, false);
+    var program = source_opcode_open(root, path.data);
     defer source_opcode_close(program);
     var operand = source_opcode_site(program);
     defer source_opcode_close(operand);
@@ -249,7 +344,7 @@ fn check_literal_sites(root: u8*): void {
     assert(valid && number == 18 && edited.graph_temporal.accepted.repair.dispatched.length > 0);
     source_opcode_literal(later, "-010", 4, &number, &valid);
     assert(valid && number == 10 && independent.graph_temporal.accepted.repair.dispatched.length == 0
-        && independent.graph_temporal.accepted.checkpoints.length == 0);
+        && independent.graph_temporal.whole_recordings == 1);
     var overflow = source_opcode_site(program);
     defer source_opcode_close(overflow);
     source_opcode_literal(overflow, "18446744073709551616", 20, &number, &valid);
@@ -273,7 +368,7 @@ fn check_target_open(root: u8*): void {
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
     assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/target_open.tower"));
-    var handle = source_opcode_open(root, path.data, false);
+    var handle = source_opcode_open(root, path.data);
     defer source_opcode_close(handle);
     var session = &bits(SourceOpcodeOwner*, handle).session;
     assert(execution_session_graph_begin(session, 1, 1, init(SourceSnapshot){data: "", size: 0}));
@@ -288,7 +383,7 @@ fn check_target_open(root: u8*): void {
         assert(!graph_accept(session.graph_temporal) && execution_session_graph_cancel(session)
             && session.graph_temporal.accepted == null, "Refused target setup cannot supply an object history");
     } else {
-        assert(graph_accept(session.graph_temporal) && session.graph_temporal.accepted.checkpoints.length == 0);
+        assert(graph_accept(session.graph_temporal) && session.graph_temporal.accepted.history.rows.length != 0);
         puts("Checked target setup completed");
     }
 }
@@ -299,7 +394,7 @@ fn check_name_cancel(root: u8*): void {
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
     assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/name_scan.tower"));
-    var program = source_opcode_open(root, path.data, false);
+    var program = source_opcode_open(root, path.data);
     defer source_opcode_close(program);
     var first = source_opcode_site(program);
     var second = source_opcode_site(program);

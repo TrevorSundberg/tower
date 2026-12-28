@@ -1,0 +1,46 @@
+import tower;
+import library.platform;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+
+// A two-byte header selects a byte stream, pairs of fields or records
+// whose first byte determines a subsequent record's width.
+// A complete record can shift the tail by a nonmultiple of both widths.
+var header: u8[2];
+if platform_read(0, &header[0], 2) == 2 {
+    platform_write(1, &header[0], 2);
+    var block: u8[4];
+    if header[0] == b'P' {
+        loop {
+            if platform_read(0, &block[0], 2) != 2 { break; }
+            platform_write(1, &block[0], 2);
+            if platform_read(0, &block[0], 3) != 3 { break; }
+            platform_write(1, &block[0], 3);
+        }
+    } else if header[0] == b'D' && header[1] == b'L' {
+        var width: usize = 4;
+        var next: usize = 4;
+        while platform_read(0, &block[0], width) == convert(i64, width) {
+            platform_write(1, &block[0], width);
+            width = next;
+            next = convert(usize, block[0] & 3)+1;
+        }
+    } else if header[0] == b'D' {
+        var width: usize = 4;
+        while platform_read(0, &block[0], width) == convert(i64, width) {
+            // A width change can expose the first thread operation.
+            if block[0] == b'X' {
+                var signal = work_signal_open();
+                if signal == null { trap("Cannot open a signal", 0); }
+                work_signal_close(signal);
+            }
+            platform_write(1, &block[0], width);
+            width = convert(usize, block[0] & 3)+1;
+        }
+    } else {
+        while platform_read(0, &block[0], 1) == 1 {
+            platform_write(1, &block[0], 1);
+        }
+    }
+}

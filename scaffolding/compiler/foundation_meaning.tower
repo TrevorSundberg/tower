@@ -204,9 +204,13 @@ fn meaning_literal(m: Meaning*, node: void*, n: FoundationNode*, at: usize): u64
         if literal.node == node { return convert(u64, literal.address); }
     }
     var size = n.name.length + 1;
-    var start = meaning_alloc(m, size);
-    if start == 0 { meaning_fail(m, MeaningOutcome.Resource, "String allocation failed", at); return 0; }
-    var item: MeaningLiteral = { node: node, address: start };
+    var span = meaning_align(size);
+    if m.literals > MeaningLiterals || span > MeaningLiterals - m.literals {
+        meaning_fail(m, MeaningOutcome.Trap, "Runtime string literals exceed interpreter literal storage", at); return 0;
+    }
+    var start = meaning_stack_top() + m.literals;
+    m.literals += span;
+    var item: MeaningLiteral = { node: node, address: start, size: size };
     if !m.strings.push(item) { meaning_resource(m); return 0; }
     if n.name.length != 0 { copy(m.memory.data + start, n.name.data, n.name.length); }
     m.memory.data[start + n.name.length] = 0;
@@ -263,7 +267,7 @@ fn meaning_call(m: Meaning*, n: FoundationNode*, at: usize, identity: u64*): u64
         return 0;
     }
     var size = meaning_align(callee.frame_size);
-    if m.depth >= 128 || size > MeaningStack - m.stack {
+    if m.depth >= 128 || size > meaning_stack_top() - m.stack {
         meaning_fail(m, MeaningOutcome.Trap, "Tower call stack limit exceeded", at);
         return 0;
     }
@@ -634,7 +638,7 @@ fn foundation_meaning(m: Meaning*, root: void*, width: usize, fuel: usize): void
     m.fuel = fuel;
     var declaration = sem_get(root);
     m.stack = MeaningBase + meaning_align(declaration.frame_size);
-    if m.stack > MeaningStack {
+    if m.stack > meaning_stack_top() {
         meaning_fail(m, MeaningOutcome.Trap, "Tower interpreter stack exhausted", 0); return;
     }
     if !meaning_extend(m, MeaningStack) { return; }

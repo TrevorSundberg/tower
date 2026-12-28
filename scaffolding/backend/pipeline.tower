@@ -5,7 +5,11 @@ import context;
 import codegen_types;
 import constant_dispatch;
 import range_switch;
-import native_opcodes;
+import native_generic_support;
+import native_generic;
+// Aliased: the recorded-shape lowering keeps its own copies of the shared
+// write-pair helpers that native_generic_support provides here.
+import native_opcodes as recorded;
 import .library.vector;
 import counted_shift;
 import narrowed_clamp;
@@ -91,7 +95,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             if backend_opcode_profile(b.execution_profile) && !native_pair_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
-            error = LLVMRunPasses(b.module, "default<O2>", b.machine, options);
+            error = LLVMRunPasses(b.module, b.optimize_size ? "default<Os>" : "default<O2>", b.machine, options);
             if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
@@ -168,7 +172,12 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             return false;
         }
     }
-    if backend_opcode_profile(b.execution_profile) && !native_opcode_lower(b) { return false; }
+    // Temporal opcode objects: the generic lowering (tower.temporal.opcodes.v2)
+    // or a recorded-shape profile, including isolated heap addresses.
+    if backend_opcode_profile(b.execution_profile) {
+        if b.temporal_generic { if !native_generic_lower(b) { return false; } }
+        else if !recorded.native_opcode_lower(b) { return false; }
+    }
     var valid = backend_verify(b);
     backend_observe(b, phase, false);
     phase = BackendPhase.OptimizedText;

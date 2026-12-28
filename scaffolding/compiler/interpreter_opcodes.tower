@@ -9,6 +9,19 @@ import temporal_opcodes;
 import checked_control_flow;
 import .library.work_vector;
 
+// A faulting transfer has no byte rows. Decide before binding its source
+// or destination, using the same memory view as the operation itself.
+fn im_access_outside(m: IMState*, address: u64, count: u64): bool {
+    var bound = convert(u64, im_memory_size(m));
+    if im_outside(bound, address, count) { return true; }
+    if !im_worker_address(address) { return false; }
+    if m.graph == null || m.graph.memory == null { return !im_live_worker(m, address); }
+    // A region can resume without a scheduler. Fast can also be writing
+    // arguments to its own frame before recording that frame's birth.
+    if convert(u64, m.stack_limit) == im_memory_end(bound, address) && address+count <= convert(u64, m.stack) { return false; }
+    return m.opcodes == null || opcode_allocation(m.opcodes, im_worker_floor(address)) == 0;
+}
+
 fn im_producer(m: IMState*, node: void*, address: bool): usize {
     var frame = im_frame(m);
     var found: bool;
@@ -60,7 +73,11 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
     // Only a load consumes an address here. Other operands (including f64
     // bits and wide integers) can exceed the recorder host's pointer width.
     var address: usize = 0;
-    if kind == TemporalOpcode.Load && a != 0 { address = convert(usize,h.rows.data[a-1].value); }
+    // A wider guest address faults; it names no host byte.
+    if kind == TemporalOpcode.Load && a != 0 {
+        var wide = opcode_value(h, a);
+        address = wide > convert(u64, ~convert(usize, 0)) ? ~convert(usize, 0) : convert(usize, wide);
+    }
     var id = opcode_row(h, kind, node, value, address);
     if !h.failed && n.kind == KString { opcode_literal_use(h,id); }
     if a != 0 { opcode_arg(h, id, a); }
@@ -70,8 +87,8 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
         if size != 1 && size != 2 && size != 4 && size != 8 {
             im_fail(m, "Unsupported temporal scalar load width", n.start); return;
         }
-        h.rows.data[id-1].allocation = opcode_allocation(h, address);
-        h.rows.data[id-1].extent = m.memory.length;
+        h.rows.at(id-1).allocation = opcode_allocation(h, address);
+        h.rows.at(id-1).extent = im_memory_size(m);
         opcode_record_load_bytes(h, id, address, size);
     }
     im_publish_producer(m, node, false, id);
@@ -80,10 +97,10 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
 fn im_record_loop_exit(m: IMState*, guard: TemporalOccurrence*, id: usize): void {
     var h = m.opcodes;
     if guard.control == 0 { return; }
-    var parent = &h.rows.data[guard.control-1];
+    var parent = h.rows.at(guard.control-1);
     var owner = parent.kind == TemporalOpcode.Guard ? parent.operation : guard.control;
     if owner == 0 { return; }
-    var header = &h.rows.data[owner-1];
+    var header = h.rows.at(owner-1);
     if header.kind != TemporalOpcode.Control || sem_get(header.node).kind != KLoop
         || guard.invocation != header.invocation { return; }
     var branch = sem_get(guard.node);
@@ -123,15 +140,22 @@ fn im_record_flow_site(m: IMState*, node: void*): void {
     var frame = im_frame(m);
     if !frame.flow_ready {
         frame.flow_ready = true;
-        if h.calls.length == 0 { return; }
         frame.checked_flow = checked_flow_prepare(h,frame.function);
-        frame.flow_control = h.rows.data[h.calls.data[h.calls.length-1]-1].control;
+        if h.calls.length != 0 { frame.flow_control = h.rows.at(h.calls.data[h.calls.length-1]-1).control; }
+        // The entry's checked returns meet at its recorded return join.
+        else if frame.checked_flow != 0 {
+            var sites = &h.checked.functions.data[frame.checked_flow-1].sites;
+            for (var i: usize = 0 .. sites.length) {
+                if sem_get(sites.data[i].node).kind == KReturn { frame.has_return_guard = true; break; }
+            }
+        }
     }
     if frame.checked_flow == 0 { return; }
+    if h.region != null && m.frame_count == h.region.callers+1 && h.region.join == node { h.region.joined = true; return; }
     var flow = &h.checked.functions.data[frame.checked_flow-1];
-    var invocation = h.calls.data[h.calls.length-1];
+    var invocation = h.calls.length == 0 ? 0 : h.calls.data[h.calls.length-1];
     while frame.flow_control != 0 {
-        var decision = &h.rows.data[frame.flow_control-1];
+        var decision = h.rows.at(frame.flow_control-1);
         if decision.invocation != invocation { break; }
         var join = flow.sites.data[decision.detail-1].join;
         if join == 0 || flow.sites.data[join-1].node != node { break; }
@@ -147,23 +171,22 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var place = im_producer(m, target, true);
         var value = im_producer(m, n.value, false);
         if !h.failed {
-            var id = opcode_store(h, node, h.rows.data[place-1].value,
+            var id = opcode_store(h, node, opcode_value(h, place),
                 im_type_size(&im_cached_node(m, target).type), place, value);
-            if !h.failed { h.rows.data[id-1].extent = m.memory.length; }
+            if !h.failed { h.rows.at(id-1).extent = im_memory_size(m); }
         }
     }
     if n.kind == KIf || n.kind == KPrint || n.kind == KReturn {
         var value = n.value == null ? 1 : im_producer(m, n.value, false);
         if h.failed { return; }
-        var bits_value = h.rows.data[value-1].value;
+        var bits_value = opcode_value(h, value);
         var kind = n.kind == KIf ? TemporalOpcode.Guard : (n.kind == KPrint ? TemporalOpcode.Print : TemporalOpcode.Forward);
         h.last_result = opcode_row(h, kind, node, bits_value, 0);
         if kind == TemporalOpcode.Guard && !h.failed {
-            var guard = &h.rows.data[h.last_result-1];
+            var guard = h.rows.at(h.last_result-1);
             guard.detail = bits_value == 0 ? 0 : 1;
-            guard.known_arms = bits_value == 0 ? 1 : 2;
             guard.address = im_base(m);
-            guard.extent = m.memory.length;
+            guard.extent = im_memory_size(m);
             var frame = im_frame(m);
             if frame.checked_flow != 0 {
                 guard.detail = checked_flow_site(&h.checked.functions.data[frame.checked_flow-1],node);
@@ -171,7 +194,7 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
                 guard.operation = guard.invocation;
                 frame.flow_control = h.last_result;
             } else { im_record_loop_exit(m, guard, h.last_result); }
-            if guard.operation == 0 {
+            if guard.operation == 0 && frame.checked_flow == 0 {
                 var body = opcode_frame_body(frame.function);
                 var index = opcode_function_exit_index(body,node,n);
                 if index != 0 {
@@ -188,7 +211,6 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
                     }
                     if matches && remaining == 0 {
                         guard.operation = guard.invocation;
-                        if guard.invocation == 0 { guard.known_arms |= GraphEntryReturnArm; }
                         frame.has_return_guard = true;
                         for (var i: usize = 0 .. pending.length) { pending.data[i].control = h.last_result; }
                     }
@@ -202,27 +224,30 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         var src = im_producer(m, n.right, false);
         var count = im_producer(m, n.value, false);
         if h.failed { return; }
-        var size = convert(usize, h.rows.data[count-1].value);
-        var from = convert(usize, h.rows.data[src-1].value);
-        var to = convert(usize, h.rows.data[dest-1].value);
+        var limit = convert(u64, ~convert(usize, 0));
+        var size = opcode_value(h, count) > limit ? ~convert(usize, 0) : convert(usize, opcode_value(h, count));
+        var from = opcode_value(h, src) > limit ? ~convert(usize, 0) : convert(usize, opcode_value(h, src));
+        var to = opcode_value(h, dest) > limit ? ~convert(usize, 0) : convert(usize, opcode_value(h, dest));
         var guard = opcode_row(h, TemporalOpcode.Fixed, node, 0, 0);
         if h.failed { return; }
-        h.rows.data[guard-1].extent = m.memory.length;
-        h.rows.data[guard-1].detail = h.versions.length+1;
-        if n.kind == KFill { h.rows.data[guard-1].address = src; }
+        h.rows.at(guard-1).extent = im_memory_size(m);
+        h.rows.at(guard-1).detail = h.versions.length+1;
+        if n.kind == KFill { h.rows.at(guard-1).address = src; }
         opcode_arg(h, guard, dest); opcode_arg(h, guard, count);
         if n.kind == KCopy { opcode_arg(h, guard, src); }
-        if size > m.memory.length || to > m.memory.length-size || (n.kind == KCopy && from > m.memory.length-size) { return; }
+        if im_access_outside(m, convert(u64, to), convert(u64, size))
+            || (n.kind == KCopy && im_access_outside(m, convert(u64, from), convert(u64, size))) { return; }
+        // The transfer's value counts the lanes it recorded.
+        h.rows.at(guard-1).value = convert(u64, size);
         // Bind all source lanes before publishing the first destination version.
         opcode_move(h, node, to, from, size, n.kind == KFill ? src : 0, guard);
     }
     if n.kind == KLoop || n.kind == KBreak || n.kind == KContinue {
         var id = opcode_row(h, TemporalOpcode.Control, node, 0, 0);
         if !h.failed && n.kind == KLoop {
-            var header = &h.rows.data[id-1];
-            header.known_arms = im_frame(m).checked_flow == 0 ? 1 : 3;
+            var header = h.rows.at(id-1);
             header.address = im_base(m);
-            header.extent = m.memory.length;
+            header.extent = im_memory_size(m);
         }
     }
     if n.kind == KFree {
@@ -233,6 +258,70 @@ fn im_record_statement(m: IMState*, node: void*, n: FoundationNode*): void {
         if im_frame(m).checked_flow == 0 { im_fail(m, "Unsupported temporal statement operation", n.start); }
         else { opcode_row(h, TemporalOpcode.Control, node, 0, 0); }
     }
+    if n.kind == KTrap {
+        // The run ends here. Repair stops at this occurrence while it stays
+        // active; its operands identify the reported message and offset.
+        var message = im_producer(m, n.left, false);
+        var offset = im_producer(m, n.right, false);
+        if h.failed { return; }
+        var id = opcode_row(h, TemporalOpcode.Trap, node, opcode_value(h, offset), 0);
+        opcode_arg(h, id, message);
+        opcode_arg(h, id, offset);
+    }
 }
 
 export fn interpreter_value_producer(machine: IMState*, node: void*): usize { return im_producer(machine, node, false); }
+
+fn im_digest_word(digest: u64*, word: u64): void {
+    var d = *digest;
+    for (var i: u64 = 0; i < 8; i++) { d = (d ^ ((word >> (i*8)) & 255))*1099511628211; }
+    *digest = d;
+}
+
+// An order-sensitive digest of the accepted history's live rows: kind,
+// source node, value bits, the addresses and bounds a row reads or writes,
+// and invocation depth. Row IDs and labels stay out of it, so a repaired
+// history and a fresh recording of the same input have the same digest.
+export fn interpreter_history_digest(h: TemporalOpcodeHistory*, rows: usize*): u64 {
+    var digest: u64 = 14695981039346656037;
+    var live: usize = 0;
+    for (var position: usize = 1; position <= h.rows.length; position++) {
+        var id = opcode_at(h, position);
+        var row = h.rows.at(id-1);
+        if row.dormant { continue; }
+        live++;
+        var level: u64 = 0;
+        for (var call = row.invocation; call != 0 && call <= h.rows.length; call = h.rows.at(call-1).invocation) { level++; }
+        var kind = row.kind;
+        im_digest_word(&digest, convert(u64, convert(u8, kind)));
+        im_digest_word(&digest, level);
+        var n = row.node == null ? null : sem_get(row.node);
+        im_digest_word(&digest, n == null ? 0 : convert(u64, n.start));
+        im_digest_word(&digest, n == null ? 0 : convert(u64, convert(u32, n.kind)));
+        if row.value_length != 0 {
+            for (var i: usize = 0 .. row.value_length) { im_digest_word(&digest, convert(u64, h.values.data[h.value_offsets.data[id-1]+i])); }
+        } else { im_digest_word(&digest, row.value); }
+        if kind == TemporalOpcode.Load || kind == TemporalOpcode.Store || kind == TemporalOpcode.Lifetime {
+            im_digest_word(&digest, convert(u64, row.detail));
+            im_digest_word(&digest, convert(u64, row.extent));
+        }
+        if kind == TemporalOpcode.Write {
+            im_digest_word(&digest, convert(u64, row.address));
+            im_digest_word(&digest, convert(u64, row.extent));
+        }
+        if kind == TemporalOpcode.TransferByte {
+            im_digest_word(&digest, convert(u64, row.detail));
+            im_digest_word(&digest, convert(u64, row.address));
+            im_digest_word(&digest, row.operation == 0 ? 0 : 1);
+        }
+        if kind == TemporalOpcode.LifetimeByte || kind == TemporalOpcode.AccessShape || kind == TemporalOpcode.LiteralByte {
+            im_digest_word(&digest, convert(u64, row.detail));
+        }
+        if kind == TemporalOpcode.AccessShape || kind == TemporalOpcode.LiteralByte || kind == TemporalOpcode.InputByte || kind == TemporalOpcode.RetainedByte {
+            im_digest_word(&digest, convert(u64, row.address));
+        }
+        if kind == TemporalOpcode.Guard { im_digest_word(&digest, row.taken_arm ? 1 : 0); }
+    }
+    if rows != null { *rows = live; }
+    return digest;
+}

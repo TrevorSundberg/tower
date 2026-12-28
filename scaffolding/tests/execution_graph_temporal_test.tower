@@ -5,6 +5,8 @@ import execution_semantics;
 import .compiler.execution_session;
 import .compiler.execution_graph_temporal;
 import .compiler.interpreter_types;
+import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_types;
 import .library.temporal_stdin;
 import .library.temporal_source_diff;
 import .host.driver_request;
@@ -19,93 +21,209 @@ fn graph_test_begin(session: ExecutionSession*, revision: u32, input: u32, text:
         init(SourceSnapshot) { data: text, size: strlen(text) });
 }
 
-fn graph_test_finish(session: ExecutionSession*): void {
-    for (var slices: usize = 0; slices < 10000 && !session.machine.done; slices++) {
+fn graph_test_finish(session: ExecutionSession*): usize {
+    for (var slices: usize = 0; slices < 1000000 && !session.machine.done; slices++) {
         execution_session_graph_step(session, 7);
     }
     if session.machine.failed { puts(session.error.data ?? "No diagnostic"); }
+    // Compaction removes retired IDs from the published dispatch receipt.
+    execution_check(session.graph_temporal.candidate != null, "completed graph session has a candidate");
+    var dispatched = session.graph_temporal.candidate.repair.dispatched.length;
     execution_check(graph_accept(session.graph_temporal), "accept completed temporal execution");
+    return dispatched;
 }
 
-fn graph_test_counts(run: GraphTemporalRun*, width: u32): void {
+// A cancelled first attempt still counts. A retry starts a new recording
+// only while there is no accepted history to repair.
+struct OpcodeRecordingStart {
+    graph: ExecutionGraphTemporal*;
+    recordings: usize;
+    steps: u64;
+    retained: bool;
+}
+
+fn opcode_recording_start(session: ExecutionSession*): OpcodeRecordingStart {
+    var graph = session.graph_temporal;
+    return init(OpcodeRecordingStart){graph: graph, recordings: graph.whole_recordings,
+        steps: session.machine.steps, retained: graph.accepted != null};
+}
+
+fn opcode_check_recording(session: ExecutionSession*, start: OpcodeRecordingStart, run: GraphTemporalRun*): void {
+    execution_check(session.graph_temporal == start.graph && run != null, "opcode session and history survive the request");
+    if start.retained {
+        execution_check(start.graph.whole_recordings == start.recordings && session.machine.steps == start.steps,
+            "opcode edit fell back to recording the whole program");
+    } else {
+        execution_check(start.graph.whole_recordings == start.recordings+1 && session.machine.steps > start.steps,
+            "observe one initial recording on the root machine");
+    }
+    execution_check(run.had_prior == start.retained && start.graph.request.entry == session.program.root
+        && (start.retained || run.history.rows.length != 0), "opcode recording parent and checked root");
+}
+
+fn opcode_test_revision(session: ExecutionSession*, revision: u32, input: u32, image: u8*, label: u8*): usize {
+    var start = opcode_recording_start(session);
+    execution_check(graph_test_begin(session, revision, input, image), label);
+    var dispatched = graph_test_finish(session);
+    opcode_check_recording(session, start, session.graph_temporal.accepted);
+    return dispatched;
+}
+
+fn opcode_test_enable(session: ExecutionSession*, request: TemporalOpcodeRequest, fast: bool): bool {
+    return fast ? execution_session_fast_opcode_enable(session, request) : execution_session_opcode_enable(session, request);
+}
+
+// Borrow only the checked root and target width. A separately compiled
+// reference outlives all comparisons in its fixture. Each input starts
+// with fresh memory, frames, scheduler and Fast cache.
+fn opcode_oracle_bind(clean: ExecutionSession*, session: ExecutionSession*): void {
+    execution_session_region_bind(&clean.machine, &session.machine);
+    clean.machine.stack = InterpreterRootBase;
+    clean.machine.heap = InterpreterStackBytes;
+}
+
+fn opcode_oracle_close(clean: ExecutionSession*): void {
+    clean.program.root = null;
+    execution_session_close(clean);
+}
+
+fn opcode_store_reference(reference: ExecutionSession*, session: ExecutionSession*, image: u8*): usize {
+    var clean: ExecutionSession = default; defer opcode_oracle_close(&clean);
+    opcode_oracle_bind(&clean, reference);
+    if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast memory oracle"); }
+    var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
+    clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+    execution_run(&clean, 13, 70000);
+    check_clean_input(&clean, &input);
+    var run = session.graph_temporal.accepted;
+    execution_check(clean.machine.done && !clean.machine.failed && clean.machine.entry_result == run.result
+        && execution_equal(&clean.output, &run.output) && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length,
+            session.machine.memory.data, session.machine.memory.length), "edited execution matches fresh result, output and every guest byte");
+    return convert(usize,clean.machine.steps);
+}
+
+fn opcode_fresh_session(fresh: ExecutionSession*, session: ExecutionSession*): void {
+    opcode_oracle_bind(fresh, session);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&fresh.program, fresh.program.root, 1, &request)
+        && opcode_test_enable(fresh, request, session.fast_opcodes), "enable a fresh recording");
+}
+
+fn opcode_check_fresh_history(session: ExecutionSession*, image: u8*): void {
+    var fresh: ExecutionSession = default; defer opcode_oracle_close(&fresh);
+    opcode_fresh_session(&fresh, session);
+    opcode_test_revision(&fresh, 1, 1, image, "record a fresh history");
+    opcode_compare_history(session.graph_temporal.accepted, fresh.graph_temporal.accepted);
+}
+
+// A deferred rebuild still pays for every byte it retains.
+fn opcode_compare_history(repaired: GraphTemporalRun*, recorded: GraphTemporalRun*): void {
+    execution_check(execution_equal(&repaired.output, &recorded.output), "output matches a fresh recording");
+    execution_check((repaired.stop == 0) == (recorded.stop == 0) && (recorded.stop == 0 ||
+        (repaired.trap_offset == recorded.trap_offset && execution_equal(&repaired.trap_message, &recorded.trap_message))),
+        "trap message and offset match a fresh recording");
+    var h = &repaired.history;
+    var cold = &recorded.history;
+    execution_check(!h.failed && !cold.failed && !recorded.had_prior && cold.rows.length != 0,
+        "compare the published history with an independent recording");
+    var bytes = opcode_index_bytes(cold);
+    execution_check(h.rows.length-h.dead_rows == cold.rows.length, "live rows match a fresh recording");
+    execution_check(h.guest_rows == cold.guest_rows, "guest work matches a fresh recording");
+    execution_check(h.live_sync == cold.live_sync && h.threaded == cold.threaded,
+        "live thread operations match a fresh recording");
+    execution_check(interpreter_history_digest(h, null) == interpreter_history_digest(cold, null),
+        "live occurrences match the fresh semantic digest");
+    execution_check(opcode_index_bytes(h) <= bytes+bytes/8+4096, "retained history fits the fresh recording bound");
+}
+
+fn opcode_check_edit(reference: ExecutionSession*, session: ExecutionSession*, image: u8*): void {
+    var run = session.graph_temporal.accepted;
+    execution_check(session.graph_temporal.whole_recordings == 1, "one whole recording per source");
+    var steps = opcode_store_reference(reference, session, image);
+    // Recording Graph includes interpreter tasks that ordinary execution
+    // can fold. Fast dispatches one packed instruction per guest row.
+    if session.fast_opcodes {
+        execution_check(steps == run.history.guest_rows, "Fast guest rows match ordinary execution");
+    } else if !run.had_prior {
+        execution_check(run.repair.tasks == convert(usize, session.machine.steps), "Graph counts every recording task");
+    }
+    if run.had_prior { opcode_check_fresh_history(session, image); }
+}
+
+fn graph_test_counts(run: GraphTemporalRun*, width: u32, dispatched: usize): void {
     var line: ByteBuffer = default;
     defer bytes_dispose(&line);
     execution_check(execution_append_text(&line, "width=") && host_json_unsigned(&line, convert(u64, width))
         && execution_append_text(&line, " input=") && host_json_unsigned(&line, run.input.file.identity)
         && execution_append_text(&line, " reused=") && host_json_unsigned(&line, convert(u64, run.reused))
-        && execution_append_text(&line, " executed=") && host_json_unsigned(&line, convert(u64, run.locations.length - run.reused))
+        && execution_append_text(&line, " executed=") && host_json_unsigned(&line, convert(u64, run.had_prior ? dispatched : run.history.guest_rows))
         && execution_append_text(&line, " writesChanged=") && host_json_unsigned(&line, convert(u64, run.changes.length))
         && host_text_terminate(&line), "count evidence");
     puts(line.data);
 }
 
-fn graph_test_edit(session: ExecutionSession*, modules: void*, source: u8*, width: u32, revision: u32,
-    identity: u32, text: u8*, output: u8*, prefix_reads: usize, changes: usize, noop: bool): void {
-    execution_check(graph_test_begin(session, revision, identity, text), "open temporal candidate input");
-    graph_test_finish(session);
+fn graph_test_read_site(run: GraphTemporalRun*, modules: void*, source: u8*, ordinal: usize): void {
+    var read = run.history.rows.at(run.history.reads.data[ordinal]-1);
+    var call = sem_get(read.node);
+    var first_read = strstr(source, "platform_read(0");
+    var base = execution_semantic_entry_base(modules);
+    execution_check(read.kind == TemporalOpcode.ReadCount && read.detail == ordinal && call != null && first_read != null
+        && call.start == base + bits(usize, first_read) - bits(usize, source) && call.end > call.start,
+        "edited read occurrence identifies the original call");
+}
+
+fn graph_test_edit(session: ExecutionSession*, reference: ExecutionSession*, revision: u32,
+    identity: u32, text: u8*, output: u8*, reused_reads: usize, changes: usize, noop: bool): void {
+    var dispatched = opcode_test_revision(session, revision, identity, text, "open temporal candidate input");
     var run = session.graph_temporal.accepted;
-    execution_check(execution_text(&run.output, output) && run.reused_reads == prefix_reads
-        && run.changes.length == changes && run.input.cursor == strlen(text), "accepted output, read prefix and changes");
-    execution_check(run.input.reads.length == run.checkpoints.length
-        && run.locations.length == convert(usize, session.machine.steps)
-        && (run.locations.length == run.reused) == noop, "actual Graph instructions and checkpoints agree");
-    if !noop && run.had_prior {
-        var call = sem_get(run.locations.data[run.reused]);
-        var first_read = strstr(source, "platform_read(0");
-        var base = execution_semantic_entry_base(modules);
-        execution_check(run.reused != 0 && call != null && first_read != null
-            && call.start == base + bits(usize, first_read) - bits(usize, source) && call.end > call.start
-            && run.checkpoints.data[prefix_reads].state.steps == convert(u64, run.reused),
-            "first reexecuted task is the retained read continuation");
-    }
-    var clean: ExecutionSession = default;
-    defer execution_session_close(&clean);
-    execution_compile(&clean, source, width, modules);
-    var input = init(GraphCleanInput) { image: init(SourceSnapshot) { data: text, size: strlen(text) }, cursor: 0 };
-    clean.output_context = bits(void*, &input);
-    clean.foreign_call = graph_clean_platform;
-    execution_run(&clean, 11, 70000);
-    check_clean_input(&clean, &input);
-    execution_check(clean.machine.done && !clean.machine.failed && clean.machine.steps == session.machine.steps
-        && clean.machine.entry_result == run.result && execution_equal(&clean.output, &run.output),
-        "independent ordinary execution agrees on output, result and instruction count");
-    execution_check(execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length,
-        session.machine.memory.data, session.machine.memory.length), "independent clean guest memory agrees");
-    graph_test_counts(run, width);
+    execution_check(execution_text(&run.output, output) && run.reused_reads == reused_reads
+        && run.changes.length == changes && run.input.cursor == strlen(text), "accepted output, unchanged reads and changes");
+    execution_check(run.input.reads.length == run.history.reads.length && (!run.had_prior || run.reused != 0)
+        && (run.had_prior && dispatched == 0 && run.reused == run.history.guest_rows) == noop,
+        "recorded reads and actual guest reuse agree with the edit");
+    opcode_check_edit(reference, session, text);
+    graph_test_counts(run, session.program.pointer_bytes, dispatched);
 }
 
 fn graph_test_rot13(request: DriverRequest*, source: u8*, width: u32): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source, width, request.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, request.modules);
     execution_check(execution_session_graph_enable(&session, 19) && !execution_session_fast(&session), "enable only Graph");
-    graph_test_edit(&session, request.modules, source, width, 19, 1, "cat", "png", 0, 3, false);
-    graph_test_edit(&session, request.modules, source, width, 19, 2, "car", "pne", 2, 1, false);
+    graph_test_edit(&session, &reference, 19, 1, "cat", "png", 0, 3, false);
+    graph_test_edit(&session, &reference, 19, 2, "car", "pne", 3, 1, false);
     var run = session.graph_temporal.accepted;
     execution_check(run.changes.data[0].ordinal == 2 && run.changes.data[0].before && run.changes.data[0].after
         && run.writes.data[2].offset == 2 && run.writes.data[2].length == 1
-        && run.rewind_cursor == 2 && run.input.reads.length == 4, "one accepted replacement write");
+        && run.input.reads.length == 4 && run.input.reads.data[2].cursor == 2, "one accepted replacement write");
+    graph_test_read_site(run, request.modules, source, 2);
+    var preview = opcode_recording_start(&session);
     execution_check(graph_test_begin(&session, 19, 3, "dog") && !graph_accept(session.graph_temporal),
         "cannot accept unfinished candidate");
-    execution_session_graph_step(&session, 74);
+    execution_session_graph_step(&session, 1);
     execution_check(!graph_prepare_result(session.graph_temporal), "cannot preview unfinished candidate");
     execution_session_graph_step(&session, 2000);
     execution_check(graph_prepare_result(session.graph_temporal) && graph_prepare_result(session.graph_temporal)
         && session.graph_temporal.candidate.changes.length == 3 && execution_text(&run.output, "pne"),
         "preview is repeatable and retains displayed effects");
+    opcode_check_recording(&session, preview, session.graph_temporal.candidate);
     execution_check(!graph_test_begin(&session, 19, 4, "dog") && execution_session_graph_cancel(&session)
         && !execution_session_graph_cancel(&session) && session.graph_temporal.accepted == run
         && execution_text(&run.output, "pne"), "cancel preserves the accepted input and effects");
+    opcode_check_edit(&reference, &session, "car");
     execution_check(!graph_test_begin(&session, 19, 3, "dog") && !graph_test_begin(&session, 20, 4, "dog"),
         "reject retired input and mismatched source revisions");
-    graph_test_edit(&session, request.modules, source, width, 19, 4, "car", "pne", 4, 0, true);
-    graph_test_edit(&session, request.modules, source, width, 19, 5, "car!", "pne!", 3, 1, false);
-    graph_test_edit(&session, request.modules, source, width, 19, 6, "ca", "pn", 2, 2, false);
+    graph_test_edit(&session, &reference, 19, 4, "car", "pne", 4, 0, true);
+    graph_test_edit(&session, &reference, 19, 5, "car!", "pne!", 3, 1, false);
+    graph_test_edit(&session, &reference, 19, 6, "ca", "pn", 2, 2, false);
     run = session.graph_temporal.accepted;
     execution_check(run.changes.data[0].ordinal == 2 && run.changes.data[1].ordinal == 3
         && run.changes.data[0].before && !run.changes.data[0].after
         && run.changes.data[1].before && !run.changes.data[1].after, "two accepted write removals");
-    graph_test_edit(&session, request.modules, source, width, 19, 7, "cat", "png", 2, 1, false);
+    graph_test_edit(&session, &reference, 19, 7, "cat", "png", 2, 1, false);
     execution_close_checked(&session);
 }
 
@@ -114,20 +232,25 @@ fn graph_test_stateful(request: DriverRequest*, width: u32): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source, width, request.modules);
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, request.modules);
     execution_check(execution_session_graph_enable(&session, 51), "enable stateful execution");
-    graph_test_edit(&session, request.modules, source, width, 51, 1, "12345", "305", 0, 3, false);
-    graph_test_edit(&session, request.modules, source, width, 51, 2, "12346", "306", 2, 1, false);
+    graph_test_edit(&session, &reference, 51, 1, "12345", "305", 0, 3, false);
+    graph_test_edit(&session, &reference, 51, 2, "12346", "306", 3, 1, false);
     var run = session.graph_temporal.accepted;
     execution_check(run.input.reads.data[2].requested == 2 && run.input.reads.data[2].count == 1
         && run.input.reads.data[3].eof, "short read followed by explicit EOF");
-    graph_test_edit(&session, request.modules, source, width, 51, 3, "11346", "295", 0, 3, false);
-    graph_test_edit(&session, request.modules, source, width, 51, 4, "1134", "29", 2, 1, false);
+    graph_test_read_site(run, request.modules, source, 2);
+    graph_test_edit(&session, &reference, 51, 3, "11346", "295", 3, 3, false);
+    graph_test_edit(&session, &reference, 51, 4, "1134", "29", 2, 1, false);
     var revised = "import tower; print(8);";
     execution_compile(&session, revised, width, request.modules);
+    execution_compile(&reference, revised, width, request.modules);
     execution_check(session.graph_temporal == null && execution_session_graph_enable(&session, 52)
-        && !graph_test_begin(&session, 51, 5, ""), "source replacement retires the prior program and checkpoints");
-    graph_test_edit(&session, request.modules, revised, width, 52, 1, "", "8\n", 0, 1, false);
-    graph_test_edit(&session, request.modules, revised, width, 52, 2, "", "8\n", 0, 0, true);
+        && !graph_test_begin(&session, 51, 5, ""), "source replacement retires the prior program and history");
+    graph_test_edit(&session, &reference, 52, 1, "", "8\n", 0, 1, false);
+    graph_test_edit(&session, &reference, 52, 2, "", "8\n", 0, 0, true);
 }
 
 fn graph_test_unsupported(request: DriverRequest*, width: u32): void {

@@ -1,5 +1,6 @@
 // Link this host with libintgine.a, the instrumented recovery entry and
-// native_opcode_entry. Both reader tables refer to that one guest.
+// native_opcode_entry, or native_generic_entry for a guest instrumented with
+// --generic. Both reader tables refer to that one guest.
 import tower;
 import standalone_lifecycle;
 import abstractions;

@@ -42,3 +42,10 @@ struct SemanticProgram {
     test_count: usize;
     syntax_revisions: vector(FrontendRevision*);
 }
+
+// Borrowed, NUL-terminated spellings reserved by an imported language.
+// Keep generated words separate so they do not advance source ordinals.
+struct SemanticVocabulary {
+    source: vector(u8); generated: vector(u8);
+    first_local: usize; omitted_functions: usize;
+}

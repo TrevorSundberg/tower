@@ -1,0 +1,346 @@
+import tower;
+import temporal_opcode_types;
+import temporal_control_ranges;
+import temporal_opcodes;
+import foundation_types;
+import foundation_tags;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_buffer;
+import .library.work_budget;
+import .library.work_budget_types;
+import temporal_compaction;
+
+fn opcode_compact_operand(c: TemporalCompaction*, packed: usize, live: bool): usize {
+    var operand = opcode_unpack_operand(packed);
+    if operand.producer >= OpcodeInitialWord { return packed; }
+    var producer = opcode_compact_id(c, operand.producer);
+    if producer == 0 {
+        if live { c.dangling++; }
+        return opcode_pack_operand(opcode_word(1));
+    }
+    operand.producer = producer;
+    return opcode_pack_operand(operand);
+}
+
+// The newest surviving version in a byte's chain at or before a version.
+fn opcode_compact_version(h: TemporalOpcodeHistory*, map: work_vector(u32)*, version: usize): usize {
+    while version != 0 && map.data[version-1] == 0 { version = h.versions.data[version-1].previous; }
+    return version == 0 ? 0 : convert(usize, map.data[version-1]);
+}
+
+// Calls are ordered by invocation, checked call site and occurrence. New row
+// IDs follow occurrence order.
+fn opcode_compact_call_before(rows: TemporalOccurrence*, left: u32, right: u32): bool {
+    var a = &rows[convert(usize, left)-1]; var b = &rows[convert(usize, right)-1];
+    if a.invocation != b.invocation { return a.invocation < b.invocation; }
+    if a.node != b.node { return bits(usize, a.node) < bits(usize, b.node); }
+    return left < right;
+}
+
+fn opcode_compact_sort_calls(rows: TemporalOccurrence*, order: work_vector(u32)*, scratch: work_vector(u32)*): void {
+    for (var width: usize = 1; width < order.length; width *= 2) {
+        for (var start: usize = 0; start < order.length; start += 2*width) {
+            var middle = start+width < order.length ? start+width : order.length;
+            var end = middle+width < order.length ? middle+width : order.length;
+            var left = start; var right = middle;
+            for (var i = start; i < end; i++) {
+                if right == end || (left < middle && !opcode_compact_call_before(rows, order.data[right], order.data[left])) {
+                    scratch.data[i] = order.data[left]; left++;
+                } else { scratch.data[i] = order.data[right]; right++; }
+            }
+        }
+        var swap = *order; *order = *scratch; *scratch = swap;
+    }
+}
+
+// Build the surviving history in out. The source history is unchanged, so
+// a failure leaves it intact. Fast register arguments and definitions are
+// rebuilt by the caller, which owns the Fast engine.
+export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*, fast: bool, out: TemporalOpcodeHistory*): bool {
+    if h.initial_words.length != 0 || h.input_users.length != 0 || h.extra_words != 0 || h.versions_frozen
+        || h.fixed_writers || h.frozen_spans.length != 0 { return false; }
+    var b = h.budget;
+    var k = c.back.length;
+    *out = { checked: h.checked, budget: b, limit: h.limit, guest_rows: h.guest_rows,
+        threaded: h.threaded, live_sync: h.live_sync, ..default };
+    out.children.enabled = h.children.enabled;
+    out.control = opcode_compact_id(c, h.control);
+    out.last_control = opcode_compact_id(c, h.last_control);
+    out.last_effect = opcode_compact_id(c, h.last_effect);
+    out.last_result = opcode_compact_id(c, h.last_result);
+    out.entry_return_join = opcode_compact_id(c, h.entry_return_join);
+    var edge_count: usize = 0;
+    var value_bytes: usize = 0;
+    var through: usize = 0;
+    for (var i: usize = 0 .. k) {
+        var row = h.rows.at(convert(usize, c.back.data[i])-1);
+        edge_count += convert(usize, row.count);
+        value_bytes += row.value_length;
+        if row.value_length != 0 { through = i+1; }
+    }
+    // The tables a fresh recording trims keep the same spare capacity here.
+    if edge_count > OpcodeEdgeLimit || !opcode_rows_reserve(&out.rows, b, k+opcode_table_spare(k, sizeof(TemporalOccurrence)))
+        || !out.edges.reserve(b, edge_count+opcode_table_spare(edge_count, sizeof(TemporalUse))) { return false; }
+    if !out.value_offsets.reserve(b, through) { return false; }
+    out.value_offsets.length = through;
+    if through != 0 { fill(out.value_offsets.data, 0, through*sizeof(usize)); }
+    if value_bytes != 0 && work_buffer_resize(&out.values, b, value_bytes, 0) != WorkBudgetError.None { return false; }
+    // Rows, operands and retained values in occurrence order.
+    for (var i: usize = 0 .. k) {
+        var source = convert(usize, c.back.data[i])-1;
+        var row = *h.rows.at(source);
+        var live = !row.dormant;
+        row.invocation = opcode_compact_ref(c, row.invocation, live);
+        row.control = opcode_compact_ref(c, row.control, live);
+        row.previous_effect = opcode_compact_ref(c, row.previous_effect, live);
+        var allocation = opcode_compact_id(c, row.allocation);
+        if allocation == 0 && row.allocation != 0 { c.stale++; }
+        row.allocation = allocation;
+        // A Fast move keeps the definition it replaced for inspection only;
+        // a reclaimed one becomes zero.
+        if opcode_operation_names_row(&row, fast) {
+            // A call whose callee had not returned at the history's stop has
+            // no return join, as in a fresh recording that stops there.
+            var unreturned = row.called != null && row.operation != 0 && opcode_compact_id(c, row.operation) == 0
+                && h.rows.at(row.operation-1).kind == TemporalOpcode.ReturnJoin;
+            row.operation = unreturned ? 0 : opcode_compact_ref(c, row.operation, live && !(fast && row.kind == TemporalOpcode.BackendScalar));
+        }
+        if opcode_address_names_row(&row) { row.address = opcode_compact_ref(c, row.address, live); }
+        // A lane reads its source bytes before its transfer's first lane.
+        if row.kind == TemporalOpcode.TransferByte {
+            var before = opcode_compact_id(c, row.extent);
+            row.extent = before != 0 ? before : i+1;
+        }
+        var first = convert(usize, row.first);
+        row.first = convert(u32, out.edges.length);
+        row.users = 0;
+        for (var e: usize = 0 .. convert(usize, row.count)) {
+            var edge = h.edges.at(first+e);
+            out.edges.data[out.edges.length] = { packed_operand: opcode_compact_operand(c, edge.packed_operand, live), consumer: i+1, ..default };
+            out.edges.length++;
+        }
+        if row.value_length != 0 {
+            copy(out.values.data+out.value_bytes, h.values.data+h.value_offsets.data[source], row.value_length);
+            out.value_offsets.data[i] = out.value_bytes;
+            out.value_bytes += row.value_length;
+        }
+        out.rows.data[i] = row;
+    }
+    out.rows.length = k;
+    for (var e: usize = 1; e <= out.edges.length; e++) {
+        var edge = &out.edges.data[e-1];
+        var head = &out.rows.data[opcode_unpack_operand(edge.packed_operand).producer-1].users;
+        edge.next = *head;
+        if *head != 0 { out.edges.data[convert(usize, *head)-1].previous = convert(u32, e); }
+        *head = convert(u32, e);
+    }
+    // Byte versions grouped by writer in row order, so each transfer's lanes
+    // have consecutive versions from the transfer's detail.
+    var versions = h.versions.length;
+    var vmap: work_vector(u32) = default; defer vmap.dispose();
+    var firsts: work_vector(u32) = default; defer firsts.dispose();
+    if !work_vector_reserve(&vmap, b, versions) || !work_vector_reserve(&firsts, b, k+2) { return false; }
+    vmap.length = versions; firsts.length = k+2;
+    fill(bits(u8*, firsts.data), 0, firsts.length*sizeof(u32));
+    for (var v: usize = 0 .. versions) {
+        var producer = opcode_unpack_operand(h.versions.data[v].packed_source).producer;
+        var mapped = producer < OpcodeInitialWord ? opcode_compact_id(c, producer) : 0;
+        vmap.data[v] = convert(u32, mapped);
+        if mapped != 0 { firsts.data[mapped]++; }
+    }
+    var next: usize = 1;
+    for (var j: usize = 1; j <= k+1; j++) {
+        var count = convert(usize, firsts.data[j]);
+        firsts.data[j] = convert(u32, next);
+        next += count;
+    }
+    var total = next-1;
+    if !work_vector_reserve(&out.versions, b, total+opcode_table_spare(total, sizeof(TemporalVersionLink))) { return false; }
+    out.versions.length = total;
+    {
+        var cursor: work_vector(u32) = default; defer cursor.dispose();
+        if !work_vector_reserve(&cursor, b, k+2) { return false; }
+        cursor.length = k+2;
+        copy(cursor.data, firsts.data, (k+2)*sizeof(u32));
+        for (var v: usize = 0 .. versions) {
+            var mapped = convert(usize, vmap.data[v]);
+            if mapped == 0 { continue; }
+            vmap.data[v] = cursor.data[mapped];
+            cursor.data[mapped]++;
+        }
+    }
+    for (var v: usize = 0 .. versions) {
+        if vmap.data[v] == 0 { continue; }
+        var link = &h.versions.data[v];
+        out.versions.data[convert(usize, vmap.data[v])-1] = { packed_source: opcode_compact_operand(c, link.packed_source, false),
+            previous: opcode_compact_version(h, &vmap, link.previous) };
+    }
+    if !work_vector_reserve(&out.memory, b, h.memory.length+opcode_table_spare(h.memory.length, sizeof(TemporalByteVersion))) { return false; }
+    // Counted loops here keep the compiler unit under its generic instance
+    // limit; a borrowed foreach instantiates per element type.
+    for (var m: usize = 0 .. h.memory.length) {
+        var cell = &h.memory.data[m];
+        var head = opcode_compact_version(h, &vmap, cell.version);
+        if head == 0 { continue; }
+        out.memory.data[out.memory.length] = { address: cell.address, packed_source: out.versions.data[head-1].packed_source, version: head };
+        out.memory.length++;
+    }
+    for (var i: usize = 0 .. k) {
+        var row = &out.rows.data[i];
+        if row.kind != TemporalOpcode.Fixed || !opcode_is_transfer(row) { continue; }
+        var lane = i+2;
+        var lanes = lane <= k && out.rows.data[lane-1].kind == TemporalOpcode.TransferByte && out.rows.data[lane-1].operation == i+1;
+        row.detail = lanes ? convert(usize, firsts.data[lane]) : total+1;
+    }
+    for (var i: usize = 0 .. k) {
+        var row = &out.rows.data[i];
+        if row.kind != TemporalOpcode.TransferByte || row.operation == 0 { continue; }
+        var version = out.rows.data[row.operation-1].detail+(i-row.operation);
+        if version == 0 || version > total || opcode_unpack_operand(out.versions.data[version-1].packed_source).producer != i+1 { c.misplaced_lanes++; }
+    }
+    if c.misplaced_lanes != 0 { return false; }
+    // Children of each guard, in row order, as coalesced spans.
+    {
+        var counts: work_vector(u32) = default; defer counts.dispose();
+        var members: work_vector(u32) = default; defer members.dispose();
+        if !work_vector_reserve(&counts, b, k+2) { return false; }
+        counts.length = k+2;
+        fill(bits(u8*, counts.data), 0, counts.length*sizeof(u32));
+        var children: usize = 0;
+        for (var i: usize = 0 .. k) {
+            var guard = out.rows.data[i].control;
+            if guard != 0 { counts.data[guard]++; children++; }
+        }
+        var start: usize = 0;
+        for (var g: usize = 1; g <= k+1; g++) {
+            var count = convert(usize, counts.data[g]);
+            counts.data[g] = convert(u32, start);
+            start += count;
+        }
+        if !work_vector_reserve(&members, b, children) { return false; }
+        members.length = children;
+        for (var i: usize = 0 .. k) {
+            var guard = out.rows.data[i].control;
+            if guard == 0 { continue; }
+            members.data[convert(usize, counts.data[guard])] = convert(u32, i+1);
+            counts.data[guard]++;
+        }
+        // counts[g] is now the end of guard g's members, and counts[g-1] its start.
+        var begin: usize = 0;
+        for (var g: usize = 1; g <= k; g++) {
+            var end = convert(usize, counts.data[g]);
+            if end == begin { continue; }
+            if !work_vector_push(&out.children.groups, b, init(TemporalControlGroup){guard: convert(u32, g), ..default}) { return false; }
+            var group = out.children.groups.length;
+            var previous: u32 = 0;
+            var m = begin;
+            while m < end {
+                var low = members.data[m];
+                var high = low;
+                m++;
+                while m < end && members.data[m] == high+1 { high = members.data[m]; m++; }
+                if out.children.spans.length >= OpcodeEdgeLimit
+                    || !work_vector_push(&out.children.spans, b, init(TemporalControlSpan){first: low, last: high, next: 0}) { return false; }
+                var span = convert(u32, out.children.spans.length);
+                if previous == 0 { out.children.groups.data[group-1].first = span; }
+                else { out.children.spans.data[convert(usize, previous)-1].next = span; }
+                out.children.groups.data[group-1].last = span;
+                previous = span;
+            }
+            begin = end;
+        }
+    }
+    // Reads, their stdin lanes and the recording's call stack.
+    if !work_vector_reserve(&out.reads, b, h.reads.length) || !work_vector_reserve(&out.input, b, h.input.length)
+        || !work_vector_reserve(&out.calls, b, h.calls.length) || !work_vector_reserve(&out.live, b, h.live.length) { return false; }
+    for (var i: usize = 0 .. h.reads.length) {
+        var mapped = opcode_compact_id(c, h.reads.data[i]);
+        if mapped == 0 { return false; }
+        out.reads.data[out.reads.length] = mapped;
+        out.reads.length++;
+    }
+    // A read keeps the slots of its surviving lanes, in address order.
+    for (var i: usize = 0 .. k) {
+        var read = &out.rows.data[i];
+        if read.kind != TemporalOpcode.ReadCount || read.operation == 0 { continue; }
+        var old = h.rows.at(convert(usize, c.back.data[i])-1);
+        var shape = &out.rows.data[read.operation-1];
+        var slots = shape.extent;
+        read.extent = out.input.length;
+        if slots == 0 || h.rows.at(old.operation-1).operation != convert(usize, c.back.data[i]) { continue; }
+        if old.extent > h.input.length || slots > h.input.length-old.extent { return false; }
+        for (var s: usize = 0 .. slots) {
+            var lane = opcode_compact_id(c, h.input.data[old.extent+s]);
+            if lane == 0 { continue; }
+            if read.extent == out.input.length { shape.address = out.rows.data[lane-1].address; }
+            out.input.data[out.input.length] = lane;
+            out.input.length++;
+        }
+        shape.extent = out.input.length-read.extent;
+        if shape.extent == 0 { shape.address = read.address; }
+    }
+    for (var i: usize = 0 .. h.calls.length) {
+        var mapped = opcode_compact_id(c, h.calls.data[i]);
+        if mapped != 0 { out.calls.data[out.calls.length] = mapped; out.calls.length++; }
+    }
+    for (var i: usize = 0 .. h.live.length) {
+        var allocation = &h.live.data[i];
+        var birth = opcode_compact_id(c, allocation.birth);
+        if birth == 0 { continue; }
+        out.live.data[out.live.length] = { start: allocation.start, size: allocation.size, birth: birth };
+        out.live.length++;
+    }
+    // Lifetime events keep their occurrence order under the new IDs.
+    if !work_vector_reserve(&out.lifetimes, b, h.lifetimes.length) { return false; }
+    var reach: usize = 0;
+    for (var l: usize = 0 .. h.lifetimes.length) {
+        var range = &h.lifetimes.data[l];
+        var events: work_vector(usize) = default;
+        for (var e: usize = 0 .. range.events.length) {
+            var mapped = opcode_compact_id(c, range.events.data[e]);
+            if mapped != 0 && !work_vector_push(&events, b, mapped) { events.dispose(); return false; }
+        }
+        if events.length == 0 { continue; }
+        if range.start+range.size > reach { reach = range.start+range.size; }
+        out.lifetimes.data[out.lifetimes.length] = { start: range.start, size: range.size, prefix_end: reach, events: events, finger: 0 };
+        out.lifetimes.length++;
+        out.lifetime_bytes += events.capacity*sizeof(usize);
+    }
+    // Every call row, sorted as the cold recording freezes them.
+    {
+        var scratch: work_vector(u32) = default; defer scratch.dispose();
+        var calls: usize = 0;
+        for (var i: usize = 0 .. out.rows.length) { if out.rows.data[i].called != null { calls++; } }
+        if !work_vector_reserve(&out.call_order, b, calls) || !work_vector_reserve(&scratch, b, calls) { return false; }
+        for (var i: usize = 0 .. k) {
+            if out.rows.data[i].called == null { continue; }
+            out.call_order.data[out.call_order.length] = convert(u32, i+1);
+            out.call_order.length++;
+        }
+        scratch.length = calls;
+        opcode_compact_sort_calls(out.rows.data, &out.call_order, &scratch);
+    }
+    if h.instructions.length != 0 {
+        if !work_vector_reserve(&out.instructions, b, k+opcode_table_spare(k, sizeof(usize))) { return false; }
+        out.instructions.length = k;
+        for (var i: usize = 0 .. k) {
+            var old = convert(usize, c.back.data[i]);
+            out.instructions.data[i] = old <= h.instructions.length ? h.instructions.data[old-1] : 0;
+        }
+    }
+    // Operand sums for each completed block of rows.
+    var blocks = k/OpcodeEdgeBlockRows;
+    if !work_vector_reserve(&out.edge_blocks, b, blocks) { return false; }
+    for (var block: usize = 1; block <= blocks; block++) {
+        var subtotal: usize = 0;
+        var low = block & (block-1);
+        for (var j = low*OpcodeEdgeBlockRows; j < block*OpcodeEdgeBlockRows; j++) { subtotal += convert(usize, out.rows.data[j].count); }
+        out.edge_blocks.data[block-1] = convert(u32, subtotal);
+        out.edge_blocks.length = block;
+    }
+    out.compacted_rows = k;
+    // Without samples a later walk only takes longer.
+    opcode_sample_writers(out);
+    return true;
+}

@@ -1,0 +1,116 @@
+import tower;
+import parse_reader;
+import parse_diagnostic;
+import parse_types;
+import ..compiler.frontend_modules;
+import ..compiler.syntax_scan;
+import ..compiler.syntax_session_types;
+import ..compiler.semantic_program_types;
+import ..compiler.module_read_status;
+import ..library.vector;
+import ..library.work_budget_types;
+
+extern fn sem_module_record(program: SemanticProgram*, module: FrontendModule*, base: usize): bool;
+extern fn sem_module_position(program: SemanticProgram*, module: FrontendModule*, base: usize): bool;
+extern fn semantic_compile_imported(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, vocabulary: SemanticVocabulary*): void;
+extern fn semantic_modules_comments(root: void*, modules: FrontendModule**, bases: usize*, count: usize): void;
+extern fn entity_release(entity: void*): usize;
+extern fn bytes_append(target: vector(u8)*, text: u8*, length: usize): bool;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(a: u8*): usize;
+
+fn missing(context: void*, path: u8*, text: vector(u8)*): u32 { return ModuleMissing; }
+
+// Each module selects its own grammar. Switch after the import boundary,
+// using the same canonical dependency that owns the imported declarations.
+fn read_module(module: FrontendModule*, descriptor: ParserInput*, frame: SyntaxScanInput*, summary: ParseSummary*, program: SemanticProgram*): void {
+    var input = *frame;
+    var language = descriptor;
+    input.source = frontend_module_source(module);
+    input.size = frontend_module_size(module);
+    var highlights = bits(SyntaxHighlights*, input.highlights);
+    highlights.items.length = 0;
+    loop {
+        var tree = next_root(language, &input, summary, program);
+        if tree == null { break; }
+        defer entity_release(tree);
+        var item = entity_child_at(tree, 0);
+        if sem_match(item).label.data == "ImportDeclaration" {
+            if !frontend_module_import(module, item, module.source) { trap(frontend_module_error(module), input.cursor); }
+            var dependency = frontend_module_dependency_at(module, frontend_module_import_count(module)-1);
+            var name = frontend_module_name(dependency);
+            for (var view = descriptor; view != null; view = view.next) {
+                if view.provider == null || strcmp(name, view.provider) != 0 { continue; }
+                language = view;
+                input.lexicon = view.lexicon;
+                input.runtime = view.runtime;
+                break;
+            }
+        } else { frontend_module_record(module, tree, false); }
+    }
+    if summary.error != 0 { return; }
+    foreach (var &item in &highlights.items) {
+        if strcmp(item.kind, "comment") == 0 { frontend_module_comment(module, item.start, item.end); }
+    }
+    frontend_module_finish(module);
+    if frontend_module_resource_error(module) != WorkBudgetError.None { trap("Module resource error", 0); }
+    if frontend_module_error(module)[0] != 0 { trap(frontend_module_error(module), 0); }
+}
+
+// The immutable entry is followed by dependency-ordered name and source
+// pairs. Each field is terminated by NUL. parse_root adds the final one.
+fn compile_modules(world: void*, program: SemanticProgram*, descriptor: ParserInput*, input: SyntaxScanInput*, summary: ParseSummary*): void {
+    var env = frontend_modules_create();
+    if env == null { trap("Cannot create module environment", 0); }
+    defer frontend_modules_destroy(env);
+    frontend_modules_configure(env, "main.tower", ".tower");
+    frontend_modules_read_with(env, null, missing);
+    var offset = descriptor.entry_size;
+    if offset >= input.size { trap("Missing source modules", offset); }
+    var main = frontend_module_root_world_size(world, input.source, offset, env);
+    if main == null { trap("Cannot open main module", 0); }
+    defer frontend_module_destroy(main);
+    while offset < input.size {
+        var name = input.source + offset;
+        offset += strlen(name) + 1;
+        if name[0] == 0 || offset > input.size { trap("Missing module name", offset); }
+        var source = input.source + offset;
+        var length = strlen(source);
+        if !frontend_modules_source(env, name, source, length) { trap("Cannot register module", offset); }
+        var dependency = module_new_result(main.graph, name, source, length);
+        if dependency == null { trap("Cannot create module", offset); }
+        read_module(dependency, descriptor, input, summary, program);
+        if summary.error != 0 {
+            // The ordinary importer names the failing dependency. The entry
+            // file's own syntax diagnostic has no module prefix.
+            if !program.error.push(0) { trap("Cannot terminate module diagnostic", program.error_offset); }
+            module_fail(dependency, "", program.error.data);
+            frontend_module_diagnostic(dependency, program.error_offset);
+            program.error.length = 0;
+            record_error(program, program.error_offset, frontend_module_error(dependency));
+            return;
+        }
+        offset += length + 1;
+    }
+    read_module(main, descriptor, input, summary, program);
+    if summary.error != 0 { return; }
+    var bases: vector(usize) = default; defer bases.dispose();
+    var positions: vector(usize) = default; defer positions.dispose();
+    var roots: vector(void*) = default; defer roots.dispose();
+    var joined: vector(u8) = default; defer joined.dispose();
+    foreach (var module in &main.graph.order) {
+        var base = joined.length;
+        if !sem_module_record(program, module, base) || !sem_module_position(program, module, base)
+            || !positions.push(base) || !bytes_append(&joined, frontend_module_source(module), frontend_module_size(module))
+            || !joined.push(10) { trap("Cannot record module", base); }
+        foreach (var tree in &module.roots) {
+            publish_root(program, tree);
+            if !bases.push(base) || !roots.push(tree) { trap("Cannot retain module roots", base); }
+        }
+    }
+    if !joined.push(0) { trap("Cannot terminate project", 0); }
+    semantic_compile_imported(program, roots.data, bases.data, roots.length, joined.data, descriptor.vocabulary);
+    if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
+        semantic_modules_comments(program.root, main.graph.order.data, positions.data, positions.length);
+    }
+}

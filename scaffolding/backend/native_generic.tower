@@ -1,0 +1,2428 @@
+import tower;
+import bindings;
+import import_bindings;
+import context;
+import text;
+import temporal_scalar;
+import scalar_float;
+import native_generic_support;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import native_generic_types;
+import native_value_index;
+import .library.vector;
+import .library.float_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.control_flow_joins;
+import codegen_types;
+
+// Generic temporal lowering. Every defined function keeps its own frame and
+// records its own rows. Guest memory is virtual: every load, store, copy,
+// fill, allocation and I/O call asks the host, which keeps a versioned byte
+// model. Each phi-free block can be entered from history through a dispatch
+// at function entry, which loads the block's live-in values and their
+// defining rows. A changed decision therefore reruns the ordinary
+// instrumented code from its terminator until the immediate postdominator,
+// where a join hook returns control to the host.
+
+extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+extern fn LLVMGetIncomingBlock(phi: void*, index: u32): void*;
+extern fn LLVMCountIncoming(phi: void*): u32;
+extern fn LLVMInsertBasicBlockInContext(context: void*, before: void*, name: u8*): void*;
+extern fn LLVMSetInstructionCallConv(call: void*, conv: u32): void;
+extern fn LLVMGetFunctionCallConv(function: void*): u32;
+extern fn LLVMRemoveEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void;
+extern fn LLVMRemoveCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void;
+extern fn LLVMIsFunctionVarArg(type: void*): i32;
+extern fn LLVMGetUndef(type: void*): void*;
+extern fn LLVMBuildFreeze(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
+extern fn LLVMGetMetadata(instruction: void*, kind: u32): void*;
+extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
+extern fn LLVMGetMDNodeNumOperands(node: void*): u32;
+extern fn LLVMGetMDNodeOperands(node: void*, dest: void**): void;
+extern fn LLVMIsAArgument(value: void*): void*;
+extern fn LLVMIsAPHINode(value: void*): void*;
+extern fn LLVMGetLinkage(value: void*): u32;
+extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
+extern fn LLVMGetAllocatedType(value: void*): void*;
+extern fn LLVMIsAInlineAsm(value: void*): void*;
+extern fn LLVMGetVolatile(inst: void*): i32;
+extern fn LLVMConstIntToPtr(value: void*, type: void*): void*;
+extern fn LLVMConstPtrToInt(value: void*, type: void*): void*;
+extern fn LLVMConstTrunc(value: void*, type: void*): void*;
+extern fn LLVMConstAdd(left: void*, right: void*): void*;
+extern fn LLVMConstSub(left: void*, right: void*): void*;
+extern fn LLVMConstMul(left: void*, right: void*): void*;
+extern fn LLVMConstXor(left: void*, right: void*): void*;
+extern fn LLVMConstGEP2(type: void*, address: void*, indices: void**, count: u32): void*;
+extern fn LLVMConstNamedStruct(type: void*, values: void**, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+
+var GenericScratchBytes: u64 = 4096;
+var GenericOpAdd: u32 = 8;
+var GenericOpSub: u32 = 10;
+var GenericOpMul: u32 = 12;
+var GenericOpPtrToInt: u32 = 39;
+var GenericOpIntToPtr: u32 = 40;
+var GenericConstExpression: u32 = 10;
+var GenericConstArray: u32 = 11;
+var GenericConstStruct: u32 = 12;
+var GenericConstVector: u32 = 13;
+var GenericOpXor: u32 = 25;
+var GenericOpTrunc: u32 = 30;
+var GenericOpBitCast: u32 = 41;
+var GenericOpICmp: u32 = 42;
+var GenericOpFCmp: u32 = 43;
+var GenericOpAddrSpaceCast: u32 = 60;
+var GenericOpExtractElement: u32 = 50;
+var GenericOpInsertValue: u32 = 54;
+var GenericOpFreeze: u32 = 68;
+var GenericOpFNeg: u32 = 66;
+var GenericOpSwitch: u32 = 3;
+var GenericFloatKind: u32 = 2;
+var GenericDoubleKind: u32 = 3;
+var GenericVoidKind: u32 = 0;
+var GenericIntegerKind: u32 = 8; // LLVMIntegerTypeKind
+
+struct GenericBlock {
+    block: void*;
+    resume: u32;       // Global resume block ID, or zero.
+    phis: bool;
+    decision: bool;    // A conditional terminator alone in its block.
+    terminal: bool;    // Ends in unreachable: a trap or abort.
+    join_site: u32;    // A Join site when this phi-free block ends a decision's region.
+}
+
+struct GenericFunction {
+    function: void*;
+    index: u32;
+    first_site: u32;
+    blocks: vector(GenericBlock);
+    block_ids: NativeValueIndex; // LLVM block -> one-based index in blocks
+    stop: void*;
+    eval: void*;
+    eval_switch: void*;
+    param_count: u32;
+    first_param: u32;
+}
+
+struct GenericLowering {
+    b: Backend*;
+    builder: void*;
+    functions: vector(GenericFunction);
+    function_ids: NativeValueIndex;   // function -> index
+    sites: vector(u32);               // GenericSiteWords per site
+    moves: vector(void*);             // GenericMove operands for interrupted Phis and parameters
+    site_count: u32;
+    sources: vector(void*);           // i32 triples for tower_native_sources_v1
+    blocks: vector(u32);              // GenericBlockWords per resume block
+    block_count: u32;
+    liveins: vector(u32);
+    live_count: u32;
+    livemasks: vector(u32);           // per resume block, one bit per live-in of its function
+    shadows: NativeValueIndex;        // value -> shadow row value (i32)
+    value_sites: NativeValueIndex;    // value or shadow -> site (as an integer)
+    stops: vector(void*);             // hook calls followed by a stop check
+    globals: vector(void*);           // module globals to register
+    addresses: NativeValueIndex;      // LLVM constant -> guest constant for an unlinked session
+    scratch: void*;
+    source_key: u32;
+    stderr_key: u32;
+    unit: void*;
+    // Recognized imports.
+    trap_fn: void*; abort_fn: void*; print_fn: void*; read_fn: void*; write_fn: void*;
+    allocate_fn: void*; reallocate_fn: void*; deallocate_fn: void*;
+    malloc_fn: void*; realloc_fn: void*; free_fn: void*; calloc_fn: void*;
+    copy_id: u32; move_id: u32; fill_id: u32;
+    sync_fn: void*;                   // thread operations rewritten by gen_threads
+    spawns: NativeValueIndex;         // calls that run a started thread's entry
+    // Hooks.
+    h_enter: void*; h_buffer: void*; h_param: void*; h_op: void*; h_extra: void*; h_phi: void*;
+    h_load: void*; h_store: void*; h_copy: void*; h_fill: void*; h_alloca: void*; h_alloc: void*;
+    h_realloc: void*; h_free: void*; h_read: void*; h_write: void*; h_print: void*; h_trap: void*;
+    h_branch: void*; h_call: void*; h_result: void*; h_return: void*; h_join: void*; h_tick: void*;
+    h_global: void*; h_linked: void*; h_sync: void*; h_foreign: void*;
+    // Foreign call contracts (library/foreign_access.tower).
+    foreign_record: void*;            // ForeignAccess, when the program declares the witness
+    callee_ids: NativeValueIndex;     // declared function -> index in b.functions, from 1
+    contracts: vector(u32);           // GenericContractWords per contract
+    invalid_message: void*;
+    unreachable_message: void*;
+    abort_message: void*;
+    range_message: void*;             // the strict float-to-integer conversion's trap
+}
+
+fn gen_fail(t: GenericLowering*, text: u8*): bool {
+    if !backend_failed(t.b) { backend_fail(t.b, text); }
+    return false;
+}
+
+fn gen_memory(t: GenericLowering*): bool {
+    backend_resource_fail(t.b, WorkBudgetError.Memory);
+    return false;
+}
+
+fn gen_hook(t: GenericLowering*, name: u8*, result: void*, params: void**, count: u32): void* {
+    var existing = LLVMGetNamedFunction(t.b.module, name);
+    if existing != null { gen_fail(t, "Reserved generic temporal hook symbol"); return null; }
+    return LLVMAddFunction(t.b.module, name, LLVMFunctionType(result, params, count, 0));
+}
+
+fn gen_call(builder: void*, function: void*, args: void**, count: u32): void* {
+    return LLVMBuildCall2(builder, LLVMGlobalGetValueType(function), function, args, count, "");
+}
+
+fn gen_i32(t: GenericLowering*, value: u64): void* { return LLVMConstInt(t.b.i32, value, 0); }
+fn gen_i64(t: GenericLowering*, value: u64): void* { return LLVMConstInt(t.b.i64, value, 0); }
+
+// Scalars up to 64 bits cross the hook ABI as one zero-extended word.
+fn gen_scalar(t: GenericLowering*, type: void*): bool {
+    var b = t.b;
+    if type == b.pointer_type || type == LLVMFloatTypeInContext(b.context) || type == LLVMDoubleTypeInContext(b.context) { return true; }
+    return LLVMGetTypeKind(type) == TemporalIntegerType && LLVMGetIntTypeWidth(type) <= 64;
+}
+
+fn gen_word(t: GenericLowering*, builder: void*, value: void*): void* {
+    var b = t.b;
+    var type = LLVMTypeOf(value);
+    if type == b.pointer_type { return LLVMBuildPtrToInt(builder, value, b.i64, ""); }
+    if type == LLVMFloatTypeInContext(b.context) {
+        return LLVMBuildIntCast2(builder, LLVMBuildBitCast(builder, value, b.i32, ""), b.i64, 0, "");
+    }
+    if type == LLVMDoubleTypeInContext(b.context) { return LLVMBuildBitCast(builder, value, b.i64, ""); }
+    return LLVMBuildIntCast2(builder, value, b.i64, 0, "");
+}
+
+fn gen_unword(t: GenericLowering*, builder: void*, word: void*, type: void*): void* {
+    var b = t.b;
+    if type == b.pointer_type { return LLVMBuildIntToPtr(builder, word, type, ""); }
+    if type == LLVMFloatTypeInContext(b.context) {
+        return LLVMBuildBitCast(builder, LLVMBuildIntCast2(builder, word, b.i32, 0, ""), type, "");
+    }
+    if type == LLVMDoubleTypeInContext(b.context) { return LLVMBuildBitCast(builder, word, type, ""); }
+    return LLVMBuildIntCast2(builder, word, type, 0, "");
+}
+
+fn gen_size(t: GenericLowering*, type: void*): u64 {
+    return LLVMStoreSizeOfType(t.b.layout, type);
+}
+
+// A wide value travels through the scratch buffer. Returns the word to pass.
+fn gen_value_word(t: GenericLowering*, builder: void*, value: void*): void* {
+    var type = LLVMTypeOf(value);
+    if gen_scalar(t, type) { return gen_word(t, builder, value); }
+    LLVMSetAlignment(LLVMBuildStore(builder, value, t.scratch), 1);
+    return gen_i64(t, 0);
+}
+
+fn gen_dynamic(value: void*): bool {
+    return LLVMIsAInstruction(value) != null || LLVMIsAArgument(value) != null;
+}
+
+fn gen_shadow(t: GenericLowering*, value: void*): void* {
+    if !gen_dynamic(value) { return gen_i32(t, 0); }
+    var shadow = native_index_get(&t.shadows, value);
+    if shadow == null {
+        // An operand without a recorded producer is a lowering defect: name it and one user.
+        var b = t.b;
+        backend_fail(b, "Generic temporal operand without a row: ");
+        var text = LLVMPrintValueToString(value);
+        backend_text(&b.error, text); LLVMDisposeMessage(text);
+        var use = LLVMGetFirstUse(value);
+        if use != null {
+            backend_text(&b.error, " used by ");
+            var user = LLVMPrintValueToString(LLVMGetUser(use));
+            backend_text(&b.error, user); LLVMDisposeMessage(user);
+        }
+        return null;
+    }
+    return shadow;
+}
+
+fn gen_site(t: GenericLowering*, inst: void*, kind: GenericKind, flags: u32, operands: u32, size: u64,
+    function: u32, block: u32, extra: u32): u32 {
+    var words: u32[GenericSiteWords] = {convert(u32, kind) | (flags << 8) | (operands << 16), convert(u32, size), function, block, extra, 0};
+    for (var i: usize = 0; i < GenericSiteWords; i++) {
+        if !vector_push(&t.sites, words[i]) { gen_memory(t); return 0; }
+    }
+    t.site_count++;
+    var site = t.site_count;
+    if inst != null && LLVMIsAInstruction(inst) != null {
+        for (var which: usize = 0; which < 2; which++) {
+            var span = LLVMGetMetadata(inst, which == 0 ? t.source_key : t.stderr_key);
+            if span == null || LLVMGetMDNodeNumOperands(span) != 2 { continue; }
+            var coordinates: void*[2];
+            LLVMGetMDNodeOperands(span, &coordinates[0]);
+            if LLVMIsAConstantInt(coordinates[0]) == null || LLVMIsAConstantInt(coordinates[1]) == null { continue; }
+            var start = LLVMConstIntGetZExtValue(coordinates[0]);
+            var end = LLVMConstIntGetZExtValue(coordinates[1]);
+            if start >= end || end > convert(u64, ~convert(u32, 0)) { continue; }
+            if !vector_push(&t.sources, gen_i32(t, convert(u64, site))) || !vector_push(&t.sources, gen_i32(t, start))
+                || !vector_push(&t.sources, gen_i32(t, end)) { gen_memory(t); return 0; }
+        }
+    }
+    return site;
+}
+
+fn gen_set_site_word(t: GenericLowering*, site: u32, word: usize, value: u32): void {
+    t.sites.data[convert(usize, site-1)*GenericSiteWords+word] = value;
+}
+
+fn gen_bind(t: GenericLowering*, value: void*, shadow: void*, site: u32): bool {
+    return native_index_add(&t.shadows, value, shadow)
+        && native_index_add(&t.value_sites, value, bits(void*, convert(usize, site)))
+        && native_index_add(&t.value_sites, shadow, bits(void*, convert(usize, site) | (convert(usize, 1) << 31)))
+        || gen_memory(t);
+}
+
+fn gen_stop(t: GenericLowering*, call: void*): bool {
+    return vector_push(&t.stops, call) || gen_memory(t);
+}
+
+// Move every instruction before inst into a new block that receives all
+// predecessors. Phis in later blocks still name the original block, which
+// keeps the terminator.
+fn gen_split_before(t: GenericLowering*, block: void*, inst: void*): void* {
+    var b = t.b;
+    var head = LLVMInsertBasicBlockInContext(b.context, block, "g");
+    var label = LLVMBasicBlockAsValue(block);
+    while LLVMGetFirstUse(label) != null {
+        var term = LLVMGetUser(LLVMGetFirstUse(label));
+        if LLVMIsAInstruction(term) == null { gen_fail(t, "Unsupported address of a generic temporal block"); return null; }
+        var opcode = LLVMGetInstructionOpcode(term);
+        if opcode != TemporalBranch && opcode != GenericOpSwitch { native_refuse(b, term); return null; }
+        var count = LLVMGetNumSuccessors(term);
+        for (var i: u32 = 0; i < count; i++) {
+            if LLVMGetSuccessor(term, i) == block { LLVMSetSuccessor(term, i, head); }
+        }
+    }
+    LLVMPositionBuilderAtEnd(t.builder, head);
+    while LLVMGetFirstInstruction(block) != inst {
+        var moved = LLVMGetFirstInstruction(block);
+        LLVMInstructionRemoveFromParent(moved);
+        LLVMInsertIntoBuilder(t.builder, moved);
+    }
+    LLVMBuildBr(t.builder, block);
+    return head;
+}
+
+fn gen_conditional(term: void*): bool {
+    var opcode = LLVMGetInstructionOpcode(term);
+    if opcode == TemporalBranch { return LLVMGetNumSuccessors(term) == 2 && LLVMGetSuccessor(term, 0) != LLVMGetSuccessor(term, 1); }
+    if opcode != GenericOpSwitch { return false; }
+    var first = LLVMGetSuccessor(term, 0);
+    for (var i: u32 = 1; i < LLVMGetNumSuccessors(term); i++) {
+        if LLVMGetSuccessor(term, i) != first { return true; }
+    }
+    return false;
+}
+
+fn gen_instrumented(t: GenericLowering*, callee: void*): bool {
+    return callee != null && native_index_get(&t.function_ids, callee) != null;
+}
+
+fn gen_direct_call(t: GenericLowering*, inst: void*): bool {
+    return LLVMGetInstructionOpcode(inst) == TemporalCall && gen_instrumented(t, LLVMGetCalledValue(inst));
+}
+
+fn gen_message(t: GenericLowering*, text: u8*): void* {
+    var b = t.b;
+    var length = strlen(text);
+    var data = LLVMConstStringInContext(b.context, text, convert(u32, length), 0);
+    var global = LLVMAddGlobal(b.module, LLVMTypeOf(data), "tower.generic.message");
+    LLVMSetInitializer(global, data);
+    LLVMSetGlobalConstant(global, 1);
+    LLVMSetLinkage(global, TemporalInternalLinkage);
+    return global;
+}
+
+// A function value selects among the module's address-taken functions of the
+// same type. Each comparison is an ordinary recorded decision, so a changed
+// target reruns only its call. A value outside the set traps.
+fn gen_address_taken(f: void*): bool {
+    for (var use = LLVMGetFirstUse(f); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsACallInst(user) != null && LLVMGetCalledValue(user) == f
+            && LLVMGetOperandUse(user, convert(u32, LLVMGetNumOperands(user)-1)) == use { continue; }
+        return true;
+    }
+    return false;
+}
+
+fn gen_devirtualize(t: GenericLowering*, call: void*): bool {
+    var b = t.b;
+    var type = LLVMGetCalledFunctionType(call);
+    var target = LLVMGetCalledValue(call);
+    var block = LLVMGetInstructionParent(call);
+    var next = LLVMGetNextInstruction(call);
+    if gen_split_before(t, block, call) == null { return false; }
+    var dispatch = gen_split_before(t, block, next);
+    if dispatch == null { return false; }
+    // dispatch = [call; br block]. Replace both with a comparison chain.
+    var branch = LLVMGetBasicBlockTerminator(dispatch);
+    LLVMInstructionEraseFromParent(branch);
+    var arguments: vector(void*) = default; defer vector_dispose(&arguments);
+    var count = LLVMGetNumArgOperands(call);
+    for (var i: u32 = 0; i < count; i++) {
+        if !vector_push(&arguments, LLVMGetOperand(call, i)) { return gen_memory(t); }
+    }
+    var spawn = native_index_get(&t.spawns, call) != null;
+    var returns = LLVMGetReturnType(type) != LLVMVoidTypeInContext(b.context) && !spawn;
+    var results: vector(void*) = default; defer vector_dispose(&results);
+    var sources: vector(void*) = default; defer vector_dispose(&sources);
+    var current = dispatch;
+    LLVMPositionBuilderAtEnd(t.builder, current);
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGlobalGetValueType(f) != type || !gen_address_taken(f) { continue; }
+        var chosen = LLVMAppendBasicBlockInContext(b.context, LLVMGetBasicBlockParent(block), "g.target");
+        var other = LLVMAppendBasicBlockInContext(b.context, LLVMGetBasicBlockParent(block), "g.test");
+        LLVMPositionBuilderAtEnd(t.builder, current);
+        var same = LLVMBuildICmp(t.builder, 32, target, f, "");
+        LLVMBuildCondBr(t.builder, same, chosen, other);
+        LLVMPositionBuilderAtEnd(t.builder, chosen);
+        var direct = LLVMBuildCall2(t.builder, type, f, arguments.data, count, "");
+        LLVMSetInstructionCallConv(direct, LLVMGetFunctionCallConv(f));
+        if spawn && !native_index_add(&t.spawns, direct, bits(void*, convert(usize, 1))) { return gen_memory(t); }
+        LLVMBuildBr(t.builder, block);
+        if returns && (!vector_push(&results, direct) || !vector_push(&sources, chosen)) { return gen_memory(t); }
+        current = other;
+    }
+    LLVMPositionBuilderAtEnd(t.builder, current);
+    var message: void*[2] = {t.invalid_message, LLVMConstNull(b.size_type)};
+    if t.trap_fn == null {
+        var params: void*[2] = {b.pointer_type, b.size_type};
+        t.trap_fn = LLVMAddFunction(b.module, "tower_trap", LLVMFunctionType(t.unit, &params[0], 2, 0));
+    }
+    gen_call(t.builder, t.trap_fn, &message[0], 2);
+    LLVMBuildUnreachable(t.builder);
+    if returns {
+        LLVMPositionBuilderBefore(t.builder, LLVMGetFirstInstruction(block));
+        var merged = LLVMBuildPhi(t.builder, LLVMGetReturnType(type), "g.result");
+        if results.length != 0 { LLVMAddIncoming(merged, results.data, sources.data, convert(u32, results.length)); }
+        LLVMReplaceAllUsesWith(call, merged);
+    }
+    LLVMInstructionEraseFromParent(call);
+    return true;
+}
+
+fn gen_first_non_phi(block: void*): void* {
+    var inst = LLVMGetFirstInstruction(block);
+    while inst != null && LLVMGetInstructionOpcode(inst) == TemporalPhi { inst = LLVMGetNextInstruction(inst); }
+    return inst;
+}
+
+// The strict float helpers are the only scalar calls this lowering treats
+// as pure that can trap: they stop inside the runtime through tower_trap,
+// which is no generic trap. That would end a recording without a trap row,
+// and since the host calls a pure helper itself to re-evaluate it
+// (tower_generic_eval_v1), it would end a repair midway. Three of them trap
+// only for an unsupported width or operation, so those arguments must be
+// supported constants. Float-to-integer also traps for a value with no
+// integer of the destination type: a guard before each call tests the
+// helper's own condition (tower_float_to_integer in float_bits.tower) on the
+// raw bits and traps through tower_trap, which the trap hook records. The
+// helper then sees only values it converts, in the guest and in the host:
+// the host handles the guard's decision before the call that follows it.
+// Division, remainder and native conversions trap through guards the
+// backend already places before them.
+var GenericIntNotEqual: u32 = 33;
+var GenericIntUnsignedLess: u32 = 36;
+
+struct GenericFloatShape { fraction: u64; exponent_bits: u64; bias: u64; }
+
+fn gen_float_shape(width: u64, shape: GenericFloatShape*): bool {
+    if width == 32 { *shape = {fraction:23, exponent_bits:8, bias:127}; return true; }
+    if width == 64 { *shape = {fraction:52, exponent_bits:11, bias:1023}; return true; }
+    return false;
+}
+
+// Whether a masked exponent field holds a magnitude below 2^k. NaN and
+// infinity have the largest field and fail every such test.
+fn gen_exponent_below(t: GenericLowering*, exponent: void*, shape: GenericFloatShape, k: u64): void* {
+    return LLVMBuildICmp(t.builder, GenericIntUnsignedLess, exponent, gen_i64(t, (shape.bias+k) << shape.fraction), "");
+}
+
+fn gen_strict_constant(call: void*, index: u32, value: u64*): bool {
+    var operand = LLVMGetOperand(call, index);
+    if LLVMIsAConstantInt(operand) == null { return false; }
+    *value = LLVMConstIntGetZExtValue(operand);
+    return true;
+}
+
+fn gen_strict_width(call: void*, index: u32): bool {
+    var width: u64 = 0;
+    var shape: GenericFloatShape = default;
+    return gen_strict_constant(call, index, &width) && gen_float_shape(width, &shape);
+}
+
+fn gen_float_operation(operation: u64): bool {
+    var known: FloatOperation[10] = {FloatOperation.Add, FloatOperation.Subtract, FloatOperation.Multiply, FloatOperation.Divide,
+        FloatOperation.Equal, FloatOperation.NotEqual, FloatOperation.Less, FloatOperation.LessEqual, FloatOperation.Greater,
+        FloatOperation.GreaterEqual};
+    for (var i: usize = 0; i < sizeof(decltype(known))/sizeof(FloatOperation); i++) {
+        if convert(u64, known[i]) == operation { return true; }
+    }
+    return false;
+}
+
+// Whether a strict helper's widths and operation are constants it supports.
+// Its argument order is the one lowering.tower passes.
+fn gen_strict_supported(call: void*, kind: usize): bool {
+    var value: u64 = 0;
+    if kind == GenericStrictBinary {
+        return LLVMGetNumArgOperands(call) == 4 && gen_strict_constant(call, 2, &value) && gen_float_operation(value) && gen_strict_width(call, 3);
+    }
+    if kind == GenericStrictConvert { return LLVMGetNumArgOperands(call) == 3 && gen_strict_width(call, 1) && gen_strict_width(call, 2); }
+    if kind == GenericStrictFromInteger {
+        return LLVMGetNumArgOperands(call) == 4 && gen_strict_constant(call, 1, &value) && value != 0 && value <= 64 && gen_strict_width(call, 3);
+    }
+    return LLVMGetNumArgOperands(call) == 4 && gen_strict_width(call, 1) && gen_strict_constant(call, 2, &value) && value != 0 && value <= 64
+        && gen_strict_constant(call, 3, &value);
+}
+
+fn gen_range_guard(t: GenericLowering*, f: void*, call: void*): bool {
+    var b = t.b;
+    var width = LLVMConstIntGetZExtValue(LLVMGetOperand(call, 1));
+    var integer_width = LLVMConstIntGetZExtValue(LLVMGetOperand(call, 2));
+    var signed = LLVMConstIntGetZExtValue(LLVMGetOperand(call, 3)) != 0;
+    var shape: GenericFloatShape = default;
+    gen_float_shape(width, &shape);
+    if t.trap_fn == null {
+        var params: void*[2] = {b.pointer_type, b.size_type};
+        t.trap_fn = LLVMAddFunction(b.module, "tower_trap", LLVMFunctionType(t.unit, &params[0], 2, 0));
+    }
+    var block = LLVMGetInstructionParent(call);
+    var head = gen_split_before(t, block, call);
+    if head == null { return false; }
+    LLVMInstructionEraseFromParent(LLVMGetBasicBlockTerminator(head));
+    LLVMPositionBuilderAtEnd(t.builder, head);
+    var raw = LLVMGetOperand(call, 0);
+    var one: u64 = 1;
+    var exponent = LLVMBuildAnd(t.builder, raw, gen_i64(t, ((one << shape.exponent_bits)-1) << shape.fraction), "");
+    var sign = LLVMBuildAnd(t.builder, raw, gen_i64(t, one << (width-1)), "");
+    var negative = LLVMBuildICmp(t.builder, GenericIntNotEqual, sign, gen_i64(t, 0), "");
+    var ok: void* = null;
+    if !signed {
+        // A negative value converts only when it truncates to zero.
+        var truncates = gen_exponent_below(t, exponent, shape, 0);
+        ok = LLVMBuildSelect(t.builder, negative, truncates, gen_exponent_below(t, exponent, shape, integer_width), "");
+    } else {
+        // Below 2^(n-1), or a negative value that truncates to -2^(n-1).
+        var top = integer_width-1;
+        var limit = one;
+        if shape.fraction > top { limit = one << (shape.fraction-top); }
+        var at_top = LLVMBuildICmp(t.builder, GenericIntEqual, exponent, gen_i64(t, (shape.bias+top) << shape.fraction), "");
+        var fraction = LLVMBuildAnd(t.builder, raw, gen_i64(t, (one << shape.fraction)-1), "");
+        var small = LLVMBuildICmp(t.builder, GenericIntUnsignedLess, fraction, gen_i64(t, limit), "");
+        var edge = LLVMBuildAnd(t.builder, negative, LLVMBuildAnd(t.builder, at_top, small, ""), "");
+        ok = LLVMBuildOr(t.builder, gen_exponent_below(t, exponent, shape, top), edge, "");
+    }
+    var bad = LLVMAppendBasicBlockInContext(b.context, f, "g.range");
+    LLVMBuildCondBr(t.builder, ok, block, bad);
+    LLVMPositionBuilderAtEnd(t.builder, bad);
+    var message: void*[2] = {t.range_message, LLVMConstNull(b.size_type)};
+    gen_call(t.builder, t.trap_fn, &message[0], 2);
+    LLVMBuildUnreachable(t.builder);
+    return true;
+}
+
+var GenericStrictBinary: usize = 0;
+var GenericStrictConvert: usize = 1;
+var GenericStrictFromInteger: usize = 2;
+var GenericStrictToInteger: usize = 3;
+
+fn gen_range_guards(t: GenericLowering*, f: void*): bool {
+    var b = t.b;
+    // In GenericStrict order.
+    var helpers: u8*[4] = {"tower_strict_float_binary", "tower_strict_float_convert", "tower_strict_float_from_integer",
+        "tower_strict_float_to_integer"};
+    var calls: vector(void*) = default; defer vector_dispose(&calls);
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if LLVMGetInstructionOpcode(inst) != TemporalCall { continue; }
+            var callee = LLVMGetCalledValue(inst);
+            if callee == null || LLVMIsAFunction(callee) == null { continue; }
+            var length: usize = 0;
+            var name = LLVMGetValueName2(callee, &length);
+            for (var kind: usize = 0; kind < sizeof(decltype(helpers))/sizeof(u8*); kind++) {
+                if length != strlen(helpers[kind]) || !backend_prefix(name, helpers[kind]) { continue; }
+                if !gen_strict_supported(inst, kind) {
+                    backend_fail(b, "The generic temporal profile needs supported constant widths and operations for ");
+                    gen_span_offset(t, inst);
+                    backend_text_append(&b.error, name, length);
+                    backend_text(&b.error, ": the helper would stop inside the host");
+                    return false;
+                }
+                if kind == GenericStrictToInteger && !vector_push(&calls, inst) { return gen_memory(t); }
+            }
+        }
+    }
+    foreach (var call in &calls) { if !gen_range_guard(t, f, call) { return false; } }
+    return true;
+}
+
+// A shortened run can reach a previously interrupted row. Give every
+// ordinary instruction its own exact entry, including back-edge ticks.
+fn gen_structure(t: GenericLowering*, f: void*): bool {
+    var b = t.b;
+    if !gen_range_guards(t, f) { return false; }
+    var work: vector(void*) = default; defer vector_dispose(&work);
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if LLVMGetInstructionOpcode(inst) != TemporalCall { continue; }
+            var callee = LLVMGetCalledValue(inst);
+            if LLVMIsAFunction(callee) == null && LLVMIsAInlineAsm(callee) == null && !vector_push(&work, inst) { return gen_memory(t); }
+        }
+    }
+    foreach (var call in &work) { if !gen_devirtualize(t, call) { return false; } }
+    work.length = 0;
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            // Phis share an incoming edge. Decisions have a hook block
+            // and a separate terminator block, both arranged below.
+            if LLVMGetInstructionOpcode(inst) == TemporalPhi || gen_conditional(inst) { continue; }
+            if !vector_push(&work, inst) { return gen_memory(t); }
+            // Lowering replaces a terminal trap and its unreachable together.
+            if gen_trap_call(t, inst) && !gen_trap_continues(inst) { break; }
+        }
+    }
+    foreach (var inst in &work) {
+        var block = LLVMGetInstructionParent(inst);
+        if LLVMGetFirstInstruction(block) != inst && gen_split_before(t, block, inst) == null { return false; }
+        if LLVMGetInstructionOpcode(inst) != TemporalCall { continue; }
+        var continues = gen_direct_call(t, inst) || (t.sync_fn != null && LLVMGetCalledValue(inst) == t.sync_fn);
+        if !continues { continue; }
+        if gen_split_before(t, block, LLVMGetNextInstruction(inst)) == null { return false; }
+        // An empty block between the call and its continuation receives the
+        // result hook, so a join at the continuation follows the result.
+        if gen_split_before(t, block, LLVMGetFirstInstruction(block)) == null { return false; }
+    }
+    work.length = 0;
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        if gen_conditional(LLVMGetBasicBlockTerminator(block)) && !vector_push(&work, block) { return gen_memory(t); }
+    }
+    foreach (var block in &work) {
+        // A step stop precedes the decision hook. A changed decision
+        // already has its row and continues at the terminator itself.
+        var hook = gen_split_before(t, block, LLVMGetBasicBlockTerminator(block));
+        if hook == null { return false; }
+        var jump = LLVMGetBasicBlockTerminator(hook);
+        if LLVMGetFirstInstruction(hook) != jump && gen_split_before(t, hook, jump) == null { return false; }
+    }
+    // Each Phi group already ends in a jump to the first instruction
+    // or to the decision hook. Its successor is a separate entry.
+    return true;
+}
+
+fn gen_block_index(g: GenericFunction*, block: void*): usize {
+    return bits(usize, native_index_get(&g.block_ids, block));
+}
+
+fn gen_link_successors(graph: ControlJoinGraph*, g: GenericFunction*, pc: usize, term: void*, choices: vector(usize)*): bool {
+    var exit = g.blocks.length;
+    var count = LLVMGetNumSuccessors(term);
+    choices.length = 0;
+    for (var i: u32 = 0; i < count; i++) {
+        var index = gen_block_index(g, LLVMGetSuccessor(term, i));
+        if index == 0 { return false; }
+        var seen = false;
+        foreach (var c in choices) { if c == index-1 { seen = true; break; } }
+        if !seen && !vector_push(choices, index-1) { return false; }
+    }
+    if choices.length == 0 { return control_join_link(graph, null, pc, exit, exit); }
+    if choices.length == 1 { return control_join_link(graph, null, pc, choices.data[0], choices.data[0]); }
+    if choices.length == 2 { return control_join_link(graph, null, pc, choices.data[0], choices.data[1]); }
+    return control_join_choices(graph, null, pc, choices.data, choices.length);
+}
+
+// Immediate postdominators ignore paths that end in a trap: such a path
+// ends the run, so a region that enters it never reaches its join.
+fn gen_joins(t: GenericLowering*, g: GenericFunction*, joins: work_vector(usize)*): bool {
+    var graph: ControlJoinGraph = default; defer control_join_close(&graph);
+    var choices: vector(usize) = default; defer vector_dispose(&choices);
+    if !control_join_open(&graph, null, g.blocks.length) { return gen_memory(t); }
+    for (var pc: usize = 0; pc < g.blocks.length; pc++) {
+        var info = &g.blocks.data[pc];
+        if info.terminal { continue; }
+        var term = LLVMGetBasicBlockTerminator(info.block);
+        if LLVMGetInstructionOpcode(term) == TemporalReturn {
+            if !control_join_link(&graph, null, pc, g.blocks.length, g.blocks.length) { return gen_memory(t); }
+            continue;
+        }
+        if !gen_link_successors(&graph, g, pc, term, &choices) { return gen_memory(t); }
+    }
+    return control_join_solve(&graph, null, joins) || gen_memory(t);
+}
+
+fn gen_trap_call(t: GenericLowering*, inst: void*): bool {
+    if LLVMGetInstructionOpcode(inst) != TemporalCall { return false; }
+    var callee = LLVMGetCalledValue(inst);
+    if callee == null { return false; }
+    if (t.trap_fn != null && callee == t.trap_fn) || (t.abort_fn != null && callee == t.abort_fn) { return true; }
+    if LLVMIsAFunction(callee) == null { return false; }
+    var length: usize = 0;
+    var name = LLVMGetValueName2(callee, &length);
+    return backend_prefix(name, "llvm.trap") || backend_prefix(name, "llvm.debugtrap");
+}
+
+// Any recognized trap, including abort, may precede a branch into a
+// join. Keep that edge for the join's Phis. The stop hook still ends
+// execution before the branch. Only a trailing unreachable can go.
+fn gen_trap_continues(inst: void*): bool {
+    var next = LLVMGetNextInstruction(inst);
+    return next != null && LLVMGetInstructionOpcode(next) != TemporalUnreachable;
+}
+
+fn gen_default_return(t: GenericLowering*, builder: void*, f: void*): void {
+    var type = LLVMGetReturnType(LLVMGlobalGetValueType(f));
+    if type == LLVMVoidTypeInContext(t.b.context) { LLVMBuildRetVoid(builder); }
+    else { LLVMBuildRet(builder, LLVMConstNull(type)); }
+}
+
+// One-based site of each function value, emitted with its row.
+fn gen_new_eval_case(t: GenericLowering*, g: GenericFunction*, site: u32): void* {
+    var b = t.b;
+    if g.eval == null {
+        var params: void*[3] = {b.i32, b.pointer_type, b.pointer_type};
+        var name: vector(u8) = default; defer vector_dispose(&name);
+        if !backend_text(&name, "tower.generic.eval.") || !backend_decimal(&name, convert(u64, g.index)) || !vector_push(&name, 0) {
+            gen_memory(t); return null;
+        }
+        g.eval = LLVMAddFunction(b.module, name.data, LLVMFunctionType(b.i32, &params[0], 3, 0));
+        LLVMSetLinkage(g.eval, TemporalInternalLinkage);
+        var entry = LLVMAppendBasicBlockInContext(b.context, g.eval, "entry");
+        var unknown = LLVMAppendBasicBlockInContext(b.context, g.eval, "unknown");
+        var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+        LLVMPositionBuilderAtEnd(builder, unknown);
+        LLVMBuildRet(builder, gen_i32(t, 0));
+        LLVMPositionBuilderAtEnd(builder, entry);
+        g.eval_switch = LLVMBuildSwitch(builder, LLVMGetParam(g.eval, 0), unknown, 0);
+    }
+    var block = LLVMAppendBasicBlockInContext(b.context, g.eval, "case");
+    LLVMAddCase(g.eval_switch, gen_i32(t, convert(u64, site)), block);
+    return block;
+}
+
+fn gen_eval_input(t: GenericLowering*, builder: void*, g: GenericFunction*, index: u32, type: void*): void* {
+    var b = t.b;
+    var i = gen_i32(t, convert(u64, index));
+    var at = LLVMBuildGEP2(builder, b.pointer_type, LLVMGetParam(g.eval, 1), &i, 1, "");
+    var address = LLVMBuildLoad2(builder, b.pointer_type, at, "");
+    if gen_scalar(t, type) {
+        var word = LLVMBuildLoad2(builder, b.i64, address, "");
+        LLVMSetAlignment(word, 1);
+        return gen_unword(t, builder, word, type);
+    }
+    var value = LLVMBuildLoad2(builder, type, address, "");
+    LLVMSetAlignment(value, 1);
+    return value;
+}
+
+// The host passes one pointer per dynamic operand, in operand order, and
+// receives the result in the same representation as the recording hook.
+fn gen_eval(t: GenericLowering*, g: GenericFunction*, inst: void*, site: u32, count: u32, all: bool): bool {
+    var b = t.b;
+    var block = gen_new_eval_case(t, g, site);
+    if block == null { return false; }
+    var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+    LLVMPositionBuilderAtEnd(builder, block);
+    var result = LLVMInstructionClone(inst);
+    var input: u32 = 0;
+    for (var i: u32 = 0; i < count; i++) {
+        var operand = LLVMGetOperand(inst, i);
+        if !all && !gen_dynamic(operand) { continue; }
+        LLVMSetOperand(result, i, gen_eval_input(t, builder, g, input++, LLVMTypeOf(operand)));
+    }
+    LLVMInsertIntoBuilder(builder, result);
+    var out = LLVMGetParam(g.eval, 2);
+    if LLVMTypeOf(result) == LLVMVoidTypeInContext(b.context) {
+    } else if gen_scalar(t, LLVMTypeOf(result)) {
+        LLVMSetAlignment(LLVMBuildStore(builder, gen_word(t, builder, result), out), 1);
+    } else {
+        LLVMSetAlignment(LLVMBuildStore(builder, result, out), 1);
+    }
+    LLVMBuildRet(builder, gen_i32(t, 1));
+    return true;
+}
+
+fn gen_push_extras(t: GenericLowering*, producers: vector(void*)*): void {
+    for (var i: usize = 3; i < producers.length; i++) {
+        var arg = producers.data[i];
+        gen_call(t.builder, t.h_extra, &arg, 1);
+    }
+}
+
+fn gen_producer(producers: vector(void*)*, index: usize, zero: void*): void* {
+    return index < producers.length ? producers.data[index] : zero;
+}
+
+fn gen_pure_call(t: GenericLowering*, inst: void*): bool {
+    var callee = LLVMGetCalledValue(inst);
+    if callee == null || LLVMIsAFunction(callee) == null || LLVMIsDeclaration(callee) == 0 { return false; }
+    if callee == t.trap_fn || callee == t.abort_fn || callee == t.print_fn || callee == t.read_fn || callee == t.write_fn
+        || callee == t.allocate_fn || callee == t.reallocate_fn || callee == t.deallocate_fn
+        || callee == t.malloc_fn || callee == t.realloc_fn || callee == t.free_fn || callee == t.calloc_fn { return false; }
+    var type = LLVMGetCalledFunctionType(inst);
+    var result = LLVMGetReturnType(type);
+    if result == LLVMVoidTypeInContext(t.b.context) || result == t.b.pointer_type { return false; }
+    if LLVMGetNumOperandBundles(inst) != 0 { return false; }
+    var count = LLVMGetNumArgOperands(inst);
+    for (var i: u32 = 0; i < count; i++) {
+        if LLVMTypeOf(LLVMGetOperand(inst, i)) == t.b.pointer_type { return false; }
+    }
+    return true;
+}
+
+fn gen_pure_opcode(op: u32): bool {
+    return (op >= GenericOpAdd && op <= GenericOpXor) || op == TemporalGEP || (op >= GenericOpTrunc && op <= GenericOpFCmp)
+        || op == GenericOpAddrSpaceCast || op == TemporalSelect || op == GenericOpFNeg || op == GenericOpFreeze
+        || (op >= GenericOpExtractElement && op <= GenericOpInsertValue);
+}
+
+fn gen_record_op(t: GenericLowering*, g: GenericFunction*, inst: void*, operand_count: u32, block: u32): bool {
+    var b = t.b;
+    var producers: vector(void*) = default; defer vector_dispose(&producers);
+    for (var i: u32 = 0; i < operand_count; i++) {
+        var operand = LLVMGetOperand(inst, i);
+        if !gen_dynamic(operand) { continue; }
+        var shadow = gen_shadow(t, operand);
+        if shadow == null || !vector_push(&producers, shadow) { return shadow == null ? false : gen_memory(t); }
+    }
+    var type = LLVMTypeOf(inst);
+    var wide = !gen_scalar(t, type);
+    if wide && gen_size(t, type) > GenericScratchBytes { return native_refuse(b, inst); }
+    var flags: u32 = wide ? GenericSiteWide : 0;
+    // A scalar select names its dynamic operands so the host can skip it
+    // when only the arm it did not choose changed.
+    var roles: u32 = 0;
+    if LLVMGetInstructionOpcode(inst) == TemporalSelect && gen_scalar(t, LLVMTypeOf(LLVMGetOperand(inst, 0))) {
+        flags |= GenericSiteSelect;
+        var role = GenericSelectCondition;
+        for (var i: u32 = 0; i < 3; i++) {
+            if gen_dynamic(LLVMGetOperand(inst, i)) { roles |= role; }
+            role <<= 1;
+        }
+    }
+    var site = gen_site(t, inst, GenericKind.Op, flags, convert(u32, producers.length), gen_size(t, type), g.index, block, roles);
+    if site == 0 || !gen_eval(t, g, inst, site, operand_count, false) { return false; }
+    LLVMPositionBuilderBefore(t.builder, LLVMGetNextInstruction(inst));
+    gen_push_extras(t, &producers);
+    var zero = gen_i32(t, 0);
+    var args: void*[5] = {gen_i32(t, convert(u64, site)), gen_value_word(t, t.builder, inst),
+        gen_producer(&producers, 0, zero), gen_producer(&producers, 1, zero), gen_producer(&producers, 2, zero)};
+    var shadow = gen_call(t.builder, t.h_op, &args[0], 5);
+    return gen_stop(t, shadow) && gen_bind(t, inst, shadow, site);
+}
+
+// Replace a value-producing effect with the value the host left in scratch.
+fn gen_scratch_result(t: GenericLowering*, inst: void*, type: void*, shadow: void*, site: u32): bool {
+    if LLVMTypeOf(inst) != LLVMVoidTypeInContext(t.b.context) {
+        var value = LLVMBuildLoad2(t.builder, type, t.scratch, "");
+        LLVMSetAlignment(value, 1);
+        var converted = value;
+        if type != LLVMTypeOf(inst) { converted = LLVMBuildIntCast2(t.builder, value, LLVMTypeOf(inst), 1, ""); }
+        LLVMReplaceAllUsesWith(inst, converted);
+        if !gen_bind(t, converted, shadow, site) { return false; }
+    }
+    LLVMInstructionEraseFromParent(inst);
+    return true;
+}
+
+fn gen_word_arg(t: GenericLowering*, value: void*): void* {
+    return gen_word(t, t.builder, value);
+}
+
+fn gen_effect(t: GenericLowering*, g: GenericFunction*, inst: void*, kind: GenericKind, flags: u32, block: u32): bool {
+    var b = t.b;
+    var count = LLVMGetNumArgOperands(inst);
+    var zero = gen_i32(t, 0);
+    LLVMPositionBuilderBefore(t.builder, inst);
+    var callee = LLVMGetCalledValue(inst);
+    if kind == GenericKind.Trap {
+        var continues = gen_trap_continues(inst);
+        var message = t.abort_message;
+        var offset = gen_i64(t, 0);
+        var message_source = zero;
+        var offset_source = zero;
+        if callee == t.trap_fn && count == 2 {
+            message = LLVMGetOperand(inst, 0);
+            var source = LLVMGetOperand(inst, 1);
+            offset = gen_word_arg(t, source);
+            message_source = gen_shadow(t, message);
+            offset_source = gen_shadow(t, source);
+            if message_source == null || offset_source == null { return false; }
+        }
+        var site = gen_site(t, inst, GenericKind.Trap, 0, 2, gen_size(t, b.size_type), g.index, block, 0);
+        if site == 0 { return false; }
+        var args: void*[5] = {gen_i32(t, convert(u64, site)), message, offset, message_source, offset_source};
+        var hook = gen_call(t.builder, t.h_trap, &args[0], 5);
+        if continues {
+            // The host ends the run, and its history, at every trap: the
+            // hook returns zero and the guest returns.
+            LLVMInstructionEraseFromParent(inst);
+            return gen_stop(t, hook);
+        }
+        gen_default_return(t, t.builder, g.function);
+        // Drop the rest of the block, including its unreachable terminator.
+        var rest = inst;
+        while rest != null {
+            var next = LLVMGetNextInstruction(rest);
+            if LLVMGetTypeKind(LLVMTypeOf(rest)) != GenericVoidKind && LLVMGetFirstUse(rest) != null {
+                LLVMReplaceAllUsesWith(rest, LLVMGetUndef(LLVMTypeOf(rest)));
+            }
+            LLVMInstructionEraseFromParent(rest);
+            rest = next;
+        }
+        return true;
+    }
+    var values: void*[3] = {zero, zero, zero};
+    var words: void*[3] = {gen_i64(t, 0), gen_i64(t, 0), gen_i64(t, 0)};
+    for (var i: u32 = 0; i < count && i < 3; i++) {
+        var operand = LLVMGetOperand(inst, i);
+        var shadow = gen_shadow(t, operand);
+        if shadow == null { return false; }
+        values[i] = shadow;
+        words[i] = LLVMTypeOf(operand) == b.pointer_type ? operand : gen_word_arg(t, operand);
+    }
+    var operands = count < 3 ? count : 3;
+    var result_type = b.i64;
+    var site = gen_site(t, inst, kind, flags, operands, 8, g.index, block, 0);
+    if site == 0 { return false; }
+    var s = gen_i32(t, convert(u64, site));
+    var shadow: void* = null;
+    if kind == GenericKind.Read || kind == GenericKind.Write {
+        var args: void*[7] = {s, words[0], words[1], words[2], values[0], values[1], values[2]};
+        shadow = gen_call(t.builder, kind == GenericKind.Read ? t.h_read : t.h_write, &args[0], 7);
+    } else if kind == GenericKind.Print {
+        var args: void*[7] = {s, words[0], words[1], words[2], values[0], values[1], values[2]};
+        shadow = gen_call(t.builder, t.h_print, &args[0], 7);
+    } else if kind == GenericKind.Alloc {
+        result_type = b.pointer_type;
+        var unit_size = (flags & GenericSiteByteAlloc) != 0;
+        var args: void*[5] = {s, words[0], unit_size ? gen_i64(t, 1) : words[1], values[0], unit_size ? zero : values[1]};
+        shadow = gen_call(t.builder, t.h_alloc, &args[0], 5);
+    } else if kind == GenericKind.Realloc {
+        result_type = b.pointer_type;
+        var unit_size = (flags & GenericSiteByteAlloc) != 0;
+        var args: void*[7] = {s, words[0], words[1], unit_size ? gen_i64(t, 1) : words[2], values[0], values[1], unit_size ? zero : values[2]};
+        shadow = gen_call(t.builder, t.h_realloc, &args[0], 7);
+    } else if kind == GenericKind.Free {
+        var args: void*[3] = {s, words[0], values[0]};
+        shadow = gen_call(t.builder, t.h_free, &args[0], 3);
+    } else if kind == GenericKind.Copy {
+        var args: void*[7] = {s, words[0], words[1], words[2], values[0], values[1], values[2]};
+        shadow = gen_call(t.builder, t.h_copy, &args[0], 7);
+    } else if kind == GenericKind.Fill {
+        var args: void*[7] = {s, words[0], words[1], words[2], values[0], values[1], values[2]};
+        shadow = gen_call(t.builder, t.h_fill, &args[0], 7);
+    } else { return native_refuse(b, inst); }
+    if !gen_stop(t, shadow) { return false; }
+    return gen_scratch_result(t, inst, result_type, shadow, site);
+}
+
+fn gen_load_store(t: GenericLowering*, g: GenericFunction*, inst: void*, block: u32): bool {
+    var b = t.b;
+    var zero = gen_i32(t, 0);
+    LLVMPositionBuilderBefore(t.builder, inst);
+    if LLVMGetInstructionOpcode(inst) == TemporalLoad {
+        var type = LLVMTypeOf(inst);
+        var size = gen_size(t, type);
+        if size > GenericScratchBytes { return native_refuse(b, inst); }
+        var address = LLVMGetOperand(inst, 0);
+        var producer = gen_shadow(t, address);
+        if producer == null { return false; }
+        var site = gen_site(t, inst, GenericKind.Load, gen_scalar(t, type) ? 0 : GenericSiteWide, 1, size, g.index, block, 0);
+        if site == 0 { return false; }
+        var args: void*[3] = {gen_i32(t, convert(u64, site)), address, producer};
+        var shadow = gen_call(t.builder, t.h_load, &args[0], 3);
+        if !gen_stop(t, shadow) { return false; }
+        return gen_scratch_result(t, inst, type, shadow, site);
+    }
+    var value = LLVMGetOperand(inst, 0);
+    var address = LLVMGetOperand(inst, 1);
+    var type = LLVMTypeOf(value);
+    var size = gen_size(t, type);
+    if size > GenericScratchBytes { return native_refuse(b, inst); }
+    var p_value = gen_shadow(t, value);
+    var p_address = gen_shadow(t, address);
+    if p_value == null || p_address == null { return false; }
+    var site = gen_site(t, inst, GenericKind.Store, gen_scalar(t, type) ? 0 : GenericSiteWide, 2, size, g.index, block, 0);
+    if site == 0 { return false; }
+    LLVMSetAlignment(LLVMBuildStore(t.builder, value, t.scratch), 1);
+    var args: void*[4] = {gen_i32(t, convert(u64, site)), address, p_address, p_value};
+    var shadow = gen_call(t.builder, t.h_store, &args[0], 4);
+    if !gen_stop(t, shadow) { return false; }
+    LLVMInstructionEraseFromParent(inst);
+    return true;
+}
+
+fn gen_alloca(t: GenericLowering*, g: GenericFunction*, inst: void*, block: u32): bool {
+    var b = t.b;
+    var elements = LLVMGetOperand(inst, 0);
+    if LLVMIsAConstantInt(elements) == null { return native_refuse(b, inst); }
+    var size = LLVMABISizeOfType(b.layout, LLVMGetAllocatedType(inst))*LLVMConstIntGetZExtValue(elements);
+    var site = gen_site(t, inst, GenericKind.Alloca, 0, 0, size, g.index, block, 0);
+    if site == 0 { return false; }
+    LLVMPositionBuilderBefore(t.builder, inst);
+    var args: void*[2] = {gen_i32(t, convert(u64, site)), gen_i64(t, size)};
+    var shadow = gen_call(t.builder, t.h_alloca, &args[0], 2);
+    if !gen_stop(t, shadow) { return false; }
+    return gen_scratch_result(t, inst, b.pointer_type, shadow, site);
+}
+
+fn gen_memory_intrinsic(t: GenericLowering*, inst: void*): GenericKind {
+    var callee = LLVMGetCalledValue(inst);
+    if callee == null || LLVMIsAFunction(callee) == null || LLVMGetNumArgOperands(inst) != 4 { return GenericKind.None; }
+    var id = LLVMGetIntrinsicID(callee);
+    if id == 0 { return GenericKind.None; }
+    if id == t.fill_id { return GenericKind.Fill; }
+    if id == t.copy_id || id == t.move_id { return GenericKind.Copy; }
+    return GenericKind.None;
+}
+
+// A continuation that starts partway through a parameter or Phi group
+// needs the remaining operands. The guest owns typed constant storage.
+// Dynamic parameters already name producers on the caller's Call row.
+// The platform linker can put a global in the middle of the guest heap.
+// Give each definition an aligned guest address before translating any
+// references, including forward references in another global's initializer.
+fn gen_global_addresses(t: GenericLowering*): bool {
+    var next = GenericHeapEnd+1;
+    foreach (var global in &t.globals) {
+        var type = LLVMGlobalGetValueType(global);
+        var alignment = LLVMABIAlignmentOfType(t.b.layout, type);
+        if LLVMGetAlignment(global) > alignment { alignment = LLVMGetAlignment(global); }
+        var step = convert(u64, alignment);
+        var base = (next+step-1)/step*step;
+        var size = LLVMABISizeOfType(t.b.layout, type);
+        if base >= GenericGlobalLimit || size > GenericGlobalLimit-base {
+            return gen_fail(t, "Temporal globals exceed the guest address space");
+        }
+        var pointer = LLVMConstIntToPtr(LLVMConstInt(t.b.size_type, base, 0), t.b.pointer_type);
+        if !native_index_add(&t.addresses, global, pointer) { return gen_memory(t); }
+        next = base+size+1;
+    }
+    return true;
+}
+
+// Rebuild only the LLVM constants that contain a relocated address. A
+// numerical literal coinciding with a physical address is still a number.
+fn gen_guest_constant(t: GenericLowering*, value: void*): void* {
+    if LLVMIsAGlobalVariable(value) != null {
+        var pointer = native_index_get(&t.addresses, value);
+        return pointer == null ? value : pointer;
+    }
+    var kind = LLVMGetValueKind(value);
+    if kind < GenericConstExpression || kind > GenericConstVector { return value; }
+    var known = native_index_get(&t.addresses, value);
+    if known != null { return known; }
+    var count = convert(u32, LLVMGetNumOperands(value));
+    var fields: vector(void*) = default; defer vector_dispose(&fields);
+    var changed = false;
+    for (var i: u32 = 0; i < count; i++) {
+        var old = LLVMGetOperand(value, i);
+        var field = gen_guest_constant(t, old);
+        if field == null { return null; }
+        if field != old { changed = true; }
+        if !vector_push(&fields, field) { gen_memory(t); return null; }
+    }
+    var result = value;
+    if changed {
+        var type = LLVMTypeOf(value);
+        if kind == GenericConstArray { result = LLVMConstArray2(LLVMGetElementType(type), fields.data, convert(u64, count)); }
+        else if kind == GenericConstStruct { result = LLVMConstNamedStruct(type, fields.data, count); }
+        else if kind == GenericConstVector { result = LLVMConstVector(fields.data, count); }
+        else {
+            var op = LLVMGetConstOpcode(value);
+            var first = fields.data[0];
+            if op == TemporalGEP { result = LLVMConstGEP2(LLVMGetGEPSourceElementType(value), first, &fields.data[1], count-1); }
+            else if op == GenericOpPtrToInt { result = LLVMConstPtrToInt(first, type); }
+            else if op == GenericOpIntToPtr { result = LLVMConstIntToPtr(first, type); }
+            else if op == GenericOpBitCast { result = LLVMConstBitCast(first, type); }
+            else if op == GenericOpTrunc { result = LLVMConstTrunc(first, type); }
+            else if op == GenericOpAdd { result = LLVMConstAdd(first, fields.data[1]); }
+            else if op == GenericOpSub { result = LLVMConstSub(first, fields.data[1]); }
+            else if op == GenericOpMul { result = LLVMConstMul(first, fields.data[1]); }
+            else if op == GenericOpXor { result = LLVMConstXor(first, fields.data[1]); }
+            else { gen_fail(t, "Unsupported temporal global address expression"); return null; }
+        }
+    }
+    if !native_index_add(&t.addresses, value, result) { gen_memory(t); return null; }
+    return result;
+}
+
+// The host always reads physical storage. Only pointer-bearing initializers
+// need a second image, with the guest addresses in their original fields.
+fn gen_guest_image(t: GenericLowering*, global: void*): void* {
+    var original = LLVMGetInitializer(global);
+    var initial = gen_guest_constant(t, original);
+    if initial == null { return null; }
+    if initial == original { return global; }
+    var image = LLVMAddGlobal(t.b.module, LLVMTypeOf(initial), "tower.generic.image");
+    LLVMSetInitializer(image, initial);
+    LLVMSetGlobalConstant(image, 1);
+    LLVMSetLinkage(image, TemporalInternalLinkage);
+    return image;
+}
+
+fn gen_linked(t: GenericLowering*): void* {
+    var linked = gen_call(t.builder, t.h_linked, null, 0);
+    return LLVMBuildICmp(t.builder, GenericIntNotEqual, linked, gen_i32(t, 0), "");
+}
+
+// Run after instrumentation so address selection introduces no guest sites.
+// Entry dominates Phi edges, resumed blocks and every evaluator dispatch.
+fn gen_guest_operands(t: GenericLowering*, function: void*): bool {
+    var entry = LLVMGetFirstBasicBlock(function);
+    var linked: void* = null;
+    var selected: NativeValueIndex = default; defer native_index_dispose(&selected);
+    for (var block = entry; block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            var count = convert(u32, LLVMGetNumOperands(inst));
+            for (var i: u32 = 0; i < count; i++) {
+                var value = LLVMGetOperand(inst, i);
+                var guest = gen_guest_constant(t, value);
+                if guest == null { return false; }
+                if guest == value { continue; }
+                var choice = native_index_get(&selected, value);
+                if choice == null {
+                    if linked == null {
+                        LLVMPositionBuilderBefore(t.builder, LLVMGetFirstInstruction(entry));
+                        linked = gen_linked(t);
+                    }
+                    choice = LLVMBuildSelect(t.builder, linked, value, guest, "");
+                    if !native_index_add(&selected, value, choice) { return gen_memory(t); }
+                }
+                LLVMSetOperand(inst, i, choice);
+            }
+        }
+    }
+    return true;
+}
+
+fn gen_move(t: GenericLowering*, value: void*): bool {
+    var b = t.b;
+    var site: usize = 0;
+    var literal = LLVMConstNull(b.pointer_type);
+    if value != null {
+        if gen_dynamic(value) {
+            site = bits(usize, native_index_get(&t.value_sites, value));
+            if site == 0 { return gen_fail(t, "Missing temporal Phi input site"); }
+        } else {
+            var type = LLVMTypeOf(value);
+            if LLVMIsPoison(value) != 0 || LLVMIsUndef(value) != 0 { value = LLVMConstNull(type); }
+            literal = LLVMAddGlobal(b.module, type, "tower.generic.literal");
+            LLVMSetInitializer(literal, value);
+            LLVMSetGlobalConstant(literal, 1);
+            LLVMSetLinkage(literal, TemporalInternalLinkage);
+            var image = gen_guest_image(t, literal);
+            if image == null { return false; }
+            if image != literal && !native_index_add(&t.addresses, literal, image) { return gen_memory(t); }
+        }
+    }
+    var fields: void*[2] = {gen_i32(t, convert(u64, site)), literal};
+    return vector_push(&t.moves, LLVMConstStructInContext(b.context, &fields[0], 2, 0)) || gen_memory(t);
+}
+
+fn gen_move_table(t: GenericLowering*): bool {
+    var b = t.b;
+    if t.moves.length == 0 && !gen_move(t, null) { return false; }
+    var values = LLVMConstArray2(LLVMTypeOf(t.moves.data[0]), t.moves.data, convert(u64, t.moves.length));
+    var table = LLVMAddGlobal(b.module, LLVMTypeOf(values), "tower.generic.moves");
+    LLVMSetInitializer(table, values);
+    LLVMSetGlobalConstant(table, 1);
+    LLVMSetLinkage(table, TemporalInternalLinkage);
+    var read = LLVMAddFunction(b.module, "tower_generic_moves_v1", LLVMFunctionType(b.pointer_type, null, 0, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, read, "entry"));
+    var image = gen_guest_image(t, table);
+    if image == null { return false; }
+    if image != table { table = LLVMBuildSelect(t.builder, gen_linked(t), table, image, ""); }
+    LLVMBuildRet(t.builder, table);
+    return true;
+}
+
+// The hooks write history and can stop a frame early. Inferred guest effects
+// would let LLVM discard a resume call whose ordinary result is unused.
+fn gen_clear_guest_effects(value: void*, call: bool): void {
+    var names: u8*[7] = {"memory", "nosync", "nofree", "speculatable", "willreturn", "mustprogress", "noreturn"};
+    for (var i: usize = 0; i < sizeof(decltype(names))/sizeof(u8*); i++) {
+        var kind = LLVMGetEnumAttributeKindForName(names[i], strlen(names[i]));
+        if call { LLVMRemoveCallSiteEnumAttribute(value, BackendFunctionAttributeIndex, kind); }
+        else { LLVMRemoveEnumAttributeAtIndex(value, BackendFunctionAttributeIndex, kind); }
+    }
+}
+
+fn gen_instrumented_call(t: GenericLowering*, g: GenericFunction*, inst: void*, block: u32): bool {
+    gen_clear_guest_effects(inst, true);
+    var b = t.b;
+    var operands = convert(u32, t.moves.length);
+    var producers: vector(void*) = default; defer vector_dispose(&producers);
+    var count = LLVMGetNumArgOperands(inst);
+    for (var i: u32 = 0; i < count; i++) {
+        var value = LLVMGetOperand(inst, i);
+        if !gen_move(t, gen_dynamic(value) ? null : value) { return false; }
+        var shadow = gen_shadow(t, value);
+        if shadow == null { return false; }
+        if !vector_push(&producers, shadow) { return gen_memory(t); }
+    }
+    // The call block ends with a branch to an empty result block.
+    var call_block = LLVMGetInstructionParent(inst);
+    var result_block = LLVMGetSuccessor(LLVMGetBasicBlockTerminator(call_block), 0);
+    var continuation = bits(usize, native_index_get(&g.block_ids, result_block));
+    var resume = continuation == 0 ? convert(u32, 0) : g.blocks.data[continuation-1].resume;
+    var type = LLVMTypeOf(inst);
+    var spawn = native_index_get(&t.spawns, inst) != null;
+    var void_result = type == LLVMVoidTypeInContext(b.context) || spawn;
+    var wide = !void_result && !gen_scalar(t, type);
+    var flags = (void_result ? GenericSiteVoid : 0) | (wide ? GenericSiteWide : 0) | (spawn ? GenericSiteSpawn : 0);
+    var site = gen_site(t, inst, GenericKind.Call, flags, convert(u32, producers.length),
+        void_result ? 0 : gen_size(t, type), g.index, resume, operands);
+    if site == 0 { return false; }
+    gen_set_site_word(t, site, GenericSiteStart, block);
+    LLVMPositionBuilderBefore(t.builder, inst);
+    gen_push_extras(t, &producers);
+    var zero = gen_i32(t, 0);
+    var args: void*[4] = {gen_i32(t, convert(u64, site)), gen_producer(&producers, 0, zero),
+        gen_producer(&producers, 1, zero), gen_producer(&producers, 2, zero)};
+    var called = gen_call(t.builder, t.h_call, &args[0], 4);
+    if !gen_stop(t, called) { return false; }
+    LLVMPositionBuilderBefore(t.builder, LLVMGetFirstInstruction(result_block));
+    var result_args: void*[2] = {gen_i32(t, convert(u64, site)), void_result ? gen_i64(t, 0) : gen_value_word(t, t.builder, inst)};
+    var shadow = gen_call(t.builder, t.h_result, &result_args[0], 2);
+    if !gen_stop(t, shadow) { return false; }
+    if !void_result { return gen_bind(t, inst, shadow, site); }
+    return true;
+}
+
+fn gen_named(callee: void*, name: u8*): bool {
+    if callee == null || LLVMIsAFunction(callee) == null { return false; }
+    var length: usize = 0;
+    var text = LLVMGetValueName2(callee, &length);
+    return backend_prefix(text, name);
+}
+
+fn gen_call_instruction(t: GenericLowering*, g: GenericFunction*, inst: void*, block: u32): bool {
+    var b = t.b;
+    var callee = LLVMGetCalledValue(inst);
+    if callee != null && callee == t.sync_fn { return gen_sync(t, g, inst, block); }
+    if gen_trap_call(t, inst) { return gen_effect(t, g, inst, GenericKind.Trap, 0, block); }
+    if gen_instrumented(t, callee) { return gen_instrumented_call(t, g, inst, block); }
+    var memory = gen_memory_intrinsic(t, inst);
+    if memory != GenericKind.None {
+        var id = LLVMGetIntrinsicID(callee);
+        return gen_effect(t, g, inst, memory, id == t.move_id ? GenericSiteMove : 0, block);
+    }
+    var count = LLVMGetNumArgOperands(inst);
+    if callee == t.read_fn && count == 3 { return gen_effect(t, g, inst, GenericKind.Read, 0, block); }
+    if callee == t.write_fn && count == 3 { return gen_effect(t, g, inst, GenericKind.Write, 0, block); }
+    if callee == t.print_fn && count == 3 { return gen_effect(t, g, inst, GenericKind.Print, 0, block); }
+    if callee == t.allocate_fn && count == 2 { return gen_effect(t, g, inst, GenericKind.Alloc, 0, block); }
+    if callee == t.malloc_fn && count == 1 { return gen_effect(t, g, inst, GenericKind.Alloc, GenericSiteByteAlloc, block); }
+    if callee == t.reallocate_fn && count == 3 { return gen_effect(t, g, inst, GenericKind.Realloc, 0, block); }
+    if callee == t.realloc_fn && count == 2 { return gen_effect(t, g, inst, GenericKind.Realloc, GenericSiteByteAlloc, block); }
+    if (callee == t.deallocate_fn || callee == t.free_fn) && count == 1 { return gen_effect(t, g, inst, GenericKind.Free, 0, block); }
+    var contract: u32[9];
+    if gen_foreign_contract(t, callee, &contract[0]) { return gen_foreign(t, g, inst, &contract[0], block); }
+    if backend_failed(b) { return false; }
+    if gen_pure_call(t, inst) { return gen_record_op(t, g, inst, count, block); }
+    return gen_refuse_call(t, inst);
+}
+
+// The program's ForeignAccess attribute type, from its protocol witness.
+fn gen_foreign_witness(t: GenericLowering*): bool {
+    var b = t.b;
+    foreach (var entity in &b.source_functions) {
+        var witness = sem_get(entity);
+        if !witness.external || !sem_equal(sem_name(witness), "tower_foreign_access_v1") { continue; }
+        var invalid = "Invalid tower_foreign_access_v1 attribute protocol";
+        if witness.parameters.length != 1 { return gen_fail(t, invalid); }
+        var parameter = &sem_get(witness.parameters.data[0]).type;
+        if parameter.scalar != SStruct || parameter.pointers != 1 || parameter.record == null { return gen_fail(t, invalid); }
+        var fields = &sem_get(parameter.record).items;
+        if fields.length != GenericContractWords { return gen_fail(t, invalid); }
+        foreach (var field in fields) {
+            var type = &sem_get(field).type;
+            if type.scalar != SU32 || type.pointers != 0 || type.record != null { return gen_fail(t, invalid); }
+        }
+        t.foreign_record = parameter.record;
+        return true;
+    }
+    return true;
+}
+
+// The declared contract of a foreign callee, checked against its call.
+fn gen_foreign_contract(t: GenericLowering*, callee: void*, words: u32*): bool {
+    var b = t.b;
+    if t.foreign_record == null || callee == null || LLVMIsAFunction(callee) == null || LLVMIsDeclaration(callee) == 0 { return false; }
+    if t.callee_ids.entries.length == 0 {
+        for (var i: usize = 0; i < b.functions.length; i++) {
+            if b.functions.data[i] != null && !native_index_add(&t.callee_ids, b.functions.data[i], bits(void*, i+1)) { gen_memory(t); return false; }
+        }
+    }
+    var index = bits(usize, native_index_get(&t.callee_ids, callee));
+    if index == 0 || index > b.source_functions.length { return false; }
+    var value = foundation_attribute_get(sem_get(b.source_functions.data[index-1]), t.foreign_record);
+    if value == null { return false; }
+    if value.items.length != GenericContractWords { gen_fail(t, "Invalid ForeignAccess attribute value"); return false; }
+    for (var w: usize = 0; w < GenericContractWords; w++) { words[w] = convert(u32, sem_get(sem_get(value.items.data[w]).value).bits); }
+    return true;
+}
+
+fn gen_foreign_fail(t: GenericLowering*, inst: void*, reason: u8*): bool {
+    var b = t.b;
+    var length: usize = 0;
+    var name = LLVMGetValueName2(LLVMGetCalledValue(inst), &length);
+    backend_fail(b, "The generic temporal profile cannot track foreign call ");
+    gen_span_offset(t, inst);
+    backend_text_append(&b.error, name, length);
+    backend_text(&b.error, ": ");
+    backend_text(&b.error, reason);
+    return false;
+}
+
+// A declared range names a pointer parameter, and a counted range an integer one.
+fn gen_foreign_range(t: GenericLowering*, inst: void*, words: u32*, count: u32): bool {
+    var b = t.b;
+    if words[0] == 0 { return true; }
+    if words[0] > count || LLVMTypeOf(LLVMGetOperand(inst, words[0]-1)) != b.pointer_type {
+        return gen_foreign_fail(t, inst, "its ForeignAccess range names a parameter that is not a pointer");
+    }
+    if words[1] == GenericExtentCounted {
+        if words[2] >= count || LLVMGetTypeKind(LLVMTypeOf(LLVMGetOperand(inst, words[2]))) != GenericIntegerKind {
+            return gen_foreign_fail(t, inst, "its ForeignAccess count names a parameter that is not an integer");
+        }
+    } else if words[1] == GenericExtentTerminated {
+        if words[3] == 0 || words[3] > GenericScratchBytes { return gen_foreign_fail(t, inst, "its ForeignAccess terminated range needs a unit of 1 to 16 bytes"); }
+    } else if words[1] != GenericExtentFixed { return gen_foreign_fail(t, inst, "its ForeignAccess range has an unknown extent"); }
+    return true;
+}
+
+// A foreign call with a declared contract is an effect row: the host copies
+// the declared ranges into host buffers, calls the function through the
+// evaluator with every argument from the row, records the written range as
+// the row's effect and leaves the result in scratch.
+fn gen_foreign(t: GenericLowering*, g: GenericFunction*, inst: void*, words: u32*, block: u32): bool {
+    var b = t.b;
+    var count = LLVMGetNumArgOperands(inst);
+    if count > GenericForeignArguments { return gen_foreign_fail(t, inst, "a call with a ForeignAccess contract takes at most three arguments in this profile"); }
+    if LLVMGetNumOperandBundles(inst) != 0 { return native_refuse(b, inst); }
+    if !gen_foreign_range(t, inst, words+GenericContractRead, count) || !gen_foreign_range(t, inst, words+GenericContractWrite, count) { return false; }
+    for (var i: u32 = 0; i < count; i++) {
+        if LLVMTypeOf(LLVMGetOperand(inst, i)) != b.pointer_type { continue; }
+        if words[GenericContractRead] != i+1 && words[GenericContractWrite] != i+1 {
+            return gen_foreign_fail(t, inst, "it passes guest memory through a parameter without a ForeignAccess range");
+        }
+    }
+    var type = LLVMTypeOf(inst);
+    var void_result = type == LLVMVoidTypeInContext(b.context);
+    var within = words[GenericContractResult];
+    if type == b.pointer_type {
+        if within == 0 || (words[GenericContractRead] != within && words[GenericContractWrite] != within) {
+            return gen_foreign_fail(t, inst, "it returns a pointer without foreign_returning_within a declared range");
+        }
+    } else if within != 0 { return gen_foreign_fail(t, inst, "foreign_returning_within needs a pointer result"); }
+    if !void_result && !gen_scalar(t, type) { return gen_foreign_fail(t, inst, "its result is not a scalar"); }
+    for (var w: usize = 0; w < GenericContractWords; w++) { if !vector_push(&t.contracts, words[w]) { return gen_memory(t); } }
+    var contract = convert(u32, t.contracts.length/GenericContractWords);
+    var zero = gen_i32(t, 0);
+    var values: void*[3] = {zero, zero, zero};
+    var arguments: void*[3] = {gen_i64(t, 0), gen_i64(t, 0), gen_i64(t, 0)};
+    LLVMPositionBuilderBefore(t.builder, inst);
+    for (var i: u32 = 0; i < count; i++) {
+        var operand = LLVMGetOperand(inst, i);
+        var shadow = gen_shadow(t, operand);
+        if shadow == null { return false; }
+        values[i] = shadow;
+        arguments[i] = gen_word_arg(t, operand);
+    }
+    var site = gen_site(t, inst, GenericKind.Foreign, void_result ? GenericSiteVoid : 0, count, void_result ? 0 : gen_size(t, type), g.index, block, contract);
+    if site == 0 || !gen_eval(t, g, inst, site, count, true) { return false; }
+    var args: void*[7] = {gen_i32(t, convert(u64, site)), arguments[0], arguments[1], arguments[2], values[0], values[1], values[2]};
+    var shadow = gen_call(t.builder, t.h_foreign, &args[0], 7);
+    if !gen_stop(t, shadow) { return false; }
+    return gen_scratch_result(t, inst, void_result ? b.i64 : type, shadow, site);
+}
+
+fn gen_span_offset(t: GenericLowering*, inst: void*): void {
+    var span = LLVMGetMetadata(inst, t.source_key);
+    if span != null && LLVMGetMDNodeNumOperands(span) == 2 {
+        var coordinates: void*[2];
+        LLVMGetMDNodeOperands(span, &coordinates[0]);
+        if LLVMIsAConstantInt(coordinates[0]) != null { t.b.error_offset = convert(usize, LLVMConstIntGetZExtValue(coordinates[0])); }
+    }
+}
+
+// A foreign call the host cannot replay: it has no scalar result to record
+// as an input, or it passes guest memory, which is virtual in this profile.
+fn gen_refuse_call(t: GenericLowering*, inst: void*): bool {
+    var b = t.b;
+    var callee = LLVMGetCalledValue(inst);
+    if callee == null || LLVMIsAFunction(callee) == null || LLVMIsDeclaration(callee) == 0 { return native_refuse(b, inst); }
+    if backend_failed(b) { return false; }
+    var length: usize = 0;
+    var name = LLVMGetValueName2(callee, &length);
+    var reason: u8* = "it returns no value to record";
+    var type = LLVMGetCalledFunctionType(inst);
+    if LLVMGetReturnType(type) == b.pointer_type { reason = "it returns a native pointer"; }
+    for (var i: u32 = 0; i < LLVMGetNumArgOperands(inst); i++) {
+        if LLVMTypeOf(LLVMGetOperand(inst, i)) == b.pointer_type { reason = "it receives guest memory, which this profile keeps virtual"; }
+    }
+    backend_fail(b, "The generic temporal profile cannot track foreign call ");
+    gen_span_offset(t, inst);
+    backend_text_append(&b.error, name, length);
+    backend_text(&b.error, ": ");
+    backend_text(&b.error, reason);
+    return false;
+}
+
+// A thread operation records a Sync row. Its continuation is a resume point:
+// a blocked fiber continues there, and a parent continues after its spawn call.
+fn gen_sync(t: GenericLowering*, g: GenericFunction*, inst: void*, block: u32): bool {
+    var b = t.b;
+    var op = LLVMConstIntGetZExtValue(LLVMGetOperand(inst, 0));
+    var values: void*[2] = {LLVMGetOperand(inst, 1), LLVMGetOperand(inst, 2)};
+    var shadows: void*[2] = {null, null};
+    for (var i: usize = 0; i < 2; i++) {
+        shadows[i] = gen_shadow(t, values[i]);
+        if shadows[i] == null { return false; }
+    }
+    var call_block = LLVMGetInstructionParent(inst);
+    var result_block = LLVMGetSuccessor(LLVMGetBasicBlockTerminator(call_block), 0);
+    var continuation = gen_block_index(g, result_block);
+    var resume = continuation == 0 ? convert(u32, 0) : g.blocks.data[continuation-1].resume;
+    if resume == 0 { return gen_fail(t, "A generic thread operation needs a resumable continuation"); }
+    var site = gen_site(t, inst, GenericKind.Sync, 0, 2, 8, g.index, resume, convert(u32, op));
+    if site == 0 { return false; }
+    gen_set_site_word(t, site, GenericSiteStart, block);
+    LLVMPositionBuilderBefore(t.builder, inst);
+    var args: void*[5] = {gen_i32(t, convert(u64, site)), values[0], values[1], shadows[0], shadows[1]};
+    var shadow = gen_call(t.builder, t.h_sync, &args[0], 5);
+    if !gen_stop(t, shadow) { return false; }
+    return gen_scratch_result(t, inst, b.pointer_type, shadow, site);
+}
+
+// The entry call after a start runs only when the start returned a thread:
+// at the live-thread limit it returns null and starts nothing (SCHED rule
+// 12). The call gets its own block between the start and the rest.
+fn gen_spawn_if_started(t: GenericLowering*, started: void*, spawned: void*): bool {
+    var block = LLVMGetInstructionParent(spawned);
+    var head = gen_split_before(t, block, spawned);
+    if head == null || gen_split_before(t, block, LLVMGetNextInstruction(spawned)) == null { return false; }
+    // head ends with a branch to the call's block; a null start skips it.
+    var jump = LLVMGetBasicBlockTerminator(head);
+    var call_block = LLVMGetSuccessor(jump, 0);
+    LLVMPositionBuilderBefore(t.builder, jump);
+    var thread = LLVMBuildICmp(t.builder, GenericIntNotEqual, started, LLVMConstNull(t.b.pointer_type), "");
+    LLVMBuildCondBr(t.builder, thread, call_block, block);
+    LLVMInstructionEraseFromParent(jump);
+    return true;
+}
+
+// The work_* thread, signal and gate imports become Sync operations on one
+// internal declaration, so the host schedules guest threads and no platform
+// thread runs instrumented code. A start is followed by an ordinary call of
+// its entry, which the host runs as the new fiber. A ticket is a plain
+// increment: fibers switch only at thread operations.
+struct GenericThreadImport { name: u8*; op: GenericSync; arguments: u32; result: u8; }
+
+fn gen_threads(t: GenericLowering*): bool {
+    var b = t.b;
+    var imports: GenericThreadImport[11] = {
+        {name:"work_thread_start", op:GenericSync.ThreadStart, arguments:2, result:1},
+        {name:"work_thread_close", op:GenericSync.ThreadJoin, arguments:1, result:0},
+        {name:"work_signal_open", op:GenericSync.SignalOpen, arguments:0, result:1},
+        {name:"work_signal_close", op:GenericSync.SignalClose, arguments:1, result:0},
+        {name:"work_signal_post", op:GenericSync.SignalPost, arguments:1, result:0},
+        {name:"work_signal_wait", op:GenericSync.SignalWait, arguments:1, result:0},
+        {name:"work_signal_try", op:GenericSync.SignalTry, arguments:1, result:2},
+        {name:"work_gate_open", op:GenericSync.GateOpen, arguments:0, result:1},
+        {name:"work_gate_close", op:GenericSync.GateClose, arguments:1, result:0},
+        {name:"work_gate_enter", op:GenericSync.GateEnter, arguments:1, result:0},
+        {name:"work_gate_leave", op:GenericSync.GateLeave, arguments:1, result:0}};
+    var work: vector(void*) = default; defer vector_dispose(&work);
+    var ops: vector(u32) = default; defer vector_dispose(&ops);
+    var ticket = LLVMGetNamedFunction(b.module, "work_signal_ticket");
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) != 0 { continue; }
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+                if LLVMGetInstructionOpcode(inst) != TemporalCall { continue; }
+                var callee = LLVMGetCalledValue(inst);
+                if callee == null || LLVMIsAFunction(callee) == null || LLVMIsDeclaration(callee) == 0 { continue; }
+                var op: u32 = 0;
+                if callee == ticket { op = 255; }
+                for (var i: usize = 0; i < countof(imports); i++) {
+                    if callee == LLVMGetNamedFunction(b.module, imports[i].name) { op = convert(u32, i+1); }
+                }
+                if op == 0 { continue; }
+                if !vector_push(&work, inst) || !vector_push(&ops, op) { return gen_memory(t); }
+            }
+        }
+    }
+    if work.length == 0 { return true; }
+    var params: void*[3] = {b.i32, b.pointer_type, b.pointer_type};
+    var sync_type = LLVMFunctionType(b.pointer_type, &params[0], 3, 0);
+    t.sync_fn = LLVMAddFunction(b.module, "tower.generic.sync", sync_type);
+    var entry_type = LLVMFunctionType(b.pointer_type, &b.pointer_type, 1, 0);
+    var null_pointer = LLVMConstNull(b.pointer_type);
+    for (var k: usize = 0; k < work.length; k++) {
+        var inst = work.data[k];
+        var type = LLVMGetCalledFunctionType(inst);
+        LLVMPositionBuilderBefore(t.builder, inst);
+        if ops.data[k] == 255 {
+            if LLVMGetNumArgOperands(inst) != 1 || LLVMGetTypeKind(LLVMGetReturnType(type)) != LLVMGetTypeKind(b.i32) { return native_refuse(b, inst); }
+            var address = LLVMGetOperand(inst, 0);
+            var counter = LLVMGetReturnType(type);
+            var old = LLVMBuildLoad2(t.builder, counter, address, "");
+            LLVMBuildStore(t.builder, LLVMBuildAdd(t.builder, old, LLVMConstInt(counter, 1, 0), ""), address);
+            LLVMReplaceAllUsesWith(inst, old);
+            LLVMInstructionEraseFromParent(inst);
+            continue;
+        }
+        var spec = imports[convert(usize, ops.data[k]-1)];
+        var count = LLVMGetNumArgOperands(inst);
+        var result = LLVMGetReturnType(type);
+        var shaped = count == spec.arguments;
+        for (var i: u32 = 0; i < count; i++) { if LLVMTypeOf(LLVMGetOperand(inst, i)) != b.pointer_type { shaped = false; } }
+        if spec.result == 0 && result != t.unit { shaped = false; }
+        if spec.result == 1 && result != b.pointer_type { shaped = false; }
+        if spec.result == 2 && LLVMGetTypeKind(result) != LLVMGetTypeKind(b.i32) { shaped = false; }
+        if !shaped { return native_refuse(b, inst); }
+        var args: void*[3] = {gen_i32(t, convert(u64, spec.op)), null_pointer, null_pointer};
+        for (var i: u32 = 0; i < count; i++) { args[convert(usize, i)+1] = LLVMGetOperand(inst, i); }
+        var sync = LLVMBuildCall2(t.builder, sync_type, t.sync_fn, &args[0], 3, "");
+        var source = LLVMGetMetadata(inst, t.source_key);
+        if source != null { LLVMSetMetadata(sync, t.source_key, source); }
+        if spec.result == 1 { LLVMReplaceAllUsesWith(inst, sync); }
+        if spec.result == 2 { LLVMReplaceAllUsesWith(inst, LLVMBuildPtrToInt(t.builder, sync, result, "")); }
+        if spec.op == GenericSync.ThreadStart {
+            var argument = args[1];
+            var spawned = LLVMBuildCall2(t.builder, entry_type, args[2], &argument, 1, "");
+            if source != null { LLVMSetMetadata(spawned, t.source_key, source); }
+            if !native_index_add(&t.spawns, spawned, bits(void*, convert(usize, 1))) { return gen_memory(t); }
+            if !gen_spawn_if_started(t, sync, spawned) { return false; }
+        }
+        LLVMInstructionEraseFromParent(inst);
+    }
+    // Unused imports leave the module, so the guest links without them.
+    for (var i: usize = 0; i < countof(imports); i++) {
+        var f = LLVMGetNamedFunction(b.module, imports[i].name);
+        if f != null && LLVMGetFirstUse(f) == null { LLVMDeleteFunction(f); }
+    }
+    if ticket != null && LLVMGetFirstUse(ticket) == null { LLVMDeleteFunction(ticket); }
+    return true;
+}
+
+// A switch's successor for a condition word: the first successor index with
+// the same destination, so cases sharing a block are one choice.
+fn gen_switch_eval(t: GenericLowering*, g: GenericFunction*, term: void*, site: u32): bool {
+    var b = t.b;
+    var block = gen_new_eval_case(t, g, site);
+    if block == null { return false; }
+    var builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(builder);
+    LLVMPositionBuilderAtEnd(builder, block);
+    var condition = gen_eval_input(t, builder, g, 0, LLVMTypeOf(LLVMGetOperand(term, 0)));
+    var choice = gen_i64(t, 0);
+    var successors = LLVMGetNumSuccessors(term);
+    for (var i: u32 = 1; i < successors; i++) {
+        var target = LLVMGetSuccessor(term, i);
+        var canonical = i;
+        for (var j: u32 = 0; j < i; j++) {
+            if LLVMGetSuccessor(term, j) == target { canonical = j; break; }
+        }
+        if canonical == 0 { continue; }
+        var matched = LLVMBuildICmp(builder, 32, condition, LLVMGetOperand(term, i*2), "");
+        choice = LLVMBuildSelect(builder, matched, gen_i64(t, convert(u64, canonical)), choice, "");
+    }
+    LLVMSetAlignment(LLVMBuildStore(builder, choice, LLVMGetParam(g.eval, 2)), 1);
+    LLVMBuildRet(builder, gen_i32(t, 1));
+    return true;
+}
+
+fn gen_decision(t: GenericLowering*, g: GenericFunction*, info: GenericBlock*, term: void*, join: u32): bool {
+    var b = t.b;
+    var label = LLVMBasicBlockAsValue(info.block);
+    var use = LLVMGetFirstUse(label);
+    if use == null || LLVMGetNextUse(use) != null { return gen_fail(t, "A generic decision needs one predecessor"); }
+    var head_term = LLVMGetUser(use);
+    var value = LLVMGetInstructionOpcode(term) == TemporalBranch ? LLVMGetCondition(term) : LLVMGetOperand(term, 0);
+    var producer = gen_shadow(t, value);
+    if producer == null { return false; }
+    var kind = LLVMGetInstructionOpcode(term) == TemporalBranch ? GenericKind.Branch : GenericKind.Switch;
+    var site = gen_site(t, term, kind, 0, gen_dynamic(value) ? 1 : 0, gen_size(t, LLVMTypeOf(value)), g.index, info.resume, join);
+    if site == 0 { return false; }
+    var hook = gen_block_index(g, LLVMGetInstructionParent(head_term));
+    if hook == 0 || g.blocks.data[hook-1].resume == 0 { return gen_fail(t, "Missing temporal decision entry"); }
+    gen_set_site_word(t, site, GenericSiteStart, g.blocks.data[hook-1].resume);
+    if kind == GenericKind.Switch && gen_dynamic(value) && !gen_switch_eval(t, g, term, site) { return false; }
+    LLVMPositionBuilderBefore(t.builder, head_term);
+    var args: void*[3] = {gen_i32(t, convert(u64, site)), gen_word(t, t.builder, value), producer};
+    return gen_stop(t, gen_call(t.builder, t.h_branch, &args[0], 3));
+}
+
+fn gen_phis(t: GenericLowering*, g: GenericFunction*, info: GenericBlock*, pending: vector(void*)*): bool {
+    var b = t.b;
+    var phis: vector(void*) = default; defer vector_dispose(&phis);
+    for (var inst = LLVMGetFirstInstruction(info.block); inst != null && LLVMGetInstructionOpcode(inst) == TemporalPhi; inst = LLVMGetNextInstruction(inst)) {
+        if !vector_push(&phis, inst) { return gen_memory(t); }
+        for (var edge: u32 = 0; edge < LLVMCountIncoming(inst); edge++) {
+            var value = LLVMGetIncomingValue(inst, edge);
+            if LLVMIsPoison(value) != 0 || LLVMIsUndef(value) != 0 { LLVMSetOperand(inst, edge, LLVMConstNull(LLVMTypeOf(inst))); }
+        }
+    }
+    var body = gen_first_non_phi(info.block);
+    var shadows: vector(void*) = default; defer vector_dispose(&shadows);
+    LLVMPositionBuilderBefore(t.builder, body);
+    // Parallel Phis can list predecessors in different orders. Number
+    // their edges in the first Phi's order, sharing a number for a
+    // switch's duplicate edges from one predecessor.
+    var first = phis.data[0];
+    var edge_id = LLVMBuildPhi(t.builder, b.i32, "g.edge");
+    var numbers: NativeValueIndex = default; defer native_index_dispose(&numbers);
+    for (var e: u32 = 0; e < LLVMCountIncoming(first); e++) {
+        var from = LLVMGetIncomingBlock(first, e);
+        if !native_index_add(&numbers, from, gen_i32(t, convert(u64, e))) { return gen_memory(t); }
+        var number = native_index_get(&numbers, from);
+        LLVMAddIncoming(edge_id, &number, &from, 1);
+    }
+    var after = gen_block_index(g, LLVMGetSuccessor(LLVMGetBasicBlockTerminator(info.block), 0));
+    var continuation = &g.blocks.data[after-1];
+    foreach (var phi in &phis) {
+        var shadow = LLVMBuildPhi(t.builder, b.i32, "g.row");
+        if !vector_push(&shadows, shadow) || !vector_push(pending, phi) || !vector_push(pending, shadow) { return gen_memory(t); }
+    }
+    for (var i: usize = 0; i < phis.length; i++) {
+        var phi = phis.data[i];
+        var type = LLVMTypeOf(phi);
+        var wide = !gen_scalar(t, type);
+        if wide && gen_size(t, type) > GenericScratchBytes { return native_refuse(b, phi); }
+        var site = gen_site(t, phi, GenericKind.Phi, wide ? GenericSiteWide : 0, 1, gen_size(t, type), g.index, continuation.join_site, 0);
+        if site == 0 { return false; }
+        gen_set_site_word(t, site, GenericSiteStart, continuation.resume);
+        LLVMPositionBuilderBefore(t.builder, body);
+        var args: void*[4] = {gen_i32(t, convert(u64, site)), gen_value_word(t, t.builder, phi), shadows.data[i], edge_id};
+        var row = gen_call(t.builder, t.h_phi, &args[0], 4);
+        if !gen_stop(t, row) || !gen_bind(t, phi, row, site) { return false; }
+    }
+    return true;
+}
+
+// Depth-first order from the entry; unreachable blocks follow in layout order.
+fn gen_reverse_postorder(t: GenericLowering*, g: GenericFunction*, order: vector(usize)*, rank: vector(usize)*): bool {
+    var count = g.blocks.length;
+    var stack: vector(usize) = default; defer vector_dispose(&stack); // pairs: block, next successor
+    var post: vector(usize) = default; defer vector_dispose(&post);
+    if !vector_reserve(rank, count) { return gen_memory(t); }
+    rank.length = count;
+    for (var i: usize = 0; i < count; i++) { rank.data[i] = ~convert(usize, 0); }
+    var visited: vector(u8) = default; defer vector_dispose(&visited);
+    if !vector_reserve(&visited, count+1) { return gen_memory(t); }
+    visited.length = count;
+    if count != 0 { fill(visited.data, 0, count); }
+    if count == 0 { return true; }
+    if !vector_push(&stack, convert(usize, 0)) || !vector_push(&stack, convert(usize, 0)) { return gen_memory(t); }
+    visited.data[0] = 1;
+    while stack.length != 0 {
+        var top = stack.data[stack.length-2];
+        var next = stack.data[stack.length-1];
+        var term = LLVMGetBasicBlockTerminator(g.blocks.data[top].block);
+        var successors = term == null ? convert(u32, 0) : LLVMGetNumSuccessors(term);
+        if next >= convert(usize, successors) {
+            if !vector_push(&post, top) { return gen_memory(t); }
+            stack.length -= 2;
+            continue;
+        }
+        stack.data[stack.length-1] = next+1;
+        var index = gen_block_index(g, LLVMGetSuccessor(term, convert(u32, next)));
+        if index == 0 || visited.data[index-1] != 0 { continue; }
+        visited.data[index-1] = 1;
+        if !vector_push(&stack, index-1) || !vector_push(&stack, convert(usize, 0)) { return gen_memory(t); }
+    }
+    for (var i = post.length; i != 0; i--) {
+        rank.data[post.data[i-1]] = order.length;
+        if !vector_push(order, post.data[i-1]) { return gen_memory(t); }
+    }
+    for (var i: usize = 0; i < count; i++) {
+        if visited.data[i] != 0 { continue; }
+        rank.data[i] = order.length;
+        if !vector_push(order, i) { return gen_memory(t); }
+    }
+    return true;
+}
+
+fn gen_instruction(t: GenericLowering*, g: GenericFunction*, info: GenericBlock*, inst: void*, joins: vector(u32)*, rank: vector(usize)*, layout: usize): bool {
+    var b = t.b;
+    var op = LLVMGetInstructionOpcode(inst);
+    var block = info.resume;
+    if op == TemporalPhi { return true; }
+    if op == TemporalReturn {
+        var count = LLVMGetNumOperands(inst);
+        var value: void* = count == 0 ? null : LLVMGetOperand(inst, 0);
+        var producer = value == null ? gen_i32(t, 0) : gen_shadow(t, value);
+        if producer == null { return false; }
+        var wide = value != null && !gen_scalar(t, LLVMTypeOf(value));
+        var flags = (value == null ? GenericSiteVoid : 0) | (wide ? GenericSiteWide : 0);
+        var site = gen_site(t, inst, GenericKind.Return, flags, value != null && gen_dynamic(value) ? 1 : 0,
+            value == null ? 0 : gen_size(t, LLVMTypeOf(value)), g.index, block, 0);
+        if site == 0 { return false; }
+        LLVMPositionBuilderBefore(t.builder, inst);
+        var args: void*[3] = {gen_i32(t, convert(u64, site)), value == null ? gen_i64(t, 0) : gen_value_word(t, t.builder, value), producer};
+        gen_call(t.builder, t.h_return, &args[0], 3);
+        return true;
+    }
+    if op == TemporalBranch || op == GenericOpSwitch {
+        if gen_conditional(inst) {
+            if !info.decision { return gen_fail(t, "A generic decision must end its own block"); }
+            return gen_decision(t, g, info, inst, joins.data[layout]);
+        }
+        // A retreating edge closes a cycle: the host can stop a rerun there.
+        var target = gen_block_index(g, LLVMGetSuccessor(inst, 0));
+        if target != 0 && rank.data[target-1] <= rank.data[layout] {
+            var site = gen_site(t, inst, GenericKind.Tick, 0, 0, 0, g.index, block, 0);
+            if site == 0 { return false; }
+            LLVMPositionBuilderBefore(t.builder, inst);
+            var s = gen_i32(t, convert(u64, site));
+            return gen_stop(t, gen_call(t.builder, t.h_tick, &s, 1));
+        }
+        return true;
+    }
+    if op == TemporalUnreachable {
+        var site = gen_site(t, inst, GenericKind.Trap, 0, 0, 0, g.index, block, 0);
+        if site == 0 { return false; }
+        LLVMPositionBuilderBefore(t.builder, inst);
+        var args: void*[5] = {gen_i32(t, convert(u64, site)), t.unreachable_message, gen_i64(t, 0), gen_i32(t, 0), gen_i32(t, 0)};
+        gen_call(t.builder, t.h_trap, &args[0], 5);
+        gen_default_return(t, t.builder, g.function);
+        LLVMInstructionEraseFromParent(inst);
+        return true;
+    }
+    if op == TemporalAlloca { return gen_alloca(t, g, inst, block); }
+    if op == TemporalLoad || op == TemporalStore { return gen_load_store(t, g, inst, block); }
+    if op == TemporalCall { return gen_call_instruction(t, g, inst, block); }
+    if gen_pure_opcode(op) { return gen_record_op(t, g, inst, convert(u32, LLVMGetNumOperands(inst)), block); }
+    return native_refuse(b, inst);
+}
+
+// SSA liveness over the values of one function. Phi operands are uses at
+// the end of their incoming block.
+struct GenericLiveness {
+    words: usize;
+    values: vector(void*);
+    ids: NativeValueIndex;
+    live_in: vector(u64);
+    live_out: vector(u64);
+    uses: vector(u64);
+    defs: vector(u64);
+}
+
+fn gen_live_dispose(l: GenericLiveness*): void {
+    vector_dispose(&l.values); native_index_dispose(&l.ids);
+    vector_dispose(&l.live_in); vector_dispose(&l.live_out); vector_dispose(&l.uses); vector_dispose(&l.defs);
+}
+
+fn gen_value_id(l: GenericLiveness*, value: void*): usize {
+    return bits(usize, native_index_get(&l.ids, value));
+}
+
+fn gen_bit_set(set: u64*, index: usize): void { set[index/64] |= convert(u64, 1) << convert(u64, index%64); }
+fn gen_bit_test(set: u64*, index: usize): bool { return (set[index/64] & (convert(u64, 1) << convert(u64, index%64))) != 0; }
+
+fn gen_zeroed(v: vector(u64)*, count: usize): bool {
+    if !vector_reserve(v, count) { return false; }
+    v.length = count;
+    if count != 0 { fill(v.data, 0, count*sizeof(u64)); }
+    return true;
+}
+
+fn gen_liveness(t: GenericLowering*, f: void*, blocks: vector(void*)*, ids: NativeValueIndex*, l: GenericLiveness*): bool {
+    var b = t.b;
+    for (var i: u32 = 0; i < LLVMCountParams(f); i++) {
+        var param = LLVMGetParam(f, i);
+        if !vector_push(&l.values, param) || !native_index_add(&l.ids, param, bits(void*, l.values.length)) { return gen_memory(t); }
+    }
+    foreach (var block in blocks) {
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if LLVMGetTypeKind(LLVMTypeOf(inst)) == GenericVoidKind { continue; }
+            if !vector_push(&l.values, inst) || !native_index_add(&l.ids, inst, bits(void*, l.values.length)) { return gen_memory(t); }
+        }
+    }
+    l.words = (l.values.length+63)/64;
+    if l.words == 0 { l.words = 1; }
+    var total = l.words*blocks.length;
+    if !gen_zeroed(&l.live_in, total) || !gen_zeroed(&l.live_out, total) || !gen_zeroed(&l.uses, total) || !gen_zeroed(&l.defs, total) {
+        return gen_memory(t);
+    }
+    for (var at: usize = 0; at < blocks.length; at++) {
+        var uses = l.uses.data+at*l.words;
+        var defs = l.defs.data+at*l.words;
+        for (var inst = LLVMGetFirstInstruction(blocks.data[at]); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if LLVMGetInstructionOpcode(inst) != TemporalPhi {
+                var count = convert(u32, LLVMGetNumOperands(inst));
+                for (var i: u32 = 0; i < count; i++) {
+                    var id = gen_value_id(l, LLVMGetOperand(inst, i));
+                    if id != 0 && !gen_bit_test(defs, id-1) { gen_bit_set(uses, id-1); }
+                }
+            }
+            var own = gen_value_id(l, inst);
+            if own != 0 { gen_bit_set(defs, own-1); }
+        }
+    }
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var at = blocks.length; at != 0; at--) {
+            var index = at-1;
+            var block = blocks.data[index];
+            var out = l.live_out.data+index*l.words;
+            var term = LLVMGetBasicBlockTerminator(block);
+            var count = term == null ? convert(u32, 0) : LLVMGetNumSuccessors(term);
+            for (var s: u32 = 0; s < count; s++) {
+                var successor = LLVMGetSuccessor(term, s);
+                var target = bits(usize, native_index_get(ids, successor));
+                if target == 0 { continue; }
+                var input = l.live_in.data+(target-1)*l.words;
+                for (var w: usize = 0; w < l.words; w++) {
+                    var merged = out[w] | input[w];
+                    if merged != out[w] { out[w] = merged; changed = true; }
+                }
+                for (var phi = LLVMGetFirstInstruction(successor); phi != null && LLVMGetInstructionOpcode(phi) == TemporalPhi; phi = LLVMGetNextInstruction(phi)) {
+                    for (var e: u32 = 0; e < LLVMCountIncoming(phi); e++) {
+                        if LLVMGetIncomingBlock(phi, e) != block { continue; }
+                        var id = gen_value_id(l, LLVMGetIncomingValue(phi, e));
+                        if id != 0 && !gen_bit_test(out, id-1) { gen_bit_set(out, id-1); changed = true; }
+                    }
+                }
+            }
+            var input = l.live_in.data+index*l.words;
+            var uses = l.uses.data+index*l.words;
+            var defs = l.defs.data+index*l.words;
+            for (var w: usize = 0; w < l.words; w++) {
+                var next = uses[w] | (out[w] & ~defs[w]);
+                if next != input[w] { input[w] = next; changed = true; }
+            }
+        }
+    }
+    return true;
+}
+
+fn gen_type_of_site_value(value: void*): void* { return LLVMTypeOf(value); }
+
+// Demote one value to a stack slot so a resume block can define it too.
+fn gen_demote(t: GenericLowering*, f: void*, entry: void*, value: void*, slot_out: void**, memory: bool): bool {
+    var b = t.b;
+    var builder = t.builder;
+    LLVMPositionBuilderBefore(builder, LLVMGetFirstInstruction(entry));
+    var slot = LLVMBuildAlloca(builder, LLVMTypeOf(value), "g.slot");
+    *slot_out = slot;
+    var users: vector(void*) = default; defer vector_dispose(&users);
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        var seen = false;
+        foreach (var u in &users) { if u == user { seen = true; break; } }
+        if !seen && !vector_push(&users, user) { return gen_memory(t); }
+    }
+    foreach (var user in &users) {
+        if LLVMIsAInstruction(user) == null { continue; }
+        if LLVMGetInstructionOpcode(user) == TemporalPhi {
+            for (var e: u32 = 0; e < LLVMCountIncoming(user); e++) {
+                if LLVMGetIncomingValue(user, e) != value { continue; }
+                // A switch can reach the phi on several edges from one block,
+                // which must all carry one value.
+                var from = LLVMGetIncomingBlock(user, e);
+                var incoming: void* = null;
+                for (var p: u32 = 0; p < e && incoming == null; p++) {
+                    if LLVMGetIncomingBlock(user, p) == from { incoming = LLVMGetIncomingValue(user, p); }
+                }
+                if incoming == null {
+                    LLVMPositionBuilderBefore(builder, LLVMGetBasicBlockTerminator(from));
+                    incoming = LLVMBuildLoad2(builder, LLVMTypeOf(value), slot, "");
+                    if memory { LLVMSetVolatile(incoming, 1); }
+                }
+                LLVMSetOperand(user, e, incoming);
+            }
+            continue;
+        }
+        LLVMPositionBuilderBefore(builder, user);
+        var loaded = LLVMBuildLoad2(builder, LLVMTypeOf(value), slot, "");
+        if memory { LLVMSetVolatile(loaded, 1); }
+        var count = convert(u32, LLVMGetNumOperands(user));
+        for (var i: u32 = 0; i < count; i++) {
+            if LLVMGetOperand(user, i) == value { LLVMSetOperand(user, i, loaded); }
+        }
+    }
+    if LLVMIsAArgument(value) != null {
+        LLVMPositionBuilderBefore(builder, LLVMGetBasicBlockTerminator(entry));
+    } else if LLVMGetInstructionOpcode(value) == TemporalPhi {
+        LLVMPositionBuilderBefore(builder, gen_first_non_phi(LLVMGetInstructionParent(value)));
+    } else {
+        LLVMPositionBuilderBefore(builder, LLVMGetNextInstruction(value));
+    }
+    var stored = LLVMBuildStore(builder, value, slot);
+    if memory { LLVMSetVolatile(stored, 1); }
+    return true;
+}
+
+struct GenericLiveSite { site: u32; value: void*; shadow: void*; value_slot: void*; shadow_slot: void*; offset: u64; }
+
+// LLVMIntEQ.
+var GenericIntEqual: u32 = 32;
+// The restore block defines every value and producer slot at once.
+// Promotion can add a phi per slot per target, even for sparse masks.
+// Leave space for ordinary Wasm locals and values split into several words.
+var GenericPromotedSlots: usize = 32768;
+
+// Build the entry dispatch: an ordinary call starts at the original entry,
+// and a host resume request goes through one restore block, which loads the
+// function's live-in values and rows from history, to a phi-free block.
+fn gen_resume(t: GenericLowering*, g: GenericFunction*, targets: vector(void*)*, target_ids: vector(u32)*): bool {
+    var b = t.b;
+    var f = g.function;
+    var blocks: vector(void*) = default; defer vector_dispose(&blocks);
+    var ids: NativeValueIndex = default; defer native_index_dispose(&ids);
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        if !vector_push(&blocks, block) || !native_index_add(&ids, block, bits(void*, blocks.length)) { return gen_memory(t); }
+    }
+    var l: GenericLiveness = default; defer gen_live_dispose(&l);
+    if !gen_liveness(t, f, &blocks, &ids, &l) { return false; }
+    // Collect, per target, the sites whose value or row is live.
+    var sites: vector(GenericLiveSite) = default; defer vector_dispose(&sites);
+    var positions: NativeValueIndex = default; defer native_index_dispose(&positions); // site -> position in sites, from 1
+    var per_target: vector(u32) = default; defer vector_dispose(&per_target); // positions, zero-separated per target
+    for (var i: usize = 0; i < targets.length; i++) {
+        var index = bits(usize, native_index_get(&ids, targets.data[i]));
+        if index == 0 { return gen_fail(t, "Missing generic resume block"); }
+        var input = l.live_in.data+(index-1)*l.words;
+        for (var v: usize = 0; v < l.values.length; v++) {
+            if !gen_bit_test(input, v) { continue; }
+            var value = l.values.data[v];
+            var tagged = bits(usize, native_index_get(&t.value_sites, value));
+            if tagged == 0 {
+                var text = LLVMPrintValueToString(value);
+                backend_fail(b, "Generic temporal live-in without a recorded site: ");
+                backend_text(&b.error, text);
+                LLVMDisposeMessage(text);
+                return false;
+            }
+            var site = convert(u32, tagged & ~(convert(usize, 1) << 31));
+            var key = bits(void*, convert(usize, site));
+            var position = bits(usize, native_index_get(&positions, key));
+            if position == 0 {
+                if !vector_push(&sites, init(GenericLiveSite){site:site, ..default}) { return gen_memory(t); }
+                position = sites.length;
+                if !native_index_add(&positions, key, bits(void*, position)) { return gen_memory(t); }
+            }
+            var item = &sites.data[position-1];
+            if (tagged & (convert(usize, 1) << 31)) != 0 { item.shadow = value; } else { item.value = value; }
+            if !vector_push(&per_target, convert(u32, position)) { return gen_memory(t); }
+        }
+        if !vector_push(&per_target, 0) { return gen_memory(t); }
+    }
+    // Each live site has one fixed slot in the function's resume buffer.
+    var first_live = t.live_count;
+    var offset: u64 = 0;
+    var slots: usize = 0;
+    foreach (var &item in &sites) {
+        var size: u64 = 8;
+        var flags: u32 = 0;
+        if item.value != null {
+            slots++;
+            flags |= GenericLiveValue;
+            size = gen_size(t, LLVMTypeOf(item.value));
+        }
+        if item.shadow != null { slots++; flags |= GenericLiveRow; }
+        item.offset = offset;
+        if !vector_push(&t.liveins, item.site) || !vector_push(&t.liveins, flags)
+            || !vector_push(&t.liveins, convert(u32, size)) || !vector_push(&t.liveins, convert(u32, offset)) { return gen_memory(t); }
+        t.live_count++;
+        offset += 8+(size+7)/8*8;
+    }
+    if offset > convert(u64, ~convert(u32, 0)) { return gen_fail(t, "Generic temporal resume buffer is too large"); }
+    var memory = targets.length != 0 && slots > GenericPromotedSlots/targets.length;
+    // A new entry block holds the slots and the dispatch.
+    var first = LLVMGetFirstBasicBlock(f);
+    var entry = LLVMInsertBasicBlockInContext(b.context, first, "g.entry");
+    LLVMPositionBuilderAtEnd(t.builder, entry);
+    var function_index = gen_i32(t, convert(u64, g.index));
+    var choice = gen_call(t.builder, t.h_enter, &function_index, 1);
+    var restore: void* = null;
+    if targets.length == 0 { LLVMBuildBr(t.builder, first); }
+    else {
+        restore = LLVMAppendBasicBlockInContext(b.context, f, "g.restore");
+        LLVMBuildCondBr(t.builder, LLVMBuildICmp(t.builder, GenericIntEqual, choice, gen_i32(t, 0), ""), first, restore);
+    }
+    foreach (var &item in &sites) {
+        if item.value != null && !gen_demote(t, f, entry, item.value, &item.value_slot, memory) { return false; }
+        if item.shadow != null && !gen_demote(t, f, entry, item.shadow, &item.shadow_slot, memory) { return false; }
+    }
+    if restore == null { return true; }
+    LLVMPositionBuilderAtEnd(t.builder, restore);
+    var buffer = gen_call(t.builder, t.h_buffer, null, 0);
+    foreach (var &item in &sites) {
+        if item.value != null {
+            var at = gen_i64(t, item.offset+8);
+            var address = LLVMBuildGEP2(t.builder, b.i8, buffer, &at, 1, "");
+            var loaded = LLVMBuildLoad2(t.builder, LLVMTypeOf(item.value), address, "");
+            LLVMSetAlignment(loaded, 1);
+            var stored = LLVMBuildStore(t.builder, loaded, item.value_slot);
+            if memory { LLVMSetVolatile(stored, 1); }
+        }
+        if item.shadow != null {
+            var at = gen_i64(t, item.offset);
+            var address = LLVMBuildGEP2(t.builder, b.i8, buffer, &at, 1, "");
+            var loaded = LLVMBuildLoad2(t.builder, b.i32, address, "");
+            LLVMSetAlignment(loaded, 1);
+            var stored = LLVMBuildStore(t.builder, loaded, item.shadow_slot);
+            if memory { LLVMSetVolatile(stored, 1); }
+        }
+    }
+    // The host requests only recorded targets.
+    var dispatch = LLVMBuildSwitch(t.builder, choice, targets.data[0], convert(u32, targets.length-1));
+    var mask_words = (sites.length+31)/32;
+    var cursor: usize = 0;
+    for (var i: usize = 0; i < targets.length; i++) {
+        if i > 0 { LLVMAddCase(dispatch, gen_i32(t, convert(u64, target_ids.data[i])), targets.data[i]); }
+        var base = convert(usize, target_ids.data[i]-1)*GenericBlockWords;
+        var mask = t.livemasks.length;
+        t.blocks.data[base+1] = first_live;
+        t.blocks.data[base+2] = convert(u32, sites.length);
+        t.blocks.data[base+3] = convert(u32, offset);
+        t.blocks.data[base+4] = convert(u32, mask);
+        for (var w: usize = 0; w < mask_words; w++) { if !vector_push(&t.livemasks, 0) { return gen_memory(t); } }
+        while per_target.data[cursor] != 0 {
+            var position = convert(usize, per_target.data[cursor++]-1);
+            t.livemasks.data[mask+position/32] |= convert(u32, 1) << convert(u32, position%32);
+        }
+        cursor++;
+    }
+    return true;
+}
+
+fn gen_function(t: GenericLowering*, g: GenericFunction*): bool {
+    var b = t.b;
+    var f = g.function;
+    gen_clear_guest_effects(f, false);
+    if !gen_structure(t, f) { return false; }
+    // Number blocks and pick resume targets: every phi-free block.
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var first = LLVMGetFirstInstruction(block);
+        var term = LLVMGetBasicBlockTerminator(block);
+        var info: GenericBlock = {block:block, phis:LLVMGetInstructionOpcode(first) == TemporalPhi,
+            decision:first == term && gen_conditional(term), terminal:LLVMGetInstructionOpcode(term) == TemporalUnreachable, ..default};
+        if !info.phis {
+            t.block_count++;
+            info.resume = t.block_count;
+            if !vector_push(&t.blocks, g.index) { return gen_memory(t); }
+            for (var w: usize = 1; w < GenericBlockWords; w++) { if !vector_push(&t.blocks, 0) { return gen_memory(t); } }
+        }
+        if !vector_push(&g.blocks, info) || !native_index_add(&g.block_ids, block, bits(void*, g.blocks.length)) { return gen_memory(t); }
+    }
+    var joins: work_vector(usize) = default; defer work_vector_dispose(&joins);
+    if !gen_joins(t, g, &joins) { return false; }
+    var targets: vector(void*) = default; defer vector_dispose(&targets);
+    var target_ids: vector(u32) = default; defer vector_dispose(&target_ids);
+    foreach (var &info in &g.blocks) {
+        if info.resume != 0 && (!vector_push(&targets, info.block) || !vector_push(&target_ids, info.resume)) { return gen_memory(t); }
+    }
+    // Join sites at each decision's region end. A join with phis ends after them.
+    var decision_joins: vector(u32) = default; defer vector_dispose(&decision_joins);
+    for (var pc: usize = 0; pc < g.blocks.length; pc++) {
+        var join: u32 = 0;
+        if g.blocks.data[pc].decision && joins.data[pc] < g.blocks.length {
+            var target = &g.blocks.data[joins.data[pc]];
+            if target.phis {
+                var next = gen_block_index(g, LLVMGetSuccessor(LLVMGetBasicBlockTerminator(target.block), 0));
+                target = &g.blocks.data[next-1];
+            }
+            if target.join_site == 0 {
+                target.join_site = gen_site(t, null, GenericKind.Join, 0, 0, 0, g.index, target.resume, 0);
+                if target.join_site == 0 { return false; }
+            }
+            join = target.join_site;
+        }
+        if !vector_push(&decision_joins, join) { return gen_memory(t); }
+    }
+    // Parameters, then instructions in layout order.
+    g.first_param = t.site_count+1;
+    g.param_count = LLVMCountParams(f);
+    var original_entry = LLVMGetFirstBasicBlock(f);
+    var params = LLVMInsertBasicBlockInContext(b.context, original_entry, "g.params");
+    LLVMPositionBuilderAtEnd(t.builder, params);
+    var jump = LLVMBuildBr(t.builder, original_entry);
+    for (var i: u32 = 0; i < g.param_count; i++) {
+        var param = LLVMGetParam(f, i);
+        var type = LLVMTypeOf(param);
+        var wide = !gen_scalar(t, type);
+        var site = gen_site(t, null, GenericKind.Param, wide ? GenericSiteWide : 0, 0, gen_size(t, type), g.index, 0, i);
+        if site == 0 { return false; }
+        gen_set_site_word(t, site, GenericSiteStart, g.blocks.data[0].resume);
+        LLVMPositionBuilderBefore(t.builder, jump);
+        var args: void*[2] = {gen_i32(t, convert(u64, site)), gen_value_word(t, t.builder, param)};
+        var row = gen_call(t.builder, t.h_param, &args[0], 2);
+        if !gen_stop(t, row) || !gen_bind(t, param, row, site) { return false; }
+    }
+    // Reverse postorder visits each definition before its non-phi uses.
+    var order: vector(usize) = default; defer vector_dispose(&order);
+    var rank: vector(usize) = default; defer vector_dispose(&rank);
+    if !gen_reverse_postorder(t, g, &order, &rank) { return false; }
+    var pending: vector(void*) = default; defer vector_dispose(&pending);
+    // Snapshot the original instructions first: hooks inserted for one block
+    // (a call's result, a decision's branch) land in other blocks.
+    var instructions: vector(void*) = default; defer vector_dispose(&instructions);
+    var starts: vector(usize) = default; defer vector_dispose(&starts);
+    foreach (var at in &order) {
+        if !vector_push(&starts, instructions.length) { return gen_memory(t); }
+        for (var inst = LLVMGetFirstInstruction(g.blocks.data[at].block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if !vector_push(&instructions, inst) { return gen_memory(t); }
+        }
+    }
+    if !vector_push(&starts, instructions.length) { return gen_memory(t); }
+    for (var k: usize = 0; k < order.length; k++) {
+        var at = order.data[k];
+        var info = &g.blocks.data[at];
+        if info.phis && !gen_phis(t, g, info, &pending) { return false; }
+        for (var i = starts.data[k]; i < starts.data[k+1]; i++) {
+            var inst = instructions.data[i];
+            // A trap ends its block: the lowering erases what follows it,
+            // unless the guest runs on past it.
+            var trap = gen_trap_call(t, inst) && !gen_trap_continues(inst);
+            if !gen_instruction(t, g, info, inst, &decision_joins, &rank, at) { return false; }
+            if trap { break; }
+        }
+    }
+    for (var i: usize = 0; i < pending.length; i += 2) {
+        var phi = pending.data[i];
+        var shadow = pending.data[i+1];
+        var incoming: NativeValueIndex = default; defer native_index_dispose(&incoming);
+        for (var e: u32 = 0; e < LLVMCountIncoming(phi); e++) {
+            var value = LLVMGetIncomingValue(phi, e);
+            var row = gen_shadow(t, value);
+            if row == null { return false; }
+            var from = LLVMGetIncomingBlock(phi, e);
+            LLVMAddIncoming(shadow, &row, &from, 1);
+            if !native_index_add(&incoming, from, value) { return gen_memory(t); }
+        }
+        var first = LLVMGetFirstInstruction(LLVMGetInstructionParent(phi));
+        var site = convert(u32, bits(usize, native_index_get(&t.value_sites, phi)));
+        gen_set_site_word(t, site, 4, convert(u32, t.moves.length));
+        for (var e: u32 = 0; e < LLVMCountIncoming(first); e++) {
+            var value = native_index_get(&incoming, LLVMGetIncomingBlock(first, e));
+            if value == null { return gen_fail(t, "Missing predecessor of a temporal Phi"); }
+            if !gen_move(t, value) { return false; }
+        }
+    }
+    // A join hook block runs before each region end. Resume entries jump
+    // past it, so only an ordinary arrival records the join.
+    foreach (var &info in &g.blocks) {
+        if info.join_site == 0 { continue; }
+        var hook = gen_split_before(t, info.block, LLVMGetFirstInstruction(info.block));
+        if hook == null { return false; }
+        LLVMPositionBuilderBefore(t.builder, LLVMGetBasicBlockTerminator(hook));
+        var s = gen_i32(t, convert(u64, info.join_site));
+        if !gen_stop(t, gen_call(t.builder, t.h_join, &s, 1)) { return false; }
+    }
+    // gen_split_before moved the incoming edges of each join block to its
+    // hook. A resume dispatch enters the block itself.
+    return gen_resume(t, g, &targets, &target_ids);
+}
+
+fn gen_stop_checks(t: GenericLowering*): bool {
+    var b = t.b;
+    foreach (var call in &t.stops) {
+        var block = LLVMGetInstructionParent(call);
+        var f = LLVMGetBasicBlockParent(block);
+        var index = bits(usize, native_index_get(&t.function_ids, f));
+        if index == 0 { return gen_fail(t, "Generic stop outside an instrumented function"); }
+        var g = &t.functions.data[index-1];
+        if g.stop == null {
+            g.stop = LLVMAppendBasicBlockInContext(b.context, f, "g.stop");
+            LLVMPositionBuilderAtEnd(t.builder, g.stop);
+            gen_default_return(t, t.builder, f);
+        }
+        var head = gen_split_before(t, block, LLVMGetNextInstruction(call));
+        if head == null { return false; }
+        var jump = LLVMGetBasicBlockTerminator(head);
+        LLVMPositionBuilderBefore(t.builder, jump);
+        var stopped = LLVMBuildICmp(t.builder, 32, call, gen_i32(t, 0), "");
+        LLVMBuildCondBr(t.builder, stopped, g.stop, block);
+        LLVMInstructionEraseFromParent(jump);
+    }
+    return true;
+}
+
+fn gen_table(t: GenericLowering*, name: u8*, getter: u8*, words: vector(u32)*, count: u32): bool {
+    var b = t.b;
+    var values: vector(void*) = default; defer vector_dispose(&values);
+    if !vector_push(&values, gen_i32(t, convert(u64, count))) { return gen_memory(t); }
+    foreach (var word in words) { if !vector_push(&values, gen_i32(t, convert(u64, word))) { return gen_memory(t); } }
+    var data = LLVMConstArray2(b.i32, values.data, convert(u64, values.length));
+    var global = LLVMAddGlobal(b.module, LLVMTypeOf(data), name);
+    LLVMSetInitializer(global, data); LLVMSetGlobalConstant(global, 1); LLVMSetLinkage(global, TemporalInternalLinkage);
+    var lookup = LLVMAddFunction(b.module, getter, LLVMFunctionType(b.pointer_type, null, 0, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, lookup, "entry"));
+    LLVMBuildRet(t.builder, global);
+    return true;
+}
+
+fn gen_sources(t: GenericLowering*): bool {
+    var b = t.b;
+    var words: vector(void*) = default; defer vector_dispose(&words);
+    if !vector_push(&words, gen_i32(t, convert(u64, t.sources.length/3))) { return gen_memory(t); }
+    foreach (var word in &t.sources) { if !vector_push(&words, word) { return gen_memory(t); } }
+    var values = LLVMConstArray2(b.i32, words.data, convert(u64, words.length));
+    var data = LLVMAddGlobal(b.module, LLVMTypeOf(values), "tower.opcode.source_ranges");
+    LLVMSetInitializer(data, values); LLVMSetGlobalConstant(data, 1); LLVMSetLinkage(data, TemporalInternalLinkage);
+    var lookup = LLVMAddFunction(b.module, "tower_native_sources_v1", LLVMFunctionType(b.pointer_type, null, 0, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, lookup, "entry"));
+    LLVMBuildRet(t.builder, data);
+    return true;
+}
+
+// Root entry, resume trampoline and the operation evaluator.
+fn gen_entries(t: GenericLowering*, entry: void*): bool {
+    var b = t.b;
+    var run = LLVMAddFunction(b.module, "tower_generic_run_v1", LLVMFunctionType(t.unit, null, 0, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, run, "entry"));
+    var linked: void* = null;
+    foreach (var global in &t.globals) {
+        var flags: u32 = LLVMIsGlobalConstant(global) != 0 ? GenericGlobalConstant : 0;
+        var image = gen_guest_image(t, global);
+        if image == null { return false; }
+        if image != global {
+            if linked == null { linked = gen_linked(t); }
+            image = LLVMBuildSelect(t.builder, linked, global, image, "");
+        }
+        var args: void*[4] = {image, gen_i64(t, LLVMABISizeOfType(b.layout, LLVMGlobalGetValueType(global))),
+            gen_i32(t, convert(u64, flags)), native_index_get(&t.addresses, global)};
+        gen_call(t.builder, t.h_global, &args[0], 4);
+    }
+    gen_call(t.builder, entry, null, 0);
+    LLVMBuildRetVoid(t.builder);
+    // The guest runs only through its temporal entries, so it can link beside
+    // another program's ordinary entry.
+    LLVMSetLinkage(entry, TemporalInternalLinkage);
+    var resume = LLVMAddFunction(b.module, "tower_generic_resume_v1", LLVMFunctionType(t.unit, &b.i32, 1, 0));
+    var start = LLVMAppendBasicBlockInContext(b.context, resume, "entry");
+    var done = LLVMAppendBasicBlockInContext(b.context, resume, "done");
+    LLVMPositionBuilderAtEnd(t.builder, done);
+    LLVMBuildRetVoid(t.builder);
+    LLVMPositionBuilderAtEnd(t.builder, start);
+    var choose = LLVMBuildSwitch(t.builder, LLVMGetParam(resume, 0), done, convert(u32, t.functions.length));
+    var eval_params: void*[4] = {b.i32, b.i32, b.pointer_type, b.pointer_type};
+    var eval = LLVMAddFunction(b.module, "tower_generic_eval_v1", LLVMFunctionType(b.i32, &eval_params[0], 4, 0));
+    var eval_start = LLVMAppendBasicBlockInContext(b.context, eval, "entry");
+    var eval_none = LLVMAppendBasicBlockInContext(b.context, eval, "none");
+    var eval_builder = LLVMCreateBuilderInContext(b.context); defer LLVMDisposeBuilder(eval_builder);
+    LLVMPositionBuilderAtEnd(eval_builder, eval_none);
+    LLVMBuildRet(eval_builder, gen_i32(t, 0));
+    LLVMPositionBuilderAtEnd(eval_builder, eval_start);
+    var eval_switch = LLVMBuildSwitch(eval_builder, LLVMGetParam(eval, 0), eval_none, convert(u32, t.functions.length));
+    foreach (var &g in &t.functions) {
+        var block = LLVMAppendBasicBlockInContext(b.context, resume, "call");
+        LLVMAddCase(choose, gen_i32(t, convert(u64, g.index)), block);
+        LLVMPositionBuilderAtEnd(t.builder, block);
+        var args: vector(void*) = default; defer vector_dispose(&args);
+        for (var i: u32 = 0; i < LLVMCountParams(g.function); i++) {
+            if !vector_push(&args, LLVMConstNull(LLVMTypeOf(LLVMGetParam(g.function, i)))) { return gen_memory(t); }
+        }
+        var call = LLVMBuildCall2(t.builder, LLVMGlobalGetValueType(g.function), g.function, args.data, convert(u32, args.length), "");
+        LLVMSetInstructionCallConv(call, LLVMGetFunctionCallConv(g.function));
+        LLVMBuildBr(t.builder, done);
+        if g.eval != null {
+            var forward = LLVMAppendBasicBlockInContext(b.context, eval, "function");
+            LLVMAddCase(eval_switch, gen_i32(t, convert(u64, g.index)), forward);
+            LLVMPositionBuilderAtEnd(eval_builder, forward);
+            var forwarded: void*[3] = {LLVMGetParam(eval, 1), LLVMGetParam(eval, 2), LLVMGetParam(eval, 3)};
+            LLVMBuildRet(eval_builder, gen_call(eval_builder, g.eval, &forwarded[0], 3));
+        }
+    }
+    var scratch = LLVMAddFunction(b.module, "tower_generic_scratch_v1", LLVMFunctionType(b.pointer_type, null, 0, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, scratch, "entry"));
+    LLVMBuildRet(t.builder, t.scratch);
+    // The host library has no mutable globals: the guest holds the session
+    // whose hooks are running.
+    var session = LLVMAddGlobal(b.module, b.pointer_type, "tower.generic.session");
+    LLVMSetInitializer(session, LLVMConstNull(b.pointer_type)); LLVMSetLinkage(session, TemporalInternalLinkage);
+    var current = LLVMAddFunction(b.module, "tower_generic_session_v1", LLVMFunctionType(b.pointer_type, null, 0, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, current, "entry"));
+    LLVMBuildRet(t.builder, LLVMBuildLoad2(t.builder, b.pointer_type, session, ""));
+    var bind = LLVMAddFunction(b.module, "tower_generic_bind_v1", LLVMFunctionType(t.unit, &b.pointer_type, 1, 0));
+    LLVMPositionBuilderAtEnd(t.builder, LLVMAppendBasicBlockInContext(b.context, bind, "entry"));
+    LLVMBuildStore(t.builder, LLVMGetParam(bind, 0), session);
+    LLVMBuildRetVoid(t.builder);
+    return true;
+}
+
+fn gen_hooks(t: GenericLowering*): bool {
+    var b = t.b;
+    var i32 = b.i32; var i64 = b.i64; var ptr = b.pointer_type;
+    var p1: void*[1] = {i32};
+    var p2: void*[2] = {i32, i64};
+    var p3: void*[3] = {i32, i64, i32};
+    var phi: void*[4] = {i32, i64, i32, i32};
+    var op: void*[5] = {i32, i64, i32, i32, i32};
+    var load: void*[3] = {i32, ptr, i32};
+    var store: void*[4] = {i32, ptr, i32, i32};
+    var move: void*[7] = {i32, ptr, ptr, i64, i32, i32, i32};
+    var fill: void*[7] = {i32, ptr, i64, i64, i32, i32, i32};
+    var alloc: void*[5] = {i32, i64, i64, i32, i32};
+    var realloc: void*[7] = {i32, ptr, i64, i64, i32, i32, i32};
+    var free: void*[3] = {i32, ptr, i32};
+    var io: void*[7] = {i32, i64, ptr, i64, i32, i32, i32};
+    var print: void*[7] = {i32, i64, i64, i64, i32, i32, i32};
+    var trap: void*[5] = {i32, ptr, i64, i32, i32};
+    var call: void*[4] = {i32, i32, i32, i32};
+    var global: void*[4] = {ptr, i64, i32, ptr};
+    var sync: void*[5] = {i32, ptr, ptr, i32, i32};
+    var foreign: void*[7] = {i32, i64, i64, i64, i32, i32, i32};
+    t.h_enter = gen_hook(t, "tower_generic_enter_v1", i32, &p1[0], 1);
+    t.h_buffer = gen_hook(t, "tower_generic_buffer_v1", ptr, null, 0);
+    t.h_param = gen_hook(t, "tower_generic_param_v1", i32, &p2[0], 2);
+    t.h_op = gen_hook(t, "tower_generic_op_v1", i32, &op[0], 5);
+    t.h_extra = gen_hook(t, "tower_generic_extra_v1", t.unit, &p1[0], 1);
+    t.h_phi = gen_hook(t, "tower_generic_phi_v2", i32, &phi[0], 4);
+    t.h_load = gen_hook(t, "tower_generic_load_v1", i32, &load[0], 3);
+    t.h_store = gen_hook(t, "tower_generic_store_v1", i32, &store[0], 4);
+    t.h_copy = gen_hook(t, "tower_generic_copy_v1", i32, &move[0], 7);
+    t.h_foreign = gen_hook(t, "tower_generic_foreign_v1", i32, &foreign[0], 7);
+    t.h_fill = gen_hook(t, "tower_generic_fill_v1", i32, &fill[0], 7);
+    t.h_alloca = gen_hook(t, "tower_generic_alloca_v1", i32, &p2[0], 2);
+    t.h_alloc = gen_hook(t, "tower_generic_alloc_v1", i32, &alloc[0], 5);
+    t.h_realloc = gen_hook(t, "tower_generic_realloc_v1", i32, &realloc[0], 7);
+    t.h_free = gen_hook(t, "tower_generic_free_v1", i32, &free[0], 3);
+    t.h_read = gen_hook(t, "tower_generic_read_v1", i32, &io[0], 7);
+    t.h_write = gen_hook(t, "tower_generic_write_v1", i32, &io[0], 7);
+    t.h_print = gen_hook(t, "tower_generic_print_v1", i32, &print[0], 7);
+    t.h_trap = gen_hook(t, "tower_generic_trap_v2", i32, &trap[0], 5);
+    t.h_branch = gen_hook(t, "tower_generic_branch_v1", i32, &p3[0], 3);
+    t.h_call = gen_hook(t, "tower_generic_call_v1", i32, &call[0], 4);
+    t.h_result = gen_hook(t, "tower_generic_result_v1", i32, &p2[0], 2);
+    t.h_return = gen_hook(t, "tower_generic_return_v1", i32, &p3[0], 3);
+    t.h_join = gen_hook(t, "tower_generic_join_v1", i32, &p1[0], 1);
+    t.h_tick = gen_hook(t, "tower_generic_tick_v1", i32, &p1[0], 1);
+    t.h_global = gen_hook(t, "tower_generic_global_v2", t.unit, &global[0], 4);
+    t.h_linked = gen_hook(t, "tower_generic_linked_v1", i32, null, 0);
+    t.h_sync = gen_hook(t, "tower_generic_sync_v1", i32, &sync[0], 5);
+    return !backend_failed(b);
+}
+
+fn gen_erase_markers(t: GenericLowering*): void {
+    var b = t.b;
+    var erase: vector(void*) = default; defer vector_dispose(&erase);
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) != 0 { continue; }
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+                if LLVMGetInstructionOpcode(inst) != TemporalCall { continue; }
+                var callee = LLVMGetCalledValue(inst);
+                if gen_named(callee, "llvm.lifetime.") || gen_named(callee, "llvm.assume") || gen_named(callee, "llvm.dbg.")
+                    || gen_named(callee, "llvm.experimental.noalias.scope.decl") || gen_named(callee, "llvm.sideeffect")
+                    || gen_named(callee, "llvm.donothing") || gen_named(callee, "llvm.prefetch") {
+                    if LLVMGetFirstUse(inst) == null { vector_push(&erase, inst); }
+                }
+            }
+        }
+    }
+    foreach (var inst in &erase) { LLVMInstructionEraseFromParent(inst); }
+}
+
+export fn backend_enable_temporal_generic(b: Backend*): bool {
+    if b == null || backend_failed(b) || b.execution_profile != BackendExecutionProfile.TemporalOpcodesV1 { return false; }
+    b.temporal_generic = true;
+    return true;
+}
+
+fn native_generic_lower(b: Backend*): bool {
+    var entry = LLVMGetNamedFunction(b.module, "tower_main");
+    if entry == null || LLVMGetFirstUse(entry) != null || LLVMCountParams(entry) != 0 {
+        backend_fail(b, "Temporal opcodes require the checked top-level entry"); return false;
+    }
+    if !native_strlen_calls(b) { return false; }
+    var t: GenericLowering = {b:b, builder:LLVMCreateBuilderInContext(b.context), unit:LLVMVoidTypeInContext(b.context), ..default};
+    defer {
+        LLVMDisposeBuilder(t.builder);
+        foreach (var &g in &t.functions) { vector_dispose(&g.blocks); native_index_dispose(&g.block_ids); }
+        vector_dispose(&t.functions); native_index_dispose(&t.function_ids); vector_dispose(&t.sites); vector_dispose(&t.moves);
+        vector_dispose(&t.sources); vector_dispose(&t.blocks); vector_dispose(&t.liveins); vector_dispose(&t.livemasks);
+        native_index_dispose(&t.shadows); native_index_dispose(&t.value_sites); vector_dispose(&t.stops); vector_dispose(&t.globals);
+        native_index_dispose(&t.addresses);
+        native_index_dispose(&t.spawns); native_index_dispose(&t.callee_ids); vector_dispose(&t.contracts);
+    }
+    t.source_key = temporal_source_key(b);
+    t.stderr_key = native_stderr_key(b);
+    t.trap_fn = LLVMGetNamedFunction(b.module, "tower_trap");
+    t.abort_fn = LLVMGetNamedFunction(b.module, "abort");
+    t.print_fn = LLVMGetNamedFunction(b.module, "tower_print");
+    t.read_fn = LLVMGetNamedFunction(b.module, "platform_read");
+    t.write_fn = LLVMGetNamedFunction(b.module, "platform_write");
+    t.allocate_fn = LLVMGetNamedFunction(b.module, "tower_allocate");
+    t.reallocate_fn = LLVMGetNamedFunction(b.module, "tower_reallocate");
+    t.deallocate_fn = LLVMGetNamedFunction(b.module, "tower_deallocate");
+    t.malloc_fn = LLVMGetNamedFunction(b.module, "malloc");
+    t.realloc_fn = LLVMGetNamedFunction(b.module, "realloc");
+    t.free_fn = LLVMGetNamedFunction(b.module, "free");
+    t.calloc_fn = LLVMGetNamedFunction(b.module, "calloc");
+    t.copy_id = LLVMLookupIntrinsicID("llvm.memcpy", strlen("llvm.memcpy"));
+    t.move_id = LLVMLookupIntrinsicID("llvm.memmove", strlen("llvm.memmove"));
+    t.fill_id = LLVMLookupIntrinsicID("llvm.memset", strlen("llvm.memset"));
+    gen_erase_markers(&t);
+    // Every defined function is instrumented separately.
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) != 0 { continue; }
+        if LLVMIsFunctionVarArg(LLVMGlobalGetValueType(f)) != 0 { return native_refuse(b, f); }
+        var g: GenericFunction = {function:f, index:convert(u32, t.functions.length+1), ..default};
+        if !vector_push(&t.functions, g) || !native_index_add(&t.function_ids, f, bits(void*, t.functions.length)) { return gen_memory(&t); }
+    }
+    for (var global = LLVMGetFirstGlobal(b.module); global != null; global = LLVMGetNextGlobal(global)) {
+        if LLVMGetInitializer(global) != null && !vector_push(&t.globals, global) { return gen_memory(&t); }
+    }
+    t.invalid_message = gen_message(&t, "Invalid function value");
+    t.unreachable_message = gen_message(&t, "Reached unreachable code");
+    t.abort_message = gen_message(&t, "Aborted");
+    t.range_message = gen_message(&t, "Numeric conversion out of range; use bits for bit reinterpretation");
+    if !vector_push(&t.globals, t.invalid_message) || !vector_push(&t.globals, t.unreachable_message) || !vector_push(&t.globals, t.abort_message)
+        || !vector_push(&t.globals, t.range_message) {
+        return gen_memory(&t);
+    }
+    var scratch_type = LLVMArrayType2(b.i8, GenericScratchBytes);
+    t.scratch = LLVMAddGlobal(b.module, scratch_type, "tower.generic.scratch");
+    LLVMSetInitializer(t.scratch, LLVMConstNull(scratch_type));
+    LLVMSetLinkage(t.scratch, TemporalInternalLinkage);
+    LLVMSetAlignment(t.scratch, 16);
+    if !gen_global_addresses(&t) || !gen_hooks(&t) || !gen_threads(&t) || !gen_foreign_witness(&t) { return false; }
+    for (var i: usize = 0; i < t.functions.length; i++) {
+        var g = &t.functions.data[i];
+        g.first_site = t.site_count+1;
+        if !gen_function(&t, g) { return false; }
+    }
+    if !gen_stop_checks(&t) { return false; }
+    foreach (var &g in &t.functions) {
+        if !gen_guest_operands(&t, g.function) || (g.eval != null && !gen_guest_operands(&t, g.eval)) { return false; }
+    }
+    var function_words: vector(u32) = default; defer vector_dispose(&function_words);
+    for (var i: usize = 0; i < t.functions.length; i++) {
+        var g = &t.functions.data[i];
+        var last = i+1 < t.functions.length ? t.functions.data[i+1].first_site : t.site_count+1;
+        var words: u32[4] = {g.first_site, last-g.first_site, g.param_count, g.first_param};
+        for (var w: usize = 0; w < 4; w++) { if !vector_push(&function_words, words[w]) { return gen_memory(&t); } }
+    }
+    if !gen_table(&t, "tower.generic.sites", "tower_generic_sites_v4", &t.sites, t.site_count)
+        || !gen_table(&t, "tower.generic.blocks", "tower_generic_blocks_v1", &t.blocks, t.block_count)
+        || !gen_table(&t, "tower.generic.liveins", "tower_generic_liveins_v1", &t.liveins, t.live_count)
+        || !gen_table(&t, "tower.generic.livemasks", "tower_generic_livemasks_v1", &t.livemasks, convert(u32, t.livemasks.length))
+        || !gen_table(&t, "tower.generic.contracts", "tower_generic_contracts_v1", &t.contracts, convert(u32, t.contracts.length/GenericContractWords))
+        || !gen_table(&t, "tower.generic.functions", "tower_generic_functions_v1", &function_words, convert(u32, t.functions.length))
+        || !gen_move_table(&t) || !gen_sources(&t) || !gen_entries(&t, entry) {
+        return false;
+    }
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var error = LLVMRunPasses(b.module, "function(mem2reg)", b.machine, options);
+    if error != null {
+        var message = LLVMGetErrorMessage(error); backend_fail(b, message); LLVMDisposeErrorMessage(message); return false;
+    }
+    if b.x64_gnu { scalar_float_finish_scopes(b); }
+    return true;
+}

@@ -1,0 +1,11 @@
+import tower;
+import ..library.platform;
+
+// A foreign call that passes guest memory without a ForeignAccess contract
+// is a compile-time error under the generic temporal profile.
+extern fn foreign_peek(data: u8*): u32;
+
+var input: u8[4];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var value = foreign_peek(&input[0]);
+platform_write(1, &input[0], convert(usize, value % 4));

@@ -1,0 +1,27 @@
+import tower;
+import library.platform;
+
+// Each operation below faults for some inputs, and a later edit can remove
+// the fault again. A trapped history ends at its fault, as a fresh run's
+// does; a repair that no longer faults there gives the operation its bytes
+// and runs on from it.
+//   byte 0  'X' copies from outside memory; 'a' copies two bytes
+//   byte 1  'X' stores outside memory
+//   byte 2  'X' loads from outside memory
+//   byte 3  'X' writes a buffer outside memory
+var far: usize = 268435456;
+var input: u8[4];
+fill(&input[0], 46, sizeof(decltype(input)));
+platform_read(0, &input[0], sizeof(decltype(input)));
+var data: u8[4];
+fill(&data[0], 46, sizeof(decltype(data)));
+var length = input[0] == 97 ? convert(usize, 2) : convert(usize, 1);
+var from = &input[1] + (input[0] == 88 ? far : convert(usize, 0));
+copy(&data[0], from, length);
+platform_write(1, &data[0], 2);
+var into = &data[2] + (input[1] == 88 ? far : convert(usize, 0));
+*into = input[2];
+platform_write(1, &data[0], 4);
+var seen = *(&input[3] + (input[2] == 88 ? far : convert(usize, 0)));
+platform_write(1, &seen, 1);
+platform_write(1, &data[1] + (input[3] == 88 ? far : convert(usize, 0)), 1);

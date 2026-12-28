@@ -9,6 +9,7 @@ import ...backend.codegen_types;
 
 extern fn backend_open(triple: u8*): backend.Backend*;
 extern fn backend_enable_temporal_profile(state: backend.Backend*, profile: BackendExecutionProfile): bool;
+extern fn backend_enable_temporal_generic(state: backend.Backend*): bool;
 extern fn backend_optimize(state: backend.Backend*, optimize: bool): bool;
 extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
 extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void**): i32;
@@ -19,11 +20,15 @@ extern fn strcmp(a: u8*, b: u8*): i32;
 
 export fn main(argc: i32, argv: u8**): i32 {
     var compact = argc == 4 && strcmp(argv[3], "--serial") == 0;
-    if argc != 3 && !compact { puts("Usage: instrument-recovery intgine-recovery.bc guest.bc [--serial]"); return 2; }
+    // --generic: the generic temporal lowering (tower.temporal.opcodes.v2),
+    // which records every function of the linked module, including the
+    // archive's worker bodies, for native_generic_entry and its intervals.
+    var generic = argc == 4 && strcmp(argv[3], "--generic") == 0;
+    if argc != 3 && !compact && !generic { puts("Usage: instrument-recovery intgine-recovery.bc guest.bc [--serial|--generic]"); return 2; }
     var state = backend_open("x86_64-pc-linux-gnu");
     if state == null { puts("Cannot open the Linux x64 backend"); return 1; }
     defer backend.backend_close(state);
-    if !backend_enable_temporal_profile(state, BackendExecutionProfile.TemporalOpcodesV1) {
+    if !backend_enable_temporal_profile(state, BackendExecutionProfile.TemporalOpcodesV1) || (generic && !backend_enable_temporal_generic(state)) {
         puts(backend.backend_error(state)); return 1;
     }
     var input: void* = null;
@@ -43,7 +48,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     state.discard_ir = true;
     if !backend_optimize(state, true) { puts(backend.backend_error(state)); return 1; }
     if compact && !serial.lower_serial_calls(state.module) { puts("Cannot specialize serial recording calls"); return 1; }
-    if !recorder.split_record(state.module) { puts("Missing native recovery entry"); return 1; }
+    if !generic && !recorder.split_record(state.module) { puts("Missing native recovery entry"); return 1; }
     if LLVMWriteBitcodeToFile(state.module, argv[2]) != 0 {
         puts("Cannot write the instrumented guest"); return 1;
     }

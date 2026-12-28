@@ -62,9 +62,8 @@ reverse consumer list after publication. `graph_index_bytes`
 reports retained vector capacity in bytes. The count includes spare slots in
 the occurrence, dependency, memory-version, allocation, input, call and
 execution-order indexes. Recorder validation and scans are additional work.
-`direct` uses the native validators. The separately selected `checkpoint`
-argument runs the former Graph baseline for comparisons. The accepted
-`frame` path requires each Graph history to have zero checkpoints.
+`direct` uses the native validators. In `frame` mode each Graph site records
+its first scan once and repairs that history on subsequent edits.
 
 The Linux Jenkins native lane also runs a focused test on the shared opcode
 interface. Use an existing native execution-test build to reproduce it.

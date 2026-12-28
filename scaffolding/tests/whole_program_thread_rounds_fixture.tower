@@ -1,0 +1,81 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+extern fn work_gate_open(): void*;
+extern fn work_gate_close(gate: void*): void;
+extern fn work_gate_enter(gate: void*): void;
+extern fn work_gate_leave(gate: void*): void;
+
+// Each input byte starts a worker that logs its byte once per round; the
+// byte modulo three plus one is its round count. The main thread releases
+// one round at a time and waits for it, so the workers take turns in the
+// order they queue on the signal and the log shows the schedule. A
+// finisher that the main thread joins while it still waits appends a
+// period. Changing a byte to one with the same round count keeps the
+// schedule; changing a round count or the number of bytes changes it.
+struct Shared { log: u8[48]; count: usize; go: void*; back: void*; done: void*; gate: void*; }
+struct Job { shared: Shared*; mark: u8; rounds: u8; }
+
+fn work(argument: void*): void* {
+    var job = bits(Job*, argument);
+    var shared = job.shared;
+    for (var r: u8 = 0; r < job.rounds; r++) {
+        work_signal_wait(shared.go);
+        work_gate_enter(shared.gate);
+        shared.log[shared.count] = job.mark;
+        shared.count++;
+        work_gate_leave(shared.gate);
+        work_signal_post(shared.back);
+    }
+    return null;
+}
+
+fn finish(argument: void*): void* {
+    var shared = bits(Shared*, argument);
+    work_signal_wait(shared.done);
+    shared.log[shared.count] = 46;
+    shared.count++;
+    return null;
+}
+
+fn run(): void {
+    var input: u8[6];
+    var n = platform_read(0, &input[0], sizeof(decltype(input)));
+    var shared: Shared = default;
+    shared.go = work_signal_open();
+    shared.back = work_signal_open();
+    shared.done = work_signal_open();
+    shared.gate = work_gate_open();
+    var jobs: Job[6] = default;
+    var threads: void*[6] = default;
+    var total: usize = 0;
+    for (var i: i64 = 0; i < n; ++i) {
+        jobs[i] = {shared: &shared, mark: input[i], rounds: input[i] % 3 + 1};
+        total += convert(usize, jobs[i].rounds);
+        threads[i] = work_thread_start(bits(void*, &jobs[i]), work);
+        if threads[i] == null { trap("Cannot start a worker", 1); }
+    }
+    for (var k: usize = 0; k < total; k++) {
+        work_signal_post(shared.go);
+        work_signal_wait(shared.back);
+    }
+    var extra = work_signal_try(shared.back);
+    var finisher = work_thread_start(bits(void*, &shared), finish);
+    work_signal_post(shared.done);
+    work_thread_close(finisher);
+    for (var i: i64 = 0; i < n; ++i) { work_thread_close(threads[i]); }
+    work_gate_close(shared.gate);
+    work_signal_close(shared.done);
+    work_signal_close(shared.back);
+    work_signal_close(shared.go);
+    shared.log[shared.count] = extra ? 33 : 10;
+    platform_write(1, &shared.log[0], shared.count+1);
+}
+run();

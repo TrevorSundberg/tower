@@ -13,6 +13,8 @@ extern fn strstr(text: u8*, pattern: u8*): u8*;
 extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
 extern fn puts(text: u8*): i32;
 
+var MessageProposals: usize = 2048;
+
 fn metric(line: u8*, key: u8*): usize {
     var p = strstr(line,key);
     assert(p != null);
@@ -47,9 +49,66 @@ fn check_revision(tc: u8*, id: usize, ordinary: u8*, replay: u8*): bool {
     return true;
 }
 
+fn message_line(log: ByteBuffer*, offset: usize*): u8* {
+    var start = *offset;
+    while *offset < log.length {
+        var i = *offset;
+        (*offset)++;
+        if log.data[i] != 10 { continue; }
+        log.data[i] = 0;
+        return &log.data[start];
+    }
+    return null;
+}
+
+// Sample names count all proposals. Publication numbers omit discards,
+// while a preview and its restoration share the ticket after the initial 1.
+fn compiler_receipt(log: ByteBuffer*, proposals: usize): bool {
+    var offset: usize = 0;
+    var row = message_line(log, &offset);
+    if row == null || strstr(row,"revision=0 ") != row || metric(row,"trapped=") != 0 { return false; }
+    var published: usize = 0;
+    var measured: usize = 0;
+    for (var id: usize = 1; id <= proposals; id++) {
+        row = message_line(log, &offset);
+        if row == null { return false; }
+        if sweep_cancel(id) {
+            if strstr(row,"discard_revision=") != row || metric(row,"discard_revision=") != id+1 || metric(row," over_time=") != 0 { return false; }
+            row = message_line(log, &offset);
+            if row == null || strstr(row,"restore_revision=") != row || metric(row,"restore_revision=") != id+1 ||
+                metric(row," over_time=") != 0 { return false; }
+            continue;
+        }
+        published++;
+        if strstr(row,"peak_revision=") == row {
+            if metric(row,"peak_revision=") != published || metric(row,"over_peak=") != 0 { return false; }
+            measured++;
+            row = message_line(log, &offset);
+        }
+        if row == null || strstr(row,"revision=") != row || metric(row,"revision=") != published ||
+            metric(row,"trapped=") != 0 || metric(row," over_time=") != 0 { return false; }
+    }
+    row = message_line(log, &offset);
+    if measured != 0 {
+        if measured != published || row == null || strstr(row,"measured=") != row ||
+            metric(row,"measured=") != measured || metric(row,"over_peak=") != 0 { return false; }
+        row = message_line(log, &offset);
+    }
+    if row == null || strstr(row,"proposals=") != row || metric(row,"proposals=") != proposals ||
+        metric(row,"accepted=") != published || metric(row,"cancelled=") != proposals-published { return false; }
+    row = message_line(log, &offset);
+    if row == null || strstr(row,"generic revisions=") != row || metric(row,"revisions=") != published ||
+        metric(row," discarded=") != proposals-published || metric(row," over_time=") != 0 ||
+        metric(row," discard_over_time=") != 0 || metric(row," restore_over_time=") != 0 ||
+        strstr(row," differential passed") == null { return false; }
+    row = message_line(log, &offset);
+    return row != null && offset == log.length && strstr(row,"initial_limit=") == row &&
+        metric(row,"initial_limit=") == 0 && metric(row,"repaired=") == proposals && metric(row,"recording_limits=") == 0;
+}
+
 // Each worker reconciles the entire log, but only builds its own
 // revisions. A missing candidate must fail even on a cancelled edit.
-fn check_log(tc: u8*, path: u8*, worker: usize, jobs: usize): i32 {
+fn check_log(tc: u8*, path: u8*, worker: usize, jobs: usize, proposals: usize): i32 {
     var log: ByteBuffer = default;
     var dir: ByteBuffer = default;
     var ordinary: ByteBuffer = default;
@@ -67,28 +126,36 @@ fn check_log(tc: u8*, path: u8*, worker: usize, jobs: usize): i32 {
     append(&replay,dir.data);
     append(&replay,"/repaired");
     assert(bytes_push(&ordinary,0) && bytes_push(&replay,0));
+    if proposals != 0 {
+        if !compiler_receipt(&log,proposals) {
+            puts("Incomplete compiler message sweep, timing failure or unexpected recording limit");
+            return 1;
+        }
+        for (var id = worker+1; id <= proposals; id += jobs) {
+            if !check_revision(tc,id,ordinary.data,replay.data) { return 1; }
+        }
+        return 0;
+    }
     var last: usize = 0;
     var count: usize = 0;
     var cancelled: usize = 0;
     var confirmed = false;
-    var start: usize = 0;
-    for (var i: usize = 0; i < log.length; i++) {
-        if log.data[i] != 10 { continue; }
-        log.data[i] = 0;
-        var row = &log.data[start];
-        start = i+1;
+    var offset: usize = 0;
+    while offset < log.length {
+        var row = message_line(&log, &offset);
+        if row == null { return 1; }
         if strstr(row,"revision=") == row {
             var id = metric(row,"revision=");
             var cancel = metric(row,"cancel=");
-            if confirmed || id <= last || id > 2048 || cancel > 1 { return 1; }
+            if confirmed || id <= last || id > MessageProposals || cancel > 1 { return 1; }
             if count%jobs == worker && !check_revision(tc,id,ordinary.data,replay.data) { return 1; }
             last = id;
             count++;
             cancelled += cancel;
         } else if strstr(row,"proposed=") == row {
-            if confirmed || count == cancelled || cancelled == 0 || metric(row,"proposed=") != 2048 ||
+            if confirmed || count == cancelled || cancelled == 0 || metric(row,"proposed=") != MessageProposals ||
                 metric(row,"accepted=") != count-cancelled || metric(row,"cancelled=") != cancelled ||
-                metric(row,"refused=") != 2048-count { return 1; }
+                metric(row,"refused=") != MessageProposals-count { return 1; }
             confirmed = true;
         }
     }
@@ -99,25 +166,30 @@ fn check_log(tc: u8*, path: u8*, worker: usize, jobs: usize): i32 {
 // Parallelism here is only for the independent native oracles, after
 // the single retained session has finished replaying all its edits.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 3 && argc != 4 { return 2; }
+    if argc < 3 || argc > 5 { return 2; }
     var jobs: usize = 1;
+    var proposals: usize = 0;
     var children: i32[16] = default;
-    if argc == 4 {
+    if argc >= 4 {
         var end: u8* = null;
         jobs = strtoul(argv[3],&end,10);
         if jobs < 1 || jobs > 16 || *end != 0 { return 2; }
+        if argc == 5 {
+            proposals = strtoul(argv[4],&end,10);
+            if proposals < 1 || proposals > MessageProposals || *end != 0 { return 2; }
+        }
     }
     var started: usize = 1;
     while started < jobs {
         var child = fork();
         if child < 0 { break; }
         if child == 0 {
-            _exit(check_log(argv[1],argv[2],started,jobs));
+            _exit(check_log(argv[1],argv[2],started,jobs,proposals));
             return 1;
         }
         children[started++] = child;
     }
-    var ok = started == jobs && check_log(argv[1],argv[2],0,jobs) == 0;
+    var ok = started == jobs && check_log(argv[1],argv[2],0,jobs,proposals) == 0;
     for (var i: usize = 1; i < started; i++) {
         if tool_process_status(tool_process_wait(children[i])) != 0 { ok = false; }
     }

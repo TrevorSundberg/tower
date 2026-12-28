@@ -107,6 +107,9 @@ struct Backend {
     compute_key_intrinsic: void*;
     compute_producers: vector(usize); // Checked function indices for this application only.
     static_bytes: vector(BackendAssociation); // Bound extern accessor -> LLVM array global.
+    codegen: BackendCodegen; // The current machine's level.
+    temporal_generic: bool; // TemporalOpcodesV1 lowered by native_generic_lower (tower.temporal.opcodes.v2).
+    optimize_size: bool;
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {

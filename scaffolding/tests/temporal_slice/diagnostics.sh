@@ -30,13 +30,15 @@ BATCH_SLICE=1 SLICE_REQUIRE_VISIT=1 "$p/session" initial.tower repaired.foundati
     {initial,changed,changed,initial}.{tower,cold} > replay.log
 grep -F 'proposals=7 accepted=6 cancelled=1 refused=0 noops=4 changed=3' replay.log
 cmp initial.cold repaired.foundation
-bash "$t/sweep.sh" "$p" "$n/towerc" sweep decimal 2048 initial.tower 55296 20000
+sweep_status=0
+bash "$t/sweep.sh" --legacy "$p" "$n/towerc" sweep decimal 2048 initial.tower 55296 20000 || sweep_status=$?
+if (( sweep_status != 0 && sweep_status != 3 )); then exit "$sweep_status"; fi
 cmp sweep/out/0000018.tower changed.tower
 cmp sweep/out/0000018.repaired changed.cold
 
 # Optional paired worker from ordinary.sh. Measure only the supported subset,
 # including proposals that were cancelled during the coverage sweep.
-if [[ $# -lt 4 ]]; then exit 0; fi
+if [[ $# -lt 4 ]]; then exit "$sweep_status"; fi
 export SLICE_WORKER="$worker" SLICE_NATIVE="$n/towerc" SLICE_PROGRAM_OBJECT=1
 export SLICE_PATHS=1 SLICE_TRAIN=1 SLICE_ONLINE=1 SLICE_LEARN_DIR="$d"
 export SLICE_SPLICE=1 SLICE_FILTER=1 SLICE_RECENT_LENGTH=1
@@ -53,3 +55,4 @@ grep '^full_builds=0 ' paired.log
 grep '^recordings=0 .* histories=1 unresolved=0 ' paired.log
 grep '^source_ns=' paired.log
 cmp accepted.o "${file%.tower}.cold.o"
+exit "$sweep_status"

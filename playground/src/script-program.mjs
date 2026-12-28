@@ -1,5 +1,6 @@
 // Memory and foreign-call transport for one engine's Tower-owned recording.
 import {scriptImageKey} from './script-image-inputs.mjs';
+import {guestBytes} from './host-bytes.mjs';
 import {loadTower} from './tower-host.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
 import {getCanonicalSources} from './compiler-runtime.mjs';
@@ -56,9 +57,8 @@ export async function openProgramRecording() {
     },
     imports: {
       tower_script_code(context, id, key) {
-        const memory = context.memory(), start = Number(key);
-        if (start < 0 || start + 64 > memory.length ||
-          !upload(memory.subarray(start, start + 64), p => api.script_program_key(owner,id,p)))
+        const identity = guestBytes(context, key, 64);
+        if (!identity || !upload(identity, p => api.script_program_key(owner,id,p)))
           throw new Error('Invalid script code identity');
       },
       tower_script_enter(context, id) {

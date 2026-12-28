@@ -8,6 +8,8 @@ import .host.ide_tree;
 import .host.ide_completion;
 import .host.ide_execution;
 import .compiler.execution_graph_temporal;
+import .compiler.temporal_compaction;
+import .compiler.temporal_opcodes;
 import .compiler.module_read_status;
 import .library.vector;
 import .host.ide_artifacts;
@@ -558,6 +560,10 @@ fn ide_test_resource_width(width: u32): IdeResourceCheck {
 // Read every row and edge before acknowledging a displayed input. Small pages
 // exercise offsets inside an operand slice as well as the end of each table.
 fn ide_test_opcode_pages(out: ByteBuffer*, handle: u32, input: u32): bool {
+    var edges: usize = 0;
+    var dispatched: usize = 0;
+    var object_start = "{";
+    var separator = ",";
     for (var table: u32 = 0; table < 3; table++) {
         for (var first: u32 = 0; ; first += 17) {
             var page: u8* = null;
@@ -576,7 +582,29 @@ fn ide_test_opcode_pages(out: ByteBuffer*, handle: u32, input: u32): bool {
             if page == null { return false; }
             ide_text(out, page);
             if ide_test_same(page, "[]") { break; }
+            // Edge pages contain flat objects, dispatch pages contain IDs.
+            if table == 2 { dispatched++; }
+            for (var i: usize = 0; table != 0 && page[i] != 0; i++) {
+                if table == 1 && page[i] == object_start[0] { edges++; }
+                if table == 2 && page[i] == separator[0] { dispatched++; }
+            }
         }
+    }
+    var run = input == 0 ? ide_graph_accepted(handle) : ide_execution(handle).graph_temporal.candidate;
+    if run == null { return edges == 0 && dispatched == 0; }
+    var receipt = input == 0 ? tw_exec_graph_temporal_receipt(handle) : tw_exec_graph_temporal_preview(handle);
+    // Both sessions publish their initial run. Cancelling a later preview
+    // must leave the same recording behind, even if its output is identical.
+    if receipt == null || !ide_test_contains(receipt, "\"wholeRecordings\":1,")
+        || !ide_test_contains(receipt, "\"version\":2,")
+        || !ide_test_contains(receipt, ide_execution(handle).fast_opcodes ? "\"backend\":\"fast\"" : "\"backend\":\"graph\"") { return false; }
+    var field: ByteBuffer = default; defer bytes_dispose(&field);
+    ide_field(&field, "operandEdges", edges); ide_text(&field, ",");
+    if !ide_test_contains(receipt, ide_result(&field)) { return false; }
+    if run.had_prior {
+        field.length = 0;
+        ide_field(&field, "reexecuted", dispatched); ide_text(&field, ",");
+        if !ide_test_contains(receipt, ide_result(&field)) { return false; }
     }
     return true;
 }
@@ -587,33 +615,85 @@ fn ide_test_fast_page_pcs(handle: u32, input: u32): bool {
     var graph = ide_execution(handle).graph_temporal;
     var h = graph_opcode_history(graph, graph.candidate);
     var prefix: ByteBuffer = default; defer bytes_dispose(&prefix);
-    for (var i: usize = 0; i < h.rows.length; i++) {
-        var page = tw_exec_graph_opcode_preview_rows(handle, 1, input, convert(u32, i), 1);
+    var seen: usize = 0;
+    for (var public: usize = 1; public <= opcode_public_count(h); public++) {
+        var page = tw_exec_graph_opcode_preview_rows(handle, 1, input, convert(u32, public-1), 1);
+        if page == null { return false; }
         ide_assign(&prefix, "[{\"id\":");
-        ide_number(&prefix, i+1);
-        if i < h.instructions.length && h.instructions.data[i] != 0 {
-            ide_field(&prefix, "pc", h.instructions.data[i]-1);
+        ide_number(&prefix, public);
+        // Cancellation leaves a gap. Compaction can also move a surviving
+        // instruction without changing the ID used to request its page.
+        var row = opcode_public_row(h, public);
+        if row != 0 {
+            if opcode_public_id(h, row) != public { return false; }
+            seen++;
         }
-        ide_text(&prefix, ",\"kind\":");
+        if row == 0 || ide_test_contains(page, "\"free\":true") {
+            if row != 0 && !opcode_row_dormant(h.rows.at(row-1), &graph.candidate.repair.edits, row) { return false; }
+            ide_text(&prefix, ",\"free\":true,\"active\":false,");
+        } else {
+            if row <= h.instructions.length && h.instructions.data[row-1] != 0 {
+                ide_field(&prefix, "pc", h.instructions.data[row-1]-1);
+            }
+            ide_text(&prefix, ",\"kind\":");
+        }
         if !ide_test_contains(page, ide_result(&prefix)) { return false; }
     }
-    return true;
+    return seen == h.rows.length;
+}
+
+// Capture the fresh result once per distinct input, before any further
+// calls overwrite the ABI's shared text buffer.
+struct IdeOpcodeOracle {
+    digest: ByteBuffer;
+    locations: ByteBuffer;
+    bytes: usize;
+}
+
+fn ide_test_opcode_oracle(oracle: IdeOpcodeOracle*, source: u8*, length: usize, width: u32, fast: bool,
+    image: u8*, size: usize, handle: u32): bool {
+    if oracle.digest.length == 0 {
+        var fresh = tw_exec_create_target(source, length, width);
+        if fresh == 0 { return false; }
+        defer tw_exec_destroy(fresh);
+        var enabled = fast ? tw_exec_fast_opcode_enable(fresh, 1) : tw_exec_graph_opcode_enable(fresh, 1);
+        if !enabled || !tw_exec_graph_temporal_begin(fresh, 1, 1, image, size) { return false; }
+        var status: u32 = 1;
+        while status == 1 { status = tw_exec_graph_temporal_step(fresh, 17); }
+        if status != 2 || !tw_exec_graph_temporal_accept(fresh) { return false; }
+        if ide_execution(fresh).graph_temporal.whole_recordings != 1 || ide_graph_accepted(fresh).history.rows.length == 0 { return false; }
+        ide_assign(&oracle.digest, tw_exec_graph_temporal_digest(fresh));
+        var spans = tw_exec_graph_temporal_locations(fresh, 0, 4096);
+        if !ide_test_contains(spans, "\"start\":") { return false; }
+        ide_assign(&oracle.locations, spans);
+        oracle.bytes = opcode_index_bytes(&ide_graph_accepted(fresh).history);
+    }
+    return ide_test_same(tw_exec_graph_temporal_digest(handle), ide_result(&oracle.digest))
+        && ide_test_same(tw_exec_graph_temporal_locations(handle, 0, 4096), ide_result(&oracle.locations))
+        && opcode_index_bytes(&ide_graph_accepted(handle).history) <= oracle.bytes+oracle.bytes/8+4096;
 }
 
 fn ide_test_opcode_candidate(width: u32, fast: bool): bool {
-    var handle = ide_test_compile("import tower; import library.platform; var buf: u8[2]; var n = platform_read(0, &buf[0], 2); platform_write(1, &buf[0], convert(usize, n));", width);
+    var source = "import tower; import library.platform; var buf: u8[2]; var n = platform_read(0, &buf[0], 2); platform_write(1, &buf[0], convert(usize, n));";
+    var handle = ide_test_compile(source, width);
     if handle == 0 { return false; }
     defer tw_exec_destroy(handle);
-    var enabled = fast ? tw_exec_fast_opcode_enable(handle, 1) : tw_exec_graph_opcode_enable(handle, 1);
+    // Exercise the original Graph entry against the explicit opcode oracle.
+    var enabled = fast ? tw_exec_fast_opcode_enable(handle, 1) : tw_exec_graph_temporal_enable(handle, 1);
     if !enabled { return false; }
     var displayed: ByteBuffer = default; defer bytes_dispose(&displayed);
+    var oracle: IdeOpcodeOracle[3] = default;
+    defer { for (var i: usize = 0 .. countof(oracle)) { bytes_dispose(&oracle[i].digest); bytes_dispose(&oracle[i].locations); } }
     if !ide_test_opcode_pages(&displayed, handle, 0) { return false; }
     // The second completed input is cancelled. Its late ticket must stay dead
     // when the shorter input is submitted again and its write is resized.
-    for (var input: u32 = 1; input <= 4; input++) {
-        var size: usize = input == 1 ? 2 : 1;
-        if !tw_exec_graph_temporal_begin(handle, 1, input, "ab", size)
-            || tw_exec_graph_opcode_preview_rows(handle, 1, input, 0, 1) != null { return false; }
+    for (var input: u32 = 1; input <= 7; input++) {
+        var size: usize = input == 6 ? 0 : (input == 1 || input >= 5 ? 2 : 1);
+        // Reinsert the second byte, delete everything, then undo the deletion.
+        var began = input <= 4 ? tw_exec_graph_temporal_begin(handle, 1, input, "ab", size)
+            : tw_exec_graph_temporal_splice(handle, 1, input-1, input, input == 5 ? 1 : 0,
+                input == 6 ? 2 : 0, input == 5 ? "b" : "ab", input == 5 ? 1 : size);
+        if !began || tw_exec_graph_opcode_preview_rows(handle, 1, input, 0, 1) != null { return false; }
         var status: u32 = 1;
         while status == 1 { status = tw_exec_graph_temporal_step(handle, 17); }
         if status != 2 || tw_exec_graph_temporal_preview(handle) == null
@@ -628,13 +708,15 @@ fn ide_test_opcode_candidate(width: u32, fast: bool): bool {
         if input == 4 && !ide_test_same(tw_exec_graph_opcode_preview_dispatches(handle, 1, input, 0, 1), "[]") { return false; }
         if input == 2 {
             if !tw_exec_graph_temporal_cancel(handle) { return false; }
+            size = 2;
         } else {
             if !tw_exec_graph_temporal_accept(handle) { return false; }
             displayed.length = 0;
             if !ide_test_opcode_pages(&displayed, handle, 0)
                 || !ide_test_same(ide_result(&candidate), ide_result(&displayed)) { return false; }
         }
-        if tw_exec_graph_opcode_preview_rows(handle, 1, input, 0, 1) != null { return false; }
+        if tw_exec_graph_opcode_preview_rows(handle, 1, input, 0, 1) != null
+            || !ide_test_opcode_oracle(&oracle[size], source, ide_length(source), width, fast, "ab", size, handle) { return false; }
     }
     return true;
 }
@@ -650,7 +732,12 @@ fn ide_test_fast_branch(width: u32): bool {
     defer tw_exec_destroy(handle);
     if !tw_exec_fast_opcode_enable(handle, 1) { return false; }
     var displayed: ByteBuffer = default; defer bytes_dispose(&displayed);
+    var oracle: IdeOpcodeOracle[2] = default;
+    defer { for (var i: usize = 0 .. countof(oracle)) { bytes_dispose(&oracle[i].digest); bytes_dispose(&oracle[i].locations); } }
     if !ide_test_opcode_pages(&displayed, handle, 0) { return false; }
+    var last_issued: usize = 0;
+    var first_write: usize = 0;
+    var retired: usize = 0;
     for (var ticket: u32 = 1; ticket <= 6; ticket++) {
         var active = ticket == 2 || ticket == 3 || ticket == 6;
         if ticket == 1 {
@@ -665,6 +752,25 @@ fn ide_test_fast_branch(width: u32): bool {
         if status != 2 || tw_exec_graph_temporal_preview(handle) == null
             || !ide_test_same(tw_exec_graph_temporal_preview_output(handle), active ? "babcdeefab!" : "babcdeef!")
             || !ide_test_fast_page_pcs(handle, ticket) { return false; }
+        // The first write survives all edits. The optional one is cancelled,
+        // recreated, retired and recreated again. Its old IDs must stay free.
+        var graph = ide_execution(handle).graph_temporal;
+        var run = graph.candidate;
+        var h = graph_opcode_history(graph, run);
+        if run.writes.length != (active ? 3 : 2) { return false; }
+        var stable = opcode_public_id(h, run.writes.data[0].occurrence);
+        if ticket == 1 { first_write = stable; }
+        if stable == 0 || stable != first_write { return false; }
+        if active {
+            var current = opcode_public_id(h, run.writes.data[1].occurrence);
+            if current <= last_issued { return false; }
+            if retired != 0 {
+                var old = tw_exec_graph_opcode_preview_rows(handle, 1, ticket, convert(u32, retired-1), 1);
+                if old == null || !ide_test_contains(old, "\"free\":true") { return false; }
+            }
+            retired = current;
+        }
+        last_issued = opcode_public_count(h);
         var pages: ByteBuffer = default; defer bytes_dispose(&pages);
         var prior: ByteBuffer = default; defer bytes_dispose(&prior);
         if !ide_test_opcode_pages(&pages, handle, ticket) || !ide_test_opcode_pages(&prior, handle, 0)
@@ -672,12 +778,15 @@ fn ide_test_fast_branch(width: u32): bool {
         if ticket == 5 && !ide_test_same(tw_exec_graph_opcode_preview_dispatches(handle, 1, ticket, 0, 1), "[]") { return false; }
         if ticket == 2 {
             if !tw_exec_graph_temporal_cancel(handle) { return false; }
+            active = false;
         } else {
             if !tw_exec_graph_temporal_accept(handle) { return false; }
             displayed.length = 0;
             if !ide_test_opcode_pages(&displayed, handle, 0)
                 || !ide_test_same(ide_result(&displayed), ide_result(&pages)) { return false; }
         }
+        if !ide_test_opcode_oracle(&oracle[convert(usize, active)], source.data, source.length, width, true,
+            active ? "abcdefg!" : "abcdefgh", 8, handle) { return false; }
     }
     return true;
 }

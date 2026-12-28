@@ -1,5 +1,6 @@
 import tower;
 import .temporal_filter_edits;
+import .temporal_filter_types;
 import oracle;
 import ..library.bytes;
 import ..host.native_opcode_session;
@@ -10,6 +11,7 @@ import ..compiler.temporal_opcode_repair;
 import ..compiler.temporal_opcode_types;
 import ..library.bytes_types;
 import ..library.work_vector;
+import ..library.work_vector_types;
 import ..host.memory;
 
 extern fn memcmp(a:u8*,b:u8*,n:usize): i32;
@@ -56,6 +58,8 @@ fn check_replay_sites(): void {
 }
 
 fn check_filter_edits(width: usize): void {
+    var work: work_vector(usize) = default;
+    defer work.dispose();
     var owner = tw_native_open();
     require(owner != null, "Cannot allocate filter recording");
     defer tw_native_close(owner);
@@ -108,7 +112,7 @@ fn check_filter_edits(width: usize): void {
                 && entry.length == w.size && entry.source == w.source, "Filter metadata changed on publication");
             offset += width;
         }
-        var work = &owner.preview.repair.dispatched;
+        require(owner.preview.repair.dispatched.copy_ids(&work, null), "Expand filter dispatch IDs");
         require(offset == next.length && metrics.writes == next.length/width && metrics.executed == work.length
             && metrics.reads == oracle_reads && filter_receipt(&prior,&next,width,&marks[0],work.data,work.length,metrics.reads),
             "Filter receipt differs from expected work, effects or marks");

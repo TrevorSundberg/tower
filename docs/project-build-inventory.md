@@ -7,7 +7,9 @@ selects its ordinary and retained profiles through Tower imports and module
 properties. The [frame profile](../scaffolding/tests/temporal_frame/execution.profile)
 is still an input to the direct frame tests and compiler source repair.
 The [retained Linux driver](../cmake/TowerDriver.cmake) configures its
-platform object and frame ABI bindings through CMake.
+platform object and frame ABI bindings through CMake. The generic LLVM tests
+select their [execution profile](../scaffolding/tests/native_generic/execution.profile)
+when building the instrumented guest.
 
 ### Intgine prediction effects
 
@@ -568,8 +570,8 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/tests/metal_frame/static_words/check_apple.sh](../scaffolding/tests/metal_frame/static_words/check_apple.sh) | Settings `MTL_DEBUG_LAYER` |
 | [scaffolding/tests/metal_frame/static_words/fixture.mk](../scaffolding/tests/metal_frame/static_words/fixture.mk) | Settings `controls`, `example`, `fixture`, `linker`, `rules`, `stubs`. Targets `app`, `words.metallib` |
 | [scaffolding/tests/metal_frame/words.mk](../scaffolding/tests/metal_frame/words.mk) | Settings `CC`, `NM`, `apps`, `checked`, `fixture`, `indexed_header_flag`, `mac`, `objc`, `receipt`, `recipe`, `root`, `runtime_dir`, `runtime_ir`, `san`, `sdk`, `sdk_libs`, `variants`. Targets `$(apps)`, `$(apps) $(checked)`, `$(checked)`, `$(provider).asan.o`, `abi.o abi.asan.o`, `all`, `runtime.asan.o`. Arguments `-DTOWER_METAL_WORD_RECEIPT` |
-| [scaffolding/tests/native_opcodes/run.sh](../scaffolding/tests/native_opcodes/run.sh) | Builds the [Tower entry](../scaffolding/tests/native_opcodes/configured/project.tower), selects the target, sysroot, runtime, ordinary and instrumented objects and exports, then links and runs the differential fixtures. |
-| [scaffolding/tests/native_opcodes/configured/project.tower](../scaffolding/tests/native_opcodes/configured/project.tower) | Entry module for the native-opcode fixture. It configures one guest twice with independent `RecordOpcodes` properties and emits ordinary and retained objects plus LLVM diagnostics. |
+| [scaffolding/tests/native_generic/run.sh](../scaffolding/tests/native_generic/run.sh) | Compiles each fixture with the [generic temporal profile](../scaffolding/tests/native_generic/execution.profile) and as a plain oracle, links them with the generic host and the [check](../scaffolding/tests/native_generic/check.tower), and compares every repaired revision with a fresh run. The [foreign fixture](../scaffolding/tests/native_generic/foreign_fixture.tower) also links an ordinary [callee object](../scaffolding/tests/native_generic/foreign_callee.tower), and a call without a contract must fail to compile. It then links the [shared-heap interval check](../scaffolding/tests/native_generic/intervals.tower) with the [interval host](../scaffolding/host/native_generic_intervals.tower). |
+| [scaffolding/tests/temporal_slice/build.sh](../scaffolding/tests/temporal_slice/build.sh) | Runs [Foundation emission](../scaffolding/tests/temporal_slice/README.md#compile-to-foundation-on-the-generic-llvm-host) on the generic LLVM host with length-changing edits by default. The historical recorder requires `--legacy`. With `--pattern`, links the [token pattern compiler](../scaffolding/tests/temporal_slice/pattern.tower) and sends its optimized bitcode to the [generic LLVM host](../scaffolding/tests/native_generic/linked.tower) and the plain oracle through `run.sh --linked`. |
 | [scaffolding/tests/temporal_backend/build.sh](../scaffolding/tests/temporal_backend/build.sh) | Arguments `--jobs`, `--library` |
 | [scaffolding/tests/temporal_lexer/build.sh](../scaffolding/tests/temporal_lexer/build.sh) | Arguments `--emit`, `--foundation`, `--jobs`, `--library` |
 | [scaffolding/tests/temporal_lexer/run.sh](../scaffolding/tests/temporal_lexer/run.sh) | Arguments `--emit`, `--jobs`, `--library` |

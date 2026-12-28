@@ -1,3 +1,4 @@
+import semantic_control;
 import semantic_program_types;
 import semantic_context_types;
 import tower;
@@ -191,11 +192,11 @@ fn sem_lifecycle_queries(c: SemanticContext*): void {
 }
 
 export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, component_bytes: usize): void {
-    sem_compile_mapped(program, roots, bases, count, source, component_bytes, null);
+    sem_compile_mapped(program, roots, bases, count, source, component_bytes, null, null);
 }
 
 fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, component_bytes: usize,
-    appendices: vector(FrontendSourceAppendix)*): void {
+    appendices: vector(FrontendSourceAppendix)*, vocabulary: SemanticVocabulary*): void {
     if program.resource.error != WorkBudgetError.None || program.error.length != 0 { return; }
     var context: SemanticContext;
     var c: SemanticContext* = &context;
@@ -209,6 +210,7 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
     c.node_limit = component_bytes / sizeof(FoundationNode);
     c.source = source;
     c.source_appendices = appendices;
+    c.imported_vocabulary = vocabulary;
     var resource_error = WorkBudgetError.None;
     c.generics = generic_begin_result(program.root, &resource_error);
     if resource_error != WorkBudgetError.None {
@@ -307,4 +309,36 @@ export fn semantic_format_number(value: u64, t: FoundationType*, output: vector(
     copy(output.data, text, step6);
     output.length = count;
     sem_context_dispose(&context);
+}
+
+fn sem_copy_words(words: vector(u8)*, table: SemanticTable*): bool {
+    if table == null { return true; }
+    for (var i: usize = 0 .. table.capacity) {
+        var item = table.entries[i];
+        if item == null { continue; }
+        var length = sem_length(item.text)+1;
+        if length > maxof(usize)-words.length || !words.reserve(words.length + length) { return false; }
+        copy(words.data + words.length, item.text, length);
+        words.length += length;
+    }
+    return true;
+}
+
+// The complete imported syntax is still attached to the root after
+// unused declarations have been pruned from the published item list.
+// Copy the spellings before that world's roots and name tables retire.
+export fn semantic_import_vocabulary(program: SemanticProgram*, out: SemanticVocabulary*, prefix_end: usize): bool {
+    var c: SemanticContext;
+    sem_context_init(&c, program);
+    defer sem_context_dispose(&c);
+    if !sem_ok(&c) { return false; }
+    out.first_local = 1; // The root precedes every declaration.
+    out.omitted_functions = 0;
+    sem_collect_names(&c, &program.root, 1, true, out, prefix_end);
+    return sem_ok(&c) && sem_copy_words(&out.source, c.control_names) && sem_copy_words(&out.generated, c.template_names);
+}
+
+export fn semantic_compile_imported(program: SemanticProgram*, roots: void**, bases: usize*, count: usize,
+    source: u8*, vocabulary: SemanticVocabulary*): void {
+    sem_compile_mapped(program, roots, bases, count, source, SemanticComponentBudgetBytes, null, vocabulary);
 }

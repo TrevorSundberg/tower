@@ -19,12 +19,18 @@ class TowerCommit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             node = Path(work)/"node"
             marker = Path(work)/"browser-called"
-            node.write_text("#!/bin/bash\nset -eu\ntest \"$*\" = '--run test:browser -- --reporter=list'\ntouch \"$MARKER\"\nexit 71\n")
+            node.write_bytes(b"#!/bin/bash\nset -eu\ntest \"$*\" = '--run test:browser -- --reporter=list'\ntouch \"$MARKER\"\nexit 71\n")
             node.chmod(0o755)
             env = dict(os.environ, TOWER_RELEASE_BROWSER_HANDOFF="/bin/true", TOWER_PEER_DIR=work,
                        TOWER_EDITOR_NODE_BIN=work, MARKER=str(marker))
+            bash = "bash"
+            if os.name == "nt":
+                # Use Git for Windows for both the outer shell and the recipe's nested bash.
+                exec_path = Path(subprocess.check_output(["git", "--exec-path"], text=True).strip())
+                bash = exec_path.parents[2] / "bin" / "bash.exe"
+                env["PATH"] = str(bash.parent) + os.pathsep + env["PATH"]
             script = "set -eu -o pipefail\nrelease_phase_boundary() { :; }\n" + browser
-            run = subprocess.run(["bash","-c",script],cwd=repo,env=env,capture_output=True)
+            run = subprocess.run([bash,"-c",script],cwd=repo,env=env,capture_output=True)
             self.assertEqual(run.returncode,71)
             self.assertTrue(marker.is_file())
 
@@ -59,8 +65,9 @@ class TowerCommit(unittest.TestCase):
             test_signer = "jenkins-tower " + " ".join((root/"fixture-key.pub").read_text().split()[:2])
             pre = root/".git/hooks/pre-commit"
             src = HOOK.read_text().splitlines()
-            pre.write_text("\n".join(("SIGNER = " + repr(test_signer)) if line.startswith("SIGNER = ") else line for line in src) + "\n")
+            pre.write_bytes(("\n".join(("SIGNER = " + repr(test_signer)) if line.startswith("SIGNER = ") else line for line in src) + "\n").encode())
             pre.chmod(0o755)
+            shutil.copy2(HOOK.with_name("pre-merge-commit"), pre.with_name("pre-merge-commit"))
             (root/"input").write_text("staged")
             git("add","input")
             tree = git("write-tree")
@@ -106,6 +113,9 @@ class TowerCommit(unittest.TestCase):
             self.assertNotEqual(run("git","commit","-qm","wrong recipe",check=False).returncode,0)
             sign(dict(data,result="FAILURE"))
             self.assertNotEqual(run("git","commit","-qm","failed Jenkins",check=False).returncode,0)
+            rejected = run("git","hook","run","pre-merge-commit",check=False)
+            self.assertNotEqual(rejected.returncode,0)
+            self.assertIn("does not cover this exact Tower tree",rejected.stderr)
             self.assertEqual(git("show",":input"),"staged")
             self.assertEqual((root/"input").read_text(),"fixed")
             sign(dict(data,result="ABORTED"))
@@ -133,6 +143,8 @@ class TowerCommit(unittest.TestCase):
             (root/"input").write_text("staged")
             git("add","input")
             (root/"input").write_text("unstaged")
+            verified = run("git","hook","run","pre-merge-commit")
+            self.assertIn("Verified Jenkins presubmit",verified.stdout + verified.stderr)
             git("commit","-qm","verified staged tree")
             self.assertEqual(git("rev-parse","HEAD^{tree}"),tree)
             self.assertEqual(git("show","HEAD:input"),"staged")
@@ -209,7 +221,7 @@ class TowerCommit(unittest.TestCase):
                     self.assertEqual(git("ls-remote","origin"),published_refs)
             hooks = pre.parent
             shutil.copy2(HOOK.with_name("prepare-commit-msg"),hooks/"prepare-commit-msg")
-            (hooks/"pre-applypatch").symlink_to("pre-commit")
+            shutil.copy2(HOOK.with_name("pre-applypatch"), hooks/"pre-applypatch")
             replay = {}
             for value in ("staged","partial"):
                 (work/"input").write_text(value)

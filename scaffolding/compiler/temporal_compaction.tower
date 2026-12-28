@@ -1,0 +1,328 @@
+import tower;
+import temporal_opcode_types;
+import temporal_control_ranges;
+import temporal_opcodes;
+import foundation_types;
+import foundation_tags;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_buffer;
+import .library.work_budget;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Graph and Fast repairs retire the rows of every re-executed region. Each
+// accepted revision that created or retired rows reclaims the ones neither
+// it nor a later candidate can reach: the history is rebuilt from its
+// surviving rows, numbered in occurrence order as a fresh recording numbers
+// them. Receipts and opcode pages name a row by its public ID instead. A row
+// keeps its ID through every compaction, and order comes from positions. A
+// repair's new rows take the IDs after every ID issued before, including
+// those of a cancelled candidate, so no ID ever names two rows.
+
+fn opcode_public_spans(h: TemporalOpcodeHistory*): TemporalPublicSpan* {
+    return bits(TemporalPublicSpan*, h.public_spans.data);
+}
+
+fn opcode_public_span_count(h: TemporalOpcodeHistory*): usize {
+    return h.public_spans.length/(sizeof(TemporalPublicSpan)/sizeof(usize));
+}
+
+fn opcode_public_push(h: TemporalOpcodeHistory*, span: TemporalPublicSpan): bool {
+    var words = sizeof(TemporalPublicSpan)/sizeof(usize);
+    var count = opcode_public_span_count(h);
+    if !work_vector_reserve(&h.public_spans, h.budget, (count+1)*words) { return false; }
+    opcode_public_spans(h)[count] = span;
+    h.public_spans.length = (count+1)*words;
+    return true;
+}
+
+// The span holding a row at or before public_rows. Repeated lookups mostly
+// visit rows in order, so the last span found or the next one usually holds it.
+fn opcode_public_find(h: TemporalOpcodeHistory*, id: usize): TemporalPublicSpan* {
+    var spans = opcode_public_spans(h);
+    var count = opcode_public_span_count(h);
+    for (var at = h.public_finger; at < count && at <= h.public_finger+1; at++) {
+        if id >= spans[at].row && id-spans[at].row < spans[at].count { h.public_finger = at; return &spans[at]; }
+    }
+    var lo: usize = 0;
+    var hi = count;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if spans[mid].row <= id { lo = mid+1; } else { hi = mid; }
+    }
+    h.public_finger = lo-1;
+    return &spans[lo-1];
+}
+
+// An operand's initial word or input tag lies past every row and is kept.
+fn opcode_public_id(h: TemporalOpcodeHistory*, id: usize): usize {
+    if id == 0 || id > h.rows.length { return id; }
+    if id > h.public_rows { return h.public_next+(id-h.public_rows); }
+    var span = opcode_public_find(h, id);
+    return span.public+(id-span.row);
+}
+
+// The largest ID issued to this history's rows. Opcode pages list IDs 1
+// through it, including the IDs of reclaimed rows.
+fn opcode_public_count(h: TemporalOpcodeHistory*): usize {
+    return h.rows.length > h.public_rows ? h.public_next+(h.rows.length-h.public_rows) : h.public_next;
+}
+
+// Spans in ID order are the spans listed by public_by_id, then the rows after
+// public_rows. Returns the first one whose IDs do not all precede public.
+fn opcode_public_order_at(h: TemporalOpcodeHistory*, public: usize): usize {
+    var spans = opcode_public_spans(h);
+    var lo: usize = 0;
+    var hi = h.public_by_id.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        var span = &spans[convert(usize, h.public_by_id.data[mid])];
+        if span.public+span.count <= public { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_public_order_count(h: TemporalOpcodeHistory*): usize {
+    return h.public_by_id.length+(h.rows.length > h.public_rows ? 1 : 0);
+}
+
+fn opcode_public_order_span(h: TemporalOpcodeHistory*, k: usize): TemporalPublicSpan {
+    if k < h.public_by_id.length { return opcode_public_spans(h)[convert(usize, h.public_by_id.data[k])]; }
+    return { row: h.public_rows+1, public: h.public_next+1, count: h.rows.length-h.public_rows };
+}
+
+// The row with a public ID, or zero for an ID no row holds.
+fn opcode_public_row(h: TemporalOpcodeHistory*, public: usize): usize {
+    if public == 0 || public > opcode_public_count(h) { return 0; }
+    if public > h.public_next { return h.public_rows+(public-h.public_next); }
+    var k = opcode_public_order_at(h, public);
+    if k == h.public_by_id.length { return 0; }
+    var span = opcode_public_order_span(h, k);
+    return public >= span.public ? span.row+(public-span.public) : 0;
+}
+
+// Accepting a revision gives the rows it created their own span. A cancelled
+// candidate's IDs can then be skipped without moving any accepted row's ID.
+fn opcode_public_settle(h: TemporalOpcodeHistory*): bool {
+    if h.rows.length <= h.public_rows { return true; }
+    var span: TemporalPublicSpan = { row: h.public_rows+1, public: h.public_next+1, count: h.rows.length-h.public_rows };
+    var n = opcode_public_span_count(h);
+    var last: TemporalPublicSpan* = n == 0 ? null : &opcode_public_spans(h)[n-1];
+    if last != null && last.row+last.count == span.row && last.public+last.count == span.public { last.count += span.count; }
+    else {
+        // The new span has the largest IDs, so ID order only appends it.
+        if !work_vector_reserve(&h.public_by_id, h.budget, n+1) || !opcode_public_push(h, span) { return false; }
+        h.public_by_id.data[n] = convert(u32, n);
+        h.public_by_id.length = n+1;
+    }
+    h.public_rows = h.rows.length;
+    h.public_next += span.count;
+    if h.public_issued < h.public_next { h.public_issued = h.public_next; }
+    return true;
+}
+
+// A cancelled candidate's IDs are never issued again, and the accepted pages
+// keep their range. Only a settled history skips them: its next rows are
+// the next candidate's.
+fn opcode_public_skip(accepted: TemporalOpcodeHistory*, candidate: TemporalOpcodeHistory*): void {
+    var bound = opcode_public_count(candidate);
+    if accepted.rows.length == accepted.public_rows && bound > accepted.public_issued { accepted.public_issued = bound; }
+}
+
+// A staged candidate's rows take the IDs after every issued one.
+fn opcode_public_copy(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*): bool {
+    to.public_rows = from.public_rows;
+    to.public_next = from.public_next;
+    to.public_issued = from.public_issued;
+    if from.rows.length == from.public_rows && from.public_issued > from.public_next { to.public_next = from.public_issued; }
+    var b = to.budget;
+    var words = from.public_spans.length;
+    var spans = from.public_by_id.length;
+    if !work_vector_reserve(&to.public_spans, b, words) || !work_vector_reserve(&to.public_by_id, b, spans) { return false; }
+    if words != 0 { copy(to.public_spans.data, from.public_spans.data, words*sizeof(usize)); }
+    if spans != 0 { copy(to.public_by_id.data, from.public_by_id.data, spans*sizeof(u32)); }
+    to.public_spans.length = words;
+    to.public_by_id.length = spans;
+    return true;
+}
+
+struct TemporalCompaction {
+    // Old row ID - 1 to new row ID, or zero for a reclaimed row.
+    map: work_vector(u32);
+    // New row ID - 1 to old row ID.
+    back: work_vector(u32);
+    // References from live surviving rows to reclaimed rows. They become
+    // zero, or the initial word for an operand. A live row's allocation can
+    // name a birth that a region recorded again; it becomes zero (stale).
+    dangling: usize;
+    stale: usize;
+    // Copy lanes whose byte version no longer follows their transfer.
+    misplaced_lanes: usize;
+    // Operands and retained value bytes of the rows that do not survive.
+    dead_edges: usize;
+    dead_values: usize;
+}
+
+fn opcode_compaction_close(c: TemporalCompaction*): void {
+    c.map.dispose();
+    c.back.dispose();
+}
+
+fn opcode_compact_id(c: TemporalCompaction*, id: usize): usize {
+    return id == 0 || id > c.map.length ? 0 : convert(usize, c.map.data[id-1]);
+}
+
+fn opcode_compact_ref(c: TemporalCompaction*, id: usize, live: bool): usize {
+    var mapped = opcode_compact_id(c, id);
+    if id != 0 && mapped == 0 && live { c.dangling++; }
+    return mapped;
+}
+
+// Span indexes in ID order. scratch has the order's length.
+fn opcode_public_sort(spans: TemporalPublicSpan*, order: work_vector(u32)*, scratch: work_vector(u32)*): void {
+    for (var width: usize = 1; width < order.length; width *= 2) {
+        for (var start: usize = 0; start < order.length; start += 2*width) {
+            var middle = start+width < order.length ? start+width : order.length;
+            var end = middle+width < order.length ? middle+width : order.length;
+            var left = start; var right = middle;
+            for (var i = start; i < end; i++) {
+                if right == end || (left < middle
+                    && spans[convert(usize, order.data[left])].public < spans[convert(usize, order.data[right])].public) {
+                    scratch.data[i] = order.data[left]; left++;
+                } else { scratch.data[i] = order.data[right]; right++; }
+            }
+        }
+        var swap = *order; *order = *scratch; *scratch = swap;
+    }
+}
+
+// The compacted history's rows keep their IDs. Row i+1 was row c.back[i].
+// Survivors keep occurrence order, so without a placed region the spans
+// are already in ID order.
+fn opcode_public_compact(h: TemporalOpcodeHistory*, c: TemporalCompaction*, out: TemporalOpcodeHistory*): bool {
+    var sorted = true;
+    var n: usize = 0;
+    for (var i: usize = 0 .. c.back.length) {
+        var public = opcode_public_id(h, convert(usize, c.back.data[i]));
+        if n != 0 {
+            var last = &opcode_public_spans(out)[n-1];
+            if last.public+last.count == public { last.count++; continue; }
+            sorted = sorted && last.public < public;
+        }
+        if !opcode_public_push(out, init(TemporalPublicSpan){ row: i+1, public: public, count: 1 }) { return false; }
+        n++;
+    }
+    out.public_rows = c.back.length;
+    out.public_next = opcode_public_count(h);
+    out.public_issued = h.public_issued > out.public_next ? h.public_issued : out.public_next;
+    if !work_vector_reserve(&out.public_by_id, out.budget, n) { return false; }
+    out.public_by_id.length = n;
+    for (var i: usize = 0 .. n) { out.public_by_id.data[i] = convert(u32, i); }
+    if sorted { return true; }
+    var scratch: work_vector(u32) = default;
+    defer scratch.dispose();
+    if !work_vector_reserve(&scratch, out.budget, n) { return false; }
+    scratch.length = n;
+    opcode_public_sort(opcode_public_spans(out), &out.public_by_id, &scratch);
+    return true;
+}
+
+fn opcode_literal_row(row: TemporalOccurrence*): bool {
+    return row.node != null && sem_get(row.node).kind == KString;
+}
+
+// The address of a fill names its value's producer, a literal birth's names
+// the use that requires it, and a Fast register join's names its decision.
+fn opcode_address_names_row(row: TemporalOccurrence*): bool {
+    if row.kind == TemporalOpcode.FastRegisterJoin { return true; }
+    if row.node == null || (row.kind != TemporalOpcode.Fixed && row.kind != TemporalOpcode.Lifetime) { return false; }
+    var kind = sem_get(row.node).kind;
+    return (row.kind == TemporalOpcode.Fixed && kind == KFill) || (row.kind == TemporalOpcode.Lifetime && kind == KString);
+}
+
+// A Fast decision's operation marks a join at its function's exit.
+fn opcode_operation_names_row(row: TemporalOccurrence*, fast: bool): bool {
+    return !fast || row.kind != TemporalOpcode.Guard;
+}
+
+// A dormant row survives when the next revision applies a carried toggle to
+// it, or when a surviving owner can create it again: a read's access shape
+// and a used literal's initialization. A fresh recording has no read lane
+// past a read's reserve, no transfer lane past a copy's length and no import
+// outside a moved block, so those retire with the rest. A read or copy that
+// grows again adds its lanes, and a block that moves back imports its bytes
+// again. A region that re-executes retires every other row it recorded, and
+// no later revision creates them again. Survivors are numbered in occurrence
+// order. Returns the number of survivors, or zero when the history cannot be
+// compacted. The flags alone set c.map to one for each survivor and count the
+// operands and value bytes of the others.
+fn opcode_compact_flags(h: TemporalOpcodeHistory*, carry: work_vector(usize)*, layout_pending: bool, c: TemporalCompaction*): usize {
+    return opcode_survivors(h, carry, layout_pending, null, c);
+}
+
+// The pager can ask the same question before the edit has been published.
+fn opcode_survivors(h: TemporalOpcodeHistory*, carry: work_vector(usize)*, layout_pending: bool, edits: TemporalEditRows*, c: TemporalCompaction*): usize {
+    var n = h.rows.length;
+    if n == 0 || n > OpcodeEdgeLimit || h.region != null { return 0; }
+    if !work_vector_reserve(&c.map, h.budget, n) { return 0; }
+    c.map.length = n;
+    for (var i: usize = 0 .. n) { c.map.data[i] = h.rows.at(i).dormant ? 0 : 1; }
+    if edits != null {
+        foreach (var &edit in &edits.entries) {
+            if (edit.flags & OpcodeControlToggle) != 0 { c.map.data[edit.id-1] ^= 1; }
+        }
+    }
+    c.map.data[0] = 1;
+    for (var i: usize = 0; i+1 < carry.length; i += 2) {
+        var id = carry.data[i];
+        if id != 0 && id <= n { c.map.data[id-1] = 1; }
+    }
+    // A literal's birth precedes the use that requires it while a pending
+    // layout replay can still create it. Otherwise a retired birth is stale.
+    for (var i: usize = 0; layout_pending && i < n; i++) {
+        var row = h.rows.at(i);
+        if c.map.data[i] == 0 && row.kind == TemporalOpcode.Lifetime && opcode_literal_row(row)
+            && row.address != 0 && row.address <= n && c.map.data[row.address-1] != 0 { c.map.data[i] = 1; }
+    }
+    // Owners precede their lanes and were decided above.
+    for (var i: usize = 0 .. n) {
+        var row = h.rows.at(i);
+        if c.map.data[i] != 0 {
+            if row.kind == TemporalOpcode.ReadCount && row.operation != 0 && row.operation <= n { c.map.data[row.operation-1] = 1; }
+            continue;
+        }
+        var owner = row.kind == TemporalOpcode.LiteralByte ? row.allocation : 0;
+        if owner != 0 && owner <= n && c.map.data[owner-1] != 0 { c.map.data[i] = 1; }
+    }
+    var kept: usize = 0;
+    c.dead_edges = 0;
+    c.dead_values = 0;
+    for (var i: usize = 0 .. n) {
+        if c.map.data[i] != 0 { kept++; continue; }
+        c.dead_edges += convert(usize, h.rows.at(i).count);
+        c.dead_values += h.rows.at(i).value_length;
+    }
+    return kept;
+}
+
+fn opcode_compact_mark(h: TemporalOpcodeHistory*, carry: work_vector(usize)*, layout_pending: bool, c: TemporalCompaction*): usize {
+    if c.map.length == 0 && opcode_compact_flags(h, carry, layout_pending, c) == 0 { return 0; }
+    var n = h.rows.length;
+    if !work_vector_reserve(&c.back, h.budget, n) { return 0; }
+    var kept: usize = 0;
+    for (var position: usize = 1; position <= n; position++) {
+        var id = opcode_at(h, position);
+        if id == 0 || id > n { return 0; }
+        if c.map.data[id-1] == 0 { continue; }
+        c.back.data[kept] = convert(u32, id);
+        kept++;
+        c.map.data[id-1] = convert(u32, kept);
+    }
+    c.back.length = kept;
+    return kept;
+}
+
+// Graph and Fast share the rebuilding pass in the interpreter object.
+extern fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*, fast: bool, out: TemporalOpcodeHistory*): bool;

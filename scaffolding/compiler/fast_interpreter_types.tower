@@ -44,6 +44,8 @@ struct FMFunction {
     parameter_count: usize;
     external: bool;
     pinned: usize;
+    // A guest thread operation runs on the interpreter's scheduler.
+    sync: IMSyncOp;
 }
 
 struct FMParameter {
@@ -92,6 +94,23 @@ struct FMRecording {
     current_node: void*;
     sites: work_vector(void*);
     producers: work_vector(usize);
+    // While a repair region records, the one-based guard entry of its
+    // decision. The region stops at that guard's join.
+    region_guard: usize;
+    // A callee region re-executes a whole invocation and records its frame
+    // death with its return.
+    region_call: bool;
+}
+
+// A repair region's activation and recording state. The region swaps it
+// into the engine while it steps.
+struct FMRegion {
+    activation: FMActivation;
+    producers: work_vector(usize);
+    guards: work_vector(FMGuard);
+    call_counts: work_vector(FMCallCount);
+    region_guard: usize;
+    region_call: bool;
 }
 
 struct FMInstruction { op: usize; a: usize; b: usize; c: usize; next: usize; }

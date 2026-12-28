@@ -3,6 +3,72 @@ import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcode_repair;
 import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
+import .compiler.temporal_compaction;
+import .library.work_vector;
+
+// The receipt and all three page tables must agree even if acceptance
+// physically removes rows. A preview can still borrow the accepted history,
+// so keep the survivor map on the run that requested it.
+fn opcode_view_plan(h: TemporalOpcodeHistory*, run: GraphTemporalRun*, preview: bool): bool {
+    var p = &run.pages;
+    if p.kept != 0 { return true; }
+    var r: TemporalOpcodeRepair* = preview ? &run.repair : null;
+    if h.dead_rows == 0 && (!preview || !run.had_prior
+        || (run.history.rows.length == 0 && r.retired == 0 && r.retired_lanes == 0)) { return true; }
+    var c = &p.survivors;
+    p.kept = opcode_survivors(h, &run.carry, run.layout_pending, preview ? &r.edits : null, c);
+    if p.kept == 0 { return false; }
+    p.dispatched = run.repair.dispatched.length;
+    if p.kept == h.rows.length { return true; }
+    if preview && r.resized {
+        for (var i: usize = 0 .. r.selections.length) {
+            var id = r.selections.data[i].row;
+            if c.map.data[id-1] != 0 { continue; }
+            c.dead_edges -= convert(usize, h.rows.at(id-1).count);
+            c.dead_edges += opcode_view_count(h, r, id, i);
+        }
+    }
+    foreach (var id in &run.repair.dispatched) {
+        if opcode_compact_id(c, id) == 0 { p.dispatched--; }
+    }
+    return true;
+}
+
+fn opcode_view_prepare(h: TemporalOpcodeHistory*, run: GraphTemporalRun*, preview: bool): bool {
+    if !opcode_view_plan(h, run, preview) { return false; }
+    var p = &run.pages;
+    if p.kept == 0 || p.kept == h.rows.length || p.edges.length != 0 { return true; }
+    var r: TemporalOpcodeRepair* = preview ? &run.repair : null;
+    var c = &p.survivors;
+    if !p.edges.reserve(h.budget, h.rows.length+1) { return false; }
+    var rank: u32 = 0;
+    p.edges.data[0] = 0;
+    var which: usize = 0;
+    for (var i: usize = 0 .. h.rows.length) {
+        var id = opcode_at(h, i+1);
+        if id == 0 || id > h.rows.length { return false; }
+        if c.map.data[id-1] != 0 { c.map.data[id-1] = ++rank; }
+        var count = c.map.data[i] == 0 ? 0 : opcode_view_count(h, r, i+1, which);
+        p.edges.data[i+1] = p.edges.data[i]+convert(u32, count);
+        if preview && which < r.selections.length && r.selections.data[which].row == i+1 { which++; }
+    }
+    p.dispatches.length = 0;
+    if p.dispatched != run.repair.dispatched.length {
+        foreach (var id in &run.repair.dispatched) {
+            if opcode_compact_id(c, id) != 0 && !p.dispatches.push(h.budget, id) { return false; }
+        }
+    }
+    p.edges.length = h.rows.length+1;
+    return true;
+}
+
+fn opcode_view_visible(p: GraphOpcodePages*, id: usize): bool {
+    return id == 0 || id > p.survivors.map.length || p.survivors.map.data[id-1] != 0;
+}
+
+fn opcode_view_public(h: TemporalOpcodeHistory*, p: GraphOpcodePages*, id: usize): usize {
+    return opcode_view_visible(p, id) ? opcode_public_id(h, id) : 0;
+}
 
 // Prepared edits have sorted selections and, on a resized write, new operand
 // slices. Callers can seek by stable ID or advance through a contiguous page.
@@ -23,10 +89,11 @@ fn opcode_view_edge_total(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): 
 
 // Logical pages contain only live operand slots, in row ID order. Seeking to
 // a row touches logarithmically many block sums and at most 63 row counts.
-fn opcode_view_first(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, row_index: usize): usize {
+fn opcode_view_first(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, p: GraphOpcodePages*, row_index: usize): usize {
+    if p.edges.length != 0 { return convert(usize, p.edges.data[row_index]); }
     var blocks = row_index/OpcodeEdgeBlockRows;
     var sum = convert(u32,opcode_block_edges(h,blocks));
-    for (var i = blocks*OpcodeEdgeBlockRows; i < row_index; i++) { sum += h.rows.data[i].count; }
+    for (var i = blocks*OpcodeEdgeBlockRows; i < row_index; i++) { sum += h.rows.at(i).count; }
     if r != null && r.resized {
         var next = opcode_view_selection(r,row_index+1);
         if next != 0 { sum += r.selections.data[next-1].edge_delta; }
@@ -35,7 +102,7 @@ fn opcode_view_first(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, row_in
 }
 
 fn opcode_view_count(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, which: usize): usize {
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     if r != null && r.resized && row.kind == TemporalOpcode.Write
         && which < r.selections.length && r.selections.data[which].row == id {
         return opcode_selection_prefix(row)+convert(usize,opcode_candidate_value(h,r,id));
@@ -54,7 +121,7 @@ fn opcode_view_cursor(candidate: GraphTemporalRun*, id: usize): OpcodeViewCursor
 fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: usize,
     cursor: OpcodeViewCursor*): TemporalOccurrence {
     var r: TemporalOpcodeRepair* = candidate == null ? null : &candidate.repair;
-    var row = h.rows.data[id-1];
+    var row = *h.rows.at(id-1);
     if r != null && r.edits.entries.length != 0 {
         row.value = opcode_candidate_value(h,r,id);
         if row.called != null { row.detail = opcode_call_detail(r, id, row.detail); }
@@ -66,7 +133,7 @@ fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: 
             opcode_select_location(&row, &r.selections.data[cursor.selection]); cursor.selection++;
         }
         if !row.dormant && row.kind == TemporalOpcode.StdinObservation {
-            var lane = h.rows.data[id];
+            var lane = *h.rows.at(id);
             graph_opcode_input_lane(candidate, h, &lane);
             row.detail = lane.detail;
         }
@@ -79,7 +146,7 @@ fn opcode_view_row(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, id: 
 
 fn opcode_view_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize,
     argument: usize, selection: usize): TemporalOperand {
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     var chosen = r != null && selection < r.selections.length && r.selections.data[selection].row == id;
     return opcode_selected_operand(h,r,row,chosen ? &r.selections.data[selection] : null,argument);
 }

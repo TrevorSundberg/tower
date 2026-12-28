@@ -7,12 +7,11 @@ import {now,strlen} from compiler_input;
 import {digest,Totals,verify_history,report} from compiler_splices;
 import {require,project,compare} from serial_checks;
 import oracle;
+import {Outcome,literal_edits} from literal_edits;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 
 struct Sample { length: usize; input: u8[2]; }
-struct Outcome { input: u8*; length: usize; diagnostic: u8*; prefix: bool; }
-enum Change: u8 { Replace, Remove, Insert }
 
 fn check_outcome(s: Serial*, outcome: Outcome): void {
     var failure = tw_native_trap(s);
@@ -143,67 +142,36 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
     ++totals.accepted;
 }
 
-fn check_literal_traps(s: Serial*, parser: bool): i32 {
-    var totals: Totals = default;
-    var text = parser ? "(2+3)*(7-4)" : "3";
-    var n = strlen(text);
-    var original: Outcome = {text,n,null,false};
-    var short = parser ? "Expected eleven input bytes" : "Expected one input byte";
-    var digit = "Expected a decimal digit";
-    check_revision(s,&totals,original,0,0);
-    var data: ByteBuffer = default;
-    defer bytes_dispose(&data);
-    // Replace, remove and insert at every observed byte. Undo each change
-    // in the same session so recovery must recreate the retired operations.
-    var changes: Change[3] = {Change.Replace,Change.Remove,Change.Insert};
-    for (var i: usize = 0; i < n; ++i) {
-        var reason = text[i] >= *"0" && text[i] <= *"9" ? digit : "Unexpected expression token";
-        foreach (var change in &changes) {
-            var next = change == Change.Insert ? i : i+1;
-            var suffix = n-next;
-            require(bytes_assign_text(&data,text,i) && (change == Change.Remove || bytes_append(&data,"!",1)) &&
-                bytes_append(&data,text+next,suffix),"Cannot assemble terminal edit");
-            check_revision(s,&totals,{data.data,data.length,change == Change.Remove ? short : reason,false},i,suffix);
-            check_revision(s,&totals,original,i,suffix);
-        }
+struct LiteralRun { session: Serial*; totals: Totals; observed: usize; previous: usize; }
+
+fn serial_literal_edit(run: LiteralRun*, outcome: Outcome, at: usize, suffix: usize): void {
+    run.previous = run.session.old.stats.executed;
+    check_revision(run.session, &run.totals, outcome, at, suffix);
+    if at == run.observed {
+        require(run.session.old.stats.executed == 0 && run.session.old.stats.inspected == 0, "Editing outside the read inspected history");
     }
-    require(bytes_assign_text(&data,text,n) && bytes_append(&data,"!",1),"Cannot append unread byte");
-    check_revision(s,&totals,{data.data,data.length,null,false},n,0);
-    require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Append outside the read inspected history");
-    check_revision(s,&totals,original,n,0);
-    require(s.old.stats.executed == 0 && s.old.stats.inspected == 0,"Undo outside the read inspected history");
-    check_revision(s,&totals,{"",0,short,false},0,0);
-    check_revision(s,&totals,{"",0,short,false},0,0);
-    check_revision(s,&totals,original,0,0);
-    var invalid = parser ? "(2+!)*(7-4)" : "!";
-    var offset: usize = parser ? 3 : 0;
-    var changed = parser ? "(2+8)*(7-4)" : "5";
-    check_revision(s,&totals,{invalid,n,digit,false},offset,n-offset-1);
-    check_revision(s,&totals,{invalid,n,digit,false},offset,n-offset-1);
-    check_revision(s,&totals,{changed,n,null,false},offset,n-offset-1);
-    if parser {
-        check_revision(s,&totals,{"(2+8)",strlen("(2+8)"),short,false},strlen("(2+8)"),0);
-        check_revision(s,&totals,original,offset,0);
-        check_revision(s,&totals,{"(2+3)*(7+4)",n,"Unexpected expression token",false},8,2);
-        check_revision(s,&totals,{"(2+3)*(7-!)",n,digit,false},8,1);
-        check_revision(s,&totals,original,9,1);
-    } else {
-        check_revision(s,&totals,{"4",n,null,false},0,0);
-        var forward = s.old.stats.executed;
-        check_revision(s,&totals,original,0,0);
+}
+
+fn check_literal_traps(s: Serial*, parser: bool): i32 {
+    var run: LiteralRun = {session:s, observed:parser ? 11 : 1, ..default};
+    literal_edits(&run, parser, serial_literal_edit);
+    if !parser {
+        // The shared parity series ends with the two ordinary replacements
+        // to 4 and back to 3. Compare shifts with the same delivered bytes.
+        var n = run.observed;
+        var original: Outcome = {"3",n,null,false};
+        var forward = run.previous;
         var backward = s.old.stats.executed;
-        // This read consumes exactly one byte. Moving a different byte
-        // into that position must leave its count consumers reusable.
-        check_revision(s,&totals,{"34",n+1,null,false},n,0);
+        check_revision(s,&run.totals,{"34",n+1,null,false},n,0);
         require(s.old.stats.inspected == 0,"Append revisited a full read");
-        check_revision(s,&totals,{"4",n,null,false},0,n);
+        check_revision(s,&run.totals,{"4",n,null,false},0,n);
         require(s.old.stats.executed == forward,"Deleting a full read lost its consumers");
-        check_revision(s,&totals,{"34",n+1,null,false},0,n);
+        check_revision(s,&run.totals,{"34",n+1,null,false},0,n);
         require(s.old.stats.executed == backward,"Prepending a full read lost its consumers");
-        check_revision(s,&totals,original,n,0);
+        check_revision(s,&run.totals,original,n,0);
         require(s.old.stats.inspected == 0,"Trimming an unread byte revisited the trace");
     }
-    return report(s,&totals);
+    return report(s, &run.totals);
 }
 
 fn check_terminal_splices(s: Serial*, rounds: usize): i32 {

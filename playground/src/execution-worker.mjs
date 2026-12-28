@@ -3,7 +3,7 @@ import {createStreamHistory} from './stream-history.mjs';
 import {scriptImageKey} from './script-image-inputs.mjs';
 import {initialScriptImage, openProgramRecording, scriptImage} from './script-program.mjs';
 import { executeWasm } from './llvm-host.mjs';
-import {compiledDisplay, linkOpcodeGuest, openOpcodeGuest} from './native-opcode-guest.mjs';
+import {compiledDisplay, linkOpcodeGuest, opcodeHostFile, openOpcodeGuest} from './native-opcode-guest.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
 import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
@@ -14,7 +14,8 @@ import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
-let computeSession, fastLowering, graphInput, compiledInput, compiledHost, compiledMath;
+let computeSession, fastLowering, graphInput, compiledInput, compiledMath;
+const compiledHosts = new Map();
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
   await owner?.close();
@@ -26,19 +27,27 @@ async function permitExecution(event, graphics) {
     postMessage({id:event.data.id,backend:event.data.backend,ready:true,graphics});
   });
 }
+// Leave the last displayed stream and its write identities on the page.
+function keepDisplayed(session, displayed, error) {
+  if (displayed && (session.accepted?.id === displayed || session.pending?.id === displayed))
+    error.graphInputRejected = {version:2,acceptedRevision:displayed,sourceRevision:session.sourceRevision};
+  return error;
+}
 async function runCompiledInput(session,event,timings,send) {
   const {id,stdin,displayedStreamId:displayed} = event.data;
   if (session.pending) {
-    if (displayed === session.pending.id) {
-      if (session.accepted) session.guest.accept(displayed);
-      session.accepted = session.pending;
-    } else if (session.accepted) {
-      session.guest.discard(session.pending.id);
-    } else {
-      session.guest.close();
-      session.guest = undefined;
-    }
-    session.pending = undefined;
+    try {
+      if (displayed === session.pending.id) {
+        if (session.accepted) session.guest.accept(displayed);
+        session.accepted = session.pending;
+      } else if (session.accepted) {
+        session.guest.discard(session.pending.id);
+      } else {
+        session.guest.close();
+        session.guest = undefined;
+      }
+      session.pending = undefined;
+    } catch (error) { throw keepDisplayed(session,displayed,error); }
   }
   if (session.accepted && displayed !== session.accepted.id) throw Error('No matching displayed compiled input revision');
   session.guest ??= await openOpcodeGuest(session.binary,session.sourceMap);
@@ -58,9 +67,10 @@ async function runCompiledInput(session,event,timings,send) {
     reuseDisplayedWrites(reply,event,displayed);
     send({...reply,supportsSplice:true,timings});
   } catch (error) {
-    if (session.accepted) error.graphInputRejected = {version:2,acceptedRevision:session.accepted.id,sourceRevision:session.sourceRevision};
-    else { session.guest.close(); session.guest = undefined; }
-    throw error;
+    // Keep a stopped guest attached until the program changes. Clearing
+    // it would silently open a second recording on the next input edit.
+    if (!session.accepted) session.guest.close();
+    throw keepDisplayed(session,displayed,error);
   }
 }
 
@@ -465,9 +475,7 @@ async function receive(event) {
       const shipped = optimize && bundle?.wasm;
       // LLVM can lower checked 64-bit products to __multi3 in both the
       // downloadable program and the separately linked replay guest.
-      if (whole && !compiledHost) {
-        [compiledHost,compiledMath] = await Promise.all([fetchBytes('./native_opcode_host.o'),fetchBytes('./frame-math.o')]);
-      }
+      if (whole && !compiledMath) compiledMath = await fetchBytes('./frame-math.o');
       // The backend consumes canonical Foundation in the bundled grammar.
       // Keep one result without user link inputs. Whole-program mode also
       // links the compiler runtime, so it needs a distinct cache key.
@@ -507,7 +515,10 @@ async function receive(event) {
         const object = loaded.compiler.compileTemporalProject({entry,files:drive,builtins:{...builtins,foundation,bedrock},library},
           files?.[0]?.text ?? source,optimize,'object',undefined,{'frame-math.o':compiledMath});
         if (object.status === 'error') { send({result:object,timings}); return; }
-        const binary = linkOpcodeGuest(loaded.compiler,object.object,compiledHost,compiledMath);
+        // The object's temporal profile names the host transport it links.
+        const hostFile = opcodeHostFile(object.executionProfile);
+        if (!compiledHosts.has(hostFile)) compiledHosts.set(hostFile, await fetchBytes(hostFile));
+        const binary = linkOpcodeGuest(loaded.compiler,object.object,compiledHosts.get(hostFile),compiledMath);
         timings.instrument = performance.now()-start;
         compiledInput = {key:graphKey,backend,streamKey,formatted,binary,sourceMap:object.sourceMap,sourceRevision:id};
       }

@@ -1,13 +1,12 @@
-import {decodeBytes} from './host-bytes.mjs';
+import {decodeBytes, guestBytes} from './host-bytes.mjs';
 
 const decoder = new TextDecoder('utf-8', {fatal:true});
 const streamBytes = 4 * Uint32Array.BYTES_PER_ELEMENT;
 
-function bytes(context, pointer, size) {
-  const memory = context.memory(), start = Number(pointer);
-  if (!Number.isSafeInteger(start) || start <= 0 || !Number.isSafeInteger(size) ||
-      size < 0 || size > memory.byteLength - start) throw Error('GPU input is outside guest memory');
-  return memory.subarray(start, start + size);
+function bytes(context, pointer, size, prefix = false) {
+  const range = pointer && guestBytes(context, pointer, size, prefix);
+  if (!range || (prefix && !range.length)) throw Error('GPU input is outside guest memory');
+  return range;
 }
 
 // Decode exactly the immutable span passed across the guest WebIDL boundary.
@@ -18,9 +17,7 @@ export function guestShaderSource(context, pointer, size) {
 }
 
 function string(context, pointer) {
-  const memory = context.memory(), start = Number(pointer);
-  bytes(context, pointer, 1);
-  const range = memory.subarray(start, start + 3073);
+  const range = bytes(context, pointer, 3073, true);
   const end = range.indexOf(0);
   if (end <= 0) throw Error('Expected a nonempty NUL-terminated GPU asset or entry point');
   return decodeBytes(decoder,range.subarray(0,end));

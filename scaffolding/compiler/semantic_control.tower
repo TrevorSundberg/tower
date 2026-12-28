@@ -2,6 +2,7 @@ import tower;
 import syntax_types;
 import component_kinds;
 import semantic_context_types;
+import semantic_program_types;
 import semantic_declaration_types;
 import semantic_declarations;
 import foundation_tags;
@@ -74,7 +75,31 @@ fn sem_control_source_words(c: SemanticContext*, trace: SyntaxExpansion*, seen: 
     return appendix;
 }
 
+fn sem_reserve_words(c: SemanticContext*, names: SemanticTable*, words: vector(u8)*): void {
+    var start: usize = 0;
+    for (var i = 0 .. words.length) {
+        if words.data[i] != 0 { continue; }
+        sem_put(c, names, words.data+start, c.program.root);
+        if !sem_ok(c) { return; }
+        start = i + 1;
+    }
+    if start != words.length { sem_fail(c, c.program.root, "Unterminated imported vocabulary"); }
+}
+
 fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): void {
+    if c.control_names != null { return; }
+    var vocabulary = c.imported_vocabulary;
+    sem_collect_names(c, roots, count, c.source_appendices != null || vocabulary != null, null, 0);
+    // Selecting conditional declarations can rebuild the name table.
+    // Reserve the pinned module's spellings on each such construction.
+    if vocabulary == null || !sem_ok(c) { return; }
+    sem_reserve_words(c, c.control_names, &vocabulary.source);
+    if !sem_ok(c) || vocabulary.generated.length == 0 { return; }
+    c.template_names ??= sem_table(c);
+    if sem_ok(c) { sem_reserve_words(c, c.template_names, &vocabulary.generated); }
+}
+
+fn sem_collect_names(c: SemanticContext*, roots: void**, count: usize, source_vocabulary: bool, out: SemanticVocabulary*, prefix_end: usize): void {
     var missing = c.control_names == null;
     if missing {
         c.control_names = sem_table(c);
@@ -94,7 +119,7 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
             var node = pending.data[pending.length];
             var terminal = sem_match(node);
             var introduced = false;
-            if c.source_appendices != null && terminal != null {
+            if source_vocabulary && terminal != null {
                 var origin = bits(SyntaxOrigin*, compiler_node_get(node, CompilerSyntaxOrigin));
                 if origin != null {
                     introduced = sem_control_source_words(c, origin.expansion, &source_words) && origin.generated;
@@ -121,7 +146,18 @@ fn sem_control_names_from(c: SemanticContext*, roots: void**, count: usize): voi
                 // A computed rule's function and its private quotes do not
                 // contribute names to the program it emits. Captured caller
                 // names remain in the original source tree.
-                if terminal != null && terminal.label.data == "CoreFunction" && sem_run_definition(node) { continue; }
+                if terminal != null && terminal.label.data == "CoreFunction" {
+                    if sem_run_definition(node) { continue; }
+                    // Count the original imported function slots, even if
+                    // pruning later compacted a different body into a slot.
+                    if out != null {
+                        var function_node = sem_get(node);
+                        if function_node != null && function_node.kind == KFunction && function_node.index != 0 {
+                            if function_node.start < prefix_end { out.first_local++; }
+                            else { out.omitted_functions++; }
+                        }
+                    }
+                }
                 var i: usize = 0;
                 var count = sem_child_count(node);
                 loop {

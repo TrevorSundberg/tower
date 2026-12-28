@@ -225,6 +225,17 @@ stop the machine and preserve output already produced. Step counters are JSON
 numbers; exact display of counts beyond JavaScript's safe-integer range is not
 promised.
 
+Synchronous interpreter imports borrow the main stack and heap through
+`tw_exec_memory(handle)` and `tw_exec_memory_size(handle)`. Worker stacks
+occupy separate guest ranges. For platform I/O outside the main buffer,
+`tw_exec_worker_memory(handle, address, length)` returns a pointer to a
+single live worker span or zero on failure. Bounded string scans can
+limit the borrow to `tw_exec_worker_remaining(handle, address)` bytes.
+Validate the full range
+before passing 32-bit arguments. Create the view after the call, which
+can grow Wasm memory. Finish using it before another mapping or guest
+step. Temporal I/O accesses the recorded bytes directly.
+
 ### Graph source trace
 
 Call `enableSourceTrace(handle, revision, limit)` on the Tower host before the
@@ -436,7 +447,15 @@ to 32 preview bytes. `preview` contains complete UTF-8 characters. If the
 range starts or ends within a character or contains invalid UTF-8, the worker
 can supply the sampled bytes as space-separated hex in `previewHex`. A
 `clipped` preview ends with an ellipsis in the pane.
-The version-1 checkpoint service remains available for direct ABI baseline measurements.
+
+The original `tw_exec_graph_temporal_enable(handle, revision)` entry now
+binds the same checked opcode history as `tw_exec_graph_opcode_enable`.
+Both emit version 2. The receipt retains `rewindInputOffset` and
+`rewindSource` as null. `tw_exec_graph_temporal_locations(handle, first, count)`
+returns up to 4,096 source spans or null entries in accepted execution
+order, starting at zero-based guest operation `first`. Dormant and
+recorder-only rows are skipped. A trap ends the list. Use dispatch
+pages to identify which operations ran again.
 
 ### Fast opcode inspection
 
@@ -500,7 +519,11 @@ The production execution worker selects this request when an ordinary
 `result`, `trace` and `stream`. The worker reply identifies its backend as
 `"interpreter"`. Its `opcodeReceipt` carries `backend: "graph"`, `version: 2`, the
 initial request ID in `revision`, the candidate ID in `input`, guest
-dispatch and reuse counts, and separate recorder counters. The worker uses
+dispatch and reuse counts, and separate recorder counters. For Graph and
+Fast, `wholeRecordings` counts root recordings started in this session,
+including an initial attempt cancelled before publication. After the first
+acknowledgment, edits and cancellations must leave this count unchanged.
+The receipt no longer includes the retired `checkpoints` field. The worker uses
 the effective version in its retained session key. Omitting `graphTemporalVersion`
 selects version 2. On the same worker, a subsequent explicit v2 request with
 the same program, target and stream key reuses that history when its

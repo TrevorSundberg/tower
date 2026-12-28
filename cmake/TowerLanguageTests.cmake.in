@@ -67,7 +67,7 @@ if(driver_tests)
   register_language_tests(hex-text library/hex_text 3)
   register_language_tests(decimal-text library/decimal_text 5)
   register_language_tests(libc library/libc 1)
-  register_language_tests(range library/range 1)
+  register_language_tests(range library/range 2)
   register_language_tests(temporal-region library/temporal_region 2)
   register_language_tests(float-bits library/float_bits 9)
   # Compile the two explicit sets separately under the same 60-second

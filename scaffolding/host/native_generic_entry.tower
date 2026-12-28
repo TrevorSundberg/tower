@@ -1,0 +1,591 @@
+import tower;
+import native_generic_session;
+import .library.vector;
+import .library.bytes;
+import .library.bytes_types;
+
+// The tw_native_* transport for guests lowered with the generic temporal
+// profile (tower.temporal.opcodes.v2). The browser glue and the native test
+// hosts use the same exports as the recorded-shape engine; occurrences are
+// row serials of native_generic_session (see gen_occurrence).
+
+struct GenGuest {
+    run: GenSession;
+    accepted: u32;
+    latest: u32;
+    pending: u32;
+    receipt: u32;
+    recording: bool;
+    retry: ByteBuffer;
+    // Shared-heap intervals (native_generic_intervals): the accepted revision
+    // whose heap changes were last projected, and the interval recorded next.
+    projected: u32;
+    follows: GenGuest*;
+    // The latest occurrence an export returned (see gen_occurrence).
+    found_serial: u32;
+    found_row: u32;
+}
+
+export fn tw_native_open(): GenGuest* {
+    var owner = alloc(GenGuest, 1);
+    if owner != null { *owner = default; }
+    return owner;
+}
+
+export fn tw_native_close(owner: GenGuest*): void {
+    if owner == null { return; }
+    gen_session_close(&owner.run);
+    bytes_dispose(&owner.retry);
+    free(owner);
+}
+
+// A terminal failure can leave compaction half done, with old pages
+// released. Only the diagnostic and close remain available. A guest
+// trap or a rejected request that leaves problem null is recoverable.
+fn gen_guest_usable(owner: GenGuest*): bool {
+    return owner != null && owner.run.problem == null;
+}
+
+// Trap results are always enabled: a trapped or faulting run is a result.
+export fn tw_native_trap_results(owner: GenGuest*): bool {
+    return gen_guest_usable(owner) && owner.latest == 0;
+}
+
+export fn tw_native_record(owner: GenGuest*, revision: u32, input: u8*, size: usize): bool {
+    if !gen_guest_usable(owner) || revision == 0 || owner.latest != 0 || (size != 0 && input == null) { return false; }
+    owner.latest = revision;
+    if !gen_record(&owner.run, input, size) { return false; }
+    owner.accepted = revision;
+    owner.receipt = revision;
+    owner.recording = true;
+    return true;
+}
+
+fn gen_guest_begin(owner: GenGuest*, base: u32, revision: u32): bool {
+    if !gen_guest_usable(owner) || owner.accepted == 0 || base != owner.accepted || revision <= owner.latest || owner.pending != 0 { return false; }
+    owner.latest = revision;
+    owner.run.linked_revision = revision;
+    owner.receipt = 0;
+    owner.recording = false;
+    owner.found_row = 0;
+    return true;
+}
+
+fn gen_guest_prepared(owner: GenGuest*, revision: u32, offset: usize, removed: usize, input: u8*, size: usize): bool {
+    if !gen_prepare(&owner.run, offset, removed, input, size) { return false; }
+    owner.pending = revision;
+    owner.receipt = revision;
+    return true;
+}
+
+// Replace removed bytes at offset with inserted bytes. The offset and length
+// are validated against the accepted input before any change is published.
+export fn tw_native_splice(owner: GenGuest*, base: u32, revision: u32, offset: usize, removed: usize, inserted: u8*, size: usize): bool {
+    if !gen_guest_usable(owner) || (size != 0 && inserted == null) { return false; }
+    var length = owner.run.accepted_input.length;
+    if offset > length || removed > length-offset || size > ~convert(usize,0)-(length-removed) { return false; }
+    if !gen_guest_begin(owner, base, revision) { return false; }
+    return gen_guest_prepared(owner, revision, offset, removed, inserted, size);
+}
+
+export fn tw_native_image(owner: GenGuest*, base: u32, revision: u32, input: u8*, size: usize): bool {
+    return gen_guest_usable(owner) && tw_native_splice(owner, base, revision, 0, owner.run.accepted_input.length, input, size);
+}
+
+export fn tw_native_accept(owner: GenGuest*, revision: u32): bool {
+    if !gen_guest_usable(owner) || revision == 0 || owner.pending != revision { return false; }
+    if !gen_accept(&owner.run) || !gen_finish_spans(&owner.run) { return false; }
+    owner.found_row = 0;
+    owner.accepted = revision;
+    owner.pending = 0;
+    return true;
+}
+
+// Discarding repairs the candidate back to the accepted input: the session
+// takes the candidate, then prepares and takes the accepted input again. Rows
+// that neither edit reached keep their identity, and nothing is recorded anew.
+export fn tw_native_discard(owner: GenGuest*, revision: u32): bool {
+    return gen_take_discard(owner, revision) && gen_prepare_parent(owner) && gen_accept(&owner.run)
+        && gen_finish_spans(&owner.run);
+}
+
+// The checker inspects the candidate after reclamation and the inverse
+// edit before its counters reset. The candidate's revision stays private
+// throughout the discard.
+fn gen_take_discard(owner: GenGuest*, revision: u32): bool {
+    if !gen_guest_usable(owner) || revision == 0 || owner.pending != revision { return false; }
+    owner.pending = 0;
+    owner.receipt = 0;
+    owner.found_row = 0;
+    var s = &owner.run;
+    // Keep the original allocation until the inverse edit consumes it.
+    // The private accept will populate a new buffer for the candidate.
+    owner.retry = s.accepted_input;
+    s.accepted_input = default;
+    s.restoring_blocks = s.linked;
+    // A linked candidate also restores the loan bytes it changed, newest first.
+    s.heap_edits.length = 0;
+    for (var i = s.heap_undo.length; i > 0; i--) {
+        if !vector_push(&s.heap_edits, s.heap_undo.data[i-1]) { s.problem = "Cannot restore incoming heap bytes"; return false; }
+    }
+    return gen_accept(s);
+}
+
+fn gen_prepare_parent(owner: GenGuest*): bool {
+    var s = &owner.run;
+    gen_candidate_reset(s);
+    bytes_dispose(&s.input);
+    s.input = owner.retry;
+    owner.retry = default;
+    // A recent growth may have doubled the parent's allocation. Retain
+    // only the space a fresh copy needs before growing the history.
+    if !gen_compact_buffer(s, &s.input) { return false; }
+    return gen_prepare_image(s, 0, s.accepted_input.length, s.input.length);
+}
+
+export fn tw_native_problem(owner: GenGuest*): u8* {
+    if owner == null { return null; }
+    return owner.run.problem;
+}
+
+struct GenGuestTrap { message: u8*; offset: usize; }
+
+export fn tw_native_trap(owner: GenGuest*, result: GenGuestTrap*): bool {
+    if !gen_guest_usable(owner) || result == null { return false; }
+    var s = &owner.run;
+    var message = s.accepted_message;
+    var offset = s.accepted_offset;
+    if owner.pending != 0 {
+        var stop = gen_first_stop(s);
+        if stop == 0 { return false; }
+        gen_stop_result(s, stop, &message, &offset);
+    } else if s.accepted_trap == 0 { return false; }
+    // Match ix_raise at the receipt boundary. The trace and its readers
+    // still refer to the guest's original terminating byte.
+    if message != null && message[0] == 0 { message = "Tower trap"; }
+    *result = {message:message, offset:convert(usize, offset)};
+    return true;
+}
+
+struct GenGuestMetrics {
+    accepted: u32;
+    pending: u32;
+    occurrences: usize;
+    executed: usize;
+    inspected: usize;
+    edges: usize;
+    validated: usize;
+    history: usize;
+    writes: usize;
+    changes: usize;
+    stdout_bytes: usize;
+    stderr_bytes: usize;
+    reads: usize;
+}
+
+fn gen_seq_bytes(q: GenSeq*): usize {
+    if q.flat.capacity == 1 { return q.chunks.capacity*sizeof(vector(u64)); }
+    var total = q.flat.capacity*sizeof(u64)+q.chunks.capacity*sizeof(vector(u64));
+    foreach (var &chunk in &q.chunks) { total += chunk.capacity*sizeof(u64); }
+    return total;
+}
+
+fn gen_lists_bytes(lists: vector(vector(u64))*): usize {
+    var total = lists.capacity*sizeof(vector(u64));
+    foreach (var &list in lists) { total += list.capacity*sizeof(u64); }
+    return total;
+}
+
+// Bytes the session holds for its history: rows, edges, operands, accesses,
+// allocations, values, outputs, per-byte, per-site and heap order, and free lists.
+fn gen_retained_bytes(s: GenSession*): usize {
+    var total = gen_table_bytes(&s.rows, GenRowPageBits)+gen_table_bytes(&s.edges, GenEdgePageBits)+gen_table_bytes(&s.operands, GenOperandPageBits)
+        +gen_table_bytes(&s.access, GenAccessPageBits)+s.allocs.capacity*sizeof(GenAlloc)+s.alloc_order.capacity*sizeof(u32)+s.arena.capacity
+        +s.byte_chunks.length*GenByteChunk*sizeof(GenByte)+s.byte_chunks.capacity*sizeof(GenByte*)
+        +gen_page_bytes(s)+convert(usize, s.site_count)*sizeof(GenSeq)
+        +gen_table_bytes(&s.outs, GenOutPageBits)+s.free_operands.capacity*sizeof(GenFreeRuns)
+        +s.base.capacity*sizeof(GenBase)+gen_shift_bytes(s)
+        +s.input.capacity+s.accepted_input.capacity+s.trap_text.capacity+s.accepted_text.capacity
+        +(s.free_rows.capacity+s.free_edges.capacity+s.free_access.capacity+s.free_outs.capacity+s.free_allocs.capacity)*sizeof(u32)
+        +gen_lists_bytes(&s.wide_lists)+gen_lists_bytes(&s.span_lists)+gen_seq_bytes(&s.reads)+gen_seq_bytes(&s.heap_rows)
+        +(s.free_wide.capacity+s.free_spans.capacity)*(sizeof(u64)+sizeof(u64));
+    for (var i: usize = 0 .. s.outs.length) {
+        total += gen_write_charge(&gen_table_at(&s.outs, i, GenOutPageBits).bytes);
+    }
+    total += s.saved_outs.capacity*sizeof(GenWriteBytes);
+    foreach (var &bytes in &s.saved_outs) { total += gen_write_charge(bytes); }
+    for (var i: u32 = 0; s.site_rows != null && i < s.site_count; i++) { total += gen_seq_bytes(&s.site_rows[convert(usize, i)]); }
+    for (var i: usize = 0; i < s.byte_count; i++) {
+        var b = s.byte_chunks.data[i/GenByteChunk]+i%GenByteChunk;
+        total += gen_seq_bytes(&b.writes)+gen_seq_bytes(&b.reads);
+    }
+    return total;
+}
+
+fn gen_live_reads(s: GenSession*): usize {
+    var count: usize = 0;
+    var p: GenPos = {c:0, at:0};
+    while !gen_seq_end(&s.reads, p) {
+        var r = gen_entry_row(gen_seq_at(&s.reads, p));
+        gen_seq_next(&s.reads, &p);
+        if gen_live(s, r) && gen_is_read(s, r) { count++; }
+    }
+    return count;
+}
+
+var GenTraceBasis: u64 = 14695981039346656037;
+var GenTracePrime: u64 = 1099511628211;
+
+fn gen_trace_mix(hash: u64, word: u64): u64 { return (hash ^ word) * GenTracePrime; }
+
+// A cursor borrows a single, unmodified history. The call that owns an
+// activation names its parent, including after a switch between fibers.
+struct GenTraceCursor { next: u32; frame: u32; depth: u32; indexed_reads: usize; }
+
+// One hash per live occurrence. Row slots, serials, arena offsets and
+// allocation records are deliberately absent from the semantic trace.
+fn gen_trace_next(s: GenSession*, cursor: GenTraceCursor*, value: u64*): bool {
+    while cursor.next != 0 {
+        var id = cursor.next;
+        var r = gen_row(s, id);
+        cursor.next = r.next;
+        if gen_retired(s, r) { continue; }
+        if r.frame != cursor.frame {
+            if r.frame == 0 { cursor.depth = 0; }
+            else if gen_row(s, r.frame).frame == cursor.frame { cursor.depth++; }
+            else if cursor.frame != 0 && gen_row(s, cursor.frame).frame == r.frame { cursor.depth--; }
+            else {
+                cursor.depth = 0;
+                for (var frame = r.frame; frame != 0; frame = gen_row(s, frame).frame) { cursor.depth++; }
+            }
+            cursor.frame = r.frame;
+        }
+        var hash = gen_trace_mix(GenTraceBasis, convert(u64, r.site));
+        var kind = gen_kind(s, r.site);
+        // Failed reads still have a cursor. A limit before the read
+        // began has no access and cannot have entered the input index.
+        if kind == GenericKind.Read && r.access != 0 { cursor.indexed_reads++; }
+        hash = gen_trace_mix(hash, convert(u64, kind));
+        hash = gen_trace_mix(hash, convert(u64, cursor.depth));
+        hash = gen_trace_mix(hash, convert(u64, r.flags & (GenFault | GenStepLimit | GenResult | GenBlocked)));
+        // An interrupted phi still needs the selected predecessor to resume.
+        if kind == GenericKind.Phi { hash = gen_trace_mix(hash, convert(u64, r.incoming)); }
+        // A fault has no value or extent: the fault is the result.
+        var fault = (r.flags & GenFault) != 0;
+        if !fault && gen_wide(s, r.site) && (r.flags & GenWideSlot) != 0 {
+            var bytes = s.arena.data+convert(usize, r.value);
+            for (var i: u64 = 0; i < gen_size(s, r.site); i++) { hash = gen_trace_mix(hash, convert(u64, bytes[convert(usize, i)])); }
+        } else if !fault {
+            hash = gen_trace_mix(hash, r.value);
+        }
+        if r.access != 0 && !fault {
+            var a = gen_access(s, r.access);
+            // A read's stdin position is derived from read order (GenReadShift).
+            var src = a.src;
+            if kind == GenericKind.Read { src = gen_read_start(s, id); }
+            hash = gen_trace_mix(hash, a.addr); hash = gen_trace_mix(hash, a.size);
+            hash = gen_trace_mix(hash, src); hash = gen_trace_mix(hash, a.src_size);
+            if kind == GenericKind.Trap {
+                for (var i: u64 = 0; i < a.size; i++) { hash = gen_trace_mix(hash, convert(u64, s.trap_message[convert(usize, i)])); }
+            }
+        }
+        *value = hash;
+        return true;
+    }
+    return false;
+}
+
+// Write the first capacity hashes and return the full live count.
+export fn tw_native_trace(owner: GenGuest*, dest: u64*, capacity: usize): usize {
+    if !gen_guest_usable(owner) { return 0; }
+    var cursor: GenTraceCursor = {next:owner.run.head, ..default};
+    var count: usize = 0;
+    var hash: u64 = 0;
+    while gen_trace_next(&owner.run, &cursor, &hash) {
+        if count < capacity { dest[count] = hash; }
+        count++;
+    }
+    return count;
+}
+
+export fn tw_native_metrics(owner: GenGuest*, result: GenGuestMetrics*): bool {
+    if !gen_guest_usable(owner) || result == null || owner.receipt == 0 { return false; }
+    var s = &owner.run;
+    var pending = owner.pending != 0;
+    var executed = s.dispatch_count;
+    if owner.recording { executed = s.counted; }
+    var writes = s.base.length;
+    if pending { writes = s.live_writes; }
+    *result = {accepted:owner.accepted, pending:owner.pending, occurrences:s.counted, executed:executed,
+        inspected:s.inspected, edges:s.edges_checked, validated:s.validated, history:gen_retained_bytes(s),
+        writes:writes, changes:gen_display_changes(s), stdout_bytes:convert(usize, s.stream_bytes[0]),
+        stderr_bytes:convert(usize, s.stream_bytes[1]), reads:gen_live_reads(s)};
+    return true;
+}
+
+// Work done by the prepared candidate, for tests and measurements.
+// inputs counts the dispatched rows that re-read edited stdin; the other
+// dispatched rows are guest operations and effects. Callers allocate this
+// receipt by its size, so it does not grow (see tw_native_reruns).
+struct GenGuestPropagation { regions: usize; region_rows: usize; retired: usize; inspected: usize; dispatched: usize; edges: usize; occurrences: usize; inputs: usize; }
+
+export fn tw_native_propagation(owner: GenGuest*, result: GenGuestPropagation*): bool {
+    if !gen_guest_usable(owner) || result == null { return false; }
+    var s = &owner.run;
+    var inputs: usize = 0;
+    var at: GenIdAt = default;
+    var id: u32 = 0;
+    while gen_dispatch_next(s, &at, &id) { if gen_row_kind(s, id) == GenericKind.Read { inputs++; } }
+    *result = {regions:s.regions, region_rows:s.region_rows, retired:s.retired_rows, inspected:s.inspected,
+        dispatched:s.dispatch_count, edges:s.edges_checked, occurrences:s.counted, inputs:inputs};
+    return true;
+}
+
+// Phi rows of the last candidate that passed a changed value through
+// without a rerun, and selects skipped because only their unchosen arm changed.
+export fn tw_native_forwarded(owner: GenGuest*): usize { if !gen_guest_usable(owner) { return 0; } return owner.run.forwarded; }
+export fn tw_native_skipped(owner: GenGuest*): usize { if !gen_guest_usable(owner) { return 0; } return owner.run.skipped; }
+
+// Schedule regions of the latest candidate (repairs that reached a guest
+// thread operation), and those that found no old state to rejoin and so
+// replaced the rest of the run. Kept out of the propagation receipt, whose
+// size callers allocate.
+export fn tw_native_schedules(owner: GenGuest*): usize { if !gen_guest_usable(owner) { return 0; } return owner.run.schedules; }
+
+export fn tw_native_reruns(owner: GenGuest*): usize {
+    if !gen_guest_usable(owner) { return 0; }
+    return owner.run.reruns;
+}
+
+export fn tw_native_write_slots(owner: GenGuest*): usize {
+    if !gen_guest_usable(owner) { return 0; }
+    return owner.run.base.length;
+}
+
+export fn tw_native_next_write(owner: GenGuest*, previous: usize): usize {
+    if !gen_guest_usable(owner) || owner.accepted == 0 || previous >= owner.run.base.length { return 0; }
+    return previous+1;
+}
+
+struct GenGuestWrite { occurrence: usize; stream: u32; offset: usize; bytes: u8*; size: usize; source: GenSource*; }
+
+export fn tw_native_write(owner: GenGuest*, index: usize, result: GenGuestWrite*): bool {
+    if !gen_guest_usable(owner) || owner.accepted == 0 || result == null || index >= owner.run.base.length { return false; }
+    var s = &owner.run;
+    var item = &s.base.data[index];
+    *result = {occurrence:convert(usize, item.view.row), stream:item.view.stream, offset:convert(usize, item.offset),
+        bytes:gen_base_bytes(s, item), size:item.view.length, source:item.view.source};
+    return true;
+}
+
+// A merge with no physical slots can still remove every accepted write.
+fn gen_uses_base_display(owner: GenGuest*): bool {
+    return owner.pending == 0 || (gen_order_count(&owner.run) == 0 && owner.run.displaced_at == 0);
+}
+
+fn gen_display_slots(s: GenSession*): usize {
+    return gen_order_count(s)+(s.displaced_at == 0 ? 0 : s.base.length);
+}
+
+fn gen_display_changes(s: GenSession*): usize {
+    return gen_borrowed_ranges(s) ? gen_display_slots(s) : s.ranges.length;
+}
+
+// A completely displaced base forms one contiguous interval between
+// insertions. Its slot at i still points to the accepted write at i.
+fn gen_display_slot(s: GenSession*, index: usize): GenSlot {
+    if s.displaced_at != 0 {
+        var at = convert(usize, s.displaced_at)-1;
+        if index >= at {
+            var i = index-at;
+            if i < s.base.length { return init(GenSlot){out:s.base.data[i].out, before:convert(u32, i)}; }
+            var slot = gen_order_slot(s, index-s.base.length);
+            slot.before = convert(u32, s.base.length);
+            return slot;
+        }
+    }
+    return gen_order_slot(s, index);
+}
+
+export fn tw_native_display_slots(owner: GenGuest*): usize {
+    if !gen_guest_usable(owner) { return 0; }
+    if !gen_uses_base_display(owner) { return gen_display_slots(&owner.run); }
+    return owner.run.base.length;
+}
+
+// The combined offset counts both streams, the stream offset just its own.
+// Their difference is the preceding length of the other stream.
+fn gen_slot_prefix(s: GenSession*, slot: GenSlot*, stream: u32): usize {
+    var i = convert(usize, slot.before);
+    if i == s.base.length { return convert(usize, s.stream_bytes[convert(usize, stream-1)]); }
+    var item = &s.base.data[i];
+    var prefix = convert(usize, item.offset);
+    if item.view.stream == stream { return prefix; }
+    return item.view.offset-prefix;
+}
+
+// An inserted write has no previous bytes: its change range supplies them.
+export fn tw_native_display_base(owner: GenGuest*, index: usize, result: GenGuestWrite*): bool {
+    if !gen_guest_usable(owner) || result == null { return false; }
+    var s = &owner.run;
+    if gen_uses_base_display(owner) { return tw_native_write(owner, index, result); }
+    if index >= gen_display_slots(s) { return false; }
+    var slot = gen_display_slot(s, index);
+    var i = convert(usize, slot.before);
+    if i < s.base.length && s.base.data[i].out == slot.out { return tw_native_write(owner, i, result); }
+    var out = gen_out(s, slot.out);
+    var row = gen_row(s, out.row);
+    var stream = convert(u32, out.stream);
+    *result = {occurrence:convert(usize, row.serial), stream:stream, offset:gen_slot_prefix(s, &slot, stream),
+        source:gen_source(s, row.site, stream), ..default};
+    return true;
+}
+
+export fn tw_native_input_changed(owner: GenGuest*): bool {
+    return gen_guest_usable(owner) && owner.pending != 0 && owner.run.input_changed;
+}
+
+export fn tw_native_same_writes(owner: GenGuest*): bool {
+    return gen_guest_usable(owner) && owner.pending != 0 && owner.run.same_writes;
+}
+
+export fn tw_native_display_effects(owner: GenGuest*, dest: GenView*, count: usize): bool {
+    // Discard clears the candidate receipt. The accepted writes are still
+    // readable, including new occurrence ids assigned while undoing an edit.
+    if !gen_guest_usable(owner) || owner.accepted == 0 || (count != 0 && dest == null) { return false; }
+    var s = &owner.run;
+    if !gen_uses_base_display(owner) {
+        if s.live_writes != count { return false; }
+        var i: usize = 0;
+        var offset: usize = 0;
+        var length = gen_order_count(s);
+        for (var j: usize = 0 .. length) {
+            var slot = gen_order_slot(s, j);
+            var out = gen_out(s, slot.out);
+            if !out.in_base { continue; }
+            if i >= count { return false; }
+            var row = gen_row(s, out.row);
+            var stream = convert(u32, out.stream);
+            dest[i] = {row:row.serial, stream:stream, offset:offset, length:out.bytes.length, source:gen_source(s, row.site, stream)};
+            i++;
+            offset += out.bytes.length;
+        }
+        return i == count;
+    }
+    if s.base.length != count { return false; }
+    for (var i: usize = 0 .. count) { dest[i] = s.base.data[i].view; }
+    return true;
+}
+
+export fn tw_native_dispatch(owner: GenGuest*, index: usize): usize {
+    if !gen_guest_usable(owner) || owner.receipt == 0 || index >= owner.run.dispatch_count { return 0; }
+    var id = gen_dispatch_at(&owner.run, index);
+    return gen_occurrence(owner, id);
+}
+
+// Occurrences name rows by serial, which compaction keeps (see gen_compact);
+// a fresh recording's serials are its row slots. The latest occurrence an
+// export returned is found at once, as callers ask for its location next.
+fn gen_occurrence(owner: GenGuest*, id: u32): usize {
+    var serial = gen_row(&owner.run, id).serial;
+    owner.found_serial = serial;
+    owner.found_row = id;
+    return convert(usize, serial);
+}
+
+fn gen_occurrence_row(owner: GenGuest*, occurrence: usize): u32 {
+    var s = &owner.run;
+    if occurrence == 0 || occurrence > convert(usize, s.serial_next) { return 0; }
+    var serial = convert(u32, occurrence);
+    if owner.recording && occurrence <= s.rows.length { return serial; }
+    if serial == owner.found_serial && owner.found_row != 0 { return owner.found_row; }
+    // A preview still links displaced rows for their original locations.
+    // After publication a slot can retain old bytes or await initialization
+    // on a refilled page. Only linked rows still own their serials.
+    for (var id = s.head; id != 0; id = gen_row(s, id).next) {
+        if gen_row(s, id).serial == serial { return id; }
+    }
+    return 0;
+}
+
+// A cold caller advances from the last returned occurrence.
+export fn tw_native_next_recorded(owner: GenGuest*, previous: usize): usize {
+    if !gen_guest_usable(owner) || !owner.recording || owner.receipt == 0 { return 0; }
+    var s = &owner.run;
+    while previous < s.rows.length {
+        previous++;
+        var id = convert(u32, previous);
+        if gen_live(s, id) && gen_counted_kind(gen_row_kind(s, id)) { return previous; }
+    }
+    return 0;
+}
+
+export fn tw_native_stream_location(owner: GenGuest*, occurrence: usize, stream: u32): GenSource* {
+    if !gen_guest_usable(owner) { return null; }
+    var s = &owner.run;
+    var id = gen_occurrence_row(owner, occurrence);
+    if id == 0 { return null; }
+    var index = gen_row(s, id).access;
+    if stream == 0 && index != 0 {
+        var out = gen_access(s, index).out;
+        if out != 0 { stream = convert(u32, gen_out(s, out).stream); }
+    }
+    return gen_source(s, gen_row(s, id).site, stream);
+}
+
+export fn tw_native_location(owner: GenGuest*, occurrence: usize): GenSource* {
+    return tw_native_stream_location(owner, occurrence, 0);
+}
+
+fn gen_change_offset(s: GenSession*, slot: GenSlot*, change: GenRange*): usize {
+    return change.old_start-gen_slot_prefix(s, slot, change.stream);
+}
+
+fn gen_change_at(owner: GenGuest*, index: usize, slot: GenSlot*): GenRange* {
+    if !gen_guest_usable(owner) || owner.receipt == 0 { return null; }
+    var s = &owner.run;
+    var changes = gen_display_changes(s);
+    if index >= changes { return null; }
+    var direct = changes-s.range_slots.length;
+    var at = index < direct ? index : convert(usize, s.range_slots.data[index-direct]);
+    *slot = gen_display_slot(s, at);
+    gen_occurrence(owner, gen_out(s, slot.out).row);
+    return gen_display_range(s, index);
+}
+
+export fn tw_native_change(owner: GenGuest*, index: usize): GenRange* {
+    var slot: GenSlot = default;
+    return gen_change_at(owner, index, &slot);
+}
+
+export fn tw_native_other_prefix(owner: GenGuest*, index: usize): usize {
+    var slot: GenSlot = default;
+    var change = gen_change_at(owner, index, &slot);
+    if change == null { return 0; }
+    return gen_slot_prefix(&owner.run, &slot, convert(u32, gen_other(change.stream)+1));
+}
+
+export fn tw_native_previous_bytes(owner: GenGuest*, index: usize): u8* {
+    var slot: GenSlot = default;
+    var change = gen_change_at(owner, index, &slot);
+    if change == null || change.old_length == 0 || owner.pending == 0 { return null; }
+    var s = &owner.run;
+    var i = convert(usize, slot.before);
+    if i >= s.base.length || s.base.data[i].out != slot.out { return null; }
+    return gen_base_bytes(s, &s.base.data[i])+gen_change_offset(s, &slot, change);
+}
+
+export fn tw_native_preview_bytes(owner: GenGuest*, revision: u32, index: usize, dest: u8*, capacity: usize): bool {
+    if !gen_guest_usable(owner) || revision == 0 || owner.pending != revision { return false; }
+    var slot: GenSlot = default;
+    var change = gen_change_at(owner, index, &slot);
+    if change == null || capacity < change.new_length { return false; }
+    if change.new_length == 0 { return true; }
+    if dest == null { return false; }
+    var s = &owner.run;
+    var out = gen_out(s, slot.out);
+    var offset = gen_change_offset(s, &slot, change);
+    if offset > out.bytes.length || change.new_length > out.bytes.length-offset { return false; }
+    copy(dest, gen_write_data(&out.bytes)+offset, change.new_length);
+    return true;
+}

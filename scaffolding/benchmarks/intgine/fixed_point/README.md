@@ -41,14 +41,20 @@ The approved executor evaluated the request to run the isolated original fixed-p
 
 ## Retained LLVM coordinate edits
 
-The ordinary [coordinate program](coordinates.tower) reads two signed integers in one eight-byte stdin read and calls the original ported Q32.32 constructor on each. The [repair check](coordinate_repair.tower) runs the instrumented Linux x64 object, a separately compiled fresh object and one retained session. It changes and restores each input byte, including the sign bit of each coordinate. Every single-byte edit or undo dispatched four sites for that coordinate. The other coordinate reused its load, conversion, shift and print. The ten no-op revisions dispatched zero guest sites. All 708 output bytes across the 26 accepted revisions also matched the pinned standalone C# constructor. Two negative controls rejected swapped expected sites and the previous runtime's missing stdin destination addresses. Shortening the read is currently refused and invalidates an older pending candidate. This fixture measures coordinate conversion. Full-dot-product temporal compilation and integrated simulation corrections remain open.
+The ordinary [coordinate program](coordinates.tower) reads two signed integers in one eight-byte stdin read and calls the original ported Q32.32 constructor on each. The [repair check](coordinate_repair.tower) runs the generic temporal object (`tower.temporal.opcodes.v2`) for Linux x64, a separately compiled fresh object and one retained session. It changes and restores each input byte, including the sign bit of each coordinate. Every single-byte edit or undo of one coordinate reran the same 5 of the 12 recorded rows; the other coordinate kept its load, conversion, shift and print. The ten no-op revisions dispatched nothing. Each change range lies inside the edited coordinate's write and covers every byte that changed. All 708 output bytes across the 26 accepted revisions match a fresh run of the same inputs. The recorded-shape version of this check ran the same revision sequence, and its bytes matched the pinned standalone C# constructor; the C# comparison was not repeated for this port. A second edit is refused while one is pending, and a discarded candidate cannot be accepted. A shorter read is repaired like any edit and traps as a fresh run does. This fixture measures coordinate conversion. Full-dot-product temporal compilation and integrated simulation corrections remain open.
 
-After setting the compiler variables and output directory from the native instructions above, build the native session, independently compiled oracle and guest as follows. The checker emits occurrence IDs, dispatched sites, validation counts and the previous and current byte coordinates for each changed write. The site expectations are specific to this checked compiler product.
+Set the compiler variables and output directory from the native instructions
+above. The checked-in bootstrap cannot emit the generic v2 profile. Set
+`TOWER_NATIVE_BUILD` to the directory containing the current native
+`towerc`. To build it, run `bash playground/scripts/build_linux_x64.sh build/opcode-compiler`
+and set `TOWER_NATIVE_BUILD="$PWD/build/opcode-compiler"`. The checker prints
+the dispatch count, change ranges and output bytes of each revision.
 
 ```sh
-"${tc[@]}" "$d/coordinate_repair.tower" --emit object -o "$out/repair.o"
-"${tc[@]}" "$d/coordinates.tower" --emit object -o "$out/plain.o"
-"${tc[@]}" "$d/coordinates.tower" --emit object --execution-profile "$s/tests/native_opcodes/execution.profile" \
+current=("${TOWER_NATIVE_BUILD:?Set TOWER_NATIVE_BUILD to the native compiler directory}/towerc" "${tc[@]:1}")
+"${current[@]}" "$d/coordinate_repair.tower" --emit object -o "$out/repair.o"
+"${current[@]}" "$d/coordinates.tower" --emit object -o "$out/plain.o"
+"${current[@]}" "$d/coordinates.tower" --emit object --execution-profile "$s/tests/native_generic/execution.profile" \
     --optimized-ir "$out/cells.ll" -o "$out/cells.o"
 llvm-objcopy-19 --redefine-sym tower_main=fresh_root --redefine-sym platform_read=fresh_read \
     --redefine-sym platform_write=fresh_write --redefine-sym tower_print=fresh_print "$out/plain.o" "$out/oracle.o"

@@ -1,0 +1,34 @@
+import tower;
+
+// Ordinary code that foreign_fixture.tower calls
+// through ForeignAccess contracts. It is compiled without the temporal
+// profile and linked as a foreign object.
+var Multiplier: u32 = 31;
+var CaseOffset: u8 = 32;
+
+export fn foreign_mirror(dest: u8*, source: u8*, length: usize): void {
+    for (var i: usize = 0; i < length; i++) { dest[i] = source[length - 1 - i]; }
+}
+
+export fn foreign_upper(data: u8*, length: usize): bool {
+    if data == null { return false; }
+    for (var i: usize = 0; i < length; i++) {
+        if data[i] >= b'a' && data[i] <= b'z' { data[i] -= CaseOffset; }
+    }
+    return true;
+}
+
+export fn foreign_checksum(data: u8*, length: usize): u32 {
+    // Missing input and an empty array have different checksums.
+    if data == null { return 17; }
+    var sum: u32 = 0;
+    for (var i: usize = 0; i < length; i++) { sum = sum * Multiplier + convert(u32, data[i]); }
+    return sum;
+}
+
+export fn foreign_find(text: u8*, byte: i32): u8* {
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if convert(i32, text[i]) == byte { return &text[i]; }
+    }
+    return null;
+}

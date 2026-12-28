@@ -1,0 +1,77 @@
+import tower;
+import ..library.platform;
+import ..library.foreign_access;
+
+// Foreign calls that take guest memory or return a pointer, through their
+// declared ForeignAccess contracts. The callees are ordinary code in
+// foreign_callee.tower; the host calls them on copies
+// of the declared ranges. A mirror reads the input and writes its reverse
+// (two parameters), an in-place pass upper-cases the first half of the
+// mirror (one parameter read and written), a checksum reads the mirror and a
+// search returns a pointer into the input's terminated text. Edits change the
+// bytes, the counted lengths and where the returned pointer lands.
+var Base: u32 = 10;
+var Marker: i32 = 35; // '#'
+
+[foreign_access(foreign_counted(1, 2, 1), foreign_counted(0, 2, 1))]
+extern fn foreign_mirror(dest: u8*, source: u8*, length: usize): void;
+[foreign_access(foreign_counted(0, 1, 1), foreign_counted(0, 1, 1))]
+extern fn foreign_upper(data: u8*, length: usize): bool;
+[foreign_reads(foreign_counted(0, 1, 1))]
+extern fn foreign_checksum(data: u8*, length: usize): u32;
+[foreign_returning_within(foreign_reads(foreign_text(0)), 0)]
+extern fn foreign_find(text: u8*, byte: i32): u8*;
+
+fn write_number(value: u32): void {
+    var digits: u8[10];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % Base) + b'0';
+        rest /= Base;
+        if rest == 0 { break; }
+    }
+    platform_write(1, &digits[start], sizeof(decltype(digits)) - start);
+}
+
+var input: u8[24];
+var count = platform_read(0, &input[0], sizeof(decltype(input)) - 1);
+var length: usize = 0;
+if count > 0 { length = convert(usize, count); }
+input[length] = 0;
+var mirrored: u8[24];
+for (var i: usize = 0; i < sizeof(decltype(mirrored)); i++) { mirrored[i] = b'.'; }
+foreign_mirror(&mirrored[0], &input[0], length);
+// Zero and one input bytes both give an empty in-place range. Only
+// the former passes null. Also distinguish the two read-only cases.
+var data: u8* = length == 0 ? null : &mirrored[0];
+if foreign_upper(data, length / 2) != (data != null) { trap("Changed in-place pointer", 1); }
+var sum = foreign_checksum(data, length);
+if length == 0 && foreign_checksum(&mirrored[0], length) != 0 { trap("Lost empty array", 1); }
+platform_write(1, &mirrored[0], length + 1);
+var space: u8 = 32;
+platform_write(1, &space, 1);
+write_number(sum % 1000);
+platform_write(1, &space, 1);
+// Keep the same three-byte allocation while an edit inserts or
+// removes its terminator. The contract checks the extent before
+// the callee is allowed to read the text.
+var probe: u8[3];
+var text = &input[0];
+if length == 4 && input[0] == b'@' {
+    for (var i: usize = 0; i < countof(probe); i++) { probe[i] = input[i+1]; }
+    text = &probe[0];
+}
+var found = foreign_find(text, Marker);
+if found == null {
+    var none: u8 = b'-';
+    platform_write(1, &none, 1);
+} else {
+    var at = bits(usize, found) - bits(usize, text);
+    write_number(convert(u32, at));
+    // The byte after the marker, read back through the returned pointer.
+    platform_write(1, &found[1], 1);
+}
+var end: u8 = 10;
+platform_write(1, &end, 1);

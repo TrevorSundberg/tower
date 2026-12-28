@@ -7,7 +7,10 @@ import tower;
 struct GuestBlock {
     size: usize;
     next: GuestBlock*;
-    reserved: usize[2];
+    // Only the free list head uses this word. The hint points to an
+    // earlier block in this same list for the next ordered release.
+    hint: GuestBlock*;
+    reserved: usize;
 }
 
 struct GuestHeap {
@@ -104,6 +107,8 @@ export fn guest_heap_allocate(heap: GuestHeap*, count: usize, size: usize): void
             } else {
                 *link = block.next;
             }
+            // A split or removal can replace the hint or the head.
+            if heap.available != null { heap.available.hint = null; }
             var result = block + 1;
             return bits(void*, result);
         }
@@ -139,6 +144,10 @@ fn guest_heap_merge(block: GuestBlock*): void {
     }
 }
 
+// Leave at least one group before a release address. Ordered sets
+// often release blocks whose addresses interleave.
+var GuestReleaseGroup: usize = 16;
+
 export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
     var absent = pointer == null;
     if absent {
@@ -149,7 +158,19 @@ export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
     var address = bits(usize, block);
     var previous: GuestBlock* = null;
     var link: GuestBlock** = &heap.available;
+    var hint: GuestBlock* = null;
+    // A release may merge both neighbours or withdraw the tail. Keep
+    // a predecessor in the walk so neither change can invalidate hint.
+    if heap.available != null && heap.available.hint != null {
+        var prior = heap.available.hint;
+        if prior.next != null && bits(usize, prior.next) < address {
+            hint = prior;
+            link = &prior.next;
+        }
+    }
     var previous_link: GuestBlock** = link;
+    var group = hint;
+    var count: usize = 0;
     loop {
         var next = *link;
         absent = next == null;
@@ -158,6 +179,12 @@ export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
         }
         if bits(usize, next) >= address {
             break;
+        }
+        count++;
+        if count == GuestReleaseGroup {
+            hint = group;
+            group = next;
+            count = 0;
         }
         previous = next;
         previous_link = link;
@@ -185,6 +212,7 @@ export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
         heap.cursor = bits(usize, block);
         *link = block.next;
     }
+    if heap.available != null { heap.available.hint = hint; }
 }
 
 export fn guest_heap_reallocate(heap: GuestHeap*, pointer: void*, count: usize, size: usize): void* {

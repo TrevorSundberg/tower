@@ -1,0 +1,7 @@
+import tower;
+
+// LLVM can introduce bcmp when optimizing a byte equality check.
+export fn bcmp(a: u8*, b: u8*, n: usize): i32 {
+    for (var i: usize = 0; i < n; i++) { if a[i] != b[i] { return 1; } }
+    return 0;
+}

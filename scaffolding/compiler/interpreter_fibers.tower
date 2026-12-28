@@ -1,0 +1,606 @@
+import tower;
+import foundation_types;
+import interpreter_types;
+import fast_interpreter_types;
+import temporal_opcode_types;
+import temporal_opcodes;
+import checked_control_flow;
+import foundation_tags;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Guest threads are cooperative fibers, scheduled exactly as the generic
+// LLVM host schedules them (host/native_generic_session.tower, "guest
+// threads"). A fiber runs until one of its thread operations blocks or its
+// entry returns. A started thread runs at once inside its start call,
+// nested in its parent. When a fiber blocks, every parent interrupted
+// inside a start call becomes ready ahead of the fibers already ready,
+// innermost first; woken fibers follow in wake order. Waiters and the ready
+// queue are first in, first out. The program ends when its entry returns.
+//
+// The scheduler state here is plain data. The Graph and Fast engines move a
+// fiber's frames or activation in and out of the machine when the running
+// fiber changes. A temporal repair derives the state at a changed schedule
+// from the recorded thread operations (execution_graph_temporal.tower):
+// it replays them with im_fibers_apply_at, and a fiber resumes after its
+// last one, its state rebuilt from history when it first runs again.
+
+// Handles are fresh addresses above every guest byte, numbered in creation
+// order, so a run that repeats a schedule gives the same handles.
+var InterpreterHandleBase: u64 = 3221225472;
+var InterpreterHandleStride: u64 = 16;
+var InterpreterHandleLimit: usize = 67108864;
+
+struct IMSyncName { text: u8*; op: IMSyncOp; arguments: usize; }
+
+fn im_sync_name(name: vector(u8)*, text: u8*): bool {
+    for (var i: usize = 0 .. name.length) {
+        if text[i] == 0 || text[i] != name.data[i] { return false; }
+    }
+    return text[name.length] == 0;
+}
+
+// The scheduler operation an external declaration names, or None.
+export fn im_sync_op(function: FoundationNode*): IMSyncOp {
+    var name = &function.name;
+    if !function.external { return IMSyncOp.None; }
+    var names: IMSyncName[11] = {
+        {text:"work_thread_start", op:IMSyncOp.ThreadStart, arguments:2},
+        {text:"work_thread_close", op:IMSyncOp.ThreadJoin, arguments:1},
+        {text:"work_signal_open", op:IMSyncOp.SignalOpen, arguments:0},
+        {text:"work_signal_close", op:IMSyncOp.SignalClose, arguments:1},
+        {text:"work_signal_post", op:IMSyncOp.SignalPost, arguments:1},
+        {text:"work_signal_wait", op:IMSyncOp.SignalWait, arguments:1},
+        {text:"work_signal_try", op:IMSyncOp.SignalTry, arguments:1},
+        {text:"work_gate_open", op:IMSyncOp.GateOpen, arguments:0},
+        {text:"work_gate_close", op:IMSyncOp.GateClose, arguments:1},
+        {text:"work_gate_enter", op:IMSyncOp.GateEnter, arguments:1},
+        {text:"work_gate_leave", op:IMSyncOp.GateLeave, arguments:1}};
+    for (var i: usize = 0 .. countof(names)) {
+        if !im_sync_name(name, names[i].text) { continue; }
+        return function.parameters.length == names[i].arguments ? names[i].op : IMSyncOp.None;
+    }
+    return IMSyncOp.None;
+}
+
+export fn im_fiber_at(k: IMFibers*, id: usize): IMFiber* { return &k.fibers.data[id-1]; }
+fn im_sync_at(k: IMFibers*, id: usize): IMSyncObject* { return &k.objects.data[id-1]; }
+
+// The fiber whose thread is the running one, or zero.
+export fn im_fiber_running(k: IMFibers*): usize {
+    return k == null || k.nested.length == 0 ? 0 : k.nested.data[k.nested.length-1];
+}
+
+export fn im_fiber_region_dispose(region: FMRegion*): void {
+    if region == null { return; }
+    region.activation.registers.dispose();
+    region.activation.frames.dispose();
+    region.producers.dispose();
+    region.guards.dispose();
+    region.call_counts.dispose();
+    free(region);
+}
+
+fn im_fiber_frames_dispose(frames: work_vector(IMFrame)*): void {
+    for (var i: usize = 0; i != frames.capacity; i++) {
+        var frame = &frames.data[i];
+        frame.tasks.dispose();
+        frame.values.dispose();
+        frame.addresses.dispose();
+        frame.call_counts.dispose();
+        frame.value_producers.dispose();
+        frame.address_producers.dispose();
+    }
+    frames.dispose();
+}
+
+// Frame births can import the previous contents of a reused slot. Retain
+// its physical bytes through reuse, then keep only the recorded producers.
+export fn im_fibers_drop_storage(k: IMFibers*): void {
+    if k == null { return; }
+    foreach (var &stack in &k.storage) { stack.dispose(); }
+    k.storage.dispose();
+}
+
+export fn im_fibers_dispose(k: IMFibers*): void {
+    if k == null { return; }
+    im_fibers_drop_storage(k);
+    for (var i: usize = 0 .. k.fibers.length) {
+        var fiber = &k.fibers.data[i];
+        im_fiber_frames_dispose(&fiber.frames);
+        fiber.calls.dispose();
+        im_fiber_region_dispose(bits(FMRegion*, fiber.fast));
+    }
+    for (var i: usize = 0 .. k.objects.length) { k.objects.data[i].waiters.dispose(); }
+    k.fibers.dispose();
+    k.objects.dispose();
+    k.ready.dispose();
+    k.nested.dispose();
+    free(k);
+}
+
+// A schedule whose only fiber is the program's entry, running.
+export fn im_fibers_create(budget: WorkBudget*): IMFibers* {
+    var k = alloc(IMFibers, 1);
+    if k == null { return null; }
+    *k = default;
+    var main: IMFiber = default;
+    main.state = IMFiberState.Running;
+    main.started = true;
+    main.floor = InterpreterRootBase;
+    main.limit = im_stack_top();
+    if !k.fibers.push(budget, main) || !k.nested.push(budget, convert(usize, 1)) {
+        im_fibers_dispose(k);
+        return null;
+    }
+    return k;
+}
+
+// The program's entry runs as the first fiber.
+export fn im_fibers_open(m: IMState*): IMFibers* {
+    if m.fibers != null { return m.fibers; }
+    var k = im_fibers_create(m.budget);
+    if k == null { return null; }
+    k.loaded = 1;
+    // A recording's fibers start at the bottom of its call stack.
+    if m.opcodes != null { m.opcodes.threaded = true; }
+    m.fibers = k;
+    return k;
+}
+
+fn im_sync_new(k: IMFibers*, budget: WorkBudget*, kind: IMSyncKind): usize {
+    if k.objects.length >= InterpreterHandleLimit { return 0; }
+    var handle = InterpreterHandleBase+InterpreterHandleStride*convert(u64, k.objects.length);
+    if !k.objects.push(budget, init(IMSyncObject){kind: kind, handle: handle, ..default}) { return 0; }
+    return k.objects.length;
+}
+
+fn im_sync_find(k: IMFibers*, handle: u64, kind: IMSyncKind): usize {
+    if handle < InterpreterHandleBase || (handle-InterpreterHandleBase)%InterpreterHandleStride != 0 { return 0; }
+    var index = (handle-InterpreterHandleBase)/InterpreterHandleStride;
+    if index >= convert(u64, k.objects.length) { return 0; }
+    var id = convert(usize, index)+1;
+    return im_sync_at(k, id).kind == kind ? id : 0;
+}
+
+fn im_ready_push(k: IMFibers*, budget: WorkBudget*, fiber: usize): bool {
+    im_fiber_at(k, fiber).state = IMFiberState.Ready;
+    return k.ready.push(budget, fiber);
+}
+
+// The first waiter of an object becomes ready.
+fn im_wake(k: IMFibers*, budget: WorkBudget*, object: usize, failed: bool*): usize {
+    var o = im_sync_at(k, object);
+    if o.waiters.length == 0 { return 0; }
+    var fiber = o.waiters.data[0];
+    for (var i: usize = 0; i+1 < o.waiters.length; i++) { o.waiters.data[i] = o.waiters.data[i+1]; }
+    o.waiters.length--;
+    if !im_ready_push(k, budget, fiber) { *failed = true; return 0; }
+    return fiber;
+}
+
+// The running fiber waits on object. Parents interrupted inside start calls
+// become ready ahead of every other fiber, innermost first.
+fn im_sched_block(k: IMFibers*, budget: WorkBudget*, object: usize): bool {
+    if k.nested.length == 0 { return false; }
+    var top = k.nested.length-1;
+    var current = k.nested.data[top];
+    if !im_sync_at(k, object).waiters.push(budget, current) { return false; }
+    im_fiber_at(k, current).state = IMFiberState.Blocked;
+    var count = top+k.ready.length;
+    if !k.ready.reserve(budget, count) { return false; }
+    // Shift the ready fibers behind the parents, then place the parents.
+    for (var i = k.ready.length; i != 0; i--) { k.ready.data[top+i-1] = k.ready.data[i-1]; }
+    for (var i: usize = 0; i < top; i++) {
+        var parent = k.nested.data[top-1-i];
+        im_fiber_at(k, parent).state = IMFiberState.Ready;
+        k.ready.data[i] = parent;
+    }
+    k.ready.length = count;
+    k.nested.length = 0;
+    k.pending = true;
+    return true;
+}
+
+// The first ready fiber runs, or zero when none is ready.
+fn im_sched_pop(k: IMFibers*, budget: WorkBudget*): usize {
+    if k.ready.length == 0 { return 0; }
+    var next = k.ready.data[0];
+    for (var i: usize = 0; i+1 < k.ready.length; i++) { k.ready.data[i] = k.ready.data[i+1]; }
+    k.ready.length--;
+    im_fiber_at(k, next).state = IMFiberState.Running;
+    k.nested.length = 0;
+    if !k.nested.push(budget, next) { return 0; }
+    return next;
+}
+
+// The fiber that runs next: the innermost nested one, else the first ready
+// one. Zero when every fiber waits.
+export fn im_fibers_target(k: IMFibers*, budget: WorkBudget*): usize {
+    if k.nested.length != 0 { return k.nested.data[k.nested.length-1]; }
+    return im_sched_pop(k, budget);
+}
+
+// The end of the entry stack. Runtime literals follow.
+export fn im_stack_top(): usize {
+    return InterpreterStackBytes-InterpreterLiteralBytes;
+}
+
+fn im_slot_used(k: IMFibers*, slot: usize): bool {
+    return (k.slots[slot/64] & (convert(u64, 1) << convert(u64, slot%64))) != 0;
+}
+
+fn im_slot_release(k: IMFibers*, fiber: IMFiber*): void {
+    if fiber.slot == 0 { return; }
+    var slot = fiber.slot-1;
+    k.slots[slot/64] &= ~(convert(u64, 1) << convert(u64, slot%64));
+    fiber.slot = 0;
+}
+
+// A started thread's entry returned: its closers continue, and its parent
+// continues after the start call.
+export fn im_fibers_finish(k: IMFibers*, budget: WorkBudget*): bool {
+    if k.nested.length == 0 { return false; }
+    var id = k.nested.data[k.nested.length-1];
+    var fiber = im_fiber_at(k, id);
+    if id == 1 { k.main_done = true; return true; }
+    fiber.state = IMFiberState.Done;
+    k.nested.length--;
+    im_slot_release(k, fiber);
+    var thread = fiber.thread;
+    im_sync_at(k, thread).done = true;
+    var failed = false;
+    while !failed && im_sync_at(k, thread).waiters.length != 0 { im_wake(k, budget, thread, &failed); }
+    k.pending = true;
+    return !failed;
+}
+
+// Apply a thread operation of the running fiber. a is its first argument;
+// value receives its result. A start creates the thread's fiber and runs it
+// at once: the caller supplies its entry.
+export fn im_fibers_apply(m: IMState*, op: IMSyncOp, a: u64, value: u64*): u8 {
+    var k = m.fibers;
+    return im_fibers_apply_at(k, m.budget, op, a, value);
+}
+
+// The scheduler step of im_fibers_apply.
+export fn im_fibers_apply_at(k: IMFibers*, budget: WorkBudget*, op: IMSyncOp, a: u64, value: u64*): u8 {
+    *value = 0;
+    if op == IMSyncOp.ThreadStart {
+        var slot: usize = 0;
+        while slot < InterpreterFiberSlots && im_slot_used(k, slot) { slot++; }
+        if slot == InterpreterFiberSlots { return IMSyncDone; }
+        var object = im_sync_new(k, budget, IMSyncKind.Thread);
+        if object == 0 { return IMSyncFailed; }
+        var floor = InterpreterFiberBase+slot*InterpreterFiberStackBytes;
+        var fiber: IMFiber = default;
+        fiber.thread = object;
+        fiber.state = IMFiberState.Running;
+        fiber.slot = slot+1;
+        fiber.floor = floor;
+        fiber.stack = floor;
+        fiber.limit = floor+InterpreterFiberStackBytes;
+        fiber.argument = a;
+        if !k.fibers.push(budget, fiber) || !k.nested.push(budget, k.fibers.length) { return IMSyncFailed; }
+        k.slots[slot/64] |= convert(u64, 1) << convert(u64, slot%64);
+        im_sync_at(k, object).fiber = k.fibers.length;
+        k.pending = true;
+        *value = im_sync_at(k, object).handle;
+        return IMSyncDone;
+    }
+    if op == IMSyncOp.SignalOpen || op == IMSyncOp.GateOpen {
+        var object = im_sync_new(k, budget, op == IMSyncOp.SignalOpen ? IMSyncKind.Signal : IMSyncKind.Gate);
+        if object == 0 { return IMSyncFailed; }
+        *value = im_sync_at(k, object).handle;
+        return IMSyncDone;
+    }
+    var kind = IMSyncKind.Signal;
+    if op == IMSyncOp.ThreadJoin { kind = IMSyncKind.Thread; }
+    if op == IMSyncOp.GateClose || op == IMSyncOp.GateEnter || op == IMSyncOp.GateLeave { kind = IMSyncKind.Gate; }
+    var closing = op == IMSyncOp.ThreadJoin || op == IMSyncOp.SignalClose || op == IMSyncOp.GateClose;
+    if a == 0 && closing { return IMSyncDone; }
+    var object = im_sync_find(k, a, kind);
+    if object == 0 { return IMSyncFault; }
+    var o = im_sync_at(k, object);
+    var blocked = false;
+    var failed = false;
+    if op == IMSyncOp.ThreadJoin {
+        blocked = !o.done;
+    } else if op == IMSyncOp.SignalPost {
+        if o.waiters.length != 0 { im_wake(k, budget, object, &failed); }
+        else { o.count++; }
+    } else if op == IMSyncOp.SignalWait {
+        if o.count == 0 { blocked = true; } else { o.count--; }
+    } else if op == IMSyncOp.SignalTry {
+        if o.count != 0 { o.count--; *value = 1; }
+    } else if op == IMSyncOp.GateEnter {
+        if o.holder != 0 { blocked = true; }
+        else if k.nested.length == 0 { return IMSyncFailed; }
+        else { o.holder = k.nested.data[k.nested.length-1]; }
+    } else if op == IMSyncOp.GateLeave {
+        o.holder = 0;
+        var next = im_wake(k, budget, object, &failed);
+        im_sync_at(k, object).holder = next;
+    }
+    if failed { return IMSyncFailed; }
+    if !blocked { return IMSyncDone; }
+    if !im_sched_block(k, budget, object) { return IMSyncFailed; }
+    return IMSyncBlocked;
+}
+
+// The recorder's call stack above the fibers' base moves with the fiber.
+fn im_fiber_save_recorder(m: IMState*, fiber: IMFiber*): bool {
+    var h = m.opcodes;
+    // A completed guest thread still has a joinable handle, but the
+    // scheduler never resumes it. Both callers have already moved its
+    // storage out of the active machine.
+    if fiber.state == IMFiberState.Done {
+        im_fiber_frames_dispose(&fiber.frames);
+        im_fiber_region_dispose(bits(FMRegion*, fiber.fast));
+        fiber.fast = null;
+        fiber.calls.dispose();
+        if h != null { h.calls.length = m.fibers.calls_base; }
+        return true;
+    }
+    if h == null { return true; }
+    var base = m.fibers.calls_base;
+    var count = h.calls.length > base ? h.calls.length-base : 0;
+    if !fiber.calls.reserve(m.budget, count) { h.failed = true; return false; }
+    if count != 0 { copy(fiber.calls.data, &h.calls.data[base], count*sizeof(usize)); }
+    fiber.calls.length = count;
+    h.calls.length = base;
+    fiber.control = h.control;
+    fiber.last_control = h.last_control;
+    fiber.last_result = h.last_result;
+    return true;
+}
+
+fn im_fiber_load_recorder(m: IMState*, fiber: IMFiber*): bool {
+    var h = m.opcodes;
+    if h == null { return true; }
+    var base = m.fibers.calls_base;
+    h.calls.length = base;
+    if !h.calls.reserve(m.budget, base+fiber.calls.length) { h.failed = true; return false; }
+    if fiber.calls.length != 0 { copy(&h.calls.data[base], fiber.calls.data, fiber.calls.length*sizeof(usize)); }
+    h.calls.length = base+fiber.calls.length;
+    h.control = fiber.control;
+    h.last_control = fiber.last_control;
+    h.last_result = fiber.last_result;
+    return true;
+}
+
+// Move the loaded fiber's Graph frames and recorder state out of the machine.
+export fn im_fiber_save(m: IMState*): bool {
+    var k = m.fibers;
+    if k == null || k.loaded == 0 { return true; }
+    var fiber = im_fiber_at(k, k.loaded);
+    var frames = fiber.frames;
+    fiber.frames = m.frames;
+    m.frames = frames;
+    m.frames.length = 0;
+    fiber.stack = m.stack;
+    m.frame_count = 0;
+    m.task_count = 0;
+    k.loaded = 0;
+    return im_fiber_save_recorder(m, fiber);
+}
+
+// Move a fiber's Graph frames and recorder state into the machine. A
+// derived fiber's frames are rebuilt in the machine instead.
+export fn im_fiber_load(m: IMState*, id: usize): bool {
+    var k = m.fibers;
+    var fiber = im_fiber_at(k, id);
+    // A derived frame checks its bound as soon as the resume callback runs.
+    m.stack_limit = fiber.limit;
+    if fiber.place != 0 {
+        if m.graph == null || m.graph.resume == null || !m.graph.resume(m, id) { return false; }
+    } else {
+        var frames = m.frames;
+        m.frames = fiber.frames;
+        fiber.frames = frames;
+        fiber.frames.length = 0;
+    }
+    m.stack = fiber.stack;
+    m.frame_count = m.frames.length;
+    m.task_count = m.frames.length == 0 ? 0 : m.frames.data[m.frames.length-1].tasks.length;
+    k.loaded = id;
+    return im_fiber_load_recorder(m, fiber);
+}
+
+// Move the loaded fiber's Fast activation and recorder state out of the
+// engine into its saved region state.
+export fn fm_fiber_save(m: IMState*, f: FMState*): bool {
+    var k = m.fibers;
+    if k == null || k.loaded == 0 { return true; }
+    var fiber = im_fiber_at(k, k.loaded);
+    if fiber.fast == null {
+        var region = alloc(FMRegion, 1);
+        if region == null { return false; }
+        *region = default;
+        fiber.fast = bits(void*, region);
+    }
+    var saved = bits(FMRegion*, fiber.fast);
+    var activation = saved.activation; saved.activation = f.activation; f.activation = activation;
+    var recording = f.recording;
+    if recording != null {
+        var producers = saved.producers; saved.producers = recording.producers; recording.producers = producers;
+        var guards = saved.guards; saved.guards = recording.guards; recording.guards = guards;
+        var counts = saved.call_counts; saved.call_counts = recording.call_counts; recording.call_counts = counts;
+    }
+    fiber.stack = m.stack;
+    k.loaded = 0;
+    return im_fiber_save_recorder(m, fiber);
+}
+
+// A derived fiber's saved region is rebuilt first.
+export fn fm_fiber_load(m: IMState*, f: FMState*, id: usize): bool {
+    var k = m.fibers;
+    var fiber = im_fiber_at(k, id);
+    if fiber.place != 0 && (m.graph == null || m.graph.resume == null || !m.graph.resume(m, id)) { return false; }
+    if fiber.fast == null {
+        var region = alloc(FMRegion, 1);
+        if region == null { return false; }
+        *region = default;
+        fiber.fast = bits(void*, region);
+    }
+    var saved = bits(FMRegion*, fiber.fast);
+    var activation = saved.activation; saved.activation = f.activation; f.activation = activation;
+    var recording = f.recording;
+    if recording != null {
+        var producers = saved.producers; saved.producers = recording.producers; recording.producers = producers;
+        var guards = saved.guards; saved.guards = recording.guards; recording.guards = guards;
+        var counts = saved.call_counts; saved.call_counts = recording.call_counts; recording.call_counts = counts;
+    }
+    m.stack = fiber.stack;
+    m.stack_limit = fiber.limit;
+    k.loaded = id;
+    return im_fiber_load_recorder(m, fiber);
+}
+
+// Apply a thread operation and record its occurrence while recording:
+// Fixed, without a callee, with the operation as its detail. producers holds
+// the producers of the arguments. A start reads its entry; its argument
+// reaches the thread's parameter store. A start whose entry is not a
+// function (problem) and an unknown handle fault; status says which.
+export fn im_sync_call(m: IMState*, node: void*, op: IMSyncOp, args: u64*, producers: usize*, count: usize,
+    entry: void*, function: usize, offset: usize, problem: u8**, status: u8*): u64 {
+    var k = im_fibers_open(m);
+    if k == null { *status = IMSyncFailed; return 0; }
+    k.offset = offset;
+    var value: u64 = 0;
+    var h = m.opcodes;
+    if *problem != null { *status = IMSyncFault; }
+    else { *status = im_fibers_apply(m, op, count == 0 ? 0 : args[0], &value); }
+    if *status == IMSyncFault && *problem == null { *problem = "Invalid guest thread, signal or gate handle"; }
+    if *status == IMSyncDone && op == IMSyncOp.ThreadStart && value != 0 {
+        var fiber = im_fiber_at(k, k.fibers.length);
+        fiber.entry = entry;
+        fiber.function = function;
+        fiber.site = node;
+        fiber.offset = offset;
+        fiber.argument = args[0];
+        if h != null {
+            fiber.producer = producers[0];
+            fiber.control = h.control;
+            fiber.last_control = h.last_control;
+        }
+    }
+    if h != null && !h.failed && *status != IMSyncFailed {
+        var id = opcode_row(h, TemporalOpcode.Fixed, node, value, convert(usize, op));
+        if id != 0 {
+            // Region rows become live when their toggles are published.
+            if h.region == null { h.live_sync++; }
+            if op == IMSyncOp.ThreadStart { opcode_arg(h, id, producers[1]); }
+            else if count != 0 { opcode_arg(h, id, producers[0]); }
+            h.last_result = id;
+        }
+    }
+    k.pending = true;
+    return value;
+}
+
+// A thread entry's call from its start site: the invocation of its root
+// frame. Its ordinal counts the threads started there.
+export fn im_spawn_row(m: IMState*, fiber: IMFiber*): usize {
+    var h = m.opcodes;
+    if h == null { return 0; }
+    var k = m.fibers;
+    var ordinal: usize = 0;
+    for (var i: usize = 0 .. k.fibers.length) {
+        if k.fibers.data[i].site == fiber.site && k.fibers.data[i].started { ordinal++; }
+    }
+    var id = opcode_row(h, TemporalOpcode.Fixed, fiber.site, 0, ordinal);
+    if id == 0 { return 0; }
+    h.rows.at(id-1).called = fiber.entry;
+    if h.region == null && !work_vector_push(&h.call_order, h.budget, convert(u32, id)) { h.failed = true; }
+    if !h.calls.push(h.budget, id) { h.failed = true; }
+    return id;
+}
+
+export fn im_stack_limit(m: IMState*): usize {
+    return m.stack_limit == 0 ? im_stack_top() : m.stack_limit;
+}
+
+var IMSyncNo: usize = 1;
+var IMSyncYes: usize = 2;
+var IMSyncVisiting: usize = 3;
+var IMSyncCycle: usize = 4;
+
+// Each memo pair holds a function and whether it reaches a guest thread
+// operation. A back edge contributes no new operation on this walk. If
+// its target later finds one, a descendant's negative answer can be stale
+// through that edge. Forget the entries made while the target was open.
+export fn im_function_may_sync(function: void*, memo: work_vector(usize)*, budget: WorkBudget*): bool {
+    if function == null { return true; }
+    var key = bits(usize, function);
+    for (var i: usize = 0; i+1 < memo.length; i += 2) {
+        if memo.data[i] != key { continue; }
+        if memo.data[i+1] == IMSyncVisiting { memo.data[i+1] = IMSyncCycle; }
+        return memo.data[i+1] == IMSyncYes;
+    }
+    var at = memo.length;
+    if !memo.reserve(budget, at+2) { return true; }
+    memo.data[at] = key;
+    memo.data[at+1] = IMSyncVisiting;
+    memo.length += 2;
+    var n = sem_get(function);
+    var body = n.kind == KFunction ? n.body : function;
+    var result = n.external ? im_sync_op(n) != IMSyncOp.None : im_node_may_sync(body, memo, budget);
+    if result && memo.data[at+1] == IMSyncCycle { memo.length = at+2; }
+    memo.data[at+1] = result ? IMSyncYes : IMSyncNo;
+    return result;
+}
+
+fn im_node_may_sync(node: void*, memo: work_vector(usize)*, budget: WorkBudget*): bool {
+    if node == null { return false; }
+    var n = sem_get(node);
+    // A label points back to its containing block. Only follow executable children.
+    if n.kind == KFunction || n.kind == KType || n.kind == KLabel { return false; }
+    if n.kind == KCall && (n.value != null || n.binding == null || im_function_may_sync(n.binding, memo, budget)) { return true; }
+    if im_node_may_sync(n.left, memo, budget) || im_node_may_sync(n.right, memo, budget) || im_node_may_sync(n.third, memo, budget)
+        || im_node_may_sync(n.value, memo, budget) || im_node_may_sync(n.target, memo, budget)
+        || im_node_may_sync(n.body, memo, budget) || im_node_may_sync(n.otherwise, memo, budget) { return true; }
+    for (var i: usize = 0 .. n.items.length) {
+        if im_node_may_sync(n.items.data[i], memo, budget) { return true; }
+    }
+    return false;
+}
+
+// An early return, break or jump can make statements after the lexical
+// arm part of the changed region. Follow the selected successor to the
+// checked join. A loop can revisit this decision with a different value.
+export fn im_arm_may_sync(h: TemporalOpcodeHistory*, function: void*, branch: void*, taken: bool, memo: work_vector(usize)*): bool {
+    if branch == null || sem_get(branch).kind != KIf { return false; }
+    // Cache the common no-sync answer before preparing any Fast flow.
+    if !im_function_may_sync(function, memo, h.budget) { return false; }
+    var index = checked_flow_prepare(h, function);
+    if index == 0 { return true; }
+    var plan = &h.checked.functions.data[index-1];
+    var id = checked_flow_site(plan, branch);
+    if id == 0 { return true; }
+    var guard = plan.sites.data[id-1];
+    var first = taken ? guard.next : guard.otherwise;
+    if first == 0 || first == guard.join { return false; }
+
+    var seen: work_vector(u8) = default; defer seen.dispose();
+    var pending: work_vector(usize) = default; defer pending.dispose();
+    if !seen.reserve(h.budget, plan.sites.length) || !pending.push(h.budget, first) { h.failed = true; return true; }
+    seen.length = plan.sites.length;
+    fill(seen.data, 0, seen.length);
+    while pending.length != 0 {
+        var at = pending.data[--pending.length];
+        if at == 0 || at == guard.join || seen.data[at-1] != 0 { continue; }
+        seen.data[at-1] = 1;
+        var site = &plan.sites.data[at-1];
+        var n = sem_get(site.node);
+        // The flow already accounts for nested bodies and their exits.
+        if n.kind != KLoop && im_node_may_sync(n.kind == KIf ? n.value : site.node, memo, h.budget) { return true; }
+        if !pending.push(h.budget, site.next)
+            || (site.otherwise != site.next && !pending.push(h.budget, site.otherwise)) { h.failed = true; return true; }
+    }
+    return false;
+}

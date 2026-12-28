@@ -1,0 +1,68 @@
+import tower;
+import library.platform;
+
+// A '!' traps, and so does a '?' inside a helper whose result the caller
+// adds. The run and its history end at a trap; an edit that removes the
+// trap changes the guard's decision, and the run goes on from there as a
+// fresh run of the fixed input does. An 'L' first in the input adds a long
+// loop after the input. A tilde reports the first byte as its offset. The
+// third byte '1' prints and selects the second input byte instead.
+var LongRounds: u32 = 40000;
+
+fn put(c: u8): void {
+    var b = c;
+    platform_write(1, &b, 1);
+}
+
+extern fn abort(): void;
+
+fn checked(c: u8): u32 {
+    if c == b'?' { trap("Question in the input", 1); }
+    // The optimized return Phi still has a predecessor after the call.
+    if c == b'%' { abort(); return 0; }
+    return convert(u32, c);
+}
+
+var input: u8[16];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var size: usize = 0;
+if count > 0 { size = convert(usize, count); }
+// Select either of two equal or different guest messages. Edits to the
+// fifth byte can replace the first terminator without moving the pointer.
+if size >= 4 && input[0] == b'@' {
+    var messages: u8[6] = default;
+    messages[0] = input[1];
+    messages[3] = input[2];
+    if size > 4 { messages[1] = input[4]; messages[4] = input[4]; }
+    var selected: usize = input[3] == b'1' ? 3 : 0;
+    trap(&messages[selected], 4);
+}
+var total: u32 = 0;
+for (var i: usize = 0; i < size; i++) {
+    var c = input[i];
+    if c == b'!' { trap("Bang in the input", 0); }
+    if c == b'~' {
+        var offset = convert(u32, input[0]);
+        if size > 2 && input[2] == b'1' {
+            put(input[2]);
+            offset = convert(u32, input[1]);
+        }
+        trap("Tilde in the input", offset);
+    }
+    total += checked(c);
+    put(c);
+}
+put(10);
+var rounds: u32 = 0;
+if size > 0 && input[0] == b'L' { rounds = LongRounds; }
+var mix = total;
+for (var k: u32 = 0; k < rounds; k++) { mix = mix*31 + k; }
+var text: u8[11] = default;
+var digits = countof(text) - 1;
+var value = mix;
+for (var k: usize = 0; k < digits; k++) {
+    text[digits-1-k] = convert(u8, 48 + value % 10);
+    value /= 10;
+}
+text[digits] = 10;
+platform_write(1, &text[0], sizeof(decltype(text)));
