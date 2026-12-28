@@ -1,5 +1,5 @@
 import tower;
-import syntax_recipe_dsl;
+import syntax_recipe_dsl as cookbook;
 import library.syntax_selectors;
 import library.reflection;
 
@@ -99,6 +99,13 @@ fn staged_children(): usize {
     var shared = *slot == unit && first == amount && book.entries[0] == null;
     book.entries[shared ? prepare(2) : 1][15].fields[0] = first;
     if !shared || *slot != original || syntax_info(*slot).source_start != start { return 0; }
+    // The local entry is 1, which has no storage in this second table.
+    // The imported entry is 2 and its alias still names the original token.
+    var pair = prepare(init(Recipes) { entries: { saved, null, saved } });
+    var other = prepare(pair.entries[2][15].fields[0]);
+    pair.entries[cookbook.entry][15].fields[0] = unit;
+    if *slot != unit || other != original || syntax_info(other).source_start != start { return 0; }
+    *slot = other;
     var name_length = syntax_info(name).source_end - syntax_info(name).source_start;
     var amount_length = syntax_info(amount).source_end - syntax_info(amount).source_start;
     var unit_length = syntax_info(unit).source_end - syntax_info(unit).source_start;

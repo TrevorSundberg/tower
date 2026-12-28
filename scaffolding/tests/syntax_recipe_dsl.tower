@@ -7,6 +7,8 @@ parse Quantity = $amount:Number $unit:Identifier;
 parse Recipe = 'recipe' $name:Identifier '{' $items:Quantity* '}';
 parse CoreRequiredValue |= 'prepare' '(' $value:TowerExpression ')';
 
+var entry = prepare(2);
+
 fn recipe_items(r: syntax(Recipe)): usize { return syntax_info(r.items).child_count; }
 
 fn quantity_unit(q: syntax(Quantity)): u8* { return syntax_info(q.unit).text; }

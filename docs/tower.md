@@ -1880,6 +1880,31 @@ prevents this use, even if the assignment comes later. Each arm of a
 conditional can use a different local. A [deferred write](../scaffolding/tests/comptime_storage_stages.tower)
 uses the declaration in scope where the index appears.
 
+A module variable initialized by `comptime` can also name a row. The
+index is read when the write runs. A call before the initializer sees
+zero, so both row zero and the initialized row must lead to storage.
+Continue the example with two pointers into the same forest.
+
+```tower
+struct Branches { slots: Node*[2]; }
+var branches = comptime(init(Branches) { slots: { trees.roots[1].left, trees.roots[3].left } });
+var saved_branch = comptime(branches.slots[1].value);
+fn grow(): void { branches.slots[branch].value += 2; }
+grow();                          // row 0
+var branch: usize = comptime(1);
+grow();                          // row 1
+print(trees.roots[1].right.value); // 41
+print(trees.roots[3].right.value); // 35
+print(saved_branch);               // 31
+```
+
+The same rule applies to a [qualified name](../scaffolding/tests/syntax_staged_children.tower)
+such as `cookbook.entry`. The checker includes [row zero](../scaffolding/tests/semantic_invalid/staged_array_initial_zero.tower)
+even when all calls appear after initialization. To select only the
+staged value, write `branches.slots[comptime(branch)]` or use a fixed
+local. A conditional must cover [both arms](../scaffolding/tests/semantic_invalid/staged_array_module_choice.tower)
+as well as any initial zero.
+
 Every possible path must cross a relocated pointer before the write or
 address operation. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
 or [null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)

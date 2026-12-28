@@ -83,24 +83,23 @@ fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPa
 }
 
 // Bind the selector in the same scope as the write. Retain only the two
-// syntax identities. The joined mutation proof decides whether the local
+// syntax identities. The joined mutation proof decides whether the binding
 // remained fixed, and body checking supplies its type and value.
 fn sem_source_index(c: SemanticContext*, job: SemanticKnownWork*, path: SemanticProjectionPath*, operand: void*): void {
     if operand == null || !sem_ok(c) { return; }
     var number = sem_surface_unwrap(operand);
     if !sem_is(number, "CoreLocation") { return; }
-    var name = sem_member(number, "name");
-    if name == null { return; }
-    var text = sem_identifier(c, name);
-    if text == null { return; }
-    var declaration = sem_local(c, name, text);
-    if declaration == null || !sem_is(declaration, "CoreDeclare") { return; }
+    // Use the same local and module resolution as a written place. A
+    // projection into a record or array is not a declaration reference.
+    var projection: SemanticProjectionPath = default;
+    var declaration = sem_source_place(c, number, &projection);
+    if projection.first != null || declaration == null || !sem_is(declaration, "CoreDeclare") { return; }
     var value = sem_member(declaration, "value");
     if value == null { return; }
     value = sem_surface_unwrap(value);
     if !sem_is(value, "CoreRequiredValue") || sem_attached_run(value) != null { return; }
     var error = sem_projection_bind(path, &job.scratch, number, declaration);
-    if error != WorkBudgetError.None { sem_scratch_error(c, name, error); }
+    if error != WorkBudgetError.None { sem_scratch_error(c, number, error); }
 }
 
 fn sem_projection_choice(node: void*): bool {
@@ -131,7 +130,7 @@ fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, 
         if path.first != null {
             var value = sem_member(declaration, "value");
             if value == null || !sem_is(sem_surface_unwrap(value), "CoreRequiredValue") { path = default; }
-            else if job.owner != null { sem_source_indices(c, job, &path); }
+            else { sem_source_indices(c, job, &path); }
         }
         if !sem_ok(c) { return; }
         sem_known_mutation(c, job, declaration, site, address, path);

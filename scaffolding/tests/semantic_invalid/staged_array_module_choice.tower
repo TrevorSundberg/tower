@@ -1,0 +1,12 @@
+import tower;
+
+struct Table { slots: i32*[3]; }
+var table = comptime(init(Table) { slots: { alloc(i32, 1), null, alloc(i32, 1) } });
+var saved = comptime(table.slots[2]);
+var high: usize = comptime(2);
+var low: usize = comptime(1);
+fn cell(select: bool): i32* {
+    // The zero slot and high arm both have storage. The low arm must too.
+    return &table.slots[select ? high : low][0];
+}
+print(saved == cell(true));

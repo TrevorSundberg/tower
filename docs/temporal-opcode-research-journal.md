@@ -280239,3 +280239,67 @@ heap. All six unsafe source and Foundation variants stopped without
 a certificate. The first local qualification timed out with 193
 browser passes and 84 of 127 Intgine steps while the optional
 proof suite ran. Keep those audits separate on the reconciled base.
+
+### 2026-12-28 · Module indices into staged storage
+
+A function can read a module integer before its initializer runs. In
+the [two calls](tower.md#writes-through-a-staged-pointer) the same
+expression reads zero and then one, even with no assignments to the
+index. Substituting the initializer for the read would change the
+first write. Considering just the initialized destination also missed
+an empty slot in an isolated compiler control. I checked that control
+through Foundation generation only.
+
+The source pass resolves a plain name or an imported name in the scope
+of the write. It uses the existing place resolver, excluding field and
+array projections. The same declaration and checked reference must
+agree after body checking. As for a local, the integer requires an
+explicit stage, a matching type and no mutation or address escape.
+
+When the declaration is global, check zero as well as the staged value.
+For a conditional, walk the distinct possibilities in order with one
+forward cursor through the frozen children. Each must reach a relocated
+pointer before the final write or address operation. The index and its
+condition still execute at the original site. This deliberately includes
+zero even if all calls happen to be after initialization. Proving a
+narrower set would require ordering information about every caller.
+An explicitly staged index still selects just the staged value.
+
+* [Shared storage](../scaffolding/tests/comptime_storage_stages.tower)
+  visits three live rows with three evaluations of the condition. The
+  original read stays 31, and an address through the module index still
+  aliases the earlier pointer.
+* [Imported grammar](../scaffolding/tests/syntax_staged_children.tower)
+  distinguishes a local entry from `cookbook.entry` initialized by
+  `prepare`. The staged token keeps its identity and original offset.
+* The [initial zero](../scaffolding/tests/semantic_invalid/staged_array_initial_zero.tower)
+  and [empty middle arm](../scaffolding/tests/semantic_invalid/staged_array_module_choice.tower)
+  check the write and address diagnostics at 7:5 and 10:12, respectively,
+  at both pointer widths with one and four workers.
+
+I built from `fb6273d2d` using Clang 19.1.7, Ninja, Release and the Linux
+x64 bootstrap. Configure at the repository root. My first attempt named
+the scaffolding directory, which lacks a CMake project. The 29 focused
+CTest selections for capture, source proofs, staging, modules and
+aggregate execution passed. The later Stronghold update on main changed
+the test inventory and packaging inputs. Full qualification uses the
+reconciled tree.
+
+The two interpreters agreed on 94 accepted and 72 rejected inputs.
+The guide and two updated fixtures survived a format and reopen check.
+The 36 positive module cases, grid, syntax snapshot, guide and two
+fixtures ran on Linux x64 and WASI. In a three-by-three grid, leaving
+each possible destination empty in turn stopped the write on both
+targets. Explicitly linking with the WASI SDK driver gave different
+bytes from the earlier experiment with the default driver. Both ran
+with identical output. With matching drivers all 36 binaries on each
+target matched the experiment byte for byte.
+
+On an idle Ryzen 5 9600X I timed whole `towerc --interpret` runs from
+the same path and resources, alternating builds and spelling. After
+warmup, four samples per combination checked the output. At 256 writes
+the one-worker medians were 316 ms before and after on the existing
+explicit form and 308 ms with the module name. At four workers they
+were 335.5, 335 and 331.5 ms respectively. These include startup and
+imports. The Language audit under `roadmap-20261228-module-indices`
+retains the inputs, logs, elapsed times, CPU and memory figures.

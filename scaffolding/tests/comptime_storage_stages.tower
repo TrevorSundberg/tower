@@ -6,6 +6,7 @@ import tower;
 struct Node { value: i32; left: Node*; right: Node*; }
 struct Roots { spare: Node; active: Node; }
 struct Forest { roots: Node[4]; }
+struct Branches { slots: Node*[3]; }
 struct Named { name: u8*; next: Named*; apply: function(i32, i32); }
 
 fn squares(n: usize): u32* {
@@ -143,4 +144,20 @@ fn update_rows(): usize {
     return calls;
 }
 if update_rows() != 1 || *alias != 39 || trees.roots[3].right.value != 34 || initial != 31 { failures++; }
+// A module slot is zero until its initializer runs. Visit all three
+// destinations through the same write, testing the condition once per call.
+var branches = comptime(init(Branches) { slots: { trees.roots[1].left, trees.roots[3].left, grove.roots[3].left } });
+var saved = comptime(branches.slots[2].value);
+var visits = 0;
+fn grow(): void {
+    branches.slots[visits++ % 2 == 0 ? late : early].value += 2;
+}
+grow();
+var early: usize = comptime(1);
+grow();
+var late: usize = comptime(2);
+grow();
+var twig = &branches.slots[late].value;
+if visits != 3 || saved != 31 || *alias != 41 || trees.roots[3].right.value != 36
+    || twig != target || *twig != 38 { failures++; }
 print(failures);

@@ -216,20 +216,24 @@ fn sem_capture_relocated_pointer(c: SemanticContext*, literal: void*): bool {
     return storage != null && storage.target != null;
 }
 
-fn sem_capture_index(c: SemanticContext*, operand: void*, binding: SemanticIndexBinding*, element: u64*, pending: bool*): bool {
+fn sem_capture_index(c: SemanticContext*, operand: void*, binding: SemanticIndexBinding*,
+    element: u64*, include_zero: bool*, pending: bool*): bool {
     if operand == null { return false; }
     var number = sem_surface_unwrap(operand);
     while binding != null && binding.operand != number { binding = binding.next; }
     var value: FoundationNode* = null;
     if binding != null {
         var proof = sem_source_binding(c, binding.declaration);
-        if proof == null || proof.owner == null || !proof.immutable || proof.projected != null { return false; }
+        if proof == null || !proof.immutable || proof.projected != null { return false; }
         if pending != null { *pending = true; return false; }
         // The final reference must still name the very same declaration.
         var reference = sem_get(number);
         if reference == null || reference.kind != KOperand || reference.binding != binding.declaration { return false; }
         var declaration = sem_get(binding.declaration);
-        if declaration == null || declaration.kind != KDeclare || declaration.global || declaration.value == null { return false; }
+        if declaration == null || declaration.kind != KDeclare || declaration.value == null { return false; }
+        // A call before a module initializer observes the zeroed slot.
+        // Check that destination too, while leaving the run-time read intact.
+        if declaration.global { *include_zero = true; }
         value = sem_get(declaration.value);
         if value == null || value.kind != KOperand || !semantic_type_equal(&value.type, &declaration.type) { return false; }
     } else if sem_is(number, "CoreRequiredValue") && sem_attached_run(number) == null {
@@ -254,9 +258,8 @@ fn sem_capture_index(c: SemanticContext*, operand: void*, binding: SemanticIndex
     return text != null && text[0] >= b'0' && text[0] <= b'9' && semantic_decimal_magnitude(text, element);
 }
 
-// Follow one path iteratively. At a choice only the lower subtree needs a
-// separate walk. The frozen evaluation lists children in declaration order,
-// so both walks can share a forward cursor without evaluating the condition.
+// Visit distinct indices in order so every branch can share one forward
+// cursor through the frozen children. The condition still runs at the store.
 fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluation*,
     path: SemanticProjectionPath, parent: usize, cursor: usize*, pending: bool*): bool {
     loop {
@@ -274,8 +277,9 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
             path.first = sem_parent(path.first);
         }
         var field: void* = null;
-        var element: u64 = 0;
-        var alternate: u64 = 0;
+        var first: u64 = 0;
+        var last: u64 = 0;
+        var include_zero = false;
         if container.scalar == SStruct {
             var name = sem_member(node, "field");
             if name == null { return false; }
@@ -288,15 +292,19 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
             if operand == null { return false; }
             var choice = sem_surface_unwrap(operand);
             if sem_projection_choice(choice) {
-                if !sem_capture_index(c, sem_member(choice, "body"), path.indices, &element, pending)
-                    || !sem_capture_index(c, sem_member(choice, "otherwise"), path.indices, &alternate, pending) { return false; }
-                if alternate < element {
-                    var swap = element;
-                    element = alternate;
-                    alternate = swap;
+                if !sem_capture_index(c, sem_member(choice, "body"), path.indices, &first, &include_zero, pending)
+                    || !sem_capture_index(c, sem_member(choice, "otherwise"), path.indices, &last, &include_zero, pending) { return false; }
+                if last < first {
+                    var swap = first;
+                    first = last;
+                    last = swap;
                 }
-            } else if !sem_capture_index(c, choice, path.indices, &element, pending) { return false; }
+            } else {
+                if !sem_capture_index(c, choice, path.indices, &first, &include_zero, pending) { return false; }
+                last = first;
+            }
         } else { return false; }
+        var element: u64 = include_zero ? 0 : first;
         loop {
             var index = *cursor;
             while index < evaluation.leaves.length {
@@ -306,9 +314,9 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
             }
             if index == evaluation.leaves.length { return false; }
             *cursor = index + 1;
-            if alternate <= element { parent = index; break; }
+            if element == last { parent = index; break; }
             if !sem_capture_relocated_path(c, evaluation, path, index, cursor, pending) { return false; }
-            element = alternate;
+            element = element < first ? first : last;
         }
     }
 }
