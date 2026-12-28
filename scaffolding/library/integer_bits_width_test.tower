@@ -73,3 +73,31 @@ test() {
     assert(low_bits_mask(128) == wanted);
     assert(low_bits_mask(4294967295) == wanted);
 }
+
+// Every single-bit value and its neighbors, at every unsigned width.
+fn check_bit_counts(T: type): void {
+    var width = convert(u32, sizeof(T) * 8);
+    var zero: T = 0;
+    assert(leading_zeros(zero) == width && trailing_zeros(zero) == width && population_count(zero) == 0);
+    assert(leading_zeros(~zero) == 0 && trailing_zeros(~zero) == 0 && population_count(~zero) == width);
+    for (var bit: u32 = 0; bit < width; ++bit) {
+        var power = convert(T, 1) << bit;
+        assert(leading_zeros(power) == width - 1 - bit && trailing_zeros(power) == bit && population_count(power) == 1);
+        // All bits from this one up: the low zeros count stays, the population grows.
+        var upper = ~(power - 1);
+        assert(leading_zeros(upper) == 0 && trailing_zeros(upper) == bit && population_count(upper) == width - bit);
+        // All bits below it: no trailing zeros unless empty.
+        var lower = power - 1;
+        assert(leading_zeros(lower) == width - bit && population_count(lower) == bit);
+        assert(trailing_zeros(lower) == (bit == 0 ? width : 0));
+    }
+}
+
+test() {
+    check_bit_counts(u8);
+    check_bit_counts(u16);
+    check_bit_counts(u32);
+    check_bit_counts(u64);
+    check_bit_counts(usize);
+    assert(leading_zeros(convert(u32, 1000)) == 22 && trailing_zeros(convert(u32, 1000)) == 3 && population_count(convert(u32, 1000)) == 6);
+}

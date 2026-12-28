@@ -292,8 +292,17 @@ fn backend_signed(t: FoundationType*): i32 {
     return 0;
 }
 
+// An element count times its size. Within one object the byte offset cannot
+// overflow, so the object addressing contract also states that as nsw.
+fn backend_scale(b: Backend*, count: void*, size: usize): void* {
+    if b.object_addressing { return LLVMBuildNSWMul(b.builder, count, backend_size_value(b, size), ""); }
+    return LLVMBuildMul(b.builder, count, backend_size_value(b, size), "");
+}
+
 fn backend_gep(b: Backend*, base: void*, offset: void*): void* {
-    // Raw pointers deliberately have no inbounds promise.
+    // Raw pointers have no inbounds promise unless the unit accepts the object
+    // addressing contract: each address stays within its object or one past it.
+    if b.object_addressing { return LLVMBuildInBoundsGEP2(b.builder, b.i8, base, &offset, 1, ""); }
     return LLVMBuildGEP2(b.builder, b.i8, base, &offset, 1, "");
 }
 
@@ -326,7 +335,7 @@ fn backend_address(b: Backend*, entity: void*): void* {
             var right = sem_get(n.right);
             var value = backend_read(b, n.right);
             value = LLVMBuildIntCast2(b.builder, value, b.size_type, backend_signed(&right.type), "");
-            offset = LLVMBuildMul(b.builder, value, backend_size_value(b, semantic_size(&n.type)), "");
+            offset = backend_scale(b, value, semantic_size(&n.type));
         }
         return backend_gep(b, base, offset);
     }
@@ -709,9 +718,9 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
         element.pointers--;
         var r = sem_get(n.right);
         var delta = LLVMBuildIntCast2(b.builder, right, b.size_type, backend_signed(&r.type), "");
-        delta = LLVMBuildMul(b.builder, delta, backend_size_value(b, semantic_size(&element)), "");
+        delta = backend_scale(b, delta, semantic_size(&element));
         if n.op == OSub {
-            delta = LLVMBuildNeg(b.builder, delta, "");
+            delta = b.object_addressing ? LLVMBuildNSWNeg(b.builder, delta, "") : LLVMBuildNeg(b.builder, delta, "");
         }
         return backend_gep(b, a, delta);
     }

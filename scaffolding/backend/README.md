@@ -185,7 +185,10 @@ queries. Backend indexes contain only temporary LLVM references; they do not
 alter entity ownership, operation definitions or Foundation serialization.
 
 Local storage remains entry-block allocas. Raw loads/stores have alignment 1;
-pointer arithmetic uses non-inbounds GEP. Integer overflow wraps; division,
+pointer arithmetic uses non-inbounds GEP unless the unit selects
+`--address-semantics object`, which emits inbounds GEPs and `nsw` offset
+scaling under the object contract in [Foundation](../../docs/foundation.md#address-semantics).
+Integer overflow wraps; division,
 remainder and checked conversions retain explicit Tower traps. External/exported
 bool and u8 parameters/results retain zero-extension attributes, including call
 sites. Assignment destinations and arguments retain their defined evaluation

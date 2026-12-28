@@ -3,7 +3,7 @@ import .compiler.test_file_rule;
 import .backend.codegen_types;
 
 enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5, NumericSemantics = 6,
-    WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9 }
+    WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9, AddressSemantics = 10 }
 
 // Declared multi-unit snapshots and exposed retained object bytes only. Parser,
 // semantic component and foreign LLVM heap limits remain separate policies.
@@ -73,4 +73,5 @@ struct DriverOptions {
     optimize_size: bool;
     static_relocation: bool;
     no_tower_imports: bool;
+    object_addressing: bool;
 }

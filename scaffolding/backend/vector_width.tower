@@ -70,6 +70,18 @@ fn vector_width_loop(header: void*, latch: void*): bool {
     return true;
 }
 
+// A width hint also permits LLVM to reorder a floating-point reduction or
+// recurrence, which changes its rounding. A loop that carries a float value
+// keeps LLVM's ordinary cost model and IEEE operation order.
+fn vector_width_carries_float(header: void*): bool {
+    for (var instruction = LLVMGetFirstInstruction(header); instruction != null; instruction = LLVMGetNextInstruction(instruction)) {
+        if LLVMGetInstructionOpcode(instruction) != convert(u32, VectorWidthOp.Phi) { return false; }
+        var kind = vector_width_kind(LLVMTypeOf(instruction));
+        if kind == 2 || kind == 3 { return true; }
+    }
+    return false;
+}
+
 fn loop_integer_option(context: void*, key: u8*, width: u32): void* {
     var width_type = LLVMIntTypeInContext(context, 32);
     var width_value = LLVMValueAsMetadata(LLVMConstInt(width_type, convert(u64, width), 0));
@@ -99,7 +111,7 @@ export fn tune_float_loop_width(context: void*, module: void*): bool {
             var count = LLVMGetNumSuccessors(branch);
             for (var edge: u32 = 0; edge < count; ++edge) {
                 var header = LLVMGetSuccessor(branch, edge);
-                if !vector_width_loop(header, latch) { continue; }
+                if !vector_width_loop(header, latch) || vector_width_carries_float(header) { continue; }
                 if vector_width_block_float(latch, true) || (header != latch && vector_width_block_float(header, true)) {
                     LLVMSetMetadata(branch, loop_kind, vector_width_option_metadata(context, 8));
                     changed = true;

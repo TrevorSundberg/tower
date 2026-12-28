@@ -97,3 +97,28 @@ test() {
     assert(constructed(0) == 1 && constructed(1) == 15 && constructed(2) == 9 && constructed(3) == 8,
         "Else-if branches construct types and instantiate generics");
 }
+
+var CheckedSelection: bool = true;
+
+fn checked_class(m: u32): u32 {
+    match m {
+        0 => { return 10; }
+        _ => { return 20; }
+    }
+}
+
+// A conditional inside a function keeps its selected block as its run
+// output. The check traversal for the match above must still reach it.
+fn checked_pick(x: u32): u32 {
+    var result: u32 = 0;
+    comptime if CheckedSelection {
+        result = checked_class(x);
+    } else {
+        result = 1;
+    }
+    return result;
+}
+
+test() {
+    assert(checked_pick(0) == 10 && checked_pick(3) == 20, "A function's comptime if beside a checked match");
+}

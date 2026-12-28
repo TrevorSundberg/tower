@@ -1,0 +1,14 @@
+import tower;
+
+// A float sum must keep IEEE operation order on native x86-64, where the
+// backend asks LLVM for wider float loops. Reordering it would round
+// differently. The scaling loop carries no float value and may vectorize.
+export fn dot(a: f32*, b: f32*, n: u32): f32 {
+    var sum: f32 = 0.0;
+    for (var i: u32 = 0; i < n; i++) { sum += a[i] * b[i]; }
+    return sum;
+}
+
+export fn scale(a: f32*, n: u32, k: f32): void {
+    for (var i: u32 = 0; i < n; i++) { a[i] = a[i] * k; }
+}

@@ -491,6 +491,14 @@ function(tower_driver_integrate)
         add_test(NAME tower-driver-dynamic-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${shift_ir}")
         set_tests_properties(tower-driver-dynamic-shift-shape PROPERTIES FIXTURES_REQUIRED dynamic_shift LABELS "native;focused"
           PASS_REGULAR_EXPRESSION "lshr i64" FAIL_REGULAR_EXPRESSION " phi |br label|br i1|sdiv ")
+        # A width hint would let LLVM reassociate the float sum; the scaling loop keeps it.
+        set(reduction_ir "${CMAKE_CURRENT_BINARY_DIR}/float-reduction-order.ll")
+        add_test(NAME tower-driver-float-reduction-ir COMMAND towerc
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_reduction_order.tower" --library --target "${triple}" --jobs 1 --emit llvm-optimized -o "${reduction_ir}")
+        set_tests_properties(tower-driver-float-reduction-ir PROPERTIES FIXTURES_SETUP float_reduction LABELS "native;focused")
+        add_test(NAME tower-driver-float-reduction-shape COMMAND "${CMAKE_COMMAND}" -E cat "${reduction_ir}")
+        set_tests_properties(tower-driver-float-reduction-shape PROPERTIES FIXTURES_REQUIRED float_reduction LABELS "native;focused"
+          PASS_REGULAR_EXPRESSION "fmul <8 x float>" FAIL_REGULAR_EXPRESSION "vector[.]reduce[.]fadd|fadd <")
         # External C callers can link the four hardware conversions without a Tower runtime.
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
         add_test(NAME tower-driver-float-width-object COMMAND towerc

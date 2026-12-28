@@ -36,3 +36,26 @@ fn unsigned_magnitude_i64(value: i64): u64 {
     var word = bits(u64, value);
     return value < 0 ? 0 - word : word;
 }
+
+// Bit counts of an unsigned integer. Each loop has the shape LLVM recognizes
+// as one instruction where the target has it (Wasm i32/i64.clz, ctz and
+// popcnt; LZCNT, TZCNT and POPCNT on x86-64), and the interpreter runs the
+// same loop. A zero value has as many leading and trailing zeros as T has bits.
+fn leading_zeros(T: type, value: T): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest >>= 1; count += 1; }
+    return convert(u32, sizeof(T) * 8) - count;
+}
+
+fn population_count(T: type, value: T): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest &= rest - 1; count += 1; }
+    return count;
+}
+
+// The bits below the lowest set bit, counted as a population.
+fn trailing_zeros(T: type, value: T): u32 {
+    return population_count(T, ~value & (value - 1));
+}

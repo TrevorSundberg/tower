@@ -75,6 +75,7 @@ extern fn backend_enable_temporal_profile(backend: void*, profile: BackendExecut
 extern fn backend_set_size_optimization(backend: void*, enabled: bool): bool;
 extern fn backend_set_static_relocation(backend: void*): bool;
 extern fn backend_omit_tower_imports(backend: void*): bool;
+extern fn backend_set_object_addressing(backend: void*): bool;
 
 extern fn backend_close(backend: void*): void;
 

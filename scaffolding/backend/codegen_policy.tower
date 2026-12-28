@@ -71,3 +71,19 @@ export fn backend_omit_tower_imports(b: Backend*): bool {
     b.omit_tower_imports = true;
     return true;
 }
+
+// The program accepts C's object rule for computed addresses: indexing, field
+// selection and pointer arithmetic stay within the object their base points
+// into, or one past its end. LLVM may then treat every such address as an
+// inbounds GEP and its scaled offset as non-overflowing, which lets a Wasm
+// load or store fold a constant offset into its immediate. A computed address
+// outside the object is then undefined instead of wrapping like an integer.
+export fn backend_set_object_addressing(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "Temporal execution profiles keep wrapping address arithmetic");
+        return false;
+    }
+    b.object_addressing = true;
+    return true;
+}

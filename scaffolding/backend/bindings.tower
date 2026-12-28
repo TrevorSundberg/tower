@@ -103,6 +103,7 @@ extern fn LLVMBuildLoad2(builder: void*, type: void*, address: void*, name: u8*)
 extern fn LLVMBuildStore(builder: void*, value: void*, address: void*): void*;
 
 extern fn LLVMBuildGEP2(builder: void*, type: void*, address: void*, indices: void**, count: u32, name: u8*): void*;
+extern fn LLVMBuildInBoundsGEP2(builder: void*, type: void*, address: void*, indices: void**, count: u32, name: u8*): void*;
 
 extern fn LLVMBuildCall2(builder: void*, type: void*, function: void*, args: void**, count: u32, name: u8*): void*;
 
@@ -243,6 +244,8 @@ extern fn LLVMBuildIntToPtr(builder: void*, value: void*, type: void*, name: u8*
 extern fn LLVMBuildPtrToInt(builder: void*, value: void*, type: void*, name: u8*): void*;
 
 extern fn LLVMBuildNeg(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildNSWNeg(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildNSWMul(builder: void*, left: void*, right: void*, name: u8*): void*;
 
 extern fn LLVMBuildNot(builder: void*, value: void*, name: u8*): void*;
 

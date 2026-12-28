@@ -222,8 +222,39 @@ fn driver_policies_wasm(compiler: u8*): void {
         "--no-tower-imports applies to wasm32-unknown-unknown output");
 }
 
+// The object addressing contract marks computed addresses inbounds, so a
+// constant field or element offset folds into the Wasm access immediate.
+fn driver_policies_addressing(compiler: u8*): void {
+    var none: u8*[1] = { "" };
+    var fields: u8*[4] = { "import tower;", "struct Triple { a: i32; b: i32; c: i32; }",
+        "export fn sum(s: Triple*): i32 { return s.a + s.b + s.c; }",
+        "export fn second(p: u16*, i: u32): u16 { return p[2] + p[convert(usize, i)]; }" };
+    driver_policies_fixture("driver addressing.tower", &fields[0], countof(fields));
+    driver_check(driver_policies_compile(compiler, "driver addressing.tower", "llvm-optimized", "driver wrapping.ll", &none[0], 0) == 0,
+        "wrapping address semantics");
+    driver_policies_text("driver wrapping.ll", "getelementptr inbounds", false);
+    var object: u8*[2] = { "--address-semantics", "object" };
+    driver_check(driver_policies_compile(compiler, "driver addressing.tower", "llvm-optimized", "driver object.ll", &object[0], 2) == 0,
+        "object address semantics");
+    driver_policies_text("driver object.ll", "getelementptr inbounds i8, ptr %0, i32 4", true);
+    driver_policies_text("driver object.ll", "getelementptr inbounds i8, ptr %0, i32 8", true);
+    driver_check(driver_policies_compile(compiler, "driver addressing.tower", "object", "driver object.o", &object[0], 2) == 0,
+        "object address semantics object file");
+    driver_check(driver_policies_compile(compiler, "driver addressing.tower", "object", "driver wrapping.o", &none[0], 0) == 0,
+        "wrapping address semantics object file");
+    // i32.load with alignment 2^0 and offset 4: opcode, flags, LEB offset.
+    var folded: u8[3] = { 40, 0, 4 };
+    driver_check(driver_policies_contains("driver object.o", &folded[0], countof(folded)), "folded field offset");
+    driver_check(!driver_policies_contains("driver wrapping.o", &folded[0], countof(folded)), "wrapping field offset stays an add");
+    var goal: u8*[2] = { "--address-semantics", "c" };
+    var plain: u8*[2] = { "import tower;", "export fn f(): i32 { return 1; }" };
+    driver_policies_failure(compiler, "driver addressing plain.tower", &plain[0], countof(plain), &goal[0], 2,
+        "Expected --address-semantics wrapping or object, got: c");
+}
+
 fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_hints(compiler);
     driver_policies_link_names(compiler);
     driver_policies_wasm(compiler);
+    driver_policies_addressing(compiler);
 }

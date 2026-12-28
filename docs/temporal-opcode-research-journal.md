@@ -277371,3 +277371,116 @@ store per element. Before the `static_storage` flag the unused stages in a
 program raised peak RSS from 323 to 463 MB on the same input. The library
 cost is the optional stages: a cloned initializer, its prepared function
 and the interpreter's result frame per table.
+
+### 2026-12-28 · Opt-in object address semantics and three fixes
+
+#### Object address semantics
+
+`backend_gep` deliberately emitted non-`inbounds` byte GEPs, so a Tower
+address is an integer that may leave its object and return. LLVM's wasm
+backend then cannot fold a constant offset into a load or store
+immediate: the effective-address addition of a Wasm access does not
+wrap, so it folds only an addition known not to wrap. Every field
+access and constant index became `local.get; i32.const K; i32.add;
+i32.load 0` where clang emits `i32.load K`. The mux-color agent measured
+the plain color conversion at 218 instructions for `convert_block`
+against 172 for C, and about 20% slower.
+
+`llc-19` on a three-line module settled which flag helps under LLVM 19:
+`getelementptr inbounds i8, ptr %p, i32 4` folds to `i32.load 4`, while
+`getelementptr nuw` and `nusw` (accepted by the LLVM 19 parser) leave the
+`i32.add`. SelectionDAG adds `nuw` to the offset addition only for an
+`inbounds` GEP with a non-negative constant offset.
+
+`--address-semantics object` is an explicit contract that a unit accepts,
+documented in foundation.md: every address computed by indexing, field
+selection or pointer arithmetic stays within the object its base points
+into, or one past its end. The backend then builds field and element
+addresses as inbounds byte GEPs, scales an index by its element size with
+an `nsw` multiplication and negates the offset of `p - n` with `nsw`. The
+default `wrapping`
+keeps the existing IR byte for byte. The interpreter does not check the
+contract. The option follows the other opt-in code generation policies:
+LLVM, object and executable output of one source, not temporal profiles.
+
+Limit of this version: the h264-plain agent found that `x[i + 4]` in a
+four-step loop loses the fold again after unrolling (hadamard 303 against
+C's 258 instructions). LLVM 19's instcombine rewrites an add inside a GEP
+index into two GEPs and keeps `inbounds` only when the add is `nsw` and
+both terms are known non-negative; Tower's wrapping loop counter is not.
+`opt-19` on a hand-written loop confirmed it: typed inbounds GEPs folded
+the seven constant offsets only with `nsw` on both the index add and the
+counter increment. Clang gets those flags from C's signed `int`.
+Proposal, not part of this change: under the object contract, address
+elements with typed inbounds GEPs over the element type and run
+`loop-simplify,lcssa,loop(indvars)` after `mem2reg`, so that
+IndVarSimplify proves `nuw nsw` for the counter and for `i + 4` from the
+loop bound before the first instcombine. A prototype folds all eight
+offsets of the repro below, but h264-core measured 1.4% more instructions
+with it than with this version; that regression is being investigated
+before the refinement is proposed for landing.
+
+On the plain color conversion from the mux-color port (commit 3b2b2c1,
+built with the toolchain recipe's clang-19 route), `convert_block` went
+from 218 to 172 wasm instructions and the module's code from 2,697 to
+2,623 bytes (the prototype gives a byte-identical module). In Node 26 on
+a heavily loaded machine (load average 25 of 32 threads), interleaved
+over 25 rounds at 1920x1080, RGBA conversion went from 8.25 to 7.17 ms
+and BGR from 8.19 to 7.31 ms, against the C
+reference's 5.52 and 7.19 ms in the same runs. A second run gave 8.36 to
+7.37 and 8.50 to 7.49 ms. The h264-plain repro (`s4`: sum of
+`x[i] * x[i + 4]` over four steps) went from 77 wasm instructions with no
+folded offset to 68 with four of the eight offsets folded (the prototype:
+60 with all eight).
+
+#### `comptime if` with checked rules elsewhere
+
+A program whose imports contain a rule with a check hook (any `match`)
+and which used `comptime if` inside a function failed with `Missing run
+result for check traversal`. The check traversal follows the run output
+of each node and expected a generated tree attached as `__run_expanded`.
+A conditional instead publishes the parser entity of its selected block.
+The traversal now checks that block when no generated tree exists. Only
+programs that previously failed take this path.
+
+#### Float reductions under the x86-64 width hint
+
+`tune_float_loop_width` put `llvm.loop.vectorize.width = 8` on every
+native x86-64 loop that touches floats. A width hint also satisfies
+`LoopVectorizeHints::allowReordering`, so LLVM reassociated float
+reductions without any fast-math flag: a dot product became two
+`<8 x float>` accumulators and `llvm.vector.reduce.fadd`, a different
+sum than IEEE order (the audio-aac agent saw 2 of 1,200 random AAC
+encodings differ natively). A loop whose header carries a float or
+float vector phi now keeps LLVM's ordinary cost model; other float loops
+keep the hint. The dot product compiles to an ordered scalar chain and a
+scaling loop still vectorizes at width 8.
+
+#### Bit counts in `library.integer_bits`
+
+`leading_zeros`, `trailing_zeros` and `population_count` take an unsigned
+integer type. Their loops are the shapes LLVM's loop idiom recognizer
+turns into `llvm.ctlz` and `llvm.ctpop`; `trailing_zeros` counts the
+population of `~x & (x - 1)`, which instcombine turns into `llvm.cttz`.
+On wasm32 each function compiles to one `i32.clz`, `i32.ctz` or
+`i32.popcnt` (also for u64 and u16), and the interpreter runs the same
+loops. Declaring `llvm.ctlz.*` through `extern fn` fails verification
+because the narrow `bool` argument receives `zeroext` next to `immarg`.
+
+#### Validation
+
+The bootstrap comparison inputs compiled byte-identically (28 of 28: seven
+units for x86_64-pc-linux-gnu, wasm32-unknown-unknown,
+x86_64-pc-windows-msvc and aarch64-apple-darwin) with an unchanged
+a189a0b compiler and with this change stacked on the library storage and
+code generation policy changes, so the float hint fix does not touch the
+compiler's own x86-64 loops. `tower-driver-codegen-policies` checks the
+inbounds IR and a folded field offset with the object contract and their
+absence without it. The new
+`tower-driver-float-reduction-ir` and `-shape` tests reject a
+`vector.reduce.fadd` or vector `fadd` in the x86-64 dot product and
+require the vectorized scaling loop. `tower-counted-loops` gained the
+`comptime if` beside a checked `match` case, which fails with the
+previous compiler. `integer_bits_width_test.tower` checks every
+single-bit value and its neighbors at u8, u16, u32, u64 and usize in the
+interpreter; its registration now expects two tests.

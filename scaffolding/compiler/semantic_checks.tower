@@ -221,8 +221,9 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                 // check. Only the emitted program owns nested applications.
                 // `emitted` is unwrapped for statement checking. The outer
                 // Statement entity itself may own a replace-plus-check hook.
-                var root = sem_member(node, "__run_expanded");
-                if root == null { sem_fail(c, node, "Missing run result for check traversal"); return; }
+                // A conditional keeps the parser entity of its selected block
+                // instead of attaching a generated tree. Check that block.
+                var root = sem_member(node, "__run_expanded") ?? emitted;
                 if !stack.push(root) { sem_resource_record(c.program, WorkBudgetError.Memory, root_base); return; }
                 continue;
             }

@@ -567,6 +567,28 @@ equal-width integer/pointer reinterpretation; `convert` checks numeric ranges.
 `sizeof(Type)` and `alignof(Type)` query the selected target, not the compiler host.
 Integer arithmetic wraps at the operand width; division faults still trap.
 
+### Address semantics
+
+By default a computed address behaves like an integer of the target's
+pointer width. `p + n`, `p[n]` and `s.field` add the scaled offset modulo
+that width, so a program may step outside an object and come back.
+
+A compiled unit can accept C's object rule instead with
+`--address-semantics object`. Under this contract every address computed
+by indexing, field selection or pointer arithmetic stays within the object
+that its base points into, or one past its last byte. The scaled offset
+then cannot overflow. The interpreter does not check the contract, and a
+program that breaks it has undefined results in the compiled object. Use
+`bits` and integer arithmetic for addresses that must wrap.
+
+In exchange LLVM may treat each such address as an `inbounds` element
+address. On wasm32 a constant offset then folds into the immediate of the
+load or store, so `s.b` becomes `i32.load 4` instead of an `i32.add`
+followed by `i32.load 0`. Alias analysis and loop optimizations also
+use the guarantee. The option applies to LLVM, object and executable
+output of one source, outside temporal execution profiles. The default
+keeps the wrapping semantics and the existing output.
+
 `alloc(T, count)` and `realloc(T, pointer, count)` return raw T pointers. Failed or
 overflowing allocations return null. Realloc preserves the existing prefix on
 success; failure leaves the old allocation intact. Realloc of a nonnull pointer

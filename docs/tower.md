@@ -1924,6 +1924,26 @@ puts(jobs);
 Use `getenv(name)` directly for a presence check or when an empty
 string has a distinct meaning.
 
+## Counting bits
+
+`import library.integer_bits;` provides `leading_zeros(value)`,
+`trailing_zeros(value)` and `population_count(value)` for an unsigned
+integer of any width. Each returns a `u32`; zero has as many leading and
+trailing zeros as its type has bits. Their loops have the shapes that
+LLVM turns into one instruction where the target has one, such as Wasm
+`i32.clz`, `i32.ctz` and `i32.popcnt`, and the interpreter runs the same
+loops.
+
+```tower
+import tower;
+import library.integer_bits;
+
+var word: u32 = 1000;
+print(leading_zeros(word));     // 22
+print(trailing_zeros(word));    // 3
+print(population_count(word));  // 6
+```
+
 ## Reading a seekable binary file
 
 On a native POSIX host with 64-bit `off_t` and `ssize_t`, use
