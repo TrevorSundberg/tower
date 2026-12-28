@@ -7,6 +7,8 @@ import .library.work_budget_types;
 import semantic_evaluation_types;
 import semantic_evaluation_aggregates;
 import semantic_integer_literal;
+import semantic_check_builtins;
+import semantic_known_types;
 import semantic_expressions;
 import semantic_values;
 import semantic_context;
@@ -213,19 +215,37 @@ fn sem_capture_relocated_pointer(c: SemanticContext*, literal: void*): bool {
     return storage != null && storage.target != null;
 }
 
-// A path ending on the pointer writes the slot itself. Only a subsequent
-// projection can cross into the separate allocation. Match every enclosing
-// record and array element. Siblings can share a field declaration while
-// only one points into relocated storage.
-fn sem_capture_relocated_field(c: SemanticContext*, evaluation: SemanticEvaluation*, use: SemanticProjectionUse*): bool {
-    var node = use.path.first;
-    var container = &evaluation.aggregate_type;
-    var parent = EvaluationRootProjection;
-    var index: usize = 0;
-    while node != null && node != use.path.last {
-        if !sem_is(node, "CoreLocation") { return false; }
+fn sem_capture_index_literal(c: SemanticContext*, operand: void*, element: u64*): bool {
+    if operand == null { return false; }
+    var number = sem_surface_unwrap(operand);
+    var parsed = sem_match(number);
+    if parsed == null || parsed.rule != maxof(usize) { return false; }
+    var text = sem_token_text(c, number);
+    return text != null && text[0] >= b'0' && text[0] <= b'9' && semantic_decimal_magnitude(text, element);
+}
+
+// Follow one path iteratively. At a choice only the lower subtree needs a
+// separate walk. The frozen evaluation lists children in declaration order,
+// so both walks can share a forward cursor without evaluating the condition.
+fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluation*,
+    path: SemanticProjectionPath, parent: usize, cursor: usize*): bool {
+    loop {
+        var container = &evaluation.aggregate_type;
+        if parent != EvaluationRootProjection {
+            var selected = &evaluation.leaves.data[parent];
+            if selected.subject != null { return sem_capture_relocated_pointer(c, selected.subject); }
+            container = &selected.type;
+        }
+        // The last projection writes the slot itself. A pointer must precede it.
+        var node = path.first;
+        if node == null || node == path.last || !sem_is(node, "CoreLocation") { return false; }
+        path.first = sem_parent(node);
+        while path.first != null && path.first != path.last && !sem_is(path.first, "CoreLocation") {
+            path.first = sem_parent(path.first);
+        }
         var field: void* = null;
         var element: u64 = 0;
+        var alternate: u64 = 0;
         if container.scalar == SStruct {
             var name = sem_member(node, "field");
             if name == null { return false; }
@@ -234,34 +254,33 @@ fn sem_capture_relocated_field(c: SemanticContext*, evaluation: SemanticEvaluati
             field = sem_record_field(container.record, text);
             if field == null { return false; }
         } else if container.scalar == SArray {
-            // An inline array still belongs to the captured value. Only a
-            // literal selects a slot here without evaluating guest code.
             var operand = sem_member(node, "index");
             if operand == null { return false; }
-            var number = sem_surface_unwrap(operand);
-            var parsed = sem_match(number);
-            if parsed == null || parsed.rule != maxof(usize) { return false; }
-            var text = sem_token_text(c, number);
-            if text == null || text[0] < b'0' || text[0] > b'9' { return false; }
-            if !semantic_decimal_magnitude(text, &element) { return false; }
+            var choice = sem_surface_unwrap(operand);
+            if sem_is(choice, "TowerExpression") && sem_attached_run(choice) == null && sem_member(choice, "condition") != null {
+                if !sem_capture_index_literal(c, sem_member(choice, "body"), &element)
+                    || !sem_capture_index_literal(c, sem_member(choice, "otherwise"), &alternate) { return false; }
+                if alternate < element {
+                    var swap = element;
+                    element = alternate;
+                    alternate = swap;
+                }
+            } else if !sem_capture_index_literal(c, choice, &element) { return false; }
         } else { return false; }
-        // Parents precede their children in the frozen evaluation.
-        while index < evaluation.leaves.length {
-            var leaf = &evaluation.leaves.data[index];
-            if leaf.parent == parent && leaf.field == field && (field != null || convert(u64, leaf.index) == element) { break; }
-            index++;
-        }
-        if index == evaluation.leaves.length { return false; }
-        var selected = &evaluation.leaves.data[index];
-        if selected.subject != null { return sem_capture_relocated_pointer(c, selected.subject); }
-        parent = index++;
-        container = &selected.type;
-        node = sem_parent(node);
-        while node != null && node != use.path.last && !sem_is(node, "CoreLocation") {
-            node = sem_parent(node);
+        loop {
+            var index = *cursor;
+            while index < evaluation.leaves.length {
+                var leaf = &evaluation.leaves.data[index];
+                if leaf.parent == parent && leaf.field == field && (field != null || convert(u64, leaf.index) == element) { break; }
+                index++;
+            }
+            if index == evaluation.leaves.length { return false; }
+            *cursor = index + 1;
+            if alternate <= element { parent = index; break; }
+            if !sem_capture_relocated_path(c, evaluation, path, index, cursor) { return false; }
+            element = alternate;
         }
     }
-    return false;
 }
 
 fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*): void {
@@ -275,8 +294,9 @@ fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, 
     } else {
         var use = proof.projected;
         while use != null {
+            var cursor: usize = 0;
             if (site == null || sem_offset(c, use.site) < sem_offset(c, site))
-                && !sem_capture_relocated_field(c, evaluation, use) {
+                && !sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor) {
                 if !sem_ok(c) { return; }
                 site = use.site;
                 address = use.address;

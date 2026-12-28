@@ -1,0 +1,16 @@
+import tower;
+
+struct Table { values: i32*[3]; }
+fn make(): Table {
+    var table: Table = default;
+    table.values[0] = alloc(i32, 1);
+    table.values[1] = table.values[0];
+    return table;
+}
+fn first(): bool { return true; }
+
+var table = comptime(make());
+var original = comptime(table.values[0]);
+table.values[first() ? 0 : 1][0] = 7;
+var bad = &table.values[first() ? 0 : 2][0];
+print(*original);

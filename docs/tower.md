@@ -1667,10 +1667,11 @@ the first index selects a record in the staged value. After following
 run time.
 
 ```tower
-struct Forest { roots: Node[2]; }
+struct Forest { roots: Node[4]; }
 fn forest(): Forest {
     var result: Forest = default;
     result.roots[1] = *graph();
+    result.roots[3] = *graph();
     return result;
 }
 var trees = comptime(forest());
@@ -1680,16 +1681,27 @@ trees.roots[1].left[offset++].value += 4;
 print(trees.roots[1].right.value); // 35
 print(initial);                    // 31
 print(offset);                     // 1
+
+var pick: usize = 0;
+trees.roots[pick++ == 0 ? 3 : 1].left.value += 2;
+print(trees.roots[3].right.value); // 33
+print(trees.roots[1].right.value); // 35
+print(pick);                       // 1
 ```
 
-Before reaching a pointer, each index must be a nonnegative integer
-literal such as `1`, `(0x1)` or `0b1`. The compiler follows the fields
-and elements selected in that exact staged value. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
+Within the captured value, an index can be a nonnegative integer literal
+such as `1`, `(0x1)` or `0b1`, or a conditional with two such literal arms.
+The compiler follows both choices in the staged value. Here rows 1 and 3
+both lead through `left` to relocated storage, so row 2 can stay empty.
+The condition runs once at the write. Only the selected node changes.
+
+Every possible path must cross a relocated pointer before the write or
+address operation. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
 or [null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)
-has no relocated target. Replacing an inline element still changes the
-captured value. A [computed index](../scaffolding/tests/semantic_invalid/staged_array_dynamic.tower)
-before the pointer also prevents capture, even if the function always
-returns the same number.
+has no target. Even an [unused arm](../scaffolding/tests/semantic_invalid/staged_array_choice.tower)
+must satisfy this check. Replacing an inline element still changes the
+captured value. A [function call as the index](../scaffolding/tests/semantic_invalid/staged_array_dynamic.tower)
+before the pointer still prevents capture, even if it always returns the same number.
 
 Automatic constant inference never reads relocated storage, since run-time
 code can change it first. The [staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)

@@ -274552,3 +274552,47 @@ rejected all 17 individual substitutions for proofs in the guarded
 sequence. This covers the single-comparison loan audits, assuming a
 faithful compiler record. The previous revision `150cc2db1` passed
 Jenkins #1269. Its public deployment remains unverified.
+
+### 2026-12-28 · Following a conditional index through staged storage
+
+The [forest example](tower.md#writes-through-a-staged-pointer) used
+to require a copy of an inline row or a separate write in each branch.
+With a compile-time read of the original graph, the checker on
+`150cc2db1` rejected the first conditional write even when either row
+led to a separate allocation. The test now updates one node and takes
+the address of the other. The empty middle row stays empty. The
+condition advances a counter once per operation.
+
+[Capture checking](../scaffolding/compiler/semantic_capture_work.tower)
+walks the saved projections in declaration order. For an ordinary
+conditional with two nonnegative literal arms it visits the lower
+subtree first, shares a forward cursor, and follows the upper subtree
+iteratively. Equal arms need one visit. This ordering applies only to
+the check. Execution still evaluates the original condition and selects
+one arm. No parser, formatter or run-time storage representation changed.
+
+Every selected path needs a relocated pointer before the write or
+address. An inline slot, a missing target on either arm, an out-of-range
+index or a general computed index still prevents capture. The
+[rejection case](../scaffolding/tests/semantic_invalid/staged_array_choice.tower)
+moves the diagnostic from the valid write to the address at 15:11,
+even though the condition always chooses the populated row. The
+[imported recipe](../scaffolding/tests/syntax_staged_children.tower)
+restores a parser handle through a second alias and checks identity
+and source offset in the same snapshot.
+
+The module query and aggregate checks passed with one and four jobs
+through both entry points, as did the execution suite. Of 23 standalone
+cases, 10 changed from rejection to success, two still ran and 11
+still failed. Linux Graph and WASI Fast agreed before and after
+formatting. All 12 valid cases also ran compiled on both targets.
+The parent and candidate agreed on Foundation output or diagnostics
+for 361 unchanged sources.
+
+I alternated the compilers at the same path and compared the emitted
+Foundation bytes on every invocation. Across six measured pairs per
+case after warmup, paired whole-compile medians changed by +0.03% and
++0.28% for the parent graph, +0.53% and +1.01% for repeated field
+writes, and +0.32% and +1.29% for the statement control at one and
+four jobs respectively. The control had the largest shift. These times
+include the rest of the compiler. They do not isolate this check.

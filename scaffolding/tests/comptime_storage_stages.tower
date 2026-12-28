@@ -5,7 +5,7 @@ import tower;
 // stores refers to the original storage.
 struct Node { value: i32; left: Node*; right: Node*; }
 struct Roots { spare: Node; active: Node; }
-struct Forest { roots: Node[2]; }
+struct Forest { roots: Node[4]; }
 struct Named { name: u8*; next: Named*; apply: function(i32, i32); }
 
 fn squares(n: usize): u32* {
@@ -32,6 +32,7 @@ fn roots(): Roots {
 fn forest(): Forest {
     var result: Forest = default;
     result.roots[1] = *graph();
+    result.roots[3] = *graph();
     return result;
 }
 // Three steps along left links, through a cycle.
@@ -114,4 +115,10 @@ var offset: usize = 0;
 trees.roots[(0x1)].left[offset++].value += 4;
 var alias = &trees.roots[0b1].right.value;
 if offset != 1 || initial != 31 || *alias != 35 || trees.roots[0].left != null { failures++; }
+// Both arms select relocated nodes. The unused middle row has no target.
+var pick: usize = 0;
+trees.roots[pick++ == 0 ? 3 : 1].left.value += 2;
+var selected = &trees.roots[pick++ == 0 ? 3 : 1].right.value;
+if pick != 2 || selected != alias || *selected != 35 || trees.roots[3].right.value != 33
+    || trees.roots[2].left != null || initial != 31 { failures++; }
 print(failures);
