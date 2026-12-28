@@ -279,6 +279,8 @@ milestone does not add hygienic macro bindings.
 
 Each WebIDL project has a sibling `webidl_project.tower` that selects its guest and output. Compile that entry with a Linux host compiler and run it from the repository root. Set `TOWERC` to the guest compiler and `TOWER_WEBIDL_OUTPUT` to override the default output path. The linked WebGPU fixture has a complete build-and-run example in the [project build inventory](project-build-inventory.md).
 
+A program that imports the generic window, input, sound, file and GPU modules needs no project of its own. See [Tower programs in a browser](browser-programs.md).
+
 ## Playground
 
 The first Tower file is the project entry. Other files are available to imports;

@@ -1,0 +1,104 @@
+import tower;
+import library.float_vectors;
+import library.input_state;
+
+// Collects device events into one DeviceState per frame. A window backend calls
+// the input_feed_* functions with translated events and nothing else, so taps
+// between frames and focus loss work alike on every target. A script can call them
+// too. One thread at a time. It owns no memory.
+//
+// New programs use this module, through library.window. library.platform_input
+// serves a surface of the program's own that needs only direction keys, one stick
+// and one pointer.
+
+struct InputFeed {
+    state: DeviceState;
+    tapped: bool[256];             // went down since the last sample
+    tapped_buttons: u32;
+    tapped_touches: u32;           // bit per entry of state.touches
+    motion: vec(f64, 2);           // since the last sample. Rounded once, in the sample.
+}
+
+fn input_feed_focus(feed: InputFeed*, active: bool): void {
+    // The system reports no releases to a window without focus.
+    if !active { input_feed_release(feed); }
+    feed.state.active = active;
+}
+fn input_feed_release(feed: InputFeed*): void {
+    fill(&feed.state.keys[0], 0, countof(feed.state.keys));
+    fill(&feed.tapped[0], 0, countof(feed.tapped));
+    feed.state.buttons = 0;
+    feed.tapped_buttons = 0;
+    feed.state.text_count = 0;
+    for (var i: usize = 0 .. countof(feed.state.touches)) { feed.state.touches[i].down = false; }
+    feed.tapped_touches = 0;
+}
+fn input_feed_key(feed: InputFeed*, key: Key, down: bool): void {
+    if key == Key.None { return; }
+    feed.state.keys[key] = down;
+    if down { feed.tapped[key] = true; }
+}
+// Control characters are keys, not text. Text past the limit is dropped.
+fn input_feed_text(feed: InputFeed*, character: u32): void {
+    if character < 32 || character == 127 || feed.state.text_count >= convert(u32, countof(feed.state.text)) { return; }
+    feed.state.text[feed.state.text_count] = character;
+    feed.state.text_count++;
+}
+// The pointer moved to a place in the window.
+fn input_feed_pointer(feed: InputFeed*, position: f32_2): void {
+    feed.motion.x += convert(f64, position.x) - convert(f64, feed.state.pointer.x);
+    feed.motion.y += convert(f64, position.y) - convert(f64, feed.state.pointer.y);
+    feed.state.pointer = position;
+}
+// The pointer is somewhere else without having been moved there, such as when it
+// enters the window.
+fn input_feed_place(feed: InputFeed*, position: f32_2): void { feed.state.pointer = position; }
+// The pointer is captured and only its movement is known.
+fn input_feed_motion(feed: InputFeed*, motion: vec(f64, 2)): void { feed.motion.x += motion.x; feed.motion.y += motion.y; }
+fn input_feed_wheel(feed: InputFeed*, notches: f32_2): void { feed.state.wheel = feed.state.wheel + notches; }
+fn input_feed_button(feed: InputFeed*, button: MouseButton, down: bool): void {
+    var flag = convert(u32, button);
+    if down { feed.state.buttons |= flag; feed.tapped_buttons |= flag; } else { feed.state.buttons &= ~flag; }
+}
+// id is not 0 and names a finger while it touches. An eleventh finger is ignored.
+fn input_feed_touch(feed: InputFeed*, id: u32, down: bool, position: f32_2): void {
+    var free = countof(feed.state.touches);
+    for (var i: usize = 0 .. countof(feed.state.touches)) {
+        var touch = &feed.state.touches[i];
+        if touch.id == id {
+            touch.down = down;
+            touch.position = position;
+            return;
+        }
+        if touch.id == 0 && free == countof(feed.state.touches) { free = i; }
+    }
+    if !down || free == countof(feed.state.touches) { return; }
+    feed.state.touches[free] = {id: id, down: true, position: position};
+    feed.tapped_touches |= convert(u32, 1) << convert(u32, free);
+}
+
+// Call for every connected pad before each sample. Null disconnects it.
+fn input_feed_pad(feed: InputFeed*, index: usize, pad: GamePad*): void {
+    if pad == null { feed.state.pads[index] = default; return; }
+    feed.state.pads[index] = *pad;
+    feed.state.pads[index].connected = true;
+}
+
+// Copies the sample for this frame and starts collecting the next one.
+fn input_feed_take(feed: InputFeed*, out: DeviceState*): void {
+    *out = feed.state;
+    out.motion = {convert(f32, feed.motion.x), convert(f32, feed.motion.y)};
+    feed.motion = {0.0, 0.0};
+    for (var i: usize = 0 .. countof(feed.tapped)) { if feed.tapped[i] { out.keys[i] = true; feed.tapped[i] = false; } }
+    out.buttons |= feed.tapped_buttons;
+    feed.tapped_buttons = 0;
+    for (var i: usize = 0 .. countof(feed.state.touches)) {
+        var touch = &feed.state.touches[i];
+        if (feed.tapped_touches >> convert(u32, i) & 1) != 0 { out.touches[i].down = true; }
+        // A lifted finger is reported once more, as up, and then forgotten.
+        else if touch.id != 0 && !touch.down { *touch = default; }
+    }
+    feed.tapped_touches = 0;
+    feed.state.wheel = {0.0, 0.0};
+    feed.state.text_count = 0;
+}

@@ -1,0 +1,39 @@
+import tower;
+import library.testing;
+import library.program;
+import library.float_bits;
+
+// Products of 64-bit numbers that need more than 64 bits. LLVM makes them from an
+// ordinary overflow check, and a target without such an instruction needs a function
+// for them, which a program would otherwise miss only when it is linked.
+
+extern fn `llvm.umul.fix.i64`(a: u64, b: u64, scale: i32): u64; // (a * b) >> scale
+extern fn `llvm.smul.fix.i64`(a: i64, b: i64, scale: i32): i64;
+
+fn overflows(a: u64, b: u64): bool { return b != 0 && a > maxof(u64) / b; }
+
+fn check_pair(a: u64, b: u64): void {
+    var product = float_product(a, b);
+    assert(overflows(a, b) == (product.high != 0), "a check before a multiplication");
+    assert(`llvm.umul.fix.i64`(a, b, 32) == (product.low >> 32 | product.high << 32), "the middle of an unsigned product");
+    // A negative number has all high bits set, which takes b, or a, off the high half.
+    var high = product.high;
+    if a >> 63 != 0 { high -= b; }
+    if b >> 63 != 0 { high -= a; }
+    assert(bits(u64, `llvm.smul.fix.i64`(bits(i64, a), bits(i64, b), 32)) == (product.low >> 32 | high << 32), "the middle of a signed product");
+}
+fn run_checks(): i32 {
+    var edges: u64[10] = {0, 1, 2, 4294967295, 4294967296, 4294967297, 9223372036854775807, 9223372036854775808, 18446744073709551614, 18446744073709551615};
+    for (var i: usize = 0 .. 10) { for (var j: usize = 0 .. 10) { check_pair(edges[i], edges[j]); } }
+    var state: u64 = 1;
+    for (var i: u32 = 0 .. 100000) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        var a = state ^ state >> 29;
+        state = state * 6364136223846793005 + 1442695040888963407;
+        var b = state ^ state >> 31;
+        check_pair(a >> convert(u64, i & 63), b >> convert(u64, i / 64 & 63));
+    }
+    program_print("PASS wide products");
+    return 0;
+}
+program_exit(run_checks());

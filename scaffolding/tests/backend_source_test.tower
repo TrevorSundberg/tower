@@ -168,6 +168,13 @@ fn backend_source_environment_cases(environment: void*, runtime: u8*, runtime_si
     if !backend_source_test_has(result, "\"status\":\"compiled\"") {
         failure = 15;
     }
+    // An object for a later link keeps the names of its constants, so they are short.
+    var named: u8* = "import foundation;extern fn puts(text: u8*): i32;puts(\"words\");";
+    result = backend_source_compile(left, named, strlen(named), BackendSourceObjectOutput, environment, null);
+    if !backend_source_test_has(result, "\"status\":\"compiled\"")
+        || !backend_source_test_has(backend_session_before(left.backend), "@.s = private") {
+        failure = 19;
+    }
     free(saved);
     backend_source_close(left);
     backend_source_close(right);

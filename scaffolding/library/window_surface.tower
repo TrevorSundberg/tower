@@ -1,0 +1,12 @@
+import tower;
+import library.window;
+
+// What a GPU backend needs to draw into a window. Window backends define it and
+// GPU backends read it. Programs pass their Window* on instead.
+
+enum WindowSurfaceKind: u32 { None, Win32, Canvas }
+struct WindowSurface { kind: WindowSurfaceKind; display: void*; handle: void*; width: u32; height: u32; }
+// Win32: display is the HINSTANCE and handle the HWND. None: draw offscreen. The
+// size is in physical pixels, 0 by 0 while minimized. Both pointers are borrowed
+// until window_close, so close the GPU device first.
+extern fn window_surface(window: Window*, out: WindowSurface*): void;

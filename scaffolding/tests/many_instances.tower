@@ -1,0 +1,31 @@
+import tower;
+
+// Eight types in three places make 8 + 64 + 512 functions from three templates. The
+// compiler must accept that many instances in one program.
+fn three(A: type, B: type, C: type, first: A, second: B, third: C): usize {
+    return sizeof(A) * 100 + sizeof(B) * 10 + sizeof(C);
+}
+
+fn two(A: type, B: type, first: A, second: B): usize {
+    var a: u8 = 1; var b: i8 = 1; var c: u16 = 1; var d: i16 = 1;
+    var e: u32 = 1; var f: i32 = 1; var g: u64 = 1; var h: i64 = 1;
+    return three(first, second, a) + three(first, second, b) + three(first, second, c) + three(first, second, d)
+        + three(first, second, e) + three(first, second, f) + three(first, second, g) + three(first, second, h);
+}
+
+fn one(A: type, first: A): usize {
+    var a: u8 = 1; var b: i8 = 1; var c: u16 = 1; var d: i16 = 1;
+    var e: u32 = 1; var f: i32 = 1; var g: u64 = 1; var h: i64 = 1;
+    return two(first, a) + two(first, b) + two(first, c) + two(first, d)
+        + two(first, e) + two(first, f) + two(first, g) + two(first, h);
+}
+
+fn all(): usize {
+    var a: u8 = 1; var b: i8 = 1; var c: u16 = 1; var d: i16 = 1;
+    var e: u32 = 1; var f: i32 = 1; var g: u64 = 1; var h: i64 = 1;
+    return one(a) + one(b) + one(c) + one(d)
+        + one(e) + one(f) + one(g) + one(h);
+}
+
+// The eight types have 30 bytes, and each is used 64 times in each place.
+print(convert(i32, all()));

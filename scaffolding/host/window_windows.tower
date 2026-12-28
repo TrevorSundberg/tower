@@ -1,0 +1,512 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.float_vectors;
+import library.clock;
+import library.window;
+import library.window_surface;
+import library.input_state;
+import library.input_feed;
+import library.key_codes;
+import library.graphics.win32.frame_loop;
+import windows_text;
+
+// Windows 10 and 11, x64. Implements library/window.tower and window_surface.tower.
+// frame_loop.tower decodes the input messages. This file adds the window's own
+// messages and passes everything on in the library's units. Functions that older
+// systems lack, and DLLs that few programs need, are looked up when used.
+
+struct WinRect { left: i32; top: i32; right: i32; bottom: i32; }
+struct WinPoint { x: i32; y: i32; }
+struct WinPlacement { size: u32; flags: u32; show: u32; smallest: WinPoint; largest: WinPoint; normal: WinRect; }
+struct WinMonitor { size: u32; area: WinRect; work: WinRect; flags: u32; device: u16[32]; }
+struct WinMinMax { reserved: WinPoint; largest: WinPoint; at: WinPoint; minimum: WinPoint; maximum: WinPoint; }
+struct WinDisplayMode { before: u32[17]; size: u16; extra: u16; middle: u32[28]; frequency: u32; after: u32[8]; }
+struct WinPadState { packet: u32; buttons: u16; left_trigger: u8; right_trigger: u8; left_x: i16; left_y: i16; right_x: i16; right_y: i16; }
+
+extern fn ShowWindow(window: FrameWindow*, how: i32): i32;
+extern fn SetWindowPos(window: FrameWindow*, after: void*, x: i32, y: i32, width: i32, height: i32, flags: u32): i32;
+extern fn GetClientRect(window: FrameWindow*, out: WinRect*): i32;
+extern fn GetWindowRect(window: FrameWindow*, out: WinRect*): i32;
+extern fn ClientToScreen(window: FrameWindow*, point: WinPoint*): i32;
+extern fn GetWindowPlacement(window: FrameWindow*, out: WinPlacement*): i32;
+extern fn SetWindowPlacement(window: FrameWindow*, placement: WinPlacement*): i32;
+extern fn AdjustWindowRectEx(area: WinRect*, style: u32, menu: i32, extended: u32): i32;
+extern fn SetWindowTextW(window: FrameWindow*, text: u16*): i32;
+extern fn SendMessageW(window: void*, kind: u32, w: usize, l: i64): i64;
+extern fn MonitorFromWindow(window: FrameWindow*, flags: u32): void*;
+extern fn GetMonitorInfoW(monitor: void*, out: WinMonitor*): i32;
+extern fn EnumDisplaySettingsW(device: u16*, mode: u32, out: WinDisplayMode*): i32;
+extern fn LoadCursorW(instance: void*, name: usize): void*;
+extern fn SetCursor(cursor: void*): void*;
+extern fn GetCursorPos(out: WinPoint*): i32;
+extern fn WindowFromPoint(point: i64): FrameWindow*;
+extern fn SetCursorPos(x: i32, y: i32): i32;
+extern fn ClipCursor(area: WinRect*): i32;
+extern fn SetCapture(window: FrameWindow*): void*;
+extern fn ReleaseCapture(): i32;
+extern fn GetKeyState(key: i32): i16;
+extern fn MapVirtualKeyW(code: u32, how: u32): u32;
+extern fn LoadImageW(instance: void*, name: u16*, kind: u32, width: i32, height: i32, flags: u32): void*;
+extern fn DestroyIcon(icon: void*): i32;
+extern fn GetSystemMetrics(index: i32): i32;
+extern fn OpenClipboard(window: FrameWindow*): i32;
+extern fn CloseClipboard(): i32;
+extern fn EmptyClipboard(): i32;
+extern fn GetClipboardData(format: u32): void*;
+extern fn SetClipboardData(format: u32, memory: void*): void*;
+extern fn GlobalAlloc(flags: u32, size: usize): void*;
+extern fn GlobalLock(memory: void*): void*;
+extern fn GlobalUnlock(memory: void*): i32;
+extern fn GlobalFree(memory: void*): void*;
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+
+var WinFrameStyle: u32 = 13565952;        // WS_OVERLAPPEDWINDOW
+var WinPopupStyle: u32 = 2147483648;
+var WinVisibleStyle: u32 = 268435456;
+var WinStyleIndex: i32 = -16;
+var WinKeepZ: u32 = 4;
+var WinKeepPlace: u32 = 2;
+var WinKeepSize: u32 = 1;
+var WinNoActivate: u32 = 16;
+var WinFrameChanged: u32 = 32;
+var WinUnicodeText: u32 = 13;             // CF_UNICODETEXT
+
+struct Win32Window {
+    loop_state: FrameLoop;                // first, so that both window procedures share one pointer
+    state: WindowStatus;
+    minimum: vec(i32, 2);
+    dpi: u32;
+    visible: bool;
+    cursor: void*; cursor_hidden: bool; cursor_stale: bool;
+    placed: bool;                         // the pointer's place is known since the last focus
+    before_capture: WinPoint;
+    surrogate: u32;
+    restore: WinPlacement;                // valid while fullscreen
+    icons: void*[2];
+    display_stale: bool;
+    clipboard_until: u64;                 // keep trying until then, 0 when nothing is wanted
+    pad_state: function(u32, u32, WinPadState*);
+    pad_retry: u64[4];                    // asking an empty slot is slow, so ask rarely
+    adjust: function(i32, WinRect*, u32, i32, u32, u32);
+    window_dpi: function(u32, FrameWindow*);
+}
+// Windows sends messages to a thread, not to a window, so a program has one.
+var win_current: Win32Window* = null;
+
+fn win(window: Window*): Win32Window* { return bits(Win32Window*, window); }
+
+// ---- Size and display ----
+
+fn win_style(window: Win32Window*): u32 {
+    return (window.state.fullscreen ? WinPopupStyle : WinFrameStyle) | (window.visible ? WinVisibleStyle : 0);
+}
+// The outer size that gives this content size.
+fn win_outer(window: Win32Window*, content: vec(i32, 2)): vec(i32, 2) {
+    var area: WinRect = {0, 0, content.x, content.y};
+    if window.adjust != null { window.adjust(&area, WinFrameStyle, 0, 0, window.dpi); }
+    else { AdjustWindowRectEx(&area, WinFrameStyle, 0, 0); }
+    return {area.right - area.left, area.bottom - area.top};
+}
+fn win_read_size(window: Win32Window*): void {
+    var area: WinRect = default;
+    GetClientRect(window.loop_state.window, &area);
+    window.state.size = {area.right, area.bottom};
+    if window.state.minimized { window.state.size = {0, 0}; }
+}
+fn win_monitor(window: Win32Window*, info: WinMonitor*): void {
+    *info = {size: convert(u32, sizeof(WinMonitor)), ..default};
+    GetMonitorInfoW(MonitorFromWindow(window.loop_state.window, 2), info); // the nearest
+}
+fn win_read_display(window: Win32Window*): void {
+    var info: WinMonitor = default;
+    win_monitor(window, &info);
+    window.state.display_size = {info.area.right - info.area.left, info.area.bottom - info.area.top};
+    var mode: WinDisplayMode = {size: convert(u16, sizeof(WinDisplayMode)), ..default};
+    var known = EnumDisplaySettingsW(&info.device[0], 4294967295, &mode) != 0 && mode.frequency > 1;
+    window.state.refresh_rate = known ? convert(f32, mode.frequency) : 0.0;
+    window.dpi = window.window_dpi != null ? window.window_dpi(window.loop_state.window) : 96;
+    window.state.scale = convert(f32, window.dpi) / 96.0;
+    window.display_stale = false;
+}
+
+export fn window_set_size(handle: Window*, width: i32, height: i32): void {
+    var window = win(handle);
+    if window.state.fullscreen {
+        // Applied when the window leaves fullscreen.
+        var later = win_outer(window, {width, height});
+        window.restore.normal.right = window.restore.normal.left + later.x;
+        window.restore.normal.bottom = window.restore.normal.top + later.y;
+        return;
+    }
+    var outer = win_outer(window, {width, height});
+    SetWindowPos(window.loop_state.window, null, 0, 0, outer.x, outer.y, WinKeepPlace | WinKeepZ | WinNoActivate);
+}
+export fn window_set_fullscreen(handle: Window*, fullscreen: bool): void {
+    var window = win(handle);
+    if window.state.fullscreen == fullscreen { return; }
+    var native = window.loop_state.window;
+    window.state.fullscreen = fullscreen;
+    if fullscreen {
+        window.restore.size = convert(u32, sizeof(WinPlacement));
+        GetWindowPlacement(native, &window.restore);
+        var info: WinMonitor = default;
+        win_monitor(window, &info);
+        SetWindowLongPtrW(native, WinStyleIndex, convert(i64, win_style(window)));
+        SetWindowPos(native, null, info.area.left, info.area.top, info.area.right - info.area.left, info.area.bottom - info.area.top,
+            WinKeepZ | WinNoActivate | WinFrameChanged);
+        return;
+    }
+    SetWindowLongPtrW(native, WinStyleIndex, convert(i64, win_style(window)));
+    if !window.visible { window.restore.show = 0; }
+    SetWindowPlacement(native, &window.restore);
+    SetWindowPos(native, null, 0, 0, 0, 0, WinKeepPlace | WinKeepSize | WinKeepZ | WinNoActivate | WinFrameChanged);
+}
+export fn window_set_minimized(window: Window*, minimized: bool): void {
+    if win(window).visible { ShowWindow(win(window).loop_state.window, minimized ? 6 : 9); }
+}
+export fn window_set_title(window: Window*, title: u8*): void {
+    var text: u16[512];
+    window_keep_title(window, title);
+    if windows_wide(title, &text[0], 512) { SetWindowTextW(win(window).loop_state.window, &text[0]); }
+}
+export fn window_status(window: Window*): WindowStatus* { return &win(window).state; }
+export fn window_surface(handle: Window*, out: WindowSurface*): void {
+    var window = win(handle);
+    *out = {kind: WindowSurfaceKind.Win32, display: GetModuleHandleW(null), handle: bits(void*, window.loop_state.window),
+        width: convert(u32, window.state.size.x), height: convert(u32, window.state.size.y)};
+}
+
+// ---- Pointer ----
+
+fn win_center(window: Win32Window*): WinPoint {
+    var center: WinPoint = {window.state.size.x / 2, window.state.size.y / 2};
+    ClientToScreen(window.loop_state.window, &center);
+    return center;
+}
+// Shows a new shape at once instead of at the next movement.
+fn win_show_cursor(window: Win32Window*): void {
+    window.cursor_stale = false;
+    var at: WinPoint = default;
+    if GetCursorPos(&at) == 0 { return; }
+    // Windows passes the point as one 64-bit value.
+    var point = (convert(i64, at.y) << 32) | (convert(i64, at.x) & 4294967295);
+    if WindowFromPoint(point) != window.loop_state.window { return; }
+    SetCursor(window.cursor_hidden || window.state.captured ? null : window.cursor);
+}
+fn win_capture(window: Win32Window*, captured: bool): void {
+    if window.state.captured == captured { return; }
+    window.state.captured = captured;
+    if captured {
+        GetCursorPos(&window.before_capture);
+        var center = win_center(window);
+        var area: WinRect = default;
+        GetWindowRect(window.loop_state.window, &area);
+        ClipCursor(&area);
+        SetCursorPos(center.x, center.y);
+        SetCursor(null);
+        return;
+    }
+    ClipCursor(null);
+    window.placed = false;
+    SetCursorPos(window.before_capture.x, window.before_capture.y);
+}
+export fn cursor_set_captured(handle: Window*, captured: bool): void {
+    var window = win(handle);
+    // The pointer belongs to whichever window has focus.
+    if captured && (!window.state.focused || window.state.minimized) { return; }
+    win_capture(window, captured);
+}
+export fn cursor_set_visible(window: Window*, visible: bool): void { win(window).cursor_hidden = !visible; win(window).cursor_stale = true; }
+export fn cursor_set_shape(window: Window*, shape: u32): void {
+    // In the order of CursorShape.
+    var names: usize[13] = {32512, 32513, 32514, 32515, 32649, 32650, 32651, 32648, 32646, 32644, 32645, 32642, 32643};
+    if convert(usize, shape) >= countof(names) { return; }
+    win(window).cursor = LoadCursorW(null, names[shape]);
+    win(window).cursor_stale = true;
+}
+fn win_moved(window: Win32Window*, x: i32, y: i32): void {
+    var feed = &window.state.feed;
+    if window.state.captured {
+        var center: WinPoint = {window.state.size.x / 2, window.state.size.y / 2};
+        if x == center.x && y == center.y { return; }
+        input_feed_motion(feed, {convert(f64, x - center.x), convert(f64, y - center.y)});
+        ClientToScreen(window.loop_state.window, &center);
+        SetCursorPos(center.x, center.y);
+        return;
+    }
+    var position: f32_2 = {convert(f32, x), convert(f32, y)};
+    if window.placed { input_feed_pointer(feed, position); } else { input_feed_place(feed, position); }
+    window.placed = true;
+}
+
+// ---- Input ----
+
+// Windows names three keys by number rather than by position, and input sent by
+// another program may have no position at all.
+fn win_key(scan: u32, virtual_key: u32): Key {
+    if virtual_key == 19 || virtual_key == 3 { return Key.Pause; }
+    if virtual_key == 144 { return Key.NumLock; }
+    if (scan & 255) == 0 {
+        scan = MapVirtualKeyW(virtual_key, 4);
+        // Windows answers with the keypad's position for the arrows, Page Up, Page
+        // Down, Home, End, Insert and Delete.
+        var navigation = (virtual_key >= 33 && virtual_key <= 40) || virtual_key == 45 || virtual_key == 46;
+        if (scan >> 8) == 224 || navigation { scan = (scan & 255) | 256; }
+    }
+    return key_from_scan(scan & 255, (scan & 256) != 0);
+}
+fn win_text(window: Win32Window*, unit: u32): void {
+    if unit >= 55296 && unit < 56320 { window.surrogate = unit; return; }
+    if unit >= 56320 && unit < 57344 {
+        if window.surrogate != 0 { input_feed_text(&window.state.feed, 65536 + ((window.surrogate - 55296) << 10) + (unit - 56320)); }
+    } else { input_feed_text(&window.state.feed, unit); }
+    window.surrogate = 0;
+}
+fn win_input(owner: FrameLoop*, event: FrameInput*): void {
+    var window = bits(Win32Window*, owner);
+    var feed = &window.state.feed;
+    match event.kind {
+        FrameInputKind.Key => {
+            var key = win_key(event.code, convert(u32, event.x));
+            // Print Screen reports only its release.
+            if key == Key.PrintScreen && !event.down { input_feed_key(feed, key, true); }
+            if !event.repeat { input_feed_key(feed, key, event.down); }
+        }
+        FrameInputKind.Text => { win_text(window, event.code); }
+        FrameInputKind.PointerAbsolute => { win_moved(window, event.x, event.y); }
+        FrameInputKind.Button => {
+            // Left, right, middle, back and forward, in the order of MouseButton.
+            var before = feed.state.buttons;
+            input_feed_button(feed, convert(MouseButton, convert(u32, 1) << event.code), event.down);
+            // Keep getting the pointer while it is dragged out of the window.
+            if before == 0 && event.down { SetCapture(owner.window); }
+            if before != 0 && feed.state.buttons == 0 { ReleaseCapture(); }
+        }
+        FrameInputKind.Axis => {
+            var notches = convert(f32, event.x) / 120.0;
+            input_feed_wheel(feed, event.code == 1 ? wheel_across(notches) : wheel_along(notches));
+        }
+        _ => {}
+    }
+}
+fn wheel_across(notches: f32): f32_2 { return {notches, 0.0}; }
+fn wheel_along(notches: f32): f32_2 { return {0.0, notches}; }
+
+fn win_focus(window: Win32Window*, focused: bool): void {
+    if !focused { win_capture(window, false); }
+    window.state.focused = focused;
+    window.placed = false;
+    input_feed_focus(&window.state.feed, focused);
+}
+
+fn win_procedure(native: FrameWindow*, kind: u32, w: usize, l: i64): i64 {
+    var window = bits(Win32Window*, GetWindowLongPtrW(native, FrameUserData));
+    if window == null { return DefWindowProcW(native, kind, w, l); }
+    match kind {
+        16 => { window.state.close_requested = true; return 0; }                        // WM_CLOSE
+        5 => {                                                                          // WM_SIZE
+            window.state.minimized = w == 1;
+            win_read_size(window);
+            return 0;
+        }
+        3 | 126 => { window.display_stale = true; }                                     // WM_MOVE, WM_DISPLAYCHANGE
+        36 => {                                                                         // WM_GETMINMAXINFO
+            var limits = bits(WinMinMax*, l);
+            var outer = win_outer(window, window.minimum);
+            if !window.state.fullscreen { limits.minimum = {outer.x, outer.y}; }
+            return 0;
+        }
+        736 => {                                                                        // WM_DPICHANGED
+            win_read_display(window);
+            var area = bits(WinRect*, l);
+            if !window.state.fullscreen {
+                SetWindowPos(native, null, area.left, area.top, area.right - area.left, area.bottom - area.top, WinKeepZ | WinNoActivate);
+            }
+            return 0;
+        }
+        7 => { win_focus(window, true); return 0; }                                     // WM_SETFOCUS
+        8 => { win_focus(window, false); return 0; }                                    // WM_KILLFOCUS
+        20 => { return 1; }                                                             // WM_ERASEBKGND: the program draws everything
+        32 => {                                                                         // WM_SETCURSOR
+            if (l & 65535) == 1 {
+                SetCursor(window.cursor_hidden || window.state.captured ? null : window.cursor);
+                return 1;
+            }
+        }
+        262 => { return 0; }                                                            // WM_SYSCHAR: Alt is not for typing
+        274 => { if (w & 65520) == 61696 { return 0; } }                                // WM_SYSCOMMAND: Alt alone would stop the frames
+        _ => {}
+    }
+    return frame_window_proc(native, kind, w, l);
+}
+
+// The W3C bit for each XInput bit. Bits 10 and 11 are not reported.
+var WinPadButtons: u32[16] = {4096, 8192, 16384, 32768, 512, 256, 1024, 2048, 16, 32, 0, 0, 1, 2, 4, 8};
+fn win_axis(value: i16): f32 { return convert(f32, value) / 32767.0; }
+fn win_pads(window: Win32Window*): void {
+    if window.pad_state == null { return; }
+    var now = clock_now();
+    for (var i: u32 = 0 .. 4) {
+        if now < window.pad_retry[i] { continue; }
+        var raw: WinPadState = default;
+        if window.pad_state(i, &raw) != 0 {
+            input_feed_pad(&window.state.feed, i, null);
+            window.pad_retry[i] = now + 1000000000 + convert(u64, i) * 250000000;
+            continue;
+        }
+        var pad: GamePad = {left: {win_axis(raw.left_x), win_axis(raw.left_y)}, right: {win_axis(raw.right_x), win_axis(raw.right_y)},
+            left_trigger: convert(f32, raw.left_trigger) / 255.0, right_trigger: convert(f32, raw.right_trigger) / 255.0, ..default};
+        for (var bit: usize = 0 .. 16) { if (convert(u32, raw.buttons) >> convert(u32, bit) & 1) != 0 { pad.buttons |= WinPadButtons[bit]; } }
+        input_feed_pad(&window.state.feed, i, &pad);
+    }
+}
+
+// ---- Clipboard and web pages ----
+
+fn win_read_clipboard(window: Win32Window*): bool {
+    if OpenClipboard(window.loop_state.window) == 0 { return false; }
+    defer CloseClipboard();
+    var memory = GetClipboardData(WinUnicodeText);
+    if memory == null { return true; }
+    var text = bits(u16*, GlobalLock(memory));
+    if text == null { return true; }
+    defer GlobalUnlock(memory);
+    var out = &window.state.clipboard;
+    if !windows_utf8(out, text) { return true; }
+    // Windows ends lines with CR LF.
+    var kept: usize = 0;
+    for (var i: usize = 0 .. out.length) {
+        if out.data[i] == 13 && out.data[i + 1] == 10 { continue; }
+        out.data[kept] = out.data[i]; kept++;
+    }
+    out.data[kept] = 0;
+    out.length = kept;
+    window.state.clipboard_ready = true;
+    return true;
+}
+export fn clipboard_request(handle: Window*): void {
+    var window = win(handle);
+    // Another program may hold the clipboard for a moment, so window_pump retries.
+    window.clipboard_until = win_read_clipboard(window) ? 0 : clock_now() + 1000000000;
+}
+export fn clipboard_write(handle: Window*, text: u8*): bool {
+    var lines: ByteBuffer = default;
+    defer bytes_dispose(&lines);
+    for (var i: usize = 0; ; i++) {
+        if text[i] == 10 && (i == 0 || text[i - 1] != 13) && !bytes_push(&lines, 13) { return false; }
+        if !bytes_push(&lines, text[i]) { return false; }
+        if text[i] == 0 { break; }
+    }
+    var units = MultiByteToWideChar(WindowsUtf8, WindowsBadText, lines.data, -1, null, 0);
+    if units <= 0 { return false; }
+    var memory = GlobalAlloc(2, convert(usize, units) * 2); // movable
+    if memory == null { return false; }
+    MultiByteToWideChar(WindowsUtf8, WindowsBadText, lines.data, -1, bits(u16*, GlobalLock(memory)), units);
+    GlobalUnlock(memory);
+    if OpenClipboard(win(handle).loop_state.window) == 0 { GlobalFree(memory); return false; }
+    EmptyClipboard();
+    // The clipboard owns the memory once this succeeds.
+    var stored = SetClipboardData(WinUnicodeText, memory) != null;
+    CloseClipboard();
+    if !stored { GlobalFree(memory); }
+    return stored;
+}
+export fn web_page_show(address: u8*): bool {
+    var shell = LoadLibraryA("shell32.dll");
+    if shell == null { return false; }
+    var show = bits(function(usize, void*, u16*, u16*, u16*, u16*, i32), GetProcAddress(shell, "ShellExecuteW"));
+    var verb: u16[5] = {111, 112, 101, 110, 0};
+    var text: u16[2048];
+    return show != null && windows_wide(address, &text[0], 2048) && show(null, &verb[0], &text[0], null, null, 1) > 32;
+}
+
+// ---- Life ----
+
+export fn window_pump(): void {
+    var window = win_current;
+    if window == null { return; }
+    var message: FrameMessage = default;
+    while PeekMessageW(&message, null, 0, 0, FrameRemove) != 0 {
+        if message.kind == FrameQuit { window.state.close_requested = true; continue; }
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    var feed = &window.state.feed;
+    // Windows does not report one shift key's release while the other is down.
+    if feed.state.keys[Key.LeftShift] && GetKeyState(160) >= 0 { input_feed_key(feed, Key.LeftShift, false); }
+    if feed.state.keys[Key.RightShift] && GetKeyState(161) >= 0 { input_feed_key(feed, Key.RightShift, false); }
+    win_pads(window);
+    if window.display_stale { win_read_display(window); }
+    if window.cursor_stale { win_show_cursor(window); }
+    if window.clipboard_until != 0 && (win_read_clipboard(window) || clock_now() > window.clipboard_until) { window.clipboard_until = 0; }
+}
+
+fn win_load_icons(window: Win32Window*, path: u8*): void {
+    var name: u16[4096];
+    if !windows_wide(path, &name[0], 4096) { return; }
+    for (var big: usize = 0 .. 2) {
+        var metric = big == 1 ? 11 : 49; // SM_CXICON, SM_CXSMICON
+        window.icons[big] = LoadImageW(null, &name[0], 1, GetSystemMetrics(metric), GetSystemMetrics(metric + 1), 16);
+        if window.icons[big] != null { SendMessageW(bits(void*, window.loop_state.window), 128, big, bits(i64, window.icons[big])); }
+    }
+}
+
+export fn window_open(options: WindowOptions*): Window* {
+    if win_current != null { return null; }
+    var window = alloc(Win32Window, 1);
+    if window == null { return null; }
+    *window = {minimum: options.minimum_size, dpi: 96, visible: !options.hidden, ..default};
+    var user = LoadLibraryA("user32.dll");
+    var aware = bits(function(i32, i64), GetProcAddress(user, "SetProcessDpiAwarenessContext"));
+    if aware != null { aware(-4); } // per monitor, version 2
+    window.adjust = bits(function(i32, WinRect*, u32, i32, u32, u32), GetProcAddress(user, "AdjustWindowRectExForDpi"));
+    window.window_dpi = bits(function(u32, FrameWindow*), GetProcAddress(user, "GetDpiForWindow"));
+    var pads = LoadLibraryA("xinput1_4.dll");
+    if pads == null { pads = LoadLibraryA("xinput9_1_0.dll"); }
+    if pads != null { window.pad_state = bits(function(u32, u32, WinPadState*), GetProcAddress(pads, "XInputGetState")); }
+
+    var name: u16[12] = {84, 111, 119, 101, 114, 87, 105, 110, 100, 111, 119, 0}; // TowerWindow
+    var instance = bits(FrameInstance*, GetModuleHandleW(null));
+    window.cursor = LoadCursorW(null, 32512);
+    var class_info: FrameWindowClass = {proc: win_procedure, instance: instance, cursor: window.cursor, name: &name[0], ..default};
+    if RegisterClassW(&class_info) == 0 { free(window); return null; }
+    var title: u16[512];
+    if !windows_wide(options.title, &title[0], 512) { title[0] = 0; }
+    var native = CreateWindowExW(0, &name[0], &title[0], WinFrameStyle, -2147483648, 0, 640, 480, null, null, instance, null);
+    if native == null { UnregisterClassW(&name[0], instance); free(window); return null; }
+    window.loop_state.window = native;
+    window.loop_state.input = win_input;
+    win_current = window;
+    window_keep_title(bits(Window*, window), options.title);
+    SetWindowLongPtrW(native, FrameUserData, bits(i64, window));
+    win_read_display(window);
+    if options.icon != null { win_load_icons(window, options.icon); }
+
+    // The scale of the chosen display is only known now. Center the window on it.
+    var info: WinMonitor = default;
+    win_monitor(window, &info);
+    var outer = win_outer(window, options.size);
+    SetWindowPos(native, null, (info.work.left + info.work.right - outer.x) / 2, (info.work.top + info.work.bottom - outer.y) / 2,
+        outer.x, outer.y, WinKeepZ | WinNoActivate);
+    win_read_size(window);
+    if options.fullscreen { window_set_fullscreen(bits(Window*, window), true); }
+    if window.visible { ShowWindow(native, 5); }
+    return bits(Window*, window);
+}
+export fn window_close(handle: Window*): void {
+    var window = win(handle);
+    if window == null { return; }
+    win_capture(window, false);
+    SetWindowLongPtrW(window.loop_state.window, FrameUserData, 0);
+    DestroyWindow(window.loop_state.window);
+    var name: u16[12] = {84, 111, 119, 101, 114, 87, 105, 110, 100, 111, 119, 0};
+    UnregisterClassW(&name[0], bits(FrameInstance*, GetModuleHandleW(null)));
+    for (var i: usize = 0 .. 2) { if window.icons[i] != null { DestroyIcon(window.icons[i]); } }
+    bytes_dispose(&window.state.clipboard);
+    bytes_dispose(&window.state.title);
+    win_current = null;
+    free(window);
+}

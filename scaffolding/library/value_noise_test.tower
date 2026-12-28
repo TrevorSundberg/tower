@@ -1,0 +1,174 @@
+import library.testing;
+import value_noise;
+
+fn noise_near(value: f64, wanted: f64, tolerance: f64): bool {
+    return value - wanted < tolerance && wanted - value < tolerance;
+}
+
+// Sums for a mean, a variance and a correlation.
+struct NoisePairs { count: f64; a: f64; b: f64; aa: f64; bb: f64; ab: f64; }
+
+fn noise_pair(pairs: NoisePairs*, a: f64, b: f64): void {
+    pairs.count += 1.0;
+    pairs.a += a;
+    pairs.b += b;
+    pairs.aa += a * a;
+    pairs.bb += b * b;
+    pairs.ab += a * b;
+}
+
+fn noise_variance(pairs: NoisePairs*): f64 {
+    return pairs.aa / pairs.count - pairs.a / pairs.count * (pairs.a / pairs.count);
+}
+
+// True if the correlation of a and b is below the limit, without a square root.
+fn noise_unrelated(pairs: NoisePairs*, limit: f64): bool {
+    var covariance = pairs.ab / pairs.count - pairs.a / pairs.count * (pairs.b / pairs.count);
+    var spread = pairs.bb / pairs.count - pairs.b / pairs.count * (pairs.b / pairs.count);
+    return covariance * covariance < limit * limit * noise_variance(pairs) * spread;
+}
+
+// The noise passes through the lattice, also at negative and distant points.
+test() {
+    var points: i32[8] = {0, 1, -1, 2, -7, 1000, -4096, 16777216};
+    for (var i = 0 .. countof(points)) {
+        var x = points[i];
+        assert(value_noise_1d(convert(f32, x), 5) == value_noise_point_1d(x, 5));
+        for (var j = 0 .. countof(points)) {
+            var y = points[j];
+            assert(value_noise_2d(convert(f32, x), convert(f32, y), 5) == value_noise_point_2d(x, y, 5));
+        }
+    }
+    assert(value_noise_1d(-0.0, 5) == value_noise_point_1d(0, 5), "negative zero is the same point");
+    assert(value_noise_point_2d(3, 8, 5) != value_noise_point_2d(8, 3, 5), "the axes are not interchangeable");
+}
+
+// Next to a point the blend moves away by at most 3 t^2 times a difference of
+// at most 2. So the value is continuous there and the derivative is zero.
+test() {
+    var step: f32 = 1.0 / 128.0;
+    var limit = 6.0 * step * step + 0.000001;
+    for (var cell: i32 = -20; cell < 20; cell++) {
+        var x = convert(f32, cell);
+        for (var side: f32 = -1.0; side < 2.0; side += 2.0) {
+            var moved = value_noise_1d(x + side * step, 9) - value_noise_1d(x, 9);
+            assert(moved < limit && -moved < limit, "1D border");
+            moved = value_noise_2d(x + side * step, 0.37, 9) - value_noise_2d(x, 0.37, 9);
+            assert(moved < limit && -moved < limit, "2D border in x");
+            moved = value_noise_2d(-3.81, x + side * step, 9) - value_noise_2d(-3.81, x, 9);
+            assert(moved < limit && -moved < limit, "2D border in y");
+        }
+    }
+}
+
+// Halfway the weight is one half, and one quarter of the way it is 5/32.
+test() {
+    var a = value_noise_point_2d(-3, 4, 1);
+    var b = value_noise_point_2d(-2, 4, 1);
+    var c = value_noise_point_2d(-3, 5, 1);
+    var d = value_noise_point_2d(-2, 5, 1);
+    assert(noise_near(value_noise_2d(-2.5, 4.5, 1), (a + b + c + d) / 4.0, 0.000001));
+    assert(noise_near(value_noise_2d(-2.75, 4.0, 1), a + (b - a) * 5.0 / 32.0, 0.000001));
+    assert(noise_near(value_noise_2d(-3.0, 4.25, 1), a + (c - a) * 5.0 / 32.0, 0.000001));
+    a = value_noise_point_1d(-1, 1);
+    assert(noise_near(value_noise_1d(-0.75, 1), a + (value_noise_point_1d(0, 1) - a) * 5.0 / 32.0, 0.000001));
+}
+
+// The points are uniform: 16 equal bins, the mean and the variance of 1/3. Points
+// have no relation to their neighbors or to the same point of the next seed.
+test() {
+    var bins: u32[16] = default;
+    var right: NoisePairs = default;
+    var below: NoisePairs = default;
+    var diagonal: NoisePairs = default;
+    var seeds: NoisePairs = default;
+    var side: i32 = 64;
+    for (var y = -side / 2 .. side / 2) {
+        for (var x = -side / 2 .. side / 2) {
+            var value = value_noise_point_2d(x, y, 0);
+            assert(value >= -1.0 && value < 1.0);
+            bins[convert(usize, (value + 1.0) * 8.0)]++;
+            noise_pair(&right, value, value_noise_point_2d(x + 1, y, 0));
+            noise_pair(&below, value, value_noise_point_2d(x, y + 1, 0));
+            noise_pair(&diagonal, value, value_noise_point_2d(x + 1, y + 1, 0));
+            noise_pair(&seeds, value, value_noise_point_2d(x, y, 1));
+        }
+    }
+    var wanted = right.count / convert(f64, countof(bins));
+    var chi_square = 0.0;
+    for (var i = 0 .. countof(bins)) {
+        var off = convert(f64, bins[i]) - wanted;
+        chi_square += off * off / wanted;
+    }
+    assert(chi_square < 37.7, "99.9 percent of uniform samples stay below, with 15 degrees of freedom");
+    assert(noise_near(right.a / right.count, 0.0, 0.036), "four standard errors");
+    assert(noise_near(noise_variance(&right), 1.0 / 3.0, 0.019), "four standard errors");
+    assert(noise_unrelated(&right, 0.0625) && noise_unrelated(&below, 0.0625), "four standard errors");
+    assert(noise_unrelated(&diagonal, 0.0625) && noise_unrelated(&seeds, 0.0625), "four standard errors");
+}
+
+// A changed bit of a coordinate or of the seed changes half of the 32 hash bits.
+test() {
+    for (var bit: u32 = 0; bit < 96; bit++) {
+        var changed: u32 = 0;
+        for (var n: u32 = 0; n < 64; n++) {
+            var words: u32[3] = {n & 7, n >> 3, 2};
+            var before = value_noise_hash(value_noise_hash(value_noise_seeded(words[2]), words[0]), words[1]);
+            words[bit / 32] ^= 1 << bit % 32;
+            var different = before ^ value_noise_hash(value_noise_hash(value_noise_seeded(words[2]), words[0]), words[1]);
+            for (; different != 0; different &= different - 1) { changed++; }
+        }
+        assert(changed > 1024 - 128 && changed < 1024 + 128, "a flipped input bit must reach the whole hash");
+    }
+}
+
+// The noise between the points has the range, mean and variance of the blend.
+// With E(w^2 + (1 - w)^2) = 26/35 the variance is 1/3 times 26/35 per dimension.
+test() {
+    var line: NoisePairs = default;
+    var plane: NoisePairs = default;
+    var octaves: NoisePairs = default;
+    for (var n: i32 = 0; n < 8192; n++) {
+        var x = convert(f32, n - 4096) * 0.3828125;
+        var y = convert(f32, (n * 37) % 8192 - 4096) * 0.2109375;
+        var a = value_noise_1d(x, 3);
+        var b = value_noise_2d(x, y, 3);
+        var c = value_noise_octaves_2d(x, y, 3, 4, 2.0, 0.5);
+        assert(a >= -1.0 && a <= 1.0 && b >= -1.0 && b <= 1.0 && c >= -1.0 && c <= 1.0);
+        noise_pair(&line, a, b);
+        noise_pair(&plane, b, value_noise_2d(x, y, 4));
+        noise_pair(&octaves, c, value_noise_octaves_2d(x, y, 4, 4, 2.0, 0.5));
+    }
+    var one = 26.0 / 105.0;
+    var two = one * 26.0 / 35.0;
+    assert(noise_near(line.a / line.count, 0.0, 0.05) && noise_near(noise_variance(&line), one, 0.02), "1D");
+    assert(noise_near(plane.a / plane.count, 0.0, 0.05) && noise_near(noise_variance(&plane), two, 0.02), "2D");
+    // Independent octaves with the weights 1, 1/2, 1/4 and 1/8.
+    var four = two * (1.0 + 1.0 / 4.0 + 1.0 / 16.0 + 1.0 / 64.0) / (1.875 * 1.875);
+    assert(noise_near(octaves.a / octaves.count, 0.0, 0.05), "octaves");
+    assert(noise_near(noise_variance(&octaves), four, 0.02), "octaves");
+    assert(noise_unrelated(&plane, 0.07) && noise_unrelated(&octaves, 0.07), "seeds 3 and 4");
+}
+
+// A sum of octaves is their weighted mean. Equal weights and one octave are exact.
+test() {
+    assert(value_noise_octaves_1d(-1.3, 7, 0, 2.0, 0.5) == 0.0 && value_noise_octaves_2d(-1.3, 2.6, 7, 0, 2.0, 0.5) == 0.0);
+    assert(value_noise_octaves_1d(-1.3, 7, 1, 2.0, 0.5) == value_noise_1d(-1.3, 7));
+    assert(value_noise_octaves_2d(-1.3, 2.6, 7, 1, 2.0, 0.5) == value_noise_2d(-1.3, 2.6, 7));
+    assert(value_noise_octaves_2d(-1.3, 2.6, 7, 5, 2.0, 0.0) == value_noise_2d(-1.3, 2.6, 7), "zero amplitude leaves the first octave");
+    var second = 7 + ValueNoiseSeedStep;
+    var mean = (value_noise_1d(-1.25, 7) + value_noise_1d(-3.75, second) * 0.25) / 1.25;
+    assert(noise_near(value_noise_octaves_1d(-1.25, 7, 2, 3.0, 0.25), mean, 0.000001));
+    mean = (value_noise_2d(-1.25, 0.5, 7) + value_noise_2d(-3.75, 1.5, second) * 2.0) / 3.0;
+    assert(noise_near(value_noise_octaves_2d(-1.25, 0.5, 7, 2, 3.0, 2.0), mean, 0.000001));
+}
+
+// Recorded results. A change here changes everything made from a stored seed.
+test() {
+    assert(value_noise_hash(1, 2) == 1632540689 && value_noise_hash(0, 1) == 882785241);
+    assert(bits(u32, value_noise_point_1d(0, 0)) == 3210337484 && bits(u32, value_noise_point_1d(-1, 1)) == 3205648076);
+    assert(bits(u32, value_noise_point_2d(0, 0, 0)) == 3208325210 && bits(u32, value_noise_point_2d(-3, 5, 77)) == 3211077642);
+    assert(bits(u32, value_noise_1d(-2.75, 1)) == 3193777381 && bits(u32, value_noise_2d(12.5, -0.125, 42)) == 3195792868);
+    assert(bits(u32, value_noise_octaves_1d(3.3, 9, 5, 2.0, 0.5)) == 1042468831);
+    assert(bits(u32, value_noise_octaves_2d(-1.7, 8.9, 123, 4, 2.17, 0.6)) == 1044841090);
+}

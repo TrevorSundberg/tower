@@ -1,0 +1,49 @@
+import tower;
+import library.atomics;
+import library.clock;
+import library.threads;
+import library.audio_device;
+
+// Implements library/audio_device.tower without a sound card: it takes 10 ms of
+// samples every 10 ms and keeps the last seconds for a check to read. A check can
+// also make it fail. Any thread may use these fields through library.atomics.
+
+var CaptureFrames: u32 = 262144;       // a power of two
+struct HeadlessAudio {
+    missing: u32;                      // not 0: there is no device
+    lost: u32;                         // not 0: the device goes away once
+    rate: u32;                         // for the next start, or 0 for 48000
+    starts: u32; stops: u32;
+    captured: u32;                     // frames taken so far
+    due: u64;
+    samples: f32[524288];              // stereo, at frame % CaptureFrames
+    block: f32[2048];
+}
+var headless_audio: HeadlessAudio = default;
+
+export fn audio_device_start(device: AudioDevice*): bool {
+    if tower_atomic_load_acquire_u32(&headless_audio.missing) != 0 { return false; }
+    var rate = tower_atomic_load_acquire_u32(&headless_audio.rate);
+    device.rate = rate == 0 ? 48000 : rate;
+    headless_audio.due = clock_now();
+    tower_atomic_fetch_add_acq_rel_u32(&headless_audio.starts, 1);
+    return true;
+}
+export fn audio_device_wait(device: AudioDevice*, frames: u32*): bool {
+    if tower_atomic_exchange_acq_rel_u32(&headless_audio.lost, 0) != 0 { return false; }
+    headless_audio.due += 10000000;
+    thread_sleep_until(headless_audio.due);
+    *frames = device.rate / 100;
+    return true;
+}
+export fn audio_device_lock(device: AudioDevice*, frames: u32): f32* { return &headless_audio.block[0]; }
+export fn audio_device_unlock(device: AudioDevice*, frames: u32): void {
+    var at = headless_audio.captured;
+    for (var i: u32 = 0 .. frames) {
+        var place = ((at + i) & (CaptureFrames - 1)) * 2;
+        headless_audio.samples[place] = headless_audio.block[i * 2];
+        headless_audio.samples[place + 1] = headless_audio.block[i * 2 + 1];
+    }
+    tower_atomic_store_release_u32(&headless_audio.captured, at + frames);
+}
+export fn audio_device_stop(device: AudioDevice*): void { tower_atomic_fetch_add_acq_rel_u32(&headless_audio.stops, 1); }

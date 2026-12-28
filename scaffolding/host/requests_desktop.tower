@@ -1,0 +1,225 @@
+import tower;
+import library.atomics;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.threads;
+import library.libc;
+import library.file_system;
+import library.file_tree;
+import library.file_requests;
+import library.file_request_types;
+
+// Implements library/file_request_types.tower over library/file_system.tower, on
+// threads, or in small steps where thread_open or work_signal_open return null.
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+
+var FileLaneSize: u32 = 64;
+var FileLaneThreads: u32 = 8;
+var FileChunk: usize = 262144;      // read between two looks at cancelled or the clock
+var FileStepTime: u64 = 2000000;    // per frame without threads
+
+// A queue from the main thread to its threads. Entry i is in place i % FileLaneSize.
+struct FileLane {
+    host: DesktopFiles*;
+    entries: FileTransfer*[64];
+    full: u32[64];                  // atomic
+    pushed: u32;                    // main thread
+    claimed: u32;                   // atomic
+    closing: u32;                   // atomic: pushed is final, and a claim past it stops the thread
+    signal: void*;                  // one permit per entry, then one per thread
+    threads: Thread*[8];
+    thread_count: u32;
+    work: FileWork;                 // without threads
+}
+struct DesktopFiles {
+    content: ByteBuffer; storage: ByteBuffer; // directories
+    reads: FileLane;
+    changes: FileLane;              // one thread keeps the order of storage requests
+}
+// A transfer in progress. A zeroed one has none.
+struct FileWork { transfer: FileTransfer*; path: ByteBuffer; file: void*; from: u64; length: usize; }
+
+fn desktop_directory(out: ByteBuffer*, path: u8*, parent: function(bool, ByteBuffer*)): bool {
+    var full = path != null && path[0] != 0 && (path_separator(path[0]) || path[1] == b':');
+    if full { return bytes_assign_text(out, path, strlen(path)); }
+    var base: ByteBuffer = default;
+    defer bytes_dispose(&base);
+    if !parent(&base) { return false; }
+    return path == null || path[0] == 0 ? bytes_assign_text(out, base.data, base.length) : path_join(out, base.data, path);
+}
+
+export fn file_host_open(content: u8*, storage: u8*, workers: u32): FileHost* {
+    var files = alloc(DesktopFiles, 1);
+    if files == null { return null; }
+    *files = default;
+    if !desktop_directory(&files.content, content, executable_directory)
+        || (storage != null && !desktop_directory(&files.storage, storage, documents_directory)) {
+        file_host_close(bits(FileHost*, files));
+        return null;
+    }
+    if workers == 0 { workers = 2; }
+    file_lane_open(&files.reads, files, workers < FileLaneThreads ? workers : FileLaneThreads);
+    file_lane_open(&files.changes, files, storage == null ? 0 : 1);
+    return bits(FileHost*, files);
+}
+export fn file_host_close(host: FileHost*): void {
+    var files = bits(DesktopFiles*, host);
+    file_lane_close(&files.reads);
+    file_lane_close(&files.changes);
+    bytes_dispose(&files.content);
+    bytes_dispose(&files.storage);
+    free(files);
+}
+export fn file_host_begin(host: FileHost*, transfer: FileTransfer*): bool {
+    var files = bits(DesktopFiles*, host);
+    var lane = transfer.operation <= convert(u32, FileOperation.Part) ? &files.reads : &files.changes;
+    var place = lane.pushed % FileLaneSize;
+    if tower_atomic_load_acquire_u32(&lane.full[place]) != 0 { return false; }
+    lane.entries[place] = transfer;
+    tower_atomic_store_release_u32(&lane.full[place], 1);
+    lane.pushed++;
+    if lane.thread_count != 0 { work_signal_post(lane.signal); }
+    return true;
+}
+export fn file_host_step(host: FileHost*): void {
+    var files = bits(DesktopFiles*, host);
+    var until = clock_now() + FileStepTime;
+    if files.changes.thread_count == 0 { file_lane_step(&files.changes, until); }
+    if files.reads.thread_count == 0 { file_lane_step(&files.reads, until); }
+}
+// The thread sees cancelled between two chunks.
+export fn file_host_cancel(host: FileHost*, transfer: FileTransfer*): void { tower_atomic_store_release_u32(&transfer.cancelled, 1); }
+export fn file_host_finished(transfer: FileTransfer*): bool { return tower_atomic_load_acquire_u32(&transfer.finished) != 0; }
+
+fn file_lane_open(lane: FileLane*, files: DesktopFiles*, threads: u32): void {
+    lane.host = files;
+    if threads == 0 { return; }
+    lane.signal = work_signal_open();
+    if lane.signal == null { return; }
+    while lane.thread_count < threads {
+        var thread = thread_open(file_lane_thread, bits(void*, lane), ThreadPriority.Normal);
+        if thread == null { break; }
+        lane.threads[lane.thread_count] = thread;
+        lane.thread_count++;
+    }
+}
+fn file_lane_close(lane: FileLane*): void {
+    if lane.host == null { return; }
+    if lane.thread_count == 0 { file_lane_step(lane, ~convert(u64, 0)); }
+    tower_atomic_store_release_u32(&lane.closing, 1);
+    for (var i: u32 = 0; i < lane.thread_count; i++) { work_signal_post(lane.signal); }
+    for (var i: u32 = 0; i < lane.thread_count; i++) { thread_join(lane.threads[i]); }
+    work_signal_close(lane.signal);
+}
+// Null when the lane closed.
+fn file_lane_claim(lane: FileLane*): FileTransfer* {
+    var entry = tower_atomic_fetch_add_acq_rel_u32(&lane.claimed, 1);
+    if tower_atomic_load_acquire_u32(&lane.closing) != 0 && bits(i32, entry - lane.pushed) >= 0 { return null; }
+    var place = entry % FileLaneSize;
+    if tower_atomic_load_acquire_u32(&lane.full[place]) == 0 { trap("A file lane lost an entry", 0); }
+    var transfer = lane.entries[place];
+    tower_atomic_store_release_u32(&lane.full[place], 0);
+    return transfer;
+}
+fn file_lane_thread(argument: void*): void {
+    var lane = bits(FileLane*, argument);
+    var work: FileWork = default;
+    loop {
+        work_signal_wait(lane.signal);
+        work.transfer = file_lane_claim(lane);
+        if work.transfer == null { break; }
+        while file_work_step(lane.host, &work) {}
+    }
+    bytes_dispose(&work.path);
+}
+fn file_lane_step(lane: FileLane*, until: u64): void {
+    while clock_now() < until {
+        if lane.work.transfer == null {
+            if lane.claimed == lane.pushed { break; }
+            lane.work.transfer = file_lane_claim(lane);
+        }
+        file_work_step(lane.host, &lane.work);
+    }
+    if lane.work.transfer == null { bytes_dispose(&lane.work.path); }
+}
+
+// Opens the file, reads one chunk, or does a whole storage change. Returns true
+// while the transfer needs another step, and clears it after the last one.
+fn file_work_step(files: DesktopFiles*, work: FileWork*): bool {
+    var transfer = work.transfer;
+    var error: u32 = FileError.None;
+    if work.file == null {
+        var root = transfer.operation <= convert(u32, FileOperation.Part) ? &files.content : &files.storage;
+        if tower_atomic_load_acquire_u32(&transfer.cancelled) != 0 { error = FileError.Unavailable; }
+        else if !path_join(&work.path, root.data, transfer.name.data) { error = FileError.NoMemory; }
+        else { error = file_work_begin(transfer, work); }
+        if work.file != null && error == 0 { return true; }
+    } else if tower_atomic_load_acquire_u32(&transfer.cancelled) != 0 {
+        error = FileError.Unavailable;
+    } else {
+        var left = work.length - transfer.data.length;
+        var count = left < FileChunk ? left : FileChunk;
+        error = file_read_at(work.file, work.from + convert(u64, transfer.data.length), transfer.data.data + transfer.data.length, count);
+        if error == 0 {
+            transfer.data.length += count;
+            if transfer.data.length < work.length { return true; }
+            transfer.data.data[work.length] = 0;
+        }
+    }
+    file_close(work.file);
+    work.file = null;
+    work.transfer = null;
+    transfer.error = error;
+    tower_atomic_store_release_u32(&transfer.finished, 1);
+    return false;
+}
+fn file_work_begin(transfer: FileTransfer*, work: FileWork*): u32 {
+    match transfer.operation {
+        0 => { return file_work_open(transfer, work, 0, ~convert(u64, 0)); }
+        1 => { return file_work_open(transfer, work, transfer.offset, convert(u64, transfer.count)); }
+        2 => { return file_work_open(transfer, work, 0, ~convert(u64, 0)); }
+        3 => {
+            var parent: ByteBuffer = default;
+            defer bytes_dispose(&parent);
+            if !bytes_assign_text(&parent, work.path.data, work.path.length) { return FileError.NoMemory; }
+            if path_parent(&parent) { try directory_create(parent.data); }
+            return file_write_atomic(work.path.data, transfer.data.data, transfer.data.length);
+        }
+        4 => { return file_remove(work.path.data); }
+        _ => { return file_work_list(transfer, work.path.data); }
+    }
+}
+fn file_work_open(transfer: FileTransfer*, work: FileWork*, offset: u64, count: u64): u32 {
+    var size: u64 = 0;
+    try file_open(work.path.data, &work.file, &size);
+    if offset > size { offset = size; }
+    if count > size - offset { count = size - offset; }
+    if transfer.operation != convert(u32, FileOperation.Part) && size > convert(u64, transfer.limit) { return FileError.TooLarge; }
+    if count >= convert(u64, maxof(usize)) || !bytes_reserve(&transfer.data, convert(usize, count) + 1) { return FileError.NoMemory; }
+    work.from = offset;
+    work.length = convert(usize, count);
+    return FileError.None;
+}
+// A folder that does not exist is empty, because a browser only has names.
+fn file_work_list(transfer: FileTransfer*, path: u8*): u32 {
+    var list: FileList = default;
+    defer file_list_dispose(&list);
+    var error = directory_list(path, true, &list);
+    if error == convert(u32, FileError.NotFound) { return FileError.None; }
+    if error != 0 { return error; }
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        var length = strlen(name);
+        if list.entries[i].directory || file_name_temporary(name, length) { continue; }
+        if transfer.name.length != 0 && (!bytes_append(&transfer.data, transfer.name.data, transfer.name.length) || !bytes_append(&transfer.data, "/", 1)) { return FileError.NoMemory; }
+        if !bytes_append(&transfer.data, name, length + 1) { return FileError.NoMemory; }
+    }
+    if !bytes_reserve(&transfer.data, transfer.data.length + 1) { return FileError.NoMemory; }
+    transfer.data.data[transfer.data.length] = 0;
+    return FileError.None;
+}

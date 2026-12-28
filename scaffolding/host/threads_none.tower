@@ -1,0 +1,9 @@
+import tower;
+import library.threads;
+
+// library/threads.tower for a target without threads. thread_sleep_until belongs
+// to the target's clock.
+
+export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* { return null; }
+export fn thread_done(thread: Thread*): bool { trap("This target has no threads", 0); }
+export fn thread_join(thread: Thread*): void { if thread != null { trap("This target has no threads", 0); } }

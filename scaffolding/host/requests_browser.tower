@@ -1,0 +1,158 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+import library.clock;
+import library.libc;
+import library.file_system;
+import library.file_request_types;
+
+// Implements library/file_request_types.tower in a page: content through fetch,
+// storage in an IndexedDB database. A transaction gives storage its order, and it
+// is complete only once the bytes are stored. JavaScript, emitted by
+// page_bindings.tower, moves the bytes. What an answer means is decided here.
+
+// Both answer through browser_transfer_* below, never during the call. last is
+// below 0 for a whole file. text and data are read during the call.
+extern fn browser_fetch(transfer: FileTransfer*, address: u8*, first: f64, last: f64): void;
+extern fn browser_database(transfer: FileTransfer*, database: u8*, operation: u32, name: u8*, data: u8*, count: usize): void;
+extern fn browser_transfer_abort(transfer: FileTransfer*): void;  // a fetch stops and answers
+extern fn browser_transfer_forget(transfer: FileTransfer*): void; // and never answers
+
+var BrowserReads: u32 = 64; // Chrome refuses a page that has too many open
+
+// A busy server or a weak network drops single requests. A read that failed so, or that
+// the server could not answer now, starts again after 0.1, 0.2, 0.4, 0.8 and 1.6 seconds
+// before it reports Io. A file that is missing or refused fails at once.
+var BrowserTries: u32 = 5;
+var BrowserPause: u64 = 100000000;
+
+struct BrowserFiles {
+    content: ByteBuffer; storage: ByteBuffer;
+    open: vector(FileTransfer*);
+    reads: u32;
+}
+
+export fn file_host_open(content: u8*, storage: u8*, workers: u32): FileHost* {
+    var files = alloc(BrowserFiles, 1);
+    if files == null { return null; }
+    *files = default;
+    var place = content == null || content[0] == 0 ? "." : content;
+    if !bytes_assign_text(&files.content, place, strlen(place)) || (storage != null && !bytes_assign_text(&files.storage, storage, strlen(storage))) {
+        file_host_close(bits(FileHost*, files));
+        return null;
+    }
+    return bits(FileHost*, files);
+}
+export fn file_host_close(host: FileHost*): void {
+    var files = bits(BrowserFiles*, host);
+    for (var i: usize = 0 .. files.open.length) { browser_transfer_forget(files.open.data[i]); }
+    vector_dispose(&files.open);
+    bytes_dispose(&files.content); bytes_dispose(&files.storage);
+    free(files);
+}
+export fn file_host_begin(host: FileHost*, transfer: FileTransfer*): bool {
+    var files = bits(BrowserFiles*, host);
+    var content = transfer.operation <= convert(u32, FileOperation.Part);
+    if content && files.reads == BrowserReads { return false; }
+    if !vector_push(&files.open, transfer) { transfer.error = FileError.NoMemory; transfer.finished = 1; return true; }
+    transfer.host = host;
+    if !content {
+        browser_database(transfer, files.storage.data, transfer.operation, transfer.name.data, transfer.data.data, transfer.data.length);
+        bytes_dispose(&transfer.data);
+        return true;
+    }
+    files.reads++;
+    transfer.start = transfer.offset;
+    browser_transfer_start(files, transfer);
+    return true;
+}
+fn browser_transfer_start(files: BrowserFiles*, transfer: FileTransfer*): void {
+    transfer.error = 0; transfer.again = 0;
+    transfer.data.length = 0;
+    transfer.offset = transfer.start;
+    var first: f64 = 0; var last: f64 = -1;
+    if transfer.operation == convert(u32, FileOperation.Part) {
+        transfer.limit = transfer.count;
+        if transfer.count == 0 { browser_transfer_done(transfer, 0); return; }
+        first = convert(f64, transfer.offset);
+        last = convert(f64, transfer.offset + convert(u64, transfer.count) - 1);
+    }
+    var address: ByteBuffer = default;
+    defer bytes_dispose(&address);
+    if !bytes_append(&address, files.content.data, files.content.length) || !bytes_append(&address, "/", 1)
+        || !bytes_append(&address, transfer.name.data, transfer.name.length + 1) { browser_transfer_done(transfer, FileError.NoMemory); return; }
+    browser_fetch(transfer, address.data, first, last);
+}
+// Starts the reads whose pause is over. A start may end one, which moves the last into
+// its place, so this goes from the end.
+export fn file_host_step(host: FileHost*): void {
+    var files = bits(BrowserFiles*, host);
+    for (var i = files.open.length; i > 0; i--) {
+        var transfer = files.open.data[i - 1];
+        if transfer.again != 0 && clock_now() >= transfer.again { browser_transfer_start(files, transfer); }
+    }
+}
+export fn file_host_cancel(host: FileHost*, transfer: FileTransfer*): void {
+    transfer.cancelled = 1;
+    // Between two tries nothing runs that could stop and answer.
+    if transfer.again != 0 { browser_transfer_done(transfer, FileError.Io); return; }
+    browser_transfer_abort(transfer);
+}
+export fn file_host_finished(transfer: FileTransfer*): bool { return transfer.finished != 0; }
+
+// The server's status, and the length it promised or 0. Returns whether to read on.
+export fn browser_transfer_answer(transfer: FileTransfer*, status: u32, length: f64): bool {
+    var part = transfer.operation == convert(u32, FileOperation.Part);
+    if status == 404 || status == 410 { transfer.error = FileError.NotFound; }
+    else if status == 401 || status == 403 { transfer.error = FileError.Denied; }
+    else if part && status == 416 { return false; } // the part lies past the end
+    else if status != 200 && !(part && status == 206) { transfer.error = FileError.Io; }
+    if transfer.error != 0 { return false; }
+    // offset counts the bytes to skip. A server that ignores ranges sends them all.
+    if !part || status == 206 { transfer.offset = 0; }
+    if !part && length > convert(f64, transfer.limit) { transfer.error = FileError.TooLarge; return false; }
+    if !part && length > 0 { bytes_reserve(&transfer.data, convert(usize, length) + 1); } // only saves growing
+    return true;
+}
+// Where the next count bytes go. Null when no more are wanted.
+export fn browser_transfer_room(transfer: FileTransfer*, count: usize): u8* {
+    browser_transfer_skip(transfer);
+    var data = &transfer.data;
+    if transfer.operation == convert(u32, FileOperation.Part) { if transfer.offset == 0 && data.length >= transfer.limit { return null; } }
+    else if count > transfer.limit - data.length { transfer.error = FileError.TooLarge; return null; }
+    if !bytes_reserve(data, data.length + count + 1) { transfer.error = FileError.NoMemory; return null; }
+    data.length += count;
+    return data.data + data.length - count;
+}
+fn browser_transfer_skip(transfer: FileTransfer*): void {
+    var data = &transfer.data;
+    var count = transfer.offset < convert(u64, data.length) ? convert(usize, transfer.offset) : data.length;
+    if count == 0 { return; }
+    copy(data.data, data.data + count, data.length - count);
+    data.length -= count;
+    transfer.offset -= convert(u64, count);
+}
+// Everything has arrived or was stored, or error is a FileError.
+export fn browser_transfer_done(transfer: FileTransfer*, error: u32): void {
+    if transfer.error == 0 { transfer.error = error; }
+    var content = transfer.operation <= convert(u32, FileOperation.Part);
+    if content && transfer.error == convert(u32, FileError.Io) && transfer.cancelled == 0 && transfer.tries < BrowserTries {
+        transfer.again = clock_now() + (BrowserPause << transfer.tries);
+        transfer.tries++;
+        return;
+    }
+    browser_transfer_skip(transfer);
+    if transfer.operation == convert(u32, FileOperation.Part) && transfer.data.length > transfer.limit { transfer.data.length = transfer.limit; }
+    if transfer.error == 0 && !bytes_reserve(&transfer.data, transfer.data.length + 1) { transfer.error = FileError.NoMemory; }
+    if transfer.error == 0 { transfer.data.data[transfer.data.length] = 0; }
+    var files = bits(BrowserFiles*, transfer.host);
+    if content { files.reads--; }
+    for (var i: usize = 0 .. files.open.length) {
+        if files.open.data[i] != transfer { continue; }
+        files.open.length--;
+        files.open.data[i] = files.open.data[files.open.length];
+        break;
+    }
+    transfer.finished = 1;
+}

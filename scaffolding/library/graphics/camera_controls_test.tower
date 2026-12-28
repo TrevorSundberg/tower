@@ -1,0 +1,63 @@
+import library.testing;
+import library.float_vectors;
+import library.quaternion;
+import library.vector_math;
+import camera_controls;
+
+fn close(a: f32, b: f32): bool { return a - b < 0.00001 && b - a < 0.00001; }
+fn close3(a: f32_3, b: f32_3): bool { return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z); }
+fn forward(rotation: Quaternion): f32_3 { return rotation.turn({0.0, 0.0, -1.0}); }
+
+test() {
+    assert(close3(forward(look_rotation(0.0, 0.0)), {0.0, 0.0, -1.0}), "along -Z");
+    assert(close3(forward(look_rotation(1.5707964, 0.0)), {-1.0, 0.0, 0.0}), "yaw turns left");
+    assert(close3(forward(look_rotation(1.0, 1.5707964)), {0.0, 1.0, 0.0}), "pitch looks up");
+    for (var i = 0; i < 60; ++i) {
+        var yaw = convert(f32, i % 12) * 0.5 - 2.9;
+        var pitch = convert(f32, i / 12) * 0.6 - 1.2;
+        var direction = forward(look_rotation(yaw, pitch));
+        var angles = look_angles(direction * 7.0);
+        assert(close(angles.x, yaw) && close(angles.y, pitch), "the angles of a direction");
+        assert(close(look_rotation(yaw, pitch).turn({1.0, 0.0, 0.0}).y, 0.0), "the horizon is level");
+    }
+    var turned = look_turned({3.0, 1.0}, {-0.5, 9.0}, 1.5);
+    assert(close(turned.x, 3.5 - 6.2831853) && turned.y == 1.5, "yaw goes round, pitch stops");
+}
+
+test() {
+    var rules: FlyRules = {speed: 4.0, pitch_limit: 1.5, walks: false};
+    var pose: FlyPose = {position: {1.0, 2.0, 3.0}, yaw: 0.0, pitch: 0.0};
+    var ahead = pose.step({turn: {0.0, 0.0}, move: {0.0, 0.0, 1.0}}, rules, 0.5);
+    assert(close3(ahead.position, {1.0, 2.0, 1.0}), "forward");
+    var aside = pose.step({turn: {0.0, 0.0}, move: {1.0, 1.0, 1.0}}, rules, 0.5);
+    assert(close(aside.position.distance(pose.position), 2.0) && aside.position.x > 2.0, "not faster across");
+    var slow = pose.step({turn: {0.0, 0.0}, move: {0.25, 0.0, 0.0}}, rules, 1.0);
+    assert(close3(slow.position, {2.0, 2.0, 3.0}), "a stick that is pushed a little");
+    // To the right by a quarter, and up as far as it goes.
+    var turned = pose.step({turn: {1.5707964, 7.0}, move: {0.0, 0.0, 1.0}}, rules, 1.0);
+    assert(close(turned.pitch, 1.5) && turned.position.x > 1.2 && turned.position.y > 5.9, "it flies where it looks");
+    rules.walks = true;
+    turned = pose.step({turn: {1.5707964, 7.0}, move: {0.0, 0.0, 1.0}}, rules, 1.0);
+    assert(close(turned.pitch, 1.5) && close3(turned.position, {5.0, 2.0, 3.0}), "it walks level");
+    // Two halves of a frame are one.
+    var input: FlyInput = {turn: {0.0, 0.0}, move: {0.3, -0.2, 0.7}};
+    var once = turned.step(input, rules, 0.2);
+    var twice = turned.step(input, rules, 0.1).step(input, rules, 0.1);
+    assert(close3(once.position, twice.position), "the frame rate does not matter");
+}
+
+test() {
+    var rules: OrbitRules = {pitch_limit: 1.5, nearest: 2.0, furthest: 50.0};
+    var pose: OrbitPose = {target: {1.0, 1.0, 1.0}, yaw: 0.0, pitch: 0.0, distance: 10.0};
+    assert(close3(pose.position(), {1.0, 1.0, 11.0}), "in front of the target");
+    for (var i = 0; i < 40; ++i) {
+        pose = pose.step({turn: {0.37, convert(f32, i % 5) * 0.2 - 0.4}, pan: {0.0, 0.0}, closer: 1.02}, rules);
+        var to = pose.target - pose.position();
+        assert(close(to.length(), pose.distance) && close3(forward(pose.rotation()), to.normalize()), "it keeps looking at the target");
+    }
+    assert(close3(pose.target, {1.0, 1.0, 1.0}) && pose.distance < 5.0, "closer to the same target");
+    assert(pose.step({turn: {0.0, 0.0}, pan: {0.0, 0.0}, closer: 100.0}, rules).distance == 2.0, "nearest");
+    assert(pose.step({turn: {0.0, 0.0}, pan: {0.0, 0.0}, closer: 0.01}, rules).distance == 50.0, "furthest");
+    var moved = pose.step({turn: {0.0, 0.0}, pan: {3.0, 4.0}, closer: 1.0}, rules);
+    assert(close(moved.target.distance(pose.target), 5.0) && close((moved.target - pose.target).dot(forward(pose.rotation())), 0.0), "pan stays in the picture's plane");
+}

@@ -1,0 +1,52 @@
+import tower;
+import library.testing;
+import library.clock;
+import library.threads;
+
+// clock_cases and thread_cases need a backend, so a check program calls them. The
+// test below needs none.
+
+fn clock_cases(): void {
+    var last = clock_now();
+    for (var i = 0 .. 10000) { var now = clock_now(); if now < last { assert(false, "time never goes back"); break; } last = now; }
+    assert(clock_unix_seconds() > 1700000000 && clock_unix_seconds() < 4102444800, "wall clock is plausible");
+}
+fn sleep_cases(): void {
+    var worst: u64 = 0;
+    for (var i = 0 .. 20) {
+        var deadline = clock_now() + 5000000;
+        thread_sleep_until(deadline);
+        var end = clock_now();
+        assert(end >= deadline, "a sleep never ends early");
+        if end - deadline > worst { worst = end - deadline; }
+    }
+    assert(worst < 100000000, "a 5 ms sleep ends within 105 ms");
+    var before = clock_now();
+    thread_sleep_until(before / 2);
+    assert(clock_now() - before < 100000000, "a past deadline returns at once");
+}
+
+struct ThreadCheck { value: u32; }
+fn thread_check_entry(argument: void*): void {
+    thread_sleep_until(clock_now() + 30000000);
+    bits(ThreadCheck*, argument).value += 5;
+}
+fn thread_cases(): void {
+    var state: ThreadCheck = {7};
+    var thread = thread_open(thread_check_entry, bits(void*, &state), ThreadPriority.High);
+    if thread == null { return; } // a target without threads, which may not be able to sleep either
+    assert(!thread_done(thread), "a sleeping thread is not done");
+    var give_up = clock_now() + 5000000000;
+    while !thread_done(thread) && clock_now() < give_up { thread_sleep_until(clock_now() + 1000000); }
+    assert(thread_done(thread), "a returned thread is done");
+    thread_join(thread);
+    assert(state.value == 12, "join makes the thread's writes visible");
+    sleep_cases();
+}
+
+test() {
+    assert(ticks_to_nanoseconds(10000000, 10000000) == 1000000000, "one second");
+    assert(ticks_to_nanoseconds(3, 10000000) == 300, "single ticks");
+    assert(ticks_to_nanoseconds(9000000000000000, 10000000) == 900000000000000000, "28 years at 10 MHz do not overflow");
+    assert(ticks_to_nanoseconds(3579546, 3579545) == 1000000279, "an odd frequency rounds down");
+}

@@ -1,4 +1,5 @@
 import semantic_program_types;
+import generic_registry_types as registry;
 import semantic_context_types;
 import tower;
 import semantic_attributes;
@@ -48,6 +49,7 @@ export fn sem_context_init(c: SemanticContext*, program: SemanticProgram*): void
     fill(c, 0, step1);
     c.program = program;
     c.current = program.root;
+    // Enough for the tables below. A compilation then sets the limit of its own budget.
     c.node_limit = SemanticComponentBudgetBytes / sizeof(FoundationNode);
     var step2 = sem_table(c);
     if !sem_ok(c) { return; }
@@ -216,6 +218,7 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
         sem_resource_record(program, resource_error, 0);
         return;
     }
+    bits(registry.GenericContext*, c.generics).large = program.large;
     for (var i = 0 .. count) {
         var step4 = sem_state(c, c.source_bases, roots[i]);
         if step4 == null { return; }

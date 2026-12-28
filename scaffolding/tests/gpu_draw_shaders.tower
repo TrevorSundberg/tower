@@ -1,0 +1,36 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader;
+
+// The shaders of gpu_draw_conformance.tower. Each entry is built to a file with its
+// name in "shaders" beside the program, for example check_vertex.wgsl.
+
+// place: left, top, width and height in clip space, whose y points down.
+struct CheckDraw { place: f32_4; tint: f32_4; }
+
+[varyings()]
+struct CheckVarying { position: f32_4; uv: f32_2; }
+
+// A strip of four vertices.
+[vertex_shader().uniform(0, 0)]
+fn check_vertex(input: VertexInput, draw: CheckDraw*): CheckVarying {
+    var uv: f32_2 = {convert(f32, input.vertex & 1), convert(f32, input.vertex >> 1)};
+    return {position: {draw.place.x + uv.x * draw.place.z, draw.place.y + uv.y * draw.place.w, 0.0, 1.0}, uv: uv};
+}
+[fragment_shader().uniform(0, 0).texture(0, 1).sampler(0, 2)]
+fn check_fragment(input: CheckVarying, draw: CheckDraw*, image: Texture2D*, state: Sampler*): f32_4 {
+    return sample_level(image, state, input.uv, 0.0) * draw.tint;
+}
+// Turns each texel's bytes around.
+[compute_shader(8, 8, 1).storage(0, 0).storage_mut(0, 1)]
+fn check_words(input: ComputeInput, words: u32*, output: u32*): void {
+    var at = input.global.y * 64 + input.global.x;
+    var word = words[at];
+    output[at] = word >> 24 | (word >> 8 & 65280) | (word & 65280) << 8 | word << 24;
+}
+[compute_shader(8, 8, 1).texture(0, 0).image(0, 1, ImageFormat.Rgba8)]
+fn check_image(input: ComputeInput, source: Texture2D*, target: StorageImage2D*): void {
+    var color = load_texel(source, input.global.x, input.global.y, 0);
+    var swapped: f32_4 = {color.z, color.y, color.x, 1.0};
+    store_texel(target, input.global.y, input.global.x, swapped);
+}

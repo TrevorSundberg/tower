@@ -1,0 +1,80 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.input_state;
+import library.input_feed;
+
+test() {
+    var feed: InputFeed = default; var s: DeviceState = default;
+    input_feed_focus(&feed, true);
+    input_feed_key(&feed, Key.W, true);
+    input_feed_key(&feed, Key.W, false);
+    input_feed_key(&feed, Key.S, true);
+    input_feed_button(&feed, MouseButton.Right, true);
+    input_feed_button(&feed, MouseButton.Right, false);
+    input_feed_take(&feed, &s);
+    assert(s.active && s.keys[Key.W] && s.keys[Key.S] && s.buttons == 2, "a tap between samples is seen");
+    input_feed_take(&feed, &s);
+    assert(!s.keys[Key.W] && s.keys[Key.S] && s.buttons == 0, "and only once");
+    input_feed_key(&feed, Key.A, true);
+    input_feed_focus(&feed, false);
+    input_feed_take(&feed, &s);
+    assert(!s.active && !s.keys[Key.S] && !s.keys[Key.A], "losing focus releases everything");
+}
+test() {
+    var feed: InputFeed = default; var s: DeviceState = default;
+    input_feed_place(&feed, {100.0, 50.0});
+    input_feed_pointer(&feed, {110.0, 45.0});
+    input_feed_pointer(&feed, {112.0, 40.0});
+    input_feed_wheel(&feed, {0.0, 0.5});
+    input_feed_wheel(&feed, {0.0, 0.25});
+    input_feed_text(&feed, 8); input_feed_text(&feed, 128512);
+    input_feed_take(&feed, &s);
+    assert(s.pointer.x == 112.0 && s.motion.x == 12.0 && s.motion.y == -10.0, "motion adds up, placing does not count");
+    assert(s.wheel.y == 0.75 && s.text_count == 1 && s.text[0] == 128512, "wheel and text");
+    input_feed_motion(&feed, {-3.0, 4.0});
+    input_feed_take(&feed, &s);
+    assert(s.pointer.x == 112.0 && s.motion.x == -3.0 && s.wheel.y == 0.0 && s.text_count == 0, "captured motion leaves the pointer alone");
+    for (var i = 0 .. 100) { input_feed_text(&feed, 65); }
+    input_feed_take(&feed, &s);
+    assert(s.text_count == 64, "text has a limit");
+}
+test() {
+    var feed: InputFeed = default; var s: DeviceState = default;
+    input_feed_touch(&feed, 7, true, {1.0, 2.0});
+    input_feed_touch(&feed, 9, true, {5.0, 5.0});
+    input_feed_touch(&feed, 7, false, {3.0, 4.0});
+    input_feed_take(&feed, &s);
+    assert(s.touches[0].id == 7 && s.touches[0].down && s.touches[1].id == 9 && s.touches[1].down, "a quick touch is seen");
+    input_feed_take(&feed, &s);
+    assert(s.touches[0].id == 7 && !s.touches[0].down && s.touches[0].position.x == 3.0, "then it lifts");
+    input_feed_take(&feed, &s);
+    assert(s.touches[0].id == 0 && s.touches[1].down, "then it is gone");
+    for (var i: u32 = 20 .. 40) { input_feed_touch(&feed, i, true, {0.0, 0.0}); }
+    input_feed_take(&feed, &s);
+    assert(s.touches[0].id == 20 && s.touches[1].id == 9 && s.touches[9].id == 28, "too many fingers are ignored");
+}
+test() {
+    var feed: InputFeed = default; var s: DeviceState = default;
+    var raw: GamePad = {buttons: PadButton.South, left: {0.01, 1.0}, right: {-0.02, 0.0}, left_trigger: 0.004, right_trigger: 0.5, ..default};
+    input_feed_pad(&feed, 2, &raw);
+    input_feed_take(&feed, &s);
+    var pad = &s.pads[2];
+    assert(pad.connected && !s.pads[0].connected, "one pad");
+    assert(pad.left.x == raw.left.x && pad.left.y == 1.0 && pad.right.x == raw.right.x && pad.left_trigger == raw.left_trigger
+        && pad.right_trigger == 0.5, "a sample holds the raw axes");
+    assert(pad.buttons == 1, "and only the buttons that were reported");
+    input_feed_pad(&feed, 2, null);
+    input_feed_take(&feed, &s);
+    assert(!s.pads[2].connected && s.pads[2].buttons == 0, "disconnects");
+}
+// One f32 per event would lose every small movement here.
+test() {
+    var feed: InputFeed = default; var s: DeviceState = default;
+    input_feed_motion(&feed, {16777216.0, -16777216.0});
+    for (var i = 0 .. 4) { input_feed_motion(&feed, {1.0, -1.0}); }
+    input_feed_take(&feed, &s);
+    assert(s.motion.x == 16777220.0 && s.motion.y == -16777220.0, "small movements add up beside a large one");
+    input_feed_take(&feed, &s);
+    assert(s.motion.x == 0.0 && s.motion.y == 0.0, "each sample starts from zero");
+}

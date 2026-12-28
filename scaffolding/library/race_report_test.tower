@@ -1,0 +1,29 @@
+import library.testing;
+import race_report;
+
+var Driver: RaceExcuse[2] = {{"pthread_mutex_destroy", "libdriver.so"}, {"pthread_cond_destroy", "libdriver.so"}};
+fn reports(text: u8*, count: u32, excused: u32): bool {
+    var found = race_reports(text, &Driver[0], 2);
+    return found.count == count && found.excused == excused;
+}
+
+// Both sides are in the library. What follows them does not matter.
+test() {
+    assert(reports("start\n==================\nWARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 1 at 0x72 by thread T10 (mutexes: write M0):\n    #0 pthread_mutex_destroy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n\n  Previous atomic read of size 1 at 0x72 by thread T26:\n    #0 pthread_mutex_lock <null> (program+0x65)\n    #1 <null> <null> (libdriver.so+0x17)\n    #2 <null> <null> (libdriver.so+0x18)\n\n  Location is heap block of size 120 at 0x71 allocated by main thread:\n    #0 calloc <null> (program+0x61)\n    #1 main <null> (program+0x1)\n\nSUMMARY: ThreadSanitizer: data race (program+0x64) in pthread_mutex_destroy\n==================\nPASS\n", 1, 1), "a race of the library with itself");
+    assert(reports("PASS\n", 0, 0), "no report");
+}
+
+// The program is on one side.
+test() {
+    assert(reports("WARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 1 at 0x72 by thread T10:\n    #0 pthread_mutex_destroy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n\n  Previous read of size 1 at 0x72 by main thread:\n    #0 pthread_mutex_lock <null> (program+0x65)\n    #1 draw <null> (program+0x17)\n\nSUMMARY: ThreadSanitizer: data race\n", 1, 0), "the program locks what the library destroys");
+    assert(reports("WARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 1 at 0x72 by main thread:\n    #0 pthread_mutex_destroy <null> (program+0x64)\n    #1 close <null> (program+0x39)\n\n  Previous read of size 1 at 0x72 by thread T26:\n    #0 pthread_mutex_lock <null> (program+0x65)\n    #1 <null> <null> (libdriver.so+0x17)\n\nSUMMARY: ThreadSanitizer: data race\n", 1, 0), "the program destroys what the library locks");
+    assert(reports("WARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 8 at 0x72 by thread T3:\n    #0 color <null> (program+0x64)\n    #1 work <null> (program+0x39)\n\n  Previous write of size 8 at 0x72 by main thread:\n    #0 color <null> (program+0x64)\n    #1 main <null> (program+0x17)\n\nSUMMARY: ThreadSanitizer: data race\n", 1, 0), "a race of the program with itself");
+}
+
+// The library does something else, or the report does not say enough.
+test() {
+    assert(reports("WARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 8 at 0x72 by thread T3:\n    #0 memcpy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n\n  Previous write of size 8 at 0x72 by thread T4:\n    #0 memcpy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x17)\n\nSUMMARY: ThreadSanitizer: data race\n", 1, 0), "another function");
+    assert(reports("WARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 1 at 0x72 by thread T10:\n    #0 pthread_mutex_destroy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n\n  Previous read of size 1 at 0x72 by thread T26:\n    [failed to restore the stack]\n\nSUMMARY: ThreadSanitizer: data race\n", 1, 0), "a side without its callers");
+    assert(reports("WARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 1 at 0x72 by thread T10:\n    #0 pthread_mutex_destroy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n", 1, 0), "a report that is cut off");
+    assert(reports("WARNING: ThreadSanitizer: thread leak (pid=7)\n  Thread T1 (tid=8, finished) created by main thread at:\n    #0 pthread_create <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n\nSUMMARY: ThreadSanitizer: thread leak\nWARNING: ThreadSanitizer: data race (pid=7)\n  Write of size 8 at 0x72 by thread T10:\n    #0 pthread_cond_destroy <null> (program+0x64)\n    #1 <null> <null> (libdriver.so+0x39)\n\n  Previous read of size 8 at 0x72 by thread T26:\n    #0 pthread_cond_broadcast <null> (program+0x65)\n    #1 <null> <null> (libdriver.so+0x17)\n\nSUMMARY: ThreadSanitizer: data race\n", 2, 1), "another kind of report before an excused one");
+}

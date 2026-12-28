@@ -50,6 +50,8 @@ const providerByEntry = new Map([
   ['examples/shader_compute/indexed/browser/linked.tower', 'webgpu_browser'],
   ['examples/shader_compute/tile/webidl_entry.tower', 'webgpu_browser'],
   ['examples/shader_compute/static_metal/host.tower', 'metal'],
+  // host/targets.tower binds this module to one of host/target_*.tower.
+  ['library/program.tower', 'target_linux'],
 ]);
 const providerParsers = new Map();
 // The example Makefiles place these generated modules beside their copied entry.
@@ -59,7 +61,8 @@ const generatedByEntry = new Map([
 ]);
 
 async function openProvider(provider) {
-  const moduleAliases = {selected_provider:'library/graphics/providers/' + provider + '.tower'};
+  const directory = provider.startsWith('target_') ? 'host/' : 'library/graphics/providers/';
+  const moduleAliases = {selected_provider:directory + provider + '.tower'};
   return bedrockModuleHost({project:{library:'.'}, moduleAliases});
 }
 

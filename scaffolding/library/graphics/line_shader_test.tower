@@ -1,0 +1,37 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.float_constructors;
+import shader;
+import line_shader;
+
+fn line_near(value: f32, wanted: f32): bool {
+    var gap = value - wanted;
+    return gap < 0.000001 && gap > -0.000001;
+}
+fn line_is(value: f32_4, r: f32, g: f32, b: f32, a: f32): bool {
+    return line_near(value.r, r) && line_near(value.g, g) && line_near(value.b, b) && line_near(value.a, a);
+}
+
+// Each column of the view scales one coordinate, and the last one moves and sets w.
+test() {
+    var view: LineView = default;
+    view.columns[0] = f32_4(0.5, 0.0, 0.0, 0.0);
+    view.columns[1] = f32_4(0.0, 0.25, 0.0, 0.0);
+    view.columns[2] = f32_4(0.0, 0.0, 0.125, 1.0);
+    view.columns[3] = f32_4(-1.0, 0.5, 0.25, 2.0);
+    var ends: LineVertex[2];
+    ends[0] = {x: 0.0, y: 0.0, z: 0.0, color: 4278190335};
+    ends[1] = {x: 3.0, y: 2.0, z: 4.0, color: 2164228096};
+    var first = line_vertex({vertex: 0, instance: 0}, &view, &ends[0]);
+    assert(line_is(first.position, -1.0, -0.5, 0.25, 2.0), "the origin lands on the last column, with y pointing down");
+    assert(line_is(first.color, 1.0, 0.0, 0.0, 1.0), "opaque red");
+    var last = line_vertex({vertex: 1, instance: 0}, &view, &ends[0]);
+    assert(line_is(last.position, 0.5, -1.0, 0.75, 6.0), "every row counts");
+    assert(line_is(last.color, 0.0, 128.0 / 255.0, 255.0 / 255.0, 128.0 / 255.0), "green, blue and alpha");
+}
+
+test() {
+    var point: LinePoint = {position: f32_4(0.0, 0.0, 0.0, 1.0), color: f32_4(0.25, 0.5, 0.75, 1.0)};
+    assert(line_is(line_pixel(point), 0.25, 0.5, 0.75, 1.0), "the color passes through");
+}

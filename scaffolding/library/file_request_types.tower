@@ -1,0 +1,38 @@
+import tower;
+import library.bytes_types;
+
+// The contract between library/file_requests.tower and the backend that moves the
+// bytes. Programs import library.file_requests. Backends: host/requests_*.tower.
+
+struct FileHost {}        // opaque
+enum FileOperation: u32 { Read, Part, Load, Store, Remove, List }
+
+// One request. It belongs to the backend from file_host_begin until
+// file_host_finished, and to file_requests.tower before and after.
+struct FileTransfer {
+    operation: u32;
+    name: ByteBuffer;     // checked, with '/', relative to the content or the storage
+    offset: u64; count: usize; // Part
+    limit: usize;         // more bytes than this are TooLarge. Part has its count instead
+    data: ByteBuffer;     // the bytes to store, or the result
+    error: u32;           // a FileError
+    begun: bool; dropped: bool; over: bool; // used by file_requests.tower only
+    host: FileHost*; cancelled: u32; finished: u32; // used by the backend only
+    start: u64; tries: u32; again: u64;             // the same, for a backend that tries again
+}
+
+// content and storage are FileRequestOptions fields. Returns null without memory.
+extern fn file_host_open(content: u8*, storage: u8*, workers: u32): FileHost*;
+// Every Store and Remove that began still takes effect. Waits for them where a
+// target can wait. Afterwards the backend touches no transfer.
+extern fn file_host_close(host: FileHost*): void;
+// Returns false, and takes nothing, while the backend has enough to do.
+// Load, Store, Remove and List take effect in the order they begin.
+extern fn file_host_begin(host: FileHost*, transfer: FileTransfer*): bool;
+// Does part of the work on a target without threads. Called once per frame.
+extern fn file_host_step(host: FileHost*): void;
+// The result is not wanted. A Store still completes or changes nothing, and the
+// transfer still finishes.
+extern fn file_host_cancel(host: FileHost*, transfer: FileTransfer*): void;
+// True once data and error are final and the backend is done with the transfer.
+extern fn file_host_finished(transfer: FileTransfer*): bool;

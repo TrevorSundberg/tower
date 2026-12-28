@@ -1,0 +1,7 @@
+import tower;
+import library.browser_objects;
+
+// The program's side of library/browser_objects.tower.
+export fn browser_object_answer(wait: BrowserWait*, result: u32, failed: bool): void {
+    if wait.answer != null { wait.answer(wait, result, failed); } else { browser_object_release(result); }
+}

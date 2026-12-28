@@ -1,0 +1,241 @@
+import tower;
+import library.libc;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.program;
+import library.random;
+import library.file_system;
+import library.file_tree;
+import library.file_requests;
+import .request_content;
+
+// Checks the target's request backend with real files. Works in "request content"
+// and "request storage" beside the program. Run it with the argument
+//   first     stores data. It also writes the content files where the target can
+//             write files. A browser needs them served beside the page.
+//   second    a new run, or the page loaded again, that must find what first stored
+//   full      a run whose storage refuses 30 MB. The caller sets that limit up.
+
+var Refused: usize = 30000000;
+var GiveUp: u64 = 90000000000;
+
+enum Step: u32 { Content, Storage, Rest, Full, FullRead, End }
+struct Conformance {
+    requests: FileRequests; step: u32; begun: u64; frames: u64; longest: u64;
+    large: FileTicket; dropped: FileTicket; part: FileTicket; end: FileTicket; past: FileTicket; short: FileTicket;
+    missing: FileTicket; empty: FileTicket; named: FileTicket; all: FileTicket; folder: FileTicket;
+    small: FileTicket[200];
+    save: FileTicket[14];
+    second: bool; full: bool;
+}
+var state: Conformance = default;
+var first_argument: usize = 0;
+
+fn same(buffer: ByteBuffer*, text: u8*, count: usize): bool { return buffer.length == count && bytes_compare(buffer.data, count, text, count) == 0; }
+// '|' stands for the NUL after each name.
+fn same_names(buffer: ByteBuffer*, text: u8*): bool {
+    for (var i: usize = 0 .. buffer.length) { if buffer.data[i] == 0 { buffer.data[i] = b'|'; } }
+    return same(buffer, text, strlen(text));
+}
+// Only the portable backend cannot list directories.
+fn names(ticket: FileTicket, text: u8*): bool {
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    var error = take(ticket, &data);
+    return error == convert(u32, FileError.Unavailable) || (error == 0 && same_names(&data, text));
+}
+fn take(ticket: FileTicket, out: ByteBuffer*): u32 { return file_request_take(&state.requests, ticket, out); }
+fn done(ticket: FileTicket): bool { return file_request_done(&state.requests, ticket); }
+
+fn conformance_start(context: void*): bool {
+    var base: ByteBuffer = default; var content: ByteBuffer = default; var storage: ByteBuffer = default; var word: ByteBuffer = default;
+    defer { bytes_dispose(&base); bytes_dispose(&content); bytes_dispose(&storage); bytes_dispose(&word); }
+    assert(program_argument(first_argument, &word), "needs the argument first, second or full");
+    state.second = strcmp(word.data, "second") == 0;
+    state.full = strcmp(word.data, "full") == 0;
+    assert(executable_directory(&base) && path_join(&content, base.data, "request content") && path_join(&storage, base.data, "request storage"), "names its folders");
+    if !state.second && !state.full { request_content_write(content.data); }
+    var options: FileRequestOptions = {content: content.data, storage: storage.data, workers: 0};
+    assert(file_requests_open(&state.requests, &options), "opens");
+    state.begun = clock_now();
+    if state.full { begin_full(); } else { begin_content(); }
+    return true;
+}
+
+fn begin_content(): void {
+    var r = &state.requests;
+    var before = clock_now();
+    state.large = file_request_read(r, "large.bin", LargeSize);
+    assert(!done(state.large) && take(state.large, null) == convert(u32, FileError.Unfinished), "a request does not wait for its file");
+    state.dropped = file_request_read(r, "large.bin", LargeSize);
+    state.part = file_request_part(r, "large.bin", 12345678, 100000);
+    state.end = file_request_part(r, "large.bin", convert(u64, LargeSize) - 3, 100);
+    state.past = file_request_part(r, "large.bin", convert(u64, LargeSize) + 5, 100);
+    state.short = file_request_read(r, "large.bin", 1000);
+    state.missing = file_request_read(r, "no such/file.bin", 1000);
+    state.empty = file_request_read(r, "empty.bin", 0);
+    state.named = file_request_read(r, "a é #1 100% & more.txt", 1000);
+    for (var i: usize = 0 .. SmallFiles) {
+        var name: u8[13]; small_name(&name[0], i);
+        state.small[i] = file_request_read(r, &name[0], 12);
+    }
+    // Drop every third one and a large one, some of them already running.
+    for (var i: usize = 0; i < SmallFiles; i += 3) { file_request_cancel(r, state.small[i]); }
+    file_request_cancel(r, state.dropped);
+    assert(!done(state.dropped) && take(state.dropped, null) == convert(u32, FileError.Unavailable), "a cancelled ticket has ended");
+    assert(clock_now() - before < 200000000, "209 requests do not wait for files");
+    state.step = Step.Content;
+}
+fn content_done(): bool {
+    for (var i: usize = 0 .. SmallFiles) { if i % 3 != 0 && !done(state.small[i]) { return false; } }
+    return done(state.large) && done(state.part) && done(state.end) && done(state.past) && done(state.short) && done(state.missing)
+        && done(state.empty) && done(state.named);
+}
+fn check_content(): void {
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    assert(take(state.missing, &data) == convert(u32, FileError.NotFound) && data.length == 0, "a missing file is NotFound");
+    assert(take(state.empty, &data) == 0 && data.length == 0, "reads an empty file");
+    assert(take(state.named, &data) == 0 && same(&data, "named", 5), "reads a name with special characters");
+    assert(take(state.short, &data) == convert(u32, FileError.TooLarge) && data.length == 0, "honors the limit");
+    assert(take(state.past, &data) == 0 && data.length == 0, "a part past the end is empty");
+    assert(take(state.end, &data) == 0 && data.length == 3 && data.data[2] == large_byte(LargeSize - 1), "a part stops at the end");
+    assert(take(state.part, &data) == 0 && data.length == 100000, "reads a part");
+    for (var i: usize = 0 .. 100000) { assert(data.data[i] == large_byte(12345678 + i), "a part begins at its offset"); }
+    assert(take(state.large, &data) == 0 && data.length == LargeSize && data.data[LargeSize] == 0, "reads a large file");
+    for (var i: usize = 0 .. LargeSize) { if data.data[i] != large_byte(i) { assert(false, "a large file keeps every byte"); } }
+    for (var i: usize = 0 .. SmallFiles) {
+        if i % 3 == 0 { assert(!done(state.small[i]), "a cancelled request never finishes"); continue; }
+        var name: u8[13]; small_name(&name[0], i);
+        assert(take(state.small[i], &data) == 0 && same(&data, &name[0], 12), "each request gets its own file");
+    }
+}
+
+fn begin_storage(): void {
+    var r = &state.requests; var s = &state.save[0];
+    if state.second {
+        s[0] = storage_request_read(r, "kept/reload.txt", 1000);
+        s[1] = storage_request_read(r, "kept/late.txt", 1000);
+        s[2] = storage_request_remove(r, "kept/reload.txt");
+        s[3] = storage_request_remove(r, "kept/late.txt");
+        s[4] = storage_request_remove(r, "guard");
+        s[5] = storage_request_list(r, null);
+        state.step = Step.Rest;
+        return;
+    }
+    s[0] = storage_request_write(r, "a/one.txt", "old", 3);
+    s[1] = storage_request_write(r, "a/one.txt", "newest", 6);
+    s[2] = storage_request_read(r, "a/one.txt", 1000);
+    s[3] = storage_request_write(r, "a/deep/two.txt", null, 0);
+    s[4] = storage_request_write(r, "ab.txt", "z", 1);
+    s[5] = storage_request_list(r, "a");
+    s[6] = storage_request_remove(r, "a/one.txt");
+    s[7] = storage_request_remove(r, "a/never.txt");
+    s[8] = storage_request_read(r, "a/one.txt", 1000);
+    s[9] = storage_request_read(r, "a/deep/two.txt", 1000);
+    s[10] = storage_request_list(r, null);
+    s[11] = storage_request_list(r, "nothing here");
+    s[12] = storage_request_write(r, "../outside", "x", 1);
+    s[13] = storage_request_read(r, "ab.txt", 0);
+    assert(file_requests_writing(r) && take(s[0], null) != convert(u32, FileError.NoMemory), "a save runs in the background");
+    state.step = Step.Storage;
+}
+fn check_storage(): void {
+    var s = &state.save[0]; var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    assert(take(s[1], null) == 0 && take(s[2], &data) == 0 && same(&data, "newest", 6), "a read sees the newest earlier write");
+    assert(take(s[3], null) == 0 && take(s[4], null) == 0, "stores in folders");
+    assert(names(s[5], "a/deep/two.txt|a/one.txt|"), "lists a folder");
+    assert(take(s[6], null) == 0 && take(s[7], null) == 0, "removes, also a missing name");
+    assert(take(s[8], &data) == convert(u32, FileError.NotFound), "a removed name is NotFound");
+    assert(take(s[9], &data) == 0 && data.length == 0, "keeps an empty file");
+    assert(names(s[10], "a/deep/two.txt|ab.txt|"), "lists everything");
+    assert(names(s[11], ""), "an unknown folder is empty");
+    assert(take(s[12], null) == convert(u32, FileError.BadPath), "refuses a name outside the storage");
+    assert(take(s[13], &data) == convert(u32, FileError.TooLarge), "honors the limit of a stored file");
+}
+
+fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
+    assert(clock_now() - state.begun < GiveUp, "every request finishes");
+    var before = clock_now();
+    file_requests_update(&state.requests);
+    var taken = clock_now() - before;
+    if taken > state.longest { state.longest = taken; }
+    state.frames++;
+    var s = &state.save[0];
+    match state.step {
+        0 => { if content_done() { check_content(); begin_storage(); } }
+        1 => {
+            for (var i: usize = 1 .. 14) { if !done(s[i]) { return true; } }
+            check_storage();
+            s[0] = storage_request_remove(&state.requests, "a/deep/two.txt");
+            s[1] = storage_request_remove(&state.requests, "ab.txt");
+            s[2] = storage_request_write(&state.requests, "kept/reload.txt", "still here", 10);
+            s[3] = storage_request_write(&state.requests, "guard", "small", 5);
+            state.step = Step.End;
+        }
+        2 => {
+            for (var i: usize = 0 .. 6) { if !done(s[i]) { return true; } }
+            var data: ByteBuffer = default;
+            defer bytes_dispose(&data);
+            assert(take(s[0], &data) == 0 && same(&data, "still here", 10), "a new run finds what the last one stored");
+            assert(take(s[1], &data) == 0 && same(&data, "at the end", 10), "a write handed over while stopping is stored");
+            assert(take(s[2], null) == 0 && take(s[3], null) == 0 && take(s[4], null) == 0, "removes them");
+            assert(names(s[5], ""), "leaves nothing behind");
+            return false;
+        }
+        3 => { return check_full(); }
+        4 => { return check_full_read(); }
+        _ => {
+            for (var i: usize = 0 .. 4) { if !done(s[i]) { return true; } }
+            for (var i: usize = 0 .. 4) { assert(take(s[i], null) == 0, "stores for the next run"); }
+            return false;
+        }
+    }
+    return true;
+}
+
+// The first run left "guard" behind. A refused write must say so and keep it.
+fn begin_full(): void {
+    var large: ByteBuffer = default;
+    defer bytes_dispose(&large);
+    assert(bytes_reserve(&large, Refused), "memory for the refused write");
+    // Chrome compresses what it stores, so these bytes must have no pattern.
+    var random: Random;
+    random.seed(1, 1);
+    for (var i: usize = 0 .. Refused) { large.data[i] = convert(u8, random.next() >> 24); }
+    state.save[0] = storage_request_write(&state.requests, "guard", large.data, Refused);
+    state.step = Step.Full;
+}
+fn check_full(): bool {
+    if !done(state.save[0]) { return true; }
+    var error = take(state.save[0], null);
+    assert(error != 0, "a failed save is reported as failed");
+    puts(file_error_text(error));
+    state.save[1] = storage_request_read(&state.requests, "guard", Refused);
+    state.step = Step.FullRead;
+    return true;
+}
+fn check_full_read(): bool {
+    if !done(state.save[1]) { return true; }
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    assert(take(state.save[1], &data) == 0 && same(&data, "small", 5), "a failed save keeps the old bytes");
+    return false;
+}
+
+fn conformance_stop(context: void*): void {
+    if !state.second && !state.full { storage_request_write(&state.requests, "kept/late.txt", "at the end", 10); }
+    file_request_read(&state.requests, "large.bin", LargeSize);
+    file_requests_close(&state.requests);
+    assert(state.longest < 100000000, "no frame waits for a file");
+    puts("frames, then the longest update in microseconds:");
+    print(state.frames); print(state.longest / 1000);
+    puts("PASS requests");
+}
+
+var program: Program = {context: bits(void*, &state), start: conformance_start, frame: conformance_frame, stop: conformance_stop, frame_rate: 100};
+// argument is the index of the first argument that belongs to these checks.
+fn requests_conformance(argument: usize): void { first_argument = argument; program_run(&program); }

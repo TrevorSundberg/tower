@@ -1,0 +1,16 @@
+import tower;
+import library.testing;
+import library.libc;
+import library.program;
+import ..host.program_linux;
+
+// Linux only, because it reads what the headless backend keeps.
+
+fn alert_cases(): i32 {
+    assert(headless_alert.length == 0, "nothing is shown by itself");
+    assert(program_alert("A title", "First line\nSecond line"), "shows an alert");
+    assert(headless_alert.length == 30 && strcmp(headless_alert.data, "A title\nFirst line\nSecond line") == 0, "with its title and text");
+    assert(program_alert("Other", "é") && strcmp(headless_alert.data, "Other\né") == 0, "the next one replaces it");
+    puts("PASS alert");
+    return 0;
+}

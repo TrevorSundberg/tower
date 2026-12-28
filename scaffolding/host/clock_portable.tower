@@ -1,0 +1,35 @@
+import tower;
+import library.clock;
+import library.threads;
+
+// Implements library/clock.tower and library/threads.tower with C11 and POSIX
+// calls that look the same on every 64-bit system. It has no threads, so only the
+// main thread asks for the time.
+
+struct PortableTime { seconds: i64; nanos: i64; }
+extern fn timespec_get(time: PortableTime*, base: i32): i32;
+extern fn nanosleep(time: PortableTime*, remaining: PortableTime*): i32;
+var PortableUtc: i32 = 1; // TIME_UTC
+
+// The wall clock can go back. clock_now stays where it was until it catches up.
+var portable_latest: u64 = 0;
+export fn clock_now(): u64 {
+    var time: PortableTime = default;
+    timespec_get(&time, PortableUtc);
+    var now = convert(u64, time.seconds) * 1000000000 + convert(u64, time.nanos);
+    if now > portable_latest { portable_latest = now; }
+    return portable_latest;
+}
+export fn clock_unix_seconds(): i64 {
+    var time: PortableTime = default;
+    timespec_get(&time, PortableUtc);
+    return time.seconds;
+}
+export fn thread_sleep_until(deadline: u64): void {
+    loop {
+        var now = clock_now();
+        if now >= deadline { return; }
+        var left: PortableTime = {seconds: convert(i64, (deadline - now) / 1000000000), nanos: convert(i64, (deadline - now) % 1000000000)};
+        nanosleep(&left, null);
+    }
+}

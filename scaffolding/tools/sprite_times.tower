@@ -1,0 +1,152 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.decimal_text;
+import library.file_system;
+import library.file_tree;
+import library.float_vectors;
+import library.libc;
+import library.program;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.sprite_shader;
+
+// Times a frame of 10,000 sprites and 30 changed tiles of 128 by 128 texels, once
+// with one draw call and once with 500. It draws offscreen into 1600 by 900 pixels
+// and shows nothing. For desktops: it waits for the GPU, which a page may not do.
+//
+// cpu: filling and writing the sprites, writing the tiles and recording the frame.
+// gpu: from the frame's first command to its last. Both are medians.
+
+var Sprites: u32 = 10000;
+var Tiles: u32 = 30;
+var Frames: usize = 300;
+var Page: u32 = 2048;
+var device: GpuDevice* = null;
+var sprites: SpriteShaderInstance* = null;
+var tile: u32[16384] = default;
+
+fn require(condition: bool, text: u8*): void {
+    if condition { return; }
+    program_print(text);
+    if device != null { program_print(gpu_device_detail(device)); }
+    program_exit(1);
+}
+fn read_shader(name: u8*): GpuShader* {
+    var base: ByteBuffer = default; var path: ByteBuffer = default; var code: ByteBuffer = default;
+    require(executable_directory(&base) && path_join(&path, base.data, "shaders"), "names the shader folder");
+    path.length = strlen(path.data);
+    require(bytes_append(&path, "/", 1) && bytes_append(&path, name, strlen(name)) && bytes_append(&path, gpu_shader_suffix(), strlen(gpu_shader_suffix()) + 1), "memory");
+    require(file_read_all(path.data, 1000000, &code) == 0, "reads the compiled sprite shaders in \"shaders\"");
+    var shader = gpu_device_shader(device, code.data, code.length);
+    require(shader != null, "takes the sprite shaders");
+    bytes_dispose(&base); bytes_dispose(&path); bytes_dispose(&code);
+    return shader;
+}
+fn say(name: u8*, nanoseconds: u64, unit: u8*): void {
+    var line: ByteBuffer = default;
+    var digits: u8[DecimalTextCapacity] = default;
+    bytes_append(&line, name, strlen(name));
+    bytes_append(&line, &digits[0], decimal_signed(&digits[0], convert(i64, nanoseconds / 1000)));
+    bytes_append(&line, unit, strlen(unit) + 1);
+    program_print(line.data);
+    bytes_dispose(&line);
+}
+fn median(values: u64*, count: usize): u64 {
+    for (var i: usize = 1; i < count; i++) {
+        var value = values[i]; var at = i;
+        while at > 0 && values[at - 1] > value { values[at] = values[at - 1]; at--; }
+        values[at] = value;
+    }
+    return values[count / 2];
+}
+
+// Small sprites from everywhere on the page, moving a little in each frame.
+fn place_sprites(frame: usize): void {
+    var step = convert(f32, frame % 60);
+    for (var i: u32 = 0; i < Sprites; i++) {
+        var x = convert(f32, i * 37 % 1580) + step;
+        var y = convert(f32, i * 91 % 880);
+        sprites[convert(usize, i)] = {x: x, y: y, z: 0.0, color: 4294967295 - (i & 127), edges: {16.0, 0.0, 0.0, 16.0},
+            source: {convert(f32, i * 16 % 2032), convert(f32, i / 127 * 16 % 2032), 16.0, 16.0}};
+    }
+}
+
+fn measure(draws: u32): void {
+    var layout_slots: GpuSlot[3] = {{binding: 0, kind: GpuSlotKind.Uniform, stages: GpuStageVertex}, {binding: 1, kind: GpuSlotKind.ReadStorage, stages: GpuStageVertex}, {binding: 2, kind: GpuSlotKind.Texture, stages: GpuStageFragment}};
+    var layout = gpu_device_layout(device, &layout_slots[0], 3);
+    var part: GpuBlendPart = {source: GpuFactor.SourceAlpha, target: GpuFactor.OneMinusSourceAlpha, operation: GpuBlendOperation.Add};
+    var vertex = read_shader("sprite_vertex"); var fragment = read_shader("sprite_pixel");
+    var options: GpuDrawPipeline = {layout: layout, vertex: vertex, fragment: fragment, topology: GpuTriangleStrip, blend: {color: part, alpha: part}, ..default};
+    var pipeline = gpu_device_draw_pipeline(device, &options);
+    require(pipeline != null, "makes the sprite pipeline");
+    gpu_device_release_shader(device, vertex); gpu_device_release_shader(device, fragment);
+
+    // 1600 by 900 pixels, with Y up in clip space.
+    var view: SpriteShaderView = {columns: {{2.0 / 1600.0, 0.0, 0.0, 0.0}, {0.0, -2.0 / 900.0, 0.0, 0.0}, {0.0, 0.0, 1.0, 0.0}, {-1.0, 1.0, 0.0, 1.0}}, down: {0.0, 0.0, 0.0, 0.0}};
+    var uniform = gpu_device_buffer(device, GpuUniform, sizeof(SpriteShaderView));
+    gpu_device_write_buffer(device, uniform, 0, bits(void*, &view), sizeof(SpriteShaderView));
+    var bytes = convert(usize, Sprites) * sizeof(SpriteShaderInstance);
+    var storage = gpu_device_buffer(device, GpuStorage, bytes);
+    var page = gpu_device_texture_2d(device, Page, Page, 0);
+    var target = gpu_device_texture_2d(device, 1600, 900, GpuTextureTarget);
+    var values: GpuSlotValue[3] = {{binding: 0, buffer: uniform, size: sizeof(SpriteShaderView), ..default}, {binding: 1, buffer: storage, size: convert(u64, bytes), ..default}, {binding: 2, texture: page, ..default}};
+    var bindings = gpu_device_bindings(device, layout, &values[0], 3);
+    require(bindings != null, "makes the bindings");
+
+    var cpu: u64[300]; var gpu: u64[300];
+    var black: f32[4] = {0.0, 0.0, 0.0, 1.0};
+    var stats: GpuDeviceStats;
+    var previous: u64 = 0;
+    var seen: GpuReadback* = null;
+    for (var i: usize = 0; i < Frames; i++) {
+        gpu_device_stats(device, &stats);
+        var waited = stats.wait_ns;
+        var start = clock_now();
+        place_sprites(i);
+        gpu_device_write_buffer(device, storage, 0, bits(void*, sprites), bytes);
+        for (var t: u32 = 0; t < Tiles; t++) { gpu_device_write_texture(device, page, t % 16 * 128, t / 16 * 128, 128, 128, bits(void*, &tile[0]), 512); }
+        var frame = gpu_device_begin(device);
+        require(frame != null, "begins a frame");
+        var pass = gpu_frame_render_into(frame, target, &black[0]);
+        gpu_set_render_pipeline(pass, pipeline);
+        for (var d: u32 = 0; d < draws; d++) {
+            gpu_render_bindings(pass, layout, bindings, 0);
+            gpu_draw(pass, 4, Sprites / draws, 0, d * (Sprites / draws));
+        }
+        gpu_end_render(pass);
+        if i == Frames - 1 { seen = gpu_frame_read(frame, target, 0, 0, 1600, 900); }
+        gpu_frame_end(frame, null);
+        var spent = clock_now() - start;
+        gpu_device_stats(device, &stats);
+        cpu[i] = spent - (stats.wait_ns - waited);
+        gpu[i] = stats.gpu_ns;
+    }
+    require(gpu_device_status(device) == GpuStatus.Ready, "the device works");
+    // The picture must not be empty, or the times mean nothing.
+    var pixels = bits(u32*, gpu_readback_bytes(device, seen, true));
+    var lit: u64 = 0;
+    for (var i: usize = 0; i < 1600 * 900; i++) { if (pixels[i] & 16777215) != 0 { lit++; } }
+    require(lit > 100000, "the sprites are in the picture");
+    say(draws == 1 ? "1 draw call, 10000 sprites, 30 tiles: cpu " : "500 draw calls, 10000 sprites, 30 tiles: cpu ", median(&cpu[0], Frames), " us");
+    say("  gpu ", median(&gpu[0], Frames), " us");
+    say("  pixels drawn, in thousands: ", lit, "");
+}
+
+fn run(): i32 {
+    var options: GpuDeviceOptions = default;
+    device = gpu_device_open(&options);
+    require(device != null, "memory");
+    if gpu_device_status(device) != GpuStatus.Ready { program_print("SKIPPED: no GPU"); program_print(gpu_device_detail(device)); return 77; }
+    program_print(gpu_device_name(device));
+    sprites = alloc(SpriteShaderInstance, convert(usize, Sprites));
+    require(sprites != null, "memory");
+    for (var i: u32 = 0; i < 16384; i++) { tile[convert(usize, i)] = 4278190080 + i * 1021; }
+    measure(1);
+    measure(500);
+    free(sprites);
+    gpu_device_close(device);
+    return 0;
+}
+program_exit(run());

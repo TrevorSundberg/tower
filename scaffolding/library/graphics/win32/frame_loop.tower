@@ -3,7 +3,6 @@ import tower;
 import library.frame_clock;
 
 struct FrameWindow {}
-struct FrameWaitHandle {}
 struct FrameInstance {}
 struct FrameDC {}
 struct FrameMessage {
@@ -30,10 +29,10 @@ struct FrameRawMouse {
 
 extern fn QueryPerformanceFrequency(value: i64*): i32;
 extern fn QueryPerformanceCounter(value: i64*): i32;
-extern fn CreateWaitableTimerExW(attributes: void*, name: u16*, flags: u32, access: u32): FrameWaitHandle*;
-extern fn SetWaitableTimer(timer: FrameWaitHandle*, due: i64*, period: i32, callback: void*, arg: void*, resume: i32): i32;
-extern fn CloseHandle(handle: FrameWaitHandle*): i32;
-extern fn MsgWaitForMultipleObjectsEx(count: u32, handles: FrameWaitHandle**, timeout: u32, wake_mask: u32, flags: u32): u32;
+extern fn CreateWaitableTimerExW(attributes: void*, name: u16*, flags: u32, access: u32): void*;
+extern fn SetWaitableTimer(timer: void*, due: i64*, period: i32, callback: void*, arg: void*, resume: i32): i32;
+extern fn CloseHandle(handle: void*): i32;
+extern fn MsgWaitForMultipleObjectsEx(count: u32, handles: void**, timeout: u32, wake_mask: u32, flags: u32): u32;
 extern fn PeekMessageW(message: FrameMessage*, window: FrameWindow*, first: u32, last: u32, remove: u32): i32;
 extern fn TranslateMessage(message: FrameMessage*): i32;
 extern fn DispatchMessageW(message: FrameMessage*): i64;
@@ -42,7 +41,7 @@ extern fn GetWindowLongPtrW(window: FrameWindow*, index: i32): i64;
 extern fn SetWindowLongPtrW(window: FrameWindow*, index: i32, value: i64): i64;
 extern fn RegisterClassW(info: FrameWindowClass*): u16;
 extern fn UnregisterClassW(name: u16*, instance: FrameInstance*): i32;
-extern fn GetModuleHandleW(name: u16*): FrameInstance*;
+extern fn GetModuleHandleW(name: u8*): void*;
 extern fn CreateWindowExW(ex: u32, class_name: u16*, name: u16*, style: u32, x: i32, y: i32,
     width: i32, height: i32, parent: FrameWindow*, menu: void*, instance: FrameInstance*, param: void*): FrameWindow*;
 extern fn DestroyWindow(window: FrameWindow*): i32;
@@ -67,7 +66,7 @@ struct FrameTick {
 }
 struct FrameLoop {
     window: FrameWindow*;
-    timer: FrameWaitHandle*;
+    timer: void*;
     frequency: i64; start: i64; period: i64; next: i64; cadence: FrameCadence;
     pending: bool; closed: bool; running: bool; high_resolution: bool; display_phase: bool; composition_status: i32;
     context: void*;
@@ -215,7 +214,7 @@ fn frame_window_proc(window: FrameWindow*, kind: u32, w: usize, l: i64): i64 {
 fn frame_run(owner: FrameLoop*, name: u16*, width: i32, height: i32, target_hz: i32): bool {
     if owner.running || target_hz < 0 || owner.frame == null { return false; }
     if QueryPerformanceFrequency(&owner.frequency) == 0 || owner.frequency <= 0 { return false; }
-    var instance = GetModuleHandleW(null);
+    var instance = bits(FrameInstance*, GetModuleHandleW(null));
     var class_info: FrameWindowClass = { proc: frame_window_proc, instance: instance, name: name, ..default };
     if RegisterClassW(&class_info) == 0 { return false; }
     defer UnregisterClassW(name, instance);

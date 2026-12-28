@@ -1,0 +1,123 @@
+import tower;
+import library.float_vectors;
+import library.trigonometry;
+
+// 4 x 4 matrices for column vectors, as in WGSL and SPIR-V: `projection * view * model *
+// point` applies from right to left, and a translation is in the last column.
+// - The columns follow one another in memory, so a shader reads the same bytes as
+//   `f32_4[4]` or as a matrix of four columns.
+// - Coordinates are right-handed, and a camera looks along -Z.
+// - Clip-space depth runs from 0 to w, as Vulkan, Direct3D, Metal and WebGPU expect.
+// - Clip-space +Y points up. A renderer flips it if its API wants that.
+struct Matrix4 { columns: f32_4[4]; }
+
+fn Matrix4_at(m: Matrix4*, row: usize, column: usize): f32* { return &bits(f32*, m)[column * 4 + row]; }
+
+fn matrix4_scale(scale: f32_3): Matrix4 {
+    var m: Matrix4 = default;
+    m.columns[0] = {scale.x, 0.0, 0.0, 0.0};
+    m.columns[1] = {0.0, scale.y, 0.0, 0.0};
+    m.columns[2] = {0.0, 0.0, scale.z, 0.0};
+    m.columns[3] = {0.0, 0.0, 0.0, 1.0};
+    return m;
+}
+
+fn matrix4_identity(): Matrix4 { return matrix4_scale({1.0, 1.0, 1.0}); }
+
+fn matrix4_translation(offset: f32_3): Matrix4 {
+    var m = matrix4_identity();
+    m.columns[3] = {offset.x, offset.y, offset.z, 1.0};
+    return m;
+}
+
+// Counterclockwise for +X right and +Y up.
+fn matrix4_rotation_z(radians: f32): Matrix4 {
+    var turn = sine_cosine(convert(f64, radians));
+    var c = convert(f32, turn.cosine);
+    var s = convert(f32, turn.sine);
+    var m = matrix4_identity();
+    m.columns[0] = {c, s, 0.0, 0.0};
+    m.columns[1] = {-s, c, 0.0, 0.0};
+    return m;
+}
+
+// The view of a camera at eye, whose axes are these unit vectors. It looks along -back. A
+// program in which a camera looks along its forward axis passes back = -forward.
+fn matrix4_view(right: f32_3, up: f32_3, back: f32_3, eye: f32_3): Matrix4 {
+    var m: Matrix4 = default;
+    m.columns[0] = {right.x, up.x, back.x, 0.0};
+    m.columns[1] = {right.y, up.y, back.y, 0.0};
+    m.columns[2] = {right.z, up.z, back.z, 0.0};
+    m.columns[3] = {-(right.x * eye.x + right.y * eye.y + right.z * eye.z), -(up.x * eye.x + up.y * eye.y + up.z * eye.z),
+        -(back.x * eye.x + back.y * eye.y + back.z * eye.z), 1.0};
+    return m;
+}
+
+// depth_zero and depth_one are the distances in front of the camera that get the depths 0
+// and 1: near and far, or far and near for reversed depth.
+fn matrix4_orthographic(width: f32, height: f32, depth_zero: f32, depth_one: f32): Matrix4 {
+    var m: Matrix4 = default;
+    m.columns[0] = {2.0 / width, 0.0, 0.0, 0.0};
+    m.columns[1] = {0.0, 2.0 / height, 0.0, 0.0};
+    m.columns[2] = {0.0, 0.0, 1.0 / (depth_zero - depth_one), 0.0};
+    m.columns[3] = {0.0, 0.0, depth_zero / (depth_zero - depth_one), 1.0};
+    return m;
+}
+
+// tan_half is the tangent of half the vertical angle, and aspect is width / height. The
+// depth distances are as above, and one of them may be infinite.
+fn matrix4_perspective(tan_half: f32, aspect: f32, depth_zero: f32, depth_one: f32): Matrix4 {
+    var slope = depth_one / (depth_zero - depth_one);
+    var offset = depth_zero * depth_one / (depth_zero - depth_one);
+    if 1.0 / depth_one == 0.0 { slope = -1.0; offset = -depth_zero; }
+    if 1.0 / depth_zero == 0.0 { slope = 0.0; offset = depth_one; }
+    var m: Matrix4 = default;
+    m.columns[0] = {1.0 / (aspect * tan_half), 0.0, 0.0, 0.0};
+    m.columns[1] = {0.0, 1.0 / tan_half, 0.0, 0.0};
+    m.columns[2] = {0.0, 0.0, slope, -1.0};
+    m.columns[3] = {0.0, 0.0, offset, 0.0};
+    return m;
+}
+
+fn Matrix4_transform(m: Matrix4*, point: f32_4): f32_4 {
+    return m.columns[0] * point.r + m.columns[1] * point.g + m.columns[2] * point.b + m.columns[3] * point.a;
+}
+
+// Apply m to a position and divide by w.
+fn Matrix4_project(m: Matrix4*, position: f32_3): f32_3 {
+    var p = m.transform({position.x, position.y, position.z, 1.0});
+    return {p.r / p.a, p.g / p.a, p.b / p.a};
+}
+
+fn Matrix4_multiply(left: Matrix4, right: Matrix4): Matrix4 {
+    var m: Matrix4;
+    for (var i: usize = 0; i < 4; i++) { m.columns[i] = left.transform(right.columns[i]); }
+    return m;
+}
+
+// Gauss-Jordan elimination on columns, with pivoting. False when m has no inverse, and
+// then out is unchanged.
+fn Matrix4_inverse(m: Matrix4*, out: Matrix4*): bool {
+    var left = *m;
+    var right = matrix4_identity();
+    for (var row: usize = 0; row < 4; row++) {
+        var pivot = row;
+        for (var column = row + 1; column < 4; column++) {
+            var value = *left.at(row, column);
+            var best = *left.at(row, pivot);
+            if value * value > best * best { pivot = column; }
+        }
+        var divisor = *left.at(row, pivot);
+        if !(divisor * divisor > 0.0) { return false; }
+        var a = left.columns[pivot]; left.columns[pivot] = left.columns[row]; left.columns[row] = a / divisor;
+        var b = right.columns[pivot]; right.columns[pivot] = right.columns[row]; right.columns[row] = b / divisor;
+        for (var column: usize = 0; column < 4; column++) {
+            if column == row { continue; }
+            var factor = *left.at(row, column);
+            left.columns[column] = left.columns[column] - left.columns[row] * factor;
+            right.columns[column] = right.columns[column] - right.columns[row] * factor;
+        }
+    }
+    *out = right;
+    return true;
+}

@@ -17,6 +17,7 @@ extern fn frontend_modules_create(): void*;
 extern fn frontend_modules_destroy(modules: void*): void;
 
 extern fn frontend_modules_configure(modules: void*, source: u8*, library: u8*): void;
+extern fn frontend_modules_allow_large(modules: void*): void;
 
 extern fn frontend_modules_fallback(modules: void*, root: u8*): void;
 
@@ -227,6 +228,7 @@ fn driver_request_configure_modules(request: DriverRequest*, modules: void*, sou
     var saved = path[boundary];
     path[boundary] = 0;
     frontend_modules_configure(modules, source, path);
+    frontend_modules_allow_large(modules);
     path[boundary] = saved;
     frontend_modules_fallback(modules, request.root);
     var custom = request.options.bedrock[0] != 0;
@@ -265,6 +267,7 @@ export fn driver_request_stage(request: DriverRequest*): void {
     if request.generated is not null { return; }
     request.generated = frontend_modules_create();
     frontend_modules_configure(request.generated, request.source_path.data, request.root);
+    frontend_modules_allow_large(request.generated);
     if request.world is not null {
         if !frontend_modules_bind_world(request.generated, request.world) { abort(); }
     }

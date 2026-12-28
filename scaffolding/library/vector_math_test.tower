@@ -1,0 +1,90 @@
+import library.testing;
+import library.float_vectors;
+import vector_math;
+
+fn exact3(v: f32_3, x: f32, y: f32, z: f32): bool { return v.x == x && v.y == y && v.z == z; }
+
+test() {
+    var pair: f32_2 = {3.0, -4.0};
+    var triple: f32_3 = {1.0, 2.0, 3.0};
+    var quad: f32_4 = {1.0, 2.0, 3.0, 4.0};
+    assert(pair.dot({2.0, 0.5}) == 4.0, "two lanes");
+    assert(triple.dot({4.0, -5.0, 6.0}) == 12.0, "three lanes");
+    assert(quad.dot({5.0, 6.0, 7.0, 8.0}) == 70.0, "four lanes");
+    // 1 disappears beside 1e8, so any other order of the additions gives 1 or 2.
+    quad = {100000000.0, 1.0, -100000000.0, 0.0};
+    assert(quad.dot({1.0, 1.0, 1.0, 1.0}) == 0.0, "lanes are added from the first to the last");
+}
+
+test() {
+    var x: f32_3 = {1.0, 0.0, 0.0};
+    var y: f32_3 = {0.0, 1.0, 0.0};
+    var z: f32_3 = {0.0, 0.0, 1.0};
+    assert(x.cross(y) == z && y.cross(z) == x && z.cross(x) == y, "right-handed axes");
+    assert(exact3(y.cross(x), 0.0, 0.0, -1.0), "the other order turns it around");
+    // |i j k; 1 2 3; 4 5 6| = -3i + 6j - 3k
+    var a: f32_3 = {1.0, 2.0, 3.0};
+    var b: f32_3 = {4.0, 5.0, 6.0};
+    var c = a.cross(b);
+    assert(exact3(c, -3.0, 6.0, -3.0), "worked by hand");
+    assert(a.dot(c) == 0.0 && b.dot(c) == 0.0, "square to both");
+}
+
+test() {
+    var a: f32_2 = {0.1, 7.0};
+    var b: f32_2 = {0.3, -9.0};
+    assert(lerp(a, b, 0.0) == a && lerp(a, b, 1.0) == b, "both ends are exact");
+    assert(lerp(a, b, 0.5).y == -1.0, "the middle");
+    var c: f32_4 = {0.0, 1.0, 2.0, 3.0};
+    assert(lerp(c, c * 3.0, 0.25) == c * 1.5, "four lanes");
+}
+
+test() {
+    var a: f32_3 = {1.0, 5.0, -3.0};
+    var b: f32_3 = {2.0, 4.0, -3.0};
+    assert(exact3(a.min(b), 1.0, 4.0, -3.0) && exact3(a.max(b), 2.0, 5.0, -3.0), "three lanes");
+    var c: f32_4 = {1.0, 2.0, 3.0, 4.0};
+    var d: f32_4 = {4.0, 3.0, 2.0, 1.0};
+    assert(c.min(d) + c.max(d) == c + d, "each lane goes to one side");
+    assert(c.min(d).max(c) == c, "four lanes");
+    var e: f32_2 = {1.0, 2.0};
+    assert(e.min({0.0, 3.0}).x == 0.0 && e.max({0.0, 3.0}).y == 3.0, "two lanes");
+    var none: f32 = 0.0;
+    none = none / none;
+    assert(e.min({none, 3.0}) == e && e.max({none, 0.0}) == e, "a NaN in the second is passed over");
+    var damaged: f32_2 = {none, 2.0};
+    assert(damaged.min(e).x != damaged.min(e).x && damaged.max(e).x != damaged.max(e).x, "and one in the first stays");
+}
+
+test() {
+    assert(saturate(-1.0) == 0.0 && saturate(0.25) == 0.25 && saturate(7.0) == 1.0, "0 to 1");
+    var zero: f32 = 0.0;
+    assert(saturate(zero / zero) == 0.0, "NaN gives 0");
+    assert(smoothstep(2.0, 4.0, 1.0) == 0.0 && smoothstep(2.0, 4.0, 5.0) == 1.0, "level outside");
+    // 3/16 - 2/64 = 5/32
+    assert(smoothstep(2.0, 4.0, 3.0) == 0.5 && smoothstep(2.0, 4.0, 2.5) == 0.15625, "the curve");
+    assert(smoothstep(4.0, 2.0, 2.5) == 0.84375, "a falling curve");
+}
+
+// Lengths need a square root, which only native code has.
+test() {
+    var pair: f32_2 = {3.0, -4.0};
+    var triple: f32_3 = {2.0, 3.0, 6.0};
+    var quad: f32_4 = {1.0, 2.0, 2.0, 4.0};
+    assert(pair.length() == 5.0 && triple.length() == 7.0 && quad.length() == 5.0, "whole lengths");
+    assert(triple.distance({2.0, 0.0, 2.0}) == 5.0, "distance");
+    var unit = pair.normalize();
+    assert(unit.x == convert(f32, 3.0) / 5.0 && unit.y == convert(f32, -4.0) / 5.0, "each lane is divided once");
+    var other: f32_2 = {0.0, 1.0};
+    var none: f32_2 = {0.0, -0.0};
+    assert(pair.normalize_or(other) == unit, "the same direction as without a second choice");
+    assert(none.normalize_or(other) == other, "no direction gives the second choice");
+    assert((none / 0.0).normalize_or(other) == other, "NaN gives the second choice");
+    for (var i = 1 .. 200) {
+        var v: f32_3 = {convert(f32, i) * 0.37 - 20.0, 5.0 - convert(f32, i % 7), convert(f32, i % 13) * 100.0};
+        var n = v.normalize();
+        var error = n.dot(n) - 1.0;
+        assert(error < 0.0000003 && error > -0.0000003, "length one");
+        assert(n.cross(v).length() < v.length() * 0.0000002, "the same direction");
+    }
+}

@@ -1,0 +1,76 @@
+import library.testing;
+import library.bounds;
+import library.float_vectors;
+import library.vector_math;
+import ray;
+
+test() {
+    var ray: Ray = {origin: {1.0, 2.0, 10.0}, direction: {1.0, 0.0, -2.0}};
+    var floor = plane_through({0.0, 0.0, 3.0}, {0.0, 0.0, 4.0});
+    var distance: f32 = -1.0;
+    assert(ray.hits_plane(floor, &distance) && distance == 3.0, "in lengths of the direction");
+    var place: f32_3 = {4.0, 2.0, 4.0};
+    assert(ray.at(distance) == place, "the point on the plane");
+    assert(ray.hits_plane({normal: -floor.normal, offset: -floor.offset}, &distance) && distance == 3.0, "from the other side");
+    ray.direction = -ray.direction;
+    assert(!ray.hits_plane(floor, &distance) && distance == 3.0, "a plane behind it");
+    ray.direction.z = 0.0;
+    assert(!ray.hits_plane(floor, &distance), "along the plane");
+}
+
+test() {
+    var box = box3_around({0.0, 0.0, 0.0}, {1.0, 2.0, 3.0});
+    var distance: f32 = -1.0;
+    var ray: Ray = {origin: {-5.0, 0.0, 0.0}, direction: {2.0, 0.0, 0.0}};
+    assert(ray.hits_box(box, &distance) && distance == 2.0, "a face");
+    ray.origin.y = 2.0;
+    assert(ray.hits_box(box, &distance), "along a side");
+    ray.origin.y = 2.5;
+    assert(!ray.hits_box(box, &distance), "beside it");
+    ray = {origin: {5.0, 0.0, 0.0}, direction: {2.0, 0.0, 0.0}};
+    assert(!ray.hits_box(box, &distance) && distance == 2.0, "a box behind it");
+    ray = {origin: {0.5, 0.5, 0.5}, direction: {0.0, 0.0, 1.0}};
+    assert(ray.hits_box(box, &distance) && distance == 0.0, "from inside");
+    // Enters x at 4 and y at 3, and leaves y at 7.
+    ray = {origin: {-5.0, -5.0, 0.0}, direction: {1.0, 1.0, 0.0}};
+    assert(ray.hits_box(box, &distance) && distance == 4.0, "the last slab that it enters");
+    ray.origin.x = -9.0;
+    assert(!ray.hits_box(box, &distance), "it leaves one slab before it enters the other");
+}
+
+// The sphere's square root needs native code. 3, 4, 5 and 2, 3, 6, 7 give whole distances.
+test() {
+    var ball: Sphere = {center: {0.0, 3.0, 0.0}, radius: 5.0};
+    var distance: f32 = -1.0;
+    var ray: Ray = {origin: {-10.0, 0.0, 0.0}, direction: {2.0, 0.0, 0.0}};
+    assert(ray.hits_sphere(ball, &distance) && distance == 3.0, "the first of two points");
+    ray.direction.x = -2.0;
+    assert(!ray.hits_sphere(ball, &distance) && distance == 3.0, "a sphere behind it");
+    ray = {origin: {-10.0, -2.0, 0.0}, direction: {1.0, 0.0, 0.0}};
+    assert(ray.hits_sphere(ball, &distance) && distance == 10.0, "it touches");
+    ray.origin.y = -2.25;
+    assert(!ray.hits_sphere(ball, &distance), "it misses");
+    ray.origin = ball.center;
+    assert(ray.hits_sphere(ball, &distance) && distance == 0.0, "from inside");
+    // Small and far away: the sphere's radius squared is lost beside the distance squared.
+    ball = {center: {20000.0, 0.0, 0.0}, radius: 0.5};
+    ray = {origin: {0.0, 0.25, 0.0}, direction: {1.0, 0.0, 0.0}};
+    assert(ray.hits_sphere(ball, &distance) && distance > 19999.56 && distance < 19999.572, "19999.567");
+    // The point lies on the surface, and nothing before it does.
+    ball = {center: {1.0, -2.0, 0.5}, radius: 2.0};
+    var hits = 0;
+    for (var i = 0; i < 400; ++i) {
+        var a = convert(f32, i % 20) * 0.1 - 1.0;
+        var b = convert(f32, i / 20) * 0.1 - 1.0;
+        ray = {origin: {-6.0, 1.0, 3.0}, direction: {1.0, a, b}};
+        if !ray.hits_sphere(ball, &distance) {
+            for (var k = 0; k < 60; ++k) { assert(ray.at(convert(f32, k) * 0.2).distance(ball.center) > 1.999, "a miss stays outside"); }
+            continue;
+        }
+        ++hits;
+        var gap = ray.at(distance).distance(ball.center) - 2.0;
+        assert(gap < 0.00001 && gap > -0.00001, "on the surface");
+        assert(ray.at(distance * 0.99).distance(ball.center) > 2.0, "the first point");
+    }
+    assert(hits > 30 && hits < 300, "some hit and some miss");
+}

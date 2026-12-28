@@ -1,0 +1,15 @@
+import tower;
+import .gpu_device_conformance;
+import .gpu_draw_conformance;
+import .gpu_draw_shaders;
+import .gpu_screen_conformance;
+import .sprite_conformance;
+import .wide_product_check;
+import .windows_messages;
+import ..tools.screen_picture;
+import ..tools.sprite_times;
+import ..tools.window_report;
+
+// Programs that need a GPU, a person or a Windows computer, so that no test runs them. The
+// recipe compiles them here for Windows, all at once, and so finds a use that no longer fits
+// the library or a backend of Windows that no longer compiles. Nothing runs this program.

@@ -1,0 +1,113 @@
+import tower;
+import library.testing;
+import library.audio_mixer;
+import library.stream_feeder;
+import library.clock;
+import library.threads;
+import .host.atomics_portable;
+import .host.clock_scripted;
+
+// Without a thread, so feeder_update does the decoding. tests/audio_stress.tower
+// covers the thread.
+export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* { return null; }
+export fn thread_done(thread: Thread*): bool { return true; }
+export fn thread_join(thread: Thread*): void {}
+export fn thread_sleep_until(deadline: u64): void {}
+
+struct Steps { at: u32; frames: u32; first: i16; rewinds: u32; }
+fn steps_read(context: void*, out: i16*, frames: u32): u32 {
+    var s = bits(Steps*, context);
+    var n: u32 = 0;
+    while n < frames && s.at < s.frames { out[n] = s.first + convert(i16, s.at); s.at++; n++; }
+    return n;
+}
+fn steps_rewind(context: void*): void { var s = bits(Steps*, context); s.at = 0; s.rewinds++; }
+fn source_of(steps: Steps*): StreamSource { return {bits(void*, steps), steps_read, steps_rewind}; }
+// Takes one frame as the device would.
+fn take(stream: AudioStream*): i32 {
+    if stream.written == stream.read { return -1; }
+    var value = convert(i32, stream.samples[stream.read & (stream.capacity - 1)]);
+    stream.read++;
+    return value;
+}
+fn new_feeder(): StreamFeeder* { var feeder = alloc(StreamFeeder, 1); *feeder = default; return feeder; }
+
+test() {
+    var feeder = new_feeder(); defer free(feeder);
+    var steps: Steps = {frames: 20000, first: 1, ..default};
+    var stream = feeder_start(feeder, source_of(&steps), 1, 44100, false);
+    var wrong = 0; var frames = 0;
+    for (var round = 0 .. 8) {
+        feeder_update(feeder);
+        for (var i = 0 .. 4000) { var value = take(stream); if value < 0 { break; } if value != frames + 1 { wrong++; } frames++; }
+    }
+    assert(frames == 20000 && wrong == 0, "every frame arrives once and in order");
+    assert(stream.ended == 1 && steps.rewinds == 0, "then the stream ends");
+    feeder_stop(stream);
+    var source: StreamSource = default; var offered: StreamSource = default;
+    assert(!feeder_closed(stream, &source, &offered), "closing takes a turn of the feeder");
+    feeder_update(feeder);
+    assert(feeder_closed(stream, &source, &offered) && source.context == bits(void*, &steps) && offered.read == null, "gives the source back");
+}
+test() {
+    // The new version begins where the old one ends, without a gap or a repeat.
+    var feeder = new_feeder(); defer free(feeder);
+    var old: Steps = {frames: 5000, first: 1, ..default}; var new: Steps = {frames: 3000, first: 10001, ..default}; var third: Steps = {frames: 10, first: 30001, ..default};
+    var stream = feeder_start(feeder, source_of(&old), 1, 44100, true);
+    var source: StreamSource = default; var offered: StreamSource = default;
+    for (var i = 0 .. 4) { feeder_update(feeder); }
+    assert(old.rewinds == 3, "a looped source starts again");
+    assert(feeder_replace(stream, source_of(&third), &offered) && offered.read == null, "takes an offer");
+    assert(feeder_replace(stream, source_of(&new), &offered) && offered.context == bits(void*, &third), "a newer offer returns the waiting one");
+    assert(!feeder_replaced(stream, &source), "nothing changes before the end");
+    var last = 0; var jumps = 0; var bad = 0; var news = 0;
+    for (var round = 0 .. 4) {
+        for (var i = 0 .. 9000) {
+            var value = take(stream);
+            if value < 0 { break; }
+            if value != last + 1 {
+                jumps++;
+                if last != 0 && !(value == 1 && last == 5000) && !(value == 10001 && (last == 5000 || last == 13000)) { bad++; }
+            }
+            if value > 10000 { news++; }
+            last = value;
+        }
+        feeder_update(feeder);
+    }
+    assert(bad == 0 && news > 6000, "switches only from the last frame to the first");
+    assert(!feeder_replace(stream, source_of(&third), &offered) && offered.read == null, "the last change must be collected first");
+    assert(feeder_replaced(stream, &source) && source.context == bits(void*, &old), "gives the old source back");
+    assert(!feeder_replaced(stream, &source), "once");
+    assert(feeder_replace(stream, source_of(&third), &offered), "then it takes another offer");
+    feeder_stop(stream);
+    feeder_update(feeder);
+    assert(feeder_closed(stream, &source, &offered) && source.context == bits(void*, &new) && offered.context == bits(void*, &third), "closing gives both back");
+}
+test() {
+    // A frame never waits for a whole ring, and a slow frame still does not empty it.
+    var feeder = new_feeder(); defer free(feeder);
+    var steps: Steps = {frames: 60000, ..default};
+    var stream = feeder_start(feeder, source_of(&steps), 1, 44100, true);
+    feeder_update(feeder);
+    assert(stream.written == 4096, "a new stream gets a quarter of its ring");
+    for (var i = 0 .. 800) { take(stream); }
+    feeder_update(feeder);
+    assert(stream.written == 8192, "and gains on what is played");
+    for (var i = 0 .. 3) { feeder_update(feeder); }
+    assert(stream.written == 800 + 16384, "until the ring is full");
+    for (var i = 0 .. 15000) { take(stream); }
+    feeder_update(feeder);
+    assert(stream.written == 15800 + 16384, "one call makes up for a long frame");
+}
+test() {
+    var feeder = new_feeder(); defer free(feeder);
+    var nothing: Steps = default;
+    var stream = feeder_start(feeder, source_of(&nothing), 1, 44100, true);
+    feeder_update(feeder);
+    assert(stream.ended == 1 && stream.written == 0, "a looped source without frames ends");
+    var all: AudioStream*[8]; all[0] = stream;
+    for (var i: usize = 1 .. 8) { all[i] = feeder_start(feeder, source_of(&nothing), 1, 44100, true); assert(all[i] != null, "eight streams"); }
+    assert(feeder_start(feeder, source_of(&nothing), 1, 44100, true) == null, "and no more");
+    assert(feeder_start(feeder, source_of(&nothing), 3, 44100, true) == null, "nor three channels");
+    feeder_close(feeder);
+}

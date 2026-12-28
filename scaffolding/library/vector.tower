@@ -1,8 +1,8 @@
 import tower;
 
 // Raw, explicitly owned storage. Initialize/dispose once; growth invalidates
-// element pointers. Push currently accepts scalar/pointer elements, not copies
-// of aggregate values. Type construction and specialization use shared nodes.
+// element pointers. Push takes any element, and copies a struct without what it
+// points to. Type construction and specialization use shared nodes.
 fn vector(T: type): type {
     struct Result {
         data: T*;
@@ -33,31 +33,51 @@ fn vector_growth(current: usize, needed: usize, size: usize): usize {
     return capacity;
 }
 
-fn vector_reserve(T: type, value: vector(T)*, needed: usize): bool {
-    if needed <= value.capacity { return true; }
-    var capacity = vector_growth(value.capacity, needed, sizeof(T));
-    if capacity == 0 { return false; }
-    var next = realloc(T, value.data, capacity);
-    if next == null {
-        return false;
-    }
-    value.data = next;
-    value.capacity = capacity;
+// Shared by all element types, so that each one adds little code to a program. Only a
+// length that wrapped asks for zero elements, and that is refused.
+fn vector_grow(data: u8**, capacity: usize*, needed: usize, size: usize): bool {
+    var count = vector_growth(*capacity, needed, size);
+    if count == 0 || needed == 0 { return false; }
+    var next = realloc(u8, *data, count * size);
+    if next == null { return false; }
+    *data = next;
+    *capacity = count;
     return true;
 }
 
-fn vector_push(T: type, value: vector(T)*, element: T): bool {
-    var needed = value.length + 1;
-    if needed == 0 {
-        return false;
-    }
-    var ok = vector_reserve(value, needed);
-    if ok {
-        value.data[value.length] = element;
-        value.length = needed;
-    }
-    return ok;
+fn vector_reserve(T: type, value: vector(T)*, needed: usize): bool {
+    return needed <= value.capacity || vector_grow(bits(u8**, &value.data), &value.capacity, needed, sizeof(T));
 }
+
+// Any vector as bytes. The work on it is shared by all element types.
+struct VectorBytes { data: u8*; length: usize; capacity: usize; }
+
+// The address after the last element, which now counts, or null when memory runs out.
+fn vector_next(value: VectorBytes*, size: usize): u8* {
+    if value.length >= value.capacity && !vector_grow(&value.data, &value.capacity, value.length + 1, size) { return null; }
+    var element = value.data + value.length * size;
+    ++value.length;
+    return element;
+}
+fn vector_append_zero(value: VectorBytes*, size: usize): void* {
+    var place = vector_next(value, size);
+    if place != null { fill(place, 0, size); }
+    return bits(void*, place);
+}
+
+// Assigns field by field. A copy of the bytes would read fields without a value and
+// padding, which strict evaluation refuses.
+fn vector_push(T: type, value: vector(T)*, element: T): bool {
+    var place = vector_next(bits(VectorBytes*, value), sizeof(T));
+    if place == null { return false; }
+    *bits(T*, place) = element;
+    return true;
+}
+
+// Appends an element of zero bytes and returns it to be filled in place, or null when
+// memory runs out. For a large struct this is much less code than a push, which takes
+// its element by value. The address is good until the vector grows.
+fn vector_extend(T: type, value: vector(T)*): T* { return bits(T*, vector_append_zero(bits(VectorBytes*, value), sizeof(T))); }
 
 fn vector_dispose(T: type, value: vector(T)*): void {
     free(value.data);

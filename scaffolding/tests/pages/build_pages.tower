@@ -1,0 +1,81 @@
+import tower;
+import selected_provider;
+import .request_content;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..library.libc;
+import ..library.vector;
+import ..tools.tool_files_posix;
+import ..tools.tool_process_linux;
+
+// Builds the programs that playground/tests/browser/program-pages.spec.mjs opens as
+// web pages. Run it from the root of the repository. It takes the compiler's path from
+// TOWERC, the sources from TOWER_SCAFFOLDING_ROOT, and starts up to TOWER_BUILD_JOBS compilers.
+//
+// Every page is the same, so build/pages gets one page.html and a NAME.wasm for each
+// program. The files that the request test downloads go to "build/pages/request content".
+
+extern fn creat(path: u8*, mode: u32): i32;
+
+struct Pages { towerc: u8*; root: u8*; output: u8*; foundation: ByteBuffer; providers: ByteBuffer; running: vector(i32); jobs: usize; failed: bool; }
+
+fn page_path(directory: u8*, name: u8*, suffix: u8*): u8* {
+    var path: ByteBuffer = default;
+    if !tool_join(&path, directory, name) || !bytes_append(&path, suffix, strlen(suffix) + 1) { puts("No memory for a path"); exit(1); }
+    return path.data;
+}
+
+fn wait_for_first(pages: Pages*): void {
+    if tool_process_status(tool_process_wait(pages.running.data[0])) != 0 { pages.failed = true; }
+    pages.running.length--;
+    for (var i: usize = 0; i < pages.running.length; i++) { pages.running.data[i] = pages.running.data[i + 1]; }
+}
+
+// Starts a command that ends with null. It inherits the output, and prints its errors.
+fn start(pages: Pages*, arguments: u8**): void {
+    while pages.running.length >= pages.jobs { wait_for_first(pages); }
+    var pid = fork();
+    if pid == 0 { execv(arguments[0], arguments); _exit(127); }
+    if pid < 0 || !vector_push(&pages.running, pid) { puts("Cannot start a compiler"); exit(1); }
+}
+fn finish(pages: Pages*): void {
+    while pages.running.length != 0 { wait_for_first(pages); }
+    if pages.failed { puts("A page program does not build"); exit(1); }
+}
+
+fn build_program(pages: Pages*, source: u8*, name: u8*): void {
+    var arguments: u8*[15] = {pages.towerc, page_path(page_path(pages.root, source, ""), name, ".tower"), "--jobs", "1",
+        "--no-optimize", "--target", "wasm32-unknown-unknown", "--webidl", "--foundation", pages.foundation.data,
+        "--providers", pages.providers.data, "-o", page_path(pages.output, name, ".wasm"), null};
+    start(pages, &arguments[0]);
+}
+
+fn build_page(pages: Pages*): void {
+    var arguments: u8*[6] = {pages.towerc, page_path(pages.root, "tools/program_page", ".tower"), "--interpret",
+        "--foundation", pages.foundation.data, null};
+    var file = creat(page_path(pages.output, "page", ".html"), 420);
+    if file < 0 || tool_process_status(tool_process_output(pages.towerc, &arguments[0], file)) != 0 { puts("Cannot print the page"); exit(1); }
+    close(file);
+}
+
+fn build_pages(): i32 {
+    if getenv("TOWERC") == null { puts("Set TOWERC to the path of the compiler"); return 2; }
+    var pages: Pages = {towerc: getenv("TOWERC"), root: getenv("TOWER_SCAFFOLDING_ROOT") ?? "scaffolding",
+        output: getenv("TOWER_PAGES_OUTPUT") ?? "build/pages", jobs: 1, ..default};
+    var jobs = atoi(getenv("TOWER_BUILD_JOBS") ?? "2");
+    if jobs > 1 { pages.jobs = convert(usize, jobs); }
+    if !tool_join(&pages.foundation, pages.root, "foundation.tower") || !tool_join(&pages.providers, pages.root, "host/targets.tower")
+        || !tool_output_parents(page_path(pages.output, "name", "")) { puts("Cannot create the output directory"); return 1; }
+
+    var tests: u8*[5] = {"window_conformance", "audio_conformance", "requests_conformance",
+        "closing_conformance", "gpu_device_conformance"};
+    foreach (var name in &tests) { build_program(&pages, "tests", name); }
+    build_program(&pages, "tools", "window_report");
+    build_program(&pages, "tools", "screen_picture");
+    build_page(&pages);
+    request_content_write(page_path(pages.output, "request content", ""));
+    finish(&pages);
+    puts("Built the page programs");
+    return 0;
+}
+exit(build_pages());

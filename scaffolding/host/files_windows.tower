@@ -1,0 +1,208 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.file_system;
+import windows_text;
+
+// Windows x64. Implements library/file_system.tower.
+
+extern fn GetFullPathNameW(name: u16*, size: u32, out: u16*, part: u16**): u32;
+extern fn CreateFileW(name: u16*, access: u32, share: u32, security: void*, creation: u32, flags: u32, template: void*): void*;
+extern fn GetFileSizeEx(file: void*, size: i64*): i32;
+extern fn GetFileAttributesExW(name: u16*, level: i32, info: WindowsAttributes*): i32;
+extern fn ReadFile(file: void*, data: u8*, count: u32, done: u32*, position: WindowsPosition*): i32;
+extern fn WriteFile(file: void*, data: u8*, count: u32, done: u32*, position: WindowsPosition*): i32;
+extern fn FlushFileBuffers(file: void*): i32;
+extern fn CloseHandle(handle: void*): i32;
+extern fn MoveFileExW(from: u16*, to: u16*, flags: u32): i32;
+extern fn DeleteFileW(name: u16*): i32;
+extern fn RemoveDirectoryW(name: u16*): i32;
+extern fn CreateDirectoryW(name: u16*, security: void*): i32;
+extern fn GetDiskFreeSpaceExW(name: u16*, available: u64*, total: u64*, unused: u64*): i32;
+extern fn FindFirstFileW(pattern: u16*, found: WindowsFound*): void*;
+extern fn FindNextFileW(search: void*, found: WindowsFound*): i32;
+extern fn FindClose(search: void*): i32;
+extern fn GetModuleFileNameW(module: void*, name: u16*, size: u32): u32;
+extern fn GetLastError(): u32;
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+
+struct WindowsPosition { internal: usize; high: usize; offset: u32; offset_high: u32; event: void*; }
+struct WindowsAttributes {
+    attributes: u32; created_low: u32; created_high: u32; accessed_low: u32; accessed_high: u32;
+    written_low: u32; written_high: u32; size_high: u32; size_low: u32;
+}
+struct WindowsFound { basic: WindowsAttributes; reserved: u32[2]; name: u16[260]; short_name: u16[14]; padding: u32[3]; }
+
+var WindowsInvalidHandle: usize = 18446744073709551615;
+var WindowsDirectoryAttribute: u32 = 16;
+var WindowsShareAll: u32 = 7;
+var WindowsEpochUnits: i64 = 116444736000000000; // 100 ns units from 1601 to 1970
+var WidePathLimit: usize = 4096;
+
+fn windows_error(): u32 {
+    match GetLastError() {
+        2 | 3 | 15 | 53 | 67 => { return FileError.NotFound; }
+        5 | 19 | 32 | 33 => { return FileError.Denied; }       // access, write protect, sharing, lock
+        80 | 183 => { return FileError.Exists; }
+        8 | 14 => { return FileError.NoMemory; }
+        123 | 161 | 206 | 267 => { return FileError.BadPath; }
+        _ => { return FileError.Io; }
+    }
+}
+
+// An absolute path with the \\?\ prefix, which has no 260 character limit. out
+// holds WidePathLimit units.
+fn windows_path(path: u8*, out: u16*): bool {
+    if path == null || path[0] == 0 { return false; }
+    var plain: u16[4096];
+    if !windows_wide(path, &plain[0], 4096) { return false; }
+    // GetFullPathNameW also turns every '/' into '\'.
+    var start: usize = 4;
+    var length = GetFullPathNameW(&plain[0], 4080, out + 8, null);
+    if length == 0 || length >= 4080 { return false; }
+    var full = out + 8;
+    if full[0] == b'\\' && full[1] == b'\\' {
+        if full[2] == b'?' || full[2] == b'.' { start = 0; }
+        else {
+            // \\server\share becomes \\?\UNC\server\share.
+            var prefix: u8* = "\\\\?\\UNC";
+            for (var i: usize = 0 .. 7) { out[i] = prefix[i]; }
+            for (var i: usize = 1; ; i++) { out[i + 6] = full[i]; if full[i] == 0 { return true; } }
+        }
+    }
+    if start != 0 { out[0] = b'\\'; out[1] = b'\\'; out[2] = b'?'; out[3] = b'\\'; }
+    for (var i: usize = 0; ; i++) { out[i + start] = full[i]; if full[i] == 0 { return true; } }
+}
+fn windows_status(source: WindowsAttributes*): FileStatus {
+    var written = (convert(u64, source.written_high) << 32) | convert(u64, source.written_low);
+    return {size: (convert(u64, source.size_high) << 32) | convert(u64, source.size_low),
+        modified: (convert(i64, written) - WindowsEpochUnits) * 100,
+        directory: (source.attributes & WindowsDirectoryAttribute) != 0};
+}
+
+export fn file_status(path: u8*, status: FileStatus*): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var native: WindowsAttributes = default;
+    if GetFileAttributesExW(&name[0], 0, &native) == 0 { return windows_error(); }
+    *status = windows_status(&native);
+    return FileError.None;
+}
+
+export fn file_open(path: u8*, file: void**, size: u64*): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var handle = CreateFileW(&name[0], 2147483648, WindowsShareAll, null, 3, 0, null); // read, existing
+    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    var length: i64 = 0;
+    if GetFileSizeEx(handle, &length) == 0 { CloseHandle(handle); return FileError.Io; }
+    *size = convert(u64, length);
+    *file = handle;
+    return FileError.None;
+}
+export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    while count > 0 {
+        var part: u32 = count > 1073741824 ? 1073741824 : convert(u32, count);
+        var position: WindowsPosition = {offset: convert(u32, offset & 4294967295), offset_high: convert(u32, offset >> 32), ..default};
+        var done: u32 = 0;
+        if ReadFile(file, data, part, &done, &position) == 0 || done == 0 { return FileError.Io; }
+        data += done; count -= convert(usize, done); offset += convert(u64, done);
+    }
+    return FileError.None;
+}
+export fn file_close(file: void*): void { if file != null { CloseHandle(file); } }
+
+export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var handle = CreateFileW(&name[0], 1073741824, 0, null, 1, 0, null); // write, new
+    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    var error = convert(u32, FileError.None);
+    while length > 0 {
+        var part: u32 = length > 1073741824 ? 1073741824 : convert(u32, length);
+        var done: u32 = 0;
+        if WriteFile(handle, data, part, &done, null) == 0 || done == 0 { error = windows_error(); break; }
+        data += done; length -= convert(usize, done);
+    }
+    if error == 0 && FlushFileBuffers(handle) == 0 { error = windows_error(); }
+    CloseHandle(handle);
+    if error != 0 { DeleteFileW(&name[0]); }
+    return error;
+}
+export fn file_replace(from: u8*, to: u8*): u32 {
+    var source: u16[4096]; var target: u16[4096];
+    if !windows_path(from, &source[0]) || !windows_path(to, &target[0]) { return FileError.BadPath; }
+    // Replace an existing file, and return after the change is on the disk.
+    return MoveFileExW(&source[0], &target[0], 9) != 0 ? convert(u32, FileError.None) : windows_error();
+}
+fn windows_missing(done: i32): u32 {
+    if done != 0 { return FileError.None; }
+    var error = windows_error();
+    return error == convert(u32, FileError.NotFound) ? convert(u32, FileError.None) : error;
+}
+export fn file_remove(path: u8*): u32 {
+    var name: u16[4096];
+    return windows_path(path, &name[0]) ? windows_missing(DeleteFileW(&name[0])) : convert(u32, FileError.BadPath);
+}
+export fn directory_remove(path: u8*): u32 {
+    var name: u16[4096];
+    return windows_path(path, &name[0]) ? windows_missing(RemoveDirectoryW(&name[0])) : convert(u32, FileError.BadPath);
+}
+export fn directory_make(path: u8*): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    return CreateDirectoryW(&name[0], null) != 0 ? convert(u32, FileError.None) : windows_error();
+}
+
+export fn disk_space(path: u8*, free_bytes: u64*): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    return GetDiskFreeSpaceExW(&name[0], free_bytes, null, null) != 0 ? convert(u32, FileError.None) : windows_error();
+}
+
+export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var end: usize = 0;
+    while name[end] != 0 { end++; }
+    if end + 3 > WidePathLimit { return FileError.BadPath; }
+    if name[end - 1] != b'\\' { name[end] = b'\\'; end++; }
+    name[end] = b'*'; name[end + 1] = 0;
+    var found: WindowsFound = default;
+    var search = FindFirstFileW(&name[0], &found);
+    if bits(usize, search) == WindowsInvalidHandle { return windows_error(); }
+    defer FindClose(search);
+    loop {
+        var text: u8[1024];
+        var dots = found.name[0] == b'.' && (found.name[1] == 0 || (found.name[1] == b'.' && found.name[2] == 0));
+        if !dots {
+            if WideCharToMultiByte(WindowsUtf8, 0, &found.name[0], -1, &text[0], 1024, null, null) == 0 { return FileError.Io; }
+            var status = windows_status(&found.basic);
+            visit(context, &text[0], &status);
+        }
+        if FindNextFileW(search, &found) == 0 { return GetLastError() == 18 ? convert(u32, FileError.None) : windows_error(); }
+    }
+}
+
+export fn executable_directory(out: ByteBuffer*): bool {
+    var name: u16[4096];
+    var length = GetModuleFileNameW(null, &name[0], 4096);
+    if length == 0 || length >= 4096 { return false; }
+    while length > 0 && name[length - 1] != b'\\' { length--; }
+    if length == 0 { return false; }
+    // Keep the separator of a drive's root.
+    name[length > 3 ? length - 1 : length] = 0;
+    return windows_utf8(out, &name[0]);
+}
+export fn documents_directory(out: ByteBuffer*): bool {
+    // shell32 is loaded here so that programs do not link it.
+    var shell = LoadLibraryA("shell32.dll");
+    if shell == null { return false; }
+    var folder = bits(function(i32, void*, i32, void*, u32, u16*), GetProcAddress(shell, "SHGetFolderPathW"));
+    if folder == null { return false; }
+    var name: u16[4096];
+    // CSIDL_PERSONAL, without checking that the folder exists.
+    return folder(null, 5 | 16384, null, 0, &name[0]) == 0 && windows_utf8(out, &name[0]);
+}

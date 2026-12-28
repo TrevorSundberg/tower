@@ -1,0 +1,106 @@
+import tower;
+import library.assertions;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.shader_module;
+import more_abi;
+
+// Vulkan's functions, looked up at run time. A program that uses this table needs
+// no Vulkan import library and can start on a machine without a driver.
+struct VulkanCalls {
+    CreateInstance: decltype(&vkCreateInstance); EnumerateInstanceVersion: decltype(&vkEnumerateInstanceVersion);
+    EnumerateInstanceLayerProperties: decltype(&vkEnumerateInstanceLayerProperties);
+    DestroyInstance: decltype(&vkDestroyInstance); EnumeratePhysicalDevices: decltype(&vkEnumeratePhysicalDevices);
+    GetPhysicalDeviceProperties: decltype(&vkGetPhysicalDeviceProperties);
+    GetPhysicalDeviceQueueFamilyProperties: decltype(&vkGetPhysicalDeviceQueueFamilyProperties);
+    GetPhysicalDeviceMemoryProperties: decltype(&vkGetPhysicalDeviceMemoryProperties);
+    EnumerateDeviceExtensionProperties: decltype(&vkEnumerateDeviceExtensionProperties);
+    CreateDevice: decltype(&vkCreateDevice); DestroyDevice: decltype(&vkDestroyDevice);
+    GetDeviceQueue: decltype(&vkGetDeviceQueue); DeviceWaitIdle: decltype(&vkDeviceWaitIdle);
+    QueueSubmit: decltype(&vkQueueSubmit); QueueWaitIdle: decltype(&vkQueueWaitIdle);
+    AllocateMemory: decltype(&vkAllocateMemory); FreeMemory: decltype(&vkFreeMemory);
+    MapMemory: decltype(&vkMapMemory); CreateBuffer: decltype(&vkCreateBuffer);
+    DestroyBuffer: decltype(&vkDestroyBuffer); GetBufferMemoryRequirements: decltype(&vkGetBufferMemoryRequirements);
+    BindBufferMemory: decltype(&vkBindBufferMemory); CreateImage: decltype(&vkCreateImage);
+    DestroyImage: decltype(&vkDestroyImage); GetImageMemoryRequirements: decltype(&vkGetImageMemoryRequirements);
+    BindImageMemory: decltype(&vkBindImageMemory); CreateImageView: decltype(&vkCreateImageView);
+    DestroyImageView: decltype(&vkDestroyImageView); CreateSampler: decltype(&vkCreateSampler);
+    DestroySampler: decltype(&vkDestroySampler); CreateShaderModule: decltype(&vkCreateShaderModule);
+    DestroyShaderModule: decltype(&vkDestroyShaderModule);
+    CreateDescriptorSetLayout: decltype(&vkCreateDescriptorSetLayout);
+    DestroyDescriptorSetLayout: decltype(&vkDestroyDescriptorSetLayout);
+    CreateDescriptorPool: decltype(&vkCreateDescriptorPool);
+    DestroyDescriptorPool: decltype(&vkDestroyDescriptorPool);
+    AllocateDescriptorSets: decltype(&vkAllocateDescriptorSets);
+    UpdateDescriptorSets: decltype(&vkUpdateDescriptorSets); CreatePipelineLayout: decltype(&vkCreatePipelineLayout);
+    DestroyPipelineLayout: decltype(&vkDestroyPipelineLayout);
+    CreateGraphicsPipelines: decltype(&vkCreateGraphicsPipelines);
+    CreateComputePipelines: decltype(&vkCreateComputePipelines); DestroyPipeline: decltype(&vkDestroyPipeline);
+    CreateRenderPass: decltype(&vkCreateRenderPass); DestroyRenderPass: decltype(&vkDestroyRenderPass);
+    CreateFramebuffer: decltype(&vkCreateFramebuffer); DestroyFramebuffer: decltype(&vkDestroyFramebuffer);
+    CreateCommandPool: decltype(&vkCreateCommandPool); DestroyCommandPool: decltype(&vkDestroyCommandPool);
+    AllocateCommandBuffers: decltype(&vkAllocateCommandBuffers); BeginCommandBuffer: decltype(&vkBeginCommandBuffer);
+    EndCommandBuffer: decltype(&vkEndCommandBuffer); CreateFence: decltype(&vkCreateFence);
+    DestroyFence: decltype(&vkDestroyFence); WaitForFences: decltype(&vkWaitForFences);
+    ResetFences: decltype(&vkResetFences); CreateSemaphore: decltype(&vkCreateSemaphore);
+    DestroySemaphore: decltype(&vkDestroySemaphore); CreateQueryPool: decltype(&vkCreateQueryPool);
+    DestroyQueryPool: decltype(&vkDestroyQueryPool); GetQueryPoolResults: decltype(&vkGetQueryPoolResults);
+    CmdResetQueryPool: decltype(&vkCmdResetQueryPool); CmdWriteTimestamp: decltype(&vkCmdWriteTimestamp);
+    CmdPipelineBarrier: decltype(&vkCmdPipelineBarrier); CmdCopyBuffer: decltype(&vkCmdCopyBuffer);
+    CmdCopyBufferToImage: decltype(&vkCmdCopyBufferToImage); CmdCopyImageToBuffer: decltype(&vkCmdCopyImageToBuffer);
+    CmdBlitImage: decltype(&vkCmdBlitImage); CmdClearColorImage: decltype(&vkCmdClearColorImage);
+    CmdFillBuffer: decltype(&vkCmdFillBuffer); CmdBeginRenderPass: decltype(&vkCmdBeginRenderPass);
+    CmdEndRenderPass: decltype(&vkCmdEndRenderPass); CmdBindPipeline: decltype(&vkCmdBindPipeline);
+    CmdBindDescriptorSets: decltype(&vkCmdBindDescriptorSets); CmdSetViewport: decltype(&vkCmdSetViewport);
+    CmdSetScissor: decltype(&vkCmdSetScissor); CmdDraw: decltype(&vkCmdDraw);
+    CmdDrawIndirect: decltype(&vkCmdDrawIndirect); CmdDispatch: decltype(&vkCmdDispatch);
+    DestroySurfaceKHR: decltype(&vkDestroySurfaceKHR);
+    GetPhysicalDeviceSurfaceSupportKHR: decltype(&vkGetPhysicalDeviceSurfaceSupportKHR);
+    GetPhysicalDeviceSurfaceCapabilitiesKHR: decltype(&vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
+    GetPhysicalDeviceSurfaceFormatsKHR: decltype(&vkGetPhysicalDeviceSurfaceFormatsKHR);
+    GetPhysicalDeviceSurfacePresentModesKHR: decltype(&vkGetPhysicalDeviceSurfacePresentModesKHR);
+    CreateSwapchainKHR: decltype(&vkCreateSwapchainKHR); DestroySwapchainKHR: decltype(&vkDestroySwapchainKHR);
+    GetSwapchainImagesKHR: decltype(&vkGetSwapchainImagesKHR); AcquireNextImageKHR: decltype(&vkAcquireNextImageKHR);
+    QueuePresentKHR: decltype(&vkQueuePresentKHR);
+}
+
+// In the order of the fields above. Fields and names must change together.
+var vulkan_names: u8*[89] = {
+    "vkCreateInstance", "vkEnumerateInstanceVersion", "vkEnumerateInstanceLayerProperties", "vkDestroyInstance",
+    "vkEnumeratePhysicalDevices", "vkGetPhysicalDeviceProperties", "vkGetPhysicalDeviceQueueFamilyProperties",
+    "vkGetPhysicalDeviceMemoryProperties", "vkEnumerateDeviceExtensionProperties", "vkCreateDevice",
+    "vkDestroyDevice", "vkGetDeviceQueue", "vkDeviceWaitIdle", "vkQueueSubmit", "vkQueueWaitIdle",
+    "vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkCreateBuffer", "vkDestroyBuffer",
+    "vkGetBufferMemoryRequirements", "vkBindBufferMemory", "vkCreateImage", "vkDestroyImage",
+    "vkGetImageMemoryRequirements", "vkBindImageMemory", "vkCreateImageView", "vkDestroyImageView",
+    "vkCreateSampler", "vkDestroySampler", "vkCreateShaderModule", "vkDestroyShaderModule",
+    "vkCreateDescriptorSetLayout", "vkDestroyDescriptorSetLayout", "vkCreateDescriptorPool",
+    "vkDestroyDescriptorPool", "vkAllocateDescriptorSets", "vkUpdateDescriptorSets", "vkCreatePipelineLayout",
+    "vkDestroyPipelineLayout", "vkCreateGraphicsPipelines", "vkCreateComputePipelines", "vkDestroyPipeline",
+    "vkCreateRenderPass", "vkDestroyRenderPass", "vkCreateFramebuffer", "vkDestroyFramebuffer",
+    "vkCreateCommandPool", "vkDestroyCommandPool", "vkAllocateCommandBuffers", "vkBeginCommandBuffer",
+    "vkEndCommandBuffer", "vkCreateFence", "vkDestroyFence", "vkWaitForFences", "vkResetFences", "vkCreateSemaphore",
+    "vkDestroySemaphore", "vkCreateQueryPool", "vkDestroyQueryPool", "vkGetQueryPoolResults", "vkCmdResetQueryPool",
+    "vkCmdWriteTimestamp", "vkCmdPipelineBarrier", "vkCmdCopyBuffer", "vkCmdCopyBufferToImage",
+    "vkCmdCopyImageToBuffer", "vkCmdBlitImage", "vkCmdClearColorImage", "vkCmdFillBuffer", "vkCmdBeginRenderPass",
+    "vkCmdEndRenderPass", "vkCmdBindPipeline", "vkCmdBindDescriptorSets", "vkCmdSetViewport", "vkCmdSetScissor",
+    "vkCmdDraw", "vkCmdDrawIndirect", "vkCmdDispatch", "vkDestroySurfaceKHR", "vkGetPhysicalDeviceSurfaceSupportKHR",
+    "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", "vkGetPhysicalDeviceSurfaceFormatsKHR",
+    "vkGetPhysicalDeviceSurfacePresentModesKHR", "vkCreateSwapchainKHR", "vkDestroySwapchainKHR",
+    "vkGetSwapchainImagesKHR", "vkAcquireNextImageKHR", "vkQueuePresentKHR"};
+var VulkanGlobalCalls: usize = 3;                 // these need no instance
+var VulkanSurfaceCalls: usize = 79;               // from here on, only with a window
+
+// find returns the address of a function. Returns the name of a missing function,
+// or null when the range was loaded.
+fn vulkan_load(calls: VulkanCalls*, find: function(void*, VkInstanceHandle*, u8*), instance: VkInstanceHandle*,
+    first: usize, end: usize): u8* {
+    static_assert(sizeof(VulkanCalls) == countof(vulkan_names) * sizeof(void*));
+    var slots = bits(void**, calls);
+    for (var i = first; i < end; i++) {
+        slots[i] = find(instance, vulkan_names[i]);
+        if slots[i] == null { return vulkan_names[i]; }
+    }
+    return null;
+}

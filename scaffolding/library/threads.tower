@@ -1,0 +1,19 @@
+import tower;
+
+// Single long-lived threads, such as an audio device or a stream decoder. Use a
+// work pool for parallel jobs. Backends: host/clock_*.tower.
+
+struct Thread {} // opaque
+enum ThreadPriority: u32 { Normal, Low, High, Realtime }
+
+// Null when the target has no threads or the system refuses. A program must then
+// do the work itself, a little in each frame.
+extern fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread*;
+// True once the entry function has returned. Never waits.
+extern fn thread_done(thread: Thread*): bool;
+// Releases the thread. Waits for it to return, so on the main thread call it only
+// after thread_done or while the program stops.
+extern fn thread_join(thread: Thread*): void;
+// Sleeps until clock_now() reaches the deadline. Not for a program's main thread,
+// which a browser does not allow to wait.
+extern fn thread_sleep_until(deadline: u64): void;

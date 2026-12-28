@@ -1,0 +1,59 @@
+import tower;
+import library.float_vectors;
+import library.quaternion;
+import library.ray;
+import matrix4;
+
+// A camera with a place, a rotation and a lens. It looks along its -Z, with +Y up and +X to
+// the right. Everything here is plain arithmetic: programs that think of an angle of view
+// take its tangent once.
+//
+// aspect is the width of the picture divided by its height.
+
+struct Lens {
+    // Half of the visible height: for a perspective lens at distance 1, which is the tangent
+    // of half the vertical angle, and for an orthographic one everywhere.
+    half_height: f32;
+    // The distances in front of the camera that get the depths 0 and 1. Near and far is
+    // usual. Far and near is reversed depth, which spreads the precision of f32 better, and
+    // there far may be infinite.
+    depth_zero: f32; depth_one: f32;
+    orthographic: bool;
+}
+struct Camera { position: f32_3; rotation: Quaternion; lens: Lens; }
+
+// Turn toward a target, which must be neither the camera's place nor straight along up.
+fn Camera_look_at(camera: Camera*, target: f32_3, up: f32_3): void {
+    camera.rotation = quaternion_look(target - camera.position, up);
+}
+
+fn Camera_right(camera: Camera*): f32_3 { return camera.rotation.turn({1.0, 0.0, 0.0}); }
+fn Camera_up(camera: Camera*): f32_3 { return camera.rotation.turn({0.0, 1.0, 0.0}); }
+fn Camera_forward(camera: Camera*): f32_3 { return camera.rotation.turn({0.0, 0.0, -1.0}); }
+
+fn Camera_view(camera: Camera*): Matrix4 {
+    return matrix4_view(camera.right(), camera.up(), -camera.forward(), camera.position);
+}
+
+fn Lens_projection(lens: Lens*, aspect: f32): Matrix4 {
+    if lens.orthographic {
+        var height = lens.half_height * 2.0;
+        return matrix4_orthographic(height * aspect, height, lens.depth_zero, lens.depth_one);
+    }
+    return matrix4_perspective(lens.half_height, aspect, lens.depth_zero, lens.depth_one);
+}
+
+// From world space to clip space.
+fn Camera_clip(camera: Camera*, aspect: f32): Matrix4 { return camera.lens.projection(aspect) * camera.view(); }
+
+// The ray through a place of the picture: (-1, -1) is the bottom left corner and (1, 1)
+// the top right one. It starts at the camera, or beside it for an orthographic lens, and
+// its distances are measured along the view, so near and far are two of them.
+fn Camera_ray(camera: Camera*, aspect: f32, place: f32_2): Ray {
+    var across = place * camera.lens.half_height;
+    across.x = across.x * aspect;
+    if camera.lens.orthographic {
+        return {origin: camera.position + camera.rotation.turn({across.x, across.y, 0.0}), direction: camera.forward()};
+    }
+    return {origin: camera.position, direction: camera.rotation.turn({across.x, across.y, -1.0})};
+}

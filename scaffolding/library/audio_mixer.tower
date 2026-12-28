@@ -1,0 +1,329 @@
+import tower;
+import atomics;
+
+// Mixes clips and streams to stereo. One thread, the owner, plays and changes
+// voices. Another, the device's, calls mixer_render. They share a command ring and
+// one word per voice, so neither ever waits for the other: the owner writes with
+// release and the device reads with acquire. The device never allocates or frees.
+//
+// The owner calls mixer_update once per frame. It sends every change made since
+// the last call and collects voices that ended.
+
+// Interleaved samples. The caller owns them and keeps them unchanged until
+// mixer_clip_users returns 0.
+struct AudioClip { samples: i16*; frames: u32; channels: u32; rate: u32; }
+
+// Frames that a decoder writes and the device reads. The decoder may be on its own
+// thread. capacity is a power of two, in frames.
+struct AudioStream {
+    samples: i16*; capacity: u32; channels: u32; rate: u32;
+    written: u32; read: u32;       // running totals, each written by one side
+    ended: u32;                    // set after the last frame was written
+    starved: u32;                  // times the device found nothing to play
+}
+
+// Left and right factors. Mono goes to both sides, stereo keeps its sides.
+struct VoiceGain { left: f32; right: f32; }
+
+var MixerVoices: usize = 256;
+var MixerCommands: u32 = 2048;
+var MixerFadeSeconds: f32 = 0.005;     // changes of gain, and stopping
+var MixerStartSeconds: f32 = 0.001;
+var MixerTailFrames: u32 = 32;         // a clip that ends above zero is eased out
+
+enum MixerOperation: u32 { Start, Change, Stop }
+struct MixerCommand {
+    operation: MixerOperation; voice: u32; generation: u32;
+    clip: AudioClip; stream: AudioStream*; looped: bool;
+    gain: VoiceGain; pitch: f32; fade: f32;
+}
+
+// The owner's side of a voice.
+struct VoiceControl {
+    generation: u32; busy: bool; stopping: bool;
+    clip: AudioClip*; stream: AudioStream*; looped: bool;
+    gain: VoiceGain; pitch: f32; fade: f32;
+    send_start: bool; send_change: bool; send_stop: bool;
+}
+// The device's side. It interpolates between recent[1] and recent[2].
+struct VoiceState {
+    generation: u32; active: bool; stopping: bool;
+    clip: AudioClip; stream: AudioStream*; looped: bool;
+    cross: f32;                    // of a stereo source
+    at: u32;                       // the next frame to read from the clip
+    fraction: f32; pitch: f32;
+    recent: f32[8];                // four stereo frames
+    drained: u32;                  // frames of silence read after the end
+    gain: VoiceGain; target: VoiceGain; ramp: f32; // seconds left to reach the target
+}
+
+struct AudioMixer {
+    controls: VoiceControl[256];
+    voices: VoiceState[256];
+    ended: u32[256];               // the last generation that ended, written by the device
+    commands: MixerCommand[2048];
+    sent: u32; taken: u32;         // running totals of commands
+    level: f32;                    // the limiter's factor
+    // How much of each side of a stereo source is added to the other side. 0 keeps
+    // them apart and 1 is mono. Set it after mixer_init, before the device starts.
+    stereo_cross: f32;
+}
+
+// Zero is no voice. A voice that ended keeps its number until its place is reused
+// 16 million times.
+var AudioVoice: type = u32;
+
+fn mixer_init(mixer: AudioMixer*): void { *mixer = default; mixer.level = 1.0; }
+
+// ---- Owner ----
+
+fn mixer_control(mixer: AudioMixer*, voice: AudioVoice): VoiceControl* {
+    if voice == 0 { return null; }
+    var control = &mixer.controls[voice & 255];
+    return control.busy && control.generation == voice >> 8 ? control : null;
+}
+fn mixer_forget(control: VoiceControl*): void {
+    var generation = control.generation;
+    *control = default;
+    control.generation = generation;
+}
+fn mixer_collect(mixer: AudioMixer*): void {
+    for (var i: usize = 0 .. MixerVoices) {
+        var control = &mixer.controls[i];
+        if control.busy && !control.send_start && tower_atomic_load_acquire_u32(&mixer.ended[i]) == control.generation {
+            mixer_forget(control);
+        }
+    }
+}
+fn mixer_begin(mixer: AudioMixer*, clip: AudioClip*, stream: AudioStream*, looped: bool, gain: VoiceGain, pitch: f32): AudioVoice {
+    for (var i: u32 = 0 .. convert(u32, MixerVoices)) {
+        var control = &mixer.controls[i];
+        if control.busy { continue; }
+        var generation = control.generation == 16777215 ? 1 : control.generation + 1;
+        *control = {generation: generation, busy: true, clip: clip, stream: stream, looped: looped, gain: gain, pitch: pitch, send_start: true, ..default};
+        return generation << 8 | i;
+    }
+    return 0;
+}
+// pitch multiplies the speed: 1 plays as recorded. Returns 0 when every voice is
+// taken or the clip is empty. The sound starts after the next mixer_update.
+fn mixer_play(mixer: AudioMixer*, clip: AudioClip*, looped: bool, gain: VoiceGain, pitch: f32): AudioVoice {
+    if clip.frames == 0 || clip.channels == 0 || clip.channels > 2 || clip.rate == 0 { return 0; }
+    return mixer_begin(mixer, clip, null, looped, gain, pitch);
+}
+// The stream must stay until mixer_stream_users returns 0.
+fn mixer_play_stream(mixer: AudioMixer*, stream: AudioStream*, gain: VoiceGain, pitch: f32): AudioVoice {
+    return mixer_begin(mixer, null, stream, false, gain, pitch);
+}
+fn mixer_change(mixer: AudioMixer*, voice: AudioVoice, gain: VoiceGain, pitch: f32): void {
+    var control = mixer_control(mixer, voice);
+    if control == null || control.stopping { return; }
+    if control.gain.left == gain.left && control.gain.right == gain.right && control.pitch == pitch { return; }
+    control.gain = gain;
+    control.pitch = pitch;
+    control.send_change = true;
+}
+// Fades out over at least 5 ms, so that stopping never clicks.
+fn mixer_stop(mixer: AudioMixer*, voice: AudioVoice, fade_seconds: f32): void {
+    var control = mixer_control(mixer, voice);
+    if control == null || control.stopping { return; }
+    if control.send_start { mixer_forget(control); return; } // never heard
+    control.stopping = true;
+    control.fade = fade_seconds;
+    control.send_stop = true;
+}
+// True from mixer_play until the voice ended and mixer_update noticed.
+fn mixer_playing(mixer: AudioMixer*, voice: AudioVoice): bool { return mixer_control(mixer, voice) != null; }
+// Voices that may still read the clip's samples.
+fn mixer_clip_users(mixer: AudioMixer*, clip: AudioClip*): u32 {
+    var users: u32 = 0;
+    for (var i: usize = 0 .. MixerVoices) { if mixer.controls[i].busy && mixer.controls[i].clip == clip { users++; } }
+    return users;
+}
+fn mixer_stream_users(mixer: AudioMixer*, stream: AudioStream*): u32 {
+    var users: u32 = 0;
+    for (var i: usize = 0 .. MixerVoices) { if mixer.controls[i].busy && mixer.controls[i].stream == stream { users++; } }
+    return users;
+}
+
+fn mixer_send(mixer: AudioMixer*, command: MixerCommand*): bool {
+    var sent = mixer.sent;
+    if sent - tower_atomic_load_acquire_u32(&mixer.taken) == MixerCommands { return false; }
+    mixer.commands[sent & (MixerCommands - 1)] = *command;
+    tower_atomic_store_release_u32(&mixer.sent, sent + 1);
+    return true;
+}
+// A full ring loses nothing: what did not fit is sent by a later call. That only
+// happens while the device takes no commands at all.
+fn mixer_update(mixer: AudioMixer*): void {
+    mixer_collect(mixer);
+    for (var i: u32 = 0 .. convert(u32, MixerVoices)) {
+        var control = &mixer.controls[i];
+        if !control.busy { continue; }
+        var command: MixerCommand = {voice: i, generation: control.generation, stream: control.stream, looped: control.looped,
+            gain: control.gain, pitch: control.pitch, fade: control.fade, ..default};
+        if control.send_start {
+            command.operation = MixerOperation.Start;
+            if control.clip != null { command.clip = *control.clip; }
+            if !mixer_send(mixer, &command) { return; }
+            control.send_start = false;
+            control.send_change = false;
+        }
+        if control.send_change {
+            command.operation = MixerOperation.Change;
+            if !mixer_send(mixer, &command) { return; }
+            control.send_change = false;
+        }
+        if control.send_stop {
+            command.operation = MixerOperation.Stop;
+            if !mixer_send(mixer, &command) { return; }
+            control.send_stop = false;
+        }
+    }
+}
+
+// ---- Stream writer ----
+
+fn stream_space(stream: AudioStream*): u32 {
+    return stream.capacity - (stream.written - tower_atomic_load_acquire_u32(&stream.read));
+}
+// The place for the next frames, and how many fit there in one piece.
+fn stream_reserve(stream: AudioStream*, frames: u32*): i16* {
+    var start = stream.written & (stream.capacity - 1);
+    var space = stream_space(stream);
+    *frames = stream.capacity - start < space ? stream.capacity - start : space;
+    return stream.samples + convert(usize, start * stream.channels);
+}
+fn stream_commit(stream: AudioStream*, frames: u32): void { tower_atomic_store_release_u32(&stream.written, stream.written + frames); }
+fn stream_end(stream: AudioStream*): void { tower_atomic_store_release_u32(&stream.ended, 1); }
+
+// ---- Device ----
+
+fn mixer_take(mixer: AudioMixer*): void {
+    var taken = mixer.taken;
+    var sent = tower_atomic_load_acquire_u32(&mixer.sent);
+    while taken != sent {
+        var command = &mixer.commands[taken & (MixerCommands - 1)];
+        var voice = &mixer.voices[command.voice];
+        if command.operation == MixerOperation.Start {
+            *voice = {generation: command.generation, active: true, clip: command.clip, stream: command.stream, looped: command.looped,
+                pitch: command.pitch, target: command.gain, ramp: MixerStartSeconds, ..default};
+            var channels = command.stream != null ? command.stream.channels : command.clip.channels;
+            if channels == 2 { voice.cross = mixer.stereo_cross; }
+            // The first output frame needs the next two for interpolation.
+            voice_pull(voice); voice_pull(voice); voice_pull(voice);
+        } else if voice.active && voice.generation == command.generation && !voice.stopping {
+            if command.operation == MixerOperation.Change {
+                voice.target = command.gain;
+                voice.pitch = command.pitch;
+                voice.ramp = MixerFadeSeconds;
+            } else {
+                voice.stopping = true;
+                voice.target = {0.0, 0.0};
+                voice.ramp = command.fade > MixerFadeSeconds ? command.fade : MixerFadeSeconds;
+            }
+        }
+        taken++;
+    }
+    tower_atomic_store_release_u32(&mixer.taken, taken);
+}
+
+fn voice_take(voice: VoiceState*, source: i16*, channels: u32, scale: f32): void {
+    var left = convert(f32, source[0]) / 32768.0 * scale;
+    var right = convert(f32, source[channels - 1]) / 32768.0 * scale;
+    voice.recent[6] = left + right * voice.cross;
+    voice.recent[7] = right + left * voice.cross;
+}
+// Shifts the next source frame into recent. After the end it shifts in silence.
+fn voice_pull(voice: VoiceState*): void {
+    for (var i: usize = 0 .. 6) { voice.recent[i] = voice.recent[i + 2]; }
+    var source: i16* = null; var channels: u32 = 1; var ease: f32 = 1.0;
+    if voice.stream != null {
+        var stream = voice.stream;
+        var read = stream.read;
+        // Look at ended first: frames written before it was set are then visible.
+        var ended = tower_atomic_load_acquire_u32(&stream.ended) != 0;
+        if tower_atomic_load_acquire_u32(&stream.written) != read {
+            channels = stream.channels;
+            source = stream.samples + convert(usize, (read & (stream.capacity - 1)) * channels);
+            voice_take(voice, source, channels, 1.0);
+            tower_atomic_store_release_u32(&stream.read, read + 1);
+            return;
+        }
+        if ended { voice.drained++; } else { tower_atomic_fetch_add_acq_rel_u32(&stream.starved, 1); }
+    } else if voice.at < voice.clip.frames {
+        channels = voice.clip.channels;
+        source = voice.clip.samples + convert(usize, voice.at) * convert(usize, channels);
+        voice.at++;
+        if voice.looped { if voice.at == voice.clip.frames { voice.at = 0; } }
+        else if voice.clip.frames - voice.at < MixerTailFrames { ease = convert(f32, voice.clip.frames - voice.at) / convert(f32, MixerTailFrames); }
+        voice_take(voice, source, channels, ease);
+        return;
+    } else { voice.drained++; }
+    voice.recent[6] = 0.0;
+    voice.recent[7] = 0.0;
+}
+
+// Catmull-Rom through four frames, at t between the middle two.
+fn mixer_cubic(a: f32, b: f32, c: f32, d: f32, t: f32): f32 {
+    return b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)));
+}
+
+fn voice_mix(voice: VoiceState*, samples: f32*, frames: u32, rate: u32): bool {
+    var source_rate = voice.stream != null ? voice.stream.rate : voice.clip.rate;
+    var step = convert(f32, source_rate) / convert(f32, rate) * voice.pitch;
+    var ramp = convert(i32, voice.ramp * convert(f32, rate));
+    var left_step: f32 = 0.0; var right_step: f32 = 0.0;
+    if ramp > 0 {
+        left_step = (voice.target.left - voice.gain.left) / convert(f32, ramp);
+        right_step = (voice.target.right - voice.gain.right) / convert(f32, ramp);
+    } else { voice.gain = voice.target; }
+    var r = &voice.recent[0];
+    for (var i: u32 = 0 .. frames) {
+        if ramp > 0 {
+            voice.gain.left += left_step; voice.gain.right += right_step;
+            ramp--;
+            if ramp == 0 { voice.gain = voice.target; }
+        } else if voice.stopping { return false; }
+        samples[i * 2] += mixer_cubic(r[0], r[2], r[4], r[6], voice.fraction) * voice.gain.left;
+        samples[i * 2 + 1] += mixer_cubic(r[1], r[3], r[5], r[7], voice.fraction) * voice.gain.right;
+        voice.fraction += step;
+        while voice.fraction >= 1.0 { voice.fraction -= 1.0; voice_pull(voice); }
+        // Silence has passed every place that is still interpolated.
+        if voice.drained >= 4 { return false; }
+    }
+    voice.ramp = convert(f32, ramp) / convert(f32, rate);
+    return true;
+}
+
+// Matches audio_output's render function. context is the AudioMixer.
+fn mixer_render(context: void*, samples: f32*, frames: u32, rate: u32): void {
+    var mixer = bits(AudioMixer*, context);
+    mixer_take(mixer);
+    fill(samples, 0, convert(usize, frames) * 2 * sizeof(f32)); // fill counts bytes
+    for (var i: usize = 0 .. MixerVoices) {
+        var voice = &mixer.voices[i];
+        if !voice.active || voice_mix(voice, samples, frames, rate) { continue; }
+        voice.active = false;
+        tower_atomic_store_release_u32(&mixer.ended[i], voice.generation);
+    }
+    mixer_limit(mixer, samples, frames, rate);
+}
+// Turns a block down when it would pass full scale, and back up within a second.
+fn mixer_limit(mixer: AudioMixer*, samples: f32*, frames: u32, rate: u32): void {
+    var peak: f32 = 0.0;
+    for (var i: u32 = 0 .. frames * 2) { var s = samples[i] < 0.0 ? -samples[i] : samples[i]; if s > peak { peak = s; } }
+    var wanted = mixer.level + convert(f32, frames) / convert(f32, rate);
+    if wanted > 1.0 { wanted = 1.0; }
+    if peak * wanted > 1.0 { wanted = 1.0 / peak; }
+    if wanted == 1.0 && mixer.level == 1.0 { return; }
+    var step = (wanted - mixer.level) / convert(f32, frames);
+    for (var i: u32 = 0 .. frames) {
+        mixer.level += step;
+        for (var side: u32 = 0 .. 2) {
+            var s = samples[i * 2 + side] * mixer.level;
+            samples[i * 2 + side] = s > 1.0 ? 1.0 : (s < -1.0 ? -1.0 : s);
+        }
+    }
+    mixer.level = wanted;
+}

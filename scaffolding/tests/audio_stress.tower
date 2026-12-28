@@ -1,0 +1,6 @@
+import tower;
+import library.program;
+import platform.audio_stress_checks;
+
+// The checks are a module, so that platform/linux_programs.tower can run them too.
+program_exit(audio_stress());

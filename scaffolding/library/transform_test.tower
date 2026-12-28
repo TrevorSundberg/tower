@@ -1,0 +1,41 @@
+import library.testing;
+import library.float_vectors;
+import library.graphics.matrix4;
+import library.quaternion;
+import transform;
+
+fn close(a: f32, b: f32): bool { return a - b < 0.00001 && b - a < 0.00001; }
+fn close3(a: f32_3, b: f32_3): bool { return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z); }
+
+test() {
+    var z: f32_3 = {0.0, 0.0, 1.0};
+    var t: Transform = {position: {10.0, 20.0, 30.0}, rotation: quaternion_about(z, 1.5707964), scale: {2.0, 3.0, 4.0}};
+    // (1, 1, 1) becomes (2, 3, 4), then (-3, 2, 4).
+    assert(close3(t.point({1.0, 1.0, 1.0}), {7.0, 22.0, 34.0}), "scaled, turned, moved");
+    assert(close3(t.point_back({7.0, 22.0, 34.0}), {1.0, 1.0, 1.0}), "and back");
+    var m = t.matrix();
+    assert(close3(m.project({1.0, 1.0, 1.0}), {7.0, 22.0, 34.0}), "the matrix does the same");
+    var none = transform_identity();
+    assert(close3(none.point({1.0, 2.0, 3.0}), {1.0, 2.0, 3.0}), "identity");
+}
+
+test() {
+    var axis: f32_3 = {0.6, 0.0, 0.8};
+    var locals: Transform[4] = {
+        {position: {1.0, 2.0, 3.0}, rotation: quaternion_about(axis, 0.7), scale: {2.0, 2.0, 2.0}},
+        {position: {-1.0, 0.5, 0.0}, rotation: quaternion_about({0.0, 0.8, -0.6}, -1.9), scale: {1.0, 0.5, 3.0}},
+        {position: {5.0, 5.0, 5.0}, rotation: quaternion_identity(), scale: {1.0, 1.0, 1.0}},
+        {position: {0.0, 0.0, 2.0}, rotation: quaternion_about({0.0, 1.0, 0.0}, 0.4), scale: {1.0, 1.0, 1.0}}
+    };
+    var parents: i32[4] = {-1, 0, -1, 1};
+    var worlds: Matrix4[4];
+    assert(transform_worlds(&locals[0], &parents[0], &worlds[0], 4), "parents come first");
+    var p: f32_3 = {0.3, -0.7, 1.1};
+    assert(close3(worlds[1].project(p), locals[0].point(locals[1].point(p))), "a child follows its parent");
+    assert(close3(worlds[3].project(p), locals[0].point(locals[1].point(locals[3].point(p)))), "a grandchild follows both");
+    assert(close3(worlds[2].project(p), locals[2].point(p)), "a second root");
+    var joined = locals[0] * locals[1];
+    assert(close3(joined.point(p), locals[0].point(locals[1].point(p))), "joined, when the parent's scale is even");
+    parents[1] = 1;
+    assert(!transform_worlds(&locals[0], &parents[0], &worlds[0], 4), "nobody is his own parent");
+}

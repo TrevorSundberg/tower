@@ -276075,3 +276075,369 @@ reference images differ. And the tar file that
 `check-published-linker.sh` compares by its digest was packed by hand:
 GNU tar 1.35 leaves the device fields of ordinary files empty, while the
 digest belongs to an older version that writes zeros.
+
+### December 28 · Matrices, text layout, value noise and a fuller atlas
+
+`graphics/matrix4.tower` has 4 x 4 matrices for column vectors in the
+layout that WGSL and SPIR-V read, with projections of normal, reversed or
+infinite depth, and inverses. The math modules of the next two entries
+build on it.
+
+`graphics/bitmap_font.tower` measures and lays out UTF-8 text with glyphs
+that are rectangles in texture pages. It draws nothing, reads no font file
+and allocates nothing. `value_noise.tower` has noise in one and two
+dimensions with the same bits on every CPU target.
+
+`graphics/texture_atlas.tower` opened a new page when no shelf of a
+similar height existed, even if the open page was almost empty. Images
+that fill a fifth of one page took every page that was allowed. An empty
+shelf now counts at once, because it is cut to the height. The new test
+fails without the change.
+
+The tests of all these modules run in `values_suite` and `scene_suite`.
+`values_suite` now links the archives instead of the compiler's memory
+objects, because the text layout reads UTF-8 through `bytes`, which those
+objects define as well.
+
+### December 28 · Vector math, bounds, rays, frustum and sRGB
+
+Programs and shaders each had private copies of dot, cross, length,
+normalize, a mix of two vectors and a clamp to 0..1.
+`library/vector_math.tower` has them once, for the CPU and for shaders.
+What acts on a vector is a method of `f32_2`, `f32_3` or `f32_4`, as in
+`normal.dot(toward_sun)` and `(target - place).normalize()`. A method that
+takes the vector itself also works on a result without a name. `lerp`,
+`saturate` and `smoothstep` are plain functions. `min` and `max` keep the
+first value unless the second is less or greater, the rule of WGSL and
+GLSL, so a NaN in the second is passed over.
+
+`bounds`, `ray` and `graphics/frustum` build on it: planes, boxes along
+the axes, spheres, where a ray meets them, and what a view can see. They
+are plain structs without state, written from the usual formulas.
+
+`graphics/color.tower` gains `srgb_to_linear` and `linear_to_srgb`, the
+curves of IEC 61966-2-1 in `f32` and `f64`. They call no C function: the
+powers of 2.4 and 1 / 2.4 come from a fifth and a twelfth root by three
+steps of Halley's method. The largest relative error found was 2.4e-15
+in `f64` and 1.3e-6 in `f32`. Every byte survives the way there and back
+in `f32`.
+
+The frustum takes its planes from the clip matrix as sums of rows, so
+normal, reversed and infinite depth need no cases. Its sphere test
+compares squares, because the normals have any length, and uses no
+square root.
+
+The test of `graphics/frustum` compares with the definition, the place
+in clip space, for five projections. The expected sRGB values were
+computed with 40 digits by a separate program.
+
+### December 28 · Rotations, transforms, cameras and basic shapes
+
+Modules for a small 3D scene, on top of `vector_math` and `matrix4`.
+`quaternion` has a type of its own for a rotation, because `*` on two
+`f32_4` goes lane by lane, while the product of two rotations is one
+after the other. `transform` has place, rotation and scale, joins a child
+to its parent with `*`, and makes the world matrices of a tree.
+`graphics/camera` has a perspective or orthographic lens, its matrices
+and the ray through a place of the picture. Coordinates are right-handed
+with +Y up, and a camera looks along -Z.
+
+`graphics/camera_controls` flies, walks and orbits. Its functions are
+pure: the pose and the input of a frame give the next pose, so the
+program decides about keys, sticks and time. `graphics/mesh_shapes`
+writes a plane, box, sphere, cylinder, cone or torus into memory of the
+caller, and with `counts` set it only reports the size.
+
+`angle_of` is the arc tangent for all four quarters. It corrects a
+parabola once with `sine_cosine`. The largest error over 200,000
+directions was 4.4e-16.
+
+The first `quaternion_between` took w as 1 plus the dot product. That
+has no digits left when the directions are almost opposite: the result
+was off by up to 1.4e-4. The test found it. With the sum of the two
+directions instead, the error stays below 1.5e-6 for all angles.
+
+The tests compare each result with a second way to get it, such as a
+rotation with its matrix, a ray with the projection of its points, and
+the volume of a shape with its formula. All of 34 planted faults were
+caught. Two got through at first: the wrong sign of a sphere's center,
+because the spheres were at the origin, and two turns in the wrong
+order, because both had the same axis. The tests changed for them.
+Lengths need a square root, for which the interpreter has no binding, so
+most of these tests run with `--test-native-runtime`.
+
+All of it works in shaders but `quaternion_about`, `quaternion_slerp`,
+`angle`, the controls and the shapes, which use `f64`. A compute shader
+that calls these functions was compiled to SPIR-V and WGSL, and
+`spirv-val` accepts it. It ran on an AMD Radeon and an NVIDIA RTX 3070
+with 2,048 cases, and no value was further than 0.0000041 from that of
+the CPU, relative to values above 1. That program needs a window
+system's Vulkan loader and is not part of this suite.
+
+### December 28 · Limits for large programs, shared vector growth and short names
+
+`towerc` now compiles a program with up to 8,192 template instances and
+1,048,576 nodes copied into them, and its Foundation nodes may take
+1 GiB. Editors and pages keep the limits they had, 512 instances, 65,536
+nodes and 224 MiB, because those end a runaway expansion while someone
+types. An application of about 32,000 lines had reached the 512. A host
+asks for the large set with `frontend_modules_allow_large`, and only the
+native driver does. They are upper bounds, so a small program takes no
+more memory. `tests/many_instances.tower` makes 584 instances.
+`generic_quota_checks` compiles it twice in one environment: it is
+refused until the host allows large programs.
+
+Every element type of a `vector` brought its own code for growing. Now
+all types share it, and a push keeps only the common case in place. A
+program with many element types gets less code. One million pushes into
+an empty vector took 0.50, 0.92 and 29.5 ms with elements of 4, 16 and
+64 bytes. Now they take 0.51, 0.85 and 29.3 ms. `vector_extend`
+appends an element of zero bytes and returns it to be filled in place.
+For a large struct that is less code than a push, which takes its
+element by value.
+
+The 25 compiler objects that a page downloads may have 4,456,448 bytes
+together, and little room was left. A WebAssembly object keeps the name
+of each string constant twice, in its symbol table and with its segment.
+A session that writes an object for a later link now calls them `.s`
+instead of `tower.string`. The 25 objects take 4,272,212 bytes instead of
+4,461,992. A linked module has no such names: linked from both sets
+of objects, the three modules of the page are equal byte for byte.
+
+The sizes come from the native compiler, which wrote the 25 objects with
+both kinds of names. The three linked modules have 2,539,496, 35,528,196
+and 57,467,808 bytes. 93 native tests passed, among them
+`many_instances` at one and four jobs, `type_layout_order`,
+`nested_branch_blocks`, `vector-storage` and the shader entries, and so
+did the 15 tests of storage, of the instance limits and of the backend
+source that need a build with `TOWER_WORK_TESTS`.
+
+## 2026-12-28 · One program for every platform: window, input, files, sound and GPU modules
+
+Adds library modules that name no platform and backends that the build target selects.
+See [platform modules](platform-modules.md). They were written for a game that has to
+run on Windows, in tests on Linux and in a browser page from one source.
+
+### Decisions
+
+* The build selects a backend with `--providers scaffolding/host/targets.tower`. Only
+  `library/program.tower` imports `selected_provider`, so a program cannot name a
+  backend by accident.
+* The interface follows what a page allows: a frame callback, files that arrive later,
+  sound that the device pulls, and possibly no threads.
+* A window backend only translates events. Taps between two frames, focus loss, key
+  repeat, the mixer, the retry of a file rename and the ring between the program and the
+  sound device are shared code, checked once.
+* `library/platform_input.tower` stays the module for a surface with six direction keys,
+  one stick and one pointer. Keys, text, touch and four pads would have stood beside its
+  fields, and the canvas and X11 transports would have filled only the old ones. The new
+  `input_feed` takes `input_axis` from it. Pads report raw axes. The program chooses the
+  dead zone and whether it is per axis or round. Motion is added in `f64` and rounded
+  once per sample.
+* `graphics/native_window.tower` stays the window for programs that link SDL and choose
+  display modes. The new modules load no helper library, so the Linux window is headless
+  until there is one for a desktop.
+* `library.graphics.shader` and `shader_host` are now in the list of built-in modules.
+  Without them a program in an installed package could not declare a shader entry.
+* A program that needs a GPU, a person or Windows is at least compiled.
+  `tower-platform-compiles-windows` imports all of them, so that they are checked against
+  the backends of Windows in one compile, and `tower-platform-compiles-mac` compiles the
+  backends of a target that has none of its own.
+
+### Findings
+
+* `win32/frame_loop.tower` and `host/work_windows.tower` declared `GetModuleHandleW` and
+  `CloseHandle` with different types, so a program with both failed with `Incompatible
+  declarations of foreign symbol`. The frame loop now has the declarations of the other.
+  `work_barrier_linux.tower` had the same conflict with `clock_gettime`.
+* `towerc --test FILE` reports `0 tests selected` and ends with status 0 when the file
+  has no tests. A registration needs its expected count.
+* Two programs that need a GPU still called a function by its old name. Nothing compiled
+  them, so nobody noticed. That is why the two tests above exist.
+* `tower-selected-range` was registered with one test, but the file has two, so it failed.
+  No lane selects it, so nobody saw that. The count is right now.
+* The interpreter has no binding for `llvm.sqrt.f32`, so code that takes a square root
+  is checked by a program or with a native test runtime.
+* A unit test read a request after `file_requests_close` had freed it. The interpreter
+  keeps freed memory as it was, so the test passed there and failed only with
+  `--test-native-runtime`. The registered tests use the native runtime.
+* `libtower-compiler-memory.a` needs the byte functions. A test that imports
+  `library.bytes` takes `archive_links`. One that does not takes `compiler_memory_links`.
+* A new file `library/NAME_test.tower` is found by every registered test that imports
+  `NAME` and changes its count. The suites therefore pass `--test-suffix _ci_test.tower`.
+* The installed test kit lacked `host/work_ticket_portable.tower`, so `library-jobs` could
+  not run from it. The install list has the file now, and the six library suites pass from
+  the kit. No lane runs it, so a missing file there goes unnoticed.
+
+### Time
+
+CPU time of each compile on the machine that wrote this, one after the other, with the
+bundled compiler and one job.
+
+| Compile | CPU |
+| --- | --- |
+| An empty program that imports `library.program` | 20.4 s |
+| Six programs, each alone | 14.8 to 20.9 s, 111.1 s together |
+| All ten programs as one, `tests/platform/linux_programs.tower` | 20.9 s |
+| Thirteen unit test files, each alone | 3.4 to 6.0 s, 57.0 s together |
+| The same as one suite, `tests/library_suites/platform_suite.tower` | 19.7 s |
+
+An empty program costs as much as one with checks, because each compiles the library and
+all backends. The checks are therefore one program in which each part is a CTest test with
+its own exit status. The unit tests run twice, with one job and with four. Building
+everything one by one would take 225 s of CPU, and this takes 60 s. The 47 unit tests are
+the same by file and line, and so are the 243 assertions of the programs. The check of a
+screen without a driver and six unit tests came later and are not in these numbers.
+
+### What ran
+
+The recipe runs the unit tests, the Linux programs and the pages. The programs for Windows
+ran by hand on Windows 11, with the bundled compiler and an earlier state of these files:
+window, closing, files, requests, program, audio, audio stress and window messages pass.
+They show no window and make no sound.
+
+### Limits
+
+* The sanitizer lanes test the compiler and do not build these programs. The same modules
+  passed both sanitizers in the project they were written for, before the last changes to
+  the input interface.
+* `gpu_device` was checked with an earlier bundled compiler: its conformance program
+  passes on lavapipe, on an NVIDIA and an AMD card and in Chrome 159. It is not
+  registered, because the recipe has no GPU. Without a driver it ends with 77.
+* `host` and `graphics/vulkan/device` are not in an installed package.
+* The recipe runs the Linux backends and those of a page. It only compiles the ones for
+  Windows. No Mac backend exists.
+* Next: a desktop window and sound for Linux.
+
+## 2026-12-28 · Tower programs as web pages, checked in the browser suite
+
+Adds the browser backends of the platform modules: window, input, sound, files, requests,
+storage and the WebGPU device. The build target `wasm32-unknown-unknown` with `--webidl`
+selects them. See [Tower programs in a browser](browser-programs.md).
+
+### Decisions
+
+* The backends call Web APIs through WebIDL imports. The page that starts a program is
+  printed by `tools/program_page.tower`. The only new JavaScript file is the test.
+* `tests/pages/build_pages.tower` builds the conformance programs that already run
+  natively. A page program compares its own results and exits with 0. The Playwright file
+  only does what a program cannot do to itself: failed downloads, a storage limit, leaving
+  the page, and input.
+* The pages are built beside the site, with three compilers and without the optimizer.
+  Most of the time of a page program goes into parsing and checking, not into optimizing.
+* `program_conformance` is not in the list. Its frame loop runs in every other page, and
+  the request test takes its argument from the address.
+
+### Findings
+
+* Files that a test server delivers through the browser's debugging connection are slow.
+  The test has its own server on 127.0.0.1.
+* A page may enter fullscreen some frames after the program asked for it. When the program
+  has asked for a window again by then, the backend leaves fullscreen.
+
+### Limits
+
+* The suite uses Chromium with a software GPU and no sound device. It does not check pointer
+  capture, which would confine the computer's own cursor.
+* `window_conformance` does not fail when a page stays in fullscreen that was granted too
+  late. The browser grants fullscreen only after a user's action, which the program has not.
+
+## 2026-12-28 · Lists of sprites, with a GPU and without
+
+`graphics/sprite_list` collects the sprites of a frame, `sprite_pages` packs images into a
+few large textures, `sprite_painter` draws the list with `gpu_device`, and `sprite_raster`
+draws it into an image without a GPU. `line_shader` draws colored lines for debugging. The
+[README](../scaffolding/library/graphics/README.md#sprites) has the table of the modules.
+
+### Decisions
+
+* A sprite is a record of 48 bytes in a storage buffer, and each instance draws four
+  vertices. There is no vertex buffer, and all sprites of one page are one draw call.
+* The fragment shader reads the nearest texel itself, inside the source rectangle. No
+  sampler is involved, so a sprite never shows its neighbor on the page. Linear filtering
+  would need a second shader.
+* A step of 1/65536 of a texel is added before the texel is chosen, because devices disagree
+  about a pixel center on the edge between two texels. The README compares four steps, and
+  this one left the fewest different pixels on one device and nearly the fewest on the other.
+* `ties_up` moves outlines down by 1/256 of a pixel, so that a pixel center exactly on a
+  horizontal outline goes to the sprite above it, as in an OpenGL window. On a device that
+  rounds outlines to 1/16 of a pixel it does nothing.
+
+### Measurements
+
+`tools/sprite_times.tower` with 10,000 sprites of 16 x 16 and 30 changed tiles of 128 x 128
+in each frame, 1600 x 900, medians of 300 frames, two runs on a busy computer. This was an
+earlier state, before names in the interface changed. It was not repeated.
+
+| Device | CPU, 1 draw call | CPU, 500 draw calls | GPU |
+| --- | --- | --- | --- |
+| RTX 3070 Laptop | 278 and 300 us | 312 and 331 us | 440 to 442 us |
+| Radeon of a Ryzen 9 5900HX | 422 and 447 us | 453 and 471 us | 877 to 939 us |
+
+### What ran
+
+`tests/sprite_conformance` passes on both GPUs with Vulkan on Windows, on lavapipe, on
+SwiftShader and in headless Chrome 159 with WebGPU. On SwiftShader 12 pixels match none of
+their neighbors. That is within the limit, and the cause is not known. It did not run in
+Firefox or Safari, on Metal, D3D12 or an Intel GPU, or on a Linux desktop with a GPU driver.
+It is not registered, because the recipe has no GPU. The 14 unit tests run in `scene_suite`,
+and `tower-shader-*-library-*` compile the four shader entries for both targets.
+
+## 2026-12-28 · A screen says why it cannot draw, and comes back after its device is lost
+
+`graphics/gpu_screen` now does what each program with a window and a GPU had to do itself.
+It waits while a browser opens the device. When nothing can be drawn, it tells the user why,
+once, under the title of the window. When a device is lost, it opens another one.
+
+### Decisions
+
+* A program that shows the reason in its own way, or not at all, sets `failed`. Everything
+  that belongs to one device is created in `make` and let go in `drop`.
+* While a graphics driver is updated, there is none for some seconds. The screen tries every
+  second and tells the user only after ten failed attempts. It goes on trying after that.
+* `program_alert` lies in `program_types`, where a library module can use it and still be
+  tested without a catalog of providers. Programs call it through `library.program`.
+* `WindowStatus` keeps the title, so that the screen and others can name the window.
+* `library/program_page.tower` prints a page with a title, an icon and a line that stands
+  there while the program loads. It is not in the list of built-in modules, because it needs
+  `host/page_bindings.tower`, which is no part of the compiler.
+
+### December 28 · What had been checked of the second change
+
+The entries from "Matrices, text layout, value noise and a fuller atlas"
+to "A screen says why it cannot draw, and comes back after its device is
+lost" belong to a second change, which builds on the one before. It was
+pushed together with that one, without the hooks, as the owner decided.
+This entry lists what ran before.
+
+The compiler was built from the tree with both changes, on main
+fd36abdc4. With it 207 of 207 native tests passed: all
+`tower-selected-*`, `tower-platform-*`, `tower-shader-*`,
+`tower-vector-storage-*` and `tower-many_instances-*`. The 14 runs of
+the library suites also passed from the installed test kit.
+
+With the compiler changes alone, 93 native tests passed, and the 15 that
+need a build with `TOWER_WORK_TESTS`.
+
+The eight tests of `program-pages.spec.mjs` passed on Linux, in the
+headless Chromium 159 of Playwright with its software GPU. An earlier
+compiler had built those pages, one without the shared vector growth,
+the short names and the new limits.
+
+One run of the recipe had both changes, on main f15175b95. It took 39
+minutes and did not pass. The native, AddressSanitizer and
+ThreadSanitizer lanes passed, and so did WASI, both opcode targets, the
+package handoffs, the bootstrap comparison and all 220 browser tests on
+Windows. What failed:
+
+- "every owned Tower source path has an ordinary dotted import spelling".
+  Its list of provider bindings did not know `library/program.tower`.
+  The list has it now. The three tests of that file then passed on their
+  own, on the tree of that run.
+- Five time limits on a fully loaded computer: two flexbox language
+  tests, `library-formats` with one job, and two long compiler tests in
+  the browser on Linux. They were not repeated.
+
+Not reached in that run: the language checks after those time limits,
+the rest of the platform checks, the deployment test, the splice timings
+and the atlas.

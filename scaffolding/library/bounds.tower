@@ -1,0 +1,71 @@
+import tower;
+import library.float_vectors;
+import library.vector_math;
+
+// Planes, boxes along the axes and spheres in 3D. Shapes that only touch overlap. For
+// boxes and circles in 2D see overlap_shapes.
+
+// ---- Planes ----------------------------------------------------------------
+
+// All points at which normal.dot(point) + offset is zero. The normal may have any length
+// but zero.
+struct Plane { normal: f32_3; offset: f32; }
+
+fn plane_through(normal: f32_3, point: f32_3): Plane { return {normal: normal, offset: -normal.dot(point)}; }
+
+// The normal points to whoever sees a, b and c counterclockwise. It does not have length
+// one, and it is zero when the points are on one line.
+fn plane_of_points(a: f32_3, b: f32_3, c: f32_3): Plane { return plane_through((b - a).cross(c - a), a); }
+
+// Above 0 on the side that the normal points to. Divided by the length of the normal it is
+// the distance.
+fn Plane_side(plane: Plane, point: f32_3): f32 { return plane.normal.dot(point) + plane.offset; }
+
+// ---- Boxes and spheres -----------------------------------------------------
+
+// Low must not be above high. box3_empty is the exception: it holds nothing, and growing
+// it by a point gives the box of that point.
+struct Box3 { low: f32_3; high: f32_3; }
+struct Sphere { center: f32_3; radius: f32; }
+
+fn box3_empty(): Box3 {
+    var most: f32 = 340282346638528859811704183484516925440.0;
+    return {low: {most, most, most}, high: {-most, -most, -most}};
+}
+fn box3_around(center: f32_3, half: f32_3): Box3 { return {low: center - half, high: center + half}; }
+fn box3_of_points(points: f32_3*, count: usize): Box3 {
+    var box = box3_empty();
+    for (var i: usize = 0; i < count; ++i) { box = box.with_point(points[i]); }
+    return box;
+}
+
+fn Box3_center(box: Box3): f32_3 { return box.low * 0.5 + box.high * 0.5; }
+fn Box3_half(box: Box3): f32_3 { return box.high * 0.5 - box.low * 0.5; }
+
+// The smallest box that holds both.
+fn Box3_with_point(box: Box3, point: f32_3): Box3 { return {low: box.low.min(point), high: box.high.max(point)}; }
+fn Box3_join(a: Box3, b: Box3): Box3 { return {low: a.low.min(b.low), high: a.high.max(b.high)}; }
+
+fn Box3_contains(box: Box3, point: f32_3): bool {
+    return point.x >= box.low.x && point.x <= box.high.x && point.y >= box.low.y && point.y <= box.high.y &&
+        point.z >= box.low.z && point.z <= box.high.z;
+}
+fn Box3_overlaps(a: Box3, b: Box3): bool {
+    return a.low.x <= b.high.x && b.low.x <= a.high.x && a.low.y <= b.high.y && b.low.y <= a.high.y &&
+        a.low.z <= b.high.z && b.low.z <= a.high.z;
+}
+// Compare the radius with the distance to the point of the box nearest to the center.
+fn Box3_overlaps_sphere(box: Box3, sphere: Sphere): bool {
+    var apart = sphere.center.max(box.low).min(box.high) - sphere.center;
+    return apart.dot(apart) <= sphere.radius * sphere.radius;
+}
+
+fn Sphere_contains(sphere: Sphere, point: f32_3): bool {
+    var apart = point - sphere.center;
+    return apart.dot(apart) <= sphere.radius * sphere.radius;
+}
+fn Sphere_overlaps(a: Sphere, b: Sphere): bool {
+    var apart = a.center - b.center;
+    var reach = a.radius + b.radius;
+    return apart.dot(apart) <= reach * reach;
+}

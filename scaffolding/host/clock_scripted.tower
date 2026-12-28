@@ -1,0 +1,5 @@
+import tower;
+
+// Implements library/clock.tower for tests. Time stands still until the test moves it.
+var scripted_now: u64 = 0;
+export fn clock_now(): u64 { return scripted_now; }

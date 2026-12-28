@@ -1,4 +1,5 @@
 include("${CMAKE_CURRENT_LIST_DIR}/TowerScriptWatchTests.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/TowerPlatformTests.cmake")
 
 # Tower-only execution contracts against production compiler/interpreter objects.
 option(TOWER_EXECUTION_TESTS "Build Tower execution and package tests" OFF)
@@ -74,6 +75,7 @@ function(tower_execution_tests)
     set(file_dir "${CMAKE_CURRENT_BINARY_DIR}/temporal-file")
     file(MAKE_DIRECTORY "${file_dir}")
     tower_script_watch_tests("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/script-watch")
+    tower_platform_tests("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/platform-tests")
     add_test(NAME tower-temporal-file-compile COMMAND towerc
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_checks.tower" --jobs 1
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"

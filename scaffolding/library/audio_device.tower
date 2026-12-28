@@ -1,0 +1,17 @@
+import tower;
+
+// The steps that host/audio_desktop.tower needs from a system with threads, to
+// implement library/audio_output.tower. Programs do not use this. One thread calls
+// all of them.
+
+struct AudioDevice { native: void*; rate: u32; }
+
+// Opens the output that the user chose and sets rate. False when there is none.
+extern fn audio_device_start(device: AudioDevice*): bool;
+// Waits up to a quarter of a second until the device takes frames, which may stay 0.
+// False when the device is gone or the user chose another.
+extern fn audio_device_wait(device: AudioDevice*, frames: u32*): bool;
+// A place for that many stereo frames, or null when the device is gone.
+extern fn audio_device_lock(device: AudioDevice*, frames: u32): f32*;
+extern fn audio_device_unlock(device: AudioDevice*, frames: u32): void;
+extern fn audio_device_stop(device: AudioDevice*): void;

@@ -1,0 +1,41 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+
+// The content files that requests_conformance.tower reads.
+
+var LargeSize: usize = 20000003;
+var SmallFiles: usize = 200;
+
+fn large_byte(i: usize): u8 { return convert(u8, (i * 7 + i / 251) % 256); }
+fn small_name(out: u8*, i: usize): void {
+    copy(out, "many/000.txt", 13);
+    out[5] = b'0' + convert(u8, i / 100); out[6] = b'0' + convert(u8, i / 10 % 10); out[7] = b'0' + convert(u8, i % 10);
+}
+
+// Writes them into the folder root, over those of an earlier run. A target that cannot
+// write files does nothing.
+fn request_content_write(root: u8*): void {
+    var path: ByteBuffer = default; var large: ByteBuffer = default;
+    defer { bytes_dispose(&path); bytes_dispose(&large); }
+    path_join(&path, root, "many");
+    var error = directory_create(path.data);
+    if error == convert(u32, FileError.Unavailable) { return; }
+    assert(error == 0, "makes the content folder");
+    assert(bytes_reserve(&large, LargeSize), "memory for the large file");
+    for (var i: usize = 0 .. LargeSize) { large.data[i] = large_byte(i); }
+    path_join(&path, root, "large.bin");
+    assert(file_write_atomic(path.data, large.data, LargeSize) == 0, "writes the large file");
+    path_join(&path, root, "empty.bin");
+    assert(file_write_atomic(path.data, null, 0) == 0, "writes the empty file");
+    path_join(&path, root, "a é #1 100% & more.txt");
+    assert(file_write_atomic(path.data, "named", 5) == 0, "writes a name that a URL must escape");
+    for (var i: usize = 0 .. SmallFiles) {
+        var name: u8[13]; small_name(&name[0], i);
+        path_join(&path, root, &name[0]);
+        assert(file_write_atomic(path.data, &name[0], 12) == 0, "writes a small file");
+    }
+}

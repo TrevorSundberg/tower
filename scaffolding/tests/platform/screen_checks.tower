@@ -1,0 +1,41 @@
+import tower;
+import library.testing;
+import library.libc;
+import library.program;
+import library.window;
+import library.graphics.gpu_device;
+import library.graphics.gpu_screen;
+import ..host.program_linux;
+
+// A screen on a machine without a graphics driver. library/graphics/gpu_screen_test.tower
+// has the other cases, with a scripted device. Linux only, because this reads the alert
+// that the headless backend keeps.
+
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+var screen_reasons: u32 = 0;
+fn screen_reason(context: void*, reason: u8*): void { assert(reason[0] != 0, "there is a reason"); screen_reasons++; }
+
+fn screen_cases(): i32 {
+    // The loader finds no driver then, whatever this machine has.
+    setenv("VK_DRIVER_FILES", "/dev/null", 1);
+    setenv("VK_ICD_FILENAMES", "/dev/null", 1);
+    var options: WindowOptions = {title: "Harbor", size: {320, 200}, ..default};
+    var window = window_open(&options);
+    assert(window != null, "a window");
+    var screen: GpuScreen = {options: {window: bits(void*, window), ..default}, ..default};
+    for (var i = 0 .. 3) { assert(screen.begin(320, 200) == null, "there is nothing to draw into"); }
+    assert(gpu_device_status(screen.device) == GpuStatus.NoDriver);
+    assert(headless_alert.length > 7 && memcmp(headless_alert.data, "Harbor\n", 7) == 0, "the user hears it under the window's title");
+    headless_alert.length = 0;
+    for (var i = 0 .. 3) { screen.begin(320, 200); }
+    assert(headless_alert.length == 0, "once");
+    screen.close();
+
+    var asked: GpuScreen = {options: screen.options, failed: screen_reason, ..default};
+    for (var i = 0 .. 5) { asked.begin(320, 200); }
+    assert(screen_reasons == 1 && headless_alert.length == 0, "a program can hear it instead");
+    asked.close();
+    window_close(window);
+    puts("PASS screen");
+    return 0;
+}

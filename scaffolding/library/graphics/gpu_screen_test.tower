@@ -1,0 +1,103 @@
+import library.testing;
+import tower;
+import library.window;
+import ..host.clock_scripted;
+import gpu;
+import gpu_device;
+import gpu_screen;
+
+// A screen whose device fails and works as the test says. tests/platform/screen_checks.tower
+// has a machine without a driver, and tests/gpu_screen_conformance.tower one that draws.
+struct Script { status: GpuStatus; opened: i32; closed: i32; pictures: i32; made: i32; dropped: i32; alerts: i32; heard: i32; unmade: i32; }
+var script: Script = default;
+var harbor: WindowStatus = default;
+
+export fn gpu_device_open(options: GpuDeviceOptions*): GpuDevice* { script.opened++; return bits(GpuDevice*, &script); }
+export fn gpu_device_close(device: GpuDevice*): void { script.closed++; script.pictures = 0; }
+export fn gpu_device_status(device: GpuDevice*): GpuStatus { return script.status; }
+export fn gpu_device_detail(device: GpuDevice*): u8* { return "why"; }
+export fn gpu_device_resize(device: GpuDevice*, width: u32, height: u32): void {}
+export fn gpu_device_texture(device: GpuDevice*, options: GpuTextureOptions*): GpuTexture* { script.pictures++; return bits(GpuTexture*, &script); }
+export fn gpu_device_release_texture(device: GpuDevice*, texture: GpuTexture*): void { if texture != null { script.pictures--; } }
+export fn gpu_device_begin(device: GpuDevice*): GpuFrame* { return bits(GpuFrame*, &script); }
+export fn gpu_frame_end(frame: GpuFrame*, shown: GpuTexture*): GpuStatus { return script.status; }
+export fn window_status(window: Window*): WindowStatus* { return &harbor; }
+export fn program_print(text: u8*): void {}
+export fn program_flush(): void {}
+export fn program_host_alert(title: u8*, text: u8*): bool {
+    assert(title[0] == b'H' && text[0] == b'w', "the reason under the window's title");
+    script.alerts++;
+    return true;
+}
+
+fn scripted_make(context: void*): bool { if script.unmade > 0 { script.unmade--; return false; } script.made++; return true; }
+fn scripted_drop(context: void*): void { assert(script.closed + 1 == script.opened, "before its device closes"); script.dropped++; }
+fn scripted_failed(context: void*, reason: u8*): void { script.heard++; }
+
+fn scripted_open(): GpuScreen {
+    script = default;
+    harbor.title.data = "Harbor";
+    var screen: GpuScreen = {options: {window: bits(void*, &harbor), ..default}, make: scripted_make, drop: scripted_drop, ..default};
+    screen.open(320, 200);
+    return screen;
+}
+// One frame, a moment later. True when there was something to draw into.
+fn draws(screen: GpuScreen*, status: GpuStatus): bool {
+    script.status = status;
+    scripted_now += 10000000;
+    var frame = screen.begin(320, 200);
+    if frame != null { screen.end(frame); }
+    return frame != null;
+}
+fn a_second(): void { scripted_now += 1000000000; }
+
+// No driver, no adapter, a loss, and a device that works again: the user hears it once.
+test() {
+    var screen = scripted_open();
+    for (var i = 0 .. 3) { assert(!draws(&screen, GpuStatus.NoDriver)); }
+    assert(!draws(&screen, GpuStatus.NoAdapter) && script.alerts == 1 && script.opened == 1);
+    assert(!draws(&screen, GpuStatus.DeviceLost) && script.closed == 1);
+    assert(!draws(&screen, GpuStatus.Ready) && script.opened == 1, "the driver has a second");
+    a_second();
+    assert(draws(&screen, GpuStatus.Ready) && script.opened == 2 && script.alerts == 1);
+    screen.close();
+}
+
+// A browser that answers late, and what the program makes for each device.
+test() {
+    var screen = scripted_open();
+    script.unmade = 1;
+    assert(!draws(&screen, GpuStatus.Opening) && script.unmade == 1, "not before the device can draw");
+    assert(!draws(&screen, GpuStatus.Ready) && draws(&screen, GpuStatus.Ready) && draws(&screen, GpuStatus.Ready));
+    assert(script.made == 1 && script.pictures == 1);
+    draws(&screen, GpuStatus.DeviceLost);
+    assert(script.dropped == 1 && script.closed == 1);
+    a_second();
+    assert(!draws(&screen, GpuStatus.Opening) && draws(&screen, GpuStatus.Ready) && script.made == 2);
+    screen.close();
+    assert(script.dropped == 2 && script.closed == 2 && script.alerts == 0);
+}
+
+// An update of the driver takes some seconds. Only when it stays away the user hears of it.
+test() {
+    var screen = scripted_open();
+    for (var round = 0 .. 2) {
+        assert(draws(&screen, GpuStatus.Ready) && !draws(&screen, GpuStatus.DeviceLost));
+        var tries = round == 0 ? 8 : 30;
+        for (var i = 0 .. tries) { a_second(); assert(!draws(&screen, GpuStatus.NoAdapter)); }
+        assert(script.alerts == round);
+        a_second();
+    }
+    assert(draws(&screen, GpuStatus.Ready), "it tries as long as it takes");
+    screen.close();
+}
+
+// A program can take the message over.
+test() {
+    var screen = scripted_open();
+    screen.failed = scripted_failed;
+    for (var i = 0 .. 3) { draws(&screen, GpuStatus.NoAdapter); }
+    assert(script.heard == 1 && script.alerts == 0);
+    screen.close();
+    assert(script.dropped == 0, "nothing was made");
+}

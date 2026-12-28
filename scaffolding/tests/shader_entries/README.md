@@ -22,3 +22,5 @@ files, so a device runner can bind the inputs and compare its output.
 
 `edges` has no CPU program for its first entry, because the CPU traps where the
 device result is defined. Expected values follow the rules in `shader_lowering`.
+
+The tests also compile the entries of `sprite_shader` and `line_shader` in `library/graphics`.

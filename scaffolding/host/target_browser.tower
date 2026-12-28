@@ -1,0 +1,12 @@
+import tower;
+// A web page, built with --target wasm32-unknown-unknown --webidl. One thread.
+import libc_browser;
+import program_browser;
+import files_browser;
+import requests_browser;
+import jobs_portable;
+import window_browser;
+import audio_browser;
+import objects_browser;
+import library.graphics.webgpu.page_device;
+import atomics_portable;

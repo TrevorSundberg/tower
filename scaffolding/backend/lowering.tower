@@ -364,7 +364,7 @@ fn backend_read(b: Backend*, entity: void*): void* {
         var value = backend_find(&b.strings, entity);
         if value == null {
             var data = LLVMConstStringInContext(b.context, backend_name(n), convert(u32, n.name.length), 0);
-            value = LLVMAddGlobal(b.module, LLVMTypeOf(data), "tower.string");
+            value = LLVMAddGlobal(b.module, LLVMTypeOf(data), b.brief_names ? ".s" : "tower.string");
             LLVMSetLinkage(value, 9);
             LLVMSetInitializer(value, data);
             LLVMSetAlignment(value, 1);

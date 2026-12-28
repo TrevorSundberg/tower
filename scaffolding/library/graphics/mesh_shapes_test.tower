@@ -1,0 +1,143 @@
+import library.testing;
+import library.float_vectors;
+import library.trigonometry;
+import library.vector_math;
+import mesh_shapes;
+
+var positions: f32_3[4000] = default;
+var normals: f32_3[4000] = default;
+var places: f32_2[4000] = default;
+var indices: u32[20000] = default;
+
+fn buffer(): Mesh {
+    return {positions: &positions[0], normals: &normals[0], places: &places[0], indices: &indices[0], point_room: 4000, index_room: 20000, ..default};
+}
+fn near(value: f64, wanted: f64, share: f64): bool { var off = value / wanted - 1.0; return off < share && off > -share; }
+
+// Each triangle has an area, faces the way its normals point, and carries its texture with
+// the right side out.
+fn check_faces(mesh: Mesh*): void {
+    assert(mesh.index_count % 3 == 0, "whole triangles");
+    for (var i: u32 = 0; i < mesh.points; ++i) {
+        var length = normals[i].dot(normals[i]);
+        assert(length > 0.99999 && length < 1.00001, "normals have length one");
+        assert(places[i].x >= 0.0 && places[i].x <= 1.0 && places[i].y >= 0.0 && places[i].y <= 1.0, "texture from 0 to 1");
+    }
+    for (var i: u32 = 0; i < mesh.index_count; i += 3) {
+        var a = indices[i];
+        var b = indices[i + 1];
+        var c = indices[i + 2];
+        assert(a < mesh.points && b < mesh.points && c < mesh.points, "points that exist");
+        var face = (positions[b] - positions[a]).cross(positions[c] - positions[a]);
+        assert(face.dot(face) > 0.0, "no empty triangle");
+        assert(face.dot(normals[a]) > 0.0 && face.dot(normals[b]) > 0.0 && face.dot(normals[c]) > 0.0, "counterclockwise from outside");
+        var p = places[b] - places[a];
+        var q = places[c] - places[a];
+        assert(p.x * q.y - p.y * q.x < 0.0, "the texture is not mirrored");
+    }
+}
+
+// A closed surface passes every edge once in each direction. Points at one place are one.
+fn check_closed(mesh: Mesh*): void {
+    for (var i: u32 = 0; i < mesh.index_count; ++i) {
+        var from = positions[indices[i]];
+        var to = positions[indices[i % 3 == 2 ? i - 2 : i + 1]];
+        var along = 0;
+        var back = 0;
+        for (var k: u32 = 0; k < mesh.index_count; ++k) {
+            var a = positions[indices[k]];
+            var b = positions[indices[k % 3 == 2 ? k - 2 : k + 1]];
+            if a == from && b == to { ++along; }
+            if a == to && b == from { ++back; }
+        }
+        assert(along == 1 && back == 1, "no gap and no double face");
+    }
+}
+
+// The sum of the pyramids from the origin to each triangle.
+fn volume(mesh: Mesh*): f64 {
+    var sum: f64 = 0.0;
+    for (var i: u32 = 0; i < mesh.index_count; i += 3) {
+        sum += convert(f64, positions[indices[i]].dot(positions[indices[i + 1]].cross(positions[indices[i + 2]]))) / 6.0;
+    }
+    return sum;
+}
+// The area of a regular polygon in a circle.
+fn polygon(radius: f64, sides: f64): f64 { return sides * 0.5 * radius * radius * sine(6.283185307179586 / sides); }
+
+test() {
+    var mesh = buffer();
+    assert(mesh.plane({4.0, 2.0}, 3, 2) && mesh.points == 12 && mesh.index_count == 36, "3 by 2 cells");
+    check_faces(&mesh);
+    var corner: f32_3 = {-2.0, 1.0, 0.0};
+    assert(positions[0] == corner && places[0].x == 0.0 && places[0].y == 0.0 && positions[11] == -corner, "from the top left to the bottom right");
+    mesh = buffer();
+    assert(mesh.box({1.0, 2.0, 3.0}) && mesh.points == 24 && mesh.index_count == 36, "six faces");
+    check_faces(&mesh);
+    check_closed(&mesh);
+    assert(volume(&mesh) == 6.0, "a box of 6");
+}
+
+test() {
+    var mesh = buffer();
+    assert(mesh.sphere(2.0, 8, 5), "a coarse sphere");
+    check_faces(&mesh);
+    check_closed(&mesh);
+    mesh = buffer();
+    assert(mesh.sphere(2.0, 48, 32), "a fine sphere");
+    check_faces(&mesh);
+    for (var i: u32 = 0; i < mesh.points; ++i) { assert(near(convert(f64, positions[i].dot(positions[i])), 4.0, 0.000001), "on the sphere"); }
+    // 4/3 pi r^3. The flat triangles lie a little inside.
+    assert(near(volume(&mesh), 33.510321638291124, 0.01) && volume(&mesh) < 33.510321638291124, "its volume");
+}
+
+test() {
+    var mesh = buffer();
+    assert(mesh.cylinder(1.5, 1.5, 4.0, 10, true), "a cylinder");
+    check_faces(&mesh);
+    check_closed(&mesh);
+    assert(near(volume(&mesh), polygon(1.5, 10.0) * 4.0, 0.000001), "area times height");
+    mesh = buffer();
+    assert(mesh.cone(1.5, 4.0, 10, true), "a cone");
+    check_faces(&mesh);
+    check_closed(&mesh);
+    assert(near(volume(&mesh), polygon(1.5, 10.0) * 4.0 / 3.0, 0.000001), "a third of it");
+    mesh = buffer();
+    assert(mesh.cylinder(1.0, 2.0, 3.0, 12, true), "a cone without its tip");
+    check_faces(&mesh);
+    check_closed(&mesh);
+    // A big cone of height 6 less a small one of height 3.
+    assert(near(volume(&mesh), (polygon(2.0, 12.0) * 6.0 - polygon(1.0, 12.0) * 3.0) / 3.0, 0.000001), "big cone less small cone");
+    // Normals are square to the side: up along it is (-1, 3) in radius and height.
+    assert(normals[0].z * -1.0 + normals[0].y * 3.0 < 0.000001 && normals[0].z * -1.0 + normals[0].y * 3.0 > -0.000001, "the normals lean");
+    var open = buffer();
+    assert(open.cylinder(1.0, 2.0, 3.0, 12, false) && open.points == 26 && open.index_count == 72, "without ends");
+}
+
+test() {
+    var mesh = buffer();
+    assert(mesh.torus(3.0, 1.0, 8, 6), "a coarse ring");
+    check_faces(&mesh);
+    check_closed(&mesh);
+    mesh = buffer();
+    assert(mesh.torus(3.0, 1.0, 64, 40), "a fine ring");
+    check_faces(&mesh);
+    // 2 pi^2 R r^2
+    assert(near(volume(&mesh), 59.21762640653615, 0.01) && volume(&mesh) < 59.21762640653615, "its volume");
+}
+
+// Counting, sharing one buffer, and no room.
+test() {
+    var size: Mesh = {counts: true, ..default};
+    assert(size.sphere(1.0, 12, 7) && size.torus(2.0, 0.5, 9, 5) && size.box({1.0, 1.0, 1.0}) && size.cylinder(0.0, 1.0, 1.0, 5, true) && size.plane({1.0, 1.0}, 2, 2), "counted");
+    var mesh = buffer();
+    mesh.point_room = size.points;
+    mesh.index_room = size.index_count;
+    assert(mesh.sphere(1.0, 12, 7) && mesh.torus(2.0, 0.5, 9, 5) && mesh.box({1.0, 1.0, 1.0}) && mesh.cylinder(0.0, 1.0, 1.0, 5, true) && mesh.plane({1.0, 1.0}, 2, 2), "it fits exactly");
+    assert(mesh.points == size.points && mesh.index_count == size.index_count, "as many as counted");
+    check_faces(&mesh);
+    assert(!mesh.plane({1.0, 1.0}, 1, 1) && mesh.points == size.points && mesh.index_count == size.index_count, "no room for more");
+    mesh = buffer();
+    assert(!mesh.sphere(1.0, 2, 7) && !mesh.sphere(1.0, 3, 1) && !mesh.torus(1.0, 0.5, 3, 2) && !mesh.plane({1.0, 1.0}, 0, 1) &&
+        !mesh.cylinder(0.0, 0.0, 1.0, 8, true) && !mesh.plane({1.0, 1.0}, 16385, 16385) && mesh.points == 0, "too few or too many divisions");
+}

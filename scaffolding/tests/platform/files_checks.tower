@@ -1,0 +1,64 @@
+import tower;
+import library.libc;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.program;
+import library.file_system;
+import library.file_tree;
+import library.file_tree_cases;
+
+// Checks the target's file backend in two directories beside the program, which
+// it removes. Reads nothing of the user's and writes nowhere else.
+
+fn files_conformance(): i32 {
+    var base: ByteBuffer = default;
+    defer bytes_dispose(&base);
+    assert(executable_directory(&base) && directory_exists(base.data), "finds the program's directory");
+    file_tree_cases(base.data);
+    write_cases(base.data);
+    prefix_case(base.data);
+    var free_bytes: u64 = 0;
+    assert(disk_space(base.data, &free_bytes) == 0 && free_bytes > 0 && free_bytes < 1152921504606846976, "says how much room the disk has");
+    assert(path_join(&base, base.data, "no such folder") && disk_space(base.data, &free_bytes) == convert(u32, FileError.NotFound), "but not for a folder that is not there");
+    assert(documents_directory(&base) && base.length > 1 && !path_separator(base.data[base.length - 1]), "names the documents directory");
+    puts("PASS files");
+    return 0;
+}
+// The front of a Windows path can be something that is no folder and cannot be created:
+// the server in \\server\share\folder, or \\?. Any Windows computer can try the second.
+fn prefix_case(base: u8*): void {
+    if base[1] != b':' { return; }
+    var root: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&path); }
+    path_join(&root, base, "file prefix");
+    remove_test_tree(root.data);
+    assert(bytes_assign_text(&path, "\\\\?\\", 4) && path_append(&path, base) && path_append(&path, "\\file prefix\\a\\b"), "names a folder");
+    assert(directory_create(path.data) == 0, "creates folders below a front that cannot be created");
+    path_join(&path, root.data, "a/b");
+    assert(directory_exists(path.data), "in the right place");
+    remove_test_tree(root.data);
+}
+fn write_cases(base: u8*): void {
+    var root: ByteBuffer = default; var path: ByteBuffer = default; var data: ByteBuffer = default; var left: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&path); bytes_dispose(&data); bytes_dispose(&left); }
+    path_join(&root, base, "file write");
+    remove_test_tree(root.data); // a failed run stops before it cleans up
+    path_join(&path, root.data, "long/0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789/0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789/0123456789012345678901234567890123456789");
+    assert(directory_create(path.data) == 0 && directory_exists(path.data), "creates a path longer than 260 characters");
+    path_join(&path, root.data, "save.json");
+    // A program that stopped part way leaves its temporary file behind.
+    assert(bytes_append(&left, path.data, path.length) && bytes_append(&left, ".tmp00", 7), "names the leftover");
+    assert(file_write_new(left.data, "half", 4) == 0, "writes a leftover");
+    assert(file_write_new(left.data, "other", 5) == convert(u32, FileError.Exists), "never writes over an existing file");
+    assert(file_write_atomic(path.data, "whole", 5) == 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "whole"), "a leftover does not block a write");
+    assert(file_read_all(left.data, 100, &data) == 0 && same_text(&data, "half"), "a leftover is not touched");
+    // Replacing a directory must fail and leave no temporary file.
+    path_join(&path, root.data, "long");
+    assert(file_write_atomic(path.data, "x", 1) != 0 && directory_exists(path.data), "does not replace a directory");
+    var list: FileList = default;
+    assert(directory_list(root.data, false, &list) == 0 && list.count == 3, "a failed write leaves nothing behind");
+    file_list_dispose(&list);
+    remove_test_tree(root.data);
+    assert(!directory_exists(root.data), "cleans up");
+}

@@ -1,0 +1,13 @@
+import library.provider_constraint;
+
+// The backends for each build target. towerc --providers reads this file, binds
+// selected_provider to the marker's module, and library.program imports that.
+
+[provider_for(ProviderLinuxX64Gnu)]
+struct target_linux {}
+[provider_for(ProviderWindowsX64Gnu | ProviderWindowsX64Msvc)]
+struct target_windows {}
+[provider_for(ProviderMacArm64)]
+struct target_portable {}
+[provider_for(ProviderBrowserWebIDL)]
+struct target_browser {}

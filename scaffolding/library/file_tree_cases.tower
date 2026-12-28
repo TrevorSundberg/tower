@@ -1,0 +1,91 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+
+// Needs host files, so call file_tree_cases from a program that links them. It
+// writes only below the directory it is given and removes what it wrote.
+
+fn same_text(buffer: ByteBuffer*, text: u8*): bool {
+    var length = strlen(text);
+    return buffer.length == length && bytes_compare(buffer.data, length, text, length) == 0 && buffer.data[length] == 0;
+}
+
+// Removes a tree that a test created.
+fn remove_test_tree(path: u8*): void {
+    var list: FileList = default; var name: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&name); }
+    directory_list(path, true, &list);
+    for (var i = list.count; i > 0; i--) {
+        path_join(&name, path, file_list_name(&list, i - 1));
+        if list.entries[i - 1].directory { directory_remove(name.data); } else { file_remove(name.data); }
+    }
+    directory_remove(path);
+}
+
+fn file_tree_cases(base: u8*): void {
+    var root: ByteBuffer = default; var path: ByteBuffer = default; var data: ByteBuffer = default;
+    var copied: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&path); bytes_dispose(&data); bytes_dispose(&copied); }
+    path_join(&root, base, "file check é");
+    path_join(&copied, base, "file copy");
+    remove_test_tree(root.data); // a failed run stops before it cleans up
+    remove_test_tree(copied.data);
+    path_join(&path, root.data, "a/b");
+    assert(directory_create(path.data) == 0, "creates nested directories with a non-ASCII name");
+    assert(directory_create(path.data) == 0, "creating an existing directory succeeds");
+    path_join(&path, root.data, "a/file.json");
+    assert(file_write_atomic(path.data, "first", 5) == 0, "writes a new file");
+    assert(file_write_atomic(path.data, "second version", 14) == 0, "replaces a file");
+    assert(file_read_all(path.data, 1000, &data) == 0 && same_text(&data, "second version"), "reads the replacement");
+    assert(file_read_all(path.data, 13, &data) == convert(u32, FileError.TooLarge), "honors the size limit");
+    var status: FileStatus = default;
+    assert(file_status(path.data, &status) == 0 && status.size == 14 && !status.directory, "reports size and kind");
+    var age = clock_unix_seconds() - status.modified / 1000000000;
+    assert(age > -5 && age < 60, "reports a current modification time");
+    assert(directory_create(path.data) != 0, "a file is not accepted as a directory");
+    path_join(&path, root.data, "a\\b\\empty.bin");
+    assert(file_write_atomic(path.data, null, 0) == 0 && file_read_all(path.data, 0, &data) == 0 && data.length == 0, "empty files work");
+    path_join(&path, root.data, "missing/file");
+    assert(file_read_all(path.data, 100, &data) == convert(u32, FileError.NotFound), "names a missing file");
+    assert(file_write_atomic(path.data, "x", 1) != 0, "does not write into a missing directory");
+    assert(file_remove(path.data) == 0, "removing a missing file succeeds");
+    var file: void* = null; var size: u64 = 0;
+    path_join(&path, root.data, "A/FILE.JSON");
+    var opened = file_open(path.data, &file, &size);
+    // The one exception that file_system.tower names.
+    if opened == convert(u32, FileError.NotFound) && base[0] == b'\\' {
+        puts("not checked: this network share tells upper and lower case apart");
+        path_join(&path, root.data, "a/file.json");
+        opened = file_open(path.data, &file, &size);
+    }
+    assert(opened == 0 && size == 14, "finds a file whatever its case");
+    if file != null {
+        var part: u8[8] = default;
+        assert(file_read_at(file, 7, &part[0], 7) == 0 && part[0] == b'v' && part[6] == b'n', "reads at an offset");
+        assert(file_read_at(file, 10, &part[0], 8) != 0, "a read past the end fails");
+        file_close(file);
+    }
+    assert(file_open(root.data, &file, &size) != 0, "a directory does not open as a file");
+    assert(file_read_all("", 10, &data) == convert(u32, FileError.BadPath), "refuses an empty path");
+
+    var list: FileList = default;
+    assert(directory_list(root.data, true, &list) == 0 && list.count == 4, "lists every entry and no temporary file");
+    if list.count == 4 {
+        assert(strcmp(file_list_name(&list, 0), "a") == 0 && strcmp(file_list_name(&list, 1), "a/b") == 0
+            && strcmp(file_list_name(&list, 2), "a/b/empty.bin") == 0 && strcmp(file_list_name(&list, 3), "a/file.json") == 0, "sorts relative names");
+        assert(list.entries[0].directory && !list.entries[3].directory && list.entries[3].size == 14, "listing carries status");
+    }
+    assert(directory_copy(root.data, copied.data, false) == 0, "copies a tree");
+    path_join(&path, copied.data, "a/file.json");
+    file_write_atomic(path.data, "mine", 4);
+    assert(directory_copy(root.data, copied.data, false) == 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "mine"), "a copy keeps existing files");
+    remove_test_tree(copied.data);
+    remove_test_tree(root.data);
+    assert(!directory_exists(root.data) && !directory_exists(copied.data), "cleans up");
+    file_list_dispose(&list);
+}

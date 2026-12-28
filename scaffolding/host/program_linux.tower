@@ -1,0 +1,46 @@
+import tower;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.program_types;
+
+extern fn fflush(stream: void*): i32;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
+
+export fn program_exit(status: i32): void { fflush(null); exit(status); }
+export fn program_print(text: u8*): void { puts(text); }
+export fn program_flush(): void { fflush(null); }
+export fn program_host_output(): void {}
+// There is no display. The last alert is kept for tests, as a line for the title and
+// the text after it.
+var headless_alert: ByteBuffer = default;
+export fn program_host_alert(title: u8*, text: u8*): bool {
+    if !bytes_assign_text(&headless_alert, title, strlen(title)) || !bytes_append(&headless_alert, "\n", 1)
+        || !bytes_append(&headless_alert, text, strlen(text) + 1) { return false; }
+    headless_alert.length--;       // without the NUL
+    return true;
+}
+export fn program_argument(index: usize, out: ByteBuffer*): bool {
+    var line: ByteBuffer = default;
+    defer bytes_dispose(&line);
+    // The kernel reports a size of 0 for this file, so read until the end.
+    var fd = open("/proc/self/cmdline", 524288);
+    if fd < 0 { return false; }
+    defer close(fd);
+    loop {
+        if !bytes_reserve(&line, line.length + 4096) { return false; }
+        var got = pread(fd, line.data + line.length, 4096, convert(i64, line.length));
+        if got < 0 { return false; }
+        if got == 0 { break; }
+        line.length += convert(usize, got);
+    }
+    var at: usize = 0;
+    for (var skipped: usize = 0; at < line.length; skipped++) {
+        var length = strlen(&line.data[at]);
+        if skipped == index + 1 { return bytes_assign_text(out, &line.data[at], length); }
+        at += length + 1;
+    }
+    return false;
+}

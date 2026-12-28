@@ -1,0 +1,219 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.gpu_refusals;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.shader_module;
+import more_abi;
+import state;
+import uploads;
+
+// Render passes, layouts, bindings and pipelines.
+
+// Two passes over one rgba8 target. Targets are readable by shaders outside a
+// pass, and the passes change the layout themselves.
+fn vulkan_open_passes(device: VulkanDevice*): bool {
+    for (var keep: u32 = 0; keep < 2; keep++) {
+        var target: VkAttachmentDescription = {format: 37, samples: 1, loadOp: keep == 1 ? 0 : 1, stencilLoadOp: 2, stencilStoreOp: 1,
+            initialLayout: keep == 1 ? LayoutShaderRead : LayoutUndefined, finalLayout: LayoutShaderRead, ..default};
+        var reference: VkAttachmentReference = {attachment: 0, layout: 2};
+        var subpass: VkSubpassDescription = {colorAttachmentCount: 1, pColorAttachments: &reference, ..default};
+        var output: u32 = 1024;            // color attachment output stage
+        var access: u32 = 384;             // color attachment read and write
+        var dependencies: VkSubpassDependency[2] = {
+            {srcSubpass: VkNoFamily, dstSubpass: 0, srcStageMask: StageAll, dstStageMask: output,
+                srcAccessMask: AccessWrite, dstAccessMask: access, ..default},
+            {srcSubpass: 0, dstSubpass: VkNoFamily, srcStageMask: output, dstStageMask: StageAll,
+                srcAccessMask: access, dstAccessMask: AccessRead | AccessWrite, ..default}};
+        var info: VkRenderPassCreateInfo = {sType: 38, attachmentCount: 1, pAttachments: &target, subpassCount: 1, pSubpasses: &subpass,
+            dependencyCount: 2, pDependencies: &dependencies[0], ..default};
+        if !vulkan_ok(device, device.vk.CreateRenderPass(device.device, &info, null, keep == 1 ? &device.keep_pass : &device.clear_pass),
+            "vkCreateRenderPass") { return false; }
+    }
+    return true;
+}
+
+export fn gpu_device_sampler(handle: GpuDevice*, options: GpuSamplerOptions*): GpuSampler* {
+    var device = vulkan_device(handle);
+    if device.status != GpuStatus.Ready { return null; }
+    var filter: u32 = options.linear ? 1 : 0;
+    var wrap: u32 = options.repeat ? 0 : 2;
+    var info: VkSamplerCreateInfo = {sType: 31, magFilter: filter, minFilter: filter, addressModeU: wrap, addressModeV: wrap,
+        addressModeW: wrap, ..default};
+    var sampler: VkSamplerHandle* = null;
+    vulkan_ok(device, device.vk.CreateSampler(device.device, &info, null, &sampler), "vkCreateSampler");
+    return sampler == null ? null : bits(GpuSampler*, vulkan_handle(device, bits(void*, sampler), VulkanKind.Sampler));
+}
+
+export fn gpu_device_shader(handle: GpuDevice*, code: u8*, size: usize): GpuShader* {
+    var device = vulkan_device(handle);
+    if device.status != GpuStatus.Ready { return null; }
+    if code == null || size < 20 || (size & 3) != 0 || *bits(u32*, code) != 119734787 {
+        vulkan_text(device, 0, "gpu_device_shader: the code is not SPIR-V");
+        return null;
+    }
+    var info: VkShaderModuleCreateInfo = {sType: 16, codeSize: size, pCode: bits(u32*, code), ..default};
+    var shader: VkShaderModuleHandle* = null;
+    vulkan_accepted(device, device.vk.CreateShaderModule(device.device, &info, null, &shader), "vkCreateShaderModule");
+    return shader == null ? null : bits(GpuShader*, vulkan_handle(device, bits(void*, shader), VulkanKind.Shader));
+}
+
+export fn gpu_device_release_shader(handle: GpuDevice*, shader: GpuShader*): void {
+    var device = vulkan_device(handle);
+    if shader != null { vulkan_destroy(device, bits(VulkanOwned*, shader)); }
+}
+
+// Uniform slots take an offset when they are bound.
+fn vulkan_descriptor(kind: GpuSlotKind): u32 {
+    match kind {
+        GpuSlotKind.Uniform => { return 8; }
+        GpuSlotKind.Texture => { return 2; }
+        GpuSlotKind.StorageTexture => { return 3; }
+        GpuSlotKind.Sampler => { return 0; }
+        _ => { return 7; }
+    }
+}
+
+export fn gpu_device_layout(handle: GpuDevice*, slots: GpuSlot*, count: usize): GpuLayout* {
+    var device = vulkan_device(handle);
+    if device.status != GpuStatus.Ready { return null; }
+    if count > GpuMaxSlots { vulkan_fail(device, GpuStatus.Refused, "gpu_device_layout: too many slots"); return null; }
+    var layout = alloc(VulkanLayout, 1);
+    if layout == null { vulkan_fail(device, GpuStatus.OutOfMemory, "gpu_device_layout"); return null; }
+    *layout = {count: count, ..default};
+    var entries: VkDescriptorSetLayoutBinding[GpuMaxSlots];
+    for (var i: usize = 0; i < count; i++) {
+        var slot = slots[i];
+        layout.slots[i] = slot;
+        if slot.kind == GpuSlotKind.Uniform { layout.uniform = true; }
+        // Vulkan's stage bits: vertex 1, fragment 16, compute 32.
+        var stages = (slot.stages & GpuStageVertex) | ((slot.stages & GpuStageFragment) << 3) | ((slot.stages & GpuStageCompute) << 3);
+        entries[i] = {binding: slot.binding, descriptorType: vulkan_descriptor(slot.kind), descriptorCount: 1, stageFlags: stages, ..default};
+    }
+    var set: VkDescriptorSetLayoutCreateInfo = {sType: 32, bindingCount: convert(u32, count), pBindings: &entries[0], ..default};
+    var good = vulkan_ok(device, device.vk.CreateDescriptorSetLayout(device.device, &set, null, &layout.set), "vkCreateDescriptorSetLayout");
+    if good {
+        var info: VkPipelineLayoutCreateInfo = {sType: 30, setLayoutCount: 1, pSetLayouts: &layout.set, ..default};
+        good = vulkan_ok(device, device.vk.CreatePipelineLayout(device.device, &info, null, &layout.pipeline), "vkCreatePipelineLayout");
+        if !good { device.vk.DestroyDescriptorSetLayout(device.device, layout.set, null); }
+    }
+    if !good { free(layout); return null; }
+    return vulkan_own(device, &layout.owned, VulkanKind.Layout) ? bits(GpuLayout*, layout) : null;
+}
+
+export fn gpu_device_bindings(handle: GpuDevice*, shape: GpuLayout*, values: GpuSlotValue*, count: usize): GpuBindings* {
+    var device = vulkan_device(handle);
+    if device.status != GpuStatus.Ready { return null; }
+    var layout = bits(VulkanLayout*, shape);
+    if count != layout.count { vulkan_fail(device, GpuStatus.Refused, "gpu_device_bindings: one value per slot"); return null; }
+    var bindings = alloc(VulkanBindings, 1);
+    if bindings == null { vulkan_fail(device, GpuStatus.OutOfMemory, "gpu_device_bindings"); return null; }
+    *bindings = default;
+    var sizes: VkDescriptorPoolSize[GpuMaxSlots];
+    for (var i: usize = 0; i < count; i++) { sizes[i] = {descriptorType: vulkan_descriptor(layout.slots[i].kind), descriptorCount: 1}; }
+    var pool: VkDescriptorPoolCreateInfo = {sType: 33, maxSets: 1, poolSizeCount: convert(u32, count), pPoolSizes: &sizes[0], ..default};
+    var good = vulkan_ok(device, device.vk.CreateDescriptorPool(device.device, &pool, null, &bindings.pool), "vkCreateDescriptorPool");
+    if good {
+        var info: VkDescriptorSetAllocateInfo = {sType: 34, descriptorPool: bindings.pool, descriptorSetCount: 1, pSetLayouts: &layout.set, ..default};
+        good = vulkan_ok(device, device.vk.AllocateDescriptorSets(device.device, &info, &bindings.set), "vkAllocateDescriptorSets");
+    }
+    var writes: VkWriteDescriptorSet[GpuMaxSlots];
+    var buffers: VkDescriptorBufferInfo[GpuMaxSlots];
+    var images: VkDescriptorImageInfo[GpuMaxSlots];
+    for (var i: usize = 0; i < count && good; i++) {
+        var slot = layout.slots[i];
+        var at: usize = 0;
+        while at < count && values[at].binding != slot.binding { at++; }
+        var kind = slot.kind;
+        var is_texture = kind == GpuSlotKind.Texture || kind == GpuSlotKind.StorageTexture;
+        if at == count || (is_texture ? values[at].texture == null : kind == GpuSlotKind.Sampler ? values[at].sampler == null : values[at].buffer == null) {
+            vulkan_fail(device, GpuStatus.Refused, "gpu_device_bindings: a slot has no value of its kind");
+            good = false;
+            break;
+        }
+        var value = &values[at];
+        writes[i] = {sType: 35, dstSet: bindings.set, dstBinding: slot.binding, descriptorCount: 1, descriptorType: vulkan_descriptor(kind), ..default};
+        if is_texture {
+            var texture = vulkan_texture(value.texture);
+            images[i] = {imageView: texture.view, imageLayout: kind == GpuSlotKind.Texture ? LayoutShaderRead : LayoutGeneral, ..default};
+            writes[i].pImageInfo = &images[i];
+            if kind == GpuSlotKind.StorageTexture { bindings.storage[bindings.storage_count++] = texture; }
+        } else if kind == GpuSlotKind.Sampler {
+            images[i] = {sampler: bits(VkSamplerHandle*, bits(VulkanHandle*, value.sampler).handle), ..default};
+            writes[i].pImageInfo = &images[i];
+        } else {
+            buffers[i] = {buffer: vulkan_buffer(value.buffer).buffer, offset: value.offset, range: value.size};
+            writes[i].pBufferInfo = &buffers[i];
+        }
+    }
+    if !good {
+        if bindings.pool != null { device.vk.DestroyDescriptorPool(device.device, bindings.pool, null); }
+        free(bindings);
+        return null;
+    }
+    device.vk.UpdateDescriptorSets(device.device, convert(u32, count), &writes[0], 0, null);
+    return vulkan_own(device, &bindings.owned, VulkanKind.Bindings) ? bits(GpuBindings*, bindings) : null;
+}
+
+fn vulkan_module(shader: GpuShader*): VkShaderModuleHandle* { return bits(VkShaderModuleHandle*, bits(VulkanHandle*, shader).handle); }
+
+fn vulkan_factor(factor: GpuFactor): u32 {
+    match factor {
+        GpuFactor.Zero => { return 0; }
+        GpuFactor.One => { return 1; }
+        GpuFactor.SourceColor => { return 2; }
+        GpuFactor.TargetColor => { return 4; }
+        GpuFactor.SourceAlpha => { return 6; }
+        _ => { return 7; }
+    }
+}
+
+export fn gpu_device_draw_pipeline(handle: GpuDevice*, options: GpuDrawPipeline*): GpuRenderPipeline* {
+    var device = vulkan_device(handle);
+    if device.status != GpuStatus.Ready { return null; }
+    if vulkan_refused(device, gpu_pipeline_refusal(options)) { return null; }
+    if options.layout == null || options.vertex == null || options.fragment == null { return null; }
+    var stages: VkPipelineShaderStageCreateInfo[2] = {
+        {sType: 18, stage: 1, module: vulkan_module(options.vertex), pName: "main", ..default},
+        {sType: 18, stage: 16, module: vulkan_module(options.fragment), pName: "main", ..default}};
+    var vertices: VkPipelineVertexInputStateCreateInfo = {sType: 19, ..default};
+    var assembly: VkPipelineInputAssemblyStateCreateInfo = {sType: 20,
+        topology: options.topology == GpuLineList ? 1 : options.topology == GpuTriangleStrip ? 4 : 3, ..default};
+    var area: VkPipelineViewportStateCreateInfo = {sType: 22, viewportCount: 1, scissorCount: 1, ..default};
+    var raster: VkPipelineRasterizationStateCreateInfo = {sType: 23, lineWidth: 1.0, ..default};
+    var samples: VkPipelineMultisampleStateCreateInfo = {sType: 24, rasterizationSamples: 1, ..default};
+    var blend: VkPipelineColorBlendAttachmentState = {blendEnable: 1, colorWriteMask: 15,
+        srcColorBlendFactor: vulkan_factor(options.blend.color.source), dstColorBlendFactor: vulkan_factor(options.blend.color.target),
+        colorBlendOp: options.blend.color.operation == GpuBlendOperation.Subtract ? 1 : 0,
+        srcAlphaBlendFactor: vulkan_factor(options.blend.alpha.source), dstAlphaBlendFactor: vulkan_factor(options.blend.alpha.target),
+        alphaBlendOp: options.blend.alpha.operation == GpuBlendOperation.Subtract ? 1 : 0};
+    var blending: VkPipelineColorBlendStateCreateInfo = {sType: 26, attachmentCount: 1, pAttachments: &blend, ..default};
+    var changing: u32[2] = {0, 1};         // viewport and scissor
+    var dynamic: VkPipelineDynamicStateCreateInfo = {sType: 27, dynamicStateCount: 2, pDynamicStates: &changing[0], ..default};
+    var info: VkGraphicsPipelineCreateInfo = {sType: 28, stageCount: 2, pStages: &stages[0], pVertexInputState: &vertices,
+        pInputAssemblyState: &assembly, pViewportState: &area, pRasterizationState: &raster, pMultisampleState: &samples,
+        pColorBlendState: &blending, pDynamicState: &dynamic, layout: bits(VulkanLayout*, options.layout).pipeline,
+        renderPass: device.keep_pass, basePipelineIndex: -1, ..default};
+    var pipeline: VkPipelineHandle* = null;
+    vulkan_accepted(device, device.vk.CreateGraphicsPipelines(device.device, null, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
+    return pipeline == null ? null : bits(GpuRenderPipeline*, vulkan_handle(device, bits(void*, pipeline), VulkanKind.Pipeline));
+}
+
+export fn gpu_device_compute_pipeline(handle: GpuDevice*, layout: GpuLayout*, shader: GpuShader*): GpuComputePipeline* {
+    var device = vulkan_device(handle);
+    if device.status != GpuStatus.Ready { return null; }
+    if layout == null || shader == null { return null; }
+    var info: VkComputePipelineCreateInfo = {sType: 29, layout: bits(VulkanLayout*, layout).pipeline, basePipelineIndex: -1,
+        stage: {sType: 18, stage: 32, module: vulkan_module(shader), pName: "main", ..default}, ..default};
+    var pipeline: VkPipelineHandle* = null;
+    vulkan_accepted(device, device.vk.CreateComputePipelines(device.device, null, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+    return pipeline == null ? null : bits(GpuComputePipeline*, vulkan_handle(device, bits(void*, pipeline), VulkanKind.Pipeline));
+}
+
+export fn gpu_draw_pipeline_state(device: GpuDevice*, pipeline: GpuRenderPipeline*): GpuPipelineState {
+    return pipeline == null ? GpuPipelineState.Refused : GpuPipelineState.Ready;
+}
+export fn gpu_compute_pipeline_state(device: GpuDevice*, pipeline: GpuComputePipeline*): GpuPipelineState {
+    return pipeline == null ? GpuPipelineState.Refused : GpuPipelineState.Ready;
+}

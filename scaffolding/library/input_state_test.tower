@@ -1,0 +1,30 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.input_state;
+
+// The numbers are sums of powers of two, so every result is exact. The interpreter
+// has no square root, so tests/window_conformance.tower covers stick_past_circle.
+test() {
+    var past = stick_past_axes({0.25, 0.625}, 0.25);
+    assert(past.x == 0.0 && past.y == 0.5, "the zone itself is dead and the rest is spread over the range");
+    past = stick_past_axes({-1.0, 1.5}, 0.25);
+    assert(past.x == -1.0 && past.y == 1.0, "full deflection stays full");
+    past = stick_past_axes({-0.25, 0.250001}, 0.25);
+    assert(past.x == 0.0 && past.y > 0.0 && past.y < 0.00001, "just outside starts from zero");
+    past = stick_past_axes({0.1, -0.2}, 0.0);
+    assert(past.x == convert(f32, 0.1) && past.y == convert(f32, -0.2), "no zone changes nothing");
+}
+test() {
+    var zones: PadZones = {left: 0.25, right: 0.5, trigger: 0.125};
+    var raw: GamePad = {connected: true, buttons: PadButton.South, left: {0.25, 1.0}, right: {-1.0, 0.5}, left_trigger: 0.125, right_trigger: 0.5625};
+    var pad = pad_past_zones(raw, zones);
+    assert(pad.connected && pad.left.x == 0.0 && pad.left.y == 1.0 && pad.right.x == -1.0 && pad.right.y == 0.0, "each stick has its own zone");
+    assert(pad.left_trigger == 0.0 && pad.right_trigger == 0.5, "and both triggers share one");
+    assert(pad.buttons == (convert(u32, PadButton.South) | convert(u32, PadButton.LeftStickUp) | convert(u32, PadButton.RightStickLeft)
+        | convert(u32, PadButton.RightTrigger)), "what is past its zone is pressed");
+    assert(raw.left.x == 0.25 && raw.buttons == 1, "the raw values stay");
+    pad = pad_past_zones({left: {0.5, -0.5}, right: {0.75, -0.75}, left_trigger: 1.0, ..default}, zones);
+    assert(pad.buttons == (convert(u32, PadButton.LeftStickRight) | convert(u32, PadButton.LeftStickDown) | convert(u32, PadButton.RightStickRight)
+        | convert(u32, PadButton.RightStickDown) | convert(u32, PadButton.LeftTrigger)), "the other directions");
+}

@@ -1,0 +1,96 @@
+import tower;
+import library.clock;
+import library.program_types;
+import library.window;
+import gpu;
+import gpu_device;
+
+// A device for one window, with a picture that follows the window's size. Draw each
+// frame into the picture, and the end of the frame shows it. The screen owns the
+// device and the picture. Close it before the window.
+//
+// A browser needs some frames until it has a device, and there is no frame to draw until
+// then. When nothing can ever be drawn, the screen tells the user why, once and under the
+// window's title. A driver that fails or is updated takes its devices with it. The screen
+// then tries every second to open another one.
+struct GpuScreen {
+    options: GpuDeviceOptions;             // window, vsync, adapter and validation, set before opening
+    // Each of these may be null. What a program draws with belongs to one device, so create
+    // it in make, which runs once for every device that can draw. After false it runs again
+    // in the next frame. drop lets go of all that before the device closes.
+    make: function(bool, void*);
+    drop: function(void, void*);
+    // Hears why nothing can be drawn, in place of the user. For a program that shows this
+    // in its own way or not at all.
+    failed: function(void, void*, u8*);
+    context: void*;                        // for these three
+    device: GpuDevice*;
+    picture: GpuTexture*;                  // a GpuTextureTarget. Its contents last until its size changes.
+    width: u32; height: u32;               // of the picture
+    // The screen's own. tries counts since a device was lost, and next is when to try again.
+    made: bool; told: bool; tries: u32; next: u64;
+}
+
+// False only without memory. Otherwise ask GpuScreen_ready in each frame.
+fn GpuScreen_open(screen: GpuScreen*, width: u32, height: u32): bool {
+    screen.options.width = width;
+    screen.options.height = height;
+    screen.device = gpu_device_open(&screen.options);
+    return screen.device != null;
+}
+
+// Everything made with the device must be released, or never used again.
+fn GpuScreen_close(screen: GpuScreen*): void {
+    if screen.made && screen.drop != null { screen.drop(screen.context); }
+    if screen.device != null { gpu_device_close(screen.device); }
+    screen.made = false;
+    screen.device = null;
+    screen.picture = null;
+    screen.width = 0;
+    screen.height = 0;
+}
+
+// Whether the device can draw now, and what it takes to get there. GpuScreen_begin asks
+// this too, so call it only when a frame needs preparations before that.
+fn GpuScreen_ready(screen: GpuScreen*): bool {
+    if screen.device == null && (clock_now() < screen.next || !screen.open(screen.options.width, screen.options.height)) { return false; }
+    var status = gpu_device_status(screen.device);
+    if status == GpuStatus.Ready {
+        screen.tries = 0;
+        if !screen.made { screen.made = screen.make == null || screen.make(screen.context); }
+        return screen.made;
+    }
+    if status == GpuStatus.Opening { return false; }
+    var lost = status == GpuStatus.DeviceLost || status == GpuStatus.SurfaceLost;
+    // While a driver is updated there is none for some seconds. That is no news for the user.
+    if !lost && !screen.told && (screen.tries == 0 || screen.tries > 10) {
+        screen.told = true;
+        var window = bits(Window*, screen.options.window); var reason = gpu_device_detail(screen.device);
+        if screen.failed != null { screen.failed(screen.context, reason); }
+        else { program_alert(window == null ? "" : window_status(window).title.data ?? "", reason); }
+    }
+    if lost || screen.tries != 0 {
+        screen.close();
+        screen.tries++;
+        screen.next = clock_now() + 1000000000;
+    }
+    return false;
+}
+
+// Null: draw nothing now. The window has no area, or the device is not ready. The
+// size is the window's, in pixels. A new picture is transparent black.
+fn GpuScreen_begin(screen: GpuScreen*, width: u32, height: u32): GpuFrame* {
+    if !screen.ready() { return null; }
+    gpu_device_resize(screen.device, width, height);
+    if width == 0 || height == 0 { return null; }
+    if screen.picture == null || width != screen.width || height != screen.height {
+        gpu_device_release_texture(screen.device, screen.picture);
+        screen.picture = gpu_device_texture_2d(screen.device, width, height, GpuTextureTarget);
+        screen.width = width;
+        screen.height = height;
+        if screen.picture == null { return null; }
+    }
+    return gpu_device_begin(screen.device);
+}
+
+fn GpuScreen_end(screen: GpuScreen*, frame: GpuFrame*): GpuStatus { return gpu_frame_end(frame, screen.picture); }

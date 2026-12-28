@@ -1,0 +1,36 @@
+import library.testing;
+import library.trigonometry;
+import angle;
+
+fn near(value: f64, wanted: f64): bool { return value - wanted < 5e-16 && wanted - value < 5e-16; }
+
+test() {
+    var pi = 3.141592653589793;
+    assert(angle_of(1.0, 0.0) == 0.0 && angle_of(5.0, 0.0) == 0.0 && angle_of(0.0, 0.0) == 0.0, "along +x");
+    assert(near(angle_of(2.0, 2.0), pi / 4.0) && near(angle_of(0.0, 3.0), pi / 2.0), "an eighth and a quarter");
+    assert(near(angle_of(-1.0, 0.0), pi) && near(angle_of(-1.0, 1.0), pi * 0.75), "half a turn");
+    assert(near(angle_of(1.0, -1.0), -pi / 4.0) && near(angle_of(0.0, -1.0), -pi / 2.0), "clockwise");
+    // Machin's formula: 16 arctan(1/5) - 4 arctan(1/239) = pi.
+    assert(near(angle_of(5.0, 1.0) * 4.0 - angle_of(239.0, 1.0), pi / 4.0), "Machin's formula");
+    assert(near(angle_of(1.7320508075688772, 1.0), pi / 6.0), "a twelfth of a turn");
+}
+
+// It undoes sine and cosine, at any length.
+test() {
+    for (var i = -1000; i <= 1000; ++i) {
+        var angle = convert(f64, i) * 0.00314;
+        var turn = sine_cosine(angle);
+        assert(near(angle_of(turn.cosine * 7.5, turn.sine * 7.5), angle), "there and back");
+    }
+}
+
+test() {
+    assert(wrap_angle(1.0) == 1.0 && wrap_angle(-3.0) == -3.0, "small angles stay");
+    for (var i = -40; i <= 40; ++i) {
+        var angle = convert(f64, i) * 0.9;
+        var wrapped = wrap_angle(angle);
+        assert(wrapped >= -3.1415926535898 && wrapped <= 3.1415926535898, "within half a turn");
+        var apart = sine(wrapped) - sine(angle);
+        assert(apart < 1e-13 && apart > -1e-13 && cosine(wrapped) * cosine(angle) >= 0.0, "the same direction");
+    }
+}

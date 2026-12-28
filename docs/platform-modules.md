@@ -1,0 +1,138 @@
+# One program for every platform
+
+A program that opens a window, reads files, plays sound or starts other programs
+imports library modules that name no platform. The build target selects the
+backend. The same source builds for Windows x64, for Linux and for a browser page.
+
+```tower
+import tower;
+import library.program;
+import library.window;
+
+var window: Window* = null;
+fn start(context: void*): bool {
+    var options: WindowOptions = {title: "Example", size: {960, 540}, ..default};
+    window = window_open(&options);
+    return window != null;
+}
+fn frame(context: void*, now: ProgramFrame*): bool { return !window_status(window).close_requested; }
+fn stop(context: void*): void { window_close(window); }
+
+var program: Program = {start: start, frame: frame, stop: stop, frame_rate: 60, ..default};
+program_run(&program);
+```
+
+```sh
+towerc example.tower --providers scaffolding/host/targets.tower -o example
+```
+
+`library/program.tower` is the only module that imports `selected_provider`, and
+[targets.tower](../scaffolding/host/targets.tower) binds that name to
+`host/target_NAME.tower` for the target. Import a contract from `library`, never a
+file from `host`. `towerc --test` takes no provider catalog, so code that calls a
+backend is checked by a program instead of a `test()` block.
+
+The interfaces have to fit a page. A program gives a frame callback and never holds
+the main thread. Files can finish loading in a later frame, the device pulls the
+sound, and there may be no threads.
+
+## Program, clock, threads and processes
+
+- `program`: start, frames at a chosen rate, end, arguments, printed text, and
+  `program_alert` for the person in front of the screen. A plain tool calls
+  `program_exit(status)`.
+- `clock`: nanoseconds that never go back. `threads`: single long-lived threads, such as
+  a decoder. Use a work pool for parallel jobs.
+- `child_process`: start a program with an argument list, read what it prints without
+  blocking, and stop it. A page has none.
+
+## Files
+
+- `file_system`: read, write, list, copy and replace a file in one step. Errors are one
+  `FileError` list for every platform. The rules, such as repeating a rename while a
+  virus scanner holds the file, are shared Tower code.
+- `file_tree`: paths and sorted recursive listings.
+- `file_requests`: the same work without waiting. A page has only this one, for the
+  files it is served and for the browser's storage.
+
+## Window and input
+
+- `window`: one window with its size, scale, fullscreen, cursor, clipboard and title. A
+  backend updates `WindowStatus` before each frame.
+- `input_feed`: a backend translates events and passes them on. The feed makes one
+  `DeviceState` per frame, in which a short press between two frames is still seen.
+  A test or a script can feed events the same way.
+- `input_events`: compares two states and lists what was pressed, held, released, typed
+  and moved.
+- `input_state`: the state itself. Keys are physical positions with USB HID numbers, and
+  text arrives separately. Pads hold raw axes. `stick_past_axes`, `stick_past_circle`
+  and `pad_past_zones` remove a dead zone that the program chooses.
+
+`platform_input` is for a surface of the program's own with a fixed set of controls:
+six direction keys, one stick and one pointer. `graphics/native_window` is for programs
+that link SDL and choose display modes.
+
+## Sound
+
+- `audio_output`: stereo f32 samples that a device pulls. The output goes on in real
+  time without a device and moves to the next one when a device goes away.
+- `audio_mixer`: 256 voices from clips or streams, with volume per side, pitch, loops
+  and fades. The program and the device share a ring of commands, so neither waits.
+- `sound_bank` numbers sounds whose samples can be replaced while they play.
+  `stream_feeder` decodes long sounds ahead of the mixer.
+
+## Drawing
+
+`graphics/gpu_device` is a device whose buffers, textures and pipelines last as long as
+the program wants. It records with the same `gpu_draw`, `gpu_dispatch` and passes as
+[`graphics/gpu`](../scaffolding/library/graphics/README.md), which describes one frame at
+a time. Textures, passes, samplers and pipelines take option structs in which zero is the
+usual choice. Depth, mips, samples and several color targets are in the interface but in
+no backend yet. Asking for one returns null, names it in `gpu_device_detail` and leaves
+the device usable. `graphics/upload_ring` hands out upload memory for frames in flight.
+`graphics/sprite_painter` draws many flat pictures at once with it, see
+[Sprites](../scaffolding/library/graphics/README.md#sprites).
+
+`graphics/gpu_screen` puts such a device into a window, with a picture that follows its
+size. It waits for a browser that has not answered, tells the user once why nothing can be
+drawn, and opens another device after one was lost. The program makes what it draws with in
+`make`, which runs for each device.
+
+## Backends
+
+| Contract | Windows | Linux | Page |
+| --- | --- | --- | --- |
+| Program, clock, threads, files, requests | yes | yes | yes, without threads |
+| Child processes | no | yes | no |
+| Window and input | Win32, XInput | headless | canvas |
+| Sound | WASAPI | headless | Web Audio |
+| `graphics/gpu_device` | Vulkan 1.1 | Vulkan 1.1, without a window | WebGPU |
+
+A headless window has a size and takes fed input but shows nothing. Headless sound
+keeps the samples for a check. A Linux program therefore runs without a display and
+plays nothing. `host/target_portable.tower` is for targets that have no backend: every
+call answers that it is unavailable.
+
+## Checks
+
+| Check | Runs in the release recipe |
+| --- | --- |
+| The unit tests of these modules in one suite, as `tower-selected-library-platform` | yes |
+| `tests/platform/linux_programs.tower`: eleven programs built as one, each a test of its own, as `tower-platform-*` | yes |
+| The same programs for Windows, built one by one from `tests/`, and `tests/windows_messages` | on a Windows computer |
+| `tests/platform/windows_programs`: the programs for a GPU, a person or Windows, and all backends of Windows, as `tower-platform-compiles-windows` | compiled only |
+| The backends that a Mac gets until it has its own, as `tower-platform-compiles-mac` | compiled only |
+| `tests/gpu_device_conformance`, `tests/gpu_draw_conformance`, `tests/gpu_screen_conformance` and `tests/sprite_conformance` | by hand, where a Vulkan driver exists. They end with status 77 without one |
+
+No check shows a window, takes focus, moves the pointer, plays sound or opens the user's
+clipboard. `tests/windows_messages` first moves into a window station of its own and
+stops if Windows refuses that. The program `tools/window_report.tower` opens a visible
+window and prints what it receives, for trying a keyboard or a pad by hand.
+
+## Limits
+
+- `host` and `graphics/vulkan/device` are not among the modules in an installed
+  package, so `--providers` needs a checkout.
+- One window per program.
+- Dead keys and input methods work through the text that the system sends. There is no
+  interface for showing an unfinished composition.

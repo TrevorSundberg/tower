@@ -1,0 +1,51 @@
+import tower;
+import library.float_vectors;
+import library.graphics.matrix4;
+import library.quaternion;
+
+// Where an object is in the space of its parent: scaled first, then turned, then moved.
+//
+//     var world = parent * child;
+//     var place = world.point({0.0, 1.0, 0.0});
+struct Transform { position: f32_3; rotation: Quaternion; scale: f32_3; }
+
+fn transform_identity(): Transform { return {position: {0.0, 0.0, 0.0}, rotation: quaternion_identity(), scale: {1.0, 1.0, 1.0}}; }
+
+fn Transform_point(transform: Transform*, point: f32_3): f32_3 {
+    return transform.position + transform.rotation.turn(point * transform.scale);
+}
+
+// Undoes Transform_point. No lane of the scale may be zero.
+fn Transform_point_back(transform: Transform*, point: f32_3): f32_3 {
+    return transform.rotation.inverse().turn(point - transform.position) / transform.scale;
+}
+
+fn Transform_matrix(transform: Transform*): Matrix4 {
+    var m = transform.rotation.matrix();
+    var p = transform.position;
+    m.columns[0] = m.columns[0] * transform.scale.x;
+    m.columns[1] = m.columns[1] * transform.scale.y;
+    m.columns[2] = m.columns[2] * transform.scale.z;
+    m.columns[3] = {p.x, p.y, p.z, 1.0};
+    return m;
+}
+
+// The child in the space of the parent's parent. A turned child of a parent whose scale
+// differs between the axes is sheared, which a Transform cannot hold. Use transform_worlds
+// or matrices for that.
+fn Transform_multiply(parent: Transform, child: Transform): Transform {
+    return {position: parent.point(child.position), rotation: parent.rotation * child.rotation, scale: parent.scale * child.scale};
+}
+
+// World matrices for a whole tree in one pass. parents[i] is the index of the parent of i,
+// or -1 for a root, and a parent comes before its children. False means that one does
+// not, and then the matrices from there on are not written.
+fn transform_worlds(locals: Transform*, parents: i32*, worlds: Matrix4*, count: i32): bool {
+    for (var i = 0; i < count; ++i) {
+        var parent = parents[i];
+        if parent >= i { return false; }
+        var own = locals[i].matrix();
+        worlds[i] = parent < 0 ? own : worlds[parent] * own;
+    }
+    return true;
+}

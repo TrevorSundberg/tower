@@ -9,3 +9,54 @@ fn rgba(red: f32, green: f32, blue: f32, alpha: f32): f32_4 {
 fn rgb(red: f32, green: f32, blue: f32): f32_4 {
     return rgba(red, green, blue, 1.0);
 }
+
+// ---- sRGB -------------------------------------------------------------------
+//
+// The exact transfer functions of IEC 61966-2-1 for one channel, not the power of 2.2
+// that is often used in their place. T is f32 or f64 and comes from the argument. Alpha
+// is not converted.
+//
+// They use only basic arithmetic, so every target gives the same result and shaders can
+// call them in f32. The relative error is below 3e-15 in f64 and 2e-6 in f32. Values above
+// 1 follow the same curve, and negative ones the straight line at its start.
+
+fn srgb_to_linear(T: type, value: T): T {
+    if !(value > 0.04045) { return value / 12.92; }
+    // The power of 2.4 is the square times the fifth root of the square.
+    var base = (value + 0.055) / 1.055;
+    var square = base * base;
+    return square * color_root(square, 5);
+}
+
+fn linear_to_srgb(T: type, value: T): T {
+    if !(value > 0.0031308) { return value * 12.92; }
+    // The power of 1 / 2.4 is the fifth power of the twelfth root.
+    var root = color_root(value, 12);
+    var square = root * root;
+    return 1.055 * (square * square * root) - 0.055;
+}
+
+// Dividing the bits of a number by the degree divides its logarithm, nearly. That is
+// within a few percent, and each step of Halley's method cubes the error.
+fn color_root_guess(T: type, value: T, degree: u32): T {
+    comptime if type_value(T) == type_value(f64) {
+        var one: u64 = 4607182418800017408;
+        return bits(f64, bits(u64, value) / degree + (one - one / degree));
+    } else {
+        var one: u32 = 1065353216;
+        return bits(f32, bits(u32, value) / degree + (one - one / degree));
+    }
+}
+
+// value must be a normal number above 0.
+fn color_root(T: type, value: T, degree: u32): T {
+    var less = convert(T, degree - 1);
+    var more = convert(T, degree + 1);
+    var root = color_root_guess(value, degree);
+    for (var step: u32 = 0; step < 3; ++step) {
+        var power = root;
+        for (var i: u32 = 1; i < degree; ++i) { power = power * root; }
+        root = root * ((less * power + more * value) / (more * power + less * value));
+    }
+    return root;
+}

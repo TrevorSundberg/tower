@@ -1,0 +1,75 @@
+import tower;
+import library.clock;
+import library.threads;
+
+// Windows x64. Implements library/clock.tower and library/threads.tower.
+
+extern fn QueryPerformanceFrequency(value: i64*): i32;
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn GetSystemTimeAsFileTime(time: u64*): void;
+extern fn CreateWaitableTimerExW(attributes: void*, name: u16*, flags: u32, access: u32): void*;
+extern fn SetWaitableTimer(timer: void*, due: i64*, period: i32, callback: void*, arg: void*, resume: i32): i32;
+extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
+extern fn SetThreadPriority(thread: void*, priority: i32): i32;
+extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
+extern fn CloseHandle(handle: void*): i32;
+var WindowsHighResolution: u32 = 2;
+var WindowsTimerAccess: u32 = 1048578;    // SYNCHRONIZE | TIMER_MODIFY_STATE
+var WindowsForever: u32 = 4294967295;
+var WindowsUnixEpoch: u64 = 116444736000000000; // 100 ns units from 1601 to 1970
+
+export fn clock_now(): u64 {
+    var frequency: i64 = 0; var ticks: i64 = 0;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&ticks);
+    return ticks_to_nanoseconds(convert(u64, ticks), convert(u64, frequency));
+}
+export fn clock_unix_seconds(): i64 {
+    var time: u64 = 0;
+    GetSystemTimeAsFileTime(&time);
+    return convert(i64, (time - WindowsUnixEpoch) / 10000000);
+}
+
+struct WindowsThread { handle: void*; entry: function(void, void*); argument: void*; }
+fn windows_thread_entry(argument: void*): u32 {
+    var thread = bits(WindowsThread*, argument);
+    thread.entry(thread.argument);
+    return 0;
+}
+fn windows_priority(priority: u32): i32 {
+    if priority == convert(u32, ThreadPriority.Low) { return -1; }
+    if priority == convert(u32, ThreadPriority.High) { return 1; }
+    return priority == convert(u32, ThreadPriority.Realtime) ? 15 : 0;
+}
+export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* {
+    var thread = alloc(WindowsThread, 1);
+    if thread == null { return null; }
+    *thread = {entry: entry, argument: argument, ..default};
+    thread.handle = CreateThread(null, 0, windows_thread_entry, bits(void*, thread), 0, null);
+    if thread.handle == null { free(thread); return null; }
+    SetThreadPriority(thread.handle, windows_priority(priority));
+    return bits(Thread*, thread);
+}
+export fn thread_done(thread: Thread*): bool { return WaitForSingleObject(bits(WindowsThread*, thread).handle, 0) == 0; }
+export fn thread_join(argument: Thread*): void {
+    var thread = bits(WindowsThread*, argument);
+    if thread == null { return; }
+    if WaitForSingleObject(thread.handle, WindowsForever) != 0 { trap("Cannot join a thread", 0); }
+    CloseHandle(thread.handle);
+    free(thread);
+}
+export fn thread_sleep_until(deadline: u64): void {
+    // Windows 10 1803 and later. An ordinary timer is late by up to 15.6 ms.
+    var timer = CreateWaitableTimerExW(null, null, WindowsHighResolution, WindowsTimerAccess);
+    if timer == null { timer = CreateWaitableTimerExW(null, null, 0, WindowsTimerAccess); }
+    if timer == null { trap("Cannot create a timer", 0); }
+    defer CloseHandle(timer);
+    loop {
+        var now = clock_now();
+        if now >= deadline { return; }
+        var due = -convert(i64, (deadline - now + 99) / 100); // relative, 100 ns units
+        if SetWaitableTimer(timer, &due, 0, null, null, 0) == 0 || WaitForSingleObject(timer, WindowsForever) != 0 {
+            trap("Cannot wait on a timer", 0);
+        }
+    }
+}

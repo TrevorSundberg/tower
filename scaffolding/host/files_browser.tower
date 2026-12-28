@@ -1,0 +1,23 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+
+// library/file_system.tower in a page. A page cannot wait for storage, so nothing
+// here pretends to. Use library/file_requests.tower.
+
+export fn file_status(path: u8*, status: FileStatus*): u32 { return FileError.Unavailable; }
+export fn file_open(path: u8*, file: void**, size: u64*): u32 { return FileError.Unavailable; }
+export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 { return FileError.Unavailable; }
+export fn file_close(file: void*): void {}
+export fn file_remove(path: u8*): u32 { return FileError.Unavailable; }
+export fn directory_remove(path: u8*): u32 { return FileError.Unavailable; }
+export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 { return FileError.Unavailable; }
+export fn file_write_new(path: u8*, data: u8*, length: usize): u32 { return FileError.Unavailable; }
+export fn file_replace(from: u8*, to: u8*): u32 { return FileError.Unavailable; }
+export fn directory_make(path: u8*): u32 { return FileError.Unavailable; }
+export fn disk_space(path: u8*, free_bytes: u64*): u32 { return FileError.Unavailable; }
+
+// Names for file_requests.tower: the page's folder, and a database.
+export fn executable_directory(out: ByteBuffer*): bool { return bytes_assign_text(out, ".", 1); }
+export fn documents_directory(out: ByteBuffer*): bool { return bytes_assign_text(out, "documents", 9); }

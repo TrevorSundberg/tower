@@ -1,0 +1,180 @@
+import tower;
+import library.float_vectors;
+import library.utf8;
+
+// Measuring and laying out UTF-8 text with glyphs that are rectangles in texture
+// pages. This module draws nothing, reads no font file and allocates nothing.
+// A font borrows its glyphs and kerning pairs, so both must outlive it.
+//
+// Font units are texels, x to the right and y down. The pen moves along the
+// baseline. The scale of a style turns font units into the units of the caller.
+struct BitmapGlyph {
+    code: u32;
+    page: u32;
+    // The upper left corner and the size of the rectangle in its page.
+    corner: f32_2;
+    size: f32_2;
+    // From the pen to the upper left corner. Above the baseline y is negative.
+    offset: f32_2;
+    // From the pen to the pen of the next glyph.
+    advance: f32;
+}
+
+// Added to the advance of the first glyph when the second follows it.
+struct BitmapKerning { first: u32; second: u32; adjust: f32; }
+
+// Fill the fields before ascii and call bitmap_font_prepare. Glyphs ascend by
+// code and pairs by first, then second, without duplicates. The fallback may be
+// one of the glyphs or another one. It stands for every code without a glyph.
+// Without a fallback such a character is left out, as if the text lacked it.
+struct BitmapFont {
+    glyphs: BitmapGlyph*;
+    glyph_count: usize;
+    kerning: BitmapKerning*;
+    kerning_count: usize;
+    fallback: BitmapGlyph*;
+    line_height: f32;
+    // From the top of a line down to its baseline.
+    baseline: f32;
+    ascii: BitmapGlyph*[128];
+}
+
+enum BitmapAlign: u32 { Left, Center, Right }
+
+struct BitmapTextStyle {
+    scale: f32;
+    align: BitmapAlign;
+    // Wraps lines at spaces to this width in the units of the caller. Zero keeps
+    // the lines of the text. A single word that is wider stays whole.
+    max_width: f32;
+}
+
+// Where the upper left corner of a glyph belongs. Multiply its size by the scale.
+struct BitmapPlacement { glyph: BitmapGlyph*; position: f32_2; }
+
+fn BitmapGlyph_key(glyph: BitmapGlyph*): u64 { return glyph.code; }
+fn BitmapKerning_key(pair: BitmapKerning*): u64 {
+    return convert(u64, pair.first) << 32 | convert(u64, pair.second);
+}
+
+fn bitmap_keys_ascend(T: type, items: T*, count: usize): bool {
+    for (var i: usize = 1; i < count; i++) {
+        if items[i - 1].key() >= items[i].key() { return false; }
+    }
+    return true;
+}
+
+fn bitmap_key_find(T: type, items: T*, count: usize, key: u64): T* {
+    var first: usize = 0;
+    var end = count;
+    while first < end {
+        var middle = first + (end - first) / 2;
+        if items[middle].key() < key { first = middle + 1; } else { end = middle; }
+    }
+    return first < count && items[first].key() == key ? &items[first] : null;
+}
+
+// Fills the table of ASCII glyphs. False if glyphs or pairs are out of order.
+fn bitmap_font_prepare(font: BitmapFont*): bool {
+    font.ascii = default;
+    for (var i: usize = 0; i < font.glyph_count && convert(usize, font.glyphs[i].code) < countof(font.ascii); i++) {
+        font.ascii[font.glyphs[i].code] = &font.glyphs[i];
+    }
+    return bitmap_keys_ascend(font.glyphs, font.glyph_count) && bitmap_keys_ascend(font.kerning, font.kerning_count);
+}
+
+// The glyph of a code point, otherwise the fallback, which may be null.
+fn bitmap_font_glyph(font: BitmapFont*, code: u32): BitmapGlyph* {
+    var glyph = convert(usize, code) < countof(font.ascii)
+        ? font.ascii[code] : bitmap_key_find(font.glyphs, font.glyph_count, code);
+    return glyph ?? font.fallback;
+}
+
+fn bitmap_font_kerning(font: BitmapFont*, first: u32, second: u32): f32 {
+    var wanted: BitmapKerning = {first: first, second: second, adjust: 0};
+    var pair = bitmap_key_find(font.kerning, font.kerning_count, wanted.key());
+    return pair == null ? 0 : pair.adjust;
+}
+
+// The last glyph of a line so far, where its pen is, and where its advance ends.
+struct BitmapPen { glyph: BitmapGlyph*; x: f32; end: f32; }
+
+// Moves to the glyph of the code point. False if the character is left out.
+fn bitmap_pen_step(pen: BitmapPen*, font: BitmapFont*, code: u32): bool {
+    var glyph = bitmap_font_glyph(font, code) ?? return false;
+    pen.x = pen.end;
+    if pen.glyph != null { pen.x += bitmap_font_kerning(font, pen.glyph.code, glyph.code); }
+    pen.end = pen.x + glyph.advance;
+    pen.glyph = glyph;
+    return true;
+}
+
+// The bytes before end make a line. The following line, if any, starts at next.
+struct BitmapLine { end: usize; next: usize; width: f32; last: bool; }
+
+fn bitmap_font_line(font: BitmapFont*, text: u8*, length: usize, start: usize, style: BitmapTextStyle): BitmapLine {
+    var pen: BitmapPen = default;
+    // The line up to the latest run of spaces, with next behind that run.
+    var before: BitmapLine = default;
+    var at = start;
+    loop {
+        var line: BitmapLine = {end: at, next: at, width: pen.end, last: at == length};
+        var code: u32 = line.last ? b'\n' : utf8_next(text, length, &line.next);
+        at = line.next;
+        if code != b'\n' { bitmap_pen_step(&pen, font, code); }
+        if code == b' ' {
+            if before.next != line.end { before = line; }
+            before.next = at;
+            continue;
+        }
+        // Compare in the units of the caller. A text then fits its own measured width.
+        if style.max_width > 0 && before.next != 0 && pen.end * style.scale > style.max_width {
+            if code != b'\n' { return before; }
+            // Only the spaces at the end are too wide. Leave them out as at a break.
+            line.end = before.end;
+            line.width = before.width;
+        }
+        if code == b'\n' { return line; }
+    }
+}
+
+// The width of the widest line and the height of all lines. The advances count,
+// not the rectangles. A line feed starts another line, so an empty text has one.
+fn bitmap_font_measure(font: BitmapFont*, text: u8*, length: usize, style: BitmapTextStyle): f32_2 {
+    var width: f32 = 0;
+    var lines: f32 = 0;
+    var line: BitmapLine = default;
+    while !line.last {
+        line = bitmap_font_line(font, text, length, line.next, style);
+        if line.width > width { width = line.width; }
+        lines += 1;
+    }
+    return {x: width * style.scale, y: lines * font.line_height * style.scale};
+}
+
+// Places the glyphs in reading order, including those with an empty rectangle.
+// The origin is at the top of the first line, at the left end, the middle or the
+// right end of every line according to the alignment. Returns the number of glyphs
+// in the text, at most its length in bytes, and writes no more than capacity.
+fn bitmap_font_layout(font: BitmapFont*, text: u8*, length: usize, style: BitmapTextStyle, origin: f32_2,
+    out: BitmapPlacement*, capacity: usize): usize {
+    var count: usize = 0;
+    var baseline = font.baseline;
+    var line: BitmapLine = default;
+    while !line.last {
+        var at = line.next;
+        line = bitmap_font_line(font, text, length, at, style);
+        var left: f32 = style.align == BitmapAlign.Left ? 0 : style.align == BitmapAlign.Center ? -line.width / 2 : -line.width;
+        var pen: BitmapPen = default;
+        while at < line.end {
+            if !bitmap_pen_step(&pen, font, utf8_next(text, length, &at)) { continue; }
+            if count < capacity {
+                var place: f32_2 = {x: left + pen.x, y: baseline};
+                out[count] = {glyph: pen.glyph, position: origin + (place + pen.glyph.offset) * style.scale};
+            }
+            count++;
+        }
+        baseline += font.line_height;
+    }
+    return count;
+}

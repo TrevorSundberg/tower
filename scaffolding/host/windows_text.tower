@@ -1,0 +1,22 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+
+// UTF-8 to and from the UTF-16 that Windows takes.
+extern fn MultiByteToWideChar(page: u32, flags: u32, text: u8*, count: i32, wide: u16*, size: i32): i32;
+extern fn WideCharToMultiByte(page: u32, flags: u32, wide: u16*, count: i32, text: u8*, size: i32, fallback: u8*, used: i32*): i32;
+var WindowsUtf8: u32 = 65001;
+var WindowsBadText: u32 = 8; // MB_ERR_INVALID_CHARS
+
+// Fails when the text is invalid or, with its NUL, longer than size units.
+fn windows_wide(text: u8*, out: u16*, size: i32): bool {
+    return text != null && MultiByteToWideChar(WindowsUtf8, WindowsBadText, text, -1, out, size) != 0;
+}
+// Replaces out with a NUL-terminated text.
+fn windows_utf8(out: ByteBuffer*, wide: u16*): bool {
+    var size = WideCharToMultiByte(WindowsUtf8, 0, wide, -1, null, 0, null, null);
+    if size <= 0 || !bytes_reserve(out, convert(usize, size)) { return false; }
+    WideCharToMultiByte(WindowsUtf8, 0, wide, -1, out.data, size, null, null);
+    out.length = convert(usize, size - 1);
+    return true;
+}

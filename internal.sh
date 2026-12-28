@@ -197,6 +197,15 @@ package_site() {
   TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
   release_phase_boundary
 }
+# Tower programs built as web pages, for program-pages.spec.mjs in the browser suite.
+build_program_pages() {
+  release_phase_boundary 'program pages'
+  mkdir -p build
+  "$native/towerc" scaffolding/tests/pages/build_pages.tower --foundation scaffolding/foundation.tower \
+    --providers scaffolding/host/targets.tower -o build/build-pages
+  TOWERC="$native/towerc" build/build-pages
+  release_phase_boundary
+}
 check_browser_release() {
   release_phase_boundary 'Playwright'
   bash playground/scripts/check-release-browser.sh --reporter=list
@@ -331,7 +340,7 @@ if (( budget >= 12 )); then
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
   export -f run_core_lane
-  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -356,7 +365,7 @@ if (( budget >= 12 )); then
     timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site platforms opcode-targets handoffs browser node-exports linkers
+.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site program-pages platforms opcode-targets handoffs browser node-exports linkers
 packages:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; install_playground_packages
 native-inputs:
@@ -403,7 +412,10 @@ platforms: $(core_dep)
 # native build. Apple uses private source checkouts and neither reads the site.
 handoffs: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" handoffs "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_package_handoffs
-browser: site $(browser_dep)
+# The browser suite waits for the site. These programs need only the finished compiler.
+program-pages: $(if $(strip $(site_deps)),native-inputs)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" program-pages "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=3 build_program_pages
+browser: site program-pages $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
 node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
@@ -422,6 +434,7 @@ else
   check_platforms
   check_opcode_targets
   check_node_exports
+  build_program_pages
   check_browser_release
 fi
 # Both the per-edit and cached-load limits need the parallel build to drain.

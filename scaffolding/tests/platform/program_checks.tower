@@ -1,0 +1,53 @@
+import tower;
+import library.testing;
+import library.libc;
+import library.bytes_types;
+import library.bytes;
+import library.program;
+import library.clock_test;
+
+// Runs start, 30 paced frames and stop on the target's backend. Pass the
+// arguments: first "two words"
+
+struct Conformance { started: bool; frames: u64; first: u64; }
+var table: u32[4] = {3, 1, 4, 1};
+var state: Conformance = default;
+var first_argument: usize = 0;
+
+fn argument_cases(): void {
+    var word: ByteBuffer = default;
+    defer bytes_dispose(&word);
+    assert(program_argument(first_argument, &word) && strcmp(word.data, "first") == 0 && word.length == 5, "argument 0 is not the program's name");
+    assert(program_argument(first_argument + 1, &word) && strcmp(word.data, "two words") == 0, "keeps spaces");
+    assert(!program_argument(first_argument + 2, &word), "stops after the last argument");
+}
+fn conformance_start(context: void*): bool {
+    assert(context == bits(void*, &state), "passes the context");
+    assert(table[2] == 4, "globals are ready before the program starts");
+    state.started = true;
+    argument_cases();
+    // The driver reads the output, so no target may open a box here.
+    program_alert("PROGRAM ALERT", "This text belongs to a test.");
+    clock_cases();
+    thread_cases();
+    return true;
+}
+fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
+    assert(state.started && frame.index == state.frames, "frames follow start in order");
+    assert((frame.elapsed == 0) == (frame.index == 0), "every frame but the first took time");
+    if frame.index == 0 { state.first = frame.now; }
+    state.frames++;
+    if frame.index < 30 { return true; }
+    // 30 periods of 10 ms. A loaded machine may take longer, never less.
+    var taken = frame.now - state.first;
+    assert(taken >= 299000000 && taken < 3000000000, "paces frames at the requested rate");
+    return false;
+}
+fn conformance_stop(context: void*): void {
+    assert(state.frames == 31, "no frame runs after one returned false");
+    puts("PASS program");
+}
+
+var program: Program = {context: bits(void*, &state), start: conformance_start, frame: conformance_frame, stop: conformance_stop, frame_rate: 100};
+// argument is the index of the first argument that belongs to these checks.
+fn program_conformance(argument: usize): void { first_argument = argument; program_run(&program); }

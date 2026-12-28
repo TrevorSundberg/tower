@@ -222,6 +222,61 @@ resulting externs. Provider selection establishes the call ABI at compile
 time. Device creation and on-device checks remain the backend owner's
 responsibility. See the [target provider catalog contract](../../../docs/attributes.md#target-provider-catalogs).
 
+## Sprites
+
+| Module | What it does |
+| --- | --- |
+| [sprite_list.tower](sprite_list.tower) | The sprites of a frame as 48-byte records in drawing order, grouped into draws by view and texture page |
+| [sprite_pages.tower](sprite_pages.tower) | Images packed into a few large textures. Without a device the pages stay in memory |
+| [sprite_shader.tower](sprite_shader.tower) | The entries `sprite_vertex` and `sprite_pixel`: one instance for each sprite, nearest texel times color |
+| [sprite_painter.tower](sprite_painter.tower) | Draws a list with `gpu_device`, into one or several targets, with up to four blends |
+| [sprite_raster.tower](sprite_raster.tower) | Draws a list into an `Image` without a GPU |
+| [line_shader.tower](line_shader.tower) | Colored lines from a storage buffer, for debugging |
+
+[sprite_conformance.tower](../../tests/sprite_conformance.tower) draws with the backend of the
+target and compares every pixel with the expected ones. It reads the compiled entries of
+`sprite_shader.tower` from the folder `shaders` beside it.
+[sprite_times.tower](../../tools/sprite_times.tower) measures how long lists of sprites take.
+
+## 3D scenes
+
+Plain math without a graphics API. Coordinates are right-handed with +Y up, and a camera looks
+along -Z.
+
+| Module | What it does |
+| --- | --- |
+| [matrix4.tower](matrix4.tower) | Matrices as four columns, with views and projections |
+| [camera.tower](camera.tower) | A camera with a perspective or orthographic lens, its matrices and its rays |
+| [camera_controls.tower](camera_controls.tower) | Flying, walking and orbiting: the pose and the input of a frame give the next pose |
+| [frustum.tower](frustum.tower) | Whether a view can see a point, a sphere or a box |
+| [mesh_shapes.tower](mesh_shapes.tower) | Plane, box, sphere, cylinder, cone and torus, written into the caller's memory |
+| [color.tower](color.tower) | Linear colors, and the exact sRGB curves |
+
+Next to this folder are [vector_math](../vector_math.tower), [quaternion](../quaternion.tower),
+[transform](../transform.tower), [bounds](../bounds.tower) and [ray](../ray.tower).
+
+A pixel center can lie exactly on the edge between two texels when a picture is scaled, and
+texture units disagree about it. The shader therefore reads the texel itself and first moves
+the position by a small step. The step was chosen with 17 pictures of scaled pixel art and
+text, 1280 x 720, against pictures that a nearest sampler drew through OpenGL on the same
+Radeon graphics. A pixel counts when it is more than 2 of 255 away:
+
+| Step in texels | RTX 3070 against the sampler | Radeon against the sampler | Between the two |
+| --- | --- | --- | --- |
+| 1/4096 | 1691 | 1786 | 239 |
+| 1/32768 | 186 | 114 | 78 |
+| 1/65536, used | 149 | 93 | 56 |
+| 1/131072 | 160 | 89 | 71 |
+
+lavapipe passes `sprite_conformance` with a step of 1/131072 and fails with 1/1048576.
+
+Most GPUs round outlines to 1/256 of a pixel. Vulkan and WebGPU give a pixel center that is then
+exactly on a horizontal outline to the sprite below it, and a window of OpenGL gives it to the
+one above. `SpriteView.ties_up` selects the second rule. It moves the outlines down by one
+such step and leaves the texels where they are. An outline just above a pixel center can then
+gain a row that OpenGL does not draw. A device may round to only 1/16 of a pixel. There
+`ties_up` does nothing, and `sprite_conformance` says so and does not compare it.
+
 ## Releasing rendering changes
 
 Start from current `origin/main`, preserve outstanding worker commits and evidence, and validate the change with the affected provider. Fetch again before publication. If main advanced, reconcile the concurrent changes and recheck the affected inputs. Commit the reviewed changes and push directly to `main` with a normal fast-forward push. Follow the [repository workflow](../../../AGENTS.md#workflow-and-evidence).

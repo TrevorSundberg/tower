@@ -1,7 +1,9 @@
 import tower;
 import library.graphics.display_mode;
 
-// SDL 3.2+, main thread. Keep the video subsystem live for all its windows.
+// SDL 3.2+, main thread. Keep the video subsystem live for all its windows. It is
+// for programs that link SDL and choose display modes. library.window opens a window
+// without SDL, on Windows and in a page, together with its input.
 struct NativeWindow {}
 struct NativeDisplayBounds { x: i32; y: i32; w: i32; h: i32; }
 struct NativeDisplayMode {

@@ -29,12 +29,13 @@ fn atlas_place(atlas: TextureAtlas*, width: u32, height: u32, out: AtlasRect*): 
     if width == 0 || height == 0 || width > atlas.size || height > atlas.size { return false; }
     var needed = (height + atlas.step - 1) / atlas.step * atlas.step;
     // Take the lowest shelf that fits. A shelf twice as high wastes too much
-    // unless nothing is free, so the second pass accepts any height.
+    // unless nothing is free, so the second pass accepts any height. An empty shelf
+    // wastes nothing, because it is cut to the height.
     for (var pass: u32 = 0; pass < 2; pass++) {
         var best: usize = atlas.shelves.length;
         for (var i: usize = 0; i < atlas.shelves.length; i++) {
             var shelf = &atlas.shelves.data[i];
-            if shelf.height < needed || (pass == 0 && shelf.height > needed + needed / 2) { continue; }
+            if shelf.height < needed || (pass == 0 && shelf.height > needed + needed / 2 && !atlas_whole(atlas, shelf)) { continue; }
             if best < atlas.shelves.length && atlas.shelves.data[best].height <= shelf.height { continue; }
             if atlas_find_span(shelf, width) < shelf.free.length { best = i; }
         }

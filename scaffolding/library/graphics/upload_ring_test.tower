@@ -1,0 +1,53 @@
+import library.testing;
+import library.random;
+import upload_ring;
+
+struct Piece { offset: u64; bytes: u64; head: u64; }
+
+// Pieces that are still in use never overlap, whatever their sizes.
+test() {
+    var ring: UploadRing = {size: 1024, ..default};
+    var random: Random;
+    random.seed(3, 4);
+    var pieces: Piece[2048];
+    var first: usize = 0;
+    var count: usize = 0;
+    while count < 2048 {
+        var bytes = convert(u64, 1 + random.below(400));
+        var offset: u64;
+        if upload_ring_take(&ring, bytes, 16, &offset) {
+            assert(offset % 16 == 0 && offset + bytes <= 1024, "aligned and inside");
+            for (var i = first; i < count; i++) {
+                assert(offset >= pieces[i].offset + pieces[i].bytes || pieces[i].offset >= offset + bytes, "apart");
+            }
+            pieces[count++] = {offset: offset, bytes: bytes, head: ring.head};
+        } else {
+            assert(first < count, "an empty ring takes any piece that fits");
+            upload_ring_release(&ring, pieces[first++].head);
+        }
+    }
+}
+
+test() {
+    var ring: UploadRing = {size: 256, ..default};
+    var offset: u64;
+    assert(!upload_ring_take(&ring, 257, 4, &offset) && !upload_ring_take(&ring, 0, 4, &offset), "too large or empty");
+    assert(upload_ring_take(&ring, 200, 4, &offset) && offset == 0);
+    assert(!upload_ring_take(&ring, 100, 4, &offset), "no room until the GPU is done");
+    upload_ring_release(&ring, ring.head);
+    assert(upload_ring_take(&ring, 256, 4, &offset) && offset == 0, "the whole ring is free again");
+}
+
+// Two frames are on their way at once, and some upload nothing. The mark of such a
+// frame is as old as the one before it, and is released after the ring was empty.
+test() {
+    var ring: UploadRing = {size: 1024, ..default};
+    var marks: u64[2] = default;
+    for (var frame: usize = 0; frame < 200; frame++) {
+        upload_ring_release(&ring, marks[frame % 2]);
+        var offset: u64;
+        if frame % 7 != 3 { assert(upload_ring_take(&ring, 300, 16, &offset), "room for one more piece"); }
+        assert(ring.tail <= ring.head && ring.head - ring.tail <= 1024, "the marks stay in order");
+        marks[frame % 2] = ring.head;
+    }
+}

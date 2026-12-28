@@ -1,0 +1,57 @@
+import tower;
+import library.audio_output;
+
+// Implements library/audio_output.tower in a page. A timer renders short blocks
+// between the program's frames and hands each to the page's audio clock, a little
+// ahead of its time. The program's thread stopping for longer than that is heard as
+// a gap. JavaScript, emitted by page_bindings.tower, owns the device.
+
+extern fn browser_audio_open(output: BrowserAudio*): void; // calls browser_audio_tick many times per second
+extern fn browser_audio_close(): void;
+// left and then right, frames each, copied during the call. start is in seconds.
+extern fn browser_audio_play(samples: f32*, frames: u32, rate: u32, start: f64): void;
+
+var AudioAhead: f64 = 0.06;       // seconds that are rendered before they are heard
+var AudioBlock: usize = 512;      // frames
+
+struct BrowserAudio {
+    render: function(void, void*, f32*, u32, u32);
+    context: void*;
+    state: u32;
+    next: f64;                    // the frame that the next block starts at
+    pairs: f32[AudioBlock * 2];
+    sides: f32[AudioBlock * 2];
+}
+
+export fn audio_output_open(render: function(void, void*, f32*, u32, u32), context: void*): AudioOutput* {
+    var output = alloc(BrowserAudio, 1);
+    if output == null { return null; }
+    *output = {render: render, context: context, state: AudioOutputState.Waiting, ..default};
+    browser_audio_open(output);
+    return bits(AudioOutput*, output);
+}
+export fn audio_output_state(output: AudioOutput*): u32 { return bits(BrowserAudio*, output).state; }
+export fn audio_output_close(output: AudioOutput*): void {
+    if output == null { return; }
+    browser_audio_close();
+    free(bits(BrowserAudio*, output));
+}
+
+// now is the audio clock in seconds. It stands still while the page waits for a press,
+// and at 0 until a started device takes its first samples.
+export fn browser_audio_tick(output: BrowserAudio*, state: u32, now: f64, rate: u32): void {
+    output.state = now > 0.0 ? state : convert(u32, AudioOutputState.Waiting);
+    if output.state == convert(u32, AudioOutputState.Waiting) { return; }
+    var second = convert(f64, rate);
+    // Whole frames, so that blocks join without a click. A late block starts anew.
+    if output.next < now * second { output.next = convert(f64, convert(u64, now * second) + 1); }
+    while output.next < (now + AudioAhead) * second {
+        output.render(output.context, &output.pairs[0], convert(u32, AudioBlock), rate);
+        for (var i: usize = 0 .. AudioBlock) {
+            output.sides[i] = output.pairs[i * 2];
+            output.sides[AudioBlock + i] = output.pairs[i * 2 + 1];
+        }
+        browser_audio_play(&output.sides[0], convert(u32, AudioBlock), rate, output.next / second);
+        output.next += convert(f64, AudioBlock);
+    }
+}

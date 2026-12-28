@@ -1,0 +1,38 @@
+import tower;
+import library.child_process;
+
+// Linux x64. Implements library/child_process.tower.
+
+extern fn fork(): i32;
+extern fn execvp(file: u8*, arguments: u8**): i32;
+extern fn _exit(status: i32): void;
+extern fn waitpid(id: i32, status: i32*, options: i32): i32;
+extern fn kill(id: i32, signal: i32): i32;
+extern fn dup2(from: i32, to: i32): i32;
+extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
+
+export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    *process = default;
+    var id = fork();
+    if id < 0 { return false; }
+    if id != 0 { process.id = id; return true; }
+    // Between fork and exec only system calls are allowed.
+    if output != null {
+        // Relative to the current folder: write only, create, truncate, mode 644.
+        var file = openat(-100, output, 577, 420);
+        if file < 0 || dup2(file, 1) < 0 || dup2(file, 2) < 0 { _exit(127); }
+    }
+    execvp(arguments[0], arguments);
+    _exit(127);
+    return false;
+}
+export fn process_ended(process: ChildProcess*): bool {
+    if process.ended { return true; }
+    var status: i32 = 0;
+    // Do not wait. An interrupted call is repeated by the caller's next one.
+    if waitpid(process.id, &status, 1) != process.id { return false; }
+    process.ended = true;
+    process.status = (status & 127) != 0 ? 128 + (status & 127) : (status >> 8) & 255;
+    return true;
+}
+export fn process_stop(process: ChildProcess*): void { if !process.ended { kill(process.id, 9); } }

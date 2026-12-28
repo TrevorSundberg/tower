@@ -1,0 +1,58 @@
+import library.testing;
+import library.bounds;
+import library.float_vectors;
+import matrix4;
+import frustum;
+
+// The definition: a point is visible when its place in clip space is.
+fn in_clip(clip: Matrix4*, p: f32_3): bool {
+    var c = clip.transform({p.x, p.y, p.z, 1.0});
+    return c.r >= -c.a && c.r <= c.a && c.g >= -c.a && c.g <= c.a && c.b >= 0.0 && c.b <= c.a;
+}
+fn view(): Matrix4 { return matrix4_view({0.8, 0.0, 0.6}, {0.0, 1.0, 0.0}, {-0.6, 0.0, 0.8}, {5.0, 1.0, -3.0}); }
+fn place(i: i32): f32_3 {
+    return {convert(f32, i % 9) * 2.55 - 6.05, convert(f32, i % 7) * 1.5 - 4.45, convert(f32, i % 11) * -2.08 + 2.15};
+}
+
+fn check(projection: Matrix4): void {
+    var clip = projection * view();
+    var frustum = frustum_of(&clip);
+    var seen = 0;
+    for (var i = 0; i < 693; ++i) {
+        var p = place(i);
+        var visible = in_clip(&clip, p);
+        assert(frustum.sees_point(p) == visible, "a point");
+        if !visible { continue; }
+        ++seen;
+        assert(frustum.sees_sphere({center: p, radius: 0.0}), "a sphere without size");
+        // Whatever reaches a visible point is visible.
+        assert(frustum.sees_sphere({center: p + init(f32_3) {2.0, 3.0, 6.0}, radius: 7.001}), "a sphere around it");
+        assert(frustum.sees_box(box3_around(p + init(f32_3) {1.0, -2.0, 3.0}, {1.001, 2.001, 3.001})), "a box around it");
+    }
+    assert(seen > 50 && seen < 600, "some are visible and some are not");
+}
+
+test() {
+    check(matrix4_perspective(0.7, 1.5, 0.5, 12.0));
+    check(matrix4_perspective(0.7, 1.5, 12.0, 0.5));
+    check(matrix4_orthographic(9.0, 6.0, 0.5, 12.0));
+    // No far end. Its plane has no normal then, and must not hide anything.
+    var endless = bits(f32, convert(u32, 2139095040));
+    check(matrix4_perspective(0.7, 1.5, 0.5, endless));
+    check(matrix4_perspective(0.7, 1.5, endless, 0.5));
+}
+
+// Shapes beside each plane of a plain view: x and y reach 1 times the depth, from 1 to 10.
+test() {
+    var clip = matrix4_perspective(1.0, 1.0, 1.0, 10.0);
+    var frustum = frustum_of(&clip);
+    // At depth 5 the side plane is 5 / sqrt(2) = 3.54 from the axis.
+    assert(frustum.sees_sphere({center: {10.0, 0.0, -5.0}, radius: 3.6}), "it reaches the right plane");
+    assert(!frustum.sees_sphere({center: {10.0, 0.0, -5.0}, radius: 3.5}), "it does not");
+    assert(!frustum.sees_sphere({center: {-10.0, 0.0, -5.0}, radius: 3.5}) && !frustum.sees_sphere({center: {0.0, 10.0, -5.0}, radius: 3.5}) &&
+        !frustum.sees_sphere({center: {0.0, -10.0, -5.0}, radius: 3.5}), "the other sides");
+    assert(!frustum.sees_sphere({center: {0.0, 0.0, 1.0}, radius: 1.9}) && frustum.sees_sphere({center: {0.0, 0.0, 1.0}, radius: 2.1}), "depth 0");
+    assert(!frustum.sees_sphere({center: {0.0, 0.0, -12.0}, radius: 1.9}) && frustum.sees_sphere({center: {0.0, 0.0, -12.0}, radius: 2.1}), "depth 1");
+    assert(!frustum.sees_box(box3_around({7.0, 0.0, -5.0}, {0.9, 1.0, 1.0})) && frustum.sees_box(box3_around({7.0, 0.0, -5.0}, {1.1, 1.0, 1.0})), "a box at the side");
+    assert(!frustum.sees_box(box3_around({0.0, 0.0, 0.0}, {9.0, 9.0, 0.9})) && frustum.sees_box(box3_around({0.0, 0.0, 0.0}, {9.0, 9.0, 1.1})), "a box behind");
+}

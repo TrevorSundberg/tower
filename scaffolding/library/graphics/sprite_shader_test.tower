@@ -1,0 +1,74 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.float_constructors;
+import shader;
+import shader_host;
+import sprite_shader;
+
+fn sprite_near(value: f32, wanted: f32): bool {
+    var gap = value - wanted;
+    return gap < 0.000001 && gap > -0.000001;
+}
+fn sprite_is(color: f32_4, r: f32, g: f32, b: f32, a: f32): bool {
+    return sprite_near(color.r, r) && sprite_near(color.g, g) && sprite_near(color.b, b) && sprite_near(color.a, a);
+}
+
+// World x 10..30 and y 5..25 fill clip space, with +Y up.
+fn sprite_view_example(): SpriteShaderView {
+    var view: SpriteShaderView = default;
+    view.columns[0] = f32_4(0.1, 0.0, 0.0, 0.0);
+    view.columns[1] = f32_4(0.0, 0.1, 0.0, 0.0);
+    view.columns[2] = f32_4(0.0, 0.0, 0.5, 0.0);
+    view.columns[3] = f32_4(-2.0, -1.5, 0.0, 1.0);
+    return view;
+}
+
+// The corners of a sprite follow its edges and its source.
+test() {
+    var view = sprite_view_example();
+    var sprites: SpriteShaderInstance[2] = default;
+    // 8 units wide and 4 high. Its picture starts at the top left, so its height runs down.
+    sprites[1] = {x: 12.0, y: 21.0, z: 0.5, color: 2147549439, edges: f32_4(8.0, 0.0, 0.0, -4.0), source: f32_4(16.0, 32.0, 4.0, 2.0)};
+    var first = sprite_vertex({vertex: 0, instance: 1}, &view, &sprites[0]);
+    assert(sprite_is(first.position, -0.8, -0.6, 0.25, 1.0), "the source's corner, with y pointing down");
+    assert(first.texel.x == 0.0 && first.texel.y == 0.0, "the first texel");
+    assert(sprite_is(first.color, 1.0, 0.0, 1.0 / 255.0, 128.0 / 255.0), "red is in the low byte");
+    var last = sprite_vertex({vertex: 3, instance: 1}, &view, &sprites[0]);
+    assert(sprite_is(last.position, 0.0, -0.2, 0.25, 1.0), "the opposite corner");
+    assert(last.texel.x == 4.0 && last.texel.y == 2.0, "the end of the source");
+    var right = sprite_vertex({vertex: 1, instance: 1}, &view, &sprites[0]);
+    assert(sprite_is(right.position, 0.0, -0.6, 0.25, 1.0) && right.texel.x == 4.0 && right.texel.y == 0.0, "vertex 1 is along the width");
+    var low = sprite_vertex({vertex: 2, instance: 1}, &view, &sprites[0]);
+    assert(sprite_is(low.position, -0.8, -0.2, 0.25, 1.0) && low.texel.x == 0.0 && low.texel.y == 2.0, "vertex 2 is along the height");
+}
+
+// A turned sprite uses both parts of each edge.
+test() {
+    var view = sprite_view_example();
+    // A quarter turn: the width runs up and the height runs right.
+    var sprite: SpriteShaderInstance = {x: 20.0, y: 15.0, z: 0.0, color: 0, edges: f32_4(0.0, 5.0, 3.0, 0.0), source: f32_4(0.0, 0.0, 1.0, 1.0)};
+    var right = sprite_vertex({vertex: 1, instance: 0}, &view, &sprite);
+    assert(sprite_is(right.position, 0.0, -0.5, 0.0, 1.0), "along the width");
+    var low = sprite_vertex({vertex: 2, instance: 0}, &view, &sprite);
+    assert(sprite_is(low.position, 0.3, 0.0, 0.0, 1.0), "along the height");
+}
+
+// A pixel is the nearest texel of the source times the color.
+test() {
+    var texels: f32_4[12];
+    for (var i: u32 = 0; i < 12; i++) { texels[i] = f32_4(convert(f32, i) / 16.0, 0.5, 1.0, 0.5); }
+    var page: HostTexture = {width: 4, height: 3, texels: &texels[0]};
+    var point: SpritePoint = {position: f32_4(0.5, 0.5, 0.0, 1.0), texel: f32_2(0.5, 0.5), source: f32_4(1.0, 1.0, 2.0, 1.0), color: f32_4(1.0, 0.5, 0.25, 0.5)};
+    assert(sprite_is(sprite_pixel(point, host_texture(&page)), 5.0 / 16.0, 0.25, 0.25, 0.25), "the color and the alpha multiply");
+    point.texel = f32_2(1.999, 0.0);
+    assert(sprite_pixel(point, host_texture(&page)).r == 6.0 / 16.0, "the last texel of the source");
+    point.texel = f32_2(2.2, 1.4);
+    assert(sprite_pixel(point, host_texture(&page)).r == 6.0 / 16.0, "past the end stays inside the source");
+    point.texel = f32_2(-0.4, -0.8);
+    assert(sprite_pixel(point, host_texture(&page)).r == 5.0 / 16.0, "before the start stays inside the source");
+    point.texel = f32_2(0.99999, 0.0);
+    assert(sprite_pixel(point, host_texture(&page)).r == 6.0 / 16.0, "just before an edge counts as the edge");
+    point.texel = f32_2(0.999, 0.0);
+    assert(sprite_pixel(point, host_texture(&page)).r == 5.0 / 16.0, "clearly before an edge does not");
+}

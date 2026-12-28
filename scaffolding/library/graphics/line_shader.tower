@@ -1,0 +1,36 @@
+import library.float_vectors;
+import library.float_constructors;
+import shader;
+
+// Draws colored lines, one device pixel wide, for debugging. Draw a line list with
+// two vertices for each line. The color runs evenly from one end to the other.
+//
+// Bindings: 0 LineView, uniform. 1 LineVertex, read-only storage.
+
+struct LineVertex {
+    x: f32; y: f32; z: f32;
+    color: u32;                            // red in the low byte, then green, blue, alpha
+}
+
+// The bytes of a Matrix4: clip = columns * (x, y, z, 1), with +Y up. A SpriteShaderView
+// begins with the same bytes, so both can share a buffer.
+struct LineView { columns: f32_4[4]; }
+
+[varyings()]
+struct LinePoint { position: f32_4; color: f32_4; }
+
+fn line_channel(color: u32, shift: u32): f32 { return convert(f32, (color >> shift) & 255) / 255.0; }
+
+[vertex_shader().uniform(0, 0).storage(0, 1)]
+fn line_vertex(input: VertexInput, view: LineView*, vertices: LineVertex*): LinePoint {
+    var end = &vertices[input.vertex];
+    var clip = view.columns[0] * end.x + view.columns[1] * end.y + view.columns[2] * end.z + view.columns[3];
+    var point: LinePoint;
+    point.position = f32_4(clip.r, -clip.g, clip.b, clip.a);
+    point.color = f32_4(line_channel(end.color, 0), line_channel(end.color, 8),
+        line_channel(end.color, 16), line_channel(end.color, 24));
+    return point;
+}
+
+[fragment_shader()]
+fn line_pixel(input: LinePoint): f32_4 { return input.color; }

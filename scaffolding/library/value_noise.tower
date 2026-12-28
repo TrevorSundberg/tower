@@ -1,0 +1,100 @@
+import tower;
+
+// Value noise in one and two dimensions. Every integer point has a pseudorandom
+// value from its coordinates and the seed, at least -1 and below 1. Between the
+// points the values blend with a continuous first derivative.
+//
+// Nothing is stored between calls. CPU targets agree on every bit. A GPU may
+// round differently. The result never leaves [-1, 1], even after rounding.
+// Coordinates must fit in i32, in the octave functions at every frequency.
+
+// Odd multipliers with little bias in a search over random ones. The measure was
+// how evenly a changed input bit changes the output bits, also for small inputs.
+var ValueNoiseFactorA: u32 = 0x01b6_3c95;
+var ValueNoiseFactorB: u32 = 0xab51_16f9;
+// The fraction of the golden ratio keeps the seeds of octaves far apart.
+var ValueNoiseSeedStep: u32 = 2654435769;
+
+// Combines a hash with another word by two rounds of xorshift and multiply. For
+// a fixed state, different words give different hashes.
+fn value_noise_hash(state: u32, word: u32): u32 {
+    var mixed = state ^ word;
+    mixed = (mixed ^ (mixed >> 16)) * ValueNoiseFactorA;
+    mixed = (mixed ^ (mixed >> 14)) * ValueNoiseFactorB;
+    return mixed ^ (mixed >> 15);
+}
+
+fn value_noise_seeded(seed: u32): u32 { return value_noise_hash(ValueNoiseFactorA, seed); }
+
+// The upper 24 bits are exact in f32, also after the scale and the offset.
+fn value_noise_unit(hash: u32): f32 { return convert(f32, hash >> 8) / 8388608.0 - 1.0; }
+
+fn value_noise_floor(value: f32): i32 {
+    var whole = convert(i32, value);
+    return convert(f32, whole) > value ? whole - 1 : whole;
+}
+
+// The weight 3t^2 - 2t^3 has a zero derivative at both ends.
+fn value_noise_blend(from: f32, to: f32, t: f32): f32 {
+    return from + (to - from) * (t * t * (3.0 - 2.0 * t));
+}
+
+// The value of an integer point.
+fn value_noise_point_1d(x: i32, seed: u32): f32 {
+    return value_noise_unit(value_noise_hash(value_noise_seeded(seed), bits(u32, x)));
+}
+
+fn value_noise_point_2d(x: i32, y: i32, seed: u32): f32 {
+    var column = value_noise_hash(value_noise_seeded(seed), bits(u32, x));
+    return value_noise_unit(value_noise_hash(column, bits(u32, y)));
+}
+
+fn value_noise_between(state: u32, cell: u32, t: f32): f32 {
+    return value_noise_blend(value_noise_unit(value_noise_hash(state, cell)),
+        value_noise_unit(value_noise_hash(state, cell + 1)), t);
+}
+
+fn value_noise_1d(x: f32, seed: u32): f32 {
+    var cell = value_noise_floor(x);
+    return value_noise_between(value_noise_seeded(seed), bits(u32, cell), x - convert(f32, cell));
+}
+
+fn value_noise_2d(x: f32, y: f32, seed: u32): f32 {
+    var column = value_noise_floor(x);
+    var row = value_noise_floor(y);
+    var state = value_noise_seeded(seed);
+    var down = y - convert(f32, row);
+    var left = value_noise_between(value_noise_hash(state, bits(u32, column)), bits(u32, row), down);
+    var right = value_noise_between(value_noise_hash(state, bits(u32, column) + 1), bits(u32, row), down);
+    return value_noise_blend(left, right, x - convert(f32, column));
+}
+
+// The weighted mean of octaves with their own seeds. Each octave multiplies the
+// coordinates by frequency and the weight by amplitude, which must not be
+// negative. Zero octaves give zero.
+fn value_noise_octaves_1d(x: f32, seed: u32, octaves: u32, frequency: f32, amplitude: f32): f32 {
+    var sum: f32 = 0.0;
+    var total: f32 = 0.0;
+    var weight: f32 = 1.0;
+    for (var octave: u32 = 0; octave < octaves; octave++) {
+        sum += value_noise_1d(x, seed + octave * ValueNoiseSeedStep) * weight;
+        total += weight;
+        weight *= amplitude;
+        x *= frequency;
+    }
+    return total == 0.0 ? 0.0 : sum / total;
+}
+
+fn value_noise_octaves_2d(x: f32, y: f32, seed: u32, octaves: u32, frequency: f32, amplitude: f32): f32 {
+    var sum: f32 = 0.0;
+    var total: f32 = 0.0;
+    var weight: f32 = 1.0;
+    for (var octave: u32 = 0; octave < octaves; octave++) {
+        sum += value_noise_2d(x, y, seed + octave * ValueNoiseSeedStep) * weight;
+        total += weight;
+        weight *= amplitude;
+        x *= frequency;
+        y *= frequency;
+    }
+    return total == 0.0 ? 0.0 : sum / total;
+}

@@ -11,6 +11,7 @@ import .library.work_budget;
 import .library.work_pool;
 
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+extern fn frontend_modules_allow_large(environment: void*): void;
 
 fn generic_instance_error(world: void*, environment: void*, width: u32, source: ByteBuffer*,
     suffix: u8*, message: u8*, expected_line: usize, expected_column: usize): void {
@@ -49,6 +50,25 @@ fn generic_instance_checks(world: void*, environment: void*, width: u32): void {
     // relay takes the last slot. Its body requests the rejected specialization.
     generic_instance_error(world, environment, width, &source, "n += relay(u8[512]);",
         "Program limit of 512 template instances reached while instantiating octets(u8[512])\nInstantiated by relay(u8[512]) at line 517, column 6.", 3, 35);
+}
+
+// One program on both sides of the border. An environment refuses its 584 instances until
+// its host allows large programs, as the native driver does. Editors and pages do not.
+fn generic_instance_sides(root: u8*, world: void*, environment: void*, width: u32): void {
+    var source: vector(u8) = default;
+    defer vector_dispose(&source);
+    units_read(root, "/tests/many_instances.tower", &source);
+    var refused = "Program limit of 512 template instances reached";
+    for (var large = 0 .. 2) {
+        if large == 1 { frontend_modules_allow_large(environment); }
+        var program: SemanticProgram = default;
+        var owner = malformed_call_compile(world, environment, source.data, width, &program);
+        defer entity_release(owner);
+        defer semantic_program_dispose(&program);
+        units_check(program.resource.error == WorkBudgetError.None && (large == 1 ? program.error.length == 0
+            : program.error.length != 0 && strstr(program.error.data, refused) == program.error.data),
+            "Only a host that allows large programs gets more than 512 instances");
+    }
 }
 
 // Reuse the ordinary compile/world and interpreter recovery helpers. The input
@@ -100,6 +120,7 @@ fn generic_quota_trial(root: u8*, bedrock: u8*, foundation: u8*, source: u8*,
     units_memory_answer(&recovered);
     semantic_program_dispose(&recovered); entity_release(recovered_owner);
     semantic_program_dispose(&previous); entity_release(previous_owner);
+    generic_instance_sides(root, world, environment, width);
     frontend_modules_destroy(environment);
     units_check(frontend_world_clear(world) && compiler_world_dispose(world), "Quota failure drains world ownership");
     var final: WorkBudgetSnapshot = default;

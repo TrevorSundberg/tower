@@ -1,0 +1,8 @@
+import tower;
+
+// Loading the Vulkan driver, which each target module in scaffolding/host defines.
+
+// The driver loader, or null. vulkan_library_find returns vkGetInstanceProcAddr.
+extern fn vulkan_library_open(): void*;
+extern fn vulkan_library_find(library: void*): void*;
+extern fn vulkan_library_close(library: void*): void;

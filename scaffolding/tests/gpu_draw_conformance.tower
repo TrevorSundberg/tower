@@ -1,0 +1,285 @@
+import tower;
+import library.testing;
+import library.program;
+import library.float_vectors;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.file_requests;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+
+// Draws and computes with the shaders in gpu_draw_shaders.tower on the target's
+// library/graphics/gpu_device.tower, and compares every pixel. It needs no window.
+// The files are requested, and pixels and pipelines are asked for in later frames,
+// as a program in a browser must do it. A machine without a GPU ends with SKIPPED and status 77.
+
+var Color: type = vec(u8, 4);
+struct Look { read: GpuReadback*; name: u8*; width: u32; height: u32; near: i32; color: function(Color, u32, u32); }
+struct CheckDraw { place: f32_4; tint: f32_4; } // as in the shaders
+
+enum Entry: u32 { Vertex, Fragment, Words, Image }
+var names: u8*[4] = {"check_vertex", "check_fragment", "check_words", "check_image"};
+var files: FileTicket[4] = default;
+var shaders: GpuShader*[4] = default;
+
+var requests: FileRequests = default;
+var device: GpuDevice* = null;
+var draws: GpuLayout* = null; var words: GpuLayout* = null; var images: GpuLayout* = null;
+var copying: GpuRenderPipeline* = null; var blending: GpuRenderPipeline* = null;
+var swap_words: GpuComputePipeline* = null; var swap_image: GpuComputePipeline* = null;
+var looks: Look[8] = default;
+var look_count: usize = 0;
+var stage: u32 = 0;
+var waited: u32 = 0;
+var Width: u32 = 64;
+var Height: u32 = 32;
+
+fn pattern(x: u32, y: u32): Color { return {r: convert(u8, x * 16 + 7), g: convert(u8, y * 16 + 3), b: convert(u8, x * y), a: convert(u8, 255 - x)}; }
+fn write_pattern(texture: GpuTexture*, width: u32, height: u32): void {
+    var pixels: Color[2048];
+    for (var y: u32 = 0 .. height) { for (var x: u32 = 0 .. width) { pixels[convert(usize, y * width + x)] = pattern(x & 7, y & 7); } }
+    gpu_device_write_texture(device, texture, 0, 0, width, height, bits(void*, &pixels[0]), convert(usize, width) * 4);
+}
+fn look(frame: GpuFrame*, texture: GpuTexture*, width: u32, height: u32, near: i32, color: function(Color, u32, u32), name: u8*): void {
+    looks[look_count] = {read: gpu_frame_read(frame, texture, 0, 0, width, height), name: name, width: width, height: height, near: near, color: color};
+    assert(looks[look_count].read != null, name);
+    look_count++;
+}
+fn near(a: u8, b: u8, limit: i32): bool { var d = convert(i32, a) - convert(i32, b); return d <= limit && d >= -limit; }
+
+// Where a rectangle in pixels is in clip space.
+fn place(x: f32, y: f32, width: f32, height: f32): f32_4 { return {x / 32.0 - 1.0, y / 16.0 - 1.0, width / 32.0, height / 16.0}; }
+
+// ---- What to expect ----------------------------------------------------------
+
+var Black: Color = {r: 0, g: 0, b: 0, a: 255};
+fn inside(x: u32, y: u32, left: u32, top: u32, width: u32, height: u32): bool { return x >= left && x < left + width && y >= top && y < top + height; }
+fn want_sprites(x: u32, y: u32): Color {
+    if inside(x, y, 8, 4, 16, 16) { return pattern((x - 8) / 2, (y - 4) / 2); }
+    if inside(x, y, 40, 8, 8, 8) { var color = pattern(x - 40, y - 8); color.g = 0; return color; }
+    return Black;
+}
+// Red with alpha 0.2 over opaque blue, in the part both rectangles cover.
+fn want_blend(x: u32, y: u32): Color { return inside(x, y, 10, 6, 20, 12) ? {r: 51, g: 0, b: 204, a: 214} : {r: 0, g: 0, b: 255, a: 255}; }
+fn want_area(x: u32, y: u32): Color { return inside(x, y, 32, 16, 8, 8) ? pattern(x - 32, y - 16) : Black; }
+fn want_words(x: u32, y: u32): Color { var c = pattern(x & 7, y & 7); return {r: c.a, g: c.b, b: c.g, a: c.r}; }
+fn want_image(x: u32, y: u32): Color { var c = pattern(y, x); return {r: c.b, g: c.g, b: c.r, a: 255}; }
+
+// ---- Drawing -----------------------------------------------------------------
+
+// One uniform buffer for all draws, 256 bytes apart.
+fn write_draw(uniforms: GpuBuffer*, slot: u64, where: f32_4, tint: f32_4): void {
+    var draw: CheckDraw = {place: where, tint: tint};
+    gpu_device_write_buffer(device, uniforms, slot * 256, bits(void*, &draw), sizeof(CheckDraw));
+}
+fn bind_draws(uniforms: GpuBuffer*, texture: GpuTexture*, state: GpuSampler*): GpuBindings* {
+    var values: GpuSlotValue[3] = {{binding: 0, buffer: uniforms, size: sizeof(CheckDraw), ..default}, {binding: 1, texture: texture, ..default}, {binding: 2, sampler: state, ..default}};
+    var bindings = gpu_device_bindings(device, draws, &values[0], 3);
+    assert(bindings != null, "bindings");
+    return bindings;
+}
+fn draw_all(): void {
+    var uniforms = gpu_device_buffer(device, GpuUniform, 8 * 256);
+    var indirect = gpu_device_buffer(device, GpuIndirect, 32);
+    var white: f32_4 = {1.0, 1.0, 1.0, 1.0};
+    write_draw(uniforms, 0, place(8.0, 4.0, 16.0, 16.0), white);
+    write_draw(uniforms, 1, place(40.0, 8.0, 8.0, 8.0), {1.0, 0.0, 1.0, 1.0});
+    write_draw(uniforms, 2, place(0.0, 0.0, 64.0, 32.0), {0.0, 0.0, 1.0, 1.0});
+    write_draw(uniforms, 3, place(0.0, 0.0, 64.0, 32.0), {1.0, 0.0, 0.0, 0.2});
+    write_draw(uniforms, 4, place(0.0, 0.0, 64.0, 32.0), white);
+    var arguments: u32[8] = {9, 9, 9, 9, 4, 1, 0, 0};
+    gpu_device_write_buffer(device, indirect, 0, bits(void*, &arguments[0]), 32);
+
+    var sprite = gpu_device_texture_2d(device, 8, 8, 0);
+    write_pattern(sprite, 8, 8);
+    var plain = gpu_device_texture_2d(device, 1, 1, 0);
+    var opaque: Color = {r: 255, g: 255, b: 255, a: 255};
+    gpu_device_write_texture(device, plain, 0, 0, 1, 1, bits(void*, &opaque), 4);
+    var how: GpuSamplerOptions = default;
+    var nearest = gpu_device_sampler(device, &how);
+    var sprites = bind_draws(uniforms, sprite, nearest);
+    var plains = bind_draws(uniforms, plain, nearest);
+    var target = gpu_device_texture_2d(device, Width, Height, GpuTextureTarget);
+
+    var black: f32[4] = {0.0, 0.0, 0.0, 1.0};
+    var frame = gpu_device_begin(device);
+    assert(frame != null, "a frame begins");
+    var pass = gpu_frame_render_into(frame, target, &black[0]);
+    gpu_set_render_pipeline(pass, copying);
+    gpu_render_bindings(pass, draws, sprites, 0);
+    gpu_draw(pass, 4, 1, 0, 0);
+    gpu_render_bindings(pass, draws, sprites, 256);
+    gpu_draw_indirect(pass, indirect, 16);
+    gpu_end_render(pass);
+    look(frame, target, Width, Height, 0, want_sprites, "two sprites with their own uniforms, one drawn indirectly");
+
+    pass = gpu_frame_render_into(frame, target, &black[0]);
+    gpu_set_render_pipeline(pass, copying);
+    gpu_render_bindings(pass, draws, plains, 512);
+    gpu_draw(pass, 4, 1, 0, 0);
+    gpu_set_render_pipeline(pass, blending);
+    gpu_render_bindings(pass, draws, plains, 768);
+    gpu_render_scissor(pass, 10, 6, 20, 12);
+    gpu_draw(pass, 4, 1, 0, 0);
+    gpu_end_render(pass);
+    look(frame, target, Width, Height, 1, want_blend, "blending inside a scissor rectangle");
+
+    pass = gpu_frame_render_into(frame, target, &black[0]);
+    gpu_set_render_pipeline(pass, copying);
+    gpu_render_bindings(pass, draws, sprites, 1024);
+    gpu_render_area(pass, 32, 16, 8, 8);
+    gpu_draw(pass, 4, 1, 0, 0);
+    gpu_end_render(pass);
+    look(frame, target, Width, Height, 0, want_area, "clip space covers the area of the target");
+    // The frame has not been submitted, and still needs all of these.
+    gpu_device_release_bindings(device, sprites); gpu_device_release_bindings(device, plains);
+    gpu_device_release_texture(device, sprite); gpu_device_release_texture(device, plain); gpu_device_release_texture(device, target);
+    gpu_device_release_sampler(device, nearest);
+    gpu_device_release_buffer(device, uniforms); gpu_device_release_buffer(device, indirect);
+    assert(gpu_frame_end(frame, null) == GpuStatus.Ready, "a frame ends");
+}
+fn compute_all(): void {
+    var source = gpu_device_buffer(device, GpuStorage, 64 * 32 * 4);
+    var output = gpu_device_buffer(device, GpuStorage | GpuCopySource, 64 * 32 * 4);
+    var pixels: Color[2048];
+    for (var i: u32 = 0 .. 2048) { pixels[convert(usize, i)] = pattern(i & 7, i / 64 & 7); }
+    gpu_device_write_buffer(device, source, 0, bits(void*, &pixels[0]), 8192);
+    var buffers: GpuSlotValue[2] = {{binding: 0, buffer: source, size: 8192, ..default}, {binding: 1, buffer: output, size: 8192, ..default}};
+    var turned = gpu_device_bindings(device, words, &buffers[0], 2);
+    var texture = gpu_device_texture_2d(device, 64, 32, 0);
+    var small = gpu_device_texture_2d(device, 8, 8, 0);
+    write_pattern(small, 8, 8);
+    var image = gpu_device_texture_2d(device, 8, 8, GpuTextureStorage);
+    var views: GpuSlotValue[2] = {{binding: 0, texture: small, ..default}, {binding: 1, texture: image, ..default}};
+    var swapped = gpu_device_bindings(device, images, &views[0], 2);
+
+    var frame = gpu_device_begin(device);
+    assert(frame != null, "a frame begins");
+    var pass = gpu_frame_compute(frame);
+    gpu_set_compute_pipeline(pass, swap_words);
+    gpu_compute_bindings(pass, words, turned, 0);
+    gpu_dispatch(pass, 8, 4, 1);
+    gpu_set_compute_pipeline(pass, swap_image);
+    gpu_compute_bindings(pass, images, swapped, 0);
+    gpu_dispatch(pass, 1, 1, 1);
+    gpu_end_compute(pass);
+    gpu_frame_buffer_to_texture(frame, output, 0, texture, 0, 0, 64, 32);
+    look(frame, texture, 64, 32, 0, want_words, "a compute shader writes a buffer");
+    look(frame, image, 8, 8, 0, want_image, "a compute shader writes a texture");
+    assert(gpu_frame_end(frame, null) == GpuStatus.Ready, "a frame ends");
+    gpu_device_release_bindings(device, turned); gpu_device_release_bindings(device, swapped);
+    gpu_device_release_buffer(device, source); gpu_device_release_buffer(device, output);
+    gpu_device_release_texture(device, texture); gpu_device_release_texture(device, small); gpu_device_release_texture(device, image);
+}
+
+// ---- Steps -------------------------------------------------------------------
+
+fn request_shaders(): void {
+    for (var i: usize = 0 .. 4) {
+        var name: ByteBuffer = default;
+        bytes_assign_text(&name, names[i], strlen(names[i]));
+        bytes_append(&name, gpu_shader_suffix(), strlen(gpu_shader_suffix()) + 1);
+        files[i] = file_request_read(&requests, name.data, 1000000);
+        bytes_dispose(&name);
+    }
+}
+fn pipeline(source: GpuFactor, target: GpuFactor): GpuRenderPipeline* {
+    var part: GpuBlendPart = {source: source, target: target, operation: GpuBlendOperation.Add};
+    var options: GpuDrawPipeline = {layout: draws, vertex: shaders[0], fragment: shaders[1], topology: GpuTriangleStrip, blend: {color: part, alpha: part}, ..default};
+    return gpu_device_draw_pipeline(device, &options);
+}
+fn make_pipelines(): void {
+    var both = GpuStageVertex | GpuStageFragment;
+    var draw_slots: GpuSlot[3] = {{binding: 0, kind: GpuSlotKind.Uniform, stages: both}, {binding: 1, kind: GpuSlotKind.Texture, stages: GpuStageFragment}, {binding: 2, kind: GpuSlotKind.Sampler, stages: GpuStageFragment}};
+    var word_slots: GpuSlot[2] = {{binding: 0, kind: GpuSlotKind.ReadStorage, stages: GpuStageCompute}, {binding: 1, kind: GpuSlotKind.Storage, stages: GpuStageCompute}};
+    var image_slots: GpuSlot[2] = {{binding: 0, kind: GpuSlotKind.Texture, stages: GpuStageCompute}, {binding: 1, kind: GpuSlotKind.StorageTexture, stages: GpuStageCompute}};
+    draws = gpu_device_layout(device, &draw_slots[0], 3);
+    words = gpu_device_layout(device, &word_slots[0], 2);
+    images = gpu_device_layout(device, &image_slots[0], 2);
+    copying = pipeline(GpuFactor.One, GpuFactor.Zero);
+    blending = pipeline(GpuFactor.SourceAlpha, GpuFactor.OneMinusSourceAlpha);
+    swap_words = gpu_device_compute_pipeline(device, words, shaders[2]);
+    swap_image = gpu_device_compute_pipeline(device, images, shaders[3]);
+    for (var i: usize = 0 .. 4) { gpu_device_release_shader(device, shaders[i]); }
+}
+fn checking(state: GpuPipelineState): bool {
+    if state == GpuPipelineState.Refused { program_print(gpu_device_detail(device)); }
+    assert(state != GpuPipelineState.Refused, "the driver takes the shaders");
+    return state == GpuPipelineState.Checking;
+}
+fn looks_good(): bool {
+    for (var i: usize = 0 .. look_count) { if gpu_readback_bytes(device, looks[i].read, false) == null { return false; } }
+    for (var i: usize = 0 .. look_count) {
+        var one = &looks[i];
+        var pixels = bits(Color*, gpu_readback_bytes(device, one.read, false));
+        for (var y: u32 = 0 .. one.height) {
+            for (var x: u32 = 0 .. one.width) {
+                var a = pixels[convert(usize, y * one.width + x)]; var b = one.color(x, y);
+                assert(near(a.r, b.r, one.near) && near(a.g, b.g, one.near) && near(a.b, b.b, one.near) && near(a.a, b.a, one.near), one.name);
+            }
+        }
+        gpu_readback_release(device, one.read);
+    }
+    look_count = 0;
+    return true;
+}
+
+fn draw_start(context: void*): bool {
+    var base: ByteBuffer = default; var content: ByteBuffer = default;
+    defer { bytes_dispose(&base); bytes_dispose(&content); }
+    assert(executable_directory(&base) && path_join(&content, base.data, "shaders"), "names its folder");
+    var options: FileRequestOptions = {content: content.data, ..default};
+    assert(file_requests_open(&requests, &options), "opens files");
+    request_shaders();
+    var gpu: GpuDeviceOptions = {validation: true, ..default};
+    device = gpu_device_open(&gpu);
+    return device != null;
+}
+fn draw_frame(context: void*, frame: ProgramFrame*): bool {
+    file_requests_update(&requests);
+    assert(++waited < 1800, "the GPU answers in half a minute");
+    var status = gpu_device_status(device);
+    if status == GpuStatus.Opening { return true; }
+    if stage == 0 && (status == GpuStatus.NoDriver || status == GpuStatus.NoAdapter) { program_print("SKIPPED: no GPU"); program_exit(77); return false; }
+    if status != GpuStatus.Ready { program_print(gpu_device_detail(device)); }
+    assert(status == GpuStatus.Ready, "the device works");
+    match stage {
+        0 => {
+            for (var i: usize = 0 .. 4) { if !file_request_done(&requests, files[i]) { return true; } }
+            for (var i: usize = 0 .. 4) {
+                var code: ByteBuffer = default;
+                assert(file_request_take(&requests, files[i], &code) == 0, "reads the compiled shaders in \"shaders\"");
+                shaders[i] = gpu_device_shader(device, code.data, code.length);
+                assert(shaders[i] != null, names[i]);
+                bytes_dispose(&code);
+            }
+            make_pipelines();
+        }
+        1 => {
+            if checking(gpu_draw_pipeline_state(device, copying)) || checking(gpu_draw_pipeline_state(device, blending))
+                || checking(gpu_compute_pipeline_state(device, swap_words)) || checking(gpu_compute_pipeline_state(device, swap_image)) { return true; }
+            draw_all();
+            compute_all();
+        }
+        2 => { if !looks_good() { return true; } }
+        _ => {
+            var stats: GpuDeviceStats;
+            gpu_device_stats(device, &stats);
+            if stats.messages != 0 { program_print(gpu_device_detail(device)); }
+            assert(stats.messages == 0, "the driver has no complaints");
+            return false;
+        }
+    }
+    stage++;
+    return true;
+}
+fn draw_stop(context: void*): void {
+    gpu_device_close(device);
+    file_requests_close(&requests);
+    if stage >= 3 { program_print("PASS GPU drawing"); }
+}
+var program: Program = {start: draw_start, frame: draw_frame, stop: draw_stop, frame_rate: 60, ..default};
+program_run(&program);

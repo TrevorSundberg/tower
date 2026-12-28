@@ -1,0 +1,62 @@
+import library.testing;
+import library.float_vectors;
+import library.quaternion;
+import library.ray;
+import library.vector_math;
+import matrix4;
+import camera;
+
+fn close(a: f32, b: f32): bool { return a - b < 0.00001 && b - a < 0.00001; }
+fn close3(a: f32_3, b: f32_3): bool { return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z); }
+
+test() {
+    var camera: Camera = {position: {0.0, 0.0, 5.0}, rotation: quaternion_identity(),
+        lens: {half_height: 0.5, depth_zero: 1.0, depth_one: 9.0, orthographic: false}};
+    var clip = camera.clip(2.0);
+    // At distance 4 the picture is 4 high and 8 wide.
+    var corner = clip.project({4.0, 2.0, 1.0});
+    assert(close(corner.x, 1.0) && close(corner.y, 1.0), "the top right corner");
+    assert(close(clip.project({0.0, 0.0, 4.0}).z, 0.0) && close(clip.project({0.0, 0.0, -4.0}).z, 1.0), "depth");
+    camera.lens.orthographic = true;
+    clip = camera.clip(2.0);
+    assert(close3(clip.project({-1.0, -0.5, 4.0}), {-1.0, -1.0, 0.0}), "an orthographic corner");
+}
+
+// A ray through a place of the picture and the matrix undo each other.
+test() {
+    for (var kind = 0; kind < 2; ++kind) {
+        var camera: Camera = {position: {3.0, 4.0, -2.0}, rotation: quaternion_identity(),
+            lens: {half_height: 0.7, depth_zero: 50.0, depth_one: 0.5, orthographic: kind == 1}};
+        camera.look_at({-1.0, 2.0, 7.0}, {0.0, 1.0, 0.0});
+        assert(close3(camera.forward(), (init(f32_3) {-4.0, -2.0, 9.0}).normalize()) && close(camera.right().y, 0.0), "it looks at the target");
+        var clip = camera.clip(1.6);
+        for (var i = 0; i < 25; ++i) {
+            var place: f32_2 = {convert(f32, i % 5) * 0.5 - 1.0, convert(f32, i / 5) * 0.5 - 1.0};
+            var ray = camera.ray(1.6, place);
+            var near = clip.project(ray.at(0.5));
+            var middle = clip.project(ray.at(8.0));
+            assert(close(near.x, place.x) && close(near.y, place.y) && close(near.z, 1.0), "near, with reversed depth");
+            assert(close(middle.x, place.x) && close(middle.y, place.y), "further along the ray");
+            assert(close(clip.project(ray.at(50.0)).z, 0.0), "far");
+        }
+    }
+}
+
+// Without a far end the depth is near / distance, reversed or not.
+test() {
+    var endless = bits(f32, convert(u32, 2139095040));
+    var camera: Camera = {position: {3.0, 4.0, -2.0}, rotation: quaternion_about({0.0, 1.0, 0.0}, 0.4),
+        lens: {half_height: 0.7, depth_zero: endless, depth_one: 0.5, orthographic: false}};
+    var reversed = camera.clip(1.6);
+    camera.lens.depth_zero = 0.5;
+    camera.lens.depth_one = endless;
+    var usual = camera.clip(1.6);
+    for (var distance: f32 = 0.5; distance < 1000000.0; distance = distance * 3.0) {
+        var ray = camera.ray(1.6, {0.25, -0.5});
+        var point = ray.at(distance);
+        var there = reversed.project(point);
+        assert(close(there.x, 0.25) && close(there.y, -0.5), "its place in the picture");
+        assert(there.z > 0.0 && close(there.z * distance, 0.5), "reversed depth");
+        assert(close(usual.project(point).z, 1.0 - 0.5 / distance), "usual depth");
+    }
+}

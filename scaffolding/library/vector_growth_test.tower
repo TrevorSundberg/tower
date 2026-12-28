@@ -1,0 +1,89 @@
+import library.testing;
+import vector;
+
+struct Triple { a: u32; b: u32; c: u32; }
+
+// Elements of every size survive growth.
+test() {
+    var bytes: vector(u8) = default;
+    var words: vector(u64) = default;
+    var triples: vector(Triple) = default;
+    for (var i: u32 = 0; i < 1000; i++) {
+        assert(bytes.push(convert(u8, i & 255)));
+        assert(words.push(convert(u64, i) * 4294967311));
+        assert(triples.push({i, i + 1, i + 2}));
+    }
+    assert(bytes.length == 1000 && words.length == 1000 && triples.length == 1000);
+    assert(bytes.capacity >= 1000 && words.capacity >= 1000 && triples.capacity >= 1000);
+    var right = true;
+    for (var i: u32 = 0; i < 1000; i++) {
+        right = right && bytes.data[i] == convert(u8, i & 255) && words.data[i] == convert(u64, i) * 4294967311;
+        right = right && triples.data[i].a == i && triples.data[i].b == i + 1 && triples.data[i].c == i + 2;
+    }
+    assert(right);
+    bytes.dispose();
+    words.dispose();
+    triples.dispose();
+    assert(triples.data == null && triples.length == 0 && triples.capacity == 0);
+}
+
+// Capacity starts at eight, doubles, and can jump.
+test() {
+    var values: vector(u32) = default;
+    assert(values.reserve(1) && values.capacity == 8 && values.length == 0);
+    var first = values.data;
+    assert(values.reserve(8) && values.capacity == 8 && values.data == first);
+    assert(values.reserve(9) && values.capacity == 16);
+    assert(values.reserve(100) && values.capacity == 100);
+    values.dispose();
+}
+
+// An impossible size fails and changes nothing.
+test() {
+    var values: vector(u64) = default;
+    assert(values.push(7));
+    var data = values.data;
+    var most: usize = 0;
+    most--;
+    assert(!values.reserve(most) && !values.reserve(most / 8 + 1));
+    assert(values.data == data && values.length == 1 && values.capacity == 8 && values.data[0] == 7);
+    // A length that would wrap.
+    values.length = most;
+    assert(!values.push(8) && values.length == most);
+    values.length = 1;
+    values.dispose();
+}
+
+// Pop and move.
+test() {
+    var from: vector(u32) = default;
+    var to: vector(u32) = default;
+    assert(from.push(1) && from.push(2) && to.push(9));
+    var last: u32 = 0;
+    assert(from.pop(&last) && last == 2 && from.length == 1);
+    vector_move(&to, &from);
+    assert(to.length == 1 && to.data[0] == 1 && from.data == null && from.length == 0);
+    assert(!from.pop(&last) && last == 2);
+    to.dispose();
+}
+
+// Extend appends zeroes, also over memory that held something, and refuses a length
+// that would wrap.
+struct Wide { name: u64; parts: u32[5]; }
+test() {
+    var values: vector(Wide) = default;
+    for (var i: usize = 0; i < 8; ++i) { assert(values.push({name: 1, parts: {2, 3, 4, 5, 6}})); }
+    values.length = 7;
+    var added = values.extend();
+    assert(added == &values.data[7] && values.length == 8 && added.name == 0 && added.parts[0] == 0 && added.parts[4] == 0);
+    added.name = 9;
+    var grown = values.extend();
+    assert(grown == &values.data[8] && values.length == 9 && grown.parts[4] == 0);
+    assert(values.data[7].name == 9 && values.data[0].parts[4] == 6);
+    var most: usize = 0;
+    most--;
+    values.length = most;
+    assert(values.extend() == null && values.length == most);
+    values.length = 9;
+    values.dispose();
+}

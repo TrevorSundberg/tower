@@ -1,0 +1,22 @@
+import tower;
+import library.clock;
+import library.threads;
+import library.program_types;
+import library.program_loop;
+import library.window;
+
+extern fn program_host_output(): void;     // before the program prints anything
+
+// The frame loop for a target whose program owns its main thread.
+export fn program_host_run(program: Program*): void {
+    program_host_output();
+    var run: ProgramLoop = {program: *program, ..default};
+    loop {
+        window_pump();
+        if !program_step(&run, clock_now()) { break; }
+        var now = clock_now();
+        var next = program_next_frame(&run, now);
+        if next > now { thread_sleep_until(next); }
+    }
+    program_exit(run.status);
+}

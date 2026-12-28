@@ -457,6 +457,7 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     s.times[0] = started - s.times[0];
     var object_flags = flags &3;
     s.object_only = object_flags != 0;
+    s.backend.brief_names = s.object_only;
     var library_flag = flags &2;
     var library = library_flag != 0;
     s.backend.live_indexed_compute = (flags & BackendLiveIndexedCompute) != 0 && !s.object_only

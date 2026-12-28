@@ -1,0 +1,5 @@
+import tower;
+import platform.audio_checks;
+
+// The checks are a module, so that platform/linux_programs.tower can run them too.
+audio_conformance();

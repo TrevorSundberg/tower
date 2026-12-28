@@ -49,8 +49,12 @@ enum GenericKind: u32 {
     Ordinary, Function, TypeConstructor
 }
 
+// Cumulative limits of one program. An editor or a page keeps the small ones, so
+// that a runaway expansion ends soon. The native driver asks for the large ones.
 var GenericInstanceLimit: usize = 512;
 var GenericNodeLimit: usize = 65536;
+var GenericLargeInstanceLimit: usize = 8192;
+var GenericLargeNodeLimit: usize = 1048576;
 var GenericParameterLimit: usize = registry.GenericParameterLimit;
 
 struct GenericTemplate {
@@ -106,6 +110,8 @@ export fn generic_begin_result(root: Entity*, error: WorkBudgetError*): GenericC
     *context = prepared;
     return context;
 }
+
+fn generic_node_limit(context: GenericContext*): usize { return context.large ? GenericLargeNodeLimit : GenericNodeLimit; }
 
 export fn generic_error(context: GenericContext*): u8* {
     return context.error;
@@ -168,7 +174,7 @@ export fn generic_argument(context: GenericContext*, node: Entity*, index: usize
 // destination root. An over-budget or unmeasurable body gets a conservative
 // reservation; only the ordinary clone kernel decides whether it can compile.
 fn generic_body_measure(body: Entity*, limit: usize): usize {
-    compiler_entity_require(limit <= GenericNodeLimit);
+    compiler_entity_require(limit <= GenericLargeNodeLimit);
     var pending: vector(Entity*) = default;
     defer pending.dispose();
     var count: usize = 0;
@@ -195,7 +201,7 @@ export fn generic_body_cost(context: GenericContext*, node: Entity*): usize {
     var template = bits(GenericTemplate*, compiler_component_get(instance.definition, context.template_type));
     compiler_entity_require(template != null);
     if !template.body_measured {
-        template.body_nodes = generic_body_measure(instance.body_source, GenericNodeLimit);
+        template.body_nodes = generic_body_measure(instance.body_source, generic_node_limit(context));
         template.body_measured = true;
     }
     return template.body_nodes;

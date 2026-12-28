@@ -1,0 +1,154 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.file_system;
+
+// Paths, sorted recursive listings and tree copies over library/file_system.tower.
+
+fn path_separator(c: u8): bool { return c == b'/' || c == b'\\'; }
+
+// Replaces out with "directory/name". out may not own either input.
+fn path_join(out: ByteBuffer*, directory: u8*, name: u8*): bool {
+    if !bytes_assign_text(out, directory, strlen(directory)) { return false; }
+    if out.length != 0 && !path_separator(out.data[out.length - 1]) && !path_append(out, "/") { return false; }
+    return path_append(out, name);
+}
+fn path_append(out: ByteBuffer*, text: u8*): bool {
+    if !bytes_append(out, text, strlen(text) + 1) { return false; }
+    out.length--;
+    return true;
+}
+// Drops the last component. Returns false at a root or for a bare name.
+fn path_parent(path: ByteBuffer*): bool {
+    var end = path.length;
+    while end > 0 && path_separator(path.data[end - 1]) { end--; }
+    while end > 0 && !path_separator(path.data[end - 1]) { end--; }
+    while end > 0 && path_separator(path.data[end - 1]) { end--; }
+    if end == 0 || path.data[end - 1] == b':' { return false; }
+    path.length = end;
+    path.data[end] = 0;
+    return true;
+}
+// ASCII case is ignored.
+fn path_ends_with(path: u8*, ending: u8*): bool {
+    var length = strlen(path); var count = strlen(ending);
+    if count > length { return false; }
+    for (var i: usize = 0 .. count) {
+        var a = path[length - count + i]; var b = ending[i];
+        if a >= b'A' && a <= b'Z' { a += 32; }
+        if b >= b'A' && b <= b'Z' { b += 32; }
+        if a != b { return false; }
+    }
+    return true;
+}
+
+fn file_exists(path: u8*): bool {
+    var status: FileStatus = default;
+    return file_status(path, &status) == 0 && !status.directory;
+}
+fn directory_exists(path: u8*): bool {
+    var status: FileStatus = default;
+    return file_status(path, &status) == 0 && status.directory;
+}
+
+fn file_error_text(error: u32): u8* {
+    match error {
+        0 => { return "no error"; } 1 => { return "not found"; } 2 => { return "access denied"; }
+        3 => { return "already exists"; } 4 => { return "too large"; } 5 => { return "invalid path"; }
+        6 => { return "out of memory"; } 8 => { return "not available here"; } 9 => { return "not finished"; }
+        _ => { return "input or output error"; }
+    }
+}
+
+// Names are relative to the listed directory, use '/', and are sorted by byte.
+struct FileEntry { name: usize; size: u64; modified: i64; directory: bool; }
+struct FileList { names: ByteBuffer; entries: FileEntry*; count: usize; capacity: usize; failed: bool; prefix: usize; }
+
+fn file_list_name(list: FileList*, index: usize): u8* { return list.names.data + list.entries[index].name; }
+fn file_list_dispose(list: FileList*): void {
+    bytes_dispose(&list.names);
+    free(list.entries);
+    *list = default;
+}
+
+fn file_list_add(context: void*, name: u8*, status: FileStatus*): void {
+    var list = bits(FileList*, context);
+    if list.failed { return; }
+    if list.count == list.capacity {
+        var capacity = list.capacity == 0 ? 64 : list.capacity * 2;
+        var next = realloc(FileEntry, list.entries, capacity);
+        if next == null { list.failed = true; return; }
+        list.entries = next;
+        list.capacity = capacity;
+    }
+    var at = list.names.length;
+    if list.prefix != ~convert(usize, 0) {
+        var parent = list.names.data + list.entries[list.prefix].name;
+        if !bytes_append(&list.names, parent, strlen(parent)) || !bytes_append(&list.names, "/", 1) { list.failed = true; return; }
+    }
+    if !bytes_append(&list.names, name, strlen(name) + 1) { list.failed = true; return; }
+    list.entries[list.count] = {name: at, size: status.size, modified: status.modified, directory: status.directory};
+    list.count++;
+}
+
+fn file_list_sift(list: FileList*, start: usize, end: usize): void {
+    var root = start;
+    while root * 2 + 1 < end {
+        var child = root * 2 + 1;
+        if child + 1 < end && strcmp(file_list_name(list, child), file_list_name(list, child + 1)) < 0 { child++; }
+        if strcmp(file_list_name(list, root), file_list_name(list, child)) >= 0 { return; }
+        var held = list.entries[root];
+        list.entries[root] = list.entries[child];
+        list.entries[child] = held;
+        root = child;
+    }
+}
+fn file_list_sort(list: FileList*): void {
+    for (var start = list.count / 2; start > 0; start--) { file_list_sift(list, start - 1, list.count); }
+    for (var end = list.count; end > 1; end--) {
+        var held = list.entries[0];
+        list.entries[0] = list.entries[end - 1];
+        list.entries[end - 1] = held;
+        file_list_sift(list, 0, end - 1);
+    }
+}
+
+// Lists files and directories. Dispose the list afterwards, also on an error.
+fn directory_list(path: u8*, recursive: bool, list: FileList*): u32 {
+    list.count = 0;
+    list.names.length = 0;
+    list.failed = false;
+    list.prefix = ~convert(usize, 0);
+    try directory_scan(path, bits(void*, list), file_list_add);
+    var full: ByteBuffer = default;
+    defer bytes_dispose(&full);
+    // Entries found on the way join the end of the list and are visited in turn.
+    for (var i: usize = 0; recursive && i < list.count && !list.failed; i++) {
+        if !list.entries[i].directory { continue; }
+        if !path_join(&full, path, file_list_name(list, i)) { return FileError.NoMemory; }
+        list.prefix = i;
+        try directory_scan(full.data, bits(void*, list), file_list_add);
+    }
+    if list.failed { return FileError.NoMemory; }
+    file_list_sort(list);
+    return FileError.None;
+}
+
+// Copies a tree. Existing files stay as they are unless overwrite is set.
+fn directory_copy(source: u8*, destination: u8*, overwrite: bool): u32 {
+    var list: FileList = default;
+    var from: ByteBuffer = default; var to: ByteBuffer = default; var data: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&from); bytes_dispose(&to); bytes_dispose(&data); }
+    try directory_list(source, true, &list);
+    try directory_create(destination);
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        if !path_join(&from, source, name) || !path_join(&to, destination, name) { return FileError.NoMemory; }
+        if list.entries[i].directory { try directory_create(to.data); continue; }
+        if !overwrite && file_exists(to.data) { continue; }
+        try file_read_all(from.data, maxof(usize) - 1, &data);
+        try file_write_atomic(to.data, data.data, data.length);
+    }
+    return FileError.None;
+}

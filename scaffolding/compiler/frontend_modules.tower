@@ -120,6 +120,8 @@ struct ModuleEnvironment {
     // A synchronous nested fixture compilation borrows the finished selection's source map.
     fixture_parent: ModuleEnvironment*;
     fixture_input_failed: bool;
+    // Programs compiled with this environment may be large.
+    large_programs: bool;
     observe_source: function(void, void*, u8*, u8*, usize);
     observe_context: void*;
     read_context: void*;
@@ -352,6 +354,9 @@ export fn frontend_modules_configure(environment: ModuleEnvironment*, entry: u8*
     module_require(module_path(entry, &environment.entry));
     module_directory(library, &environment.library);
 }
+
+export fn frontend_modules_allow_large(environment: ModuleEnvironment*): void { environment.large_programs = true; }
+export fn frontend_modules_large(environment: ModuleEnvironment*): bool { return environment != null && environment.large_programs; }
 
 export fn frontend_modules_fallback(environment: ModuleEnvironment*, directory: u8*): void {
     module_directory(directory, &environment.fallback);
@@ -1130,6 +1135,7 @@ export fn frontend_fixture_child(parent: ModuleEnvironment*, entry: u8*): Module
     if !frontend_modules_bind_world(child, parent.world) { frontend_modules_destroy(child); return null; }
     frontend_modules_configure(child, entry, module_text(&parent.library));
     frontend_modules_fallback(child, module_text(&parent.fallback));
+    child.large_programs = parent.large_programs;
     child.fixture_parent = parent;
     return child;
 }
@@ -1143,6 +1149,7 @@ export fn frontend_fixture_snapshot(parent: ModuleEnvironment*, selection: TestF
     if ok {
         frontend_modules_configure(snapshot, module_text(&parent.entry), module_text(&parent.library));
         frontend_modules_fallback(snapshot, module_text(&parent.fallback));
+        snapshot.large_programs = parent.large_programs;
         for (var i: usize = 0 .. parent.aliases.length) {
             var alias = &parent.aliases.data[i];
             frontend_modules_builtin(snapshot, alias.name.data, alias.path.data);

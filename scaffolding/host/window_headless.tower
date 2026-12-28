@@ -1,0 +1,75 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.float_vectors;
+import library.window;
+import library.window_surface;
+
+// Implements library/window.tower without a window system, for checks and tools.
+// A script feeds window_status(window).feed and sets close_requested. Nothing here
+// takes input, focus or the clipboard from the machine.
+
+struct HeadlessWindow { state: WindowStatus; restored: vec(i32, 2); minimum: vec(i32, 2); stored: ByteBuffer; }
+fn headless(window: Window*): HeadlessWindow* { return bits(HeadlessWindow*, window); }
+
+fn headless_apply(window: HeadlessWindow*): void {
+    var state = &window.state;
+    if state.minimized { state.size = {0, 0}; }
+    else if state.fullscreen { state.size = state.display_size; }
+    else { state.size = window.restored; }
+}
+export fn window_open(options: WindowOptions*): Window* {
+    var window = alloc(HeadlessWindow, 1);
+    if window == null { return null; }
+    *window = {minimum: options.minimum_size, ..default};
+    window.state.display_size = {1920, 1080};
+    window.state.refresh_rate = 60.0;
+    window.state.scale = 1.0;
+    window.state.focused = true;
+    window.state.feed.state.active = true;
+    window.state.fullscreen = options.fullscreen;
+    window_set_size(bits(Window*, window), options.size.x, options.size.y);
+    window_set_title(bits(Window*, window), options.title);
+    return bits(Window*, window);
+}
+export fn window_close(window: Window*): void {
+    if window == null { return; }
+    bytes_dispose(&headless(window).state.clipboard);
+    bytes_dispose(&headless(window).state.title);
+    bytes_dispose(&headless(window).stored);
+    free(headless(window));
+}
+export fn window_status(window: Window*): WindowStatus* { return &headless(window).state; }
+export fn window_pump(): void {}
+export fn window_set_size(handle: Window*, width: i32, height: i32): void {
+    var window = headless(handle);
+    window.restored = {width < window.minimum.x ? window.minimum.x : width, height < window.minimum.y ? window.minimum.y : height};
+    headless_apply(window);
+}
+export fn window_set_fullscreen(window: Window*, fullscreen: bool): void {
+    headless(window).state.fullscreen = fullscreen;
+    headless_apply(headless(window));
+}
+export fn window_set_minimized(window: Window*, minimized: bool): void {
+    headless(window).state.minimized = minimized;
+    headless_apply(headless(window));
+}
+export fn window_set_title(window: Window*, title: u8*): void { window_keep_title(window, title); }
+export fn window_surface(window: Window*, out: WindowSurface*): void {
+    var size = headless(window).state.size;
+    *out = {kind: WindowSurfaceKind.None, width: convert(u32, size.x), height: convert(u32, size.y), ..default};
+}
+export fn cursor_set_shape(window: Window*, shape: u32): void {}
+export fn cursor_set_visible(window: Window*, visible: bool): void {}
+export fn cursor_set_captured(window: Window*, captured: bool): void { headless(window).state.captured = captured; }
+// A clipboard of its own, so that checks never touch the user's.
+export fn clipboard_write(window: Window*, text: u8*): bool {
+    return bytes_assign_text(&headless(window).stored, text, strlen(text));
+}
+export fn clipboard_request(handle: Window*): void {
+    var window = headless(handle);
+    window.state.clipboard_ready = window.stored.length != 0
+        && bytes_assign_text(&window.state.clipboard, window.stored.data, window.stored.length);
+}
+export fn web_page_show(address: u8*): bool { return false; }

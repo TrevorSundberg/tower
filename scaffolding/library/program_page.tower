@@ -1,0 +1,69 @@
+import tower;
+import library.graphics.browser.frame_bindings;
+import .host.page_bindings;
+
+// The page that runs a Tower program in a browser. A small program prints it, such as
+// tools/program_page.tower, or one of the project that knows its title and icon:
+//
+//     import tower;
+//     import library.program_page;
+//     emit_page({title: "Harbor", icon: "harbor.ico", loading: "Loading"});
+//
+//     towerc PROGRAM --target wasm32-unknown-unknown --webidl
+//         --providers scaffolding/host/targets.tower -o NAME.wasm
+//     towerc PAGE --interpret > NAME.html
+//
+// NAME.html loads NAME.wasm from its own folder, and index.html, which a server shows for
+// the folder, loads index.wasm. All addresses are relative, and no header is needed, so any
+// server for files can hold the page at any address.
+
+struct ProgramPage {
+    title: u8*;     // until the program's window has one
+    icon: u8*;      // the address of a picture, or null
+    // Stands in the page, with the megabytes that have arrived, until the program draws for
+    // the first time. Null for a program that may never draw.
+    loading: u8*;
+}
+
+fn emit_page(page: ProgramPage): void {
+    emit("<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>");
+    emit_text(page.title);
+    emit("</title>\n");
+    if page.icon != null { emit("<link rel=\"icon\" href=\""); emit_text(page.icon); emit("\">\n"); }
+    emit("<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }");
+    if page.loading != null { emit(" #loading { position: fixed; inset: 0; margin: auto; height: 1.2em; text-align: center; color: #aaa; font: 1.2em sans-serif; pointer-events: none; }"); }
+    emit("</style>\n<canvas></canvas>\n");
+    if page.loading != null { emit("<div id=\"loading\" role=\"status\">"); emit_text(page.loading); emit("</div>\n"); }
+    emit("<script type=\"module\">\n");
+    emit_guest();
+    emit_program_bindings();
+    emit_request_bindings();
+    emit_window_bindings();
+    emit_audio_bindings();
+    emit_object_bindings();
+    if page.loading != null { emit_loading(); }
+    emit_start();
+    emit("</script>\n");
+}
+
+// The name that a character needs in HTML, or null when it stands for itself.
+fn page_character(c: u8): u8* {
+    return c == b'&' ? "&amp;" : c == b'<' ? "&lt;" : c == b'"' ? "&quot;" : null;
+}
+fn emit_text(text: u8*): void {
+    var one: u8[2] = {0, 0};
+    for (var i: usize = 0; text[i] != 0; i++) {
+        one[0] = text[i];
+        emit(page_character(text[i]) ?? &one[0]);
+    }
+}
+
+// The first draw call takes the line away and leaves no trace, so later ones cost nothing.
+fn emit_loading(): void {
+    emit("const note = document.getElementById('loading'), begun = note.textContent, passes = globalThis.GPURenderPassEncoder?.prototype ?? {};\nlet bytes = 0;\n");
+    emit("const arrivals = new PerformanceObserver(list => {\n  for (const {encodedBodySize} of list.getEntries()) bytes += encodedBodySize;\n");
+    emit("  note.textContent = `${begun} ${(bytes / 1e6).toFixed(1)} MB`;\n});\narrivals.observe({type: 'resource', buffered: true});\n");
+    emit("const shown = () => { arrivals.disconnect(); note.remove(); };\nprogram.then(shown, shown);\n");
+    emit("for (const name of ['draw', 'drawIndirect']) {\n  const draw = passes[name];\n");
+    emit("  passes[name] = function (...values) { passes[name] = draw; shown(); draw.apply(this, values); };\n}\n");
+}

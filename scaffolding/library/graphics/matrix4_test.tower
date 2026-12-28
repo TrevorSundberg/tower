@@ -1,0 +1,75 @@
+import library.testing;
+import library.float_vectors;
+import matrix4;
+
+fn close(a: f32, b: f32): bool { return a - b < 0.0001 && b - a < 0.0001; }
+fn close3(a: f32_3, x: f32, y: f32, z: f32): bool { return close(a.x, x) && close(a.y, y) && close(a.z, z); }
+
+// Products apply from right to left.
+test() {
+    var turn = matrix4_rotation_z(1.5707964);
+    var move = matrix4_translation({10.0, 0.0, 0.0});
+    var turn_then_move = move * turn;
+    var move_then_turn = turn * move;
+    assert(close3(turn_then_move.project({1.0, 0.0, 5.0}), 10.0, 1.0, 5.0), "turn, then move");
+    assert(close3(move_then_turn.project({1.0, 0.0, 5.0}), 0.0, 11.0, 5.0), "move, then turn");
+}
+
+// The near plane maps to depth 0, the far plane to 1, and the edges to +-1.
+test() {
+    var flat = matrix4_orthographic(200.0, 100.0, 1.0, 11.0);
+    assert(close3(flat.project({100.0, 50.0, -1.0}), 1.0, 1.0, 0.0), "orthographic near corner");
+    assert(close3(flat.project({-100.0, -50.0, -11.0}), -1.0, -1.0, 1.0), "orthographic far corner");
+    var deep = matrix4_perspective(1.0, 2.0, 1.0, 11.0);
+    assert(close3(deep.project({2.0, 1.0, -1.0}), 1.0, 1.0, 0.0), "perspective near corner");
+    assert(close3(deep.project({-22.0, -11.0, -11.0}), -1.0, -1.0, 1.0), "perspective far corner");
+}
+
+// Exchanged distances give reversed depth, and an infinite one the limit of a large one.
+test() {
+    var zero: f32 = 0.0;
+    var endless = 1.0 / zero;
+    var reversed = matrix4_perspective(1.0, 2.0, 11.0, 1.0);
+    assert(close3(reversed.project({2.0, 1.0, -1.0}), 1.0, 1.0, 1.0), "reversed near corner");
+    assert(close3(reversed.project({-22.0, -11.0, -11.0}), -1.0, -1.0, 0.0), "reversed far corner");
+    var open = matrix4_perspective(1.0, 2.0, 0.5, endless);
+    assert(close3(open.project({1.0, 0.5, -0.5}), 1.0, 1.0, 0.0), "near corner without a far plane");
+    assert(close3(open.project({0.0, 0.0, -2.0}), 0.0, 0.0, 0.75), "a quarter is behind four times the distance");
+    var both = matrix4_perspective(1.0, 2.0, endless, 0.5);
+    assert(close3(both.project({1.0, 0.5, -0.5}), 1.0, 1.0, 1.0), "reversed near corner without a far plane");
+    assert(close3(both.project({0.0, 0.0, -2.0}), 0.0, 0.0, 0.25), "and the rest of it");
+}
+
+// The columns are the images of the axes, and they follow one another in memory.
+test() {
+    var m = matrix4_translation({7.0, 8.0, 9.0}) * matrix4_scale({2.0, 3.0, 4.0});
+    var words = bits(f32*, &m);
+    assert(words[0] == 2.0 && words[5] == 3.0 && words[10] == 4.0 && words[12] == 7.0 && words[13] == 8.0 && words[14] == 9.0 && words[15] == 1.0, "the bytes");
+    assert(*m.at(0, 3) == 7.0 && *m.at(3, 0) == 0.0, "row 0 of the last column");
+}
+
+test() {
+    var m = matrix4_perspective(0.5, 1.5, 0.5, 90.0) * matrix4_rotation_z(0.7) * matrix4_translation({3.0, -4.0, 5.0});
+    var inverse: Matrix4;
+    assert(m.inverse(&inverse), "a camera has an inverse");
+    var point = m.project({1.0, 2.0, -20.0});
+    var back = inverse.project(point);
+    assert(back.x - 1.0 < 0.01 && 1.0 - back.x < 0.01 && back.y - 2.0 < 0.01 && 2.0 - back.y < 0.01, "the inverse undoes it");
+    var flat = matrix4_scale({1.0, 0.0, 1.0});
+    assert(!flat.inverse(&inverse), "a flat matrix has no inverse");
+}
+
+// The view undoes the camera's own place: its eye goes to the origin and a point ahead of it to -Z.
+test() {
+    var turn = matrix4_rotation_z(0.6);
+    var right: f32_3 = {turn.columns[0].r, turn.columns[0].g, turn.columns[0].b};
+    var up: f32_3 = {turn.columns[1].r, turn.columns[1].g, turn.columns[1].b};
+    var eye: f32_3 = {4.0, -2.0, 7.0};
+    var view = matrix4_view(right, up, {0.0, 0.0, 1.0}, eye);
+    var undone = matrix4_rotation_z(-0.6) * matrix4_translation(-eye);
+    for (var i: usize = 0; i < 16; i++) { assert(close(*view.at(i % 4, i / 4), *undone.at(i % 4, i / 4)), "the same as the inverse of the place"); }
+    // Right is world -Z here, up is +Y and the camera looks along world -X.
+    var aside = matrix4_view({0.0, 0.0, -1.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}, eye);
+    var ahead = aside.project({1.0, -1.0, 5.0});
+    assert(close(ahead.x, 2.0) && close(ahead.y, 1.0) && close(ahead.z, -3.0), "right, up and ahead");
+}

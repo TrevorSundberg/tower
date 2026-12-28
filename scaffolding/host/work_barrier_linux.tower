@@ -29,7 +29,7 @@ export fn work_barrier_close(barrier: void*): void {
 }
 
 struct RoundTimestamp { seconds: i64; nanos: i64; }
-extern fn clock_gettime(clock: i32, value: RoundTimestamp*): i32;
+extern fn clock_gettime(clock: i32, value: void*): i32;
 
 export fn work_round_tick(): i64 {
     var tick: RoundTimestamp;

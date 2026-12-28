@@ -1,0 +1,50 @@
+import tower;
+import library.testing;
+import library.program_types;
+import library.program_loop;
+
+struct Trace { starts: i32; frames: i32; stops: i32; refuse: bool; last: ProgramFrame; }
+fn trace_start(context: void*): bool { var t = bits(Trace*, context); t.starts++; return !t.refuse; }
+fn trace_frame(context: void*, frame: ProgramFrame*): bool {
+    var t = bits(Trace*, context);
+    t.frames++; t.last = *frame;
+    return t.frames < 3;
+}
+fn trace_stop(context: void*): void { bits(Trace*, context).stops++; }
+
+test() {
+    var t: Trace = default;
+    var run: ProgramLoop = {program: {bits(void*, &t), trace_start, trace_frame, trace_stop, 100}, ..default};
+    assert(program_step(&run, 5000) && t.starts == 1 && t.frames == 1 && t.last.elapsed == 0, "the first frame has no elapsed time");
+    assert(program_step(&run, 5300) && t.last.index == 1 && t.last.elapsed == 300 && t.last.now == 5300, "measures frames");
+    assert(!program_step(&run, 5200) && t.last.elapsed == 0, "a clock that goes back is not a huge step");
+    assert(t.stops == 1 && run.status == 0, "stops once with status 0");
+    assert(!program_step(&run, 9000) && t.frames == 3 && t.stops == 1, "stays ended");
+}
+test() {
+    var t: Trace = {refuse: true, ..default};
+    var run: ProgramLoop = {program: {bits(void*, &t), trace_start, trace_frame, trace_stop, 0}, ..default};
+    assert(!program_step(&run, 1) && t.frames == 0 && t.stops == 1 && run.status == 1, "a failed start runs no frame and still stops");
+}
+test() {
+    var run: ProgramLoop = {program: {frame_rate: 100, ..default}, last: 1000, ..default};
+    assert(program_next_frame(&run, 2000) == 10001000, "paces from the frame's start");
+    assert(program_next_frame(&run, 10001500) == 20001000, "does not drift by the time a frame takes");
+    assert(program_next_frame(&run, 90000000) == 90000000, "drops lost time");
+    run.program.frame_rate = 0;
+    assert(program_next_frame(&run, 7) == 7, "an unlimited program never waits");
+}
+
+// Frames that a program with this rate runs in one second on a display.
+fn frames_on(display: u64, rate: u32): i32 {
+    var run: ProgramLoop = {program: {frame_rate: rate, ..default}, ..default};
+    var frames = 0;
+    for (var i: u64 = 0 .. display) { if program_frame_due(&run, 5000000000 + i * 1000000000 / display) { frames++; } }
+    return frames;
+}
+test() {
+    assert(frames_on(60, 60) == 60 && frames_on(61, 60) == 61, "a display near the rate loses no frame");
+    assert(frames_on(144, 60) == 60 && frames_on(240, 60) == 60, "a faster display keeps the rate");
+    assert(frames_on(75, 60) >= 59 && frames_on(75, 60) <= 60, "also when the rates do not divide");
+    assert(frames_on(50, 60) == 50 && frames_on(144, 0) == 144, "never faster than the display");
+}

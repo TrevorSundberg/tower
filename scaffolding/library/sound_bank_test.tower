@@ -1,0 +1,54 @@
+import tower;
+import library.testing;
+import library.audio_mixer;
+import library.sound_bank;
+import .host.atomics_portable;
+
+fn level_clip(value: i16, frames: u32): AudioClip {
+    var samples = alloc(i16, convert(usize, frames));
+    for (var i: u32 = 0 .. frames) { samples[i] = value; }
+    return {samples, frames, 1, 48000};
+}
+fn near(value: f32, wanted: f32): bool { return value > wanted - 0.0001 && value < wanted + 0.0001; }
+
+test() {
+    var mixer = alloc(AudioMixer, 1); defer free(mixer);
+    mixer_init(mixer);
+    var bank: SoundBank = default; bank_init(&bank); defer bank_dispose(&bank);
+    var out: f32[400];
+    var id = bank_reserve(&bank);
+    assert(id != 0 && bank_clip(&bank, id) == null && bank_generation(&bank, id) == 0, "a reserved sound has no samples");
+    assert(bank_clip(&bank, 0) == null && bank_clip(&bank, 99) == null, "neither has an unknown one");
+    assert(bank_replace(&bank, id, level_clip(8192, 100)) && bank_generation(&bank, id) == 1, "takes the first samples");
+    var first = bank_clip(&bank, id);
+    var old = mixer_play(mixer, first, true, {1.0, 1.0}, 1.0);
+    mixer_update(mixer);
+    mixer_render(bits(void*, mixer), &out[0], 200, 48000);
+    assert(near(out[398], 0.25), "plays the first version");
+
+    assert(bank_replace(&bank, id, level_clip(16384, 100)) && bank_generation(&bank, id) == 2, "takes the second version");
+    assert(bank_clip(&bank, id) != first, "new plays get it");
+    bank_collect(&bank, mixer);
+    assert(bank.retired.length == 1, "the first version stays while it plays");
+    mixer_render(bits(void*, mixer), &out[0], 200, 48000);
+    assert(near(out[398], 0.25), "a playing voice keeps its version");
+    var new = mixer_play(mixer, bank_clip(&bank, id), true, {1.0, 0.0}, 1.0);
+    mixer_update(mixer);
+    mixer_render(bits(void*, mixer), &out[0], 200, 48000);
+    assert(near(out[398], 0.75) && near(out[399], 0.25), "both versions play together");
+
+    // A stopped voice still reads its samples while it fades.
+    mixer_stop(mixer, old, 0.0);
+    mixer_update(mixer);
+    bank_collect(&bank, mixer);
+    assert(bank.retired.length == 1, "not freed before the device is done");
+    for (var i = 0 .. 3) { mixer_render(bits(void*, mixer), &out[0], 200, 48000); }
+    bank_collect(&bank, mixer);
+    assert(bank.retired.length == 1, "nor before the owner knows");
+    mixer_update(mixer);
+    bank_collect(&bank, mixer);
+    assert(bank.retired.length == 0 && mixer_playing(mixer, new), "then it is freed");
+
+    var empty: AudioClip = default;
+    assert(!bank_replace(&bank, id, empty) && bank_generation(&bank, id) == 2 && bank_clip(&bank, id) != null, "a bad version changes nothing");
+}

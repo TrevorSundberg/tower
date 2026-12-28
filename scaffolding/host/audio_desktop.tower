@@ -1,0 +1,79 @@
+import tower;
+import library.atomics;
+import library.clock;
+import library.threads;
+import library.audio_output;
+import library.audio_device;
+
+// Implements library/audio_output.tower on a thread of its own, over the steps in
+// library/audio_device.tower. When the device goes away it opens the next one, and
+// while there is none it renders in real time and drops the samples.
+
+var DesktopSilentRate: u32 = 48000;
+var DesktopSilentFrames: u32 = 480;
+var DesktopRetry: u64 = 1000000000;
+
+struct DesktopAudio {
+    render: function(void, void*, f32*, u32, u32); context: void*;
+    thread: Thread*; closing: u32; state: u32;
+    dropped: f32[960];
+}
+
+fn desktop_audio_run(argument: void*): void {
+    var audio = bits(DesktopAudio*, argument);
+    var device: AudioDevice = default;
+    var playing = false;
+    var retry = clock_now();
+    var due = retry;
+    while tower_atomic_load_acquire_u32(&audio.closing) == 0 {
+        var now = clock_now();
+        if !playing && now >= retry {
+            playing = audio_device_start(&device);
+            // Trying costs time, so without a device do it once per second.
+            retry = clock_now() + DesktopRetry;
+            due = clock_now();
+            tower_atomic_store_release_u32(&audio.state, playing ? AudioOutputState.Playing : AudioOutputState.Silent);
+        }
+        if !playing {
+            audio.render(audio.context, &audio.dropped[0], DesktopSilentFrames, DesktopSilentRate);
+            due += convert(u64, DesktopSilentFrames) * 1000000000 / convert(u64, DesktopSilentRate);
+            if due + 100000000 < now { due = now; } // the machine slept
+            thread_sleep_until(due);
+            continue;
+        }
+        var frames: u32 = 0;
+        var samples: f32* = null;
+        var working = audio_device_wait(&device, &frames);
+        if working && frames != 0 {
+            samples = audio_device_lock(&device, frames);
+            working = samples != null;
+        }
+        if !working {
+            audio_device_stop(&device);
+            playing = false;
+            retry = clock_now(); // there may be another device already
+            continue;
+        }
+        if frames == 0 { continue; }
+        audio.render(audio.context, samples, frames, device.rate);
+        audio_device_unlock(&device, frames);
+    }
+    if playing { audio_device_stop(&device); }
+}
+
+export fn audio_output_open(render: function(void, void*, f32*, u32, u32), context: void*): AudioOutput* {
+    var audio = alloc(DesktopAudio, 1);
+    if audio == null { return null; }
+    *audio = {render: render, context: context, state: AudioOutputState.Waiting, ..default};
+    audio.thread = thread_open(desktop_audio_run, bits(void*, audio), ThreadPriority.Realtime);
+    if audio.thread == null { free(audio); return null; }
+    return bits(AudioOutput*, audio);
+}
+export fn audio_output_state(output: AudioOutput*): u32 { return tower_atomic_load_acquire_u32(&bits(DesktopAudio*, output).state); }
+export fn audio_output_close(output: AudioOutput*): void {
+    var audio = bits(DesktopAudio*, output);
+    if audio == null { return; }
+    tower_atomic_store_release_u32(&audio.closing, 1);
+    thread_join(audio.thread);
+    free(audio);
+}

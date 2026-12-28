@@ -1,0 +1,34 @@
+import tower;
+import library.bytes_types;
+
+// The contract between a program and the backend that runs it. Programs import
+// library.program instead. Library modules import this one, because tests of a module that
+// imports library.program need a catalog, which towerc --test does not accept.
+
+struct ProgramFrame {
+    index: u64;                    // 0 for the first frame
+    now: u64;                      // clock_now() when the frame began
+    elapsed: u64;                  // nanoseconds since the previous frame, 0 for the first
+}
+// The backend calls these on the main thread and never at the same time. None of
+// them may wait: a browser runs them between its own events.
+struct Program {
+    context: void*;
+    start: function(bool, void*);                  // false ends the program with status 1
+    frame: function(bool, void*, ProgramFrame*);   // false ends the program with status 0
+    stop: function(void, void*);                   // runs once if start was called; may be null
+    frame_rate: u32;               // at most this many frames per second, or 0 for the display's rate
+}
+
+extern fn program_host_run(program: Program*): void;
+extern fn program_exit(status: i32): void;
+extern fn program_print(text: u8*): void;
+extern fn program_argument(index: usize, out: ByteBuffer*): bool;
+extern fn program_flush(): void;
+extern fn program_host_alert(title: u8*, text: u8*): bool;
+fn program_alert(title: u8*, text: u8*): bool {
+    program_print(title);
+    program_print(text);
+    program_flush();
+    return program_host_alert(title, text);
+}

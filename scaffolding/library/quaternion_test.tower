@@ -1,0 +1,96 @@
+import library.testing;
+import library.float_vectors;
+import library.graphics.matrix4;
+import library.vector_math;
+import quaternion;
+
+fn close(a: f32, b: f32): bool { return a - b < 0.000002 && b - a < 0.000002; }
+fn close3(a: f32_3, b: f32_3): bool { return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z); }
+// q and -q are the same rotation.
+fn negated(q: Quaternion): Quaternion { return quaternion_of_lanes(-q.lanes()); }
+fn same(a: Quaternion, b: Quaternion): bool {
+    return a.lanes().distance(b.lanes()) < 0.000003 || a.lanes().distance(-b.lanes()) < 0.000003;
+}
+fn some(i: i32): Quaternion {
+    var q: Quaternion = {convert(f32, i % 5) - 2.0, convert(f32, i % 7) - 3.0, convert(f32, i % 11) - 5.0, convert(f32, i % 3) - 0.5};
+    return q.normalize();
+}
+
+test() {
+    var quarter: f32 = 1.5707964;
+    var x: f32_3 = {1.0, 0.0, 0.0};
+    var y: f32_3 = {0.0, 1.0, 0.0};
+    var z: f32_3 = {0.0, 0.0, 1.0};
+    assert(close3(quaternion_about(z, quarter).turn(x), y), "a quarter about z brings x to y");
+    assert(close3(quaternion_about(x, quarter).turn(y), z), "about x, y to z");
+    assert(close3(quaternion_about(y, quarter).turn(z), x), "about y, z to x");
+    assert(close3(quaternion_identity().turn({3.0, 4.0, 5.0}), {3.0, 4.0, 5.0}), "no rotation");
+    // About the diagonal, a third of a turn brings each axis to the next.
+    var third = quaternion_about((x + y + z).normalize(), 2.0943952);
+    assert(same(third, {0.5, 0.5, 0.5, 0.5}) && close3(third.turn(x), y) && close3(third.turn(z), x), "about the diagonal");
+    var both = quaternion_about(x, quarter) * quaternion_about(z, quarter);
+    assert(close3(both.turn(x), z), "the right one applies first");
+}
+
+// The matrix is a second way to turn, and its columns are the turned axes.
+test() {
+    for (var i = 0; i < 200; ++i) {
+        var a = some(i);
+        var b = some(i * 7 + 3);
+        var p: f32_3 = {1.5, -0.25, 0.75};
+        var m = a.matrix();
+        assert(close3(a.turn(p), m.project(p)), "turns like its matrix");
+        assert(close3((a * b).turn(p), a.turn(b.turn(p))), "a product is one after the other");
+        assert(close3(a.inverse().turn(a.turn(p)), p), "and back");
+        var x = a.turn({1.0, 0.0, 0.0});
+        var y = a.turn({0.0, 1.0, 0.0});
+        assert(same(quaternion_of_axes(x, y, x.cross(y)), a), "from its axes");
+        var from = p.normalize();
+        var to = a.turn(from);
+        assert(close3(quaternion_between(from, to).turn(from), to), "between two directions");
+        // Ever closer to the opposite direction, past where 1 + dot has no digits left.
+        var off: f32 = 0.5;
+        for (var step = 0; step < 24; ++step) {
+            var other = (to * off - from).normalize();
+            assert(quaternion_between(from, other).turn(from).distance(other) < 0.000004, "almost the opposite direction");
+            off = off * 0.5;
+        }
+    }
+}
+
+// Half turns about each axis take the other branches of quaternion_of_axes.
+test() {
+    var x: f32_3 = {1.0, 0.0, 0.0};
+    var y: f32_3 = {0.0, 1.0, 0.0};
+    var z: f32_3 = {0.0, 0.0, 1.0};
+    assert(same(quaternion_of_axes(x, -y, -z), {1.0, 0.0, 0.0, 0.0}), "about x");
+    assert(same(quaternion_of_axes(-x, y, -z), {0.0, 1.0, 0.0, 0.0}), "about y");
+    assert(same(quaternion_of_axes(-x, -y, z), {0.0, 0.0, 1.0, 0.0}), "about z");
+    for (var i = 0; i < 50; ++i) {
+        var from = some(i).turn(x);
+        assert(quaternion_between(from, -from).turn(from).distance(-from) < 0.000002, "to the opposite direction");
+    }
+    assert(close3(quaternion_between(x, -x).turn(x), -x) && close3(quaternion_between(y, -y).turn(y), -y) &&
+        close3(quaternion_between(z, -z).turn(z), -z), "along the axes");
+}
+
+test() {
+    var look = quaternion_look({0.0, 0.0, -9.0}, {0.0, 2.0, 0.0});
+    assert(same(look, quaternion_identity()), "a camera looks along -Z");
+    look = quaternion_look({3.0, 1.0, 2.0}, {0.0, 1.0, 0.0});
+    assert(close3(look.turn({0.0, 0.0, -1.0}), (init(f32_3) {3.0, 1.0, 2.0}).normalize()), "toward its target");
+    assert(close(look.turn({1.0, 0.0, 0.0}).y, 0.0) && look.turn({0.0, 1.0, 0.0}).y > 0.0, "level, with the head up");
+}
+
+test() {
+    var z: f32_3 = {0.0, 0.0, 1.0};
+    var a = quaternion_about(z, 0.3);
+    var b = quaternion_about(z, 2.7);
+    for (var i = 0; i <= 12; ++i) {
+        var share = convert(f32, i) / 12.0;
+        assert(same(a.slerp(b, share), quaternion_about(z, 0.3 + 2.4 * share)), "constant speed");
+        assert(same(a.slerp(negated(b), share), quaternion_about(z, 0.3 + 2.4 * share)), "the shorter way");
+        assert(same(a.slerp(quaternion_about(z, 0.30005), share), quaternion_about(z, 0.3 + 0.00005 * share)), "almost the same");
+    }
+    assert(a.slerp(b, 0.0).lanes() == a.lanes() && same(a.slerp(b, 1.0), b), "both ends");
+}

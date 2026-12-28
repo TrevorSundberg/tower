@@ -1,0 +1,209 @@
+import library.testing;
+import library.float_constructors;
+import bitmap_font;
+
+fn text_length(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return length;
+}
+
+fn test_glyph(code: u32, advance: f32): BitmapGlyph {
+    // The corner is one unit right of the pen and seven above it.
+    return {code: code, page: code % 2, corner: f32_2(convert(f32, code), 0), size: f32_2(advance - 2, 7),
+        offset: f32_2(1, -7), advance: advance};
+}
+
+var TestQuestion: usize = 1;
+var test_glyphs: BitmapGlyph[9] = {
+    test_glyph(b' ', 4), test_glyph(b'?', 6), test_glyph(b'A', 10), test_glyph(b'B', 8), test_glyph(b'V', 10),
+    test_glyph(b'i', 3), test_glyph(233, 9), test_glyph(8364, 12), test_glyph(128512, 20)
+};
+var test_pairs: BitmapKerning[3] = {{b'A', b'V', -2}, {b'V', b'A', -3}, {233, b'A', 1}};
+
+fn test_font(): BitmapFont {
+    var font: BitmapFont = {glyphs: &test_glyphs[0], glyph_count: countof(test_glyphs),
+        kerning: &test_pairs[0], kerning_count: countof(test_pairs), fallback: &test_glyphs[TestQuestion],
+        line_height: 12, baseline: 9, ..default};
+    assert(bitmap_font_prepare(&font));
+    return font;
+}
+
+fn test_style(align: BitmapAlign, max_width: f32): BitmapTextStyle {
+    return {scale: 1, align: align, max_width: max_width};
+}
+
+fn test_measures(font: BitmapFont*, text: u8*, max_width: f32, width: f32, lines: f32): bool {
+    return bitmap_font_measure(font, text, text_length(text), test_style(BitmapAlign.Left, max_width))
+        == f32_2(width, lines * 12);
+}
+
+// Compares the layout with the wanted characters, a line feed before each new
+// line, and with the pen of every glyph from the origin.
+fn test_places(font: BitmapFont*, text: u8*, style: BitmapTextStyle, wanted: u8*, pens: f32*): bool {
+    var out: BitmapPlacement[16];
+    var count = bitmap_font_layout(font, text, text_length(text), style, f32_2(100, 50), &out[0], countof(out));
+    var at: usize = 0;
+    var y: f32 = 52;
+    for (var i: usize = 0; wanted[i] != 0; i++) {
+        if wanted[i] == b'\n' { y += 12; continue; }
+        if at == count || out[at].glyph.code != wanted[i] || out[at].position != f32_2(101 + pens[at], y) { return false; }
+        at++;
+    }
+    return at == count;
+}
+
+test() {
+    var font = test_font();
+    for (var i = 0 .. countof(test_glyphs)) {
+        assert(bitmap_font_glyph(&font, test_glyphs[i].code) == &test_glyphs[i], "every glyph is found");
+    }
+    var question = &test_glyphs[TestQuestion];
+    var missing: u32[8] = {0, 31, 64, 127, 128, 234, 8363, 4294967295};
+    for (var i = 0 .. countof(missing)) { assert(bitmap_font_glyph(&font, missing[i]) == question, "the fallback"); }
+    font.fallback = null;
+    for (var i = 0 .. countof(missing)) { assert(bitmap_font_glyph(&font, missing[i]) == null, "no fallback"); }
+    for (var i = 0 .. countof(test_pairs)) {
+        assert(bitmap_font_kerning(&font, test_pairs[i].first, test_pairs[i].second) == test_pairs[i].adjust);
+        assert(bitmap_font_kerning(&font, test_pairs[i].first, test_pairs[i].first) == 0, "not a pair");
+    }
+    assert(bitmap_font_kerning(&font, 500, 500) == 0, "after the last pair");
+}
+
+// Refuse glyphs and pairs that a binary search could miss.
+test() {
+    var glyphs: BitmapGlyph[2] = {test_glyph(300, 1), test_glyph(200, 1)};
+    var font: BitmapFont = {glyphs: &glyphs[0], glyph_count: 2, ..default};
+    assert(!bitmap_font_prepare(&font), "descending glyphs");
+    glyphs[1].code = 300;
+    assert(!bitmap_font_prepare(&font), "a glyph twice");
+    glyphs[1].code = 301;
+    assert(bitmap_font_prepare(&font));
+    var pairs: BitmapKerning[2] = {{300, 301, 1}, {300, 300, 1}};
+    font.kerning = &pairs[0];
+    font.kerning_count = countof(pairs);
+    assert(!bitmap_font_prepare(&font), "descending pairs");
+    pairs[1] = {301, 0, 1};
+    assert(bitmap_font_prepare(&font));
+    font = default;
+    assert(bitmap_font_prepare(&font) && bitmap_font_glyph(&font, 65) == null && bitmap_font_glyph(&font, 300) == null, "an empty font");
+    assert(bitmap_font_measure(&font, "AB", 2, test_style(BitmapAlign.Left, 0)) == f32_2(0));
+}
+
+test() {
+    var font = test_font();
+    assert(test_measures(&font, "AB", 0, 18, 1), "the sum of the advances");
+    assert(test_measures(&font, "AVA", 0, 25, 1), "both pairs");
+    assert(test_measures(&font, "iV\nAB", 0, 18, 2), "no pair across a line feed");
+    assert(test_measures(&font, "i\nABi\nB", 0, 21, 3), "the widest line");
+    assert(test_measures(&font, " A ", 0, 18, 1), "spaces count without wrapping");
+    assert(test_measures(&font, "", 0, 0, 1) && test_measures(&font, "\n", 0, 0, 2) && test_measures(&font, "A\n", 0, 10, 2),
+        "a line feed starts another line, even an empty one");
+    var style: BitmapTextStyle = {scale: 2.5, align: BitmapAlign.Right, max_width: 0};
+    assert(bitmap_font_measure(&font, "AB\nA", 4, style) == f32_2(45, 60), "scaled");
+    assert(bitmap_font_measure(&font, null, 0, style) == f32_2(0, 30));
+    assert(bitmap_font_layout(&font, null, 0, style, f32_2(0), null, 0) == 0);
+    assert(bitmap_font_measure(&font, "AB\nA", 1, style) == f32_2(25, 30), "only the bytes given");
+}
+
+// Characters of two, three and four bytes, and bytes that are not UTF-8.
+test() {
+    var font = test_font();
+    var text: u8[11] = {195, 169, b'A', 226, 130, 172, 240, 159, 152, 128, 0};
+    assert(test_measures(&font, &text[0], 0, 9 + 1 + 10 + 12 + 20, 1));
+    text[1] = b'A';
+    assert(test_measures(&font, &text[0], 0, 6 + 10 + 10 + 12 + 20, 1), "a lead byte alone is one fallback");
+    var broken: u8[4] = {b'A', 255, 128, 0};
+    assert(test_measures(&font, &broken[0], 0, 10 + 6 + 6, 1));
+    assert(bitmap_font_measure(&font, &text[3], 2, test_style(BitmapAlign.Left, 0)).x == 12, "cut off after two bytes");
+    // Without a fallback the text continues as if the character were not there.
+    font.fallback = null;
+    assert(test_measures(&font, "AxV", 0, 18, 1) && test_measures(&font, "AV", 0, 18, 1));
+    var pens: f32[2] = {0, 8};
+    assert(test_places(&font, "xAxVx", test_style(BitmapAlign.Left, 0), "AV", &pens[0]));
+}
+
+test() {
+    var font = test_font();
+    var left: f32[6] = {0, 8, 18, 0, 8, 12};
+    assert(test_places(&font, "AVx\nB i", test_style(BitmapAlign.Left, 0), "AV?\nB i", &left[0]));
+    var center: f32[3] = {-9, 1, -1.5};
+    assert(test_places(&font, "AB\n\ni", test_style(BitmapAlign.Center, 0), "AB\n\ni", &center[0]));
+    var right: f32[3] = {-18, -8, -3};
+    assert(test_places(&font, "AB\n\ni", test_style(BitmapAlign.Right, 0), "AB\n\ni", &right[0]));
+    assert(test_places(&font, "AB i", test_style(BitmapAlign.Right, 20), "AB\ni", &right[0]), "the space at a break has no width");
+    assert(test_places(&font, "", test_style(BitmapAlign.Center, 0), "", null));
+}
+
+// The scale applies to the pen, the offset and the lines, not to the origin.
+// More glyphs than the capacity are counted, not written.
+test() {
+    var font = test_font();
+    var out: BitmapPlacement[3] = default;
+    var style: BitmapTextStyle = {scale: 2, align: BitmapAlign.Left, max_width: 0};
+    assert(bitmap_font_layout(&font, "A\nBA", 4, style, f32_2(5, 6), &out[0], 2) == 3);
+    assert(out[0].glyph.code == b'A' && out[0].position == f32_2(7, 10));
+    assert(out[1].glyph.code == b'B' && out[1].position == f32_2(7, 34));
+    assert(out[2].glyph == null, "past the capacity");
+    assert(bitmap_font_layout(&font, "A\nBA", 4, style, f32_2(5, 6), null, 0) == 3);
+}
+
+test() {
+    var font = test_font();
+    assert(test_measures(&font, "AB AB", 40, 40, 1), "an exact fit stays on one line");
+    assert(test_measures(&font, "AB AB", 39, 18, 2), "the space is not part of either line");
+    assert(test_measures(&font, "AB    AB", 39, 18, 2), "nor is a run of spaces");
+    assert(test_measures(&font, "AB AB   ", 41, 40, 1), "spaces at the end that do not fit");
+    assert(test_measures(&font, "AB AB   \nB ", 41, 40, 2) && test_measures(&font, "AB  ", 100, 26, 1));
+    assert(test_measures(&font, "B AAAA B", 20, 40, 3), "a long word stays whole");
+    assert(test_measures(&font, "AAAA", 20, 40, 1) && test_measures(&font, "   ", 5, 0, 1));
+    assert(test_measures(&font, "A V", 20, 10, 2) && test_measures(&font, "A AV", 32, 32, 1), "a pair can make a word fit");
+    var pens: f32[8] = {0, 8, 12, 0, 10, 0, 8, 12};
+    assert(test_places(&font, "B i  AB\nB i", test_style(BitmapAlign.Left, 21), "B i\nAB\nB i", &pens[0]));
+    // Rounding must not break a text at its own measured width.
+    for (var n = 1; n < 200; n++) {
+        var style: BitmapTextStyle = {scale: convert(f32, n) / 7.0, align: BitmapAlign.Left, max_width: 0};
+        var size = bitmap_font_measure(&font, "AVB iB AV", 9, style);
+        style.max_width = size.x;
+        assert(bitmap_font_measure(&font, "AVB iB AV", 9, style) == size);
+    }
+}
+
+// Random texts of words that fit. A line never exceeds the width, only spaces are
+// left out, lines and glyphs go forward, and the size agrees with the places.
+test() {
+    var font = test_font();
+    var letters = "AVi B\n  ";
+    var state: u32 = 1;
+    for (var round = 0; round < 300; round++) {
+        var text: u8[24];
+        var word: usize = 0;
+        var visible: usize = 0;
+        for (var i = 0 .. countof(text)) {
+            state = state * 1664525 + 1013904223;
+            text[i] = letters[state >> 29];
+            var gap = text[i] == b' ' || text[i] == b'\n';
+            word = gap ? 0 : word + 1;
+            if word > 3 { text[i] = b' '; word = 0; } else if !gap { visible++; }
+        }
+        var style = test_style(BitmapAlign.Left, 30 + convert(f32, state >> 8 & 31));
+        var size = bitmap_font_measure(&font, &text[0], countof(text), style);
+        assert(size.x <= style.max_width);
+        var out: BitmapPlacement[24];
+        var count = bitmap_font_layout(&font, &text[0], countof(text), style, f32_2(0), &out[0], countof(out));
+        assert(count >= visible && count <= countof(text));
+        var line: f32 = 0;
+        var end: f32 = 0;
+        var widest: f32 = 0;
+        for (var i = 0 .. count) {
+            if out[i].glyph.code != b' ' { visible--; }
+            var x = out[i].position.x - 1;
+            var y = out[i].position.y - 2;
+            assert(y >= line && (y > line || x >= end - 3), "reading order");
+            line = y;
+            end = x + out[i].glyph.advance;
+            if end > widest { widest = end; }
+        }
+        assert(visible == 0 && widest <= size.x && line + 12 <= size.y);
+    }
+}

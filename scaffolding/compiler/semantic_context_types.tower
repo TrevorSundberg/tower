@@ -98,6 +98,8 @@ var EditorQueryProperties: u32 = 7;
 // policies still use semantic_compile_budget explicitly. Physical world/storage
 // grants and generic expansion quotas remain separate limits.
 var SemanticComponentBudgetBytes: usize = 234881024;
+// For a program that its host allows to be large.
+var SemanticLargeComponentBudgetBytes: usize = 1073741824;
 
 // Optional editor observation of ordinary resolution. The hole is identified by
 // source coordinates, never by a reserved identifier or an independent AST.

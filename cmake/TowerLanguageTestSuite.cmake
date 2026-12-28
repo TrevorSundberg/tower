@@ -63,6 +63,12 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/libc_test.tower scaffolding/library/range_test.tower
   scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
   scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower
+  scaffolding/library/audio_mixer_test.tower scaffolding/library/clock_test.tower
+  scaffolding/library/file_requests_test.tower scaffolding/library/input_events_test.tower
+  scaffolding/library/input_feed_test.tower scaffolding/library/input_state_test.tower
+  scaffolding/library/key_codes_test.tower scaffolding/library/program_loop_test.tower
+  scaffolding/library/sound_bank_test.tower scaffolding/library/stream_feeder_test.tower
+  scaffolding/library/window_test.tower scaffolding/library/race_report_test.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES
   scaffolding/library/adler32_test.tower scaffolding/library/bit_reader_test.tower scaffolding/library/block_texture_test.tower
@@ -83,10 +89,31 @@ install(FILES
 install(FILES
   scaffolding/tests/library_suites/formats_suite.tower scaffolding/tests/library_suites/values_suite.tower
   scaffolding/tests/library_suites/json_suite.tower scaffolding/tests/library_suites/jobs_suite.tower
+  scaffolding/tests/library_suites/scene_suite.tower
   DESTINATION scc-suite/share/tower/tests/library_suites ${scc_install})
+install(FILES
+  scaffolding/library/angle_test.tower scaffolding/library/bounds_test.tower scaffolding/library/quaternion_test.tower
+  scaffolding/library/ray_test.tower scaffolding/library/transform_test.tower scaffolding/library/value_noise_test.tower
+  scaffolding/library/vector_math_test.tower
+  DESTINATION scc-suite/share/tower/library ${scc_install})
+install(FILES
+  scaffolding/library/graphics/bitmap_font_test.tower scaffolding/library/graphics/camera_test.tower
+  scaffolding/library/graphics/camera_controls_test.tower scaffolding/library/graphics/color_test.tower
+  scaffolding/library/graphics/frustum_test.tower scaffolding/library/graphics/matrix4_test.tower
+  scaffolding/library/graphics/mesh_shapes_test.tower scaffolding/library/graphics/line_shader_test.tower
+  scaffolding/library/graphics/sprite_list_test.tower scaffolding/library/graphics/sprite_raster_test.tower
+  scaffolding/library/graphics/sprite_shader_test.tower
+  DESTINATION scc-suite/share/tower/library/graphics ${scc_install})
 install(FILES scaffolding/host/jobs_portable.tower scaffolding/host/jobs_memory.tower scaffolding/host/work_portable.tower
+  scaffolding/host/work_ticket_portable.tower
   DESTINATION scc-suite/share/tower/host ${scc_install})
 install(DIRECTORY scaffolding/library/flexbox DESTINATION scc-suite/share/tower/library ${scc_install})
+install(FILES scaffolding/library/graphics/gpu_screen_test.tower scaffolding/library/graphics/upload_ring_test.tower
+  DESTINATION scc-suite/share/tower/library/graphics ${scc_install})
+# program_page prints what host/page_bindings.tower holds, so it is no module of the compiler.
+install(FILES scaffolding/library/program_page.tower scaffolding/library/program_page_test.tower DESTINATION scc-suite/share/tower/library ${scc_install})
+install(FILES scaffolding/host/clock_scripted.tower scaffolding/host/page_bindings.tower DESTINATION scc-suite/share/tower/host ${scc_install})
+install(FILES scaffolding/tests/library_suites/platform_suite.tower DESTINATION scc-suite/share/tower/tests/library_suites ${scc_install})
 install(FILES scaffolding/tests/flexbox/layout_suite.tower scaffolding/tests/flexbox/component_suite.tower
   scaffolding/tests/flexbox/sizing_suite.tower scaffolding/tests/flexbox/children_test.tower
   scaffolding/tests/flexbox/grid_test.tower
@@ -94,7 +121,7 @@ install(FILES scaffolding/tests/flexbox/layout_suite.tower scaffolding/tests/fle
   scaffolding/tests/flexbox/jvm_getters_test.tower scaffolding/tests/flexbox/model_test.tower
   DESTINATION scc-suite/share/tower/tests/flexbox ${scc_install})
 install(FILES scaffolding/host/memory.tower scaffolding/host/memory_libc.tower scaffolding/host/memory_types.tower
-  scaffolding/host/work_linux.tower scaffolding/host/work_dispatch.tower
+  scaffolding/host/work_linux.tower scaffolding/host/work_dispatch.tower scaffolding/host/atomics_portable.tower
   DESTINATION scc-suite/share/tower/host ${scc_install})
 install(FILES scaffolding/compiler/generic_registry.tower scaffolding/compiler/generic_registry_types.tower
   scaffolding/compiler/entity_require.tower DESTINATION scc-suite/share/tower/compiler ${scc_install})

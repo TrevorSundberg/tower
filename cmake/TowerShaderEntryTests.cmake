@@ -9,11 +9,24 @@ set(shader_output "${CMAKE_CURRENT_BINARY_DIR}/Testing/Temporary/shader-entries"
 file(MAKE_DIRECTORY "${shader_output}")
 find_program(TOWER_SPIRV_VAL NAMES spirv-val)
 function(tower_shader_entry_test name source entry target output)
-  add_test(NAME "${name}" COMMAND $<TARGET_FILE:towerc> "${shader_cases}/${source}.tower"
+  get_filename_component(path "${source}.tower" ABSOLUTE BASE_DIR "${shader_cases}")
+  add_test(NAME "${name}" COMMAND $<TARGET_FILE:towerc> "${path}"
     --target "${target}" --entry "${entry}" -o "${shader_output}/${output}"
     --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
     --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
   set_tests_properties("${name}" PROPERTIES TIMEOUT 60 LABELS "native;focused")
+endfunction()
+# One entry for both targets.
+function(tower_shader_entry_tests source entry name)
+  tower_shader_entry_test("tower-shader-wgsl-${name}" "${source}" "${entry}" webgpu-wgsl "${name}.wgsl")
+  tower_shader_entry_test("tower-shader-spirv-${name}" "${source}" "${entry}" vulkan1.1 "${name}.spv")
+  if(TOWER_SPIRV_VAL)
+    set_tests_properties("tower-shader-spirv-${name}" PROPERTIES FIXTURES_SETUP "shader-${name}")
+    add_test(NAME "tower-shader-valid-${name}"
+      COMMAND "${TOWER_SPIRV_VAL}" --target-env vulkan1.1 "${shader_output}/${name}.spv")
+    set_tests_properties("tower-shader-valid-${name}" PROPERTIES
+      FIXTURES_REQUIRED "shader-${name}" TIMEOUT 60 LABELS "native;focused")
+  endif()
 endfunction()
 foreach(case IN ITEMS sprite:sprite_vertex sprite:sprite_pixel field:field
     filter:screen_vertex filter:filter_pixel filter:hole_pixel filter:shrink
@@ -21,15 +34,14 @@ foreach(case IN ITEMS sprite:sprite_vertex sprite:sprite_pixel field:field
   string(REPLACE ":" ";" parts "${case}")
   list(GET parts 0 source)
   list(GET parts 1 entry)
-  tower_shader_entry_test("tower-shader-wgsl-${entry}" "${source}" "${entry}" webgpu-wgsl "${entry}.wgsl")
-  tower_shader_entry_test("tower-shader-spirv-${entry}" "${source}" "${entry}" vulkan1.1 "${entry}.spv")
-  if(TOWER_SPIRV_VAL)
-    set_tests_properties("tower-shader-spirv-${entry}" PROPERTIES FIXTURES_SETUP "shader-${entry}")
-    add_test(NAME "tower-shader-valid-${entry}"
-      COMMAND "${TOWER_SPIRV_VAL}" --target-env vulkan1.1 "${shader_output}/${entry}.spv")
-    set_tests_properties("tower-shader-valid-${entry}" PROPERTIES
-      FIXTURES_REQUIRED "shader-${entry}" TIMEOUT 60 LABELS "native;focused")
-  endif()
+  tower_shader_entry_tests("${source}" "${entry}" "${entry}")
+endforeach()
+# The shaders that the library itself draws with.
+foreach(case IN ITEMS sprite_shader:sprite_vertex sprite_shader:sprite_pixel line_shader:line_vertex line_shader:line_pixel)
+  string(REPLACE ":" ";" parts "${case}")
+  list(GET parts 0 source)
+  list(GET parts 1 entry)
+  tower_shader_entry_tests("../../library/graphics/${source}" "${entry}" "library-${entry}")
 endforeach()
 set(shader_refusals
   "recursion|A shader function cannot call itself"

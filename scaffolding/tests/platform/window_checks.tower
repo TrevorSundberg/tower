@@ -1,0 +1,113 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.program;
+import library.window;
+import library.window_surface;
+import library.input_state;
+import library.input_feed;
+import library.input_events;
+
+// Opens a small hidden window for a few frames on the target's backend. It never
+// takes focus, moves the pointer or touches the clipboard, so it is safe to run on
+// a desktop in use. Input goes through the feed, as a backend or a script does it.
+
+// A page decides the size of its canvas, and enters fullscreen only after a key or
+// button is pressed. There the sizes just have to agree.
+struct WindowCheck { window: Window*; frames: i32; page: bool; page_width: i32; page_height: i32; waited: i32; }
+var check: WindowCheck = default;
+var input: Input = default;
+
+fn has_size(state: WindowStatus*, width: i32, height: i32): bool {
+    if check.page { return state.size.x == check.page_width && state.size.y == check.page_height; }
+    return state.size.x == width && state.size.y == height;
+}
+// Here because it takes a square root, which the interpreter of the unit tests lacks.
+fn circle_cases(): void {
+    var past = stick_past_circle({0.15, 0.2}, 0.25);
+    assert(past.x == 0.0 && past.y == 0.0, "a stick within its circle rests");
+    past = stick_past_circle({0.375, 0.5}, 0.25);
+    assert(past.x == 0.3 && past.y == 0.4, "past it the direction stays and the length starts at the edge");
+    past = stick_past_circle({3.0, -4.0}, 0.25);
+    assert(past.x == 0.6 && past.y == -0.8, "a corner reaches no further than the edge");
+    past = stick_past_circle({0.0, 0.0}, 0.0);
+    assert(past.x == 0.0 && past.y == 0.0, "the center has no direction");
+}
+fn window_start(context: void*): bool {
+    var options: WindowOptions = {title: "Tower window check é", size: {320, 200}, minimum_size: {200, 150}, hidden: true, ..default};
+    check.window = window_open(&options);
+    assert(check.window != null, "opens");
+    var state = window_status(check.window);
+    assert(state.display_size.x >= 640 && state.display_size.y >= 480 && state.scale >= 1.0, "describes the display");
+    assert(!state.minimized && !state.fullscreen && !state.close_requested && !state.captured, "starts plain");
+    var surface: WindowSurface = default;
+    window_surface(check.window, &surface);
+    check.page = surface.kind == WindowSurfaceKind.Canvas;
+    check.page_width = state.size.x; check.page_height = state.size.y;
+    assert(state.size.x > 0 && state.size.y > 0, "has a size");
+    assert(has_size(state, 320, 200), "the size is the content's, in physical pixels");
+    assert(surface.width == convert(u32, state.size.x) && surface.height == convert(u32, state.size.y), "the surface has the window's size");
+    assert(surface.kind == WindowSurfaceKind.None || surface.handle != null, "a real window has a handle");
+    input_start(&input, 20, 3);
+    circle_cases();
+    return true;
+}
+fn window_frame(context: void*, frame: ProgramFrame*): bool {
+    var window = check.window;
+    var state = window_status(window);
+    match check.frames {
+        0 => { window_set_size(window, 400, 260); }
+        1 => {
+            assert(has_size(state, 400, 260), "resizes");
+            window_set_size(window, 10, 10);
+        }
+        2 => {
+            assert(has_size(state, 200, 150), "keeps the minimum size");
+            window_set_title(window, "Another title");
+            cursor_set_shape(window, CursorShape.Hand);
+            // The backend's own events stop here, so that a script alone decides.
+            state.feed = default;
+            input_feed_focus(&state.feed, true);
+            input_feed_place(&state.feed, {20.0, 30.0});
+            input_feed_pointer(&state.feed, {25.0, 28.0});
+            input_feed_key(&state.feed, Key.W, true);
+            input_feed_key(&state.feed, Key.W, false);
+        }
+        3 => { window_set_size(window, 330, 210); }
+        4 => {
+            window_set_fullscreen(window, true);
+            // A browser agrees some frames later, when the program no longer wants it.
+            if check.page { window_set_fullscreen(window, false); }
+        }
+        5 => {
+            assert(check.page || (state.fullscreen && has_size(state, state.display_size.x, state.display_size.y)), "covers the display");
+            window_set_size(window, 340, 220);
+        }
+        6 => {
+            assert(check.page || state.size.x == state.display_size.x, "a new size waits until fullscreen ends");
+            window_set_fullscreen(window, false);
+        }
+        7 => {
+            var restored = !state.fullscreen && has_size(state, 340, 220);
+            if check.page && (check.waited < 60 || (!restored && check.waited < 600)) { check.waited++; return true; }
+            assert(restored, "restores the window");
+        }
+        _ => { return false; }
+    }
+    var devices: DeviceState = default;
+    input_feed_take(&state.feed, &devices);
+    input_apply(&input, &devices, convert(u64, check.frames));
+    if check.frames == 2 { assert(key_pressed(&input, Key.W) && input.now.pointer.x == 25.0 && input.now.motion.x == 5.0, "fed input arrives"); }
+    if check.frames == 3 { assert(key_released(&input, Key.W), "and is released a frame later"); }
+    check.frames++;
+    return true;
+}
+fn window_stop(context: void*): void {
+    window_close(check.window);
+    program_print("PASS window");
+}
+var program: Program = {start: window_start, frame: window_frame, stop: window_stop, frame_rate: 60, ..default};
+fn window_conformance(): void { program_run(&program); }

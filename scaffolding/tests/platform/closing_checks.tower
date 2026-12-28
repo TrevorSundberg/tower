@@ -1,0 +1,66 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.file_requests;
+import library.program;
+
+// Saves only while the program stops, which is all the time that a page gets when
+// the user leaves it. Each run checks what the runs before it saved, prints one x
+// for each of them, and adds one. The files are in a folder beside the program. On
+// its own it ends after two seconds. In a page, also leave it in every way there
+// is: reload, another address, close the tab.
+
+struct Closing { files: FileRequests; count: FileTicket; odd: FileTicket; all: FileTicket; text: ByteBuffer; known: bool; }
+var closing: Closing = default;
+
+fn closing_start(context: void*): bool {
+    var base: ByteBuffer = default; var storage: ByteBuffer = default;
+    defer { bytes_dispose(&base); bytes_dispose(&storage); }
+    assert(executable_directory(&base) && path_join(&storage, base.data, "closing storage"), "names its folder");
+    var options: FileRequestOptions = {storage: storage.data, ..default};
+    assert(file_requests_open(&closing.files, &options), "opens");
+    closing.count = storage_request_read(&closing.files, "count.txt", 100000);
+    closing.odd = storage_request_read(&closing.files, "folder/odd.txt", 100);
+    closing.all = storage_request_read(&closing.files, "all bytes é.bin", 256);
+    return true;
+}
+fn closing_check(): void {
+    var files = &closing.files;
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    var error = file_request_take(files, closing.count, &closing.text);
+    assert(error == 0 || error == convert(u32, FileError.NotFound), "reads the count");
+    var runs = closing.text.length;
+    error = file_request_take(files, closing.odd, &data);
+    assert(error == convert(u32, runs % 2 == 1 ? FileError.None : FileError.NotFound), "writes and removes take effect");
+    error = file_request_take(files, closing.all, &data);
+    assert(error == (runs == 0 ? convert(u32, FileError.NotFound) : 0) && data.length == (runs == 0 ? 0 : 256), "the other file is there");
+    for (var i: usize = 0 .. data.length) { assert(data.data[i] == convert(u8, (i + runs) & 255), "with the newest bytes"); }
+    closing.known = true;
+    program_print(runs == 0 ? "nothing" : closing.text.data);
+}
+fn closing_frame(context: void*, frame: ProgramFrame*): bool {
+    var files = &closing.files;
+    file_requests_update(files);
+    if !closing.known && file_request_done(files, closing.count) && file_request_done(files, closing.odd) && file_request_done(files, closing.all) { closing_check(); }
+    return frame.index < 120;
+}
+fn closing_stop(context: void*): void {
+    if closing.known {
+        assert(bytes_append(&closing.text, "x", 1), "memory");
+        var runs = closing.text.length;
+        var bytes: u8[256];
+        for (var i: usize = 0 .. 256) { bytes[i] = convert(u8, (i + runs) & 255); }
+        storage_request_write(&closing.files, "count.txt", closing.text.data, runs);
+        if runs % 2 == 1 { storage_request_write(&closing.files, "folder/odd.txt", "odd", 3); } else { storage_request_remove(&closing.files, "folder/odd.txt"); }
+        storage_request_write(&closing.files, "all bytes é.bin", "old", 3);
+        storage_request_write(&closing.files, "all bytes é.bin", &bytes[0], 256);
+    }
+    file_requests_close(&closing.files);
+    bytes_dispose(&closing.text);
+}
+var program: Program = {start: closing_start, frame: closing_frame, stop: closing_stop, frame_rate: 60, ..default};
+fn closing_conformance(): void { program_run(&program); }

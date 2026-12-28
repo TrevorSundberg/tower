@@ -1,0 +1,142 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_requests;
+import library.file_request_types;
+
+// Checks the shared rules against a scripted backend that holds up to room
+// transfers and finishes one when a case says so. tests/requests_conformance.tower
+// checks the real backends.
+
+struct ScriptedHost { held: FileTransfer*[4]; count: u32; room: u32; cancels: u32; last: u32; closed: bool; }
+var scripted: ScriptedHost = default;
+
+export fn file_host_open(content: u8*, storage: u8*, workers: u32): FileHost* {
+    scripted = {room: 2, ..default};
+    return bits(FileHost*, &scripted);
+}
+export fn file_host_close(host: FileHost*): void { scripted.closed = true; }
+export fn file_host_begin(host: FileHost*, transfer: FileTransfer*): bool {
+    if scripted.count == scripted.room { return false; }
+    scripted.held[scripted.count] = transfer;
+    scripted.last = transfer.operation;
+    scripted.count++;
+    return true;
+}
+export fn file_host_step(host: FileHost*): void {}
+export fn file_host_cancel(host: FileHost*, transfer: FileTransfer*): void { scripted.cancels++; }
+export fn file_host_finished(transfer: FileTransfer*): bool { return transfer.finished != 0; }
+
+// towerc --test has no C library.
+export fn strlen(text: u8*): usize { var i: usize = 0; while text[i] != 0 { i++; } return i; }
+
+// Finishes the oldest transfer that the host holds.
+fn finish(text: u8*, count: usize, error: u32): void {
+    var transfer = scripted.held[0];
+    scripted.count--;
+    for (var i: u32 = 0; i < scripted.count; i++) { scripted.held[i] = scripted.held[i + 1]; }
+    transfer.data.length = 0;
+    bytes_assign_text(&transfer.data, text, count);
+    transfer.error = error;
+    transfer.finished = 1;
+}
+fn open_scripted(requests: FileRequests*, storage: u8*): void {
+    var options: FileRequestOptions = {content: null, storage: storage, workers: 0};
+    assert(file_requests_open(requests, &options), "opens");
+}
+
+test() {
+    var requests: FileRequests = default; var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    open_scripted(&requests, "store");
+    var a = file_request_read(&requests, "a", 10);
+    var b = file_request_read(&requests, "folder\\b", 10);
+    var c = file_request_read(&requests, "c", 10);
+    assert(scripted.count == 2 && !file_request_done(&requests, a), "a third request waits for room");
+    assert(bytes_compare(scripted.held[1].name.data, 9, "folder/b", 9) == 0, "the backend sees only '/'");
+    assert(file_request_take(&requests, a, &out) == convert(u32, FileError.Unfinished) && !file_request_done(&requests, a), "taking too early keeps the ticket");
+    finish("one", 3, 0);
+    assert(file_request_done(&requests, a), "finishes");
+    assert(file_request_take(&requests, a, &out) == 0 && out.length == 3 && out.data[0] == b'o' && out.data[3] == 0, "gives the bytes and a NUL");
+    assert(!file_request_done(&requests, a) && file_request_take(&requests, a, &out) == convert(u32, FileError.Unavailable) && out.length == 0, "a taken ticket has ended");
+    var d = file_request_read(&requests, "d", 10);
+    assert(d.slot == a.slot && d.serial != a.serial && !file_request_done(&requests, a), "an old ticket never names a new request");
+    finish("x", 1, FileError.NotFound);
+    assert(file_request_take(&requests, b, &out) == convert(u32, FileError.NotFound) && out.length == 0, "an error gives no bytes");
+    file_requests_update(&requests);
+    assert(scripted.count == 2, "waiting requests begin in turn");
+    finish("c", 1, 0); finish("d", 1, 0);
+    assert(file_request_take(&requests, c, &out) == 0 && out.data[0] == b'c', "in the order they were made");
+    assert(file_request_take(&requests, d, null) == 0, "a result may be dropped");
+    file_requests_close(&requests);
+    assert(scripted.closed, "closes the backend");
+}
+
+test() {
+    var requests: FileRequests = default;
+    open_scripted(&requests, "store");
+    var a = file_request_read(&requests, "a", 10);
+    var b = file_request_read(&requests, "b", 10);
+    var c = file_request_read(&requests, "c", 10);
+    file_request_cancel(&requests, c);
+    assert(scripted.cancels == 0, "the backend never hears of a request that still waited");
+    file_request_cancel(&requests, a);
+    file_request_cancel(&requests, a);
+    assert(scripted.cancels == 1 && !file_request_done(&requests, a) && requests.cancelled.length == 2, "cancels once and keeps the memory");
+    finish("a", 1, 0);
+    file_requests_update(&requests);
+    assert(requests.cancelled.length == 0 && scripted.count == 1, "frees it when the backend is done");
+    finish("b", 1, 0);
+    file_request_cancel(&requests, b);
+    assert(requests.cancelled.length == 0, "cancelling a finished request frees it at once");
+    file_requests_close(&requests);
+}
+
+test() {
+    var requests: FileRequests = default; var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    open_scripted(&requests, "store");
+    var text: u8[2] = {b'1', b'2'};
+    assert(!file_requests_writing(&requests), "nothing to save");
+    var write = storage_request_write(&requests, "s", &text[0], 2);
+    text[0] = b'9';
+    assert(scripted.held[0].data.length == 2 && scripted.held[0].data.data[0] == b'1', "copies the bytes to save");
+    assert(file_requests_writing(&requests), "is writing");
+    file_request_cancel(&requests, write);
+    assert(file_requests_writing(&requests), "a cancelled write may still run");
+    finish("", 0, 0);
+    file_requests_update(&requests);
+    assert(!file_requests_writing(&requests), "has written");
+    write = storage_request_write(&requests, "s", null, 0);
+    finish("", 0, FileError.Io);
+    assert(file_request_take(&requests, write, &out) == convert(u32, FileError.Io), "reports a failed save");
+    file_request_read(&requests, "a", 1);
+    file_request_read(&requests, "b", 1);
+    storage_request_write(&requests, "late", "x", 1);
+    file_request_read(&requests, "c", 1);
+    scripted.room = 4;
+    file_requests_close(&requests);
+    assert(scripted.count == 3 && scripted.last == convert(u32, FileOperation.Store) && scripted.cancels == 3, "closing hands over a write and drops reads");
+}
+
+test() {
+    var requests: FileRequests = default;
+    open_scripted(&requests, null);
+    var ticket = storage_request_write(&requests, "s", "x", 1);
+    assert(file_request_done(&requests, ticket) && file_request_take(&requests, ticket, null) == convert(u32, FileError.Unavailable), "a program without storage cannot save");
+    ticket = file_request_read(&requests, "../secret", 9);
+    assert(file_request_done(&requests, ticket) && file_request_take(&requests, ticket, null) == convert(u32, FileError.BadPath), "refuses a name outside the content");
+    assert(scripted.count == 0, "the backend sees neither");
+    assert(file_request_done(&requests, default) && file_request_take(&requests, default, null) == convert(u32, FileError.NoMemory), "no ticket means no memory");
+    file_requests_close(&requests);
+}
+
+test() {
+    assert(file_name_allowed("a") && file_name_allowed("Game/a b #1.json") && file_name_allowed("x\\y") && file_name_allowed(".hidden") && file_name_allowed("a.tmp"), "ordinary names");
+    assert(!file_name_allowed(null) && !file_name_allowed("") && !file_name_allowed("/a") && !file_name_allowed("a/") && !file_name_allowed("a//b"), "no empty part");
+    assert(!file_name_allowed("..") && !file_name_allowed("a/../b") && !file_name_allowed(".") && !file_name_allowed("a./b") && !file_name_allowed("a "), "no part Windows would change");
+    assert(!file_name_allowed("c:a") && !file_name_allowed("a?") && !file_name_allowed("a\nb"), "no reserved character");
+    assert(!file_name_allowed("save.json.tmp07"), "no unfinished write");
+}

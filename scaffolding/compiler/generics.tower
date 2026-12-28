@@ -323,12 +323,13 @@ fn generic_instantiate_body(context: GenericContext*, definition: Entity*, use: 
         }
         current = current.next;
     }
-    if context.count == GenericInstanceLimit {
-        context.error = "Program limit of 512 template instances reached";
+    if context.count == (context.large ? GenericLargeInstanceLimit : GenericInstanceLimit) {
+        context.error = context.large ? "Program limit of 8192 template instances reached"
+            : "Program limit of 512 template instances reached";
         context.instance_limit_denied = true;
         return null;
     }
-    var remaining = GenericNodeLimit -context.copied;
+    var remaining = generic_node_limit(context) - context.copied;
     var before = remaining;
     // Preserve the body root's shape/provenance for the signature. Descendants
     // are copied only when execution demands this function's body.
@@ -343,7 +344,7 @@ fn generic_instantiate_body(context: GenericContext*, definition: Entity*, use: 
     context.copied = context.copied + copied;
     if node == null {
         *error = scratch.error;
-        context.error = generic_clone_diagnostic(scratch.error);
+        context.error = generic_clone_diagnostic(scratch.error, context.large);
         return null;
     }
     data = generic_component_add_result(node, context.instance_type, error);
@@ -492,7 +493,7 @@ export fn generic_body_pending(context: GenericContext*, node: Entity*): bool {
 }
 
 export fn generic_body_limit(context: GenericContext*): usize {
-    return GenericNodeLimit - context.copied;
+    return generic_node_limit(context) - context.copied;
 }
 
 // The coordinator calls this only after successful structural publication.

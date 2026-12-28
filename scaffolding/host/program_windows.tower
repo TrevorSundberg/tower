@@ -1,0 +1,59 @@
+import tower;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.program_types;
+import windows_text;
+
+extern fn fflush(stream: void*): i32;
+extern fn GetCommandLineW(): u16*;
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+extern fn LocalFree(memory: void*): void*;
+extern fn GetStdHandle(kind: u32): void*;
+extern fn GetFileType(file: void*): u32;
+extern fn AttachConsole(process: u32): i32;
+extern fn __acrt_iob_func(index: u32): void*;
+extern fn freopen(name: u8*, mode: u8*, stream: void*): void*;
+
+export fn program_exit(status: i32): void { fflush(null); exit(status); }
+export fn program_print(text: u8*): void { puts(text); }
+export fn program_flush(): void { fflush(null); }
+
+// A window program (/subsystem:windows) starts without a console. Its output still
+// arrives when somebody redirected it. When it was started from a terminal, it has to
+// ask for that terminal.
+var windows_terminal: bool = false;
+fn windows_output(): bool {
+    var output = GetStdHandle(4294967285);                 // STD_OUTPUT_HANDLE
+    // Explorer can leave a number here that is no handle, whose type is then 0.
+    return windows_terminal || (output != null && bits(usize, output) != 18446744073709551615 && GetFileType(output) != 0);
+}
+export fn program_host_output(): void {
+    if windows_output() || AttachConsole(4294967295) == 0 { return; }     // ATTACH_PARENT_PROCESS
+    windows_terminal = freopen("CONOUT$", "w", __acrt_iob_func(1)) != null;
+    freopen("CONOUT$", "w", __acrt_iob_func(2));
+}
+export fn program_host_alert(title: u8*, text: u8*): bool {
+    if windows_output() { return false; }
+    // user32 is loaded here so that programs do not link it.
+    var user = LoadLibraryA("user32.dll");
+    if user == null { return false; }
+    var box = bits(function(i32, void*, u16*, u16*, u32), GetProcAddress(user, "MessageBoxW"));
+    var wide_title: u16[256]; var wide_text: u16[4096];
+    if box == null || !windows_wide(title, &wide_title[0], 256) || !windows_wide(text, &wide_text[0], 4096) { return false; }
+    return box(null, &wide_text[0], &wide_title[0], 65552) != 0;          // MB_ICONERROR, MB_SETFOREGROUND
+}
+export fn program_argument(index: usize, out: ByteBuffer*): bool {
+    // shell32 is loaded here so that programs do not link it.
+    var shell = LoadLibraryA("shell32.dll");
+    if shell == null { return false; }
+    var split = bits(function(u16**, u16*, i32*), GetProcAddress(shell, "CommandLineToArgvW"));
+    if split == null { return false; }
+    var count = 0;
+    var words = split(GetCommandLineW(), &count);
+    if words == null { return false; }
+    defer LocalFree(bits(void*, words));
+    if index >= convert(usize, count) || index + 1 >= convert(usize, count) { return false; }
+    return windows_utf8(out, words[index + 1]);
+}

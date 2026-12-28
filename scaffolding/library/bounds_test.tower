@@ -1,0 +1,50 @@
+import library.testing;
+import library.float_vectors;
+import bounds;
+
+test() {
+    // z = 2, seen from above.
+    var plane = plane_of_points({0.0, 0.0, 2.0}, {3.0, 0.0, 2.0}, {0.0, 1.0, 2.0});
+    var up: f32_3 = {0.0, 0.0, 3.0};
+    assert(plane.normal == up && plane.offset == -6.0, "the normal faces a counterclockwise triangle");
+    assert(plane.side({9.0, 9.0, 3.0}) == 3.0 && plane.side({9.0, 9.0, 2.0}) == 0.0, "above and on it");
+    assert(plane.side({0.0, 0.0, 0.0}) < 0.0, "below it");
+    var tilted = plane_through({1.0, 2.0, 2.0}, {1.0, 1.0, 1.0});
+    assert(tilted.side({2.0, 3.0, 3.0}) == 9.0, "one normal further, times its length of 3 squared");
+}
+
+test() {
+    var points: f32_3[3] = {{1.0, -2.0, 3.0}, {-1.0, 5.0, 3.5}, {0.0, 0.0, 9.0}};
+    var box = box3_of_points(&points[0], 3);
+    var low: f32_3 = {-1.0, -2.0, 3.0};
+    var high: f32_3 = {1.0, 5.0, 9.0};
+    assert(box.low == low && box.high == high, "the least and the most on each axis");
+    assert(box.center() + box.half() == high && box.center() - box.half() == low, "center and half");
+    var none = box3_empty();
+    assert(!none.contains({0.0, 0.0, 0.0}) && !none.overlaps(box), "an empty box holds nothing");
+    var joined = none.join(box);
+    assert(joined.low == low && joined.high == high, "and changes no other");
+    for (var i = 0; i < 3; ++i) { assert(box.contains(points[i]), "each point is inside"); }
+    assert(!box.contains({0.0, 0.0, 9.5}) && !box.contains({0.0, -2.5, 5.0}) && !box.contains({-1.5, 0.0, 5.0}), "outside on one axis");
+}
+
+test() {
+    var a = box3_around({0.0, 0.0, 0.0}, {1.0, 2.0, 3.0});
+    assert(a.overlaps(box3_around({2.0, 4.0, 6.0}, {1.0, 2.0, 3.0})), "boxes that touch at a corner overlap");
+    assert(!a.overlaps(box3_around({2.5, 0.0, 0.0}, {1.0, 9.0, 9.0})), "a gap on x");
+    assert(!a.overlaps(box3_around({0.0, -4.5, 0.0}, {9.0, 2.0, 9.0})), "a gap on y");
+    assert(!a.overlaps(box3_around({0.0, 0.0, 6.5}, {9.0, 9.0, 3.0})), "a gap on z");
+}
+
+// 2, 3 and 6 make a diagonal of 7.
+test() {
+    var ball: Sphere = {center: {1.0, -2.0, 3.0}, radius: 4.0};
+    assert(ball.overlaps({center: {3.0, 1.0, 9.0}, radius: 3.0}), "spheres that touch overlap");
+    assert(!ball.overlaps({center: {3.0, 1.0, 9.0}, radius: 2.5}), "spheres apart");
+    assert(ball.contains({1.0, -6.0, 3.0}) && !ball.contains({1.0, -6.0, 3.5}), "a point on it and one outside");
+    var box = box3_around({0.0, 0.0, 0.0}, {1.0, 1.0, 1.0});
+    assert(box.overlaps_sphere({center: {3.0, 4.0, 7.0}, radius: 7.0}), "a sphere that touches a corner");
+    assert(!box.overlaps_sphere({center: {3.0, 4.0, 7.0}, radius: 6.5}), "a sphere beside a corner");
+    assert(box.overlaps_sphere({center: {0.5, 0.0, 0.0}, radius: 0.0}), "a point inside");
+    assert(!box.overlaps_sphere({center: {0.0, -3.0, 0.0}, radius: 1.5}), "a sphere below");
+}

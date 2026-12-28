@@ -178,6 +178,8 @@ TOWERC="$PWD/bootstrap/linux-x64/towerc" TOWER_WEBIDL_OUTPUT=build/webidl/check.
 node scaffolding/tests/webgpu/linked_entries/run.mjs build/webidl/check.wasm
 ```
 
+[build_pages.tower](../scaffolding/tests/pages/build_pages.tower) selects the programs and target options of the [page checks](browser-programs.md#checks). Settings `TOWERC`, `TOWER_SCAFFOLDING_ROOT`, `TOWER_PAGES_OUTPUT` and `TOWER_BUILD_JOBS`.
+
 The Make targets remain available for packaging and installed examples. They run the same project entry and include the compiler's depfiles. Each guest also records the selected entry, any installed companion, the scaffolding root and the compiler path. A change in these inputs requests a rebuild even when both entries were in the old import graph. The native project executable has a separate depfile for its own imports and bootstrap selection.
 
 The release and platform rows also cover external tool pins and reproduction recipes. Bootstrap provenance, CI runner configuration and the input data of verification fixtures have different consumers from an application entry. Preserve these distinctions when selecting the next migration.
@@ -271,11 +273,13 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [cmake/TowerParserFormatTests.cmake](../cmake/TowerParserFormatTests.cmake) | Targets `format-cases`, `tower-format-tests`, `tower-format-wasi`. Arguments `--jobs`, `--link` |
 | [cmake/TowerParserMain.cmake](../cmake/TowerParserMain.cmake) | Targets `parser-main` |
 | [cmake/TowerParserServiceTests.cmake](../cmake/TowerParserServiceTests.cmake) | Targets `tower-entity-tests`, `tower-lexer-tests`, `tower-storage-cases`. Arguments `--jobs`, `--link` |
+| [cmake/TowerPlatformTests.cmake](../cmake/TowerPlatformTests.cmake) | Arguments `--emit`, `--foundation`, `--jobs`, `--providers` |
 | [cmake/TowerReaderTests.cmake](../cmake/TowerReaderTests.cmake) | Settings `TOWER_FULL_PARSER_SELECTIONS`. Targets `tower-reader-cases`, `tower-reader-test-services`. Arguments `--jobs`, `--link` |
 | [cmake/TowerRegexTests.cmake](../cmake/TowerRegexTests.cmake) | Targets `tower-regex-language-tests`, `tower-regex-suite`, `tower-regex-test-services`. Arguments `--jobs`, `--link` |
 | [cmake/TowerRuntime.cmake](../cmake/TowerRuntime.cmake) | Settings `CMAKE_CXX_LINK_EXECUTABLE`, `CMAKE_C_LINK_EXECUTABLE`, `CMAKE_LINK_DEPENDS_USE_LINKER`. Targets `backend_registry_runtime`, `runtime-allocate`, `runtime-instrumented`, `runtime-trap`, `tower-runtime-bind`, `tower-wasi-link`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--link`, `--target` |
 | [cmake/TowerSanitizers.cmake](../cmake/TowerSanitizers.cmake) | Targets `tower-instrument-llvm`. Arguments `--foundation`, `--jobs`, `--library`, `--target` |
 | [cmake/TowerScriptWatchTests.cmake](../cmake/TowerScriptWatchTests.cmake) | Arguments `--emit`, `--foundation`, `--jobs` |
+| [cmake/TowerShaderEntryTests.cmake](../cmake/TowerShaderEntryTests.cmake) | Settings `TOWER_SPIRV_VAL`. Arguments `--entry`, `--foundation`, `--target` |
 | [cmake/TowerSharedRuntime.cmake](../cmake/TowerSharedRuntime.cmake) | Targets `tower-shared-lifecycle`, `tower-shared-runtime-tests` |
 | [cmake/TowerStorageTests.cmake](../cmake/TowerStorageTests.cmake) | Settings `TOWER_STORAGE_TESTS`. Targets `storage-instrumented`, `tower-overflow-host`, `tower-overflow-native`, `tower-overflow-native-services`, `tower-overflow-native-tests`, `tower-storage-services`, `tower-storage-tests`, `tower-syntax-resource-cases`. Arguments `--foundation`, `--link` |
 | [cmake/TowerSyntaxEmissionTests.cmake](../cmake/TowerSyntaxEmissionTests.cmake) | Targets `tower-emission-cases`, `tower-emission-oracle`. Arguments `--jobs`, `--link` |

@@ -54,6 +54,7 @@ struct Backend {
     observation: BackendObservation;
     discard_ir: bool;
     stronghold_symbols: bool;
+    brief_names: bool; // of constants, which a wasm object names twice each
     context: void*;
     module: void*;
     builder: void*;

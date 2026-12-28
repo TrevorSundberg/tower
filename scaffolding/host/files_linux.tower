@@ -1,0 +1,248 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.file_system;
+
+// Linux x64 and glibc. Implements library/file_system.tower.
+
+struct PosixFileTime { seconds: i64; nanos: i64; }
+struct PosixStatus {
+    device: u64; inode: u64; links: u64; mode: u32; user: u32; group: u32; padding: u32; special: u64;
+    size: i64; block_size: i64; blocks: i64;
+    accessed: PosixFileTime; modified: PosixFileTime; changed: PosixFileTime; reserved: i64[3];
+}
+struct PosixEntry { inode: u64; offset: i64; length: u16; kind: u8; name: u8[1]; }
+
+extern fn open(path: u8*, flags: i32): i32; // as in library/file_posix.tower
+extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
+extern fn close(fd: i32): i32;
+extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn fsync(fd: i32): i32;
+extern fn stat(path: u8*, status: PosixStatus*): i32;
+extern fn fstat(fd: i32, status: PosixStatus*): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn statvfs(path: u8*, status: PosixDisk*): i32;
+extern fn opendir(path: u8*): void*;
+extern fn readdir(directory: void*): PosixEntry*;
+extern fn closedir(directory: void*): i32;
+extern fn readlink(path: u8*, data: u8*, count: usize): i64;
+extern fn __errno_location(): i32*;
+var PosixCurrentDirectory: i32 = -100;
+var PosixNotFound: i32 = 2;
+var PosixInterrupted: i32 = 4;
+var PosixDenied: i32 = 13;
+var PosixExists: i32 = 17;
+var PosixNotDirectory: i32 = 20;
+var PosixCloseOnExec: i32 = 524288;
+var PosixCreateNew: i32 = 193;      // O_WRONLY | O_CREAT | O_EXCL
+var PosixKindMask: u32 = 61440;
+var PosixDirectoryKind: u32 = 16384;
+var PathLimit: usize = 4096;
+
+fn posix_error(): u32 {
+    var code = *__errno_location();
+    if code == PosixNotFound || code == PosixNotDirectory { return FileError.NotFound; }
+    if code == PosixDenied { return FileError.Denied; }
+    if code == PosixExists { return FileError.Exists; }
+    return FileError.Io;
+}
+
+fn posix_lower(c: u8): u8 { return c >= b'A' && c <= b'Z' ? c + 32 : c; }
+fn posix_same_name(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && posix_lower(a[i]) == posix_lower(b[i]) { i++; }
+    return a[i] == 0 && b[i] == 0;
+}
+
+// Windows ignores case, so shipped data may spell a name differently from the
+// file. Rewrite each missing component in place with the directory's spelling.
+fn posix_match_case(path: u8*): void {
+    var status: PosixStatus = default;
+    var start: usize = path[0] == b'/' ? 1 : 0;
+    while path[start] != 0 {
+        var end = start;
+        while path[end] != 0 && path[end] != b'/' { end++; }
+        var after = path[end];
+        path[end] = 0;
+        if end > start && stat(path, &status) != 0 {
+            var first = path[start];
+            path[start] = 0;
+            var directory = opendir(start == 0 ? "." : path);
+            path[start] = first;
+            if directory != null {
+                loop {
+                    var entry = readdir(directory);
+                    if entry == null { break; }
+                    if posix_same_name(&entry.name[0], path + start) { copy(path + start, &entry.name[0], end - start); break; }
+                }
+                closedir(directory);
+            }
+        }
+        path[end] = after;
+        if after == 0 { return; }
+        start = end + 1;
+    }
+}
+
+// out holds PathLimit bytes.
+fn posix_path(path: u8*, out: u8*, existing: bool): bool {
+    if path == null || path[0] == 0 { return false; }
+    var i: usize = 0;
+    while path[i] != 0 {
+        if i + 1 >= PathLimit { return false; }
+        out[i] = path[i] == b'\\' ? b'/' : path[i];
+        i++;
+    }
+    out[i] = 0;
+    if existing {
+        var status: PosixStatus = default;
+        if stat(out, &status) != 0 { posix_match_case(out); }
+    }
+    return true;
+}
+
+fn posix_file_status(source: PosixStatus*): FileStatus {
+    return {size: convert(u64, source.size), modified: source.modified.seconds * 1000000000 + source.modified.nanos,
+        directory: (source.mode & PosixKindMask) == PosixDirectoryKind};
+}
+
+export fn file_status(path: u8*, status: FileStatus*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var native: PosixStatus = default;
+    if stat(&name[0], &native) != 0 { return posix_error(); }
+    *status = posix_file_status(&native);
+    return FileError.None;
+}
+
+export fn file_open(path: u8*, file: void**, size: u64*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var fd = open(&name[0], PosixCloseOnExec);
+    if fd < 0 { return posix_error(); }
+    var native: PosixStatus = default;
+    if fstat(fd, &native) != 0 || (native.mode & PosixKindMask) == PosixDirectoryKind { close(fd); return FileError.Denied; }
+    *size = convert(u64, native.size);
+    *file = bits(void*, convert(usize, fd) + 1);
+    return FileError.None;
+}
+fn posix_descriptor(file: void*): i32 { return convert(i32, bits(usize, file) - 1); }
+
+export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    var fd = posix_descriptor(file);
+    var done: usize = 0;
+    while done < count {
+        var got = pread(fd, data + done, count - done, convert(i64, offset + convert(u64, done)));
+        if got < 0 && *__errno_location() == PosixInterrupted { continue; }
+        if got <= 0 { return FileError.Io; }
+        done += convert(usize, got);
+    }
+    return FileError.None;
+}
+export fn file_close(file: void*): void { if file != null { close(posix_descriptor(file)); } }
+
+// Flush the file before the rename that follows, and the directory after it, so a
+// power loss leaves one complete version.
+export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], false) { return FileError.BadPath; }
+    var fd = openat(PosixCurrentDirectory, &name[0], PosixCreateNew | PosixCloseOnExec, 420);
+    if fd < 0 { return posix_error(); }
+    var done: usize = 0;
+    while done < length {
+        var put = write(fd, data + done, length - done);
+        if put < 0 && *__errno_location() == PosixInterrupted { continue; }
+        if put <= 0 { break; }
+        done += convert(usize, put);
+    }
+    var complete = done == length && fsync(fd) == 0;
+    if close(fd) != 0 { complete = false; }
+    if complete { return FileError.None; }
+    unlink(&name[0]);
+    return FileError.Io;
+}
+export fn file_replace(from: u8*, to: u8*): u32 {
+    var source: u8[4096]; var target: u8[4096];
+    if !posix_path(from, &source[0], false) || !posix_path(to, &target[0], true) { return FileError.BadPath; }
+    if rename(&source[0], &target[0]) != 0 { return posix_error(); }
+    var slash = strlen(&target[0]);
+    while slash > 0 && target[slash - 1] != b'/' { slash--; }
+    target[slash] = 0;
+    var directory = open(slash == 0 ? "." : &target[0], PosixCloseOnExec);
+    if directory >= 0 { fsync(directory); close(directory); }
+    return FileError.None;
+}
+
+export fn file_remove(path: u8*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    if unlink(&name[0]) == 0 { return FileError.None; }
+    var error = posix_error();
+    return error == convert(u32, FileError.NotFound) ? FileError.None : error;
+}
+export fn directory_remove(path: u8*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    if rmdir(&name[0]) == 0 { return FileError.None; }
+    var error = posix_error();
+    return error == convert(u32, FileError.NotFound) ? FileError.None : error;
+}
+
+export fn directory_make(path: u8*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    return mkdir(&name[0], 493) == 0 ? convert(u32, FileError.None) : posix_error();
+}
+
+// struct statvfs of glibc on x86_64.
+struct PosixDisk { block: u64; fragment: u64; blocks: u64; unused: u64; available: u64; rest: u64[9]; }
+export fn disk_space(path: u8*, free_bytes: u64*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var disk: PosixDisk = default;
+    if statvfs(&name[0], &disk) != 0 { return posix_error(); }
+    *free_bytes = disk.available * disk.fragment;
+    return FileError.None;
+}
+
+export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var directory = opendir(&name[0]);
+    if directory == null { return posix_error(); }
+    defer closedir(directory);
+    var length = strlen(&name[0]);
+    if name[length - 1] != b'/' { name[length] = b'/'; length++; }
+    loop {
+        var entry = readdir(directory);
+        if entry == null { return FileError.None; }
+        var text = &entry.name[0];
+        if text[0] == b'.' && (text[1] == 0 || (text[1] == b'.' && text[2] == 0)) { continue; }
+        var size = strlen(text);
+        if length + size + 1 > PathLimit { return FileError.BadPath; }
+        copy(&name[0] + length, text, size + 1);
+        var native: PosixStatus = default;
+        if stat(&name[0], &native) != 0 { continue; }
+        var status = posix_file_status(&native);
+        visit(context, text, &status);
+    }
+}
+
+export fn executable_directory(out: ByteBuffer*): bool {
+    var name: u8[4096];
+    var count = readlink("/proc/self/exe", &name[0], PathLimit);
+    if count <= 0 { return false; }
+    var length = convert(usize, count);
+    while length > 1 && name[length - 1] != b'/' { length--; }
+    return bytes_assign_text(out, &name[0], length > 1 ? length - 1 : length);
+}
+// Mono maps SpecialFolder.Personal to the home directory.
+export fn documents_directory(out: ByteBuffer*): bool {
+    var home = getenv("HOME");
+    return home != null && home[0] == b'/' && bytes_assign_text(out, home, strlen(home));
+}

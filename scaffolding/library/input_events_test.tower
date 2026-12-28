@@ -1,0 +1,94 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.input_state;
+import library.input_events;
+
+fn count_events(input: Input*, kind: InputEventKind): i32 {
+    var count = 0;
+    for (var i: usize = 0 .. input.event_count) { if input.events[i].kind == kind { count++; } }
+    return count;
+}
+fn find_event(input: Input*, kind: InputEventKind): InputEvent* {
+    for (var i: usize = 0 .. input.event_count) { if input.events[i].kind == kind { return &input.events[i]; } }
+    return null;
+}
+
+test() {
+    var input = alloc(Input, 1); defer free(input);
+    input_start(input, 20, 3);
+    var s: DeviceState = {active: true, pointer: {10.0, 10.0}, ..default};
+    input_apply(input, &s, 0);
+    assert(input.activated && input.event_count == 0, "the first sample is quiet");
+    s.keys[Key.LeftShift] = true; s.keys[Key.A] = true; s.text[0] = 65; s.text_count = 1;
+    input_apply(input, &s, 1);
+    assert(!input.activated && count_events(input, InputEventKind.KeyPressed) == 2 && count_events(input, InputEventKind.KeyHeld) == 2, "pressed and held");
+    assert(input.events[0].key == Key.A && input.events[0].modifiers == convert(u32, KeyModifiers.Shift), "modifiers");
+    assert(key_pressed(input, Key.A) && find_event(input, InputEventKind.Typed).character == 65, "typed text");
+    s.text_count = 0;
+    input_apply(input, &s, 2);
+    assert(count_events(input, InputEventKind.KeyPressed) == 0 && count_events(input, InputEventKind.KeyHeld) == 2 && !key_pressed(input, Key.A), "holding is not pressing");
+    s.keys[Key.LeftShift] = false; s.keys[Key.A] = false;
+    input_apply(input, &s, 3);
+    assert(count_events(input, InputEventKind.KeyReleased) == 2 && input.event_count == 2 && key_released(input, Key.A), "releases");
+}
+test() {
+    var input = alloc(Input, 1); defer free(input);
+    input_start(input, 20, 3);
+    var s: DeviceState = {active: true, ..default};
+    s.keys[Key.Backspace] = true;
+    var repeats = 0; var first: u64 = 0; var last: u64 = 0;
+    for (var now: u64 = 1 .. 61) {
+        input_apply(input, &s, now);
+        var edit = find_event(input, InputEventKind.Edited);
+        if now == 1 { assert(edit != null && !edit.repeat && edit.key == Key.Backspace, "edits at once"); continue; }
+        if edit != null { assert(edit.repeat, "marks repeats"); repeats++; if first == 0 { first = now; } last = now; }
+    }
+    // Pressed at 1, so repeats fall on 21, 24, ... 60.
+    assert(first == 21 && last == 60 && repeats == 14, "repeats after 20 and then every 3");
+    s.keys[Key.Left] = true;
+    input_apply(input, &s, 61);
+    assert(count_events(input, InputEventKind.Edited) == 1 && find_event(input, InputEventKind.Edited).key == Key.Left, "the newest key takes over");
+    s.keys[Key.Left] = false;
+    for (var now: u64 = 62 .. 120) { input_apply(input, &s, now); assert(count_events(input, InputEventKind.Edited) == 0, "releasing it stops repeats"); }
+}
+test() {
+    var input = alloc(Input, 1); defer free(input);
+    input_start(input, 20, 3);
+    var s: DeviceState = {active: true, buttons: MouseButton.Right, motion: {3.0, -4.0}, wheel: {0.0, -0.5}, ..default};
+    input_apply(input, &s, 1);
+    assert(find_event(input, InputEventKind.ButtonPressed).button == 2 && button_pressed(input, MouseButton.Right), "button");
+    assert(count_events(input, InputEventKind.Moved) == 1 && count_events(input, InputEventKind.Scrolled) == 1, "moves and scrolls");
+    s.buttons = 0; s.motion = {0.0, 0.0}; s.wheel = {0.0, 0.0};
+    s.pads[2] = {connected: true, buttons: PadButton.South, ..default};
+    s.touches[3] = {id: 5, down: true, position: {1.0, 2.0}};
+    input_apply(input, &s, 2);
+    assert(button_released(input, MouseButton.Right) && count_events(input, InputEventKind.Moved) == 0, "button release");
+    var pad = find_event(input, InputEventKind.PadPressed);
+    assert(count_events(input, InputEventKind.PadConnected) == 1 && pad != null && pad.pad == 2 && pad.button == 1, "a pad connects and presses");
+    assert(find_event(input, InputEventKind.TouchPressed).touch.id == 5, "touches");
+    s.touches[3] = {id: 6, down: true, position: {9.0, 9.0}};
+    input_apply(input, &s, 3);
+    assert(find_event(input, InputEventKind.TouchReleased).touch.id == 5 && find_event(input, InputEventKind.TouchPressed).touch.id == 6
+        && count_events(input, InputEventKind.TouchHeld) == 1, "another finger in the same entry is a new touch");
+    s.keys[Key.D] = true; s.buttons = 1;
+    input_apply(input, &s, 4);
+    s.active = false;
+    input_apply(input, &s, 5);
+    assert(count_events(input, InputEventKind.KeyReleased) == 1 && count_events(input, InputEventKind.ButtonReleased) == 1
+        && count_events(input, InputEventKind.PadReleased) == 1 && count_events(input, InputEventKind.TouchReleased) == 1
+        && count_events(input, InputEventKind.PadDisconnected) == 0 && !key_down(input, Key.D), "losing focus releases everything once");
+    input_apply(input, &s, 6);
+    assert(input.event_count == 0, "a window without focus is quiet");
+}
+test() {
+    // Every device at its worst fits the event list.
+    var input = alloc(Input, 1); defer free(input);
+    input_start(input, 0, 0);
+    var s: DeviceState = {active: true, buttons: 31, motion: {1.0, 1.0}, wheel: {1.0, 1.0}, text_count: 64, ..default};
+    for (var i: usize = 0 .. 256) { s.keys[i] = true; }
+    for (var i: usize = 0 .. 4) { s.pads[i] = {connected: true, buttons: 33554431, ..default}; }
+    for (var i: u32 = 0 .. 10) { s.touches[i] = {id: i + 1, down: true, position: {0.0, 0.0}}; }
+    input_apply(input, &s, 1);
+    assert(input.event_count > 800, "a full sample");
+}

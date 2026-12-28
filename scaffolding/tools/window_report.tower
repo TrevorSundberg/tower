@@ -1,0 +1,119 @@
+import tower;
+import library.float_vectors;
+import library.bytes;
+import library.bytes_types;
+import library.decimal_text;
+import library.libc;
+import library.program;
+import library.window;
+import library.input_state;
+import library.input_feed;
+import library.input_events;
+import library.key_codes;
+
+// Opens a window and prints what happens in it, one line for each event, to try a
+// window backend by hand. It is not a check to run unattended: it shows a window,
+// and its keys use the real pointer and clipboard.
+//     C captures the pointer, G gives it back. F enters fullscreen, and W leaves it.
+//     V prints the clipboard, with or without Control, and X replaces it.
+//     H hides the cursor, J shows a hand. P opens a web page. Q ends the program.
+// Numbers are rounded to whole pixels, wheel notches to hundredths.
+
+struct Report {
+    window: Window*;
+    input: Input;
+    line: ByteBuffer; pasted: ByteBuffer;
+    size: vec(i32, 2); scale: f32;
+    focused: bool; captured: bool; fullscreen: bool;
+}
+var report: Report = default;
+
+fn say(text: u8*): void { if !bytes_append(&report.line, text, strlen(text)) { trap("out of memory", 0); } }
+fn say_number(value: i64): void {
+    var digits: u8[DecimalTextCapacity] = default;
+    if !bytes_append(&report.line, " ", 1) || !bytes_append(&report.line, &digits[0], decimal_signed(&digits[0], value)) { trap("out of memory", 0); }
+}
+fn whole(value: f32): i64 { return convert(i64, value < 0.0 ? value - 0.5 : value + 0.5); }
+fn say_place(place: f32_2): void { say_number(whole(place.x)); say_number(whole(place.y)); }
+fn say_end(): void {
+    var end: u8 = 0;
+    if !bytes_append(&report.line, &end, 1) { trap("out of memory", 0); }
+    program_print(report.line.data);
+    report.line.length = 0;
+}
+fn say_flag(name: u8*, last: bool*, now: bool): void {
+    if *last == now { return; }
+    *last = now;
+    say(name); say(now ? " on" : " off"); say_end();
+}
+
+fn report_start(context: void*): bool {
+    var fullscreen: ByteBuffer = default;
+    defer bytes_dispose(&fullscreen);
+    var options: WindowOptions = {title: "Window report é", size: {640, 480}, minimum_size: {200, 150},
+        fullscreen: program_argument(0, &fullscreen) && strcmp(fullscreen.data, "fullscreen") == 0, ..default};
+    report.window = window_open(&options);
+    if report.window == null { return false; }
+    input_start(&report.input, 30, 3);
+    return true;
+}
+fn report_key(key: Key): void {
+    var window = report.window;
+    match key {
+        Key.C => { cursor_set_captured(window, true); }
+        Key.G => { cursor_set_captured(window, false); }
+        Key.F => { window_set_fullscreen(window, true); }
+        Key.W => { window_set_fullscreen(window, false); }
+        Key.H => { cursor_set_visible(window, false); }
+        Key.J => { cursor_set_visible(window, true); cursor_set_shape(window, CursorShape.Hand); }
+        Key.P => { open_web_page("https://example.invalid/page"); }
+        Key.X => { say(clipboard_write(window, "written é") ? "clipboard written" : "clipboard refused"); say_end(); }
+        Key.V => { clipboard_request(window); }
+        Key.Q => { program_exit(0); }
+        _ => {}
+    }
+}
+fn report_event(input: Input*, event: InputEvent*): void {
+    match event.kind {
+        InputEventKind.KeyPressed => { say("press "); say(key_name(event.key)); }
+        InputEventKind.KeyReleased => { say("release "); say(key_name(event.key)); }
+        InputEventKind.Typed => { say("type"); say_number(convert(i64, event.character)); }
+        InputEventKind.ButtonPressed => { say("button press"); say_number(convert(i64, event.button)); say_place(input.now.pointer); }
+        InputEventKind.ButtonReleased => { say("button release"); say_number(convert(i64, event.button)); say_place(input.now.pointer); }
+        InputEventKind.Scrolled => { say("wheel"); say_place(input.now.wheel * 100.0); }
+        InputEventKind.Moved => { say("move"); say_place(input.now.motion); say(" at"); say_place(input.now.pointer); }
+        InputEventKind.PadConnected => { say("pad on"); say_number(convert(i64, event.pad)); }
+        InputEventKind.PadDisconnected => { say("pad off"); say_number(convert(i64, event.pad)); }
+        InputEventKind.PadPressed => { say("pad press"); say_number(convert(i64, event.pad)); say_number(convert(i64, event.button)); }
+        InputEventKind.PadReleased => { say("pad release"); say_number(convert(i64, event.pad)); say_number(convert(i64, event.button)); }
+        InputEventKind.TouchPressed => { say("touch press"); say_place(event.touch.position); }
+        InputEventKind.TouchReleased => { say("touch release"); say_place(event.touch.position); }
+        _ => { return; }
+    }
+    say_end();
+    if event.kind == InputEventKind.KeyPressed { report_key(event.key); }
+}
+fn report_frame(context: void*, frame: ProgramFrame*): bool {
+    var state = window_status(report.window);
+    if state.size.x != report.size.x || state.size.y != report.size.y || state.scale != report.scale {
+        report.size = state.size;
+        report.scale = state.scale;
+        say("size"); say_number(state.size.x); say_number(state.size.y); say(" scale"); say_number(whole(state.scale * 100.0)); say_end();
+    }
+    say_flag("focus", &report.focused, state.focused);
+    say_flag("capture", &report.captured, state.captured);
+    say_flag("fullscreen", &report.fullscreen, state.fullscreen);
+    var devices: DeviceState = default;
+    input_feed_take(&state.feed, &devices);
+    input_apply(&report.input, &devices, frame.index);
+    for (var i: usize = 0 .. report.input.event_count) { report_event(&report.input, &report.input.events[i]); }
+    if clipboard_take(report.window, &report.pasted) { say("clipboard "); say(report.pasted.data); say_end(); }
+    return !state.close_requested;
+}
+fn report_stop(context: void*): void {
+    window_close(report.window);
+    bytes_dispose(&report.line);
+    bytes_dispose(&report.pasted);
+}
+var program: Program = {start: report_start, frame: report_frame, stop: report_stop, ..default};
+program_run(&program);

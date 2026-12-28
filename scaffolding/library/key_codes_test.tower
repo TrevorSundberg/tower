@@ -1,0 +1,45 @@
+import tower;
+import library.testing;
+import library.input_state;
+import library.key_codes;
+
+test() {
+    assert(convert(u32, Key.A) == 4 && convert(u32, Key.Z) == 29 && convert(u32, Key.Digit0) == 39 && convert(u32, Key.Slash) == 56
+        && convert(u32, Key.F12) == 69 && convert(u32, Key.Up) == 82 && convert(u32, Key.RightMeta) == 231, "values are HID usages");
+    assert(key_from_scan(17, false) == Key.W && key_from_scan(30, false) == Key.A && key_from_scan(44, false) == Key.Z, "letters");
+    assert(key_from_scan(42, false) == Key.LeftShift && key_from_scan(54, false) == Key.RightShift, "shifts");
+    assert(key_from_scan(29, false) == Key.LeftControl && key_from_scan(29, true) == Key.RightControl, "controls");
+    assert(key_from_scan(72, false) == Key.Pad8 && key_from_scan(72, true) == Key.Up, "the keypad is not the arrows");
+    assert(key_from_scan(28, false) == Key.Enter && key_from_scan(28, true) == Key.PadEnter, "two enter keys");
+    assert(key_from_scan(110, false) == Key.F23 && key_from_scan(118, false) == Key.F24, "high function keys");
+    assert(key_from_scan(0, false) == Key.None && key_from_scan(128, false) == Key.None && key_from_scan(1, true) == Key.None, "unknown codes");
+}
+test() {
+    var key = Key.None;
+    assert(key_from_name("BracketLeft", &key) && key == Key.BracketLeft, "finds a name");
+    assert(!key_from_name("Bracket", &key) && !key_from_name("", &key) && !key_from_name(null, &key) && key == Key.BracketLeft, "rejects partial names");
+    for (var i: usize = 0 .. countof(KeyNames)) {
+        assert(key_from_name(KeyNames[i].name, &key) && key == KeyNames[i].key, "names are unique");
+        assert(key_name(key) == KeyNames[i].name, "names a key");
+    }
+    // Every key but None and the volume keys of old keyboards has one position.
+    for (var code: u32 = 1 .. 256) {
+        var positions = 0;
+        for (var scan: u32 = 0 .. 128) {
+            if convert(u32, KeyByScan[scan]) == code { positions++; }
+            if convert(u32, KeyByExtendedScan[scan]) == code { positions++; }
+        }
+        // Print Screen and Right Shift are sent both with and without the prefix.
+        var twice = code == convert(u32, Key.PrintScreen) || code == convert(u32, Key.RightShift);
+        assert(positions == (key_name(convert(Key, convert(u8, code))) == null ? 0 : (twice ? 2 : 1)), "every named key has a position");
+    }
+}
+test() {
+    assert(key_from_code("KeyW") == Key.W && key_from_code("Digit7") == Key.Digit7 && key_from_code("F12") == Key.F12, "letters, digits and function keys");
+    assert(key_from_code("ArrowUp") == Key.Up && key_from_code("Numpad8") == Key.Pad8 && key_from_code("NumpadEnter") == Key.PadEnter
+        && key_from_code("Enter") == Key.Enter && key_from_code("PageDown") == Key.PageDown, "the keypad is not the arrows");
+    assert(key_from_code("ShiftLeft") == Key.LeftShift && key_from_code("MetaRight") == Key.RightMeta && key_from_code("ContextMenu") == Key.Menu
+        && key_from_code("AudioVolumeUp") == Key.VolumeUp, "names in another order");
+    assert(key_from_code("") == Key.None && key_from_code("Unidentified") == Key.None && key_from_code("Numpad") == Key.None
+        && key_from_code("NumpadEqual") == Key.None && key_from_code("Key") == Key.None && key_from_code("Arrow") == Key.None, "codes without a key");
+}

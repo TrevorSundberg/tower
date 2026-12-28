@@ -1,0 +1,125 @@
+import tower;
+import library.atomics;
+import library.audio_device;
+
+// Windows x64. Implements library/audio_device.tower with WASAPI in shared mode, at
+// the rate the user set for the device. Windows spreads the two channels over the
+// device's own. COM objects are called through their tables, in the order of
+// mmdeviceapi.h and audioclient.h.
+
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+extern fn CreateEventW(security: void*, manual: i32, set: i32, name: u16*): void*;
+extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
+extern fn CloseHandle(handle: void*): i32;
+
+struct ComId { a: u32; b: u16; c: u16; d: u8[8]; }
+var WasapiEnumeratorClass: ComId = {3168666517, 58671, 18044, {142, 61, 196, 87, 146, 145, 105, 46}};  // BCDE0395-E52F-467C-8E3D-C4579291692E
+var WasapiEnumerator: ComId = {2841011410, 38420, 20277, {167, 70, 222, 141, 182, 54, 23, 230}};        // A95664D2-9614-4F35-A746-DE8DB63617E6
+var WasapiClient: ComId = {481930572, 56314, 19506, {177, 120, 194, 245, 104, 167, 3, 178}};            // 1CB9AD4C-DBFA-4C32-B178-C2F568A703B2
+var WasapiRender: ComId = {4069829884, 12614, 17539, {167, 191, 173, 220, 167, 194, 96, 226}};          // F294ACFC-3146-4483-A7BF-ADDCA7C260E2
+
+struct WaveFormat { tag: u16; channels: u16; rate: u32; bytes_per_second: u32; frame_bytes: u16; sample_bits: u16; extra: u16; }
+
+// Windows calls this when the user chooses another device. Lives as long as the
+// device is open.
+struct WasapiWatcher { table: void**; changed: u32; functions: void*[8]; }
+
+struct Wasapi {
+    watcher: WasapiWatcher;            // first, so that a watcher is also a Wasapi
+    enumerator: void*; endpoint: void*; client: void*; render: void*;
+    ready: void*; capacity: u32; silent_waits: u32; initialized: bool; started: bool;
+}
+
+fn com(object: void*, index: usize): void* { return (*bits(void***, object))[index]; }
+fn com_release(object: void**): void {
+    if *object == null { return; }
+    bits(function(u32, void*), com(*object, 2))(*object);
+    *object = null;
+}
+
+fn watcher_query(self: void*, id: ComId*, out: void**): i32 { *out = self; return 0; }
+fn watcher_count(self: void*): u32 { return 1; }
+fn watcher_state(self: void*, id: u16*, state: u32): i32 { return 0; }
+fn watcher_device(self: void*, id: u16*): i32 { return 0; }
+fn watcher_default(self: void*, flow: u32, role: u32, id: u16*): i32 {
+    // Sound that is played, for games.
+    if flow == 0 && role == 0 { tower_atomic_store_release_u32(&bits(WasapiWatcher*, self).changed, 1); }
+    return 0;
+}
+fn watcher_property(self: void*, id: u16*, key: void*): i32 { return 0; }
+
+fn wasapi_open(w: Wasapi*, rate: u32*): bool {
+    var ole = LoadLibraryA("ole32.dll");
+    if ole == null { return false; }
+    var initialize = bits(function(i32, void*, u32), GetProcAddress(ole, "CoInitializeEx"));
+    var create = bits(function(i32, ComId*, void*, u32, ComId*, void**), GetProcAddress(ole, "CoCreateInstance"));
+    var release = bits(function(void, void*), GetProcAddress(ole, "CoTaskMemFree"));
+    w.initialized = initialize(null, 0) >= 0; // this thread takes calls itself
+    if create(&WasapiEnumeratorClass, null, 23, &WasapiEnumerator, &w.enumerator) < 0 { return false; }
+    w.watcher.functions = {bits(void*, watcher_query), bits(void*, watcher_count), bits(void*, watcher_count), bits(void*, watcher_state),
+        bits(void*, watcher_device), bits(void*, watcher_device), bits(void*, watcher_default), bits(void*, watcher_property)};
+    w.watcher.table = &w.watcher.functions[0];
+    bits(function(i32, void*, void*), com(w.enumerator, 6))(w.enumerator, bits(void*, w)); // RegisterEndpointNotificationCallback
+    if bits(function(i32, void*, u32, u32, void**), com(w.enumerator, 4))(w.enumerator, 0, 0, &w.endpoint) < 0 { return false; } // GetDefaultAudioEndpoint
+    if bits(function(i32, void*, ComId*, u32, void*, void**), com(w.endpoint, 3))(w.endpoint, &WasapiClient, 23, null, &w.client) < 0 { return false; } // Activate
+    var mix: WaveFormat* = null;
+    if bits(function(i32, void*, WaveFormat**), com(w.client, 8))(w.client, &mix) < 0 { return false; } // GetMixFormat
+    *rate = mix.rate;
+    release(bits(void*, mix));
+    var format: WaveFormat = {tag: 3, channels: 2, rate: *rate, bytes_per_second: *rate * 8, frame_bytes: 8, sample_bits: 32, extra: 0};
+    // Shared, signalled by an event, converting channels, with 30 ms of buffer.
+    if bits(function(i32, void*, u32, u32, i64, i64, WaveFormat*, void*), com(w.client, 3))(w.client, 0, 2281963520, 300000, 0, &format, null) < 0 { return false; } // Initialize
+    w.ready = CreateEventW(null, 0, 0, null);
+    if w.ready == null || bits(function(i32, void*, void*), com(w.client, 13))(w.client, w.ready) < 0 { return false; } // SetEventHandle
+    if bits(function(i32, void*, u32*), com(w.client, 4))(w.client, &w.capacity) < 0 { return false; } // GetBufferSize
+    if bits(function(i32, void*, ComId*, void**), com(w.client, 14))(w.client, &WasapiRender, &w.render) < 0 { return false; } // GetService
+    w.started = bits(function(i32, void*), com(w.client, 10))(w.client) >= 0; // Start
+    return w.started;
+}
+fn wasapi_close(w: Wasapi*): void {
+    if w.started { bits(function(i32, void*), com(w.client, 11))(w.client); } // Stop
+    com_release(&w.render);
+    com_release(&w.client);
+    com_release(&w.endpoint);
+    // After this returns Windows no longer calls the watcher.
+    if w.enumerator != null { bits(function(i32, void*, void*), com(w.enumerator, 7))(w.enumerator, bits(void*, w)); }
+    com_release(&w.enumerator);
+    if w.ready != null { CloseHandle(w.ready); }
+    if w.initialized {
+        var uninitialize = bits(function(void), GetProcAddress(LoadLibraryA("ole32.dll"), "CoUninitialize"));
+        uninitialize();
+    }
+    free(w);
+}
+
+export fn audio_device_start(device: AudioDevice*): bool {
+    var w = alloc(Wasapi, 1);
+    if w == null { return false; }
+    *w = default;
+    if !wasapi_open(w, &device.rate) { wasapi_close(w); return false; }
+    device.native = bits(void*, w);
+    return true;
+}
+export fn audio_device_wait(device: AudioDevice*, frames: u32*): bool {
+    var w = bits(Wasapi*, device.native);
+    var signalled = WaitForSingleObject(w.ready, 250) == 0;
+    if tower_atomic_load_acquire_u32(&w.watcher.changed) != 0 { return false; }
+    // Some drivers stop asking instead of reporting an error.
+    w.silent_waits = signalled ? 0 : w.silent_waits + 1;
+    if w.silent_waits == 8 { return false; }
+    var waiting: u32 = 0;
+    if bits(function(i32, void*, u32*), com(w.client, 6))(w.client, &waiting) < 0 { return false; } // GetCurrentPadding
+    *frames = w.capacity - waiting;
+    return true;
+}
+export fn audio_device_lock(device: AudioDevice*, frames: u32): f32* {
+    var samples: f32* = null;
+    var w = bits(Wasapi*, device.native);
+    return bits(function(i32, void*, u32, f32**), com(w.render, 3))(w.render, frames, &samples) >= 0 ? samples : null; // GetBuffer
+}
+export fn audio_device_unlock(device: AudioDevice*, frames: u32): void {
+    var w = bits(Wasapi*, device.native);
+    bits(function(i32, void*, u32, u32), com(w.render, 4))(w.render, frames, 0); // ReleaseBuffer
+}
+export fn audio_device_stop(device: AudioDevice*): void { wasapi_close(bits(Wasapi*, device.native)); device.native = null; }

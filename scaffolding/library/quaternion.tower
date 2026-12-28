@@ -1,0 +1,121 @@
+import tower;
+import library.angle;
+import library.float_math;
+import library.float_vectors;
+import library.graphics.matrix4;
+import library.trigonometry;
+import library.vector_math;
+
+// Rotations in 3D as quaternions. Coordinates are right-handed, and angles are in radians,
+// counterclockwise for someone whom the axis points at.
+//
+//     var rotation = quaternion_about(up, yaw) * quaternion_about(right, pitch);
+//     var forward = rotation.turn({0.0, 0.0, -1.0});
+//
+// - A rotation has length one. q and -q are the same rotation.
+// - Products of many rotations slowly lose their length. Call normalize then.
+// - This is a type of its own, because the product of two f32_4 goes lane by lane.
+struct Quaternion { x: f32; y: f32; z: f32; w: f32; }
+
+fn quaternion_identity(): Quaternion { return {0.0, 0.0, 0.0, 1.0}; }
+
+// The axis must have length one.
+fn quaternion_about(axis: f32_3, radians: f32): Quaternion {
+    var half = sine_cosine(convert(f64, radians) * 0.5);
+    var s = convert(f32, half.sine);
+    return {axis.x * s, axis.y * s, axis.z * s, convert(f32, half.cosine)};
+}
+
+// Between a quaternion and an f32_4 with x, y, z and w in its lanes.
+fn quaternion_of_lanes(lanes: f32_4): Quaternion { return {lanes.r, lanes.g, lanes.b, lanes.a}; }
+fn Quaternion_lanes(q: Quaternion): f32_4 { return {q.x, q.y, q.z, q.w}; }
+
+// First right, then left, like matrices.
+fn Quaternion_multiply(left: Quaternion, right: Quaternion): Quaternion {
+    return {left.w * right.x + left.x * right.w + left.y * right.z - left.z * right.y,
+        left.w * right.y + left.y * right.w + left.z * right.x - left.x * right.z,
+        left.w * right.z + left.z * right.w + left.x * right.y - left.y * right.x,
+        left.w * right.w - left.x * right.x - left.y * right.y - left.z * right.z};
+}
+
+fn Quaternion_normalize(q: Quaternion): Quaternion { return quaternion_of_lanes(q.lanes().normalize()); }
+
+// The rotation back.
+fn Quaternion_inverse(q: Quaternion): Quaternion { return {-q.x, -q.y, -q.z, q.w}; }
+
+fn Quaternion_turn(q: Quaternion, point: f32_3): f32_3 {
+    var axis: f32_3 = {q.x, q.y, q.z};
+    var across = axis.cross(point) * 2.0;
+    return point + across * q.w + axis.cross(across);
+}
+
+// The matrix with the same effect.
+fn Quaternion_matrix(q: Quaternion): Matrix4 {
+    var x = q.x + q.x;
+    var y = q.y + q.y;
+    var z = q.z + q.z;
+    var m = matrix4_identity();
+    m.columns[0] = {1.0 - (q.y * y + q.z * z), q.x * y + q.w * z, q.x * z - q.w * y, 0.0};
+    m.columns[1] = {q.x * y - q.w * z, 1.0 - (q.x * x + q.z * z), q.y * z + q.w * x, 0.0};
+    m.columns[2] = {q.x * z + q.w * y, q.y * z - q.w * x, 1.0 - (q.x * x + q.y * y), 0.0};
+    return m;
+}
+
+// The rotation that brings +X, +Y and +Z to three axes of length one, square to each
+// other, with x cross y = z. Four times the square of each lane follows from the axes. The
+// largest is above 1, so dividing by its root is safe.
+fn quaternion_of_axes(x: f32_3, y: f32_3, z: f32_3): Quaternion {
+    var q: Quaternion;
+    if x.x + y.y + z.z > 0.0 {
+        q = {y.z - z.y, z.x - x.z, x.y - y.x, 1.0 + x.x + y.y + z.z};
+    } else if x.x > y.y && x.x > z.z {
+        q = {1.0 + x.x - y.y - z.z, x.y + y.x, x.z + z.x, y.z - z.y};
+    } else if y.y > z.z {
+        q = {x.y + y.x, 1.0 + y.y - x.x - z.z, y.z + z.y, z.x - x.z};
+    } else {
+        q = {x.z + z.x, y.z + z.y, 1.0 + z.z - x.x - y.y, x.y - y.x};
+    }
+    return q.normalize();
+}
+
+// For a camera, which looks along -Z: turn it toward `forward` with `up` on top. Neither
+// needs length one, but they must not be zero or parallel.
+fn quaternion_look(forward: f32_3, up: f32_3): Quaternion {
+    var back = -forward.normalize();
+    var right = up.cross(back).normalize();
+    return quaternion_of_axes(right, back.cross(right), back);
+}
+
+// The shortest way from a direction to another, both of length one. For opposite
+// directions, which have many, it turns about some axis square to them. Working with the
+// sum of the two keeps the digits that 1 + dot would lose close to that.
+fn quaternion_between(from: f32_3, to: f32_3): Quaternion {
+    var both = from + to;
+    var w = both.dot(both) * 0.5;
+    if w < 0.000000000001 {
+        // Cross with the axis that is furthest from the direction.
+        var x = f32_abs(from.x);
+        var y = f32_abs(from.y);
+        var z = f32_abs(from.z);
+        var away: f32_3 = {x <= y && x <= z ? 1.0 : 0.0, y < x && y <= z ? 1.0 : 0.0, z < x && z < y ? 1.0 : 0.0};
+        var axis = from.cross(away).normalize();
+        return {axis.x, axis.y, axis.z, 0.0};
+    }
+    var across = from.cross(both);
+    var q: Quaternion = {across.x, across.y, across.z, w};
+    return q.normalize();
+}
+
+// From one rotation at 0 to another at 1 with constant speed, the shorter way around.
+fn Quaternion_slerp(from: Quaternion, to: Quaternion, share: f32): Quaternion {
+    var a = from.lanes();
+    var b = to.lanes();
+    if a.dot(b) < 0.0 { b = -b; }
+    // Half the angle between them, from the diagonals of the rhombus that they span.
+    var angle = angle_of(convert(f64, (a + b).length()), convert(f64, (b - a).length())) * 2.0;
+    var part = convert(f64, share);
+    var whole = sine(angle);
+    // Closer than this the arc is a line in f32.
+    if whole < 0.0001 { return quaternion_of_lanes(lerp(a, b, share).normalize()); }
+    return quaternion_of_lanes(a * convert(f32, sine(angle * (1.0 - part)) / whole) + b * convert(f32, sine(angle * part) / whole));
+}

@@ -1,0 +1,8 @@
+import library.provider_constraint;
+
+// Builds a check on Linux with the backends of host/target_portable.tower, which
+// has no computer of its own to run on:
+//     towerc CHECK --providers scaffolding/tests/targets_portable.tower
+
+[provider_for(ProviderLinuxX64Gnu)]
+struct target_portable_check {}

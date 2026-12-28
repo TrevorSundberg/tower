@@ -1,0 +1,18 @@
+// Vectors, rotations, cameras and shapes for 3D scenes, and lists of sprites.
+// One program for many short tests, so that the shared library compiles once.
+import ..library.angle_test;
+import ..library.bounds_test;
+import ..library.quaternion_test;
+import ..library.ray_test;
+import ..library.transform_test;
+import ..library.vector_math_test;
+import ..library.graphics.camera_test;
+import ..library.graphics.camera_controls_test;
+import ..library.graphics.color_test;
+import ..library.graphics.frustum_test;
+import ..library.graphics.line_shader_test;
+import ..library.graphics.matrix4_test;
+import ..library.graphics.mesh_shapes_test;
+import ..library.graphics.sprite_list_test;
+import ..library.graphics.sprite_raster_test;
+import ..library.graphics.sprite_shader_test;

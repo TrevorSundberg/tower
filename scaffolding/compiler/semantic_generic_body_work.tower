@@ -299,7 +299,7 @@ export fn sem_generic_copies_execute(c: SemanticContext*): bool {
                 sem_generic_body_discard(request);
                 // Resource failures already own an exact typed receipt. Only
                 // exhausted clone-node policy reaches the ordinary diagnostic.
-                result.error = request.storage_error == WorkBudgetError.None ? generic_clone_diagnostic(request.storage_error) : null;
+                result.error = request.storage_error == WorkBudgetError.None ? generic_clone_diagnostic(request.storage_error, c.program.large) : null;
             }
             if !work_finish(&c.queries, &result.ticket, accepted) {
                 sem_generic_copy_resource(c, request, request.storage_error != WorkBudgetError.None

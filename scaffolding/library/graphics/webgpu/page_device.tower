@@ -1,0 +1,601 @@
+import tower;
+import library.browser_objects;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+import library.window;
+import library.window_surface;
+import .gpu;
+import .gpu_device;
+import .gpu_refusals;
+
+// Implements library/graphics/gpu_device.tower with the WebGPU of a web page. The
+// numbers in these structs are objects of the page. WebGPU checks every call and
+// reports errors later, so a refused call turns up in the status some frames on.
+
+struct GpuPage {
+    status: GpuStatus;
+    detail: ByteBuffer; name: ByteBuffer;
+    shader_refused: bool;                  // detail has the reason
+    window: Window*;
+    device: u32; queue: u32; canvas: u32;  // canvas is its GPUCanvasContext
+    frame: PageFrame;
+    waits: PageWait*;                      // a list. The page may still answer these
+    lost: PageWait*; errors: PageWait*;    // also in waits
+    stats: GpuDeviceStats;
+}
+struct PageFrame {
+    page: GpuPage*; encoder: u32; open: bool;
+    pass: PagePass;                        // one is open at a time
+    destroyed: vector(u32);                // released while the frame may still use them
+    reads: PageReadback*;                  // a list, of this frame
+}
+struct PagePass { pass: u32; ready: bool; } // ready: has a pipeline that draws
+struct PageBuffer { buffer: u32; }
+struct PageTexture { texture: u32; view: u32; width: u32; height: u32; target: bool; }
+struct PageLayout { groups: u32; pipeline: u32; uniform: bool; }
+struct PageBindings { group: u32; }
+struct PagePipeline { pipeline: u32; state: GpuPipelineState; }
+struct PageReadback { buffer: u32; width: u32; height: u32; bytes: u8*; next: PageReadback*; }
+
+// One answer that the page owes. target is null once nobody wants it.
+struct PageWait { wait: BrowserWait; page: GpuPage*; kind: PageAnswer; target: void*; next: PageWait*; }
+enum PageAnswer: u32 { Adapter, Device, Lost, Error, Scope, Pipeline, Mapped }
+
+fn page_of(device: GpuDevice*): GpuPage* { return bits(GpuPage*, device); }
+fn number(value: u32): f64 { return convert(f64, value); }
+
+fn page_fail(page: GpuPage*, status: GpuStatus, detail: u8*): void {
+    if page.status != GpuStatus.Ready && page.status != GpuStatus.Opening { return; }
+    page.status = status;
+    if detail != null { bytes_assign_text(&page.detail, detail, bytes_length(detail)); }
+}
+// Refuses one option and leaves the device as it is. True when there is a reason.
+fn page_refused(page: GpuPage*, reason: u8*): bool {
+    if reason != null { bytes_assign_text(&page.detail, reason, bytes_length(reason)); }
+    return reason != null;
+}
+fn bytes_length(text: u8*): usize { var i: usize = 0; while text[i] != 0 { i++; } return i; }
+
+// ---- Answers -----------------------------------------------------------------
+
+fn page_wait(page: GpuPage*, kind: PageAnswer, target: void*): PageWait* {
+    var wait = alloc(PageWait, 1);
+    if wait == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    *wait = {wait: {answer: page_answer, owner: null}, page: page, kind: kind, target: target, next: page.waits};
+    page.waits = wait;
+    return wait;
+}
+// promise is released.
+fn page_ask(page: GpuPage*, promise: u32, kind: PageAnswer, target: void*): PageWait* {
+    var wait = page_wait(page, kind, target);
+    if wait == null { browser_object_release(promise); return null; }
+    browser_object_wait(promise, &wait.wait);
+    return wait;
+}
+fn page_answer(header: BrowserWait*, result: u32, failed: bool): void {
+    var wait = bits(PageWait*, header);
+    var page = wait.page;
+    var kind = wait.kind;
+    var target = wait.target;
+    if page == null { // the device was closed
+        // The browser hands over a device that nobody will use: give it back.
+        if kind == PageAnswer.Device && !failed { browser_object_send(result, "destroy", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
+        browser_object_release(result);
+        // A lost device reports no more errors, so nothing calls that wait again.
+        if kind == PageAnswer.Lost { free(bits(PageWait*, target)); }
+        if kind != PageAnswer.Error { free(wait); }
+        return;
+    }
+    if kind != PageAnswer.Error {              // an event may occur again
+        var at = &page.waits;
+        while *at != wait { at = &(*at).next; }
+        *at = wait.next;
+        free(wait);
+    }
+    match kind {
+        PageAnswer.Adapter => { page_adapter(page, result, failed); return; }
+        PageAnswer.Device => { page_device(page, result, failed); return; }
+        PageAnswer.Lost => { page.lost = null; page_message(page, result); page_fail(page, GpuStatus.DeviceLost, null); }
+        PageAnswer.Error => {
+            var error = browser_object_get(result, "error");
+            page_message(page, error);
+            browser_object_release(error);
+            page.stats.messages++;
+            page_fail(page, GpuStatus.Refused, null);
+        }
+        PageAnswer.Scope => { if result != 0 { page_message(page, result); page.shader_refused = true; } }
+        PageAnswer.Pipeline => {
+            var pipeline = bits(PagePipeline*, target);
+            // A pipeline of a refused shader only says so. Keep the shader's reason.
+            if failed { if !page.shader_refused { page_message(page, result); } } else { page.shader_refused = false; }
+            if pipeline == null { browser_object_release(result); return; }
+            pipeline.state = failed ? GpuPipelineState.Refused : GpuPipelineState.Ready;
+            if !failed { pipeline.pipeline = result; return; }
+        }
+        PageAnswer.Mapped => { page_mapped(page, bits(PageReadback*, target), failed); }
+        _ => {}
+    }
+    browser_object_release(result);
+}
+// Keeps the message of an error or of a lost device.
+fn page_message(page: GpuPage*, error: u32): void {
+    if error == 0 { return; }
+    var message = browser_object_get(error, "message");
+    if message != 0 { browser_object_text(message, &page.detail); }
+    browser_object_release(message);
+}
+
+// ---- Opening -----------------------------------------------------------------
+
+export fn gpu_device_open(options: GpuDeviceOptions*): GpuDevice* {
+    var page = alloc(GpuPage, 1);
+    if page == null { return null; }
+    *page = {status: GpuStatus.Opening, window: bits(Window*, options.window), ..default};
+    page.frame.page = page;
+    page.stats.validation = true;
+    bytes_assign_text(&page.detail, "", 0);
+    bytes_assign_text(&page.name, "", 0);
+    var navigator = browser_object_get(BrowserPage, "navigator");
+    var gpu = browser_object_get(navigator, "gpu");
+    browser_object_release(navigator);
+    if gpu == 0 { page_fail(page, GpuStatus.NoDriver, "This browser offers no WebGPU. Current versions of Chrome, Edge, Safari and Firefox do on most systems."); return bits(GpuDevice*, page); }
+    page_ask(page, browser_object_call(gpu, "requestAdapter", "[{'powerPreference':'high-performance'}]", null), PageAnswer.Adapter, null);
+    browser_object_release(gpu);
+    return bits(GpuDevice*, page);
+}
+fn page_adapter(page: GpuPage*, adapter: u32, failed: bool): void {
+    if failed || adapter == 0 {
+        page_message(page, adapter);
+        page_fail(page, GpuStatus.NoAdapter, failed ? null : "The browser found no graphics card that it can use for WebGPU.");
+        browser_object_release(adapter);
+        return;
+    }
+    var info = browser_object_get(adapter, "info");
+    page_word(info, "vendor", &page.name);
+    page_word(info, "architecture", &page.name);
+    browser_object_release(info);
+    page_ask(page, browser_object_call(adapter, "requestDevice", "[]", null), PageAnswer.Device, null);
+    browser_object_release(adapter);
+}
+fn page_word(object: u32, name: u8*, out: ByteBuffer*): void {
+    var word: ByteBuffer = default;
+    defer bytes_dispose(&word);
+    var text = object == 0 ? 0 : browser_object_get(object, name);
+    if text != 0 && browser_object_text(text, &word) && word.length != 0 {
+        if out.length != 0 { bytes_append(out, " ", 1); }
+        bytes_append(out, word.data, word.length + 1);
+        out.length--;                      // keeps the NUL after the text
+    }
+    browser_object_release(text);
+}
+fn page_device(page: GpuPage*, device: u32, failed: bool): void {
+    if failed || device == 0 {
+        page_message(page, device);
+        page_fail(page, GpuStatus.NoAdapter, null);
+        browser_object_release(device);
+        return;
+    }
+    page.device = device;
+    page.queue = browser_object_get(device, "queue");
+    // The lost device's answer ends the wait for errors, so there is no such wait without it.
+    page.lost = page_ask(page, browser_object_get(device, "lost"), PageAnswer.Lost, null);
+    if page.lost != null { page.errors = page_wait(page, PageAnswer.Error, null); }
+    if page.errors != null { page.lost.target = page.errors; browser_object_listen(device, "uncapturederror", &page.errors.wait); }
+    if page.window != null && !page_canvas(page) { page_fail(page, GpuStatus.Refused, "The page has no canvas that can show WebGPU."); return; }
+    if page.status == GpuStatus.Opening { page.status = GpuStatus.Ready; }
+}
+// The surface's handle is a CSS selector.
+fn page_canvas(page: GpuPage*): bool {
+    var surface: WindowSurface = default;
+    window_surface(page.window, &surface);
+    if surface.kind != WindowSurfaceKind.Canvas { return false; }
+    var selector = bits(u8*, surface.handle);
+    var document = browser_object_get(BrowserPage, "document");
+    var name = browser_object_string(selector, bytes_length(selector));
+    var values: f64[2] = {number(name), number(page.device)};
+    var canvas = browser_object_call(document, "querySelector", "['#0']", &values[0]);
+    if canvas != 0 { page.canvas = browser_object_call(canvas, "getContext", "['webgpu']", null); }
+    // Frames are copied to the canvas, so it has the format of the textures.
+    if page.canvas != 0 {
+        browser_object_release(browser_object_call(page.canvas, "configure", "[{'device':'#1','format':'rgba8unorm','usage':2,'alphaMode':'opaque'}]", &values[0]));
+    }
+    browser_object_release(canvas); browser_object_release(name); browser_object_release(document);
+    return page.canvas != 0;
+}
+export fn gpu_device_close(device: GpuDevice*): void {
+    var page = page_of(device);
+    if page == null { return; }
+    for (var wait = page.waits; wait != null; wait = wait.next) { wait.page = null; }
+    if page.lost == null { free(page.errors); }
+    page_finish_frame(page);
+    vector_dispose(&page.frame.destroyed);
+    if page.canvas != 0 { browser_object_send(page.canvas, "unconfigure", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
+    if page.device != 0 { browser_object_send(page.device, "destroy", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
+    browser_object_release(page.canvas); browser_object_release(page.queue); browser_object_release(page.device);
+    bytes_dispose(&page.detail); bytes_dispose(&page.name);
+    free(page);
+}
+export fn gpu_device_status(device: GpuDevice*): GpuStatus { return page_of(device).status; }
+export fn gpu_device_detail(device: GpuDevice*): u8* { return page_of(device).detail.data ?? ""; }
+export fn gpu_device_name(device: GpuDevice*): u8* { return page_of(device).name.data ?? ""; }
+// The canvas has the window's size, and the browser shows every frame in step.
+export fn gpu_device_resize(device: GpuDevice*, width: u32, height: u32): void {}
+export fn gpu_device_set_vsync(device: GpuDevice*, vsync: bool): void {}
+export fn gpu_device_stats(device: GpuDevice*, out: GpuDeviceStats*): void { *out = page_of(device).stats; }
+
+// ---- Resources ---------------------------------------------------------------
+
+fn page_ready(device: GpuDevice*): GpuPage* {
+    var page = page_of(device);
+    return page != null && page.status == GpuStatus.Ready ? page : null;
+}
+// Frees GPU memory at once instead of when the browser collects garbage, but not
+// before the open frame that may use it is submitted.
+fn page_destroy(page: GpuPage*, object: u32): void {
+    if object == 0 { return; }
+    if page.frame.open && vector_push(&page.frame.destroyed, object) { return; }
+    browser_object_send(object, "destroy", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    browser_object_release(object);
+}
+fn page_buffer(page: GpuPage*, usage: u32, size: u64): u32 {
+    var values: f64[2] = {convert(f64, size), number(usage)};
+    return browser_object_call(page.device, "createBuffer", "[{'size':'%0','usage':'%1'}]", &values[0]);
+}
+export fn gpu_device_buffer(device: GpuDevice*, usage: u32, size: usize): GpuBuffer* {
+    var page = page_ready(device);
+    if page == null { return null; }
+    var buffer = alloc(PageBuffer, 1);
+    if buffer == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    *buffer = {buffer: page_buffer(page, usage | GpuCopyDestination, convert(u64, size + 3 & ~convert(usize, 3)))};
+    return bits(GpuBuffer*, buffer);
+}
+export fn gpu_device_write_buffer(device: GpuDevice*, buffer: GpuBuffer*, offset: u64, data: void*, size: usize): void {
+    var page = page_ready(device);
+    if page == null || buffer == null || size == 0 { return; }
+    var values: f64[4] = {number(bits(PageBuffer*, buffer).buffer), convert(f64, offset), convert(f64, bits(usize, data)), convert(f64, size)};
+    browser_object_call(page.queue, "writeBuffer", "['#0','%1','@','%2','%3']", &values[0]);
+    page.stats.uploads++;
+    page.stats.upload_bytes += convert(u64, size);
+}
+export fn gpu_device_release_buffer(device: GpuDevice*, buffer: GpuBuffer*): void {
+    if buffer == null { return; }
+    page_destroy(page_of(device), bits(PageBuffer*, buffer).buffer);
+    free(bits(PageBuffer*, buffer));
+}
+
+// The limit that a device has when a page asks for none.
+var PageLargestTexture: u32 = 8192;
+export fn gpu_device_texture(device: GpuDevice*, options: GpuTextureOptions*): GpuTexture* {
+    var page = page_ready(device);
+    if page == null || page_refused(page, gpu_texture_refusal(options, PageLargestTexture)) { return null; }
+    var width = options.width; var height = options.height; var uses = options.uses;
+    var texture = alloc(PageTexture, 1);
+    if texture == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    // Copies and sampling, then WebGPU's STORAGE_BINDING and RENDER_ATTACHMENT.
+    var usage: u32 = 7 | ((uses & GpuTextureStorage) != 0 ? 8 : 0) | ((uses & GpuTextureTarget) != 0 ? 16 : 0);
+    var values: f64[3] = {number(width), number(height), number(usage)};
+    *texture = {width: width, height: height, target: (uses & GpuTextureTarget) != 0, ..default};
+    texture.texture = browser_object_call(page.device, "createTexture", "[{'size':['%0','%1'],'format':'rgba8unorm','usage':'%2'}]", &values[0]);
+    texture.view = browser_object_call(texture.texture, "createView", "[]", null);
+    return bits(GpuTexture*, texture);
+}
+export fn gpu_device_write_texture(device: GpuDevice*, texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32,
+    data: void*, stride: usize): void {
+    var page = page_ready(device);
+    if page == null || texture == null || width == 0 || height == 0 { return; }
+    var values: f64[7] = {number(bits(PageTexture*, texture).texture), number(x), number(y), convert(f64, bits(usize, data)), convert(f64, stride), number(width), number(height)};
+    browser_object_call(page.queue, "writeTexture", "[{'texture':'#0','origin':['%1','%2']},'@',{'offset':'%3','bytesPerRow':'%4'},['%5','%6']]", &values[0]);
+    page.stats.uploads++;
+    page.stats.upload_bytes += convert(u64, width) * convert(u64, height) * 4;
+}
+export fn gpu_device_release_texture(device: GpuDevice*, handle: GpuTexture*): void {
+    if handle == null { return; }
+    var texture = bits(PageTexture*, handle);
+    browser_object_release(texture.view);
+    page_destroy(page_of(device), texture.texture);
+    free(texture);
+}
+// A sampler, shader and layout is its number.
+export fn gpu_device_sampler(device: GpuDevice*, options: GpuSamplerOptions*): GpuSampler* {
+    var page = page_ready(device);
+    if page == null { return null; }
+    var form = options.linear ? (options.repeat ? "[{'magFilter':'linear','minFilter':'linear','addressModeU':'repeat','addressModeV':'repeat'}]" : "[{'magFilter':'linear','minFilter':'linear'}]")
+        : (options.repeat ? "[{'addressModeU':'repeat','addressModeV':'repeat'}]" : "[]");
+    return bits(GpuSampler*, convert(usize, browser_object_call(page.device, "createSampler", form, null)));
+}
+fn page_handle(handle: void*): u32 { return convert(u32, bits(usize, handle)); }
+export fn gpu_device_release_sampler(device: GpuDevice*, sampler: GpuSampler*): void { browser_object_release(page_handle(sampler)); }
+
+// ---- Pipelines ---------------------------------------------------------------
+
+export fn gpu_shader_suffix(): u8* { return ".wgsl"; }
+// The error of a refused shader belongs to the shader and not to the device.
+export fn gpu_device_shader(device: GpuDevice*, code: u8*, size: usize): GpuShader* {
+    var page = page_ready(device);
+    if page == null || code == null || size == 0 { return null; }
+    var text = browser_object_string(code, size);
+    var values: f64[1] = {number(text)};
+    browser_object_call(page.device, "pushErrorScope", "['validation']", null);
+    var shader = browser_object_call(page.device, "createShaderModule", "[{'code':'#0'}]", &values[0]);
+    page_ask(page, browser_object_call(page.device, "popErrorScope", "[]", null), PageAnswer.Scope, null);
+    browser_object_release(text);
+    return bits(GpuShader*, convert(usize, shader));
+}
+export fn gpu_device_release_shader(device: GpuDevice*, shader: GpuShader*): void { browser_object_release(page_handle(shader)); }
+
+// By GpuSlotKind.
+var PageSlots: u8*[6] = {
+    "{'binding':'%0','visibility':'%1','buffer':{'type':'uniform','hasDynamicOffset':true}}",
+    "{'binding':'%0','visibility':'%1','buffer':{'type':'read-only-storage'}}",
+    "{'binding':'%0','visibility':'%1','buffer':{'type':'storage'}}",
+    "{'binding':'%0','visibility':'%1','texture':{'sampleType':'float'}}",
+    "{'binding':'%0','visibility':'%1','storageTexture':{'access':'write-only','format':'rgba8unorm'}}",
+    "{'binding':'%0','visibility':'%1','sampler':{'type':'filtering'}}"
+};
+// Takes the objects into a list and releases them.
+fn page_list(objects: u32*, count: usize): u32 {
+    var list = browser_object_list(objects, count);
+    for (var i: usize = 0 .. count) { browser_object_release(objects[i]); }
+    return list;
+}
+export fn gpu_device_layout(device: GpuDevice*, slots: GpuSlot*, count: usize): GpuLayout* {
+    var page = page_ready(device);
+    if page == null || count > GpuMaxSlots { return null; }
+    var layout = alloc(PageLayout, 1);
+    if layout == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    *layout = default;
+    var entries: u32[GpuMaxSlots];
+    for (var i: usize = 0 .. count) {
+        var values: f64[2] = {number(slots[i].binding), number(slots[i].stages)};
+        entries[i] = browser_object_make(PageSlots[convert(u32, slots[i].kind)], &values[0]);
+        if slots[i].kind == GpuSlotKind.Uniform { layout.uniform = true; }
+    }
+    var list = page_list(&entries[0], count);
+    var values: f64[1] = {number(list)};
+    layout.groups = browser_object_call(page.device, "createBindGroupLayout", "[{'entries':'#0'}]", &values[0]);
+    values[0] = number(layout.groups);
+    layout.pipeline = browser_object_call(page.device, "createPipelineLayout", "[{'bindGroupLayouts':['#0']}]", &values[0]);
+    browser_object_release(list);
+    return bits(GpuLayout*, layout);
+}
+export fn gpu_device_release_layout(device: GpuDevice*, handle: GpuLayout*): void {
+    if handle == null { return; }
+    var layout = bits(PageLayout*, handle);
+    browser_object_release(layout.groups); browser_object_release(layout.pipeline);
+    free(layout);
+}
+export fn gpu_device_bindings(device: GpuDevice*, layout: GpuLayout*, values: GpuSlotValue*, count: usize): GpuBindings* {
+    var page = page_ready(device);
+    if page == null || layout == null || count > GpuMaxSlots { return null; }
+    var bindings = alloc(PageBindings, 1);
+    if bindings == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    var entries: u32[GpuMaxSlots];
+    for (var i: usize = 0 .. count) {
+        var value = &values[i];
+        var parts: f64[4] = {number(value.binding), 0.0, convert(f64, value.offset), convert(f64, value.size)};
+        if value.buffer != null { parts[1] = number(bits(PageBuffer*, value.buffer).buffer); }
+        else if value.texture != null { parts[1] = number(bits(PageTexture*, value.texture).view); }
+        else { parts[1] = number(page_handle(value.sampler)); }
+        entries[i] = browser_object_make(value.buffer != null ? "{'binding':'%0','resource':{'buffer':'#1','offset':'%2','size':'%3'}}" : "{'binding':'%0','resource':'#1'}", &parts[0]);
+    }
+    var list = page_list(&entries[0], count);
+    var parts: f64[2] = {number(bits(PageLayout*, layout).groups), number(list)};
+    *bindings = {group: browser_object_call(page.device, "createBindGroup", "[{'layout':'#0','entries':'#1'}]", &parts[0])};
+    browser_object_release(list);
+    return bits(GpuBindings*, bindings);
+}
+export fn gpu_device_release_bindings(device: GpuDevice*, bindings: GpuBindings*): void {
+    if bindings == null { return; }
+    browser_object_release(bits(PageBindings*, bindings).group);
+    free(bits(PageBindings*, bindings));
+}
+
+// By GpuFactor, GpuBlendOperation and topology.
+var PageFactors: u8*[6] = {"'zero'", "'one'", "'src'", "'dst'", "'src-alpha'", "'one-minus-src-alpha'"};
+fn page_blend(part: GpuBlendPart*): u32 {
+    // One object for each word, because a form is a literal.
+    var words: u32[2] = {browser_object_make(PageFactors[convert(u32, part.source)], null), browser_object_make(PageFactors[convert(u32, part.target)], null)};
+    var values: f64[2] = {number(words[0]), number(words[1])};
+    var blend = browser_object_make(part.operation == GpuBlendOperation.Add ? "{'srcFactor':'#0','dstFactor':'#1','operation':'add'}" : "{'srcFactor':'#0','dstFactor':'#1','operation':'subtract'}", &values[0]);
+    browser_object_release(words[0]); browser_object_release(words[1]);
+    return blend;
+}
+// Creation answers later, so that a refused pipeline never spoils a frame. Until
+// then the passes leave out what is drawn with it.
+fn page_pipeline(page: GpuPage*, method: u8*, form: u8*, values: f64*): PagePipeline* {
+    var pipeline = alloc(PagePipeline, 1);
+    if pipeline == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    *pipeline = {state: GpuPipelineState.Checking, ..default};
+    page_ask(page, browser_object_call(page.device, method, form, values), PageAnswer.Pipeline, pipeline);
+    return pipeline;
+}
+export fn gpu_device_draw_pipeline(device: GpuDevice*, options: GpuDrawPipeline*): GpuRenderPipeline* {
+    var page = page_ready(device);
+    if page == null || page_refused(page, gpu_pipeline_refusal(options)) || options.vertex == null || options.fragment == null || options.layout == null { return null; }
+    var color = page_blend(&options.blend.color); var alpha = page_blend(&options.blend.alpha);
+    var topology = browser_object_make(options.topology == GpuTriangleStrip ? "'triangle-strip'" : options.topology == GpuLineList ? "'line-list'" : "'triangle-list'", null);
+    var values: f64[6] = {number(bits(PageLayout*, options.layout).pipeline), number(page_handle(options.vertex)), number(page_handle(options.fragment)), number(color), number(alpha), number(topology)};
+    var pipeline = page_pipeline(page, "createRenderPipelineAsync", "[{'layout':'#0','vertex':{'module':'#1','entryPoint':'main'},'fragment':{'module':'#2','entryPoint':'main','targets':[{'format':'rgba8unorm','blend':{'color':'#3','alpha':'#4'}}]},'primitive':{'topology':'#5'}}]", &values[0]);
+    browser_object_release(color); browser_object_release(alpha); browser_object_release(topology);
+    return bits(GpuRenderPipeline*, pipeline);
+}
+export fn gpu_device_compute_pipeline(device: GpuDevice*, layout: GpuLayout*, shader: GpuShader*): GpuComputePipeline* {
+    var page = page_ready(device);
+    if page == null || layout == null || shader == null { return null; }
+    var values: f64[2] = {number(bits(PageLayout*, layout).pipeline), number(page_handle(shader))};
+    return bits(GpuComputePipeline*, page_pipeline(page, "createComputePipelineAsync", "[{'layout':'#0','compute':{'module':'#1','entryPoint':'main'}}]", &values[0]));
+}
+fn page_release_pipeline(page: GpuPage*, pipeline: PagePipeline*): void {
+    if pipeline == null { return; }
+    page_forget(page, pipeline);
+    browser_object_release(pipeline.pipeline);
+    free(pipeline);
+}
+fn page_forget(page: GpuPage*, target: void*): void {
+    for (var wait = page.waits; wait != null; wait = wait.next) { if wait.target == target { wait.target = null; } }
+}
+export fn gpu_device_release_draw_pipeline(device: GpuDevice*, pipeline: GpuRenderPipeline*): void { page_release_pipeline(page_of(device), bits(PagePipeline*, pipeline)); }
+export fn gpu_device_release_compute_pipeline(device: GpuDevice*, pipeline: GpuComputePipeline*): void { page_release_pipeline(page_of(device), bits(PagePipeline*, pipeline)); }
+export fn gpu_draw_pipeline_state(device: GpuDevice*, pipeline: GpuRenderPipeline*): GpuPipelineState { return pipeline == null ? GpuPipelineState.Refused : bits(PagePipeline*, pipeline).state; }
+export fn gpu_compute_pipeline_state(device: GpuDevice*, pipeline: GpuComputePipeline*): GpuPipelineState { return pipeline == null ? GpuPipelineState.Refused : bits(PagePipeline*, pipeline).state; }
+
+// ---- Frames ------------------------------------------------------------------
+
+export fn gpu_device_begin(device: GpuDevice*): GpuFrame* {
+    var page = page_ready(device);
+    if page == null || page.frame.open { return null; }
+    if page.window != null { var size = window_status(page.window).size; if size.x <= 0 || size.y <= 0 { return null; } }
+    page.frame.encoder = browser_object_call(page.device, "createCommandEncoder", "[]", null);
+    page.frame.open = true;
+    return bits(GpuFrame*, &page.frame);
+}
+fn frame_of(frame: GpuFrame*): PageFrame* { return bits(PageFrame*, frame); }
+export fn gpu_frame_render(frame: GpuFrame*, options: GpuRenderOptions*): GpuRenderPass* {
+    if frame == null || page_refused(frame_of(frame).page, gpu_render_refusal(options)) { return null; }
+    var target = options.colors[0].texture; var clear = options.colors[0].clear;
+    if !bits(PageTexture*, target).target { page_refused(frame_of(frame).page, GpuRenderNotTarget); return null; }
+    var values: f64[5] = {number(bits(PageTexture*, target).view), 0.0, 0.0, 0.0, 0.0};
+    if clear != null { for (var i: usize = 0 .. 4) { values[i + 1] = convert(f64, clear[i]); } }
+    var form = clear != null ? "[{'colorAttachments':[{'view':'#0','loadOp':'clear','storeOp':'store','clearValue':['%1','%2','%3','%4']}]}]" : "[{'colorAttachments':[{'view':'#0','loadOp':'load','storeOp':'store'}]}]";
+    frame_of(frame).pass = {pass: browser_object_call(frame_of(frame).encoder, "beginRenderPass", form, &values[0]), ..default};
+    return bits(GpuRenderPass*, &frame_of(frame).pass);
+}
+export fn gpu_frame_compute(frame: GpuFrame*): GpuComputePass* {
+    if frame == null { return null; }
+    frame_of(frame).pass = {pass: browser_object_call(frame_of(frame).encoder, "beginComputePass", "[]", null), ..default};
+    return bits(GpuComputePass*, &frame_of(frame).pass);
+}
+export fn gpu_frame_buffer_to_texture(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32): void {
+    if frame == null || buffer == null || texture == null { return; }
+    var values: f64[8] = {number(bits(PageBuffer*, buffer).buffer), convert(f64, offset), number(width * 4), number(bits(PageTexture*, texture).texture), number(x), number(y), number(width), number(height)};
+    browser_object_call(frame_of(frame).encoder, "copyBufferToTexture", "[{'buffer':'#0','offset':'%1','bytesPerRow':'%2'},{'texture':'#3','origin':['%4','%5']},['%6','%7']]", &values[0]);
+}
+// WebGPU copies rows that start 256 bytes apart.
+fn page_stride(width: u32): u32 { return width * 4 + 255 & ~convert(u32, 255); }
+export fn gpu_frame_read(frame: GpuFrame*, texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32): GpuReadback* {
+    if frame == null || texture == null || width == 0 || height == 0 { return null; }
+    var page = frame_of(frame).page;
+    var readback = alloc(PageReadback, 1);
+    if readback == null { page_fail(page, GpuStatus.OutOfMemory, null); return null; }
+    *readback = {width: width, height: height, buffer: page_buffer(page, GpuMapRead | GpuCopyDestination, convert(u64, page_stride(width)) * convert(u64, height)), next: page.frame.reads, ..default};
+    page.frame.reads = readback;
+    var values: f64[7] = {number(bits(PageTexture*, texture).texture), number(x), number(y), number(readback.buffer), number(page_stride(width)), number(width), number(height)};
+    browser_object_call(frame_of(frame).encoder, "copyTextureToBuffer", "[{'texture':'#0','origin':['%1','%2']},{'buffer':'#3','bytesPerRow':'%4'},['%5','%6']]", &values[0]);
+    return bits(GpuReadback*, readback);
+}
+// Shows the texture by copying it. The canvas is black where the texture ends.
+fn page_show(page: GpuPage*, texture: PageTexture*): void {
+    var size = window_status(page.window).size;
+    if size.x <= 0 || size.y <= 0 { return; }
+    var current = browser_object_call(page.canvas, "getCurrentTexture", "[]", null);
+    var width = convert(u32, size.x) < texture.width ? convert(u32, size.x) : texture.width;
+    var height = convert(u32, size.y) < texture.height ? convert(u32, size.y) : texture.height;
+    var values: f64[4] = {number(texture.texture), number(current), number(width), number(height)};
+    browser_object_call(page.frame.encoder, "copyTextureToTexture", "[{'texture':'#0'},{'texture':'#1'},['%2','%3']]", &values[0]);
+    browser_object_release(current);
+}
+fn page_finish_frame(page: GpuPage*): void {
+    var frame = &page.frame;
+    browser_object_release(frame.encoder);
+    frame.encoder = 0;
+    frame.open = false;
+    for (var i: usize = 0; i < frame.destroyed.length; i++) { page_destroy(page, frame.destroyed.data[i]); }
+    frame.destroyed.length = 0;
+    frame.reads = null;
+}
+export fn gpu_frame_end(handle: GpuFrame*, shown: GpuTexture*): GpuStatus {
+    var frame = frame_of(handle);
+    var page = frame.page;
+    if page.status == GpuStatus.Ready {
+        if shown != null && page.canvas != 0 { page_show(page, bits(PageTexture*, shown)); }
+        var commands = browser_object_call(frame.encoder, "finish", "[]", null);
+        var values: f64[1] = {number(commands)};
+        browser_object_call(page.queue, "submit", "[['#0']]", &values[0]);
+        browser_object_release(commands);
+        page.stats.frames++;
+        values[0] = number(GpuMapRead);
+        for (var read = frame.reads; read != null; read = read.next) {
+            page_ask(page, browser_object_call(read.buffer, "mapAsync", "['%0']", &values[0]), PageAnswer.Mapped, read);
+        }
+    }
+    page_finish_frame(page);
+    return page.status;
+}
+
+// ---- Readbacks ---------------------------------------------------------------
+
+fn page_mapped(page: GpuPage*, read: PageReadback*, failed: bool): void {
+    if read == null || failed { return; }  // released, or the status says why
+    var width = convert(usize, read.width);
+    var stride = convert(usize, page_stride(read.width)) / 4;
+    var texels = alloc(u32, stride * convert(usize, read.height));
+    if texels == null { page_fail(page, GpuStatus.OutOfMemory, null); return; }
+    var range = browser_object_call(read.buffer, "getMappedRange", "[]", null);
+    browser_object_bytes(range, bits(u8*, texels), stride * convert(usize, read.height) * 4);
+    browser_object_release(range);
+    // Each row moves towards the start, so going forward never overwrites one to come.
+    for (var y: usize = 1 .. convert(usize, read.height)) { for (var x: usize = 0 .. width) { texels[y * width + x] = texels[y * stride + x]; } }
+    read.bytes = bits(u8*, texels);
+    page_destroy(page, read.buffer);
+    read.buffer = 0;
+}
+export fn gpu_readback_bytes(device: GpuDevice*, readback: GpuReadback*, wait: bool): u8* {
+    return readback == null ? null : bits(PageReadback*, readback).bytes;
+}
+export fn gpu_readback_release(device: GpuDevice*, readback: GpuReadback*): void {
+    if readback == null { return; }
+    var page = page_of(device);
+    var read = bits(PageReadback*, readback);
+    page_forget(page, read);
+    var at = &page.frame.reads;
+    while *at != null && *at != read { at = &(*at).next; }
+    if *at == read { *at = read.next; }
+    page_destroy(page, read.buffer);
+    free(read.bytes);
+    free(read);
+}
+
+// ---- Passes ------------------------------------------------------------------
+
+fn pass_of(pass: void*): PagePass* { return bits(PagePass*, pass); }
+fn page_end_pass(pass: PagePass*): void {
+    if pass == null || pass.pass == 0 { return; }
+    browser_object_send(pass.pass, "end", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    browser_object_release(pass.pass);
+    pass.pass = 0;
+}
+// Without a finished pipeline the pass has none, and leaves out its draws.
+fn page_set_pipeline(pass: PagePass*, pipeline: PagePipeline*): void {
+    if pass == null { return; }
+    pass.ready = pipeline != null && pipeline.pipeline != 0;
+    if pass.ready { browser_object_pass(pass.pass, "setPipeline", pipeline.pipeline); }
+}
+fn page_bind(pass: PagePass*, layout: GpuLayout*, bindings: GpuBindings*, uniform_offset: u32): void {
+    if pass == null || layout == null || bindings == null { return; }
+    var values: f64[2] = {number(bits(PageBindings*, bindings).group), number(uniform_offset)};
+    browser_object_call(pass.pass, "setBindGroup", bits(PageLayout*, layout).uniform ? "[0,'#0',['%1']]" : "[0,'#0']", &values[0]);
+}
+export fn gpu_end_render(pass: GpuRenderPass*): void { page_end_pass(pass_of(pass)); }
+export fn gpu_end_compute(pass: GpuComputePass*): void { page_end_pass(pass_of(pass)); }
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void { page_set_pipeline(pass_of(pass), bits(PagePipeline*, pipeline)); }
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void { page_set_pipeline(pass_of(pass), bits(PagePipeline*, pipeline)); }
+export fn gpu_render_bindings(pass: GpuRenderPass*, layout: GpuLayout*, bindings: GpuBindings*, uniform_offset: u32): void { page_bind(pass_of(pass), layout, bindings, uniform_offset); }
+export fn gpu_compute_bindings(pass: GpuComputePass*, layout: GpuLayout*, bindings: GpuBindings*, uniform_offset: u32): void { page_bind(pass_of(pass), layout, bindings, uniform_offset); }
+export fn gpu_render_area(pass: GpuRenderPass*, x: u32, y: u32, width: u32, height: u32): void {
+    if pass != null { browser_object_send(pass_of(pass).pass, "setViewport", number(x), number(y), number(width), number(height), 0.0, 1.0); }
+}
+export fn gpu_render_scissor(pass: GpuRenderPass*, x: u32, y: u32, width: u32, height: u32): void {
+    if pass != null { browser_object_send(pass_of(pass).pass, "setScissorRect", number(x), number(y), number(width), number(height), 0.0, 0.0); }
+}
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void {
+    if pass != null && pass_of(pass).ready { browser_object_send(pass_of(pass).pass, "draw", number(vertices), number(instances), number(first_vertex), number(first_instance), 0.0, 0.0); }
+}
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    if pass == null || buffer == null || !pass_of(pass).ready { return; }
+    var values: f64[2] = {number(bits(PageBuffer*, buffer).buffer), convert(f64, offset)};
+    browser_object_call(pass_of(pass).pass, "drawIndirect", "['#0','%1']", &values[0]);
+}
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    if pass != null && pass_of(pass).ready { browser_object_send(pass_of(pass).pass, "dispatchWorkgroups", number(x), number(y), number(z), 0.0, 0.0, 0.0); }
+}

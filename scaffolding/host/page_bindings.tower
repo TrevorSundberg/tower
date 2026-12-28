@@ -1,0 +1,236 @@
+import tower;
+import library.graphics.browser.frame_bindings;
+import library.file_system;
+import library.file_request_types;
+import library.audio_output;
+
+// Emits the JavaScript that a page needs around a Tower program. It only calls the
+// page's APIs and moves bytes: every rule is in the Tower module that it
+// serves. Each emit function names that module, and tools/program_page.tower puts them
+// in one page.
+
+// guest is the program's exports. Once over, nothing enters the program again.
+fn emit_guest(): void {
+    emit("const env = {}, decoder = new TextDecoder(), encoder = new TextEncoder();\n");
+    emit("let guest, over = false, settle;\n");
+    emit("globalThis.program = new Promise((resolve, reject) => settle = {resolve, reject});\n"); // the exit status
+    emit("const view = (at, count) => new Uint8Array(guest.memory.buffer, at >>> 0, count);\n");
+    emit("const text = at => { const rest = view(at); return decoder.decode(rest.subarray(0, rest.indexOf(0))); };\n");
+    emit("const enter = (name, ...values) => {\n");
+    emit("  if (over) return 0;\n");
+    emit("  try { return guest[name](...values); }\n");
+    emit("  catch (error) { if (!over) { over = true; settle.reject(error); } return 0; }\n};\n");
+    emit("const give = (out, string) => {\n");
+    emit("  const bytes = encoder.encode(string), at = enter('browser_buffer', out, bytes.length);\n");
+    emit("  if (at) view(at, bytes.length).set(bytes);\n  return at !== 0;\n};\n");
+}
+
+// host/program_browser.tower. The arguments are the parts of the address after
+// '?', separated by '&'.
+fn emit_program_bindings(): void {
+    emit("const output = new TextDecoder();\nlet line = '';\n");
+    binding("browser_write", "at, count");
+    emit("  const lines = (line + output.decode(view(at, count), {stream: true})).split('\\n');\n");
+    emit("  line = lines.pop();\n  for (const each of lines) console.log(each);\n"); end_binding();
+    binding("program_exit", "status"); emit("  over = true;\n  if (line) console.log(line);\n  settle.resolve(status);\n  throw 'exit';\n"); end_binding();
+    binding("browser_trap", "message"); emit("  throw Error(text(message));\n"); end_binding();
+    emit("const show = (title, message) => {\n");
+    emit("  const note = document.createElement('p');\n  note.setAttribute('role', 'alert');\n");
+    emit("  note.style = 'position: fixed; inset: 0; margin: 0; padding: 2em; background: #000; color: #fff; font: 1.2em sans-serif; white-space: pre-wrap';\n");
+    emit("  note.textContent = title + '\\n\\n' + message;\n  document.body.append(note);\n};\n");
+    binding("browser_alert", "title, message"); emit("  show(text(title), text(message));\n"); end_binding();
+    // A trap, such as one for missing memory, ends the program. Without this its last
+    // picture would stay as if nothing had happened.
+    emit("program.catch(error => { console.error(error); show('The program stopped because of an error.', error + '\\nReload the page to start it again.'); });\n");
+    emit("const tower = {trap: env.browser_trap, print: (kind, value, extent) => enter('browser_print', kind, value, extent)};\n");
+    binding("browser_argument", "index, out");
+    emit("  const word = location.search.slice(1).split('&')[index];\n  return word ? give(out, decodeURIComponent(word)) : false;\n"); end_binding();
+    direct_binding("browser_now", "performance", "now");
+    direct_binding("browser_date", "Date", "now");
+    binding("browser_run", "run");
+    emit("  const step = time => { if (enter('browser_step', run, time)) requestAnimationFrame(step); };\n");
+    emit("  requestAnimationFrame(step);\n");
+    // A page that is left may be shown again or dropped, and nobody says which. So it
+    // always stops, and starts anew if it comes back.
+    emit("  addEventListener('pagehide', () => { enter('browser_stop', run); keep(); });\n");
+    emit("  addEventListener('pageshow', event => { if (event.persisted) location.reload(); });\n"); end_binding();
+}
+
+fn emit_number(name: u8*, value: u32): void { emit("const "); emit(name); emit(" = "); print(value); }
+// host/requests_browser.tower. jobs holds what still may answer, by transfer.
+fn emit_request_bindings(): void {
+    emit_number("NotFound", FileError.NotFound); emit_number("Io", FileError.Io); emit_number("Unavailable", FileError.Unavailable);
+    emit_number("Load", FileOperation.Load); emit_number("Store", FileOperation.Store);
+    emit_number("Remove", FileOperation.Remove); emit_number("List", FileOperation.List);
+    emit("const jobs = new Map(), databases = {};\n");
+    emit("const begin = transfer => {\n");
+    emit("  const stop = new AbortController(), live = () => jobs.get(transfer) === stop;\n  jobs.set(transfer, stop);\n");
+    emit("  return {signal: stop.signal,\n");
+    emit("    answer: (status, length) => live() && enter('browser_transfer_answer', transfer, status, length),\n");
+    emit("    receive: bytes => {\n      const at = live() && enter('browser_transfer_room', transfer, bytes.length);\n");
+    emit("      if (at) view(at, bytes.length).set(bytes);\n      return at;\n    },\n");
+    emit("    done: error => { if (live()) { jobs.delete(transfer); enter('browser_transfer_done', transfer, error); } stop.abort(); }};\n};\n");
+    binding("browser_transfer_abort", "transfer"); emit("  jobs.get(transfer)?.abort();\n"); end_binding();
+    binding("browser_transfer_forget", "transfer"); emit("  jobs.get(transfer)?.abort();\n  jobs.delete(transfer);\n"); end_binding();
+
+    // 'no-cache' asks the server whether a file changed, so a page never mixes
+    // versions. A part must not touch the cache at all: Chrome's can answer one with
+    // status 200, which stands for the whole file.
+    binding("browser_fetch", "transfer, address, first, last");
+    emit("  const job = begin(transfer), url = encodeURI(text(address)).replace(/[?#]/g, encodeURIComponent);\n");
+    emit("  const headers = last < 0 ? {} : {Range: `bytes=${first}-${last}`};\n");
+    emit("  (async () => {\n");
+    emit("    const answer = await fetch(url, {headers, signal: job.signal, cache: last < 0 ? 'no-cache' : 'no-store'});\n");
+    emit("    if (!job.answer(answer.status, Number(answer.headers.get('Content-Length')))) return;\n");
+    emit("    const body = answer.body.getReader();\n");
+    emit("    for (;;) { const {done, value} = await body.read(); if (done || !job.receive(value)) return; }\n");
+    emit("  })().then(() => job.done(0), () => job.done(Io));\n"); end_binding();
+
+    // A browser drops transactions that a closing page has begun, but keeps what the
+    // page puts on its shelf, which holds only a few MB. So a closing page leaves the
+    // changes that are not stored there, and the next one stores them first. An empty
+    // text removes the file.
+    emit("const saves = new Set(), narrow = new TextDecoder('x-user-defined');\nlet shelf;\ntry { shelf = localStorage; } catch {}\n");
+    emit("const keep = () => { for (const {place, bytes} of saves) try { shelf[place] = bytes ? ' ' + narrow.decode(bytes) : ''; } catch (error) { console.warn(error); } };\n");
+    emit("const place = (storage, name) => `tower\\n${storage}\\n${name}`;\n");
+    emit("const store = (open, save, name) => {\n");
+    emit("  const change = open.transaction('files', 'readwrite', {durability: 'strict'}), files = change.objectStore('files');\n");
+    emit("  if (save.bytes) files.put(save.bytes, name); else files.delete(name);\n");
+    emit("  change.addEventListener('complete', () => shelf?.removeItem(save.place));\n  return change;\n};\n");
+
+    emit("const database = name => databases[name] ??= new Promise((resolve, reject) => {\n");
+    emit("  const request = indexedDB.open(name);\n");
+    emit("  request.onupgradeneeded = () => request.result.createObjectStore('files');\n");
+    emit("  request.onsuccess = () => {\n    const open = request.result, start = place(name, '');\n");
+    emit("    open.onclose = () => delete databases[name];\n");
+    emit("    for (const key of Object.keys(shelf ?? {})) if (key.startsWith(start))\n");
+    emit("      store(open, {place: key, bytes: shelf[key] && Uint8Array.from(shelf[key].slice(1), character => character.charCodeAt(0))}, key.slice(start.length));\n");
+    emit("    resolve(open);\n  };\n");
+    emit("  request.onerror = () => { delete databases[name]; reject(request.error); };\n});\n");
+
+    // A request to a transaction may succeed before the bytes are safe, so only a
+    // complete transaction answers. commit lets it finish while the page closes.
+    // The names in a folder lie between "folder/" and "folder0", the next character.
+    binding("browser_database", "transfer, storage, operation, key, at, count");
+    emit("  const job = begin(transfer), name = text(key), changes = operation === Store || operation === Remove;\n");
+    emit("  const save = {place: place(text(storage), name), bytes: operation === Store ? view(at, count).slice() : null};\n");
+    emit("  if (changes) saves.add(save);\n");
+    emit("  const done = error => { saves.delete(save); job.done(error); };\n");
+    emit("  database(text(storage)).then(open => {\n");
+    emit("    const change = changes ? store(open, save, name) : open.transaction('files'), files = change.objectStore('files');\n");
+    emit("    const request = operation === Load ? files.get(name) : operation === List ? files.getAllKeys(name ? IDBKeyRange.bound(name + '/', name + '0', false, true) : null) : null;\n");
+    emit("    change.oncomplete = () => {\n");
+    emit("      const result = operation === List ? encoder.encode(request.result.map(each => each + '\\0').join('')) : request?.result;\n");
+    emit("      if (result?.length) job.receive(result);\n      done(operation === Load && !result ? NotFound : 0);\n    };\n");
+    emit("    change.onabort = () => { console.warn(change.error); done(Io); };\n    change.commit?.();\n");
+    emit("  }).catch(error => { console.warn(error); done(Unavailable); });\n"); end_binding();
+}
+
+// host/window_browser.tower. surface is the open window, and leaves with it.
+fn emit_window_bindings(): void {
+    emit("const canvas = document.querySelector('canvas');\nlet surface;\n");
+    emit("const tell = (event, ...values) => surface && enter('browser_window_' + event, surface.owner, ...values);\n");
+    emit("const quiet = promise => promise?.catch(() => {});\n");
+    binding("browser_window_open", "owner, word, icon");
+    emit("  const closing = new AbortController(), prevent = event => event.preventDefault();\n");
+    emit("  const on = (target, names, handler) => names.split(' ').forEach(name => target.addEventListener(name, handler, {signal: closing.signal, passive: false}));\n");
+    emit("  surface = {owner, word, closing};\n");
+    emit("  if (icon) document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: text(icon)}));\n");
+    emit("  tell('focus', document.hasFocus());\n");
+    emit("  on(window, 'focus blur', event => tell('focus', event.type === 'focus'));\n");
+    emit("  on(window, 'keydown keyup', event => {\n");
+    emit("    const character = [...event.key].length === 1 ? event.key.codePointAt(0) : 0;\n");
+    emit("    give(word, event.code);\n");
+    emit("    if (tell('key', event.type === 'keydown', character, (event.ctrlKey || event.metaKey) && !event.getModifierState('AltGraph'))) prevent(event);\n  });\n");
+    emit("  on(window, 'paste', event => { give(word, event.clipboardData.getData('text/plain')); tell('paste'); });\n");
+    emit("  on(canvas, 'pointerenter pointerdown pointermove pointerup pointercancel', event => {\n");
+    emit("    if (event.type === 'pointerdown') { window.focus(); if (!document.pointerLockElement) canvas.setPointerCapture(event.pointerId); }\n");
+    emit("    tell('pointer', event.pointerType === 'touch', event.pointerId, event.offsetX, event.offsetY, event.movementX, event.movementY,\n");
+    emit("      event.type === 'pointercancel' ? 0 : event.buttons, event.type === 'pointerenter');\n  });\n");
+    emit("  on(canvas, 'wheel', event => { prevent(event); tell('wheel', event.wheelDeltaX, event.wheelDeltaY); });\n");
+    emit("  on(canvas, 'mousedown mouseup auxclick contextmenu', prevent);\n"); end_binding();
+    binding("browser_window_close", ""); emit("  surface.closing.abort();\n  surface = null;\n"); end_binding();
+    binding("browser_window_poll", "");
+    emit("  if (!surface) return;\n");
+    emit("  const box = canvas.getBoundingClientRect(), scale = devicePixelRatio, pixels = length => Math.round(length * scale);\n");
+    emit("  const width = pixels(box.width), height = pixels(box.height);\n");
+    emit("  if (canvas.width !== width) canvas.width = width;\n  if (canvas.height !== height) canvas.height = height;\n");
+    emit("  tell('state', width, height, pixels(screen.width), pixels(screen.height), scale, document.pointerLockElement === canvas, document.fullscreenElement === canvas);\n");
+    emit("  let pads = [];\n  try { pads = navigator.getGamepads(); } catch {}\n"); // a frame may forbid it
+    emit("  for (let index = 0; index < 4; index++) {\n");
+    emit("    const pad = pads[index]?.mapping === 'standard' && pads[index];\n");
+    emit("    if (pad) tell('pad', index, true, pad.buttons.reduce((bits, button, bit) => bits | button.pressed << bit, 0), ...pad.axes.slice(0, 4), pad.buttons[6].value, pad.buttons[7].value);\n");
+    emit("    else tell('pad', index, false);\n  }\n"); end_binding();
+    binding("browser_window_title", "title"); emit("  document.title = text(title);\n"); end_binding();
+    binding("browser_window_cursor", "style"); emit("  canvas.style.cursor = text(style);\n"); end_binding();
+    binding("browser_window_capture", "captured"); emit("  if (captured) quiet(canvas.requestPointerLock?.()); else document.exitPointerLock?.();\n"); end_binding();
+    // Holding Escape still leaves, where a browser can report the key to the page.
+    binding("browser_window_fullscreen", "fullscreen");
+    emit("  quiet(fullscreen ? canvas.requestFullscreen?.().then(() => navigator.keyboard?.lock(['Escape'])) : document.exitFullscreen?.());\n"); end_binding();
+    binding("browser_clipboard_read", ""); emit("  const asker = surface;\n");
+    emit("  quiet(navigator.clipboard?.readText().then(string => { if (surface === asker) { give(asker.word, string); tell('paste'); } }));\n"); end_binding();
+    binding("browser_clipboard_write", "string"); emit("  quiet(navigator.clipboard?.writeText(text(string)));\n  return navigator.clipboard !== undefined;\n"); end_binding();
+    binding("browser_window_show", "address"); emit("  open(text(address), '_blank', 'noopener');\n"); end_binding();
+}
+
+// host/audio_browser.tower. sound is the open output. Its context is missing where
+// the page has no audio, and starts at the user's first press.
+fn emit_audio_bindings(): void {
+    emit_number("Waiting", AudioOutputState.Waiting); emit_number("Playing", AudioOutputState.Playing); emit_number("Silent", AudioOutputState.Silent);
+    emit("let sound;\n");
+    binding("browser_audio_open", "output");
+    emit("  const closing = new AbortController();\n  let context, ready = true;\n");
+    // A context that opens with the device stops the page until the browser has started
+    // its audio, for 0.1 to 2 seconds. So it opens without one and gets it in the background.
+    emit("  try {\n    const late = 'setSinkId' in AudioContext.prototype;\n    context = new AudioContext(late ? {sinkId: {type: 'none'}} : {});\n");
+    emit("    if (late) { ready = false; quiet(context.setSinkId('').finally(() => ready = true)); }\n");
+    emit("  } catch (error) { console.warn(error); }\n");
+    emit("  for (const press of ['keydown', 'pointerdown', 'pointerup']) addEventListener(press, () => quiet(context?.resume()), {signal: closing.signal});\n");
+    emit("  const timer = setInterval(() => enter('browser_audio_tick', output, !context ? Silent : ready && context.state === 'running' ? Playing : Waiting,\n");
+    emit("    context?.currentTime ?? performance.now() / 1000, context?.sampleRate ?? 48000), 10);\n");
+    emit("  closing.signal.onabort = () => { clearInterval(timer); quiet(context?.close()); };\n  sound = {context, closing};\n"); end_binding();
+    binding("browser_audio_close", ""); emit("  sound.closing.abort();\n"); end_binding();
+    binding("browser_audio_play", "samples, frames, rate, start");
+    emit("  if (!sound.context) return;\n");
+    emit("  const buffer = sound.context.createBuffer(2, frames, rate), source = sound.context.createBufferSource();\n");
+    emit("  for (const side of [0, 1]) buffer.copyToChannel(new Float32Array(guest.memory.buffer, (samples >>> 0) + side * frames * 4, frames), side);\n");
+    emit("  source.buffer = buffer;\n  source.connect(sound.context.destination);\n  source.start(start);\n"); end_binding();
+}
+
+// library/browser_objects.tower and host/objects_browser.tower.
+fn emit_object_bindings(): void {
+    emit("const things = [undefined, globalThis], spare = [], words = {}, plans = {};\n");
+    emit("const hold = thing => { if (thing === undefined || thing === null) return 0; const at = spare.pop() ?? things.length; things[at] = thing; return at; };\n");
+    emit("const release = at => { const thing = things[at]; if (at > 1) { things[at] = undefined; spare.push(at); } return thing; };\n");
+    emit("const word = at => words[at] ??= text(at);\n");
+    // Each form becomes a function on first use, because draws call it often.
+    emit("const plan = shape => {\n");
+    emit("  if (shape === '@') return () => guest.memory.buffer;\n");
+    emit("  if (Array.isArray(shape)) { const parts = shape.map(plan); return values => parts.map(part => part(values)); }\n");
+    emit("  if (typeof shape === 'object') { const parts = Object.entries(shape).map(([name, part]) => [name, plan(part)]);\n");
+    emit("    return values => { const made = {}; for (const [name, part] of parts) made[name] = part(values); return made; }; }\n");
+    emit("  const at = /^[%#]\\d$/.test(shape) ? +shape[1] : -1;\n");
+    emit("  return at < 0 ? () => shape : shape[0] === '#' ? values => things[values[at]] : values => values[at];\n};\n");
+    emit("const make = (form, values) => (plans[form] ??= plan(JSON.parse(text(form).replaceAll(\"'\", '\"'))))(new Float64Array(guest.memory.buffer, values >>> 0));\n");
+    binding("browser_object_get", "at, name"); emit("  return hold(things[at][word(name)]);\n"); end_binding();
+    binding("browser_object_call", "at, method, form, values"); emit("  return hold(things[at][word(method)](...make(form, values)));\n"); end_binding();
+    binding("browser_object_send", "at, method, ...numbers"); emit("  things[at][word(method)](...numbers);\n"); end_binding();
+    binding("browser_object_pass", "at, method, other"); emit("  things[at][word(method)](things[other]);\n"); end_binding();
+    binding("browser_object_make", "form, values"); emit("  return hold(make(form, values));\n"); end_binding();
+    binding("browser_object_list", "objects, count"); emit("  return hold([...new Uint32Array(guest.memory.buffer, objects >>> 0, count)].map(at => things[at]));\n"); end_binding();
+    binding("browser_object_string", "at, length"); emit("  return hold(decoder.decode(view(at, length)));\n"); end_binding();
+    binding("browser_object_text", "at, out"); emit("  return give(out, String(things[at]));\n"); end_binding();
+    binding("browser_object_bytes", "at, out, length"); emit("  view(out, length).set(new Uint8Array(things[at], 0, length));\n"); end_binding();
+    emit("env.browser_object_release = release;\n");
+    emit("const answer = (wait, result, failed) => enter('browser_object_answer', wait, hold(result), failed);\n");
+    binding("browser_object_wait", "promise, wait"); emit("  release(promise).then(result => answer(wait, result, false), error => answer(wait, error, true));\n"); end_binding();
+    binding("browser_object_listen", "at, event, wait"); emit("  things[at].addEventListener(word(event), event => answer(wait, event, false));\n"); end_binding();
+}
+
+// Loads the program with the page's own name: game.html runs game.wasm. Runs its
+// top-level statements, which end with program_run or program_exit.
+fn emit_start(): void {
+    emit("const file = (location.pathname.split('/').pop().replace(/\\.html$/, '') || 'index') + '.wasm';\n");
+    emit("WebAssembly.instantiateStreaming(fetch(file, {cache: 'no-cache'}), {env, tower}).then(({instance}) => {\n");
+    emit("  guest = instance.exports;\n  enter('tower_main');\n}).catch(error => settle.reject(error));\n");
+}

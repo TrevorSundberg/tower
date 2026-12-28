@@ -15,8 +15,9 @@ var CloneInitialFrames: usize = 16;
 
 // Null clone with no storage error means the cumulative GenericNodeLimit
 // policy was exhausted. Static text needs no allocation on either failure path.
-fn generic_clone_diagnostic(error: WorkBudgetError): u8* {
+fn generic_clone_diagnostic(error: WorkBudgetError, large: bool): u8* {
     if error == WorkBudgetError.None {
+        if large { return "Template expansion exceeds 1048576 nodes (cumulative GenericLargeNodeLimit)"; }
         return "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)";
     }
     if error == WorkBudgetError.Capacity { return "Template clone storage exceeds its memory budget"; }

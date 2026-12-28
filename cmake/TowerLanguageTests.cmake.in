@@ -67,7 +67,7 @@ if(driver_tests)
   register_language_tests(hex-text library/hex_text 3)
   register_language_tests(decimal-text library/decimal_text 5)
   register_language_tests(libc library/libc 1)
-  register_language_tests(range library/range 1)
+  register_language_tests(range library/range 2)
   register_language_tests(temporal-region library/temporal_region 2)
   register_language_tests(float-bits library/float_bits 9)
   # Compile each companion once per job count. Explicit imports prevent
@@ -101,9 +101,11 @@ if(driver_tests)
   register_language_tests(gzip library/gzip 10 ${archive_links})
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
   register_language_tests(library-formats tests/library_suites/formats_suite 46 ${archive_links} --test-suffix _ci_test.tower)
-  register_language_tests(library-values tests/library_suites/values_suite 34 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-values tests/library_suites/values_suite 51 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-jobs tests/library_suites/jobs_suite 2 INTERPRETED --test-suffix _ci_test.tower)
   register_language_tests(library-json tests/library_suites/json_suite 37 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-scene tests/library_suites/scene_suite 58 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-platform tests/library_suites/platform_suite 53 ${archive_links} --test-suffix _ci_test.tower)
 endif()
 
 # Select the ownership companion that registers and verifies held references.

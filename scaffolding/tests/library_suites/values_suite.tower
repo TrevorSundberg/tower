@@ -12,4 +12,6 @@ import ..library.slice_test;
 import ..library.stable_sort_test;
 import ..library.text_map_test;
 import ..library.trigonometry_test;
+import ..library.value_noise_test;
+import ..library.graphics.bitmap_font_test;
 import ..library.graphics.texture_atlas_test;

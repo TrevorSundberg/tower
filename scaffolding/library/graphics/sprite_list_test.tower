@@ -1,0 +1,59 @@
+import library.testing;
+import library.float_constructors;
+import library.float_vectors;
+import library.vector;
+import matrix4;
+import sprite_list;
+import texture_atlas;
+
+fn sprite_same(a: f32_4, x: f32, y: f32, z: f32, w: f32): bool {
+    var d = a - f32_4(x, y, z, w);
+    return d.r * d.r + d.g * d.g + d.b * d.b + d.a * d.a < 0.00001;
+}
+
+// An image of 16 x 8 texels at (32, 64) of its page.
+var image: AtlasRect = {page: 1, x: 32, y: 64, width: 16, height: 8};
+
+// Two units per texel, first row on top, with the middle of the source at (100, 50).
+test() {
+    var place: SpritePlace = {position: {100.0, 50.0, 3.0}, origin: {4.0, 2.0}, scale: {2.0, -2.0}, cosine: 1.0, sine: 0.0, mirror_x: false, mirror_y: false};
+    var sprite = sprite_place(&image, 0, 4, 8, 4, &place, 7);
+    assert(sprite.x == 92.0 && sprite.y == 54.0 && sprite.z == 3.0 && sprite.color == 7, "the top left corner");
+    assert(sprite_same(sprite.edges, 16.0, 0.0, 0.0, -8.0), "right, and down");
+    assert(sprite_same(sprite.source, 32.0, 68.0, 8.0, 4.0), "texels of the page");
+    // Mirrored, the outline stays and the source starts at the other side.
+    place.mirror_x = true;
+    sprite = sprite_place(&image, 0, 4, 8, 4, &place, 7);
+    assert(sprite.x == 108.0 && sprite.y == 54.0 && sprite_same(sprite.edges, -16.0, 0.0, 0.0, -8.0), "mirrored left to right");
+    place.mirror_x = false;
+    place.mirror_y = true;
+    sprite = sprite_place(&image, 0, 4, 8, 4, &place, 7);
+    assert(sprite.x == 92.0 && sprite.y == 46.0 && sprite_same(sprite.edges, 16.0, 0.0, 0.0, 8.0), "mirrored top to bottom");
+}
+
+// A quarter turn counterclockwise puts the top on the left.
+test() {
+    var place: SpritePlace = {position: {0.0, 0.0, 0.0}, origin: {4.0, 2.0}, scale: {1.0, -1.0}, cosine: 0.0, sine: 1.0, mirror_x: false, mirror_y: false};
+    var sprite = sprite_place(&image, 0, 0, 8, 4, &place, 0);
+    assert(sprite.x == -2.0 && sprite.y == -4.0 && sprite_same(sprite.edges, 0.0, 8.0, 4.0, 0.0), "turned around its origin");
+}
+
+// A source that reaches past its image shows the edge and nothing beside it.
+test() {
+    var place: SpritePlace = {position: {0.0, 0.0, 0.0}, origin: {0.0, 0.0}, scale: {1.0, 1.0}, cosine: 1.0, sine: 0.0, mirror_x: false, mirror_y: false};
+    assert(sprite_same(sprite_place(&image, 12, -3, 8, 5, &place, 0).source, 44.0, 64.0, 4.0, 2.0), "partly outside");
+    assert(sprite_same(sprite_place(&image, 40, 20, 8, 8, &place, 0).source, 47.0, 71.0, 1.0, 1.0), "outside");
+    assert(sprite_same(sprite_place(&image, -40, -20, 8, 8, &place, 0).source, 32.0, 64.0, 1.0, 1.0), "before the image");
+}
+
+// Neighbours of one page and view are one draw.
+test() {
+    var list: SpriteList = default;
+    defer list.dispose();
+    var view: SpriteView = {matrix: matrix4_identity(), x: 0, y: 0, width: 4, height: 4, ties_up: false};
+    var sprite: SpriteInstance = default;
+    assert(list.view(view) && list.add(0, sprite) && list.add(0, sprite) && list.add(2, sprite) && list.view(view) && list.add(2, sprite) && list.add(0, sprite), "adds");
+    assert(list.runs.length == 4 && list.instances.length == 5, "four draws");
+    assert(list.runs.data[0].count == 2 && list.runs.data[1].first == 2 && list.runs.data[1].page == 2, "a new page ends a run");
+    assert(list.runs.data[2].view == 1 && list.runs.data[2].first == 3 && list.runs.data[3].first == 4, "so does a new view");
+}

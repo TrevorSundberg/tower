@@ -39,6 +39,8 @@ struct SemanticProgram {
     modules: SemanticModules*;
     resource: SemanticResourceFailure;
     test_mode: bool;
+    // Allows the larger limits of template expansion.
+    large: bool;
     test_count: usize;
     syntax_revisions: vector(FrontendRevision*);
 }

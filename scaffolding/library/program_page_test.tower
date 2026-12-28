@@ -1,0 +1,22 @@
+import library.testing;
+import program_page;
+
+fn same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] == b[i] && a[i] != 0 { i++; }
+    return a[i] == b[i];
+}
+
+// A title or an address keeps its characters where HTML reads them as something else.
+test() {
+    assert(same(page_character(b'&'), "&amp;"));
+    assert(same(page_character(b'<'), "&lt;"));
+    assert(same(page_character(b'"'), "&quot;"));
+}
+
+// All others stand for themselves, also the bytes of a letter beyond ASCII.
+test() {
+    var plain = "Aa 0>'/.";
+    for (var i: usize = 0; plain[i] != 0; i++) { assert(page_character(plain[i]) == null); }
+    assert(page_character(195) == null && page_character(169) == null);
+}

@@ -1,0 +1,206 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.float_vectors;
+import library.input_state;
+import library.input_feed;
+import library.key_codes;
+import library.libc;
+import library.window;
+import library.window_surface;
+
+// Implements library/window.tower on the page's canvas, which fills the page, so
+// the user's window decides the size. JavaScript, emitted by page_bindings.tower,
+// reports the page's events as they are. What they mean is decided here.
+
+// word receives the text that comes with a call. The page may refuse a capture,
+// fullscreen and the clipboard without an answer.
+extern fn browser_window_open(window: BrowserWindow*, word: ByteBuffer*, icon: u8*): void;
+extern fn browser_window_close(): void;
+extern fn browser_window_poll(): void;               // calls browser_window_state, and browser_window_pad for each pad
+extern fn browser_window_title(title: u8*): void;
+extern fn browser_window_cursor(style: u8*): void;
+extern fn browser_window_capture(captured: bool): void;
+extern fn browser_window_fullscreen(fullscreen: bool): void;
+extern fn browser_clipboard_read(): void;            // calls browser_window_paste, or nothing
+extern fn browser_clipboard_write(text: u8*): bool;
+extern fn browser_window_show(address: u8*): void;
+
+// How long a pasted text answers a clipboard_request, in frames.
+var PasteFrames: u32 = 30;
+// The canvas is found by this selector.
+var BrowserCanvas: u8* = "canvas";
+
+struct BrowserWindow {
+    state: WindowStatus;
+    word: ByteBuffer;
+    shape: u32; hidden: bool;           // the cursor
+    capture: bool; fullscreen: bool;    // asked for, and tried again at each press until the page agrees
+    entering: bool;                     // the pointer's next place is no movement
+    asked: bool;                        // for the clipboard
+    paste_age: u32;                     // frames since the user pasted
+}
+fn browser(window: Window*): BrowserWindow* { return bits(BrowserWindow*, window); }
+
+export fn window_open(options: WindowOptions*): Window* {
+    var window = alloc(BrowserWindow, 1);
+    if window == null { return null; }
+    *window = {fullscreen: options.fullscreen, entering: true, paste_age: PasteFrames, ..default};
+    browser_window_open(window, &window.word, options.icon);
+    browser_window_poll();
+    window_set_title(bits(Window*, window), options.title);
+    return bits(Window*, window);
+}
+export fn window_close(window: Window*): void {
+    if window == null { return; }
+    browser_window_close();
+    bytes_dispose(&browser(window).word);
+    bytes_dispose(&browser(window).state.clipboard);
+    bytes_dispose(&browser(window).state.title);
+    free(browser(window));
+}
+export fn window_status(window: Window*): WindowStatus* { return &browser(window).state; }
+export fn window_pump(): void { browser_window_poll(); }
+export fn window_set_size(window: Window*, width: i32, height: i32): void {}
+export fn window_set_minimized(window: Window*, minimized: bool): void {}
+export fn window_set_title(window: Window*, title: u8*): void {
+    window_keep_title(window, title);
+    if title != null { browser_window_title(title); }
+}
+export fn window_set_fullscreen(window: Window*, fullscreen: bool): void {
+    browser(window).fullscreen = fullscreen;
+    if fullscreen != window_status(window).fullscreen { browser_window_fullscreen(fullscreen); }
+}
+export fn window_surface(window: Window*, out: WindowSurface*): void {
+    var size = window_status(window).size;
+    *out = {kind: WindowSurfaceKind.Canvas, handle: BrowserCanvas, width: convert(u32, size.x), height: convert(u32, size.y), ..default};
+}
+export fn web_page_show(address: u8*): bool { browser_window_show(address); return true; }
+
+// By CursorShape, as CSS names them.
+var CursorStyles: u8*[13] = {
+    "default", "text", "wait", "crosshair", "pointer", "progress", "help", "not-allowed", "move",
+    "ew-resize", "ns-resize", "nwse-resize", "nesw-resize"
+};
+fn browser_cursor(window: BrowserWindow*): void { browser_window_cursor(window.hidden ? "none" : CursorStyles[window.shape]); }
+export fn cursor_set_shape(window: Window*, shape: u32): void {
+    if shape >= convert(u32, countof(CursorStyles)) || shape == browser(window).shape { return; }
+    browser(window).shape = shape;
+    browser_cursor(browser(window));
+}
+export fn cursor_set_visible(window: Window*, visible: bool): void {
+    if browser(window).hidden == !visible { return; }
+    browser(window).hidden = !visible;
+    browser_cursor(browser(window));
+}
+export fn cursor_set_captured(window: Window*, captured: bool): void {
+    browser(window).capture = captured;
+    if captured != window_status(window).captured { browser_window_capture(captured); }
+}
+
+// A page may read the clipboard without asking the user only while the user
+// pastes, which happens before the program sees Control and V.
+export fn clipboard_request(window: Window*): void {
+    var ready = browser(window).paste_age < PasteFrames;
+    window_status(window).clipboard_ready = ready;
+    browser(window).asked = !ready;
+    if !ready { browser_clipboard_read(); }
+}
+export fn clipboard_write(window: Window*, text: u8*): bool { return browser_clipboard_write(text); }
+// word is the clipboard's text.
+export fn browser_window_paste(window: BrowserWindow*): void {
+    if !bytes_assign_text(&window.state.clipboard, window.word.data, window.word.length) { return; }
+    window.state.clipboard_ready = window.asked;
+    window.paste_age = window.asked ? PasteFrames : 0;
+    window.asked = false;
+}
+
+// Before each frame. Sizes are in physical pixels.
+export fn browser_window_state(window: BrowserWindow*, width: i32, height: i32, display_width: i32, display_height: i32, scale: f32, captured: bool, fullscreen: bool): void {
+    var state = &window.state;
+    state.size = {width, height};
+    state.display_size = {display_width, display_height};
+    state.scale = scale;
+    // Escape ends the capture and is not reported, but a program expects the key.
+    if state.captured && !captured && window.capture && state.focused && !state.feed.state.keys[Key.Escape] {
+        input_feed_key(&state.feed, Key.Escape, true);
+        input_feed_key(&state.feed, Key.Escape, false);
+    }
+    if state.captured && !captured { window.capture = false; window.entering = true; }
+    if state.fullscreen && !fullscreen { window.fullscreen = false; }
+    // The page may agree after the program has changed its mind.
+    if captured && !state.captured && !window.capture { browser_window_capture(false); }
+    if fullscreen && !state.fullscreen && !window.fullscreen { browser_window_fullscreen(false); }
+    state.captured = captured;
+    state.fullscreen = fullscreen;
+    if window.paste_age < PasteFrames { window.paste_age++; }
+}
+// A page accepts these requests only while it handles a press.
+fn browser_press(window: BrowserWindow*): void {
+    if window.capture && !window.state.captured { browser_window_capture(true); }
+    if window.fullscreen && !window.state.fullscreen { browser_window_fullscreen(true); }
+}
+export fn browser_window_focus(window: BrowserWindow*, focused: bool): void {
+    window.state.focused = focused;
+    input_feed_focus(&window.state.feed, focused);
+    if focused { return; }
+    if window.state.captured { browser_window_capture(false); }
+    window.state.captured = false;
+    window.capture = false;
+    window.entering = true;
+}
+
+// word is the key's code. character is what it types, or 0. command says that
+// Control or Meta is held for a shortcut. Returns whether the browser must not
+// act on the key as well.
+export fn browser_window_key(window: BrowserWindow*, down: bool, character: u32, command: bool): bool {
+    var key = window.word.data == null ? Key.None : key_from_code(window.word.data);
+    var feed = &window.state.feed;
+    input_feed_key(feed, key, down);
+    if down && character != 0 && !command { input_feed_text(feed, character); }
+    // macOS reports no release of a key that was let go while Command was held.
+    if !down && (key == Key.LeftMeta || key == Key.RightMeta) {
+        for (var i: u32 = 0 .. 256) { if feed.state.keys[i] { input_feed_key(feed, convert(Key, convert(u8, i)), false); } }
+    }
+    if down { browser_press(window); }
+    return !browser_keeps(key, command);
+}
+// Reload, developer tools, tabs, the address, zoom and paste stay with the user.
+fn browser_keeps(key: Key, command: bool): bool {
+    match key {
+        Key.F5 | Key.F12 | Key.None => { return true; }
+        Key.R | Key.L | Key.T | Key.W | Key.N | Key.I | Key.J | Key.V | Key.Tab | Key.Digit0 | Key.Equal | Key.Minus
+            | Key.Pad0 | Key.PadAdd | Key.PadSubtract => { return command; }
+        _ => { return false; }
+    }
+}
+
+// x, y and the movement are in CSS pixels. buttons has the bits of MouseButton,
+// and is 0 for a finger that is up.
+export fn browser_window_pointer(window: BrowserWindow*, touch: bool, id: u32, x: f32, y: f32, dx: f64, dy: f64, buttons: u32, entered: bool): void {
+    var state = &window.state;
+    var feed = &state.feed;
+    var place: f32_2 = {x * state.scale, y * state.scale};
+    if touch {
+        input_feed_touch(feed, id + 1, buttons != 0, place);
+        if buttons != 0 { browser_press(window); }
+        return;
+    }
+    if state.captured { input_feed_motion(feed, {dx * convert(f64, state.scale), dy * convert(f64, state.scale)}); }
+    else if entered || window.entering { input_feed_place(feed, place); window.entering = false; }
+    else { input_feed_pointer(feed, place); }
+    for (var flag: u32 = 1; flag <= convert(u32, MouseButton.Forward); flag <<= 1) {
+        if ((buttons ^ feed.state.buttons) & flag) == 0 { continue; }
+        input_feed_button(feed, convert(MouseButton, flag), (buttons & flag) != 0);
+        if (buttons & flag) != 0 { browser_press(window); }
+    }
+}
+// In the page's units: 120 for a notch, +Y away from the user, +X left.
+export fn browser_window_wheel(window: BrowserWindow*, x: f32, y: f32): void { input_feed_wheel(&window.state.feed, {x / -120.0, y / 120.0}); }
+// Buttons and axes in the order of the W3C standard gamepad, where +Y is down.
+export fn browser_window_pad(window: BrowserWindow*, index: usize, connected: bool, buttons: u32, left_x: f32, left_y: f32, right_x: f32, right_y: f32, left_trigger: f32, right_trigger: f32): void {
+    // Buttons 6 and 7 are the triggers. pad_past_zones sets them, as on every target.
+    var pulled = convert(u32, PadButton.LeftTrigger) | convert(u32, PadButton.RightTrigger);
+    var pad: GamePad = {connected: true, buttons: buttons & ~pulled, left: {left_x, -left_y}, right: {right_x, -right_y}, left_trigger: left_trigger, right_trigger: right_trigger};
+    input_feed_pad(&window.state.feed, index, connected ? &pad : null);
+}

@@ -1,0 +1,62 @@
+import tower;
+import library.libc;
+import library.program_types;
+import library.float_bits;
+
+// library/libc.tower for a page, which has no C library. A program that declares
+// another C function, such as printf, does not load: the page names the import.
+
+extern fn browser_trap(message: u8*): void; // throws
+
+export fn puts(text: u8*): i32 { program_print(text); return 0; }
+export fn strlen(text: u8*): usize {
+    var i: usize = 0;
+    while text[i] != 0 { i++; }
+    return i;
+}
+export fn strcmp(left: u8*, right: u8*): i32 {
+    var i: usize = 0;
+    while left[i] != 0 && left[i] == right[i] { i++; }
+    return convert(i32, left[i]) - convert(i32, right[i]);
+}
+export fn strncmp(left: u8*, right: u8*, count: usize): i32 {
+    for (var i: usize = 0; i < count; i++) {
+        if left[i] != right[i] || left[i] == 0 { return convert(i32, left[i]) - convert(i32, right[i]); }
+    }
+    return 0;
+}
+export fn strstr(text: u8*, part: u8*): u8* {
+    var count = strlen(part);
+    loop {
+        if strncmp(text, part, count) == 0 { return text; }
+        if *text == 0 { return null; }
+        text++;
+    }
+}
+export fn memcmp(left: u8*, right: u8*, count: usize): i32 {
+    for (var i: usize = 0; i < count; i++) { if left[i] != right[i] { return convert(i32, left[i]) - convert(i32, right[i]); } }
+    return 0;
+}
+export fn atoi(text: u8*): i32 {
+    while *text == b' ' || (*text >= 9 && *text <= 13) { text++; }
+    var negative = *text == b'-';
+    if negative || *text == b'+' { text++; }
+    var value: i32 = 0;
+    while *text >= b'0' && *text <= b'9' { value = value * 10 - convert(i32, *text - b'0'); text++; }
+    return negative ? value : -value;
+}
+export fn getenv(name: u8*): u8* { return null; }
+export fn exit(status: i32): void { program_exit(status); }
+export fn abort(): void { browser_trap("abort"); }
+
+// LLVM lowers this to one wasm instruction.
+extern fn `llvm.sqrt.f32`(value: f32): f32;
+export fn sqrtf(value: f32): f32 { return `llvm.sqrt.f32`(value); }
+
+// LLVM calls this for a product of more than 64 bits. It makes one from an ordinary
+// check such as `a > maxof(u64) / b` before a multiplication.
+export fn __multi3(out: u64*, a: u64, a_high: u64, b: u64, b_high: u64): void {
+    var product = float_product(a, b);
+    out[0] = product.low;
+    out[1] = product.high + a * b_high + a_high * b;
+}

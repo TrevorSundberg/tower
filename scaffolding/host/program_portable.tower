@@ -1,0 +1,14 @@
+import tower;
+import library.libc;
+import library.bytes_types;
+import library.program_types;
+
+extern fn fflush(stream: void*): i32;
+
+export fn program_exit(status: i32): void { fflush(null); exit(status); }
+export fn program_print(text: u8*): void { puts(text); }
+export fn program_flush(): void { fflush(null); }
+export fn program_host_output(): void {}
+export fn program_host_alert(title: u8*, text: u8*): bool { return false; }
+// C hands arguments only to main, which belongs to the Tower runtime.
+export fn program_argument(index: usize, out: ByteBuffer*): bool { return false; }

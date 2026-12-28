@@ -1,0 +1,36 @@
+import library.testing;
+import color;
+
+// The expected values were computed with 40 digits by a separate program.
+fn near(value: f64, wanted: f64): bool { var off = value / wanted - 1.0; return off < 3e-15 && off > -3e-15; }
+fn near32(value: f32, wanted: f64): bool { var off = convert(f64, value) / wanted - 1.0; return off < 2e-6 && off > -2e-6; }
+
+test() {
+    assert(near(srgb_to_linear(0.5), 0.21404114048223243927), "half of the signal is a fifth of the light");
+    assert(near(srgb_to_linear(0.2), 0.03310476657088504832), "0.2");
+    assert(near(srgb_to_linear(128.0 / 255.0), 0.21586050011389915082), "the byte 128");
+    assert(near(srgb_to_linear(0.04045), 0.00313080495356037134), "the end of the straight part");
+    assert(near(linear_to_srgb(0.5), 0.73535698305244945328), "half of the light");
+    assert(near(linear_to_srgb(0.18), 0.46135612950044163627), "middle gray");
+    assert(near(linear_to_srgb(4.0), 1.82479629527611586504), "brighter than white");
+    assert(srgb_to_linear(0.0) == 0.0 && linear_to_srgb(0.0) == 0.0, "black");
+    assert(near(srgb_to_linear(1.0), 1.0) && near(linear_to_srgb(1.0), 1.0), "white");
+    assert(near(srgb_to_linear(-0.1292), -0.01) && near(linear_to_srgb(-0.001), -0.01292), "below black");
+}
+
+test() {
+    var half: f32 = 0.5;
+    assert(near32(srgb_to_linear(half), 0.21404114048223243927) && near32(linear_to_srgb(half), 0.73535698305244945328), "f32");
+    var last: f64 = -1.0;
+    for (var i = 0; i < 256; ++i) {
+        var signal = convert(f64, i) / 255.0;
+        var light = srgb_to_linear(signal);
+        assert(light > last, "more signal is more light");
+        last = light;
+        var back = linear_to_srgb(light) - signal;
+        assert(back < 0.0000002 && back > -0.0000002, "there and back");
+        // f32 is enough to bring every byte back.
+        var narrow = linear_to_srgb(srgb_to_linear(convert(f32, i) / 255.0));
+        assert(convert(i32, narrow * 255.0 + 0.5) == i, "every byte comes back in f32");
+    }
+}

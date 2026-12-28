@@ -45,3 +45,15 @@ test() {
     assert(!atlas_place(&atlas, 1, 1, &rect), "sixteen tiles fill the page");
     assert(!atlas_place(&atlas, 513, 1, &rect) && !atlas_place(&atlas, 0, 1, &rect), "too large or empty");
 }
+
+// Heights that have nothing in common still share a page, and a new page is opened only
+// when nothing fits any more.
+test() {
+    var atlas = atlas_open(512, 8, 4);
+    defer atlas_close(&atlas);
+    var rect: AtlasRect;
+    var heights: u32[6] = {8, 200, 24, 100, 48, 128};
+    for (var i: usize = 0; i < 6; i++) { assert(atlas_place(&atlas, 300, heights[i], &rect)); }
+    assert(atlas.pages == 1, "they fill 512 rows of one page");
+    assert(atlas_place(&atlas, 300, 16, &rect) && rect.page == 1, "the seventh does not");
+}

@@ -71,8 +71,40 @@ error at its own place: `var text: syntax(JsonTree) = {"Power": 60};`.
 - `overlap_shapes` tells whether boxes and circles overlap. `overlap_world` tracks
   many of them as they move, and reports when a pair begins and ends. `grid_line`
   visits the cells between two cells.
+- `value_noise` has smooth noise in one and two dimensions from a seed. CPU targets agree
+  on every bit.
 - `graphics.texture_atlas` packs rectangles into pages. It does not touch a graphics
   device.
+- `graphics.bitmap_font` measures and lays out UTF-8 text with glyphs that are
+  rectangles in texture pages. It draws nothing and reads no font file.
+
+## 3D scenes
+
+Coordinates are right-handed with +Y up, a camera looks along -Z, and angles are in
+radians. What acts on a value is its method, and what makes one is a function that begins
+with the name of its type:
+
+```tower
+var rotation = quaternion_look(target - place, {0.0, 1.0, 0.0}) * quaternion_about({0.0, 0.0, 1.0}, roll);
+var ray: Ray = {origin: place, direction: rotation.turn({0.0, 0.0, -1.0})};
+if ray.hits_box(box3_around(center, half), &distance) { light = saturate(normal.dot(toward_sun)); }
+```
+
+| Module | What it does | In shaders |
+| --- | --- | --- |
+| `vector_math` | products, lengths and directions as methods of `f32_2`, `f32_3` and `f32_4`, blends and limits | yes |
+| `graphics.matrix4` | matrices for column vectors, inverses, and projections with normal, reversed or infinite depth | yes |
+| `bounds`, `ray` | planes, boxes and spheres, and where a ray meets them | yes |
+| `graphics.frustum` | what a view can see. It can say yes to something just outside, never no to something visible | yes |
+| `angle` | the angle of a direction, and an angle brought into one turn, in `f64` without a C library | no |
+| `quaternion` | rotations, their products and blends | all but `quaternion_about` and `quaternion_slerp` |
+| `transform` | place, rotation and scale of an object in the space of its parent | yes |
+| `graphics.camera` | a perspective or orthographic lens, its matrices, and the ray through a place of the picture | yes |
+| `graphics.camera_controls` | flying, walking and orbiting as pure functions of a pose and the input of a frame | no |
+| `graphics.mesh_shapes` | plane, box, sphere, cylinder, cone and torus as triangles in memory of the caller | no |
+
+`graphics.color` converts between linear values and sRGB. Lengths need a square root,
+so `towerc --test` without a native runtime cannot run most of these tests.
 
 ## Containers and jobs
 
@@ -87,9 +119,9 @@ error at its own place: `var text: syntax(JsonTree) = {"Power": 60};`.
 
 ## Tests
 
-The tests of these modules run in four programs, `formats_suite`, `values_suite`,
-`jobs_suite` and `json_suite` in `scaffolding/tests/library_suites`, so that the code
-they share compiles once. A single module can still be tested alone:
+The tests of these modules run in five programs, `formats_suite`, `values_suite`,
+`jobs_suite`, `json_suite` and `scene_suite` in `scaffolding/tests/library_suites`, so
+that the code they share compiles once. A single module can still be tested alone:
 
 ```sh
 towerc --test scaffolding/library/png_test.tower

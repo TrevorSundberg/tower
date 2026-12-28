@@ -1,0 +1,17 @@
+// Window input, files, sound and the program loop, with scripted backends.
+// One program for many short tests, so that the shared library compiles once.
+import ..library.audio_mixer_test;
+import ..library.clock_test;
+import ..library.file_requests_test;
+import ..library.input_events_test;
+import ..library.input_feed_test;
+import ..library.input_state_test;
+import ..library.key_codes_test;
+import ..library.program_loop_test;
+import ..library.program_page_test;
+import ..library.race_report_test;
+import ..library.sound_bank_test;
+import ..library.stream_feeder_test;
+import ..library.window_test;
+import ..library.graphics.gpu_screen_test;
+import ..library.graphics.upload_ring_test;

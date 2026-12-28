@@ -1,0 +1,96 @@
+import tower;
+import library.float_vectors;
+import library.input_events;
+import library.input_feed;
+import library.input_state;
+import library.program;
+import library.window;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.gpu_screen;
+
+// Shows a test picture in a window, to look at a GPU backend. V switches vsync, F
+// fullscreen, and Escape ends it.
+// - A white line, one pixel wide, runs along all four edges at every window size.
+// - The corners are red (top left), green, blue (bottom left) and yellow.
+// - The small checkerboard in the middle has pixels of its own, without blur or stripes.
+// - The white bar moves evenly, and with vsync it does not tear.
+
+var Color: type = vec(u8, 4);
+var window: Window* = null;
+var screen: GpuScreen = default;
+var input: Input = default;
+var pixels: Color* = null;
+var painted: GpuTexture* = null;           // the picture that has the pattern
+var bar: u32 = 0;
+var White: Color = {r: 255, g: 255, b: 255, a: 255};
+var Corner: u32 = 48;
+var BarWidth: u32 = 8;
+
+fn picture_color(x: u32, y: u32): Color {
+    var right = screen.width - 1 - x; var bottom = screen.height - 1 - y;
+    if x == 0 || y == 0 || right == 0 || bottom == 0 { return White; }
+    var left_side = x < Corner; var top_side = y < Corner;
+    if (left_side || right < Corner) && (top_side || bottom < Corner) {
+        return top_side ? (left_side ? {r: 220, g: 30, b: 30, a: 255} : {r: 30, g: 190, b: 50, a: 255})
+            : (left_side ? {r: 30, g: 70, b: 230, a: 255} : {r: 235, g: 210, b: 30, a: 255});
+    }
+    var middle_x = screen.width / 2; var middle_y = screen.height / 2;
+    if x + 64 >= middle_x && x < middle_x + 64 && y + 64 >= middle_y && y < middle_y + 64 { return ((x ^ y) & 1) == 0 ? White : {r: 0, g: 0, b: 0, a: 255}; }
+    return {r: 40, g: 44, b: 52, a: 255};
+}
+fn write_columns(x: u32, width: u32, white: bool): void {
+    for (var y: u32 = 0; y < screen.height; y++) {
+        for (var i: u32 = 0; i < width; i++) { pixels[convert(usize, y * width + i)] = white ? White : picture_color(x + i, y); }
+    }
+    gpu_device_write_texture(screen.device, screen.picture, x, 0, width, screen.height, bits(void*, pixels), convert(usize, width) * 4);
+}
+
+fn picture_start(context: void*): bool {
+    var options: WindowOptions = {title: "Test picture: V vsync, F fullscreen, Escape ends", size: {960, 540}, minimum_size: {200, 160}, ..default};
+    window = window_open(&options);
+    if window == null { return false; }
+    input_start(&input, 333333333, 50000000);
+    screen.options = {window: bits(void*, window), vsync: true, validation: true, ..default};
+    screen.make = picture_make;
+    return screen.open(960, 540);
+}
+fn picture_make(context: void*): bool {
+    program_print(gpu_device_name(screen.device));
+    painted = null;
+    return true;
+}
+fn picture_frame(context: void*, frame: ProgramFrame*): bool {
+    var state = window_status(window);
+    var devices: DeviceState = default;
+    input_feed_take(&state.feed, &devices);
+    input_apply(&input, &devices, frame.now);
+    if state.close_requested || key_pressed(&input, Key.Escape) { return false; }
+    if key_pressed(&input, Key.F) { window_set_fullscreen(window, !state.fullscreen); }
+    if key_pressed(&input, Key.V) { screen.options.vsync = !screen.options.vsync; }
+    var recorded = screen.begin(convert(u32, state.size.x), convert(u32, state.size.y));
+    if recorded == null { return true; }
+    gpu_device_set_vsync(screen.device, screen.options.vsync);
+    if painted != screen.picture {
+        painted = screen.picture;
+        free(pixels);
+        pixels = alloc(Color, convert(usize, screen.width) * convert(usize, screen.height));
+        if pixels == null { return false; }
+        write_columns(0, screen.width, false);
+        bar = 0;
+    }
+    if screen.width > 2 * BarWidth {
+        write_columns(bar, BarWidth, false);
+        bar = bar + 2 * BarWidth > screen.width ? 0 : bar + 4;
+        write_columns(bar, BarWidth, true);
+    }
+    screen.end(recorded);
+    return true;
+}
+fn picture_stop(context: void*): void {
+    screen.close();
+    if window != null { window_close(window); }
+    free(pixels);
+}
+var program: Program = {start: picture_start, frame: picture_frame, stop: picture_stop, frame_rate: 0, ..default};
+program_run(&program);

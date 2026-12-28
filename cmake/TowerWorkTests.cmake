@@ -279,7 +279,7 @@ if(TARGET towerc)
     FAIL_REGULAR_EXPRESSION "0 tests selected")
   set(output_cases generation-layout-frontier generic-cast-inference generic-pointer-alias type-return-dependencies
     type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text hygiene syntax_holes run_blocks
-    type_layout_order nested_branch_blocks)
+    type_layout_order nested_branch_blocks many_instances)
   foreach(workers IN ITEMS 1 4)
     foreach(example IN ITEMS successor capacity)
       add_test(NAME tower-checked-${example}-${workers}
@@ -359,6 +359,7 @@ if(TARGET towerc)
     tower_companion_test(tower-default-initialization compiler/semantic_expressions_test.tower ${workers})
     tower_companion_test(tower-check-hooks tests/check_hooks_cases/check_hooks.tower ${workers})
     tower_companion_test(tower-shader-host library/graphics/shader_host_test.tower ${workers})
+    tower_companion_test(tower-vector-storage library/vector.tower ${workers} --test-suffix _growth_test.tower)
     set(aggregate_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_aggregates_test.tower")
     add_test(NAME tower-named_initialization_test-${workers}
       COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"

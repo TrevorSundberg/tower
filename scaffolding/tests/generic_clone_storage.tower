@@ -182,12 +182,17 @@ fn generic_clone_tree_trial(width: usize, depth: usize, outcome: CloneTreeOutcom
         utility_check(matched,
             "Public clone distinguishes node quota, capacity and allocation failure");
         var allocations = tower_test_buffer_allocations();
-        var message = generic_clone_diagnostic(error);
+        var message = generic_clone_diagnostic(error, false);
         var expected_message = outcome == CloneTreeOutcome.NodeLimit
             ? "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)"
             : memory_failure ? "Cannot allocate template clone storage" : "Template clone storage exceeds its memory budget";
         utility_check(strcmp(message, expected_message) == 0 && tower_test_buffer_allocations() == allocations,
             "Actual clone failure selects its exact cause without a diagnostic allocation");
+        if outcome == CloneTreeOutcome.NodeLimit {
+            utility_check(strcmp(generic_clone_diagnostic(error, true),
+                "Template expansion exceeds 1048576 nodes (cumulative GenericLargeNodeLimit)") == 0,
+                "A large program names its own node limit");
+        }
     }
     utility_check(entity_store_count(fixture.store) == nodes && entity_store_component_count(fixture.store) == components,
         "Public clone retires all complete or partial output ownership");

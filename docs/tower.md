@@ -2775,6 +2775,23 @@ several `comptime` evaluations meanwhile.
 Static data has its own limits outside the language layer: workers reported
 4 MiB storage limits for large initialized data, which is backend work.
 
+Checking one program has cumulative limits as well. There are two sets of them:
+
+| Limit | Editors and pages | `towerc` |
+| --- | --- | --- |
+| Template instances | 512 (`GenericInstanceLimit`) | 8,192 (`GenericLargeInstanceLimit`) |
+| Nodes copied into them | 65,536 (`GenericNodeLimit`) | 1,048,576 (`GenericLargeNodeLimit`) |
+| Foundation nodes, by their size | 224 MiB (`SemanticComponentBudgetBytes`) | 1 GiB (`SemanticLargeComponentBudgetBytes`) |
+
+The small set ends a runaway expansion soon, which matters while someone types. A
+host asks for the large set with `frontend_modules_allow_large`. They are upper
+bounds: a small program takes no more memory with the large set.
+
+An application of about 32,000 lines, with containers for many element types and
+readers and writers for its data formats, needs more than 512 instances. An editor
+refuses such a program with "Program limit of 512 template instances reached",
+although `towerc` compiles it.
+
 ## Compiler work graph
 
 `library.work_graph` is the shared Tower dependency index for compiler execution.

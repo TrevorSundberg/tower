@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.vulkan.device.system;
+import library.graphics.vulkan.device.device;
+
+// Vulkan on Windows.
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(library: void*, name: u8*): void*;
+extern fn FreeLibrary(library: void*): i32;
+
+export fn vulkan_library_open(): void* { return LoadLibraryA("vulkan-1.dll"); }
+export fn vulkan_library_find(library: void*): void* { return GetProcAddress(library, "vkGetInstanceProcAddr"); }
+export fn vulkan_library_close(library: void*): void { FreeLibrary(library); }

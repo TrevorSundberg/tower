@@ -1,0 +1,36 @@
+import tower;
+import library.bytes_types;
+
+// Objects of a web page, such as its WebGPU device, held by number. For backends of
+// the browser target, whose page supplies these functions. 0 is no object. Release
+// every number that is not 0 once.
+//
+// form is a JSON text with single quotes, and must be a literal because the page
+// remembers it. '%3' in it stands for the number values[3], '#3' for the object with
+// the number values[3], up to 9, and '@' for the program's memory. So a call reads like the
+// documentation of the page's API:
+//     var values: f64[3] = {convert(f64, device), 256.0, 72.0};
+//     browser_object_call(values[0], "createBuffer", "[{'size':'%1','usage':'%2'}]", &values[0]);
+
+var BrowserPage: u32 = 1;          // globalThis. Do not release it.
+
+extern fn browser_object_get(object: u32, name: u8*): u32;
+// Calls a method with the array that form describes, and holds what it returns.
+extern fn browser_object_call(object: u32, method: u8*, form: u8*, values: f64*): u32;
+// For calls in a frame's inner loop: only numbers, or one object, and no result.
+extern fn browser_object_send(object: u32, method: u8*, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64): void;
+extern fn browser_object_pass(object: u32, method: u8*, other: u32): void;
+extern fn browser_object_make(form: u8*, values: f64*): u32;
+extern fn browser_object_list(objects: u32*, count: usize): u32;
+extern fn browser_object_string(text: u8*, length: usize): u32;
+extern fn browser_object_text(object: u32, out: ByteBuffer*): bool;       // as the page prints it
+extern fn browser_object_bytes(object: u32, out: u8*, length: usize): void; // of an ArrayBuffer
+extern fn browser_object_release(object: u32): void;
+
+// What to do when a promise is settled, or whenever an event occurs. The page calls
+// answer between frames with an object to release: the result, the event, or the
+// error if failed. A wait must live until its one answer. Set answer to null when
+// nobody wants it any more.
+struct BrowserWait { answer: function(void, BrowserWait*, u32, bool); owner: void*; }
+extern fn browser_object_wait(promise: u32, wait: BrowserWait*): void; // releases promise
+extern fn browser_object_listen(object: u32, event: u8*, wait: BrowserWait*): void;

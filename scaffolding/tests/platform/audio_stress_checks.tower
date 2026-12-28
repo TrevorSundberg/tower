@@ -1,0 +1,128 @@
+import tower;
+import library.testing;
+import library.program;
+import library.atomics;
+import library.clock;
+import library.threads;
+import library.random;
+import library.audio_mixer;
+import library.sound_bank;
+import library.stream_feeder;
+
+// Three threads at full speed: a game that plays, changes, stops and
+// replaces sounds at random, a device that renders without pause, and the stream
+// decoder. It stops after a fixed amount of work. Run it under ThreadSanitizer for races and AddressSanitizer for samples
+// freed too early. A sound's samples all have one value per generation, so a voice
+// that reads anything else is noticed.
+
+struct Counter { at: u32; frames: u32; step: i16; closed: bool; }
+fn counter_read(context: void*, out: i16*, frames: u32): u32 {
+    var c = bits(Counter*, context);
+    if c.closed { trap("read after closing", 0); }
+    var n: u32 = 0;
+    while n < frames && c.at < c.frames { out[n] = c.step; c.at++; n++; }
+    return n;
+}
+fn counter_rewind(context: void*): void { bits(Counter*, context).at = 0; }
+
+struct Device { mixer: AudioMixer*; stop: u32; blocks: u32; bad: u32; samples: f32[2048]; }
+fn device_run(argument: void*): void {
+    var device = bits(Device*, argument);
+    var frames: u32 = 1;
+    while tower_atomic_load_acquire_u32(&device.stop) == 0 {
+        mixer_render(bits(void*, device.mixer), &device.samples[0], frames, 48000);
+        for (var i: u32 = 0 .. frames * 2) { var s = device.samples[i]; if !(s >= -1.0 && s <= 1.0) { tower_atomic_store_release_u32(&device.bad, 1); } }
+        frames = frames * 7 % 127 + 1;
+        tower_atomic_fetch_add_acq_rel_u32(&device.blocks, 1);
+    }
+}
+fn make_clip(value: i16, frames: u32, channels: u32): AudioClip {
+    var samples = alloc(i16, convert(usize, frames * channels));
+    for (var i: u32 = 0 .. frames * channels) { samples[i] = value; }
+    return {samples, frames, channels, 44100};
+}
+
+var mixer: AudioMixer = default;
+var device: Device = default;
+var feeder: StreamFeeder = default;
+var counters: Counter[2] = default;
+
+fn audio_stress(): i32 {
+    mixer_init(&mixer);
+    var bank: SoundBank = default;
+    bank_init(&bank);
+    var random: Random = default;
+    Random_seed(&random, 5, 1);
+    var ids: SoundId[8];
+    for (var i: usize = 0 .. 8) { ids[i] = bank_reserve(&bank); assert(bank_replace(&bank, ids[i], make_clip(1000, 300, 1)), "adds a sound"); }
+    feeder_open(&feeder);
+    device.mixer = &mixer;
+    var thread = thread_open(device_run, bits(void*, &device), ThreadPriority.Normal);
+    var voices: AudioVoice[64] = default;
+    var stream: AudioStream* = null; var stream_voice: AudioVoice = 0; var stopping = false;
+    var plays = 0; var replaced = 0; var streams = 0;
+    var end = clock_now() + 60000000000;
+    while plays < 2000 || replaced < 1000 || streams < 4 || tower_atomic_load_acquire_u32(&device.blocks) < 1500 {
+        assert(clock_now() < end, "the threads make progress");
+        for (var n = 0 .. 20) {
+            var place = Random_below(&random, 64);
+            match Random_below(&random, 8) {
+                0 | 1 | 2 => {
+                    if mixer_playing(&mixer, voices[place]) { continue; }
+                    voices[place] = mixer_play(&mixer, bank_clip(&bank, ids[Random_below(&random, 8)]), Random_below(&random, 2) == 0, {0.02, 0.02}, 0.5 + 0.1 * convert(f32, Random_below(&random, 20)));
+                    plays++;
+                }
+                3 | 4 => { mixer_change(&mixer, voices[place], {0.001 * convert(f32, Random_below(&random, 20)), 0.01}, 1.0); }
+                5 | 6 => { mixer_stop(&mixer, voices[place], 0.0); }
+                _ => {
+                    var channels = 1 + Random_below(&random, 2);
+                    assert(bank_replace(&bank, ids[Random_below(&random, 8)], make_clip(500, 50 + Random_below(&random, 2000), channels)), "replaces a sound");
+                    replaced++;
+                }
+            }
+        }
+        // One stream at a time, replaced once and then closed.
+        if stream == null {
+            counters[0] = {frames: 20000, step: 2000, ..default};
+            stream = feeder_start(&feeder, {bits(void*, &counters[0]), counter_read, counter_rewind}, 1, 48000, true);
+            assert(stream != null, "starts a stream");
+            stream_voice = mixer_play_stream(&mixer, stream, {0.1, 0.1}, 1.0);
+            if stream_voice == 0 { feeder_stop(stream); stopping = true; }
+            counters[1] = {frames: 700, step: -2000, ..default};
+            var unused: StreamSource = default;
+            assert(feeder_replace(stream, {bits(void*, &counters[1]), counter_read, counter_rewind}, &unused) && unused.read == null, "offers a new version");
+            streams++;
+        } else if !stopping {
+            var old: StreamSource = default;
+            if feeder_replaced(stream, &old) { assert(old.context == bits(void*, &counters[0]), "gives the old source back"); counters[0].closed = true; mixer_stop(&mixer, stream_voice, 0.0); }
+            if !mixer_playing(&mixer, stream_voice) { feeder_stop(stream); stopping = true; }
+        } else {
+            var source: StreamSource = default; var offered: StreamSource = default;
+            if feeder_closed(stream, &source, &offered) { stream = null; stopping = false; }
+        }
+        mixer_update(&mixer);
+        bank_collect(&bank, &mixer);
+        thread_sleep_until(clock_now() + 200000);
+    }
+    for (var i: usize = 0 .. 64) { mixer_stop(&mixer, voices[i], 0.0); }
+    mixer_stop(&mixer, stream_voice, 0.0);
+    var give_up = clock_now() + 10000000000;
+    loop {
+        mixer_update(&mixer);
+        var left = 0;
+        for (var i: usize = 0 .. 256) { if mixer.controls[i].busy { left++; } }
+        if left == 0 { break; }
+        assert(clock_now() < give_up, "every voice ends");
+        thread_sleep_until(clock_now() + 1000000);
+    }
+    bank_collect(&bank, &mixer);
+    assert(bank.retired.length == 0, "every replaced sound was freed");
+    tower_atomic_store_release_u32(&device.stop, 1);
+    thread_join(thread);
+    feeder_close(&feeder);
+    bank_dispose(&bank);
+    assert(tower_atomic_load_acquire_u32(&device.bad) == 0, "all output is finite and within full scale");
+    print(plays); print(replaced); print(streams);
+    program_print("PASS audio stress");
+    return 0;
+}

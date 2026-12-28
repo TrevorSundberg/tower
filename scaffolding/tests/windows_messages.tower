@@ -1,0 +1,181 @@
+import tower;
+import library.testing;
+import library.libc;
+import library.float_vectors;
+import library.bytes;
+import library.bytes_types;
+import library.program;
+import library.clock;
+import library.window;
+import library.window_surface;
+import library.graphics.win32.frame_loop;
+import library.input_state;
+import library.input_feed;
+
+// Windows only. Sends real window messages to the Win32 backend and checks what
+// comes out of the feed. It first moves the process out of the user's window station
+// into one with a separate desktop and clipboard, and stops if Windows refuses
+// that. The window stays hidden, and nothing moves the pointer or sends global
+// input, so the check is safe on a desktop in use and does not depend on focus.
+
+extern fn CreateWindowStationW(name: u16*, flags: u32, access: u32, security: void*): void*;
+extern fn SetProcessWindowStation(station: void*): i32;
+extern fn GetProcessWindowStation(): void*;
+extern fn GetUserObjectInformationW(object: void*, index: i32, out: void*, size: u32, needed: u32*): i32;
+extern fn OpenClipboard(window: FrameWindow*): i32;
+extern fn EmptyClipboard(): i32;
+extern fn CloseClipboard(): i32;
+extern fn CreateDesktopW(name: u16*, device: u16*, mode: void*, flags: u32, access: u32, security: void*): void*;
+extern fn SetThreadDesktop(desktop: void*): i32;
+extern fn GetLastError(): u32;
+extern fn SendMessageW(window: void*, kind: u32, w: usize, l: i64): i64;
+extern fn PostMessageW(window: void*, kind: u32, w: usize, l: i64): i32;
+
+var handle: void* = null;
+var state: WindowStatus* = null;
+var s: DeviceState = default;
+
+fn send(kind: u32, w: usize, l: i64): i64 { return SendMessageW(handle, kind, w, l); }
+fn take(): void { input_feed_take(&state.feed, &s); }
+fn at(x: i64, y: i64): i64 { return (y & 65535) << 16 | (x & 65535); }
+// A key message as a keyboard sends it.
+fn key(virtual_key: usize, scan: i64, down: bool): void {
+    send(down ? 256 : 257, virtual_key, 1 | scan << 16 | (down ? 0 : 3221225472));
+}
+fn tapped(virtual_key: usize, scan: i64, wanted: Key): bool {
+    key(virtual_key, scan, true);
+    key(virtual_key, scan, false);
+    take();
+    var count = 0;
+    for (var i: usize = 0 .. 256) { if s.keys[i] { count++; } }
+    var seen = s.keys[wanted];
+    take();
+    return seen && count == 1 && !s.keys[wanted];
+}
+
+fn key_cases(): void {
+    assert(tapped(87, 17, Key.W), "W");
+    assert(tapped(90, 17, Key.W), "the same key on a French keyboard, where it types Z");
+    assert(tapped(38, 328, Key.Up) && tapped(38, 72, Key.Pad8), "the arrow and the keypad");
+    assert(tapped(17, 29, Key.LeftControl) && tapped(17, 285, Key.RightControl), "both controls");
+    assert(tapped(16, 42, Key.LeftShift) && tapped(16, 54, Key.RightShift), "both shifts");
+    assert(tapped(13, 28, Key.Enter) && tapped(13, 284, Key.PadEnter), "both enters");
+    assert(tapped(19, 69, Key.Pause) && tapped(144, 325, Key.NumLock), "Pause and Num Lock share a position");
+    assert(tapped(116, 0, Key.F5) && tapped(38, 0, Key.Up) && tapped(46, 0, Key.Delete) && tapped(163, 0, Key.RightControl), "keys sent without a position");
+    key(44, 311, false); take();
+    assert(s.keys[Key.PrintScreen], "Print Screen only reports its release");
+    key(44, 311, false); take(); take();
+    assert(!s.keys[Key.PrintScreen], "and does not stick");
+    key(68, 32, true); take();
+    send(256, 68, 1 | 32 << 16 | 1073741824); take();
+    assert(s.keys[Key.D], "a repeat keeps the key down");
+    key(68, 32, false); take();
+    assert(!s.keys[Key.D], "a key held over frames is released at once");
+    send(260, 115, 1 | 62 << 16 | 536870912); take();
+    assert(s.keys[Key.F4], "keys arrive while Alt is held");
+    send(261, 115, 1 | 62 << 16);
+}
+fn text_cases(): void {
+    take();
+    send(258, 228, 1); send(258, 55357, 1); send(258, 56832, 1); send(258, 8, 1); send(258, 56832, 1); send(258, 65, 1);
+    send(262, 120, 1);
+    take();
+    assert(s.text_count == 3 && s.text[0] == 228 && s.text[1] == 128512 && s.text[2] == 65, "joins surrogates, drops halves, controls and Alt text");
+}
+fn pointer_cases(): void {
+    send(8, 0, 0); send(7, 0, 0); take(); take();
+    send(512, 0, at(50, 60)); take();
+    assert(s.pointer.x == 50.0 && s.pointer.y == 60.0 && s.motion.x == 0.0, "the first position after focus is not a movement");
+    send(512, 0, at(-7, 65)); take();
+    assert(s.pointer.x == -7.0 && s.motion.x == -57.0 && s.motion.y == 5.0, "positions left of the window are negative");
+    var down: u32[5] = {513, 516, 519, 523, 523}; var up: u32[5] = {514, 517, 520, 524, 524};
+    var wide: usize[5] = {0, 0, 0, 65536, 131072};
+    for (var i: usize = 0 .. 5) {
+        send(down[i], wide[i], at(1, 1)); take();
+        assert(s.buttons == convert(u32, 1) << convert(u32, i), "a button goes down");
+        send(up[i], wide[i], at(1, 1)); take();
+        assert(s.buttons == 0, "a button goes up");
+    }
+    send(522, 120 << 16, 0); send(522, (65536 - 60) << 16, 0); send(526, 240 << 16, 0); take();
+    assert(s.wheel.y == 0.5 && s.wheel.x == 2.0, "both wheels, in notches");
+}
+fn window_cases(window: Window*): void {
+    key(65, 30, true); send(513, 0, at(1, 1));
+    send(8, 0, 0); take();
+    assert(!state.focused && !s.active && !s.keys[Key.A] && s.buttons == 0, "losing focus releases everything");
+    send(7, 0, 0); take();
+    assert(state.focused && s.active, "gains focus");
+    assert(send(274, 61696, 0) == 0, "Alt alone does not open the window's menu");
+    assert(!state.close_requested, "nobody closed it yet");
+    PostMessageW(handle, 16, 0, 0);
+    window_pump();
+    assert(state.close_requested, "a close request is reported");
+    assert(state.size.x == 320, "and leaves the window open");
+    send(5, 1, 0); // WM_SIZE, as minimizing sends it. A hidden window cannot be minimized.
+    assert(state.minimized && state.size.x == 0 && state.size.y == 0, "a minimized window has no size");
+    send(5, 0, at(320, 200));
+    assert(!state.minimized && state.size.x == 320 && state.size.y == 200, "restores");
+}
+fn wait_clipboard(window: Window*, out: ByteBuffer*): bool {
+    var give_up = clock_now() + 2000000000;
+    while clock_now() < give_up { if clipboard_take(window, out) { return true; } window_pump(); }
+    return false;
+}
+// The user works in the station WinSta0. Everything here must happen in another.
+fn station_is_private(): bool {
+    var name: u16[128] = default; var needed: u32 = 0;
+    if GetUserObjectInformationW(GetProcessWindowStation(), 2, bits(void*, &name[0]), 254, &needed) == 0 { return false; }
+    var visible = "WinSta0";
+    for (var i: usize = 0 .. 7) { if (name[i] | 32) != (convert(u16, visible[i]) | 32) { return name[0] != 0; } }
+    return false;
+}
+// False when Windows denies every program the clipboard, as it does while the
+// computer is locked.
+fn clipboard_cases(window: Window*): bool {
+    // Windows gives every unnamed station of a login the same name, so another
+    // program may have left text here or hold the clipboard for a moment.
+    assert(station_is_private(), "not the user's clipboard");
+    var give_up = clock_now() + 5000000000; var opened = false;
+    while !opened && clock_now() < give_up {
+        opened = OpenClipboard(null) != 0;
+        if !opened { if GetLastError() == 5 { return false; } window_pump(); }
+    }
+    assert(opened, "opens the private clipboard");
+    EmptyClipboard();
+    CloseClipboard();
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    clipboard_request(window);
+    assert(!clipboard_take(window, &text), "an empty clipboard gives nothing");
+    assert(clipboard_write(window, "one\ntwo é 😀\n"), "writes");
+    clipboard_request(window);
+    assert(wait_clipboard(window, &text) && strcmp(text.data, "one\ntwo é 😀\n") == 0, "reads the same text back");
+    assert(!clipboard_take(window, &text), "delivers it once");
+    return true;
+}
+
+fn windows_messages(): i32 {
+    var station = CreateWindowStationW(null, 0, 268435456, null);
+    if station == null || SetProcessWindowStation(station) == 0 { program_print("FAIL no private window station"); return 1; }
+    var name: u16[6] = {99, 104, 101, 99, 107, 0};
+    var desktop = CreateDesktopW(&name[0], null, null, 0, 268435456, null);
+    if desktop == null || SetThreadDesktop(desktop) == 0 { program_print("FAIL no private desktop"); return 1; }
+    var options: WindowOptions = {title: "Messages", size: {320, 200}, minimum_size: {100, 100}, hidden: true, ..default};
+    var window = window_open(&options);
+    assert(window != null, "opens");
+    var surface: WindowSurface = default;
+    window_surface(window, &surface);
+    handle = surface.handle;
+    state = window_status(window);
+    window_pump();
+    send(7, 0, 0);
+    key_cases();
+    text_cases();
+    pointer_cases();
+    window_cases(window);
+    var clipboard = clipboard_cases(window);
+    window_close(window);
+    program_print(clipboard ? "PASS Windows messages" : "PASS Windows messages. NOT CHECKED: the clipboard, which Windows denies while the computer is locked");
+    return 0;
+}
+program_exit(windows_messages());

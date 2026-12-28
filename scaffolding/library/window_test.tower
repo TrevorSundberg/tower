@@ -1,0 +1,10 @@
+import tower;
+import library.testing;
+import library.window;
+
+test() {
+    assert(web_address("https://example.com/a?b=c#d") && web_address("http://example.com"), "accepts web addresses");
+    assert(!web_address("file:///C:/x.exe") && !web_address("C:/x.exe") && !web_address("HTTPS") && !web_address("https://") && !web_address("")
+        && !web_address(null) && !web_address("javascript:alert(1)"), "refuses other targets");
+    assert(!web_address("https://a.com/ b") && !web_address("https://a.com/\"x") && !web_address("https://a.com/\n"), "refuses quotes and spaces");
+}

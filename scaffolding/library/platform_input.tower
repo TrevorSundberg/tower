@@ -1,6 +1,14 @@
 import tower;
 import {clamp} from range;
 
+// Input for a surface with a fixed set of controls: six direction keys, a pad with
+// one stick, and one pointer whose place holds when the surface changes size. Every
+// device keeps the time of its latest event. graphics/browser/canvas_input feeds it
+// from a canvas and graphics/linux/window_input from an X11 window.
+//
+// A new program that opens its window with library.window takes library.input_feed,
+// which has every key, text, touch, the wheel and four pads.
+
 // Physical directions remain distinct when two keys map to the same axis.
 enum PointerKind: u32 { Unknown, Mouse, Pen, Touch }
 enum InputButton: u32 { W = 1, S = 2, Up = 4, Down = 8, Left = 16, Right = 32 }

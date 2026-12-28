@@ -1,0 +1,259 @@
+import tower;
+import library.clock;
+import library.vector;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.gpu_refusals;
+import library.graphics.upload_ring;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import state;
+
+// Recording slots, and copies from the program's memory into GPU resources.
+
+var VulkanRingBytes: u64 = 16777216;
+var LayoutUndefined: u32 = 0;
+var LayoutGeneral: u32 = 1;
+var LayoutShaderRead: u32 = 5;             // every texture rests here between uses
+var LayoutTransferSource: u32 = 6;
+var LayoutTransferTarget: u32 = 7;
+var StageTransfer: u32 = 4096;
+var StageAll: u32 = 65536;
+var AccessTransferRead: u32 = 2048;
+var AccessTransferWrite: u32 = 4096;
+var AccessRead: u32 = 32768;               // any read
+var AccessWrite: u32 = 65536;              // any write
+
+fn vulkan_barrier(device: VulkanDevice*, commands: VkCommandBufferHandle*, from_stage: u32, from: u32, to_stage: u32, to: u32): void {
+    var barrier: VkMemoryBarrier = {sType: 46, srcAccessMask: from, dstAccessMask: to, ..default};
+    device.vk.CmdPipelineBarrier(commands, from_stage, to_stage, 0, 1, &barrier, 0, null, 0, null);
+}
+
+// Change the layout of an image. Waits for everything before it; everything after waits.
+fn vulkan_layout(device: VulkanDevice*, commands: VkCommandBufferHandle*, image: VkImageHandle*, from: u32, to: u32): void {
+    var barrier: VkImageMemoryBarrier = {sType: 45, srcAccessMask: AccessWrite, dstAccessMask: AccessRead | AccessWrite,
+        oldLayout: from, newLayout: to, srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, image: image,
+        subresourceRange: {aspectMask: 1, levelCount: 1, layerCount: 1, ..default}, ..default};
+    device.vk.CmdPipelineBarrier(commands, StageAll, StageAll, 0, 0, null, 0, null, 1, &barrier);
+}
+
+fn vulkan_wait(device: VulkanDevice*, slot: VulkanSlot*): bool {
+    if !slot.pending { return true; }
+    var start = clock_now();
+    if !vulkan_ok(device, device.vk.WaitForFences(device.device, 1, &slot.fence, 1, ~convert(u64, 0)), "vkWaitForFences") { return false; }
+    device.stats.wait_ns += clock_now() - start;
+    slot.pending = false;
+    if slot.serial > device.completed { device.completed = slot.serial; }
+    upload_ring_release(&device.ring, slot.ring_head);
+    if device.timed {
+        var ticks: u64[2];
+        if device.vk.GetQueryPoolResults(device.device, slot.queries, 0, 2, sizeof(decltype(ticks)), bits(void*, &ticks[0]), 8, 1) == 0 {
+            var span = convert(f64, ticks[1] - ticks[0]) * convert(f64, device.properties.limits.timestampPeriod);
+            device.stats.gpu_ns = span < 0.0 || span > 10000000000.0 ? 0 : convert(u64, span);
+        }
+    }
+    vulkan_collect(device);
+    return true;
+}
+
+// The slot that records the next frame, ready for uploads. Null after a failure.
+fn vulkan_recording(device: VulkanDevice*): VulkanSlot* {
+    if device.status != GpuStatus.Ready { return null; }
+    var slot = &device.slots[device.current];
+    if slot.recording { return slot; }
+    return vulkan_wait(device, slot) && vulkan_begin_uploads(device, slot) ? slot : null;
+}
+
+fn vulkan_begin_uploads(device: VulkanDevice*, slot: VulkanSlot*): bool {
+    var info: VkCommandBufferBeginInfo = {sType: 42, flags: 1, ..default};
+    if !vulkan_ok(device, device.vk.BeginCommandBuffer(slot.uploads, &info), "vkBeginCommandBuffer") { return false; }
+    if device.timed {
+        device.vk.CmdResetQueryPool(slot.uploads, slot.queries, 0, 2);
+        device.vk.CmdWriteTimestamp(slot.uploads, 1, slot.queries, 0);
+    }
+    vulkan_barrier(device, slot.uploads, StageAll, AccessWrite, StageTransfer, AccessTransferRead | AccessTransferWrite);
+    slot.recording = true;
+    slot.writes.length = 0;
+    return true;
+}
+
+fn vulkan_end_uploads(device: VulkanDevice*, slot: VulkanSlot*): bool {
+    for (var i: usize = 0; i < slot.textures.length; i++) {
+        var texture = slot.textures.data[i];
+        vulkan_layout(device, slot.uploads, texture.image, LayoutTransferTarget, LayoutShaderRead);
+        texture.copying = false;
+    }
+    slot.textures.length = 0;
+    vulkan_barrier(device, slot.uploads, StageTransfer, AccessTransferWrite, StageAll, AccessRead | AccessWrite);
+    return vulkan_ok(device, device.vk.EndCommandBuffer(slot.uploads), "vkEndCommandBuffer");
+}
+
+// Copies in one buffer may run in any order. Wait before one that touches the
+// same place as an earlier one.
+fn vulkan_note_write(device: VulkanDevice*, slot: VulkanSlot*, write: VulkanWrite): void {
+    var clash = slot.writes.length >= 256;
+    for (var i: usize = 0; i < slot.writes.length && !clash; i++) {
+        var other = slot.writes.data[i];
+        clash = other.resource == write.resource && write.x < other.x + other.width && other.x < write.x + write.width
+            && write.y < other.y + other.height && other.y < write.y + write.height;
+    }
+    if clash {
+        vulkan_barrier(device, slot.uploads, StageTransfer, AccessTransferWrite, StageTransfer, AccessTransferWrite);
+        slot.writes.length = 0;
+    }
+    if !vector_push(&slot.writes, write) { vulkan_fail(device, GpuStatus.OutOfMemory, "upload list"); }
+}
+
+// Space in the ring. When it is full, submit the uploads so far and wait for them.
+fn vulkan_staging(device: VulkanDevice*, slot: VulkanSlot*, bytes: u64, offset: u64*): bool {
+    if upload_ring_take(&device.ring, bytes, 16, offset) { return true; }
+    for (var i: usize = 0; i < VulkanSlots; i++) {
+        if !vulkan_wait(device, &device.slots[(device.current + 1 + i) % VulkanSlots]) { return false; }
+        if upload_ring_take(&device.ring, bytes, 16, offset) { return true; }
+    }
+    if !vulkan_end_uploads(device, slot) { return false; }
+    var submit: VkSubmitInfo = {sType: 4, commandBufferCount: 1, pCommandBuffers: &slot.uploads, ..default};
+    if !vulkan_ok(device, device.vk.QueueSubmit(device.queue, 1, &submit, null), "vkQueueSubmit")
+        || !vulkan_ok(device, device.vk.QueueWaitIdle(device.queue), "vkQueueWaitIdle") { return false; }
+    upload_ring_release(&device.ring, device.ring.head);
+    if !vulkan_begin_uploads(device, slot) { return false; }
+    if upload_ring_take(&device.ring, bytes, 16, offset) { return true; }
+    vulkan_fail(device, GpuStatus.OutOfMemory, "no room for an upload");
+    return false;
+}
+
+// Both pointers and count are multiples of 4.
+fn copy_words(target: u8*, source: u8*, count: usize): void {
+    var to = bits(u32*, target);
+    var from = bits(u32*, source);
+    for (var i: usize = 0; i < count / 4; i++) { to[i] = from[i]; }
+}
+
+export fn gpu_device_buffer(handle: GpuDevice*, usage: u32, size: usize): GpuBuffer* {
+    var device = vulkan_device(handle);
+    var slot = vulkan_recording(device);
+    if slot == null { return null; }
+    var flags: u32 = 1 | 2;                // transfer source and target
+    if (usage & GpuUniform) != 0 { flags |= 16; }
+    if (usage & GpuStorage) != 0 { flags |= 32; }
+    if (usage & GpuIndirect) != 0 { flags |= 256; }
+    var buffer = alloc(VulkanBuffer, 1);
+    var bytes = convert(u64, size + 3) & ~convert(u64, 3);
+    if buffer == null || bytes == 0 || !vulkan_open_buffer(device, flags, bytes, 0, buffer) {
+        vulkan_fail(device, buffer == null ? GpuStatus.OutOfMemory : GpuStatus.Refused, "gpu_device_buffer");
+        free(buffer);
+        return null;
+    }
+    if !vulkan_own(device, &buffer.owned, VulkanKind.Buffer) { return null; }
+    vulkan_note_write(device, slot, {resource: bits(void*, buffer), width: bytes, height: 1, ..default});
+    device.vk.CmdFillBuffer(slot.uploads, buffer.buffer, 0, VkWholeSize, 0);
+    return bits(GpuBuffer*, buffer);
+}
+
+export fn gpu_device_write_buffer(handle: GpuDevice*, target: GpuBuffer*, offset: u64, data: void*, size: usize): void {
+    var device = vulkan_device(handle);
+    var slot = vulkan_recording(device);
+    if slot == null || size == 0 { return; }
+    var buffer = vulkan_buffer(target);
+    if (offset & 3) != 0 || (size & 3) != 0 || offset > buffer.size || convert(u64, size) > buffer.size - offset {
+        vulkan_fail(device, GpuStatus.Refused, "gpu_device_write_buffer: range outside the buffer or not a multiple of 4");
+        return;
+    }
+    vulkan_note_write(device, slot, {resource: bits(void*, buffer), x: offset, width: convert(u64, size), height: 1, ..default});
+    device.stats.uploads++;
+    device.stats.upload_bytes += convert(u64, size);
+    var piece = convert(usize, VulkanRingBytes / 4);
+    for (var done: usize = 0; done < size; done += piece) {
+        var count = size - done < piece ? size - done : piece;
+        var place: u64;
+        if !vulkan_staging(device, slot, convert(u64, count), &place) { return; }
+        copy_words(device.ring_buffer.mapped + place, bits(u8*, data) + done, count);
+        var region: VkBufferCopy = {srcOffset: place, dstOffset: offset + convert(u64, done), size: convert(u64, count)};
+        device.vk.CmdCopyBuffer(slot.uploads, device.ring_buffer.buffer, buffer.buffer, 1, &region);
+    }
+}
+
+fn vulkan_texture_region(offset: u64, x: u32, y: u32, width: u32, height: u32): VkBufferImageCopy {
+    return {bufferOffset: offset, imageSubresource: {aspectMask: 1, layerCount: 1, ..default},
+        imageOffset: {x: convert(i32, x), y: convert(i32, y), z: 0}, imageExtent: {width: width, height: height, depth: 1}, ..default};
+}
+
+export fn gpu_device_texture(handle: GpuDevice*, options: GpuTextureOptions*): GpuTexture* {
+    var device = vulkan_device(handle);
+    var slot = vulkan_recording(device);
+    if slot == null || vulkan_refused(device, gpu_texture_refusal(options, device.properties.limits.maxImageDimension2D)) { return null; }
+    var width = options.width; var height = options.height; var uses = options.uses;
+    var texture = alloc(VulkanTexture, 1);
+    if texture == null { vulkan_fail(device, GpuStatus.OutOfMemory, "gpu_device_texture"); return null; }
+    *texture = {width: width, height: height, ..default};
+    var usage: u32 = 1 | 2 | 4;            // transfer source, transfer target, sampled
+    if (uses & GpuTextureTarget) != 0 { usage |= 16; }
+    if (uses & GpuTextureStorage) != 0 { usage |= 8; }
+    var info: VkImageCreateInfo = {sType: 14, imageType: 1, format: 37, extent: {width: width, height: height, depth: 1},
+        mipLevels: 1, arrayLayers: 1, samples: 1, usage: usage, ..default};
+    var good = vulkan_ok(device, device.vk.CreateImage(device.device, &info, null, &texture.image), "vkCreateImage");
+    if good {
+        var needs: VkMemoryRequirements;
+        device.vk.GetImageMemoryRequirements(device.device, texture.image, &needs);
+        good = vulkan_allocate(device, &needs, VulkanDeviceLocal, 0, &texture.memory)
+            && vulkan_ok(device, device.vk.BindImageMemory(device.device, texture.image, texture.memory, 0), "vkBindImageMemory");
+    }
+    if good {
+        var view: VkImageViewCreateInfo = {sType: 15, image: texture.image, viewType: 1, format: 37,
+            subresourceRange: {aspectMask: 1, levelCount: 1, layerCount: 1, ..default}, ..default};
+        good = vulkan_ok(device, device.vk.CreateImageView(device.device, &view, null, &texture.view), "vkCreateImageView");
+    }
+    if good && (uses & GpuTextureTarget) != 0 {
+        var frame: VkFramebufferCreateInfo = {sType: 37, renderPass: device.keep_pass, attachmentCount: 1, pAttachments: &texture.view,
+            width: width, height: height, layers: 1, ..default};
+        good = vulkan_ok(device, device.vk.CreateFramebuffer(device.device, &frame, null, &texture.framebuffer), "vkCreateFramebuffer");
+    }
+    if !good { vulkan_close_texture(device, texture); free(texture); return null; }
+    if !vulkan_own(device, &texture.owned, VulkanKind.Texture) { return null; }
+    if !vector_push(&slot.textures, texture) { vulkan_fail(device, GpuStatus.OutOfMemory, "upload list"); return null; }
+    texture.copying = true;
+    vulkan_layout(device, slot.uploads, texture.image, LayoutUndefined, LayoutTransferTarget);
+    var clear: VkClearValue = default;
+    var range: VkImageSubresourceRange = {aspectMask: 1, levelCount: 1, layerCount: 1, ..default};
+    vulkan_note_write(device, slot, {resource: bits(void*, texture), width: convert(u64, width), height: convert(u64, height), ..default});
+    device.vk.CmdClearColorImage(slot.uploads, texture.image, LayoutTransferTarget, &clear, 1, &range);
+    return bits(GpuTexture*, texture);
+}
+
+export fn gpu_device_write_texture(handle: GpuDevice*, target: GpuTexture*, x: u32, y: u32, width: u32, height: u32,
+    data: void*, stride: usize): void {
+    var device = vulkan_device(handle);
+    var slot = vulkan_recording(device);
+    if slot == null || width == 0 || height == 0 { return; }
+    var texture = vulkan_texture(target);
+    if x > texture.width || width > texture.width - x || y > texture.height || height > texture.height - y {
+        vulkan_fail(device, GpuStatus.Refused, "gpu_device_write_texture: rectangle outside the texture");
+        return;
+    }
+    if !texture.copying {
+        if !vector_push(&slot.textures, texture) { vulkan_fail(device, GpuStatus.OutOfMemory, "upload list"); return; }
+        texture.copying = true;
+        vulkan_layout(device, slot.uploads, texture.image, LayoutShaderRead, LayoutTransferTarget);
+    }
+    vulkan_note_write(device, slot, {resource: bits(void*, texture), x: convert(u64, x), y: convert(u64, y),
+        width: convert(u64, width), height: convert(u64, height)});
+    var row = convert(usize, width) * 4;
+    device.stats.uploads++;
+    device.stats.upload_bytes += convert(u64, row) * convert(u64, height);
+    var piece = convert(u32, convert(usize, VulkanRingBytes / 4) / row);
+    for (var done: u32 = 0; done < height; done += piece) {
+        var rows = height - done < piece ? height - done : piece;
+        var place: u64;
+        if !vulkan_staging(device, slot, convert(u64, row) * convert(u64, rows), &place) { return; }
+        if !texture.copying {              // the ring was full, so the uploads started again
+            if !vector_push(&slot.textures, texture) { vulkan_fail(device, GpuStatus.OutOfMemory, "upload list"); return; }
+            texture.copying = true;
+            vulkan_layout(device, slot.uploads, texture.image, LayoutShaderRead, LayoutTransferTarget);
+        }
+        for (var i: u32 = 0; i < rows; i++) {
+            copy_words(device.ring_buffer.mapped + place + convert(usize, i) * row, bits(u8*, data) + convert(usize, done + i) * stride, row);
+        }
+        var region = vulkan_texture_region(place, x, y + done, width, rows);
+        device.vk.CmdCopyBufferToImage(slot.uploads, device.ring_buffer.buffer, texture.image, LayoutTransferTarget, 1, &region);
+    }
+}

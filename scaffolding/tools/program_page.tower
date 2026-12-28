@@ -1,0 +1,6 @@
+import tower;
+import library.program_page;
+
+// Prints the page for a program that has no page of its own, see library/program_page.tower.
+
+emit_page({title: "Tower", ..default});

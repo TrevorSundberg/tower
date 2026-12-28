@@ -1,0 +1,120 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.file_system;
+
+// Implements library/file_system.tower with C and POSIX calls that take no
+// structure whose layout differs between systems. So it cannot list a directory
+// or tell when a file changed, and it finds a name only in its exact case.
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fseek(file: void*, offset: i64, origin: i32): i32;
+extern fn ftell(file: void*): i64;
+extern fn fflush(file: void*): i32;
+extern fn fileno(file: void*): i32;
+extern fn fsync(fd: i32): i32;
+extern fn access(path: u8*, mode: i32): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn opendir(path: u8*): void*;
+extern fn closedir(directory: void*): i32;
+
+fn portable_exists(path: u8*): bool { return access(path, 0) == 0; }
+fn portable_error(path: u8*): u32 { return portable_exists(path) ? FileError.Denied : FileError.NotFound; }
+fn portable_directory(path: u8*): bool {
+    var directory = opendir(path);
+    if directory == null { return false; }
+    closedir(directory);
+    return true;
+}
+// Rewrites '\' in a copy.
+fn portable_path(path: u8*, out: ByteBuffer*): u32 {
+    if path == null || path[0] == 0 { return FileError.BadPath; }
+    if !bytes_assign_text(out, path, strlen(path)) { return FileError.NoMemory; }
+    for (var i: usize = 0 .. out.length) { if out.data[i] == b'\\' { out.data[i] = b'/'; } }
+    return FileError.None;
+}
+
+export fn file_status(path: u8*, status: FileStatus*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    if portable_directory(name.data) { *status = {directory: true, ..default}; return FileError.None; }
+    var file: void* = null;
+    *status = default;
+    try file_open(path, &file, &status.size);
+    file_close(file);
+    return FileError.None;
+}
+export fn file_open(path: u8*, file: void**, size: u64*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    if portable_directory(name.data) { return FileError.Denied; }
+    var stream = fopen(name.data, "rb");
+    if stream == null { return portable_error(name.data); }
+    var end: i64 = fseek(stream, 0, 2) == 0 ? ftell(stream) : -1;
+    if end < 0 { fclose(stream); return FileError.Io; }
+    *size = convert(u64, end);
+    *file = stream;
+    return FileError.None;
+}
+export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    if count == 0 { return FileError.None; }
+    return fseek(file, convert(i64, offset), 0) == 0 && fread(bits(void*, data), 1, count, file) == count ? FileError.None : FileError.Io;
+}
+export fn file_close(file: void*): void { if file != null { fclose(file); } }
+
+export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    var stream = fopen(name.data, "wbx");
+    if stream == null { return portable_exists(name.data) ? FileError.Exists : FileError.NotFound; }
+    var complete = (length == 0 || fwrite(bits(void*, data), 1, length, stream) == length) && fflush(stream) == 0 && fsync(fileno(stream)) == 0;
+    if fclose(stream) != 0 { complete = false; }
+    if complete { return FileError.None; }
+    unlink(name.data);
+    return FileError.Io;
+}
+export fn file_replace(from: u8*, to: u8*): u32 {
+    var source: ByteBuffer = default; var target: ByteBuffer = default;
+    defer { bytes_dispose(&source); bytes_dispose(&target); }
+    try portable_path(from, &source);
+    try portable_path(to, &target);
+    return rename(source.data, target.data) == 0 ? FileError.None : FileError.Denied;
+}
+export fn file_remove(path: u8*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    return unlink(name.data) == 0 || !portable_exists(name.data) ? FileError.None : FileError.Denied;
+}
+export fn directory_remove(path: u8*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    return rmdir(name.data) == 0 || !portable_exists(name.data) ? FileError.None : FileError.Denied;
+}
+export fn directory_make(path: u8*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    if mkdir(name.data, 493) == 0 { return FileError.None; }
+    return portable_exists(name.data) ? FileError.Exists : FileError.NotFound;
+}
+export fn disk_space(path: u8*, free_bytes: u64*): u32 { return FileError.Unavailable; }
+export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 { return FileError.Unavailable; }
+
+// Start the program in its own directory.
+export fn executable_directory(out: ByteBuffer*): bool { return bytes_assign_text(out, ".", 1); }
+export fn documents_directory(out: ByteBuffer*): bool {
+    var home = getenv("HOME");
+    return home != null && home[0] == b'/' && bytes_assign_text(out, home, strlen(home));
+}

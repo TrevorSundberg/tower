@@ -1,0 +1,95 @@
+import tower;
+import library.float_math;
+import library.float_vectors;
+import library.image;
+import library.vector;
+import matrix4;
+import sprite_list;
+import sprite_pages;
+
+// Draws a SpriteList into an image without a GPU, for tests, tools and machines
+// without a driver. It follows the rules that a GPU does: a pixel belongs to a sprite
+// if its center does, texels are not filtered, and each sprite is rounded to bytes
+// before the next. The pages are in memory. Views must not tilt the sprites' plane.
+fn sprite_raster(list: SpriteList*, pages: SpritePages*, target: Image*): void {
+    for (var r: usize = 0; r < list.runs.length; r++) {
+        var run = &list.runs.data[r];
+        for (var i = run.first; i < run.first + run.count; i++) {
+            raster_sprite(&list.views.data[run.view], &pages.images[run.page], &list.instances.data[i], target);
+        }
+    }
+}
+
+struct RasterPoint { x: f32; y: f32; seen: bool; }
+fn raster_point(view: SpriteView*, x: f32, y: f32, z: f32): RasterPoint {
+    var p = view.matrix.transform({x, y, z, 1.0});
+    if !(p.a > 0.0) || p.b < 0.0 || p.b > p.a { return default; }
+    var width = convert(f32, view.width) * 0.5; var height = convert(f32, view.height) * 0.5;
+    return {x: convert(f32, view.x) + width + p.r / p.a * width, y: convert(f32, view.y) + height - p.g / p.a * height, seen: true};
+}
+// The first pixel whose center is at or after `edge`.
+fn raster_first(edge: f32, low: i32, high: i32): i32 {
+    if !(edge > convert(f32, low)) { return low; }
+    if edge >= convert(f32, high) { return high; }
+    var whole = convert(i32, edge);
+    return edge - convert(f32, whole) > 0.5 ? whole + 1 : whole;
+}
+fn raster_least(a: f32, b: f32, c: f32, d: f32): f32 {
+    var low = a < b ? a : b;
+    var other = c < d ? c : d;
+    return low < other ? low : other;
+}
+
+fn raster_sprite(view: SpriteView*, page: Image*, sprite: SpriteInstance*, target: Image*): void {
+    var corner = raster_point(view, sprite.x, sprite.y, sprite.z);
+    var along = raster_point(view, sprite.x + sprite.edges.x, sprite.y + sprite.edges.y, sprite.z);
+    var down = raster_point(view, sprite.x + sprite.edges.z, sprite.y + sprite.edges.w, sprite.z);
+    if !corner.seen || !along.seen || !down.seen { return; }
+    var ax = along.x - corner.x; var ay = along.y - corner.y;
+    var dx = down.x - corner.x; var dy = down.y - corner.y;
+    var area = ax * dy - ay * dx;
+    if area == 0.0 || area != area { return; }
+    var low_x = raster_least(corner.x, along.x, down.x, along.x + dx); var high_x = -raster_least(-corner.x, -along.x, -down.x, -along.x - dx);
+    var low_y = raster_least(corner.y, along.y, down.y, along.y + dy); var high_y = -raster_least(-corner.y, -along.y, -down.y, -along.y - dy);
+    var left = view.x > 0 ? view.x : 0; var top = view.y > 0 ? view.y : 0;
+    var right = view.x + view.width; var bottom = view.y + view.height;
+    if right > convert(i32, target.width) { right = convert(i32, target.width); }
+    if bottom > convert(i32, target.height) { bottom = convert(i32, target.height); }
+    if left >= right || top >= bottom { return; }
+    var tint = raster_unit(sprite.color & 255, sprite.color >> 8 & 255, sprite.color >> 16 & 255, sprite.color >> 24);
+    // A center on the picture's left or upper side of a sprite belongs to it, as on a GPU.
+    var u_starts = dy * area > 0.0 || dy == 0.0 && dx * area < 0.0;
+    var v_starts = ay * area < 0.0 || ay == 0.0 && ax * area > 0.0;
+    // Half a step of a GPU's grid, so a center on the lower side belongs to it instead.
+    var up: f32 = view.ties_up ? 0.001953125 : 0.0;
+    for (var y = raster_first(low_y, top, bottom); y < raster_first(high_y + up, top, bottom); y++) {
+        for (var x = raster_first(low_x, left, right); x < raster_first(high_x, left, right); x++) {
+            var px = convert(f32, x) + 0.5 - corner.x; var py = convert(f32, y) + 0.5 - corner.y;
+            var u = (px * dy - py * dx) / area;
+            var v = (py * ax - px * ay) / area;
+            if !raster_within(u + up * dx / area, u_starts) || !raster_within(v - up * ax / area, v_starts) { continue; }
+            var texel = page.pixels[raster_texel(sprite.source.y, sprite.source.w, v) * page.width + raster_texel(sprite.source.x, sprite.source.z, u)];
+            raster_blend(&target.pixels[convert(usize, y) * target.width + convert(usize, x)], raster_texel_color(texel) * tint);
+        }
+    }
+}
+// Whether a share of the sprite's width or height is inside, when it starts at 0 or at 1.
+fn raster_within(share: f32, starts: bool): bool { return starts ? share >= 0.0 && share < 1.0 : share > 0.0 && share <= 1.0; }
+// The shader adds the same 1/65536, so a center on a texel's edge has one answer.
+fn raster_texel(first: f32, count: f32, share: f32): usize {
+    var at = convert(usize, share * count + 0.0000152587890625);
+    var last = convert(usize, count) - 1;
+    return convert(usize, first) + (at > last ? last : at);
+}
+fn raster_unit(r: u32, g: u32, b: u32, a: u32): f32_4 {
+    return {convert(f32, r) / 255.0, convert(f32, g) / 255.0, convert(f32, b) / 255.0, convert(f32, a) / 255.0};
+}
+fn raster_texel_color(value: vec(u8, 4)): f32_4 { return raster_unit(value.r, value.g, value.b, value.a); }
+fn raster_byte(value: f32): u8 {
+    if !(value > 0.0) { return 0; }
+    return value >= 1.0 ? 255 : convert(u8, round_even(value * 255.0));
+}
+fn raster_blend(pixel: vec(u8, 4)*, color: f32_4): void {
+    var mixed = color * color.a + raster_texel_color(*pixel) * (1.0 - color.a);
+    *pixel = {raster_byte(mixed.r), raster_byte(mixed.g), raster_byte(mixed.b), raster_byte(mixed.a)};
+}

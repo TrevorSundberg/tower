@@ -1,0 +1,259 @@
+import tower;
+import library.vector;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.upload_ring;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.shader_module;
+import calls;
+import more_abi;
+
+// What the Vulkan backend of library.graphics.gpu_device keeps. The opaque types
+// of the contract are pointers to these structs, or Vulkan handles.
+
+// Each resource begins with this, so that closing the device finds all of them.
+enum VulkanKind: u32 { Buffer, Texture, Sampler, Shader, Layout, Bindings, Pipeline }
+struct VulkanOwned { kind: VulkanKind; index: usize; }        // index is its place in device.live
+
+struct VulkanBuffer {                                                                                 // GpuBuffer
+    owned: VulkanOwned;
+    buffer: VkBufferHandle*; memory: VkDeviceMemoryHandle*; mapped: u8*; size: u64;
+}
+struct VulkanTexture {                                                                                // GpuTexture
+    owned: VulkanOwned;
+    image: VkImageHandle*; memory: VkDeviceMemoryHandle*; view: VkImageViewHandle*;
+    framebuffer: VkFramebufferHandle*;     // null unless it is a target
+    width: u32; height: u32;
+    copying: bool;                         // in transfer layout until the uploads end
+}
+struct VulkanHandle { owned: VulkanOwned; handle: void*; }     // GpuSampler, GpuShader and both pipelines
+struct VulkanLayout {                                                                                 // GpuLayout
+    owned: VulkanOwned;
+    set: VkDescriptorSetLayoutHandle*; pipeline: VkPipelineLayoutHandle*;
+    slots: GpuSlot[GpuMaxSlots]; count: usize; uniform: bool;
+}
+struct VulkanBindings {                                                                               // GpuBindings
+    owned: VulkanOwned;
+    pool: VkDescriptorPoolHandle*; set: VkDescriptorSetHandle*;
+    storage: VulkanTexture*[GpuMaxSlots]; storage_count: usize;
+}
+struct VulkanReadback { buffer: VulkanBuffer; serial: u64; }                                          // GpuReadback
+
+struct VulkanPass {                        // GpuRenderPass and GpuComputePass
+    device: VulkanDevice*; commands: VkCommandBufferHandle*;
+    ready: bool;                           // false after a refused pipeline: leave draws out
+    dispatched: bool;
+    storage: vector(VulkanTexture*);       // in general layout until the pass ends
+}
+
+// Two frames can be in flight. Commands of one frame are in two command buffers,
+// so that writes made while drawing still happen before the draws.
+struct VulkanSlot {                                                                                   // GpuFrame
+    device: VulkanDevice*;
+    pool: VkCommandPoolHandle*; uploads: VkCommandBufferHandle*; draws: VkCommandBufferHandle*;
+    fence: VkFenceHandle*; acquired: VkSemaphoreHandle*; queries: VkQueryPoolHandle*;
+    recording: bool;                       // uploads is open
+    serial: u64;                           // of its last submission, 0 before the first
+    pending: bool;                         // nobody has waited for its fence yet
+    ring_head: u64;                        // of the upload ring at that submission
+    textures: vector(VulkanTexture*);      // with copying set
+    writes: vector(VulkanWrite);           // since the last transfer barrier
+    pass: VulkanPass;
+}
+struct VulkanWrite { resource: void*; x: u64; y: u64; width: u64; height: u64; }
+
+struct VulkanGarbage { resource: VulkanOwned*; serial: u64; }
+
+var VulkanSlots: usize = 2;
+var VulkanMaxImages: usize = 8;
+struct VulkanSwapchain {
+    chain: VkSwapchainHandle*; images: VkImageHandle*[VulkanMaxImages]; count: u32;
+    rendered: VkSemaphoreHandle*[VulkanMaxImages]; width: u32; height: u32;
+}
+
+struct VulkanDevice {                                                                                 // GpuDevice
+    vk: VulkanCalls; library: void*;
+    instance: VkInstanceHandle*; messenger: void*;
+    physical: VkPhysicalDeviceHandle*; device: VkDeviceHandle*; queue: VkQueueHandle*; family: u32;
+    properties: VkPhysicalDeviceProperties; memory: VkPhysicalDeviceMemoryProperties; timed: bool;
+    clear_pass: VkRenderPassHandle*; keep_pass: VkRenderPassHandle*;
+    surface: VkSurfaceHandle*; swapchain: VulkanSwapchain; stale: bool;
+    width: u32; height: u32; vsync: bool;
+    slots: VulkanSlot[VulkanSlots]; current: usize;
+    ring: UploadRing; ring_buffer: VulkanBuffer;
+    submitted: u64; completed: u64;        // serials
+    live: vector(VulkanOwned*);            // every resource, also the released ones below
+    garbage: vector(VulkanGarbage);        // waiting for the GPU
+    status: GpuStatus; detail: u8[512];
+    stats: GpuDeviceStats;
+}
+
+fn vulkan_device(device: GpuDevice*): VulkanDevice* { return bits(VulkanDevice*, device); }
+fn vulkan_buffer(buffer: GpuBuffer*): VulkanBuffer* { return bits(VulkanBuffer*, buffer); }
+fn vulkan_texture(texture: GpuTexture*): VulkanTexture* { return bits(VulkanTexture*, texture); }
+
+fn vulkan_text(device: VulkanDevice*, at: usize, text: u8*): usize {
+    var end = at;
+    for (var i: usize = 0; text[i] != 0 && end + 1 < sizeof(decltype(device.detail)); i++) { device.detail[end++] = text[i]; }
+    device.detail[end] = 0;
+    return end;
+}
+
+// Keep the first failure. Later ones usually follow from it.
+fn vulkan_fail(device: VulkanDevice*, status: GpuStatus, reason: u8*): void {
+    if device.status != GpuStatus.Ready { return; }
+    device.status = status;
+    vulkan_text(device, 0, reason);
+}
+
+// Refuses one option and leaves the device as it is. True when there is a reason.
+fn vulkan_refused(device: VulkanDevice*, reason: u8*): bool {
+    if reason != null { vulkan_text(device, 0, reason); }
+    return reason != null;
+}
+
+fn vulkan_ok(device: VulkanDevice*, result: i32, call: u8*): bool {
+    if result == 0 { return true; }
+    if device.status != GpuStatus.Ready { return false; }
+    device.status = result == -4 ? GpuStatus.DeviceLost : result == -1 || result == -2 ? GpuStatus.OutOfMemory
+        : result == -1000000000 ? GpuStatus.SurfaceLost : GpuStatus.Refused;
+    vulkan_result_text(device, result, call);
+    return false;
+}
+
+// For shaders and pipelines: only a lost device or no memory ends the device.
+fn vulkan_accepted(device: VulkanDevice*, result: i32, call: u8*): bool {
+    if result == -4 || result == -1 || result == -2 { return vulkan_ok(device, result, call); }
+    if result != 0 { vulkan_result_text(device, result, call); }
+    return result == 0;
+}
+
+fn vulkan_result_text(device: VulkanDevice*, result: i32, call: u8*): void {
+    var digits: u8[12] = default;
+    var at: usize = 11;
+    var value = result < 0 ? -convert(i64, result) : convert(i64, result);
+    loop {
+        digits[--at] = convert(u8, 48 + value % 10);
+        value /= 10;
+        if value == 0 { break; }
+    }
+    if result < 0 { digits[--at] = b'-'; }
+    vulkan_text(device, vulkan_text(device, vulkan_text(device, 0, call), " returned "), &digits[at]);
+}
+
+// ---- Memory --------------------------------------------------------------------
+
+var VulkanDeviceLocal: u32 = 1;
+var VulkanHostVisible: u32 = 6;            // visible and coherent
+var VulkanHostCached: u32 = 8;
+
+fn vulkan_allocate(device: VulkanDevice*, needs: VkMemoryRequirements*, required: u32, preferred: u32,
+    out: VkDeviceMemoryHandle**): bool {
+    for (var pass: u32 = 0; pass < 2; pass++) {
+        var wanted = pass == 0 ? required | preferred : required;
+        for (var i: u32 = 0; i < device.memory.memoryTypeCount; i++) {
+            if (needs.memoryTypeBits >> i & 1) == 0 { continue; }
+            if (device.memory.memoryTypes[convert(usize, i)].propertyFlags & wanted) != wanted { continue; }
+            var info: VkMemoryAllocateInfo = {sType: 5, allocationSize: needs.size, memoryTypeIndex: i, ..default};
+            var result = device.vk.AllocateMemory(device.device, &info, null, out);
+            if result == 0 { return true; }
+            if pass == 1 { return vulkan_ok(device, result, "vkAllocateMemory"); }
+        }
+    }
+    vulkan_fail(device, GpuStatus.OutOfMemory, "no suitable memory type");
+    return false;
+}
+
+fn vulkan_open_buffer(device: VulkanDevice*, usage: u32, size: u64, host: u32, out: VulkanBuffer*): bool {
+    var info: VkBufferCreateInfo = {sType: 12, size: size, usage: usage, ..default};
+    *out = {size: size, ..default};
+    if !vulkan_ok(device, device.vk.CreateBuffer(device.device, &info, null, &out.buffer), "vkCreateBuffer") { return false; }
+    var needs: VkMemoryRequirements;
+    device.vk.GetBufferMemoryRequirements(device.device, out.buffer, &needs);
+    var good = host == 0 ? vulkan_allocate(device, &needs, 0, VulkanDeviceLocal, &out.memory)
+        : vulkan_allocate(device, &needs, VulkanHostVisible, host & ~VulkanHostVisible, &out.memory);
+    good = good && vulkan_ok(device, device.vk.BindBufferMemory(device.device, out.buffer, out.memory, 0), "vkBindBufferMemory");
+    if good && host != 0 {
+        good = vulkan_ok(device, device.vk.MapMemory(device.device, out.memory, 0, VkWholeSize, 0, bits(void**, &out.mapped)), "vkMapMemory");
+    }
+    if !good { vulkan_close_buffer(device, out); }
+    return good;
+}
+
+fn vulkan_close_buffer(device: VulkanDevice*, buffer: VulkanBuffer*): void {
+    if buffer.buffer != null { device.vk.DestroyBuffer(device.device, buffer.buffer, null); }
+    if buffer.memory != null { device.vk.FreeMemory(device.device, buffer.memory, null); }
+    *buffer = default;
+}
+
+fn vulkan_close_texture(device: VulkanDevice*, texture: VulkanTexture*): void {
+    if texture.framebuffer != null { device.vk.DestroyFramebuffer(device.device, texture.framebuffer, null); }
+    if texture.view != null { device.vk.DestroyImageView(device.device, texture.view, null); }
+    if texture.image != null { device.vk.DestroyImage(device.device, texture.image, null); }
+    if texture.memory != null { device.vk.FreeMemory(device.device, texture.memory, null); }
+    *texture = default;
+}
+
+// ---- Resources -----------------------------------------------------------------
+
+// Registers a new resource, which the device owns from now on. When memory runs out
+// it destroys the resource and fails.
+fn vulkan_own(device: VulkanDevice*, resource: VulkanOwned*, kind: VulkanKind): bool {
+    *resource = {kind: kind, index: device.live.length};
+    if vector_push(&device.live, resource) { return true; }
+    vulkan_free(device, resource);
+    vulkan_fail(device, GpuStatus.OutOfMemory, "resource list");
+    return false;
+}
+
+fn vulkan_handle(device: VulkanDevice*, handle: void*, kind: VulkanKind): VulkanHandle* {
+    var resource = alloc(VulkanHandle, 1);
+    if resource == null { vulkan_fail(device, GpuStatus.OutOfMemory, "resource"); return null; }
+    *resource = {handle: handle, ..default};
+    return vulkan_own(device, &resource.owned, kind) ? resource : null;
+}
+
+// Destroy the resource once the frame being recorded has finished on the GPU.
+fn vulkan_discard(device: VulkanDevice*, resource: VulkanOwned*): void {
+    if resource == null { return; }
+    if vector_push(&device.garbage, {resource: resource, serial: device.submitted + 1}) { return; }
+    // No memory to remember it. It stays until the device closes.
+}
+
+fn vulkan_collect(device: VulkanDevice*): void {
+    var kept: usize = 0;
+    for (var i: usize = 0; i < device.garbage.length; i++) {
+        var item = device.garbage.data[i];
+        if item.serial > device.completed { device.garbage.data[kept++] = item; }
+        else { vulkan_destroy(device, item.resource); }
+    }
+    device.garbage.length = kept;
+}
+
+fn vulkan_destroy(device: VulkanDevice*, resource: VulkanOwned*): void {
+    var last = device.live.data[device.live.length - 1];
+    device.live.data[resource.index] = last;
+    last.index = resource.index;
+    device.live.length--;
+    vulkan_free(device, resource);
+}
+
+fn vulkan_free(device: VulkanDevice*, resource: VulkanOwned*): void {
+    match resource.kind {
+        VulkanKind.Buffer => { vulkan_close_buffer(device, bits(VulkanBuffer*, resource)); }
+        VulkanKind.Texture => { vulkan_close_texture(device, bits(VulkanTexture*, resource)); }
+        VulkanKind.Sampler => { device.vk.DestroySampler(device.device, bits(VkSamplerHandle*, bits(VulkanHandle*, resource).handle), null); }
+        VulkanKind.Shader => { device.vk.DestroyShaderModule(device.device, bits(VkShaderModuleHandle*, bits(VulkanHandle*, resource).handle), null); }
+        VulkanKind.Pipeline => { device.vk.DestroyPipeline(device.device, bits(VkPipelineHandle*, bits(VulkanHandle*, resource).handle), null); }
+        VulkanKind.Layout => {
+            var layout = bits(VulkanLayout*, resource);
+            device.vk.DestroyPipelineLayout(device.device, layout.pipeline, null);
+            device.vk.DestroyDescriptorSetLayout(device.device, layout.set, null);
+        }
+        VulkanKind.Bindings => { device.vk.DestroyDescriptorPool(device.device, bits(VulkanBindings*, resource).pool, null); }
+        _ => {}
+    }
+    free(resource);
+}

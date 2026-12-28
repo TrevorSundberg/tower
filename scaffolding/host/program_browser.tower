@@ -1,0 +1,66 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.libc;
+import library.program_types;
+import library.program_loop;
+import library.threads;
+import library.window;
+import platform_output;
+import threads_none;
+
+// Program start, frames, output and time in a page. JavaScript, emitted by
+// page_bindings.tower, supplies the browser_* functions and program_exit, and
+// calls the browser_* exports. It holds no rules, only calls to the page's APIs.
+
+extern fn browser_run(run: ProgramLoop*): void; // calls browser_step for each display frame, browser_stop when the page goes
+extern fn browser_argument(index: usize, out: ByteBuffer*): bool;
+extern fn browser_write(text: u8*, length: usize): void;
+extern fn browser_now(): f64;                   // milliseconds
+extern fn browser_date(): f64;                  // milliseconds since 1970 UTC
+extern fn browser_trap(message: u8*): void;     // throws
+extern fn browser_alert(title: u8*, text: u8*): void;
+
+// Room for text that JavaScript copies in, with a NUL after it. Null without memory.
+export fn browser_buffer(out: ByteBuffer*, count: usize): u8* {
+    if !bytes_reserve(out, count + 1) { return null; }
+    out.length = count;
+    out.data[count] = 0;
+    return out.data;
+}
+
+export fn program_host_run(program: Program*): void {
+    var run = alloc(ProgramLoop, 1);
+    if run == null { trap("No memory to start the program", 0); }
+    *run = {program: *program, ..default};
+    browser_run(run);
+}
+fn browser_ticks(milliseconds: f64): u64 { return convert(u64, milliseconds * 1000000.0); }
+
+// time is the display's timestamp, on the clock of browser_now.
+export fn browser_step(run: ProgramLoop*, time: f64): bool {
+    var now = browser_ticks(time);
+    if !program_frame_due(run, now) { return true; }
+    window_pump();
+    if !program_step(run, now) { program_exit(run.status); }
+    return true;
+}
+// The page is closing. Nothing after this is certain to run.
+export fn browser_stop(run: ProgramLoop*): void {
+    if run.started && !run.ended { program_finish(run, 0); }
+    program_exit(0);
+}
+
+export fn program_argument(index: usize, out: ByteBuffer*): bool { return browser_argument(index, out); }
+export fn program_print(text: u8*): void { browser_write(text, strlen(text)); browser_write("\n", 1); }
+export fn program_flush(): void {}     // the page gets each line at once
+export fn program_host_alert(title: u8*, text: u8*): bool { browser_alert(title, text); return true; }
+export fn platform_write(stream: u32, data: u8*, length: usize): i64 { browser_write(data, length); return convert(i64, length); }
+export fn platform_read(stream: u32, data: u8*, length: usize): i64 { return 0; }
+// The runtime imports print and trap from the page, which calls this back.
+export fn browser_print(kind: u32, value: u64, extent: u32): void { runtime_print_value(kind, value, extent); }
+
+export fn clock_now(): u64 { return browser_ticks(browser_now()); }
+export fn clock_unix_seconds(): i64 { return convert(i64, browser_date() / 1000.0); }
+export fn thread_sleep_until(deadline: u64): void { trap("A page cannot wait", 0); }

@@ -1,0 +1,66 @@
+import tower;
+import library.testing;
+import library.program;
+import library.atomics;
+import library.clock;
+import library.threads;
+import library.audio_output;
+
+// Opens the target's sound output for one second of sound and gives it silence, so
+// nobody hears it. A machine without a sound device passes too: render then runs
+// in real time without one.
+//
+// It counts frames of sound. A busy computer may ask for them late, and a page skips
+// what it missed, so how long they take proves nothing. But no output may ask for
+// more than was played and what it holds ready, however busy the computer is.
+
+struct Pull { calls: u32; frames: u32; rate: u32; bad: u32; closed: u32; after: u32; }
+var pull: Pull = default;
+var output: AudioOutput* = null;
+var began: u64 = 0; // no samples were asked for before this
+var heard: bool = false;
+var AudioReady: f64 = 0.25; // seconds that an output may hold ready
+
+fn silent_render(context: void*, samples: f32*, frames: u32, rate: u32): void {
+    var p = bits(Pull*, context);
+    if tower_atomic_load_acquire_u32(&p.closed) != 0 { tower_atomic_store_release_u32(&p.after, 1); }
+    if frames == 0 || rate < 8000 || rate > 384000 { tower_atomic_store_release_u32(&p.bad, 1); }
+    fill(samples, 0, convert(usize, frames) * 2 * sizeof(f32));
+    tower_atomic_store_release_u32(&p.rate, rate);
+    tower_atomic_fetch_add_acq_rel_u32(&p.frames, frames);
+    tower_atomic_fetch_add_acq_rel_u32(&p.calls, 1);
+}
+fn audio_start(context: void*): bool {
+    output = audio_output_open(silent_render, bits(void*, &pull));
+    assert(output != null, "opens");
+    return true;
+}
+fn audio_frame(context: void*, frame: ProgramFrame*): bool {
+    assert(frame.index < 1800, "it goes on asking for samples"); // half a minute
+    // Time runs from the last look that found no samples, since a device needs a
+    // moment to start. Any delay between these lines only adds time.
+    var now = clock_now();
+    var frames = tower_atomic_load_acquire_u32(&pull.frames);
+    if frames == 0 { began = now; return true; }
+    var passed = convert(f64, clock_now() - began) / 1000000000.0;
+    var played = convert(f64, frames) / convert(f64, tower_atomic_load_acquire_u32(&pull.rate));
+    assert(played < passed + AudioReady, "it asks for no more samples than it can play");
+    if played < 1.0 { return true; }
+    var state = audio_output_state(output);
+    assert(state == convert(u32, AudioOutputState.Playing) || state == convert(u32, AudioOutputState.Silent), "it runs");
+    assert(tower_atomic_load_acquire_u32(&pull.bad) == 0, "with sensible sizes and rates");
+    heard = true;
+    program_print(state == convert(u32, AudioOutputState.Playing) ? "playing on a device" : "no device, rendering silently");
+    return false;
+}
+fn audio_stop(context: void*): void {
+    audio_output_close(output);
+    tower_atomic_store_release_u32(&pull.closed, 1);
+    var until = clock_now() + 50000000;
+    while clock_now() < until {}
+    assert(tower_atomic_load_acquire_u32(&pull.after) == 0, "render never runs after closing");
+    assert(heard, "render ran");
+    program_print("PASS audio output");
+}
+var program: Program = {start: audio_start, frame: audio_frame, stop: audio_stop, frame_rate: 60, ..default};
+fn audio_conformance(): void { program_run(&program); }

@@ -1,0 +1,303 @@
+import tower;
+import library.vector;
+import library.window;
+import library.window_surface;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.presentation_abi;
+import calls;
+import more_abi;
+import system;
+import state;
+import uploads;
+import frames;
+import pipelines;
+
+// Opens and closes the Vulkan backend of library.graphics.gpu_device. It needs
+// Vulkan 1.1 and one queue that draws, computes and, with a window, presents.
+
+var VulkanValidationLayer: u8* = "VK_LAYER_KHRONOS_validation";
+// The user may read why there is no driver or adapter.
+var VulkanMissing: u8* = "This program draws with Vulkan, and this computer has no driver for it. A current driver of the graphics card has one.";
+fn vulkan_lacks(device: VulkanDevice*, status: GpuStatus, name: u8*): bool {
+    vulkan_fail(device, status, "");
+    vulkan_text(device, vulkan_text(device, 0, "The graphics driver of this computer is too old. It has no "), name);
+    return false;
+}
+
+// The first message explains the failure best, so it goes into the detail text.
+fn vulkan_message(severity: u32, kinds: u32, data: VulkanMessage*, user: void*): u32 {
+    var device = bits(VulkanDevice*, user);
+    if device.stats.messages == 0 { vulkan_text(device, 0, data.message); }
+    device.stats.messages++;
+    return 0;
+}
+
+fn same_text(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+fn contains_text(text: u8*, part: u8*): bool {
+    for (var at: usize = 0; ; at++) {
+        var i: usize = 0;
+        while part[i] != 0 && text[at + i] == part[i] { i++; }
+        if part[i] == 0 { return true; }
+        if text[at] == 0 { return false; }
+    }
+}
+
+export fn gpu_device_open(options: GpuDeviceOptions*): GpuDevice* {
+    var device = alloc(VulkanDevice, 1);
+    if device == null { return null; }
+    *device = {width: options.width, height: options.height, vsync: options.vsync, ..default};
+    if vulkan_open_instance(device, options) && vulkan_choose_adapter(device, options) && vulkan_open_device(device) {
+        vulkan_open_resources(device);
+        if device.surface != null { vulkan_open_swapchain(device); }
+    }
+    return bits(GpuDevice*, device);
+}
+
+// The instance extension for a kind of window surface.
+fn vulkan_surface_extension(kind: WindowSurfaceKind): u8* {
+    return kind == WindowSurfaceKind.Win32 ? "VK_KHR_win32_surface" : null;
+}
+fn vulkan_open_surface(device: VulkanDevice*, find: function(void*, VkInstanceHandle*, u8*), window: WindowSurface*): bool {
+    var create = bits(function(i32, VkInstanceHandle*, VulkanWin32Surface*, VkAllocationCallbacks*, VkSurfaceHandle**),
+        find(device.instance, "vkCreateWin32SurfaceKHR"));
+    if create == null { return vulkan_lacks(device, GpuStatus.NoAdapter, "vkCreateWin32SurfaceKHR"); }
+    var info: VulkanWin32Surface = {sType: 1000009000, instance: window.display, window: window.handle, ..default};
+    return vulkan_ok(device, create(device.instance, &info, null, &device.surface), "vkCreateWin32SurfaceKHR");
+}
+
+fn vulkan_open_instance(device: VulkanDevice*, options: GpuDeviceOptions*): bool {
+    device.library = vulkan_library_open();
+    if device.library == null { vulkan_fail(device, GpuStatus.NoDriver, VulkanMissing); return false; }
+    var find = bits(function(void*, VkInstanceHandle*, u8*), vulkan_library_find(device.library));
+    var missing = find == null ? "vkGetInstanceProcAddr" : vulkan_load(&device.vk, find, null, 0, VulkanGlobalCalls);
+    if missing != null { return vulkan_lacks(device, GpuStatus.NoDriver, missing); }
+
+    var layer = VulkanValidationLayer;
+    if options.validation {
+        var count: u32 = 0;
+        device.vk.EnumerateInstanceLayerProperties(&count, null);
+        var layers = alloc(VkLayerProperty, convert(usize, count) + 1);
+        if layers != null && device.vk.EnumerateInstanceLayerProperties(&count, layers) >= 0 {
+            for (var i: usize = 0; i < convert(usize, count); i++) {
+                if same_text(&layers[i].name[0], layer) { device.stats.validation = true; }
+            }
+        }
+        free(layers);
+    }
+    var messenger: VulkanMessengerInfo = {sType: 1000128004, severity: 4352, kinds: 7, callback: vulkan_message,
+        user: bits(void*, device), ..default};
+    var extensions: u8*[3];
+    var extension_count: usize = 0;
+    // A window without a surface, as in a run without a display, draws offscreen.
+    var surface: WindowSurface = default;
+    if options.window != null { window_surface(bits(Window*, options.window), &surface); }
+    var shows = surface.kind != WindowSurfaceKind.None;
+    if shows {
+        var name = vulkan_surface_extension(surface.kind);
+        if name == null { vulkan_fail(device, GpuStatus.NoAdapter, "Vulkan cannot show this kind of window."); return false; }
+        extensions[extension_count++] = "VK_KHR_surface";
+        extensions[extension_count++] = name;
+    }
+    if device.stats.validation { extensions[extension_count++] = "VK_EXT_debug_utils"; }
+    var app: VkApplicationInfo = {apiVersion: 4198400, ..default}; // 1.1
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ppEnabledExtensionNames: &extensions[0],
+        enabledExtensionCount: convert(u32, extension_count), ..default};
+    if device.stats.validation {
+        info.enabledLayerCount = 1;
+        info.ppEnabledLayerNames = &layer;
+        info.pNext = bits(void*, &messenger);
+    }
+    // The loader can be installed without a driver, and a driver without a display.
+    var result = device.vk.CreateInstance(&info, null, &device.instance);
+    if result == -9 { vulkan_fail(device, GpuStatus.NoDriver, VulkanMissing); return false; }
+    if result == -7 { vulkan_fail(device, GpuStatus.NoAdapter, "The graphics driver of this computer cannot show a window with Vulkan."); return false; }
+    if !vulkan_ok(device, result, "vkCreateInstance") { return false; }
+    missing = vulkan_load(&device.vk, find, device.instance, VulkanGlobalCalls,
+        shows ? countof(vulkan_names) : VulkanSurfaceCalls);
+    if missing != null { return vulkan_lacks(device, GpuStatus.NoAdapter, missing); }
+    if device.stats.validation {
+        var create = bits(function(i32, VkInstanceHandle*, VulkanMessengerInfo*, VkAllocationCallbacks*, void**),
+            find(device.instance, "vkCreateDebugUtilsMessengerEXT"));
+        if create != null { create(device.instance, &messenger, null, &device.messenger); }
+    }
+    return !shows || vulkan_open_surface(device, find, &surface);
+}
+
+// The best adapter that can do everything needed: discrete, then integrated, then
+// virtual, then software.
+fn vulkan_choose_adapter(device: VulkanDevice*, options: GpuDeviceOptions*): bool {
+    var count: u32 = 0;
+    if !vulkan_ok(device, device.vk.EnumeratePhysicalDevices(device.instance, &count, null), "vkEnumeratePhysicalDevices") { return false; }
+    var list = alloc(VkPhysicalDeviceHandle*, convert(usize, count) + 1);
+    if list == null { vulkan_fail(device, GpuStatus.OutOfMemory, "adapter list"); return false; }
+    defer free(list);
+    if device.vk.EnumeratePhysicalDevices(device.instance, &count, list) < 0 { count = 0; }
+    var best: i32 = -1;
+    for (var i: usize = 0; i < convert(usize, count); i++) {
+        var properties: VkPhysicalDeviceProperties;
+        device.vk.GetPhysicalDeviceProperties(list[i], &properties);
+        if options.adapter != null && !contains_text(&properties.deviceName[0], options.adapter) { continue; }
+        if properties.apiVersion < 4198400 { continue; }
+        var family = vulkan_choose_family(device, list[i]);
+        if family == VkNoFamily || (device.surface != null && !vulkan_can_present(device, list[i])) { continue; }
+        var score = properties.deviceType == 2 ? 4 : properties.deviceType == 1 ? 3 : properties.deviceType == 3 ? 2 : 1;
+        if score <= best { continue; }
+        best = score;
+        device.physical = list[i];
+        device.family = family;
+        device.properties = properties;
+    }
+    if best < 0 { vulkan_fail(device, GpuStatus.NoAdapter, "This program draws with Vulkan 1.1, and no graphics card of this computer can do that."); return false; }
+    device.vk.GetPhysicalDeviceMemoryProperties(device.physical, &device.memory);
+    return true;
+}
+
+fn vulkan_choose_family(device: VulkanDevice*, physical: VkPhysicalDeviceHandle*): u32 {
+    var families: VkQueueFamilyProperties[16];
+    var count: u32 = 16;
+    device.vk.GetPhysicalDeviceQueueFamilyProperties(physical, &count, &families[0]);
+    for (var i: u32 = 0; i < count; i++) {
+        if (families[convert(usize, i)].queueFlags & 3) != 3 { continue; }
+        var shows: u32 = 1;
+        if device.surface != null { device.vk.GetPhysicalDeviceSurfaceSupportKHR(physical, i, device.surface, &shows); }
+        if shows != 0 { device.timed = families[convert(usize, i)].timestampValidBits != 0; return i; }
+    }
+    return VkNoFamily;
+}
+
+fn vulkan_can_present(device: VulkanDevice*, physical: VkPhysicalDeviceHandle*): bool {
+    var count: u32 = 0;
+    device.vk.EnumerateDeviceExtensionProperties(physical, null, &count, null);
+    var list = alloc(ExtensionProperty, convert(usize, count) + 1);
+    if list == null { return false; }
+    defer free(list);
+    if device.vk.EnumerateDeviceExtensionProperties(physical, null, &count, list) < 0 { return false; }
+    for (var i: usize = 0; i < convert(usize, count); i++) {
+        if same_text(&list[i].name[0], "VK_KHR_swapchain") { return true; }
+    }
+    return false;
+}
+
+fn vulkan_open_device(device: VulkanDevice*): bool {
+    var priority: f32 = 1.0;
+    var queue: VkDeviceQueueCreateInfo = {sType: 2, queueFamilyIndex: device.family, queueCount: 1, pQueuePriorities: &priority, ..default};
+    var extension: u8* = "VK_KHR_swapchain";
+    var info: VkDeviceCreateInfo = {sType: 3, queueCreateInfoCount: 1, pQueueCreateInfos: &queue, ppEnabledExtensionNames: &extension,
+        enabledExtensionCount: device.surface != null ? 1 : 0, ..default};
+    if !vulkan_ok(device, device.vk.CreateDevice(device.physical, &info, null, &device.device), "vkCreateDevice") { return false; }
+    device.vk.GetDeviceQueue(device.device, device.family, 0, &device.queue);
+    return true;
+}
+
+fn vulkan_open_resources(device: VulkanDevice*): bool {
+    if !vulkan_open_passes(device) { return false; }
+    // Transfer source. Every upload passes through this buffer.
+    if !vulkan_open_buffer(device, 1, VulkanRingBytes, VulkanHostVisible, &device.ring_buffer) { return false; }
+    device.ring.size = VulkanRingBytes;
+    for (var i: usize = 0; i < VulkanSlots; i++) {
+        var slot = &device.slots[i];
+        slot.device = device;
+        slot.pass.device = device;
+        var pool: VkCommandPoolCreateInfo = {sType: 39, flags: 2, queueFamilyIndex: device.family, ..default};
+        if !vulkan_ok(device, device.vk.CreateCommandPool(device.device, &pool, null, &slot.pool), "vkCreateCommandPool") { return false; }
+        var pair: VkCommandBufferHandle*[2];
+        var buffers: VkCommandBufferAllocateInfo = {sType: 40, commandPool: slot.pool, commandBufferCount: 2, ..default};
+        if !vulkan_ok(device, device.vk.AllocateCommandBuffers(device.device, &buffers, &pair[0]), "vkAllocateCommandBuffers") { return false; }
+        slot.uploads = pair[0];
+        slot.draws = pair[1];
+        var fence: VkFenceCreateInfo = {sType: 8, ..default};
+        var semaphore: VkSemaphoreCreateInfo = {sType: 9, ..default};
+        var queries: VkQueryPoolCreateInfo = {sType: 11, queryType: 2, queryCount: 2, ..default};
+        if !vulkan_ok(device, device.vk.CreateFence(device.device, &fence, null, &slot.fence), "vkCreateFence")
+            || !vulkan_ok(device, device.vk.CreateSemaphore(device.device, &semaphore, null, &slot.acquired), "vkCreateSemaphore")
+            || !vulkan_ok(device, device.vk.CreateQueryPool(device.device, &queries, null, &slot.queries), "vkCreateQueryPool") { return false; }
+    }
+    return true;
+}
+
+export fn gpu_device_close(handle: GpuDevice*): void {
+    var device = vulkan_device(handle);
+    if device == null { return; }
+    if device.device != null {
+        device.vk.DeviceWaitIdle(device.device);
+        while device.live.length > 0 { vulkan_destroy(device, device.live.data[device.live.length - 1]); }
+        vulkan_close_swapchain(device);
+        for (var i: usize = 0; i < VulkanSlots; i++) {
+            var slot = &device.slots[i];
+            if slot.pool != null { device.vk.DestroyCommandPool(device.device, slot.pool, null); }
+            if slot.fence != null { device.vk.DestroyFence(device.device, slot.fence, null); }
+            if slot.acquired != null { device.vk.DestroySemaphore(device.device, slot.acquired, null); }
+            if slot.queries != null { device.vk.DestroyQueryPool(device.device, slot.queries, null); }
+            vector_dispose(&slot.textures);
+            vector_dispose(&slot.writes);
+            vector_dispose(&slot.pass.storage);
+        }
+        vulkan_close_buffer(device, &device.ring_buffer);
+        if device.clear_pass != null { device.vk.DestroyRenderPass(device.device, device.clear_pass, null); }
+        if device.keep_pass != null { device.vk.DestroyRenderPass(device.device, device.keep_pass, null); }
+        device.vk.DestroyDevice(device.device, null);
+    }
+    if device.surface != null { device.vk.DestroySurfaceKHR(device.instance, device.surface, null); }
+    if device.instance != null {
+        if device.messenger != null {
+            var find = bits(function(void*, VkInstanceHandle*, u8*), vulkan_library_find(device.library));
+            var destroy = bits(function(void, VkInstanceHandle*, void*, VkAllocationCallbacks*),
+                find(device.instance, "vkDestroyDebugUtilsMessengerEXT"));
+            if destroy != null { destroy(device.instance, device.messenger, null); }
+        }
+        device.vk.DestroyInstance(device.instance, null);
+    }
+    if device.library != null { vulkan_library_close(device.library); }
+    vector_dispose(&device.garbage);
+    vector_dispose(&device.live);
+    free(device);
+}
+
+export fn gpu_device_status(device: GpuDevice*): GpuStatus { return vulkan_device(device).status; }
+export fn gpu_device_detail(device: GpuDevice*): u8* { return &vulkan_device(device).detail[0]; }
+export fn gpu_device_name(device: GpuDevice*): u8* { return &vulkan_device(device).properties.deviceName[0]; }
+export fn gpu_device_stats(device: GpuDevice*, out: GpuDeviceStats*): void { *out = vulkan_device(device).stats; }
+export fn gpu_shader_suffix(): u8* { return ".spv"; }
+export fn gpu_device_resize(handle: GpuDevice*, width: u32, height: u32): void {
+    var device = vulkan_device(handle);
+    if width == device.width && height == device.height { return; }
+    device.width = width;
+    device.height = height;
+    device.stale = true;
+}
+export fn gpu_device_set_vsync(handle: GpuDevice*, vsync: bool): void {
+    var device = vulkan_device(handle);
+    if vsync == device.vsync { return; }
+    device.vsync = vsync;
+    device.stale = true;
+}
+
+export fn gpu_device_release_buffer(device: GpuDevice*, buffer: GpuBuffer*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, buffer));
+}
+export fn gpu_device_release_texture(device: GpuDevice*, texture: GpuTexture*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, texture));
+}
+export fn gpu_device_release_sampler(device: GpuDevice*, sampler: GpuSampler*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, sampler));
+}
+export fn gpu_device_release_layout(device: GpuDevice*, layout: GpuLayout*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, layout));
+}
+export fn gpu_device_release_bindings(device: GpuDevice*, bindings: GpuBindings*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, bindings));
+}
+export fn gpu_device_release_draw_pipeline(device: GpuDevice*, pipeline: GpuRenderPipeline*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, pipeline));
+}
+export fn gpu_device_release_compute_pipeline(device: GpuDevice*, pipeline: GpuComputePipeline*): void {
+    vulkan_discard(vulkan_device(device), bits(VulkanOwned*, pipeline));
+}
