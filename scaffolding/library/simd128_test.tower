@@ -1,0 +1,391 @@
+import tower;
+import library.testing;
+import simd128;
+import library.inferred_arrays;
+
+// Applies every library.simd128 operation to fixed edge-case vectors and
+// compares one FNV-1a digest per operation with an independent C oracle. NaN
+// lanes of float arithmetic results are canonicalized, because WebAssembly lets
+// an engine produce any NaN there; every other result is compared bit for bit.
+// Natively the operations run as vector instructions, in the interpreters as
+// their reference bodies.
+
+var VectorCount: usize = 23;
+var inputs: u8[16][23] = default;
+// One digest per operation, in this file's order, then the digest of all of
+// them: printed by a C program applying clang's wasm_simd128.h to the same
+// inputs (wasmtime 52 and Node 26 agree).
+var oracle_digests: u64[192] = {
+    14214089672404430532, 5887668451909756228, 253226328410033871, 3187840177417963015,
+    14515522809680245307, 14316350397740075347, 10555391737314857232, 11979337296930544180,
+    13494354031556975692, 7239817715261782064, 3377116520618188528, 6475156335831304132,
+    7143244466638158092, 3596593159126068656, 16611719048253167959, 1215957124630323743,
+    9710290449232552497, 10009603009899128113, 14208533598342524465, 901444839863812913,
+    14583354771943370053, 17790238764791811653, 7825178642457516357, 9578094366362779205,
+    13106398280873199851, 334649070853504651, 11639600238056023399, 18391653811302340455,
+    3436723320719017319, 1089735401148765543, 3530182898208497679, 9492044449102947855,
+    2707915944937800207, 6747514466055345679, 6249582480122853555, 1909531914856510659,
+    7256604778706919299, 10943240352936331139, 9411813736401730035, 1784945347241040371,
+    2666807492889866023, 11430113011023791183, 18170576084725364731, 9327013527339568635,
+    9302856752838332639, 2622725217963590367, 6867542171336112291, 11016401082057422547,
+    1182938268153642947, 6692171347264389059, 16663229165340482083, 17053162268103939619,
+    7310702966929933797, 11315620016819553777, 16909746576093152150, 16961811641902801815,
+    12372920885705947428, 1810479273360003935, 10302532070894495084, 12997192961105022020,
+    16232389546080478084, 18106883492233060412, 1865612533496614844, 14330412455912677862,
+    32545070541400775, 16993863632138389203, 2824331180485704016, 8493341842949248661,
+    17854414931047492562, 7730235760979393797, 12189262419158135336, 7271879522682784032,
+    176680962751831356, 14699943247305249488, 17049227461499820144, 8086266652538499499,
+    1707353465313807110, 11390459716974220108, 14723271551567311778, 7473041120459207852,
+    11339077800753199060, 6777654979916637884, 8313651851508791776, 17629427787412060179,
+    17298736336257480043, 12051386566652432214, 17966346093440666860, 6702794990107877031,
+    1148386662361414430, 12569845470858161572, 12397405504174895767, 863568530763519543,
+    13118678826203974883, 9428315049235591756, 4132818712556473596, 815486324061728901,
+    15774344467728292454, 1351664011146393508, 5073532964371629796, 5568232126865071700,
+    13939108203885986580, 18426036214923347119, 10105861215987192531, 7419639026644850363,
+    13679856685180400783, 14585929317806029795, 10352601212922467719, 13133375515789799122,
+    6106948309649245437, 13321716375188777290, 13022258025834352405, 17596796848047161461,
+    11500500105363528011, 15888694195568909913, 7852240766296002610, 1510146777257300663,
+    16505322855773852149, 9502154201235145876, 3256929781969223715, 13675628732028203135,
+    7260972759613435868, 4559013573970460084, 4438139665350054910, 409836842523760036,
+    9577402748011573909, 16558736346271854284, 12629445153591803668, 8893538342644272290,
+    7822123811808608911, 12343548708637657867, 17100156176006210752, 7191525427155073984,
+    7589526803986737492, 880876639058744535, 12177768746929777803, 17522853118563032879,
+    3814952473907133142, 5513555014780156224, 9074336721877436352, 242688756570874644,
+    8123313127588252275, 2270132136730261217, 4310017364179090503, 6433261804103526911,
+    1977594716015994497, 1001574176070316027, 1773237408184860419, 3152121465152137850,
+    12942298825267398915, 13505480049512412834, 14724865031342501772, 2336837250998867482,
+    9423086552036822963, 3450738517205623665, 17862355734255419470, 17903793277079880696,
+    5993164570178822527, 3063502738253885408, 3771574094086545083, 2512766160578456644,
+    9742273130412594681, 15156222629194565498, 15945074030028271909, 9020859681904683214,
+    11203622716699773777, 1695276343436523178, 12273342489251701371, 3010653528856509862,
+    16464506271048916009, 119610686991023854, 4566534400264317373, 13967045562154578206,
+    5627686024602461828, 17722263782866987986, 12407613600314199544, 6504263528322635896,
+    13517088463891777903, 9946899514914764636, 7068038307797332780, 2056594235601253917,
+    14445167201577035733, 16767364636855965132, 1847594003893505784, 10197612421681936303,
+    3116546547062815583, 13325400756236911259, 15823702966335652797, 17439600890539139365,
+    7604396533305543778, 8349260281279350557, 9471147674504460772, 13287965974304435721
+};
+
+var hash: u64 = 0;
+var total: u64 = 1469598103934665603;
+var seed: u32 = 12345;
+
+fn begin(): void { hash = 1469598103934665603; }
+
+fn mix(data: void*, length: usize): void {
+    var bytes = bits(u8*, data);
+    for (var i: usize = 0; i < length; i++) { hash = (hash ^ bytes[i]) * 1099511628211; }
+}
+
+var checked: usize = 0;
+var failures: usize = 0;
+var first_failure: usize = 0;
+
+// Compare the digest of one operation with the C oracle's.
+fn end(): void {
+    if checked >= countof(oracle_digests) || hash != oracle_digests[checked] {
+        if failures == 0 { first_failure = checked; }
+        failures++;
+    }
+    checked++;
+    total = (total ^ hash) * 1099511628211;
+}
+
+fn input(i: usize): v128 { return v128_load(&inputs[i][0]); }
+
+fn mix_v(v: v128): void { mix(&v, sizeof(v128)); }
+
+// kind 4: f32 lanes, kind 8: f64 lanes.
+fn mix_f(v: v128, kind: u32): void {
+    if kind == 4 {
+        var words = bits(u32*, &v);
+        for (var i: usize = 0; i < 4; i++) { if (words[i] & 2147483647) > 2139095040 { words[i] = 2143289344; } }
+    }
+    if kind == 8 {
+        var words = bits(u64*, &v);
+        for (var i: usize = 0; i < 2; i++) { if (words[i] & 9223372036854775807) > 9218868437227405312 { words[i] = 9221120237041090560; } }
+    }
+    mix_v(v);
+}
+
+fn next_byte(): u8 {
+    seed = seed * 1103515245 + 12345;
+    return convert(u8, (seed >> 16) & 255);
+}
+
+fn put32(row: usize, lanes: u32*, count: usize): void { copy(&inputs[row][0], lanes, count * sizeof(u32)); }
+fn put64(row: usize, lanes: u64*, count: usize): void { copy(&inputs[row][0], lanes, count * sizeof(u64)); }
+
+fn setup(): void {
+    fill(&inputs[1][0], 255, 16);
+    fill(&inputs[2][0], 128, 16);
+    fill(&inputs[3][0], 127, 16);
+    for (var i: usize = 0; i < 16; i++) {
+        inputs[4][i] = convert(u8, i);
+        inputs[5][i] = convert(u8, 240 + i);
+        inputs[11][i] = (i & 1) != 0 ? 255 : 0;
+    }
+    var h: i16[8] = {0, 1, -1, 32767, -32768, 255, -256, 32640};
+    copy(&inputs[6][0], &h[0], 16);
+    var w: i32[4] = {0, -1, -2147483648, 2147483647};
+    copy(&inputs[7][0], &w[0], 16);
+    var d: i64[2] = {-9223372036854775808, 9223372036854775807};
+    copy(&inputs[8][0], &d[0], 16);
+    for (var i: usize = 0; i < 16; i++) { inputs[9][i] = next_byte(); }
+    seed = 777;
+    for (var i: usize = 0; i < 16; i++) { inputs[10][i] = next_byte(); }
+    var f: u32[4][5] = {
+        {0, 2147483648, 1065353216, 3212836864},
+        {1056964608, 1069547520, 1075838976, 3223322624},
+        {2139095040, 4286578688, 2143289344, 4290773283},
+        {1, 2139095039, 1325400064, 3472883713},
+        {1333788672, 3491053357, 1266679809, 1056964607}};
+    for (var k: usize = 0; k < 5; k++) { put32(12 + k, &f[k][0], 4); }
+    var g: u64[2][6] = {
+        {0, 9223372036854775808},
+        {4609434218613702656, 13836183955189006336},
+        {9218868437227405312, 9221120237041090560},
+        {1, 9218868437227405311},
+        {4746794007246405632, 13970166044105166029},
+        {4751297606875860173, 13829653735729319117}};
+    for (var k: usize = 0; k < 6; k++) { put64(17 + k, &g[k][0], 2); }
+}
+
+struct Binary { f: function(v128, v128, v128); kind: u32; }
+struct Unary { f: function(v128, v128); kind: u32; }
+
+var binaries: Binary[_] = {
+    {v128_and, 0}, {v128_or, 0}, {v128_xor, 0}, {v128_andnot, 0},
+    {i8x16_eq, 0}, {i8x16_ne, 0}, {i8x16_lt, 0}, {u8x16_lt, 0}, {i8x16_gt, 0}, {u8x16_gt, 0}, {i8x16_le, 0}, {u8x16_le, 0}, {i8x16_ge, 0}, {u8x16_ge, 0},
+    {i16x8_eq, 0}, {i16x8_ne, 0}, {i16x8_lt, 0}, {u16x8_lt, 0}, {i16x8_gt, 0}, {u16x8_gt, 0}, {i16x8_le, 0}, {u16x8_le, 0}, {i16x8_ge, 0}, {u16x8_ge, 0},
+    {i32x4_eq, 0}, {i32x4_ne, 0}, {i32x4_lt, 0}, {u32x4_lt, 0}, {i32x4_gt, 0}, {u32x4_gt, 0}, {i32x4_le, 0}, {u32x4_le, 0}, {i32x4_ge, 0}, {u32x4_ge, 0},
+    {i64x2_eq, 0}, {i64x2_ne, 0}, {i64x2_lt, 0}, {i64x2_gt, 0}, {i64x2_le, 0}, {i64x2_ge, 0},
+    {f32x4_eq, 0}, {f32x4_ne, 0}, {f32x4_lt, 0}, {f32x4_gt, 0}, {f32x4_le, 0}, {f32x4_ge, 0},
+    {f64x2_eq, 0}, {f64x2_ne, 0}, {f64x2_lt, 0}, {f64x2_gt, 0}, {f64x2_le, 0}, {f64x2_ge, 0},
+    {i8x16_add, 0}, {i8x16_add_sat, 0}, {u8x16_add_sat, 0}, {i8x16_sub, 0}, {i8x16_sub_sat, 0}, {u8x16_sub_sat, 0},
+    {i8x16_min, 0}, {u8x16_min, 0}, {i8x16_max, 0}, {u8x16_max, 0}, {u8x16_avgr, 0},
+    {i16x8_add, 0}, {i16x8_add_sat, 0}, {u16x8_add_sat, 0}, {i16x8_sub, 0}, {i16x8_sub_sat, 0}, {u16x8_sub_sat, 0}, {i16x8_mul, 0},
+    {i16x8_min, 0}, {u16x8_min, 0}, {i16x8_max, 0}, {u16x8_max, 0}, {u16x8_avgr, 0}, {i16x8_q15mulr_sat, 0},
+    {i32x4_add, 0}, {i32x4_sub, 0}, {i32x4_mul, 0}, {i32x4_min, 0}, {u32x4_min, 0}, {i32x4_max, 0}, {u32x4_max, 0}, {i32x4_dot_i16x8, 0},
+    {i64x2_add, 0}, {i64x2_sub, 0}, {i64x2_mul, 0},
+    {f32x4_add, 4}, {f32x4_sub, 4}, {f32x4_mul, 4}, {f32x4_div, 4}, {f32x4_min, 4}, {f32x4_max, 4}, {f32x4_pmin, 0}, {f32x4_pmax, 0},
+    {f64x2_add, 8}, {f64x2_sub, 8}, {f64x2_mul, 8}, {f64x2_div, 8}, {f64x2_min, 8}, {f64x2_max, 8}, {f64x2_pmin, 0}, {f64x2_pmax, 0},
+    {i8x16_narrow_i16x8, 0}, {u8x16_narrow_i16x8, 0}, {i16x8_narrow_i32x4, 0}, {u16x8_narrow_i32x4, 0},
+    {i16x8_extmul_low_i8x16, 0}, {i16x8_extmul_high_i8x16, 0}, {u16x8_extmul_low_u8x16, 0}, {u16x8_extmul_high_u8x16, 0},
+    {i32x4_extmul_low_i16x8, 0}, {i32x4_extmul_high_i16x8, 0}, {u32x4_extmul_low_u16x8, 0}, {u32x4_extmul_high_u16x8, 0},
+    {i64x2_extmul_low_i32x4, 0}, {i64x2_extmul_high_i32x4, 0}, {u64x2_extmul_low_u32x4, 0}, {u64x2_extmul_high_u32x4, 0},
+    {i8x16_swizzle, 0},
+};
+
+var unaries: Unary[_] = {
+    {v128_not, 0}, {i8x16_abs, 0}, {i8x16_neg, 0}, {i8x16_popcnt, 0}, {i16x8_abs, 0}, {i16x8_neg, 0}, {i32x4_abs, 0}, {i32x4_neg, 0}, {i64x2_abs, 0}, {i64x2_neg, 0},
+    {f32x4_abs, 0}, {f32x4_neg, 0}, {f32x4_sqrt, 4}, {f32x4_ceil, 4}, {f32x4_floor, 4}, {f32x4_trunc, 4}, {f32x4_nearest, 4},
+    {f64x2_abs, 0}, {f64x2_neg, 0}, {f64x2_sqrt, 8}, {f64x2_ceil, 8}, {f64x2_floor, 8}, {f64x2_trunc, 8}, {f64x2_nearest, 8},
+    {i32x4_trunc_sat_f32x4, 0}, {u32x4_trunc_sat_f32x4, 0}, {f32x4_convert_i32x4, 0}, {f32x4_convert_u32x4, 0},
+    {f64x2_convert_low_i32x4, 0}, {f64x2_convert_low_u32x4, 0}, {i32x4_trunc_sat_f64x2_zero, 0}, {u32x4_trunc_sat_f64x2_zero, 0},
+    {f32x4_demote_f64x2_zero, 4}, {f64x2_promote_low_f32x4, 8},
+    {i16x8_extend_low_i8x16, 0}, {i16x8_extend_high_i8x16, 0}, {u16x8_extend_low_u8x16, 0}, {u16x8_extend_high_u8x16, 0},
+    {i32x4_extend_low_i16x8, 0}, {i32x4_extend_high_i16x8, 0}, {u32x4_extend_low_u16x8, 0}, {u32x4_extend_high_u16x8, 0},
+    {i64x2_extend_low_i32x4, 0}, {i64x2_extend_high_i32x4, 0}, {u64x2_extend_low_u32x4, 0}, {u64x2_extend_high_u32x4, 0},
+    {i16x8_extadd_pairwise_i8x16, 0}, {u16x8_extadd_pairwise_u8x16, 0}, {i32x4_extadd_pairwise_i16x8, 0}, {u32x4_extadd_pairwise_u16x8, 0},
+};
+
+var shifts: function(v128, v128, u32)[_] = {
+    i8x16_shl, i8x16_shr, u8x16_shr, i16x8_shl, i16x8_shr, u16x8_shr,
+    i32x4_shl, i32x4_shr, u32x4_shr, i64x2_shl, i64x2_shr, u64x2_shr,
+};
+
+var counts: u32[_] = {0, 1, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 255, 1000};
+
+fn reductions(): void {
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        for (var j: usize = 0; j < VectorCount; j++) {
+            for (var k: usize = 0; k < VectorCount; k += 5) { mix_v(v128_bitselect(input(i), input(j), input(k))); }
+        }
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) { var t = v128_any_true(input(i)); mix(&t, 1); }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var t: bool[4] = {i8x16_all_true(input(i)), i16x8_all_true(input(i)), i32x4_all_true(input(i)), i64x2_all_true(input(i))};
+        mix(&t[0], 4);
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var t: u32[4] = {i8x16_bitmask(input(i)), i16x8_bitmask(input(i)), i32x4_bitmask(input(i)), i64x2_bitmask(input(i))};
+        mix(&t[0], 16);
+    }
+    end();
+}
+
+fn lanes(): void {
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var v = input(i);
+        for (var k: usize = 0; k < 16; k++) { var a = i8x16_extract_lane(v, k); var b = u8x16_extract_lane(v, k); mix(&a, 1); mix(&b, 1); }
+        for (var k: usize = 0; k < 8; k++) { var a = i16x8_extract_lane(v, k); var b = u16x8_extract_lane(v, k); mix(&a, 2); mix(&b, 2); }
+        for (var k: usize = 0; k < 4; k++) {
+            var a = i32x4_extract_lane(v, k); var b = u32x4_extract_lane(v, k); var c = f32x4_extract_lane(v, k);
+            mix(&a, 4); mix(&b, 4); mix(&c, 4);
+        }
+        for (var k: usize = 0; k < 2; k++) {
+            var a = i64x2_extract_lane(v, k); var b = u64x2_extract_lane(v, k); var c = f64x2_extract_lane(v, k);
+            mix(&a, 8); mix(&b, 8); mix(&c, 8);
+        }
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var v = input(i);
+        var w = input((i + 7) % VectorCount);
+        for (var k: usize = 0; k < 16; k++) {
+            mix_v(i8x16_replace_lane(v, k, i8x16_extract_lane(w, (k + 3) & 15)));
+            mix_v(u8x16_replace_lane(v, k, u8x16_extract_lane(w, k)));
+        }
+        for (var k: usize = 0; k < 8; k++) {
+            mix_v(i16x8_replace_lane(v, k, i16x8_extract_lane(w, (k + 3) & 7)));
+            mix_v(u16x8_replace_lane(v, k, u16x8_extract_lane(w, k)));
+        }
+        for (var k: usize = 0; k < 4; k++) {
+            mix_v(i32x4_replace_lane(v, k, i32x4_extract_lane(w, (k + 1) & 3)));
+            mix_v(u32x4_replace_lane(v, k, u32x4_extract_lane(w, k)));
+            mix_v(f32x4_replace_lane(v, k, f32x4_extract_lane(w, (k + 2) & 3)));
+        }
+        for (var k: usize = 0; k < 2; k++) {
+            mix_v(i64x2_replace_lane(v, k, i64x2_extract_lane(w, 1 - k)));
+            mix_v(u64x2_replace_lane(v, k, u64x2_extract_lane(w, k)));
+            mix_v(f64x2_replace_lane(v, k, f64x2_extract_lane(w, 1 - k)));
+        }
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var v = input(i);
+        mix_v(i8x16_splat(i8x16_extract_lane(v, 3))); mix_v(u8x16_splat(u8x16_extract_lane(v, 9)));
+        mix_v(i16x8_splat(i16x8_extract_lane(v, 2))); mix_v(u16x8_splat(u16x8_extract_lane(v, 5)));
+        mix_v(i32x4_splat(i32x4_extract_lane(v, 1))); mix_v(u32x4_splat(u32x4_extract_lane(v, 3)));
+        mix_v(i64x2_splat(i64x2_extract_lane(v, 0))); mix_v(u64x2_splat(u64x2_extract_lane(v, 1)));
+        mix_v(f32x4_splat(f32x4_extract_lane(v, 2))); mix_v(f64x2_splat(f64x2_extract_lane(v, 1)));
+        mix_v(i8x16_make(i8x16_extract_lane(v, 15), 1, -2, 3, -4, 5, -6, 7, -8, 9, -10, 11, -12, 13, -128, 127));
+        mix_v(u8x16_make(u8x16_extract_lane(v, 0), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 200, 255));
+        mix_v(i16x8_make(i16x8_extract_lane(v, 7), 1, -2, 3, -32768, 5, 32767, 7));
+        mix_v(u16x8_make(u16x8_extract_lane(v, 1), 1, 2, 3, 65535, 5, 6, 40000));
+        mix_v(i32x4_make(i32x4_extract_lane(v, 2), -1, -2147483648, 7));
+        mix_v(u32x4_make(u32x4_extract_lane(v, 0), 1, 4000000000, 7));
+        mix_v(i64x2_make(i64x2_extract_lane(v, 1), -5));
+        mix_v(u64x2_make(u64x2_extract_lane(v, 0), 5));
+        mix_v(f32x4_make(f32x4_extract_lane(v, 1), 1.5, -0.0, f32x4_extract_lane(v, 3)));
+        mix_v(f64x2_make(f64x2_extract_lane(v, 0), -2.25));
+    }
+    end();
+}
+
+fn shuffles(): void {
+    begin();
+    var z: v128 = default;
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var a = input(i);
+        var b = input((i + 5) % VectorCount);
+        mix_v(i8x16_shuffle(a, b, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23));
+        mix_v(i8x16_shuffle(a, b, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31));
+        mix_v(i8x16_shuffle(a, z, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16));
+        mix_v(i8x16_shuffle(a, z, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19));
+        mix_v(i8x16_shuffle(a, z, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23));
+        mix_v(i8x16_shuffle(a, b, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0));
+        mix_v(i8x16_shuffle(a, b, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5));
+        mix_v(i8x16_shuffle(a, b, 31, 0, 30, 1, 29, 2, 28, 3, 27, 4, 26, 5, 25, 6, 24, 7));
+        mix_v(i16x8_shuffle(a, b, 0, 8, 1, 9, 2, 10, 3, 11));
+        mix_v(i16x8_shuffle(a, b, 4, 12, 5, 13, 6, 14, 7, 15));
+        mix_v(i16x8_shuffle(a, b, 1, 3, 5, 7, 9, 11, 13, 15));
+        mix_v(i16x8_shuffle(a, b, 7, 6, 5, 4, 3, 2, 1, 0));
+        mix_v(i32x4_shuffle(a, b, 0, 4, 1, 5));
+        mix_v(i32x4_shuffle(a, b, 2, 6, 3, 7));
+        mix_v(i32x4_shuffle(a, b, 3, 2, 1, 0));
+        mix_v(i32x4_shuffle(a, b, 1, 1, 1, 1));
+        mix_v(i64x2_shuffle(a, b, 0, 2));
+        mix_v(i64x2_shuffle(a, b, 1, 3));
+        mix_v(i64x2_shuffle(a, b, 1, 0));
+        mix_v(i64x2_shuffle(a, b, 3, 2));
+    }
+    end();
+}
+
+var memory: u8[64] = default;
+
+fn memory_operations(): void {
+    seed = 4242;
+    for (var i: usize = 0; i < 64; i++) { memory[i] = next_byte(); }
+    begin();
+    for (var o: usize = 0; o < 48; o++) {
+        var p = &memory[o];
+        mix_v(v128_load(p));
+        mix_v(v128_load8_splat(p)); mix_v(v128_load16_splat(p)); mix_v(v128_load32_splat(p)); mix_v(v128_load64_splat(p));
+        mix_v(i16x8_load8x8(p)); mix_v(u16x8_load8x8(p)); mix_v(i32x4_load16x4(p)); mix_v(u32x4_load16x4(p));
+        mix_v(i64x2_load32x2(p)); mix_v(u64x2_load32x2(p));
+        mix_v(v128_load32_zero(p)); mix_v(v128_load64_zero(p));
+        var v = input(o % VectorCount);
+        mix_v(v128_load8_lane(p, v, 0)); mix_v(v128_load8_lane(p, v, 15)); mix_v(v128_load8_lane(p, v, 7));
+        mix_v(v128_load16_lane(p, v, 0)); mix_v(v128_load16_lane(p, v, 7)); mix_v(v128_load16_lane(p, v, 3));
+        mix_v(v128_load32_lane(p, v, 0)); mix_v(v128_load32_lane(p, v, 3)); mix_v(v128_load32_lane(p, v, 2));
+        mix_v(v128_load64_lane(p, v, 0)); mix_v(v128_load64_lane(p, v, 1));
+    }
+    end();
+    begin();
+    for (var o: usize = 0; o < 48; o++) {
+        var out: u8[64] = default;
+        var v = input(o % VectorCount);
+        v128_store(&out[o], v);
+        mix(&out[0], 64);
+        fill(&out[0], 0, 64);
+        v128_store8_lane(&out[o], v, 11); v128_store16_lane(&out[o + 1], v, 5); v128_store32_lane(&out[o + 3], v, 2); v128_store64_lane(&out[o + 7], v, 1);
+        mix(&out[0], 64);
+        fill(&out[0], 0, 64);
+        v128_store8_lane(&out[o], v, 0); v128_store16_lane(&out[o + 2], v, 0); v128_store32_lane(&out[o + 5], v, 0); v128_store64_lane(&out[o + 9], v, 0);
+        mix(&out[0], 64);
+    }
+    end();
+}
+
+// Every operation on the edge-case vectors, digest by digest.
+test() {
+    setup();
+    for (var k: usize = 0; k < countof(binaries); k++) {
+        begin();
+        var operation = binaries[k];
+        for (var i: usize = 0; i < VectorCount; i++) {
+            for (var j: usize = 0; j < VectorCount; j++) {
+                var r = operation.f(input(i), input(j));
+                if operation.kind != 0 { mix_f(r, operation.kind); } else { mix_v(r); }
+            }
+        }
+        end();
+    }
+    for (var k: usize = 0; k < countof(unaries); k++) {
+        begin();
+        var operation = unaries[k];
+        for (var i: usize = 0; i < VectorCount; i++) {
+            var r = operation.f(input(i));
+            if operation.kind != 0 { mix_f(r, operation.kind); } else { mix_v(r); }
+        }
+        end();
+    }
+    for (var k: usize = 0; k < countof(shifts); k++) {
+        begin();
+        var operation = shifts[k];
+        for (var i: usize = 0; i < VectorCount; i++) {
+            for (var c: usize = 0; c < countof(counts); c++) { mix_v(operation(input(i), counts[c])); }
+        }
+        end();
+    }
+    reductions();
+    lanes();
+    shuffles();
+    memory_operations();
+    assert(checked == 192, "wrong number of digests");
+    assert(failures == 0, "an operation differs from the C oracle; the first is the one at first_failure");
+    assert(total == 10238953503943731134, "the digest of all operations differs from the C oracle");
+}

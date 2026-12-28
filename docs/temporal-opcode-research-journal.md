@@ -278055,3 +278055,34 @@ The examples give the same results under `--interpret`, `--interpret-fast` and n
 including the wrap of `g += 10` on a `u8_16` lane holding 250 and the single evaluation of
 `arr[i++]`. Under the earlier limit of 65,536 template nodes, the WebGPU encoder's motion passes
 compiled one pass per program only with the lighter lane queries.
+
+## 2026-12-28 · SIMD operations checked against C oracles in CTest
+
+`library/simd128_test.tower` and `library/sse2_test.tower` apply every operation to 23 edge-case
+vectors (zero, all ones, sign and range boundaries, NaNs, infinities, denormals, pseudo-random
+bytes) and compare one FNV-1a digest per operation with digests printed by independent C programs:
+clang's `wasm_simd128.h` run by wasmtime 52 and Node 26 for the 192 simd128 operations, and the
+real SSE2 intrinsics of `<emmintrin.h>` on x86-64 for the 47 facade functions. A final digest of
+all digests catches a missing or extra operation. NaN lanes of float arithmetic are canonicalized
+before hashing, because WebAssembly lets an engine produce any NaN there.
+
+### Decisions
+
+* CTest runs each test natively (`tower-selected-simd128-*`, `tower-selected-sse2-*`), where the
+  backend lowers the operations to x86-64 vector code, and interpreted (`*-interpreted-*`), where
+  they are the reference bodies. The SSE2 entries select the companion directly, so the simd128
+  test does not run twice.
+* The digests are data. The C programs need clang's wasm headers and wasmtime, which the test
+  hosts do not have, so they are not part of the build.
+
+### What ran
+
+Interpreted, the simd128 test passes in 27 s and the SSE2 test in 14 s on a busy machine. The same
+programs, printing their digests instead of comparing them, matched the C oracles on x86-64 (SSE2
+and SSE4.1), in both interpreters and in wasm32 with and without simd128 under wasmtime and Node.
+
+### Limits
+
+* The wasm lowering is not checked in CTest, which runs no wasm guest for library tests.
+* In a `--test` run, `simd128_enabled()` answers false at compile time even though the native
+  backend lowers the operations: the test request is checked before the backend exists.

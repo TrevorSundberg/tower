@@ -1,0 +1,173 @@
+import tower;
+import library.testing;
+import simd128;
+import sse2;
+import library.inferred_arrays;
+
+// library.sse2 against real x86 SSE2: the digests of a native C program built
+// from <emmintrin.h>, for the same inputs and in the same order.
+
+var VectorCount: usize = 23;
+var inputs: u8[16][23] = default;
+// One digest per function, in this file's order, then the digest of all of
+// them, from the C program calling the SSE2 intrinsics on x86-64.
+var oracle_digests: u64[47] = {
+    14214089672404430532, 5887668451909756228, 253226328410033871, 17390680780953950783,
+    16961811641902801815, 16909746576093152150, 1810479273360003935, 1865612533496614844,
+    12997192961105022020, 18106883492233060412, 14515522809680245307, 13494354031556975692,
+    14330412455912677862, 2824331180485704016, 16993863632138389203, 17854414931047492562,
+    7730235760979393797, 8177489545261791330, 15171026384761122635, 17049227461499820144,
+    12189262419158135336, 176680962751831356, 16611719048253167959, 14208533598342524465,
+    9710290449232552497, 1707353465313807110, 11390459716974220108, 17298736336257480043,
+    468358768445681301, 17629427787412060179, 13679856685180400783, 7419639026644850363,
+    14585929317806029795, 3090970385206611647, 15145365815900277617, 5613141512518569291,
+    6143920458134502203, 1027066906801590935, 3003937363078222559, 12184436599942621295,
+    2084538888351920515, 1874735151064387615, 10537402493851096654, 15153924556994947612,
+    4361764944895325359, 3763480851487859916, 12446458857507765722
+};
+
+var hash: u64 = 0;
+var total: u64 = 1469598103934665603;
+var seed: u32 = 12345;
+
+fn begin(): void { hash = 1469598103934665603; }
+fn mix(data: void*, length: usize): void {
+    var bytes = bits(u8*, data);
+    for (var i: usize = 0; i < length; i++) { hash = (hash ^ bytes[i]) * 1099511628211; }
+}
+var checked: usize = 0;
+var failures: usize = 0;
+var first_failure: usize = 0;
+
+// Compare the digest of one operation with the C oracle's.
+fn end(): void {
+    if checked >= countof(oracle_digests) || hash != oracle_digests[checked] {
+        if failures == 0 { first_failure = checked; }
+        failures++;
+    }
+    checked++;
+    total = (total ^ hash) * 1099511628211;
+}
+fn input(i: usize): m128i { return mm_loadu_si128(&inputs[i][0]); }
+fn mix_v(v: m128i): void { mix(&v, sizeof(m128i)); }
+fn mix_f(v: m128i): void {
+    var words = bits(u32*, &v);
+    for (var i: usize = 0; i < 4; i++) { if (words[i] & 2147483647) > 2139095040 { words[i] = 2143289344; } }
+    mix_v(v);
+}
+fn next_byte(): u8 { seed = seed * 1103515245 + 12345; return convert(u8, (seed >> 16) & 255); }
+
+fn setup(): void {
+    fill(&inputs[1][0], 255, 16);
+    fill(&inputs[2][0], 128, 16);
+    fill(&inputs[3][0], 127, 16);
+    for (var i: usize = 0; i < 16; i++) {
+        inputs[4][i] = convert(u8, i);
+        inputs[5][i] = convert(u8, 240 + i);
+        inputs[11][i] = (i & 1) != 0 ? 255 : 0;
+    }
+    var h: i16[8] = {0, 1, -1, 32767, -32768, 255, -256, 32640};
+    copy(&inputs[6][0], &h[0], 16);
+    var w: i32[4] = {0, -1, -2147483648, 2147483647};
+    copy(&inputs[7][0], &w[0], 16);
+    var d: i64[2] = {-9223372036854775808, 9223372036854775807};
+    copy(&inputs[8][0], &d[0], 16);
+    for (var i: usize = 0; i < 16; i++) { inputs[9][i] = next_byte(); }
+    seed = 777;
+    for (var i: usize = 0; i < 16; i++) { inputs[10][i] = next_byte(); }
+    var f: u32[4][5] = {
+        {0, 2147483648, 1065353216, 3212836864},
+        {1056964608, 1069547520, 1075838976, 3223322624},
+        {2139095040, 4286578688, 2143289344, 4290773283},
+        {1, 2139095039, 1325400064, 3472883713},
+        {1333788672, 3491053357, 1266679809, 1056964607}};
+    for (var k: usize = 0; k < 5; k++) { copy(&inputs[12 + k][0], &f[k][0], 16); }
+    var g: u64[2][6] = {
+        {0, 9223372036854775808},
+        {4609434218613702656, 13836183955189006336},
+        {9218868437227405312, 9221120237041090560},
+        {1, 9218868437227405311},
+        {4746794007246405632, 13970166044105166029},
+        {4751297606875860173, 13829653735729319117}};
+    for (var k: usize = 0; k < 6; k++) { copy(&inputs[17 + k][0], &g[k][0], 16); }
+}
+
+var binaries: function(m128i, m128i, m128i)[_] = {
+    mm_and_si128, mm_or_si128, mm_xor_si128, mm_andnot_si128,
+    mm_sub_epi8, mm_adds_epu8, mm_subs_epu8, mm_avg_epu8, mm_min_epu8, mm_max_epu8, mm_cmpeq_epi8, mm_cmpgt_epi8,
+    mm_add_epi16, mm_sub_epi16, mm_adds_epu16, mm_subs_epu16, mm_mullo_epi16, mm_mulhi_epu16, mm_mulhi_epi16, mm_avg_epu16,
+    mm_min_epi16, mm_max_epi16, mm_cmpeq_epi16, mm_cmpgt_epi16, mm_cmplt_epi16,
+    mm_add_epi32, mm_sub_epi32, mm_add_epi64, mm_mul_epu32, mm_madd_epi16,
+    mm_packus_epi16, mm_packs_epi16, mm_packs_epi32, mm_unpacklo_epi8, mm_unpackhi_epi8, mm_unpacklo_epi16, mm_unpackhi_epi16,
+    mm_unpacklo_epi32, mm_unpackhi_epi32, mm_unpacklo_epi64, mm_unpackhi_epi64, mm_sad_epu8,
+};
+var counts: u32[_] = {0, 1, 3, 7, 8, 15, 16, 17, 31, 32, 33, 64, 255};
+var controls: u32[_] = {0, 27, 78, 177, 228, 255, 57, 147};
+
+// Every facade function on the edge-case vectors, digest by digest.
+test() {
+    setup();
+    for (var k: usize = 0; k < countof(binaries); k++) {
+        begin();
+        var operation = binaries[k];
+        for (var i: usize = 0; i < VectorCount; i++) {
+            for (var j: usize = 0; j < VectorCount; j++) { mix_v(operation(input(i), input(j))); }
+        }
+        end();
+    }
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        for (var c: usize = 0; c < countof(counts); c++) {
+            var n = counts[c];
+            mix_v(mm_slli_epi16(input(i), n)); mix_v(mm_srli_epi16(input(i), n)); mix_v(mm_srai_epi16(input(i), n));
+            mix_v(mm_slli_epi32(input(i), n)); mix_v(mm_srli_epi32(input(i), n)); mix_v(mm_srai_epi32(input(i), n));
+        }
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var a = input(i);
+        for (var n: u32 = 0; n < 18; n++) { mix_v(mm_srli_si128(a, n)); mix_v(mm_slli_si128(a, n)); }
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var a = input(i);
+        for (var c: usize = 0; c < countof(controls); c++) {
+            var m = controls[c];
+            mix_v(mm_shuffle_epi32(a, m)); mix_v(mm_shufflelo_epi16(a, m)); mix_v(mm_shufflehi_epi16(a, m));
+        }
+    }
+    end();
+    begin();
+    for (var i: usize = 0; i < VectorCount; i++) {
+        var a = input(i);
+        var b = input((i + 3) % VectorCount);
+        var v = mm_cvtsi128_si32(b);
+        for (var k: u32 = 0; k < 8; k++) { var e = mm_extract_epi16(a, k); mix(&e, 4); mix_v(mm_insert_epi16(a, v, k)); }
+        for (var k: u32 = 0; k < 4; k++) { mix_v(mm_insert_epi32(a, v, k)); }
+        var m = mm_movemask_epi8(a); mix(&m, 4);
+        var s = mm_cvtsi128_si32(a); mix(&s, 4);
+        mix_v(mm_cvtsi32_si128(v));
+        mix_v(mm_set1_epi8(bits(i8, convert(u8, mm_extract_epi16(a, 1) & 255))));
+        mix_v(mm_set1_epi16(bits(i16, convert(u16, mm_extract_epi16(a, 2)))));
+        mix_v(mm_set1_epi32(v)); mix_v(mm_set_epi32(v, -1, s, 7)); mix_v(mm_setzero_si128());
+        mix_f(mm_castps_si128(mm_mul_ps(a, b)));
+        mix_v(mm_castps_si128(mm_cvtepi32_ps(a)));
+    }
+    end();
+    var memory: u8[64] = default;
+    seed = 4242;
+    for (var i: usize = 0; i < 64; i++) { memory[i] = next_byte(); }
+    begin();
+    for (var o: usize = 0; o < 48; o++) {
+        var out: u8[64] = default;
+        mix_v(mm_loadu_si128(&memory[o])); mix_v(mm_loadl_epi64(&memory[o]));
+        mm_storeu_si128(&out[o], input(o % VectorCount)); mm_storel_epi64(&out[(o + 7) % 48], input((o + 1) % VectorCount));
+        mix(&out[0], 64);
+    }
+    end();
+    assert(checked == 47, "wrong number of digests");
+    assert(failures == 0, "an operation differs from the C oracle; the first is the one at first_failure");
+    assert(total == 424510456992105296, "the digest of all operations differs from the C oracle");
+}

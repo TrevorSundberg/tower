@@ -70,6 +70,11 @@ if(driver_tests)
   register_language_tests(range library/range 2)
   register_language_tests(temporal-region library/temporal_region 2)
   register_language_tests(float-bits library/float_bits 9)
+  # library.simd128 and library.sse2 against C oracles: natively as vector code, interpreted as reference bodies.
+  register_language_tests(simd128 library/simd128 1)
+  register_language_tests(simd128-interpreted library/simd128 1 INTERPRETED)
+  register_language_tests(sse2 library/sse2_test 1)
+  register_language_tests(sse2-interpreted library/sse2_test 1 INTERPRETED)
   # Compile each companion once per job count. Explicit imports prevent
   # ordinary companion discovery from pulling the other groups back in.
   register_language_tests(flexbox-layout tests/flexbox/layout_suite 124 ${compiler_memory_links} --test-suffix _ci_test.tower)

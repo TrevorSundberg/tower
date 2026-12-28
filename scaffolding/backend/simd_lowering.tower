@@ -664,7 +664,7 @@ fn simd_emit(b: Backend*, n: FoundationNode*, function: void*, lowering: SimdReq
         else if op == SimdOperation.Multiply { result = shape.float ? LLVMBuildFMul(b.builder, x, y, "") : LLVMBuildMul(b.builder, x, y, ""); }
         else if op == SimdOperation.Divide { result = LLVMBuildFDiv(b.builder, x, y, ""); }
         else if op == SimdOperation.AddSaturate { result = simd_call1(b, shape.signed ? "llvm.sadd.sat" : "llvm.uadd.sat", shape.vector, &args[0], 2); }
-        // The generic intrinsics select i8x16.sub_sat_s/u like clang-19's llvm.wasm.sub.sat.*, which LLVM 23 removed.
+        // Generic, as LLVM 23 needs; towerc's own object output swaps in llvm.wasm.sub.sat.* (simd_select_saturation).
         else if op == SimdOperation.SubtractSaturate { result = simd_call1(b, shape.signed ? "llvm.ssub.sat" : "llvm.usub.sat", shape.vector, &args[0], 2); }
         else if op == SimdOperation.Minimum || op == SimdOperation.Maximum {
             var minimum = op == SimdOperation.Minimum;
