@@ -277689,3 +277689,26 @@ What ran: `scaffolding/tests/guest_runtime.tower` in the interpreter, with a new
 twice on the list, inside the previous free block, and back in the arena), each followed by allocations that
 must return distinct blocks. Before the change the second allocation returned the doubly freed block again
 (check 3); after it the program passes, including its 10,000 random allocations and frees.
+### 2026-12-28 · Library modules from the h264 port: fixed decimals, number scanning, base85
+
+The h264-mp4-encoder port to Tower wrote these for its command line encoder and its package build; its owner
+wants generic code in the library, so the port will import them from here and delete its copies.
+
+* `library.fixed_decimal`: `format_fixed(value, decimals, out)` writes what C's `printf("%.Nf")` writes with
+  musl: the exact binary value rounded half to even, `inf`, `nan`, and the sign of negative zero and of NaN.
+  It uses the exact big-number arithmetic of `float_text`. `fixed_decimal_capacity(decimals)` bounds the output.
+* `library.number_scan`: `scan_unsigned_long` and `scan_double` read text as musl's `strtoul(text, 0, 10)` (32-bit
+  `unsigned long`) and `strtod` do: leading white space, the longest numeric prefix, decimal or hexadecimal with
+  correct rounding (decimal through `float_parse`, with digits beyond its limit folded into a sticky digit),
+  `inf`, `infinity` and `nan` in any case, and 0 for text without a number.
+* `library.base85`: 5 characters per 4 bytes, from the 85 printable ASCII characters other than
+  `"`, `$`, `%`, `&`, `'`, `<`, `>`, the backslash and the backquote, so the text needs no escapes in a JavaScript
+  string or template literal or an inline script. The package embeds its compressed WebAssembly in this form,
+  which is 6.25% shorter than base64.
+
+What ran: the three test files (1, 2 and 3 tests) in `formats_suite`, which now has 52 tests, with the compiler
+of tower main 63b3acd (the same compiler sources as 88b9106a8). The port had checked them more widely: 200,104
+`format_fixed` cases against glibc's `printf`, a 4,164-line corpus against musl's `strtoul` and `strtod`, and
+base85 round trips of its whole embedded corpus.
+
+Limits: `number_scan` reads a 32-bit `unsigned long`, as on wasm32; there is no `strtoull` yet.

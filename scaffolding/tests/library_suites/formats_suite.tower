@@ -1,12 +1,15 @@
 // Checksums, codecs, pictures and text.
 // One program for many short tests, so that the shared library compiles once.
 import ..library.adler32_test;
+import ..library.base85_test;
 import ..library.bit_reader_test;
 import ..library.block_texture_test;
 import ..library.color_text_test;
+import ..library.fixed_decimal_test;
 import ..library.image_test;
 import ..library.inflate_test;
 import ..library.lzx_test;
+import ..library.number_scan_test;
 import ..library.ogg_test;
 import ..library.png_test;
 import ..library.utf8_test;

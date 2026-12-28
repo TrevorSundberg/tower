@@ -1,0 +1,91 @@
+import tower;
+
+// Base85 for binary data inside JavaScript and HTML source: 5 characters for every 4 bytes (base64 needs 5.33). The
+// 85 characters are the printable ASCII ones except " $ % & ' < > \ and ` , so the text can stand in any JavaScript
+// string literal, template literal or inline script without escapes. Each group of 4 bytes is a big-endian number
+// written with its highest digit first; a last group of 1 to 3 bytes is written with 2 to 4 digits (the digits of
+// the group padded with zeros, cut short), as Ascii85 does.
+
+// The digit of each value, 0 to 84.
+fn base85_digit(value: u32): u8 {
+    if value == 0 { return 33; }
+    if value == 1 { return 35; }
+    if value <= 21 { return convert(u8, value + 38); }
+    if value == 22 { return 61; }
+    if value <= 51 { return convert(u8, value + 40); }
+    if value <= 54 { return convert(u8, value + 41); }
+    return convert(u8, (value + 42) & 255);
+}
+
+// The value of a character, or 85 for one outside the alphabet.
+fn base85_value(c: u32): u32 {
+    if c == 33 { return 0; }
+    if c == 35 { return 1; }
+    if c >= 40 && c <= 59 { return c - 38; }
+    if c == 61 { return 22; }
+    if c >= 63 && c <= 91 { return c - 40; }
+    if c >= 93 && c <= 95 { return c - 41; }
+    if c >= 97 && c <= 126 { return c - 42; }
+    return 85;
+}
+
+fn base85_encoded_length(length: usize): usize {
+    var rest = length % 4;
+    return length / 4 * 5 + (rest == 0 ? 0 : rest + 1);
+}
+
+// Writes base85_encoded_length(length) characters to out (no terminating zero); returns that count.
+fn base85_encode(out: u8*, data: u8*, length: usize): usize {
+    var written: usize = 0;
+    for (var at: usize = 0; at < length; at += 4) {
+        var count = length - at < 4 ? length - at : 4;
+        var value: u64 = 0;
+        for (var i: usize = 0; i < 4; i++) {
+            value <<= 8;
+            if i < count {
+                value |= convert(u64, data[at + i]);
+            }
+        }
+        var digits: u8[5];
+        for (var i: usize = 5; i > 0; i--) {
+            digits[i - 1] = base85_digit(convert(u32, value % 85));
+            value /= 85;
+        }
+        for (var i: usize = 0; i <= count; i++) {
+            out[written] = digits[i];
+            written += 1;
+        }
+    }
+    return written;
+}
+
+// Decodes text in place (the bytes start where the text did). Returns the byte count, or -1 for a character outside
+// the alphabet, a group over 2^32 - 1, or a length that no encoding has (a last group of one character).
+fn base85_decode_in_place(text: u8*, length: usize): i64 {
+    var written: usize = 0;
+    for (var at: usize = 0; at < length; at += 5) {
+        var count = length - at < 5 ? length - at : 5;
+        if count == 1 {
+            return -1;
+        }
+        var value: u64 = 0;
+        for (var i: usize = 0; i < 5; i++) {
+            var digit: u32 = 84; // Missing digits of a last group: the largest, so the bytes it has come out exact
+            if i < count {
+                digit = base85_value(text[at + i]);
+                if digit == 85 {
+                    return -1;
+                }
+            }
+            value = value * 85 + convert(u64, digit);
+        }
+        if value > 4294967295 && count == 5 {
+            return -1;
+        }
+        for (var i: usize = 0; i + 1 < count; i++) {
+            text[written] = convert(u8, (value >> (24 - 8 * convert(u64, i))) & 255);
+            written += 1;
+        }
+    }
+    return convert(i64, written);
+}

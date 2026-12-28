@@ -71,7 +71,8 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/window_test.tower scaffolding/library/race_report_test.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES
-  scaffolding/library/adler32_test.tower scaffolding/library/bit_reader_test.tower scaffolding/library/block_texture_test.tower
+  scaffolding/library/adler32_test.tower scaffolding/library/base85_test.tower scaffolding/library/bit_reader_test.tower
+  scaffolding/library/block_texture_test.tower scaffolding/library/fixed_decimal_test.tower scaffolding/library/number_scan_test.tower
   scaffolding/library/color_text_test.tower scaffolding/library/easing_test.tower scaffolding/library/exponential_test.tower
   scaffolding/library/float_decimal_test.tower scaffolding/library/float_math_test.tower scaffolding/library/grid_line_test.tower
   scaffolding/library/image_test.tower scaffolding/library/inflate_test.tower scaffolding/library/job_lists_test.tower

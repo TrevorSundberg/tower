@@ -13,6 +13,7 @@ library/audio_device.tower
 library/audio_mixer.tower
 library/audio_output.tower
 library/base64.tower
+library/base85.tower
 library/bit_reader.tower
 library/block_texture.tower
 library/bounds.tower
@@ -46,6 +47,7 @@ library/file_request_types.tower
 library/file_requests.tower
 library/file_system.tower
 library/file_tree.tower
+library/fixed_decimal.tower
 library/fixed_vectors.tower
 library/float_bits.tower
 library/float_constructors.tower
@@ -84,6 +86,7 @@ library/lzx.tower
 library/match_value.tower
 library/mdct.tower
 library/module_properties.tower
+library/number_scan.tower
 library/ogg.tower
 library/float_vectors.tower
 library/format_error.tower

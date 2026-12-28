@@ -33,6 +33,17 @@ other decompressors replace the contents of a `ByteBuffer`. They take a limit, a
 A packet of `ogg` is borrowed until the next call. The bytes given to
 `vorbis_open` must stay until `vorbis_close`.
 
+## Numbers and bytes as text
+
+- `fixed_decimal` writes an `f64` with a fixed number of digits after the point: the
+  exact binary value rounded half to even, as C's `printf("%.Nf")` writes it with musl.
+- `number_scan` reads the number at the start of a text as C's `strtoul` and `strtod`
+  read it with musl: white space, then the longest prefix that is a number, decimal or
+  hexadecimal, correctly rounded. Text without one gives 0.
+- `base85` writes 5 characters for every 4 bytes (base64 needs 5.33), from an alphabet
+  without `"`, `$`, `%`, `&`, `'`, `<`, `>`, `\` and the backquote, so that binary data
+  can stand in JavaScript and HTML source without escapes.
+
 ## JSON
 
 `json` reads strict RFC 8259 text into one array of nodes, and errors have a line

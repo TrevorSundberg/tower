@@ -1,0 +1,113 @@
+import tower;
+import float_bits;
+import float_text;
+
+// Fixed-point text of a double, as C's printf("%.Nf") writes it with musl (the C library of wasi-libc):
+// the exact binary value rounded to N digits after the point, ties to even; "inf" and "nan", with a
+// minus sign for a negative sign bit (also of zero and of NaN). printf takes the rounding direction from
+// the floating-point environment, which is always round to nearest in WebAssembly.
+
+// The bytes that format_fixed may write for `decimals` digits after the point, its terminating zero
+// included: a sign, the 309 digits of the largest double and one more from rounding up, and the point.
+fn fixed_decimal_capacity(decimals: u32): usize {
+    return 313 + convert(usize, decimals);
+}
+
+// Writes value with `decimals` digits after the point, and no point for 0 digits, into out, which has
+// fixed_decimal_capacity(decimals) bytes. Returns the length; a terminating zero follows.
+fn format_fixed(value: f64, decimals: u32, out: u8*): usize {
+    var layout = float_layout(Float64Width);
+    var parts = float_unpack(bits(u64, value), layout);
+    var end: usize = 0;
+    if parts.negative {
+        out[end++] = b'-';
+    }
+    if parts.category == FloatClass.NaN || parts.category == FloatClass.Infinity {
+        var text: u8* = parts.category == FloatClass.NaN ? "nan" : "inf";
+        for (var i = 0 .. 3) {
+            out[end++] = text[i];
+        }
+        out[end] = 0;
+        return end;
+    }
+
+    // The value is exactly number / 10^scale; exact[k] is the digit of weight 10^(k - scale).
+    var number: FloatBig = default;
+    var scale: usize = 0;
+    if parts.category != FloatClass.Zero {
+        float_big_set(&number, parts.significand);
+        var power = parts.exponent - convert(i32, layout.fraction);
+        if power >= 0 {
+            float_big_shift(&number, convert(u32, power));
+        } else {
+            scale = convert(usize, -power);
+            for (var i: usize = 0; i < scale; i++) {
+                float_big_multiply(&number, 5, 0);
+            }
+        }
+    }
+    var exact: float_exact_decimal_storage() = default;
+    var count: usize = 0;
+    while number.length != 0 {
+        exact[count++] = float_big_decimal(&number) - b'0';
+    }
+
+    // The digits that are kept, most significant first: the integer part (at least "0"), then the fraction.
+    var integer_digits = count > scale ? count - scale : 1;
+    var kept = integer_digits + convert(usize, decimals);
+    var first = end;
+    for (var p: usize = 0; p < kept; p++) {
+        // The weight of digit p is 10^(integer_digits - 1 - p); it is exact[scale + integer_digits - 1 - p].
+        var digit: u8 = 0;
+        if p < scale + integer_digits {
+            var k = scale + integer_digits - 1 - p;
+            digit = k < count ? exact[k] : 0;
+        }
+        out[end++] = digit;
+    }
+
+    // Round at the first digit that is dropped, the one of weight 10^-(decimals + 1).
+    var dropped = convert(usize, decimals) + 1;
+    if scale >= dropped {
+        var k = scale - dropped;
+        var next: u8 = k < count ? exact[k] : 0;
+        var rest = false;
+        for (var j: usize = 0; j < k && j < count; j++) {
+            rest = rest || exact[j] != 0;
+        }
+        var odd = (out[end - 1] & 1) != 0;
+        if next > 5 || (next == 5 && (rest || odd)) {
+            var at = end;
+            while at > first && out[at - 1] == 9 {
+                out[at - 1] = 0;
+                at -= 1;
+            }
+            if at > first {
+                out[at - 1] += 1;
+            } else {
+                // 9.99 rounds to 10.00: one more integer digit.
+                for (var i = end; i > first; i--) {
+                    out[i] = out[i - 1];
+                }
+                out[first] = 1;
+                end += 1;
+                integer_digits += 1;
+            }
+        }
+    }
+
+    // Digits to text, with the point before the fraction.
+    for (var i = first; i < end; i++) {
+        out[i] += b'0';
+    }
+    if decimals != 0 {
+        var point = first + integer_digits;
+        for (var i = end; i > point; i--) {
+            out[i] = out[i - 1];
+        }
+        out[point] = b'.';
+        end += 1;
+    }
+    out[end] = 0;
+    return end;
+}

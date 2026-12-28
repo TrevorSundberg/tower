@@ -1,0 +1,66 @@
+import tower;
+import library.testing;
+import base85;
+
+// Tests of base85.tower: the alphabet, round trips of every length up to 40 and of all byte values, known text, and
+// rejected text.
+
+// 85 distinct printable characters, none of them " $ % & ' < > \ or `.
+test() {
+    var seen: bool[128];
+    for (var i: usize = 0; i < 128; i++) {
+        seen[i] = false;
+    }
+    for (var v: u32 = 0; v < 85; v++) {
+        var c = convert(u32, base85_digit(v));
+        assert(c > 32 && c < 127);
+        assert(c != 34 && c != 36 && c != 37 && c != 38 && c != 39 && c != 60 && c != 62 && c != 92 && c != 96);
+        assert(!seen[convert(usize, c)], "distinct");
+        seen[convert(usize, c)] = true;
+        assert(base85_value(c) == v);
+    }
+    for (var c: u32 = 0; c < 256; c++) {
+        assert((base85_value(c) == 85) == !(c < 128 && seen[convert(usize, c)]));
+    }
+}
+
+test() {
+    var data: u8[256];
+    for (var i: usize = 0; i < 256; i++) {
+        data[i] = convert(u8, (i * 37 + 11) & 255);
+    }
+    var text: u8[330];
+    for (var length: usize = 0; length <= 40; length++) {
+        var count = base85_encode(&text[0], &data[0], length);
+        assert(count == base85_encoded_length(length));
+        assert(base85_decode_in_place(&text[0], count) == convert(i64, length));
+        for (var i: usize = 0; i < length; i++) {
+            assert(text[i] == data[i]);
+        }
+    }
+    var count = base85_encode(&text[0], &data[0], 256);
+    assert(count == 320);
+    assert(base85_decode_in_place(&text[0], count) == 256);
+    for (var i: usize = 0; i < 256; i++) {
+        assert(text[i] == data[i], "every byte value");
+    }
+}
+
+// Zero bytes are '!', four 255 bytes come back, and bad text is refused.
+test() {
+    var zeros: u8[4] = {0, 0, 0, 0};
+    var text: u8[10];
+    assert(base85_encode(&text[0], &zeros[0], 4) == 5);
+    for (var i: usize = 0; i < 5; i++) {
+        assert(text[i] == 33);
+    }
+    var ones: u8[4] = {255, 255, 255, 255};
+    base85_encode(&text[0], &ones[0], 4);
+    assert(base85_decode_in_place(&text[0], 5) == 4 && text[0] == 255 && text[3] == 255);
+    var bad: u8[5] = {126, 126, 126, 126, 126};
+    assert(base85_decode_in_place(&bad[0], 5) == -1, "a group over 2^32 - 1");
+    var quote: u8[5] = {33, 33, 34, 33, 33};
+    assert(base85_decode_in_place(&quote[0], 5) == -1, "a character outside the alphabet");
+    var single: u8[6] = {33, 33, 33, 33, 33, 33};
+    assert(base85_decode_in_place(&single[0], 6) == -1, "a last group of one character");
+}

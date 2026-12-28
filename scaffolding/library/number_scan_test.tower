@@ -1,0 +1,41 @@
+import tower;
+import library.testing;
+import number_scan;
+
+// Values that musl's strtoul and strtod (wasi-libc) return for the same text.
+test() {
+    assert(scan_unsigned_long("") == 0 && scan_unsigned_long("-") == 0 && scan_unsigned_long("abc") == 0);
+    assert(scan_unsigned_long("  \t42xyz") == 42);
+    assert(scan_unsigned_long("+007") == 7);
+    assert(scan_unsigned_long("4294967295") == 4294967295);
+    assert(scan_unsigned_long("4294967296") == 4294967295, "above the range: ULONG_MAX");
+    assert(scan_unsigned_long("-1") == 4294967295, "negation modulo 2^32");
+    assert(scan_unsigned_long("-4294967295") == 1);
+    assert(scan_unsigned_long("-4294967296") == 4294967295);
+    assert(scan_unsigned_long("0x10") == 0, "base 10 stops at the x");
+}
+
+test() {
+    assert(bits(u64, scan_double("29.97")) == 0x403DF851EB851EB8);
+    assert(bits(u64, scan_double("  -0.0")) == 0x8000000000000000);
+    assert(bits(u64, scan_double("-abc")) == 0, "no number: 0 without the sign");
+    assert(bits(u64, scan_double("1e400")) == 0x7FF0000000000000);
+    assert(bits(u64, scan_double("-1e400")) == 0xFFF0000000000000);
+    assert(bits(u64, scan_double("1e-400")) == 0);
+    assert(bits(u64, scan_double("4.9406564584124654e-324")) == 1);
+    assert(bits(u64, scan_double("2.4703282292062327e-324")) == 0, "below half of the smallest: 0");
+    assert(bits(u64, scan_double("2.4703282292062328e-324")) == 1, "above half: the smallest");
+    assert(bits(u64, scan_double("1.7976931348623157e308")) == 0x7FEFFFFFFFFFFFFF);
+    assert(bits(u64, scan_double("1.7976931348623159e308")) == 0x7FF0000000000000);
+    assert(bits(u64, scan_double("9007199254740993")) == 0x4340000000000000, "a tie rounds to even");
+    assert(bits(u64, scan_double("9007199254740993.0000000000000000000001")) == 0x4340000000000001);
+    assert(bits(u64, scan_double("0x1.8p1")) == 0x4008000000000000);
+    assert(bits(u64, scan_double("0x1p-1074")) == 1);
+    assert(bits(u64, scan_double("0x1p-1075")) == 0, "a tie to 0 is even");
+    assert(bits(u64, scan_double("0x1.8p-1075")) == 1);
+    assert(bits(u64, scan_double("0x")) == 0);
+    assert(bits(u64, scan_double("Infinity")) == 0x7FF0000000000000);
+    assert(bits(u64, scan_double("-nan")) == 0x7FF8000000000000, "musl's NAN has no sign");
+    assert(bits(u64, scan_double("1e+5x")) == 0x40F86A0000000000);
+    assert(bits(u64, scan_double(".5")) == 0x3FE0000000000000 && bits(u64, scan_double("5.")) == 0x4014000000000000);
+}
