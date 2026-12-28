@@ -274596,3 +274596,104 @@ case after warmup, paired whole-compile medians changed by +0.03% and
 writes, and +0.32% and +1.29% for the statement control at one and
 four jobs respectively. The control had the largest shift. These times
 include the rest of the compiler. They do not isolate this check.
+
+## 2026-12-28 · Skip isolated rows in Intgine's mobile circle sweep
+
+A remote shot on frame 46 arrived 190 ticks late in a generated
+two-player match. The shot missed. Both players stayed still and all
+later inputs explicitly released fire. Applying it added exactly one
+event. Authoritative neutral plus the next tick removed that event.
+This lets us vary physics load separately from a change in gameplay.
+
+I placed 32 entities at y = 64 and x = −64, −68, …, −188. On the
+e07e3870d Linux plugin, changing them from bare transforms to mobile
+circles raised median correction time from 69.51 to 139.82 ms.
+The standalone C# reference went from 11.69 to 12.11 ms. Giving the same
+rows static circles took 104.23 ms in Tower. Mirroring the mobile rows
+to the right took 134.24 ms. Both sides passed the same state, event
+and input checks. The reference is pinned at
+`5dee413fc366e7fd30d2958c08d57198a05d19e8`, using the embedded Mono
+runtime from Unity 6000.3.10f1. These are generated standalone tests.
+The Editor, Burst, rendering and a full game playthrough remain unverified.
+
+### Locating the cost
+
+On 150cc2db1 I counted dispatches inside validate_order with a separate
+diagnostic host. A dispatch is one visit after any shared range skip.
+A fused operation can consume several instructions there. Counts exclude
+other repair paths and do not measure time. I used original function
+labels when available and enclosing labels otherwise. Unlabeled sites
+stayed in the total. Tagged and plain maps matched on site number,
+opcode and operand count.
+
+The 32 mobile circles added 2,581,282 dispatches over transforms during
+the late shot. Of these, 1,279,780 were attributed to discrete_circle_groups.
+Reversing the assignment of the same positions to entity IDs left the
+counts unchanged. At 16 mobile circles this permutation changed the
+ordering cost by 239,730 dispatches in opposite directions on the two
+sides of the scene. The count for the discrete walk did not change.
+
+The coordinator already knows how many static circles and static boxes
+survived the bounds tests, and how many dynamic rectangles are present.
+When none remain, finish after the mobile group. Only later rows can
+pair with the current circle. If the next sorted minimum exceeds this
+circle's maximum, all later rows miss it. Skip fetching the pose and
+receiver for this row. Equality still requires a candidate. Other
+shapes can push a body during the walk, so the mixed case keeps the
+existing bounds updates and traversal. This adds no persistent storage
+and reads no recording state.
+
+### Checks and timings
+
+The shared collision fixture now puts a gap before two tangent circles
+in reverse dense order. It checks the candidate count, narrow test,
+hit and reciprocal contact identities. Both old and new code passed
+collision_world_check.tower. Five deliberate faults failed, covering
+a break at the first gap, dropping equality, the wrong bound, skipping
+other shapes and dropping all mobile pairs. No tests were removed.
+
+For the before and after comparison I used the Linux x64 bootstrap,
+clang-19, the crude port project.tower with INTGINE_EMIT_BITCODE=1,
+instrument-recovery --serial, opt-19 -passes=verify -disable-output,
+llc-19 -O1 -relocation-model=pic and the retained match shared library.
+The baseline used 150cc2db1 and the change used 0afd2a018. The intervening
+flexbox commit changed no Intgine, backend, host or bootstrap inputs.
+The host, runtime, threads and retained wrapper matched byte for byte.
+Only the regular build was timed. I linked the same direct client object
+against each standalone archive.
+
+Both direct builds matched C# at every one of 236 known-input ticks
+across 29 layouts. Each retained plugin matched C# on those and eight
+permutations after every predicted tick, the late shot and the reversal
+plus one tick. Checks covered global state, events and 64 entity slots
+including generations and presentation. I also checked the retained
+input bytes, 190 then 380 cumulative repair intervals and both endpoints
+against fresh oracle runs. Seven layouts matched on the changed build
+with one, two and four workers and scheduling off and on. These checks
+do not expose every private field or intermediate repaired tick.
+
+I used taskset -c 0,2,4,6 on the i7-12700KF. Each side had four accepted
+launches per case in alternating order. Exclude a pair on excess host
+activity. Take the median of windows four to eight of nine per process,
+then the median across processes. The late shot measures input delivery.
+The reversal also includes the next tick. Direct measurements average
+64 fresh 236-tick sequences per sample with setup and observation outside
+the timer. RSS is the process high-water mark including setup.
+
+The second comparison accepted 44 of 54 pairs. All launch outputs
+matched, including those excluded for host activity. With 32 mobile rows
+on the left, ordered dispatches fell from 3,552,907 to 2,385,489. Late
+shot time fell from 141.21 to 116.55 ms and peak RSS from 223.45 to
+180.92 MiB. Reversal plus one tick fell from 111.09 to 82.60 ms. On
+the right, the late shot fell from 136.52 to 109.80 ms. At 16 mobile
+rows on the left the miss fell from 116.05 to 99.66 ms and a lethal
+hit from 161.45 to 137.30 ms. The 32 static control went from 104.26
+to 103.24 ms and the empty control from 71.28 to 71.17 ms.
+
+Without history, 236 forward ticks went from 0.2643 to 0.2173 ms with
+32 mobile circles, 0.2075 to 0.1743 ms with 16, 0.1957 to 0.1921 ms
+with 32 static circles and 0.1020 to 0.1015 ms without added rows.
+The ordinary code benefits. None of the measured 190-tick repairs fit
+a 22.22 ms frame. Gathering poses and writing columns for distant rows
+still warrant measurement, as does the cost of validating a tick in
+the two-player case without extra colliders.

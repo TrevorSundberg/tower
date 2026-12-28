@@ -97,17 +97,24 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
     var first_group: usize = count_candidates || possible_circle_pair(circles) ? 0 : 1;
     // A cast may already have sorted the circles. It does not imply that
     // a discrete target exists. Skip empty groups once for the whole batch.
-    if first_group != 0 && totals.swept.static_circles == 0 && world.views[2].count == 0 &&
-        totals.swept.static_rectangles == 0 { return; }
+    var group_end = countof(world.views);
+    if totals.swept.static_circles == 0 && world.views[2].count == 0 && totals.swept.static_rectangles == 0 {
+        if first_group != 0 { return; }
+        group_end = 1;
+    }
     order_sweep_group(&world.groups[0].columns);
     for (var oi: i32 = 0; oi < circles.count; ++oi) {
         var left = circles.order[oi];
+        // With only mobile circles, later left edges can only increase and
+        // no obstacle can push this row. Touching edges still count as a pair.
+        if group_end == 1 && (oi + 1 == circles.count ||
+            circles.min_x[circles.order[oi + 1]].raw > circles.max_x[left].raw) { continue; }
         var moving: FixedCircle = {center: {x: circles.x[left], y: circles.y[left]}, radius: circles.extent[left]};
         var min_x = moving.center.x.raw - moving.radius.raw;
         var max_x = moving.center.x.raw + moving.radius.raw;
         var me = &world.groups[0].receivers.data[left];
         var layer = circles.layers[left];
-        for (var g = first_group; g < countof(world.views); ++g) {
+        for (var g = first_group; g < group_end; ++g) {
             var group = &world.views[g];
             var kind = convert(ShapeKind, group.kind);
             var count = group.count;

@@ -73,6 +73,22 @@ fn check_scene(): void {
         circles[0].hits.count != 1 || circles[1].hits.count != 1 {
         trap("mobile circle order or reciprocal contact", 1);
     }
+    // In sweep order the isolated circle comes first. After the gap, the
+    // two original circles touch exactly and must both receive the contact.
+    crude_transform_store_set_local(transforms, members[4].id, {position: xy(-12, 0), ..default});
+    crude_transform_store_set_local(transforms, members[1].id, {position: xy(4, 0), ..default});
+    add_switchable(members[4].node, kinds.circles.mobile, {radius: fixed_q32_from_int(1),
+        filter: {layer: 2, contacts: 1, ..default}, ..default}, true);
+    if !update_collision_world(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &isolated) ||
+        isolated.shape_counts[0] != 3 || isolated.pairs[0].pairs != 1 || isolated.pairs[0].narrow_tests != 1 ||
+        isolated.pairs[0].hits != 1 || circles[0].hits.count != 1 || circles[1].hits.count != 1 ||
+        circles[0].hits.items[0].other != convert(i16, members[2].id.index) || circles[0].hits.items[0].overlap.raw != 0 ||
+        circles[1].hits.items[0].other != convert(i16, members[1].id.index) {
+        trap("mobile sweep lost a touching pair after a gap", 1);
+    }
+    if !entity_component_remove(members[4].node, kinds.circles.mobile.row.entity) { trap("remove isolated circle", 1); }
+    crude_transform_store_set_local(transforms, members[4].id, default);
+    crude_transform_store_set_local(transforms, members[1].id, {position: xy(1, 0), ..default});
     circles[1].filter.contacts = 0;
     if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &isolated, default, false) ||
         isolated.shape_counts[0] != 2 || isolated.pairs[0].pairs != 0 || mobile.bounds.populated || mobile.columns.view.order[0] != 0 ||
