@@ -162,6 +162,11 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
+    // Keep the reference program independent of the instrumented session.
+    // Each revision borrows its checked root and gets fresh interpreter state.
+    var reference: ExecutionSession = default;
+    defer execution_session_close(&reference);
+    execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
     var base = execution_semantic_entry_base(req.modules);
     var free_site = strstr(source, "free(grown);");
@@ -183,9 +188,8 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngi
         var slot = retirement ? 0 : rev % (sizeof(decltype(images))/sizeof(u8*));
         var taken = !retirement || (unseen ? create[rev] : withdraw[rev]);
         var text = taken ? images[slot] : "abcdefgh";
-        var clean: ExecutionSession = default;
-        defer execution_session_close(&clean);
-        execution_compile(&clean, source, width, req.modules);
+        var clean = opcode_oracle_open(&reference);
+        defer opcode_oracle_close(&clean);
         if fast { execution_check(execution_session_fast(&clean), "ordinary Fast heap interpreter"); }
         var obs: HeapObservation = default;
         obs.input.image.data = text; obs.input.image.size = strlen(text);

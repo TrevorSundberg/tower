@@ -279069,3 +279069,147 @@ gives the same IR as with it. The fixed Windows compiler compiled it in 10
 runs out of 10, each time to the Linux IR (paths normalized). The
 `tower-driver`, `tower-driver-codegen-policies` and SIMD CTests (12) pass on
 Linux. `bootstrap/windows-x64` is rebuilt from this tree.
+
+## December 28 · Shorten native Temporal checks and cover Graph retirement
+
+Jenkins [1307](https://kinmenkill.com/agents/jenkins/job/tower/1307/console)
+exhausted the 595 s core budget during native packaging. The 74 driver
+checks took 391.43 s. The six Temporal checks and compiler source test
+then took 50.51 s and 22.50 s in sequence. On
+[1308](https://kinmenkill.com/agents/jenkins/job/tower/1308/console)
+the native inputs took 69 s, the drivers 434.79 s and the six checks
+58.80 s. This time the lane reached the deadline during the compiler
+source test. Neither run qualified the site.
+
+The heap oracle compiled an unchanged ordinary program once per revision.
+Use the existing independent [ordinary interpreter fixture](../scaffolding/tests/temporal_opcode_graph_test.tower)
+once per history and pointer width. It borrows the checked root and width
+from a separate owner that lives through the last ordinary run. Every
+revision still starts a fresh machine, heap, output and Fast cache and
+compares the complete terminal memory, result and ordered writes. This
+changes test setup only. No production reuse decision depends on it.
+
+[Run the source scan and interpreter checks together](../playground/scripts/check-core-lane.sh).
+Each runs in a separate process and reads immutable inputs. CTest keeps
+the individual results and 90 s deadlines. The existing selection covered
+retirement for Fast and the checkpoint baseline and omitted Graph. Include
+Graph at both pointer widths. The branch change dispatched 11 operations
+and the undo dispatched 29. Both reused 213 and left the independent tail
+untouched. A private negative control flipped the low bit of the fresh
+return on the first repair. All six heap tests failed at the terminal
+comparison. Removed the mutation. No tests were removed.
+
+On a Linux x64 Xeon Gold 6130, LLVM 19, warm Release binaries from
+3b828f08a with only the test object relinked, ran the same seven CTests
+twice per setting on CPUs 23–25. With one CTest slot they took 20.75
+and 20.54 s before, 19.03 and 19.19 s after. The 128 heap revision
+lines matched after excluding the two durations. Including the six extra
+revisions with three slots, the expanded group took 8.11 and 9.24 s
+wall, 19.99 and 22.54 s CPU, with peak child RSS 167,204 and 166,696
+KiB. One slot for those eight checks took 20.38 s wall, 21.11 s CPU
+and 166,888 KiB. All 134 rows matched the two controls combined. Peak
+child RSS does not measure the sum of concurrent processes.
+
+At four slots the eight Temporal tests took 9.27 and 9.47 s and used
+23.20 and 23.38 s CPU. Keep three for this group. The driver group had
+different results. With the same 74 tests on CPUs 16–31, three slots
+took 202.65 s wall and 599.69 s CPU, four took 171.93 and 649.68 s.
+Peak child RSS went from 666,340 to 666,472 KiB. The three Stronghold
+drivers continued to run independently while the fourth slot ran code
+generation policies and formatting. The longest checked profile slowed
+from 143.01 s to 157.91 s. Use up to the native lane's four existing
+slots for this group. Both caps respect smaller grants. This was a single
+comparison without the browser and sanitizer load. It does not predict
+a full Jenkins duration.
+
+The exact commands, CTest output, negative control and full recipe logs
+are under build/temporal-heap-qualification/evidence. Reproduce the
+selection with the two CTest commands in check-core-lane.sh. The full
+gate is bash internal.sh with TOWER_BUILD_JOBS=14. Preserve raw timings,
+the checked tree and target base separately from this entry.
+
+Integration at 59d7f8367 kept the new signed shift and small copy
+fixture groups intact. The two timing samples for 74 drivers predate
+these additions. The native driver selection is unchanged from the
+integrated base. CTest checks each generated file after its producer.
+
+### Bootstrap comparison and cold Wasm follow-up
+
+At ac445d2d7, staged tree 49558d8e9b failed the full local gate after
+827 s. The native drivers, eight Temporal checks and native artifacts
+passed in 238.91 s, 24.78 s and 329 s respectively. The last duration
+includes both CTest groups and the native packaging. Playwright passed
+236 tests with its existing desktop-only exclusion. Keep the failure.
+The two parser-nodes object pairs were byte-identical. The optimized
+LLVM text disagreed on the order of the memcpy and umul.with.overflow
+declarations on both x64 and Wasm.
+
+The original per-function pipeline ran SROA, mem2reg, instcombine and
+simplifycfg together. Splitting it into two module traversals to look
+for signed shifts changed when LLVM first declared each intrinsic, even
+in the parser where the raw IR contains no sign-bit XOR literal.
+Recompiling the native backend with the original pipeline restored both
+IR comparisons. Removing the signed-shift optimization would regress the
+constant-shift tests. Instead, record whether lowering encountered the
+literal sign-bit XOR emitted by sem_constant_signed_right. Only split
+the ordinary pipeline for a candidate. The existing checked narrowing
+pipeline and the Temporal profiles keep their own pass order. A flag
+alone never authorizes a fold. The existing matcher still checks every
+operation, constant and width after promotion.
+
+Relinked with only tower-backend-native.o replaced using the native
+Ninja link command and the pinned Linux bootstrap. On the same host
+and target pairs, the guarded compiler and the unmodified successor
+emitted identical raw parser IR. The unmodified successor reproduced
+both mismatches. The guarded compiler matched both pinned optimized
+IR and object pairs. With --jobs 1 --library --raw-ir and --optimized-ir,
+one x64 compilation before and after took 18.07 and 17.91 s wall,
+18.05 and 17.90 s CPU, 857,812 and 858,388 KiB peak RSS. For Wasm these
+were 16.89 and 17.43 s wall, 16.88 and 17.41 s CPU, 957,172 and 956,420
+KiB. These single samples measure parity costs. The isolated driver
+initially lacked its grammar resources. Copying the matching share
+directory let the value test run. The Wasm constants fixture still
+emitted six arithmetic shifts and identical optimized IR and object.
+The existing exact bootstrap comparison and shift tests cover both
+regressions. No check was relaxed.
+
+[Jenkins 1309](https://kinmenkill.com/agents/jenkins/job/tower/1309/console)
+on d40847371 failed Wasm callback revision 2 at 1,153,816 ns versus
+330,410 ns fresh. For the local 49558d8e9b binaries the original
+callback and recursive checks passed in 32 fresh Node 24.22.3 processes
+each. Another 32 per case with markers outside the timers passed. The
+first empty-to-Laa callback repair had a median of 475,231 ns with
+markers, then 18,111 ns on the next identical transition. Separate
+--trace-wasm-compilation-times runs reported 15 and 14 compilations
+inside the two first repairs. Tracing the callback exceeded its limit
+at 857,682 ns versus 156,217 ns fresh. Preserve this diagnostic failure
+separately. This leaves the cause of the remote timing miss open.
+Logs, retained diffs and commands are under the 49558d8e9b-174854
+prefix in build/temporal-heap-qualification/evidence/qualification.
+
+### Bootstrap packaging on 1daea9036
+
+The full local hook on fda154c705 stopped after 219 seconds. Native
+drivers (79), Temporal and compiler source tests (8) and language tests
+(164) finished successfully. Site tool
+compilation failed at deflate.tower line 282. The pinned Linux compiler
+rejects the five new top-level array initializers as statements in
+library mode. Reproduced with package_playground_assets.tower --library
+--jobs 1 --target x86_64-unknown-linux-gnu and the checked-in Bedrock
+and Foundation. The successor compiled the original packager.
+
+Move the RFC code tables into DeflateTables alongside the two lookups
+already initialized once per optimal encoding. Both compilers now build
+the same packager source. No codec parameters or test limits changed.
+A one-worker native Tower comparison on CPU 21 used the concatenation
+of the old deflate and huffman sources (46,650 bytes) and the first
+262,144 bytes of the pinned compiler. Three alternating pairs per input
+produced byte-identical quick and optimal gzip members. GNU gzip read
+both members back in each run. Median process wall and CPU times for
+the two encodings together were 0.09/0.09 s before and 0.09/0.08 s
+after on the sources, 0.75/0.75 s and 0.72/0.71 s on the binary.
+Largest peak RSS was 2,452 and 2,376 KiB on source and 8,328 and
+8,256 KiB on binary. These are compatibility checks on two fixed
+inputs. No general speed claim follows from the small timing difference.
+All three interpreter tests passed with towerc --test library/deflate.tower
+--test-suffix _best_test.tower --jobs 1 in 126.10 s on their own.

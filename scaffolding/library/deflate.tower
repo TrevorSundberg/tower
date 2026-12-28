@@ -279,28 +279,18 @@ var DeflateBestLimit: usize = 268435455; // 256 MiB less a byte: positions in i3
 var DeflateBestMatchLimit: usize = 4294967295; // the matches are found by u32 indices
 var DeflateLiteralCodes: usize = 288;
 
-var DeflateLengthBase: u16[29] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
-    131, 163, 195, 227, 258};
-var DeflateLengthExtra: u8[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-var DeflateDistanceBase: u16[30] = {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
-    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-var DeflateDistanceExtra: u8[30] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
-    13, 13};
-// The order of the code length code lengths in a dynamic header.
-var DeflateCodeLengthOrder: u8[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
-
 // ---------------------------------------------------------------------------------------------------------------
 // Symbols
 
-fn deflate_length_symbol(length: usize): usize {
+fn deflate_length_symbol(t: DeflateTables*, length: usize): usize {
     var code: usize = 28;
-    while convert(usize, DeflateLengthBase[code]) > length { code--; }
+    while convert(usize, t.length_base[code]) > length { code--; }
     return code;
 }
 
-fn deflate_distance_of(distance: usize): usize {
+fn deflate_distance_of(t: DeflateTables*, distance: usize): usize {
     var code: usize = 29;
-    while convert(usize, DeflateDistanceBase[code]) > distance { code--; }
+    while convert(usize, t.distance_base[code]) > distance { code--; }
     return code;
 }
 
@@ -308,14 +298,31 @@ fn deflate_distance_of(distance: usize): usize {
 struct DeflateItem { length: u16; distance: u16; literal: u8; }
 
 struct DeflateTables {
+    length_base: u16[29];
+    length_extra: u8[29];
+    distance_base: u16[30];
+    distance_extra: u8[30];
+    order: u8[19];             // order of the code length code lengths in a dynamic header
     length_code: u8[259];       // code index (0..28) of each match length
     distance_code: u8[512];     // code of distance d: d <= 256 at [d - 1], else at [256 + ((d - 1) >> 7)]
 }
 
 fn deflate_tables_init(t: DeflateTables*): void {
-    for (var length: usize = 3; length <= 258; length++) { t.length_code[length] = convert(u8, deflate_length_symbol(length)); }
-    for (var d: usize = 1; d <= 256; d++) { t.distance_code[d - 1] = convert(u8, deflate_distance_of(d)); }
-    for (var i: usize = 2; i < 256; i++) { t.distance_code[256 + i] = convert(u8, deflate_distance_of((i << 7) + 1)); }
+    // Keep the fixed tables with the derived ones. The bootstrap builds gzip as a library without startup code.
+    *t = {
+        length_base: {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+            131, 163, 195, 227, 258},
+        length_extra: {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0},
+        distance_base: {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+            2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577},
+        distance_extra: {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+            13, 13},
+        order: {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15},
+        ..default
+    };
+    for (var length: usize = 3; length <= 258; length++) { t.length_code[length] = convert(u8, deflate_length_symbol(t, length)); }
+    for (var d: usize = 1; d <= 256; d++) { t.distance_code[d - 1] = convert(u8, deflate_distance_of(t, d)); }
+    for (var i: usize = 2; i < 256; i++) { t.distance_code[256 + i] = convert(u8, deflate_distance_of(t, (i << 7) + 1)); }
 }
 
 fn deflate_distance_code(t: DeflateTables*, distance: usize): usize {
@@ -427,7 +434,7 @@ fn deflate_costs_fixed(c: DeflateCosts*, t: DeflateTables*): void {
 fn deflate_costs_finish(c: DeflateCosts*, t: DeflateTables*): void {
     for (var l: usize = 3; l <= 258; l++) {
         var code = convert(usize, t.length_code[l]);
-        c.length_bits[l] = c.literal[257 + code] + convert(u32, DeflateLengthExtra[code]);
+        c.length_bits[l] = c.literal[257 + code] + convert(u32, t.length_extra[code]);
     }
 }
 
@@ -444,7 +451,7 @@ fn deflate_costs_from_lengths(c: DeflateCosts*, t: DeflateTables*, literal: u8*,
 
 fn deflate_distance_bits(c: DeflateCosts*, t: DeflateTables*, distance: usize): u64 {
     var code = deflate_distance_code(t, distance);
-    return convert(u64, c.distance[code]) + convert(u64, DeflateDistanceExtra[code]);
+    return convert(u64, c.distance[code]) + convert(u64, t.distance_extra[code]);
 }
 
 struct DeflateParse { cost: vector(u64); length: vector(u16); distance: vector(u16); }
@@ -572,7 +579,7 @@ struct DeflateHeader {
 fn deflate_header_dispose(h: DeflateHeader*): void { vector_dispose(&h.symbols); }
 
 // The run-length coding of the code lengths with the codes in `use` (bit 0: 16, bit 1: 17, bit 2: 18).
-fn deflate_header_try(lengths: u8*, count: usize, use: u32, h: DeflateHeader*): bool {
+fn deflate_header_try(lengths: u8*, count: usize, use: u32, t: DeflateTables*, h: DeflateHeader*): bool {
     h.symbols.length = 0;
     var i: usize = 0;
     while i < count {
@@ -612,7 +619,7 @@ fn deflate_header_try(lengths: u8*, count: usize, use: u32, h: DeflateHeader*): 
     if !huffman_lengths(&frequencies[0], 19, 7, &h.code_lengths[0]) { return false; }
     deflate_complete_pair(&h.code_lengths[0], 19);
     h.hclen = 19;
-    while h.hclen > 4 && h.code_lengths[DeflateCodeLengthOrder[h.hclen - 1]] == 0 { h.hclen--; }
+    while h.hclen > 4 && h.code_lengths[t.order[h.hclen - 1]] == 0 { h.hclen--; }
     var bits = convert(u64, 5 + 5 + 4) + 3 * convert(u64, h.hclen);
     for (var k: usize = 0; k < h.symbols.length; k += 2) {
         var symbol = h.symbols.data[k];
@@ -626,7 +633,7 @@ fn deflate_header_try(lengths: u8*, count: usize, use: u32, h: DeflateHeader*): 
 }
 
 // The shortest header for these code lengths.
-fn deflate_header_best(literal: u8*, distance: u8*, best: DeflateHeader*): bool {
+fn deflate_header_best(literal: u8*, distance: u8*, t: DeflateTables*, best: DeflateHeader*): bool {
     var hlit = DeflateLiteralCodes - 2;
     while hlit > 257 && literal[hlit - 1] == 0 { hlit--; }
     var hdist: usize = 30;
@@ -638,7 +645,7 @@ fn deflate_header_best(literal: u8*, distance: u8*, best: DeflateHeader*): bool 
     defer deflate_header_dispose(&trial);
     best.bits = DeflateBestInfinite;
     for (var use: u32 = 0; use < 8; use++) {
-        if !deflate_header_try(&lengths[0], hlit + hdist, use, &trial) { return false; }
+        if !deflate_header_try(&lengths[0], hlit + hdist, use, t, &trial) { return false; }
         if trial.bits < best.bits {
             best.bits = trial.bits;
             best.hclen = trial.hclen;
@@ -660,8 +667,8 @@ fn deflate_data_bits(items: DeflateItem*, count: usize, t: DeflateTables*, liter
         else {
             var code = convert(usize, t.length_code[item.length]);
             var d = deflate_distance_code(t, convert(usize, item.distance));
-            bits += convert(u64, literal[257 + code]) + convert(u64, DeflateLengthExtra[code]) + convert(u64, distance[d])
-                + convert(u64, DeflateDistanceExtra[d]);
+            bits += convert(u64, literal[257 + code]) + convert(u64, t.length_extra[code]) + convert(u64, distance[d])
+                + convert(u64, t.distance_extra[d]);
         }
     }
     return bits + convert(u64, literal[DeflateEndCode]);
@@ -681,7 +688,7 @@ fn deflate_dynamic_bits(items: DeflateItem*, count: usize, t: DeflateTables*): u
     if !deflate_block_lengths(&s, &literal[0], &distance[0]) { return DeflateBestInfinite; }
     var header: DeflateHeader = default;
     defer deflate_header_dispose(&header);
-    if !deflate_header_best(&literal[0], &distance[0], &header) { return DeflateBestInfinite; }
+    if !deflate_header_best(&literal[0], &distance[0], t, &header) { return DeflateBestInfinite; }
     return 3 + header.bits + deflate_data_bits(items, count, t, &literal[0], &distance[0]);
 }
 
@@ -737,11 +744,11 @@ fn deflate_write_items(w: DeflateWriter*, items: DeflateItem*, count: usize, t: 
         var length = convert(usize, item.length);
         var code = convert(usize, t.length_code[length]);
         w.put(convert(u32, literal_codes[257 + code]), convert(u32, literal[257 + code]));
-        if DeflateLengthExtra[code] != 0 { w.put(convert(u32, length - convert(usize, DeflateLengthBase[code])), convert(u32, DeflateLengthExtra[code])); }
+        if t.length_extra[code] != 0 { w.put(convert(u32, length - convert(usize, t.length_base[code])), convert(u32, t.length_extra[code])); }
         var d = convert(usize, item.distance);
         var dcode = deflate_distance_code(t, d);
         w.put(convert(u32, distance_codes[dcode]), convert(u32, distance[dcode]));
-        if DeflateDistanceExtra[dcode] != 0 { w.put(convert(u32, d - convert(usize, DeflateDistanceBase[dcode])), convert(u32, DeflateDistanceExtra[dcode])); }
+        if t.distance_extra[dcode] != 0 { w.put(convert(u32, d - convert(usize, t.distance_base[dcode])), convert(u32, t.distance_extra[dcode])); }
     }
     w.put(convert(u32, literal_codes[DeflateEndCode]), convert(u32, literal[DeflateEndCode]));
 }
@@ -756,7 +763,7 @@ fn deflate_write_block(w: DeflateWriter*, data: u8*, start: usize, end: usize, i
     if !deflate_block_lengths(&s, &literal[0], &distance[0]) { return false; }
     var header: DeflateHeader = default;
     defer deflate_header_dispose(&header);
-    if !deflate_header_best(&literal[0], &distance[0], &header) { return false; }
+    if !deflate_header_best(&literal[0], &distance[0], t, &header) { return false; }
     var dynamic = 3 + header.bits + deflate_data_bits(items, count, t, &literal[0], &distance[0]);
     var fixed_literal: u8[288];
     var fixed_distance: u8[32];
@@ -799,7 +806,7 @@ fn deflate_write_block(w: DeflateWriter*, data: u8*, start: usize, end: usize, i
     w.put(convert(u32, header.hlit - 257), 5);
     w.put(convert(u32, header.hdist - 1), 5);
     w.put(convert(u32, header.hclen - 4), 4);
-    for (var k: usize = 0; k < header.hclen; k++) { w.put(convert(u32, header.code_lengths[DeflateCodeLengthOrder[k]]), 3); }
+    for (var k: usize = 0; k < header.hclen; k++) { w.put(convert(u32, header.code_lengths[t.order[k]]), 3); }
     for (var k: usize = 0; k < header.symbols.length; k += 2) {
         var symbol = header.symbols.data[k];
         w.put(convert(u32, length_codes[symbol]), convert(u32, header.code_lengths[symbol]));
@@ -830,7 +837,7 @@ fn deflate_best(data: u8*, length: usize, out: ByteBuffer*): bool {
 }
 
 fn deflate_best_append(data: u8*, length: usize, out: ByteBuffer*): bool {
-    var t: DeflateTables = default;
+    var t: DeflateTables;
     deflate_tables_init(&t);
     var w: DeflateWriter = { out: out, pending: 0, count: 0, ok: true };
     if length == 0 {

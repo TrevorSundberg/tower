@@ -765,6 +765,11 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
     }
     `match` = n.op == OXor;
     if `match` {
+        // sem_constant_signed_right always supplies the sign bit as a literal.
+        var mask = sem_get(n.right);
+        if mask.constant && mask.bits == convert(u64, 1) << convert(u64, semantic_width(from) - 1) {
+            b.has_shift_bias = true;
+        }
         return LLVMBuildXor(b.builder, a, right, "");
     }
     var division = n.op == ODiv;

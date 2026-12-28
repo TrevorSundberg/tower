@@ -83,8 +83,9 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                 fold_signed_shifts(b.context, b.module);
                 error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
             }
-        } else if b.execution_profile == BackendExecutionProfile.Ordinary {
-            // A signed shift by a constant is still its biased division here.
+        } else if b.execution_profile == BackendExecutionProfile.Ordinary && b.has_shift_bias {
+            // Splitting the function pipeline changes the order in which
+            // LLVM declares intrinsics. Keep it intact without a shift candidate.
             error = LLVMRunPasses(b.module, "function(sroa,mem2reg)", b.machine, options);
             if error == null {
                 fold_signed_shifts(b.context, b.module);
