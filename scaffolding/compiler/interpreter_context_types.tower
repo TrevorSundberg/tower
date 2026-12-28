@@ -63,6 +63,8 @@ struct IMStagedCopy { declaration: void*; address: u64; bytes: u64; }
 struct IMContext {
     root: void*;
     pointer_bytes: usize;
+    // The answer to tower_target_simd128_v1 (SemanticProgram.target_simd128).
+    target_simd128: bool;
     error: work_vector(u8);
     output: work_vector(u8);
     result: u64;

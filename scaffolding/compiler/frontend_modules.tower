@@ -97,6 +97,9 @@ struct ModuleEnvironment {
     // A bound environment and all of its caches belong to exactly one world.
     // The anchor keeps even an idle environment from outliving that world.
     world: void*;
+    // The target answer of library.simd128's compile-time query (see
+    // frontend_modules_set_target_simd128); false unless a driver sets it.
+    target_simd128: bool;
     anchor: void*;
     inputs: vector(ModuleInput);
     aliases: vector(ModuleAlias);
@@ -652,6 +655,16 @@ export fn frontend_module_world(module: FrontendModule*): void* {
 
 export fn frontend_modules_world(environment: ModuleEnvironment*): void* {
     return environment is null ? null : environment.world;
+}
+
+// A compiling driver states whether its target lowers library.simd128 to
+// vector instructions, before the programs that use this environment check.
+export fn frontend_modules_set_target_simd128(environment: ModuleEnvironment*, value: bool): void {
+    if environment is not null { environment.target_simd128 = value; }
+}
+
+export fn frontend_modules_target_simd128(environment: ModuleEnvironment*): bool {
+    return environment is not null && environment.target_simd128;
 }
 
 // Compatibility entry point; explicit-world callers use root_world.

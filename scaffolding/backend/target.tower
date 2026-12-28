@@ -162,6 +162,28 @@ extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
 // lowering. The default (empty) list keeps the original machine, so ordinary
 // output is unchanged. Call before lowering. Temporal profiles always keep
 // the reference bodies, whose operations they record.
+// Whether backend_set_target_features(b, features) will lower library.simd128
+// to vector instructions (Generic or Wasm), for an ordinary compilation: the
+// answer of simd128_enabled(). Unknown feature names answer as the later call
+// reports them.
+export fn backend_simd128_target(b: Backend*, features: u8*): bool {
+    if b == null || backend_failed(b) { return false; }
+    var triple = LLVMGetTarget(b.module);
+    if !b.wasm { return backend_prefix(triple, "x86_64") || backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64"); }
+    var simd128 = false;
+    var start: usize = 0;
+    var length = backend_length(features);
+    while start < length {
+        var end = start;
+        while end < length && features[end] != *"," { end++; }
+        if end - start - 1 == backend_length("simd128") && strncmp(features + start + 1, "simd128", end - start - 1) == 0 {
+            simd128 = features[start] == *"+";
+        }
+        start = end + 1;
+    }
+    return simd128;
+}
+
 export fn backend_set_target_features(b: Backend*, features: u8*): bool {
     if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
     var triple = LLVMGetTarget(b.module);
@@ -215,6 +237,7 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
         if b.wasm { b.simd = simd128 ? BackendSimd.Wasm : BackendSimd.Scalar; }
         if backend_prefix(triple, "x86_64") || arm { b.simd = BackendSimd.Generic; }
     }
+    // Keep in step with backend_simd128_target, which the driver asks first.
     // Wasm has scalar f32/f64 ceil, floor, trunc and nearest even without simd128.
     b.simd_round = b.wasm || arm || rounding;
     return true;

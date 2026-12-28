@@ -157,6 +157,17 @@ fn ix_fail(m: IMExecution*, text: u8*, offset: usize): void {
     ix_context_fail_counted(m, text, length, offset);
 }
 
+// library.simd128 declares `extern fn tower_target_simd128_v1(): bool` and
+// calls it only inside comptime: the compiler answers whether this compilation
+// lowers library.simd128 to vector instructions. No other external call runs
+// at compile time, and this one has no run-time definition.
+fn ix_target_query(m: IMExecution*, function: FoundationNode*, result: u64*): bool {
+    if m.context == null || function.parameters.length != 0 || function.name.data == null { return false; }
+    if function.name.data != "tower_target_simd128_v1" { return false; }
+    *result = m.context.target_simd128 ? 1 : 0;
+    return true;
+}
+
 fn ix_has_foreign(m: IMExecution*): bool {
     if m.context != null {
         return false;

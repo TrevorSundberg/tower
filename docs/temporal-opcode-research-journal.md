@@ -277974,3 +277974,44 @@ this one for the four targets.
 * A copy between two vector records reached only through pointers (neither is a local) still
   goes one field at a time, as a lane select per field.
 * LLVM 19 does not fold a constant offset into `v128.load*_lane`/`store*_lane`; LLVM 23 does.
+
+## 2026-12-28 · `simd128_enabled()` is a compile-time constant
+
+`simd128_enabled()` from library.simd128 now answers in `comptime`, in `comptime if` and in module
+initializers. It is true when this compilation lowers library.simd128 to vector instructions:
+towerc for x86-64 or AArch64, or for wasm32 with `--target-features +simd128`. It is false for
+wasm32 without simd128, under `--interpret`, for temporal profiles and in hosts that do not
+compile for a target. A program can choose struct layouts and tables per flavor from one
+source, which the h264 port needs to build simd.wasm and scalar.wasm:
+
+```tower
+var HME_SIMD: bool = simd128_enabled();
+struct Table { values: i32[HME_SIMD ? 4 : 2]; }
+fn kernel(): i32 { comptime if HME_SIMD { return 128; } else { return 1; } }
+```
+
+### Decisions
+
+* The library function is `return comptime(tower_target_simd128_v1());`. That extern has no
+  run-time definition: the compile-time interpreter answers it, and only it, from
+  `IMContext.target_simd128`. Every other external call still needs an evaluation capability.
+* The answer travels with the module environment. The driver asks the backend
+  (`backend_simd128_target`, the same rule `backend_set_target_features` applies) before
+  checking the program, and stores the answer with `frontend_modules_set_target_simd128`.
+  `execution_session_compile_mode` copies it into `SemanticProgram.target_simd128`, and
+  `sem_evaluation_start` into the evaluation context. Unit batches, the IDE and script hosts
+  leave it false, which matches their reference-body lowering.
+* The value is fixed for the whole compilation. The backend's own attribute-based constant stays,
+  so a library from before this change still builds.
+
+### What ran
+
+The example above prints `1 8 3` under `--interpret` and `--interpret-fast` and in wasm32 without
+simd128 (wasmtime), and `128 16 7` natively on x86-64 and in wasm32 with simd128. The simd128 and
+SSE2 oracle digests are unchanged in all 24 configurations, and the bootstrap comparison units
+are byte-identical.
+
+### Limits
+
+* There is one query, for library.simd128. A general target-feature query would need the
+  feature names of every target in the front end.

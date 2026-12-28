@@ -45,4 +45,7 @@ struct SemanticProgram {
     static_storage: bool;
     test_count: usize;
     syntax_revisions: vector(FrontendRevision*);
+    // Whether this compilation lowers library.simd128 to vector instructions;
+    // compile-time code reads it through tower_target_simd128_v1.
+    target_simd128: bool;
 }

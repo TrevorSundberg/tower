@@ -1916,6 +1916,11 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             return;
         }
         if function.external {
+            var answer: u64 = 0;
+            if ix_target_query(m, function, &answer) {
+                if !im_values_set(m.state, im_key(node), answer) { ix_fail(m, "Cannot allocate interpreter value storage", offset); }
+                return;
+            }
             if m.state.temporal != null {
                 ix_fail(m, "Temporal region cannot observe a foreign call", offset);
                 return;

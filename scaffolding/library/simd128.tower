@@ -37,14 +37,20 @@ fn simd_halves(lo: u64, hi: u64): v128 {
     return r;
 }
 
-// True in code compiled with SIMD lowering: wasm32 with --target-features
-// +simd128, x86-64 (SSE2) and AArch64 (NEON). False in the interpreters, in
-// comptime and for targets without SIMD, which run the portable bodies. The
-// value is a constant in compiled code, so
+// A compile-time constant: true when this compilation lowers library.simd128
+// to vector instructions (towerc for x86-64 or AArch64, or for wasm32 with
+// --target-features +simd128), false for wasm32 without simd128, in the
+// interpreters and in hosts that do not compile for a target. Usable in
+// `comptime if` and module initializers, as in
+//     var HME_SIMD: bool = simd128_enabled();
+// and in ordinary code, where it is a constant:
 //     if simd128_enabled() { vector kernel } else { plain kernel }
 // keeps exactly one of the two kernels. Both must compute the same results.
-[simd(SimdOperation.Enabled, SimdLanes.V128)]
-fn simd128_enabled(): bool { return false; }
+fn simd128_enabled(): bool { return comptime(tower_target_simd128_v1()); }
+
+// Answered by the compiler while it evaluates compile-time code; it has no
+// run-time definition. Call simd128_enabled() instead.
+extern fn tower_target_simd128_v1(): bool;
 
 fn simd_lane(lane: usize, count: usize): usize {
     if lane >= count { trap("SIMD lane index out of range", 0); }

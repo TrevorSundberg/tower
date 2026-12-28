@@ -54,15 +54,22 @@ fill), which `wasm_sse2.h`-style headers leave to constants in range.
 
 ## Choosing vector or plain code
 
-`simd128_enabled()` is true in code compiled with vector lowering and false in the
-interpreters, in `comptime` and on targets without vector registers. It is a constant in
-compiled code, so the branch that is not taken disappears:
+`simd128_enabled()` is a compile-time constant: true when this compilation lowers library.simd128
+to vector instructions (towerc for x86-64 or AArch64, or for wasm32 with
+`--target-features +simd128`), false for wasm32 without simd128, under `--interpret`, for
+temporal profiles and in hosts that do not compile for a target. It works in `comptime if`, in
+module initializers and in array lengths, so one source can choose layouts and tables per flavor:
 
 ```tower
-if simd128_enabled() { return sad16_vector(a, b); } else { return sad16_plain(a, b); }
+var HME_SIMD: bool = simd128_enabled();
+struct Table { values: i32[HME_SIMD ? 4 : 2]; }
+fn sad16(a: u8*, b: u8*): u32 {
+    comptime if HME_SIMD { return sad16_vector(a, b); } else { return sad16_plain(a, b); }
+}
 ```
 
-Both kernels must compute the same results.
+Both kernels must compute the same results. The compile-time interpreter answers
+`tower_target_simd128_v1`, which has no run-time definition; call `simd128_enabled()` instead.
 
 ## Lowering
 

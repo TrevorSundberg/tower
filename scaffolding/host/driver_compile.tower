@@ -46,6 +46,7 @@ import .library.work_budget_types;
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn entity_create_result(store: void*, error: WorkBudgetError*): void*;
 extern fn frontend_modules_swap_test_discovery(environment: void*, next: TestFileDiscovery*): TestFileDiscovery*;
+extern fn frontend_modules_set_target_simd128(environment: void*, value: bool): void;
 extern fn frontend_modules_observe_source(environment: void*, context: void*, observer: function(void, void*, u8*, u8*, usize)): void;
 extern fn semantic_is_test_declaration(function_node: void*): bool;
 
@@ -673,6 +674,10 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             return 1;
         }
         state.width = backend_pointer_bytes(state.backend);
+        // simd128_enabled() is a compile-time constant: the lowering this
+        // compilation's backend will choose. Interpreted runs answer false.
+        var simd = !options.interpret && options.execution_profile == null && backend_simd128_target(state.backend, options.target_features);
+        frontend_modules_set_target_simd128(driver_request_modules(state.request), simd);
         if options.providers != null && !driver_bind_provider(state.request, state.width) { return 1; }
         // Stronghold Fast builds its per-session cache from the admitted graph.
         // Avoid replacing that graph with the LLVM round trip before execution.
