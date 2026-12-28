@@ -277835,3 +277835,46 @@ The graphics tests need a WebGPU adapter that this computer does not offer. The
 one changed here, "reload migrates stock shaders", passed on desktop and phone
 only in a copy that accepts an emulated adapter, on the browser's software GPU.
 The full recipe did not run on this change.
+
+## 2026-12-28 · Check Intgine transforms across entity retirement and reuse
+
+The Intgine build compiled the entity store, lifecycle and transform checks
+as separate executables. The [lifecycle check](../scaffolding/benchmarks/intgine/crude_port/entity_lifecycle_compat_check.tower)
+now follows a slot from creation through subtree retirement and into a new
+hierarchy in the same stores.
+
+- `entity_store_compat_check.tower` checked ID bounds, authored and live enable
+  bits, flags, sibling and ancestor queries, deferred and immediate destruction,
+  retained spawn identity, reuse and creator cloning. The shared check caught
+  eight faults, including counting disabled children, forgetting retired IDs
+  and assigning the creator's identity to a clone.
+- `transform_compat_check.tower` checked rotated world positions, detaching
+  without moving the child, enabled row packing and removal. The shared check
+  caught ignored toggles, ignored removal, a lost pose and a no-op detach. It
+  also caught accepting a retired generation when changing a replacement row.
+- The existing creation and destruction records and all three paths for
+  retiring a subtree remain covered. The child must still see its parent's
+  offset when its final pose is recorded. Wrong frame, stale generation,
+  parent-first retirement and local-only pose faults each failed the check.
+
+On Linux x64 at `d49ac90a5`, six alternating pairs compiled fresh outputs
+with `towerc --target x86_64-pc-linux-gnu --cc /usr/bin/clang-19
+--numeric-semantics deterministic --timings` and ran each executable on
+success. Median serial elapsed time fell from 3.666 s to 1.665 s. Peak
+compiler RSS went from 247,152 to 255,412 KiB. These measurements cover
+the three fixture builds and runs. Jenkins schedules other work in parallel.
+
+### Integration with SIMD type completions
+
+The new `lane_mask_type` in `library.vector_lanes` is a generic function
+returning a type. At `88b9106a8` the IDE offered it between `lane_destination`
+and `lane_type` after `lane_` in a type position. The exact list assertions
+still expected two names. An incremental IDE build and a clean build of
+`tower.wasm` were byte-identical and both rejected the direct import.
+Updating only that list reproduced the failure for the aliased import.
+Both assertions now require all three entries in order. The queries retain
+their original prefixes, so a missing entry, a duplicate or a value-only
+candidate still fails.
+
+To reproduce, run `bash playground/scripts/build-wasm.sh --ide-test-only`
+and `npm run test:ide --prefix playground -- "$PWD/build/browser-wasi/tower.wasm"`.

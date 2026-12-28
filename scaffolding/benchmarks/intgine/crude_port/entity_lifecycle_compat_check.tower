@@ -1,11 +1,119 @@
 import tower;
 import ...library.intgine.entity_store_compat;
 import ...library.intgine.entity_lifecycle_compat;
+import ...library.intgine.transform_compat;
+import ...library.intgine.math.fixed_q32;
+import ...library.intgine.math.fixed_vec2;
+import ...library.intgine.math.fixed_trig;
 import ...library.entities;
+import ...library.entity_api;
+import entity_store as crude;
 import ...host.memory;
 import ...host.work_portable;
 import standalone_lifecycle;
 import transform_store;
+
+// Keep the recycled slot live for the creation and retirement checks below.
+fn recycle_subtree(store: SimulationEntityStore*): SimulationEntityId {
+    var HillFlag: u8 = 2;
+    var root = intgine_entity_create(store, 0, 0, true);
+    var child = intgine_entity_create(store, 0, 1, true);
+    var required = intgine_entity_id_required(store, convert(i32, root.index));
+    if required.index != root.index || required.generation != root.generation ||
+        intgine_entity_id(store, -1).generation != 0 || intgine_entity_id(store, 8).generation != 0 {
+        trap("checked and optional entity indices", 1);
+    }
+    var root_spawn = intgine_entity_spawn_id(store, convert(i32, root.index));
+    if !intgine_entity_is_alive(store, convert(i32, root.index)) { trap("root must be alive", 1); }
+    if !intgine_entity_set_parent(store, child, convert(i32, root.index)) { trap("parent link", 1); }
+    if !intgine_entity_is_default_enabled(store, convert(i32, child.index)) { trap("default-enabled read", 1); }
+    if !intgine_entity_set_default_enabled(store, child, false) { trap("default-enabled setter", 1); }
+    if intgine_entity_is_default_enabled(store, convert(i32, child.index)) { trap("default-enabled getter", 1); }
+    if intgine_entity_previous_sibling(store, convert(i32, child.index)) != SimulationEntityInvalidIndex {
+        trap("first-child previous link", 1);
+    }
+    if !intgine_entity_set_flags(store, convert(i32, child.index), HillFlag) { trap("set flags", 1); }
+    if intgine_entity_find_next_with_flags(store, HillFlag, 0) != convert(i32, child.index) { trap("initial flag query", 1); }
+    if !intgine_entity_set_enabled(store, child, false) { trap("disable child", 1); }
+    if intgine_entity_count_with_flags(store, HillFlag) != 0 { trap("disabled child included", 1); }
+    if !intgine_entity_set_enabled(store, root, true) { trap("enable subtree", 1); }
+    if intgine_entity_count_with_flags(store, HillFlag) != 0 { trap("default-disabled child enabled", 1); }
+    if !intgine_entity_set_default_enabled(store, child, true) || !intgine_entity_enable(store, root) {
+        trap("restore default-enabled child", 1);
+    }
+    if intgine_entity_count_with_flags(store, HillFlag) != 1 { trap("enabled child missing", 1); }
+    if intgine_entity_find_ancestor_with_flags(store, convert(i32, child.index), HillFlag) != convert(i32, child.index) {
+        trap("ancestor query", 1);
+    }
+    if intgine_entity_parent(store, convert(i32, child.index)) != convert(i32, root.index) { trap("parent query", 1); }
+    if !intgine_entity_mark_destroy(store, root) { trap("mark subtree", 1); }
+    if !intgine_entity_is_pending_destroy(store, convert(i32, root.index)) { trap("pending root", 1); }
+    if intgine_entity_flush_destroy(store) != 2 { trap("flush subtree", 1); }
+    if intgine_entity_is_alive(store, convert(i32, root.index)) { trap("root retired", 1); }
+    var retired_spawn = intgine_entity_spawn_id(store, convert(i32, root.index));
+    if retired_spawn.high != root_spawn.high || retired_spawn.low != root_spawn.low { trap("retired spawn id", 1); }
+    var replacement = intgine_entity_ensure(store, convert(i32, root.index), 7, 8, true);
+    if replacement.index != root.index || replacement.generation == root.generation ||
+        intgine_entity_validate_id(store, root) { trap("generation did not advance", 1); }
+    var replacement_spawn = intgine_entity_spawn_id(store, convert(i32, replacement.index));
+    if replacement_spawn.high == retired_spawn.high && replacement_spawn.low == retired_spawn.low { trap("spawn id was reused", 1); }
+    if !intgine_entity_validate_id(store, replacement) || !intgine_entity_disable(store, replacement) ||
+        intgine_entity_is_enabled(store, convert(i32, replacement.index)) || !intgine_entity_enable(store, replacement) {
+        trap("enable aliases", 1);
+    }
+    var clone = intgine_entity_clone_subtree_at(store, replacement, replacement, 4);
+    if !intgine_entity_validate_id(store, clone) || clone.index == replacement.index {
+        trap("creator clone", 1);
+    }
+    var clone_spawn = intgine_entity_spawn_id(store, convert(i32, clone.index));
+    if clone_spawn.high == replacement_spawn.high && clone_spawn.low == replacement_spawn.low {
+        trap("creator clone identity", 1);
+    }
+    if !intgine_entity_destroy_immediate(store, clone) || intgine_entity_is_alive(store, convert(i32, clone.index)) {
+        trap("immediate destroy", 1);
+    }
+    return replacement;
+}
+
+fn check_reparenting(entities: SimulationEntityStore*, transforms: TransformStore*,
+    retired: SimulationEntityId): void {
+    var root = crude.crude_entity_store_create(entities);
+    var child = crude.crude_entity_store_create(entities);
+    if !intgine_entity_set_parent(entities, child, convert(i32, root.index)) {
+        trap("transform parent setup failed", 1);
+    }
+    var root_pose: Transform = {position: {x: fixed_q32_from_int(10), y: default}, rotation: {raw: FixedHalfPiRaw}};
+    crude_transform_store_add(transforms, root, root_pose);
+    crude_transform_store_add(transforms, child,
+        {position: {x: fixed_q32_from_int(2), y: default}, rotation: default});
+    if (retired.index != root.index && retired.index != child.index) ||
+        intgine_entity_validate_id(entities, retired) { trap("expected a reused transform slot", 1); }
+    intgine_transform_set_enabled(transforms, retired, false);
+    if transforms.count != 2 || intgine_transform_remove(transforms, retired) {
+        trap("retired handle changed a replacement transform", 1);
+    }
+    if !intgine_transform_has(entities, transforms, child) { trap("transform row missing", 1); }
+    var world = intgine_transform_get_world(entities, transforms, child);
+    if world.position.x.raw != 10 * FixedQ32Unit || world.position.y.raw != -2 * FixedQ32Unit {
+        trap("world transform mismatch", 1);
+    }
+    if !intgine_transform_set_parent_preserve_world(entities, transforms, child, -1) {
+        trap("preserve-world parent operation failed", 1);
+    }
+    var preserved = intgine_transform_get_world(entities, transforms, child);
+    if intgine_entity_parent(entities, convert(i32, child.index)) != SimulationEntityInvalidIndex ||
+        preserved.rotation.raw != world.rotation.raw || preserved.position.x.raw != world.position.x.raw ||
+        preserved.position.y.raw != world.position.y.raw {
+        trap("preserve-world detach changed parent or pose", 1);
+    }
+    if !intgine_transform_set_enabled(transforms, child, false) || transforms.count != 1 ||
+        !intgine_transform_set_enabled(transforms, child, true) || transforms.count != 2 {
+        trap("transform enable packing changed", 1);
+    }
+    if !intgine_transform_remove(transforms, child) || intgine_transform_has(entities, transforms, child) {
+        trap("transform remove changed", 1);
+    }
+}
 
 var entities: SimulationEntityStore = default;
 intgine_entity_store_init(&entities, 8);
@@ -17,7 +125,7 @@ var lifecycle: IntgineEntityLifecycle = default;
 intgine_entity_lifecycle_init(&lifecycle, 8);
 defer intgine_entity_lifecycle_dispose(&lifecycle);
 
-var root = intgine_entity_create(&entities, 0, 0, true);
+var root = recycle_subtree(&entities);
 crude_transform_store_add(&poses, root, default);
 if !intgine_entity_lifecycle_mark_created(&lifecycle, root) { trap("mark created", 1); }
 if intgine_entity_lifecycle_capture_created(&lifecycle, &entities, &poses, 12) != 1 { trap("capture created", 1); }
@@ -50,6 +158,7 @@ if !intgine_entity_lifecycle_destroy_immediate(&lifecycle, &entities, &poses, ro
 // The parent occupies the lower slot. A slot-order flush would remove its
 // transform before computing the child's world position.
 for (var mode: i32 = 0; mode < 3; ++mode) {
+    var previous = root;
     root = intgine_entity_ensure_authored(&entities, 0);
     var child = intgine_entity_ensure_authored(&entities, 1);
     intgine_entity_lifecycle_clear_reused(&lifecycle, root);
@@ -73,9 +182,14 @@ for (var mode: i32 = 0; mode < 3; ++mode) {
             trap("flush lifecycle subtree", 1);
         }
     }
+    if intgine_entity_lifecycle_try_destroyed(&lifecycle, 0, previous.generation, null, null) {
+        trap("retired generation read a newer destruction", 1);
+    }
     if lifecycle.destroyed_count != 2 || lifecycle.destroyed_entities[0] != 1 ||
         lifecycle.destroyed_entities[1] != 0 || poses.count_including_disabled != 0 ||
         !intgine_entity_lifecycle_try_destroyed(&lifecycle, 1, child.generation, &destroyed, &destroyed_frame) ||
         destroyed_frame != 15 || destroyed.position.x.raw != 97 { trap("lost parent during child retirement", 1); }
 }
+// The retired tree must leave the same pose store ready for a new hierarchy.
+check_reparenting(&entities, &poses, root);
 print(1);
