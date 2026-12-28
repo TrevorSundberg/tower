@@ -1690,17 +1690,35 @@ print(pick);                       // 1
 ```
 
 Within the captured value, an index can be a nonnegative integer literal
-such as `1`, `(0x1)` or `0b1`, or a conditional with two such literal arms.
-The compiler follows both choices in the staged value. Here rows 1 and 3
-both lead through `left` to relocated storage, so row 2 can stay empty.
-The condition runs once at the write. Only the selected node changes.
+such as `1`, `(0x1)` or `0b1`, or an explicit stage such as `comptime(column())`.
+Either can also be an arm of a conditional. The compiler checks both
+choices. Here rows 1 and 3 both lead through `left` to relocated storage,
+so row 2 can stay empty. The condition runs once at the write. Only the
+selected node changes.
+
+A staged index reads the original contents of an allocation. Continue
+the example with a second forest.
+
+```tower
+var grove = comptime(forest());
+trees.roots[comptime(grove.roots[1].left.value - 30)].left.value += 2;
+var target = &grove.roots[comptime(trees.roots[1].left.value - 28)].right.value;
+*target += 5;
+print(trees.roots[1].right.value); // 37
+print(grove.roots[3].left.value);  // 36
+```
+
+Both stages read 31, so the indices are 1 and 3. The second stage still
+reads 31 even though the first tree's run-time value has reached 37.
+The [empty slot](../scaffolding/tests/semantic_invalid/staged_array_index.tower)
+in a staged array has no allocation to update.
 
 Every possible path must cross a relocated pointer before the write or
 address operation. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
 or [null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)
 has no target. Even an [unused arm](../scaffolding/tests/semantic_invalid/staged_array_choice.tower)
 must satisfy this check. Replacing an inline element still changes the
-captured value. A [function call as the index](../scaffolding/tests/semantic_invalid/staged_array_dynamic.tower)
+captured value. An ordinary [run-time call as the index](../scaffolding/tests/semantic_invalid/staged_array_dynamic.tower)
 before the pointer still prevents capture, even if it always returns the same number.
 
 Automatic constant inference never reads relocated storage, since run-time

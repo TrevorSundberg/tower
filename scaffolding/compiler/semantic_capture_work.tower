@@ -43,6 +43,7 @@ struct SemanticCapture {
     begin: usize;
     end: usize;
     lowering: WorkTicket;
+    pending_indices: bool;
 }
 
 extern fn entity_query_count(kind: void*): usize;
@@ -215,9 +216,22 @@ fn sem_capture_relocated_pointer(c: SemanticContext*, literal: void*): bool {
     return storage != null && storage.target != null;
 }
 
-fn sem_capture_index_literal(c: SemanticContext*, operand: void*, element: u64*): bool {
+fn sem_capture_index(c: SemanticContext*, operand: void*, element: u64*, pending: bool*): bool {
     if operand == null { return false; }
     var number = sem_surface_unwrap(operand);
+    if sem_is(number, "CoreRequiredValue") && sem_attached_run(number) == null {
+        // An index may itself read this capture's original allocation. Let
+        // required stages finish before checking the run-time write target.
+        if pending != null { *pending = true; return false; }
+        var result = sem_evaluation_get(c, number);
+        if result == null || result.ready == null || !result.ready.ready || result.ready.failed
+            || result.aggregate || result.literal == null { return false; }
+        var value = sem_get(result.literal);
+        if value == null || !value.constant || !semantic_integer(&value.type) || value.type.record != null { return false; }
+        var mask = semantic_mask(&value.type);
+        *element = value.bits & mask;
+        return !semantic_signed(&value.type) || *element <= mask / 2;
+    }
     var parsed = sem_match(number);
     if parsed == null || parsed.rule != maxof(usize) { return false; }
     var text = sem_token_text(c, number);
@@ -228,7 +242,7 @@ fn sem_capture_index_literal(c: SemanticContext*, operand: void*, element: u64*)
 // separate walk. The frozen evaluation lists children in declaration order,
 // so both walks can share a forward cursor without evaluating the condition.
 fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluation*,
-    path: SemanticProjectionPath, parent: usize, cursor: usize*): bool {
+    path: SemanticProjectionPath, parent: usize, cursor: usize*, pending: bool*): bool {
     loop {
         var container = &evaluation.aggregate_type;
         if parent != EvaluationRootProjection {
@@ -258,14 +272,14 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
             if operand == null { return false; }
             var choice = sem_surface_unwrap(operand);
             if sem_is(choice, "TowerExpression") && sem_attached_run(choice) == null && sem_member(choice, "condition") != null {
-                if !sem_capture_index_literal(c, sem_member(choice, "body"), &element)
-                    || !sem_capture_index_literal(c, sem_member(choice, "otherwise"), &alternate) { return false; }
+                if !sem_capture_index(c, sem_member(choice, "body"), &element, pending)
+                    || !sem_capture_index(c, sem_member(choice, "otherwise"), &alternate, pending) { return false; }
                 if alternate < element {
                     var swap = element;
                     element = alternate;
                     alternate = swap;
                 }
-            } else if !sem_capture_index_literal(c, choice, &element) { return false; }
+            } else if !sem_capture_index(c, choice, &element, pending) { return false; }
         } else { return false; }
         loop {
             var index = *cursor;
@@ -277,13 +291,13 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
             if index == evaluation.leaves.length { return false; }
             *cursor = index + 1;
             if alternate <= element { parent = index; break; }
-            if !sem_capture_relocated_path(c, evaluation, path, index, cursor) { return false; }
+            if !sem_capture_relocated_path(c, evaluation, path, index, cursor, pending) { return false; }
             element = alternate;
         }
     }
 }
 
-fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*): void {
+fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*, pending: bool*): void {
     var site = proof.site;
     var address = proof.address;
     if !evaluation.aggregate {
@@ -296,8 +310,8 @@ fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, 
         while use != null {
             var cursor: usize = 0;
             if (site == null || sem_offset(c, use.site) < sem_offset(c, site))
-                && !sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor) {
-                if !sem_ok(c) { return; }
+                && !sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor, pending) {
+                if !sem_ok(c) || pending != null && *pending { return; }
                 site = use.site;
                 address = use.address;
             }
@@ -305,6 +319,19 @@ fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, 
         }
     }
     if site != null { sem_capture_mutation(c, site, address); }
+}
+
+// Only the immutable initializer is available to stage evaluation. Check
+// every deferred path before publishing any run-time storage or known values.
+fn sem_check_capture_indices(c: SemanticContext*): void {
+    if !sem_ok(c) || c.capture_inputs == null { return; }
+    for (var i = 0 .. entity_query_count(c.capture_inputs)) {
+        var result = bits(SemanticCapture*, entity_component_data(entity_query_at(c.capture_inputs, i)));
+        if result.pending_indices {
+            sem_check_capture_writes(c, result.proof, result.evaluation, null);
+            if !sem_ok(c) { return; }
+        }
+    }
 }
 
 export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
@@ -446,7 +473,7 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
         }
     }
     if sem_ok(c) && projected {
-        sem_check_capture_writes(c, result.proof, result.evaluation);
+        sem_check_capture_writes(c, result.proof, result.evaluation, &result.pending_indices);
     }
     var input: IMValueInput* = null;
     if sem_ok(c) {

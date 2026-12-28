@@ -121,4 +121,11 @@ trees.roots[pick++ == 0 ? 3 : 1].left.value += 2;
 var selected = &trees.roots[pick++ == 0 ? 3 : 1].right.value;
 if pick != 2 || selected != alias || *selected != 35 || trees.roots[3].right.value != 33
     || trees.roots[2].left != null || initial != 31 { failures++; }
+// Each index uses the other initializer's original 31. The second stage
+// must still see 31 after two run-time writes through the first pointer.
+var grove = comptime(forest());
+trees.roots[comptime(grove.roots[1].left.value - 30)].left.value += 2;
+var target = &grove.roots[comptime(trees.roots[1].left.value - 28)].right.value;
+*target += 5;
+if *alias != 37 || grove.roots[3].left.value != 36 || grove.roots[1].left.value != 31 { failures++; }
 print(failures);

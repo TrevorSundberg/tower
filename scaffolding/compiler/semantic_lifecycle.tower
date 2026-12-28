@@ -188,6 +188,7 @@ fn sem_lifecycle_queries(c: SemanticContext*): void {
         sem_lower_finish(c, false);
     }
     if sem_ok(c) { sem_evaluation_finish(c); }
+    sem_check_capture_indices(c);
 }
 
 export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, component_bytes: usize): void {

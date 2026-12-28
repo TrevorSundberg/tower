@@ -275561,3 +275561,54 @@ Without history, 236 ticks went from 0.1273 to 0.1186 ms at eight circles,
 control went from 0.1003 to 0.1013 ms. These batches do not retain an
 editable timeline. A fast direct batch does not bound the time to
 apply the same input to an existing prediction.
+
+### 2026-12-28 · Language · Selecting relocated storage with a staged index
+
+The [two forests](tower.md#writes-through-a-staged-pointer) can refer
+to each other's initial contents when choosing a row. With an explicit
+stage on the index, the two writes reach rows 1 and 3 even after a
+run-time change to the first tree. A call without a stage still cannot
+select an inline row before the pointer. Ordinary indexing after a
+pointer crossing keeps its existing behavior.
+
+The [capture checker](../scaffolding/compiler/semantic_capture_work.tower)
+used to recognize only literal indices and pairs of literals. A typed
+stage starts with a placeholder zero. Looking at its bits during the
+initial capture check made the result depend on whether that stage
+had finished. Suspending the capture on the index fixed the simple case
+but created a cycle if the stage read the table it indexed. It also
+created a cycle between independent tables when both writes read the
+other table. Passing each selected pointer to a local already worked.
+
+A stage now reads the original immutable input. When checking a write
+or address needs a staged index, the capture records a pending check.
+After required evaluations finish, [the semantic pipeline](../scaffolding/compiler/semantic_lifecycle.tower)
+checks all paths on those bindings again before known values or target
+storage publish. The checker consumes the completed integer at its
+own width. It never replays the operand or condition. Missing storage,
+a changed binding, an inline write and an escaping slot still fail.
+The [sparse table](../scaffolding/tests/semantic_invalid/staged_array_index.tower)
+now reaches the invalid write at 14:1. Substituting zero for a pending
+index would incorrectly permit that write. The [imported stage](../scaffolding/tests/syntax_staged_children.tower)
+selects a path that restores the original syntax entity and source
+offset through an alias.
+
+I configured the native compiler with Clang and LLVM 19 and explicitly
+enabled the CMake work, storage, backend and module tests after the
+first configuration omitted the work target. All nine module query,
+aggregate and execution checks passed. In 60 standalone programs,
+Linux Graph and WASI Fast agreed at one and four jobs on 38 successes
+and 22 rejections. An actual initializer cycle still fails at 3:20.
+A failing index reports its own trap at 6:12. The formatter stabilized
+66 files on the second pass. The 38 successes and the guide also ran
+compiled on Linux and WASI. A separate comparison on 361 unchanged
+sources matched the parent's Foundation output or diagnostics.
+
+On the idle Ryzen 5 9600X I alternated the parent and candidate
+executables at a single path, comparing the complete emitted
+Foundation file after each run. Across six measured pairs after warmup,
+the median whole-compile time rose by 1.01% and 1.28% for the original
+graph, 0.61% and 1.43% for repeated record writes, and 0.49% and
+1.28% for the statement control at one and four jobs respectively.
+All 84 outputs matched. The control also took longer, so these
+measurements do not isolate the time spent checking a projection.

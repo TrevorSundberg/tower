@@ -96,7 +96,7 @@ fn staged_children(): usize {
     var start = prepare(syntax_info(first).source_start);
     book.entries[1][15].fields[0] = unit;
     var shared = *slot == unit && first == amount && book.entries[0] == null;
-    book.entries[shared ? 2 : 1][15].fields[0] = first;
+    book.entries[shared ? prepare(2) : 1][15].fields[0] = first;
     if !shared || *slot != original || syntax_info(*slot).source_start != start { return 0; }
     var name_length = syntax_info(name).source_end - syntax_info(name).source_start;
     var amount_length = syntax_info(amount).source_end - syntax_info(amount).source_start;

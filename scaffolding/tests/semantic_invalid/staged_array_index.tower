@@ -1,0 +1,15 @@
+import tower;
+
+struct Table { values: i32*[2]; }
+fn make(): Table {
+    var table: Table = default;
+    table.values[0] = alloc(i32, 1);
+    return table;
+}
+
+var table = comptime(make());
+var original = comptime(table.values[0]);
+table.values[comptime(0)][0] = 7;
+// The staged index selects the empty slot even though slot zero has storage.
+table.values[comptime(1)][0] = 8;
+print(*original);
