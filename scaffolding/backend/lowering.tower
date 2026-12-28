@@ -1555,6 +1555,11 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             i++;
             continue;
         }
+        // A library.integer_bits count becomes the target's bit counting instruction.
+        if backend_bit_count_body(b, n, function, &attribute_records) {
+            i++;
+            continue;
+        }
         var entry = LLVMAppendBasicBlockInContext(b.context, function, "entry");
         LLVMPositionBuilderAtEnd(b.builder, entry);
         var j: usize = 0;

@@ -8,6 +8,11 @@ import .compiler.foundation_types;
 import .library.vector;
 
 extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMCountParams(function: void*): u32;
+extern fn LLVMGetTypeKind(type: void*): u32;
+extern fn LLVMGetIntTypeWidth(type: void*): u32;
 
 // Bits of library.optimization. The witness record's layout is checked before
 // any value is read, so an unrelated `optimize` attribute is never consumed.
@@ -21,7 +26,12 @@ var HintKnown: u32 = 63;
 
 // The nominal records of the declaration attributes the backend consumes.
 // Each is null when the program does not import the protocol's library.
-struct FunctionAttributeRecords { optimization: void*; link_name: void*; }
+struct FunctionAttributeRecords { optimization: void*; link_name: void*; bit_count: void*; }
+
+// Kinds of library.integer_bits' bit_count attribute.
+var BitCountLeadingZeros: u64 = 1;
+var BitCountTrailingZeros: u64 = 2;
+var BitCountPopulation: u64 = 3;
 
 fn backend_field(record: void*, index: usize, name: u8*, scalar: u32): FoundationNode* {
     var fields = &sem_get(record).items;
@@ -47,6 +57,10 @@ fn backend_function_attribute_records(functions: void**, count: usize): Function
         var optimization = backend_witness_record(f, "tower_optimization_v1");
         if optimization != null && sem_get(optimization).items.length == 1 && backend_field(optimization, 0, "hints", SU32) != null {
             records.optimization = optimization;
+        }
+        var count = backend_witness_record(f, "tower_bit_count_v1");
+        if count != null && sem_get(count).items.length == 1 && backend_field(count, 0, "kind", SU32) != null {
+            records.bit_count = count;
         }
         var link = backend_witness_record(f, "tower_link_name_v1");
         if link != null && sem_get(link).items.length == 2 && backend_field(link, 0, "length", SU32) != null {
@@ -106,6 +120,37 @@ fn backend_function_hints(b: Backend*, function: void*, n: FoundationNode*, reco
     if (hints & HintMinSize) != 0 { backend_enum_attribute(b, function, "minsize"); }
     if (hints & (HintMinSize | HintSize)) != 0 { backend_enum_attribute(b, function, "optsize"); }
     if (hints & HintCold) != 0 { backend_enum_attribute(b, function, "cold"); }
+    return true;
+}
+
+// A function marked bit_count(...) from library.integer_bits takes one integer
+// of 8, 16, 32 or 64 bits and returns a u32. Its body becomes the matching
+// LLVM intrinsic, which each target lowers to its instruction or a short
+// sequence, with zero defined as the bit width; the function is always
+// inlined. Returns false to lower the reference body instead.
+fn backend_bit_count_body(b: Backend*, n: FoundationNode*, function: void*, records: FunctionAttributeRecords*): bool {
+    if records.bit_count == null || n.attributes.length == 0 || n.external || b.execution_profile != BackendExecutionProfile.Ordinary { return false; }
+    var value = foundation_attribute_get(n, records.bit_count);
+    if value == null { return false; }
+    var kind: u64 = 0;
+    if value.items.length != 1 || !backend_metadata_constant(value.items.data[0], &kind)
+        || kind != BitCountLeadingZeros && kind != BitCountTrailingZeros && kind != BitCountPopulation { return false; }
+    if n.parameters.length != 1 || n.type.pointers != 0 || n.type.scalar != SU32 || LLVMCountParams(function) != 1 { return false; }
+    var parameter = &sem_get(n.parameters.data[0]).type;
+    if parameter.pointers != 0 || parameter.scalar == SBool { return false; }
+    var type = LLVMTypeOf(LLVMGetParam(function, 0));
+    var width = LLVMGetTypeKind(type) == 8 ? LLVMGetIntTypeWidth(type) : 0;
+    if width != 8 && width != 16 && width != 32 && width != 64 { return false; }
+    var name = kind == BitCountLeadingZeros ? "llvm.ctlz" : kind == BitCountTrailingZeros ? "llvm.cttz" : "llvm.ctpop";
+    var intrinsic = LLVMGetIntrinsicDeclaration(b.module, LLVMLookupIntrinsicID(name, backend_length(name)), &type, 1);
+    if intrinsic == null { return false; }
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, function, "entry"));
+    var args: void*[2];
+    args[0] = LLVMGetParam(function, 0);
+    args[1] = LLVMConstInt(LLVMIntTypeInContext(b.context, 1), 0, 0);
+    var counted = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &args[0], kind == BitCountPopulation ? 1 : 2, "");
+    LLVMBuildRet(b.builder, width == 32 ? counted : LLVMBuildIntCast2(b.builder, counted, b.i32, 0, ""));
+    backend_enum_attribute(b, function, "alwaysinline");
     return true;
 }
 

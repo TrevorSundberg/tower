@@ -1996,12 +1996,15 @@ string has a distinct meaning.
 ## Counting bits
 
 `import library.integer_bits;` provides `leading_zeros(value)`,
-`trailing_zeros(value)` and `population_count(value)` for an unsigned
-integer of any width. Each returns a `u32`; zero has as many leading and
-trailing zeros as its type has bits. Their loops have the shapes that
-LLVM turns into one instruction where the target has one, such as Wasm
-`i32.clz`, `i32.ctz` and `i32.popcnt`, and the interpreter runs the same
-loops.
+`trailing_zeros(value)` and `population_count(value)` for an integer of 8,
+16, 32 or 64 bits, read as unsigned. Each returns a `u32`; zero has as many
+leading and trailing zeros as its type has bits. The LLVM backend compiles
+each count to the target's instruction, such as Wasm `i32.clz`, `i32.ctz`
+and `i32.popcnt` or x86-64 `LZCNT`, `TZCNT` and `POPCNT` (or a short
+sequence where the target has none), wherever the call is inlined. The
+interpreter, compile-time evaluation and the other emitters run a loop with
+the same result. The per-width functions carry `bit_count(...)`, a library
+attribute that only the LLVM backend reads.
 
 ```tower
 import tower;

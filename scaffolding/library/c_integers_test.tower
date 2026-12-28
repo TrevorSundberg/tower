@@ -2,7 +2,7 @@ import tower;
 import library.testing;
 import c_integers;
 
-// The results of the C casts, macros and builtins. ctz32 and popcount32 need a native runtime.
+// The results of the C casts, macros and builtins, in every engine.
 test() {
     assert(wrap_u8(300) == 44 && wrap_u8(-1) == 255);
     assert(wrap_i8(200) == -56 && wrap_i8(-129) == 127);

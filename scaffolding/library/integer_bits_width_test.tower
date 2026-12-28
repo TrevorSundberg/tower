@@ -100,4 +100,6 @@ test() {
     check_bit_counts(u64);
     check_bit_counts(usize);
     assert(leading_zeros(convert(u32, 1000)) == 22 && trailing_zeros(convert(u32, 1000)) == 3 && population_count(convert(u32, 1000)) == 6);
+    // A signed value counts as its unsigned bits.
+    assert(leading_zeros(convert(i16, -1)) == 0 && trailing_zeros(convert(i64, -8)) == 3 && population_count(convert(i8, -1)) == 8);
 }

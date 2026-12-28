@@ -44,8 +44,7 @@ A packet of `ogg` is borrowed until the next call. The bytes given to
   differences and rounded averages, for targets without vector instructions.
 - `c_integers` has what ported C code gets from casts, macros and builtins: the
   truncations of `(uint8_t)` and friends, `MAX`, `MIN`, `ABS`, and `__builtin_clz`,
-  `ctz`, `popcount` and `bswap32` as single instructions. `ctz32` and `popcount32`
-  need native code.
+  `ctz`, `popcount` and `bswap32` as single instructions, in every engine.
 
 ## Numbers and bytes as text
 

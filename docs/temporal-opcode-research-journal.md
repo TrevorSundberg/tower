@@ -278691,3 +278691,42 @@ emitted this way, stay byte-identical to the reference passes in the GPU
 lockstep comparison (254 dispatches at 64x48 BT.709 RGBA and 17x33 BT.601
 BGRA), and the fixtures' outputs compile and create pipelines in Chrome's
 WebGPU and WebGL2.
+### 2026-12-28 · Bit counts are one instruction wherever they are inlined
+
+`library.integer_bits` wrote `leading_zeros`, `trailing_zeros` and
+`population_count` as loops in the shapes that LLVM's loop idiom pass turns
+into `ctlz` and `ctpop`. That recognition depends on the context: in the
+h264 port's `mb_write`, a population count stayed a loop in 4 of the 5
+places where it was inlined. The port declared
+`[link_name("llvm.ctpop.i32")] extern fn` instead, which the interpreter and
+compile-time evaluation cannot run.
+
+Each width now has its own function, marked `bit_count(...)`: a library
+attribute bound by the witness `tower_bit_count_v1`, the protocol that
+`optimize` and `link_name` use. The LLVM backend replaces the body of a
+marked function (one integer parameter of 8, 16, 32 or 64 bits and a `u32`
+result) with `llvm.ctlz` or `llvm.cttz` with zero defined, or `llvm.ctpop`,
+widened or narrowed to `u32`, and marks it `alwaysinline`. The targets lower
+those to `i32.clz`, `i32.ctz` and `i32.popcnt` on Wasm, or `LZCNT`, `TZCNT`
+and `POPCNT` on x86-64 where the CPU has them, and to short sequences
+elsewhere. The interpreters, compile-time evaluation, the C and BrightScript
+emitters and older compilers run the loops. The generic functions choose the
+width with `comptime if` on `sizeof(T)` and read a signed value as its
+unsigned bits, so `leading_zeros(convert(i32, -1))` is 0; the earlier loop
+never ended on a negative value because `>>=` shifts in sign bits.
+`library.c_integers`, which the port contributed with
+`[link_name("llvm.ctpop.i32")]` for `ctz32` and `popcount32`, now calls the
+32-bit functions, so its builtins also run in the interpreter and in
+`towerc --test` without a native runtime.
+
+What ran: `tower-driver-codegen-policies` compiles a loop that counts bits of
+`u32`, `u64`, `u16` and `u8` values and finds `llvm.ctpop.i32`,
+`llvm.ctlz.i64`, `llvm.cttz.i16` and `llvm.ctlz.i8` in the optimized IR, with
+no Tower function left. `integer_bits_width_test` (every single-bit value and
+its neighbors at every width, and a signed case) passes natively with 1 and
+4 jobs and in the interpreter. `values_suite` (67 tests, including
+`c_integers_test`) passes natively with 1 and 4 jobs, and `c_integers_test`
+now also passes in the interpreter. The bootstrap comparison units compile to
+byte-identical IR and objects with the pin and with this compiler for
+x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
+aarch64-apple-darwin.

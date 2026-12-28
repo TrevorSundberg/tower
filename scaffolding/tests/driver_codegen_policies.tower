@@ -323,10 +323,27 @@ fn driver_policies_aggregates(compiler: u8*): void {
         "Expected --small-aggregates memory or registers, got: stack");
 }
 
+// Inlined into a loop, each bit count of library.integer_bits stays one
+// intrinsic call. LLVM's loop idiom recognition alone left such loops as
+// loops in some of the places they were inlined into.
+fn driver_policies_bit_counts(compiler: u8*): void {
+    var lines: u8*[3] = { "import tower;", "import library.integer_bits;",
+        "export fn total(a: u32*, b: u64*, c: u16*, d: u8*, n: u32): u32 { var s: u32 = 0; for (var i: u32 = 0; i < n; i++) { s += population_count(a[i]) + leading_zeros(b[i]) + trailing_zeros(c[i]) + leading_zeros(d[i]); } return s; }" };
+    driver_policies_fixture("driver bits.tower", &lines[0], countof(lines));
+    var none: u8*[1] = { "" };
+    driver_check(driver_policies_compile(compiler, "driver bits.tower", "llvm-optimized", "driver bits.ll", &none[0], 0) == 0, "bit counts");
+    driver_policies_text("driver bits.ll", "@llvm.ctpop.i32(", true);
+    driver_policies_text("driver bits.ll", "@llvm.ctlz.i64(", true);
+    driver_policies_text("driver bits.ll", "@llvm.cttz.i16(", true);
+    driver_policies_text("driver bits.ll", "@llvm.ctlz.i8(", true);
+    driver_policies_text("driver bits.ll", "@tower.fn.", false);
+}
+
 fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_hints(compiler);
     driver_policies_link_names(compiler);
     driver_policies_wasm(compiler);
     driver_policies_addressing(compiler);
     driver_policies_aggregates(compiler);
+    driver_policies_bit_counts(compiler);
 }
