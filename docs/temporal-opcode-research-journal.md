@@ -278349,3 +278349,88 @@ across one, two and four requested workers, both scheduling choices,
 two delivery orders and five authority cases. Six generated combat
 comparisons matched through tick 586. This does not measure Play Mode,
 rendering, Burst or IL2CPP.
+
+### December 28 • First visits in compiled Temporal intervals
+
+The owner asked how a large correction should trade off bookkeeping against
+execution. Preserve the history required by the next edit. A high density
+of changes can justify running ready dependent work together. It cannot
+justify restarting the game, forgetting the producers or replaying a
+chronological suffix. The generated fixture below exercises the common
+LLVM host directly. The game code and its ECS ownership are unchanged.
+
+I tried two other layouts first and discarded both. One represented each
+eligible linked occurrence with 16 bytes plus exceptions for distant
+producers. The other rewrote it in 20 bytes in place. Both kept the full
+value and supported plan updates. The first reduced movement history from
+141.38 to 110.88 MB but raised the median correction from 343.64 to
+389.81 ms. The second used 121.79 MB and cost 390.10 ms against 346.84.
+Sustained fire went from 423.20 to 464.17 ms and from 435.10 to 457.04 ms
+respectively. Each timing comparison used its own alternating controls.
+The temporary patches and raw runs remain in the local experiment record.
+
+The alternative here changes a derived index only. At tick 100 one
+movement sample had 16,378 first visits in just 143 consecutive stretches
+before splitting by lane. After the workers join, each lane run can keep
+two inclusive endpoints for consecutive IDs. A singleton uses one word, so
+the write cursor never passes the reader. A marker on the last word makes
+reverse traversal unambiguous. Full-width IDs, small tables, frequent lane
+switches and isolated guests with random-access call splices can retain the
+ordinary index. Allocation estimates use the original entry count. The
+accepted owner releases the index with its trace. Discard releases the
+draft's index only. Repair restores the same (lane, site) bindings from
+full headers and extended tails, using the existing decoder for the other
+representations. The optional preview plan uses item indices throughout,
+so it can release excess item capacity after construction.
+
+I extended the linked x64 and Wasm checks with two lanes sharing a site,
+a gap at a repeat, a select, an extended row and the marker boundary. The
+test reopens the lanes with fresh binding tables and checks all the old
+first visits. The first capacity assertion assumed a successor always
+retained its original allocation. It failed on x64 because adding incoming
+dependencies can replace the whole plan. The check now requires exact
+trimming on the first interval where the original allocation survives, then
+exercises subsequent plans and their peer links. The final focused builds
+of serial_receipt.tower passed serial_preview, local_resize and live_heap
+on Linux x64 and Wasm under Node. No check was removed.
+
+I froze the generated four-player game at ebe4266be on a Xeon Gold 6130
+with LLVM 19 on Linux x64. Both sides use the same game object, linked
+instrumented tick and four requested workers on CPUs 20,22,24,26. Repair
+is serial. I rebuilt only the baseline or edited host with towerc from
+b869fcd19, linked with clang-19 and lld-19, then alternated four pairs
+per edit with no other builds. VISIT_MODE selects the input. The observer
+checks the projected frame and packet at every corrected tick, then checks
+all four players' positions and the ordered events after continuing one
+tick against a one-worker ordinary Tower simulation. This measures the
+Tower integration, outside Unity and without a C# comparison.
+
+| Tick 1 correction after 190 predictions | Original ms | Edited ms | Original bytes | Edited bytes | Executed | Inspected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Movement | 380.15 | 380.14 | 141391476 | 134167158 | 224461 | 4053432 |
+| One aimed shot | 58.41 | 60.27 | 146691420 | 136735842 | 23646 | 507574 |
+| Held fire | 461.43 | 448.98 | 158936204 | 151219444 | 678071 | 4124357 |
+| Fire without aim | 2.33 | 2.43 | 157566890 | 139981750 | 339 | 16933 |
+| Unused flag | 0.753 | 0.747 | 157713020 | 140034638 | 12 | 597 |
+
+These are medians through the final projection and sums of the 190
+per-interval history receipts. The 40 processes checked 7,600 corrected
+projections. For movement, maximum process RSS fell from 212432 to 201904
+KiB, with total user plus system CPU per process in the 1.37–1.42 and
+1.36–1.40 second ranges. For held fire it fell from 229300 to 219596 KiB,
+with CPU ranges of 1.43–1.57 and 1.41–1.50 seconds. Process figures include
+prediction, correction, reference and continuation. The edited forward
+medians across 191 predictions ranged from 810 to 820 ms. Wall times vary
+and the aimed shot was slower. This saves about 5–11% of reported history.
+Both broad corrections remain far outside one 45 Hz tick. Movement still
+inspects four million operations despite only 224,461 dispatches. The next
+experiment should target the cost of inspecting that unchanged work.
+Keep input matching, live memory dependencies and the next edit as
+independent checks. This experiment does not establish compiler or complete
+game acceptance.
+
+Evidence is in build/temporal-lineage/evidence/phases, including the
+phase_game.tower observer, release_report.tower, compiler and object
+hashes, spanrelease-samples, finalcheck and the rejected variants.
+Qualification records the staged tree, exact upstream, commands, timings
+and all results separately under evidence/qualification.

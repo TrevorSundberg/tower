@@ -431,6 +431,8 @@ struct Trace {
     tests: vector(LoanTest);
     routes: vector(u32);
     routed: bool;
+    // Nonzero after replacing consecutive first visits with inclusive pairs.
+    first_count: u32;
     first: private_rows(u32);
     runs: private_rows(LaneRun);
     visits: vector(SavedVisit);
@@ -3961,7 +3963,7 @@ fn reserve_previous(s: Serial*, old: Trace*): bool {
 fn reserve_dependencies(s: Serial*, old: Trace*): void {
     var t = &s.draft;
     if reserve_previous(s,old) {
-        reserve_private(&t.first,old.first.length);
+        reserve_private(&t.first,first_visits(old));
         var count = old.use_count+old.use_count/32;
         if s.call_block_rows != 0 && count > UseRows {
             vector_reserve(&t.groups,count/UseRows);
@@ -4001,7 +4003,7 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
 // rules and may need previous byte versions even without new edits.
 fn prepare_dependencies(s: Serial*, edits: LoanEdits*): bool {
     var pages = &s.old.pages;
-    if s.old.first.length > 8 || s.old.use_count > 8 || s.old.tails.length > 8 ||
+    if first_visits(&s.old) > 8 || s.old.use_count > 8 || s.old.tails.length > 8 ||
         pages.lines.length >= 8 || pages.sources.length >= 8 {
         reserve_dependencies(s,&s.old);
     }
@@ -4055,6 +4057,38 @@ fn measure_draft(s: Serial*): void {
     if peak > s.repair_bytes { s.repair_bytes = peak; }
 }
 
+fn first_visits(t: Trace*): usize {
+    return t.first_count == 0 ? t.first.length : convert(usize,t.first_count);
+}
+
+// Once recording has joined, adjacent first visits need only their two
+// endpoints. A change of lane always ends a span, even on adjacent IDs.
+// A singleton keeps its single word, so writing never overtakes reading.
+// Isolated call splices still need random access to first visits.
+var FirstSpanEnd: u32 = convert(u32,1)<<31;
+fn pack_first(t: Trace*): void {
+    var n = t.first.length;
+    if n < 1024/sizeof(u32) || t.first.data[n-1] >= FirstSpanEnd { return; }
+    var ids = t.first.data;
+    if t.runs.length > n/4 { return; }
+    var write: usize = 0;
+    for (var i: usize = 0; i < t.runs.length; ++i) {
+        var run = &t.runs.data[i];
+        var end = i+1 == t.runs.length ? n : t.runs.data[i+1].first;
+        var at = run.first;
+        run.first = write;
+        while at < end {
+            var first = ids[at++];
+            while at < end && ids[at] == ids[at-1]+1 { ++at; }
+            var last = ids[at-1];
+            ids[write++] = first;
+            if last != first { ids[write++] = last|FirstSpanEnd; }
+        }
+    }
+    t.first_count = convert(u32,n);
+    t.first.length = write;
+}
+
 fn finish(s: Serial*): bool {
     if s.problem != null { return false; }
     for (var lane = &s.coordinator; lane != null; lane = lane.next) { if !lane.returned { return false; } }
@@ -4081,7 +4115,8 @@ fn finish(s: Serial*): bool {
     // Avoid reallocating a vector for less than 1 KiB of slack.
     var threshold: usize = s.accepted == 0 ? 65536 : 1024;
     trim_history(&t.visits,threshold);
-    trim_private(&t.first,threshold);
+    if !s.isolated { pack_first(t); }
+    trim_private(&t.first,t.first_count != 0 ? 1024 : threshold);
     trim_private(&t.repair,threshold);
     trim_private(&t.links,threshold);
     trim_history(&t.uses,threshold);
@@ -4190,7 +4225,10 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     tower_native_record_v1(&s.coordinator);
     close_threads(s);
     if !finish(s) { invalidate(prior); return false; }
+    // Plans refer to items by index, including the previous plan's peers.
+    // Closed intervals retain every live item and need no growth allowance.
     if !s.eligible || !build_plan(s,prior) { clear_plan(&s.plan); }
+    else { trim_history(&s.plan.items,4096); }
     vector_dispose(&s.plan.other);
     // Initial recording and repair publish the same private trace. Sharing
     // this path also avoids compiling it lazily on the first Wasm edit.
@@ -4678,7 +4716,7 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
     // A short path can touch very few sites even in one dense block.
     // Price the first sparse growth with both tables live. Keep dense
     // bindings when the block itself would cost less than that growth.
-    var count = s.old.first.length;
+    var count = first_visits(&s.old);
     // Even a module spanning many blocks can touch only one. Price
     // sparse growth against that first full block on short paths.
     var short = count < s.sites/8;
@@ -6305,11 +6343,29 @@ fn validate_order(s: Serial*): bool {
     var end = t.first.length;
     for (var i = t.runs.length; i != 0; --i) {
         var range = &t.runs.data[i-1];
+        var lane = range.lane;
         while end > range.first {
             var id = t.first.data[--end];
-            var b = site_binding(range.lane,read_visit(t,id).site);
-            if b == null { return false; }
-            b.first = id;
+            var first = id;
+            if t.first_count != 0 && id >= FirstSpanEnd {
+                first = t.first.data[--end];
+                id &= ~FirstSpanEnd;
+            }
+            // The full prefix stores sites in its header or extended tail.
+            // Keep the common contiguous walk independent of operand decoding.
+            while id > t.visits.length && id >= first {
+                var b = site_binding(lane,read_visit(t,id).site);
+                if b == null { return false; }
+                b.first = id--;
+            }
+            while id >= first {
+                var row = &t.visits.data[id-1];
+                var site = row.header == ExtendedVisit ? t.tails.data[row.second].site&~ShiftedMove :
+                    row.header&VisitSiteMask;
+                var b = visit_binding(lane,site);
+                if b == null { return false; }
+                b.first = id--;
+            }
         }
     }
     var selected = range_candidate(s);

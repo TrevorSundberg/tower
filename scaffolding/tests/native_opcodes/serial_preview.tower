@@ -54,6 +54,7 @@ fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
     var loan:Region = {bits(usize,ptr),BlockSize};
     var s = tw_native_open();
     require(s != null,"Missing session");
+    require(vector_reserve(&s.plan.items,1024),"Plan reservation");
     // Model a short interval following a much longer one. The chain tests
     // then use the retained links through previews and ordinary corrections.
     if prior != null {
@@ -73,6 +74,12 @@ fn start(prior:Serial*,ptr:u8*,data:u8*):Serial* {
             s.old.tails.capacity == s.old.tails.length,"Unused history retained");
     }
     require(s.plan.ready,"No plan");
+    // Carrying a new dependency can replace a successor plan entirely.
+    // The first interval always keeps the original reservation through planning.
+    if prior == null {
+        require(s.plan.items.length != 0 && s.plan.items.capacity == s.plan.items.length,
+            "Kept unused preview items");
+    }
     var changes:Edit[BlockSize];
     require(project(s,ptr,&changes[0]) == 0,"Forward delta");
     return s;

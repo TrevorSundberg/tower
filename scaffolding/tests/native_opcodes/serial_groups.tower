@@ -276,7 +276,61 @@ fn check_select_storage(): void {
     }
 }
 
+// A worker enters the very same site between two coordinator visits.
+// A repeated visit makes a hole in the next span. Rebuild both lane
+// indexes after releasing the recording's binding tables.
+fn check_first_spans(): void {
+    var s: Serial = {sites:301,limit:302,..default};
+    var worker: Lane = {owner:&s,..default};
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    lane.next = &worker;
+    defer dispose(&s.draft);
+    defer dispose(&s.old);
+    defer release_work(&s);
+    expect(open_lane(&s,lane) && open_lane(&s,&worker),"Missing recording lanes");
+    s.lane = lane;
+    for (var i: u32 = 1; i < s.sites; ++i) {
+        var v: Visit = {site:i,..default};
+        if i == 5 {
+            s.lane = &worker;
+            expect(append(&s,{site:1,..default},site_binding(&worker,1)) == 5,"Lost worker singleton");
+            s.lane = lane;
+        }
+        if i == 7 {
+            expect(append(&s,{site:2,..default},site_binding(lane,2)) == 8,"Missing repeat");
+        }
+        if i == 8 { v.inputs[2] = 3; }
+        if i == 9 {
+            v.inputs = {1,3,0};
+            record_select(&s,&v,site_binding(lane,i));
+        } else { expect(append(&s,v,site_binding(lane,i)) != 0,"Missing first occurrence"); }
+    }
+    var last = &s.draft.first.data[s.draft.first.length-1];
+    *last = FirstSpanEnd;
+    pack_first(&s.draft);
+    expect(s.draft.first_count == 0 && *last == FirstSpanEnd,"Encoded a full-width occurrence as a span");
+    *last = convert(u32,s.limit);
+    lane.returned = true;
+    worker.returned = true;
+    expect(finish(&s),"Cannot finish lane histories");
+    release_work(&s);
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    var t = &s.old;
+    expect(first_visits(t) == 301 && t.first.length == 7 && t.first.capacity == 7 &&
+        t.runs.length == 3 && t.runs.data[2].first == 3,"Incorrect first visit ranges");
+    expect(open_lane(&s,lane) && open_lane(&s,&worker) && validate_order(&s),"Cannot restore lane histories");
+    expect(pending_visit(&worker,1) == 5 && pending_visit(&worker,2) == 0 &&
+        pending_visit(lane,1) == 1 && read_visit(t,2).next == 8,"First visit crossed a lane or repeat");
+    for (var i: u32 = 2; i < s.sites; ++i) {
+        expect(pending_visit(lane,i) == (i < 5 ? i : i < 7 ? i+1 : i+2),"Wrong first visit after a gap");
+    }
+}
+
 fn check_packed_visits(): void {
+    check_first_spans();
     check_select_storage();
     var s: Serial = {accepted:1,projected:1,..default};
     var workers: NativeWorkerProvider = {start:start_storage,join:join_storage,..default};
