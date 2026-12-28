@@ -158,12 +158,17 @@ struct ArrayComparison {
     decision: bool;
     left_prints: usize;
     right_prints: usize;
+    // Exclusive limit in the list of bindings. Even an empty table
+    // has a position in the sequence of comparisons.
+    binding_end: usize;
 }
 
 struct ArrayJoinBinding {
     slot: usize;
     index: usize;
     current: bool;
+    saved: usize;
+    written: usize;
 }
 
 struct ArrayProjection {
@@ -182,8 +187,9 @@ struct ArrayProjection {
     words: bool;
     restored: bool;
     comparisons: vector(ArrayComparison);
-    capture_join: bool;
-    joined: bool;
+    capture_bindings: bool;
+    capture_first_join: bool;
+    completed: usize;
     join_rows: vector(ArrayJoinRow);
     join_bindings: vector(ArrayJoinBinding);
     arm: u32;
@@ -270,26 +276,68 @@ fn record_choice(data: void*, part: u32, slot: usize, limit: u64, direct: bool, 
         var test: ArrayComparison = {slot:slot, limit:limit, direct:direct, position:extent,
             branch:branch, has_else:sem_get(branch).otherwise != null, ..default};
         if !d.comparisons.push(test) { return false; }
-    } else if part == 2 && d.capture_join && d.comparisons.length == 1 {
-        if d.joined || extent != d.join_rows.length { return false; }
-        d.joined = true;
+    } else if part == 2 && d.capture_bindings {
+        if !observing_join(d) { return false; }
+        if d.capture_first_join && d.completed == 0 && extent != d.join_rows.length { return false; }
+        d.comparisons.data[d.completed].binding_end = d.join_bindings.length;
+        d.completed++;
     }
     d.arm = part == 2 ? 0 : part+1;
     return d.interleaved && d.order.push(convert(u64, 9+part));
 }
 
-// Only the single-comparison proof consumes a join trace.
-fn record_join(data: void*, row: ArrayJoinRow): bool {
-    var d = bits(ArrayProjection*, data);
-    if !d.capture_join || d.arm != 2 || d.comparisons.length != 1 { return false; }
-    return !d.joined && d.join_rows.push(row);
+// Neither a row nor a saved name can belong to an already closed join.
+fn observing_join(d: ArrayProjection*): bool {
+    return d.capture_bindings && d.arm == 2 && d.completed < d.comparisons.length
+        && d.completed+1 == d.comparisons.length;
 }
 
-fn record_join_binding(data: void*, slot: usize, index: usize, current: bool): bool {
+fn record_join(data: void*, row: ArrayJoinRow): bool {
     var d = bits(ArrayProjection*, data);
-    if !d.capture_join || d.arm != 2 || d.comparisons.length != 1 || d.joined { return false; }
-    var binding: ArrayJoinBinding = {slot:slot, index:index, current:current};
+    return d.capture_first_join && d.completed == 0 && observing_join(d) && d.join_rows.push(row);
+}
+
+fn record_join_binding(data: void*, slot: usize, index: usize, current: bool, saved: usize, written: usize): bool {
+    var d = bits(ArrayProjection*, data);
+    if !observing_join(d) { return false; }
+    var binding: ArrayJoinBinding = {slot:slot, index:index, current:current, saved:saved, written:written};
     return d.join_bindings.push(binding);
+}
+
+fn emit_binding_range(d: ArrayProjection*, first: usize, last: usize): void {
+    lean_text("[");
+    for (var i = first .. last) {
+        var binding = &d.join_bindings.data[i];
+        lean_text("⟨"); lean_index(binding.slot); lean_text(","); lean_index(binding.index);
+        lean_text(binding.current ? ",true⟩," : ",false⟩,");
+    }
+    lean_text("]");
+}
+
+fn emit_binding_tables(d: ArrayProjection*, name: u8*): void {
+    lean_text("def "); lean_text(name); lean_text("Tables : List (List (Nat × Nat × Bool)) := [");
+    var first: usize = 0;
+    foreach (var &part in &d.comparisons) {
+        emit_binding_range(d, first, part.binding_end);
+        lean_text(",");
+        first = part.binding_end;
+    }
+    puts("]");
+    // Preserve the two stamps independently of the reported bit.
+    lean_text("def "); lean_text(name); lean_text("Versions : List (Nat × List (Nat × Nat × Nat × Nat)) := [");
+    first = 0;
+    foreach (var &part in &d.comparisons) {
+        lean_text("⟨"); lean_index(part.position); lean_text(",[");
+        for (var i = first .. part.binding_end) {
+            var binding = &d.join_bindings.data[i];
+            lean_text("⟨"); lean_index(binding.slot); lean_text(","); lean_index(binding.index);
+            lean_text(","); lean_index(binding.saved); lean_text(","); lean_index(binding.written);
+            lean_text("⟩,");
+        }
+        lean_text("]⟩,");
+        first = part.binding_end;
+    }
+    puts("]");
 }
 
 fn emit_join_rows(d: ArrayProjection*, name: u8*, leading_empty: bool, branch: usize): void {
@@ -310,12 +358,9 @@ fn emit_join_rows(d: ArrayProjection*, name: u8*, leading_empty: bool, branch: u
         lean_text(","); lean_index(row.right); lean_text(","); lean_index(row.renewed); lean_text("⟩,");
     }
     puts("]");
-    lean_text("def "); lean_text(name); lean_text("Access : List (Nat × Nat × Bool) := [");
-    foreach (var &binding in &d.join_bindings) {
-        lean_text("⟨"); lean_index(binding.slot); lean_text(","); lean_index(binding.index);
-        lean_text(binding.current ? ",true⟩," : ",false⟩,");
-    }
-    puts("]");
+    lean_text("def "); lean_text(name); lean_text("Access : List (Nat × Nat × Bool) := ");
+    emit_binding_range(d, 0, d.join_bindings.length);
+    puts("");
 }
 
 // Record the declaration separately so the first access can be a

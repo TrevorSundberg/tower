@@ -66,8 +66,8 @@ struct ArrayEvents {
     observe_local_store: function(bool, void*, usize, u64, usize);
     observe_local_call: function(bool, void*, ArrayCopySite*);
     observe_choice: function(bool, void*, u32, usize, u64, bool, void*, usize);
-    observe_join: function(bool, void*, ArrayJoinRow);
-    observe_first_bindings: function(bool, void*, usize, usize, bool);
+    observe_first_join: function(bool, void*, ArrayJoinRow);
+    observe_bindings: function(bool, void*, usize, usize, bool, usize, usize);
     observe: function(bool, void*, bool, u64, usize);
     observe_reborrow: function(bool, void*, usize, usize, u64);
     observe_index: function(bool, void*, u64);
@@ -1404,7 +1404,7 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
         }
         // Report only scalar values after the decision. The observer
         // cannot supply a writer or retain a pointer to the scratch tables.
-        if result.events.observe_join != null {
+        if result.events.observe_first_join != null {
             var cleared = writers[index];
             var after: ArmReaders = default;
             if scratch.data != null { after = bits(ArmReaders*, scratch.data)[index]; }
@@ -1413,24 +1413,23 @@ fn check_price_choice(nodes: void**, i: usize, direct: bool, owner: void*, w: u3
             var row: ArrayJoinRow = {index:index, left:state.left, right:state.right, renewed:renewed,
                 write:writes[index], saved:saved, after_left:cleared.left, after_right:cleared.right,
                 last:after.last, pending:after.pending};
-            if !result.events.observe_join(result.events.context, row) { return full; }
+            if !result.events.observe_first_join(result.events.context, row) { return full; }
         }
     }
-    // The optional single-comparison audit sees the actual access test
-    // even for stale or untouched aliases never used in the continuation.
-    // Walk the frame once, only when collecting this proof.
-    if result.events.observe_first_bindings != null {
+    // The optional proof recorder checks every comparison, including
+    // ones that touched no elements. Ordinary admission skips this walk.
+    if result.events.observe_bindings != null {
+        // Empty first comparisons also close the single-writer audit.
+        result.events.observe_first_join = null;
         var slot = layout.seen.length;
         while slot != 0 {
             slot--;
             var saved = &refs[slot];
             if saved.ordinal == 0 { continue; }
             if convert(u64, saved.index) >= result.count { return invalid; }
-            if !result.events.observe_first_bindings(result.events.context, slot, saved.index,
-                saved_element_current(saved, writes)) { return full; }
+            if !result.events.observe_bindings(result.events.context, slot, saved.index,
+                saved_element_current(saved, writes), saved.write, writes[saved.index]) { return full; }
         }
-        result.events.observe_first_bindings = null;
-        result.events.observe_join = null;
     }
     if result.events.observe_choice != null && !result.events.observe_choice(result.events.context, 2, 0, 0, false, choice, touched.length) { return full; }
     touched.length = 0;

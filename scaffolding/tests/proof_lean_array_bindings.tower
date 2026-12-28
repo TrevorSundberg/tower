@@ -14,7 +14,7 @@ struct OwnerCode {
     slots: usize;
     arguments: usize;
     leading_empty: bool;
-    comparison: usize;
+    positions: vector(usize);
     ids: vector(u64);
     rows: vector(u64);
 }
@@ -62,10 +62,10 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
             if !operand_row(code, node.kind, target, source.constant ? 1 : 0)
                 || !code.rows.push(source.constant ? source.bits : slot_of(node.value)) { return false; }
         } else if node.kind == KIf {
-            // Guard calls have their own condition. Only the single
-            // comparison proof consumes this independent typed index.
+            // Guard calls have their own condition. Record the original
+            // statement positions before looking at the checker's results.
             var compare = sem_get(sem_get(sem_get(node.value).binding).value).kind == KBinary;
-            if compare { code.comparison = i; }
+            if compare && !code.positions.push(i) { return false; }
             var nested = sem_get(node.body);
             if !operand_row(code, node.kind, slot_of(node.value), convert(u64, nested.items.length))
                 || !owner_rows(code, nested, 0) { return false; }
@@ -125,6 +125,13 @@ fn project_array_call(code: OwnerCode*, f: FoundationNode*): bool {
         if !code.ids.push(convert(u64, sem_get(param).index)) { return false; }
     }
     return true;
+}
+
+fn emit_comparison_positions(code: OwnerCode*, name: u8*): void {
+    lean_text("def "); lean_text(name); lean_text("Empty : Bool := "); puts(code.leading_empty ? "true" : "false");
+    lean_text("def "); lean_text(name); lean_text("Positions : List Nat := [");
+    foreach (var position in &code.positions) { lean_index(position); lean_text(","); }
+    puts("]");
 }
 
 fn emit_owner_code(code: OwnerCode*, name: u8*): void {

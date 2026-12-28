@@ -4109,6 +4109,15 @@ the first test in the interval. The proof separately checks the
 version at a load, including a read used to decide which arm to take.
 Comparing the saved number `current` does not read the array again.
 
+To see why a reference stops working, look for `input32Versions`
+or `input64Versions` in the proof below. Each comparison lists the
+reference slot, element index, version saved by the reference and
+current version of the element. In this program `first` goes from
+`(1,0,22,22)` to `(1,0,22,28)`. The last two numbers differ after
+the restore. The reference to the other element keeps its two zeros
+even though the comparison wrote to the same array. You never need
+to write these numbers in the program.
+
 With the original limits the first branch prints 16 and 31. The
 restore branch prints 31, 31, 16 and 31. The last three numbers
 are 31, 16 and 31. Change 25 to 40 to keep the new price. Or lower
@@ -4129,6 +4138,68 @@ model. These examples use one scoped array of initialized machine
 words and successive comparisons of saved numbers against constants.
 Branches can read and write through existing names and call the
 private copy helper.
+
+The [version proof](../../tests/proof_lean_chain_versions.tower)
+checks the positions reported by the compiler against a separate
+walk of the typed statements. When no intervening operation or
+branch writes the element, even a stale reference keeps both
+versions. Writing the same value again still counts as a write.
+The [writer proof](../../tests/proof_lean_chain_writers.tower)
+checks both versions against the operations that produced them.
+For example, the first reference in `price_changes` keeps version
+22 when the second comparison writes version 28 through another
+name. Claiming the old version was 23 would still reject the read,
+but fails the proof because statement 23 never wrote that value.
+Guarded copies before the first borrow still affect memory and
+statement numbering. Version tracking begins when the compiler
+creates the reference table.
+
+The final check accounts for every reference still in scope, even
+one that nobody reads again. Dropping a stale name from the record
+fails this check. A later use requires permission on both paths
+through the comparison.
+
+The proof covers the projected array operations in these examples.
+It does not yet cover every program accepted by the profile.
+
+### Can two readers stay live while another price changes?
+
+[Read one price through two references](stronghold_access/shared_price.tower)
+gives the first price two names, `first` and `listed`. A later test
+reads through one or the other. The offer occupies a separate element,
+so it can change while both readers are still needed.
+
+```tower
+if *offer < 12 {
+    *offer = *first;
+}
+if *offer < 25 {
+    print(*first);
+} else {
+    print(*listed);
+}
+```
+
+Try reversing the assignment to `*first = *offer;`. Now a possible
+write through `first` ends the borrow through `listed`. Stronghold
+reports the read of `*listed` even with both prices set to 16. To
+read the updated price on either path, use `first` on both paths or
+take a fresh address after the assignment.
+
+The [proof](../../tests/proof_lean_shared_intervals.tower) considers
+the interval between the first two comparisons. It checks that the
+last comparison really uses both names on different paths. For every
+pair of initial prices that fits the target, every byte of the first
+price stays unchanged across the interval. This holds even on the
+path that assigns the offer. The argument uses the sequential
+Foundation array model and its executable checker.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/shared_price.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" --shared-example > Shared.lean &&
+  lean Shared.lean
+```
 
 ### How long can I use a reference created inside a branch?
 

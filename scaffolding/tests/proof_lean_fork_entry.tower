@@ -6,6 +6,11 @@ import utility_checks;
 fn lean_fork_entry(): void {
     puts("namespace ForkEntry");
     puts("open BranchWords");
+    lean_reference_bounds();
+    lean_fork_capacity();
+}
+
+fn lean_reference_bounds(): void {
     puts("");
     puts("-- Name formation is the source of both bounds. In particular a read");
     puts("-- from an already present name need not repeat the element bound check.");
@@ -71,6 +76,9 @@ fn lean_fork_entry(): void {
     puts("    | write _ _ | writeTo _ _ _ | showOld _ => exact later (m := ns) known");
     puts("    | invoke dst via _ _ => cases via <;> cases dst <;> exact later (m := ns) known");
     puts("");
+}
+
+fn lean_fork_capacity(): void {
     puts("theorem slotsFit {capacity slots ids p f t code} (sep : OwnerInput.Separate capacity ids)");
     puts("    (size : slots = ids.length) (rows : branchRows p ids f t = some (code,slots)) :");
     puts("    ∀ s i, labels empty (visits f.pre) s = some i → s < capacity := by");

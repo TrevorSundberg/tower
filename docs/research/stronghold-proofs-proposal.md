@@ -20715,3 +20715,301 @@ See `relocation/paths/intervals/README.md` and
 `relocation/paths/checked-intervals/proof.patch` beside the checkout.
 The proof still needs the actual writer stamps for each
 comparison and a general connection to admission.
+
+### 2026-12-28 · Reconstructing reference versions at every comparison
+
+**Why a permission bit is insufficient.** In [price changes](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+the reference `first` receives version 22 at the first comparison.
+A possible write through `listed` at the second comparison leaves
+`first` with saved version 22 and current version 28. Substituting
+23 for 22 still leaves the reference stale. The previous interval
+check and an initial version check both allowed that substitution.
+Statement 23 only reads the price. The new proof rejects the
+substitution on the projections for both widths.
+
+**From the checker to a claim.** The [array checker](../../scaffolding/stronghold/array_owner.tower)
+can report the saved version, current version, element, slot and
+permission after each comparison, including one that changes no
+elements. A separate walk records the positions of the comparisons.
+Only the optional proof export collects these tables. The ordinary
+profile keeps the same acceptance rules. The detailed audit of
+scratch writer records remains limited to the first comparison.
+
+[ObservedChain.linked](../../scaffolding/tests/proof_lean_repeated.tower)
+proves that a matching table contains exactly the outer names at
+that point, within the frame and array bounds, with the permissions
+computed from both paths. `acrossTables` relates any two such tables.
+The same slot still denotes the same element. It is usable at the
+later comparison precisely when it was usable at the earlier one
+and every intervening operation and branch preserved that permission.
+Once stale, that slot stays stale. This includes names with no
+subsequent use. Taking a fresh address creates another slot.
+
+[Stamped](../../scaffolding/tests/proof_lean_chain_versions.tower)
+relates the access decision to equality of the versions and proves
+that untouched elements keep both numbers. [Origins](../../scaffolding/tests/proof_lean_chain_writers.tower)
+computes the expected writer from the projected instructions without
+reading the observed versions. A straight write takes the last
+statement position of the operation. A comparison that may write
+advances the element's version. Only a name used by all writers
+to that element can follow it across the comparison. Both executed
+and skipped guards occupy two statements. Direct comparison reads
+use the same width calculation as the single-comparison audit.
+`determined` identifies every recorded entry in a matching frame.
+`unique` proves that two matching records of the same slot and
+comparison agree on position, element and both versions. Completeness
+comes separately from the table theorem.
+
+**When tracking starts.** A test with a guarded copy before the first
+borrow exposed a false rejection in the proof on both widths. The
+checker starts the table after those leading guards. Keep their
+effects in memory execution and statement numbering. Start version
+tracking with the first ordinary operation. A later guard still
+updates the version when taken. The three cases in `trackingStarts`
+distinguish a real early store, its absence from the initial version
+table, and a store after the first binding.
+
+**Why all entries matter.** A check that inspects only the entries
+supplied could miss a deleted stale name. `Coverage.certified` starts
+with a verified chain, checks that the loan scan yields the
+permissions derived directly from the versioned frames and checks
+that those frames agree with the reconstructed history. It needs
+no separately supplied permission table. At every comparison, every
+outer name must occur with its element and both reconstructed
+versions. Every recorded tuple belongs to such a name. Its slot
+and element are in range. Equal versions are equivalent to incoming
+permission after the straight operations and preservation by both
+arms. Any use in the remaining code on any route requires equal
+versions. This property does not require a later use to establish
+that a stale name is present.
+
+The first attempt resolved `agrees` to a different helper. Qualifying
+`Origins.agrees` fixed elaboration. Isolated imports of the four
+programs passed with three axiom-free theorems each. Lean and Tower
+at one and four workers rejected deletion of the unused stale
+reference at either comparison, duplication of the stale entry in
+place of the third slot, and individual substitution of each of
+the three proof terms. These six changes used the isolated price
+export. The first guarded audit also exposed a mismatch between the
+order of the expected and printed axiom reports. Move the expected
+`trackingStarts` line beside the guarded initialization checks.
+Keep the exact report comparison.
+
+**Evidence.** The native proof subset passed all 28 tests in 27.37 s.
+Of 27 compared exports, 23 remained byte-identical and the four
+comparison chains gained new statements. Run the four
+`tower-proof-lean-(price-changes|trial-price|capped-price|guarded-changes)`
+tests with the Lean kernel enabled. Each [registered audit](../../cmake/TowerLeanAudit.cmake)
+requires the new theorems. Independently run `leanchecker --from-export`
+on each resulting NDJSON file. The two Tower replays use one and
+four workers and must agree byte for byte.
+The version checks before the combined theorem reported 1,035
+axiom-free results and 6,394 declarations for each of the three
+ordinary chains. The guarded example reported 2,160 and 9,802.
+Lean's default kernel independently accepted all four. Adding the
+combined theorem extended each input with the same three proofs
+and their axiom reports. Stripping only those additions reproduced
+the previous inputs byte for byte. See
+`stronghold-resume-results/relocation/paths/read-obligations/README.md`
+for the combined run and its separate replay records.
+
+The separate early-copy, explicit cleanup, fresh borrow, and
+write-through followed by a reborrow cases also passed Lean and
+both Tower replays. Changing the last case to use a stale alias
+preserved both printed 31s in ordinary Tower. Stronghold rejected
+the read at line 20, column 12. The exporter produced no theorem.
+All three replays rejected five altered data records and five
+individually substituted proofs. The data cases change the initial
+offset on either width, both versions of an untouched element,
+a saved version and the latest version. An initial edit with the
+wrong tuple arity failed before the proof. Exclude it from the five.
+Changing the claimed writer from 22 to 23 on both widths in the
+generated source left `projectedPairs` valid and made the kernel
+decision for `Origins.reconstructed` false.
+
+See `stronghold-resume-results/relocation/paths/carried/README.md`
+beside the checkout for inputs, timings and evidence hashes.
+These are proofs about the projected sequential word array model.
+They still trust the compiler to provide the fully typed input,
+the recorder and translation to reflect that input, and the kernels
+to check the exported terms. They do not establish that every
+accepted program has such a projection. General pointer provenance,
+type preservation for arbitrary calls and control flow, concurrency,
+and backend correctness remain open.
+
+**Qualification and test cost.** Run 523 reached 900 s in deployment
+verification after 303 assets. Run 524 on the same tree and base
+passed the full hook in 824.258 s, with 162 native and 27 driver
+tests, both sanitizers, 227 browser passes with one skip and 556
+Node passes with two skips. The 81 files across 67 selected examples
+matched. Commit `a189a0b5b` reached main. The site archive SHA-256 was
+`93999cdad0fa047f02085535df8763c2e183a133f9a874b0c9b4c08e0503c2ca`.
+Jenkins #1277 spent 265.854 s in queue and aborted on the 20-minute
+limit during deployment verification. The terminal job duration was
+1,206.958 s. The six Flexbox tests took 40.12 to 47.84 s. The suite
+finished all 227 browser passes and matched 303 assets. No verified
+release resulted.
+
+The three Stronghold driver groups took 145.55, 167.16 and 225.02 s.
+Move six independent reference-copy and assignment fixtures from
+the longest to the shortest group. Keep their 56 lines together,
+including each negative source and raw Foundation check. The sorted
+inventories of 524 driver calls matched across the move. The new
+group also runs on native targets without the Linux unit-linking
+tests. No test was removed. The deployment and browser stages still
+need independent timing. See `stronghold-live-results/qualify/RESULTS.md`
+and the Jenkins 1277 checkpoints beside it.
+
+### 2026-12-28 · A shared element stays intact across comparisons
+
+**What the programmer sees.** The editable [shared price](../../scaffolding/examples/proofs/stronghold_access/shared_price.tower)
+keeps two references to the first element. The last comparison
+uses one on each path. The middle comparison can assign the offer
+in the second element. Reverse that assignment and the write
+through `first` would invalidate `listed`. Stronghold reports the
+read on the other path, even when both prices are 16 and the
+assignment never executes. Use the writing name on both paths or
+take a fresh address. This rule is conservative about infeasible
+branches. It needs no user annotations.
+
+**From two names to the bytes.** For any successful
+`verifyChain` in the [projected model](../../scaffolding/tests/proof_lean_decision_chain.tower),
+cut the decisions into an earlier sequence, an interval and a later
+sequence. Suppose the earlier sequence leaves two distinct slots
+for the same element in scope and each is needed on some path
+through the later sequence or its tail. The paths can differ.
+[SharedAfter.noStore](../../scaffolding/tests/proof_lean_shared_intervals.tower)
+proves the index is in bounds and there is no write to that
+element on **any** route through the interval. A direct store ends
+both permissions. A store through a name can preserve only that
+name. Both names must survive the operations leading into each
+comparison and both arms. A store of the same value still counts.
+
+`onPath` splits the actual modeled operations at the two cuts.
+It uses the checked operations and the byte semantics to obtain
+the machine and the remaining program at each cut. The bytes of
+the whole element agree at the two cuts and represent the same
+initialized word. The earlier-load theorem applies to observations
+through references inside the interval. The proof also supplies
+the execution of the continuation. `fromVerification` constructs
+a run with this property for each list of branch choices and each
+matching fresh allocation. It retains `SafeDecisions`, including
+allocation failure and a run following the actual decisions.
+`allInputs` varies every initial word within the target width and
+keeps the rest of the projected body fixed. This argument does not
+need a recorded permission table, observed output or a trace of
+an execution. The earlier version-table proofs separately establish
+exclusivity and unchanged versions in the compiler's observations.
+
+**An actual use of both slots.** The fixture-only
+`--shared-example` switch requires a chain of three comparisons.
+It asks Lean to check the concrete facts behind the premise.
+At the first join, slots 1 and 2 name element 0. The next test
+can write element 1. The last test reads slot 2 if true and slot 1
+otherwise. The proofs `actual` and `witness` check the recorded
+versions and the independently computed names on both layouts.
+The ordinary profile does not need this switch. Changing the price
+of the offer to 9 exercised the assignment and printed 9, 16, 16.
+Changing it to 31 took the other reader and printed 16, 31. The
+default program printed 16 three times. Reversing the assignment
+preserved that output in ordinary Tower and failed before output
+in Stronghold on source and emitted Foundation. The separate
+interpreter checks on the minimal pair covered both traversal modes
+and one and four compiler workers. Of 32 runs, 24 succeeded and
+eight produced the expected diagnostic. The earlier five programs
+gave 64 successes and 16 intended rejections in 80 runs.
+
+**Reproduce.** Configure a Linux parser-only build with
+`TOWER_LEAN_KERNEL=ON` and `TOWER_LEAN_EXECUTABLE` set to the Lean
+4.37.0 binary. Build `tower-proof-check` and `tower-check-lean`.
+Run the native examples and their registered Lean audits.
+
+```sh
+ctest --test-dir build/proofs --output-on-failure \
+  -R '^tower-proof-(lean-)?(shared-price|price-changes|capped-price|trial-price|guarded-changes)$'
+```
+
+Each Lean test requires the named declarations, checks the exact
+axiom report, exports the terms and compares Tower replay with one
+and four workers. Independently run `leanchecker --from-export`
+on each exported NDJSON. The [example instructions](../../scaffolding/examples/proofs/README.md#can-two-readers-stay-live-while-another-price-changes)
+give the command to inspect one export.
+
+**Checks and limitations.** The first isolated proof tried to
+rewrite the negated predicate before applying its argument. Making
+that application explicit fixed elaboration. Both kernels rejected
+all eight individual replacements of the version lemmas, then nine
+replacements in the shared-price experiment. One test replaced
+the proof of the concrete two-reader premise. The initial CTest
+selection combined a numeric range with a name filter, starting
+an unrelated optional export. I stopped that isolated command,
+checked the names in the manifest and ran the intended selection.
+All 30 native checks passed in 21.22 s. The other 25 native exports were
+byte-identical with the previous proof driver. The shared example
+reported 1,060 axiom-free statements and 6,442 replayed declarations.
+The price, trial and capped examples each reported 1,057 and 6,435.
+The four earlier comparison chains and the new example reproduce
+their previous Lean source after removing only the new namespace
+and its audit lines. The guarded program has a separate large
+export. The complete counts, commands and independent checks for
+all five cases are in
+`stronghold-resume-results/relocation/paths/exclusive-after-join/registered/integrated`.
+
+Replacing the later read of `listed` by a second read of `first`
+preserved the output. Stronghold accepted the resulting program.
+Lean still checked the general theorem for those rows. It rejected
+the concrete claims `actual` and `witness` because a read through
+slot 1 was missing. The failure is specific to the fixture
+requirement. The replay evidence includes both failed experiments
+and the corrected proofs.
+
+**Qualification.** Run 525 stopped at 900 s with 208 browser passes.
+Run 526 on the same tree and base completed in 806.271 s with
+162 native and 27 driver passes, ASan, TSan, 227 browser passes,
+one browser skip, 556 Node passes and two Node skips. The hook
+refused the commit because main advanced to `55e1643f7`. Both
+journal entries survived the fast-forward. The next run includes
+the shared example, a source and Foundation regression, and the
+new proofs. Retain logs, exact tree, checksums and slow checkpoints
+in `stronghold-live-results/qualify/RESULTS.md`. Preserve both
+cold launches when simplifying fixtures and combining checks on
+shared setup. No tests were removed.
+
+**Boundary.** This is a result for the modeled sequential array
+instructions, their modeled allocator and the checked projection.
+The concrete records come from the Tower compiler. Construction
+of the projection and the correspondence with all build admissions
+remain trusted or open, as do arbitrary control flow, general
+pointers, thread interference and backend correctness. The next
+check is to derive the cut and the two operand identities from the
+typed physical rows themselves, across both later arms.
+
+**Replay and qualification.** On base `55e1643f7` the shared
+price export had 1,060 axiom-free reports and 6,442 declarations.
+The three shorter comparison cases each had 1,057 and 6,435,
+and guarded changes had 2,182 and 9,843. Lean's default checker
+accepted each export. Tower's one and four worker reports matched.
+These counts include common lemmas. They measure replay, not
+coverage of the language.
+
+The first local recipe on tree `bd2a3e70b` timed out after 900 s
+with 221 browser passes, while generating language fixture 91
+of 129. All 163 native and 27 driver tests and both sanitizers had
+passed. See `stronghold-live-results/qualify/live527-checkpoints.log`
+and `live527-slowest.log` in the workspace. The slowest cases
+use fresh compiler sessions to distinguish shader, comment and
+operation edits. Preserve each behavior. The rerun reused verified
+inputs. Stop it as superseded after main advanced to `26c3d5e39`
+and rerun the whole recipe with both journal entries. Neither
+attempt produced a passing receipt.
+
+In a separate experiment `PairRows.verified` recovered the two
+operand names and indices from a named-destination copy inside
+a checked segment on any route. Twelve controls included a second
+name for the same index, a disconnected store and truncation.
+Both kernels accepted the nine axiom-free results, including
+the operands at known offsets of both layouts. They rejected
+nine individual substitutions of `Nat.zero` for a proof.
+See `stronghold-resume-results/relocation/paths/copy-pairs`.
+The experiment is outside this commit. Deriving the ordered
+positions of that copy and both later reads together remains open.

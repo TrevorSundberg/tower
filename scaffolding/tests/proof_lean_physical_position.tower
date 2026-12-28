@@ -44,7 +44,15 @@ fn lean_physical_position(guarded: bool): void {
     puts("    | put => exact .pair (.pair (.move _ _) (.move _ _)) (.write _ _)");
     puts("    | call => exact .pair (.pair (.move _ _) (.move _ _)) (.copy _ _)");
     puts("");
+    lean_argument_width();
+    lean_physical_prefix(guarded);
+}
+
+fn lean_argument_width(): void {
     puts("def argWidth : Option Nat → Nat | some _ => 1 | none => 2");
+}
+
+fn lean_physical_prefix(guarded: bool): void {
     puts("theorem argRows (s d i via) : Before (addressRows s d i via) (argWidth via) := by");
     puts("  cases via with");
     puts("  | none => exact .pair (.move _ _) (.addr _ _ _)");
@@ -54,6 +62,11 @@ fn lean_physical_position(guarded: bool): void {
     puts("    Before (transferRows s privateTarget d true dst src i j) (argWidth dst + argWidth src + 1) := by");
     puts("  exact .pair (.pair (argRows s d j dst) (argRows s _ i src)) (.copy _ _)");
     puts("");
+    lean_operation_count();
+    lean_physical_portion(guarded);
+}
+
+fn lean_operation_count(): void {
     puts("def count (direct : Option Nat) : List Op → Nat");
     puts("  | [] => 0");
     puts("  | .reborrow _ _ _ :: xs | .showOld _ :: xs => 2 + count direct xs");
@@ -64,6 +77,9 @@ fn lean_physical_position(guarded: bool): void {
     puts("  | .invoke a b _ _ :: xs => (argWidth a + argWidth b + 1) + count direct xs");
     puts("  | .bind _ _ :: xs | .writeTo _ _ _ :: xs | .read _ _ none :: xs => 3 + count direct xs");
     puts("");
+}
+
+fn lean_physical_portion(guarded: bool): void {
     puts("theorem portion {s direct d ns ops code endSlot}");
     puts("    (ok : physicalPart s false direct d ns ops = some (code,endSlot)) :");
     puts("    Before code (count direct ops) := by");

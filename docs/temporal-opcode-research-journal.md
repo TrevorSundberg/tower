@@ -275225,3 +275225,26 @@ overlap with 55e1643f78702684abb467a8027c4d7f16000635 was the
 append-only project journal. Preserved both entries during the
 fast-forward. The 186 source digests, guide and build integration
 still match. The combined tree needs a fresh qualification.
+
+### 2026-12-28 · Stronghold checks the writer recorded for a reference
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--reconstructing-reference-versions-at-every-comparison)
+records how to check the versions of every outer array reference
+across successive comparisons. A stale reference with a plausible
+but incorrect saved version exposed a gap in checking permissions
+alone. The new proof reconstructs that version from projected
+operations on both target widths. Leading guarded copies still
+affect memory before version tracking starts. The four chain exports
+gained these checks and 23 other exports stayed byte-identical.
+After the deployment timeout in Jenkins #1277, distribute the
+reference-copy fixtures across the existing driver groups while
+preserving all their assertions. The general connection from
+profile acceptance to a faithful projection remains open.
+
+The [shared-reader proof](research/stronghold-proofs-proposal.md#2026-12-28--a-shared-element-stays-intact-across-comparisons)
+connects two later uses on different paths to the unchanged bytes
+of their element across intervening comparisons. Its premise comes
+from the executable model checker. The [editable price example](../scaffolding/examples/proofs/stronghold_access/shared_price.tower)
+also checks that both readers occur. Switching one operand kept
+the printed values but correctly failed the fixture theorem. The
+typed Foundation projection remains a trust boundary.

@@ -50,6 +50,7 @@ import proof_lean_observed_join;
 import proof_lean_continuation;
 import proof_lean_physical_position;
 import proof_lean_repeated;
+import proof_lean_chain_versions;
 import proof_lean_shared_calls;
 
 // Keep the call and loan proof text in the second object so the primary
@@ -2500,7 +2501,7 @@ fn lean_chain_load_events(): void {
     puts("");
 }
 
-export fn lean_chain_recorded(guarded: bool): void {
+export fn lean_chain_recorded(guarded: bool, shared_example: bool): void {
     if !guarded {
         puts("def capacity32 := physical32Slots");
         puts("def capacity64 := physical64Slots");
@@ -2556,9 +2557,17 @@ export fn lean_chain_recorded(guarded: bool): void {
     puts("    chainOnBoth inputResults.2.1 inputResults.2.2 vs len fit");
     puts("  exact ⟨cs,ys,small,large⟩");
     lean_repeated_projection();
+    puts("namespace ForkEntry");
+    lean_reference_bounds();
+    puts("end ForkEntry");
+    puts("namespace ActualAccess");
+    lean_access_table();
+    puts("end ActualAccess");
+    lean_observed_chain();
+    lean_chain_versions(guarded, shared_example);
 }
 
-export fn lean_chain_audit(): void {
+export fn lean_chain_audit(shared_example: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.directSummary");
@@ -2723,4 +2732,6 @@ export fn lean_chain_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allChainInputs");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.severalChoices");
     lean_repeated_audit();
+    lean_observed_chain_audit();
+    lean_chain_versions_audit(shared_example);
 }

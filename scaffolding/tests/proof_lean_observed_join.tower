@@ -158,6 +158,14 @@ fn lean_observed_join(): void {
     puts("end ObservedJoin");
     puts("");
     puts("namespace ActualAccess");
+    lean_access_table();
+    puts("#print axioms included");
+    puts("#print axioms complete");
+    puts("");
+    lean_fork_access();
+}
+
+fn lean_access_table(): void {
     puts("");
     puts("-- The compiler reports the status of all saved names, in descending");
     puts("-- frame order. Absence is distinct from an invalidated reference.");
@@ -200,9 +208,9 @@ fn lean_observed_join(): void {
     puts("      | none => exact ih small");
     puts("      | some j => exact .tail _ (ih small)");
     puts("");
-    puts("#print axioms included");
-    puts("#print axioms complete");
-    puts("");
+}
+
+fn lean_fork_access(): void {
     puts("-- Read the prefix once. Check each arm from that same state.");
     puts("-- No writer tags, branch decisions or observed output enter this test.");
     puts("def compareBoth (n cap : Nat) (f : Fork) : Option (List Entry) := do");

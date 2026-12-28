@@ -716,6 +716,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.checkedGroups
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.guarded32
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.guarded64
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.trackingStarts
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.groupsSafe
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.groupTrace
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.admittedGroups
@@ -1841,6 +1842,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         set(module "recorded_trial_price")
                       elseif(PRICE_CHANGES)
                         set(module "recorded_price_changes")
+                      elseif(SHARED_PRICE)
+                        set(module "recorded_shared_price")
                       elseif(LOCAL_PRICE)
                         set(module "recorded_local_price")
                       elseif(BRANCH_CALL)
@@ -1887,6 +1890,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     set(inputs --record-bindings "${RECORD_ENTRY}")
                     if(GUARDED_CHANGES)
                       list(APPEND inputs --guarded-example)
+                    elseif(SHARED_PRICE)
+                      list(APPEND inputs --shared-example)
                     elseif(FORK_LOANS)
                       list(APPEND inputs --check-loans)
                     endif()
@@ -2196,7 +2201,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allForkInputs
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.inputResults
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bothInputs)
-                      if(PRICE_CHANGES OR TRIAL_PRICE OR CAPPED_PRICE OR GUARDED_CHANGES)
+                      if(PRICE_CHANGES OR TRIAL_PRICE OR CAPPED_PRICE OR GUARDED_CHANGES OR SHARED_PRICE)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader
@@ -2366,6 +2371,29 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                             controls linked projected)
                           list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Repeated.${name}")
                         endforeach()
+                        foreach(name IN ITEMS ForkEntry.insideAt ForkEntry.elementsFit ForkEntry.fromSite
+                            ActualAccess.included ActualAccess.complete ObservedChain.size
+                            ObservedChain.inherited ObservedChain.locate ObservedChain.linked ObservedChain.projected
+                            ObservedChain.regroup ObservedChain.follow ObservedChain.observedAt
+                            ObservedChain.acrossTables ObservedChain.projectedIntervals)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
+                        endforeach()
+                        foreach(name IN ITEMS atRow reflected single sameBit original found savedAt
+                            through untouched justified initial confirm controls projectedPairs
+                            Origins.determined Origins.unique Origins.controls Origins.reconstructed
+                            Coverage.cover Coverage.certified Coverage.complete
+                            SharedAfter.oneArm SharedAfter.onlyWriter SharedAfter.exclusive SharedAfter.complete
+                            SharedAfter.bothKeep SharedAfter.separate SharedAfter.shared SharedAfter.bothLayouts
+                            SharedAfter.namesFit SharedAfter.joinClear SharedAfter.absent SharedAfter.clearRoute
+                            SharedAfter.splitRoute SharedAfter.noStore SharedAfter.preserve SharedAfter.onPath
+                            SharedAfter.fromVerification SharedAfter.allInputs SharedAfter.allLayouts)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.${name}")
+                        endforeach()
+                        if(SHARED_PRICE)
+                          foreach(name IN ITEMS exampleAt actual witness)
+                            list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.SharedAfter.${name}")
+                          endforeach()
+                        endif()
                       endif()
                     endif()
                   elseif(SWAP_PRICES)

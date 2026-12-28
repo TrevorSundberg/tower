@@ -1,0 +1,28 @@
+import tower;
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 16;
+    prices[1] = 16;
+
+    // Both names refer to the first price. The offer has its own slot.
+    var listed = &prices[0];
+    var first = listed;
+    var offer = &prices[1];
+    if *offer < 20 {
+        print(*offer);
+    }
+
+    // Try reversing this assignment. Writing through first would
+    // end the borrow through listed, even if both prices were equal.
+    if *offer < 12 {
+        *offer = *first;
+    }
+    if *offer < 25 {
+        print(*first);
+    } else {
+        print(*listed);
+    }
+    print(*offer);
+}
