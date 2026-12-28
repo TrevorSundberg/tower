@@ -3,4 +3,6 @@
 // Use explicit imports so each companion compiles in just one set.
 import ..library.flexbox_test;
 import grid_test;
+import grid_witness_test;
+import lane_test;
 import ..library.flexbox.minimum_test;

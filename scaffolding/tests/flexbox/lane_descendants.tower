@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT
+// lane_descendants [--grid|--flex] [--start] [--one] [first [last]]
+// Place a lane stack in another stack, a grid or a flex container. Keep
+// the first grandchild alone or add peers for callback ordering.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+struct StackChecks {
+    states: usize;
+    callbacks: usize;
+    events: usize;
+    failures: usize;
+    nodes: usize;
+    calls: usize;
+    visits: usize;
+    details: VisitFailures;
+}
+
+fn stack_track(style: usize, fixed: f32, fraction: f32): FlexTrack {
+    if style == 0 {
+        return {
+            min: {
+                unit: FlexTrackUnit.Points, value: fixed
+            }, .. default
+        };
+    }
+    if style == 1 {
+        return {
+            min: {
+                unit: FlexTrackUnit.Percent, value: fraction
+            }, .. default
+        };
+    }
+    if style == 2 {
+        return default;
+    }
+    return {
+        min: {
+            unit: FlexTrackUnit.Fr, value: 1
+        }, .. default
+    };
+}
+
+fn stacks(seed: usize, grid: bool, flex: bool, start: bool, one: bool, print: bool, checks: StackChecks*): void {
+    var key = seed - 1;
+    var across = key % 2 == 0;
+    var inner_across = (key / 2 % 2 == 0) == across;
+    var wide = key / 64 % 2 == 1;
+    var outer_track = stack_track(key / 4 % 4, 34, 75);
+    var inner_track = stack_track(key / 16 % 4, 13, wide ? 50 : 100);
+    var pair: FlexTrack[2] = {
+        inner_track, inner_track
+    };
+    var outer: FlexGrid = default;
+    var inner: FlexGrid = default;
+    // A non-stretch item keeps an auto width across changes to its track.
+    // Its fit-content offer still changes on the two resize passes.
+    if start {
+        inner.justify_self = FlexAlign.Start;
+    }
+    var axis = across ? &outer.columns : &outer.rows;
+    axis.tracks = {
+        data: &outer_track, count: 1
+    };
+    axis = inner_across ? &inner.columns : &inner.rows;
+    axis.tracks = {
+        data: &pair[0], count: wide ? 2 : 1
+    };
+
+    var nodes: FlexNode[5];
+    var native: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.grid_lanes = true;
+    tree.scale = key / 128 % 2 == 0 ? 0 : 1;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    if flex {
+        // Use the two outer-track bits for main/cross axis offers
+        // and stretch/start alignment on a plain flex parent.
+        root.axis = (key / 8 % 2 == 0) == across ? FlexAxis.Column : FlexAxis.Row;
+        if key / 4 % 2 != 0 {
+            root.items = FlexAlign.Start;
+        }
+    } else {
+        root.display_grid = grid;
+        root.display_lanes = !grid;
+        root.grid = &outer;
+    }
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_lanes = true;
+    panel.grid = &inner;
+    var count: usize = one ? 1 : 3;
+    var ours: Trace[3] = default;
+    var theirs: Trace[3] = default;
+    var local_sequence: u32 = 0;
+    var native_sequence: u32 = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var leaf = flex_add(&tree, i == 2 ? 1 : 2);
+        ours[i].intrinsic = {
+            width: convert(f32, 16 + i), height: convert(f32, 8 + i)
+        };
+        ours[i].response = convert(Response, key / 256);
+        theirs[i] = ours[i];
+        ours[i].sequence = &local_sequence;
+        theirs[i].sequence = &native_sequence;
+        flex_set_measure(&tree, leaf, bits(usize, &ours[i]), trace_measure);
+    }
+    var config = oracle_open(&tree, &native[0], 6);
+    defer oracle_close(config, &native[0]);
+    for (var i: usize = 0; i < count; i++) {
+        YGNodeSetContext(native[i + 3], &theirs[i]);
+        YGNodeSetMeasureFunc(native[i + 3], reference_measure);
+    }
+    var seen: Observed = default;
+    var reference: Observed = default;
+    YGNodeSetContext(native[1], bits(Trace*, &reference));
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &seen), capture) {
+        trap("Missing stack listener", 0);
+    }
+    tree.events = &events;
+    var state: Comparison = {
+        name: "stack-state", seed: seed, verbose: print, .. default
+    };
+    var calls: Comparison = {
+        name: "stack-calls", seed: seed, verbose: print, .. default
+    };
+    var stream: Comparison = {
+        name: "stack-events", seed: seed, verbose: print, .. default
+    };
+    for (var pass: usize = 0; pass < 7; pass++) {
+        if pass == 5 {
+            ours[0].intrinsic = {
+                width: 28, height: 17
+            };
+            theirs[0].intrinsic = ours[0].intrinsic;
+            flex_mark_dirty(&tree, 3);
+            YGNodeMarkDirty(native[3]);
+        }
+        var span: f32 = pass == 3 ? 29 : 70;
+        var owner: FlexSize = {
+            width: across ? span : FlexUndefined, height: across ? FlexUndefined : span
+        };
+        local_sequence = 0;
+        native_sequence = 0;
+        seen = default;
+        reference = {
+            refs: &native[0], nodes: tree.count, .. default
+        };
+        compare_tree(&tree, &native[0], &state, owner, pass >= 2 && pass <= 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        calls.pass = pass;
+        for (var i: usize = 0; i < count; i++) {
+            calls.node = i + 3;
+            compare_calls(&calls, &ours[i], &theirs[i]);
+            checks.calls += theirs[i].count;
+            ours[i].count = 0;
+            theirs[i].count = 0;
+        }
+        stream.pass = pass;
+        inspect_events(&stream, &seen, &reference, &checks.details, print);
+        checks.visits += reference.count;
+    }
+    checks.nodes += state.visits;
+    if state.errors != 0 {
+        checks.states++;
+    }
+    if calls.errors != 0 {
+        checks.callbacks++;
+    }
+    if stream.errors != 0 {
+        checks.events++;
+    }
+    if state.errors + calls.errors + stream.errors != 0 {
+        checks.failures++;
+        printf("%s seed=%zu state=%zu calls=%zu %s=%u\n", "bad", seed, state.errors, calls.errors,
+        "events", convert(u32, stream.errors), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var grid = argc > 1 && strcmp(argv[1], "--grid") == 0;
+    var flex = argc > 1 && strcmp(argv[1], "--flex") == 0;
+    if grid || flex {
+        argc--;
+        argv++;
+    }
+    var start = !flex && argc > 1 && strcmp(argv[1], "--start") == 0;
+    if start {
+        argc--;
+        argv++;
+    }
+    var one = argc > 1 && strcmp(argv[1], "--one") == 0;
+    if one {
+        argc--;
+        argv++;
+    }
+    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc == 2 ? first : 1280);
+    if argc > 3 || first == 0 || first > last || last > 1280 {
+        return 2;
+    }
+    var totals: StackChecks = default;
+    for (var id = first; id <= last; id++) {
+        stacks(id, grid, flex, start, one, argc == 2, &totals);
+    }
+    printf("%s cases=%zu nodes=%zu callbacks=%zu %s=%u\n", "stacks", last - first + 1, totals.nodes, totals.calls,
+    "visits", convert(u32, totals.visits), 0);
+    printf("%s states=%zu callbacks=%zu streams=%zu %s=%u\n", "errors", totals.states, totals.callbacks, totals.events,
+    "failed", convert(u32, totals.failures), 0);
+    return totals.failures == 0 ? 0 : 1;
+}

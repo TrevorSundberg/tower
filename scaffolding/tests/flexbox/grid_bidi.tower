@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MIT
+// In-flow grid items can have a direction independent of the grid.
+// grid_bidi [seed] compares both nodes through cache hits, edits and flips.
+import tower;
+import trees;
+import oracle;
+import ..library.libc;
+import ..library.flexbox.model;
+
+fn bidi(seed: usize, trace: bool): Comparison {
+    var key = (seed - 1) % 768;
+    var shape = key % 16;
+    var first = key / 16 % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var other = first == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var choice = key / 32 % 3;
+    var original = choice == 0 ? other : (choice == 1 ? first : FlexDirection.Inherit);
+    var align: FlexAlign[4] = {FlexAlign.Start, FlexAlign.Center, FlexAlign.End, FlexAlign.Stretch};
+    var selected: FlexGrid = { justify_self: align[key / 96 % 4], ..default };
+    var column: FlexTrack = { min: {unit: FlexTrackUnit.Percent, value: 100}, ..default };
+    var grid: FlexGrid = default;
+    var rows = seed > 1536;
+    if rows { grid.rows.tracks = { data: &column, count: 1 }; }
+    else { grid.columns.tracks = { data: &column, count: 1 }; }
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var t = flex_tree(&nodes[0], 3);
+    t.scale = 0;
+    var parent = flex_edit(&t, flex_add(&t, 0));
+    t.grid_lanes = seed > 768;
+    parent.display_grid = !t.grid_lanes;
+    parent.display_lanes = t.grid_lanes;
+    parent.grid = &grid;
+    var child = flex_edit(&t, flex_add(&t, 1));
+    child.direction = original;
+    child.grid = &selected;
+    if key < 384 { child.width = flex_points(10); }
+    child.height = flex_points(4);
+    if shape == 0 || shape == 4 {
+        flex_set(&child.margin, FlexEdge.Start, flex_points(7));
+        flex_set(&child.margin, FlexEdge.End, flex_points(2));
+    }
+    if shape == 1 || shape == 5 { flex_set(&child.margin, FlexEdge.Start, flex_auto()); }
+    if shape == 2 || shape == 4 { flex_set(&child.inset, FlexEdge.Left, flex_points(3)); }
+    if shape == 5 || shape == 6 { flex_set(&child.inset, FlexEdge.Right, flex_points(4)); }
+    if shape == 7 { flex_set(&child.inset, FlexEdge.Start, flex_points(6)); }
+    if shape == 8 { flex_set(&child.inset, FlexEdge.End, flex_points(6)); }
+    if shape == 9 { flex_set(&child.margin, FlexEdge.End, flex_auto()); }
+    if shape == 10 { flex_set(&child.margin, FlexEdge.Start, flex_percent(12.5)); }
+    if shape == 11 { flex_set(&child.margin, FlexEdge.Left, flex_points(9)); }
+    if shape == 12 || shape == 13 || shape == 14 {
+        flex_set(&child.margin, FlexEdge.Start, flex_points(6));
+        flex_set(&child.margin, shape == 13 ? FlexEdge.Right : FlexEdge.Left,
+            shape == 14 ? flex_auto() : flex_points(3));
+    }
+    if shape == 15 {
+        flex_set(&child.inset, FlexEdge.Left, flex_points(5));
+        flex_set(&child.inset, FlexEdge.Right, flex_points(3));
+    }
+    if rows {
+        var next = flex_edit(&t, flex_add(&t, 1));
+        next.width = flex_points(9);
+        next.height = flex_points(4);
+        if seed > 2304 { parent.column_gap = flex_points(2.25); }
+    }
+    var config = oracle_open(&t, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = {name: "bidi", seed: seed, verbose: trace, ..default};
+    for (var step = 0; step < 7; step++) {
+        if step == 4 || step == 5 {
+            var changed = step == 5 ? original : (original == first ? other : first);
+            flex_edit(&t, 2).direction = changed;
+            YGNodeStyleSetDirection(refs[2], convert(u32, changed));
+        }
+        var dir = step == 2 || step == 3 ? other : first;
+        var width: f32 = step == 3 ? 136 : 100;
+        compare_tree(&t, &refs[0], &c, {width:width, height:40}, dir);
+        if trace {
+            printf("%s step=%zu parent=%zu child=%zu %s=%08x ref=%08x\n", "bidi", convert(usize, step),
+                convert(usize, dir), convert(usize, child.direction), "left", bits(u32, nodes[1].layout.position.left),
+                bits(u32, YGNodeLayoutGetLeft(refs[2])));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var id: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 0;
+    if id > 3072 || argc > 2 { return 2; }
+    var failures: usize = 0;
+    var visits: usize = 0;
+    var errors: usize = 0;
+    var histories: usize = 0;
+    var layouts: usize = 0;
+    for (var seed: usize = 1; seed <= 3072; seed++) {
+        if id > 0 && id != seed { continue; }
+        var c = bidi(seed, id > 0);
+        visits += c.visits;
+        histories++;
+        layouts += c.pass;
+        errors += c.errors;
+        if c.errors != 0 { failures++; printf("%s %zu %zu\n", "bad", seed, c.errors, 0, "", 0, 0); }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u passes=%u\n",
+        "grid-bidi", histories, visits, failures, "errors", convert(u32, errors), convert(u32, layouts));
+    return failures == 0 ? 0 : 1;
+}

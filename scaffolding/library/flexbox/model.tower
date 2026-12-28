@@ -239,6 +239,8 @@ struct FlexTree {
     // True only during an intrinsic minimum probe, even when the regular
     // measure callback is the one servicing that request.
     measuring_minimum: bool;
+    // Keep completed child positions recoverable between alignment steps.
+    retain_completed: bool;
     measuring: FlexNode*;
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
     released: usize;

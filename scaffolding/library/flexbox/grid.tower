@@ -72,10 +72,10 @@ fn flex_repeat(tree: FlexTree*, strip: FlexStrip*, node: FlexNode*, available: f
     var stride: f32 = 0;
     for (var i: usize = 0; i < input.count; i++) {
         var cell = &input.data[i];
-        var a = flex_max(flex_track_length(cell.min, available), 0);
-        var b = cell.range ? flex_max(flex_track_length(cell.max, available), a) : a;
+        var a = flex_track_length(cell.min, available);
+        var b = cell.range ? flex_defined_max(a, flex_track_length(cell.max, available)) : a;
         if i >= repeat.start && i < repeat.start + repeat.count { stride += flex_max(b, 1); }
-        else { outside += b; }
+        else { outside += flex_or(b, 0); }
     }
     // Charge one gutter to each repeated track. The grid as a whole
     // has one fewer gutter than tracks. Combining the gaps before the
@@ -147,6 +147,35 @@ fn flex_set_track(tree: FlexTree*, id: usize, columns: bool, automatic: bool, in
     return true;
 }
 
+fn flex_edit_track_axis(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool): FlexTrackAxis* {
+    var style = flex_edit(tree, id);
+    if style.grid == null { *storage = default; }
+    else if style.grid != storage { *storage = *style.grid; }
+    style.grid = storage;
+    return columns ? &storage.columns : &storage.rows;
+}
+
+// Resize a declaration while keeping its prefix and repeat. The caller
+// provides private grid storage and enough writable entries for the new
+// count. Reuse an unshared array in place or supply a disjoint one.
+fn flex_resize_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
+    automatic: bool, list: FlexTracks): bool {
+    if storage == null || (list.count != 0 && list.data == null) { return false; }
+    if list.count > convert(usize, FlexTrackLimit) { return false; }
+    var axis = flex_edit_track_axis(tree, id, storage, columns);
+    var slots = automatic ? &axis.automatic : &axis.tracks;
+    if list.data != slots.data {
+        for (var i: usize = 0; i < slots.count && i < list.count; i++) { list.data[i] = slots.data[i]; }
+    }
+    for (var i = slots.count; i < list.count; i++) {
+        // An undefined length represents two absent sizing functions.
+        // A zero-initialized authored entry still means auto.
+        list.data[i] = { min: { unit: FlexTrackUnit.Points, value: FlexUndefined }, ..default };
+    }
+    *slots = list;
+    return true;
+}
+
 // The caller supplies private grid storage for the edited node. If its
 // current grid is shared, write a copy into the new storage. Track arrays
 // and area names are still borrowed. A rejected list leaves both the
@@ -157,11 +186,7 @@ fn flex_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: 
     for (var i: usize = 0; i < list.count; i++) {
         if !flex_valid_track(&list.data[i]) { return false; }
     }
-    var style = flex_edit(tree, id);
-    if style.grid == null { *storage = default; }
-    else if style.grid != storage { *storage = *style.grid; }
-    style.grid = storage;
-    var axis = columns ? &storage.columns : &storage.rows;
+    var axis = flex_edit_track_axis(tree, id, storage, columns);
     if automatic { axis.automatic = list; }
     else {
         axis.tracks = list;
@@ -399,8 +424,13 @@ fn flex_track_at(strip: FlexStrip*, line: i32): FlexTrack {
     return axis.automatic.data[index < 0 ? index + cycle : index];
 }
 
+fn flex_track_undefined(size: FlexTrackSize): bool {
+    return !flex_finite(size.value) && (size.unit == FlexTrackUnit.Points ||
+        size.unit == FlexTrackUnit.Percent || size.unit == FlexTrackUnit.Fr);
+}
+
 fn flex_track_length(length: FlexTrackSize, available: f32): f32 {
-    if length.unit == FlexTrackUnit.Points { return length.value; }
+    if length.unit == FlexTrackUnit.Points && flex_finite(length.value) { return length.value; }
     if length.unit == FlexTrackUnit.Percent { return flex_resolve(flex_percent(length.value), available); }
     return FlexUndefined;
 }
@@ -408,14 +438,18 @@ fn flex_track_length(length: FlexTrackSize, available: f32): f32 {
 fn flex_band(track: FlexTrack, available: f32): FlexBand {
     var low = flex_track_length(track.min, available);
     var high = flex_track_maximum(&track);
-    var grow = high.unit == FlexTrackUnit.Fr;
+    var grow = high.unit == FlexTrackUnit.Fr && flex_finite(high.value);
     var stretch = high.unit == FlexTrackUnit.Auto ||
-        (high.unit == FlexTrackUnit.Percent && available != available);
-    var extent = flex_max(low, 0);
+        (high.unit == FlexTrackUnit.Percent && flex_finite(high.value) && available != available);
+    // Raw point and percent setters preserve finite signed lengths.
+    // An absent length still starts at zero.
+    var extent = flex_or(low, 0);
     var ceiling = flex_track_length(high, available);
     if ceiling < extent { ceiling = extent; }
     var floor = FlexFloor.Fixed;
-    if low != low {
+    // An absent minimum contributes zero, unlike a valid percentage
+    // waiting on a basis. A fraction always has an automatic minimum.
+    if low != low && (track.min.unit == FlexTrackUnit.Fr || !flex_track_undefined(track.min)) {
         floor = track.min.unit == FlexTrackUnit.MaxContent ? FlexFloor.MaxContent :
             (track.min.unit == FlexTrackUnit.Percent ? FlexFloor.Percent : FlexFloor.Auto);
     }
@@ -438,8 +472,8 @@ fn flex_grid_needs_size(queries: FlexGridQueries): bool {
 // A span contributes once per sizing purpose, even when several of its
 // tracks share the same rule. Keep the original intrinsic offer through
 // later passes that can resolve percentages against a definite size.
-fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, available: f32, rank: i32, pending: i32*): FlexGridQueries {
-    var lane = flex_lane(&child.item, strip.horizontal);
+fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, available: f32, rank: i32,
+    pending: i32*): FlexGridQueries {
     var automatic = false;
     var percent = false;
     var max_floor = false;
@@ -615,7 +649,7 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         var scroll = child.style.overflow == FlexOverflow.Hidden || child.style.overflow == FlexOverflow.Scroll;
         // An automatic minimum on any spanned column lets the item
         // contribute its content. Percentage tracks alone do not.
-        var growth_only = !strip.lanes && (automatic ? scroll || minimum >= 0 : percent);
+        var growth_only = automatic ? scroll || minimum >= 0 : percent;
         var frame = flex_frame(child, axis);
         var base = flex_max(frame, minimum >= 0 ? minimum + (child.style.content_box ? frame : 0) : 0)
             + flex_span(child.layout.margin, axis);
@@ -696,6 +730,50 @@ fn flex_grid_can_grow(strip: FlexStrip*, i: i32, retry: bool): bool {
     return band.adaptive && (!retry || !band.capped || band.limit < flex_grid_cap(strip, i));
 }
 
+// A normal grid has already placed each item. An unlocked lane item
+// instead contributes at every possible start until stacking chooses one.
+struct FlexGridStarts { first: i32; last: i32; }
+
+fn flex_grid_starts(strip: FlexStrip*, lane: FlexRange): FlexGridStarts {
+    if strip.lanes && !lane.locked { return { first: strip.first, last: strip.limit - lane.span }; }
+    return { first: lane.first, last: lane.first };
+}
+
+fn flex_plan_grid_growth(strip: FlexStrip*, start: i32, span: i32, gap: f32, retry: bool, target: f32): void {
+    var limit: f32 = 0;
+    var blocked = false;
+    var count = 0;
+    var fresh = 0;
+    for (var i = start; i < start + span; i++) {
+        var band = &strip.bands[i];
+        if i != start { limit += gap; }
+        limit += flex_max(band.limit, band.extent);
+        if band.flexible { blocked = true; }
+        if !flex_grid_can_grow(strip, i, retry) { continue; }
+        count++;
+        if band.limit != band.limit { fresh++; }
+    }
+    if blocked || count == 0 { return; }
+    // As with floors, recombining rounded tracks can leave a tiny
+    // residual. It must not become a new growth contribution.
+    var extra = target - limit;
+    var share = flex_near(extra, 0) ? 0 : extra / convert(f32, count);
+    // When only some limits are open, reserve their first shares
+    // before redistributing the rest. The two rounds can differ
+    // by a float step from one division among the open tracks.
+    if fresh > 0 && fresh < count && share > 0 {
+        for (var i = 0; i < fresh; i++) { extra -= share; }
+        if extra > 0 && !flex_near(extra, 0) { share += extra / convert(f32, fresh); }
+    }
+    for (var i = start; i < start + span; i++) {
+        var band = &strip.bands[i];
+        if flex_grid_can_grow(strip, i, retry) && (fresh == 0 || band.limit != band.limit) {
+            band.touched = true;
+            band.planned = flex_max(band.planned, share);
+        }
+    }
+}
+
 // Establish ceilings for this span even if an item contributed zero.
 // Only unoccupied tracks get first claim in the next, longer span.
 fn flex_grid_growth(tree: FlexTree*, head: usize, strip: FlexStrip*, span: i32, gap: f32, retry: bool): bool {
@@ -703,39 +781,10 @@ fn flex_grid_growth(tree: FlexTree*, head: usize, strip: FlexStrip*, span: i32, 
         var child = flex_node(tree, id);
         var lane = flex_lane(&child.item, strip.horizontal);
         if lane.span != span { continue; }
-        var start = lane.first - strip.first;
-        var limit: f32 = 0;
-        var blocked = false;
-        var count = 0;
-        var fresh = 0;
-        for (var i = start; i < start + span; i++) {
-            var band = &strip.bands[i];
-            if i != start { limit += gap; }
-            limit += flex_max(band.limit, band.extent);
-            if band.flexible { blocked = true; }
-            if !flex_grid_can_grow(strip, i, retry) { continue; }
-            count++;
-            if band.limit != band.limit { fresh++; }
-        }
-        if blocked || count == 0 { continue; }
         var target = strip.horizontal ? child.item.main : child.item.cross;
-        // As with floors, recombining rounded tracks can leave a tiny
-        // residual. It must not become a new growth contribution.
-        var extra = target - limit;
-        var share = flex_near(extra, 0) ? 0 : extra / convert(f32, count);
-        // When only some limits are open, reserve their first shares
-        // before redistributing the rest. The two rounds can differ
-        // by a float step from one division among the open tracks.
-        if fresh > 0 && fresh < count && share > 0 {
-            for (var i = 0; i < fresh; i++) { extra -= share; }
-            if extra > 0 && !flex_near(extra, 0) { share += extra / convert(f32, fresh); }
-        }
-        for (var i = start; i < start + span; i++) {
-            var band = &strip.bands[i];
-            if flex_grid_can_grow(strip, i, retry) && (fresh == 0 || band.limit != band.limit) {
-                band.touched = true;
-                band.planned = flex_max(band.planned, share);
-            }
+        var starts = flex_grid_starts(strip, *lane);
+        for (var at = starts.first; at <= starts.last; at++) {
+            flex_plan_grid_growth(strip, at - strip.first, span, gap, retry, target);
         }
     }
     var clipped = false;
@@ -758,10 +807,8 @@ fn flex_grid_fractions(tree: FlexTree*, head: usize, strip: FlexStrip*, gap: f32
     for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
         var child = flex_node(tree, id);
         var lane = flex_lane(&child.item, strip.horizontal);
-        var unlocked = strip.lanes && !lane.locked;
-        var start = unlocked ? 0 : lane.first - strip.first;
-        var stop = unlocked ? strip.limit - strip.first - lane.span : start;
-        for (var at = start; at <= stop; at++) {
+        var starts = flex_grid_starts(strip, *lane);
+        for (var at = starts.first - strip.first; at <= starts.last - strip.first; at++) {
             var end = at + lane.span;
             var flexible = false;
             var reset = false;
@@ -844,33 +891,40 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
     // Grow bounded ranges in equal steps. Reserve the minima of all
     // fractional tracks before using the remaining finite allowance.
     var room = flex_grid_space(strip, available, gap);
-    var initial = true;
+    var participants = active;
     // A subpixel remainder within the layout tolerance ends this
     // distribution even if some tracks could accept another share.
-    while room != room || (room > 0 && !flex_near(room, 0)) {
-        var open = 0;
-        for (var i = 0; i < count; i++) {
-            var band = &strip.bands[i];
-            if band.limit > band.extent { open++; }
-        }
-        if open == 0 { break; }
-        // A fixed track returns its first share. Redistributing it in
-        // the next round preserves the rounding of fractional extents.
+    while participants > 0 && (room != room || (room > 0 && !flex_near(room, 0))) {
+        // A track that accepts a full share counts in the next division
+        // even when that share exactly reaches its cap. It will return
+        // its unused allocation during that round.
         var before = room;
-        var share = room / convert(f32, initial ? active : open);
-        var limited = initial && open < active;
-        initial = false;
+        var previous = participants;
+        var share = room / convert(f32, previous);
+        // An infinite share can fill an unbounded track only once.
+        // Reusing it as an exact fit would later subtract two infinities.
+        var finite = flex_finite(share);
+        participants = 0;
         for (var i = 0; i < count; i++) {
             var band = &strip.bands[i];
-            if !(band.limit > band.extent) { continue; }
-            var delta = band.limit - band.extent;
-            if share < delta { delta = share; band.extent += delta; }
-            else { band.extent = band.limit; limited = true; }
+            // A small share can round away on a large fixed track.
+            // It still consumes room when the sum fits exactly.
+            if band.frozen || band.collapsed || !(band.limit >= band.extent) { continue; }
+            var delta = share;
+            if finite && band.extent + share <= band.limit { participants++; }
+            else {
+                delta = band.limit == band.extent ? 0 : band.limit - band.extent;
+                band.frozen = true;
+            }
+            // Charge the same increment to both sides. Adding the last
+            // share can round either side of the cap, so freeze a capped
+            // track even if its rounded extent leaves a tiny gap.
+            band.extent += delta;
             room -= delta;
         }
         // A rounded share can leave room even when no track was
         // capped. Continue only if the pool or participant set shrank.
-        if !limited && !(room < before) { break; }
+        if participants == previous && !(room < before) { break; }
     }
     while weights > 0 {
         // Fractional tracks share the space left after reserving each
@@ -913,26 +967,39 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         }
         space = 0;
     }
+    flex_position_bands(strip, active, gap, space);
+}
+
+fn flex_position_bands(strip: FlexStrip*, active: i32, gap: f32, space: f32): void {
+    var count = strip.limit - strip.first;
     var mode = strip.content == FlexAlign.LogicalEnd ? FlexAlign.End : strip.content;
     var spacing = flex_spacing(mode, convert(usize, active), flex_or(space, 0));
     strip.leading = spacing.start;
     strip.gutter = gap + spacing.between;
     var cursor: f32 = 0;
+    if strip.lanes {
+        // Lane offsets already include the alignment displacement.
+        cursor = strip.leading;
+        strip.leading = 0;
+    }
     strip.extent = 0;
     var first = true;
     for (var i = 0; i < count; i++) {
         var band = &strip.bands[i];
         if band.collapsed { band.offset = cursor; continue; }
-        if !first { cursor += strip.gutter; strip.extent += gap; }
+        if !first {
+            if !strip.lanes { cursor += strip.gutter; }
+            strip.extent += gap;
+        }
         first = false;
         band.offset = cursor;
-        cursor += band.extent;
+        cursor += strip.lanes ? band.extent + strip.gutter : band.extent;
         strip.extent += band.extent;
     }
 }
 
 fn flex_grid_crosses_weight(strip: FlexStrip*, lane: FlexRange): bool {
-    if lane.span == 1 || strip.lanes { return false; }
+    if lane.span == 1 { return false; }
     var first = lane.first - strip.first;
     for (var i = first; i < first + lane.span; i++) {
         if strip.bands[i].flexible { return true; }
@@ -952,7 +1019,8 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
         if strip.bands[i].flexible { has_weights = true; }
     }
     var repeat = strip.axis.repeat;
-    if repeat.mode == FlexRepeatMode.Fit && repeat.start < strip.axis.tracks.count
+    // A stack can use any lane at placement time, including empty repeats.
+    if !strip.lanes && repeat.mode == FlexRepeatMode.Fit && repeat.start < strip.axis.tracks.count
         && repeat.count <= strip.axis.tracks.count - repeat.start {
         var start = convert(i32, repeat.start) - strip.first;
         var end = start + convert(i32, repeat.count) + strip.extra;
@@ -980,15 +1048,14 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
             var lane = flex_lane(item, strip.horizontal);
             if lane.span > span && lane.span < next { next = lane.span; }
             if lane.span != span { continue; }
-            if has_weights && flex_grid_crosses_weight(strip, *lane) { weighted = true; continue; }
             var size = strip.horizontal ? item.main : item.cross;
-            if strip.lanes && !lane.locked {
-                var possible = *lane;
-                for (var at = strip.first; at + possible.span <= strip.limit; at++) {
-                    possible.first = at;
-                    flex_track_contribution(strip, flex_node(tree, id), possible, size, gap, max_floor);
-                }
-            } else { flex_track_contribution(strip, flex_node(tree, id), *lane, size, gap, max_floor); }
+            var possible = *lane;
+            var starts = flex_grid_starts(strip, possible);
+            for (var at = starts.first; at <= starts.last; at++) {
+                possible.first = at;
+                if has_weights && flex_grid_crosses_weight(strip, possible) { weighted = true; continue; }
+                flex_track_contribution(strip, flex_node(tree, id), possible, size, gap, max_floor);
+            }
         }
         if span > 1 {
             // All intrinsic floors of this span commit before distributing
@@ -1018,9 +1085,13 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
         for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
             var child = flex_node(tree, id);
             var lane = *flex_lane(&child.item, strip.horizontal);
-            if flex_grid_crosses_weight(strip, lane) {
-                var size = strip.horizontal ? child.item.main : child.item.cross;
-                flex_track_contribution(strip, child, lane, size, gap, false);
+            var starts = flex_grid_starts(strip, lane);
+            for (var at = starts.first; at <= starts.last; at++) {
+                lane.first = at;
+                if flex_grid_crosses_weight(strip, lane) {
+                    var size = strip.horizontal ? child.item.main : child.item.cross;
+                    flex_track_contribution(strip, child, lane, size, gap, false);
+                }
             }
         }
     }
@@ -1032,11 +1103,11 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
 // changed its size or a percentage track or gap has a definite basis.
 fn flex_grid_resolve_again(strip: FlexStrip*, used: f32): bool {
     if strip.definite { return false; }
-    if strip.extent != used || strip.gap.unit == FlexUnit.Percent { return true; }
+    if strip.extent != used || (!strip.lanes && strip.gap.unit == FlexUnit.Percent) { return true; }
     for (var i = strip.first; i < strip.limit; i++) {
         var track = flex_track_at(strip, i);
-        if track.min.unit == FlexTrackUnit.Percent ||
-            (track.range && track.max.unit == FlexTrackUnit.Percent) { return true; }
+        if (track.min.unit == FlexTrackUnit.Percent && flex_finite(track.min.value)) ||
+            (track.range && track.max.unit == FlexTrackUnit.Percent && flex_finite(track.max.value)) { return true; }
     }
     return false;
 }
@@ -1057,7 +1128,7 @@ fn flex_area_length(strip: FlexStrip*, lane: FlexRange): f32 {
     var after = first + lane.span;
     // A collapsed run stores the cursor before the next gutter. Recover
     // the rounded start of the next visible track in constant time.
-    if after < strip.visible_end {
+    if !strip.lanes && after < strip.visible_end {
         var next = strip.bands[after].offset;
         if strip.bands[after].collapsed { next += strip.gutter; }
         return next - strip.bands[first].offset - strip.gutter;
@@ -1066,9 +1137,15 @@ fn flex_area_length(strip: FlexStrip*, lane: FlexRange): f32 {
     return end.offset + end.extent - strip.bands[first].offset;
 }
 
+fn flex_grid_justify(child: FlexNode*, grid: FlexGrid*): FlexAlign {
+    var align = child.style.grid == null ? FlexAlign.Auto : child.style.grid.justify_self;
+    return align == FlexAlign.Auto ? flex_grid_items(grid) : align;
+}
+
 // A known grid area in one dimension can give an intrinsic contribution
 // in the other. Use the span after gap distribution, before stretching.
-fn flex_grid_ratios(tree: FlexTree*, head: usize, source: FlexStrip*, target: FlexStrip*, available: f32): void {
+fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexStrip*,
+    target: FlexStrip*, available: f32): void {
     var changed = false;
     for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
         var child = flex_node(tree, id);
@@ -1076,8 +1153,11 @@ fn flex_grid_ratios(tree: FlexTree*, head: usize, source: FlexStrip*, target: Fl
         var axis = source.horizontal;
         var span = flex_area_length(source, *flex_lane(&child.item, axis));
         var stated = flex_specified(child, axis, span);
-        if stated != stated && (flex_auto_margin(child, axis, true) || flex_auto_margin(child, axis, false)) { continue; }
-        var length = flex_bound(child, axis, flex_or(stated, span - flex_span(child.layout.margin, axis)), span);
+        if stated != stated {
+            if flex_grid_auto_margin(child, axis, true) || flex_grid_auto_margin(child, axis, false) { continue; }
+            if axis && flex_grid_justify(child, grid) != FlexAlign.Stretch { continue; }
+        }
+        var length = flex_bound(child, axis, flex_or(stated, span - flex_margin_span(child, axis, span)), span);
         if !(length > 0) || flex_specified(child, !axis, FlexUndefined) >= 0 { continue; }
         var projected = axis ? length / child.style.ratio : length * child.style.ratio;
         projected = flex_bound(child, !axis, projected, available) + flex_span(child.layout.margin, !axis);
@@ -1090,11 +1170,36 @@ fn flex_grid_ratios(tree: FlexTree*, head: usize, source: FlexStrip*, target: Fl
     if changed { flex_grid_size(tree, head, target, available); }
 }
 
+// Placement uses the owning grid's direction. Published physical
+// margins still follow the item's own direction.
+fn flex_grid_auto_margin(node: FlexNode*, axis: bool, reverse: bool): bool {
+    return flex_edge(&node.style.margin, flex_lead(axis, reverse),
+        node.owner_direction == FlexDirection.Rtl).unit == FlexUnit.Auto;
+}
+
+// A logical edge can mask a different physical margin when sizing
+// an item. Round the outer constraint before removing the margins.
+fn flex_grid_inner_width(node: FlexNode*, span: f32, width: f32): f32 {
+    return width + flex_margin_span(node, true, span) - flex_span(node.layout.margin, true);
+}
+
 fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAlign): f32 {
     var specified = flex_specified(node, horizontal, span);
-    if specified == specified || align != FlexAlign.Stretch || flex_auto_margin(node, horizontal, true)
-        || flex_auto_margin(node, horizontal, false) { return specified; }
+    if specified == specified {
+        if horizontal { return flex_grid_inner_width(node, span, specified); }
+        var margin = flex_span(node.layout.margin, false);
+        return specified + margin - margin;
+    }
+    if align != FlexAlign.Stretch || flex_grid_auto_margin(node, horizontal, true)
+        || flex_grid_auto_margin(node, horizontal, false) { return specified; }
     var offer = span - flex_span(node.layout.margin, horizontal);
+    if horizontal {
+        var limit = flex_maximum(node, true, span);
+        if limit >= 0 {
+            var cap = flex_grid_inner_width(node, span, limit);
+            if cap < offer { offer = cap; }
+        }
+    }
     // The cache records a leaf's offer before its minimum bounds the
     // result. A ratio needs the bounded size to project the other axis.
     if !(node.style.ratio > 0) && (node.measure != null ||
@@ -1105,10 +1210,15 @@ fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAl
 fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f32, align: FlexAlign, rtl: bool): f32 {
     var axis = strip.horizontal;
     var reverse = axis && rtl;
-    var start = flex_side(node.layout.margin, flex_lead(axis, reverse), false);
-    var remaining = span - flex_along(node.layout.raw, axis) - flex_span(node.layout.margin, axis);
-    var before = flex_auto_margin(node, axis, reverse);
-    var after = flex_auto_margin(node, axis, !reverse);
+    var margins = node.layout.margin;
+    if axis && (node.layout.direction == FlexDirection.Rtl) != rtl {
+        margins = flex_sides(&node.style.margin, span, rtl, true);
+    }
+    var start = flex_side(margins, flex_lead(axis, reverse), false);
+    var end = flex_side(margins, flex_lead(axis, !reverse), false);
+    var remaining = span - flex_along(node.layout.raw, axis) - start - end;
+    var before = flex_grid_auto_margin(node, axis, reverse);
+    var after = flex_grid_auto_margin(node, axis, !reverse);
     if remaining > 0 && (before || after) {
         if before { start += after ? remaining / 2 : remaining; }
     } else if align == FlexAlign.Center { start += remaining / 2; }

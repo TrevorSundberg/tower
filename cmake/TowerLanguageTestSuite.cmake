@@ -123,7 +123,8 @@ install(FILES scaffolding/host/clock_scripted.tower scaffolding/host/page_bindin
 install(FILES scaffolding/tests/library_suites/platform_suite.tower DESTINATION scc-suite/share/tower/tests/library_suites ${scc_install})
 install(FILES scaffolding/tests/flexbox/layout_suite.tower scaffolding/tests/flexbox/component_suite.tower
   scaffolding/tests/flexbox/sizing_suite.tower scaffolding/tests/flexbox/children_test.tower
-  scaffolding/tests/flexbox/grid_test.tower
+  scaffolding/tests/flexbox/grid_test.tower scaffolding/tests/flexbox/grid_witness_test.tower
+  scaffolding/tests/flexbox/lane_test.tower
   scaffolding/tests/flexbox/distribution_test.tower scaffolding/tests/flexbox/events_test.tower
   scaffolding/tests/flexbox/jvm_getters_test.tower scaffolding/tests/flexbox/model_test.tower
   DESTINATION scc-suite/share/tower/tests/flexbox ${scc_install})

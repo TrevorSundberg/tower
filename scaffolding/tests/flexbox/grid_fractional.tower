@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// grid_fractional [seed] compares both nodes, every callback and the event stream.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+
+struct Totals {
+    states: usize; offers: usize; streams: usize; failed: usize;
+    nodes: usize; calls: usize; events: usize; reasons: VisitFailures;
+}
+
+fn scenario(seed: usize, verbose: bool, totals: Totals*): void {
+    var vertical = seed > 768;
+    var key = (seed - 1) % 768;
+    var shape = key % 8;
+    var owner = key / 8 % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var other = owner == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var modes: FlexAlign[4] = {FlexAlign.Center, FlexAlign.End, FlexAlign.Start, FlexAlign.Stretch};
+    var selection: FlexGrid = {justify_self: modes[key / 16 % 4], ..default};
+    var sample = key / 64 % 4;
+    var family = key / 256;
+    var column: FlexTrack = {min: {unit: FlexTrackUnit.Percent, value: 100}, ..default};
+    if family == 1 { column = default; }
+    if family == 2 { column.min = {unit: FlexTrackUnit.Fr, value: 1}; }
+    var grid: FlexGrid = default;
+    if vertical { grid.rows.tracks = {data: &column, count: 1}; }
+    else { grid.columns.tracks = {data: &column, count: 1}; }
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var label = flex_edit(&tree, flex_add(&tree, 1));
+    label.grid = &selection;
+    label.direction = other;
+    label.align = FlexAlign.Start;
+    if sample == 0 || sample == 3 { label.width = flex_points(10.2); }
+    if sample == 0 { label.height = flex_points(4); }
+    if shape == 0 || shape == 1 {
+        flex_set(&label.margin, FlexEdge.Start, flex_points(3.1));
+        flex_set(&label.margin, FlexEdge.End, flex_points(2.2));
+    }
+    if shape == 1 { flex_set(&label.inset, FlexEdge.Left, flex_points(0.7)); }
+    if shape == 2 { flex_set(&label.margin, FlexEdge.Start, flex_points(0.1)); }
+    if shape == 3 { flex_set(&label.margin, FlexEdge.End, flex_percent(17.5)); }
+    if shape == 4 || shape == 5 {
+        flex_set(&label.margin, FlexEdge.Start, flex_points(6));
+        flex_set(&label.margin, shape == 4 ? FlexEdge.Left : FlexEdge.Right, flex_points(3));
+    }
+    if shape == 6 { flex_set(&label.margin, FlexEdge.Start, flex_auto()); }
+    var local: Trace = {intrinsic: {width: 10.2, height: 4}, response: Response.Constrained, ..default};
+    if sample == 2 { local.response = Response.FromWidth; }
+    if vertical {
+        label.align = selection.justify_self;
+        selection.justify_self = FlexAlign.Start;
+        label.height = label.width;
+        label.width = default;
+        if sample == 0 { label.width = flex_points(4); }
+        label.margin = default;
+        label.inset = default;
+        if shape == 0 || shape == 1 {
+            flex_set(&label.margin, FlexEdge.Top, flex_points(3.1));
+            flex_set(&label.margin, FlexEdge.Bottom, flex_points(2.2));
+        }
+        if shape == 1 { flex_set(&label.inset, FlexEdge.Top, flex_points(0.7)); }
+        if shape == 2 { flex_set(&label.margin, FlexEdge.Top, flex_points(0.1)); }
+        if shape == 3 { flex_set(&label.margin, FlexEdge.Bottom, flex_percent(17.5)); }
+        if shape == 4 { flex_set(&label.margin, FlexEdge.Bottom, flex_points(17.5)); }
+        if shape == 5 { flex_set(&label.margin, FlexEdge.Top, flex_points(6)); }
+        if shape == 6 { flex_set(&label.margin, FlexEdge.Top, flex_auto()); }
+        local.intrinsic = {width: 4, height: 10.2};
+        if sample == 2 { local.response = Response.FromHeight; }
+    }
+    var remote = local;
+    if sample > 0 { flex_set_measure(&tree, 2, bits(usize, &local), trace_measure); }
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    if sample > 0 {
+        YGNodeSetContext(refs[2], &remote);
+        YGNodeSetMeasureFunc(refs[2], reference_measure);
+    }
+    var a: Observed = default;
+    var b: Observed = default;
+    YGNodeSetContext(refs[1], bits(Trace*, &b));
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Listener rejected", 0); }
+    tree.events = &events;
+    var state: Comparison = {name:"bounds", seed:seed, verbose:verbose, ..default};
+    var calls: Comparison = {name:"labels", seed:seed, node:2, verbose:verbose, ..default};
+    var stream: Comparison = {name:"events", seed:seed, verbose:verbose, ..default};
+    for (var step: usize = 0; step < 6; step++) {
+        if sample > 0 && (step == 2 || step == 4) {
+            if vertical { local.intrinsic.height = step == 2 ? 35.3 : 10.2; }
+            else { local.intrinsic.width = step == 2 ? 35.3 : 10.2; }
+            remote.intrinsic = local.intrinsic;
+            flex_mark_dirty(&tree, 2);
+            YGNodeMarkDirty(refs[2]);
+        }
+        a = default;
+        b = {refs: &refs[0], nodes:2, ..default};
+        var width: f32 = step == 2 || step == 3 ? 81.25 : 100;
+        var offer: FlexSize = {width:width, height:40};
+        if vertical { offer = {width: 100, height:width}; }
+        compare_tree(&tree, &refs[0], &state, offer, step == 3 ? other : owner);
+        calls.pass = step;
+        compare_calls(&calls, &local, &remote);
+        totals.calls += remote.count;
+        local.count = 0;
+        remote.count = 0;
+        stream.pass = step;
+        inspect_events(&stream, &a, &b, &totals.reasons, verbose);
+        totals.events += b.count;
+    }
+    totals.nodes += state.visits;
+    if state.errors > 0 { totals.states++; }
+    if calls.errors > 0 { totals.offers++; }
+    if stream.errors > 0 { totals.streams++; }
+    if state.errors + calls.errors + stream.errors > 0 {
+        printf("%s seed=%zu state=%zu calls=%zu %s=%u\n", "fail", seed, state.errors, calls.errors, "events", convert(u32, stream.errors), 0);
+        totals.failed++;
+    }
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    var start: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var end: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc == 2 ? start : 1536);
+    if argc > 3 || start > end || end > 1536 { return 2; }
+    var totals: Totals = default;
+    for (var seed = start; seed <= end; seed++) { scenario(seed, argc == 2, &totals); }
+    printf("%s histories=%zu nodes=%zu calls=%zu %s=%u\n", "fractional", end-start+1, totals.nodes, totals.calls, "events", convert(u32, totals.events), 0);
+    printf("%s states=%zu offers=%zu streams=%zu %s=%u\n", "fractional", totals.states, totals.offers, totals.streams, "failures", convert(u32, totals.failed), 0);
+    return totals.failed == 0 ? 0 : 1;
+}

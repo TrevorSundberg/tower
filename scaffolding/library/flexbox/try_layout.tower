@@ -17,6 +17,7 @@ struct FlexBackup {
     check: FlexCheck;
     fault: FlexFault*;
     id: usize;
+    undefined_baseline: function(void, usize);
 }
 
 fn flex_check_result(saved: FlexBackup*, kind: FlexFaultKind): bool {
@@ -49,6 +50,7 @@ fn flex_checked_baseline(context: usize, width: f32, height: f32): f32 {
     if !flex_check_result(saved, FlexFaultKind.Baseline) { return 0; }
     if result != result {
         *saved.fault = { kind: FlexFaultKind.UndefinedBaseline, id: saved.id, cause: 0 };
+        if saved.undefined_baseline != null { saved.undefined_baseline(saved.check.context); }
         return 0;
     }
     return result;
@@ -59,6 +61,13 @@ fn flex_checked_baseline(context: usize, width: f32, height: f32): f32 {
 // Only caller callbacks and their inspector may have external effects.
 fn flex_try_layout(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
     check: FlexCheck, storage: FlexBackup*, capacity: usize): FlexFault {
+    return flex_try_layout_observed(tree, id, width, height, direction, check, storage, capacity, null);
+}
+
+// A NaN baseline has no pending foreign exception at inspection time.
+// Let a binding retain completed work before unwinding the layout.
+fn flex_try_layout_observed(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
+    check: FlexCheck, storage: FlexBackup*, capacity: usize, undefined_baseline: function(void, usize)): FlexFault {
     if tree == null || id == 0 || id > tree.count || storage == null || capacity < tree.count ||
         tree.nodes == null || tree.nodes[id - 1].released || tree.measuring != null ||
         tree.link_count != 0 || tree.events != null || check.inspect == null {
@@ -76,7 +85,10 @@ fn flex_try_layout(tree: FlexTree*, id: usize, width: f32, height: f32, directio
         node.context = bits(usize, saved);
         if node.measure != null { node.measure = flex_checked_measure; }
         if node.measure_min != null { node.measure_min = flex_checked_minimum; }
-        if node.baseline != null { node.baseline = flex_checked_baseline; }
+        if node.baseline != null {
+            saved.undefined_baseline = undefined_baseline;
+            node.baseline = flex_checked_baseline;
+        }
     }
     flex_layout(tree, id, width, height, direction);
     for (var i: usize = 0; i < tree.count; i++) {
@@ -90,6 +102,7 @@ fn flex_try_layout(tree: FlexTree*, id: usize, width: f32, height: f32, directio
             node.baseline = saved.original.baseline;
         }
         saved.fault = null;
+        saved.undefined_baseline = null;
         saved.check = default;
     }
     return result;

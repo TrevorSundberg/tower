@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+// lane_spans [--nested] [--one] [seed [last]] compares measured grid
+// lanes against Yoga. Use --nested to put each measured leaf inside
+// a flex container and --one to isolate the first item. A single seed
+// prints the query and visit order.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.grid;
+import ..library.flexbox.events;
+
+struct LaneResults {
+    nodes: usize; layouts: usize; calls: usize; visits: usize;
+    states: usize; offers: usize; streams: usize; failed: usize; differences: VisitFailures;
+}
+
+fn lane_case(seed: usize, single: bool, nested: bool, detail: bool, total: LaneResults*): void {
+    // The final two groups compare explicit repeated lanes and percentage gutters.
+    var repeat_group = seed > 1024 && seed <= 1280;
+    var gap_group = seed > 1280;
+    var key = seed - 1;
+    var columns = key % 2 == 0;
+    var pattern = repeat_group ? 0 : key / 2 % 8;
+    var sizing = key / 16 % 4;
+    var indefinite = gap_group || (!repeat_group && key / 64 % 2 == 1);
+    var responsive = repeat_group ? key / 64 % 2 == 1 : key / 128 % 2 == 1;
+    var placement = repeat_group || gap_group ? 0 : key / 256;
+    var fixed: FlexTrack = {min: {unit: FlexTrackUnit.Points, value: 14}, ..default};
+    var fraction: FlexTrack = {min: {unit: FlexTrackUnit.Fr, value: 1.5}, ..default};
+    var portion: FlexTrack = {min: {unit: FlexTrackUnit.Percent, value: 25}, ..default};
+    var fitted: FlexTrack = {min: {unit: FlexTrackUnit.FitContent, value: 21}, ..default};
+    var capped: FlexTrack = {range: true, max: {unit: FlexTrackUnit.Points, value: 27}, ..default};
+    var tracks: FlexTrack[3] = {fixed, fixed, fixed};
+    if pattern == 1 { tracks[0] = default; tracks[2] = portion; }
+    if pattern == 2 { tracks[1] = default; tracks[2] = fraction; }
+    if pattern == 3 { tracks[0] = fraction; tracks[1] = default; tracks[2] = portion; }
+    if pattern == 4 { tracks[0] = fitted; tracks[1] = default; tracks[2] = capped; }
+    if pattern == 5 { tracks[0] = portion; tracks[1] = capped; tracks[2] = fraction; }
+    if pattern == 6 { tracks[0] = default; tracks[1].min.unit = FlexTrackUnit.MaxContent; tracks[2] = default; }
+    if pattern == 7 { tracks[0] = fraction; tracks[1] = portion; tracks[2] = fraction; }
+
+    var spec: FlexGrid = default;
+    var lines = columns ? &spec.columns : &spec.rows;
+    lines.tracks = {data: &tracks[0], count: 3};
+    if repeat_group {
+        tracks[1].min.value = convert(f32, 8 + key / 2 % 8);
+        lines.repeat = {mode: seed <= 1152 ? FlexRepeatMode.Fit : FlexRepeatMode.Fill, start:1, count:1};
+    }
+    var cells: FlexGrid[3] = default;
+    var nodes: FlexNode[7];
+    var refs: ReferenceNode*[8];
+    var t = flex_tree(&nodes[0], 7);
+    t.grid_lanes = true;
+    t.scale = 0;
+    var root = flex_edit(&t, flex_add(&t, 0));
+    root.grid = &spec;
+    root.display_lanes = true;
+    root.gap = gap_group ? flex_percent(key / 64 % 2 == 0 ? 12.5 : 0) : flex_points(2);
+    var local: Trace[3] = default;
+    var native: Trace[3] = default;
+    var a: u32 = 0;
+    var b: u32 = 0;
+    var initial: FlexSize[3] = {{width:43,height:31},{width:17,height:12},{width:27,height:21}};
+    var count: usize = single ? 1 : 3;
+    var measured: usize[3] = default;
+    for (var i: usize = 0; i < count; i++) {
+        var id = flex_add(&t, 1);
+        var item = flex_edit(&t, id);
+        item.grid = &cells[i];
+        var along = columns ? &cells[i].columns : &cells[i].rows;
+        if placement == 0 || (i == 1 && placement < 2) || (i == 2 && placement == 1) {
+            along.start = flex_grid_line(i == 0 ? 1 : 2, false);
+        }
+        if i != 1 { along.end = flex_grid_line(i == 0 && placement == 3 ? 3 : 2, true); }
+        if repeat_group && i == 2 { along.start = flex_grid_line(-3, false); }
+        if i == 0 {
+            if sizing == 1 {
+                item.min_width = flex_points(9);
+                item.max_width = flex_points(26);
+                item.min_height = flex_points(7);
+                item.max_height = flex_points(22);
+            }
+            if sizing == 2 || sizing == 3 { item.ratio = 2; }
+            if sizing == 3 {
+                if columns { item.height = flex_points(12); }
+                else { item.width = flex_points(28); }
+            }
+        }
+        local[i].intrinsic = initial[i];
+        if responsive { local[i].response = columns ? Response.FromWidth : Response.FromHeight; }
+        native[i] = local[i];
+        local[i].sequence = &a;
+        native[i].sequence = &b;
+        measured[i] = nested ? flex_add(&t, id) : id;
+        flex_set_measure(&t, measured[i], bits(usize, &local[i]), trace_measure);
+    }
+    var config = oracle_open(&t, &refs[0], 8);
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < count; i++) {
+        YGNodeSetContext(refs[measured[i]], &native[i]);
+        YGNodeSetMeasureFunc(refs[measured[i]], reference_measure);
+    }
+    var seen: Observed = default;
+    var native_log: Observed = default;
+    YGNodeSetContext(refs[1], bits(Trace*, &native_log));
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &seen), capture) { trap("No lane listener", 0); }
+    t.events = &events;
+    var state: Comparison = { name:"lane-state", seed:seed, verbose:detail, ..default };
+    var calls: Comparison = { name:"lane-calls", seed:seed, verbose:detail, ..default };
+    var stream: Comparison = { name:"lane-events", seed:seed, verbose:detail, ..default };
+    for (var step: usize = 0; step < 6; step++) {
+        if step == 2 || step == 4 {
+            for (var i: usize = 0; i < count; i++) {
+                if i == 1 { continue; }
+                local[i].intrinsic = initial[i];
+                if step == 2 {
+                    local[i].intrinsic.width = i == 0 ? 18 : 49;
+                    local[i].intrinsic.height = i == 0 ? 11 : 35;
+                }
+                native[i].intrinsic = local[i].intrinsic;
+                flex_mark_dirty(&t, measured[i]);
+                YGNodeMarkDirty(refs[measured[i]]);
+            }
+        }
+        var extent: f32 = step == 3 ? 39 : (indefinite ? FlexUndefined : (repeat_group ? 114 : 80));
+        var owner: FlexSize = {width: columns ? extent : FlexUndefined, height: columns ? FlexUndefined : extent};
+        a = 0;
+        b = 0;
+        seen = default;
+        native_log = { refs:&refs[0], nodes:t.count, ..default };
+        compare_tree(&t, &refs[0], &state, owner, step == 3 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        calls.pass = step;
+        for (var i: usize = 0; i < count; i++) {
+            calls.node = measured[i];
+            compare_calls(&calls, &local[i], &native[i]);
+            total.calls += native[i].count;
+            local[i].count = 0;
+            native[i].count = 0;
+        }
+        stream.pass = step;
+        inspect_events(&stream, &seen, &native_log, &total.differences, detail);
+        total.visits += native_log.count;
+        total.layouts++;
+    }
+    total.nodes += state.visits;
+    if state.errors > 0 { total.states++; }
+    if calls.errors > 0 { total.offers++; }
+    if stream.errors > 0 { total.streams++; }
+    if state.errors + calls.errors + stream.errors > 0 {
+        total.failed++;
+        printf("%s seed=%zu states=%zu offers=%zu %s=%u\n","lane-fail",seed,state.errors,calls.errors,"streams",convert(u32,stream.errors),0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var nested = argc > 1 && strcmp(argv[1], "--nested") == 0;
+    if nested { argc--; argv++; }
+    var single = argc > 1 && strcmp(argv[1], "--one") == 0;
+    if single { argc--; argv++; }
+    var start: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var end: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc == 2 ? start : 1536);
+    if argc > 3 || start == 0 || start > end || end > 1536 { return 2; }
+    var totals: LaneResults = default;
+    for (var seed = start; seed <= end; seed++) { lane_case(seed, single, nested, argc == 2, &totals); }
+    printf("%s cases=%zu layouts=%zu nodes=%zu %s=%u visits=%u\n", "lanes",end-start+1,totals.layouts,
+        totals.nodes,"calls",convert(u32,totals.calls),convert(u32,totals.visits));
+    printf("%s states=%zu offers=%zu streams=%zu %s=%u\n","lanes",totals.states,totals.offers,
+        totals.streams,"failures",convert(u32,totals.failed),0);
+    return totals.failed == 0 ? 0 : 1;
+}

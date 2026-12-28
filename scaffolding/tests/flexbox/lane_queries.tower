@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// Lanes measure before placement. Audit both offered axes, sibling order,
+// sizing and publication while a caller repeats, reverses and resizes.
+import tower;
+import oracle;
+import measure_trace;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn lane_sequence(seed: u32, verbose: bool, calls: usize*): Comparison {
+    // Repeat each track and callback policy with the first measured
+    // leaf inside a flex column. Keep the original seed range stable.
+    var nested = seed > 1920;
+    var index = (seed - 1) % 1920;
+    var first_leaf: usize = nested ? 3 : 2;
+    var across = index % 2 == 0;
+    var wide = index / 2 % 2 != 0;
+    var locks = index / 640;
+    var tracks: FlexTrack[2] = default;
+    var unit: FlexTrackUnit[4] = { FlexTrackUnit.Points, FlexTrackUnit.Percent, FlexTrackUnit.Auto, FlexTrackUnit.Fr };
+    var k = convert(usize, index / 4 % 4);
+    var rule = unit[k];
+    var count: usize = wide || locks != 0 ? 2 : 1;
+    for (var i: usize = 0; i < count; i++) {
+        tracks[i].min.unit = rule;
+        tracks[i].min.value = k == 0 ? 34 : (k == 1 ? (wide ? 50 : 100) : (k == 2 ? 0 : 1));
+    }
+    var grid: FlexGrid = default;
+    if locks != 0 {
+        tracks[1].min = { unit: FlexTrackUnit.Auto, value: 0 };
+        if k == 2 { tracks[1].min = { unit: FlexTrackUnit.Points, value: 13 }; }
+    }
+    var axis = across ? &grid.columns : &grid.rows;
+    axis.tracks = { data: &tracks[0], count: count };
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var t = flex_tree(&nodes[0], 5);
+    t.grid_lanes = true;
+    t.scale = index / 16 % 2 == 0 ? 0 : 1;
+    var root = flex_edit(&t, flex_add(&t, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    var response = convert(Response, index / 32 % 5);
+    var variant = index / 160 % 4;
+    var placement: FlexGrid[3] = default;
+    var a: Trace[3] = default;
+    var b: Trace[3] = default;
+    var first: u32 = 0;
+    var second: u32 = 0;
+    for (var i: usize = 0; i < 3; i++) {
+        var id = flex_add(&t, 1);
+        var item = flex_edit(&t, id);
+        if locks == 2 || (locks == 1 && i == 0) {
+            var slot = across ? &placement[i].columns : &placement[i].rows;
+            slot.start.value = ((i % 2 != 0) != wide) ? 2 : 1;
+            item.grid = &placement[i];
+        }
+        if variant == 1 { item.direction = FlexDirection.Rtl; }
+        if variant == 2 { flex_set(&item.margin, FlexEdge.Start, flex_points(2)); }
+        if variant == 3 { item.align = FlexAlign.Center; }
+        a[i].response = response;
+        a[i].intrinsic = { width: convert(f32, i+16), height: convert(f32, i+8) };
+        b[i] = a[i];
+        a[i].sequence = &first;
+        b[i].sequence = &second;
+        var subject = nested && i == 0 ? flex_add(&t, id) : id;
+        flex_set_measure(&t, subject, bits(usize, &a[i]), trace_measure);
+    }
+    var config = oracle_open(&t, &refs[0], 6);
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < 3; i++) {
+        YGNodeSetContext(refs[first_leaf+i], &b[i]);
+        YGNodeSetMeasureFunc(refs[first_leaf+i], reference_measure);
+    }
+    var c: Comparison = { name: "lane-offers", seed: convert(usize, seed), verbose: verbose, ..default };
+    for (var pass = 0; pass < 7; pass++) {
+        var size: f32 = pass == 3 ? 29 : 70;
+        var owner: FlexSize = { width: across ? size : FlexUndefined, height: across ? FlexUndefined : size };
+        if pass == 5 {
+            a[1].intrinsic = { width: 28, height: 17 };
+            b[1].intrinsic = a[1].intrinsic;
+            flex_dirty(&t, first_leaf+1);
+            YGNodeMarkDirty(refs[first_leaf+1]);
+        }
+        first = 0;
+        second = 0;
+        compare_tree(&t, &refs[0], &c, owner, pass >= 2 && pass < 6 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        for (var i: usize = 0; i < 3; i++) {
+            c.node = first_leaf+i;
+            compare_calls(&c, &a[i], &b[i]);
+            *calls += b[i].count;
+            a[i].count = 0;
+            b[i].count = 0;
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var low: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var high: u32 = argc == 3 ? seed_value(argv[2]) : (argc == 2 ? low : 1920);
+    if argc > 3 || low < 1 || high < low || high > 3840 { return 2; }
+    var failed: usize = 0;
+    var nodes: usize = 0;
+    var calls: usize = 0;
+    for (var seed = low; seed <= high; seed++) {
+        var c = lane_sequence(seed, argc == 2, &calls);
+        if c.errors != 0 { failed++; }
+        nodes += c.visits;
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", "lane-offers", convert(usize, high-low+1),
+        nodes, failed, "reference-calls", convert(u32, calls), 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct LaneVisits {
+    tree: FlexTree*; count: usize; first: usize; width: FlexConstraint;
+    first_dirty: bool;
+}
+
+fn lane_text(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var visits = bits(LaneVisits*, context);
+    var first = flex_node(visits.tree, 2);
+    if visits.count == 0 {
+        visits.first = visits.tree.measuring == first ? 2 : 3;
+        visits.width = width;
+    }
+    if visits.tree.measuring != first { visits.first_dirty = first.dirty; }
+    visits.count++;
+    return { width: 16, height: 8 };
+}
+
+// A definite lane measures directly at the available width. A later
+// measure sees the first child as dirty until the stack is complete.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.grid_lanes = true;
+    var visits: LaneVisits = { tree: &tree, ..default };
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 34 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    for (var i = 0; i < 2; i++) {
+        flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &visits), lane_text);
+    }
+    flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
+    assert(visits.count == 2 && visits.first == 2, "one measure per definite lane child");
+    assert(visits.width.mode == FlexMode.Exactly && visits.width.value == 34);
+    assert(visits.first_dirty && !nodes[1].dirty && !nodes[2].dirty);
+    assert(nodes[2].layout.position.top == 8);
+    flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
+    assert(visits.count == 2);
+}
+
+// The first child is assigned to a definite or flexible column. In both
+// cases the second child must provide its automatic contribution first.
+test() {
+    for (var mode = 0; mode <= 1; mode++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.grid_lanes = true;
+        var visits: LaneVisits = { tree: &tree, ..default };
+        var tracks: FlexTrack[2] = default;
+        tracks[0].min = { unit: mode == 0 ? FlexTrackUnit.Points : FlexTrackUnit.Fr, value: mode == 0 ? 34 : 1 };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: 2 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.grid = &grid;
+        root.display_lanes = true;
+        var places: FlexGrid[2] = default;
+        for (var i: usize = 0; i < 2; i++) {
+            var id = flex_add(&tree, 1);
+            places[i].columns.start.value = convert(i32, i+1);
+            flex_edit(&tree, id).grid = &places[i];
+            flex_set_measure(&tree, id, bits(usize, &visits), lane_text);
+        }
+        flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Rtl);
+        assert(visits.first == 3 && visits.width.mode == FlexMode.Undefined, "automatic contribution first");
+        assert(nodes[1].layout.size.width == (mode == 0 ? 34 : 54));
+    }
+}
+
+// A measured grandchild in the first lane item must wait for its final
+// layout until the second item has supplied its size.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.grid_lanes = true;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    var first = flex_add(&tree, 1);
+    var second = flex_add(&tree, 1);
+    var leaf = flex_add(&tree, first);
+    var inside: LaneVisits = { tree: &tree, ..default };
+    var outside: LaneVisits = { tree: &tree, ..default };
+    flex_set_measure(&tree, leaf, bits(usize, &inside), lane_text);
+    flex_set_measure(&tree, second, bits(usize, &outside), lane_text);
+    flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
+    assert(outside.first_dirty, "nested lane item published before its sibling measured");
+    assert(inside.count == 1 && outside.count == 1 && inside.width.mode == FlexMode.Exactly && inside.width.value == 70);
+    assert(nodes[2].layout.position.top == 8 && nodes[3].layout.size.width == 70);
+    assert(!nodes[1].dirty && !nodes[3].dirty);
+
+    // The carrier now stacks children in its own percentage lane. Its
+    // first measurement gets the new definite width from the outer lane.
+    var panel = flex_edit(&tree, first);
+    panel.grid = &grid;
+    panel.display_lanes = true;
+    inside = { tree: &tree, ..default };
+    outside = { tree: &tree, ..default };
+    flex_mark_dirty(&tree, leaf);
+    flex_mark_dirty(&tree, second);
+    flex_layout(&tree, 1, 34, FlexUndefined, FlexDirection.Ltr);
+    assert(inside.count == 1 && inside.width.mode == FlexMode.Exactly && inside.width.value == 34);
+    assert(outside.first_dirty && nodes[3].layout.size.width == 34);
+    assert(nodes[2].layout.position.top == 8 && !nodes[1].dirty && !nodes[3].dirty);
+
+    // lane_descendants 1105. A width guessed before the two 50% lanes
+    // resolve can coincide with the final width but return a stale height.
+    tree.scale = 0;
+    var half: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 50 }, ..default };
+    var pair: FlexTrack[2] = { half, half };
+    var inner: FlexGrid = default;
+    inner.columns.tracks = { data: &pair[0], count: 2 };
+    flex_edit(&tree, first).grid = &inner;
+    flex_set_measure(&tree, leaf, 16, lane_half_height);
+    flex_set_measure(&tree, flex_add(&tree, first), 17, lane_half_height);
+    flex_set_measure(&tree, second, 18, lane_half_height);
+    flex_mark_dirty(&tree, leaf);
+    flex_mark_dirty(&tree, second);
+    flex_layout(&tree, 1, 34, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[4].layout.size.height == 8.5 && nodes[2].layout.position.top == 8.5);
+    assert(nodes[0].layout.size.height == 25.5);
+}
+
+fn lane_half_height(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var natural = convert(f32, context);
+    var exact = width.mode == FlexMode.Exactly;
+    return { width: natural, height: exact ? width.value / 2 : natural - 8 };
+}
+
+// The full span and its ratio already determine both sizes. The lane
+// must be chosen before trying to measure its content.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.grid_lanes = true;
+    var visits: LaneVisits = { tree: &tree, ..default };
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 14 }, ..default };
+    var tracks: FlexTrack[3] = { track, track, track };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 3 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    root.gap = flex_points(2);
+    var area: FlexGrid = default;
+    area.columns.start.value = 1;
+    area.columns.end = { value: 2, span: true, ..default };
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.grid = &area;
+    item.ratio = 2;
+    flex_set_measure(&tree, 2, bits(usize, &visits), lane_text);
+    flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+    assert(visits.count == 0, "A fixed span and ratio give an exact offer");
+    assert(nodes[1].layout.size.width == 30 && nodes[1].layout.size.height == 15);
+}
+
+fn lane_constrained_label(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var offered = bits(FlexConstraint*, context);
+    *offered = height;
+    var h: f32 = height.mode == FlexMode.AtMost && height.value < 31 ? height.value : 31;
+    return { width: width.value, height: h };
+}
+
+// lane_spans --nested --one 1 and 17. The track fixes the width.
+// The stack has no height of its own, even when the item has a cap.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.grid_lanes = true;
+    var events: FlexEvents = default;
+    tree.events = &events;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 30 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    var item = flex_add(&tree, 1);
+    var leaf = flex_add(&tree, item);
+    var offered: FlexConstraint = default;
+    flex_set_measure(&tree, leaf, bits(usize, &offered), lane_constrained_label);
+    flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+    assert(offered.mode == FlexMode.Undefined && nodes[2].layout.size.height == 31);
+    assert(events.current.callbacks == 1 && events.current.cached_measures == 2, "repeat fit on an unchanged allocation");
+    flex_edit(&tree, item).max_height = flex_points(22);
+    flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+    assert(offered.mode == FlexMode.AtMost && offered.value == 22, "missing stacking-axis limit");
+    assert(nodes[2].layout.size.height == 22 && !nodes[1].layout.overflow);
+}

@@ -1445,3 +1445,55 @@ test() {
         }
     }
 }
+
+// At 48 points the middle track takes an initial share and then
+// reaches its cap. Preserve the resulting rounded edges of its area.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var limit: FlexTrackSize = { unit: FlexTrackUnit.Points, value: 15.96 };
+    var cells: FlexTrack[3] = default;
+    cells[0].min = limit;
+    cells[1] = { min: { unit: FlexTrackUnit.Points, value: 0 }, max: limit, range: true };
+    cells[2].min = limit;
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &cells[0], count: 3 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var center: FlexGrid = default;
+    center.columns.start = flex_grid_line(2, false);
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &center;
+    flex_layout(&tree, 1, 48, 48, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x417f5c2b);
+
+    // Reaching a cap exactly keeps that track in the next division.
+    // A single step in the raw width changes a whole screen pixel here.
+    var side = bits(f32, 0x45804525);
+    var lanes: FlexTrack[5] = default;
+    lanes[0].min = cells[1].min;
+    for (var i = 1; i < 5; i++) {
+        lanes[i] = cells[1];
+        lanes[i].max.value = i == 1 ? side / 5 : side;
+    }
+    grid.columns.tracks = { data: &lanes[0], count: 5 };
+    center.columns.start = flex_grid_line(3, false);
+    tree.scale = 1;
+    flex_dirty(&tree, 2);
+    flex_layout(&tree, 1, side, side, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x4488d248);
+    assert(nodes[1].layout.size.width == 1094);
+
+    // A third of two points disappears into a 2^24-point track.
+    // The other two tracks still receive only their original shares.
+    grid.columns.tracks.count = 3;
+    lanes[0] = lanes[2];
+    lanes[1] = lanes[2];
+    lanes[2] = { min: { unit: FlexTrackUnit.Points, value: 16777216 }, ..default };
+    center.columns.start = flex_grid_line(1, false);
+    tree.scale = 0;
+    flex_dirty(&tree, 2);
+    flex_layout(&tree, 1, 16777218, 16777218, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x3f2aaaab);
+}

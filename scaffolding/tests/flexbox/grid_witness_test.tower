@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT
+import library.testing;
+import ..library.flexbox;
+import ..library.flexbox.model;
+
+// Logical placement follows the grid. Published margins follow the child.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_grid = true;
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.width = flex_points(10);
+    item.height = flex_points(4);
+    item.direction = FlexDirection.Rtl;
+    flex_set(&item.margin, FlexEdge.Start, flex_points(7));
+    flex_set(&item.margin, FlexEdge.End, flex_points(2));
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.margin.left == 2 && nodes[1].layout.margin.right == 7);
+    assert(nodes[1].layout.position.left == 7, "grid uses parent direction");
+    item = flex_edit(&tree, 2);
+    item.margin = default;
+    flex_set(&item.margin, FlexEdge.Start, flex_auto());
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 90, "auto start takes the free space");
+    item = flex_edit(&tree, 2);
+    item.margin = default;
+    flex_set(&item.inset, FlexEdge.Left, flex_points(3));
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 3, "physical inset");
+}
+
+// The inline margin budget includes the logical start. The child can
+// also consume a physical left edge. Derive height before that deduction.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    tree.grid_lanes = true;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_lanes = true;
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.direction = FlexDirection.Rtl;
+    item.width = flex_points(10);
+    item.ratio = 2;
+    flex_set(&item.margin, FlexEdge.Start, flex_points(6));
+    flex_set(&item.margin, FlexEdge.Left, flex_points(3));
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 7 && nodes[1].layout.raw.height == 5, "projected lane height");
+}
+
+// Rounding the sum of both margins before subtraction loses one step.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_grid = true;
+    var selected: FlexGrid = { justify_self: FlexAlign.Center, ..default };
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.grid = &selected;
+    item.direction = FlexDirection.Rtl;
+    item.align = FlexAlign.Start;
+    item.width = flex_points(10.2);
+    item.height = flex_points(4);
+    flex_set(&item.margin, FlexEdge.Start, flex_points(3.1));
+    flex_set(&item.margin, FlexEdge.End, flex_points(2.2));
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.position.left) == 0x42356667, "fractional grid centering");
+}
+
+// The same justification can be authored on the item or the parent.
+// With start alignment, height determines width even without an item record.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    flex_grid_set_items(&grid, FlexAlign.Start);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_grid = true;
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.direction = FlexDirection.Rtl;
+    item.ratio = 2;
+    flex_set(&item.margin, FlexEdge.Start, flex_points(7));
+    flex_set(&item.margin, FlexEdge.End, flex_points(2));
+    var selected: FlexGrid = default;
+    for (var pass = 0; pass < 3; pass++) {
+        if pass == 1 { flex_edit(&tree, 2).grid = &selected; }
+        if pass == 2 {
+            flex_edit(&tree, 2).grid = &selected;
+            selected.justify_self = FlexAlign.Start;
+        }
+        flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 80 && nodes[1].layout.raw.height == 40, "inherited grid alignment");
+        assert(nodes[1].layout.position.left == 7 && !nodes[0].layout.overflow);
+    }
+}

@@ -6,7 +6,7 @@ import tower;
 import input;
 import styles;
 import ..library.libc;
-import ..library.decimal_text;
+import library.decimal_text;
 import ..library.flexbox.model;
 import ..library.flexbox.errors;
 

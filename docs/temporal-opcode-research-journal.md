@@ -279338,3 +279338,560 @@ the false claims even though the two true control statements reduce
 to the same proposition. The next check concerns binding versions
 and last use. Ordinary builds still admit programs outside the
 proved fragments. No temporal execution behavior changed.
+
+## 2026-12-28 — Flexbox grid limits and release observations
+
+Worker 6 passed the full local gate for 5fe3c848 against 71210ef5
+on tree 88c67057a28b1891abc4756719970caa522f6f27 in 885.972 seconds.
+All six Flexbox groups passed. The earlier attempts included two
+900-second timeouts, a Temporal timing failure and one deployment
+check failure. Preserved their logs. The checked push succeeded.
+Jenkins cancelled hosted queue item 5360 without assigning a build.
+The site still reported d9eec2ad at the last check of that revision.
+The local gate alone does not establish publication. Fast-forwarded
+through 88b9106a without changes to the Flexbox sources.
+
+Kept Yoga d2023f775376c1e8bf7895983a0f2d34052d22c1 read-only.
+Rechecked the 70 companion rows that cite only drivers. All 70
+map to passing original results. Two measured-node conflicts overlap
+a grouped Tower unit. Count by ledger assignment and keep all 673
+companion names distinct from the 3,370 enabled generated cases.
+
+The three-node grid reduction from the previous entry now passes.
+Count-only growth preserves existing declarations and their repeat,
+while an absent size stays distinct from an explicit auto track.
+A wider sweep exposed 42 failures in 4,096 histories. Replacing
+the final accumulated size with its limit lost two binary32 steps
+on a finite 48-point grid. A 16-point child could then overflow.
+Use the rounded sum and charge the same increment against free space.
+
+A second audit found that an exact fit still participates in the next
+division. The first correction failed 44 ordinary ties and 136 cases
+near half pixels. In one case the published width was 1,095 instead
+of 1,094. An additional 896 large cases failed even after fixing ties.
+At a fixed size of 16,777,216 a share of two thirds rounds away but
+still consumes room. Count full shares by comparing the rounded sum
+with the limit. Preserve the nonprogress guard on extreme offers.
+Also retain negative finite point and percentage lengths accepted by
+the original raw setters. Clamping them had failed 40 of 224 histories.
+
+A listener can read a node during release. The direct free path was
+using explicit child removal, which discarded the node's last layout
+before notifying its parent. Unlink the retiring child without resetting
+its state. Explicit removal still resets it. Both arithmetic policies
+on x64 and QEMU Arm64 went from 16 failing histories to zero in 32,
+with 70 callback snapshots and 404 other observations per run.
+A one-bit corruption fails exactly one case.
+
+The [Temporal plan](flexbox.md#future-temporal-integration) now includes
+a retained versus cold layout boundary. At scale one, widening an
+automatic root from 10.4998779296875 to 10.49993896484375 keeps a
+cached width of 10. A fresh root publishes 11. Both paths agree
+separately with Yoga in both modes on both architectures. Retain the
+same layout state when choosing between replay and a full application
+rerun. The actual heuristic, renderer and GPU remain unverified.
+
+A separate OpenJDK 17 probe against the original Kotlin classes and
+JNI library compared throwing callbacks and retries in 12 histories.
+The 170 published views and 4,590 edge reads matched. Thirteen dirty
+reads and four retry measurement counts differed. With a single child
+whose baseline throws after measuring 17 by 11, Yoga reuses the measure
+on retry. Whole-tree rollback in `flex_try_layout` causes another call.
+Keep its documented behavior. The Java adapter needs a separate policy
+for completed work before an exception. This is beyond the four original
+exception assertions, which still pass.
+
+An intermediate change accepted an infinite share as an exact fit.
+The 643rd internal residual case then tried to subtract infinities
+on a three-track strip. Reproduced the NaN with an instrumented
+private copy. Limited full-share participation to finite shares
+and guarded equal extents. All 7,680 internal cases and 2,848
+reference layouts now pass in each of the four configurations.
+
+The [commands in the guide](flexbox.md) include `grid_tracks --resize`,
+`--stress`, `--signed`, `--caps` and `release_state --wrong-dirty`.
+Per arithmetic policy on Linux x64 and QEMU Arm64, all 4,096 edit
+histories, 28,672 limit cases and 224 signed histories passed.
+Changing the retained slot in the first 32 histories failed all 32.
+The 440 independent tests split into 125 layout, 166 component
+and 149 sizing declarations. Native runs with one and four compiler
+jobs and independent interpreted discovery identified the same tests.
+All 4,043 enabled upstream registrations passed again. The three
+disabled registrations stay visible.
+
+The sibling evidence area `flexbox-evidence/swarm/after-26c3`
+contains the earlier `all-names` qualification, the first failing
+trials in `after-5fe3c848`, `track-limits` and `grid-release`, and
+the separate `grid-bounds-check` instrumented reproduction. The
+`grid-bounds` archive holds the 212 source hashes, exact commands
+and results for the corrected snapshot. Stopped superseded comparison
+jobs on the earlier inputs and retained their logs. No partial run
+is included in the corrected results. The named comparison step in
+the first trial used the wrong relative location for the list of
+110 names. Rechecking against the original list and replaying from
+the corrected path restored that evidence.
+
+Replayed the 12 JVM histories with a separate test-only change on
+the corrected grid snapshot. The failure and measurement-only control
+were identical to the earlier results. Then ran the 21-history extension
+in two private copies. The implementation in this change disagreed
+on 13 dirty flags, seven measurement counts, five seen flags and eight
+coordinates. The isolated `flex_java_layout_keep_completed` trial
+matched all 314 snapshots and 8,478 edge reads. Keeping the completed
+measurements alone had left six coordinates wrong. Making retention
+implicit had broken a rollback test. The trial also adjusts shared
+baseline positioning and needs full correctness and timing checks.
+It remains separate from the grid and release fixes. The trial,
+counterexamples and commands are in `jvm-retry` and the replay is
+in `grid-bounds/java-retry`.
+
+To separate layout work from UI changes, recorded each rectangle and
+new-layout flag for four seeds in both directions with the private
+Tower trace driver in `grid-bounds/ui`. Each of the four platform and
+arithmetic configurations gave the same 3,640 observations. The list
+changes three rectangles for a label edit, 49 or 65 on resize and zero
+when idle. The browser display uses the recorded values.
+
+All 340 architecture pairs, including 48 fault controls, gave
+their expected results. The 22 x64 families compared 28,377,088
+trees or histories per mode. The node counts were 2,233,156,667
+and 2,233,156,977. The 12 emulated Arm64 families compared
+2,359,296 histories and 297,372,148 node visits per mode. All
+four totals had zero differences. The overlapping nested corpus
+also passed all 1,024 masks. Keep these totals separate.
+
+The standalone allocation benchmark then crashed after setup in
+both engines. The compiler from 5fe3c848 produced a store through
+a different global when clearing the counter in the loop. With
+the compiler from f15175b9 the same source passed. Reuse a single
+reference to the counter session for the four writes in the
+benchmark. The 211 other inputs stayed identical. The comparison
+and timing archives in `grid-bounds` and `grid-bounds/timing`
+preserve the two versions, checksums and the original failure.
+The revised version passed both compilers. Five alternating runs
+per engine gave 9,098 Tower and 15,032 C++ width edits per second
+on 1,057 nodes with the 5fe3c848 compiler, including no counted
+allocations during Tower edits. The guide documents the measurement
+limits. The corrected comparison and timing inputs still match
+after updating the working tree to d8826103.
+
+Follow-up on the crash supersedes the temporary benchmark change
+and the timings above. Inspecting the emitted LLVM showed that the
+indirect pointer is initialized in `tower_main`. The externally linked
+benchmark enters through its C `main` and skips that function.
+The guide had omitted `--library`. With the flag, the object contains
+the initialized address, as described in [Tower](tower.md).
+Both original modes and the temporary variant now pass. Restored
+the original source and corrected the command. All 212 inputs
+match the comparison archive. The final five-run medians are 8,823
+Tower and 15,624 C++ width edits per second. See `grid-bounds/timing/ir`
+and `grid-bounds/timing/lib-test`. Two attempts at the full gate were
+stopped and drained before a commit. The base changed from d8826103
+to 994bfd54 during the first. The second used the temporary benchmark.
+
+Two new private probes exposed gaps beyond these passing suites.
+With grid or grid lanes, cases where the child overrides the parent
+direction differed in 800 of 1,536 histories in each x64 mode.
+A private placement adjustment matched the focused comparison in
+`grid-direction`. A separate extension of the JVM recovery trial
+in `jvm-retry-extra` found a dirty hidden child and 70 coordinate
+mismatches in 12 other histories. Those failures follow later baseline
+calls and a retry at the original width. Keep both investigations
+open. Neither private patch is in this change.
+
+The gate on c35cf08ee798 failed both platform file-request checks.
+The interrupted run had stopped between the two requests tests.
+Three persistent test files remained. The isolated copy of the same
+runner reproduced both failures with the saved files and passed both
+checks with empty storage. After draining the jobs, saved the last
+two generated files from that test directory. See `grid-bounds/requests`.
+Fast-forwarded to e7ac6c6a and verified the Flexbox inputs again.
+
+A further private [direction check](flexbox.md#coverage-ledger) adds
+row lanes and a following item. The first placement adjustment missed
+384 of those 1,536 histories. With the stacking-axis adjustment, the
+combined 3,072 histories went from 1,440 failures to zero on both x64
+and QEMU Arm64 in both modes. See `grid-direction-rows`. The shared
+layout changes still need broader qualification and remain separate.
+
+The next two gates became stale when main advanced to f7865a45
+and 4997696f. Drained each run and preserved its logs. Rechecked
+the test storage and retained the interrupted request fixture
+separately. Both updated bases still match all 212 source hashes.
+
+The private JVM follow-up now preserves clean hidden children and
+provisional coordinates on failure. In `jvm-retry-optimized`, all
+58 histories matched 1,190 snapshots and 32,130 edge reads.
+Both x64 modes reproduced ordinary baseline, rollback, mutation,
+paired callback and HTML fixture logs. Applying both follow-ups
+in either order gave the same 213 inputs. The separate trial in
+`combined-recovery` passed those 58 JVM histories and all 3,072
+direction histories in optimized x64 code. Full combined regression,
+performance and cross-target checks remain open.
+
+Two more attempts on 4997696f used tree 89e6143e425e. The first
+caught the interrupted request fixture again. My initial continuation
+probe copied storage without the content inputs. It failed on an
+empty file read and the enclosing shell kept running. Replayed with
+both directories, required explicit success from the continuation
+and from both fresh steps, saved the records and verified the empty
+test directory. The next full gate passed both request checks.
+
+That run passed all 164 native checks, 74 platform and driver checks,
+42 selected programs including all six Flexbox entries, ASan and
+TSan. Playwright passed 236 and skipped one. Node passed 556, skipped
+two and failed `compound_reset` in `playground/tests/default.test.mjs`.
+The test expects “integer” or “aggregate”. The diagnostic since
+3938cfbb mentions “scalar operands”. Reproduced with the upstream
+fixtures and gate-built Wasm on Node 22.23.5 using
+`node --test --test-name-pattern='default diagnoses' playground/tests/default.test.mjs`.
+Sent the diagnostic and reproduction to the Language role. The
+900-second local deadline also stopped packaging after operation
+126 of 127 was logged. No qualification or commit. Updated the base
+to ad614f6e. The test and diagnostic are unchanged there. See
+`grid-bounds/attempts.md` and `grid-bounds/compound-reset`.
+
+Updated to c2c43cf7 after the Language fix for the compound
+assignment diagnostic. Preserved the upstream journal changes and
+verified the same 212 Flexbox inputs. The 11-file release still
+excludes the direction and opt-in JVM retry trials below.
+
+In `combined-corpus` the isolated 213-input trial repeated the
+original runners, generated matches, 440 direct tests, 340
+architecture pairs, 58 JVM failure histories and the broad corpus.
+The 22 x64 and 12 emulated Arm64 groups had the same counts as
+the 212-input run, including zero differences. The 1,024 nested
+combinations per x64 mode also matched. Five alternating samples
+on CPU 12 gave 108.485 ms for 1,024 width edits versus 62.812 ms
+in C++. Those medians describe this trial only.
+
+New checks against the trial found 464 failing measured and
+fractional grid histories in 1,536, and 1,944 failures in 30,720
+width and aspect ratio histories. A width of 10 can produce 7
+after resolving conflicting logical and physical margins. The
+height for a ratio of two still comes from 10. A baseline returning
+NaN missed completed child state in 14 of 17 Java histories.
+
+An isolated 215-input experiment in `direction-bounds` keeps
+margin arithmetic in its original order, handles bounds and ratio
+projection before consuming the physical margins, and observes
+NaN before restoring the backup. In `Opt.log` optimized x64 passed
+both grid matrices and the earlier 3,072 histories in each mode.
+The OpenJDK 17 runs with `--exceptions`, `--later` and `--nan`
+matched 75 histories. See also `grid-fractional` and `jvm-retry-nan`.
+Verify inherited justification, direction changes during interrupted
+layouts and grid lane callbacks, then run broader regression and
+cross-target checks before considering these trials for release.
+
+On tree 901fa1893799 the previously failing Node diagnostic passed.
+The first c2c43cf7 gate reached 229 browser passes before the local
+900-second limit. The next passed 236 browser tests with one skip,
+557 Node tests with two skips and all six Flexbox entries. The local
+deadline closed the browser 29 seconds into deployment validation.
+The next run became stale when main advanced to 8b70f460. Drained
+it after both requests passed. No qualification from these attempts.
+
+The direction experiment now compares the same justification set on
+the item or the parent, including children without grid records. In
+`direction-resolved` 990 of 92,160 histories failed before resolving
+the parent default during ratio sizing. Both optimized x64 modes
+then matched 645,120 layouts and 1,612,800 node observations each.
+Four direct Tower regressions caught earlier failures and passed on
+the private version. The 216-input experiment remains outside the
+release. See its `verification.md` and `commands.md` for the staged
+checks still needed before integration.
+
+### 2026-12-28 · Flexbox grid callbacks and compiler comparison
+
+The 212-input release and the follow-up experiments below have
+separate manifests in `../flexbox-evidence/swarm/after-26c3`. On
+d4084737 the gate for 480eddfb77de reached all six selected Flexbox
+checks, 42 selected programs and 236 browser passes with one skip.
+The 900-second local budget expired during deployment verification.
+Main changed before the next run.
+
+On 59d7f836, the full hook for a2358a05253d failed the parser-nodes
+IR comparison on Linux x64 and wasm32. The native artifact lane also
+timed out. The 164 language and 79 driver and platform tests passed.
+In `grid-bounds/bootstrap-59d7f836`, replay against an unmodified
+source archive produced identical hashes to all eight gate outputs.
+On a clean archive of ac445d2d built on Debian 12 with LLVM 19,
+`tools/bin/verify_release --compare source/bootstrap/linux-x64/towerc native/towerc source/scaffolding native /usr/lib/llvm-19/bin/llvm-nm check --jobs 4 parser-nodes`
+returned 1. All four targets have byte-identical objects. Each IR
+pair differs in the order of the memcpy and unsigned multiplication
+overflow declarations. See `grid-bounds/parser.md` for the clean build
+commands and hashes. Reported the comparison to Burst. Keep the
+full gate and repeat it on a reconciled tree after this is resolved.
+
+In `retry-direction`, undo after a baseline throw left one child
+facing the wrong way in 24 of 48 histories. The opt-in Java path
+now retires entries for the unfinished parent when its inherited
+direction changes. In `retry-grid`, 56 of 96 additional histories
+failed despite correct dirty bits. An interrupted stack could expose
+a width of 29 after restoring the previous offer of 70. Measure the
+stack before publishing its leaves and retain invalidations made
+when a callback starts. Using OpenJDK 17 with the original JNI build,
+the Tower `java_getters` driver with `--lane`, `--turn`, `--exceptions`,
+`--nan` and `--later` matched all 219 histories, 4,494 snapshots
+and 121,338 edge reads in the optimized and unoptimized builds.
+
+The new Tower `lane_queries` comparison first found failures in 600
+of 640 histories, then 960 of 1,280 further mixed-track histories.
+Only measure where the child can contribute. Collect ordinary
+contributions before flexible ones. Both x64 arithmetic modes
+matched 1,920 histories and 32,290 reference callbacks each.
+Two direct tests failed on earlier implementations and passed on
+the corrected library. See `retry-grid/verification.md` and
+`retry-grid/commands.md` for the 218-input trial on compiler
+5fe3c848. Keep this work outside the release while testing nested
+containers, configuration changes during retries and nontrivial
+spans. Register the tests and repeat the broad matrix on that
+source version before claiming its results.
+
+## Flexbox on Linux, December 28, 2026. Interrupted measurements and spanning lanes
+
+I inspected the upstream source at Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1` again. The independent
+recount in `../flexbox-evidence/swarm/after-26c3/audit-recount`
+matched 800 files. Two parameterized test groups account for the
+difference between 4,037 declarations and 4,046 registered cases.
+The three disabled cases share one name. Four more Jest results are
+benchmarks. The config logger test really copies the configuration in
+both the original suite and the direct Tower test. The comparison
+driver uses independent registrations on the C++ side. Similarly,
+the original GTest checks the stale handle exception and Tower checks
+rejection without overwriting the destination. Keep those distinctions
+when reporting the 673 companion registrations.
+
+I combined the 218-file trial described above with three independent
+investigations. All new library and test logic is Tower. The artifacts
+below live under `../flexbox-evidence/swarm/after-26c3`. The first
+compilation of the inventory and Node generator with the newer Tower
+toolchain exposed two paths to the same decimal writer, causing
+incompatible declarations of `tower_bit_count_v1`. Use the same
+`library.decimal_text` import as the library. The two decimal files
+were byte-identical. The Node generator then matched all 16 strings
+and 25 caught errors. Retain the failed builds and the old manifest
+in `merged-review/import-fix` as well as the fresh discovery run.
+
+The Tower tests call the pinned Yoga library as an oracle. The
+production implementation has no Yoga dependency. The critical
+observations came from the separate sizing and placement passes in
+`GridLanesLayout.cpp` and the constraints in `TrackSizing.cpp`.
+
+- In `jvm-nested-lanes`, 100 of 112 nested histories differed. A
+  container could publish its child before another measurement
+  failed. Preview the container and retain its completed sizing
+  history. When the owner direction changes, discard the previous
+  final layout. Allow a non-stretched container to fit its track.
+- In `java-policy-retry`, four of 46 histories called a growing
+  leaf twice on retry. A 70-point row with a single child suffices.
+  The failure inspector runs before the bad sample can enter the
+  cache. Keep the successful basis even on the throwing leaf.
+  `flex_java_layout_keep_completed` is opt-in. The previous entry
+  points retain complete rollback. Across seven disjoint modes with
+  OpenJDK 17 and JNI checking, the optimized combined run matched
+  377 histories, 8,426 snapshots and 227,502 edge queries. The
+  separate measure-only mode repeats a subset.
+- In `lane-spans`, 224 of the first 256 locked histories differed.
+  Query candidate starts in sizing order. Include flexible spans
+  in the later pass, delay ratio items until their area is known,
+  and keep empty auto-fit lanes available for placement. Seed 1025
+  placed an item at 26 instead of 86. The corrected runs match the
+  reference. One direct regression catches a spurious measurement
+  when a fixed width and aspect ratio determine both dimensions.
+- I extended `lane_spans` with measured grandchildren and compared
+  full node state, callback offers and ordered visits. The combined
+  changes still failed 960 of 1,536 multi-item and 576 of 1,536
+  single-item nested histories. Under `--nested --one 1` placement
+  refit repeated a query for an unchanged allocation, yielding eight
+  visits instead of seven. Reuse removed 768 failures. For the other
+  768 a declared maximum must constrain the stacking axis even with
+  no percentage owner. With both fixes, the four groups of 1,536
+  histories matched 36,864 layouts and 147,456 nodes, 54,896 callback
+  entries and 371,516 visits per x64 mode. The three-node Tower test
+  fails for the two distinct reasons on the earlier implementations.
+  See `lane-review/{trials,reuse,caps,negative,cross-x86}.log`.
+
+The tests also compare 3,072 direction histories, 92,160 combinations
+of grid bounds and alignment and 1,536 fractional track histories.
+The grid sets the placement direction while the child supplies the
+reported margins. The minimized case places a right-to-left child at
+7 after originally landing at 2. I registered four grid and five lane regressions for
+449 standalone declarations in CI groups of 134, 166 and 149. Add
+both test sources to the relocated compiler kit.
+
+I added a separate live collector to the two new JVM modes. It checks
+1,322 callback entries across 600 stages for identity, entry order,
+kind, width and height bits and both measure modes. Deliberate changes
+to order, receiver, kind, modes and sizes failed as expected on the
+unoptimized control builds in `java-policy-retry/traces`. The checks
+do not cover callback exits or native listener events. The collector
+was added after the first optimized run, so rerun all modes with it.
+
+The clean compiler archive at `e4a971c6` again failed
+`verify_release --compare ... --jobs 4 parser-nodes`. Object bytes
+match on the four cross targets. The multiplication overflow intrinsic
+changes declaration order relative to the memory copy intrinsic.
+The comparison is a release requirement. I reconciled the shared
+journal and both CMake registries through `1daea903`. The 219-file
+corpus in `lane-corpus` uses the staged Flexbox sources at tree
+`878c3db18af622c4882102744b6f20654ccec95e` on `07e5ecf7`.
+The kit experiment uses tree `fb11c241862326d288bc12511a5c594752147d88`.
+Neither is a full release receipt. Keep the whole change uncommitted
+until the complete hook passes on the final tree.
+
+The later Temporal integration still needs a stable, separately
+published snapshot and a comparison with a full rerun. A completed
+measurement can survive a failed pass without any visible UI change.
+Include that path in validation alongside a window resize and a
+single-leaf edit. Keep the implementation independent of Temporal
+until the correctness checks pass.
+
+## Flexbox verification on the integrated grid and JVM library
+
+The [coverage checklist](flexbox.md#coverage-ledger) and
+[binding guide](flexbox-bindings.md#tower-host-checks) give the local
+commands. The full runbook and logs live in
+`../flexbox-evidence/swarm/after-26c3/lane-review`.
+Use `lane_spans`, `lane_spans --one`, `lane_spans --nested`,
+`lane_spans --nested --one`, `lane_queries`, `lane_queries 1921 3840`,
+`grid_bidi`, `grid_limits`, `grid_fractional`, `lane_ties` and
+`grid_leaf` in both arithmetic modes. With LLVM 19 and the compiler
+built from e4a971c6 all 22 QEMU Arm64 outputs matched Linux x64 byte
+for byte. See `focused.log`, `cross-arm.log` and `cross-x86.log`.
+
+The separate 07e5ecf7 build uses the same library and native drivers.
+I compared the two 219-file manifests. Only the Java test gained the
+argument collector. The optimized OpenJDK run with that collector
+passed all 377 retry histories, including the 158 with the new entry
+checks. All eight mode logs and diagnostics matched the previous run,
+including 34 diagnostic lines when the baseline returned NaN. See
+`../lane-corpus/jhJvmExtra.log` relative to the runbook. Native
+discovery with one and four compiler jobs produced the same 449 tests,
+with SHA-256 `682cad4000f555a08a3480894a101ae7933d7cc8eb1a691c4d5e58cc8aec349f`
+for the sorted file and line lists. All original suites passed again,
+with three preserved skips. The last completed broad corpus from the
+212-file version is historical evidence. Keep track of the source
+revision of each wider run separately.
+
+A clean 07e5ecf7 archive reproduced the same declaration order
+difference on all four targets. Jenkins 1311 on e4a971c6 also reported
+the Linux x64 and Wasm32 parser comparison failures and two platform
+request failures. No Flexbox change was in that upstream job.
+
+## Flexbox on Linux, December 28, 2026. Nested measurements and retries
+
+Yoga remains pinned to d2023f775376c1e8bf7895983a0f2d34052d22c1.
+The [coverage ledger](flexbox.md#coverage-ledger) and [host commands](flexbox-bindings.md#tower-host-checks)
+give the replay steps. The runbook, manifests and logs for this batch
+are under `../flexbox-evidence/swarm/after-26c3/nested-stacks`. The
+221-file snapshot on 59824b81 has the same library as sibling
+`stack-corpus`. Only the JVM comparison driver changed afterward.
+The original Linux suites passed 4,043 enabled registrations again.
+The three disabled registrations still share one fixture.
+
+`lane_descendants 1105` reduced a real height error. A preliminary
+unconstrained measurement already had the final width of 17, so its
+height of 9 was reused instead of measuring at the exact width. The
+second sibling started half a point too low. Measure an inner stack
+with its track constraints and defer publishing its children. Clear
+transparent wrappers during measurement. The wrapper check found
+eight differences inside a sibling callback even though all 60
+post-layout node comparisons passed. Include a fitted lane's offer
+in the cache decision. Before this change 1,920 of 5,120 start-aligned
+histories missed visits and notifications on resize.
+
+With LLVM 19 and towerc built from 59824b81, the ten configurations
+of `lane_descendants` passed 12,800 histories, 89,600 layouts,
+358,400 node checks, 140,014 calls and 1,385,004 visits per sizing
+mode on Linux x64 and QEMU Arm64. The full focused group produced
+44 identical logs per architecture. See `focused.log` and `matrix.sha256`.
+On the same library five ThreadSanitizer runs and five AddressSanitizer
+runs each checked 500,000 reads and 500,000 writes of shared owner
+state per sanitizer. See `../stack-corpus/joSanitizers.log`.
+
+The `java_getters --lane-panels` probe failed 152 of 224 histories on
+the previous library. It now matches the pinned Kotlin implementation
+through a later callback failure, retry and cached repeat. The retry
+groups together cover 601 histories and 14,826 node snapshots. Two
+independent Kotlin logger proxies also checked removal, collection and
+fatal delivery. All six wrong controls were caught. The JNI warning in
+`--logger` also reproduced in the standalone original Kotlin method.
+See `jvm-combined/release`, `../jvm-lane-panels` and `../logger-pair`.
+
+Use `--start --one 5` and the interrupted panel as future Temporal
+controls. A fresh layout notification can leave geometry unchanged.
+A failed attempt can retain a usable measurement without publishing a
+new UI. Compare selective replay, automatic selection and a full rerun
+against committed UI snapshots. This integration is still future work.
+
+The clean 59824b81 parser check reproduced the LLVM declaration order
+difference on all four targets. The paired objects matched byte for byte.
+Jenkins 1312 and 1313 stopped building site tools at deflate.tower:282.
+The next base, 5e48335f, changes bootstrap packaging and pass ordering.
+Keep the exact-tree hook enabled for the combined change.
+
+## Flexbox thread and allocation checks on December 28, 2026
+
+The [coverage ledger](flexbox.md#coverage-ledger) now gives the
+measurement count observed in the five 1,024-tree runs. In
+`../flexbox-evidence/swarm/after-26c3/stack-corpus`, the logs in
+`qualified/parallel-repeat/threads.log` show 5,224 measurements per
+run. The older figure of 4,692 was stale. Other workers performed
+41,733 requests across the five runs. Scalar and three-worker layout,
+flags, links and callback traces agreed.
+
+The same 221-file suite used the compiler built from 59824b81. All
+3,370 enabled generated checks and 1,296,000 cache decisions passed
+in each sizing mode on Linux x64 and emulated Arm64. The sorted lists
+of 449 tests from the interpreter, native and grouped checks all hash
+to `23c86359a3b01482efc965254b7d8b5449d900d59aac34b31d4e8aafa60aeaa3`.
+See `names.sha256`, `worker-results.sha256` and `timing.sha256`.
+
+The [single-thread benchmark](flexbox.md#wider-corpus-and-single-thread-measurements)
+alternated five pairs on CPU 12 between builds. The 1,057-node width
+edit loop took 115.661 ms in Tower and 68.823 ms in Yoga. Tower made
+zero counted allocations during edits but used more setup bytes and
+took longer per edit. Further work should cover irregular trees and
+shared branches after the remaining behavior comparisons.
+
+## Flexbox JVM callback entries and exits, December 28, 2026
+
+The older retry comparisons checked the final layout and sometimes the
+callback count. That can miss a different return or a throw at the wrong
+point. [The Tower driver](../scaffolding/tests/flexbox/java_getters.tower)
+now records the receiver and arguments before invoking the actual JVM
+method handle. A cleanup handle observes and preserves the result or
+the original throwable. Record the ordinary or minimum callback identity
+even when both receive the same offer. The low word of a packed return
+needs masking before checked narrowing in the diagnostic printer. An
+early negative run exposed that issue.
+
+On Flexbox worker 6 with LLVM 19, OpenJDK 17 and the Yoga build at
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`, all 601 retry histories
+agreed on 2,263 layout attempts, 4,148 callback pairs, 14,826 published
+snapshots and 400,302 edge reads. Of those attempts, 692 called no
+function. The 584 throws preserve object identity. Seventeen callbacks
+returned NaN before the binding raised an error. Another 22 histories
+compare 138 pairs including 26 minimum queries. The four measurement-only
+histories repeat earlier inputs.
+
+Use [the JVM commands](flexbox-bindings.md#tower-host-checks).
+In `../flexbox-evidence/swarm/after-26c3/panel-exits`, `commands.md`
+replays the three variants and `outcomes.tsv` records each mode.
+All ten deliberately incorrect runs had comparison failures, including
+a single changed bit, a mislabelled minimum, swapped calls and a
+different throwable. The optimized build in
+`nested-stacks/callback-entries` used the compiler built from
+`59824b81`. Its 13 invocations, including three logger runs, matched
+the earlier stdout and stderr exactly. See `verified.sha256`.
+This does not establish the ordering of native events after an exception.
+
+The new companion map in `companion-review/locations.tsv` identifies
+26 indirect comparisons among 673 cases. Its line numbers refer to the
+snapshot before these callback changes. Follow up on the sign of a
+packed JVM height, transparent absolute replacements during custom
+cloning and nested regular grids under a changing lane offer. Private
+probes in `companion-review`, `clone-contents` and `inner-grid-check`
+record discrepancies outside the original inputs.

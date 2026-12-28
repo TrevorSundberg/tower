@@ -51,6 +51,68 @@ test() {
     assert(nodes[0].dirty && nodes[0].first == 0 && tree.released == 3);
 }
 
+struct RetiringBox { tree: FlexTree*; removed: bool; changes: usize; releases: usize; }
+
+fn retiring_view(s: RetiringBox*, dropping: bool): void {
+    var tree = s.tree;
+    var box = flex_node(tree, 2);
+    assert(flex_node(tree, 1).dirty && flex_child_count(tree, 1) == 0);
+    assert(box.parent == 0 && box.dirty == s.removed && !box.new_layout);
+    assert(flex_child_count(tree, 2) == (dropping ? 0 : 1));
+    assert(flex_node(tree, 3).parent == (dropping ? 0 : 2));
+    if s.removed {
+        assert(box.layout.size.width != box.layout.size.width);
+        assert(box.layout.raw.height != box.layout.raw.height);
+    } else {
+        assert(box.layout.raw.width == 17.25 && box.layout.raw.height == 9.5);
+        assert(box.layout.size.width == 17 && box.layout.size.height == 10);
+        assert(box.layout.position.left == 83 && box.layout.direction == FlexDirection.Rtl);
+    }
+}
+
+fn retiring_change(context: usize, id: usize): void {
+    var s = bits(RetiringBox*, context);
+    assert(id == 1 && s.changes == 0 && s.releases == 0);
+    retiring_view(s, false);
+    s.changes++;
+}
+
+fn retiring_release(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.Released { return; }
+    var s = bits(RetiringBox*, context);
+    assert(event.id == 2 && s.changes == 1 && s.releases == 0);
+    retiring_view(s, true);
+    s.releases++;
+}
+
+// Removing a reusable box invalidates its layout immediately. Freeing
+// it in place exposes the old layout until the last notification.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        flex_add(&tree, 0);
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.width = flex_points(17.25);
+        style.height = flex_points(9.5);
+        flex_add(&tree, 2);
+        flex_layout(&tree, 1, 100, 80, FlexDirection.Rtl);
+        nodes[1].new_layout = false;
+        var state: RetiringBox = { tree: &tree, removed: i == 1, ..default };
+        foreach (var &node in &nodes) {
+            node.context = bits(usize, &state);
+            node.dirtied = retiring_change;
+        }
+        var listener: FlexListener;
+        var events = flex_events(&listener, 1);
+        assert(flex_listen(&events, bits(usize, &state), retiring_release));
+        tree.events = &events;
+        if state.removed { assert(flex_remove_child(&tree, 1, 2)); }
+        flex_release(&tree, 2, false);
+        assert(state.changes == 1 && state.releases == 1 && tree.released == 1);
+    }
+}
+
 struct CloneObservation { tree: FlexTree*; created: usize; released: usize; }
 
 fn observe_clone_edges(context: usize, event: FlexEvent): void {

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+// A sibling's measure callback can see the contents wrapper between
+// the stack's measurement and its actual layout.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct WrapperView {
+    tree: FlexTree*;
+    refs: ReferenceNode**;
+    calls: Trace;
+    dirty: bool;
+    fresh: bool;
+    panel_dirty: bool;
+    leaf_dirty: bool;
+    width: f32;
+    height: f32;
+}
+
+fn wrapper_probe(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var view = bits(WrapperView*, context);
+    if view.refs == null {
+        var wrapper = flex_node(view.tree, 3);
+        view.dirty = wrapper.dirty;
+        view.fresh = wrapper.new_layout;
+        view.width = wrapper.layout.size.width;
+        view.height = wrapper.layout.size.height;
+        view.panel_dirty = flex_node(view.tree, 2).dirty;
+        view.leaf_dirty = flex_node(view.tree, 4).dirty;
+    } else {
+        var wrapper = view.refs[3];
+        view.dirty = YGNodeIsDirty(wrapper);
+        view.fresh = YGNodeGetHasNewLayout(wrapper);
+        view.width = YGNodeLayoutGetWidth(wrapper);
+        view.height = YGNodeLayoutGetHeight(wrapper);
+        view.panel_dirty = YGNodeIsDirty(view.refs[2]);
+        view.leaf_dirty = YGNodeIsDirty(view.refs[4]);
+    }
+    return trace_measure(bits(usize, &view.calls), width, height);
+}
+
+fn wrapper_reference(node: ReferenceNode*, width: f32, wm: u32, height: f32, hm: u32): f64 {
+    var size = wrapper_probe(bits(usize, YGNodeGetContext(node)),
+    {
+        value: width, mode: convert(FlexMode, wm)
+    }, {
+        value: height, mode: convert(FlexMode, hm)
+    });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn wrapper_run(seed: usize): usize {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    var refs: ReferenceNode*[6];
+    tree.grid_lanes = true;
+    var track: FlexTrack = {
+        min: {
+            unit: FlexTrackUnit.Percent, value: 100
+        }, .. default
+    };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = {
+        data: &track, count: 1
+    };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_lanes = true;
+    root.grid = &grid;
+    // The first two cases need intrinsic measurements. Compare them
+    // with an exact-height stack and an ordinary flex container.
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_lanes = seed == 1 || seed == 3;
+    panel.display_grid = seed == 2;
+    if seed == 3 {
+        panel.height = flex_points(16);
+    }
+    if seed != 4 {
+        panel.grid = &grid;
+    }
+    flex_edit(&tree, flex_add(&tree, 2)).contents = true;
+    var inside: Trace = {
+        intrinsic: {
+            width: 16, height: 8
+        }, .. default
+    };
+    var reference = inside;
+    var ours: WrapperView = {
+        tree: &tree, calls: inside, .. default
+    };
+    var theirs: WrapperView = {
+        refs: &refs[0], calls: reference, .. default
+    };
+    flex_set_measure(&tree, flex_add(&tree, 3), bits(usize, &inside), trace_measure);
+    flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &ours), wrapper_probe);
+    var config = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[4], &reference);
+    YGNodeSetMeasureFunc(refs[4], reference_measure);
+    YGNodeSetContext(refs[5], bits(Trace*, &theirs));
+    YGNodeSetMeasureFunc(refs[5], wrapper_reference);
+    var state: Comparison = {
+        name: "wrapper-state", seed: seed, verbose: true, .. default
+    };
+    var sample: Comparison = {
+        name: "wrapper-view", seed: seed, verbose: true, .. default
+    };
+    for (var pass: usize = 0; pass < 3; pass++) {
+        if pass == 2 {
+            for (var id: usize = 4; id <= 5; id++) {
+                flex_mark_dirty(&tree, id);
+                YGNodeMarkDirty(refs[id]);
+            }
+        }
+        sample.pass = pass;
+        compare_tree(&tree, &refs[0], &state, {
+            width: 34, height: FlexUndefined
+        }, FlexDirection.Ltr);
+        sample.node = 4;
+        compare_calls(&sample, &inside, &reference);
+        sample.node = 5;
+        compare_calls(&sample, &ours.calls, &theirs.calls);
+        compare_flag(&sample, "reference-count", theirs.calls.count == (pass == 1 ? 0 : 1));
+        if theirs.calls.count != 0 && ours.calls.count != 0 {
+            sample.node = 3;
+            compare_flag(&sample, "wrapper-dirty", ours.dirty == theirs.dirty);
+            compare_flag(&sample, "wrapper-fresh", ours.fresh == theirs.fresh);
+            compare_flag(&sample, "panel-dirty", ours.panel_dirty == theirs.panel_dirty);
+            compare_flag(&sample, "leaf-dirty", ours.leaf_dirty == theirs.leaf_dirty);
+            compare_number(&sample, "wrapper-width", ours.width, theirs.width);
+            compare_number(&sample, "wrapper-height", ours.height, theirs.height);
+        }
+        inside.count = 0;
+        reference.count = 0;
+        ours.calls.count = 0;
+        theirs.calls.count = 0;
+    }
+    printf("%s seed=%zu passes=%zu nodes=%zu %s state=%u callback=%u\n", sample.name, seed, state.pass, state.visits,
+    "errors", convert(u32, state.errors), convert(u32, sample.errors));
+    return state.errors + sample.errors;
+}
+
+export fn main(): i32 {
+    var errors: usize = 0;
+    for (var seed: usize = 1; seed <= 4; seed++) {
+        errors += wrapper_run(seed);
+    }
+    return errors == 0 ? 0 : 1;
+}

@@ -60,6 +60,10 @@ fn flex_detach(node: FlexNode*, invalidate: bool): void {
 }
 
 fn flex_remove_child(tree: FlexTree*, parent: usize, child: usize): bool {
+    return flex_unlink_child(tree, parent, child, false);
+}
+
+fn flex_unlink_child(tree: FlexTree*, parent: usize, child: usize, retiring: bool): bool {
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
     if owner.links != null {
@@ -75,20 +79,23 @@ fn flex_remove_child(tree: FlexTree*, parent: usize, child: usize): bool {
         if prior == 0 { owner.first = *slot == null ? 0 : (*slot).id; }
         if *slot == null { owner.last = prior; }
         flex_recycle_link(tree, link);
-        if node.parent == parent { flex_detach(node, true); }
-        flex_dirty(tree, parent);
-        return true;
+    } else {
+        if node.parent != parent { return false; }
+        var previous: usize = 0;
+        var link = &owner.first;
+        while *link != child {
+            previous = *link;
+            link = &flex_node(tree, previous).sibling;
+        }
+        *link = node.sibling;
+        if owner.last == child { owner.last = previous; }
     }
-    if node.parent != parent { return false; }
-    var previous: usize = 0;
-    var link = &owner.first;
-    while *link != child {
-        previous = *link;
-        link = &flex_node(tree, previous).sibling;
+    if node.parent == parent {
+        // An attached node being freed retains its last layout and dirty
+        // state through both the parent notification and the release event.
+        if retiring { node.parent = 0; node.sibling = 0; }
+        else { flex_detach(node, true); }
     }
-    *link = node.sibling;
-    if owner.last == child { owner.last = previous; }
-    flex_detach(node, true);
     flex_dirty(tree, parent);
     return true;
 }
@@ -358,7 +365,7 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
             current = next;
         }
     }
-    if node.parent != 0 { flex_remove_child(tree, node.parent, id); }
+    if node.parent != 0 { flex_unlink_child(tree, node.parent, id, true); }
     var pos = flex_front(node);
     while pos.id != 0 {
         var next = flex_next(tree, pos);

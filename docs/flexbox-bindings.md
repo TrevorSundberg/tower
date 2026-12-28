@@ -182,6 +182,18 @@ with the copy of TypeScript installed in the reference workspace.
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
   "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
   test ! -s "$out/getters.err"
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels logger; do
+    "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
+      "--$group" > "$out/getters-$group.log" 2> "$out/getters-$group.err" || exit 1
+    if [ "$group" = nan ] || [ "$group" = logger ]; then
+      lines=34
+      if [ "$group" = logger ]; then lines=2; fi
+      test "$(wc -l < "$out/getters-$group.err")" = "$lines" || exit 1
+      test "$(sort -u "$out/getters-$group.err")" = 'Expect custom baseline function to not return NaN' || exit 1
+    else
+      test ! -s "$out/getters-$group.err" || exit 1
+    fi
+  done
 )
 ```
 
@@ -215,7 +227,10 @@ it compares float bits or the IllegalArgumentException and message.
 The last group includes 72 ordinary measurements, 24 dedicated
 minimum queries and 36 baseline reads across 132 successful layouts.
 Six more calls check exception identity and retry. The checks also
-cover a minimum query serviced by an ordinary measure function.
+cover a minimum query serviced by an ordinary measure function. Over
+all 138 attempts, check 76 ordinary measurements, 26 minimum queries
+and 36 baselines, with six throws. The recorder identity distinguishes
+dedicated minimum callbacks from fallback calls with the same offer.
 
 Nine more histories check 12 named Kotlin cases through the public
 JVM methods. They cover style and layout direction, flex direction,
@@ -249,6 +264,47 @@ Read the published fields and use `flex_java_layout_edge`,
 `flex_java_has_new_layout` and `flex_java_mark_seen` between layouts.
 An invalid shorthand on a published family yields a recoverable
 argument error. Raw style edits bypass setter tracking.
+
+For callbacks that can throw, the binding can retain successful native
+work while leaving the last published Java layout intact. Use
+`flex_java_layout_keep_completed` with an exclusive tree and one
+`FlexBackup` per occupied slot. The same restrictions as for
+`flex_try_layout` apply, including no shared child lists or event listeners.
+On failure, handle the pending exception before making more JNI calls.
+Read the dirty bit from the native node and the geometry from its
+previously published view. Publish only after a successful retry.
+The original `flex_java_layout` remains available for complete rollback.
+
+The retry modes exercise the original Kotlin classes through JNI. Each
+snapshot reads nine edge selectors for each of margin, padding and
+border, including expected rejections.
+
+| Mode | Histories | Snapshots | Edge queries |
+| --- | ---: | ---: | ---: |
+| `--exceptions` | 21 | 314 | 8,478 |
+| `--nan` | 17 | 264 | 7,128 |
+| `--later` | 37 | 876 | 23,652 |
+| `--turn` | 48 | 864 | 23,328 |
+| `--lane` | 96 | 2,176 | 58,752 |
+| `--nested-lanes` | 112 | 3,200 | 86,400 |
+| `--policy` | 46 | 732 | 19,764 |
+| `--lane-panels` | 224 | 6,400 | 172,800 |
+| **Total** | **601** | **14,826** | **400,302** |
+
+`--measure-only` repeats a subset and adds no histories to the total.
+The eight retry groups compare 4,148 callback entries and exits across
+2,263 layout attempts. Of those attempts, 692 make no callbacks. Check
+the receiver, order, callback kind, width and height bits and both
+measurement modes. A JVM method handle records each exit with
+`tryFinally`, preserving the original result or exception. The 2,468
+measurements and 1,680 baselines include 584 throws and 17 returns of
+NaN that are rejected after the callback. Native event delivery
+during interrupted layouts remains open.
+
+`--lane-panels` puts a stack inside a regular grid or another stack.
+It compares the first panel when a later child throws. It checks the
+original exception object, successful retry and a final cached repeat.
+With the pinned implementation the 224 repeats make no callbacks.
 
 Call `flex_java_clone_view` with the destination and source views for
 each cloned node. Before the first publication each clone has its own
@@ -360,6 +416,22 @@ returns with the exception pending. Stress mode repeats each of the
 four callback histories 1,024 times. A nonnumeric baseline produces an
 IllegalStateException and a fatal diagnostic. The logger test keeps a
 weak Java reference and checks reachability before and after removal.
+
+In a separate run, `java_getters --logger` compares both
+`YogaLoggerTest` registrations using two independent proxies for the
+original Kotlin `YogaLogger` interface. It checks which logger is
+attached, fatal severity and text, removal before a second exception
+and collection of both targets through Java weak references. It also
+compares nine layout snapshots and 243 edge queries. Use OpenJDK 17
+with explicit GC enabled. The test observes reachability through the
+public configuration API. It cannot separate Kotlin retention from
+the lifetime of native references.
+
+On this JVM, `-Xcheck:jni` reports a missing exception check following
+`CallStaticObjectMethodV` in the original logger path. The original
+Kotlin test produces the same warning without a Tower logger. Expect
+two default baseline diagnostics on stderr after removing the loggers,
+one from each engine.
 
 Use each environment on its attached thread. Keep the registration
 stationary and use a private, otherwise empty configuration context.

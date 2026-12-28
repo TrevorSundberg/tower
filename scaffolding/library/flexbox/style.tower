@@ -14,6 +14,7 @@ fn flex_track_minimum(track: FlexTrack*): FlexTrackSize {
 }
 
 fn flex_same_track_size(a: FlexTrackSize, b: FlexTrackSize): bool {
+    if flex_track_undefined(a) { return flex_track_undefined(b); }
     return a.unit == b.unit &&
         (a.unit == FlexTrackUnit.Auto || a.unit == FlexTrackUnit.MaxContent || flex_same(a.value, b.value));
 }

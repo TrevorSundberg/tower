@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT
+// Copy observations while each ID is readable. Compare against the native
+// getters during synchronous propagation and deallocation, never afterwards.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGNodeRemoveChild(owner: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+
+struct Moment {
+    id: usize; release: bool;
+    owner: usize; dirty: bool; fresh: bool; box: FlexLayout;
+    parent_dirty: bool; count: usize; order: usize[3]; children: usize; first: usize;
+    leaf_owner: usize;
+}
+struct Watch {
+    tree: FlexTree*; refs: ReferenceNode**; c: Comparison*;
+    root: usize; panel: usize; leaf: usize;
+    samples: Moment[5]; seen: usize; read: usize;
+}
+
+fn collect(w: Watch*, id: usize, release: bool): void {
+    if w.seen >= 5 { trap("Too many notifications", 0); }
+    var t = w.tree;
+    var n = flex_node(t, w.panel);
+    var s = &w.samples[w.seen];
+    w.seen++;
+    *s = { id: id, release: release, owner: n.parent, dirty: n.dirty, fresh: n.new_layout, box: n.layout,
+        parent_dirty: flex_node(t, w.root).dirty, count: flex_child_count(t, w.root),
+        children: flex_child_count(t, w.panel), first: flex_child_at(t, w.panel, 0), ..default };
+    for (var i: usize = 0; i < s.count; i++) { s.order[i] = flex_child_at(t, w.root, i); }
+    if w.leaf != 0 && !t.nodes[w.leaf - 1].released { s.leaf_owner = flex_node(t, w.leaf).parent; }
+}
+
+fn local_release(context: usize, e: FlexEvent): void {
+    if e.kind == FlexEventKind.Released { collect(bits(Watch*, context), e.id, true); }
+}
+
+fn local_change(context: usize, id: usize): void {
+    collect(bits(Watch*, context), id, false);
+}
+
+fn check(w: Watch*, ref: ReferenceNode*, release: bool): void {
+    var c = w.c;
+    if w.read >= w.seen { trap("Missing Tower callback", 0); }
+    var s = &w.samples[w.read];
+    w.read++;
+    var p = w.refs[w.panel];
+    var root = w.refs[w.root];
+    c.node = s.id;
+    compare_flag(c, "callback", w.refs[s.id] == ref && s.release == release);
+    compare_flag(c, "parent-dirty", s.parent_dirty == YGNodeIsDirty(root));
+    compare_flag(c, "siblings", s.count == YGNodeGetChildCount(root));
+    for (var i: usize = 0; i < s.count; i++) {
+        compare_flag(c, "order", w.refs[s.order[i]] == YGNodeGetChild(root, i));
+    }
+    compare_flag(c, "owner", w.refs[s.owner] == YGNodeGetOwner(p));
+    compare_flag(c, "children", s.children == YGNodeGetChildCount(p) && w.refs[s.first] == YGNodeGetChild(p, 0));
+    if w.leaf != 0 && w.refs[w.leaf] != null {
+        compare_flag(c, "leaf-owner", w.refs[s.leaf_owner] == YGNodeGetOwner(w.refs[w.leaf]));
+    }
+    compare_flag(c, "dirty", s.dirty == YGNodeIsDirty(p));
+    compare_flag(c, "new-layout", s.fresh == YGNodeGetHasNewLayout(p));
+    compare_flag(c, "direction", convert(u32, s.box.direction) == YGNodeLayoutGetDirection(p));
+    compare_flag(c, "overflow", s.box.overflow == YGNodeLayoutGetHadOverflow(p));
+    compare_number(c, "left", s.box.position.left, YGNodeLayoutGetLeft(p));
+    compare_number(c, "top", s.box.position.top, YGNodeLayoutGetTop(p));
+    compare_number(c, "right", s.box.position.right, YGNodeLayoutGetRight(p));
+    compare_number(c, "bottom", s.box.position.bottom, YGNodeLayoutGetBottom(p));
+    compare_number(c, "width", s.box.size.width, YGNodeLayoutGetWidth(p));
+    compare_number(c, "height", s.box.size.height, YGNodeLayoutGetHeight(p));
+    compare_number(c, "raw-width", s.box.raw.width, YGNodeLayoutGetRawWidth(p));
+    compare_number(c, "raw-height", s.box.raw.height, YGNodeLayoutGetRawHeight(p));
+    if release {
+        if w.refs[w.panel] == ref { w.refs[w.panel] = null; }
+        else if w.leaf != 0 && w.refs[w.leaf] == ref { w.refs[w.leaf] = null; }
+        else { trap("Unexpected release", 0); }
+    }
+    c.pass++;
+}
+
+fn native_change(node: ReferenceNode*): void {
+    var hook = YGConfigGetContext(YGNodeGetConfig(node));
+    check(bits(Watch*, hook.context), node, false);
+}
+
+fn native_release(context: usize, node: ReferenceNode*, kind: u32): void {
+    if kind == 1 { check(bits(Watch*, context), node, true); }
+}
+
+// Toggle direct vs explicit detach, leaf vs subtree, recursive release,
+// consuming publication flags and using a copied sibling list.
+fn run(c: Comparison*, wrong: bool): usize {
+    var remove = c.seed % 2 == 1;
+    var nest = (c.seed / 2) % 2 == 1;
+    var recursive = (c.seed / 4) % 2 == 1;
+    var consume = (c.seed / 8) % 2 == 0;
+    var copy = c.seed >= 16;
+    var nodes: FlexNode[7];
+    var links: FlexLink[4];
+    var refs: ReferenceNode*[8] = default;
+    var tree = flex_tree(&nodes[0], 7);
+    flex_share_storage(&tree, &links[0], 4);
+    flex_add(&tree, 0);
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(3);
+    var target = flex_add(&tree, 1);
+    var style = flex_edit(&tree, target);
+    style.width = flex_points(17.25);
+    style.height = flex_points(9.5);
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(8);
+    var leaf: usize = 0;
+    if nest { leaf = flex_add(&tree, target); }
+    var config = oracle_open(&tree, &refs[0], 8);
+    defer YGConfigFree(config);
+    var w: Watch = { tree: &tree, refs: &refs[0], root: 1, panel: target, leaf: leaf, c: c, ..default };
+    var log: Observed = { refs: w.refs, nodes: tree.count, ..default };
+    var hook: VisitHook = { context: bits(usize, &w), log: &log, ..default };
+    YGConfigSetContext(config, &hook);
+    flex_layout(&tree, 1, 100, 80, FlexDirection.Rtl);
+    YGNodeCalculateLayout(refs[1], 100, 80, convert(u32, FlexDirection.Rtl));
+    if copy {
+        w.root = flex_clone(&tree, 1);
+        refs[w.root] = YGNodeClone(refs[1]);
+        w.panel = flex_clone(&tree, target);
+        refs[w.panel] = YGNodeClone(refs[target]);
+        if !flex_swap_child(&tree, w.root, w.panel, 1) { trap("Clone replacement", 0); }
+        YGNodeSwapChild(refs[w.root], refs[w.panel], 1);
+    }
+    c.pass = 0;
+    compare_nodes(&tree, w.refs, c, consume);
+    var slot: FlexListener;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, hook.context, local_release) { trap("Missing listener", 0); }
+    tree.events = &events;
+    hook.publish = native_release;
+    for (var id: usize = 1; id <= tree.count; id++) {
+        nodes[id - 1].context = hook.context;
+        nodes[id - 1].dirtied = local_change;
+        YGNodeSetDirtiedFunc(refs[id], native_change);
+    }
+    if remove {
+        if !flex_remove_child(&tree, w.root, w.panel) { trap("Explicit detach", 0); }
+        YGNodeRemoveChild(refs[w.root], refs[w.panel]);
+        compare_nodes(&tree, w.refs, c, false);
+    }
+    flex_release(&tree, w.panel, recursive);
+    if wrong && c.seed == 0 { w.samples[w.seen - 1].dirty = !w.samples[w.seen - 1].dirty; }
+    if recursive { YGNodeFreeRecursive(refs[w.panel]); }
+    else { YGNodeFree(refs[w.panel]); }
+    tree.events = null;
+    YGConfigSetContext(config, null);
+    compare_flag(c, "notifications", w.read == w.seen && w.read >= 2);
+    compare_slots(&tree, w.refs, c, false, true);
+    for (var id: usize = 1; id <= tree.count; id++) {
+        if refs[id] == null { continue; }
+        YGNodeSetDirtiedFunc(refs[id], null);
+        nodes[id - 1].dirtied = null;
+    }
+    if copy { flex_release(&tree, w.root, false); YGNodeFree(refs[w.root]); }
+    if nest && !recursive && !copy { flex_release(&tree, leaf, false); YGNodeFree(refs[leaf]); }
+    flex_release(&tree, 1, true);
+    YGNodeFreeRecursive(refs[1]);
+    compare_flag(c, "all-released", tree.released == tree.count);
+    return w.read;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong-dirty") == 0;
+    if argc != 1 && !wrong { return 2; }
+    var c: Comparison = { name: "release-state", verbose: true, ..default };
+    var snapshots: usize = 0;
+    var failures: usize = 0;
+    for (c.seed = 0; c.seed < 32; c.seed++) {
+        var prior = c.errors;
+        snapshots += run(&c, wrong);
+        if c.errors != prior { failures++; }
+    }
+    printf("%s histories=%zu callbacks=%zu observations=%zu %s=%u errors=%u\n",
+        c.name, c.seed, snapshots, c.visits, "failed", convert(u32, failures), convert(u32, c.errors));
+    return c.errors == 0 ? 0 : 1;
+}

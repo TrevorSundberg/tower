@@ -1005,6 +1005,56 @@ test() {
     assert(columns.data[1].min.unit == FlexTrackUnit.Percent && columns.data[1].min.value == 50);
 }
 
+// Count-only slots have no sizing functions. Filling the same index
+// with an authored auto entry is a real change, including after regrowth.
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 1);
+    root.display_grid = true;
+    var spec: FlexGrid = default;
+    var single: FlexTrack = default;
+    var list: FlexTracks = { data: &single, count: 1 };
+    assert(flex_resize_tracks(&c.tree, 1, &spec, true, false, list));
+    property_run(&c, 100, 40);
+    assert(c.nodes[1].layout.raw.width == 0);
+    var blank = single;
+    assert(flex_set_track(&c.tree, 1, true, false, 0, default));
+    assert(!flex_same_tracks(list, { data: &blank, count: 1 }));
+    property_run(&c, 100, 40);
+    assert(c.nodes[1].layout.raw.width == 100);
+    assert(!flex_resize_tracks(&c.tree, 1, &spec, true, false, { data: null, count: 1 }));
+    assert(!c.nodes[0].dirty);
+    assert(flex_set_track(&c.tree, 1, true, false, 0, overflow_track(17)));
+    var pair: FlexTrack[2] = default;
+    list = { data: &pair[0], count: 2 };
+    assert(flex_resize_tracks(&c.tree, 1, &spec, true, false, list));
+    flex_add(&c.tree, 1);
+    var inner = flex_edit(&c.tree, flex_add(&c.tree, 3));
+    inner.width = flex_points(13);
+    inner.height = flex_points(7);
+    property_run(&c, 100, 40);
+    assert(c.nodes[1].layout.raw.width == 17 && c.nodes[2].layout.raw.width == 0);
+    assert(c.nodes[3].layout.raw.width == 13);
+    assert(flex_set_track(&c.tree, 1, true, false, 1, default));
+    property_run(&c, 100, 40);
+    assert(c.nodes[2].layout.raw.width == 83);
+    assert(flex_set_track(&c.tree, 1, true, false, 1, overflow_track(FlexUndefined)));
+    property_run(&c, 100, 40);
+    assert(c.nodes[2].layout.raw.width == 0 && c.nodes[3].layout.raw.width == 13);
+    assert(flex_set_track(&c.tree, 1, true, false, 1, overflow_track(25)));
+    assert(flex_resize_tracks(&c.tree, 1, &spec, true, false, { data: &pair[0], count: 1 }));
+    assert(flex_resize_tracks(&c.tree, 1, &spec, true, false, list));
+    property_run(&c, 100, 40);
+    assert(c.nodes[1].layout.raw.width == 17 && c.nodes[2].layout.raw.width == 0);
+    assert(flex_set_track(&c.tree, 1, true, false, 0, overflow_track(-10)));
+    property_run(&c, 100, 40);
+    assert(c.nodes[2].layout.position.left == -10);
+    assert(flex_set_track(&c.tree, 1, true, false, 0, overflow_track(17)));
+    spec.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+    assert(flex_resize_tracks(&c.tree, 1, &spec, true, false, list));
+    assert(c.nodes[0].dirty && spec.columns.repeat.mode == FlexRepeatMode.Fill && spec.columns.repeat.count == 1);
+}
+
 fn property_tracks(columns: bool, automatic: bool): void {
     var nodes: FlexNode[6];
     var tree = flex_tree(&nodes[0], 6);

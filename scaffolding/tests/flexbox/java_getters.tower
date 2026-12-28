@@ -13,6 +13,8 @@ import ..library.flexbox.errors;
 import ..library.flexbox.jvm;
 import ..library.flexbox.jvm_getters;
 import ..library.flexbox.jvm_layout;
+import ..library.flexbox.jvm_logger;
+import ..library.flexbox.logging;
 import ..library.flexbox.jvm_values;
 import ..library.flexbox.try_layout;
 
@@ -22,10 +24,17 @@ extern fn JNI_CreateJavaVM(vm: FlexJavaVM**, env: FlexJavaEnv**, args: Arguments
 extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32): i32;
 extern fn strcmp(a: u8*, b: u8*): i32;
 
+enum PolicyEdit: u8 { None, Scale, Errata, Both, AfterResize, Resize }
 struct Probe {
+    sequence: CallbackSequence*;
+    policy: PolicyEdit; undo: bool;
+    nan_baseline: bool;
     env: FlexJavaEnv*; klass: void*; argument: void*; message: void*;
     edge: void*[9]; direction: void*[3]; geometry: void*[4]; getter: void*[3];
     cases: u32; snapshots: u32; edges: u32; rejected: u32;
+    phase: u32; inspect: bool; offsets: u32; subject: u32;
+    ordinal: u32; variant: u32; seen_misses: u32; trace_misses: u32;
+    turn: bool; wrong_direction: u32;
 }
 
 fn require_result(p: Probe*, ok: bool, name: u8*): void {
@@ -97,14 +106,17 @@ fn send(p: Probe*, node: void*, name: u8*, signature: u8*, args: void*): void {
     require_result(p, !flex_java_pending(p.env), name);
 }
 
-// Check class, message and the untouched output on every rejected shorthand.
-fn rejected_edge(p: Probe*, problem: FlexError): void {
+// Check the Java class and diagnostic after the pending exception has been captured.
+fn check_rejection(p: Probe*, problem: FlexError): void {
     var env = p.env;
     var caught = flex_java_check(env);
     require_result(p, caught.state == FlexJavaState.Captured, "missing rejection");
     defer flex_java_release(env, &caught);
     var instance = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[32]);
-    require_result(p, instance(env, caught.object, p.argument) != 0, "wrong exception");
+    var logic = problem.kind == FlexErrorKind.Logic;
+    var target = logic ? find_class(p, "java/lang/IllegalStateException") : p.argument;
+    require_result(p, instance(env, caught.object, target) != 0, "wrong exception");
+    if logic { flex_java_forget(env, target); }
     var invoke = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[36]);
     var text = invoke(env, caught.object, p.message, null);
     require_result(p, !flex_java_pending(env) && text != null, "exception message");
@@ -122,18 +134,34 @@ fn check_view(p: Probe*, ref: void*, view: FlexJavaLayout*): void {
     var env = p.env;
     var flag = bits(function(u8, FlexJavaEnv*, void*, void*, void*), env.slots[39]);
     var fresh = flag(env, ref, member(p, p.klass, "hasNewLayout", "()Z"), null);
-    require_result(p, !flex_java_pending(env) && (fresh != 0) == flex_java_has_new_layout(view), "seen state");
+    require_result(p, !flex_java_pending(env), "seen query");
+    if (fresh != 0) != flex_java_has_new_layout(view) {
+        require_result(p, p.ordinal != 0 || p.nan_baseline, "seen state");
+        p.seen_misses++;
+        printf("seen case=%u stage=%u node=%u Yoga_new=%u\n", p.cases, p.phase, p.subject, convert(u32, fresh));
+    }
     var object = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[36]);
     var dir = object(env, ref, member(p, p.klass, "getLayoutDirection", "()Lcom/facebook/yoga/YogaDirection;"), null);
     require_result(p, !flex_java_pending(env) && dir != null, "missing direction");
     defer flex_java_forget(env, dir);
     var same = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[24]);
-    require_result(p, same(env, dir, p.direction[convert(usize, view.direction)]) != 0, "layout direction");
+    if same(env, dir, p.direction[convert(usize, view.direction)]) == 0 {
+        printf("published direction case=%u phase=%u subject=%u Tower=%u\n",
+            p.cases, p.phase, p.subject, convert(u32, view.direction));
+        require_result(p, p.turn, "layout direction");
+        p.wrong_direction++;
+    }
     var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), env.slots[57]);
     var local: f32[4] = {view.x, view.y, view.width, view.height};
     for (var i: usize = 0; i < sizeof(decltype(local)) / sizeof(f32); i++) {
         var value = number(env, ref, p.geometry[i], null);
-        require_result(p, !flex_java_pending(env) && bits(u32, local[i]) == bits(u32, value), "geometry");
+        require_result(p, !flex_java_pending(env), "geometry read");
+        if bits(u32, local[i]) != bits(u32, value) {
+            require_result(p, p.inspect, "geometry");
+            p.offsets++;
+            printf("mismatch case=%u stage=%u node=%u axis=%u\n", p.cases, p.phase, p.subject, convert(u32, i));
+            printf("geometry Tower=0x%08x Yoga=0x%08x\n", bits(u32, local[i]), bits(u32, value), 0, 0);
+        }
     }
     for (var group: usize = 0; group < sizeof(decltype(p.getter)) / sizeof(void*); group++) {
         for (var i: usize = 0; i < sizeof(decltype(p.edge)) / sizeof(void*); i++) {
@@ -142,7 +170,7 @@ fn check_view(p: Probe*, ref: void*, view: FlexJavaLayout*): void {
             var value = number(env, ref, p.getter[group], &p.edge[i]);
             if flex_java_pending(env) {
                 require_result(p, problem.kind == FlexErrorKind.Argument && output == -777, "unexpected rejection");
-                rejected_edge(p, problem);
+                check_rejection(p, problem);
             } else {
                 require_result(p, problem.kind == FlexErrorKind.None && bits(u32, output) == bits(u32, value), "edge value");
             }
@@ -443,6 +471,77 @@ struct RecorderSet {
     failure: JavaRecorder; exception: void*;
 }
 
+// The proxy appends its observed direction before producing a result.
+// Dispatch on that list's size so only the requested call throws.
+fn throw_at_count(p: Probe*, array: void*, list: void*, lookup: void*, fail: void*, success: void*): void* {
+    var factory = find_class(p, "java/lang/invoke/MethodHandles");
+    var handle = find_class(p, "java/lang/invoke/MethodHandle");
+    var size = public_method(p, lookup, array, "size", "()I");
+    var length = call_object(p, handle, size, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &list);
+    var integer = find_class(p, "java/lang/Integer");
+    var target = convert(u64, p.ordinal);
+    var index = call_object(p, integer, null, "valueOf", "(I)Ljava/lang/Integer;", &target);
+    var equal = public_method(p, lookup, integer, "equals", "(Ljava/lang/Object;)Z");
+    var check_ordinal = call_object(p, handle, equal, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &index);
+    var types: void*[2] = { primitive(p, "java/lang/Boolean"), primitive(p, "java/lang/Integer") };
+    var signature = call_object(p, find_class(p, "java/lang/invoke/MethodType"), null, "methodType",
+        "(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", &types[0]);
+    var predicate = call_object(p, handle, check_ordinal, "asType",
+        "(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", &signature);
+    var stack: void*[2] = { length, predicate };
+    var test_count = call_object(p, factory, null, "filterReturnValue",
+        "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;", &stack[0]);
+    var choices: void*[3] = { test_count, fail, success };
+    return call_object(p, factory, null, "guardWithTest",
+        "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;", &choices[0]);
+}
+
+// Log arguments immediately before a handle runs. The entry includes
+// the recorder list to distinguish normal and minimum measure callbacks,
+// which otherwise have the same Java signature and can get the same offer.
+fn collect_row(p: Probe*, handle: void*, factory: void*, append: void*, callback: void*,
+    count: u64, recorder: void*): void* {
+    push_frame(p);
+    var action = call_object(p, handle, append, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;",
+        &p.sequence.list);
+    var tail: u64[2] = { bits(u64, find_class(p, "[Ljava/lang/Object;")), count };
+    action = call_object(p, handle, action, "asCollector", "(Ljava/lang/Class;I)Ljava/lang/invoke/MethodHandle;", &tail[0]);
+    if recorder != null {
+        action = call_object(p, handle, action, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &recorder);
+    }
+    var signature = call_object(p, handle, callback, "type", "()Ljava/lang/invoke/MethodType;", null);
+    var nothing = primitive(p, "java/lang/Void");
+    signature = call_object(p, find_class(p, "java/lang/invoke/MethodType"), signature, "changeReturnType",
+        "(Ljava/lang/Class;)Ljava/lang/invoke/MethodType;", &nothing);
+    action = call_object(p, handle, action, "asType", "(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;", &signature);
+    var chain: void*[2] = { callback, action };
+    var both = call_object(p, factory, null, "foldArguments",
+        "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;", &chain[0]);
+    var pop = bits(function(void*, FlexJavaEnv*, void*), p.env.slots[20]);
+    return pop(p.env, both);
+}
+
+// tryFinally passes the actual throwable (or null) and primitive result
+// to the cleanup handle. Preserve the result and let the JVM rethrow.
+fn observe_callback(p: Probe*, handle: void*, factory: void*, append: void*, callback: void*,
+    result: void*, list: void*, baseline: bool): void* {
+    push_frame(p);
+    var enter = collect_row(p, handle, factory, append, callback, baseline ? 4 : 6, list);
+    var identity = call_object(p, factory, null, "identity",
+        "(Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", &result);
+    var create = bits(function(void*, FlexJavaEnv*, i32, void*, void*), p.env.slots[172]);
+    var prefix = create(p.env, 1, find_class(p, "java/lang/Class"), find_class(p, "java/lang/Throwable"));
+    require_result(p, !flex_java_pending(p.env) && prefix != null, "exit arguments");
+    var types: u64[3] = { bits(u64, identity), 0, bits(u64, prefix) };
+    var cleanup = call_object(p, factory, null, "dropArguments",
+        "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", &types[0]);
+    var chain: void*[2] = { enter, collect_row(p, handle, factory, append, cleanup, 2, null) };
+    var both = call_object(p, factory, null, "tryFinally",
+        "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;", &chain[0]);
+    var pop = bits(function(void*, FlexJavaEnv*, void*), p.env.slots[20]);
+    return pop(p.env, both);
+}
+
 fn direction_recorder(p: Probe*, array: void*, baseline: bool, width: f32, height: f32, exception: void*): JavaRecorder {
     var list = java_object(p, array, "()V", null);
     var factory = find_class(p, "java/lang/invoke/MethodHandles");
@@ -473,7 +572,8 @@ fn direction_recorder(p: Probe*, array: void*, baseline: bool, width: f32, heigh
         value[1] = find_class(p, "java/lang/RuntimeException");
         var fail = call_object(p, factory, null, "throwException",
             "(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", &value[0]);
-        fixed = call_object(p, handle, fail, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &exception);
+        var raised = call_object(p, handle, fail, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &exception);
+        fixed = p.ordinal != 0 ? throw_at_count(p, array, list, lookup, raised, fixed) : raised;
     }
     var collect: u64[3] = { bits(u64, fixed), 0, bits(u64, record) };
     var returns = call_object(p, factory, null, "collectArguments",
@@ -492,6 +592,7 @@ fn direction_recorder(p: Probe*, array: void*, baseline: bool, width: f32, heigh
     var tail: u64[3] = { bits(u64, returns), 1, bits(u64, rest) };
     var callback = call_object(p, factory, null, "dropArguments",
         "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", &tail[0]);
+    if p.sequence != null { callback = observe_callback(p, handle, factory, append, callback, value[0], list, baseline); }
     var api = find_class(p, baseline ? "com/facebook/yoga/YogaBaselineFunction" : "com/facebook/yoga/YogaMeasureFunction");
     var args: void*[2] = { api, callback };
     var proxy = call_object(p, find_class(p, "java/lang/invoke/MethodHandleProxies"), null, "asInterfaceInstance",
@@ -506,8 +607,15 @@ fn recorders(p: Probe*): RecorderSet {
     result.row = axes[2];
     constants(p, "com/facebook/yoga/YogaAlign", "(I)Lcom/facebook/yoga/YogaAlign;", &result.align[0], 6);
     result.array = find_class(p, "java/util/ArrayList");
+    if p.sequence != null {
+        p.sequence.list = java_object(p, result.array, "()V", null);
+        p.sequence.number = member(p, find_class(p, "java/lang/Float"), "floatValue", "()F");
+        p.sequence.packed = member(p, find_class(p, "java/lang/Long"), "longValue", "()J");
+        p.sequence.mode = member(p, find_class(p, "com/facebook/yoga/YogaMeasureMode"), "intValue", "()I");
+    }
     result.measure = direction_recorder(p, result.array, false, 17, 11, null);
     result.minimum = direction_recorder(p, result.array, false, 7, 4, null);
+    if p.sequence != null { p.sequence.minimum = result.minimum.list; }
     result.baseline = direction_recorder(p, result.array, true, 5, 0, null);
     result.exception = flex_java_runtime_error(p.env);
     require_result(p, result.exception != null, "test exception");
@@ -515,10 +623,21 @@ fn recorders(p: Probe*): RecorderSet {
     return result;
 }
 
+struct CallbackInput {
+    index: usize; kind: FlexFaultKind; x: FlexConstraint; y: FlexConstraint;
+    returned: u64; exception: void*; finished: bool;
+}
+struct CallbackSequence {
+    list: void*; minimum: void*; number: void*; packed: void*; mode: void*;
+    inputs: CallbackInput[64]; count: usize;
+}
 struct SeenDirections { values: FlexDirection[32]; count: usize; }
 struct CallbackTrace {
+    sequence: CallbackSequence*; index: usize;
+    nan_baseline: bool;
     tree: FlexTree*; view: FlexJavaLayout*;
     env: FlexJavaEnv*; exception: void*;
+    ordinal: usize;
     measure: SeenDirections; minimum: SeenDirections; baseline: SeenDirections;
 }
 struct CallbackTotals { direct: u32; minimum: u32; baseline: u32; passes: u32; retries: u32; }
@@ -529,6 +648,41 @@ fn remember(log: SeenDirections*, value: FlexDirection): void {
     log.count++;
 }
 
+fn remember_input(t: CallbackTrace*, kind: FlexFaultKind, x: FlexConstraint, y: FlexConstraint): void {
+    var s = t.sequence;
+    if s == null { return; }
+    if s.count >= sizeof(decltype(s.inputs)) / sizeof(CallbackInput) { trap("callback sequence capacity", 0); }
+    if s.count > 0 && !s.inputs[s.count-1].finished { trap("overlapping callbacks", 0); }
+    s.inputs[s.count] = { index: t.index, kind: kind, x: x, y: y, ..default };
+    s.count++;
+}
+
+// Observe the pending throwable without clearing it. The layout wrapper
+// still has to recognize and propagate the original Java object.
+fn remember_exit(t: CallbackTrace*, value: u64): void {
+    var s = t.sequence;
+    if s == null { return; }
+    if s.count == 0 || s.inputs[s.count-1].finished { trap("unpaired callback exit", 0); }
+    var entry = &s.inputs[s.count-1];
+    entry.returned = value;
+    entry.finished = true;
+    if t.env != null && flex_java_pending(t.env) {
+        var pending = bits(function(void*, FlexJavaEnv*), t.env.slots[15]);
+        entry.exception = pending(t.env);
+        if entry.exception == null { trap("missing callback exception", 0); }
+    }
+}
+
+fn measured_exit(t: CallbackTrace*, value: FlexSize): FlexSize {
+    remember_exit(t, (convert(u64, bits(u32, value.width)) << 32) | convert(u64, bits(u32, value.height)));
+    return value;
+}
+
+fn baseline_exit(t: CallbackTrace*, value: f32): f32 {
+    remember_exit(t, convert(u64, bits(u32, value)));
+    return value;
+}
+
 fn maybe_throw(t: CallbackTrace*): void {
     if t.exception == null { return; }
     var raise = bits(function(i32, FlexJavaEnv*, void*), t.env.slots[13]);
@@ -537,22 +691,29 @@ fn maybe_throw(t: CallbackTrace*): void {
 
 fn read_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Measure, x, y);
     remember(&t.measure, flex_java_measure_direction(t.view, t.tree));
-    maybe_throw(t);
-    return { width: 17, height: 11 };
+    if t.ordinal == 0 || t.measure.count == t.ordinal { maybe_throw(t); }
+    // A successful basis on the interrupted pass differs from the
+    // final measurement. Reusing it for both offers changes the height.
+    return measured_exit(t, { width: 17, height: t.exception != null && t.ordinal == 2 ? 5 : 11 });
 }
 
 fn read_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Minimum, x, y);
     remember(&t.minimum, flex_java_measure_direction(t.view, t.tree));
     maybe_throw(t);
-    return { width: 7, height: 4 };
+    return measured_exit(t, { width: 7, height: 4 });
 }
 
 fn read_baseline(context: usize, width: f32, height: f32): f32 {
     var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Baseline, { value: width, ..default }, { value: height, ..default });
     remember(&t.baseline, t.view.direction);
-    return 5;
+    if t.nan_baseline { return baseline_exit(t, FlexUndefined); }
+    if t.ordinal == 0 || t.baseline.count == t.ordinal { maybe_throw(t); }
+    return baseline_exit(t, 5);
 }
 
 fn check_trace(p: Probe*, array: void*, recorder: JavaRecorder, trace: SeenDirections*, label: u8*): u32 {
@@ -562,10 +723,11 @@ fn check_trace(p: Probe*, array: void*, recorder: JavaRecorder, trace: SeenDirec
     if convert(usize, count) != trace.count {
         printf("callback count case=%u snapshot=%u Tower=%u Yoga=%u\n",
             p.cases, p.snapshots, convert(u32, trace.count), convert(u32, count));
-        require_result(p, false, label);
+        require_result(p, p.ordinal != 0, label);
+        p.trace_misses++;
     }
     var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
-    for (var i: usize = 0; i < trace.count; i++) {
+    for (var i: usize = 0; i < trace.count && i < convert(usize, count); i++) {
         var observed = call_object(p, array, recorder.list, "get", "(I)Ljava/lang/Object;", &i);
         defer flex_java_forget(p.env, observed);
         var index = convert(usize, trace.values[i]);
@@ -574,7 +736,8 @@ fn check_trace(p: Probe*, array: void*, recorder: JavaRecorder, trace: SeenDirec
             while native < 3 && same(p.env, observed, p.direction[convert(usize, native)]) == 0 { native++; }
             printf("callback direction case=%u snapshot=%u Tower=%u Yoga=%u\n",
                 p.cases, p.snapshots, convert(u32, index), native);
-            require_result(p, false, label);
+            require_result(p, p.turn, label);
+            p.trace_misses++;
         }
     }
     var clear = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
@@ -592,6 +755,10 @@ fn paired_node(p: Probe*, policy: void*): void* {
 enum Reader: u8 { Root, Child, Baseline, Combined, Minimum, MinimumBasis, MinimumFixed, MinimumFallback }
 
 fn verify_exception(p: Probe*, exception: void*): void {
+    if p.nan_baseline {
+        check_rejection(p, flex_logic_error("Expect custom baseline function to not return NaN"));
+        return;
+    }
     var caught = flex_java_check(p.env);
     defer flex_java_release(p.env, &caught);
     var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
@@ -611,7 +778,6 @@ fn fail_measurement(p: Probe*, probes: RecorderSet*, mode: Reader, ref: void*, r
     var args: u64[2] = { convert(u64, bits(u32, FlexUndefined)), convert(u64, bits(u32, FlexUndefined)) };
     invoke(p.env, ref, member(p, p.klass, "calculateLayout", "(FF)V"), &args[0]);
     verify_exception(p, probes.exception);
-    trace.env = p.env;
     trace.exception = probes.exception;
     var tree = trace.tree;
     var storage: FlexBackup[3];
@@ -677,7 +843,9 @@ fn direction_history(p: Probe*, probes: RecorderSet*, mode: Reader, rtl: bool, f
         }
     }
     var node = flex_node(&tree, id);
-    var trace: CallbackTrace = { tree: &tree, view: &views[id - 1], ..default };
+    var refs: void*[3] = { ref, receiver, next };
+    var trace: CallbackTrace = { tree: &tree, view: &views[id - 1],
+        sequence: p.sequence, index: id - 1, env: p.env, ..default };
     node.context = bits(usize, &trace);
     if mode == Reader.Baseline { set_points(p, receiver, node, 17, 11); }
     else {
@@ -709,6 +877,9 @@ fn direction_history(p: Probe*, probes: RecorderSet*, mode: Reader, rtl: bool, f
         set_direction(p, ref, &tree, root, dir);
         if fail && pass == 0 {
             fail_measurement(p, probes, mode, ref, receiver, id, &trace, dir);
+            if mode == Reader.MinimumBasis { p.sequence.minimum = probes.failure.list; }
+            check_inputs(p, probes.array, 0, &refs[0], tree.count);
+            p.sequence.minimum = probes.minimum.list;
         }
         if fail {
             var args: u64[2] = { convert(u64, bits(u32, FlexUndefined)), convert(u64, bits(u32, FlexUndefined)) };
@@ -721,6 +892,7 @@ fn direction_history(p: Probe*, probes: RecorderSet*, mode: Reader, rtl: bool, f
             if pass == 0 { totals.retries++; }
         } else { calculate(p, ref, &tree, root, &views[0], capacity); }
         require_result(p, tree.measuring == null && !tree.measuring_minimum, "measurement scope");
+        check_inputs(p, probes.array, convert(u32, pass + 1), &refs[0], tree.count);
         if id != root { check_view(p, receiver, trace.view); }
         if baseline { check_view(p, next, &views[2]); }
         totals.direct += check_trace(p, probes.array, probes.measure, &trace.measure, "measure callback");
@@ -1261,9 +1433,10 @@ fn method_scalars(p: Probe*, keys: MethodKeys*): void {
 }
 
 // Paired trees use zero-based array slots for both sides. Configure each
-// node before insertion. Only the reference-baseline trees need grandchildren.
+// node before insertion. Five slots allow one nested child in a three-item row.
 struct MethodPanel {
     p: Probe*; tree: FlexTree; nodes: FlexNode[5]; refs: void*[5]; views: FlexJavaLayout[5];
+    policy: void*;
     config: FlexConfig; seen: SeenDirections; receiver: usize; result: f32;
 }
 
@@ -1271,15 +1444,14 @@ fn panel_begin(c: MethodPanel*, p: Probe*, count: usize): void {
     p.cases++;
     c.p = p;
     c.tree = flex_tree(&c.nodes[0], 5);
-    var policy: void* = null;
     var config: FlexConfig* = null;
-    if count == 5 {
+    if count == 5 || p.policy != PolicyEdit.None {
         c.config = flex_config();
         config = &c.config;
-        policy = java_object(p, find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer"), "()V", null);
+        c.policy = java_object(p, find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer"), "()V", null);
     }
     for (var i: usize = 0; i < count; i++) {
-        c.refs[i] = paired_node(p, policy);
+        c.refs[i] = paired_node(p, c.policy);
         flex_add_configured(&c.tree, 0, config);
     }
 }
@@ -1523,8 +1695,934 @@ fn property_layouts(p: Probe*, keys: MethodKeys*): void {
     }
 }
 
+fn check_exit(p: Probe*, row: void*, input: CallbackInput*, stage: u32, event: u32, baseline: bool): void {
+    var env = p.env;
+    var length = bits(function(i32, FlexJavaEnv*, void*), env.slots[171]);
+    var at = bits(function(void*, FlexJavaEnv*, void*, i32), env.slots[173]);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[24]);
+    var count = length(env, row);
+    require_result(p, !flex_java_pending(env) && count == 2, "callback exit");
+    var thrown = at(env, row, 0);
+    require_result(p, !flex_java_pending(env), "callback throwable");
+    var value: u64 = 0;
+    if thrown == null {
+        var boxed = at(env, row, 1);
+        require_result(p, !flex_java_pending(env) && boxed != null, "callback result");
+        var packed = bits(function(u64, FlexJavaEnv*, void*, void*, void*), env.slots[54]);
+        var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), env.slots[57]);
+        value = baseline ? convert(u64, bits(u32, number(env, boxed, p.sequence.number, null))) :
+            packed(env, boxed, p.sequence.packed, null);
+        require_result(p, !flex_java_pending(env), "unbox callback result");
+    }
+    var matched = thrown == null ? input.exception == null && input.returned == value :
+        input.exception != null && same(env, thrown, input.exception) != 0;
+    if input.finished && matched { return; }
+    p.trace_misses++;
+    printf("exit case=%u stage=%u event=%u kind=%u\n", p.cases, stage, event, convert(u32, input.kind));
+    if input.exception != null || thrown != null {
+        printf("Tower threw=%u Yoga threw=%u same=%u\n",
+            input.exception != null ? 1 : 0, thrown != null ? 1 : 0, matched ? 1 : 0, 0);
+        return;
+    }
+    printf("Tower=%08x%08x Yoga=%08x%08x\n", convert(u32, input.returned >> 32), convert(u32, input.returned & 4294967295),
+        convert(u32, value >> 32), convert(u32, value & 4294967295));
+}
+
+// A synchronous callback produces adjacent entry and exit rows. Consume
+// both on every attempt, including a failed layout and a cached retry.
+fn check_inputs(p: Probe*, array: void*, stage: u32, refs: void**, node_count: usize): void {
+    var s = p.sequence;
+    if s == null { return; }
+    var env = p.env;
+    var integer = bits(function(i32, FlexJavaEnv*, void*, void*, void*), env.slots[51]);
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), env.slots[57]);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[24]);
+    var length = bits(function(i32, FlexJavaEnv*, void*), env.slots[171]);
+    var at = bits(function(void*, FlexJavaEnv*, void*, i32), env.slots[173]);
+    var n = integer(env, s.list, member(p, array, "size", "()I"), null);
+    require_result(p, !flex_java_pending(env) && n >= 0, "input count");
+    if n % 2 != 0 || convert(usize, n / 2) != s.count {
+        printf("trace rows case=%u stage=%u Tower=%u Yoga=%u\n", p.cases, stage, convert(u32, s.count * 2), convert(u32, n));
+        p.trace_misses++;
+    }
+    for (var i: usize = 0; i < s.count && i < convert(usize, n / 2); i++) {
+        push_frame(p);
+        defer pop_frame(p);
+        var ordinal = i * 2;
+        var row = call_object(p, array, s.list, "get", "(I)Ljava/lang/Object;", &ordinal);
+        var size = length(env, row);
+        require_result(p, !flex_java_pending(env) && (size == 4 || size == 6), "callback arity");
+        var marker = at(env, row, 0);
+        require_result(p, !flex_java_pending(env) && marker != null, "callback marker");
+        var values: void*[5];
+        for (var j = 1; j < size; j++) {
+            var item = at(env, row, j);
+            require_result(p, !flex_java_pending(env) && item != null, "callback argument");
+            values[convert(usize, j-1)] = item;
+        }
+        var input = &s.inputs[i];
+        var child: usize = 0;
+        while child < node_count && same(env, values[0], refs[child]) == 0 { child++; }
+        var baseline = size == 4;
+        var kind = baseline ? FlexFaultKind.Baseline :
+            (same(env, marker, s.minimum) != 0 ? FlexFaultKind.Minimum : FlexFaultKind.Measure);
+        var x = number(env, values[1], s.number, null);
+        require_result(p, !flex_java_pending(env), "callback width");
+        var y = number(env, values[baseline ? 2 : 3], s.number, null);
+        require_result(p, !flex_java_pending(env), "callback height");
+        var horizontal: i32 = 0;
+        var vertical: i32 = 0;
+        if !baseline {
+            horizontal = integer(env, values[2], s.mode, null);
+            require_result(p, !flex_java_pending(env), "callback width mode");
+            vertical = integer(env, values[4], s.mode, null);
+            require_result(p, !flex_java_pending(env), "callback height mode");
+        }
+        ordinal++;
+        var result = call_object(p, array, s.list, "get", "(I)Ljava/lang/Object;", &ordinal);
+        check_exit(p, result, input, stage, convert(u32, i), baseline);
+        if input.exception != null { flex_java_forget(env, input.exception); }
+        if child < node_count && input.index == child && input.kind == kind && bits(u32, input.x.value) == bits(u32, x) &&
+            bits(u32, input.y.value) == bits(u32, y) && convert(i32, input.x.mode) == horizontal &&
+            convert(i32, input.y.mode) == vertical { continue; }
+        p.trace_misses++;
+        printf("input case=%u stage=%u event=%u\n", p.cases, stage, convert(u32, i), 0);
+        printf("Tower node=%u kind=%u modes=%u,%u\n", convert(u32, input.index + 1), convert(u32, input.kind),
+            convert(u32, input.x.mode), convert(u32, input.y.mode));
+        printf("Yoga node=%u kind=%u modes=%u,%u\n", convert(u32, child + 1), convert(u32, kind),
+            convert(u32, horizontal), convert(u32, vertical));
+        printf("Tower=%08x,%08x Yoga=%08x,%08x\n", bits(u32, input.x.value), bits(u32, input.y.value), bits(u32, x), bits(u32, y));
+    }
+    var clear = bits(function(void, FlexJavaEnv*, void*, void*, void*), env.slots[63]);
+    clear(env, s.list, member(p, array, "clear", "()V"), null);
+    require_result(p, !flex_java_pending(env), "clear inputs");
+    s.count = 0;
+}
+
+// After a failed layout the Kotlin wrapper still serves its previous
+// publication. Its dirty getter takes a separate path to native node state.
+fn exception_state(c: MethodPanel*, stage: u32): u32 {
+    var p = c.p;
+    var flag = bits(function(u8, FlexJavaEnv*, void*, void*, void*), p.env.slots[39]);
+    var dirty = member(p, p.klass, "isDirty", "()Z");
+    var tower_bits: u32 = 0;
+    var yoga_bits: u32 = 0;
+    var bit: u32 = 1;
+    var misses: u32 = 0;
+    for (var i: usize = 0; i < c.tree.count; i++) {
+        var value = flag(p.env, c.refs[i], dirty, null);
+        require_result(p, !flex_java_pending(p.env), "dirty query");
+        if value != 0 { yoga_bits |= bit; }
+        if c.nodes[i].dirty { tower_bits |= bit; }
+        if (value != 0) != c.nodes[i].dirty { misses++; }
+        p.subject = convert(u32, i+1);
+        p.phase = stage;
+        check_view(p, c.refs[i], &c.views[i]);
+        bit *= 2;
+    }
+    printf("dirty case=%u stage=%u Tower=%u Yoga=%u\n", p.cases, stage, tower_bits, yoga_bits);
+    return misses;
+}
+
+fn later_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Measure, x, y);
+    remember(&t.measure, flex_java_measure_direction(t.view, t.tree));
+    return measured_exit(t, { width: 0, height: bits(f32, convert(u32, 1)) });
+}
+
+fn later_baseline(context: usize, width: f32, height: f32): f32 {
+    var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Baseline, { value: width, ..default }, { value: height, ..default });
+    remember(&t.baseline, t.view.direction);
+    return baseline_exit(t, 1);
+}
+
+// A measure callback can finish before a baseline fails on the same
+// node or its sibling. Check reuse of that result on a retry.
+enum CompletedMeasure: u8 { None, Earlier, Same, Nested }
+enum FailureOffer: u8 { Style, Resize, Restore, Shift, Turn, UndoTurn, Policy }
+
+fn completed_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Measure, x, y);
+    remember(&t.measure, flex_java_measure_direction(t.view, t.tree));
+    return measured_exit(t, { width: 17, height: 11 });
+}
+
+fn completed_calls(p: Probe*, probes: RecorderSet*, trace: SeenDirections*, stage: u32): u32 {
+    var size = bits(function(i32, FlexJavaEnv*, void*, void*, void*), p.env.slots[51]);
+    var list = probes.measure.list;
+    var n = size(p.env, list, member(p, probes.array, "size", "()I"), null);
+    require_result(p, !flex_java_pending(p.env) && n >= 0, "earlier counts");
+    printf("measures case=%u stage=%u Tower=%u Yoga=%u\n", p.cases, stage, convert(u32, trace.count), convert(u32, n));
+    if convert(usize, n) == trace.count {
+        check_trace(p, probes.array, probes.measure, trace, "earlier directions");
+        return 0;
+    }
+    var clear = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    clear(p.env, list, member(p, probes.array, "clear", "()V"), null);
+    require_result(p, !flex_java_pending(p.env), "reset earlier trace");
+    trace.count = 0;
+    return 1;
+}
+
+// A changed config invalidates cached results even with identical offers
+// and clean nodes. Reapply values on a repeat to exercise no-op setters.
+fn policy_width(c: MethodPanel*, stage: u32): f32 {
+    var p = c.p;
+    var edited = stage == 1 || (stage > 1 && !p.undo);
+    if p.policy == PolicyEdit.AfterResize { edited = stage >= 2; }
+    if p.policy == PolicyEdit.Resize { edited = false; }
+    var scale: f32 = edited && p.policy != PolicyEdit.Errata ? 2 : 1;
+    var mask = FlexDefaultErrata;
+    if edited && p.policy != PolicyEdit.Scale { mask |= FlexStretchBasis; }
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    defer flex_java_forget(p.env, klass);
+    var write = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var read = bits(function(i32, FlexJavaEnv*, void*, void*, void*), p.env.slots[51]);
+    var arg = convert(u64, bits(u32, scale));
+    write(p.env, c.policy, member(p, klass, "setPointScaleFactor", "(F)V"), &arg);
+    require_result(p, !flex_java_pending(p.env) && flex_config_scale(&c.config, scale), "shared scale");
+    arg = convert(u64, mask);
+    write(p.env, c.policy, member(p, klass, "setErrata", "(I)V"), &arg);
+    require_result(p, !flex_java_pending(p.env), "shared errata");
+    flex_config_errata(&c.config, mask);
+    var actual = read(p.env, c.policy, member(p, klass, "getErrataInt", "()I"), null);
+    require_result(p, !flex_java_pending(p.env) && convert(u32, actual) == c.config.errata, "read errata");
+    // Only the resize controls vary the available width. Undo there
+    // restores the original offer, with or without a new config version.
+    if p.policy == PolicyEdit.AfterResize || p.policy == PolicyEdit.Resize {
+        if stage == 0 || (p.undo && stage >= 2) { return 8; }
+    }
+    return 70;
+}
+
+fn exception_history(p: Probe*, probes: RecorderSet*, baseline: bool, sibling: bool, warm: bool,
+    completed: CompletedMeasure, offer: FailureOffer, extra: u32*): u32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var c: MethodPanel = default;
+    var growing = !baseline && p.ordinal == 2;
+    var receiver: usize = completed == CompletedMeasure.Same || growing ? 1 : (baseline || sibling ? 2 : 0);
+    panel_begin(&c, p, sibling ? 4 : receiver + 1);
+    var nested = completed == CompletedMeasure.Nested;
+    var rows: usize = nested ? 2 : (receiver == 0 ? 0 : 1);
+    // For direction retries, the root column alone becomes dirty.
+    // Its baseline row can still have a previously completed request.
+    for (var row: usize = p.turn ? 1 : 0; row < rows; row++) {
+        c.nodes[row].style.axis = p.variant % 2 == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+        c.nodes[row].style.items = FlexAlign.Baseline;
+        send(p, c.refs[row], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
+        send(p, c.refs[row], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V",
+            &probes.align[convert(usize, FlexAlign.Baseline)]);
+    }
+    var name = baseline ? "setBaselineFunction" : "setMeasureFunction";
+    var signature = baseline ? "(Lcom/facebook/yoga/YogaBaselineFunction;)V" : "(Lcom/facebook/yoga/YogaMeasureFunction;)V";
+    // A NaN reaches the native baseline check without a pending Java exception.
+    var failure = baseline ? direction_recorder(p, probes.array, true, p.nan_baseline ? FlexUndefined : 5, 0,
+        p.nan_baseline ? null : probes.exception) : probes.failure;
+    if growing { failure = direction_recorder(p, probes.array, false, 17, 5, probes.exception); }
+    var success = baseline ? probes.baseline : probes.measure;
+    var later: JavaRecorder = default;
+    if sibling { later = direction_recorder(p, probes.array, baseline, baseline ? 1 : 0, bits(f32, convert(u32, 1)), null); }
+    var logs: CallbackTrace[2] = default;
+    logs[0].ordinal = convert(usize, p.ordinal);
+    var earlier: CallbackTrace = { tree: &c.tree, view: &c.views[1], sequence: p.sequence, index: 1, env: p.env, ..default };
+    var cache = completed == CompletedMeasure.Earlier ? &earlier : &logs[0];
+    if completed != CompletedMeasure.None {
+        var measured: usize = completed == CompletedMeasure.Earlier ? 1 : receiver;
+        send(p, c.refs[measured], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &probes.measure.callback);
+        flex_set_measure(&c.tree, measured + 1, bits(usize, cache), completed_measure);
+    }
+    for (var i: usize = 0; i < c.tree.count; i++) {
+        if i >= receiver {
+            var trace = &logs[i - receiver];
+            trace.sequence = p.sequence;
+            trace.index = i;
+            trace.env = p.env;
+            trace.tree = &c.tree;
+            trace.view = &c.views[i];
+            if i == receiver && !warm { trace.exception = probes.exception; }
+            var callback = i == receiver ? (warm ? success.callback : failure.callback) : later.callback;
+            send(p, c.refs[i], name, signature, &callback);
+            if baseline {
+                c.nodes[i].context = bits(usize, trace);
+                c.nodes[i].baseline = i == receiver ? read_baseline : later_baseline;
+            } else {
+                flex_set_measure(&c.tree, i + 1, bits(usize, trace), i == receiver ? read_measure : later_measure);
+            }
+        }
+        if i != 0 {
+            var owner: usize = nested ? i - 1 : 0;
+            var pair: u64[2] = { bits(u64, c.refs[i]), convert(u64, i - owner - 1) };
+            send(p, c.refs[owner], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+            require_result(p, flex_insert_child(&c.tree, owner + 1, i + 1, i - owner - 1), "attach child");
+        }
+    }
+    if warm && receiver > 1 && completed == CompletedMeasure.None {
+        panel_size(&c, 1, FlexDimension.Width, flex_points(p.policy == PolicyEdit.None ? 7 : 7.25));
+        panel_size(&c, 1, FlexDimension.Height, flex_points(p.policy == PolicyEdit.None ? 11 : 11.5));
+    }
+    if offer == FailureOffer.Shift {
+        panel_size(&c, 1, FlexDimension.Width, flex_percent(50));
+    }
+    if p.turn {
+        panel_size(&c, 1, FlexDimension.Width, flex_points(60));
+        panel_size(&c, 1, FlexDimension.Height, flex_points(27));
+        if p.variant >= 4 {
+            panel_size(&c, 2, FlexDimension.Width, flex_points(17));
+            panel_size(&c, 2, FlexDimension.Height, flex_points(11));
+        }
+    } else if growing {
+        panel_factor(&c, receiver, true);
+    } else if p.variant == 6 {
+        var display: void*[2];
+        constants(p, "com/facebook/yoga/YogaDisplay", "(I)Lcom/facebook/yoga/YogaDisplay;", &display[0], 2);
+        send(p, c.refs[1], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &display[1]);
+        c.nodes[1].style.hidden = true;
+    } else if p.ordinal != 0 {
+        var wrap: void*[3];
+        constants(p, "com/facebook/yoga/YogaWrap", "(I)Lcom/facebook/yoga/YogaWrap;", &wrap[0], 3);
+        var mode = convert(usize, p.variant / 2);
+        send(p, c.refs[0], "setWrap", "(Lcom/facebook/yoga/YogaWrap;)V", &wrap[mode]);
+        c.nodes[0].style.wrap = convert(FlexWrap, mode);
+        panel_size(&c, 1, FlexDimension.Width, flex_percent(50));
+        panel_size(&c, 2, FlexDimension.Width, flex_points(16));
+        panel_size(&c, 2, FlexDimension.Height, flex_points(8));
+        panel_size(&c, 3, FlexDimension.Width, flex_points(10));
+        panel_size(&c, 3, FlexDimension.Height, flex_points(12));
+    }
+    var misses = exception_state(&c, 0);
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var calculate_id = member(p, p.klass, "calculateLayout", "(FF)V");
+    var args: u64[2] = { convert(u64, bits(u32, FlexUndefined)), convert(u64, bits(u32, FlexUndefined)) };
+    var storage: FlexBackup[4];
+    for (var stage: u32 = warm ? 0 : 1; stage <= 3; stage++) {
+        logs[0].nan_baseline = p.nan_baseline && stage == 1;
+        var resized = offer != FailureOffer.Style;
+        var previous = stage == 0 || ((offer == FailureOffer.Restore || offer == FailureOffer.Shift) && stage >= 2);
+        var width: f32 = resized ? (previous ? 70 : 9) : FlexUndefined;
+        if offer == FailureOffer.Policy { width = policy_width(&c, stage); }
+        if p.turn {
+            width = 70;
+            var changed = stage == 1 || (stage > 1 && offer == FailureOffer.Turn);
+            var rtl = (p.variant % 4 >= 2) != changed;
+            set_direction(p, c.refs[0], &c.tree, 1, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        }
+        args[0] = convert(u64, bits(u32, width));
+        if stage == 1 && warm {
+            if !resized {
+                if completed == CompletedMeasure.Earlier { panel_size(&c, 1, FlexDimension.Width, flex_points(19)); }
+                panel_size(&c, receiver, FlexDimension.Width, flex_points(23));
+            }
+            logs[0].exception = probes.exception;
+            send(p, c.refs[receiver], name, signature, &failure.callback);
+            misses += exception_state(&c, 5);
+        }
+        if stage == 2 {
+            logs[0].exception = null;
+            send(p, c.refs[receiver], name, signature, &success.callback);
+        }
+        invoke(p.env, c.refs[0], calculate_id, &args[0]);
+        if stage == 1 { verify_exception(p, probes.exception); }
+        else { require_result(p, !flex_java_pending(p.env), "Yoga retry"); }
+        var fault = flex_java_layout_keep_completed(p.env, &c.tree, 1, width, FlexUndefined,
+            c.nodes[0].style.direction, &storage[0], 4);
+        if stage == 1 {
+            verify_exception(p, probes.exception);
+            require_result(p, fault.kind == (p.nan_baseline ? FlexFaultKind.UndefinedBaseline :
+                (baseline ? FlexFaultKind.Baseline : FlexFaultKind.Measure)) &&
+                fault.id == receiver + 1, "callback location");
+        } else {
+            require_result(p, !flex_java_pending(p.env) && fault.kind == FlexFaultKind.None, "Tower retry");
+            require_result(p, flex_java_publish(&c.tree, 1, &c.views[0], 5), "publish after retry");
+        }
+        check_inputs(p, probes.array, stage, &c.refs[0], c.tree.count);
+        var first = check_trace(p, probes.array, stage == 1 ? failure : success,
+            baseline ? &logs[0].baseline : &logs[0].measure, "receiver trace");
+        var last: u32 = 0;
+        if sibling {
+            last = check_trace(p, probes.array, later, baseline ? &logs[1].baseline : &logs[1].measure, "later trace");
+        }
+        printf("calls case=%u stage=%u receiver=%u later=%u\n", p.cases, stage, first, last);
+        if offer == FailureOffer.Policy && stage == 3 {
+            require_result(p, first == 0 && last == 0 && cache.measure.count == 0, "repeat policy");
+        }
+        if completed != CompletedMeasure.None { *extra += completed_calls(p, probes, &cache.measure, stage); }
+        if stage == 1 {
+            if p.ordinal == 0 { require_result(p, first == 1 && last == 0, "throw and stop"); }
+            else { require_result(p, first == p.ordinal && last < first, "wrong throw ordinal"); }
+        }
+        if stage == 2 && growing {
+            // A fresh revision retires the basis. Restoring the old
+            // width alone revives the entire previous layout.
+            var resize = p.policy == PolicyEdit.Resize || p.policy == PolicyEdit.AfterResize;
+            var changed = resize ? p.policy == PolicyEdit.AfterResize : p.undo;
+            var calls: u32 = resize && p.undo ? (changed ? 1 : 0) : (changed ? 2 : 1);
+            require_result(p, first == calls, "retry under shared config");
+        } else if stage == 2 && !p.turn && offer != FailureOffer.Restore && offer != FailureOffer.Shift {
+            require_result(p, first > 0 && (warm || !sibling || last > 0), "retry callbacks");
+        }
+        misses += exception_state(&c, stage == 0 ? 4 : stage);
+        if stage == 0 || stage == 2 {
+            for (var i: usize = 0; i < c.tree.count; i++) { set_seen(p, c.refs[i], &c.views[i]); }
+        }
+    }
+    return misses;
+}
+
+struct RetryShape { baseline: bool; sibling: bool; completed: CompletedMeasure; ordinal: u32; }
+
+fn policy_checks(p: Probe*): i32 {
+    p.inspect = true;
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    var dirty: u32 = 0;
+    var extra: u32 = 0;
+    var shapes: RetryShape[7] = {
+        default,
+        { sibling: true, ..default },
+        { baseline: true, sibling: true, ..default },
+        { baseline: true, completed: CompletedMeasure.Earlier, ..default },
+        { baseline: true, completed: CompletedMeasure.Same, ..default },
+        { baseline: true, completed: CompletedMeasure.Nested, ..default },
+        { ordinal: 2, ..default }
+    };
+    var policies: PolicyEdit[5] = {
+        PolicyEdit.Scale, PolicyEdit.Errata, PolicyEdit.Both, PolicyEdit.AfterResize, PolicyEdit.Resize
+    };
+    foreach (var policy in &policies) {
+        p.policy = policy;
+        for (var undo: u32 = 0; undo <= 1; undo++) {
+            p.undo = undo != 0;
+            for (var i: usize = 0; i < sizeof(decltype(shapes)) / sizeof(RetryShape); i++) {
+                var shape = shapes[i];
+                if shape.ordinal == 0 && (policy == PolicyEdit.AfterResize || policy == PolicyEdit.Resize) { continue; }
+                printf("start case=%u policy=%u undo=%u shape=%u\n", p.cases + 1, convert(u32, policy), undo, convert(u32, i));
+                p.ordinal = shape.ordinal;
+                dirty += exception_history(p, &probes, shape.baseline, shape.sibling, true,
+                    shape.completed, FailureOffer.Policy, &extra);
+            }
+        }
+    }
+    printf("policy cases=%u snapshots=%u edges=%u dirty=%u\n", p.cases, p.snapshots, p.edges, dirty);
+    printf("policy offsets=%u seen=%u measures=%u trace=%u\n", p.offsets, p.seen_misses, extra, p.trace_misses);
+    printf("policy directions=%u\n", p.wrong_direction, 0, 0, 0);
+    return dirty + p.offsets + p.seen_misses + extra + p.trace_misses + p.wrong_direction == 0 ? 0 : 1;
+}
+
+fn turn_checks(p: Probe*): i32 {
+    p.turn = true;
+    p.inspect = true;
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    var axes: void*[4];
+    constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 4);
+    var dirty: u32 = 0;
+    var measures: u32 = 0;
+    for (var variant: u32 = 0; variant < 8; variant++) {
+        p.variant = variant;
+        probes.row = axes[convert(usize, 2 + variant % 2)];
+        for (var ordinal: u32 = 1; ordinal <= 3; ordinal++) {
+            p.ordinal = ordinal;
+            for (var undo: u32 = 0; undo <= 1; undo++) {
+                printf("start case=%u variant=%u ordinal=%u undo=%u\n", p.cases + 1, variant, ordinal, undo);
+                var offer = undo == 0 ? FailureOffer.Turn : FailureOffer.UndoTurn;
+                dirty += exception_history(p, &probes, true, false, true, CompletedMeasure.Nested, offer, &measures);
+            }
+        }
+    }
+    printf("turn cases=%u snapshots=%u edges=%u dirty=%u\n", p.cases, p.snapshots, p.edges, dirty);
+    printf("turn offsets=%u seen=%u measures=%u trace=%u\n", p.offsets, p.seen_misses, measures, p.trace_misses);
+    printf("turn directions=%u\n", p.wrong_direction, 0, 0, 0);
+    return dirty + p.offsets + p.seen_misses + measures + p.trace_misses + p.wrong_direction == 0 ? 0 : 1;
+}
+
+fn later_checks(p: Probe*): i32 {
+    p.inspect = true;
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    var axes: void*[4];
+    constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 4);
+    var misses: u32 = 0;
+    var extra: u32 = 0;
+    p.variant = 6;
+    p.ordinal = 1;
+    printf("start case=%u variant=%u ordinal=%u restore=%u\n", 1, 6, 1, 0);
+    misses += exception_history(p, &probes, true, false, false, CompletedMeasure.None, FailureOffer.Style, &extra);
+    for (var variant: u32 = 0; variant < 6; variant++) {
+        p.variant = variant;
+        probes.row = axes[convert(usize, 2 + variant % 2)];
+        for (var ordinal: u32 = 1; ordinal <= 3; ordinal++) {
+            p.ordinal = ordinal;
+            for (var restore: u32 = 0; restore < 2; restore++) {
+                printf("start case=%u variant=%u ordinal=%u restore=%u\n", p.cases + 1, variant, ordinal, restore);
+                var offer = restore == 0 ? FailureOffer.Resize : FailureOffer.Shift;
+                misses += exception_history(p, &probes, true, true, true, CompletedMeasure.Earlier, offer, &extra);
+            }
+        }
+    }
+    printf("late cases=%u snapshots=%u edges=%u dirty=%u\n", p.cases, p.snapshots, p.edges, misses);
+    printf("late offsets=%u seen=%u measures=%u baseline=%u\n", p.offsets, p.seen_misses, extra, p.trace_misses);
+    return misses + p.offsets + p.seen_misses + extra + p.trace_misses == 0 ? 0 : 1;
+}
+
+fn exception_checks(p: Probe*, measure_only: bool): i32 {
+    p.inspect = true;
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    var misses: u32 = 0;
+    var extra: u32 = 0;
+    for (var i: u32 = 0; i < 8; i++) {
+        if measure_only && i % 4 < 2 { continue; }
+        if p.nan_baseline && i % 4 >= 2 { continue; }
+        misses += exception_history(p, &probes, i % 4 < 2, i % 2 != 0, i >= 4, CompletedMeasure.None, FailureOffer.Style, &extra);
+    }
+    if !measure_only {
+        for (var i: u32 = 0; i < 4; i++) {
+            var which = i < 2 ? CompletedMeasure.Earlier : CompletedMeasure.Same;
+            misses += exception_history(p, &probes, true, false, i % 2 != 0, which, FailureOffer.Style, &extra);
+        }
+        for (var i: u32 = 0; i < 4; i++) {
+            var which = i % 2 == 0 ? CompletedMeasure.Earlier : CompletedMeasure.Same;
+            var offer = i < 2 ? FailureOffer.Resize : FailureOffer.Restore;
+            misses += exception_history(p, &probes, true, false, true, which, offer, &extra);
+        }
+        misses += exception_history(p, &probes, true, false, false, CompletedMeasure.Nested, FailureOffer.Style, &extra);
+        misses += exception_history(p, &probes, true, false, true, CompletedMeasure.Nested, FailureOffer.Style, &extra);
+        misses += exception_history(p, &probes, true, false, true, CompletedMeasure.Nested, FailureOffer.Resize, &extra);
+        misses += exception_history(p, &probes, true, false, true, CompletedMeasure.Nested, FailureOffer.Restore, &extra);
+        misses += exception_history(p, &probes, true, false, true, CompletedMeasure.Earlier, FailureOffer.Shift, &extra);
+    }
+    printf("JVM exceptions measure_trace_misses=%u\n", extra, 0, 0, 0);
+    printf("JVM exceptions cases=%u snapshots=%u edges=%u dirty_misses=%u\n", p.cases, p.snapshots, p.edges, misses);
+    printf("JVM exceptions geometry_misses=%u\n", p.offsets, 0, 0, 0);
+    if p.nan_baseline { printf("JVM NaN seen_misses=%u\n", p.seen_misses, 0, 0, 0); }
+    return misses == 0 && extra == 0 && p.offsets == 0 && p.seen_misses == 0 && p.trace_misses == 0 ? 0 : 1;
+}
+
+enum LaneBranch: u8 { Leaf, Column, Baseline, LaneColumns, LaneRows }
+
+// Preserve the first sibling's native work when a later measure throws.
+// Compare Kotlin's prior publication independently of the native dirty bits.
+fn lane_history(p: Probe*, probes: RecorderSet*, mode: u32, state: u32, undo: bool, branch: LaneBranch): u32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var lane = mode % 2 != 0;
+    var panel = branch == LaneBranch.LaneColumns || branch == LaneBranch.LaneRows;
+    var columns: usize = mode % 4 < 2 ? 1 : 2;
+    var unit: f32 = columns == 1 ? 100 : 50;
+    var fixed = mode >= 4;
+    var policy_class = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    var policy = java_object(p, policy_class, "()V", null);
+    var features: void*[3];
+    constants(p, "com/facebook/yoga/YogaExperimentalFeature",
+        "(I)Lcom/facebook/yoga/YogaExperimentalFeature;", &features[0], 3);
+    var enable: u64[2] = { bits(u64, features[2]), 1 };
+    if lane || panel {
+        invoke(p.env, policy, member(p, policy_class, "setExperimentalFeatureEnabled",
+            "(Lcom/facebook/yoga/YogaExperimentalFeature;Z)V"), &enable[0]);
+        require_result(p, !flex_java_pending(p.env), "enable grid lanes");
+    }
+    var c: MethodPanel = default;
+    c.p = p;
+    p.cases++;
+    c.config = flex_config();
+    flex_config_grid_lanes(&c.config, lane || panel);
+    c.tree = flex_tree(&c.nodes[0], 5);
+    var nested = branch != LaneBranch.Leaf;
+    var count_nodes: usize = nested ? 5 : 4;
+    for (var j: usize = 0; j < count_nodes; j++) {
+        c.refs[j] = paired_node(p, policy);
+        flex_add_configured(&c.tree, 0, &c.config);
+    }
+    var display: void*[5];
+    constants(p, "com/facebook/yoga/YogaDisplay", "(I)Lcom/facebook/yoga/YogaDisplay;", &display[0], 5);
+    var index: usize = lane ? 4 : 3;
+    send(p, c.refs[0], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &display[index]);
+    var list = find_class(p, "com/facebook/yoga/YogaGridTrackList");
+    var values = java_object(p, list, "()V", null);
+    var make = find_class(p, "com/facebook/yoga/YogaGridTrackValue");
+    var amount = convert(u64, bits(u32, unit));
+    var entry = call_object(p, make, null, "percent", "(F)Lcom/facebook/yoga/YogaGridTrackValue;", &amount);
+    var tracks: FlexTrack[2] = default;
+    for (var j: usize = 0; j < columns; j++) {
+        invoke(p.env, values, member(p, list, "addTrack", "(Lcom/facebook/yoga/YogaGridTrackValue;)V"), &entry);
+        require_result(p, !flex_java_pending(p.env), "track insertion");
+        tracks[j].min.unit = FlexTrackUnit.Percent;
+        tracks[j].min.value = unit;
+    }
+    send(p, c.refs[0], "setGridTemplateColumns", "(Lcom/facebook/yoga/YogaGridTrackList;)V", &values);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: columns };
+    c.nodes[0].style.grid = &grid;
+    c.nodes[0].style.display_grid = !lane;
+    c.nodes[0].style.display_lanes = lane;
+    // The first item runs its own stack before a later measure throws.
+    // Reuse the same track list along or across the containing columns.
+    var inside: FlexGrid = default;
+    if panel {
+        var rows = branch == LaneBranch.LaneRows;
+        send(p, c.refs[1], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &display[4]);
+        send(p, c.refs[1], rows ? "setGridTemplateRows" : "setGridTemplateColumns",
+            "(Lcom/facebook/yoga/YogaGridTrackList;)V", &values);
+        var axis = rows ? &inside.rows : &inside.columns;
+        axis.tracks = grid.columns.tracks;
+        c.nodes[1].style.display_lanes = true;
+        c.nodes[1].style.grid = &inside;
+    }
+    var traces: CallbackTrace[3] = default;
+    var record: JavaRecorder[3] = { probes.measure, probes.measure, probes.measure };
+    record[0] = direction_recorder(p, probes.array, false, 17, 11, null);
+    record[2] = direction_recorder(p, probes.array, false, 17, 11, null);
+    var signature = "(Lcom/facebook/yoga/YogaMeasureFunction;)V";
+    for (var j: usize = 0; j < 3; j++) {
+        var i: usize = j == 0 && nested ? 4 : j + 1;
+        traces[j].sequence = p.sequence;
+        traces[j].index = i;
+        traces[j].env = p.env;
+        if j == 0 && fixed {
+            panel_size(&c, i, FlexDimension.Width, flex_points(12));
+            panel_size(&c, i, FlexDimension.Height, flex_points(7));
+        } else {
+            traces[j].view = &c.views[i];
+            traces[j].tree = &c.tree;
+            send(p, c.refs[i], "setMeasureFunction", signature, &record[j].callback);
+            flex_set_measure(&c.tree, i + 1, bits(usize, &traces[j]), read_measure);
+        }
+        if i == 4 {
+            if branch == LaneBranch.Baseline {
+                c.nodes[1].style.axis = FlexAxis.Row;
+                c.nodes[1].style.items = FlexAlign.Baseline;
+                send(p, c.refs[1], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
+                send(p, c.refs[1], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V",
+                    &probes.align[convert(usize, FlexAlign.Baseline)]);
+                traces[0].view = &c.views[i];
+                c.nodes[i].context = bits(usize, &traces[0]);
+                c.nodes[i].baseline = read_baseline;
+                send(p, c.refs[i], "setBaselineFunction", "(Lcom/facebook/yoga/YogaBaselineFunction;)V",
+                    &probes.baseline.callback);
+            }
+            var leaf: u64[2] = { bits(u64, c.refs[i]), 0 };
+            send(p, c.refs[1], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &leaf[0]);
+            require_result(p, flex_insert_child(&c.tree, 2, i + 1, 0), "nested lane insertion");
+        }
+        var pair: u64[2] = { bits(u64, c.refs[j + 1]), convert(u64, j) };
+        send(p, c.refs[0], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+        require_result(p, flex_insert_child(&c.tree, 1, j + 2, j), "grid insertion");
+    }
+    var dirty = exception_state(&c, 0);
+    var calculate = member(p, p.klass, "calculateLayout", "(FF)V");
+    var storage: FlexBackup[5];
+    var warm = state >= 2;
+    for (var stage: u32 = warm ? 0 : 1; stage <= 3; stage++) {
+        var changed = stage == 1 || (stage > 1 && !undo);
+        var rtl = (state % 2 == 1) != (changed && state < 4);
+        var width: f32 = changed && state >= 4 && state < 6 ? 29 : 70;
+        set_direction(p, c.refs[0], &c.tree, 1, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        var args: u64[2] = { convert(u64, bits(u32, width)), convert(u64, bits(u32, FlexUndefined)) };
+        if stage == 1 {
+            traces[1].exception = probes.exception;
+            send(p, c.refs[2], "setMeasureFunction", signature, &probes.failure.callback);
+            if state >= 6 {
+                // Revisit at the original size and direction with explicit content edits.
+                for (var i: usize = 2; i <= (fixed ? 2 : 4); i += 2) {
+                    send(p, c.refs[i], "dirty", "()V", null);
+                    require_result(p, flex_mark_dirty(&c.tree, i + 1), "mark measured leaf dirty");
+                }
+            }
+            dirty += exception_state(&c, 5);
+        }
+        if stage == 2 {
+            traces[1].exception = null;
+            send(p, c.refs[2], "setMeasureFunction", signature, &record[1].callback);
+        }
+        invoke(p.env, c.refs[0], calculate, &args[0]);
+        if stage == 1 { verify_exception(p, probes.exception); }
+        else { require_result(p, !flex_java_pending(p.env), "grid retry"); }
+        var fault = flex_java_layout_keep_completed(p.env, &c.tree, 1, width, FlexUndefined,
+            c.nodes[0].style.direction, &storage[0], count_nodes);
+        if stage == 1 {
+            verify_exception(p, probes.exception);
+            require_result(p, fault.kind == FlexFaultKind.Measure && fault.id == 3, "grid throw");
+        } else {
+            require_result(p, !flex_java_pending(p.env) && fault.kind == FlexFaultKind.None, "grid success");
+            require_result(p, flex_java_publish(&c.tree, 1, &c.views[0], 5), "grid publication");
+        }
+        check_inputs(p, probes.array, stage, &c.refs[0], c.tree.count);
+        for (var j: usize = 0; j < 3; j++) {
+            var observed = j == 1 && stage == 1 ? probes.failure : record[j];
+            var count = check_trace(p, probes.array, observed, &traces[j].measure, "grid measure");
+            printf("calls case=%u stage=%u child=%u count=%u\n", p.cases, stage, convert(u32, j+1), count);
+            if stage == 1 && j >= 1 { require_result(p, count == (j == 1 ? 1 : 0), "measure order"); }
+            if panel && stage == 3 { require_result(p, count == 0, "cached lane panel measured again"); }
+        }
+        if branch == LaneBranch.Baseline {
+            var calls = check_trace(p, probes.array, probes.baseline, &traces[0].baseline, "nested baseline");
+            printf("baseline case=%u stage=%u calls=%u\n", p.cases, stage, calls, 0);
+        }
+        dirty += exception_state(&c, stage == 0 ? 4 : stage);
+        if stage == 0 || stage == 2 {
+            for (var j: usize = 0; j < count_nodes; j++) { set_seen(p, c.refs[j], &c.views[j]); }
+        }
+    }
+    return dirty;
+}
+
+fn lane_checks(p: Probe*, nested: bool, panels: bool): i32 {
+    p.turn = true;
+    p.inspect = true;
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    p.ordinal = 1;
+    var dirty: u32 = 0;
+    var failed: u32 = 0;
+    for (var mode: u32 = 0; mode < 8; mode++) {
+        if nested && !panels && mode % 2 == 0 { continue; }
+        for (var state: u32 = 0; state < (nested ? 8 : 6); state++) {
+            for (var undo: u32 = 0; undo < (state >= 6 ? 1 : 2); undo++) {
+                for (var variant: u32 = 0; variant < (nested ? 2 : 1); variant++) {
+                    var branch = nested ? (variant == 0 ? LaneBranch.Column : LaneBranch.Baseline) : LaneBranch.Leaf;
+                    if panels { branch = variant == 0 ? LaneBranch.LaneColumns : LaneBranch.LaneRows; }
+                    if nested { printf("branch=%u\n", variant, 0, 0, 0); }
+                    printf("start case=%u mode=%u state=%u undo=%u\n", p.cases+1, mode, state, undo);
+                    var previous = dirty + p.offsets + p.seen_misses + p.trace_misses + p.wrong_direction;
+                    dirty += lane_history(p, &probes, mode, state, undo != 0, branch);
+                    if previous != dirty + p.offsets + p.seen_misses + p.trace_misses + p.wrong_direction {
+                        printf("failed case=%u mode=%u state=%u variant=%u\n", p.cases, mode, state, variant);
+                        failed++;
+                    }
+                }
+            }
+        }
+    }
+    if panels { printf("lane-panel failures=%u\n", failed, 0, 0, 0); }
+    else if nested { printf("nested failures=%u\n", failed, 0, 0, 0); }
+    printf("grid cases=%u snapshots=%u edges=%u dirty=%u\n", p.cases, p.snapshots, p.edges, dirty);
+    printf("grid offsets=%u seen=%u trace=%u directions=%u\n", p.offsets, p.seen_misses, p.trace_misses, p.wrong_direction);
+    return dirty + p.offsets + p.seen_misses + p.trace_misses + p.wrong_direction == 0 ? 0 : 1;
+}
+
+// Java MethodHandleProxies adapt a collector to the original Kotlin interface.
+// Each side has a separate list of [level, text] records. Neither list retains
+// the proxy, so its reachability can be observed after releasing local handles.
+fn make_logger(p: Probe*, array: void*, list: void*): void* {
+    push_frame(p);
+    var handles = find_class(p, "java/lang/invoke/MethodHandles");
+    var lookup = call_object(p, handles, null, "publicLookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", null);
+    var append = public_method(p, lookup, array, "add", "(Ljava/lang/Object;)Z");
+    var handle = find_class(p, "java/lang/invoke/MethodHandle");
+    var action = call_object(p, handle, append, "bindTo", "(Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &list);
+    var tuple: u64[2] = { bits(u64, find_class(p, "[Ljava/lang/Object;")), 2 };
+    action = call_object(p, handle, action, "asCollector", "(Ljava/lang/Class;I)Ljava/lang/invoke/MethodHandle;", &tuple[0]);
+    var args: void*[2] = { find_class(p, "com/facebook/yoga/YogaLogger"), action };
+    var proxy = call_object(p, find_class(p, "java/lang/invoke/MethodHandleProxies"), null, "asInterfaceInstance",
+        "(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;", &args[0]);
+    var pop = bits(function(void*, FlexJavaEnv*, void*), p.env.slots[20]);
+    return pop(p.env, proxy);
+}
+
+// Dispatch the actual Tower level and diagnostic through the second Java logger.
+fn relay_log(env: FlexJavaEnv*, target: void*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var local: Probe = { env: env, ..default };
+    var p = &local;
+    push_frame(p);
+    defer pop_frame(p);
+    var buffer: u8[128] = default;
+    var length = flex_format_log(message, &buffer[0], 127);
+    require_result(p, id == 3 && length > 0 && length < 128, "fatal diagnostic");
+    var code = convert(u64, level);
+    var tag = call_object(p, find_class(p, "com/facebook/yoga/YogaLogLevel"), null, "fromInt",
+        "(I)Lcom/facebook/yoga/YogaLogLevel;", &code);
+    var utf = bits(function(void*, FlexJavaEnv*, u8*), env.slots[167]);
+    var text = utf(env, &buffer[0]);
+    require_result(p, !flex_java_pending(env) && text != null, "diagnostic string");
+    var args: void*[2] = { tag, text };
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), env.slots[63]);
+    invoke(env, target, member(p, find_class(p, "com/facebook/yoga/YogaLogger"), "log",
+        "(Lcom/facebook/yoga/YogaLogLevel;Ljava/lang/String;)V"), &args[0]);
+    require_result(p, !flex_java_pending(env), "dispatch to YogaLogger");
+    return length;
+}
+
+fn check_logs(p: Probe*, array: void*, list: void*, wanted: i32): void {
+    var number = bits(function(i32, FlexJavaEnv*, void*, void*, void*), p.env.slots[51]);
+    var count = number(p.env, list, member(p, array, "size", "()I"), null);
+    require_result(p, !flex_java_pending(p.env) && count == wanted, "logger call count");
+    if count == 0 { return; }
+    var first: u64 = 0;
+    var pair = call_object(p, array, list, "get", "(I)Ljava/lang/Object;", &first);
+    var element = bits(function(void*, FlexJavaEnv*, void*, i32), p.env.slots[173]);
+    var level = element(p.env, pair, 0);
+    var text = element(p.env, pair, 1);
+    require_result(p, level != null && text != null && !flex_java_pending(p.env), "logger arguments");
+    var code = number(p.env, level, member(p, find_class(p, "com/facebook/yoga/YogaLogLevel"), "intValue", "()I"), null);
+    require_result(p, !flex_java_pending(p.env) && code == 5, "fatal level");
+    var read = bits(function(u8*, FlexJavaEnv*, void*, void*), p.env.slots[169]);
+    var release = bits(function(void, FlexJavaEnv*, void*, u8*), p.env.slots[170]);
+    var bytes = read(p.env, text, null);
+    require_result(p, bytes != null && strcmp(bytes, "Expect custom baseline function to not return NaN\n") == 0,
+        "logger text");
+    release(p.env, text, bytes);
+}
+
+fn set_logger(p: Probe*, policy: void*, klass: void*, target: void*): void {
+    var send_value = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    send_value(p.env, policy, member(p, klass, "setLogger", "(Lcom/facebook/yoga/YogaLogger;)V"), &target);
+    require_result(p, !flex_java_pending(p.env), "setLogger");
+    var get = bits(function(void*, FlexJavaEnv*, void*, void*, void*), p.env.slots[36]);
+    var value = get(p.env, policy, member(p, klass, "getLogger", "()Lcom/facebook/yoga/YogaLogger;"), null);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    require_result(p, !flex_java_pending(p.env) && same(p.env, value, target) != 0, "config logger identity");
+    if value != null { flex_java_forget(p.env, value); }
+}
+
+fn check_lifetime(p: Probe*, weak: void**, attached: bool): void {
+    var system = find_class(p, "java/lang/System");
+    var thread = find_class(p, "java/lang/Thread");
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[113]);
+    var run = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[143]);
+    var collect = method(p.env, system, "gc", "()V");
+    var pause = method(p.env, thread, "yield", "()V");
+    require_result(p, collect != null && pause != null, "GC methods");
+    var read = member(p, find_class(p, "java/lang/ref/WeakReference"), "get", "()Ljava/lang/Object;");
+    var get = bits(function(void*, FlexJavaEnv*, void*, void*, void*), p.env.slots[36]);
+    // Collection is a VM request. Bound retries and release the temporary
+    // strong references returned by get() before requesting another pass.
+    for (var poll = 0; poll < 50; poll++) {
+        run(p.env, system, collect, null);
+        require_result(p, !flex_java_pending(p.env), "GC request");
+        var alive: u32 = 0;
+        for (var i: usize = 0; i < 2; i++) {
+            var value = get(p.env, weak[i], read, null);
+            require_result(p, !flex_java_pending(p.env), "read weak logger");
+            if value != null {
+                alive += i == 0 ? 1 : 2;
+                flex_java_forget(p.env, value);
+            }
+        }
+        if alive == (attached ? 3 : 0) { return; }
+        if attached || poll == 49 {
+            printf("logger alive mask=%u attached=%u\n", alive, attached ? 1 : 0, 0, 0);
+            require_result(p, false, "logger reachability");
+        }
+        run(p.env, thread, pause, null);
+        require_result(p, !flex_java_pending(p.env), "wait for GC");
+    }
+}
+
+fn logger_history(p: Probe*, delivery: bool): void {
+    push_frame(p);
+    defer pop_frame(p);
+    p.cases++;
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    var array = find_class(p, "java/util/ArrayList");
+    var c: MethodPanel = { p: p, config: flex_config(), policy: java_object(p, klass, "()V", null), ..default };
+    var list: void*[2];
+    var proxy: void*[2];
+    var weak: void*[2];
+    var listener: FlexJavaLogger = default;
+    for (var i: usize = 0; i < 2; i++) {
+        list[i] = java_object(p, array, "()V", null);
+        proxy[i] = make_logger(p, array, list[i]);
+    }
+    set_logger(p, c.policy, klass, proxy[0]);
+    require_result(p, flex_java_attach_logger(&listener, p.env, &c.config, proxy[1], relay_log), "attach Tower logger");
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    require_result(p, same(p.env, listener.target, proxy[1]) != 0 && same(p.env, proxy[0], proxy[1]) == 0,
+        "independent logger identities");
+    if !delivery {
+        set_logger(p, c.policy, klass, null);
+        flex_java_detach_logger(&listener);
+    }
+    for (var i: usize = 0; i < 2; i++) {
+        weak[i] = java_object(p, find_class(p, "java/lang/ref/WeakReference"), "(Ljava/lang/Object;)V", &proxy[i]);
+        flex_java_forget(p.env, proxy[i]);
+        check_logs(p, array, list[i], 0);
+    }
+    if delivery {
+        check_lifetime(p, &weak[0], true);
+        var axes: void*[3];
+        var align: void*[6];
+        constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 3);
+        constants(p, "com/facebook/yoga/YogaAlign", "(I)Lcom/facebook/yoga/YogaAlign;", &align[0], 6);
+        var recorder = direction_recorder(p, array, true, FlexUndefined, 0, null);
+        c.tree = flex_tree(&c.nodes[0], 5);
+        var trace: CallbackTrace = { tree: &c.tree, view: &c.views[2], nan_baseline: true, ..default };
+        for (var i: usize = 0; i < 3; i++) {
+            c.refs[i] = paired_node(p, c.policy);
+            flex_add_configured(&c.tree, 0, &c.config);
+            if i == 0 {
+                c.nodes[0].style.axis = FlexAxis.Row;
+                c.nodes[0].style.items = FlexAlign.Baseline;
+                send(p, c.refs[0], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &axes[2]);
+                send(p, c.refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &align[5]);
+                continue;
+            }
+            if i == 2 {
+                send(p, c.refs[i], "setBaselineFunction", "(Lcom/facebook/yoga/YogaBaselineFunction;)V", &recorder.callback);
+                c.nodes[i].context = bits(usize, &trace);
+                c.nodes[i].baseline = read_baseline;
+            }
+            var pair: u64[2] = { bits(u64, c.refs[i]), convert(u64, i - 1) };
+            send(p, c.refs[0], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+            require_result(p, flex_insert_child(&c.tree, 1, i + 1, i - 1), "logger row");
+        }
+        var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+        var layout = member(p, p.klass, "calculateLayout", "(FF)V");
+        var args: u64[2] = { convert(u64, bits(u32, FlexUndefined)), convert(u64, bits(u32, FlexUndefined)) };
+        var storage: FlexBackup[3];
+        require_result(p, exception_state(&c, 0) == 0, "initial logger state");
+        for (var i: usize = 0; i < 2; i++) { check_logs(p, array, list[i], 0); }
+        for (var phase: u32 = 1; phase <= 2; phase++) {
+            invoke(p.env, c.refs[0], layout, &args[0]);
+            verify_exception(p, null);
+            var fault = flex_java_layout_keep_completed(p.env, &c.tree, 1, FlexUndefined, FlexUndefined,
+                c.nodes[0].style.direction, &storage[0], 3);
+            verify_exception(p, null);
+            require_result(p, fault.kind == FlexFaultKind.UndefinedBaseline && fault.id == 3, "failed node");
+            require_result(p, check_trace(p, array, recorder, &trace.baseline, "logger baseline") == 1, "baseline count");
+            for (var i: usize = 0; i < 2; i++) { check_logs(p, array, list[i], 1); }
+            require_result(p, exception_state(&c, phase) == 0 && p.seen_misses == 0, "logger retry state");
+            if phase == 1 {
+                set_logger(p, c.policy, klass, null);
+                flex_java_detach_logger(&listener);
+            }
+        }
+    }
+    require_result(p, listener.target == null && c.config.context == 0 && c.config.logger == null, "detached");
+    check_lifetime(p, &weak[0], false);
+}
+
+fn logger_checks(p: Probe*): i32 {
+    p.nan_baseline = true;
+    logger_history(p, true);
+    printf("YogaLoggerTest.testRemovingLoggerFromConfig matched\n", 0, 0, 0, 0);
+    logger_history(p, false);
+    printf("YogaLoggerTest.testLoggerLeak matched\n", 0, 0, 0, 0);
+    printf("JVM logger cases=%u snapshots=%u edges=%u rejected=%u\n", p.cases, p.snapshots, p.edges, p.rejected);
+    return p.cases == 2 && p.rejected == 4 ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 3 { return 2; }
+    var measure_only = argc == 4 && strcmp(argv[3], "--measure-only") == 0;
+    var delayed = argc == 4 && strcmp(argv[3], "--later") == 0;
+    var nan_mode = argc == 4 && strcmp(argv[3], "--nan") == 0;
+    var turn = argc == 4 && strcmp(argv[3], "--turn") == 0;
+    var panels = argc == 4 && strcmp(argv[3], "--lane-panels") == 0;
+    var nested = panels || (argc == 4 && strcmp(argv[3], "--nested-lanes") == 0);
+    var lane = nested || (argc == 4 && strcmp(argv[3], "--lane") == 0);
+    var policy = argc == 4 && strcmp(argv[3], "--policy") == 0;
+    var logger = argc == 4 && strcmp(argv[3], "--logger") == 0;
+    if argc != 3 && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
+        !(argc == 4 && strcmp(argv[3], "--exceptions") == 0) { return 2; }
     var options: Option[3] = default;
     options[0].text = "-Xcheck:jni";
     options[1].text = argv[1];
@@ -1533,8 +2631,23 @@ export fn main(argc: i32, argv: u8**): i32 {
         options: &options[0], ignore: 0 };
     var vm: FlexJavaVM* = null;
     var p: Probe = default;
+    p.nan_baseline = nan_mode;
     if JNI_CreateJavaVM(&vm, &p.env, &args) != 0 { return 3; }
     setup(&p);
+    var sequence: CallbackSequence = default;
+    if argc == 4 {
+        if !logger { p.sequence = &sequence; }
+        var status: i32;
+        if logger { status = logger_checks(&p); }
+        else if policy { status = policy_checks(&p); }
+        else if lane { status = lane_checks(&p, nested, panels); }
+        else if turn { status = turn_checks(&p); }
+        else if delayed { status = later_checks(&p); }
+        else { status = exception_checks(&p, measure_only); }
+        var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+        if close(vm) != 0 { return 4; }
+        return status;
+    }
     var contracts = p;
     var methods = p;
     push_frame(&methods);
@@ -1562,6 +2675,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
     }
     push_frame(&p);
+    p.sequence = &sequence;
     var probes = recorders(&p);
     reset_history(&contracts, probes.array);
     style_getters(&contracts);
@@ -1596,5 +2710,5 @@ export fn main(argc: i32, argv: u8**): i32 {
         methods.cases, keys.scalars, keys.lengths, keys.borders);
     printf("JVM method layouts cases=%u snapshots=%u edges=%u rejected=%u\n",
         layouts.cases, layouts.snapshots, layouts.edges, layouts.rejected);
-    return 0;
+    return p.trace_misses == 0 ? 0 : 1;
 }
