@@ -279895,3 +279895,16 @@ packed JVM height, transparent absolute replacements during custom
 cloning and nested regular grids under a changing lane offer. Private
 probes in `companion-review`, `clone-contents` and `inner-grid-check`
 record discrepancies outside the original inputs.
+### 2026-12-29 · library.fft: a plain first step where there is no SIMD
+
+* Where `library.simd128` does not lower to vector instructions (`simd128_enabled()` false: wasm32 without simd128
+  and the interpreters), `fft_forward`'s first radix-4 step is now `fft_first_plain`, a plain loop over all groups:
+  `fft_step`'s radix-4 arithmetic with each group's turns from the first-step table (`first`), rather than
+  `fft_first4` on emulated vectors and `fft_step` for the rest. With SIMD nothing changes. The patch comes from the
+  h264-mp4-encoder port's audio agent: its scalar MDCT now takes 0.89-0.91 of the time of the C's
+  `hme_mdct_forward` (0.99-1.05 before), with the same bits at every size from 4 to 2000.
+
+What ran: hashes of the output bits for every size from 4 to 2000 with no prime factors but 2, 3 and 5, from the same
+input, before and after, are identical in the interpreter and in wasm32 with and without simd128, and equal across
+them; the wasm32 module without simd128 is 1 KB smaller. `fft`'s tests (15 with its companions) and `values_suite`
+(67) pass in the interpreter.
