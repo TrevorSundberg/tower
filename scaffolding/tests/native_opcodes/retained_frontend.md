@@ -22,7 +22,9 @@ fresh recording. The [shared verifier](compiler_splices.tower) checks
 the producer edges, occurrence order, heap requests, digest, retained
 storage and broad repair limits. One worker walks the two histories
 together, comparing each pair of links while accumulating
-each digest independently. The host extends both digests with their
+each digest independently. The host also compares the indexed store
+IDs and allocation births used to restore writers on the next edit.
+It extends both digests with their
 respective aggregate bytes. The verifier never supplies a result to the
 next edit. Omit `--check` to run just the retained compiler.
 
@@ -240,12 +242,13 @@ The recorder still visits block headers, translates extended operands
 and reinstalls memory producers. The revision timer includes that work.
 
 The `uses` line counts memory producer links, including reads of
-initial bytes. `groups` counts complete immutable groups. On this
-line `bytes` covers their headers, full writer IDs and short or full
-reader IDs. Add `directory` and `tail` to include the reserved space for
-the index and the remaining pairs. The `rev` line already includes all
-three in its history total. An unchanged call can keep complete groups
-alive across publication. A shifted call translates the occurrence IDs
+initial bytes. The `writers` line counts links from writes to the
+allocations they modified. Each line reports complete immutable groups
+of 1,024 pairs and their storage in `bytes`, including headers, codes
+and any full IDs. Add `directory` and `tail` to include the reserved
+space for the index and the remaining pairs. The `rev` line already
+includes both lists in its history total. An unchanged call can keep
+complete groups alive across publication. A shifted call translates the occurrence IDs
 before storing its links. Compare decoded links with the fresh history
 even if the two recordings have different physical layouts.
 

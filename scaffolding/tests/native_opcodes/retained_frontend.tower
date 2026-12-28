@@ -68,6 +68,21 @@ fn check_revision(s: Serial*, input: ByteBuffer*, elapsed: u64): bool {
     project(reference,null,0);
     var stats: Totals = default;
     var checked = verify_history(s,reference,&stats,elapsed,recorded);
+    // These index entries feed the next repair. An incorrect birth can
+    // go unnoticed in the current output and in the occurrence digest.
+    var writers = &s.old.ranges.writes;
+    var fresh_writers = &reference.old.ranges.writes;
+    var count = stored_writers(writers);
+    if count != stored_writers(fresh_writers) { puts("writer_count_mismatch=1"); return false; }
+    for (var i: usize = 0; i < count; ++i) {
+        var item = writer_at(writers,i);
+        var other = writer_at(fresh_writers,i);
+        if item.id != other.id || item.birth != other.birth {
+            printf("writer_mismatch=%lu id=%lu birth=%lu fresh_id=%lu fresh_birth=%lu\n",
+                i,item.id,item.birth,other.id,other.birth,0,0,0);
+            return false;
+        }
+    }
     var actual = with_aggregates(s,checked.repaired);
     var cold = with_aggregates(reference,checked.recorded);
     printf("actual=%lu cold=%lu rows=%lu fresh_rows=%lu bytes=%lu fresh_bytes=%lu ordinary_ns=%lu fresh_ns=%lu\n",
@@ -155,6 +170,9 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
         return false;
     }
     var stats = &s.old.stats;
+    var writers = &s.old.ranges.writes;
+    printf("writers=%lu pages=%lu bytes=%lu directory=%lu tail=%lu\n",stored_writers(writers),writers.pages.length,
+        writers.bytes,writers.pages.capacity*sizeof(UseGroup*),writers.tail.capacity*sizeof(ByteUse),0,0,0);
     printf("uses=%lu groups=%lu bytes=%lu directory=%lu tail=%lu\n",s.old.use_count,s.old.groups.length,
         s.old.group_bytes,s.old.groups.capacity*sizeof(UseGroup*),s.old.uses.capacity*sizeof(ByteUse),0,0,0);
     printf("rev=%lu recordings=%lu rows=%lu executed=%lu inspected=%lu bytes=%lu writes=%lu ns=%lu\n",

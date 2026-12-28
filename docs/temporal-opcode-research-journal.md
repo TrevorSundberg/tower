@@ -279919,3 +279919,151 @@ the previous pin and again by itself with identical results, equal to the
 executable linked from the Linux CMake objects of the same tree, and rebuilt
 byte for byte from a fresh clone. `bootstrap/README.md` records the tree and
 the hashes.
+
+## December 28 · Compress links from stores to their allocations
+
+A held trigger in Intgine and an edit to a compiler input both need
+correct producer links for the *next* edit. Dense changes may warrant
+executing dependent work together. The recorder still has to preserve
+the resulting dependencies. This experiment concerns isolated, indexed
+calls. Linked Intgine intervals do not allocate these pages.
+
+In the [serial host](../scaffolding/host/native_opcode_serial.tower)
+the ID of a writer increases in execution order. The birth of its
+allocation can be arbitrarily old, including zero for a global. The
+existing reader and writer encoder already represents that relationship.
+Use it for both lists. A full page has 1,024 pairs. Keep a full ID
+for each distant birth that the codes reference. Store the whole
+column at full width when a table would cost too much or cannot place
+an ID. Keep partial pages private. Charge a borrowed page once at its
+encoded byte size and release it with its last owning revision. A shifted
+interval still translates both IDs. This changes storage only.
+
+### A Stronghold import edit
+
+Use the [retained frontend](../scaffolding/tests/native_opcodes/retained_frontend.md)
+with generated projects 0007 and 0008. In the imported `operand` function
+the second pointer changes from `&x` to `&n`, aliasing the first. Build
+the compiler guest on b79c0480a through Foundation. Use identical ordinary
+and instrumented objects with each host on Linux x64, Xeon Gold 6130,
+LLVM 19.1.7. Run `taskset -c 25 /usr/bin/time -v ./HOST --check` with
+one worker and no concurrent builds. Each process cancels the first
+proposal, rejects its late acknowledgement, then accepts the edit and
+compares it with a separate ordinary and instrumented execution. The
+new verifier also checks all 22,468,574 writer and birth pairs against
+the fresh index outside the timed repair.
+
+| One run per host | Original | Packed on b79c0480a | Integrated with f4c305904 |
+| --- | ---: | ---: | ---: |
+| Initial recording, s | 90.119 | 91.580 | 89.290 |
+| Discarded repair, s | 6.850 | 6.686 | 7.012 |
+| Accepted repair, s | 6.932 | 6.648 | 6.885 |
+| Writer pages, bytes | 179,916,200 | 91,497,744 | 91,497,744 |
+| Live history, bytes | 4,722,248,410 | 4,633,830,714 | 4,633,830,602 |
+| Fresh history, bytes | 4,687,155,490 | 4,598,737,794 | 4,598,737,682 |
+| Peak private draft, bytes | 880,911,012 | 876,560,348 | 876,560,396 |
+| Ordinary edited guest, s | 1.756 | 1.582 | 1.689 |
+| Fresh edited recording, s | 97.387 | 89.541 | 92.536 |
+| Whole check wall / CPU, s | 270.94 / 270.88 | 262.01 / 261.98 | 266.87 / 266.84 |
+| Process peak RSS, KiB | 10,529,560 | 10,357,276 | 10,357,224 |
+
+The original pages occupied 21,941 × 8,200 bytes. The encoded pages
+saved 49.14% of that list and 1.87% of total history. The whole process
+also holds the independent fresh history. None of these single timing
+samples establishes a speedup. Repair still took longer than the
+ordinary frontend. Each run shared 595,886,324 operations, inspected
+31,117,515 and executed 4,118. Each matched 627,004,821 fresh rows
+including literals, 119,793,218 memory links and the digest in its own
+executable. Wrong, refused, fallback, history and size violations were
+each zero. No broad repair qualified in this compiler pair.
+
+The [direct test](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+covers private boundaries, borrowed pages of different byte sizes, a
+shared distant allocation ID, full-width IDs, cancellation and both
+retirement orders. With the integrated host, the isolated `heap-sweep`
+on each of x64 and Wasm accepted 3,200 edits, including 200 no-ops and
+200 broad edits, and discarded 800. Wrong results, refusals, fallbacks,
+history failures, slow repairs and excess peak counts were each zero.
+
+A private x64 decoder flipping one bit of a writer's allocation ID
+failed the check with “Writer page changed the wrong revision”. Clean
+Stronghold builds of both inputs at one and four jobs matched Foundation
+and diagnostics exactly. Graph and Fast each printed 96 then 119.
+The first LLVM build stopped during object emission. Verified the saved
+bitcode and rebuilt the interrupted object before testing. The first
+verifier build used a reserved word for a local. Renamed it. The command
+log, versions, hashes, measurements and controls are in
+`build/temporal-live-boundaries/evidence` on the measurement host.
+
+The compiler still individually validates later calls after work earlier
+in the run shifts. Next, test incoming bytes and their actual producers
+at those call boundaries without walking each internal row. No result
+here measures final code generation or an end-to-end speedup. Separately,
+Jenkins [1317](https://kinmenkill.com/agents/jenkins/job/tower/1317/console)
+missed the Wasm source scan budget at revision 6 with 1,640,114 ns
+against 747,823 ns fresh. The reported import scan miss at revision 9
+on another machine took 3,382,358 ns against 181,449 ns fresh. These
+failures predate this change. Keep the limits and both cases.
+
+### December 28 · Preserve the branch target and current producers during repair
+
+On cbe898ac5, the first local gate for bcca049bf1 passed 236 Playwright
+cases with one existing skip and stopped at 833 s. Wasm callback
+revision 44 ran 36 of 37 operations in 3,155,523 ns against 15,609 ns
+fresh. Its 48 edits matched. Keep the failed run under
+`build/temporal-live-boundaries/evidence/qualification/bcca049bf1-202108`.
+Playwright took 704 s, Node tests 539 s and bootstrap comparison 456 s
+overlapping. The timing tests ran after these drained. No tests were
+removed and the clocks and limits are unchanged.
+
+On the same host use Node 24.22.3 on CPUs 16–31. Launch a fresh process
+with `node scaffolding/tests/native_opcodes/wasm_host.mjs FILE.wasm NAME`.
+The original callback failed at 44 in 15 of 32 processes. With a
+separate Tower clock read between preparing and publishing the edit,
+10 of 32 missed. One slow edit used 3,221,464 ns preparing the history
+and 3,395 ns publishing. In one failing syscall trace, V8 requested
+tier-up at a PC inside the compiled `visit` function. While waiting for
+a lock, Abseil measured CPU frequency by sleeping for 1 and 2 ms.
+Tracing adds delay. The stack identifies that local call only. No CPU
+quota throttling was reported during the separate runtime controls.
+Forcing eager compilation left Node's module promise unsettled. Keep
+the diagnostic failures apart from timings with normal runtime flags.
+
+The earlier reports concern two undos. Restoring the first byte after a
+NUL made source scan revision 6 visit all 1,000 bytes. At import scan
+revision 9 removing invalid UTF-8 made it finish the 34-byte source.
+Both passed 32 processes apiece with the original binaries. On the
+separate clock build their median proposal / publication times in ns
+were 1,074,539 / 1,973 and 77,691 / 1,655. The remote causes remain open.
+
+Moving the branch body alone left two misses in 200 Wasm processes.
+Sharing a word loader made the first repair miss in 32 of 32 callback
+processes. Dropped that experiment. Keep branch decisions in one visitor
+for both recording and repair. A branch needs the previous target, next
+occurrence and up to two operand IDs. Read these from the saved row,
+including the full site and second operand in an extended tail. Resolve
+the current producers before considering reuse. Each decision still
+records its current control edge. The common Wasm visitor shrank from
+4,615 to 3,241 bytes. Total callback module size grew 400 bytes to
+532,440.
+
+Alternate the two binaries on the same guest and runtime objects.
+For callback, source_scan, import_scan, recursive and recursive_slots
+the Wasm comparison had 32 pairs each. The original missed 14 times,
+all callback 44. The changed host missed zero. All 30 pairs per guest
+also passed on x64 on CPU 25. Within each pair dispatches, inspected
+operations, fresh counts and peak history agreed. Wrong results, refusals,
+fallbacks, history and peak violations were each zero. The compiler
+measurements above precede this visitor change.
+
+Lower median total repair time for the 48 callback revisions went
+from 4.31 to 1.26 ms in Wasm and 2.95 to 2.61 ms native. Node process
+wall / user / system seconds and peak KiB went from 0.07 / 0.09 / 0.02
+and 53,684 to 0.08 / 0.08 / 0.02 and 52,068. Both native processes took
+0.01 / 0.00 / 0.01 s at that precision with 1,916 and 1,912 KiB peak.
+Peak retained bytes were unchanged at 5,702 Wasm and 7,802 native.
+Several other medians rose, including the first Wasm source history
+from 3.98 to 4.12 ms. This reduces a reproduced long stall, with no
+claim of uniform speedup or eliminating future runtime stalls. For
+the command log, per-process results, diagnostic failures and control
+patches see `scan_diagnostics` beside the qualification evidence.

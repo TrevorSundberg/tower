@@ -149,34 +149,53 @@ fn check_retained_heap(): void {
     }
 }
 
-// A matched call starts and ends inside pages. It can borrow the full
-// pages between those boundaries even when the prefix has new values.
+// The private prefix uses local IDs. The first shared page points at
+// one distant birth. The second spans more than 16 bits and has too many
+// distinct distant births for the table. Keep a final private tail.
+fn writer_fixture(i: usize): WriterOccurrence {
+    var row = convert(u32,i+1);
+    if i < UseRows { return {row,convert(u32,i/2)}; }
+    var id = row+2*RelativeInput;
+    if i < 2*UseRows { return {id,i%2 == 0 ? id-1 : DistantWriter}; }
+    if i >= 3*UseRows-1 { id += convert(u32,maxof(u16)); }
+    return {id,DistantWriter+row};
+}
+
 fn check_writer_pages(): void {
     var old: Trace = default;
     var src = &old.ranges.writes;
-    for (var i: usize = 0; i < 3*WriterRows+2; ++i) {
-        require(push_writer(src,init(WriterOccurrence){convert(u32,i+1),convert(u32,i/2)}),
-            "Cannot record writer pages");
+    var count = 3*UseRows+2;
+    for (var i: usize = 0; i < count; ++i) {
+        require(push_writer(src,writer_fixture(i)),"Cannot record writer pages");
     }
+    var small = sizeof(UseGroup)+UseRows*(sizeof(u8)+sizeof(u16))+UseRows/ReaderStride*sizeof(u16);
+    var shared = small+sizeof(u32)+sizeof(UseGroup)+UseRows*sizeof(WriterOccurrence);
+    require(src.pages.length == 3 && src.pages.data[0].packed && src.pages.data[1].distant == 1 &&
+        src.pages.data[2].first == 0 && src.pages.data[2].distant == WriterLimit &&
+        src.bytes == small+shared,"Wrong writer page size or birth layout");
     for (var attempt: usize = 0; attempt < 2; ++attempt) {
         var next: Trace = default;
         var dst = &next.ranges.writes;
         require(push_writer(dst,init(WriterOccurrence){1,1}) &&
-            extend_writers(&next,src,WriterRows-1) && extend_writers(&next,src,3*WriterRows+1) &&
-            push_writer(dst,init(WriterOccurrence){convert(u32,src.length),42}),
+            extend_writers(&next,src,UseRows-1) && extend_writers(&next,src,3*UseRows+1) &&
+            push_writer(dst,init(WriterOccurrence){writer_fixture(count-1).id,42}),
             "Cannot extend verified writers");
-        require(dst.length == src.length && dst.pages.length == 3 && dst.pages.data[0] != src.pages.data[0] &&
+        require(stored_writers(dst) == count && stored_writers(src) == count && dst.pages.length == 3 &&
+            dst.pages.data[0] != src.pages.data[0] &&
             dst.pages.data[1] == src.pages.data[1] && dst.pages.data[2] == src.pages.data[2] &&
-            next.shared_bytes == 2*sizeof(WriterPage) && draft_storage(&next)+next.shared_bytes == trace_storage(&next),
+            dst.bytes == src.bytes && next.shared_bytes == shared &&
+            draft_storage(&next)+next.shared_bytes == trace_storage(&next),
             "Changed a private writer page or charged a shared page twice");
-        require(after_writer(dst,0,convert(u32,WriterRows)) == WriterRows &&
-            after_writer(dst,WriterRows,convert(u32,3*WriterRows+1)) == 3*WriterRows+1,
+        require(after_writer(dst,0,convert(u32,UseRows)) == UseRows &&
+            after_writer(dst,UseRows,writer_fixture(3*UseRows-1).id-1) == 3*UseRows-1 &&
+            after_writer(dst,UseRows,writer_fixture(3*UseRows).id) == 3*UseRows+1,
             "Lost writer boundary");
-        for (var i: usize = 0; i < src.length; ++i) {
+        for (var i: usize = 0; i < count; ++i) {
             var row = writer_at(dst,i);
-            var birth = i == 0 ? 1 : (i+1 == src.length ? 42 : convert(u32,i/2));
-            require(row.id == convert(u32,i+1) && row.birth == birth &&
-                writer_at(src,i).birth == convert(u32,i/2),"Writer page changed the wrong revision");
+            var original = writer_fixture(i);
+            var birth = i == 0 ? 1 : (i+1 == count ? 42 : original.birth);
+            require(row.id == original.id && row.birth == birth &&
+                writer_at(src,i).birth == original.birth,"Writer page changed the wrong revision");
         }
         if attempt == 0 {
             dispose(&next);
@@ -185,7 +204,7 @@ fn check_writer_pages(): void {
         } else {
             dispose(&old);
             require(dst.pages.data[1].owners == 1 && dst.pages.data[2].owners == 1 &&
-                writer_at(dst,2*WriterRows).birth == convert(u32,WriterRows),"Lost accepted writer page");
+                writer_at(dst,2*UseRows).birth == writer_fixture(2*UseRows).birth,"Lost accepted writer page");
             dispose(&next);
         }
     }
@@ -220,7 +239,7 @@ fn check_retained_bytes(): void {
     transfer(&s,base,1,&byte,updated);
     var moved = heap_visit(&s,NativeOpcode.Reallocate,base+16,32);
     var replacement = heap_visit(&s,NativeOpcode.Allocate,16,1);
-    require(s.problem == null && t.ranges.writes.length == 3 && t.transfers.length == 16 &&
+    require(s.problem == null && stored_writers(&t.ranges.writes) == 3 && t.transfers.length == 16 &&
         t.transfers.data[0] == 73 && saved_word(t,replacement) == base+16,"Missing recorded resize payload");
     *old = *t;
     *t = default;
@@ -249,7 +268,7 @@ fn check_retained_bytes(): void {
         var last = moved_id(&shift,replacement);
         var ok = pass == 0 ? retain_producers(&s,&shift,last) : restore_writers(&s,&shift,last,null);
         require(ok && s.problem == null && s.scratch_bytes == 0 && t.ranges.enabled &&
-            t.ranges.writes.length == 3,"Lost retained writers");
+            stored_writers(&t.ranges.writes) == 3,"Lost retained writers");
         transfer(&s,base,1,&byte,0);
         require(byte == 91 && t.uses.length == 1 && t.uses.data[0].writer == moved_id(&shift,updated),
             "Earlier owner lost its shifted writer");

@@ -363,15 +363,15 @@ fn drop_book(book: BlockDictionary*): void {
 // Indexes contain only references to recorded occurrences. No guest values.
 struct LiteralOccurrence { index: u32; id: u32; }
 struct WriterOccurrence { id: u32; birth: u32; }
-// Only aligned, completely filled pages can outlive their recording.
-// The tail is private even if a retained call ends inside it.
-var WriterRows: usize = 1024;
-struct WriterPage { owners: usize; items: WriterOccurrence[WriterRows]; }
+// A writer consumes the birth of its destination, just as a reader
+// consumes a writer. Both lists have ordered first IDs. Share their
+// encoding, including full page ownership, and keep the tail private.
 struct WriterList {
-    pages: vector(WriterPage*);
-    tail: vector(WriterOccurrence);
-    length: usize;
+    pages: vector(UseGroup*);
+    tail: vector(ByteUse);
+    bytes: usize;
 }
+fn stored_writers(w: WriterList*): usize { return w.pages.length*UseRows+w.tail.length; }
 struct RangeLink { from: u32; to: u32; }
 struct ReturnRange {
     last: u32;
@@ -587,11 +587,16 @@ fn release_block(p: VisitBlock*): void {
     compiler_host_deallocate(p);
 }
 
-fn drop_uses(t: Trace*): void {
-    foreach (var p in &t.groups) {
+fn drop_groups(groups: vector(UseGroup*)*): void {
+    for (var i: usize = 0; i < groups.length; ++i) {
+        var p = groups.data[i];
         if --p.owners == 0 { compiler_host_deallocate(p); }
     }
-    vector_dispose(&t.groups);
+    vector_dispose(groups);
+}
+
+fn drop_uses(t: Trace*): void {
+    drop_groups(&t.groups);
     t.group_bytes = 0;
     vector_dispose(&t.uses);
 }
@@ -601,13 +606,9 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.ranges.heap_readers);
     vector_dispose(&t.ranges.incoming);
     vector_dispose(&t.ranges.literals);
-    for (var i: usize = 0; i < t.ranges.writes.pages.length; ++i) {
-        var p = t.ranges.writes.pages.data[i];
-        if --p.owners == 0 { compiler_host_deallocate(p); }
-    }
-    vector_dispose(&t.ranges.writes.pages);
+    drop_groups(&t.ranges.writes.pages);
     vector_dispose(&t.ranges.writes.tail);
-    t.ranges.writes.length = 0;
+    t.ranges.writes.bytes = 0;
     vector_dispose(&t.ranges.crossing);
     vector_dispose(&t.ranges.returns);
     vector_dispose(&t.ranges.outer);
@@ -923,8 +924,10 @@ fn group_size(p: UseGroup*): usize {
 fn use_at(t: Trace*, index: usize): ByteUse {
     var slot = index/UseRows;
     if slot >= t.groups.length { return t.uses.data[index-t.groups.length*UseRows]; }
-    var p = t.groups.data[slot];
-    var i = index%UseRows;
+    return group_pair(t.groups.data[slot],index%UseRows);
+}
+
+fn group_pair(p: UseGroup*, i: usize): ByteUse {
     var offsets = bits(u16*,p+1);
     var reader = p.first;
     if p.packed {
@@ -971,8 +974,8 @@ fn encode_writers(rows: ByteUse*, work: WriterCodes*): usize {
 
 // Readers arrive in occurrence order. Each stride can share its first
 // offset when all the remaining distances fit in a byte.
-fn seal_uses(t: Trace*): bool {
-    var rows = t.uses.data;
+fn seal_edges(groups: vector(UseGroup*)*, tail: vector(ByteUse)*, storage: usize*): bool {
+    var rows = tail.data;
     var first = rows[0].reader;
     if rows[UseRows-1].reader-first > maxof(u16) { first = 0; }
     var packed = first != 0;
@@ -985,7 +988,7 @@ fn seal_uses(t: Trace*): bool {
     var bytes = group_size(&header);
     var p = bits(UseGroup*,compiler_host_reallocate(null,bytes));
     if p == null { return false; }
-    if !vector_push(&t.groups,p) { compiler_host_deallocate(p); return false; }
+    if !vector_push(groups,p) { compiler_host_deallocate(p); return false; }
     *p = header;
     var offsets = bits(u16*,p+1);
     if packed {
@@ -1007,9 +1010,13 @@ fn seal_uses(t: Trace*): bool {
         if count != 0 { copy(writers,&work.ids[0],count*sizeof(u32)); }
         copy(writers+count,&work.codes[0],sizeof(work.codes));
     }
-    t.group_bytes += bytes;
-    t.uses.length = 0;
+    *storage += bytes;
+    tail.length = 0;
     return true;
+}
+
+fn seal_uses(t: Trace*): bool {
+    return seal_edges(&t.groups,&t.uses,&t.group_bytes);
 }
 
 // A later load consumes these writers even when two stores wrote equal
@@ -1046,28 +1053,19 @@ fn remember_heap_reader(r: RangeIndex*, slot: usize, id: u32): void {
     if births.data[slot] == 0 { births.data[slot] = id; }
 }
 
-fn writer_at(w: WriterList*, index: usize): WriterOccurrence* {
-    var slot = index/WriterRows;
-    if slot < w.pages.length { return &w.pages.data[slot].items[index%WriterRows]; }
-    return &w.tail.data[index%WriterRows];
+fn writer_at(w: WriterList*, index: usize): WriterOccurrence {
+    var slot = index/UseRows;
+    var pair = slot < w.pages.length ? group_pair(w.pages.data[slot],index%UseRows) : w.tail.data[index%UseRows];
+    return {pair.reader,pair.writer};
 }
 
 fn seal_writers(w: WriterList*): bool {
-    if !vector_reserve(&w.pages,w.pages.length+1) { return false; }
-    var page = bits(WriterPage*,compiler_host_reallocate(null,sizeof(WriterPage)));
-    if page == null { return false; }
-    page.owners = 1;
-    copy(&page.items[0],w.tail.data,WriterRows*sizeof(WriterOccurrence));
-    w.pages.data[w.pages.length++] = page;
-    w.tail.length = 0;
-    return true;
+    return seal_edges(&w.pages,&w.tail,&w.bytes);
 }
 
 fn push_writer(w: WriterList*, item: WriterOccurrence): bool {
-    if w.tail.length == WriterRows && !seal_writers(w) { return false; }
-    if !vector_push(&w.tail,item) { return false; }
-    ++w.length;
-    return true;
+    if w.tail.length == UseRows && !seal_writers(w) { return false; }
+    return vector_push(&w.tail,init(ByteUse){item.id,item.birth});
 }
 
 // Range summaries are independent of the load's compiled width.
@@ -3413,61 +3411,79 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
         return observed;
     }
     if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
-        var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
-        // Keep the selected edge and its current inputs together. A
-        // comparison callback keeps its own constant right operand.
-        var prior = s.accepted == 0 ? 0 : previous_visit(s,b,v.site);
-        var pair = kind == NativeOpcode.Conditional && has_predicate(s,pc);
-        var sources = pair ? &s.steps[pc-1] : d;
-        var count: usize = pair && sources.inputs[1] != 0 ? 2 :
-            (kind == NativeOpcode.Conditional || d.inputs[0] != 0 ? 1 : 0);
-        var saved: Visit;
-        var reuse = prior != 0;
-        if prior != 0 {
-            saved = read_visit(&s.old,prior);
-            b.first = saved.next;
-            reuse = saved.site == v.site;
-        }
-        var args: u64[3] = default;
-        // During the initial recording the guest supplied the comparison
-        // bit. Keep each edge, but read its value only during repair.
-        var observed_pair = pair && s.accepted == 0;
-        var operands = operand_map(s.lane);
-        for (var i: usize = 0; i < count; ++i) {
-            var from = bound_input(s,sources.inputs[i],operands);
-            if from == 0 { return 0; }
-            v.inputs[i] = from;
-            ++t.stats.edges;
-            if observed_pair { continue; }
-            args[i] = draft_word(t,from);
-            if reuse && (saved.inputs[i] == 0 || saved_word(&s.old,saved.inputs[i]) != args[i]) { reuse = false; }
-        }
-        if reuse { v.value = saved.value; }
-        else {
-            if pair && s.accepted != 0 { v.value = checked_target(s,pc,&args[0]); }
-            else if kind == NativeOpcode.Conditional { v.value = conditional_target(s,d,pair ? observed : args[0]); }
-            else if count == 0 { v.value = tower_native_replay_v1(convert(u32,pc),0,0,0); }
-            else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
-            if s.problem != null { return 0; }
-            ++t.stats.executed;
-        }
-        var id = convert(u32,draft_count(t)+1);
-        if prior != 0 && saved.value != v.value && d.width != 0 && s.isolated &&
-            !s.align_visits && s.coordinator.next == null && s.lane.calls.length != 0 {
-            s.lane.calls.data[s.lane.calls.length-1].landing = d.width;
-        }
-        s.lane.pred = pc;
-        s.lane.phi = id;
-        s.lane.control = id;
-        ++t.stats.occurrences;
-        record_visit(s,&v,b,false);
-        s.lane.pc = convert(usize,v.value);
-        return v.value;
+        return visit_branch(s,kind,observed,b);
     }
     if kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi {
         return visit_phi(s,b);
     }
     return visit_general(s,kind,observed,b);
+}
+
+// Keep branch operands and the previous decision off the common word
+// path. Recording and repair still select the same control occurrence.
+fn visit_branch(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u64 {
+    var t = &s.draft;
+    var pc = s.lane.pc;
+    var d = &s.steps[pc];
+    var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
+    // Keep the selected edge and its current inputs together. A
+    // comparison callback keeps its own constant right operand.
+    var prior = s.accepted == 0 ? 0 : previous_visit(s,b,v.site);
+    var pair = kind == NativeOpcode.Conditional && has_predicate(s,pc);
+    var sources = pair ? &s.steps[pc-1] : d;
+    var count: usize = pair && sources.inputs[1] != 0 ? 2 :
+        (kind == NativeOpcode.Conditional || d.inputs[0] != 0 ? 1 : 0);
+    // A branch has at most two inputs and takes its control predecessor
+    // from the current lane. Only extended rows need an extra lookup.
+    var saved: SavedVisit;
+    var reuse = prior != 0;
+    if prior != 0 {
+        saved = saved_row(&s.old,prior);
+        b.first = saved.next;
+        if saved.header == ExtendedVisit {
+            var tail = &s.old.tails.data[saved.second];
+            reuse = tail.site == v.site;
+            saved.second = tail.second;
+        } else { reuse = saved.header < SelectHeader && (saved.header&VisitSiteMask) == v.site; }
+    }
+    var args: u64[3] = default;
+    // During the initial recording the guest supplied the comparison
+    // bit. Keep each edge, but read its value only during repair.
+    var observed_pair = pair && s.accepted == 0;
+    var operands = operand_map(s.lane);
+    for (var i: usize = 0; i < count; ++i) {
+        var from = bound_input(s,sources.inputs[i],operands);
+        if from == 0 { return 0; }
+        v.inputs[i] = from;
+        ++t.stats.edges;
+        if observed_pair { continue; }
+        args[i] = draft_word(t,from);
+        if reuse {
+            var source = i == 0 ? saved.first : saved.second;
+            if source == 0 || saved_word(&s.old,source) != args[i] { reuse = false; }
+        }
+    }
+    if reuse { v.value = saved.value; }
+    else {
+        if pair && s.accepted != 0 { v.value = checked_target(s,pc,&args[0]); }
+        else if kind == NativeOpcode.Conditional { v.value = conditional_target(s,d,pair ? observed : args[0]); }
+        else if count == 0 { v.value = tower_native_replay_v1(convert(u32,pc),0,0,0); }
+        else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); }
+        if s.problem != null { return 0; }
+        ++t.stats.executed;
+    }
+    var id = convert(u32,draft_count(t)+1);
+    if prior != 0 && saved.value != v.value && d.width != 0 && s.isolated &&
+        !s.align_visits && s.coordinator.next == null && s.lane.calls.length != 0 {
+        s.lane.calls.data[s.lane.calls.length-1].landing = d.width;
+    }
+    s.lane.pred = pc;
+    s.lane.phi = id;
+    s.lane.control = id;
+    ++t.stats.occurrences;
+    record_visit(s,&v,b,false);
+    s.lane.pc = convert(usize,v.value);
+    return v.value;
 }
 
 // Grouped and single phis consume the same predecessor and record one
@@ -5637,7 +5653,7 @@ fn mark_generations(bits_at: u8*, spans: vector(Span)*, after: u32, through: u32
 }
 
 fn after_writer(writers: WriterList*, lo: usize, id: u32): usize {
-    var hi = writers.length;
+    var hi = stored_writers(writers);
     while lo < hi {
         var mid = lo+(hi-lo)/2;
         if writer_at(writers,mid).id <= id { lo = mid+1; } else { hi = mid; }
@@ -5649,17 +5665,20 @@ fn after_writer(writers: WriterList*, lo: usize, id: u32): usize {
 // No page covers any private prefix entries or crosses the verified join.
 fn extend_writers(t: Trace*, old: WriterList*, end: usize): bool {
     var dst = &t.ranges.writes;
-    if end < dst.length || end > old.length { return false; }
-    while dst.length < end {
-        if dst.tail.length == WriterRows && !seal_writers(dst) { return false; }
-        var slot = dst.length/WriterRows;
-        if dst.tail.length == 0 && slot < old.pages.length && end-dst.length >= WriterRows {
+    var at = stored_writers(dst);
+    if end < at || end > stored_writers(old) { return false; }
+    while at < end {
+        if dst.tail.length == UseRows && !seal_writers(dst) { return false; }
+        var slot = at/UseRows;
+        if dst.tail.length == 0 && slot < old.pages.length && end-at >= UseRows {
             var page = old.pages.data[slot];
             if !vector_push(&dst.pages,page) { return false; }
             ++page.owners;
-            t.shared_bytes += sizeof(WriterPage);
-            dst.length += WriterRows;
-        } else if !push_writer(dst,*writer_at(old,dst.length)) { return false; }
+            var bytes = group_size(page);
+            dst.bytes += bytes;
+            t.shared_bytes += bytes;
+            at += UseRows;
+        } else if !push_writer(dst,writer_at(old,at++)) { return false; }
     }
     return true;
 }
@@ -6041,8 +6060,8 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
             var width = convert(usize,saved_word(old,b.inputs[2]));
             if width > sizeof(b.value) { m.transfer_start += width; }
         }
-        if writes < old.ranges.writes.length && writer_at(&old.ranges.writes,writes).id == id {
-            if writes >= t.ranges.writes.length { return false; }
+        if writes < stored_writers(&old.ranges.writes) && writer_at(&old.ranges.writes,writes).id == id {
+            if writes >= stored_writers(&t.ranges.writes) { return false; }
             var prior = writer_at(&old.ranges.writes,writes);
             var item = writer_at(&t.ranges.writes,writes++);
             if item.id != dest || item.birth != moved_id(m,prior.birth) { return false; }
@@ -6090,7 +6109,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
         if kind == NativeOpcode.StackSlot && a.value != b.value { return false; }
     }
     var input = read_visit(old,s.input_id);
-    if writes != t.ranges.writes.length || !inputs_match(s,&input,m) { return false; }
+    if writes != stored_writers(&t.ranges.writes) || !inputs_match(s,&input,m) { return false; }
     m.tails = t.tails.length-tails;
     m.transfers = t.transfers.length-m.transfer_start;
     if m.before == m.after && m.transfers != 0 { return false; }
@@ -6488,8 +6507,8 @@ fn trace_storage(t: Trace*): usize {
     return t.visits.capacity*sizeof(SavedVisit)
         +t.tests.capacity*sizeof(LoanTest)+t.routes.capacity*sizeof(u32)
         +(index.readers.capacity+index.heap_readers.capacity+index.outer.capacity+index.incoming.capacity)*sizeof(u32)
-        +index.writes.pages.capacity*sizeof(WriterPage*)+index.writes.pages.length*sizeof(WriterPage)
-        +index.writes.tail.capacity*sizeof(WriterOccurrence)+index.crossing.capacity*sizeof(RangeLink)
+        +index.writes.pages.capacity*sizeof(UseGroup*)+index.writes.bytes
+        +index.writes.tail.capacity*sizeof(ByteUse)+index.crossing.capacity*sizeof(RangeLink)
         +index.literals.capacity*sizeof(LiteralOccurrence)+index.returns.capacity*sizeof(ReturnRange)
         + t.repair.capacity*sizeof(RepairVisit)+t.links.capacity*sizeof(VisitLinks)
         + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*PlainBlockBytes+t.column_bytes-t.saved_bytes+t.book_bytes
