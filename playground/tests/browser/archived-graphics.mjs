@@ -2,7 +2,8 @@
 import {test} from './failure-diagnostics.mjs';
 export async function installArchivedCatalog(context) {
   await context.route('**/examples.json', async route => {
-const current=await route.fetch(), archive=await route.fetch({url:new URL('./archived-examples.json',route.request().url()).href});
+    const current = await route.fetch({maxRetries:1});
+    const archive = await route.fetch({url:new URL('./archived-examples.json',route.request().url()).href,maxRetries:1});
 if(!current.ok()||!archive.ok())throw Error('Missing published regression catalog');
     await route.fulfill({json:[...await current.json(),...(await archive.json()).map(({archived,...project})=>project)]});
   });

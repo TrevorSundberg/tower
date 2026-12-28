@@ -279213,3 +279213,30 @@ Largest peak RSS was 2,452 and 2,376 KiB on source and 8,328 and
 inputs. No general speed claim follows from the small timing difference.
 All three interpreter tests passed with towerc --test library/deflate.tower
 --test-suffix _best_test.tower --jobs 1 in 126.10 s on their own.
+
+### 2026-12-28 · Keep independent browser builds across Temporal fixture changes
+
+Two more standalone Temporal test files, serial_preview.tower and
+serial_groups.tower, also made unrelated browser builds start from scratch
+each time their contents changed. Apply the same name and file mode checks
+used for serial_callbacks.tower. Fresh source bytes are still required.
+Do not carry a browser build with either file in its dependency records.
+Both native opcode targets hash all scaffolding inputs before reusing any
+recorders.
+
+On the change from 4693cf5ca to 3b828f08a I verified that the retained
+source tree had the new bytes of all three changed Temporal files. Adding
+a preview dependency to a portable depfile withheld only the portable
+objects. Adding a group dependency to the threaded Ninja log withheld only
+the threaded objects. Reversing the dependencies withheld both. A compiler
+edit, module rename or mode change each refused retention entirely.
+
+### 2026-12-28 · Loading the archived graphics catalog after a reload
+
+The mobile saved draw test on e4a971c60 failed when route.fetch lost the
+local connection to examples.json on reload (ECONNRESET). The editor opened
+foreach.tower. Apply the graphics workers' single retry to each catalog GET.
+Keep the HTTP status, saved count.tower selection and pixel checks. Make
+the Tower generator use the existing /playground/ editor path so rebuilding
+the binding does not send the Pong test back to the landing page. Verified
+all three generated modules with the Pong check-bindings target.

@@ -72,7 +72,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var scratch = argv[2];
     var rsync = argv[3];
     // The caller owns the source and target paths and holds the workspace lock.
-    var inputs: u8*[32] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
+    var inputs: u8*[34] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
         "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
         ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower",
         ":(exclude)cmake/TowerLeanAudit.cmake",
@@ -88,6 +88,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         ":(exclude)scaffolding/tests/native_opcodes/configured/project.tower",
         ":(exclude)scaffolding/tests/native_opcodes/recursive_slots.tower",
         ":(exclude)scaffolding/tests/native_opcodes/serial_callbacks.tower",
+        ":(exclude)scaffolding/tests/native_opcodes/serial_preview.tower",
+        ":(exclude)scaffolding/tests/native_opcodes/serial_groups.tower",
         ":(exclude)scaffolding/tests/native_opcodes/retained_frontend.tower",
         ":(exclude)scaffolding/tests/native_opcodes/retained_frontend.md",
         ":(exclude)scaffolding/tests/temporal_slice/generate.tower",
@@ -103,13 +105,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     // built from source when invoked. Never carry a dependent reactor.
     // internal.sh builds the configured opcode driver on every run. Both
     // targets hash that executable and all scaffolding inputs, including
-    // the serial receipt, splice checks and callback and recursion fixtures.
+    // the serial receipt and its callback, preview and group fixtures.
     // Withhold any reactor that depends on these standalone test inputs.
     // internal.sh runs check-core-lane directly. Its tower-tools target
     // unconditionally compiles and links verify_release from this checkout.
     // The optional Lean audit runs directly with cmake -P on the fresh
     // file. Its registration and every build rule remain exact inputs.
-    var names: u8*[22] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
+    var names: u8*[24] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
         "cmake/TowerLeanAudit.cmake",
         ":(glob)scaffolding/library/intgine/**/*.tower",
         ":(glob)scaffolding/tests/proof_lean_*.tower",
@@ -123,6 +125,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         "scaffolding/tests/native_opcodes/configured/project.tower",
         "scaffolding/tests/native_opcodes/recursive_slots.tower",
         "scaffolding/tests/native_opcodes/serial_callbacks.tower",
+        "scaffolding/tests/native_opcodes/serial_preview.tower",
+        "scaffolding/tests/native_opcodes/serial_groups.tower",
         "scaffolding/tests/native_opcodes/retained_frontend.tower",
         "scaffolding/tests/native_opcodes/retained_frontend.md",
         "scaffolding/tests/temporal_slice/generate.tower",
@@ -147,13 +151,14 @@ export fn main(argc: i32, argv: u8**): i32 {
         var prior = argv[4 + lane];
         if access(prior, 0) != 0 { continue; }
         // Ninja can absorb a depfile into its binary dependency log.
-        var dependencies: u8*[39] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
+        var dependencies: u8*[43] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
             "-e", "scaffolding/benchmarks/", "-e", "intgine/", "-e", "proof_lean_",
             "-e", "TowerLeanAudit.cmake", "-e", "stronghold_", "-e", "examples/proofs/README.md",
             "-e", "check-core-lane.", "-e", "verify_release.",
             "-e", "native_opcode_serial.", "-e", "serial_receipt.",
             "-e", "compiler_splices.", "-e", "native_opcodes/configured/",
             "-e", "recursive_slots.", "-e", "serial_callbacks.",
+            "-e", "serial_preview.", "-e", "serial_groups.",
             "-e", "retained_frontend.", "-e", "temporal_slice/", "--", prior, null};
         var referenced = tool_process("/usr/bin/grep", &dependencies[0]);
         if referenced.kind != ToolProcessKind.Exited || referenced.exit_code != 1 { continue; }
