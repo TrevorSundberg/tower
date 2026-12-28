@@ -279029,3 +279029,43 @@ comparisons with the port's encoders on four WebAssembly modules (846 KB) gave i
 and `gzip_best`; on x86-64 they took 0.4 s and 1.1 s, with peaks of about 19 MB and 11 MB for the largest
 module (313 KB). 40,000 damaged inputs for each decoder ran under AddressSanitizer without a report; every error
 left the output empty and every success had the declared size.
+## 2026-12-29 · A scalar phi read past its type and crashed the Windows compiler
+
+The Windows compiler crashed (0xC0000005, once 0xC0000096) in most runs while
+optimizing the encoder unit of the h264-mp4-encoder port's scalar flavor
+(wasm32 without simd128), each time at another address: in LLVM-C.dll, in heap
+memory. The SIMD flavor compiled, and so did the Linux compiler of the same
+tree, every time; a Windows run that got through gave the Linux IR. Stack
+reserves from 8 MB to 512 MB made no difference.
+
+### Root cause
+
+valgrind's memcheck on the Linux compiler compiling the same unit reported
+1,346 invalid one-byte reads in `LLVMGetTypeKind`, called from
+`backend_optimize`, just past the 8-byte object that `LLVMContextCreate`
+allocates. `simd_float_values` (the scalar flavor with `library.simd128`
+records, since `472dbf35d`) gives a vector phi or load whose users all read
+float lanes the float vector type. It required a vector type of the load but
+read `LLVMGetElementType` of every phi's type. For a type that is neither an
+array nor a vector, LLVM 19 casts to `VectorType` unchecked and returns the
+word after the type object: for `i32`, the first word of the next type in
+`LLVMContextImpl`, which refers to the `LLVMContext`. `LLVMGetTypeKind`
+then switched on the byte after that context, heap slack. With glibc it held
+the same harmless value in every run; on Windows it depends on the heap, and
+an out-of-range type ID sent the switch, whose default is unreachable, through
+its jump table to an arbitrary address.
+
+### Change
+
+A phi, like a load, must have a vector type before its element type is read.
+The other `LLVMGetElementType` calls of the backend were checked: each
+follows a vector or array kind test or steps through the array type of a GEP.
+
+### Validation
+
+valgrind on the fixed Linux compiler: no errors, and the same IR as without
+valgrind. For the unit, the Linux compiler of `e4a971c60` without the change
+gives the same IR as with it. The fixed Windows compiler compiled it in 10
+runs out of 10, each time to the Linux IR (paths normalized). The
+`tower-driver`, `tower-driver-codegen-policies` and SIMD CTests (12) pass on
+Linux. `bootstrap/windows-x64` is rebuilt from this tree.

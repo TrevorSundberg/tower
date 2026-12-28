@@ -4,8 +4,9 @@ import bytes_types;
 import crc32;
 import deflate;
 
-// Deterministic RFC 1952 single-member envelope around the existing raw encoder.
-// No filename, comment, timestamp or host identity. No file/platform capability.
+// Deterministic RFC 1952 single-member envelope around the raw encoders of
+// deflate: gzip_compress (quick) and gzip_best (smallest). No filename, comment,
+// timestamp or host identity. No file/platform capability.
 var GzipHeaderBytes: usize = 10;
 var GzipWordBytes: usize = 4;
 var GzipByteBits: u32 = 8;
@@ -13,6 +14,7 @@ var GzipMagicFirst: u8 = 31;
 var GzipMagicSecond: u8 = 139;
 var GzipDeflateMethod: u8 = 8;
 var GzipPortableOS: u8 = 255;
+var GzipSlowestFlags: u8 = 2; // XFL of gzip_best: the slowest algorithm, for the most compression
 
 fn gzip_word(out: ByteBuffer*, value: u32): bool {
     var byte_mask = convert(u32, ~convert(u8, 0));
@@ -26,15 +28,27 @@ fn gzip_word(out: ByteBuffer*, value: u32): bool {
 // Publish only a complete member; input may borrow the previous output buffer.
 // ISIZE is the input size modulo 2^32 as required by gzip, not a language limit.
 fn gzip_compress(data: u8*, length: usize, out: ByteBuffer*): bool {
+    return gzip_member(data, length, false, out);
+}
+
+// The same with the smallest deflate data that deflate_best finds; also false
+// for more than DeflateBestLimit bytes.
+fn gzip_best(data: u8*, length: usize, out: ByteBuffer*): bool {
+    return gzip_member(data, length, true, out);
+}
+
+fn gzip_member(data: u8*, length: usize, best: bool, out: ByteBuffer*): bool {
     if data == null && length != 0 { return false; }
     var compressed: ByteBuffer = default; var next: ByteBuffer = default;
     defer bytes_dispose(&compressed); defer bytes_dispose(&next);
-    if !deflate_compress(data, length, &compressed) || !bytes_reserve(&next, GzipHeaderBytes) { return false; }
+    var deflated = best ? deflate_best(data, length, &compressed) : deflate_compress(data, length, &compressed);
+    if !deflated || !bytes_reserve(&next, GzipHeaderBytes) { return false; }
     fill(next.data, 0, GzipHeaderBytes); next.length = GzipHeaderBytes;
     var magic_first_offset: usize = 0; var magic_second_offset: usize = 1;
-    var method_offset: usize = 2; var os_offset: usize = 9;
+    var method_offset: usize = 2; var flags_offset: usize = 8; var os_offset: usize = 9;
     next.data[magic_first_offset] = GzipMagicFirst; next.data[magic_second_offset] = GzipMagicSecond;
     next.data[method_offset] = GzipDeflateMethod; next.data[os_offset] = GzipPortableOS;
+    if best { next.data[flags_offset] = GzipSlowestFlags; }
     var size_mask = convert(usize, ~convert(u32, 0));
     if !bytes_append(&next, compressed.data, compressed.length)
         || !gzip_word(&next, crc32_update(0, data, length))

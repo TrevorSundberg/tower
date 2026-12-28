@@ -1,0 +1,1052 @@
+import tower;
+import bytes;
+import bytes_types;
+import vector;
+import lzma_decode;
+
+// Writes LZMA (library.lzma_decode reads it) for the smallest output, for data that is made once and read often, such
+// as files that a program embeds or a site serves: it spends time and memory to save bytes. lzma_compress writes what
+// lzma_unpack reads, a header of 5 bytes (the properties byte and the size as a u32, little-endian) and the range
+// coder data, without an end marker. The output depends on nothing but the input and the properties. Written from
+// the format's specification and the published ideas of the LZMA SDK (placed in the public domain); no code was taken
+// from the SDK or from xz.
+//
+//   1. Matches: a binary tree of the earlier positions in the order of their suffixes, the newest at the root, gives
+//      at every position the nearest match for each length (the idea of the SDK's binary tree match finders).
+//   2. Parsing: from each position, the cheapest way through the next positions is found by dynamic programming over
+//      literals, matches, the four repeated distances, short repeats, and the steps literal + repeat and
+//      match + literal + repeat, priced with the coder's current probabilities (the idea of the SDK's "optimum"
+//      parser).
+//   3. Coding: the chosen items go through the adaptive range coder that lzma_decode reverses.
+//
+// It takes about 60 bytes of memory per input byte (the match tree and the matches) and, on x86-64, about half a
+// second per megabyte of WebAssembly; long repeats take longer.
+var LzmaNice: usize = 273;            // The longest match, and the length that ends a search early
+var LzmaWindow: usize = 4096;         // The positions that one dynamic programming pass looks ahead
+var LzmaInfinite: u32 = 1073741824;
+var LzmaLiteralBack: u32 = 4294967295;
+var LzmaCutValue: u32 = 65536;        // The deepest that the match search walks in the tree
+var LzmaFullDistances: usize = 128;
+var LzmaLengths: usize = 272;         // Match lengths 2 to 273
+var LzmaEncodeLimit: usize = 268435455; // 256 MiB less a byte, for the match tree, whose u32 positions take 8 bytes each
+var LzmaPairLimit: usize = 4294967295;  // The pairs are found by u32 indices
+
+// ---------------------------------------------------------------------------------------------------------------
+// Prices: -log2 of probabilities in 1/16 bit.
+
+// Price of a bit whose probability (of a zero, on the scale of 2048) is 16 * i + 8, for i = 0 to 127: the logarithm
+// comes from squaring four times, which multiplies it by 16.
+fn lzma_price_table(prices: u32*): void {
+    for (var i: u32 = 0; i < 128; i++) {
+        var w: u32 = i * 16 + 8;
+        var count: u32 = 0;
+        for (var j = 0; j < 4; j++) {
+            w = w * w;
+            count <<= 1;
+            while w >= 65536 {
+                w >>= 1;
+                count += 1;
+            }
+        }
+        prices[i] = (11 << 4) - 15 - count;
+    }
+}
+
+struct LzmaPrices {
+    bit: u32[128];
+    length: u32[16 * 272];       // [position state][length - 2]
+    rep_length: u32[16 * 272];
+    slot: u32[4 * 64];           // [length state][slot], with the price of the direct bits
+    distance: u32[4 * 128];      // [length state][distance] for distances below 128
+    align: u32[16];
+}
+
+fn lzma_price0(t: LzmaPrices*, p: u16): u32 { return t.bit[convert(usize, p >> 4)]; }
+fn lzma_price1(t: LzmaPrices*, p: u16): u32 { return t.bit[convert(usize, (2048 - p) >> 4)]; }
+fn lzma_price(t: LzmaPrices*, p: u16, bit: u32): u32 { return bit == 0 ? lzma_price0(t, p) : lzma_price1(t, p); }
+
+fn lzma_tree_price(t: LzmaPrices*, p: u16*, bits: u32, symbol: u32): u32 {
+    var price: u32 = 0;
+    var m: u32 = 1;
+    var i = bits;
+    while i > 0 {
+        i -= 1;
+        var bit = (symbol >> i) & 1;
+        price += lzma_price(t, p[m], bit);
+        m = (m << 1) | bit;
+    }
+    return price;
+}
+
+fn lzma_reverse_price(t: LzmaPrices*, p: u16*, bits: u32, symbol: u32): u32 {
+    var price: u32 = 0;
+    var m: u32 = 1;
+    for (var i: u32 = 0; i < bits; i++) {
+        var bit = (symbol >> i) & 1;
+        price += lzma_price(t, p[m], bit);
+        m = (m << 1) | bit;
+    }
+    return price;
+}
+
+// The slot of a distance less 1: its two highest bits and its bit length.
+fn lzma_slot(distance: u32): u32 {
+    if distance < 4 {
+        return distance;
+    }
+    var top: u32 = 31;
+    while (distance >> top) == 0 {
+        top -= 1;
+    }
+    return (top << 1) | ((distance >> (top - 1)) & 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The range encoder.
+
+struct LzmaRangeEncoder {
+    low: u64;
+    range: u32;
+    cache: u32;
+    pending: u64;      // Bytes waiting for a possible carry: the cache and the 255 bytes after it
+    out: ByteBuffer*;
+    failed: bool;
+}
+
+fn LzmaRangeEncoder_shift(e: LzmaRangeEncoder*): void {
+    if e.low < 4278190080 || e.low >= 4294967296 {
+        var carry = convert(u32, e.low >> 32);
+        var byte = e.cache;
+        loop {
+            if !bytes_push(e.out, convert(u8, (byte + carry) & 255)) {
+                e.failed = true;
+            }
+            byte = 255;
+            e.pending -= 1;
+            if e.pending == 0 {
+                break;
+            }
+        }
+        e.cache = convert(u32, (e.low >> 24) & 255);
+    }
+    e.pending += 1;
+    e.low = (e.low & 16777215) << 8;
+}
+
+fn LzmaRangeEncoder_bit(e: LzmaRangeEncoder*, p: u16*, bit: u32): void {
+    var probability = convert(u32, *p);
+    var bound = (e.range >> 11) * probability;
+    if bit == 0 {
+        e.range = bound;
+        *p = convert(u16, (probability + ((2048 - probability) >> 5)) & 65535);
+    } else {
+        e.low += convert(u64, bound);
+        e.range -= bound;
+        *p = convert(u16, (probability - (probability >> 5)) & 65535);
+    }
+    while e.range < LzmaTop {
+        e.range <<= 8;
+        LzmaRangeEncoder_shift(e);
+    }
+}
+
+fn LzmaRangeEncoder_direct(e: LzmaRangeEncoder*, value: u32, count: u32): void {
+    var i = count;
+    while i > 0 {
+        i -= 1;
+        e.range >>= 1;
+        if ((value >> i) & 1) != 0 {
+            e.low += convert(u64, e.range);
+        }
+        while e.range < LzmaTop {
+            e.range <<= 8;
+            LzmaRangeEncoder_shift(e);
+        }
+    }
+}
+
+fn LzmaRangeEncoder_tree(e: LzmaRangeEncoder*, p: u16*, bits: u32, symbol: u32): void {
+    var m: u32 = 1;
+    var i = bits;
+    while i > 0 {
+        i -= 1;
+        var bit = (symbol >> i) & 1;
+        LzmaRangeEncoder_bit(e, &p[m], bit);
+        m = (m << 1) | bit;
+    }
+}
+
+fn LzmaRangeEncoder_reverse(e: LzmaRangeEncoder*, p: u16*, bits: u32, symbol: u32): void {
+    var m: u32 = 1;
+    for (var i: u32 = 0; i < bits; i++) {
+        var bit = (symbol >> i) & 1;
+        LzmaRangeEncoder_bit(e, &p[m], bit);
+        m = (m << 1) | bit;
+    }
+}
+
+fn LzmaRangeEncoder_flush(e: LzmaRangeEncoder*): void {
+    for (var i = 0; i < 5; i++) {
+        LzmaRangeEncoder_shift(e);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Matches.
+
+struct LzmaPair {
+    length: u32;
+    distance: u32; // less 1
+}
+
+struct LzmaMatches {
+    first: vector(u32);       // [position]: the index of its first pair; [size]: the end
+    pairs: vector(LzmaPair);  // Lengths increase within a position, each with the nearest distance found
+}
+
+fn lzma_matches_dispose(m: LzmaMatches*): void {
+    vector_dispose(&m.first);
+    vector_dispose(&m.pairs);
+}
+
+// Every position's matches, from a binary tree per first two bytes. A node's two children (children[2 p] for the
+// suffixes that sort before it, children[2 p + 1] for those after) hold positions plus 1, 0 for none.
+fn lzma_find_matches(data: u8*, size: usize, m: LzmaMatches*): bool {
+    if size > LzmaEncodeLimit {
+        return false;
+    }
+    var children = alloc(u32, size * 2 + 2);
+    var heads = alloc(u32, 65536);
+    if children == null || heads == null {
+        free(children);
+        free(heads);
+        return false;
+    }
+    for (var i: usize = 0; i < 65536; i++) {
+        heads[i] = 0;
+    }
+    var ok = true;
+    for (var p: usize = 0; p < size && ok; p++) {
+        ok = m.pairs.length <= LzmaPairLimit && vector_push(&m.first, convert(u32, m.pairs.length));
+        if !ok || p + 2 > size {
+            continue;
+        }
+        var key = convert(usize, data[p]) | (convert(usize, data[p + 1]) << 8);
+        var candidate = heads[key];
+        heads[key] = convert(u32, p + 1);
+        var limit = size - p;
+        if limit > LzmaNice {
+            limit = LzmaNice;
+        }
+        var smaller = p * 2;     // Where the next smaller suffix goes
+        var larger = p * 2 + 1;  // Where the next larger suffix goes
+        var smaller_length: usize = 2;
+        var larger_length: usize = 2;
+        var longest: usize = 1;
+        var cut = LzmaCutValue;
+        var replaced = false;
+        while candidate != 0 && cut > 0 && ok {
+            cut -= 1;
+            var c = convert(usize, candidate) - 1;
+            var length = smaller_length < larger_length ? smaller_length : larger_length;
+            while length < limit && data[c + length] == data[p + length] {
+                length += 1;
+            }
+            if length > longest {
+                longest = length;
+                ok = vector_push(&m.pairs, {length: convert(u32, length), distance: convert(u32, p - c - 1)});
+                if length == limit {
+                    // The new node takes the old one's place, with its children.
+                    children[smaller] = children[c * 2];
+                    children[larger] = children[c * 2 + 1];
+                    replaced = true;
+                    break;
+                }
+            }
+            if data[c + length] < data[p + length] {
+                children[smaller] = candidate;
+                smaller = c * 2 + 1;
+                candidate = children[smaller];
+                smaller_length = length;
+            } else {
+                children[larger] = candidate;
+                larger = c * 2;
+                candidate = children[larger];
+                larger_length = length;
+            }
+        }
+        if !replaced {
+            children[smaller] = 0;
+            children[larger] = 0;
+        }
+    }
+    ok = ok && m.pairs.length <= LzmaPairLimit && vector_push(&m.first, convert(u32, m.pairs.length));
+    free(children);
+    free(heads);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The encoder's model, prices and the items of a parse.
+
+struct LzmaItem {
+    back: u32;     // LzmaLiteralBack, a repeated distance 0 to 3, or 4 + a distance less 1
+    length: u32;   // 1 for a literal or a short repeat
+}
+
+struct LzmaNode {
+    price: u32;
+    previous: u32;
+    back: u32;
+    literal_first: bool;  // previous is just after a literal that this step's repeat follows
+    two_steps: bool;      // and before that literal, a match or a repeat from previous2 with back2
+    previous2: u32;
+    back2: u32;
+    state: u32;
+    reps: u32[4];
+}
+
+struct LzmaEncoder {
+    data: u8*;
+    size: usize;
+    lc: u32;
+    lp: u32;
+    pb: u32;
+    p: u16*;
+    r: LzmaRangeEncoder;
+    state: u32;
+    reps: u32[4];
+    matches: LzmaMatches;
+    t: LzmaPrices;
+    nodes: LzmaNode*;
+    items: vector(LzmaItem);
+    since_lengths: u32;
+    since_distances: u32;
+}
+
+fn lzma_position_state(e: LzmaEncoder*, position: usize): usize {
+    return position & ((convert(usize, 1) << e.pb) - 1);
+}
+
+fn lzma_literal_probabilities(e: LzmaEncoder*, position: usize): u16* {
+    var previous: u32 = 0;
+    if position > 0 {
+        previous = e.data[position - 1];
+    }
+    var context = ((position & ((convert(usize, 1) << e.lp) - 1)) << e.lc) + convert(usize, previous >> (8 - e.lc));
+    return &e.p[LzmaLiteral + 768 * context];
+}
+
+// The price of the literal at position; matched with match_byte after a match (state 7 or more).
+fn lzma_literal_price(e: LzmaEncoder*, position: usize, matched: bool, match_byte: u32): u32 {
+    var probabilities = lzma_literal_probabilities(e, position);
+    var byte = convert(u32, e.data[position]);
+    var price: u32 = 0;
+    var symbol: u32 = 1;
+    var same = matched;
+    var i: u32 = 8;
+    while i > 0 {
+        i -= 1;
+        var bit = (byte >> i) & 1;
+        if same {
+            var match_bit = (match_byte >> i) & 1;
+            price += lzma_price(&e.t, probabilities[((1 + match_bit) << 8) + symbol], bit);
+            same = match_bit == bit;
+        } else {
+            price += lzma_price(&e.t, probabilities[symbol], bit);
+        }
+        symbol = (symbol << 1) | bit;
+    }
+    return price;
+}
+
+fn lzma_length_prices(t: LzmaPrices*, coder: u16*, out: u32*, position_states: usize): void {
+    var choice0 = lzma_price0(t, coder[0]);
+    var choice1 = lzma_price1(t, coder[0]);
+    var middle = choice1 + lzma_price0(t, coder[1]);
+    var high = choice1 + lzma_price1(t, coder[1]);
+    for (var s: usize = 0; s < position_states; s++) {
+        for (var length: u32 = 0; length < 272; length++) {
+            var price: u32 = 0;
+            if length < 8 {
+                price = choice0 + lzma_tree_price(t, &coder[LzmaLengthLow + (s << 3)], 3, length);
+            } else if length < 16 {
+                price = middle + lzma_tree_price(t, &coder[LzmaLengthMiddle + (s << 3)], 3, length - 8);
+            } else {
+                price = high + lzma_tree_price(t, &coder[LzmaLengthHigh], 8, length - 16);
+            }
+            out[s * 272 + convert(usize, length)] = price;
+        }
+    }
+}
+
+fn lzma_refresh_lengths(e: LzmaEncoder*): void {
+    var states = convert(usize, 1) << e.pb;
+    lzma_length_prices(&e.t, &e.p[LzmaLength], &e.t.length[0], states);
+    lzma_length_prices(&e.t, &e.p[LzmaRepLength], &e.t.rep_length[0], states);
+    e.since_lengths = 0;
+}
+
+fn lzma_refresh_distances(e: LzmaEncoder*): void {
+    for (var l: usize = 0; l < 4; l++) {
+        var slots = &e.p[LzmaPositionSlot + (l << 6)];
+        for (var slot: u32 = 0; slot < 64; slot++) {
+            var price = lzma_tree_price(&e.t, slots, 6, slot);
+            if slot >= 14 {
+                price += ((slot >> 1) - 1 - 4) << 4;
+            }
+            e.t.slot[l * 64 + convert(usize, slot)] = price;
+        }
+        for (var distance: u32 = 0; distance < 128; distance++) {
+            var slot = lzma_slot(distance);
+            var price = e.t.slot[l * 64 + convert(usize, slot)];
+            if slot >= 4 {
+                var direct = (slot >> 1) - 1;
+                var base = (2 | (slot & 1)) << direct;
+                price += lzma_reverse_price(&e.t, &e.p[LzmaSpecialPosition + convert(usize, base - slot)], direct,
+                                            distance - base);
+            }
+            e.t.distance[l * 128 + convert(usize, distance)] = price;
+        }
+    }
+    for (var a: u32 = 0; a < 16; a++) {
+        e.t.align[convert(usize, a)] = lzma_reverse_price(&e.t, &e.p[LzmaAlign], 4, a);
+    }
+    e.since_distances = 0;
+}
+
+fn lzma_match_price(e: LzmaEncoder*, distance: u32, length: usize, position_state: usize): u32 {
+    var price = e.t.length[position_state * 272 + length - 2];
+    var l = length - 2 < 3 ? length - 2 : 3;
+    if convert(usize, distance) < LzmaFullDistances {
+        return price + e.t.distance[l * 128 + convert(usize, distance)];
+    }
+    return price + e.t.slot[l * 64 + convert(usize, lzma_slot(distance))] + e.t.align[convert(usize, distance & 15)];
+}
+
+// The price of choosing repeated distance `index` (not its length), after IsMatch and IsRep.
+fn lzma_pure_rep_price(e: LzmaEncoder*, index: u32, state: u32, position_state: usize): u32 {
+    var s = convert(usize, state);
+    if index == 0 {
+        return lzma_price0(&e.t, e.p[LzmaIsRepG0 + s]) + lzma_price1(&e.t, e.p[LzmaIsRep0Long + (s << 4) + position_state]);
+    }
+    var price = lzma_price1(&e.t, e.p[LzmaIsRepG0 + s]);
+    if index == 1 {
+        return price + lzma_price0(&e.t, e.p[LzmaIsRepG1 + s]);
+    }
+    return price + lzma_price1(&e.t, e.p[LzmaIsRepG1 + s]) + lzma_price(&e.t, e.p[LzmaIsRepG2 + s], index - 2);
+}
+
+fn lzma_rep_price(e: LzmaEncoder*, index: u32, length: usize, state: u32, position_state: usize): u32 {
+    return e.t.rep_length[position_state * 272 + length - 2] + lzma_pure_rep_price(e, index, state, position_state);
+}
+
+fn lzma_short_rep_price(e: LzmaEncoder*, state: u32, position_state: usize): u32 {
+    var s = convert(usize, state);
+    return lzma_price0(&e.t, e.p[LzmaIsRepG0 + s]) + lzma_price0(&e.t, e.p[LzmaIsRep0Long + (s << 4) + position_state]);
+}
+
+fn lzma_is_match(e: LzmaEncoder*, state: u32, position_state: usize): u16 {
+    return e.p[LzmaIsMatch + (convert(usize, state) << 4) + position_state];
+}
+
+// How many bytes at a equal those at a - distance - 1, up to limit.
+fn lzma_same(data: u8*, a: usize, distance: u32, limit: usize): usize {
+    var d = convert(usize, distance) + 1;
+    if d > a {
+        return 0;
+    }
+    var n: usize = 0;
+    while n < limit && data[a + n] == data[a - d + n] {
+        n += 1;
+    }
+    return n;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Parsing.
+
+fn lzma_reps_after(reps: u32*, back: u32, out: u32*): void {
+    if back < 4 {
+        var chosen = reps[convert(usize, back)];
+        for (var i: usize = convert(usize, back); i > 0; i--) {
+            out[i] = reps[i - 1];
+        }
+        for (var i: usize = convert(usize, back) + 1; i < 4; i++) {
+            out[i] = reps[i];
+        }
+        out[0] = chosen;
+    } else {
+        out[3] = reps[2];
+        out[2] = reps[1];
+        out[1] = reps[0];
+        out[0] = back - 4;
+    }
+}
+
+fn lzma_set(n: LzmaNode*, price: u32, previous: usize, back: u32): void {
+    n.price = price;
+    n.previous = convert(u32, previous);
+    n.back = back;
+    n.literal_first = false;
+    n.two_steps = false;
+}
+
+// The state and the repeated distances at node cur, from the step that reaches it.
+fn lzma_node_state(nodes: LzmaNode*, cur: usize): void {
+    var n = &nodes[cur];
+    var previous = convert(usize, n.previous);
+    var reps: u32[4];
+    var state: u32 = 0;
+    if n.literal_first {
+        // A literal at previous - 1 and then repeat 0 up to cur.
+        var before = previous - 1;
+        if n.two_steps {
+            var a = &nodes[convert(usize, n.previous2)];
+            state = n.back2 < 4 ? lzma_after_rep(a.state) : lzma_after_match(a.state);
+            lzma_reps_after(&a.reps[0], n.back2, &reps[0]);
+        } else {
+            state = nodes[before].state;
+            for (var i: usize = 0; i < 4; i++) {
+                reps[i] = nodes[before].reps[i];
+            }
+        }
+        n.state = lzma_after_rep(lzma_after_literal(state));
+        for (var i: usize = 0; i < 4; i++) {
+            n.reps[i] = reps[i];
+        }
+        return;
+    }
+    var from = &nodes[previous];
+    if previous + 1 == cur {
+        n.state = n.back == 0 ? lzma_after_short_rep(from.state) : lzma_after_literal(from.state);
+        for (var i: usize = 0; i < 4; i++) {
+            n.reps[i] = from.reps[i];
+        }
+        return;
+    }
+    n.state = n.back < 4 ? lzma_after_rep(from.state) : lzma_after_match(from.state);
+    lzma_reps_after(&from.reps[0], n.back, &n.reps[0]);
+}
+
+fn lzma_push_item(e: LzmaEncoder*, back: u32, length: usize): bool {
+    return vector_push(&e.items, {back: back, length: convert(u32, length)});
+}
+
+// The items of the cheapest path to node end, in order, appended to e.items.
+fn lzma_backtrack(e: LzmaEncoder*, end: usize): bool {
+    var first = e.items.length;
+    var cur = end;
+    var ok = true;
+    while cur > 0 && ok {
+        var n = &e.nodes[cur];
+        var previous = convert(usize, n.previous);
+        if n.literal_first {
+            ok = lzma_push_item(e, 0, cur - previous) && lzma_push_item(e, LzmaLiteralBack, 1);
+            if n.two_steps {
+                var a = convert(usize, n.previous2);
+                ok = ok && lzma_push_item(e, n.back2, previous - 1 - a);
+                cur = a;
+            } else {
+                cur = previous - 1;
+            }
+        } else {
+            ok = lzma_push_item(e, n.back, cur - previous);
+            cur = previous;
+        }
+    }
+    // They were found backwards.
+    var i = first;
+    var j = e.items.length;
+    while ok && i + 1 < j {
+        j -= 1;
+        var swap = e.items.data[i];
+        e.items.data[i] = e.items.data[j];
+        e.items.data[j] = swap;
+        i += 1;
+    }
+    return ok;
+}
+
+fn lzma_pairs(e: LzmaEncoder*, position: usize): LzmaPair* {
+    return &e.matches.pairs.data[convert(usize, e.matches.first.data[position])];
+}
+
+fn lzma_pair_count(e: LzmaEncoder*, position: usize): usize {
+    return convert(usize, e.matches.first.data[position + 1] - e.matches.first.data[position]);
+}
+
+// Extends the nodes in use to `end`, with no way to reach the new ones yet.
+fn lzma_extend(e: LzmaEncoder*, used: usize*, end: usize): void {
+    while *used < end {
+        *used += 1;
+        e.nodes[*used].price = LzmaInfinite;
+    }
+}
+
+// Parses from position: appends the items of the cheapest path that the search found and returns how many bytes
+// they cover.
+fn lzma_parse(e: LzmaEncoder*, position: usize): usize {
+    var data = e.data;
+    var remaining = e.size - position;
+    var available = remaining < LzmaNice ? remaining : LzmaNice;
+    var pairs = lzma_pairs(e, position);
+    var count = lzma_pair_count(e, position);
+    var main: usize = 0;
+    if count > 0 {
+        main = convert(usize, pairs[count - 1].length);
+        if main > available {
+            main = available;
+        }
+    }
+    var rep_lengths: usize[4];
+    var best_rep: u32 = 0;
+    for (var i: usize = 0; i < 4; i++) {
+        rep_lengths[i] = lzma_same(data, position, e.reps[i], available);
+        if rep_lengths[i] > rep_lengths[convert(usize, best_rep)] {
+            best_rep = convert(u32, i);
+        }
+    }
+    var best_rep_length = rep_lengths[convert(usize, best_rep)];
+    if best_rep_length >= LzmaNice {
+        lzma_push_item(e, best_rep, best_rep_length);
+        return best_rep_length;
+    }
+    if main >= LzmaNice {
+        lzma_push_item(e, pairs[count - 1].distance + 4, main);
+        return main;
+    }
+    var current_byte = convert(u32, data[position]);
+    var match_byte: u32 = 256; // none
+    if convert(usize, e.reps[0]) < position {
+        match_byte = data[position - convert(usize, e.reps[0]) - 1];
+    }
+    if main < 2 && current_byte != match_byte && best_rep_length < 2 {
+        lzma_push_item(e, LzmaLiteralBack, 1);
+        return 1;
+    }
+    var nodes = e.nodes;
+    var state = e.state;
+    nodes[0].state = state;
+    for (var i: usize = 0; i < 4; i++) {
+        nodes[0].reps[i] = e.reps[i];
+    }
+    var position_state = lzma_position_state(e, position);
+    var is_match = lzma_is_match(e, state, position_state);
+    lzma_set(&nodes[1], lzma_price0(&e.t, is_match) + lzma_literal_price(e, position, state >= 7, match_byte), 0,
+             LzmaLiteralBack);
+    var match_price = lzma_price1(&e.t, is_match);
+    var rep_match_price = match_price + lzma_price1(&e.t, e.p[LzmaIsRep + convert(usize, state)]);
+    if match_byte == current_byte {
+        var short_price = rep_match_price + lzma_short_rep_price(e, state, position_state);
+        if short_price < nodes[1].price {
+            lzma_set(&nodes[1], short_price, 0, 0);
+        }
+    }
+    var end = main > best_rep_length ? main : best_rep_length;
+    if end < 2 {
+        lzma_push_item(e, nodes[1].back, 1);
+        return 1;
+    }
+    var used: usize = 1;
+    lzma_extend(e, &used, end);
+    for (var i: usize = 0; i < 4; i++) {
+        var length = rep_lengths[i];
+        if length < 2 {
+            continue;
+        }
+        var price = rep_match_price + lzma_pure_rep_price(e, convert(u32, i), state, position_state);
+        while length >= 2 {
+            var cost = price + e.t.rep_length[position_state * 272 + length - 2];
+            if cost < nodes[length].price {
+                lzma_set(&nodes[length], cost, 0, convert(u32, i));
+            }
+            length -= 1;
+        }
+    }
+    var normal_price = match_price + lzma_price0(&e.t, e.p[LzmaIsRep + convert(usize, state)]);
+    var length: usize = rep_lengths[0] >= 2 ? rep_lengths[0] + 1 : 2;
+    if length <= main {
+        var j: usize = 0;
+        while convert(usize, pairs[j].length) < length {
+            j += 1;
+        }
+        loop {
+            var distance = pairs[j].distance;
+            var cost = normal_price + lzma_match_price(e, distance, length, position_state);
+            if cost < nodes[length].price {
+                lzma_set(&nodes[length], cost, 0, distance + 4);
+            }
+            if length == convert(usize, pairs[j].length) || length == main {
+                j += 1;
+                if j == count || length == main {
+                    break;
+                }
+            }
+            length += 1;
+        }
+    }
+
+    var cur: usize = 0;
+    loop {
+        cur += 1;
+        if cur == used {
+            break;
+        }
+        lzma_node_state(nodes, cur);
+        var at = position + cur;
+        var rest = e.size - at;
+        var cur_pairs = lzma_pairs(e, at);
+        var cur_count = lzma_pair_count(e, at);
+        var longest: usize = 0;
+        if cur_count > 0 {
+            longest = convert(usize, cur_pairs[cur_count - 1].length);
+            if longest > rest {
+                longest = rest;
+            }
+        }
+        if longest >= LzmaNice {
+            break; // That match starts the next parse.
+        }
+        var n = &nodes[cur];
+        state = n.state;
+        var reps = &n.reps[0];
+        var cur_price = n.price;
+        current_byte = data[at];
+        match_byte = 256;
+        if convert(usize, reps[0]) < at {
+            match_byte = data[at - convert(usize, reps[0]) - 1];
+        }
+        position_state = lzma_position_state(e, at);
+        is_match = lzma_is_match(e, state, position_state);
+        var literal_price = cur_price + lzma_price0(&e.t, is_match) + lzma_literal_price(e, at, state >= 7, match_byte);
+        var next_is_literal = false;
+        if literal_price < nodes[cur + 1].price {
+            lzma_set(&nodes[cur + 1], literal_price, cur, LzmaLiteralBack);
+            next_is_literal = true;
+        }
+        match_price = cur_price + lzma_price1(&e.t, is_match);
+        rep_match_price = match_price + lzma_price1(&e.t, e.p[LzmaIsRep + convert(usize, state)]);
+        if match_byte == current_byte && !(convert(usize, nodes[cur + 1].previous) < cur && nodes[cur + 1].back == 0) {
+            var short_price = rep_match_price + lzma_short_rep_price(e, state, position_state);
+            if short_price <= nodes[cur + 1].price {
+                lzma_set(&nodes[cur + 1], short_price, cur, 0);
+                next_is_literal = true;
+            }
+        }
+        var full = rest;
+        if full > LzmaWindow - 1 - cur {
+            full = LzmaWindow - 1 - cur;
+        }
+        var limit = full < LzmaNice ? full : LzmaNice;
+        if full < 2 {
+            continue;
+        }
+        // A literal, then repeat 0.
+        if !next_is_literal && match_byte != current_byte {
+            var test_limit = full - 1 < LzmaNice ? full - 1 : LzmaNice;
+            var length2 = lzma_same(data, at + 1, reps[0], test_limit);
+            if length2 >= 2 {
+                var state2 = lzma_after_literal(state);
+                var next_state = lzma_position_state(e, at + 1);
+                var next_rep_price = literal_price + lzma_price1(&e.t, lzma_is_match(e, state2, next_state))
+                                   + lzma_price1(&e.t, e.p[LzmaIsRep + convert(usize, state2)]);
+                var offset = cur + 1 + length2;
+                lzma_extend(e, &used, offset);
+                var cost = next_rep_price + lzma_rep_price(e, 0, length2, state2, next_state);
+                if cost < nodes[offset].price {
+                    lzma_set(&nodes[offset], cost, cur + 1, 0);
+                    nodes[offset].literal_first = true;
+                }
+            }
+        }
+        var start: usize = 2;
+        for (var index: u32 = 0; index < 4; index++) {
+            var length_test = lzma_same(data, at, reps[convert(usize, index)], limit);
+            if length_test < 2 {
+                continue;
+            }
+            lzma_extend(e, &used, cur + length_test);
+            var pure = rep_match_price + lzma_pure_rep_price(e, index, state, position_state);
+            var l = length_test;
+            while l >= 2 {
+                var cost = pure + e.t.rep_length[position_state * 272 + l - 2];
+                if cost < nodes[cur + l].price {
+                    lzma_set(&nodes[cur + l], cost, cur, index);
+                }
+                l -= 1;
+            }
+            if index == 0 {
+                start = length_test + 1;
+            }
+            // The repeat, a literal, then repeat 0 again.
+            if full > length_test + 1 {
+                var test_limit = full - 1 - length_test < LzmaNice ? full - 1 - length_test : LzmaNice;
+                var length2 = lzma_same(data, at + length_test + 1, reps[convert(usize, index)], test_limit);
+                if length2 >= 2 {
+                    var state2 = lzma_after_rep(state);
+                    var next_state = lzma_position_state(e, at + length_test);
+                    var byte_match = convert(u32, data[at + length_test - convert(usize, reps[convert(usize, index)]) - 1]);
+                    var price = pure + e.t.rep_length[position_state * 272 + length_test - 2]
+                              + lzma_price0(&e.t, lzma_is_match(e, state2, next_state))
+                              + lzma_literal_price(e, at + length_test, true, byte_match);
+                    state2 = lzma_after_literal(state2);
+                    next_state = lzma_position_state(e, at + length_test + 1);
+                    price += lzma_price1(&e.t, lzma_is_match(e, state2, next_state))
+                           + lzma_price1(&e.t, e.p[LzmaIsRep + convert(usize, state2)]);
+                    var offset = cur + length_test + 1 + length2;
+                    lzma_extend(e, &used, offset);
+                    var cost = price + lzma_rep_price(e, 0, length2, state2, next_state);
+                    if cost < nodes[offset].price {
+                        lzma_set(&nodes[offset], cost, cur + length_test + 1, 0);
+                        nodes[offset].literal_first = true;
+                        nodes[offset].two_steps = true;
+                        nodes[offset].previous2 = convert(u32, cur);
+                        nodes[offset].back2 = index;
+                    }
+                }
+            }
+        }
+        if longest > limit {
+            longest = limit;
+        }
+        if longest >= start {
+            var normal = match_price + lzma_price0(&e.t, e.p[LzmaIsRep + convert(usize, state)]);
+            lzma_extend(e, &used, cur + longest);
+            var j: usize = 0;
+            while convert(usize, cur_pairs[j].length) < start {
+                j += 1;
+            }
+            var length_test = start;
+            loop {
+                var distance = cur_pairs[j].distance;
+                var cost = normal + lzma_match_price(e, distance, length_test, position_state);
+                if cost < nodes[cur + length_test].price {
+                    lzma_set(&nodes[cur + length_test], cost, cur, distance + 4);
+                }
+                var pair_end = convert(usize, cur_pairs[j].length);
+                if length_test == pair_end || length_test == longest {
+                    // The match, a literal, then repeat 0 at the same distance.
+                    if full > length_test + 1 {
+                        var test_limit = full - 1 - length_test < LzmaNice ? full - 1 - length_test : LzmaNice;
+                        var length2 = lzma_same(data, at + length_test + 1, distance, test_limit);
+                        if length2 >= 2 {
+                            var state2 = lzma_after_match(state);
+                            var next_state = lzma_position_state(e, at + length_test);
+                            var byte_match = convert(u32, data[at + length_test - convert(usize, distance) - 1]);
+                            var price = cost + lzma_price0(&e.t, lzma_is_match(e, state2, next_state))
+                                      + lzma_literal_price(e, at + length_test, true, byte_match);
+                            state2 = lzma_after_literal(state2);
+                            next_state = lzma_position_state(e, at + length_test + 1);
+                            price += lzma_price1(&e.t, lzma_is_match(e, state2, next_state))
+                                   + lzma_price1(&e.t, e.p[LzmaIsRep + convert(usize, state2)]);
+                            var offset = cur + length_test + 1 + length2;
+                            lzma_extend(e, &used, offset);
+                            var cost2 = price + lzma_rep_price(e, 0, length2, state2, next_state);
+                            if cost2 < nodes[offset].price {
+                                lzma_set(&nodes[offset], cost2, cur + length_test + 1, 0);
+                                nodes[offset].literal_first = true;
+                                nodes[offset].two_steps = true;
+                                nodes[offset].previous2 = convert(u32, cur);
+                                nodes[offset].back2 = distance + 4;
+                            }
+                        }
+                    }
+                    j += 1;
+                    if j == cur_count || length_test == longest {
+                        break;
+                    }
+                }
+                length_test += 1;
+            }
+        }
+    }
+    lzma_backtrack(e, cur);
+    return cur;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Coding the items.
+
+fn lzma_encode_length(e: LzmaEncoder*, coder: u16*, length: usize, position_state: usize): void {
+    var l = convert(u32, length - 2);
+    if l < 8 {
+        LzmaRangeEncoder_bit(&e.r, &coder[0], 0);
+        LzmaRangeEncoder_tree(&e.r, &coder[LzmaLengthLow + (position_state << 3)], 3, l);
+    } else if l < 16 {
+        LzmaRangeEncoder_bit(&e.r, &coder[0], 1);
+        LzmaRangeEncoder_bit(&e.r, &coder[1], 0);
+        LzmaRangeEncoder_tree(&e.r, &coder[LzmaLengthMiddle + (position_state << 3)], 3, l - 8);
+    } else {
+        LzmaRangeEncoder_bit(&e.r, &coder[0], 1);
+        LzmaRangeEncoder_bit(&e.r, &coder[1], 1);
+        LzmaRangeEncoder_tree(&e.r, &coder[LzmaLengthHigh], 8, l - 16);
+    }
+    e.since_lengths += 1;
+}
+
+fn lzma_encode_item(e: LzmaEncoder*, position: usize, item: LzmaItem): void {
+    var position_state = lzma_position_state(e, position);
+    var s = convert(usize, e.state);
+    var is_match = &e.p[LzmaIsMatch + (s << 4) + position_state];
+    var length = convert(usize, item.length);
+    if item.back == LzmaLiteralBack {
+        LzmaRangeEncoder_bit(&e.r, is_match, 0);
+        var probabilities = lzma_literal_probabilities(e, position);
+        var byte = convert(u32, e.data[position]);
+        var symbol: u32 = 1;
+        var same = e.state >= 7;
+        var match_byte: u32 = 0;
+        if same {
+            match_byte = e.data[position - convert(usize, e.reps[0]) - 1];
+        }
+        var i: u32 = 8;
+        while i > 0 {
+            i -= 1;
+            var bit = (byte >> i) & 1;
+            if same {
+                var match_bit = (match_byte >> i) & 1;
+                LzmaRangeEncoder_bit(&e.r, &probabilities[((1 + match_bit) << 8) + symbol], bit);
+                same = match_bit == bit;
+            } else {
+                LzmaRangeEncoder_bit(&e.r, &probabilities[symbol], bit);
+            }
+            symbol = (symbol << 1) | bit;
+        }
+        e.state = lzma_after_literal(e.state);
+        return;
+    }
+    LzmaRangeEncoder_bit(&e.r, is_match, 1);
+    if item.back < 4 {
+        LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRep + s], 1);
+        if item.back == 0 {
+            LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRepG0 + s], 0);
+            LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRep0Long + (s << 4) + position_state], length == 1 ? 0 : 1);
+            if length == 1 {
+                e.state = lzma_after_short_rep(e.state);
+                return;
+            }
+        } else {
+            LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRepG0 + s], 1);
+            if item.back == 1 {
+                LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRepG1 + s], 0);
+            } else {
+                LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRepG1 + s], 1);
+                LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRepG2 + s], item.back - 2);
+            }
+        }
+        var reps: u32[4];
+        lzma_reps_after(&e.reps[0], item.back, &reps[0]);
+        for (var i: usize = 0; i < 4; i++) {
+            e.reps[i] = reps[i];
+        }
+        lzma_encode_length(e, &e.p[LzmaRepLength], length, position_state);
+        e.state = lzma_after_rep(e.state);
+        return;
+    }
+    LzmaRangeEncoder_bit(&e.r, &e.p[LzmaIsRep + s], 0);
+    lzma_encode_length(e, &e.p[LzmaLength], length, position_state);
+    var distance = item.back - 4;
+    var l = length - 2 < 3 ? length - 2 : 3;
+    var slot = lzma_slot(distance);
+    LzmaRangeEncoder_tree(&e.r, &e.p[LzmaPositionSlot + (l << 6)], 6, slot);
+    if slot >= 4 {
+        var direct = (slot >> 1) - 1;
+        var base = (2 | (slot & 1)) << direct;
+        var reduced = distance - base;
+        if slot < 14 {
+            LzmaRangeEncoder_reverse(&e.r, &e.p[LzmaSpecialPosition + convert(usize, base - slot)], direct, reduced);
+        } else {
+            LzmaRangeEncoder_direct(&e.r, reduced >> 4, direct - 4);
+            LzmaRangeEncoder_reverse(&e.r, &e.p[LzmaAlign], 4, reduced & 15);
+        }
+    }
+    var reps: u32[4];
+    lzma_reps_after(&e.reps[0], item.back, &reps[0]);
+    for (var i: usize = 0; i < 4; i++) {
+        e.reps[i] = reps[i];
+    }
+    e.state = lzma_after_match(e.state);
+    e.since_distances += 1;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+// lc = 3, lp = 0, pb = 0: what suits text and machine code alike, as lzma_compress uses them.
+var LzmaDefaultProperties: LzmaProperties = {lc: 3, lp: 0, pb: 0};
+
+// lzma_unpack data of data[0, length) with these properties, replacing the contents of out, which may be the
+// input's storage. False for properties out of range, more than LzmaEncodeLimit bytes or no memory; out is then
+// unchanged.
+fn lzma_compress_with(data: u8*, length: usize, properties: LzmaProperties, out: ByteBuffer*): bool {
+    if !lzma_properties_valid(properties) || length > LzmaEncodeLimit || (data == null && length != 0) {
+        return false;
+    }
+    var packed: ByteBuffer = default;
+    var header: u8[5] = {lzma_properties_byte(properties), convert(u8, length & 255), convert(u8, (length >> 8) & 255),
+                         convert(u8, (length >> 16) & 255), convert(u8, (length >> 24) & 255)};
+    var e = alloc(LzmaEncoder, 1);
+    if e == null {
+        return false;
+    }
+    *e = default;
+    e.data = data;
+    e.size = length;
+    e.lc = properties.lc;
+    e.lp = properties.lp;
+    e.pb = properties.pb;
+    e.r = {low: 0, range: 4294967295, cache: 0, pending: 1, out: &packed, failed: false};
+    var count = lzma_probability_count(properties);
+    e.p = alloc(u16, count);
+    e.nodes = alloc(LzmaNode, LzmaWindow + LzmaNice * 2 + 8);
+    var ok = e.p != null && e.nodes != null && bytes_append(&packed, &header[0], 5)
+             && lzma_find_matches(data, length, &e.matches);
+    if ok {
+        for (var i: usize = 0; i < count; i++) {
+            e.p[i] = LzmaHalf;
+        }
+        lzma_price_table(&e.t.bit[0]);
+        lzma_refresh_lengths(e);
+        lzma_refresh_distances(e);
+        var position: usize = 0;
+        while position < length && ok {
+            e.items.length = 0;
+            lzma_parse(e, position);
+            if e.items.length == 0 {
+                ok = false;
+            }
+            for (var i: usize = 0; i < e.items.length; i++) {
+                var item = e.items.data[i];
+                lzma_encode_item(e, position, item);
+                position += convert(usize, item.length);
+            }
+            if e.since_lengths >= 16 {
+                lzma_refresh_lengths(e);
+            }
+            if e.since_distances >= 16 {
+                lzma_refresh_distances(e);
+            }
+            ok = !e.r.failed;
+        }
+        LzmaRangeEncoder_flush(&e.r);
+        ok = ok && !e.r.failed && position == length;
+    }
+    lzma_matches_dispose(&e.matches);
+    vector_dispose(&e.items);
+    free(e.nodes);
+    free(e.p);
+    free(e);
+    if !ok {
+        free(packed.data);
+        return false;
+    }
+    free(out.data);
+    *out = packed;
+    return true;
+}
+
+// lzma_unpack data of data[0, length) with lc = 3, lp = 0, pb = 0, replacing the contents of out, which may be the
+// input's storage. False for more than LzmaEncodeLimit bytes or no memory; out is then unchanged.
+fn lzma_compress(data: u8*, length: usize, out: ByteBuffer*): bool {
+    return lzma_compress_with(data, length, LzmaDefaultProperties, out);
+}

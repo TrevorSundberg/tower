@@ -1,10 +1,14 @@
 import tower;
 import bytes;
 import bytes_types;
+import vector;
+import huffman;
 
-// Raw RFC 1951 encoder. Fixed Huffman codes plus bounded LZ77 search; choose
-// stored blocks when they are smaller. No platform ABI, external codec, dynamic
-// Huffman tree, dictionary or zlib/gzip wrapper. All scratch belongs to this call.
+// Raw RFC 1951 encoders. deflate_compress is quick: fixed Huffman codes plus a
+// bounded LZ77 search, or stored blocks when they are smaller. deflate_best
+// (below) spends time on the smallest output: optimal parsing, block splitting
+// and dynamic Huffman codes. No platform ABI, external codec, dictionary or
+// zlib/gzip wrapper. All scratch belongs to the call.
 var DeflateWindow: usize = 32768;
 var DeflateHashBuckets: usize = 4096;
 var DeflateSearchLimit: usize = 64;
@@ -249,4 +253,651 @@ fn deflate_compress(data: u8*, length: usize, out: ByteBuffer*): bool {
     *out = next;
     next = default;
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// deflate_best: the smallest output, for files that are made once and read often, such as WebAssembly embedded in a
+// script. It spends time to save bytes:
+//
+//   1. DeflateMatches: hash chains over the 32 KiB window give, for every position, the shortest distance for every
+//      match length (the lengths at which that distance changes are kept).
+//   2. Blocks: a first parse is split where separate Huffman codes pay for their headers.
+//   3. Parsing: per block, the cheapest sequence of literals and matches is found by dynamic programming under a cost
+//      model; the model is rebuilt from the result's own statistics and the search repeated, keeping the best.
+//   4. Each block is written as stored, fixed or dynamic, whichever is smallest; a dynamic block's header uses the
+//      run-length codes 16, 17 and 18 in whichever combination is shortest.
+//
+// Written from RFC 1951 and the published ideas of optimal parsing (as in zopfli); no code was taken from zlib or
+// zopfli. The output depends on nothing but the input. It takes about 40 bytes of memory per input byte and, on
+// x86-64, a second or so per megabyte of WebAssembly.
+var DeflateBestHashBits: u32 = 16;
+var DeflateBestChainLimit: u32 = 8192;
+var DeflateBestIterations: u32 = 12;
+var DeflateBestMaximumBlocks: usize = 16;
+var DeflateBestInfinite: u64 = 18446744073709551615;
+var DeflateBestLimit: usize = 268435455; // 256 MiB less a byte: positions in i32 chains
+var DeflateBestMatchLimit: usize = 4294967295; // the matches are found by u32 indices
+var DeflateLiteralCodes: usize = 288;
+
+var DeflateLengthBase: u16[29] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+    131, 163, 195, 227, 258};
+var DeflateLengthExtra: u8[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+var DeflateDistanceBase: u16[30] = {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+var DeflateDistanceExtra: u8[30] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+    13, 13};
+// The order of the code length code lengths in a dynamic header.
+var DeflateCodeLengthOrder: u8[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Symbols
+
+fn deflate_length_symbol(length: usize): usize {
+    var code: usize = 28;
+    while convert(usize, DeflateLengthBase[code]) > length { code--; }
+    return code;
+}
+
+fn deflate_distance_of(distance: usize): usize {
+    var code: usize = 29;
+    while convert(usize, DeflateDistanceBase[code]) > distance { code--; }
+    return code;
+}
+
+// Literals (length 0) and matches of a parse.
+struct DeflateItem { length: u16; distance: u16; literal: u8; }
+
+struct DeflateTables {
+    length_code: u8[259];       // code index (0..28) of each match length
+    distance_code: u8[512];     // code of distance d: d <= 256 at [d - 1], else at [256 + ((d - 1) >> 7)]
+}
+
+fn deflate_tables_init(t: DeflateTables*): void {
+    for (var length: usize = 3; length <= 258; length++) { t.length_code[length] = convert(u8, deflate_length_symbol(length)); }
+    for (var d: usize = 1; d <= 256; d++) { t.distance_code[d - 1] = convert(u8, deflate_distance_of(d)); }
+    for (var i: usize = 2; i < 256; i++) { t.distance_code[256 + i] = convert(u8, deflate_distance_of((i << 7) + 1)); }
+}
+
+fn deflate_distance_code(t: DeflateTables*, distance: usize): usize {
+    if distance <= 256 { return convert(usize, t.distance_code[distance - 1]); }
+    return convert(usize, t.distance_code[256 + ((distance - 1) >> 7)]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bits
+
+struct DeflateWriter { out: ByteBuffer*; pending: u64; count: u32; ok: bool; }
+
+fn DeflateWriter_put(w: DeflateWriter*, value: u32, width: u32): void {
+    w.pending |= convert(u64, value) << w.count;
+    w.count += width;
+    while w.count >= 8 {
+        if !bytes_push(w.out, convert(u8, w.pending & 255)) { w.ok = false; }
+        w.pending >>= 8;
+        w.count -= 8;
+    }
+}
+
+fn DeflateWriter_align(w: DeflateWriter*): void {
+    if w.count > 0 { w.put(0, 8 - w.count); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// DeflateMatches
+
+// For position i, the entries spans[i]..spans[i + 1] of `lengths`/`distances` say: every match length from the
+// previous entry's length + 1 (or 3) up to lengths[k] has its shortest distance distances[k].
+struct DeflateMatches {
+    spans: vector(u32);
+    lengths: vector(u16);
+    distances: vector(u16);
+}
+
+fn deflate_matches_dispose(m: DeflateMatches*): void {
+    vector_dispose(&m.spans);
+    vector_dispose(&m.lengths);
+    vector_dispose(&m.distances);
+}
+
+fn deflate_hash3(data: u8*, at: usize): usize {
+    var value = (convert(u32, data[at]) << 16) | (convert(u32, data[at + 1]) << 8) | convert(u32, data[at + 2]);
+    return convert(usize, (value * 2654435761) >> (32 - DeflateBestHashBits));
+}
+
+fn deflate_find_matches(data: u8*, length: usize, m: DeflateMatches*): bool {
+    var head = alloc(i32, convert(usize, 1) << DeflateBestHashBits);
+    if head == null { return false; }
+    defer free(head);
+    for (var i: usize = 0; i < (convert(usize, 1) << DeflateBestHashBits); i++) { head[i] = -1; }
+    var previous = alloc(i32, length + 1);
+    if previous == null { return false; }
+    defer free(previous);
+    if !vector_reserve(&m.spans, length + 1) { return false; }
+    for (var i: usize = 0; i < length; i++) {
+        if m.lengths.length > DeflateBestMatchLimit { return false; }
+        m.spans.data[i] = convert(u32, m.lengths.length);
+        if i + DeflateMinimumMatch > length { continue; }
+        var h = deflate_hash3(data, i);
+        var limit = length - i;
+        if limit > DeflateMaximumMatch { limit = DeflateMaximumMatch; }
+        var best: usize = DeflateMinimumMatch - 1;
+        var candidate = head[h];
+        var hits: u32 = 0;
+        while candidate >= 0 && hits < DeflateBestChainLimit {
+            var p = convert(usize, candidate);
+            var distance = i - p;
+            if distance > DeflateWindow { break; }
+            hits++;
+            // Only a longer match matters: test its last byte first.
+            if data[p + best] == data[i + best] {
+                var run: usize = 0;
+                while run < limit && data[p + run] == data[i + run] { run++; }
+                if run > best {
+                    if !vector_push(&m.lengths, convert(u16, run)) || !vector_push(&m.distances, convert(u16, distance)) { return false; }
+                    best = run;
+                    if best == limit { break; }
+                }
+            }
+            candidate = previous[p];
+        }
+        previous[i] = head[h];
+        head[h] = convert(i32, i);
+    }
+    if m.lengths.length > DeflateBestMatchLimit { return false; }
+    m.spans.data[length] = convert(u32, m.lengths.length);
+    m.spans.length = length + 1;
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cost model and parsing
+
+struct DeflateCosts {
+    literal: u32[288];      // bits of each literal/length symbol (without extra bits)
+    distance: u32[32];
+    length_bits: u32[259];  // symbol + extra bits of each match length
+}
+
+fn deflate_costs_fixed(c: DeflateCosts*, t: DeflateTables*): void {
+    for (var s: usize = 0; s < 288; s++) { c.literal[s] = s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8; }
+    for (var s: usize = 0; s < 32; s++) { c.distance[s] = 5; }
+    deflate_costs_finish(c, t);
+}
+
+fn deflate_costs_finish(c: DeflateCosts*, t: DeflateTables*): void {
+    for (var l: usize = 3; l <= 258; l++) {
+        var code = convert(usize, t.length_code[l]);
+        c.length_bits[l] = c.literal[257 + code] + convert(u32, DeflateLengthExtra[code]);
+    }
+}
+
+// DeflateCosts from code lengths; a symbol without a code costs a little more than the longest code.
+fn deflate_costs_from_lengths(c: DeflateCosts*, t: DeflateTables*, literal: u8*, distance: u8*): void {
+    var longest: u32 = 0;
+    for (var s: usize = 0; s < 288; s++) { if convert(u32, literal[s]) > longest { longest = convert(u32, literal[s]); } }
+    for (var s: usize = 0; s < 288; s++) { c.literal[s] = literal[s] != 0 ? convert(u32, literal[s]) : longest + 2; }
+    var longest_distance: u32 = 0;
+    for (var s: usize = 0; s < 32; s++) { if convert(u32, distance[s]) > longest_distance { longest_distance = convert(u32, distance[s]); } }
+    for (var s: usize = 0; s < 32; s++) { c.distance[s] = distance[s] != 0 ? convert(u32, distance[s]) : longest_distance + 2; }
+    deflate_costs_finish(c, t);
+}
+
+fn deflate_distance_bits(c: DeflateCosts*, t: DeflateTables*, distance: usize): u64 {
+    var code = deflate_distance_code(t, distance);
+    return convert(u64, c.distance[code]) + convert(u64, DeflateDistanceExtra[code]);
+}
+
+struct DeflateParse { cost: vector(u64); length: vector(u16); distance: vector(u16); }
+
+fn deflate_parse_dispose(w: DeflateParse*): void {
+    vector_dispose(&w.cost);
+    vector_dispose(&w.length);
+    vector_dispose(&w.distance);
+}
+
+// The cheapest parse of data[start..end) under the costs, appended to `out`.
+fn deflate_parse(data: u8*, start: usize, end: usize, m: DeflateMatches*, c: DeflateCosts*, t: DeflateTables*, w: DeflateParse*, out: vector(DeflateItem)*): bool {
+    var count = end - start;
+    if !vector_reserve(&w.cost, count + 1) || !vector_reserve(&w.length, count + 1) || !vector_reserve(&w.distance, count + 1) { return false; }
+    var cost = w.cost.data;
+    var length = w.length.data;
+    var distance = w.distance.data;
+    for (var i: usize = 0; i <= count; i++) { cost[i] = DeflateBestInfinite; }
+    cost[0] = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var here = cost[i];
+        if here == DeflateBestInfinite { continue; }
+        var literal = here + convert(u64, c.literal[data[start + i]]);
+        if literal < cost[i + 1] {
+            cost[i + 1] = literal;
+            length[i + 1] = 0;
+        }
+        var first = convert(usize, m.spans.data[start + i]);
+        var last = convert(usize, m.spans.data[start + i + 1]);
+        var from = DeflateMinimumMatch;
+        var room = count - i;
+        for (var k = first; k < last && from <= room; k++) {
+            var upto = convert(usize, m.lengths.data[k]);
+            if upto > room { upto = room; }
+            var d = convert(usize, m.distances.data[k]);
+            var base = here + deflate_distance_bits(c, t, d);
+            for (var l = from; l <= upto; l++) {
+                var total = base + convert(u64, c.length_bits[l]);
+                if total < cost[i + l] {
+                    cost[i + l] = total;
+                    length[i + l] = convert(u16, l);
+                    distance[i + l] = convert(u16, d);
+                }
+            }
+            from = upto + 1;
+        }
+    }
+    // Back from the end, then reversed.
+    var mark = out.length;
+    var at = count;
+    while at > 0 {
+        var item: DeflateItem = default;
+        if length[at] == 0 {
+            item.literal = data[start + at - 1];
+            at--;
+        } else {
+            item.length = length[at];
+            item.distance = distance[at];
+            at -= convert(usize, length[at]);
+        }
+        if !vector_reserve(out, out.length + 1) { return false; }
+        out.data[out.length] = item;
+        out.length++;
+    }
+    var low = mark;
+    var high = out.length;
+    while high > low + 1 {
+        high--;
+        var swap = out.data[low];
+        out.data[low] = out.data[high];
+        out.data[high] = swap;
+        low++;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Block sizes
+
+struct DeflateStatistics { literal: u64[288]; distance: u64[32]; }
+
+fn deflate_statistics(items: DeflateItem*, count: usize, t: DeflateTables*, s: DeflateStatistics*): void {
+    *s = default;
+    for (var i: usize = 0; i < count; i++) {
+        var item = items[i];
+        if item.length == 0 { s.literal[item.literal]++; }
+        else {
+            s.literal[257 + convert(usize, t.length_code[item.length])]++;
+            s.distance[deflate_distance_code(t, convert(usize, item.distance))]++;
+        }
+    }
+    s.literal[DeflateEndCode]++;
+}
+
+// Code lengths for a dynamic block: optimal under 15 bits, with at least two literal/length and two distance codes,
+// so that both codes are complete, as every inflater accepts.
+fn deflate_block_lengths(s: DeflateStatistics*, literal: u8*, distance: u8*): bool {
+    if !huffman_lengths(&s.literal[0], DeflateLiteralCodes, 15, literal) || !huffman_lengths(&s.distance[0], 30, 15, distance) { return false; }
+    distance[30] = 0;
+    distance[31] = 0;
+    deflate_complete_pair(literal, DeflateLiteralCodes);
+    deflate_complete_pair(distance, 30);
+    return true;
+}
+
+// With fewer than two codes, gives the first unused symbols length 1 until there are two.
+fn deflate_complete_pair(lengths: u8*, count: usize): void {
+    var used: usize = 0;
+    for (var i: usize = 0; i < count; i++) { if lengths[i] != 0 { used++; } }
+    for (var i: usize = 0; i < count && used < 2; i++) {
+        if lengths[i] == 0 { lengths[i] = 1; used++; }
+        else if used == 1 { lengths[i] = 1; }
+    }
+}
+
+struct DeflateHeader {
+    hlit: usize;
+    hdist: usize;
+    hclen: usize;
+    symbols: vector(u8);        // run-length coded code lengths: symbol, and for 16/17/18 its extra value
+    code_lengths: u8[19];
+    bits: u64;
+}
+
+fn deflate_header_dispose(h: DeflateHeader*): void { vector_dispose(&h.symbols); }
+
+// The run-length coding of the code lengths with the codes in `use` (bit 0: 16, bit 1: 17, bit 2: 18).
+fn deflate_header_try(lengths: u8*, count: usize, use: u32, h: DeflateHeader*): bool {
+    h.symbols.length = 0;
+    var i: usize = 0;
+    while i < count {
+        var value = lengths[i];
+        var run: usize = 1;
+        while i + run < count && lengths[i + run] == value { run++; }
+        var left = run;
+        if value == 0 {
+            while left >= 11 && (use & 4) != 0 {
+                var n = left < 138 ? left : 138;
+                if !vector_push(&h.symbols, 18) || !vector_push(&h.symbols, convert(u8, n - 11)) { return false; }
+                left -= n;
+            }
+            while left >= 3 && (use & 2) != 0 {
+                var n = left < 10 ? left : 10;
+                if !vector_push(&h.symbols, 17) || !vector_push(&h.symbols, convert(u8, n - 3)) { return false; }
+                left -= n;
+            }
+        } else if (use & 1) != 0 && left >= 4 {
+            if !vector_push(&h.symbols, value) || !vector_push(&h.symbols, 255) { return false; }
+            left--;
+            while left >= 3 {
+                var n = left < 6 ? left : 6;
+                if !vector_push(&h.symbols, 16) || !vector_push(&h.symbols, convert(u8, n - 3)) { return false; }
+                left -= n;
+            }
+        }
+        while left > 0 {
+            if !vector_push(&h.symbols, value) || !vector_push(&h.symbols, 255) { return false; }
+            left--;
+        }
+        i += run;
+    }
+    var frequencies: u64[19];
+    for (var s: usize = 0; s < 19; s++) { frequencies[s] = 0; }
+    for (var k: usize = 0; k < h.symbols.length; k += 2) { frequencies[h.symbols.data[k]]++; }
+    if !huffman_lengths(&frequencies[0], 19, 7, &h.code_lengths[0]) { return false; }
+    deflate_complete_pair(&h.code_lengths[0], 19);
+    h.hclen = 19;
+    while h.hclen > 4 && h.code_lengths[DeflateCodeLengthOrder[h.hclen - 1]] == 0 { h.hclen--; }
+    var bits = convert(u64, 5 + 5 + 4) + 3 * convert(u64, h.hclen);
+    for (var k: usize = 0; k < h.symbols.length; k += 2) {
+        var symbol = h.symbols.data[k];
+        bits += convert(u64, h.code_lengths[symbol]);
+        if symbol == 16 { bits += 2; }
+        if symbol == 17 { bits += 3; }
+        if symbol == 18 { bits += 7; }
+    }
+    h.bits = bits;
+    return true;
+}
+
+// The shortest header for these code lengths.
+fn deflate_header_best(literal: u8*, distance: u8*, best: DeflateHeader*): bool {
+    var hlit = DeflateLiteralCodes - 2;
+    while hlit > 257 && literal[hlit - 1] == 0 { hlit--; }
+    var hdist: usize = 30;
+    while hdist > 1 && distance[hdist - 1] == 0 { hdist--; }
+    var lengths: u8[320];
+    for (var i: usize = 0; i < hlit; i++) { lengths[i] = literal[i]; }
+    for (var i: usize = 0; i < hdist; i++) { lengths[hlit + i] = distance[i]; }
+    var trial: DeflateHeader = default;
+    defer deflate_header_dispose(&trial);
+    best.bits = DeflateBestInfinite;
+    for (var use: u32 = 0; use < 8; use++) {
+        if !deflate_header_try(&lengths[0], hlit + hdist, use, &trial) { return false; }
+        if trial.bits < best.bits {
+            best.bits = trial.bits;
+            best.hclen = trial.hclen;
+            best.code_lengths = trial.code_lengths;
+            best.symbols.length = 0;
+            for (var k: usize = 0; k < trial.symbols.length; k++) { if !vector_push(&best.symbols, trial.symbols.data[k]) { return false; } }
+        }
+    }
+    best.hlit = hlit;
+    best.hdist = hdist;
+    return true;
+}
+
+fn deflate_data_bits(items: DeflateItem*, count: usize, t: DeflateTables*, literal: u8*, distance: u8*): u64 {
+    var bits: u64 = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var item = items[i];
+        if item.length == 0 { bits += convert(u64, literal[item.literal]); }
+        else {
+            var code = convert(usize, t.length_code[item.length]);
+            var d = deflate_distance_code(t, convert(usize, item.distance));
+            bits += convert(u64, literal[257 + code]) + convert(u64, DeflateLengthExtra[code]) + convert(u64, distance[d])
+                + convert(u64, DeflateDistanceExtra[d]);
+        }
+    }
+    return bits + convert(u64, literal[DeflateEndCode]);
+}
+
+fn deflate_fixed_lengths(literal: u8*, distance: u8*): void {
+    for (var s: usize = 0; s < 288; s++) { literal[s] = s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8; }
+    for (var s: usize = 0; s < 32; s++) { distance[s] = 5; }
+}
+
+// The size in bits of items[0..count) as one dynamic block (header included).
+fn deflate_dynamic_bits(items: DeflateItem*, count: usize, t: DeflateTables*): u64 {
+    var s: DeflateStatistics = default;
+    deflate_statistics(items, count, t, &s);
+    var literal: u8[288];
+    var distance: u8[32];
+    if !deflate_block_lengths(&s, &literal[0], &distance[0]) { return DeflateBestInfinite; }
+    var header: DeflateHeader = default;
+    defer deflate_header_dispose(&header);
+    if !deflate_header_best(&literal[0], &distance[0], &header) { return DeflateBestInfinite; }
+    return 3 + header.bits + deflate_data_bits(items, count, t, &literal[0], &distance[0]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Block splitting
+
+fn deflate_items_bytes(items: DeflateItem*, from: usize, to: usize): usize {
+    var bytes: usize = 0;
+    for (var i = from; i < to; i++) { bytes += items[i].length == 0 ? 1 : convert(usize, items[i].length); }
+    return bytes;
+}
+
+// Split points (item indices) of items[from..to) where two blocks are smaller than one, recursively.
+fn deflate_split(items: DeflateItem*, from: usize, to: usize, t: DeflateTables*, points: vector(usize)*): bool {
+    if to - from < 2048 || points.length + 1 >= DeflateBestMaximumBlocks { return true; }
+    var whole = deflate_dynamic_bits(&items[from], to - from, t);
+    var best_at: usize = 0;
+    var best_bits = whole;
+    var candidates: usize = 31;
+    for (var k: usize = 1; k <= candidates; k++) {
+        var at = from + (to - from) * k / (candidates + 1);
+        var bits = deflate_dynamic_bits(&items[from], at - from, t) + deflate_dynamic_bits(&items[at], to - at, t);
+        if bits < best_bits { best_bits = bits; best_at = at; }
+    }
+    // Worth a block only when it saves more than a few bytes.
+    if best_at == 0 || best_bits + 64 > whole { return true; }
+    // Refine around the best sample.
+    var step = (to - from) / (candidates + 1);
+    var low = best_at > from + step ? best_at - step : from + 1;
+    var high = best_at + step < to ? best_at + step : to - 1;
+    var stride = (high - low) / 32;
+    if stride == 0 { stride = 1; }
+    for (var at = low; at <= high; at += stride) {
+        var bits = deflate_dynamic_bits(&items[from], at - from, t) + deflate_dynamic_bits(&items[at], to - at, t);
+        if bits < best_bits { best_bits = bits; best_at = at; }
+    }
+    if !deflate_split(items, from, best_at, t, points) { return false; }
+    if !vector_push(points, best_at) { return false; }
+    return deflate_split(items, best_at, to, t, points);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Writing blocks
+
+fn deflate_write_items(w: DeflateWriter*, items: DeflateItem*, count: usize, t: DeflateTables*, literal: u8*, literal_codes: u16*, distance: u8*,
+    distance_codes: u16*): void {
+    for (var i: usize = 0; i < count; i++) {
+        var item = items[i];
+        if item.length == 0 {
+            w.put(convert(u32, literal_codes[item.literal]), convert(u32, literal[item.literal]));
+            continue;
+        }
+        var length = convert(usize, item.length);
+        var code = convert(usize, t.length_code[length]);
+        w.put(convert(u32, literal_codes[257 + code]), convert(u32, literal[257 + code]));
+        if DeflateLengthExtra[code] != 0 { w.put(convert(u32, length - convert(usize, DeflateLengthBase[code])), convert(u32, DeflateLengthExtra[code])); }
+        var d = convert(usize, item.distance);
+        var dcode = deflate_distance_code(t, d);
+        w.put(convert(u32, distance_codes[dcode]), convert(u32, distance[dcode]));
+        if DeflateDistanceExtra[dcode] != 0 { w.put(convert(u32, d - convert(usize, DeflateDistanceBase[dcode])), convert(u32, DeflateDistanceExtra[dcode])); }
+    }
+    w.put(convert(u32, literal_codes[DeflateEndCode]), convert(u32, literal[DeflateEndCode]));
+}
+
+// One block of data[start..end), parsed as `items`: stored, fixed or dynamic, whichever is smallest.
+fn deflate_write_block(w: DeflateWriter*, data: u8*, start: usize, end: usize, items: DeflateItem*, count: usize, t: DeflateTables*, last: bool): bool {
+    var final_bit: u32 = last ? 1 : 0;
+    var s: DeflateStatistics = default;
+    deflate_statistics(items, count, t, &s);
+    var literal: u8[288];
+    var distance: u8[32];
+    if !deflate_block_lengths(&s, &literal[0], &distance[0]) { return false; }
+    var header: DeflateHeader = default;
+    defer deflate_header_dispose(&header);
+    if !deflate_header_best(&literal[0], &distance[0], &header) { return false; }
+    var dynamic = 3 + header.bits + deflate_data_bits(items, count, t, &literal[0], &distance[0]);
+    var fixed_literal: u8[288];
+    var fixed_distance: u8[32];
+    deflate_fixed_lengths(&fixed_literal[0], &fixed_distance[0]);
+    var fixed = 3 + deflate_data_bits(items, count, t, &fixed_literal[0], &fixed_distance[0]);
+    var bytes = end - start;
+    var chunks = (bytes + 65534) / 65535;
+    if chunks == 0 { chunks = 1; }
+    var stored = convert(u64, chunks) * (3 + 7 + 32) + 8 * convert(u64, bytes);
+    if stored < dynamic && stored < fixed {
+        var at = start;
+        for (var k: usize = 0; k < chunks; k++) {
+            var n = end - at < 65535 ? end - at : 65535;
+            w.put((k + 1 == chunks ? final_bit : 0), 1);
+            w.put(0, 2);
+            w.align();
+            w.put(convert(u32, n), 16);
+            w.put(convert(u32, n) ^ 65535, 16);
+            for (var i: usize = 0; i < n; i++) { w.put(convert(u32, data[at + i]), 8); }
+            at += n;
+        }
+        return w.ok;
+    }
+    var literal_codes: u16[288];
+    var distance_codes: u16[32];
+    if fixed <= dynamic {
+        huffman_codes(&fixed_literal[0], 288, &literal_codes[0]);
+        huffman_codes(&fixed_distance[0], 32, &distance_codes[0]);
+        w.put(final_bit, 1);
+        w.put(1, 2);
+        deflate_write_items(w, items, count, t, &fixed_literal[0], &literal_codes[0], &fixed_distance[0], &distance_codes[0]);
+        return w.ok;
+    }
+    huffman_codes(&literal[0], 288, &literal_codes[0]);
+    huffman_codes(&distance[0], 32, &distance_codes[0]);
+    var length_codes: u16[19];
+    huffman_codes(&header.code_lengths[0], 19, &length_codes[0]);
+    w.put(final_bit, 1);
+    w.put(2, 2);
+    w.put(convert(u32, header.hlit - 257), 5);
+    w.put(convert(u32, header.hdist - 1), 5);
+    w.put(convert(u32, header.hclen - 4), 4);
+    for (var k: usize = 0; k < header.hclen; k++) { w.put(convert(u32, header.code_lengths[DeflateCodeLengthOrder[k]]), 3); }
+    for (var k: usize = 0; k < header.symbols.length; k += 2) {
+        var symbol = header.symbols.data[k];
+        w.put(convert(u32, length_codes[symbol]), convert(u32, header.code_lengths[symbol]));
+        var extra = convert(u32, header.symbols.data[k + 1]);
+        if symbol == 16 { w.put(extra, 2); }
+        if symbol == 17 { w.put(extra, 3); }
+        if symbol == 18 { w.put(extra, 7); }
+    }
+    deflate_write_items(w, items, count, t, &literal[0], &literal_codes[0], &distance[0], &distance_codes[0]);
+    return w.ok;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The encoder
+
+// Raw deflate data of data[0, length), in the fewest bytes this search finds, replacing the contents of out, which
+// may be the input's storage. False for more than DeflateBestLimit bytes, a null input or no memory; out is then
+// unchanged.
+fn deflate_best(data: u8*, length: usize, out: ByteBuffer*): bool {
+    if length > DeflateBestLimit || (data == null && length != 0) { return false; }
+    var next: ByteBuffer = default;
+    defer bytes_dispose(&next);
+    if !deflate_best_append(data, length, &next) { return false; }
+    bytes_dispose(out);
+    *out = next;
+    next = default;
+    return true;
+}
+
+fn deflate_best_append(data: u8*, length: usize, out: ByteBuffer*): bool {
+    var t: DeflateTables = default;
+    deflate_tables_init(&t);
+    var w: DeflateWriter = { out: out, pending: 0, count: 0, ok: true };
+    if length == 0 {
+        // One fixed block with only the end of block.
+        w.put(1, 1);
+        w.put(1, 2);
+        w.put(0, 7);
+        w.align();
+        return w.ok;
+    }
+    var m: DeflateMatches = default;
+    defer deflate_matches_dispose(&m);
+    if !deflate_find_matches(data, length, &m) { return false; }
+    var work: DeflateParse = default;
+    defer deflate_parse_dispose(&work);
+    // A first parse of everything with the fixed costs, to find the blocks.
+    var first: vector(DeflateItem) = default;
+    defer vector_dispose(&first);
+    var costs: DeflateCosts = default;
+    deflate_costs_fixed(&costs, &t);
+    if !deflate_parse(data, 0, length, &m, &costs, &t, &work, &first) { return false; }
+    var points: vector(usize) = default;
+    defer vector_dispose(&points);
+    if !deflate_split(first.data, 0, first.length, &t, &points) { return false; }
+    // Item indices to byte positions.
+    var starts: vector(usize) = default;
+    defer vector_dispose(&starts);
+    if !vector_push(&starts, 0) { return false; }
+    var bytes: usize = 0;
+    var item: usize = 0;
+    foreach (var point in &points) {
+        bytes += deflate_items_bytes(first.data, item, point);
+        item = point;
+        if !vector_push(&starts, bytes) { return false; }
+    }
+    if !vector_push(&starts, length) { return false; }
+    // Each block: repeated optimal parses, each under the code lengths of the previous one; keep the smallest.
+    var items: vector(DeflateItem) = default;
+    defer vector_dispose(&items);
+    var best: vector(DeflateItem) = default;
+    defer vector_dispose(&best);
+    for (var b: usize = 0; b + 1 < starts.length; b++) {
+        var start = starts.data[b];
+        var end = starts.data[b + 1];
+        if end == start { continue; }
+        deflate_costs_fixed(&costs, &t);
+        var best_bits = DeflateBestInfinite;
+        best.length = 0;
+        for (var iteration: u32 = 0; iteration < DeflateBestIterations; iteration++) {
+            items.length = 0;
+            if !deflate_parse(data, start, end, &m, &costs, &t, &work, &items) { return false; }
+            var size = deflate_dynamic_bits(items.data, items.length, &t);
+            if size < best_bits {
+                best_bits = size;
+                if !vector_reserve(&best, items.length) { return false; }
+                copy(bits(u8*, best.data), bits(u8*, items.data), items.length * sizeof(DeflateItem));
+                best.length = items.length;
+            }
+            var s: DeflateStatistics = default;
+            deflate_statistics(items.data, items.length, &t, &s);
+            var literal: u8[288];
+            var distance: u8[32];
+            if !deflate_block_lengths(&s, &literal[0], &distance[0]) { return false; }
+            deflate_costs_from_lengths(&costs, &t, &literal[0], &distance[0]);
+        }
+        if !deflate_write_block(&w, data, start, end, best.data, best.length, &t, b + 2 == starts.length) { return false; }
+    }
+    w.align();
+    return w.ok;
 }

@@ -1,0 +1,385 @@
+import tower;
+import bytes_types;
+import format_error;
+import optimization;
+
+// Reads LZMA, the LZMA1 format of the LZMA SDK and of xz: an adaptive binary range coder over an LZ77 parse with four
+// repeated distances. Written from the format's specification (Igor Pavlov's lzma-specification.txt in the LZMA SDK,
+// placed in the public domain); no code was taken from the SDK or from xz.
+//
+// lzma_decode_span decodes a known number of bytes of range coder data, such as `xz --format=raw` writes (an end
+// marker after the last byte is not read), into storage of the caller, with the probabilities of the model in storage
+// of the caller as well: it allocates nothing. lzma_unpack reads what library.lzma_encode writes: a header of 5
+// bytes, the properties byte (lc + 9 * lp + 45 * pb) and the decoded size as a u32, little-endian, then the range
+// coder data without an end marker. That header is 8 bytes shorter than the one of a .lzma file, whose dictionary
+// size a decoder that keeps all of its output does not need. Every read stays within the input and every write
+// within the output; damaged data gives an error, never a trap.
+var LzmaTop: u32 = 16777216;           // 1 << 24: below this, the range takes another byte
+var LzmaHalf: u16 = 1024;              // A probability of one half, on the scale of 1 << 11
+var LzmaHeaderBytes: usize = 5;
+
+// Where each group of probabilities starts (in u16), in the order of the specification.
+var LzmaIsMatch: usize = 0;            // 12 states << 4 position states
+var LzmaIsRep: usize = 192;            // 12 states each
+var LzmaIsRepG0: usize = 204;
+var LzmaIsRepG1: usize = 216;
+var LzmaIsRepG2: usize = 228;
+var LzmaIsRep0Long: usize = 240;       // 12 << 4
+var LzmaPositionSlot: usize = 432;     // 4 length states << 6 bits
+var LzmaSpecialPosition: usize = 688;  // 1 + 128 - 14 for the distances 4 to 127
+var LzmaAlign: usize = 803;            // 1 << 4
+var LzmaLength: usize = 819;           // a length coder: choice, choice 2, 16 * 8 low, 16 * 8 middle, 256 high
+var LzmaRepLength: usize = 1333;
+var LzmaLiteral: usize = 1847;         // 768 for each literal context
+var LzmaLengthCoder: usize = 514;
+var LzmaLengthLow: usize = 2;
+var LzmaLengthMiddle: usize = 130;
+var LzmaLengthHigh: usize = 258;
+
+// The literal context bits lc (0 to 8), literal position bits lp (0 to 4) and position bits pb (0 to 4).
+struct LzmaProperties {
+    lc: u32;
+    lp: u32;
+    pb: u32;
+}
+
+fn lzma_properties_valid(properties: LzmaProperties): bool {
+    return properties.lc <= 8 && properties.lp <= 4 && properties.pb <= 4;
+}
+
+// The properties byte of a header: lc + 9 * lp + 45 * pb.
+fn lzma_properties_byte(properties: LzmaProperties): u8 {
+    return convert(u8, properties.lc + 9 * properties.lp + 45 * properties.pb);
+}
+
+// The state after a literal, a match, a repeated match and a short repeated match, for each of the 12 states.
+fn lzma_after_literal(state: u32): u32 { return state < 4 ? 0 : (state < 10 ? state - 3 : state - 6); }
+fn lzma_after_match(state: u32): u32 { return state < 7 ? 7 : 10; }
+fn lzma_after_rep(state: u32): u32 { return state < 7 ? 8 : 11; }
+fn lzma_after_short_rep(state: u32): u32 { return state < 7 ? 9 : 11; }
+
+// How many u16 probabilities the decoder and the encoder keep: 1847 + 768 << (lc + lp), at most 3147575.
+fn lzma_probability_count(properties: LzmaProperties): usize {
+    return LzmaLiteral + (convert(usize, 768) << (properties.lc + properties.lp));
+}
+
+struct LzmaRange {
+    range: u32;
+    code: u32;
+    input: u8*;
+    end: u8*;
+    overrun: bool; // A read past the end: the data is cut short or damaged.
+}
+
+fn LzmaRange_byte(r: LzmaRange*): u32 {
+    if r.input == r.end {
+        r.overrun = true;
+        return 0;
+    }
+    var value = convert(u32, *r.input);
+    r.input += 1;
+    return value;
+}
+
+// One bit with the probability *p of a zero, which then moves 1/32 of the way towards the bit.
+fn LzmaRange_bit(r: LzmaRange*, p: u16*): u32 {
+    var probability = convert(u32, *p);
+    var bound = (r.range >> 11) * probability;
+    var bit: u32 = 0;
+    if r.code < bound {
+        r.range = bound;
+        *p = convert(u16, (probability + ((2048 - probability) >> 5)) & 65535);
+    } else {
+        r.range -= bound;
+        r.code -= bound;
+        *p = convert(u16, (probability - (probability >> 5)) & 65535);
+        bit = 1;
+    }
+    if r.range < LzmaTop {
+        r.range <<= 8;
+        r.code = (r.code << 8) | LzmaRange_byte(r);
+    }
+    return bit;
+}
+
+// The same, written out where it runs most: in the loops of literals and trees.
+[optimize(OptimizeAlwaysInline)]
+fn LzmaRange_hot_bit(r: LzmaRange*, p: u16*): u32 {
+    var probability = convert(u32, *p);
+    var bound = (r.range >> 11) * probability;
+    var bit: u32 = 0;
+    if r.code < bound {
+        r.range = bound;
+        *p = convert(u16, (probability + ((2048 - probability) >> 5)) & 65535);
+    } else {
+        r.range -= bound;
+        r.code -= bound;
+        *p = convert(u16, (probability - (probability >> 5)) & 65535);
+        bit = 1;
+    }
+    if r.range < LzmaTop {
+        r.range <<= 8;
+        r.code = (r.code << 8) | LzmaRange_byte(r);
+    }
+    return bit;
+}
+
+// count bits of equal probability, the first one highest.
+fn LzmaRange_direct(r: LzmaRange*, count: u32): u32 {
+    var result: u32 = 0;
+    for (var i: u32 = 0; i < count; i++) {
+        r.range >>= 1;
+        var bit: u32 = 0;
+        if r.code >= r.range {
+            r.code -= r.range;
+            bit = 1;
+        }
+        result = (result << 1) | bit;
+        if r.range < LzmaTop {
+            r.range <<= 8;
+            r.code = (r.code << 8) | LzmaRange_byte(r);
+        }
+    }
+    return result;
+}
+
+// A number of `bits` bits, the highest first, each with the probability at its prefix in a tree (p[1] the root).
+fn LzmaRange_tree(r: LzmaRange*, p: u16*, bits: u32): u32 {
+    var m: u32 = 1;
+    for (var i: u32 = 0; i < bits; i++) {
+        m = (m << 1) | LzmaRange_hot_bit(r, &p[m]);
+    }
+    return m - (convert(u32, 1) << bits);
+}
+
+// The same with the lowest bit first.
+fn LzmaRange_reverse(r: LzmaRange*, p: u16*, bits: u32): u32 {
+    var m: u32 = 1;
+    var symbol: u32 = 0;
+    for (var i: u32 = 0; i < bits; i++) {
+        var bit = LzmaRange_bit(r, &p[m]);
+        m = (m << 1) | bit;
+        symbol |= bit << i;
+    }
+    return symbol;
+}
+
+// A match length less 2 (0 to 271), from the length coder at p.
+fn lzma_decode_length(r: LzmaRange*, p: u16*, position_state: usize): usize {
+    if LzmaRange_bit(r, &p[0]) == 0 {
+        return convert(usize, LzmaRange_tree(r, &p[LzmaLengthLow + (position_state << 3)], 3));
+    }
+    if LzmaRange_bit(r, &p[1]) == 0 {
+        return 8 + convert(usize, LzmaRange_tree(r, &p[LzmaLengthMiddle + (position_state << 3)], 3));
+    }
+    return 16 + convert(usize, LzmaRange_tree(r, &p[LzmaLengthHigh], 8));
+}
+
+// A match distance less 1; 4294967295 is the end marker.
+fn lzma_decode_distance(r: LzmaRange*, p: u16*, length: usize): u32 {
+    var length_state = length < 3 ? length : 3;
+    var slot = LzmaRange_tree(r, &p[LzmaPositionSlot + (length_state << 6)], 6);
+    if slot < 4 {
+        return slot;
+    }
+    var direct = (slot >> 1) - 1;
+    var distance = (2 | (slot & 1)) << direct;
+    if slot < 14 {
+        return distance + LzmaRange_reverse(r, &p[LzmaSpecialPosition + convert(usize, distance - slot)], direct);
+    }
+    distance += LzmaRange_direct(r, direct - 4) << 4;
+    return distance + LzmaRange_reverse(r, &p[LzmaAlign], 4);
+}
+
+// What went wrong: data that ended early, or data that cannot be.
+fn lzma_failure(r: LzmaRange*): FormatError {
+    return r.overrun ? FormatError.Truncated : FormatError.Corrupt;
+}
+
+// Decodes `size` bytes into output[0, size) from the range coder data in input[0, length). probabilities has room for
+// lzma_probability_count(properties) values, which the call overwrites. Unsupported for properties out of range,
+// Truncated when the data ends before the last byte, Corrupt when it cannot be LZMA. After an error, the output holds
+// what decoded before it.
+fn lzma_decode_span(input: u8*, length: usize, properties: LzmaProperties, output: u8*, size: usize,
+                    probabilities: u16*): FormatError {
+    if !lzma_properties_valid(properties) {
+        return FormatError.Unsupported;
+    }
+    var count = lzma_probability_count(properties);
+    for (var i: usize = 0; i < count; i++) {
+        probabilities[i] = LzmaHalf;
+    }
+    var r: LzmaRange = {range: 4294967295, code: 0, input: input, end: input + length, overrun: false};
+    if LzmaRange_byte(&r) != 0 {
+        return lzma_failure(&r);
+    }
+    for (var i = 0; i < 4; i++) {
+        r.code = (r.code << 8) | LzmaRange_byte(&r);
+    }
+    if r.code == r.range {
+        return lzma_failure(&r);
+    }
+    var lc = properties.lc;
+    var p = probabilities;
+    var position_mask = (convert(usize, 1) << properties.pb) - 1;
+    var literal_mask = (convert(usize, 1) << properties.lp) - 1;
+    var state: u32 = 0;
+    var rep0: usize = 0;
+    var rep1: usize = 0;
+    var rep2: usize = 0;
+    var rep3: usize = 0;
+    var position: usize = 0;
+    while position < size {
+        var position_state = position & position_mask;
+        if LzmaRange_bit(&r, &p[LzmaIsMatch + (convert(usize, state) << 4) + position_state]) == 0 {
+            var previous: u32 = 0;
+            if position > 0 {
+                previous = output[position - 1];
+            }
+            var context = ((position & literal_mask) << lc) + convert(usize, previous >> (8 - lc));
+            var literal = &p[LzmaLiteral + 768 * context];
+            var symbol: u32 = 1;
+            if state >= 7 {
+                // After a match, the byte at the last distance predicts the bits until one differs.
+                var match_byte = convert(u32, output[position - rep0 - 1]);
+                while symbol < 256 {
+                    var match_bit = (match_byte >> 7) & 1;
+                    match_byte <<= 1;
+                    var bit = LzmaRange_hot_bit(&r, &literal[((1 + match_bit) << 8) + symbol]);
+                    symbol = (symbol << 1) | bit;
+                    if match_bit != bit {
+                        break;
+                    }
+                }
+            }
+            while symbol < 256 {
+                symbol = (symbol << 1) | LzmaRange_hot_bit(&r, &literal[symbol]);
+            }
+            output[position] = convert(u8, symbol & 255);
+            position += 1;
+            state = lzma_after_literal(state);
+            if r.overrun {
+                return FormatError.Truncated;
+            }
+            continue;
+        }
+        var match_length: usize = 0;
+        if LzmaRange_bit(&r, &p[LzmaIsRep + state]) != 0 {
+            if position == 0 {
+                return lzma_failure(&r);
+            }
+            if LzmaRange_bit(&r, &p[LzmaIsRepG0 + state]) == 0 {
+                if LzmaRange_bit(&r, &p[LzmaIsRep0Long + (convert(usize, state) << 4) + position_state]) == 0 {
+                    state = lzma_after_short_rep(state);
+                    output[position] = output[position - rep0 - 1];
+                    position += 1;
+                    if r.overrun {
+                        return FormatError.Truncated;
+                    }
+                    continue;
+                }
+            } else {
+                var distance = rep1;
+                if LzmaRange_bit(&r, &p[LzmaIsRepG1 + state]) != 0 {
+                    distance = rep2;
+                    if LzmaRange_bit(&r, &p[LzmaIsRepG2 + state]) != 0 {
+                        distance = rep3;
+                        rep3 = rep2;
+                    }
+                    rep2 = rep1;
+                }
+                rep1 = rep0;
+                rep0 = distance;
+            }
+            match_length = lzma_decode_length(&r, &p[LzmaRepLength], position_state);
+            state = lzma_after_rep(state);
+        } else {
+            rep3 = rep2;
+            rep2 = rep1;
+            rep1 = rep0;
+            match_length = lzma_decode_length(&r, &p[LzmaLength], position_state);
+            state = lzma_after_match(state);
+            var distance = lzma_decode_distance(&r, p, match_length);
+            // The end marker, or a distance before the start: with the size known, both are damage.
+            if convert(u64, distance) >= convert(u64, position) {
+                return lzma_failure(&r);
+            }
+            rep0 = convert(usize, distance);
+        }
+        match_length += 2;
+        if match_length > size - position {
+            return lzma_failure(&r);
+        }
+        var from = position - rep0 - 1;
+        for (var i: usize = 0; i < match_length; i++) {
+            output[position + i] = output[from + i];
+        }
+        position += match_length;
+        if r.overrun {
+            return FormatError.Truncated;
+        }
+    }
+    return r.overrun ? FormatError.Truncated : FormatError.None;
+}
+
+// The header of lzma_unpack data: its properties and decoded size, or why it cannot be one (Truncated for fewer than
+// 5 bytes, Corrupt for a properties byte over 224).
+struct LzmaHeader {
+    error: FormatError;
+    properties: LzmaProperties;
+    size: usize;
+}
+
+fn lzma_header(input: u8*, length: usize): LzmaHeader {
+    var header: LzmaHeader = default;
+    if length < LzmaHeaderBytes {
+        header.error = FormatError.Truncated;
+        return header;
+    }
+    if input[0] >= 225 {
+        header.error = FormatError.Corrupt;
+        return header;
+    }
+    var byte = convert(u32, input[0]);
+    header.properties = {lc: byte % 9, lp: (byte / 9) % 5, pb: byte / 45};
+    var size = convert(u64, input[1]) | (convert(u64, input[2]) << 8) | (convert(u64, input[3]) << 16)
+             | (convert(u64, input[4]) << 24);
+    if size > convert(u64, ~convert(usize, 0)) {
+        header.error = FormatError.TooLarge;
+        return header;
+    }
+    header.size = convert(usize, size);
+    return header;
+}
+
+// Decodes lzma_unpack data, replacing the contents of out, which may be the input's storage. TooLarge for a decoded
+// size over `limit` bytes; the other errors are lzma_header's and lzma_decode_span's. After an error, out is empty.
+// Allocates the output and, for the call, lzma_probability_count(properties) * 2 bytes of probabilities.
+fn lzma_unpack(input: u8*, length: usize, limit: usize, out: ByteBuffer*): FormatError {
+    var header = lzma_header(input, length);
+    if header.error == FormatError.None && (header.size > limit || header.size == ~convert(usize, 0)) {
+        header.error = FormatError.TooLarge;
+    }
+    if header.error != FormatError.None {
+        out.length = 0;
+        return header.error;
+    }
+    var decoded = alloc(u8, header.size + 1);
+    var probabilities = alloc(u16, lzma_probability_count(header.properties));
+    var error = FormatError.OutOfMemory;
+    if decoded != null && probabilities != null {
+        error = lzma_decode_span(input + LzmaHeaderBytes, length - LzmaHeaderBytes, header.properties, decoded,
+                                 header.size, probabilities);
+    }
+    free(probabilities);
+    if error != FormatError.None {
+        free(decoded);
+        out.length = 0;
+        return error;
+    }
+    free(out.data);
+    out.data = decoded;
+    out.length = header.size;
+    out.capacity = header.size + 1;
+    return FormatError.None;
+}

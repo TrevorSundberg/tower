@@ -19,13 +19,13 @@ before it uses the pin as the predecessor of a native build. See
 [the Windows x64 native compiler](../docs/platform-target-matrix.md#windows-x64-native-compiler).
 
 The pin was built natively on Windows 11 by `build_windows_x64.ps1` from the
-`scaffolding` tree `0fc98fd63472fa52d5d72af9a62d072e730d719e` (main `59d7f8367` with the
-Windows recipe), LLVM 19.1.1 from conda-forge, MSVC 14.44 and Windows SDK
+`scaffolding` tree `676f773a7aa557df1a54349fcb63c25ee8b58e10` of the commit that carries it (parent: main
+`1daea9036`), LLVM 19.1.1 from conda-forge, MSVC 14.44 and Windows SDK
 10.0.26100. Two further native generations, a build from a fresh clone and the
 executable linked from Linux-built CMake objects of the same tree were
 identical. The compiler SHA-256 is
-`a42d8e5f8a54695cd83e1714b8f454f1b20ee31ce530a5349ddeb424e45e203e`. The
-package checks 291 members; the SHA-256 of its `SHA256SUMS` is `7c110445753710ed6eb1199156fb51f801897376eefbad7e5d3dc34658fd5de8`.
+`e147945f9a94c63d8977409f12c1027d0d36456e3de279bc489e3eeaa22e5f81`. The
+package checks 294 members; the SHA-256 of its `SHA256SUMS` is `3d4c7e4ee0a14ade998182817ae7efa14cd2627c5eaf8813747fddd6fd0f3788`.
 
 ## Linux x64
 

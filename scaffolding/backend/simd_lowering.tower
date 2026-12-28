@@ -1264,8 +1264,12 @@ fn simd_float_values(b: Backend*): bool {
                 var instruction = LLVMGetFirstInstruction(block);
                 while instruction != null {
                     var next = LLVMGetNextInstruction(instruction);
-                    var phi = LLVMIsAPHINode(instruction) != null;
-                    var load = LLVMIsALoadInst(instruction) != null && LLVMGetTypeKind(LLVMTypeOf(instruction)) == 13;
+                    // Only a vector has an element type: LLVMGetElementType of a
+                    // scalar reads past the type object, and LLVMGetTypeKind then
+                    // switches on whatever byte follows it.
+                    var vector = LLVMGetTypeKind(LLVMTypeOf(instruction)) == 13;
+                    var phi = vector && LLVMIsAPHINode(instruction) != null;
+                    var load = vector && LLVMIsALoadInst(instruction) != null;
                     var view: void* = null;
                     if (phi || load) && LLVMGetTypeKind(LLVMGetElementType(LLVMTypeOf(instruction))) == 8 { view = simd_float_view(instruction); }
                     if view != null && phi {
