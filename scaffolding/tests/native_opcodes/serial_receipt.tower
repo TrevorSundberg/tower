@@ -149,6 +149,48 @@ fn check_retained_heap(): void {
     }
 }
 
+// A matched call starts and ends inside pages. It can borrow the full
+// pages between those boundaries even when the prefix has new values.
+fn check_writer_pages(): void {
+    var old: Trace = default;
+    var src = &old.ranges.writes;
+    for (var i: usize = 0; i < 3*WriterRows+2; ++i) {
+        require(push_writer(src,init(WriterOccurrence){convert(u32,i+1),convert(u32,i/2)}),
+            "Cannot record writer pages");
+    }
+    for (var attempt: usize = 0; attempt < 2; ++attempt) {
+        var next: Trace = default;
+        var dst = &next.ranges.writes;
+        require(push_writer(dst,init(WriterOccurrence){1,1}) &&
+            extend_writers(&next,src,WriterRows-1) && extend_writers(&next,src,3*WriterRows+1) &&
+            push_writer(dst,init(WriterOccurrence){convert(u32,src.length),42}),
+            "Cannot extend verified writers");
+        require(dst.length == src.length && dst.pages.length == 3 && dst.pages.data[0] != src.pages.data[0] &&
+            dst.pages.data[1] == src.pages.data[1] && dst.pages.data[2] == src.pages.data[2] &&
+            next.shared_bytes == 2*sizeof(WriterPage) && draft_storage(&next)+next.shared_bytes == trace_storage(&next),
+            "Changed a private writer page or charged a shared page twice");
+        require(after_writer(dst,0,convert(u32,WriterRows)) == WriterRows &&
+            after_writer(dst,WriterRows,convert(u32,3*WriterRows+1)) == 3*WriterRows+1,
+            "Lost writer boundary");
+        for (var i: usize = 0; i < src.length; ++i) {
+            var row = writer_at(dst,i);
+            var birth = i == 0 ? 1 : (i+1 == src.length ? 42 : convert(u32,i/2));
+            require(row.id == convert(u32,i+1) && row.birth == birth &&
+                writer_at(src,i).birth == convert(u32,i/2),"Writer page changed the wrong revision");
+        }
+        if attempt == 0 {
+            dispose(&next);
+            require(src.pages.data[1].owners == 1 && src.pages.data[2].owners == 1,
+                "Cancelled writer pages survived");
+        } else {
+            dispose(&old);
+            require(dst.pages.data[1].owners == 1 && dst.pages.data[2].owners == 1 &&
+                writer_at(dst,2*WriterRows).birth == convert(u32,WriterRows),"Lost accepted writer page");
+            dispose(&next);
+        }
+    }
+}
+
 // A store into an earlier owner and a wide resize both survive the
 // call. The source address is recycled before the join. The replacement
 // must get neither its previous contents nor its writer.
@@ -2391,6 +2433,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if heap || strcmp(argv[1],"heap-sweep") == 0 {
         check_heap_join();
         check_retained_heap();
+        check_writer_pages();
         check_retained_bytes();
         check_heap_generations();
         check_wide_moves();

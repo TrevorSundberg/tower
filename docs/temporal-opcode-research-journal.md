@@ -275248,3 +275248,57 @@ from the executable model checker. The [editable price example](../scaffolding/e
 also checks that both readers occur. Switching one operand kept
 the printed values but correctly failed the fixture theorem. The
 typed Foundation projection remains a trust boundary.
+
+## 2026-12-28 — Share writer references during compiler repair
+
+A retained call already proves which occurrences and allocations it can
+keep. The serial host still reserved a private vector for every old writer
+and copied the references through the join. It now shares complete aligned
+groups of 1,024 writer and allocation IDs within a verified unshifted range.
+Partial pages and new writes remain private. If the IDs move, the host
+translates each writer and birth as before. Each owner releases its pages
+on retirement. The draft counts only its own allocations and the committed
+history counts every page once. The recorder still checks the live producer
+of each byte. Guests without a call index allocate no writer pages.
+
+On Linux x64, Xeon Gold 6130, LLVM 19, compare the release host at
+`55e1643f7` and the new host with identical instrumented Stronghold compiler,
+ordinary guest and runtime objects. Build the compiler through Foundation
+using the [retained frontend recipe](../scaffolding/tests/native_opcodes/retained_frontend.md).
+Run `taskset -c 25 /usr/bin/time -v ./retained_frontend --check` for the
+generated imported read pair 0007 and 0008. Changing the second argument
+from `&x` to `&n` aliases two readers. Each host discarded the first edit,
+rejected the stale acknowledgement, then accepted it on the same recording.
+Both matched all 626,777,966 fresh history rows and their respective semantic
+digests, including checks of all 119,751,851 memory links. Wrong, refused,
+fallback, history and storage failures were zero. No broad edit in this
+pair. Fresh `towerc main.tower --profile stronghold` with one and four jobs
+produced identical Foundation and empty diagnostics. Graph and Fast printed
+96 then 119.
+
+| One run per host, serial | Contiguous | Shared pages |
+| --- | ---: | ---: |
+| Peak private draft bytes | 1,230,885,172 | 884,002,618 |
+| Accepted bytes | 4,718,594,680 | 4,718,947,704 |
+| Fresh bytes | 4,683,479,006 | 4,683,832,030 |
+| Ordinary edited guest seconds | 1.887 | 2.019 |
+| Initial recording seconds | 98.958 | 105.109 |
+| Accepted edit seconds | 7.937 | 7.971 |
+| Whole check wall / CPU seconds | 292.53 / 292.49 | 305.53 / 305.39 |
+| Whole check peak RSS KiB | 10,525,816 | 10,526,456 |
+
+The private draft shrank by 346,882,554 bytes. The accepted history grew
+by 353,024 bytes. Peak RSS includes a separate fresh history for the oracle.
+This sample shows no speedup. Each repair executed 4,173 operations and
+inspected 31,111,227. Reducing inspection and restoring fewer live producers
+remain open. The guest stops at Foundation. This gives no evidence of reuse
+inside a foreign backend or of an end-to-end compiler speedup.
+
+The linked isolated heap test checks a distinct private prefix, shared
+interior, changed tail and both retirement orders. Removing the shared
+charge adjustment in a private build triggered its double-count assertion.
+The initial generic directory iterator exceeded the compiler expansion
+limit. A counted loop keeps the existing limit. On each of x64 and Wasm,
+`heap-sweep` accepted 3,200 edits with 200 repeats and 200 broad repairs
+and discarded 800 previews. Wrong, refused, fallback, history, slow and
+excess peak counts were each zero.

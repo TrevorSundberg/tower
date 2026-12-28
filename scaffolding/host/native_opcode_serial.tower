@@ -363,6 +363,15 @@ fn drop_book(book: BlockDictionary*): void {
 // Indexes contain only references to recorded occurrences. No guest values.
 struct LiteralOccurrence { index: u32; id: u32; }
 struct WriterOccurrence { id: u32; birth: u32; }
+// Only aligned, completely filled pages can outlive their recording.
+// The tail is private even if a retained call ends inside it.
+var WriterRows: usize = 1024;
+struct WriterPage { owners: usize; items: WriterOccurrence[WriterRows]; }
+struct WriterList {
+    pages: vector(WriterPage*);
+    tail: vector(WriterOccurrence);
+    length: usize;
+}
 struct RangeLink { from: u32; to: u32; }
 struct ReturnRange {
     last: u32;
@@ -387,7 +396,7 @@ struct RangeIndex {
     boundary: u32;
     call: u32;
     literals: vector(LiteralOccurrence);
-    writes: vector(WriterOccurrence);
+    writes: WriterList;
     crossing: vector(RangeLink);
     returns: vector(ReturnRange);
     outer: vector(u32);
@@ -588,7 +597,13 @@ fn dispose(t: Trace*): void {
     vector_dispose(&t.ranges.heap_readers);
     vector_dispose(&t.ranges.incoming);
     vector_dispose(&t.ranges.literals);
-    vector_dispose(&t.ranges.writes);
+    for (var i: usize = 0; i < t.ranges.writes.pages.length; ++i) {
+        var p = t.ranges.writes.pages.data[i];
+        if --p.owners == 0 { compiler_host_deallocate(p); }
+    }
+    vector_dispose(&t.ranges.writes.pages);
+    vector_dispose(&t.ranges.writes.tail);
+    t.ranges.writes.length = 0;
     vector_dispose(&t.ranges.crossing);
     vector_dispose(&t.ranges.returns);
     vector_dispose(&t.ranges.outer);
@@ -1007,6 +1022,30 @@ fn remember_heap_reader(r: RangeIndex*, slot: usize, id: u32): void {
     if births.data[slot] == 0 { births.data[slot] = id; }
 }
 
+fn writer_at(w: WriterList*, index: usize): WriterOccurrence* {
+    var slot = index/WriterRows;
+    if slot < w.pages.length { return &w.pages.data[slot].items[index%WriterRows]; }
+    return &w.tail.data[index%WriterRows];
+}
+
+fn seal_writers(w: WriterList*): bool {
+    if !vector_reserve(&w.pages,w.pages.length+1) { return false; }
+    var page = bits(WriterPage*,compiler_host_reallocate(null,sizeof(WriterPage)));
+    if page == null { return false; }
+    page.owners = 1;
+    copy(&page.items[0],w.tail.data,WriterRows*sizeof(WriterOccurrence));
+    w.pages.data[w.pages.length++] = page;
+    w.tail.length = 0;
+    return true;
+}
+
+fn push_writer(w: WriterList*, item: WriterOccurrence): bool {
+    if w.tail.length == WriterRows && !seal_writers(w) { return false; }
+    if !vector_push(&w.tail,item) { return false; }
+    ++w.length;
+    return true;
+}
+
 // Range summaries are independent of the load's compiled width.
 fn remember_transfer(s: Serial*, area: Span*, addr: usize, n: usize, writer: u32): void {
     var ranges = &s.draft.ranges;
@@ -1028,7 +1067,7 @@ fn remember_transfer(s: Serial*, area: Span*, addr: usize, n: usize, writer: u32
     // The birth occurrence distinguishes successive uses of a slot.
     if writer != 0 {
         var birth = area.kind == Area.Global ? 0 : area.generation;
-        if !vector_push(&ranges.writes,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
+        if !push_writer(&ranges.writes,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
     }
 }
 
@@ -4021,7 +4060,8 @@ fn finish(s: Serial*): bool {
     trim_history(&t.groups,threshold);
     trim_history(&t.tails,threshold);
     trim_history(&t.offsets,threshold);
-    trim_history(&t.ranges.writes,threshold);
+    trim_history(&t.ranges.writes.pages,threshold);
+    trim_history(&t.ranges.writes.tail,threshold);
     trim_history(&t.ranges.crossing,threshold);
     trim_history(&t.ranges.outer,threshold);
     trim_history(&t.pages.lines,4096);
@@ -5511,13 +5551,32 @@ fn mark_generations(bits_at: u8*, spans: vector(Span)*, after: u32, through: u32
     }
 }
 
-fn after_writer(writers: vector(WriterOccurrence)*, lo: usize, id: u32): usize {
+fn after_writer(writers: WriterList*, lo: usize, id: u32): usize {
     var hi = writers.length;
     while lo < hi {
         var mid = lo+(hi-lo)/2;
-        if writers.data[mid].id <= id { lo = mid+1; } else { hi = mid; }
+        if writer_at(writers,mid).id <= id { lo = mid+1; } else { hi = mid; }
     }
     return lo;
+}
+
+// Called only after matching the preceding writers and their lifetimes.
+// No page covers any private prefix entries or crosses the verified join.
+fn extend_writers(t: Trace*, old: WriterList*, end: usize): bool {
+    var dst = &t.ranges.writes;
+    if end < dst.length || end > old.length { return false; }
+    while dst.length < end {
+        if dst.tail.length == WriterRows && !seal_writers(dst) { return false; }
+        var slot = dst.length/WriterRows;
+        if dst.tail.length == 0 && slot < old.pages.length && end-dst.length >= WriterRows {
+            var page = old.pages.data[slot];
+            if !vector_push(&dst.pages,page) { return false; }
+            ++page.owners;
+            t.shared_bytes += sizeof(WriterPage);
+            dst.length += WriterRows;
+        } else if !push_writer(dst,*writer_at(old,dst.length)) { return false; }
+    }
+    return true;
 }
 
 fn retain_producers(s: Serial*, m: CallShift*, last: u32): bool {
@@ -5538,12 +5597,9 @@ fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
     var start = after_writer(writers,0,m.before);
     var end = after_writer(writers,start,through);
     // The prefix check matched every writer and lifetime in order.
-    // Copy the verified references together when their IDs did not move.
+    // Only unshifted intervals can keep the same occurrence IDs.
     var shifted = m.before != m.after;
-    if !shifted {
-        if !vector_reserve(&t.ranges.writes,writers.length) ||
-            !extend_rows(&t.ranges.writes,writers,end) { return false; }
-    }
+    if !shifted && !extend_writers(t,writers,end) { return false; }
     var heap = t.heap.length;
     if !retain_allocations(s,m,through,alive) { return false; }
     if alive != null {
@@ -5554,10 +5610,10 @@ fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
     t.ranges.enabled = false;
     defer { t.ranges.enabled = indexed; }
     for (var i = start; i < end; ++i) {
-        var item = &writers.data[i];
+        var item = writer_at(writers,i);
         var id = moved_id(m,item.id);
         var birth = moved_id(m,item.birth);
-        if shifted && !vector_push(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
+        if shifted && !push_writer(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
         // Owners from the prefix have no bit in the interval. Resolve
         // them by the same address and lifetime check as an unmarked run.
         if alive != null && birth > m.after && birth <= last {
@@ -5900,10 +5956,10 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
             var width = convert(usize,saved_word(old,b.inputs[2]));
             if width > sizeof(b.value) { m.transfer_start += width; }
         }
-        if writes < old.ranges.writes.length && old.ranges.writes.data[writes].id == id {
+        if writes < old.ranges.writes.length && writer_at(&old.ranges.writes,writes).id == id {
             if writes >= t.ranges.writes.length { return false; }
-            var prior = &old.ranges.writes.data[writes];
-            var item = &t.ranges.writes.data[writes++];
+            var prior = writer_at(&old.ranges.writes,writes);
+            var item = writer_at(&t.ranges.writes,writes++);
             if item.id != dest || item.birth != moved_id(m,prior.birth) { return false; }
             if kind == NativeOpcode.Read || kind == NativeOpcode.Reallocate { continue; }
             var changed = a.value != b.value;
@@ -6329,7 +6385,8 @@ fn trace_storage(t: Trace*): usize {
     return t.visits.capacity*sizeof(SavedVisit)
         +t.tests.capacity*sizeof(LoanTest)
         +(index.readers.capacity+index.heap_readers.capacity+index.outer.capacity+index.incoming.capacity)*sizeof(u32)
-        +index.writes.capacity*sizeof(WriterOccurrence)+index.crossing.capacity*sizeof(RangeLink)
+        +index.writes.pages.capacity*sizeof(WriterPage*)+index.writes.pages.length*sizeof(WriterPage)
+        +index.writes.tail.capacity*sizeof(WriterOccurrence)+index.crossing.capacity*sizeof(RangeLink)
         +index.literals.capacity*sizeof(LiteralOccurrence)+index.returns.capacity*sizeof(ReturnRange)
         + t.repair.capacity*sizeof(RepairVisit)+t.links.capacity*sizeof(VisitLinks)
         + t.blocks.capacity*sizeof(VisitBlock*)+t.blocks.length*PlainBlockBytes+t.column_bytes-t.saved_bytes+t.book_bytes
