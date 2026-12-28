@@ -186,6 +186,17 @@ fn lanes4_scalar_multiply(scale: f32, value: f32_4): f32_4 {
     return {r: scale * value.r, g: scale * value.g, b: scale * value.b, a: scale * value.a};
 }
 
+// `s * v` for the other lane types; the vector on the right determines T.
+fn generic_lanes2_scalar_multiply(T: type, scale: T, value: lanes2(T)): lanes2(T) {
+    return {x: scale * value.x, y: scale * value.y};
+}
+fn generic_lanes3_scalar_multiply(T: type, scale: T, value: lanes3(T)): lanes3(T) {
+    return {x: scale * value.x, y: scale * value.y, z: scale * value.z};
+}
+fn generic_lanes4_scalar_multiply(T: type, scale: T, value: lanes4(T)): lanes4(T) {
+    return {r: scale * value.r, g: scale * value.g, b: scale * value.b, a: scale * value.a};
+}
+
 // Use the receiver's element type for swizzles on other vectors. The plain
 // f32 functions below keep their concrete signatures for function values.
 fn generic_lanes2_swizzle2(T: type, value: lanes2(T), first: usize, second: usize): lanes2(T) {

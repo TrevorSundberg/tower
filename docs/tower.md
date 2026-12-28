@@ -293,7 +293,15 @@ library/range.tower: with `var week = range_of(Day, monday, friday);`,
 Unary minus calls `T_negate(v)`. A scalar on the left of `*` calls
 `T_scalar_multiply(s, v)`, so `2.0 * v` keeps its operands in source order;
 only simple operands (literals, names, fields, elements, calls and loads)
-take this form.
+take this form. When no plain `T_scalar_multiply` takes the vector, a generic
+one (or `generic_T_scalar_multiply` beside the plain one) is instantiated from
+the vector on the right, so `2 * v` works for an `i32_2` as for an `f32_2`.
+
+Compound assignment calls the same functions: `a += b` stores `T_add(a, b)`
+into `a`, `f *= 2.0` stores `T_multiply_scalar(f, 2.0)`, and `&=`, `|=`,
+`^=`, `<<=`, `>>=` and `>>>=` work alike. The target's address is evaluated
+once, before the right operand, so `cells[i++] += v` advances `i` once. The
+function must return the target's type.
 
 `&`, `|` and `^` call `T_bit_and`, `T_bit_or` and `T_bit_xor`, with the same `_scalar`
 rule as `+`, and `~v` calls `T_bit_not(v)`. `v << n`, `v >> n` and `v >>> n` call

@@ -199,13 +199,25 @@ fn any_lane_width(V: type): usize {
 }
 
 // A vector of at least two lanes; scalars are not vectors here.
+// `comptime if` instantiates only the branch taken (a plain `if` instantiates
+// every call in the body), so the common f32, i32, u32 and bool vectors of two
+// to four lanes never test the other lane types: shader code with many vector
+// types stays inside the compiler's template budget.
 fn vector_lane_total(V: type): usize {
-    var width = any_lane_width(V);
-    if width == 0 { trap("Expected a vec(T, N) of 2, 3, 4, 8 or 16 lanes", 0); }
-    return width;
+    comptime if supported_lanes(V) > 1 {
+        return supported_lanes(V);
+    } else {
+        var width = any_lane_width(V);
+        if width == 0 { trap("Expected a vec(T, N) of 2, 3, 4, 8 or 16 lanes", 0); }
+        return width;
+    }
 }
 
 fn vector_element(V: type): type {
+    comptime if supported_lanes(V) > 1 { return lane_type(V); } else { return wide_vector_element(V); }
+}
+
+fn wide_vector_element(V: type): type {
     if any_lanes(V, f32) > 1 { return f32; }
     if any_lanes(V, i32) > 1 { return i32; }
     if any_lanes(V, u32) > 1 { return u32; }

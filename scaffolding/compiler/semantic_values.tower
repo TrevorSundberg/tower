@@ -1678,6 +1678,12 @@ fn sem_operator_pending(c: SemanticContext*, node: void*, label: u8*): bool {
     }
     var text = sem_surface_operator(c, node, left);
     if !sem_ok(c) { return true; }
+    // A compound assignment on a struct calls the same operator function.
+    var length = sem_length(text);
+    if length >= 2 && text[length - 1] == b'=' && text != "==" && text != "!=" && text != "<=" && text != ">=" {
+        text = sem_text(c, text, length - 1);
+        if !sem_ok(c) { return true; }
+    }
     var op = sem_surface_code(text);
     return sem_operator_generic(c, op);
 }
@@ -1708,6 +1714,30 @@ fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*,
         return null;
     }
     var arguments = sem_receiver_arguments(c, definition, n, first);
+    if !sem_ok(c) { return null; }
+    var instance = sem_call_specialization(c, definition, n, arguments);
+    if instance != null { sem_query_input(c, instance, SemanticQuery.Declaration); }
+    return instance;
+}
+
+// The generic T_scalar_multiply(scale, vector) for `s * v` when no plain
+// function takes this vector: generic_T_scalar_multiply beside a plain one,
+// or a generic T_scalar_multiply. The vector determines the type arguments.
+fn sem_scalar_product_instance(c: SemanticContext*, n: void*, type: FoundationType*, plain: void*, vector: void*): void* {
+    var name = sem_operator_name(c, type, "scalar_multiply");
+    if !sem_ok(c) { return null; }
+    var definition: void* = null;
+    if plain == null {
+        definition = sem_operator_named(c, c.templates, n, type, name);
+    } else {
+        // Only the module defining the plain function may supply its fallback.
+        var fallback = sem_cat(c, "generic_", name);
+        if !sem_ok(c) { return null; }
+        definition = sem_owned(c.templates, sem_owner(c, plain), fallback);
+    }
+    if !sem_ok(c) || definition == null { return null; }
+    if generic_value_count(c.generics, definition) != 2 { sem_fail(c, n, "An arithmetic operator needs two value parameters"); return null; }
+    var arguments = sem_operand_arguments(c, definition, n, vector, 1);
     if !sem_ok(c) { return null; }
     var instance = sem_call_specialization(c, definition, n, arguments);
     if instance != null { sem_query_input(c, instance, SemanticQuery.Declaration); }

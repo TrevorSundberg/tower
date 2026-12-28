@@ -278015,3 +278015,43 @@ are byte-identical.
 
 * There is one query, for library.simd128. A general target-feature query would need the
   feature names of every target in the front end.
+
+## 2026-12-28 · Compound assignment and `s * v` for every vector type
+
+Three additions for vector code written as in WGSL, which the WebGPU encoder's shaders use.
+
+* `a += b`, `f *= 2.0`, `m &= k`, `v <<= 4` and the other compound assignments now work on structs
+  through the operator protocol. The target's address is evaluated once, before the right
+  operand, and the operator function must return the target's type:
+
+  ```tower
+  var arr: i32_3[3] = default;
+  var i: usize = 0;
+  arr[i++] += {5, 6, 7};    // i is 1 afterwards
+  ```
+
+* `s * v` finds a generic `T_scalar_multiply` whose type parameters the vector on the right
+  determines: `generic_T_scalar_multiply` beside a plain function, or a generic
+  `T_scalar_multiply`. The float vector library declares it for every 2-, 3- and 4-lane vector,
+  and library.simd_vectors for `i16_8` and `u16_8`, so `2 * a` works for `i32_2`, `u32_4` and the
+  others, as SIMD_API promised.
+* `vector_lane_total` and `vector_element` test the f32, i32, u32 and bool vectors of two to four
+  lanes first, inside `comptime if`. Only the branch taken is instantiated, where a plain `if`
+  instantiated every lane type's tests for each vector type. A shader program with many vector
+  types had exceeded the 65,536-node template budget.
+
+### Decisions
+
+* A compound assignment to a struct becomes `*p = T_op(*p, b)`, where `p` is a local bound to
+  the target's address. That is the form the swizzle stores (`v.xy += w`) already used, so a
+  target with side effects, such as `arr[i++]`, is evaluated once. Operator selection is the
+  binary one: `T_op` for a struct or initializer on the right, `T_op_scalar` otherwise, and a
+  `generic_` fallback. A compound operator on a struct counts as a pending generic operator, so
+  its instantiation happens where binary operators instantiate theirs.
+
+### What ran
+
+The examples give the same results under `--interpret`, `--interpret-fast` and natively,
+including the wrap of `g += 10` on a `u8_16` lane holding 250 and the single evaluation of
+`arr[i++]`. Under the earlier limit of 65,536 template nodes, the WebGPU encoder's motion passes
+compiled one pass per program only with the lighter lane queries.

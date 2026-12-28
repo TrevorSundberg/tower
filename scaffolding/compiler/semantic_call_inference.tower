@@ -360,6 +360,23 @@ fn sem_receiver_arguments(c: SemanticContext*, definition: void*, use: void*, fi
     return sem_inferred_entities(c, use, sem_infer_receiver(c, definition, use, first, null));
 }
 
+// The type arguments that one operand determines through value parameter
+// `index`, as the vector does for a generic T_scalar_multiply(scale, vector).
+fn sem_operand_arguments(c: SemanticContext*, definition: void*, use: void*, operand: void*, index: usize): vector(void*)* {
+    var inference = sem_infer_begin(c, definition, use, true, null);
+    if !sem_ok(c) { return null; }
+    var value: usize = 0;
+    for (var i = 0 .. inference.parameters.length) {
+        if generic_type_parameter(c.generics, definition, i) { continue; }
+        if value == index {
+            sem_infer_match(&inference, sem_member(inference.parameters.data[i], "type"), &sem_get(operand).type, null, 0);
+            break;
+        }
+        value++;
+    }
+    return sem_inferred_entities(c, use, sem_infer_finish(&inference));
+}
+
 fn sem_inferred_entities(c: SemanticContext*, use: void*, types: vector(void*)*): vector(void*)* {
     if !sem_ok(c) { return null; }
     var result = sem_list(c);

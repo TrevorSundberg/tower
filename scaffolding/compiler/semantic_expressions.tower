@@ -622,6 +622,78 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*, o
     return true;
 }
 
+// `a op= b` on a struct stores T_op(a, b) (or T_op_scalar) into a, as `a = a op b`
+// would, but evaluates a's address once: before the right operand, as for the
+// other compound assignments. The function must return a's type.
+fn sem_record_compound(c: SemanticContext*, n: void*, value: FoundationNode*, right: void*, op: u32): void {
+    var place = value.target;
+    var record = sem_type_copy(c, &sem_get(place).type);
+    if !sem_ok(c) { return; }
+    if !sem_surface_addressable(place) {
+        sem_fail(c, n, "A compound assignment to a struct needs a variable, field, element or pointer");
+        return;
+    }
+    var address = sem_control_node(c, n, KAddress);
+    if address == null { return; }
+    sem_get(address).value = place;
+    sem_set_type(&sem_get(address).type, record);
+    sem_get(address).type.pointers = 1;
+    var local = sem_control_binding(c, n, address);
+    var pointer = sem_control_binary(c, n, SurfaceScoped, 0, local, sem_control_read(c, n, local), &sem_get(address).type);
+    if pointer == null { return; }
+    var target = sem_control_node(c, n, KLoad);
+    if target == null { return; }
+    sem_get(target).value = pointer;
+    sem_set_type(&sem_get(target).type, record);
+    var old = sem_control_node(c, n, KLoad);
+    if old == null { return; }
+    sem_get(old).value = sem_control_read(c, n, local);
+    sem_set_type(&sem_get(old).type, record);
+    var call = sem_operator_apply(c, n, old, right, op);
+    if !sem_ok(c) || call == null { return; }
+    var result = &sem_get(call).type;
+    if !semantic_type_equal(result, record) {
+        sem_fail(c, n, sem_cat(c, "A compound assignment stores its operator's result in the left operand; '",
+            sem_cat(c, sem_name(sem_get(sem_get(call).binding)), "' returns another type")));
+        return;
+    }
+    value.target = target;
+    value.op = SurfaceSet;
+    value.value = call;
+}
+
+// The call T_op(first, right), or T_op_scalar for a scalar right operand, as a
+// new node. Null after reporting a missing or unsuitable function.
+fn sem_operator_apply(c: SemanticContext*, n: void*, first: void*, right: void*, op: u32): void* {
+    var type = &sem_get(first).type;
+    var suffix = sem_operator_function(op);
+    if suffix == null { sem_fail(c, n, "This compound assignment has no operator function for structs"); return null; }
+    if sem_operator_overloaded(op) && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
+    if !sem_ok(c) { return null; }
+    var wanted = sem_operator_name(c, type, suffix);
+    var function = sem_operator_instance(c, n, first, wanted, 2, sem_operator_generic(c, op));
+    if !sem_ok(c) { return null; }
+    if function == null {
+        sem_fail(c, n, sem_cat(c, "Compound assignment requires scalar operands; to define this one for ", sem_cat(c, sem_name(sem_get(type.record)),
+            sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
+        return null;
+    }
+    var signature = sem_get(function);
+    if !sem_operator_receiver(function, type, 2) {
+        sem_fail(c, n, sem_cat(c, "An operator function takes the left operand's type and one more parameter; '", sem_cat(c, sem_name(signature), "' does not")));
+        return null;
+    }
+    var second = sem_operand(c, right, &sem_get(signature.parameters.data[1]).type);
+    if !sem_ok(c) { return null; }
+    var call = sem_control_node(c, n, KCall);
+    if call == null { return null; }
+    var invoked = sem_get(call);
+    invoked.binding = function;
+    sem_set_type(&invoked.type, &signature.type);
+    if !sem_push_checked(c, &invoked.items, first) || !sem_push_checked(c, &invoked.items, second) { return null; }
+    return call;
+}
+
 // `-v` on a struct calls T_negate(v), named as binary operator functions are.
 fn sem_operator_negate(c: SemanticContext*, n: void*, operand: void*): void {
     sem_operator_unary(c, n, operand, "negate", OperatorNegateBit, "Unary minus requires a numeric operand; to define it for ");
@@ -677,6 +749,13 @@ fn sem_scalar_product(c: SemanticContext*, n: void*, left: void*, right: void*):
     }
     var function = sem_operator_lookup(c, n, type, "scalar_multiply");
     if !sem_ok(c) { return true; }
+    // Another lane type takes a generic function: generic_T_scalar_multiply
+    // beside a plain one, or a generic T_scalar_multiply.
+    if function == null || sem_get(function).parameters.length != 2
+        || !semantic_type_equal(type, &sem_get(sem_get(function).parameters.data[1]).type) {
+        function = sem_scalar_product_instance(c, n, type, function, vector) ?? function;
+        if !sem_ok(c) { return true; }
+    }
     if function == null {
         sem_fail(c, n, sem_cat(c, "Binary operators require scalar or pointer operands; to define this one for ", sem_cat(c, sem_name(sem_get(type.record)),
             sem_cat(c, ", declare a function '", sem_cat(c, sem_operator_name(c, type, "scalar_multiply"), "'")))));
@@ -1212,6 +1291,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         sem_set_type(&value.type, &sem_get(value.target).type);
         value.op = code;
         var input = &value.type;
+        if compound && input.scalar == SStruct && input.pointers == 0 && code != SurfaceAnd && code != SurfaceOr && code != SurfaceCoalesce {
+            sem_record_compound(c, n, value, right, code);
+            return sem_surface_expected(c, n, expected_type);
+        }
         if compound {
             var pointer = input.pointers != 0;
             if code == SurfaceAnd || code == SurfaceOr {

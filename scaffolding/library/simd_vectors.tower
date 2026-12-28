@@ -92,6 +92,8 @@ fn lanes8_subtract_scalar(T: type, value: lanes8(T), scalar: T): lanes8(T) {
 fn lanes8_multiply_scalar(T: type, value: lanes8(T), scalar: T): lanes8(T) {
     return from_v128(lanes8(T), i16x8_mul(to_v128(value), u16x8_splat(bits(u16, scalar))));
 }
+// Integer multiplication commutes, so `s * v` is `v * s`.
+fn lanes8_scalar_multiply(T: type, scalar: T, value: lanes8(T)): lanes8(T) { return lanes8_multiply_scalar(T, value, scalar); }
 fn lanes8_negate(T: type, value: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), i16x8_neg(to_v128(value))); }
 fn lanes8_bit_and(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), v128_and(to_v128(left), to_v128(right))); }
 fn lanes8_bit_or(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), v128_or(to_v128(left), to_v128(right))); }
