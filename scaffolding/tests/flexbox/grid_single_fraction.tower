@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Two nodes. The second track is empty and receives the common fraction.
 // Seeds 1..8 vary demand across the threshold for minmax(7.5, 0.5fr).
+// --subpixel checks a single weighted floor, then the remaining pair
+// of tracks after a fixed minimum changes the active factor sum.
+// Seeds 513..640 place odd point sizes at half pixels on a 1.5x display.
 import tower;
+import ..library.libc;
 import oracle;
 import trees;
 import measure_trace;
@@ -12,7 +16,7 @@ import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.flexbox.sizing;
 
-fn single_fraction(seed: u32, detail: bool, problems: u32*): void {
+fn single_fraction(seed: u32, detail: bool, subpixel: bool, problems: u32*): void {
     var key = convert(usize, seed - 1);
     var demands: f32[8] = {13.25, 0, 7.5, 11, 14.75, 15, 15.25, 35};
     var demand = demands[key % 8];
@@ -20,27 +24,58 @@ fn single_fraction(seed: u32, detail: bool, problems: u32*): void {
     var vertical = (key & 1) == 0;
     var measured = (key & 2) == 0;
     var factors: f32[4] = {0.5, 1, 0.25, 0};
-    var tracks: FlexTrack[2] = default;
+    var tracks: FlexTrack[3] = default;
     tracks[0] = { range: true, min: { unit: FlexTrackUnit.Points, value: 7.5 },
         max: { unit: FlexTrackUnit.Fr, value: factors[(key / 4) % 4] } };
     tracks[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
     var grid: FlexGrid = default;
     var axis = vertical ? &grid.rows : &grid.columns;
     axis.tracks = { data: &tracks[0], count: 2 };
+    var offer = FlexUndefined;
+    var pixel = subpixel && seed > 512;
+    var frozen = subpixel && seed > 256 && !pixel;
+    if subpixel {
+        var weights: f32[4] = {0.2, 0.7, 0, 1.5};
+        var factor = weights[(key / 4) % 4];
+        if frozen {
+            var offers: f32[8] = {46.25, 34, 33.7, 18, 31.125, 40.5, 27, 120.5};
+            offer = offers[(seed - 1) % 8];
+            demand = 1;
+            axis.tracks.count = 3;
+            tracks[0].max.value = factor;
+            tracks[1].min.value = 0.7;
+            tracks[2] = tracks[1];
+        } else {
+            var sizes: f32[8] = {12.15, 5, 8.9, 13, 21.25, 12.5, 7.3, 0.125};
+            demand = sizes[(seed - 1) % 8];
+            axis.tracks.count = 1;
+            tracks[0] = { min: { unit: FlexTrackUnit.Fr, value: factor }, ..default };
+            if pixel { demand = 1535 + 2 * convert(f32, (seed - 1) % 8); }
+            else if (key & 16) == 0 { offer = 0; }
+        }
+    }
     var records: FlexNode[2];
     var tree = flex_tree(&records[0], 2);
-    tree.scale = 0;
+    tree.scale = pixel ? 1.5 : 0;
     var root = flex_edit(&tree, flex_add(&tree, 0));
     root.display_grid = true;
     root.grid = &grid;
-    if (key & 16) == 0 {
+    if (key & 16) == 0 && (!subpixel || frozen) {
         if vertical { root.row_gap = flex_points(0.75); }
         else { root.column_gap = flex_points(0.75); }
     }
     var leaf = flex_add(&tree, 1);
+    var marker: FlexGrid = default;
+    if frozen {
+        var cell = vertical ? &marker.rows : &marker.columns;
+        cell.start = flex_grid_line(2, false);
+        flex_edit(&tree, leaf).grid = &marker;
+    }
     var own: Trace = { intrinsic: flex_size(!vertical, demand, 8), response: Response.Fixed, ..default };
     var native = own;
     if measured { flex_set_measure(&tree, leaf, bits(usize, &own), trace_measure); }
+    else if frozen && vertical { flex_edit(&tree, leaf).min_height = flex_points(demand); }
+    else if frozen { flex_edit(&tree, leaf).min_width = flex_points(demand); }
     else if vertical { flex_edit(&tree, leaf).height = flex_points(demand); }
     else { flex_edit(&tree, leaf).width = flex_points(demand); }
     var refs: ReferenceNode*[3];
@@ -60,7 +95,7 @@ fn single_fraction(seed: u32, detail: bool, problems: u32*): void {
     if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing test observer", 0); }
     tree.events = &events;
     var c: Comparison = { name: "single-fr", seed: convert(usize, seed), verbose: detail, ..default };
-    compare_tree(&tree, &refs[0], &c, flex_size(!vertical, FlexUndefined, 30), FlexDirection.Ltr);
+    compare_tree(&tree, &refs[0], &c, flex_size(!vertical, offer, 30), FlexDirection.Ltr);
     c.pass = 0;
     c.node = leaf;
     compare_calls(&c, &own, &native);
@@ -75,11 +110,14 @@ fn single_fraction(seed: u32, detail: bool, problems: u32*): void {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var subpixel = argc > 1 && strcmp(argv[1], "--subpixel") == 0;
+    if subpixel { argv++; argc--; }
+    var limit: u32 = subpixel ? 640 : 256;
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
-    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 256);
-    if argc > 3 || first < 1 || first > last || last > 256 { return 2; }
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
+    if argc > 3 || first < 1 || first > last || last > limit { return 2; }
     var failed: u32 = 0;
-    for (var seed = first; seed <= last; seed++) { single_fraction(seed, first == last, &failed); }
+    for (var seed = first; seed <= last; seed++) { single_fraction(seed, first == last, subpixel, &failed); }
     printf("%s cases=%zu nodes=%zu failures=%zu\n", "single-fr", convert(usize, last - first + 1),
         convert(usize, 2 * (last - first + 1)), convert(usize, failed), "", 0, 0);
     return failed == 0 ? 0 : 1;

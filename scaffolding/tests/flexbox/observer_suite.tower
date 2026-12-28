@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Native CI splits these modules among layout, component and sizing suites.
+// Run grid_test separately to keep both roots within the semantic memory budget.
 import children_test;
 import distribution_test;
 import events_test;
-import grid_test;
 import jvm_getters_test;
 import model_test;

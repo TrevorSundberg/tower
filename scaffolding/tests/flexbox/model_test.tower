@@ -98,6 +98,32 @@ test() {
     assert(nodes[2].layout.position.top == 10);
 }
 
+// Copy in both directions between a field assignment and the setter.
+// Only an explicit zero can suppress the shorthand's positive factor.
+test() {
+    for (var mode = 0; mode < 4; mode++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var direct = flex_add(&tree, 0);
+        var typed = flex_add(&tree, 0);
+        flex_set_flex(&tree, direct, 3);
+        flex_set_flex(&tree, typed, 3);
+        var value: f32 = mode < 2 ? 1 : 0;
+        flex_edit(&tree, direct).grow = value;
+        flex_set_grow(&tree, typed, value);
+        var target = (mode & 1) == 0 ? direct : typed;
+        var source = &flex_node(&tree, target == direct ? typed : direct).style;
+        var node = flex_node(&tree, target);
+        flex_layout(&tree, target, 100, 40, FlexDirection.Ltr);
+        assert(!node.dirty && flex_same_style(&node.style, source) == (value != 0));
+        assert(flex_copy_style(&tree, target, source, null));
+        assert(node.dirty == (value == 0));
+        assert(flex_growth(&node.style) == (value == 0 && target == typed ? 3 : value));
+        flex_layout(&tree, target, 100, 40, FlexDirection.Ltr);
+        assert(flex_copy_style(&tree, target, source, null) && !node.dirty);
+    }
+}
+
 // An unauthored shrink factor belongs to the receiving node's config.
 // Explicit zero and one travel with the style, even across defaults.
 test() {
@@ -927,6 +953,13 @@ fn overflow_columns(count: usize, width: f32, automatic: bool): bool {
         }
     }
     flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    // Independent float debits leave enough room to change the first
+    // two shares by one step before the grid rounds to whole pixels.
+    if !automatic && count == 3 && width == 10000 {
+        assert(bits(u32, nodes[1].layout.raw.width) == 0x45505556);
+        assert(bits(u32, nodes[2].layout.raw.width) == 0x45505556);
+        assert(bits(u32, nodes[3].layout.raw.width) == 0x45505554);
+    }
     return nodes[0].layout.overflow;
 }
 

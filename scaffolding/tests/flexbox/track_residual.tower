@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// Finite equal and capped minmax shares. The first 89 seeds reproduce
+// the shared-column overflow inputs. Transpose, reverse and add gaps,
+// then exercise the tolerance boundary and large binary32 offers.
+import tower;
+import oracle;
+import trees;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Tally { nodes: usize; visits: usize; failed: usize; stream: usize; state: usize; }
+
+// Internal termination checks. Nonfinite authored lengths are filtered
+// by style setters, but an intermediate offer can still be nonfinite.
+fn extreme_bands(): usize {
+    var bands: FlexBand[128];
+    var inf = bits(f32, 0x7f800000);
+    var top = bits(f32, 0x7f7fffff);
+    var offers: f32[12] = {FlexUndefined, inf, -inf, top, top / 4, 0, bits(f32, 1),
+        bits(f32, 0x800000), 0.00009999, 0.0001, 0.00010001, 10000};
+    var limits: f32[5] = {inf, top, top / 16, 10000, 0.0001};
+    var samples: usize = 0;
+    foreach (var offer in &offers) {
+        foreach (var limit in &limits) {
+            for (var count = 1; count <= 128; count++) {
+                var strip: FlexStrip = { bands: &bands[0], limit: count, ..default };
+                for (var i = 0; i < count; i++) {
+                    bands[i] = { limit: i % 3 == 2 ? 0 : limit, ..default };
+                }
+                flex_fill_bands(&strip, offer, 0);
+                for (var i = 0; i < count; i++) {
+                    var size = bands[i].extent;
+                    if !(size >= 0 && size <= bands[i].limit) { trap("Track outside bounds", 0); }
+                    if offer < 0.0001 && size != 0 { trap("Sub-tolerance growth", 0); }
+                    if (offer == inf || offer != offer) && size != bands[i].limit { trap("Unbounded growth", 0); }
+                }
+                samples++;
+            }
+        }
+    }
+    return samples;
+}
+
+fn shares(seed: usize, total: Tally*, detail: bool): void {
+    var sample = (seed - 1) % 89;
+    var variant = (seed - 1) / 89;
+    var widths: f32[9] = {33.3, 100, 101, 1000, 1234.5, 4096, 10000, 30000, 5};
+    var extremes: f32[9] = {0, bits(f32, 1), 0.00009999, 0.0001, 0.00010001,
+        16777216, 123456784, bits(f32, 0x5f000000), bits(f32, 0x74000000)};
+    var width = variant < 16 ? widths[sample / 11] : extremes[sample / 11];
+    var count: usize = sample == 88 ? 6 : 2 + sample % 11;
+    var vertical = (variant & 1) != 0;
+    var gap: f32 = (variant & 4) == 0 ? 0 : 0.125;
+    var tracks: FlexTrack[12];
+    var grid: FlexGrid = default;
+    var axis = vertical ? &grid.rows : &grid.columns;
+    axis.tracks = { data: &tracks[0], count: count };
+    var nodes: FlexNode[13];
+    var tree = flex_tree(&nodes[0], 13);
+    if variant >= 16 { tree.scale = 0; }
+    var style = flex_edit(&tree, flex_add(&tree, 0));
+    style.display_grid = true;
+    style.grid = &grid;
+    if vertical {
+        style.height = flex_points(width);
+        style.row_gap = flex_points(gap);
+    } else {
+        style.width = flex_points(width);
+        style.column_gap = flex_points(gap);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var limit = (variant & 8) != 0 && i % 3 == 0 ? width / 64 : width;
+        tracks[i] = { range: true, min: { unit: FlexTrackUnit.Points, value: variant < 16 ? 1 : 0 },
+            max: { unit: FlexTrackUnit.Points, value: limit } };
+        flex_add(&tree, 1);
+    }
+    var refs: ReferenceNode*[14];
+    var config = oracle_open(&tree, &refs[0], 14);
+    defer oracle_close(config, &refs[0]);
+    var local: Observed = default;
+    var remote: Observed = { nodes: tree.count, refs: &refs[0], ..default };
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing grid listener", 0); }
+    tree.events = &events;
+    var c: Comparison = { name: "residual", seed: seed, verbose: detail, ..default };
+    var stream = c;
+    var visits: VisitFailures = default;
+    var dir = (variant & 2) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    compare_tree(&tree, &refs[0], &c, { width: FlexUndefined, height: FlexUndefined }, dir);
+    if variant == 0 { compare_flag(&c, "shared-overflow", nodes[0].layout.overflow == (sample == 88)); }
+    inspect_events(&stream, &local, &remote, &visits, detail);
+    if detail {
+        for (var id: usize = 2; id <= tree.count; id++) {
+            var raw = nodes[id - 1].layout.raw;
+            var ref = vertical ? YGNodeLayoutGetRawHeight(refs[id]) : YGNodeLayoutGetRawWidth(refs[id]);
+            printf("SHARE %s seed=%zu tracks=%zu id=%zu %s got=%08x ref=%08x\n", c.name, seed, count,
+                id, vertical ? "height" : "width", bits(u32, vertical ? raw.height : raw.width), bits(u32, ref));
+        }
+    }
+    total.nodes += c.visits;
+    total.visits += remote.count;
+    total.state += c.errors;
+    total.stream += stream.errors;
+    if c.errors + stream.errors != 0 { total.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc > 1 ? first : 89 * 32);
+    if argc > 3 || first > last || last > 89 * 32 { return 2; }
+    var internal = argc == 1 ? extreme_bands() : convert(usize, 0);
+    var total: Tally = default;
+    for (var seed = first; seed <= last; seed++) { shares(seed, &total, first == last); }
+    printf("%s cases=%zu nodes=%zu visits=%zu %s=%u\n", "residual", last - first + 1, total.nodes,
+        total.visits, "internal", convert(u32, internal), 0);
+    printf("%s failures=%zu fields=%zu stream=%zu\n", "residual", total.failed,
+        total.state, total.stream, "", 0, 0);
+    return total.failed == 0 ? 0 : 1;
+}

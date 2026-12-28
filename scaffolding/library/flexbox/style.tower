@@ -69,12 +69,15 @@ fn flex_authored_shrink(style: FlexStyle*): bool {
 
 fn flex_same_style(a: FlexStyle*, b: FlexStyle*): bool {
     if a == b { return true; }
+    // A nonzero grow factor is authored even when assigned directly.
+    // The presence flag distinguishes explicit zero from an absent factor.
+    var grow = a.grow_set || a.grow != 0;
     var shrink = flex_authored_shrink(a);
     if a.direction != b.direction || a.axis != b.axis || a.wrap != b.wrap || a.position != b.position ||
         a.justify != b.justify || a.items != b.items || a.content != b.content || a.align != b.align ||
         a.hidden != b.hidden || a.contents != b.contents || a.content_box != b.content_box ||
         a.display_grid != b.display_grid || a.display_lanes != b.display_lanes || a.order != b.order ||
-        a.overflow != b.overflow || a.grow_set != b.grow_set || shrink != flex_authored_shrink(b) ||
+        a.overflow != b.overflow || grow != (b.grow_set || b.grow != 0) || shrink != flex_authored_shrink(b) ||
         !flex_same(a.grow, b.grow) || (shrink && !flex_same(a.shrink, b.shrink)) || !flex_same(a.flex, b.flex) ||
         !flex_same(a.ratio, b.ratio) || !flex_same_length(a.gap, b.gap) ||
         !flex_same_length(a.row_gap, b.row_gap) || !flex_same_length(a.column_gap, b.column_gap) { return false; }

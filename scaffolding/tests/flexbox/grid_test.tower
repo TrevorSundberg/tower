@@ -1375,4 +1375,45 @@ test() {
         assert(nodes[0].layout.raw.height == heights[i], "fraction from a single track");
         assert(nodes[1].layout.raw.height == 7.5, "first row minimum");
     }
+    // grid_single_fraction --subpixel 148, 180, 401 and 547. A 13-point
+    // item in a lone fractional track rounds in opposite directions
+    // for 0.2fr and 0.7fr. A frozen track leaves a fresh sum of weights.
+    for (var i = 0; i < 4; i++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var rows: FlexTrack[3] = {flex_test_track(-0.2), flex_test_track(-0.7), flex_test_track(-0.7)};
+        var grid: FlexGrid = default;
+        grid.rows.tracks = { data: &rows[0], count: i == 2 ? 3 : 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        if i == 2 {
+            rows[0] = { range: true, min: flex_test_track(7.5).min, max: rows[0].min };
+            var marker: FlexGrid = default;
+            marker.rows.start = flex_grid_line(2, false);
+            child.grid = &marker;
+            child.min_height = flex_points(1);
+            flex_layout(&tree, 1, 30, 46.25, FlexDirection.Ltr);
+            assert(nodes[1].layout.position.top == 7.5 && nodes[1].layout.raw.height == 19.375);
+        } else if i == 3 {
+            // A one-step change in the raw height affects both the
+            // rounded size and the final measurement cache lookup.
+            tree.scale = 1.5;
+            rows[0] = rows[1];
+            var label: FlexSize = { width: 8, height: 1539 };
+            var events: FlexEvents = default;
+            tree.events = &events;
+            flex_set_measure(&tree, 2, bits(usize, &label), grid_visit_label);
+            flex_layout(&tree, 1, 30, FlexUndefined, FlexDirection.Ltr);
+            assert(bits(u32, nodes[0].layout.size.height) == 0x44c05555, "2308 device pixels");
+            assert(events.current.callbacks == 3);
+        } else {
+            if i == 1 { rows[0] = rows[1]; }
+            child.height = flex_points(13);
+            flex_layout(&tree, 1, 30, FlexUndefined, FlexDirection.Ltr);
+            assert(bits(u32, nodes[0].layout.raw.height) == (i == 0 ? 0x41500001 : 0x414fffff));
+        }
+    }
 }

@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: MIT
+// Paired Linux runner for the handwritten YGAspectRatioTest registrations.
+// Resolve each named input as data. Keep the native runner's layout history,
+// including flags that the caller has not yet acknowledged.
+import tower;
+import oracle;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeSetConfig(node: ReferenceNode*, policy: ReferenceConfig*): void;
+extern fn YGConfigSetUseWebDefaults(policy: ReferenceConfig*, web: bool): void;
+
+enum Transfer: u8 {
+    Ordinary, Stretch, Grow, Shrink, Split, Basis, Pair, Absolute, Insets,
+    Ceiling, Floor, Measured, Overflow, Center, Web, Nested, Frame,
+    Intrinsic, Reverse, Precedence, Loose
+}
+
+// A zero dimension in the input table means unspecified. Horizontal
+// margins apply unless the vertical pair is requested explicitly.
+struct Example {
+    name: u8*; kind: Transfer; w: f32; h: f32; ratio: f32;
+    row: bool; vertical: bool; wide_cross: bool;
+}
+
+struct Audit {
+    cases: usize; layouts: usize; nodes: usize; visits: usize;
+    calls: usize; failures: usize; perturb: bool; replay: bool;
+}
+
+fn preferred(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var result: FlexSize = { width: 50, height: 50 };
+    if x.mode == FlexMode.Exactly { result.width = x.value; }
+    if y.mode == FlexMode.Exactly { result.height = y.value; }
+    return result;
+}
+
+fn preferred_native(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var size = preferred(0, { value: w, mode: convert(FlexMode, wm) },
+        { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn arrange(t: FlexTree*, p: FlexConfig*, e: Example, owner: FlexSize*): void {
+    var k = e.kind;
+    p.web_defaults = k == Transfer.Web || k == Transfer.Nested;
+    if k == Transfer.Intrinsic { flex_config_errata(p, 0); }
+    if k == Transfer.Loose || k == Transfer.Reverse { flex_config_remove(p, FlexOverrideCross); }
+    if k == Transfer.Reverse {
+        flex_config_scale(p, 0);
+        var links: usize[7] = {0, 1, 2, 3, 1, 5, 6};
+        foreach (var parent in &links) { flex_add_configured(t, parent, p); }
+        var leading = flex_edit(t, 3);
+        leading.min_width = flex_points(75);
+        leading.axis = FlexAxis.RowReverse;
+        leading.justify = FlexAlign.Around;
+        flex_edit(t, 4).position = FlexPosition.Absolute;
+        flex_edit(t, 5).axis = FlexAxis.RowReverse;
+        flex_set(&flex_edit(t, 6).padding, FlexEdge.Start, flex_percent(300));
+        flex_edit(t, 7).ratio = 1.5;
+        owner.height = 100;
+        return;
+    }
+
+    var panel = flex_edit(t, flex_add_configured(t, 0, p));
+    var item = flex_edit(t, flex_add_configured(t, 1, p));
+    if p.web_defaults || k == Transfer.Intrinsic {
+        var leaf = flex_edit(t, flex_add_configured(t, 2, p));
+        if k == Transfer.Intrinsic {
+            panel.axis = FlexAxis.Row;
+            panel.items = FlexAlign.Start;
+            panel.width = flex_points(40);
+            item.basis = flex_points(100);
+            item.shrink = 1;
+            leaf.height = flex_points(100);
+            leaf.max_height = flex_percent(50);
+            leaf.ratio = 1;
+            leaf.content_box = true;
+            return;
+        }
+        owner.width = e.w;
+        owner.height = e.h;
+        if k == Transfer.Nested {
+            item.axis = FlexAxis.Column;
+            item.grow = 1;
+            item.ratio = 2;
+            leaf.grow = 1;
+            leaf.ratio = 4;
+        } else {
+            var axis = e.row ? FlexAxis.Row : FlexAxis.Column;
+            panel.axis = axis;
+            item.axis = axis;
+            leaf.axis = axis;
+            if e.row { leaf.width = flex_points(100); }
+            else { leaf.height = flex_points(100); }
+            leaf.ratio = e.ratio;
+        }
+        return;
+    }
+    if e.row { panel.axis = FlexAxis.Row; }
+    panel.items = FlexAlign.Start;
+    panel.width = flex_points(100);
+    panel.height = flex_points(100);
+    item.ratio = e.ratio > 0 ? e.ratio : 1;
+    if e.w > 0 { item.width = flex_points(e.w); }
+    if e.h > 0 { item.height = flex_points(e.h); }
+    if k == Transfer.Stretch { panel.items = FlexAlign.Stretch; }
+    if k == Transfer.Overflow || k == Transfer.Precedence { panel.height = default; }
+    if k == Transfer.Grow { item.grow = 1; }
+    if k == Transfer.Shrink { item.shrink = 1; }
+    if k == Transfer.Basis { item.basis = flex_points(50); }
+    if k == Transfer.Measured { flex_set_measure(t, 2, 0, preferred); }
+    if e.wide_cross {
+        if e.row { panel.height = flex_points(200); } else { panel.width = flex_points(200); }
+    }
+    if k == Transfer.Ceiling {
+        if e.w > 0 { item.max_height = flex_points(40); } else { item.max_width = flex_points(40); }
+    }
+    if k == Transfer.Floor {
+        if e.w > 0 { item.min_height = flex_points(40); } else { item.min_width = flex_points(40); }
+    }
+    if k == Transfer.Center {
+        panel.items = FlexAlign.Center;
+        panel.justify = FlexAlign.Center;
+        flex_set(&item.margin, e.vertical ? FlexEdge.Top : FlexEdge.Left, flex_points(10));
+        flex_set(&item.margin, e.vertical ? FlexEdge.Bottom : FlexEdge.Right, flex_points(10));
+    }
+    if k == Transfer.Absolute || k == Transfer.Insets {
+        panel.items = FlexAlign.Stretch;
+        item.position = FlexPosition.Absolute;
+        var distance = flex_points(k == Transfer.Insets ? 10 : 0);
+        flex_set(&item.inset, FlexEdge.Top, distance);
+        flex_set(&item.inset, FlexEdge.Left, distance);
+        if k == Transfer.Insets { flex_set(&item.inset, e.vertical ? FlexEdge.Bottom : FlexEdge.Right, distance); }
+    }
+    if k == Transfer.Frame {
+        panel.height = flex_points(200);
+        item.content_box = true;
+        item.basis = flex_points(20);
+        flex_set(&item.padding, FlexEdge.Top, flex_percent(50));
+        flex_set(&item.padding, FlexEdge.Left, flex_percent(10));
+    }
+    if k == Transfer.Precedence { item.basis = flex_points(45); }
+    if k == Transfer.Loose {
+        panel.width = default;
+        panel.max_width = flex_points(100);
+        item.width = flex_percent(50);
+        item.basis = flex_points(20);
+        item.min_height = flex_points(0);
+        var marker = flex_edit(t, flex_add_configured(t, 1, p));
+        marker.width = flex_points(100);
+        marker.height = flex_points(10);
+    }
+    if k == Transfer.Pair || k == Transfer.Split {
+        flex_add_configured(t, 1, p);
+        if k == Transfer.Pair {
+            panel.width = flex_points(200);
+            panel.height = flex_points(200);
+        } else { panel.items = FlexAlign.Stretch; }
+        for (var id: usize = 2; id <= 3; id++) {
+            var sibling = flex_edit(t, id);
+            sibling.ratio = 1;
+            if k == Transfer.Split {
+                sibling.height = flex_percent(100);
+                sibling.shrink = 1;
+            } else {
+                var length = flex_points(id == 2 ? 50 : 100);
+                sibling.grow = 1;
+                if e.row { sibling.height = length; } else { sibling.width = length; }
+            }
+        }
+    }
+}
+
+// The two config-changing histories redirect only the middle child.
+// The loose percentage history mutates the shared config in place.
+fn replay(e: Example, fresh: bool, report: Audit*): void {
+    var k = e.kind;
+    var cells: FlexNode[7];
+    var t = flex_tree(&cells[0], 7);
+    t.fused_sizes = oracle_fused_sizes();
+    var config = flex_config();
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    arrange(&t, &config, e, &owner);
+    var policy = config;
+    flex_config_remove(&policy, k == Transfer.Frame ? FlexBorderRatio : FlexOverrideCross);
+    var refs: ReferenceNode*[8] = default;
+    var base = YGConfigNew();
+    var alt = YGConfigNew();
+    defer YGConfigFree(alt);
+    defer oracle_close(base, &refs[0]);
+    YGConfigSetUseWebDefaults(base, config.web_defaults);
+    YGConfigSetErrata(base, config.errata);
+    YGConfigSetPointScaleFactor(base, config.scale);
+    YGConfigSetErrata(alt, policy.errata);
+    for (var id: usize = 1; id <= t.count; id++) {
+        var node = flex_node(&t, id);
+        var ref = YGNodeNewWithConfig(base);
+        refs[id] = ref;
+        oracle_style(ref, &node.style);
+        if node.measure != null { YGNodeSetMeasureFunc(ref, preferred_native); }
+        if node.parent != 0 {
+            var parent = refs[node.parent];
+            YGNodeInsertChild(parent, ref, YGNodeGetChildCount(parent));
+        }
+    }
+    var local: Observed = default;
+    var other: Observed = default;
+    var hook: VisitHook = { log: &other, ..default };
+    YGConfigSetContext(base, &hook);
+    YGConfigSetContext(alt, &hook);
+    defer YGConfigSetContext(base, null);
+    defer YGConfigSetContext(alt, null);
+    var slot: FlexListener = default;
+    var stream = flex_events(&slot, 1);
+    if !flex_listen(&stream, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    t.events = &stream;
+    var result: Comparison = { name: e.name, seed: report.cases, ..default };
+    var counts: VisitFailures = default;
+    var swap = k == Transfer.Frame || k == Transfer.Precedence;
+    var first: usize = fresh ? 1 : 0;
+    var initial: usize = swap ? 3 : ((k == Transfer.Intrinsic || k == Transfer.Loose) ? 2 : 1);
+    var until = initial + (report.replay ? 12 : 0);
+    var dir = k == Transfer.Reverse ? FlexDirection.Rtl : FlexDirection.Ltr;
+    for (var pass = first; pass < until; pass++) {
+        if pass < initial {
+            if k == Transfer.Intrinsic { owner.height = pass == 0 ? 100 : 200; }
+            if swap && pass != 0 {
+                if !flex_set_config(&t, 2, pass == 1 ? &policy : &config) { trap("Invalid policy", 0); }
+                YGNodeSetConfig(refs[2], pass == 1 ? alt : base);
+            }
+            if k == Transfer.Loose && pass == 1 {
+                flex_config_remove(&config, FlexLegacyPercentWidth);
+                YGConfigSetErrata(base, config.errata);
+            }
+        } else {
+            // Exercise the same inputs after consuming the layout flags.
+            // Pair a no-op with edits to scale, direction and owner sizes.
+            var step = pass - initial;
+            if step % 3 == 1 {
+                var scales: f32[4] = {0, 1.5, 3, 1};
+                var scale = scales[step / 3];
+                flex_config_scale(&config, scale);
+                YGConfigSetPointScaleFactor(base, scale);
+                dir = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+                owner.width = step == 10 ? FlexUndefined : 99.375;
+                owner.height = step == 10 ? FlexUndefined : 77.125;
+            }
+        }
+        local = default;
+        other = { refs: &refs[0], nodes: t.count, ..default };
+        result.pass = pass;
+        compare_nodes(&t, &refs[0], &result, false);
+        for (var id: usize = 1; id <= t.count; id++) {
+            var correct = flex_node(&t, id).config == &policy ? alt : base;
+            result.node = id;
+            compare_flag(&result, "policy", YGNodeGetConfig(refs[id]) == correct);
+        }
+        flex_layout(&t, 1, owner.width, owner.height, dir);
+        YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, dir));
+        if report.perturb && pass == first { cells[t.count - 1].layout.position.left += 1; }
+        result.pass = pass;
+        compare_nodes(&t, &refs[0], &result, report.replay && pass + 1 >= initial);
+        result.pass = pass;
+        inspect_events(&result, &local, &other, &counts, false);
+        report.layouts++;
+        report.visits += other.count;
+        report.calls += other.samples;
+    }
+    report.nodes += result.visits;
+    if result.errors != 0 { report.failures++; }
+    printf("%s layouts=%zu nodes=%zu errors=%zu %s\n", e.name, until - first, result.visits, result.errors, fresh ? "fresh" : "paired", 0, 0);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var report: Audit = default;
+    if argc == 2 && strcmp(argv[1], "--edit") == 0 { report.replay = true; }
+    else if argc == 2 && strcmp(argv[1], "--wrong-left") == 0 { report.perturb = true; }
+    else if argc != 1 { return 2; }
+    var examples: Example[42] = {
+        { name: "aspect_ratio_cross_defined", w: 50, ..default },
+        { name: "aspect_ratio_main_defined", h: 50, ..default },
+        { name: "aspect_ratio_both_dimensions_defined_row", row: true, w: 100, h: 50, ..default },
+        { name: "aspect_ratio_both_dimensions_defined_column", w: 100, h: 50, ..default },
+        { name: "aspect_ratio_align_stretch", kind: Transfer.Stretch, ..default },
+        { name: "aspect_ratio_flex_grow", kind: Transfer.Grow, h: 50, ..default },
+        { name: "aspect_ratio_flex_shrink", kind: Transfer.Shrink, h: 150, ..default },
+        { name: "aspect_ratio_flex_shrink_2", kind: Transfer.Split, ..default },
+        { name: "aspect_ratio_basis", kind: Transfer.Basis, ..default },
+        { name: "aspect_ratio_absolute_layout_width_defined", kind: Transfer.Absolute, w: 50, ..default },
+        { name: "aspect_ratio_absolute_layout_height_defined", kind: Transfer.Absolute, h: 50, ..default },
+        { name: "aspect_ratio_with_max_cross_defined", kind: Transfer.Ceiling, h: 50, ..default },
+        { name: "aspect_ratio_with_max_main_defined", kind: Transfer.Ceiling, w: 50, ..default },
+        { name: "aspect_ratio_with_min_cross_defined", kind: Transfer.Floor, h: 30, ..default },
+        { name: "aspect_ratio_with_min_main_defined", kind: Transfer.Floor, w: 30, ..default },
+        { name: "aspect_ratio_double_cross", h: 50, ratio: 2, ..default },
+        { name: "aspect_ratio_half_cross", h: 100, ratio: 0.5, ..default },
+        { name: "aspect_ratio_double_main", w: 50, ratio: 0.5, ..default },
+        { name: "aspect_ratio_half_main", w: 100, ratio: 2, ..default },
+        { name: "aspect_ratio_with_measure_func", kind: Transfer.Measured, ..default },
+        { name: "aspect_ratio_width_height_flex_grow_row", kind: Transfer.Grow, w: 50, h: 50, wide_cross: true, row: true, ..default },
+        { name: "aspect_ratio_width_height_flex_grow_column", kind: Transfer.Grow, w: 50, h: 50, wide_cross: true, ..default },
+        { name: "aspect_ratio_height_as_flex_basis", kind: Transfer.Pair, row: true, ..default },
+        { name: "aspect_ratio_width_as_flex_basis", kind: Transfer.Pair, ..default },
+        { name: "aspect_ratio_overrides_flex_grow_row", kind: Transfer.Grow, row: true, w: 50, ratio: 0.5, ..default },
+        { name: "aspect_ratio_overrides_flex_grow_column", kind: Transfer.Grow, h: 50, ratio: 2, ..default },
+        { name: "aspect_ratio_left_right_absolute", kind: Transfer.Insets, ..default },
+        { name: "aspect_ratio_top_bottom_absolute", kind: Transfer.Insets, vertical: true, ..default },
+        { name: "aspect_ratio_width_overrides_align_stretch_row", kind: Transfer.Stretch, row: true, w: 50, ..default },
+        { name: "aspect_ratio_height_overrides_align_stretch_column", kind: Transfer.Stretch, h: 50, ..default },
+        { name: "aspect_ratio_allow_child_overflow_parent_size", kind: Transfer.Overflow, h: 50, ratio: 4, ..default },
+        { name: "aspect_ratio_defined_main_with_margin", kind: Transfer.Center, h: 50, ..default },
+        { name: "aspect_ratio_defined_cross_with_margin", kind: Transfer.Center, w: 50, ..default },
+        { name: "aspect_ratio_defined_cross_with_main_margin", kind: Transfer.Center, w: 50, vertical: true, ..default },
+        { name: "aspect_ratio_should_prefer_explicit_height", kind: Transfer.Web, w: 100, h: 200, ratio: 2, ..default },
+        { name: "aspect_ratio_should_prefer_explicit_width", kind: Transfer.Web, w: 200, h: 100, row: true, ratio: 0.5, ..default },
+        { name: "aspect_ratio_should_prefer_flexed_dimension", kind: Transfer.Nested, w: 100, h: 100, ..default },
+        { name: "content_box_ratio_follows_item_config", kind: Transfer.Frame, ratio: 2, ..default },
+        { name: "intrinsic_ratio_bound_uses_no_ancestor_height", kind: Transfer.Intrinsic, ..default },
+        { name: "aspect_ratio_stretch_leaves_undefined_cross_space_indefinite", kind: Transfer.Reverse, ..default },
+        { name: "aspect_ratio_cross_size_follows_item_config", kind: Transfer.Precedence, ratio: 2, row: true, h: 40, ..default },
+        { name: "aspect_ratio_provides_cross_size_during_loose_percentage_measure", kind: Transfer.Loose, ..default }
+    };
+    foreach (var &e in &examples) {
+        report.cases++;
+        replay(*e, false, &report);
+        if e.kind == Transfer.Intrinsic { replay(*e, true, &report); }
+    }
+    printf("%s cases=%zu layouts=%zu nodes=%zu\n", "ratios", report.cases, report.layouts, report.nodes, "", 0, 0);
+    printf("%s visits=%zu calls=%zu failures=%zu\n", "ratios", report.visits, report.calls, report.failures, "", 0, 0);
+    return report.failures == 0 ? 0 : 1;
+}

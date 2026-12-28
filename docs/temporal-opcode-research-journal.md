@@ -275302,3 +275302,141 @@ limit. A counted loop keeps the existing limit. On each of x64 and Wasm,
 `heap-sweep` accepted 3,200 edits with 200 repeats and 200 broad repairs
 and discarded 800 previews. Wrong, refused, fallback, history, slow and
 excess peak counts were each zero.
+
+## Flexbox follow-up to 26c3d5e3 on worker 6 · 2026-12-28 UTC
+
+The previous staged tree `1e37afbf51737339d61e71efc72757fcc7e3ed78`
+passed the full local recipe on parent `55e1643f` in 799.331 s,
+including ThreadSanitizer, AddressSanitizer and six Flexbox jobs.
+The first run on that parent reached the local 900 s deadline during
+platform verification. The earlier passing recipe on `a189a0b5` was
+superseded when main moved. The hook blocked both stale and timed-out
+attempts. Pushed [26c3d5e3](https://github.com/TrevorSundberg/tower/commit/26c3d5e39ce439e1370578cb039b83bcaa540185)
+after checking the base and archive. Rebuilding with its actual gate
+compiler reproduced all 204 comparison objects. Building the complete
+tower-scc-suite target supplied a missing foreign library provider for
+installation. Relocating the test kit preserved 49 digests and six
+of six CTest runs passed. Release logs, case explorer and commands are
+under `../flexbox-evidence/swarm/mixed/observations/checked`.
+
+### Matching named inputs and observable side effects
+
+The [pinned C++ source](https://github.com/react/yoga/tree/d2023f775376c1e8bf7895983a0f2d34052d22c1)
+remains the oracle. The new sweeps started from separate Git archives
+of 26c3d5e3. See `../flexbox-evidence/swarm/after-26c3` and the
+[ledger and reproduction commands](flexbox.md#coverage-ledger).
+All library, control and comparison code is Tower. No test count
+credit for extra variations, repeated bindings of a skipped case or
+intentional mismatches.
+
+- `ratios` adds live, same-name replays of 42 YGAspectRatioTest cases,
+  including the cold check for a percentage height limit. Six names
+  initially matched all boxes but missed visits. Keep the content
+  basis distinct from final ratio transfer, fit row panels after
+  shrinkage, and measure loose percentages before the final capped
+  column layout. Trial 5 passed both the new sequences and all 246
+  existing x64 comparisons. The HTML reader exposed two regressions.
+  A growing row's width fell from 200 to 140. A nested auto column's
+  height fell from 100 to 80. Limit the extra width pass to capped
+  columns and the new height invalidation to point bases. Trial 8
+  passed the three generated readers, the 42 names and 12 added
+  layouts per tree in each mode. The shifted-position control failed
+  all 43 runs. The new driver borrows the example array explicitly.
+- `subpixel` isolates a flexible track's weighted minimum and the
+  order of summation after a track freezes. Restore exact label
+  inputs after edits. An earlier subtraction-based undo left rounding
+  residue and inflated the old failure count to 4,787. The exact
+  version found 4,449 of 16,384 nested histories and 84 of 640
+  two-node cases failing per x64 mode. The corrected arithmetic
+  cleared both sets. At 1.5× scale a 0.7fr row with a 1,539-point
+  label took two calls and 2,309 physical pixels before the change.
+  Yoga and the fix take three calls and 2,308 pixels.
+- `native-audit` rechecked 21 native registrations against their
+  original assertions, then examined raw state and visits. Equal
+  shares in capped tracks can leave a positive binary32 remainder.
+  Redistribute while the participant set or free space decreases.
+  This cleared 104 of 2,848 failing layouts per mode. Retain logical
+  start alongside flex start and test the arithmetic progress guard.
+  The separate event experiment found additional baseline callback
+  and parent/child measurement differences. Keep these open until
+  the integrated library passes the wider comparisons.
+- `ownership` found that copying the same nonzero growth assigned
+  through the setter and through a field could dirty a clean branch.
+  Factor presence distinguishes an explicit zero from omission.
+  The two-node reduction went from 20 failures to zero in 288 cases.
+  The multi-branch probe went from 1,536 failures to zero in 12,288
+  histories per x64 policy. Deliberately reordering notifications
+  failed all 12,288. This matters for eventual Temporal invalidation.
+  The [UI replay plan](flexbox.md#future-temporal-integration) remains
+  future work after layout correctness.
+
+### Verification from a frozen export
+
+The initial `verified` export used a stale compiler hash. Checked the
+actual 26c3d5e3 gate compiler against its saved digest before freezing
+the inputs. The original suites again gave 4,043 passes and three
+skips among 4,046 registrations. All 3,370 runnable generated cases
+matched on x64 and emulated Arm64 with both arithmetic policies.
+The 673 independent companions now include 157 names with both a
+unit test and live comparison. A named companion can still miss
+wrapper behavior, callback order or platform details.
+
+The native groups passed 123, 158 and 147 checks with one and four
+compiler jobs. Combining all observer modules for independent
+discovery hit the Foundation component memory budget. The replacement
+`discovery-split` export changes only the observer root, removing its
+grid import and retaining the separate grid entry. The 224 library,
+167 observer and 37 grid interpreter results match the same 428
+native declarations by file and line. No changes to the compiler
+budget. Retained the failed compiler output. One owner-access
+link check started before its host objects existed. The retry used
+the built objects and passed. Separate thread and address sanitizer
+checks passed. The paired size-policy control catches a raw width
+difference on seed 19 when run against the wrong oracle.
+
+The upstream Jenkins job 1280 for 26c3d5e3 passed the six Flexbox
+checks, 162 native language tests, 30 selected jobs and 227 browser
+tests. The remote executor timed out during deployment verification
+and returned ABORTED. The console records a Playground status mismatch
+after the interrupt. The public receipt still gave `d9eec2ad`. Main
+advanced to `5714653e`. Fast-forwarded, retained the Stronghold and
+Flexbox journal entries and rechecked all 188 input hashes.
+
+Both x64 and QEMU Arm64 produced the expected outcomes for all 262
+paired comparisons including 18 deliberately altered controls. The
+504 seed ranges and additional families matched. Each x64 policy
+covered 28,377,088 histories or trees with 2,233,156,667 observations
+using separate operations and 2,233,156,977 using fused sizing. Each
+Arm64 policy covered 2,359,296 trees or histories and 297,372,148
+observations. Separately, the 1,024 panel masks gave 4,456,448
+histories and 521,588,736 observations per x64 mode. The first large
+irregular-tree log comparison used the old relative evidence path.
+The corrected check matched all eight files. Forcing the three skips
+in isolated sources still produces 39 versus an expected 38 in all
+three original runners and the Tower readers. Five alternating runs
+on CPU 12 with 1,057 nodes and 1,024 width edits measured 106.040 ms
+in Tower and 64.669 ms in Yoga. The measured edit loops made zero
+and 2,048 counted allocations respectively. The first timing-table
+edit failed at shell expansion. Checked the unchanged source before
+applying the medians and verifying all 117 local guide links.
+
+### Follow-up beyond this change
+
+Independent probes for 98 further unit-only registrations found
+issues in grid baseline order, ratio sizing, dirty and clone visits,
+scroll measurement and cached child dimensions. The isolated grid
+version passed 74 wider x64 checks. Combining three experimental
+patches exposed two HTML regressions. After fixing those, both x64
+modes passed all three generated readers but the 278-run comparison
+still flagged minimum seeds 58 and 2921, 64 root limit cases and
+2,048 response cases per mode. The follow-up code remains outside
+this change. Keep those reproductions in `combined-offers` and
+recheck the full set before integrating. The [Temporal plan](flexbox.md#future-temporal-integration)
+remains deferred. No physical Arm64 or GPU parity result.
+
+The first full run was for tree `b992b8a2fc37f4c7e55ebd47e94e8ba1504f7c8a`
+on `5714653e`. When main advanced to `7450a2b3`, stopped that local
+recipe through its own timeout process at 08:01:38 UTC, verified
+the hook rejected the commit and retained the logs and patch.
+Preserved the intervening Temporal journal entry, fast-forwarded
+and checked the same 188 Flexbox inputs before restarting the gate.

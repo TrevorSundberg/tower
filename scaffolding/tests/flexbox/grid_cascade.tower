@@ -2,7 +2,10 @@
 // Three nested grids. Each contains a measured sibling before its nested
 // panel, then the innermost grid moves three labels around a reserved cell.
 // Replay one seed for every visit, or a closed interval for a summary.
+// --subpixel adds two independent factors, noninteger device scales,
+// fractional offsets and overlapping locked cells in the inner panel.
 import tower;
+import ..library.libc;
 import oracle;
 import measure_trace;
 import visit_trace;
@@ -26,21 +29,28 @@ fn cascade_track(index: usize): FlexTrack {
     return default;
 }
 
-fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
+fn cascade_history(seed: u32, verbose: bool, subpixel: bool, results: CascadeReport*): void {
     var key = convert(usize, seed - 1);
-    var options = key / 64;
+    var options = key / (subpixel ? 256 : 64);
     var vertical = (options & 1) != 0;
     var dense = (options & 2) != 0;
     var spanning = (options & 4) != 0;
     var dependent = (options & 8) != 0;
     var intrinsic = (options & 16) != 0;
+    var overlap = subpixel && (options & 32) != 0;
+    var offsets: f32[4] = {0, 0.1, 0.33333334, 0.49999997};
+    var scales: f32[4] = {0, 1.25, 1.5, 2.625};
+    var weights: f32[4] = {0, 0.2, 0.7, 1.5};
+    var shift = subpixel ? offsets[(key / 4) % 4] : 0;
     var nodes: FlexNode[8];
     var tree = flex_tree(&nodes[0], 8);
     tree.scale = (options & 32) != 0 ? 2 : 0;
+    if subpixel { tree.scale = scales[key % 4]; }
     var grids: FlexGrid[3] = default;
     var first: FlexTrack[6] = default;
     var automatic: FlexTrack[2] = default;
     automatic[1] = cascade_track(1);
+    if subpixel { automatic[1].min.value = weights[(key / 64) % 4]; }
     var parent: usize = 0;
     var leaves: usize[5];
     for (var i: usize = 0; i < 3; i++) {
@@ -49,12 +59,20 @@ fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
         var grid = &grids[i];
         panel.grid = grid;
         panel.display_grid = true;
-        panel.column_gap = flex_points(1.25);
-        panel.row_gap = flex_points(0.75);
+        panel.column_gap = flex_points(1.25 + shift);
+        panel.row_gap = flex_points(0.75 - shift);
         grid.by_column = vertical != (i == 1);
         grid.dense = dense;
-        first[i * 2] = cascade_track(key % 4);
-        key /= 4;
+        if subpixel {
+            if i == 2 {
+                first[i * 2] = cascade_track(3);
+                first[i * 2].min.value += shift;
+                first[i * 2].max.value = weights[(key / 16) % 4];
+            }
+        } else {
+            first[i * 2] = cascade_track(key % 4);
+            key /= 4;
+        }
         first[i * 2 + 1] = cascade_track(3);
         var main = grid.by_column ? &grid.rows : &grid.columns;
         var cross = grid.by_column ? &grid.columns : &grid.rows;
@@ -70,18 +88,29 @@ fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
     anchor.rows.start = flex_grid_line(1, false);
     flex_edit(&tree, leaves[4]).grid = &anchor;
     var bridge: FlexGrid = default;
-    if spanning {
+    if spanning || overlap {
         var along = vertical ? &bridge.rows : &bridge.columns;
-        along.end = flex_grid_line(2, true);
+        if spanning { along.end = flex_grid_line(2, true); }
+        if overlap {
+            // Lock the label across tracks 1 and 2. Its peer starts on
+            // track 2 and may extend into the implicit third track.
+            var axis = vertical ? &anchor.rows : &anchor.columns;
+            axis.end = flex_grid_line(2, true);
+            var across = vertical ? &bridge.columns : &bridge.rows;
+            across.start = flex_grid_line(1, false);
+            along.start = flex_grid_line(2, false);
+        }
         flex_edit(&tree, leaves[2]).grid = &bridge;
     }
     var own: Trace[5] = default;
     var other: Trace[5] = default;
+    var original: FlexSize[5];
     var order: u32 = 0;
     var native_order: u32 = 0;
     for (var i: usize = 0; i < 5; i++) {
         var index = convert(f32, i);
-        own[i].intrinsic = { width: 17.5 + 3 * index, height: 9.25 + index };
+        own[i].intrinsic = { width: 17.5 + 3 * index + shift, height: 9.25 + index - shift };
+        original[i] = own[i].intrinsic;
         own[i].response = i % 2 == 0 ? Response.Fixed : Response.Constrained;
         if dependent { own[i].response = i % 2 == 0 ? Response.FromWidth : Response.FromHeight; }
         other[i] = own[i];
@@ -122,8 +151,10 @@ fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
             // Change a deep label and its ancestor's sibling, then undo.
             for (var j: usize = 0; j < 2; j++) {
                 var i: usize = (j == 0) == (pass == 4) ? 4 : 0;
-                own[i].intrinsic.width += pass == 4 ? 6.75 : -6.75;
-                own[i].intrinsic.height += pass == 4 ? 3.5 : -3.5;
+                if pass == 4 {
+                    own[i].intrinsic.width += 6.75;
+                    own[i].intrinsic.height += 3.5;
+                } else { own[i].intrinsic = original[i]; }
                 other[i].intrinsic = own[i].intrinsic;
                 flex_mark_dirty(&tree, leaves[i]);
                 YGNodeMarkDirty(refs[leaves[i]]);
@@ -135,7 +166,7 @@ fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
             compare_nodes(&tree, &refs[0], &state, false);
         }
         var small = pass >= 2 && pass < 8;
-        var owner: FlexSize = { width: small ? 46.25 : 120.5, height: small ? 35.75 : 83.25 };
+        var owner: FlexSize = { width: (small ? 46.25 : 120.5) - shift, height: (small ? 35.75 : 83.25) + shift };
         if !small && intrinsic { owner.width = FlexUndefined; }
         var direction = pass >= 5 && pass < 8 ? FlexDirection.Rtl : FlexDirection.Ltr;
         state.name = "cascade";
@@ -170,11 +201,14 @@ fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var subpixel = argc > 1 && strcmp(argv[1], "--subpixel") == 0;
+    if subpixel { argv++; argc--; }
+    var limit: u32 = subpixel ? 16384 : 4096;
     var start: u32 = argc > 1 ? seed_value(argv[1]) : 1;
-    var stop: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? start : 4096);
-    if argc > 3 || start == 0 || stop < start || stop > 4096 { return 2; }
+    var stop: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? start : limit);
+    if argc > 3 || start == 0 || stop < start || stop > limit { return 2; }
     var total: CascadeReport = default;
-    for (var seed = start; seed <= stop; seed++) { cascade_history(seed, argc == 2, &total); }
+    for (var seed = start; seed <= stop; seed++) { cascade_history(seed, argc == 2, subpixel, &total); }
     printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "cascade", convert(usize, stop - start + 1),
         total.layouts, total.nodes, "calls", convert(u32, total.calls), 0);
     printf("%s states=%zu offers=%zu streams=%zu %s=%u visits=%u\n", "cascade", total.states, total.offers,

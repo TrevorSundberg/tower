@@ -560,7 +560,14 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         if band.flexible && (band.weight == 0 || (!from_content && strip.definite &&
             !(flex_specified(child, row, FlexUndefined) >= 0))) { length = floor; }
         if length > band.limit && !band.automatic { length = band.limit; }
-        if band.flexible { band.planned = flex_max(band.planned, flex_max(floor, length)); }
+        if band.flexible {
+            // Share even a lone flexible track by its weight. The
+            // product rounds to binary32 before division by the same
+            // weight and can change the track minimum by a float step.
+            var share = flex_max(floor, length);
+            if band.weight > 0 { share = share * band.weight / band.weight; }
+            band.planned = flex_max(band.planned, share);
+        }
         else {
             band.extent = flex_max(band.extent, flex_max(floor, length));
             if band.limit < band.extent { band.limit = band.extent; }
@@ -847,6 +854,7 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         if open == 0 { break; }
         // A fixed track returns its first share. Redistributing it in
         // the next round preserves the rounding of fractional extents.
+        var before = room;
         var share = room / convert(f32, initial ? active : open);
         var limited = initial && open < active;
         initial = false;
@@ -858,7 +866,9 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
             else { band.extent = band.limit; limited = true; }
             room -= delta;
         }
-        if !limited { break; }
+        // A rounded share can leave room even when no track was
+        // capped. Continue only if the pool or participant set shrank.
+        if !limited && !(room < before) { break; }
     }
     while weights > 0 {
         // Fractional tracks share the space left after reserving each
@@ -875,14 +885,17 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         }
         var rate = flex_or(left / flex_max(weights, 1), indefinite);
         var changed = false;
+        var next_weight: f32 = 0;
         for (var i = 0; i < count; i++) {
             var band = &strip.bands[i];
-            if band.frozen || band.weight <= 0 || band.extent <= rate * band.weight { continue; }
+            if band.frozen || band.weight <= 0 { continue; }
+            // Rebuild the remaining sum in track order. Subtracting a
+            // frozen weight from a rounded total can alter the next rate.
+            if band.extent <= rate * band.weight { next_weight += band.weight; continue; }
             band.frozen = true;
-            weights -= band.weight;
             changed = true;
         }
-        if changed { continue; }
+        if changed { weights = next_weight; continue; }
         for (var i = 0; i < count; i++) {
             var band = &strip.bands[i];
             if band.frozen || band.weight <= 0 { continue; }

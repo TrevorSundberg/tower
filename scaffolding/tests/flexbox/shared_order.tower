@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Linux x64. Link with the Event::publish wrapper from visit_trace.
-// Arguments: [--misorder] [first [last]]. A single seed prints the stream.
+// Arguments: [--peers] [--misorder] [first [last]]. A single seed prints the stream.
 import tower;
 import oracle;
 import trees;
@@ -11,22 +11,36 @@ import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.events;
 import ..library.flexbox.children;
+import ..library.flexbox.style;
+import ..library.flexbox.pixels;
 
 extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
 extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
 extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
 extern fn YGNodeFree(node: ReferenceNode*): void;
 extern fn YGNodeFinalize(node: ReferenceNode*): void;
+extern fn YGNodeCopyStyle(dst: ReferenceNode*, src: ReferenceNode*): void;
+extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeSetChildren(parent: ReferenceNode*, children: ReferenceNode**, count: usize): void;
 
 struct Reading {
     id: usize; retired: bool; owner: usize; dirty: bool; fresh: bool;
     count: usize; children: usize[3];
 }
+struct Peer {
+    state: Reading; size: FlexSize; order: i32;
+    height: FlexLength; native_height: u64;
+}
+struct PeerView { target: usize; count: usize; nodes: Peer[18]; }
 struct Side {
     tree: FlexTree*; refs: ReferenceNode**; dead: bool[18];
     entries: Reading[32]; used: usize; visits: Observed;
+    view: PeerView*;
 }
-struct Counts { histories: usize; stages: usize; nodes: usize; dirty: usize; retired: usize; failed: usize; }
+struct Counts {
+    histories: usize; stages: usize; nodes: usize; dirty: usize; retired: usize; failed: usize;
+    equal_styles: usize; equal_lists: usize; snapshots: usize; observed: usize;
+}
 
 fn remember(side: Side*, entry: Reading): void {
     if side.used == 32 || side.dead[entry.id] { trap("Unexpected shared history", 0); }
@@ -71,10 +85,37 @@ fn dirty_reference(node: ReferenceNode*): void {
     remember(side, read_reference(side, node));
 }
 
+// Read the retiring branch and every live neighbor inside the same
+// callback. Each side tracks its own dead IDs. No pointer escapes.
+fn read_peers(side: Side*, target: usize): void {
+    var view = side.view;
+    if view == null { return; }
+    if target != view.target || view.count != 0 { trap("Unexpected snapshot release", 0); }
+    for (var id: usize = 1; id <= side.tree.count; id++) {
+        if side.dead[id] { continue; }
+        var row = &view.nodes[id];
+        if side.refs == null {
+            var node = flex_node(side.tree, id);
+            row.state = read_tree(side, id);
+            row.order = node.style.order;
+            row.size = node.layout.raw;
+            row.height = node.style.height;
+        } else {
+            var ref = side.refs[id];
+            row.state = read_reference(side, ref);
+            row.order = YGNodeStyleGetOrder(ref);
+            row.size = { width: YGNodeLayoutGetRawWidth(ref), height: YGNodeLayoutGetRawHeight(ref) };
+            row.native_height = YGNodeStyleGetHeight(ref);
+        }
+        view.count++;
+    }
+}
+
 fn observe_tree(context: usize, event: FlexEvent): void {
     var side = bits(Side*, context);
     capture(bits(usize, &side.visits), event);
     if event.kind == FlexEventKind.Released {
+        read_peers(side, event.id);
         var entry = read_tree(side, event.id);
         entry.retired = true;
         remember(side, entry);
@@ -87,6 +128,7 @@ fn retired_reference(context: usize, node: ReferenceNode*, kind: u32): void {
         // The publisher still owns the node here. Capture its child list
         // before retiring the identity and never follow it after return.
         var entry = read_reference(side, node);
+        read_peers(side, entry.id);
         entry.retired = true;
         remember(side, entry);
     }
@@ -185,6 +227,159 @@ fn write_height(c: Comparison*, a: Side*, b: Side*, totals: Counts*, id: usize, 
     checkpoint(c, a, b, totals);
 }
 
+fn finalize_peer(c: Comparison*, a: Side*, b: Side*, totals: Counts*, id: usize, corrupt: usize): void {
+    var alive = a.tree.count - a.tree.released;
+    var local: PeerView = { target: id, ..default };
+    var native: PeerView = { target: id, ..default };
+    a.view = &local;
+    b.view = &native;
+    if !flex_finalize_snapshot(a.tree, id) { trap("Snapshot was still owned", 0); }
+    YGNodeFinalize(b.refs[id]);
+    require_retired(b, id, 1);
+    b.refs[id] = null;
+    a.view = null;
+    b.view = null;
+    // Corrupt only the captured order on a different, still-live branch.
+    // The graphs, the retirement itself and every subsequent read agree.
+    if corrupt != 0 {
+        var branch = &local.nodes[corrupt].state;
+        if corrupt == id || branch.count < 2 { trap("No peer edge to reverse", 0); }
+        var first = branch.children[0];
+        branch.children[0] = branch.children[1];
+        branch.children[1] = first;
+    }
+    compare_flag(c, "live-count", local.count == alive && native.count == alive);
+    for (var i: usize = 1; i <= a.tree.count; i++) {
+        var x = &local.nodes[i];
+        var y = &native.nodes[i];
+        if x.state.id == 0 && y.state.id == 0 { continue; }
+        c.node = i;
+        var before = c.errors;
+        check_reading(c, x.state, y.state);
+        compare_flag(c, "peer-order", x.order == y.order);
+        compare_number(c, "peer-width", x.size.width, y.size.width);
+        compare_number(c, "peer-height", x.size.height, y.size.height);
+        check_value(c, "peer-authored-height", x.height, y.native_height);
+        if c.verbose || before != c.errors {
+            printf("PEER %s seed=%zu retiring=%zu live=%zu %s got=%u ref=%u\n",
+                c.name, c.seed, id, i, "first", convert(u32, x.state.children[0]), convert(u32, y.state.children[0]));
+        }
+    }
+    totals.snapshots++;
+    totals.observed += native.count;
+    checkpoint(c, a, b, totals);
+}
+
+// Repeat declarations already present on a clean copy. Inspect the
+// getters and pending dirty notifications after each individual write.
+fn equal_style(c: Comparison*, a: Side*, b: Side*, totals: Counts*, id: usize, op: usize): void {
+    var tree = a.tree;
+    var ref = b.refs[id];
+    if op == 0 {
+        flex_set_dimension(tree, id, FlexDimension.Width, flex_points(150));
+        YGNodeStyleSetWidth(ref, 150);
+    } else if op == 1 {
+        flex_set_order(tree, id, -2);
+        YGNodeStyleSetOrder(ref, -2);
+    } else if op == 2 {
+        flex_set_edge(tree, id, FlexEdgeProperty.Padding, FlexEdge.End, flex_points(5.5));
+        YGNodeStyleSetPadding(ref, convert(u32, FlexEdge.End), 5.5);
+    } else if op == 3 {
+        flex_set_gap(tree, id, FlexGutter.Column, flex_percent(2.5));
+        YGNodeStyleSetGapPercent(ref, convert(u32, FlexGutter.Column), 2.5);
+    } else if op == 4 {
+        flex_set_grow(tree, id, 0);
+        YGNodeStyleSetFlexGrow(ref, 0);
+    } else if op == 5 {
+        flex_set_flex(tree, id, FlexUndefined);
+        YGNodeStyleSetFlex(ref, FlexUndefined);
+    } else if op == 6 {
+        flex_set_dimension(tree, id, FlexDimension.MinHeight, flex_points(FlexUndefined));
+        YGNodeStyleSetMinHeight(ref, FlexUndefined);
+    } else {
+        if !flex_copy_style(tree, id, &flex_node(tree, 1).style, null) { trap("Equal copy failed", 0); }
+        YGNodeCopyStyle(ref, b.refs[1]);
+    }
+    c.node = id;
+    compare_style(c, &flex_node(tree, id).style, ref);
+    compare_flag(c, "equal-order", flex_node(tree, id).style.order == YGNodeStyleGetOrder(ref));
+    compare_flag(c, "equal-clean", !YGNodeIsDirty(ref) && b.used == 0);
+    totals.equal_styles++;
+    checkpoint(c, a, b, totals);
+}
+
+fn peer_steps(c: Comparison*, a: Side*, b: Side*, totals: Counts*, wrong: bool): void {
+    var tree = a.tree;
+    var flags = (c.seed - 1) / 24;
+    var order: usize[5];
+    var from: usize = 1;
+    for (var i: usize = 0; i < 4; i++) {
+        order[i] = flex_clone(tree, from);
+        b.refs[order[i]] = YGNodeClone(b.refs[from]);
+        if (flags & 1) != 0 { from = order[i]; }
+    }
+    checkpoint(c, a, b, totals);
+    if flags / 2 % 8 == 7 {
+        // Rebuild the owner's nonzero grow factor through the other
+        // authoring path. Its snapshots still carry the original style.
+        flex_set_grow(tree, 1, FlexUndefined);
+        YGNodeStyleSetFlexGrow(b.refs[1], FlexUndefined);
+        checkpoint(c, a, b, totals);
+        if (flags & 1) == 0 { flex_set_grow(tree, 1, 1); }
+        else { flex_edit(tree, 1).grow = 1; }
+        YGNodeStyleSetFlexGrow(b.refs[1], 1);
+        checkpoint(c, a, b, totals);
+        source_layout(c, a, b);
+        checkpoint(c, a, b, totals);
+    }
+    var rank = (c.seed - 1) % 24;
+    for (var i: usize = 0; i < 4; i++) {
+        var pos = i + rank % (4 - i);
+        rank /= 4 - i;
+        var id = order[pos];
+        order[pos] = order[i];
+        order[i] = id;
+        for (var j = 0; j < 2; j++) { equal_style(c, a, b, totals, id, flags / 2 % 8); }
+    }
+    if (flags & 16) != 0 {
+        // Reassigning even the identical nonempty list dirties its owner.
+        // Only the original owns these nodes. Every snapshot borrows them.
+        var children: usize[3] = { 2, 3, 4 };
+        for (var j = 0; j < 2; j++) {
+            if !flex_set_children(tree, 1, &children[0], 3) { trap("Owner list rejected", 0); }
+            YGNodeSetChildren(b.refs[1], &b.refs[2], 3);
+            compare_flag(c, "owner-dirty", YGNodeIsDirty(b.refs[1]) && b.used == (j == 0 ? 1 : 0));
+            totals.equal_lists++;
+            checkpoint(c, a, b, totals);
+        }
+    }
+    source_layout(c, a, b);
+    checkpoint(c, a, b, totals);
+    // Vary only private snapshots, never the borrowed children.
+    if (flags & 32) != 0 {
+        var id = order[3];
+        if !flex_remove_child(tree, id, 3) { trap("Borrowed edge absent", 0); }
+        YGNodeRemoveChild(b.refs[id], b.refs[3]);
+        checkpoint(c, a, b, totals);
+    }
+    if (flags & 64) != 0 {
+        var height = bits(f32, convert(u32, 0x42a00001)); // One step above 80.
+        write_height(c, a, b, totals, order[2], height);
+        write_height(c, a, b, totals, order[2], height);
+    }
+    flex_node(tree, order[1]).new_layout = true;
+    YGNodeSetHasNewLayout(b.refs[order[1]], true);
+    checkpoint(c, a, b, totals);
+    finalize_peer(c, a, b, totals, order[0], wrong ? order[1] : 0);
+    // Use the released list capacity again. The identity registry skips
+    // retired slots even if the native allocator recycles an address.
+    order[4] = copy_at(tree, b.refs, 0, 0);
+    equal_style(c, a, b, totals, order[4], flags / 2 % 8);
+    for (var i: usize = 1; i < 5; i++) {
+        finalize_peer(c, a, b, totals, order[i], 0);
+    }
+}
+
 // Negative control changes the recorded ordering only. Graphs, callback counts
 // and which identities were retired are identical to the ordinary run.
 fn reverse_pair(side: Side*): void {
@@ -200,8 +395,20 @@ fn reverse_pair(side: Side*): void {
     trap("Missing negative control pair", 0);
 }
 
-fn history(seed: usize, misorder: bool, verbose: bool, totals: Counts*): void {
-    var c: Comparison = { name: "shared", seed: seed, verbose: verbose, ..default };
+fn finish_history(c: Comparison*, a: Side*, b: Side*, totals: Counts*): void {
+    flex_release(a.tree, 1, true);
+    YGNodeFreeRecursive(b.refs[1]);
+    require_retired(b, 1, 10);
+    checkpoint(c, a, b, totals);
+    compare_flag(c, "all released", a.tree.released == a.tree.count);
+    totals.histories++;
+    totals.stages += c.pass;
+    totals.nodes += c.visits;
+    if c.errors != 0 { totals.failed++; }
+}
+
+fn history(seed: usize, peers: bool, misorder: bool, verbose: bool, totals: Counts*): void {
+    var c: Comparison = { name: peers ? "peers" : "shared", seed: seed, verbose: verbose, ..default };
     var nodes: FlexNode[17];
     var links: FlexLink[13];
     var refs: ReferenceNode*[18] = default;
@@ -216,6 +423,18 @@ fn history(seed: usize, misorder: bool, verbose: bool, totals: Counts*): void {
         node.style.height = flex_points(id == 1 ? 80 : (id <= 4 ? 32 : 10));
     }
     nodes[0].style.axis = FlexAxis.Row;
+    if peers {
+        var display = (seed - 1) / (24 * 128);
+        nodes[1].style.hidden = (display & 1) != 0;
+        nodes[2].style.contents = (display & 2) != 0;
+        flex_set_order(&tree, 1, -2);
+        flex_set_edge(&tree, 1, FlexEdgeProperty.Padding, FlexEdge.End, flex_points(5.5));
+        flex_set_gap(&tree, 1, FlexGutter.Column, flex_percent(2.5));
+        var flags = (seed - 1) / 24;
+        if flags / 2 % 8 != 7 { flex_set_grow(&tree, 1, 0); }
+        else if (flags & 1) == 0 { flex_edit(&tree, 1).grow = 1; }
+        else { flex_set_grow(&tree, 1, 1); }
+    }
     var config = oracle_open(&tree, &refs[0], 18);
     defer YGConfigFree(config);
     var hook: VisitHook = { context: bits(usize, &b), publish: retired_reference, log: &b.visits };
@@ -231,6 +450,11 @@ fn history(seed: usize, misorder: bool, verbose: bool, totals: Counts*): void {
     }
     source_layout(&c, &a, &b);
     checkpoint(&c, &a, &b, totals);
+    if peers {
+        peer_steps(&c, &a, &b, totals, misorder);
+        finish_history(&c, &a, &b, totals);
+        return;
+    }
 
     // The two copies privatize paths from either the same or adjacent panels.
     // The third keeps only borrowed edges. All dirtied handlers are inherited.
@@ -290,29 +514,29 @@ fn history(seed: usize, misorder: bool, verbose: bool, totals: Counts*): void {
         checkpoint(&c, &a, &b, totals);
         write_height(&c, &a, &b, totals, 5, 10);
     }
-    flex_release(&tree, 1, true);
-    YGNodeFreeRecursive(refs[1]);
-    require_retired(&b, 1, 10);
-    checkpoint(&c, &a, &b, totals);
-    compare_flag(&c, "all released", tree.released == tree.count);
-    totals.histories++;
-    totals.stages += c.pass;
-    totals.nodes += c.visits;
-    if c.errors != 0 { totals.failed++; }
+    finish_history(&c, &a, &b, totals);
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var peers = argc > 1 && strcmp(argv[1], "--peers") == 0;
+    if peers { argc--; argv++; }
+    var limit: u32 = peers ? 12288 : 576;
     var misorder = argc > 1 && strcmp(argv[1], "--misorder") == 0;
     if misorder { argc--; argv++; }
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
-    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 576);
-    if first > last || last > 576 || argc > 3 { return 2; }
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
+    if first > last || last > limit || argc > 3 { return 2; }
     var totals: Counts = default;
     for (var seed = first; seed <= last; seed++) {
-        history(convert(usize, seed), misorder, argc == 2, &totals);
+        history(convert(usize, seed), peers, misorder, argc == 2, &totals);
     }
+    var label = peers ? "peers" : "shared";
     printf("TOTAL %s histories=%zu stages=%zu nodes=%zu %s failed=%u\n",
-        "shared", totals.histories, totals.stages, totals.nodes, "histories", convert(u32, totals.failed), 0);
-    printf("CALLS %s dirty=%zu released=%zu\n", "shared", totals.dirty, totals.retired, 0, "", 0, 0);
+        label, totals.histories, totals.stages, totals.nodes, "histories", convert(u32, totals.failed), 0);
+    printf("CALLS %s dirty=%zu released=%zu\n", label, totals.dirty, totals.retired, 0, "", 0, 0);
+    if peers {
+        printf("EQUAL %s styles=%zu lists=%zu snapshots=%zu %s=%u\n", label,
+            totals.equal_styles, totals.equal_lists, totals.snapshots, "observations", convert(u32, totals.observed), 0);
+    }
     return totals.failed == 0 ? 0 : 1;
 }

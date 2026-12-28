@@ -732,21 +732,23 @@ test() {
     var tracks: FlexGrid = default;
     tracks.rows.tracks = { data: &row, count: 1 };
     var r: EventRun = default;
-    for (var pass = 0; pass < 2; pass++) {
+    // Replay logical start and retain the flex-start control.
+    for (var pass = 0; pass < 4; pass++) {
+        var empty = (pass & 1) == 0;
         var tree = event_tree(&r);
         var style = flex_edit(tree, flex_add(tree, 0));
         style.grid = &tracks;
         style.display_grid = true;
-        style.justify = FlexAlign.Start;
+        style.justify = pass < 2 ? FlexAlign.LogicalStart : FlexAlign.Start;
         style.width = flex_points(100);
         style.height = flex_points(100);
         var leaf = flex_add(tree, 1);
-        if pass == 0 {
+        if empty {
             flex_set(&flex_edit(tree, leaf).padding, FlexEdge.Left, flex_points(10));
         } else { flex_set_measure(tree, leaf, 0, event_from_row); }
         var stats = event_layout(&r, FlexUndefined, FlexUndefined);
         var box = &r.nodes[1].layout;
-        if pass == 0 {
+        if empty {
             assert(box.size.width == 10 && stats.measures == 2 && stats.cached_measures == 1, "empty grid cell");
         } else {
             assert(box.size.width == 50 && stats.callbacks == 3, "width follows row");
