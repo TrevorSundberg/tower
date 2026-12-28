@@ -637,7 +637,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bytesIn
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.enterScope)
                     set(plain_prices OFF)
-                    if(BRANCH_PRICE AND (CHECKOUT_PRICE OR SHARED_PRICE OR CAPPED_PRICE OR TRIAL_PRICE))
+                    if(BRANCH_PRICE AND (CHECKOUT_PRICE OR SHARED_PRICE OR CAPPED_PRICE OR TRIAL_PRICE OR LAST_READER))
                       set(plain_prices ON)
                     endif()
                     if(GUARDED_RESTORE OR GUARDED_OFFER OR GUARDED_SEQUENCE OR GUARDED_CHANGES)
@@ -1261,6 +1261,21 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.plainHistory
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.incomplete
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.plainControls)
+                        set(physical OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical)
+                        foreach(name IN ITEMS ordered slots header installed instructionRun sound)
+                          list(APPEND THEOREM ${physical}.${name})
+                        endforeach()
+                        foreach(name IN ITEMS inspect live revoked retained stillRevoked noLaterUse
+                            backedAtStart takeBack_kept backedNext separate issuedNext writer hasLoan
+                            exclusive permits follow sound layoutSame sameGrants unchanged allPrices
+                            originals protected32 protected64)
+                          list(APPEND THEOREM ${physical}.Loans.${name})
+                        endforeach()
+                        if(CHECKOUT_PRICE)
+                          foreach(name IN ITEMS conflict renew releaseSource)
+                            list(APPEND THEOREM ${physical}.Loans.${name})
+                          endforeach()
+                        endif()
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.logState
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.erase
@@ -1495,6 +1510,10 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                             OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.suppliesCases
                             OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.stale)
                         endif()
+                        foreach(name IN ITEMS preserved skipped sound entry origins backing complete
+                            verified anyPrices all32 all64 rejectsNull witness witness32 witness64)
+                          list(APPEND THEOREM ${physical}.Allocation.${name})
+                        endforeach()
                       endif()
                       if(GUARDED_CHANGES)
                         set(module "recorded_guarded_changes")
@@ -2137,6 +2156,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         set(module "recorded_shared_price")
                       elseif(CHECKOUT_PRICE)
                         set(module "recorded_checkout_price")
+                      elseif(LAST_READER)
+                        set(module "recorded_last_reader")
                       elseif(LOCAL_PRICE)
                         set(module "recorded_local_price")
                       elseif(BRANCH_CALL)
@@ -2496,7 +2517,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allForkInputs
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.inputResults
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bothInputs)
-                      if(PRICE_CHANGES OR TRIAL_PRICE OR CAPPED_PRICE OR GUARDED_CHANGES OR SHARED_PRICE OR CHECKOUT_PRICE)
+                      if(PRICE_CHANGES OR GUARDED_CHANGES OR plain_prices)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.keepEntry
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.tableReader

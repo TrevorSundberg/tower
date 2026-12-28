@@ -51,9 +51,11 @@ fn language_checks(build: u8*): i32 {
         }
     }
     // Each driver creates private native objects, executables and reports.
-    // Leave the jobs argument and the timeout of each registration intact.
-    var jobs = getenv_or("TOWER_BUILD_JOBS", "4");
-    var parallel = strcmp(jobs, "1") == 0 ? "1" : "2";
+    // The platform lane grants two or four slots. Keep each registration's
+    // compiler worker count and timeout independent of CTest concurrency.
+    var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
+    var parallel = "2";
+    if strcmp(jobs, "1") == 0 || strcmp(jobs, "3") == 0 || strcmp(jobs, "4") == 0 { parallel = jobs; }
     var run: u8*[11] = {"/usr/bin/env", "ctest", "--test-dir", build, "--no-tests=error",
         "--output-on-failure", "--parallel", parallel, "-R", pattern.data, null};
     return tool_process_status(tool_process(run[0], &run[0]));

@@ -578,6 +578,12 @@ fn profile_shared_price(compiler: u8*): void {
     // the offer separate that copy from the later use of the shelf price.
     driver_units_fixture("checkout.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=32; a[1]=42; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*p);} if *r<32 {print(*r);} else {print(*r); *r=*q;} if *r<20 {print(*r);} if *r<25 {print(*r); print(*q);} else {print(*r); print(*p);} print(*r);}");
     profile_output(compiler, "checkout.tower", "--interpret", null, "42\n32\n32\n32\n");
+    // Three names share the first word. A store through the owner is
+    // allowed after their final read even if the second word stays borrowed.
+    driver_units_fixture("last-reader.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=32; a[1]=16; var p=&a[0]; var q=p; var label=q; var r=&a[1]; if *r<20 {print(*p);} else {print(*q);} print(*label); a[0]=*r; print(*r);}");
+    profile_output(compiler, "last-reader.tower", "--interpret-fast", null, "32\n32\n16\n");
+    profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=32; a[1]=32; var p=&a[0]; var q=p; var label=q; var r=&a[1]; if *r<20 {print(*p);} else {print(*q);} a[0]=*r; print(*label); print(*r);}", "while a reference will read it later");
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "while a reference will read it later");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=32; a[1]=42; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*p);} if *r<32 {print(*r);} else {print(*r); *q=*r;} if *r<20 {print(*r);} if *r<25 {print(*r); print(*q);} else {print(*r); print(*p);} print(*r);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
 }

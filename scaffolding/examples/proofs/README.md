@@ -4226,6 +4226,40 @@ build/proofs/tower-proof-check scaffolding --record-bindings "$program" --checko
   lean Checkout.lean
 ```
 
+### When can I change a price that several readers share?
+
+In [last reader](stronghold_access/last_reader.tower), the shelf,
+receipt and label all refer to `prices[0]`. The offer refers to
+`prices[1]`. The program can change the list price as soon as the
+label has finished reading it. You can still read the offer afterward.
+
+```tower
+print(*label);
+prices[0] = *offer;
+print(*offer);
+```
+
+Move the first print below the assignment. Stronghold points to the
+write and asks you to move it after the last read. Try this even when
+the prices are equal. To print the new price, read `prices[0]` after
+the assignment instead of using the old label.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/last_reader.tower
+build/native/towerc "$program" --profile stronghold --interpret
+build/proofs/tower-proof-check scaffolding --record-bindings "$program" > LastReader.lean &&
+  lean LastReader.lean
+```
+
+The [permission proof](../../tests/proof_lean_owner_permissions.tower)
+checks both sides of each comparison and every store through cleanup.
+It covers both layouts for every pair of prices fitting the target
+word size. If allocation returns null, the program skips the body.
+Otherwise the proof follows the array from its allocation in an empty
+heap to the final release. Each read gets the last price written to
+that word. The profile checks the program when you build it. Run the
+second command separately to generate and check this proof.
+
 ### How long can I use a reference created inside a branch?
 
 [Swap two prices](stronghold_access/local_price.tower) saves both

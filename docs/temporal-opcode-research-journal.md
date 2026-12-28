@@ -280211,3 +280211,31 @@ exceptions. Verify mixed siblings and detachment before adopting a
 traversal change. Continue interrupted measurements in nested grids
 and check event delivery during retry before relying on the
 [Temporal plan](flexbox.md#future-temporal-integration).
+
+### 2026-12-28 · Stronghold checks the last reader at every array store
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--the-last-reader-of-each-word)
+records the check, assumptions and commands. The proof follows every
+executed instruction of a checked single-array initializer. A write
+excludes future uses of competing names on either branch. Cleanup
+requires the owner even when a borrower has the same address.
+[Last reader](../scaffolding/examples/proofs/stronghold_access/last_reader.tower)
+shows three readers finishing before the write. An unrelated offer
+remains readable. The standalone proof passed both kernels, which
+rejected 29 altered terms apiece. The new check is in the proof
+exporter. General compiler admission still has a larger scope.
+
+Jenkins #1319 timed out compiling the Intgine fixtures after the
+42 language checks passed in 325.72 s. Allow their Tower driver to
+use all four platform slots when granted. Keep every registration,
+timeout, worker configuration and module dependency. Neither the
+temporal implementation nor the browser assertions changed.
+
+[The allocation proof](research/stronghold-proofs-proposal.md#2026-12-28--following-allocation-through-the-last-reader)
+also covers a null return and connects the successful run to
+the actual initial heap event, byte sources, permissions and final
+release. The proof covers a single array in an initially empty
+heap. All six unsafe source and Foundation variants stopped without
+a certificate. The first local qualification timed out with 193
+browser passes and 84 of 127 Intgine steps while the optional
+proof suite ran. Keep those audits separate on the reconciled base.
