@@ -278086,3 +278086,25 @@ and SSE4.1), in both interpreters and in wasm32 with and without simd128 under w
 * The wasm lowering is not checked in CTest, which runs no wasm guest for library tests.
 * In a `--test` run, `simd128_enabled()` answers false at compile time even though the native
   backend lowers the operations: the test request is checked before the backend exists.
+
+## 2026-12-28 · IR checks of SIMD kernels for wasm
+
+`scaffolding/tests/simd_kernels.tower` holds three kernels in the shapes of the h264 encoder's SIMD
+code: a 16x16 sum of absolute differences, a pass of a 4x4 Hadamard transform with interleaving
+shuffles, and a deblocking step on two rows loaded with `v128_load64_zero` and
+`v128_load64_lane`, plus the SSE2 form `mm_unpacklo_epi8(mm_srli_si128(mm_loadl_epi64(p), 2),
+zero)`. `tower-driver-simd-kernels-*` compile them for wasm32 with simd128 and check the optimized
+IR:
+
+* `inlined`: no call to a Tower function and no shuffle placeholder remains;
+* `shuffles`: constant shuffles are `@llvm.wasm.shuffle`, as clang emits them;
+* `llvm23`: saturating subtraction is the generic `llvm.usub.sat`, and no `llvm.wasm.sub.sat`;
+* `lane-loads`: the 64-bit lane load stays an `insertelement <2 x i64>` and is never rebuilt from
+  `trunc i64 ... to i32` pieces, as it was when record copies went field by field;
+* `zero-interleave`: the interleave with zero is a `zext <8 x i8>` (`extend_low_i8x16_u`).
+
+### What ran
+
+The checks pass on the IR of this tree's compiler. Compiled to wasm by llc-19, the kernels give
+`v128.load64_splat` + `v128.load64_lane` per row pair, two `i8x16.shuffle` in the transform, one
+shuffle and one `i16x8.extend_low_i8x16_u` in the SSE2 form, and no calls.

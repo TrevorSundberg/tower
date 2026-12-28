@@ -414,6 +414,28 @@ function(tower_driver_integrate)
     add_test(NAME tower-driver-library-storage COMMAND tower-driver-tests --library-storage "$<TARGET_FILE:towerc>")
     set_tests_properties(tower-driver-library-storage PROPERTIES LABELS "native;focused"
       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-library-storage-checks")
+    # library.simd128 kernels for wasm with simd128 (scaffolding/tests/simd_kernels.tower): no operation survives
+    # as a call, constant shuffles are wasm's shuffle as in clang, saturating subtraction has LLVM 23's generic form,
+    # a 64-bit lane load survives a record copy, and an interleave with zero is an extension.
+    set(simd_ir "${CMAKE_CURRENT_BINARY_DIR}/simd-kernels.ll")
+    add_test(NAME tower-driver-simd-kernels-ir COMMAND towerc "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/simd_kernels.tower"
+      --library --jobs 1 --target wasm32-unknown-unknown --target-features +simd128 --emit llvm-optimized -o "${simd_ir}")
+    set_tests_properties(tower-driver-simd-kernels-ir PROPERTIES FIXTURES_SETUP simd_kernels LABELS "native;focused")
+    add_test(NAME tower-driver-simd-kernels-inlined COMMAND "${CMAKE_COMMAND}" -E cat "${simd_ir}")
+    set_tests_properties(tower-driver-simd-kernels-inlined PROPERTIES FIXTURES_REQUIRED simd_kernels LABELS "native;focused"
+      PASS_REGULAR_EXPRESSION "define" FAIL_REGULAR_EXPRESSION "call [^@\n]*@tower\\.fn|tower\\.simd\\.shuffle")
+    add_test(NAME tower-driver-simd-kernels-shuffles COMMAND "${CMAKE_COMMAND}" -E cat "${simd_ir}")
+    set_tests_properties(tower-driver-simd-kernels-shuffles PROPERTIES FIXTURES_REQUIRED simd_kernels LABELS "native;focused"
+      PASS_REGULAR_EXPRESSION "@llvm\\.wasm\\.shuffle\\(")
+    add_test(NAME tower-driver-simd-kernels-llvm23 COMMAND "${CMAKE_COMMAND}" -E cat "${simd_ir}")
+    set_tests_properties(tower-driver-simd-kernels-llvm23 PROPERTIES FIXTURES_REQUIRED simd_kernels LABELS "native;focused"
+      PASS_REGULAR_EXPRESSION "llvm\\.usub\\.sat\\.v16i8" FAIL_REGULAR_EXPRESSION "llvm\\.wasm\\.sub\\.sat")
+    add_test(NAME tower-driver-simd-kernels-lane-loads COMMAND "${CMAKE_COMMAND}" -E cat "${simd_ir}")
+    set_tests_properties(tower-driver-simd-kernels-lane-loads PROPERTIES FIXTURES_REQUIRED simd_kernels LABELS "native;focused"
+      PASS_REGULAR_EXPRESSION "insertelement <2 x i64>" FAIL_REGULAR_EXPRESSION "trunc i64 [^\n]* to i32")
+    add_test(NAME tower-driver-simd-kernels-zero-interleave COMMAND "${CMAKE_COMMAND}" -E cat "${simd_ir}")
+    set_tests_properties(tower-driver-simd-kernels-zero-interleave PROPERTIES FIXTURES_REQUIRED simd_kernels LABELS "native;focused"
+      PASS_REGULAR_EXPRESSION "zext <8 x i8> [^\n]* to <8 x i16>")
     if(TARGET tower-guest-native-test)
       get_property(test_runtime GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
       add_dependencies(tower-driver-tests tower-guest-native-test)

@@ -1,0 +1,44 @@
+import tower;
+import library.simd128;
+import library.sse2;
+
+// Kernels in the shapes of the h264 encoder's SIMD code, compiled for wasm32
+// with simd128 by tower-driver-simd-kernels-*: every operation is inlined and
+// keeps the single instruction that clang emits for wasm_simd128.h.
+
+// Sum of absolute differences of 16 rows of 16 bytes.
+export fn sad_16x16(a: u8*, a_stride: i32, b: u8*, b_stride: i32): u32 {
+    var sum = i32x4_splat(0);
+    for (var y: i32 = 0; y < 16; y++) {
+        var x = v128_load(&a[y * a_stride]);
+        var z = v128_load(&b[y * b_stride]);
+        var d = v128_or(u8x16_sub_sat(x, z), u8x16_sub_sat(z, x));
+        sum = i32x4_add(sum, u32x4_extadd_pairwise_u16x8(u16x8_extadd_pairwise_u8x16(d)));
+    }
+    return u32x4_extract_lane(sum, 0) + u32x4_extract_lane(sum, 1) + u32x4_extract_lane(sum, 2) + u32x4_extract_lane(sum, 3);
+}
+
+// One pass of a 4x4 Hadamard transform on two rows per vector, with the
+// interleaves the C writes as shuffles.
+export fn hadamard_4x4(block: i16*, out: i16*): void {
+    var r01 = v128_load(&block[0]);
+    var r23 = v128_load(&block[8]);
+    var s = i16x8_add(r01, r23);
+    var d = i16x8_sub(r01, r23);
+    var lo = i16x8_shuffle(s, d, 0, 8, 1, 9, 2, 10, 3, 11);
+    var hi = i16x8_shuffle(s, d, 4, 12, 5, 13, 6, 14, 7, 15);
+    v128_store(&out[0], i16x8_add(lo, hi));
+    v128_store(&out[8], i16x8_sub(lo, hi));
+}
+
+// A deblocking step on two rows of 8 pixels loaded into one vector, and the
+// SSE2 form of the same loads with a byte shift.
+export fn deblock_rows(p: u8*, q: u8*, stride: i32, out: u8*): void {
+    var p0 = v128_load64_lane(&p[stride], v128_load64_zero(p), 1);
+    var q0 = v128_load64_lane(&q[stride], v128_load64_zero(q), 1);
+    var average = u8x16_avgr(p0, q0);
+    var mask = u8x16_lt(u8x16_sub_sat(p0, q0), u8x16_splat(8));
+    v128_store(out, v128_bitselect(average, p0, mask));
+    var wide = mm_unpacklo_epi8(mm_srli_si128(mm_loadl_epi64(p), 2), mm_setzero_si128());
+    mm_storeu_si128(&out[16], wide);
+}
