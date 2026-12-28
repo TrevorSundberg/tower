@@ -279312,3 +279312,29 @@ Its Deflate tables matched the original over every match length
 and distance and 15 generated raw and gzip inputs. The 245,744 output
 bytes matched by SHA-256. Kept only the recorder and its tests from
 the earlier patch. A new full qualification is required on that base.
+
+### 2026-12-28 · Stronghold follows the source of a pointer read
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-28--which-write-lets-this-reference-read-the-price)
+records the commands, proof assumptions, prior qualification,
+Jenkins #1305 and the remaining publication issue.
+
+In the four price programs the proof exporter observes the
+operands and choices of each executed instruction. Removing those
+observations gives the original evaluator. A whole-word load sees
+the bytes of its last supplying store under one checked schedule
+of permissions. Checkout additionally checks which pointer copies
+and source slots supplied the permissions. Each supplying write is
+the first access to that word or uses the same parent slot as the
+read. The proofs cover all fitting initial prices at the original
+lengths on the two recorded layouts.
+
+Changing a pointer copy from receipt to shelf preserved all twelve
+memory records, four choices and four printed prices. The old path
+failed verification. Writing the same value through receipt before
+reading through shelf failed the writer check. Replacing that store
+by a literal failed the initialization check. Lean and Tower rejected
+the false claims even though the two true control statements reduce
+to the same proposition. The next check concerns binding versions
+and last use. Ordinary builds still admit programs outside the
+proved fragments. No temporal execution behavior changed.

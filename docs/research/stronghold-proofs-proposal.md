@@ -21737,3 +21737,490 @@ Lean reported ten named results without axioms and accepted the
 export. Tower checked 4,433 declarations with one and four workers.
 All three rejected ten substitutions including the preceding
 lifetime theorem in place of the stronger program result.
+
+### 2026-12-28 · Which write lets this reference read the price?
+
+**Previous qualification.** On c2c43cf7c, live564 reached the
+core deadline during packaging after 606.40 s. Live565 passed
+the 126 language fixtures and 236 browser tests with one skip,
+then reached the local deadline in hosted ELF. Neither produced
+a receipt. With the same verified build inputs, live566 ran
+the full recipe on tree 4c9a842caa57b314b703d572a9afb5b915879774
+in 808.608 s and became 8b70f460c. Core and sanitizers took
+402 s, bootstrap 441 s, Node 483 s (557 passes, two skips),
+Playwright 642 s (236 passes, one skip), language 305 s,
+hosted ELF 21 s and local deployment 34 s. The one command for
+the cached language build listed the same 126 tracked cases.
+Compared the archive digest to the receipt and checked all 83
+files in the 69 selected examples before pushing. See
+`stronghold-live-results/qualify/live56{4,5,6}*` next to this
+checkout for the commands, logs, checkpoints, slowest browser
+cases and checksums.
+
+**Decision.** Proofs of reads and writes need the path actually
+taken. A shelf price and the price on a receipt can have the same
+address and value. A log that contains only those two fields
+cannot tell which reference the program used.
+
+* [Instruction records](../../scaffolding/tests/proof_lean_owner_sources.tower)
+  observe each successful instruction's own operands, result
+  and choice. Erasure gives the original evaluator. The input
+  can be any fitting price list of the original length. For the
+  original prices the proof also compares those records with
+  the compiler record. The last writer of a whole word supplies
+  the bytes of each load, even after another store of the same
+  value. The byte machine consumes the sequence through release.
+* [Permissions](../../scaffolding/tests/proof_lean_owner_loans.tower)
+  use one schedule over that execution. Before a write the
+  schedule returns overlapping grants and keeps the others.
+  Each reached load is also tied to the initialized pointer
+  slot that supplied its operand and a chain of executed copies
+  or address calculations back to the allocation.
+* [Reader inference](../../scaffolding/tests/proof_lean_owner_aliases.tower)
+  scans checkout's typed rows for the source slots of loads.
+  The proof checks the proposal against the executed definitions,
+  including the grant positions and the absence of an intervening
+  return of those grants. Shelf and receipt get distinct positions
+  for the first word. Offer uses the second word.
+* [Write authority](../../scaffolding/tests/proof_lean_owner_issuers.tower)
+  closes a gap in the schedule. Returning grants at a write and
+  making new ones could let another reference read stale data.
+  For every reached checkout read, Fresh.checkout requires the
+  supplying store to be the first access to the word or a write
+  through the same parent slot as the read. For a literal store
+  every earlier access ends before this word or starts at or
+  beyond its end. The proof uses the executed prefix and accounts
+  for skipped branch instructions.
+
+**Controls.** In the second comparison, copy shelf into the load
+temporary in place of receipt. Running that frame still gives
+the same twelve memory records, four choices and four outputs
+and releases the object. The proposed route fails. In a second
+test both prices are 32. The edited frame stores through receipt
+and later reads through shelf. The printed prices and decisions
+stay the same. Both altered frames pass the pointer path and
+offset checks. The pointer store fails the parent check and a
+literal write to the same destination fails the first access
+check. Twins.rerouted and Twins.sameValue check these executions
+at both widths. These are altered instruction frames, separate
+from acceptance of source programs by the ordinary driver.
+
+**Limits.** The full source slot and issuer result uses checkout's
+two compiler layouts and a fixed arrangement of local bindings.
+The reader groups are conservative across paths. The schedule
+reserves the largest group size for each word. It can reserve
+an unused permission and reject a write after a reader's last
+use. It does not infer a new binding version at an arbitrary
+reassignment. The trusted connection still includes projection
+of typed Foundation, faithful execution of the stated semantics
+and the proof kernels. Normal profile builds do not yet require
+these certificates. No result here establishes general pointer
+aliasing, races, arbitrary byte overlap or backend correctness.
+
+**Production build evidence for 8b70f460c.** Jenkins queue 5384
+waited 243.563 s. Job 1305 succeeded in 1,149.457 s. Native
+and sanitizer checks took 571 s, bootstrap 671 s, the language
+suite 460 s, Node 730 s (557 passed, two skipped), Playwright
+883 s (236 passed, one skipped) and deployment verification 34 s.
+The language inventory matched all 126 cases. All 420 packaged
+assets matched on the executor. Jenkins listed both site artifacts.
+The read gateway returned HTTP 404 on all three attempts for
+each file. The public receipt, including a revision-specific
+request, still named d9eec2ad2. Publication and remote archive
+digest are unverified. See `stronghold-live-results/qualify/jenkins1305`
+for console, timing, receipt observations and evidence.sha256.
+
+**Reproduction.** In a clean parser-only Release build with
+LLVM 19, Lean 4.37.0, leanexport and the Linux x64 bootstrap
+compiler, enable TOWER_LEAN_KERNEL. Build tower-proof-check and
+tower-check-lean. Run the following from the root with that build
+directory. Replay each generated ndjson with leanchecker as well.
+
+```
+ctest --test-dir "$build" --output-on-failure --no-tests=error \
+  -R '^tower-proof-(lean-)?((checkout|shared|trial|capped)-price|guarded-changes|price-changes)$'
+```
+
+The local proof files, command arguments and checksums are in
+`stronghold-resume-results/relocation/paths/instruction-record/controls`.
+Starting with 8b70f460c, the seven changed source and audit
+files give tree aa4813d863fb478e4de52e15983ba5611e4a6ddb.
+The patch and all seven hashes remained identical after updating
+to 4693cf5ca. Each replay used its own directory. The final six
+native cases took 7.13 s with four CTest workers. This is a
+correctness run, with overlapping checks.
+
+The separate Renewal and Fresh modules had 11 and 14 named
+results without axioms. The two kernels at all worker settings
+rejected all 25 substitutions, including the weaker predecessor
+in place of each final theorem. The two Twins proof terms can be
+exchanged because both propositions compute to the same two true
+equalities. Counted that as a positive control. Replacing either
+proof with an ill-typed term and changing an expected true to
+false separately both failed replay. The altered statement also
+failed with the exchanged term. See the `refined/terminal`
+directory beside `controls` for the three standalone modules,
+altered terms and rejection logs.
+
+**Integrated replay.** All six exact axiom reports matched.
+Both Tower worker counts produced equal reports and Lean
+independently checked each export. The counts below include
+the earlier results in each module.
+
+| Fixture | Named results without axioms | Tower declarations |
+| --- | ---: | ---: |
+| Checkout | 1,788 | 8,422 |
+| Shared | 1,697 | 8,199 |
+| Capped | 1,693 | 8,188 |
+| Trial | 1,693 | 8,188 |
+| Guarded changes | 2,247 | 10,007 |
+| Price changes | 1,122 | 6,600 |
+
+Removing only the new AccessLog section reproduced each of the
+four earlier price proofs byte for byte. The two controls were
+unchanged. The common extension adds 137 audited results.
+Checkout adds another 93, including the two execution controls.
+These counts measure audit coverage. The general claim remains
+the implication from acceptance of typed Foundation to safety of
+every reachable instruction. The next step is to distinguish
+successive bindings of a slot and track last use at a join.
+
+### December 28 follow-up — When can the first price change?
+
+Three standalone Tower proof emitters in
+`stronghold-resume-results/relocation/paths/instruction-record/refined/terminal`
+explore the next obligation. Versions counts writes to a stack
+slot, including writes of an identical address. LastRead follows
+both arms of a decision and checks operands before an overwrite.
+At the final join in checkout, neither first-price binding will
+be read again. All remaining accesses to prices are disjoint
+from the first word. The temporary holding the offer address
+is still needed after the last use of the original offer slot.
+
+AfterUse recovers the bytes at that join and the value of the
+original last load. For every fitting replacement, the byte
+machine can instead return the grants on the first word, store
+the replacement, load the unchanged offer, return the remaining
+grants and free the array. One tracked reader of the same word
+blocks even a store of identical bytes. This alternative sequence
+has no corresponding edited instruction proof yet. The join,
+slots and layouts are still specific to checkout.
+
+Lean reported 13, 17 and 11 named results without axioms.
+Independent Lean replay and Tower with one and four workers
+accepted all three modules. Each rejected all 41 individual
+proof substitutions. See the replay procedure and checksums
+beside the emitters. These experiments are separate from the
+six registered audits above.
+
+The examples directory there records 52 invocations of the
+compiler built from tree 2f6722a8850a0dd242ab6324207cf9b7d6894fc2.
+Both interpreters ran 13 sources in ordinary and Stronghold
+modes with deterministic numeric semantics. All 26 ordinary
+executions and ten allowed profile executions matched the
+expected output. Eight profile checks refused a copy before a
+later receipt read, even with equal values. Eight refused the
+unsupported literal store regardless of the later read. Those
+eight give no evidence for borrow enforcement. Check the
+actual target, authority and new value of a literal store in
+typed Foundation before extending admission.
+
+The same tree's local qualification timed out at the native
+package checks after both sanitizer lanes, all 164 language
+and 74 driver and platform cases passed. No receipt or commit.
+The slowest browser checks covered the first compiler edit on
+mobile and activation and reset on desktop. Retain both.
+See `stronghold-live-results/qualify/live571-checkpoints.log`
+and `live571-slowest.log`. Requalify the combined tree on the
+new main after retaining the concurrent journal additions.
+
+### December 28 follow-up — Executing a store after the last shared read
+
+The standalone `insert/Insert.tower` emitter beside AfterUse now
+checks the proposed continuation on the typed instruction evaluator.
+The prefix is fixed before choosing the replacement. For both checkout
+layouts, every fitting pair of initial prices, every initial stack and
+every fitting replacement, the owner slot at the join points to the
+first word. The new store through that slot executes. The remainder
+reads the second price, preserves the original output and releases
+the allocation once. Every resulting heap byte matches AfterUse.
+This extends the earlier result about a sequence in the byte model.
+It is still an inserted instruction. We have no proof here that the
+compiler will accept or emit that instruction from edited source.
+
+Lean's axiom audit reported no axioms for all twelve named results.
+Independent Lean replay and Tower with one and four workers accepted
+4,660 declarations. All three checks rejected each of the twelve
+individual substitutions, including the old proof of AfterUse in
+place of the new final result. A preliminary invocation of an older
+checker could not open the input and was excluded. See the hashes,
+positive logs, command details and `changes/alterations` in the
+insert directory. Across the four experiments the kernels rejected
+all 53 individual substitutions. The next link is the actual lowered
+target and value for a literal store, including the temporary slots.
+Retain rejection when another reader is still live.
+
+The same tree on d40847371 reached the core deadline in native
+package verification on its first attempt. The second attempt
+passed the 126 language fixtures, bootstrap, sanitizers and the
+browser suite (236 passed, one skipped) before reaching the
+15-minute limit in SwiftShader. The next attempt was superseded
+by 4ffdf76e7. Completed its interrupted platform request pair and
+checked that the test left no files. No passing receipt on these
+attempts. Logs, checkpoints and hashes are in
+`stronghold-live-results/qualify/live57{2,3,4}*`.
+
+### December 28 follow-up — Lowered addresses and bootstrap agreement
+
+For the proposed literal write through the owner, ordinary Tower
+copies the owner, computes the address of element zero in another
+temporary and writes through that temporary. Writing through shelf
+adds one temporary. The modeled direct write does not certify these
+extra declarations or the changed operands of the final load and
+release. These are the next obligations before admitting this edit.
+Seven source programs on tree e43cca987 produced byte-identical
+Foundation text for Linux x64 and wasm32 per program. Width is
+target dependent. In 56 checks of the sources and emitted text,
+both native interpreters agreed on outputs, exit codes and
+diagnostics apart from locations. Of 20 profile rejections only
+four establish a borrow diagnostic. Sixteen reject literal stores
+regardless of later reads. See the files, hashes and commands under
+`insert/lowering` beside the preceding experiment.
+
+On 59d7f8367, the full recipe failed the exact comparison of
+parser-nodes on Linux x64 and wasm32. Both objects matched. Only
+the declaration order of llvm.memcpy and llvm.umul.with.overflow
+differed in the optimized IR. Reproduced that order change with
+opt-19 on the same unoptimized parser IR by splitting a single
+function pipeline after mem2reg. Stronghold proof code is absent
+from this input.
+
+On ac445d2d7 the backend now identifies the sign-bit XOR emitted by
+sem_constant_signed_right before splitting that pipeline. The fold
+still checks the complete expression. Checked signed narrowing and
+temporal profiles retain their prior pipelines. No artifact
+normalization or changes to the comparator. The parser and the
+other six units agreed byte for byte in all 29 required target
+comparisons. The eight shift and small-copy tests passed. The six
+signed shifts still compiled to ashr and the Linux x64 shift
+fixture's raw IR, optimized IR and object all matched the previous
+compiler. Logs, differences and hashes are in
+`stronghold-live-results/qualify/bootstrap576`. Only the complete
+recipe on the final tree can qualify this change.
+
+### December 28 follow-up — Share setup for local value checks
+
+On ac445d2d7 the parser comparison also passed inside the full
+recipe. All 164 language, 79 driver and platform, six temporal and
+both sanitizer checks passed. The native package check exceeded
+the core limit. Stopped the remaining stages at 612.52 seconds.
+The second attempt ended at 208.21 seconds when e4a971c60 reached
+main. Verified both jobs exited and completed the interrupted
+request fixture. Neither attempt qualified. See live577 and live578
+under `stronghold-live-results/qualify`.
+
+The three Stronghold driver groups took 264.52, 249.81 and 221.45
+seconds concurrently. On Jenkins #1310 on the unmodified base
+they took 343.62, 325.20 and 290.85 seconds and the core deadline
+expired after 51 of 79 checks. The longest group now compiles nine
+positive cases in one source. This removes repeated setup and
+changes 45 compiler invocations to five. Both interpreters still
+check every line of both source and emitted Foundation. Individual
+rejection tests remain separate.
+
+| Old fixture | Retained check in locals.tower, in output order |
+| --- | --- |
+| arithmetic | Compare, branch and combine integer bits |
+| stores | Convert a value and update a captured slot across a call |
+| aliases | Update through copies and observe the write through another name |
+| borrow | Read a different local on the second invocation |
+| compute | Define named and lifted operands before use after reload |
+| reset | Write through a saved name between two calls |
+| increment | Write successive locals and read the first through its saved name |
+| transfer | Reverse the source and destination roles after a write |
+| shared | Pass the same reader twice, then read distinct parameters in reverse order |
+
+For each fixture compared its four original results, then added
+its line number only to that print in the combined source and
+checked that only that line changed. All 72 checks passed. The
+original sum could hide incrementing the same local twice. Now
+weight the second local twice and subtract 18. Updating just the
+first twice gives 41 and just the second twice gives 43 instead of
+42. All twelve weighted checks passed. Files, invocations and hashes
+are in `stronghold-live-results/qualify/shared-checks`. These tests
+ran alongside qualification. They do not measure an isolated speedup.
+
+The first combined driver build on e4a971c60 failed at line 664.
+The local name `expected` is reserved. Stopped the recipe, confirmed
+the child processes exited, renamed it to `wanted` and compiled the
+same driver entry with the bootstrap compiler in a separate directory.
+See live579-checkpoints.log and live579-driver.sums. The failed tree
+has no passing receipt.
+
+### December 28 follow-up — Build the library tools with the pinned compiler
+
+On e4a971c60 native inputs passed in 109 s. Stopped at 133.31 s
+when the Wasm import change reached main, then integrated it and
+the compression library update. On 1daea9036 the pinned bootstrap
+compiler rejected deflate.tower line 282 in both compiler project
+and site packaging. Terminated the failed recipe at 142.25 s,
+with no passing receipt or outstanding workers. Reproduced with
+the same bootstrap compiler on an archive of unmodified main.
+
+The five aggregate table initializers required executable module
+startup in the bootstrap compiler's library mode. Initialize them
+instead on the existing per-encoder DeflateTables once in
+deflate_tables_init. Preserve the same constants and pass the
+table to the symbol and header helpers. The public compression
+functions are unchanged. The package_compiler_project,
+package_playground_assets and package_roku tools built with
+build_tools and the same runtime. An initial test invocation used
+a runtime without main. The next one lacked the allocator. Using
+guest-native-test.o, tower-compiler-utf8.o and libtower-compiler-memory.a
+from the registered format suite, the three native best compression
+tests passed including the pinned bytes, followed by all 66 format
+checks. Logs and hashes are under live580, live581 and package581
+in `stronghold-live-results/qualify`. These targeted results
+alone cannot qualify the combined change.
+
+#### The actual store in checkout, December 28
+
+A separate experiment in `stronghold-resume-results/relocation/paths/instruction-record/refined/terminal/insert/lowering/typed`
+uses Inspect.tower to read the compiler frame before profile admission.
+The original checkout matched the proof export byte for byte. After
+inserting `prices[0] = 99` immediately before the final offer print,
+the owner copy, address and literal occupy three instructions. There
+are 52 slots, including the two new pointers and the shifted load
+and release operands.
+
+Physical.sound derives progress at each reached instruction and a
+completed, initialized execution with exactly one release from a
+check of the slots, instructions, operand order, control flow, cells
+and lifetime. No observed successful run is a premise. Variation
+transfers this result to all fitting initial price pairs. Footprint
+follows the actual run through the two possible final display arms,
+the computed address in slot 48 and the write. Every byte of the
+first word holds the appropriate digit of 99 and every outside byte,
+including the second price, is preserved by this store. No later read
+can use the same versions of the shelf and receipt slots. Adding a
+later receipt read still passes the sequential memory test but fails
+the retirement check. Eleven malformed variants per width fail the
+memory test. The proof concerns the single-array initializer model,
+all old stack bytes and any valid nonzero aligned allocation. It trusts
+the extraction. Two retired names do not account for every possible
+alias. The ordinary profile still rejects the literal write.
+
+Lean reported no axioms for 23 named results across these five
+standalone exports. Lean's default kernel and Tower with one and
+four workers accepted each. Footprint alone has 1,515 declarations
+including dependencies. See README.md and the per-module .sums
+manifests there. These local experiments do not change profile
+admission or the registered compiler exporter in this increment.
+
+The first run after the deflate fix packaged the compiler and site,
+passed 164 native language cases and both sanitizers, then exceeded
+the core allowance in the native artifact lane. The same staged
+tree ran the entire x86 differential phase in 38 s with verified
+inputs, down from 322 s. The Windows phi fix 59824b817 advanced
+main during this retry. Neither run qualifies. Kept the distinct
+browser scenarios. Timings and manifests are under live582 and
+live583 in `stronghold-live-results/qualify`.
+
+### December 28 follow-up — Accepted array copies
+
+Main 5e48335f7 fixed the bootstrap pass ordering and deflate
+initialization independently. The two local fixes discussed above
+were experiments. I kept the upstream implementations for this
+increment. On 59824b817 a cold core lane exceeded its deadline,
+then a complete retry reached the 900 s limit during SwiftShader
+after all 126 language fixtures, bootstrap, both sanitizers, Node
+and browser tests. Main advanced during the next run. None earned
+a passing receipt. See live584 through live586 in
+`stronghold-live-results/qualify` for timings and partial checkpoints.
+
+The next local experiment uses the operation the driver accepts,
+`prices[0] = *offer`. The two-reader and three-reader cases have
+54 and 58 slots on each target. The proof checks all branches,
+follows the addresses through temporaries and establishes that the
+first word receives the second word's value at the load. Every byte
+outside the destination is unchanged by that store. Under the
+single-array entry assumptions above the program completes and
+releases the array once for all fitting initial pairs. A third copy
+of a reader defeats a test that retires just two names. Checking
+all other old binding versions outside the permitted set detects
+the extra pending read.
+
+Lean and the independent Tower checker with one and four workers
+replayed the ten local exports, with 52 named axiom-free results.
+All three checks rejected five altered proofs, including use of
+the two-reader theorem in place of the three-reader theorem.
+The standalone results, commands and checksums are under
+`stronghold-resume-results/relocation/paths/instruction-record/refined/terminal/insert/lowering/typed`.
+For wasm32 and x86-64 the source and raw Foundation checks agreed.
+Eight successful profile emissions matched ordinary Foundation byte
+for byte. The eight later-read conflicts gave a diagnostic without
+an output file. These are observations about the tested compiler.
+General proof of the permission set, a checked translation for every
+admitted program and mandatory replay at admission remain open.
+
+### December 28 follow-up — Which pointer can write and release?
+
+The local OwnerCopy, Cleanup and ThroughRelease modules in the
+same typed directory check both the write and the final release
+on the same modeled execution. Moving the check one instruction
+earlier removes the writer temporary from the permitted old slots.
+The recorded move must read the frame's owner and write that base
+into the temporary. The disjoint source and the owner are the
+only old bindings allowed through this region. An independent scan
+follows both arms to the final move from the owner and checks
+which temporary the release consumes. Determinism identifies the
+same starting frame and result in both proofs.
+
+Replaced the owner of element zero with shelf or receipt, separately
+at the write and at cleanup on each width. All eight substitutions
+still pass the physical address and initialization checks. The combined
+test rejects all eight. In 24 raw Foundation emissions the ordinary
+driver accepted all inputs, and the profile accepted the unchanged
+ones and diagnosed each substitution with no output. These decisions
+agree on the examples. The profile and the theorem use distinct checks.
+
+With the three additional local modules, Lean and Tower at one and
+four workers checked 79 named axiom-free results across 13 exports
+and rejected all 11 altered terms. ThroughRelease alone has 1,589
+declarations including dependencies. The result is conditional on
+the typed projection, separate stack and single live allocation,
+and the modeled instruction semantics. It still requires a proposed
+copy site and cleanup shape. The next obligation is to infer these
+from the checked instructions and connect them to normal admission.
+
+The rebuild on 5e48335f7 timed out after 208 browser passes.
+The retry completed all 126 language fixtures with the same inventory
+and the core checks in 311 s. Main advanced to b79c0480a with a
+change to the browser suite, so that qualification was superseded.
+Timings are in live587 and live588. No cases were removed.
+
+### December 28 follow-up — Infer the copy and cleanup
+
+The local FindCopy experiment takes just the typed frame. Search
+proposes a copy region, slot numbers, element indices, continuation
+and cleanup slot from lexical order. The theorem quantifies over
+any proposal. A successful check implies the combined result,
+including completion under the same entry assumptions. All operands
+and both paths are checked independently of the search. Taking the
+first candidate can miss a valid program. This is a sufficient test
+for one copy and the terminal release. It does not certify unrelated
+stores or the initial projection.
+
+The inferred test succeeds at both widths on the two- and three-reader
+frames for all fitting pairs. It rejects the eight changes of writer
+or release source and four pending-read frames. Lean and Tower checked
+1,618 declarations in FindCopy, including eleven named results with
+no axioms. With the 13 earlier local exports there are 90 named results
+and 13 substitutions rejected in each kernel configuration. See
+FindCopy.tower, FindCopy.sums and infer-check.sums in the typed
+directory described above. Compiler integration remains open.
+
+The first build on b79c0480a hit the 900 s limit after 216 browser
+passes. The retry cut the core checks from 506 s to 306 s using
+verified inputs. Main advanced to f4c305904 while that retry was
+active. Timings are under live589 and live590. Neither run qualifies.

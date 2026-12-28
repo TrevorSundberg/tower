@@ -91,6 +91,7 @@ extern fn read_plain_initializer(program: SemanticProgram*, root: FoundationNode
 extern fn guard_declaration(program: SemanticProgram*, name: u8*, emit: bool): bool;
 extern fn lean_initializer_rules(direct_guard: bool): void;
 extern fn lean_initializer_result(example: bool, direct_guard: bool, loans: bool, plain: bool): void;
+extern fn lean_execution_sources(checkout: bool): void;
 extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool, has_display: bool): void;
 extern fn lean_owner_examples(): void;
 extern fn lean_chain_recorded(guarded: bool, shared_example: bool, checkout: bool): void;
@@ -720,6 +721,7 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, chec
                                 } else if !read_initializer(left, narrow.frame, 4, true, direct_guard)
                                     || !read_initializer(right, wide.frame, 8, true, direct_guard) { return false; }
                                 lean_initializer_result(example, !plain && direct_guard, loans, plain);
+                                if plain { lean_execution_sources(checkout); }
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();

@@ -642,6 +642,32 @@ fn profile_copies(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; *p=a[2];}", "past the array");
 }
 
+// Share one compilation and keep one output line for each local-value case.
+// The two increments have different weights. Updating the same local
+// twice gives 41 or 43, even though the unweighted sum would still be 42.
+fn profile_local_values(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\n\n")
+        && driver_text(&source, "// arithmetic\nfn score(x:i32):i32 { var total=(x*3)-1; if (total>=40)==true {return ((total|2)&63)^1;} return 0; } print(score(14));\n\n")
+        && driver_text(&source, "// stores\nfn advance(x:u32):u32 { return x+1; } var count:i32=convert(i32,convert(u32,41)); count=convert(i32,advance(convert(u32,count))); print(count);\n\n")
+        && driver_text(&source, "// aliases\nexport fn adjust(start:i32):i32 {var x=start;var a=&x;var b=a;var c=b;*c=*a+*b;*a=*b+2;return *c;} print(adjust(20));\n\n")
+        && driver_text(&source, "// borrow\nfn inspect(p:i32*):i32 {return *p;} fn sum(n:i32):i32 {var x=n;var y=n+3;var a=&x;var b=&y;var one=inspect(a);var two=inspect(b);return one+two+*a+*b;} print(sum(9));\n\n")
+        && driver_text(&source, "// compute\nfn square(p:i32*):i32 {var x=*p+1;return x*x-7;} fn check_compute(n:i32):i32 {return square(&n);} print(check_compute(6));\n\n")
+        && driver_text(&source, "// reset\nfn reset(p:i32*):void {*p=19;} fn check_reset(n:i32):i32 {var a=&n;reset(a);var before=*a;*a=42;var middle=*a;reset(a);return before+middle-*a;} print(check_reset(23));\n\n")
+        && driver_text(&source, "// increment\nfn increment(p:i32*):void {*p=*p+1;} fn check_increment(n:i32):i32 {var other=17;var saved=&n;increment(&n);increment(&other);return *saved+other*2-18;} print(check_increment(23));\n\n")
+        && driver_text(&source, "// transfer\nfn put(d:i32*,s:i32*):void {*d=*s;} fn check_transfer(n:i32):i32 {var x=7;var a=&n;var b=a;put(&x,a);*b=18;put(a,&x);return *b+x;} print(check_transfer(21));\n\n")
+        && driver_text(&source, "// shared\nfn add(a:i32*,b:i32*):i32 {return *a+*b;} fn gain(a:i32*,b:i32*):i32 {return *b-*a;} fn check_shared(n:i32):i32 {var x=7;var p=&n;var q=p;var first=add(p,q);*q=13;var extra=gain(&x,p);*q=extra+7;return first+add(&x,p);} print(check_shared(11));\n")
+        && host_text_terminate(&source), "Prepare Stronghold local values");
+    driver_units_fixture("locals.tower", source.data);
+    profile_build(compiler, "locals.tower", "4", true, "locals.foundation", null);
+    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n";
+    profile_output(compiler, "locals.tower", "--interpret", null, wanted);
+    profile_output(compiler, "locals.tower", "--interpret-fast", null, wanted);
+    profile_output(compiler, "locals.foundation", "--interpret", null, wanted);
+    profile_output(compiler, "locals.foundation", "--interpret-fast", null, wanted);
+}
+
 fn driver_test_stronghold(compiler: u8*): void {
     profile_copies(compiler);
     driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; } export fn choose_value(ok:bool,x:i32):i32 { if ok { return x; } return 0; }");
@@ -713,59 +739,7 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_execution(compiler, "ordinary.foundation", initial);
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
-    driver_units_fixture("arithmetic.tower", "import tower; fn score(x:i32):i32 { var total=(x*3)-1; if (total>=40)==true {return ((total|2)&63)^1;} return 0; } print(score(14));");
-    profile_build(compiler, "arithmetic.tower", "4", true, "arithmetic.foundation", null);
-    profile_execution(compiler, "arithmetic.tower", null);
-    profile_execution(compiler, "arithmetic.foundation", null);
-    // Explicit conversions can initialize a slot and update it through
-    // the address captured before a call.
-    driver_units_fixture("stores.tower", "import tower; fn advance(x:u32):u32 { return x+1; } var count:i32=convert(i32,convert(u32,41)); count=convert(i32,advance(convert(u32,count))); print(count);");
-    profile_build(compiler, "stores.tower", "4", true, "stores.foundation", null);
-    profile_execution(compiler, "stores.tower", null);
-    profile_execution(compiler, "stores.foundation", null);
-    // Each copy keeps the original binding. Either name can be used
-    // after a write completes, including after Foundation reload.
-    driver_units_fixture("aliases.tower", "import tower; export fn adjust(start:i32):i32 {var x=start;var a=&x;var b=a;var c=b;*c=*a+*b;*a=*b+2;return *c;} print(adjust(20));");
-    profile_build(compiler, "aliases.tower", "4", true, "aliases.foundation", null);
-    profile_execution(compiler, "aliases.tower", null);
-    profile_execution(compiler, "aliases.foundation", null);
-    // The same private reader must resolve the address anew on every
-    // invocation. Reusing the first target would print 39 instead of 42.
-    driver_units_fixture("borrow.tower", "import tower; fn inspect(p:i32*):i32 {return *p;} fn sum(n:i32):i32 {var x=n;var y=n+3;var a=&x;var b=&y;var one=inspect(a);var two=inspect(b);return one+two+*a+*b;} print(sum(9));");
-    profile_build(compiler, "borrow.tower", "4", true, "borrow.foundation", null);
-    profile_execution(compiler, "borrow.tower", null);
-    profile_execution(compiler, "borrow.foundation", null);
-    // The named local and lifted temporaries occupy different slots
-    // after reload. Both orders must still define each operand first.
-    driver_units_fixture("compute.tower", "import tower; fn square(p:i32*):i32 {var x=*p+1;return x*x-7;} fn use(n:i32):i32 {return square(&n);} print(use(6));");
-    profile_build(compiler, "compute.tower", "4", true, "compute.foundation", null);
-    profile_execution(compiler, "compute.tower", null);
-    profile_execution(compiler, "compute.foundation", null);
-    // The helper releases the address on return. The caller can update
-    // the same cell through a saved name and lend it again.
-    driver_units_fixture("reset.tower", "import tower; fn reset(p:i32*):void {*p=19;} fn use(n:i32):i32 {var a=&n;reset(a);var before=*a;*a=42;var middle=*a;reset(a);return before+middle-*a;} print(use(23));");
-    profile_build(compiler, "reset.tower", "4", true, "reset.foundation", null);
-    profile_execution(compiler, "reset.tower", null);
-    profile_execution(compiler, "reset.foundation", null);
-    // A single helper can update two different locals in succession.
-    // The old name must read the new value when the borrow ends.
-    driver_units_fixture("increment.tower", "import tower; fn increment(p:i32*):void {*p=*p+1;} fn use(n:i32):i32 {var other=17;var saved=&n;increment(&n);increment(&other);return *saved+other;} print(use(23));");
-    profile_build(compiler, "increment.tower", "4", true, "increment.foundation", null);
-    profile_execution(compiler, "increment.tower", null);
-    profile_execution(compiler, "increment.foundation", null);
-    // After the first loan, the caller can write through an old name and
-    // exchange the two roles. A second name alone never separates targets.
-    driver_units_fixture("transfer.tower", "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var x=7;var a=&n;var b=a;put(&x,a);*b=18;put(a,&x);return *b+x;} print(use(21));");
-    profile_build(compiler, "transfer.tower", "4", true, "transfer.foundation", null);
-    profile_execution(compiler, "transfer.tower", null);
-    profile_execution(compiler, "transfer.foundation", null);
-    // Both arguments may point at n. Lend the updated n with a second
-    // local, reading the second argument first. Subtraction makes a
-    // swapped operand visible. The caller can write again on return.
-    driver_units_fixture("shared.tower", "import tower; fn add(a:i32*,b:i32*):i32 {return *a+*b;} fn gain(a:i32*,b:i32*):i32 {return *b-*a;} fn use(n:i32):i32 {var x=7;var p=&n;var q=p;var first=add(p,q);*q=13;var extra=gain(&x,p);*q=extra+7;return first+add(&x,p);} print(use(11));");
-    profile_build(compiler, "shared.tower", "4", true, "shared.foundation", null);
-    profile_execution(compiler, "shared.tower", null);
-    profile_execution(compiler, "shared.foundation", null);
+    profile_local_values(compiler);
     var conflict = "while the second reads the same local";
     profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var a=&n;var b=a;put(b,a);return n;} print(use(21));", conflict);
     profile_execution(compiler, "ordinary.foundation", conflict);
