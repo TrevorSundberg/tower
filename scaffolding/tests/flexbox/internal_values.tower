@@ -1,0 +1,404 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 and Arm64, LP64 C++ ABI. Use the unmodified Yoga debug objects
+// and the four GTest objects for symbols only. No test body is called.
+// Usage: [--reverse | --stale | --truncate | --keyword]
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.values;
+import ..library.flexbox.errors;
+
+enum Fault: u8 { None, Reverse, Stale, Truncate, Keyword }
+struct Run {
+    fault: Fault; name: u8*; index: usize; count: usize;
+    errors: usize; total: usize; cases: usize; failed: usize;
+}
+
+fn begin_case(r: Run*, label: u8*, id: usize): void {
+    r.name = label; r.index = id; r.count = 0; r.errors = 0;
+}
+
+fn check(r: Run*, test_value: bool, field: u8*): void {
+    r.count++;
+    if !test_value {
+        if r.errors < 3 {
+            printf("DIFF %s case=%zu check=%zu failure=%zu %s\n", r.name, r.index, r.count, r.errors + 1, field, 0, 0);
+        }
+        r.errors++;
+    }
+}
+
+fn finish(r: Run*): void {
+    r.cases++;
+    r.total += r.count;
+    if r.count == 0 || r.errors != 0 { r.failed++; }
+    printf("CASE %s id=%zu checks=%zu errors=%zu%s\n", r.name, r.index, r.count, r.errors, "", 0, 0);
+}
+
+// A single float crosses this boundary in a floating-point register.
+extern fn _ZN8facebook4yoga13FloatOptionalC1Ef(p: f32*, n: f32): void;
+extern fn _ZN8facebook4yoga13FloatOptionalC1Ev(p: f32*): void;
+extern fn _ZNK8facebook4yoga13FloatOptional6unwrapEv(p: f32*): f32;
+extern fn _ZNK8facebook4yoga13FloatOptional11isUndefinedEv(p: f32*): bool;
+extern fn _ZN8facebook4yogaeqENS0_13FloatOptionalES1_(a: f32, b: f32): bool;
+extern fn _ZN8facebook4yogaeqENS0_13FloatOptionalEf(a: f32, b: f32): bool;
+extern fn _ZN8facebook4yogagtENS0_13FloatOptionalES1_(a: f32, b: f32): bool;
+extern fn _ZN8facebook4yogaltENS0_13FloatOptionalES1_(a: f32, b: f32): bool;
+extern fn _ZN8facebook4yogageENS0_13FloatOptionalES1_(a: f32, b: f32): bool;
+extern fn _ZN8facebook4yogaleENS0_13FloatOptionalES1_(a: f32, b: f32): bool;
+extern fn _ZN8facebook4yogaplENS0_13FloatOptionalES1_(a: f32, b: f32): f32;
+extern fn _ZN8facebook4yoga12maxOrDefinedENS0_13FloatOptionalES1_(a: f32, b: f32): f32;
+
+fn optionals(r: Run*): void {
+    var infinity = bits(f32, 2139095040);
+    var inputs: f32[16] = { FlexUndefined, 0, 1, 1234.5, -9876.5, 12.3, -5555.5, -infinity,
+        1.125, 123456.78, infinity, bits(f32, 1), bits(f32, 2147483648), bits(f32, 2139095039),
+        bits(f32, 4286578687), bits(f32, 2143289345) };
+    var native: f32[16];
+    for (var i: usize = 0; i < 16; i++) {
+        if i == 0 { _ZN8facebook4yoga13FloatOptionalC1Ev(&native[i]); }
+        else { _ZN8facebook4yoga13FloatOptionalC1Ef(&native[i], inputs[i]); }
+    }
+    for (var id: usize = 1; id <= 14; id++) {
+        begin_case(r, "FloatOptional", id);
+        for (var i: usize = 0; i < 16; i++) {
+            var a = inputs[i];
+            var first = native[i];
+            if id == 1 || id == 14 {
+                check(r, flex_same(a, _ZNK8facebook4yoga13FloatOptional6unwrapEv(&native[i])), "value");
+                if id == 1 {
+                    check(r, (a != a) == _ZNK8facebook4yoga13FloatOptional11isUndefinedEv(&native[i]), "missing");
+                }
+                continue;
+            }
+            for (var j: usize = 0; j < 16; j++) {
+                var b = inputs[j];
+                var second = native[j];
+                if id <= 3 {
+                    var same = flex_same(a, b);
+                    if r.fault == Fault.Reverse && id == 2 && i == 0 && j == 0 { same = !same; }
+                    // C++20 rewrites != through the matching == overload.
+                    var object = _ZN8facebook4yogaeqENS0_13FloatOptionalES1_(first, second);
+                    var scalar = _ZN8facebook4yogaeqENS0_13FloatOptionalEf(first, b);
+                    check(r, id == 2 ? same == object : !same == !object, "pair");
+                    check(r, id == 2 ? same == scalar : !same == !scalar, "scalar");
+                } else if id < 12 {
+                    if ((a != a || b != b) != (id % 2 == 0)) { continue; }
+                    if id <= 5 { check(r, (a > b) == _ZN8facebook4yogagtENS0_13FloatOptionalES1_(first, second), "gt"); }
+                    else if id <= 7 { check(r, (a < b) == _ZN8facebook4yogaltENS0_13FloatOptionalES1_(first, second), "lt"); }
+                    else if id <= 9 { check(r, flex_at_most(b, a) == _ZN8facebook4yogageENS0_13FloatOptionalES1_(first, second), "ge"); }
+                    else { check(r, flex_at_most(a, b) == _ZN8facebook4yogaleENS0_13FloatOptionalES1_(first, second), "le"); }
+                } else if id == 12 {
+                    check(r, flex_same(a + b, _ZN8facebook4yogaplENS0_13FloatOptionalES1_(first, second)), "sum");
+                } else {
+                    check(r, flex_same(flex_defined_max(a, b),
+                        _ZN8facebook4yoga12maxOrDefinedENS0_13FloatOptionalES1_(first, second)), "maximum");
+                }
+            }
+        }
+        finish(r);
+    }
+}
+
+extern fn _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK5Range5beginEv(r: u8*): u8;
+extern fn _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK5Range3endEv(r: u8*): u8;
+extern fn _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK8IteratoreqERKS3_(p: u8*, q: u8*): bool;
+extern fn _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK8IteratordeEv(p: u8*): u8;
+extern fn _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavEN8IteratorppEv(p: u8*): u8*;
+
+fn edges(r: Run*): void {
+    begin_case(r, "Ordinals", 1);
+    var values: FlexEdge[9] = {FlexEdge.Left, FlexEdge.Top, FlexEdge.Right, FlexEdge.Bottom,
+        FlexEdge.Start, FlexEdge.End, FlexEdge.Horizontal, FlexEdge.Vertical, FlexEdge.All};
+    var range: u8 = 0;
+    var it = _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK5Range5beginEv(&range);
+    var end = _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK5Range3endEv(&range);
+    for (var i: usize = 0; i < 9; i++) {
+        if _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK8IteratoreqERKS3_(&it, &end) {
+            check(r, false, "short");break;
+        }
+        var n = _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK8IteratordeEv(&it);
+        check(r, convert(u8, values[i]) == n, "edge");
+        _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavEN8IteratorppEv(&it);
+    }
+    check(r, _ZZN8facebook4yoga8ordinalsINS0_4EdgeEEEDavENK8IteratoreqERKS3_(&it, &end), "end");
+    finish(r);
+}
+
+// Oversized, aligned storage for one opaque instance in the pinned ABI.
+// Only the native constructors, queries and destructors touch its bytes.
+struct Record { opaque: u64[8]; }
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EEC1Ev(p: Record*): void;
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EEC1ERKS2_(p: Record*, src: Record*): void;
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EED1Ev(p: Record*): void;
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EE4pushEj(p: Record*, n: u32): u16;
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EE4pushEm(p: Record*, n: u64): u16;
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EE7replaceEtj(p: Record*, id: u16, n: u32): u16;
+extern fn _ZN8facebook4yoga16SmallValueBufferILm4EE7replaceEtm(p: Record*, id: u16, n: u64): u16;
+extern fn _ZNK8facebook4yoga16SmallValueBufferILm4EE5get32Et(p: Record*, id: u16): u32;
+extern fn _ZNK8facebook4yoga16SmallValueBufferILm4EE5get64Et(p: Record*, id: u16): u64;
+
+struct Word {
+    remote: u16; local: FlexWord; value: u64; wide: bool;
+}
+struct Contents {
+    data: Record; pool: FlexValues; backing: u32[24]; refs: Word[8]; count: usize;
+}
+
+fn read_words(r: Run*, b: Contents*): void {
+    for (var i: usize = 0; i < b.count; i++) {
+        var slot = b.refs[i];
+        var local: u64 = 0;
+        var remote: u64 = 0;
+        if slot.wide {
+            local = flex_read64(&b.pool, slot.local);
+            remote = _ZNK8facebook4yoga16SmallValueBufferILm4EE5get64Et(&b.data, slot.remote);
+        } else {
+            local = convert(u64, flex_read32(&b.pool, slot.local));
+            remote = convert(u64, _ZNK8facebook4yoga16SmallValueBufferILm4EE5get32Et(&b.data, slot.remote));
+        }
+        if r.fault == Fault.Truncate && r.index == 10 && slot.wide { local = local & 4294967295; }
+        check(r, local == remote && remote == slot.value, "word");
+    }
+}
+
+fn store_word(r: Run*, b: Contents*, i: usize, value: u64, wide: bool): void {
+    var slot = &b.refs[i];
+    var add = i == b.count;
+    if add { b.count++; }
+    if wide {
+        check(r, flex_write64(&b.pool, &slot.local, value), "reserve64");
+        slot.remote = add ? _ZN8facebook4yoga16SmallValueBufferILm4EE4pushEm(&b.data, value) :
+            _ZN8facebook4yoga16SmallValueBufferILm4EE7replaceEtm(&b.data, slot.remote, value);
+    } else {
+        var n = convert(u32, value);
+        check(r, flex_write32(&b.pool, &slot.local, n), "reserve32");
+        slot.remote = add ? _ZN8facebook4yoga16SmallValueBufferILm4EE4pushEj(&b.data, n) :
+            _ZN8facebook4yoga16SmallValueBufferILm4EE7replaceEtj(&b.data, slot.remote, n);
+    }
+    slot.value = value;
+    slot.wide = wide;
+    read_words(r, b);
+}
+
+fn copy_check(r: Run*, b: Contents*): void {
+    var other: Contents = default;
+    other.pool.extra = &other.backing[0];
+    other.pool.capacity = 24;
+    _ZN8facebook4yoga16SmallValueBufferILm4EEC1ERKS2_(&other.data, &b.data);
+    defer _ZN8facebook4yoga16SmallValueBufferILm4EED1Ev(&other.data);
+    check(r, flex_copy_values(&other.pool, &b.pool), "copy");
+    other.count = b.count;
+    other.refs = b.refs;
+    read_words(r, &other);
+    store_word(r, b, b.count, 42, false);
+    // The original test catches a C++ exception. Check the Tower error
+    // separately to keep C++ unwinding out of this comparison.
+    var word = b.refs[r.fault == Fault.Stale ? 4 : 5].local;
+    var box: u32 = 111;
+    var err = flex_try_read32(&other.pool, word, &box);
+    check(r, err.kind == FlexErrorKind.Logic && box == 111, "later handle");
+    read_words(r, &other);
+}
+
+fn words(r: Run*): void {
+    var narrow: u64[5] = {88567114, 351012214, 146122128, 2171092154, 2269016953};
+    var wide: u64[5] = {1401612388342512, 118712305386210, 752431801563359011, 118138934255546108, 237115443124116111};
+    for (var id: usize = 1; id <= 12; id++) {
+        begin_case(r, "SmallValueBuffer", id);
+        var b: Contents = default;
+        b.pool.extra = &b.backing[0];
+        b.pool.capacity = 24;
+        _ZN8facebook4yoga16SmallValueBufferILm4EEC1Ev(&b.data);
+        defer _ZN8facebook4yoga16SmallValueBufferILm4EED1Ev(&b.data);
+        if id == 1 {
+            for (var i: usize = 0; i < 5; i++) { store_word(r, &b, i, convert(u64, i), false); }
+            copy_check(r, &b);
+        } else if id <= 5 || id == 10 {
+            var pair = id == 4 || id == 5;
+            var count: usize = id == 10 ? 4 : (id == 2 || id == 4 ? 1 : 5);
+            for (var i: usize = 0; i < count; i++) {
+                store_word(r, &b, i, pair ? wide[id == 4 ? 3 : i] : narrow[i], pair);
+            }
+            if id == 10 { store_word(r, &b, 0, wide[1], true); }
+        } else {
+            var pair = id == 7 || id >= 11;
+            var target_pair = id == 6 || id == 9 || id == 12;
+            store_word(r, &b, 0, pair ? wide[id == 12 ? 0 : 1] : narrow[0], pair);
+            store_word(r, &b, id <= 7 ? 1 : 0, target_pair ? wide[1] : narrow[id == 8 ? 1 : 0], target_pair);
+        }
+        finish(r);
+    }
+}
+
+// Style lengths arrive in one integer register. Unit follows the float.
+// Compare fields only. Padding and the internal packing of handles differ.
+extern fn _ZN8facebook4yoga14StyleValuePoolC1Ev(p: Record*): void;
+extern fn _ZN8facebook4yoga14StyleValuePoolD1Ev(p: Record*): void;
+extern fn _ZN8facebook4yoga16StyleValueHandle7setTypeENS1_4TypeE(p: u16*, kind: u8): void;
+extern fn _ZNK8facebook4yoga16StyleValueHandle6isAutoEv(p: u16*): bool;
+extern fn _ZNK8facebook4yoga16StyleValueHandle11isUndefinedEv(p: u16*): bool;
+extern fn _ZNK8facebook4yoga16StyleValueHandle9isDefinedEv(p: u16*): bool;
+extern fn _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_11StyleLengthE(
+    p: Record*, slot: u16*, n: u64): void;
+extern fn _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_15StyleSizeLengthE(
+    p: Record*, slot: u16*, n: u64): void;
+extern fn _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_13FloatOptionalE(
+    p: Record*, slot: u16*, n: f32): void;
+extern fn _ZNK8facebook4yoga14StyleValuePool9getLengthENS0_16StyleValueHandleE(p: Record*, slot: u16): u64;
+extern fn _ZNK8facebook4yoga14StyleValuePool7getSizeENS0_16StyleValueHandleE(p: Record*, slot: u16): u64;
+extern fn _ZNK8facebook4yoga14StyleValuePool9getNumberENS0_16StyleValueHandleE(p: Record*, slot: u16): f32;
+extern fn _ZN8facebook4yoga11StyleLength6pointsEf(n: f32): u64;
+extern fn _ZN8facebook4yoga11StyleLength7percentEf(n: f32): u64;
+extern fn _ZN8facebook4yoga11StyleLength9undefinedEv(): u64;
+extern fn _ZN8facebook4yoga15StyleSizeLength6pointsEf(n: f32): u64;
+extern fn _ZN8facebook4yoga15StyleSizeLength7percentEf(n: f32): u64;
+extern fn _ZN8facebook4yoga15StyleSizeLength12ofMaxContentEv(): u64;
+extern fn _ZN8facebook4yoga15StyleSizeLength12ofFitContentEv(): u64;
+extern fn _ZN8facebook4yoga15StyleSizeLength9ofStretchEv(): u64;
+
+struct Samples {
+    native: Record; pool: FlexValues; local: FlexPacked[4]; remote: u16[4];
+}
+
+fn unit_code(u: FlexUnit): u32 {
+    if u == FlexUnit.FitContent { return 5; }
+    if u == FlexUnit.Stretch { return 6; }
+    return convert(u32, u);
+}
+
+fn native_value(value: FlexLength, dimension: bool): u64 {
+    var u = value.unit;
+    if u == FlexUnit.Points {
+        return dimension ? _ZN8facebook4yoga15StyleSizeLength6pointsEf(value.value) :
+            _ZN8facebook4yoga11StyleLength6pointsEf(value.value);
+    }
+    if u == FlexUnit.Percent {
+        return dimension ? _ZN8facebook4yoga15StyleSizeLength7percentEf(value.value) :
+            _ZN8facebook4yoga11StyleLength7percentEf(value.value);
+    }
+    if u == FlexUnit.MaxContent { return _ZN8facebook4yoga15StyleSizeLength12ofMaxContentEv(); }
+    if u == FlexUnit.Stretch { return _ZN8facebook4yoga15StyleSizeLength9ofStretchEv(); }
+    if u == FlexUnit.FitContent { return _ZN8facebook4yoga15StyleSizeLength12ofFitContentEv(); }
+    return _ZN8facebook4yoga11StyleLength9undefinedEv();
+}
+
+fn length_check(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bool): void {
+    var handle = &p.remote[i];
+    var read = dimension ? _ZNK8facebook4yoga14StyleValuePool7getSizeENS0_16StyleValueHandleE(&p.native, *handle) :
+        _ZNK8facebook4yoga14StyleValuePool9getLengthENS0_16StyleValueHandleE(&p.native, *handle);
+    var local = flex_unpack_length(&p.pool, p.local[i]);
+    var code = convert(u32, (read >> 32) & 255);
+    var defined = flex_value_defined(p.local[i]);
+    check(r, defined == _ZNK8facebook4yoga16StyleValueHandle9isDefinedEv(handle), "defined");
+    check(r, !defined == _ZNK8facebook4yoga16StyleValueHandle11isUndefinedEv(handle), "undefined");
+    check(r, (local.unit == FlexUnit.Auto) == _ZNK8facebook4yoga16StyleValueHandle6isAutoEv(handle), "auto");
+    check(r, flex_value_equal(local, value) && unit_code(local.unit) == code, "unit");
+    if local.unit == FlexUnit.Points || local.unit == FlexUnit.Percent {
+        check(r, local.value == bits(f32, convert(u32, read & 4294967295)), "value");
+    }
+}
+
+fn remember(r: Run*, p: Samples*, i: usize, value: FlexLength, dimension: bool): void {
+    var raw = native_value(value, dimension);
+    if dimension {
+        _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_15StyleSizeLengthE(&p.native, &p.remote[i], raw);
+    } else {
+        _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_11StyleLengthE(&p.native, &p.remote[i], raw);
+    }
+    var actual = value;
+    if r.fault == Fault.Keyword && r.index == 14 && i == 3 && value.unit == FlexUnit.Stretch {
+        actual.unit = FlexUnit.FitContent;
+    }
+    check(r, flex_pack_length(&p.pool, &p.local[i], actual), "reserve");
+    length_check(r, p, i, value, dimension);
+}
+
+fn number(r: Run*, p: Samples*, i: usize, n: f32): void {
+    if n == n {
+        _ZN8facebook4yoga14StyleValuePool5storeERNS0_16StyleValueHandleENS0_13FloatOptionalE(&p.native, &p.remote[i], n);
+        check(r, flex_pack_number(&p.pool, &p.local[i], n), "reserve");
+    }
+    var remote = _ZNK8facebook4yoga14StyleValuePool9getNumberENS0_16StyleValueHandleE(&p.native, p.remote[i]);
+    var local = flex_unpack_number(&p.pool, p.local[i]);
+    check(r, flex_same(local, n) && flex_same(local, remote), "number");
+}
+
+fn styles(r: Run*): void {
+    var huge = bits(f32, 2139095039);
+    var inf = bits(f32, 2139095040);
+    var numbers: f32[6] = {2147483648.0, -4294967296.0, huge, -huge, inf, -inf};
+    var words: FlexUnit[3] = {FlexUnit.MaxContent, FlexUnit.FitContent, FlexUnit.Stretch};
+    for (var id: usize = 1; id <= 17; id++) {
+        begin_case(r, "StyleValuePool", id);
+        var p: Samples = default;
+        _ZN8facebook4yoga14StyleValuePoolC1Ev(&p.native);
+        defer _ZN8facebook4yoga14StyleValuePoolD1Ev(&p.native);
+        if id == 1 {
+            length_check(r, &p, 0, default, false);
+            number(r, &p, 0, FlexUndefined);
+        } else if id == 2 {
+            _ZN8facebook4yoga16StyleValueHandle7setTypeENS1_4TypeE(&p.remote[0], 1);
+            check(r, flex_pack_length(&p.pool, &p.local[0], flex_auto()), "auto init");
+            length_check(r, &p, 0, flex_auto(), false);
+        } else if id <= 4 {
+            remember(r, &p, 0, flex_points(id == 3 ? 10 : -10), false);
+        } else if id <= 8 {
+            var large = id == 6 || id == 8;
+            remember(r, &p, 0, flex_percent(large ? 262144 : 10), false);
+            if id >= 7 { remember(r, &p, 0, flex_percent(large ? 10 : 262144), false); }
+        } else if id == 9 {
+            number(r, &p, 0, 10);
+        } else if id <= 12 {
+            if id != 10 { remember(r, &p, 0, flex_points(id == 11 ? 10 : 262144), false); }
+            remember(r, &p, 0, default, false);
+        } else if id == 13 || id == 14 {
+            if id == 14 {
+                for (var i: usize = 0; i < 4; i++) { remember(r, &p, i, flex_points(262144), true); }
+            }
+            for (var j: usize = 0; j < 3; j++) {
+                var start: usize = id == 13 ? j : 0;
+                var stop: usize = id == 13 ? j + 1 : 4;
+                for (var i = start; i < stop; i++) { remember(r, &p, i, {unit: words[j], value: 0}, true); }
+            }
+        } else if id == 15 {
+            for (var step: usize = 0; step <= 10000; step++) {
+                var x = flex_points(262144);
+                if step % 2 == 1 { x.unit = FlexUnit.MaxContent; x.value = 0; }
+                remember(r, &p, 0, x, true);
+            }
+            check(r, p.pool.used == 1, "repeated slot");
+        } else {
+            var first: usize = id == 16 ? 0 : 4;
+            var end: usize = id == 16 ? 4 : 6;
+            for (var i = first; i < end; i++) {
+                var n = numbers[i];
+                if id == 16 {
+                    remember(r, &p, 0, flex_points(n), false);
+                    remember(r, &p, 1, flex_percent(n), true);
+                }
+                number(r, &p, 2, n);
+            }
+        }
+        finish(r);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var run: Run = default;
+    if argc == 2 {
+        if strcmp(argv[1], "--reverse") == 0 { run.fault = Fault.Reverse; }
+        else if strcmp(argv[1], "--stale") == 0 { run.fault = Fault.Stale; }
+        else if strcmp(argv[1], "--truncate") == 0 { run.fault = Fault.Truncate; }
+        else if strcmp(argv[1], "--keyword") == 0 { run.fault = Fault.Keyword; }
+        else { return 2; }
+    } else if argc != 1 { return 2; }
+    optionals(&run);
+    edges(&run);
+    words(&run);
+    styles(&run);
+    printf("%s cases=%zu checks=%zu failed=%zu%s\n", "TOTAL", run.cases, run.total, run.failed, "", 0, 0);
+    return run.failed == 0 ? 0 : 1;
+}

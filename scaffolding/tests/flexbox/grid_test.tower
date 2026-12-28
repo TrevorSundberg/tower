@@ -173,6 +173,34 @@ test() {
     flex_expect_tracks(&result.columns, 0, &automatic[0], 10);
 }
 
+// Only the flow axis needs an implicit track with no participating
+// children. Switching axes must also retire the previous track.
+test() {
+    var columns: FlexTrack[2] = {flex_test_track(37), flex_test_track(91)};
+    var row = flex_test_track(19);
+    var spec: FlexGrid = default;
+    spec.columns.automatic = { data: &columns[0], count: 2 };
+    spec.rows.automatic = { data: &row, count: 1 };
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &spec;
+    for (var i = 0; i < 5; i++) {
+        if i == 2 {
+            flex_edit(&tree, flex_add(&tree, 1)).hidden = true;
+            flex_edit(&tree, flex_add(&tree, 1)).position = FlexPosition.Absolute;
+        }
+        spec.by_column = i % 2 == 1;
+        spec.dense = i == 2 || i == 3;
+        flex_dirty(&tree, 1);
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var size = flex_node(&tree, 1).layout.raw;
+        assert(size.width == (spec.by_column ? 0 : 37));
+        assert(size.height == (spec.by_column ? 19 : 0));
+    }
+}
+
 // A cycle begins at the explicit boundary, with its last member just
 // before the grid. Exercise both axes on the same pair of placements.
 test() {

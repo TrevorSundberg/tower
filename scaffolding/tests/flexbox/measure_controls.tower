@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// Probe automatic margins during intrinsic measurement, and width
+// floors in auto-sized rows. Three wraps, 512 masks, two families.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Checks {
+    count: usize; layouts: usize; nodes: usize; visits: usize; calls: usize;
+    failed: usize; state: usize; offers: usize; streams: usize; events: VisitFailures;
+}
+
+fn sample(id: usize, detail: bool, all: Checks*): void {
+    var margins = id <= 1536;
+    var mask = (id - 1) % 512;
+    var wrap = convert(FlexWrap, ((id - 1) / 512) % 3);
+    var row = (mask & 1) != 0;
+    var reverse = (mask & 2) != 0;
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = (mask & 256) != 0 ? 1.5 : 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var own: Trace = {intrinsic: {width: 27.5, height: 14.75}, response: Response.Fixed, ..default};
+    if margins {
+        root.wrap = wrap;
+        root.axis = row ? (reverse ? FlexAxis.RowReverse : FlexAxis.Row) :
+            (reverse ? FlexAxis.ColumnReverse : FlexAxis.Column);
+        if (mask & 4) != 0 { root.items = FlexAlign.Start; }
+        if (mask & 8) != 0 { own.response = row ? Response.FromHeight : Response.FromWidth; }
+        var text = flex_edit(&tree, flex_add(&tree, 1));
+        if (mask & 16) != 0 { text.align = FlexAlign.Stretch; }
+        var near = row ? FlexEdge.Top : FlexEdge.Start;
+        var far = row ? FlexEdge.Bottom : FlexEdge.End;
+        if (mask & 32) == 0 || (mask & 64) != 0 { flex_set(&text.margin, near, flex_auto()); }
+        if (mask & 32) != 0 || (mask & 64) != 0 { flex_set(&text.margin, far, flex_auto()); }
+        else { flex_set(&text.margin, far, flex_points(3.25)); }
+        if (mask & 128) != 0 { flex_set(&text.padding, FlexEdge.All, flex_points(2.5)); }
+    } else {
+        if row { root.items = FlexAlign.Start; }
+        var line = flex_edit(&tree, flex_add(&tree, 1));
+        line.axis = reverse ? FlexAxis.RowReverse : FlexAxis.Row;
+        line.wrap = wrap;
+        if (mask & 4) == 0 { line.height = flex_points(37.5); }
+        if (mask & 8) != 0 { line.items = FlexAlign.Start; }
+        var box = flex_edit(&tree, flex_add(&tree, 2));
+        box.width = flex_points(41.25);
+        box.min_width = flex_points((mask & 16) == 0 ? 87.75 : 32.25);
+        if (mask & 32) == 0 { box.height = flex_points(23.25); }
+        if (mask & 64) != 0 { box.shrink = 1; }
+        if (mask & 128) != 0 {
+            var peer = flex_edit(&tree, flex_add(&tree, 2));
+            peer.width = flex_points(13.5);
+            peer.height = flex_points(19.5);
+        }
+    }
+    var refs: ReferenceNode*[5];
+    var cfg = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(cfg, &refs[0]);
+    var ref = own;
+    if margins {
+        flex_set_measure(&tree, 2, bits(usize, &own), trace_measure);
+        YGNodeSetContext(refs[2], &ref);
+        YGNodeSetMeasureFunc(refs[2], reference_measure);
+    }
+    var local: Observed = default;
+    var native: Observed = default;
+    var hook: VisitHook = {log: &native, ..default};
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var state: Comparison = {name: "states", seed: id, verbose: detail, ..default};
+    var calls = state;
+    var stream = state;
+    calls.name = "offers";
+    calls.node = 2;
+    stream.name = "events";
+    for (var pass: usize = 0; pass < 5; pass++) {
+        var size: FlexSize = {width: FlexUndefined, height: FlexUndefined};
+        if margins || pass == 2 || pass == 3 {
+            size = {width: pass == 2 ? 73.5 : 127.5, height: pass == 2 ? 47.75 : 89.25};
+        }
+        var direction = pass == 3 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        state.pass = pass;
+        calls.pass = pass;
+        stream.pass = pass;
+        own.count = 0;
+        ref.count = 0;
+        local = default;
+        native = {refs: &refs[0], nodes: tree.count, ..default};
+        compare_tree(&tree, &refs[0], &state, size, direction);
+        compare_calls(&calls, &own, &ref);
+        inspect_events(&stream, &local, &native, &all.events, detail);
+        all.visits += native.count;
+        all.calls += ref.count;
+        all.layouts++;
+    }
+    all.count++;
+    all.nodes += state.visits;
+    if state.errors != 0 { all.state++; }
+    if calls.errors != 0 { all.offers++; }
+    if stream.errors != 0 { all.streams++; }
+    if state.errors + calls.errors + stream.errors != 0 {
+        printf("FAIL %s seed=%zu state=%zu calls=%zu %s=%u\n", margins ? "margin" : "floor", id,
+            state.errors, calls.errors, "events", convert(u32, stream.errors), 0);
+        all.failed++;
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc == 2 ? first : 3072);
+    if argc > 3 || first < 1 || first > last || last > 3072 { return 2; }
+    var all: Checks = default;
+    for (var i = first; i <= last; i++) { sample(i, argc == 2, &all); }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u calls=%u\n", "checks",
+        all.count, all.layouts, all.nodes, "visits", convert(u32, all.visits), convert(u32, all.calls));
+    printf("TOTAL %s failed=%zu state=%zu offers=%zu %s=%u\n", "checks",
+        all.failed, all.state, all.offers, "streams", convert(u32, all.streams), 0);
+    return all.failed == 0 ? 0 : 1;
+}

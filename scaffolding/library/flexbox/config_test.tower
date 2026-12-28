@@ -27,6 +27,8 @@ test() {
     assert(flex_node_config(flex_node(&tree, root)) == shared);
     assert(flex_node_config(flex_node(&tree, clone)) == shared);
     assert(flex_config_scale(&copy, 2));
+    assert(copy.version == 1 && shared.version == 0 && fresh.version == 0);
+    assert(flex_default_config() == shared && !flex_config_differs(shared, &fresh));
     assert(flex_set_config(&tree, clone, &copy));
     assert(flex_node_config(flex_node(&tree, clone)) == &copy);
     assert(flex_node_config(flex_node(&tree, root)).scale == 1);
@@ -50,6 +52,14 @@ test() {
         flex_config_web_basis(&settings, true);
         assert(settings.version == 3);
     }
+    // A copy has its own counter. Restoring a setting restores layout
+    // equivalence even when the version numbers differ.
+    var fork = settings;
+    flex_config_web_basis(&fork, false);
+    flex_config_web_basis(&fork, false);
+    assert(fork.version == 4 && settings.version == 3 && flex_config_differs(&fork, &settings));
+    flex_config_web_basis(&fork, true);
+    assert(fork.version == 5 && settings.version == 3 && !flex_config_differs(&fork, &settings));
     flex_config_grid_lanes(&settings, true);
     flex_config_grid_lanes(&settings, true);
     assert(settings.version == 4);

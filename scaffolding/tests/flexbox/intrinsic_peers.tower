@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+// One root, a child whose cross size can stretch, and a rigid peer.
+// A rigid peer can itself have a measure callback, even though its
+// declared dimensions mean that callback should not run.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Results {
+    cases: usize; layouts: usize; nodes: usize; visits: usize; calls: usize;
+    failed: usize; states: usize; offers: usize; streams: usize; marks: VisitFailures;
+}
+
+fn siblings(id: usize, detail: bool, total: Results*): void {
+    var bits_set = id - 1;
+    var row = (bits_set & 1) != 0;
+    var reverse = (bits_set & 2) != 0;
+    var lead: usize = (bits_set & 4) != 0 ? 3 : 2;
+    var fixed: usize = 5 - lead;
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = row ? (reverse ? FlexAxis.RowReverse : FlexAxis.Row) :
+        (reverse ? FlexAxis.ColumnReverse : FlexAxis.Column);
+    if (bits_set & 8) != 0 { root.items = FlexAlign.Start; }
+    if (bits_set & 16) != 0 { root.wrap = FlexWrap.Wrap; }
+    var main: f32 = (bits_set & 32) != 0 ? 23 : FlexUndefined;
+    var cross: f32 = (bits_set & 64) != 0 ? FlexUndefined : 50;
+    flex_add(&tree, 1);
+    flex_add(&tree, 1);
+    var lead_text = (bits_set & 128) != 0;
+    var fixed_text = (bits_set & 256) != 0;
+    var first = flex_edit(&tree, lead);
+    if !lead_text {
+        if row { first.width = flex_points(8); }
+        else { first.height = flex_points(8); }
+    }
+    var peer = flex_edit(&tree, fixed);
+    peer.width = flex_points(7);
+    peer.height = flex_points(9);
+    if (bits_set & 512) != 0 {
+        flex_set(&peer.margin, FlexEdge.Horizontal, flex_points(0.5));
+        flex_set(&peer.margin, FlexEdge.Vertical, flex_points(0.75));
+    }
+    var refs: ReferenceNode*[4];
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(cfg, &refs[0]);
+    var own: Trace[2] = default;
+    var remote: Trace[2] = default;
+    for (var i: usize = 2; i <= 3; i++) {
+        if !(i == lead ? lead_text : fixed_text) { continue; }
+        own[i - 2].response = Response.Fixed;
+        own[i - 2].intrinsic = {width: 11.75, height: 13.25};
+        remote[i - 2] = own[i - 2];
+        flex_set_measure(&tree, i, bits(usize, &own[i - 2]), trace_measure);
+        YGNodeSetContext(refs[i], &remote[i - 2]);
+        YGNodeSetMeasureFunc(refs[i], reference_measure);
+    }
+    var local: Observed = default;
+    var native: Observed = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    YGNodeSetContext(refs[1], bits(Trace*, &native));
+    defer YGNodeSetContext(refs[1], null);
+    var c: Comparison = {name: "peer-box", seed: id, verbose: detail, ..default};
+    var calls = c;
+    calls.name = "peer-call";
+    var trace = c;
+    trace.name = "peer-visit";
+    for (var pass: usize = 0; pass < 4; pass++) {
+        c.pass = pass;
+        calls.pass = pass;
+        trace.pass = pass;
+        var short = pass == 2;
+        var direction = short ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var room: f32 = short ? 12.5 : main;
+        var owner: FlexSize = {width: row ? room : cross, height: row ? cross : room};
+        local = default;
+        native = {refs: &refs[0], nodes: tree.count, ..default};
+        compare_tree(&tree, &refs[0], &c, owner, direction);
+        inspect_events(&trace, &local, &native, &total.marks, detail);
+        for (var i: usize = 2; i <= 3; i++) {
+            calls.node = i;
+            compare_calls(&calls, &own[i - 2], &remote[i - 2]);
+            total.calls += remote[i - 2].count;
+            own[i - 2].count = 0;
+            remote[i - 2].count = 0;
+        }
+        total.visits += native.count;
+        total.layouts++;
+    }
+    total.cases++;
+    total.nodes += c.visits;
+    if c.errors != 0 { total.states++; }
+    if calls.errors != 0 { total.offers++; }
+    if trace.errors != 0 { total.streams++; }
+    if c.errors + calls.errors + trace.errors != 0 {
+        total.failed++;
+        printf("FAIL %s id=%zu state=%zu offers=%zu %s=%u\n", "peer", id, c.errors, calls.errors,
+            "stream", convert(u32, trace.errors), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc == 2 ? first : 1024;
+    if argc > 2 || first == 0 || first > 1024 { return 2; }
+    var total: Results = default;
+    for (var i = first; i <= last; i++) { siblings(i, argc == 2, &total); }
+    printf("TOTAL %s cases=%zu layouts=%zu nodes=%zu %s=%u calls=%u\n", "peers", total.cases,
+        total.layouts, total.nodes, "visits", convert(u32, total.visits), convert(u32, total.calls));
+    printf("TOTAL %s failed=%zu states=%zu offers=%zu %s=%u\n", "peers", total.failed, total.states,
+        total.offers, "streams", convert(u32, total.streams), 0);
+    return total.failed == 0 ? 0 : 1;
+}

@@ -50,6 +50,16 @@ test() {
     flex_set_logger(&duplicate, null);
     assert(config.logger == flex_inspect_log && duplicate.logger == null);
     assert(config.context == duplicate.context && duplicate.version == 0);
+    // Resetting the copy must leave the original handler callable. A new
+    // context on the copy must receive only that copy's arguments.
+    assert(flex_log(&config, 0, FlexLogLevel.Error, message) == 0);
+    assert(calls.count == 3 && calls.last == &config);
+    var separate: FlexLoggerCalls = default;
+    duplicate.context = bits(usize, &separate);
+    flex_set_logger(&duplicate, flex_inspect_log);
+    assert(flex_log(&duplicate, 0, FlexLogLevel.Error, message) == 0);
+    assert(separate.count == 1 && separate.last == &duplicate && calls.count == 3);
+    assert(config.version == 0 && duplicate.version == 0);
 }
 
 // dirty_propagation_changing_benign_config

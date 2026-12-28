@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: MIT
+// Linux x86-64 and AArch64. Link as for grid_cases plus libffi.
+// [--variants | --wrong] [case]. Case numbers follow registration order
+// within tests/grid: 1-23 AutoPlacement, 24-32 CreateGridTrack,
+// 33-35 GridLineLimits, 36-51 LinePlacement. Variants exercise 1-32.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.sizing;
+import ..library.flexbox.grid;
+import ..library.flexbox.pixels;
+import oracle;
+import trees;
+
+import grid_records;
+
+struct Plan {
+    parent: FlexGrid; child: FlexGrid[6]; count: usize;
+    columns: FlexTrack[5]; rows: FlexTrack[2]; pattern: FlexTrack[3];
+}
+
+struct Counts {
+    cases: usize; failed: usize; errors: usize; nodes: usize;
+    places: usize; items: usize; tracks: usize; lines: usize;
+}
+
+fn points(amount: f32): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Points, value: amount }, ..default };
+}
+
+fn fraction(): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+}
+
+// Omitted endpoints are auto. A numbered zero is authored separately.
+fn pair(first: i32, last: i32): FlexTrackAxis {
+    return { start: { value: first, ..default }, end: { value: last, ..default }, ..default };
+}
+
+fn across(first: i32, length: i32): FlexTrackAxis {
+    return { start: { value: first, ..default }, end: { value: length, span: true, ..default }, ..default };
+}
+
+fn append(p: Plan*, x: FlexTrackAxis, y: FlexTrackAxis): void {
+    p.child[p.count++] = { columns: x, rows: y, ..default };
+}
+
+fn auto_cells(p: Plan*, count: usize): void {
+    for (var i: usize = 0; i < count; i++) { append(p, default, default); }
+}
+
+fn prepare(p: Plan*, n: usize): void {
+    var column = &p.parent.columns;
+    var row = &p.parent.rows;
+    column.tracks.data = &p.columns[0];
+    row.tracks.data = &p.rows[0];
+    var one = pair(1, 2);
+    var two = pair(2, 3);
+    var both = pair(1, 3);
+    var offset = pair(2, 4);
+    var before = pair(-5, -4);
+    var start = pair(1, 0);
+    var double = across(0, 2);
+    var from_span: FlexTrackAxis = { start: { span: true, value: 2, ..default }, ..default };
+    if n == 9 || n == 10 || n == 12 || n == 16 || n == 26 {
+        column.tracks.count = 3;
+        for (var i = 0; i < 3; i++) { p.columns[i] = points(20); }
+    } else if n >= 18 && n <= 23 && n != 20 {
+        column.tracks.count = n == 19 ? 5 : (n == 21 ? 3 : 2);
+        for (var i: usize = 0; i < column.tracks.count; i++) { p.columns[i] = points(10); }
+    } else if n == 24 || n == 25 || n == 27 || n == 29 || n == 31 {
+        column.tracks.count = 2;
+        p.columns[0] = points(100);
+        p.columns[1] = n == 27 ? fraction() : points(150);
+    }
+
+    if n == 1 || n == 2 {
+        append(p, both, one);
+        if n == 1 { append(p, offset, two); } else { append(p, default, one); }
+    } else if n == 3 { append(p, double, one); append(p, double, one); }
+    else if n == 4 || n == 28 { auto_cells(p, n == 4 ? 2 : 3); }
+    else if n == 5 || n == 30 { append(p, across(0, n == 5 ? 5 : 10), default); }
+    else if n == 6 { append(p, offset, default); append(p, one, default); }
+    else if n == 7 { append(p, both, both); append(p, two, default); }
+    else if n == 8 { append(p, one, one); append(p, double, one); auto_cells(p, 1); }
+    else if n == 9 { append(p, pair(-1, -2), default); }
+    else if n == 10 || n == 12 || n == 16 {
+        if n == 10 { append(p, before, default); append(p, one, one); }
+        else if n == 12 { append(p, before, two); append(p, default, one); }
+        else { append(p, before, one); append(p, one, default); }
+        auto_cells(p, 3);
+    } else if n == 11 { append(p, pair(1, 1), one); }
+    else if n == 13 { append(p, pair(1, 6), one); append(p, default, one); append(p, default, one); }
+    else if n == 14 { append(p, one, pair(1, 6)); append(p, one, default); }
+    else if n == 15 { append(p, pair(1, 8), one); append(p, pair(3, 5), two); append(p, default, one); }
+    else if n == 17 { auto_cells(p, 1); p.child[0].columns.start.explicit_zero = true; }
+    else if n == 18 {
+        auto_cells(p, 1); append(p, pair(-4, 0), default); append(p, pair(4, 0), default); auto_cells(p, 1);
+    } else if n == 19 {
+        append(p, pair(2, 0), start); append(p, from_span, start); append(p, default, start);
+    } else if n == 20 {
+        var fifth = pair(5, 0);
+        append(p, start, start); append(p, pair(2, 0), start); append(p, default, start);
+        append(p, fifth, start); append(p, fifth, pair(2, 0)); append(p, fifth, default);
+    } else if n == 21 {
+        row.tracks.count = 1; p.rows[0] = points(10);
+        append(p, before, pair(-3, -2)); append(p, across(3, 2), across(1, 2));
+    } else if n == 22 { append(p, default, start); append(p, pair(0, -3), default); }
+    else if n == 23 { auto_cells(p, 3); append(p, pair(4, 0), default); }
+    else if n == 24 {
+        row.tracks.count = 2; p.rows[0] = points(80); p.rows[1] = fraction();
+        append(p, one, one); append(p, two, two);
+    } else if n == 25 { append(p, pair(1, 5), one); }
+    else if n == 26 { append(p, before, default); }
+    else if n == 27 { append(p, pair(-4, 5), default); }
+    else if n == 31 {
+        p.pattern[0] = points(50); p.pattern[1] = fraction(); p.pattern[2] = points(75);
+        column.automatic = { data: &p.pattern[0], count: 3 };
+        append(p, pair(-8, -7), default); append(p, pair(3, 6), default);
+    } else if n == 32 {
+        row.tracks.count = 1; p.rows[0] = points(200);
+        p.pattern[0] = points(60); p.pattern[1] = points(80);
+        row.automatic = { data: &p.pattern[0], count: 2 };
+        append(p, default, pair(-4, -2)); append(p, default, pair(3, 5));
+    } else if n == 35 {
+        append(p, start, start); append(p, across(0, 2147483647), start);
+    } else if n != 29 { trap("Invalid grid case", 0); }
+}
+
+// Compare both bounds of every materialized track with the Tower strip,
+// including implicit tracks before zero and after the explicit pattern.
+fn function_check(c: Comparison*, high: bool, length: FlexTrackSize, want: Sizing): void {
+    var tag: u8 = 3;
+    if length.unit == FlexTrackUnit.Points { tag = 1; }
+    else if length.unit == FlexTrackUnit.Fr {
+        if high { tag = 6; }
+    } else if length.unit != FlexTrackUnit.Auto { trap("Unhandled sample track", 0); }
+    compare_flag(c, high ? "maximum-unit" : "minimum-unit", want.kind == tag);
+    if tag != 3 { compare_number(c, high ? "maximum-value" : "minimum-value", length.value, want.value); }
+}
+
+fn check_strip(c: Comparison*, strip: FlexStrip*, buffer: Buffer, totals: Counts*, wrong: bool): void {
+    var track = bits(TrackRecord*, buffer.begin);
+    var count = entries(buffer, sizeof(TrackRecord));
+    compare_flag(c, strip.horizontal ? "columns" : "rows", convert(usize, strip.limit - strip.first) == count);
+    for (var j: usize = 0; j < count; j++) {
+        var pos = strip.first + convert(i32, j);
+        if pos >= strip.limit { break; }
+        c.node = j;
+        var size = flex_track_at(strip, pos);
+        if wrong && j == 0 { size = points(777); }
+        function_check(c, false, size.min, track[j].minimum);
+        function_check(c, true, flex_track_maximum(&size), track[j].maximum);
+        totals.tracks++;
+    }
+}
+
+fn check_tracks(c: Comparison*, root: ReferenceNode*, indices: Placement*, x: FlexStrip*, y: FlexStrip*,
+    totals: Counts*, wrong: bool): void {
+    var columns: Buffer = default;
+    var rows: Buffer = default;
+    var pair: TrackPair = default;
+    explicit_query(&columns, root, 0);
+    explicit_query(&rows, root, 1);
+    defer release(columns);
+    defer release(rows);
+    compare_flag(c, "explicit-columns", entries(columns, 2 * sizeof(Sizing)) == x.axis.tracks.count);
+    compare_flag(c, "explicit-rows", entries(rows, 2 * sizeof(Sizing)) == y.axis.tracks.count);
+    tracks_query(&pair, root, indices, &columns, &rows);
+    defer release(pair.columns);
+    defer release(pair.rows);
+    check_strip(c, x, pair.columns, totals, wrong);
+    check_strip(c, y, pair.rows, totals, wrong);
+}
+
+fn check_bounds(c: Comparison*, x: FlexStrip*, y: FlexStrip*, want: Placement*): void {
+    compare_flag(c, "min-column", x.first == want.left);
+    compare_flag(c, "max-column", x.limit == want.right);
+    compare_flag(c, "min-row", y.first == want.top);
+    compare_flag(c, "max-row", y.limit == want.bottom);
+}
+
+fn check_interval(c: Comparison*, range: FlexRange, origin: i32, a: i32, b: i32, u: usize, v: usize): void {
+    compare_flag(c, "signed-start", range.first == a);
+    compare_flag(c, "signed-end", range.first + range.span == b);
+    compare_flag(c, "index-start", range.first - origin == convert(i32, u));
+    compare_flag(c, "index-end", range.first - origin + range.span == convert(i32, v));
+}
+
+fn placement(c: Comparison*, tree: FlexTree*, refs: ReferenceNode**, totals: Counts*, wrong: bool): void {
+    var parent = flex_node(tree, 1);
+    var grid = parent.style.grid;
+    var cols = grid.columns.tracks.count;
+    var rows = grid.rows.tracks.count;
+    var signed: Placement = default;
+    var indexed: Placement = default;
+    place_query(&signed, refs[1], cols, rows, false);
+    place_query(&indexed, refs[1], cols, rows, true);
+    defer release(signed.items);
+    defer release(indexed.items);
+    var raw = bits(SignedItem*, signed.items.begin);
+    var base = bits(IndexItem*, indexed.items.begin);
+    var count = entries(signed.items, sizeof(SignedItem));
+    compare_flag(c, "item-count", count == tree.count - (c.seed == 18 ? 3 : 1));
+    compare_flag(c, "resolved-count", count == entries(indexed.items, sizeof(IndexItem)));
+    if count > tree.count - 1 || count != entries(indexed.items, sizeof(IndexItem)) { return; }
+
+    // The first and last children here participate, even in the test
+    // with an absolute and a hidden child between them. Compare the
+    // actual measurement order, before the public order is restored.
+    var flow: FlexFlow = { first: parent.first, last: parent.last, ..default };
+    flex_grid_restore_order(tree, parent);
+    var x = flex_strip(parent, grid, true);
+    var y = flex_strip(parent, grid, false);
+    flex_grid_place(tree, flow.first, grid, &x, &y);
+    flex_grid_visit_order(tree, &flow, grid.by_column);
+    c.node = 1;
+    check_bounds(c, &x, &y, &signed);
+    check_bounds(c, &x, &y, &indexed);
+    var id = flow.first;
+    for (var i: usize = 0; i < count; i++) {
+        if id == 0 { compare_flag(c, "short-list", false); break; }
+        c.node = id;
+        var item = &flex_node(tree, id).item;
+        compare_flag(c, "signed-order", refs[id] == raw[i].node);
+        compare_flag(c, "resolved-order", refs[id] == base[i].node);
+        var column = item.column;
+        if wrong && c.seed <= 23 && i == 0 { column.first++; }
+        if wrong && c.seed == 35 && i == 1 { column.span++; }
+        check_interval(c, column, x.first, raw[i].x, raw[i].right, base[i].x, base[i].right);
+        check_interval(c, item.row, y.first, raw[i].y, raw[i].bottom, base[i].y, base[i].bottom);
+        if i + 1 == count { compare_flag(c, "last", flow.last == id); }
+        totals.items++;
+        id = item.next;
+    }
+    compare_flag(c, "long-list", id == 0);
+    flex_grid_restore_order(tree, parent);
+    if c.seed <= 32 { check_tracks(c, refs[1], &indexed, &x, &y, totals, wrong && c.seed >= 24); }
+    totals.places++;
+}
+
+fn transpose(grid: FlexGrid*): void {
+    var temp = grid.columns; grid.columns = grid.rows; grid.rows = temp;
+}
+
+fn cells(c: Comparison*, variant: usize, totals: Counts*, wrong: bool): void {
+    var plan: Plan = default;
+    prepare(&plan, c.seed);
+    plan.parent.by_column = (variant & 1) != 0;
+    plan.parent.dense = (variant & 2) != 0;
+    var nodes: FlexNode[7];
+    var tree = flex_tree(&nodes[0], 7);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &plan.parent;
+    if (variant & 4) != 0 { transpose(root.grid); }
+    for (var i: usize = 0; i < plan.count; i++) {
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.grid = &plan.child[i];
+        if (variant & 4) != 0 { transpose(style.grid); }
+        if c.seed == 18 && i == 1 { style.position = FlexPosition.Absolute; }
+        if c.seed == 18 && i == 2 { style.hidden = true; }
+    }
+    var refs: ReferenceNode*[8];
+    var config = oracle_open(&tree, &refs[0], 8);
+    defer oracle_close(config, &refs[0]);
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    placement(c, &tree, &refs[0], totals, wrong);
+    compare_tree(&tree, &refs[0], c, owner, FlexDirection.Ltr);
+    if c.seed == 35 {
+        var low: i32 = -2147483647 - 1;
+        plan.child[1].columns.end.value = low;
+        flex_dirty(&tree, 3);
+        YGNodeStyleSetGridColumnEndSpan(refs[3], low);
+        placement(c, &tree, &refs[0], totals, wrong);
+        compare_tree(&tree, &refs[0], c, owner, FlexDirection.Ltr);
+    }
+}
+
+extern fn YGNodeNew(): ReferenceNode*;
+
+fn stored_span(c: Comparison*, ref: ReferenceNode*, value: i32, bound: i32,
+    setter: function(void, ReferenceNode*, i32), wrong: bool): void {
+    var local = flex_grid_line(value, true);
+    if wrong { local.value++; }
+    compare_flag(c, "stored-span", local.span && local.value == bound);
+    // Yoga has no public getter for this integer. Its setter compares
+    // stored lines before dirtying, so test equality and a neighbor.
+    YGNodeCalculateLayout(ref, FlexUndefined, FlexUndefined, 1);
+    setter(ref, local.value);
+    compare_flag(c, "span-rewrite", !YGNodeIsDirty(ref));
+    setter(ref, bound > 0 ? bound - 1 : bound + 1);
+    compare_flag(c, "span-neighbor", YGNodeIsDirty(ref));
+    setter(ref, value);
+}
+
+fn limits(c: Comparison*, wrong: bool): void {
+    var ref = YGNodeNew();
+    defer YGNodeFreeRecursive(ref);
+    var high: i32 = 2147483647;
+    var low = -high - 1;
+    var positive = flex_line_number(flex_grid_line(high, false));
+    var negative = flex_line_number(flex_grid_line(low, false));
+    YGNodeStyleSetGridColumnStart(ref, high);
+    YGNodeStyleSetGridColumnEnd(ref, low);
+    YGNodeStyleSetGridRowStart(ref, low);
+    YGNodeStyleSetGridRowEnd(ref, high);
+    compare_flag(c, "max-line", positive == 10000 && positive == YGNodeStyleGetGridColumnStart(ref));
+    compare_flag(c, "min-line", negative == -10000 && negative == YGNodeStyleGetGridColumnEnd(ref));
+    compare_flag(c, "row-start", negative == YGNodeStyleGetGridRowStart(ref));
+    compare_flag(c, "row-end", positive == YGNodeStyleGetGridRowEnd(ref));
+
+    YGNodeStyleSetGridColumnStartSpan(ref, low);
+    YGNodeStyleSetGridColumnEndSpan(ref, high);
+    YGNodeStyleSetGridRowStartSpan(ref, high);
+    YGNodeStyleSetGridRowEndSpan(ref, low);
+    stored_span(c, ref, low, -10000, YGNodeStyleSetGridColumnStartSpan, wrong);
+    stored_span(c, ref, high, 10000, YGNodeStyleSetGridColumnEndSpan, false);
+    stored_span(c, ref, high, 10000, YGNodeStyleSetGridRowStartSpan, false);
+    stored_span(c, ref, low, -10000, YGNodeStyleSetGridRowEndSpan, false);
+}
+
+fn argument(edge: FlexLineIndex): LineArg {
+    return { value: edge.value, tag: edge.span ? 2 : (edge.value != 0 || edge.explicit_zero ? 1 : 0) };
+}
+
+fn line_result(c: Comparison*, local: FlexTrackAxis, native: FlexTrackAxis, child: ReferenceNode*,
+    tracks: i32, wrong: bool, totals: Counts*): void {
+    var a = argument(native.start);
+    var b = argument(native.end);
+    var record = line_query(&a, &b, tracks + 1);
+    var first = record.first;
+    var last = record.last;
+    var range = flex_range(local, tracks);
+    var end = range.locked ? range.first + range.span : -1;
+    compare_flag(c, "line-start", range.first == first);
+    compare_flag(c, "line-end", end == last);
+    var definite = first != -1 || last != -1;
+    compare_flag(c, "locked", range.locked == definite);
+    if c.seed == 51 {
+        // The native predicate is inline. With only one authored edge,
+        // the placeholder distinguishes its two possible outcomes.
+        compare_flag(c, "definite", flex_definite_line(local.start) == definite);
+    }
+    var placed: Placement = default;
+    place_query(&placed, YGNodeGetOwner(child), convert(usize, tracks), 0, false);
+    defer release(placed.items);
+    if entries(placed.items, sizeof(SignedItem)) != 1 { compare_flag(c, "single-placement", false); return; }
+    var cell = bits(SignedItem*, placed.items.begin);
+    compare_flag(c, "line-child", cell.node == child);
+    if wrong { range.span++; }
+    compare_flag(c, "line-span", range.span == record.span);
+    compare_flag(c, "placed-span", range.span == cell.right - cell.x);
+    totals.lines++;
+}
+
+fn lines(c: Comparison*, totals: Counts*, wrong: bool): void {
+    var n = c.seed;
+    var parent = YGNodeNew();
+    defer YGNodeFreeRecursive(parent);
+    YGNodeStyleSetDisplay(parent, 3);
+    var ref = YGNodeNew();
+    YGNodeInsertChild(parent, ref, 0);
+    if n == 34 {
+        var high: i32 = 2147483647;
+        var low = -high - 1;
+        var local: FlexTrackAxis = default;
+        local.start = flex_grid_line(high, false);
+        YGNodeStyleSetGridColumnStart(ref, high);
+        var native = pair(YGNodeStyleGetGridColumnStart(ref), 0);
+        line_result(c, local, native, ref, 1, wrong, totals);
+        local.end = flex_grid_line(low, false);
+        YGNodeStyleSetGridColumnEnd(ref, low);
+        native.end.value = YGNodeStyleGetGridColumnEnd(ref);
+        line_result(c, local, native, ref, 1, wrong, totals);
+        return;
+    }
+    var zero: FlexLineIndex = { explicit_zero: true, ..default };
+    var span: FlexLineIndex = { value: 2, span: true, ..default };
+    var all: FlexTrackAxis[20] = {
+        pair(1, 3), pair(3, 1), pair(2, 2), across(2, 2),
+        { start: span, end: { value: 3, ..default }, ..default },
+        pair(-1, 0), pair(-5, -4), default,
+        { start: { span: true, ..default }, ..default },
+        { start: { value: -2, span: true, ..default }, ..default },
+        { start: zero, ..default }, { start: zero, end: { value: 2, ..default }, ..default },
+        { start: span, end: { span: true, value: 3, ..default }, ..default },
+        { start: span, ..default }, across(0, 2),
+        pair(1, 0), pair(-1, 0), { start: zero, ..default }, { start: span, ..default }, default
+    };
+    for (var i = n - 36; i < (n == 51 ? 20 : n - 35); i++) {
+        c.node = i;
+        var child: FlexGrid = { columns: all[i], ..default };
+        oracle_grid(ref, &child);
+        line_result(c, all[i], all[i], ref, 3, wrong, totals);
+        if n == 51 { YGNodeStyleSetGridColumnStartAuto(ref); }
+    }
+}
+extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if sizeof(Interval) != 12 || sizeof(Placement) != 40 || sizeof(SignedItem) != 24 || sizeof(IndexItem) != 48 ||
+        sizeof(TrackRecord) != 28 || sizeof(LineArg) != 8 {
+        trap("Requires the pinned Linux libstdc++ ABI", 0);
+    }
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    var variants = argc > 1 && strcmp(argv[1], "--variants") == 0;
+    if wrong || variants { argc--; argv++; }
+    var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
+    var last: usize = variants ? 32 : 51;
+    if argc > 2 || chosen > last { return 2; }
+    var totals: Counts = default;
+    for (var n: usize = 1; n <= last; n++) {
+        if chosen != 0 && n != chosen { continue; }
+        for (var v: usize = variants ? 1 : 0; v <= (variants ? 7 : 0); v++) {
+            var c: Comparison = { name: "native_placement", seed: n, verbose: chosen != 0, ..default };
+            if n <= 32 || n == 35 { cells(&c, v, &totals, wrong); }
+            else if n == 33 { limits(&c, wrong); }
+            else { lines(&c, &totals, wrong); }
+            totals.cases++;
+            totals.nodes += c.visits;
+            totals.errors += c.errors;
+            if c.errors != 0 { totals.failed++; }
+            printf("CASE %s seed=%zu variant=%zu nodes=%zu %s=%u errors=%u\n", c.name, n, v, c.visits,
+                "layouts", convert(u32, c.pass), convert(u32, c.errors));
+        }
+    }
+    printf("TOTAL %s cases=%zu places=%zu nodes=%zu %s=%u errors=%u\n", "native_placement", totals.cases,
+        totals.places, totals.nodes, "failed", convert(u32, totals.failed), convert(u32, totals.errors));
+    printf("TOTAL %s items=%zu tracks=%zu lines=%zu\n", "native_placement", totals.items, totals.tracks, totals.lines, "", 0, 0);
+    return totals.failed == 0 ? 0 : 1;
+}

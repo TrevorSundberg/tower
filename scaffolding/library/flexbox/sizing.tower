@@ -289,6 +289,14 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available
     return result;
 }
 
+// Opposite percentage margins can overflow separately and cancel to
+// NaN. The outer offer still fixes this axis. Keep an exact zero for
+// sizing and restore the unavailable content span for the callback.
+fn flex_stretched_leaf(node: FlexNode*, outer: f32, margin: f32): f32 {
+    if margin != margin && outer == outer && node.measure != null { return 0; }
+    return outer - margin;
+}
+
 fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
     size: FlexSize, layout: bool, reason: FlexReason): FlexSize {
     return flex_measure_offer(tree, node, owner, available, size, layout, reason, owner.width);
@@ -333,11 +341,11 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
         if max_h >= 0 && size.height > max_h { size.height = max_h + margin.height - margin.height; }
         // Cap the outer offer before removing margins. With fractional
         // limits the order of the two operations can change a low bit.
-        if max_w >= 0 && !(outer.width <= max_w + margin.width) {
+        if max_w >= 0 && margin.width == margin.width && !(outer.width <= max_w + margin.width) {
             outer.width = max_w + margin.width;
             space.width = outer.width - margin.width;
         }
-        if max_h >= 0 && !(outer.height <= max_h + margin.height) {
+        if max_h >= 0 && margin.height == margin.height && !(outer.height <= max_h + margin.height) {
             outer.height = max_h + margin.height;
             space.height = outer.height - margin.height;
         }
@@ -348,6 +356,8 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
     }
     var x = flex_constrain(size.width, space.width, w);
     var y = flex_constrain(size.height, space.height, h);
+    if margin.width != margin.width && size.width == 0 { x.value = FlexUndefined; }
+    if margin.height != margin.height && size.height == 0 { y.value = FlexUndefined; }
     var limit_x: FlexConstraint = { mode: x.mode, value: flex_or(size.width + margin.width, outer.width) };
     var limit_y: FlexConstraint = { mode: y.mode, value: flex_or(size.height + margin.height, outer.height) };
     var cache = &node.measurement;

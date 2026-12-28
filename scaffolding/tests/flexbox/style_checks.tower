@@ -78,5 +78,6 @@ fn compare_style(c: Comparison*, s: FlexStyle*, ref: ReferenceNode*): void {
     compare_flag(c, "position", position == YGNodeStyleGetPositionType(ref));
     compare_flag(c, "overflow-style", convert(u32, s.overflow) == YGNodeStyleGetOverflow(ref));
     compare_flag(c, "box-sizing", convert(u32, s.content_box) == YGNodeStyleGetBoxSizing(ref));
-    compare_flag(c, "display", convert(u32, s.hidden) == YGNodeStyleGetDisplay(ref));
+    var display: u32 = s.display_lanes ? 4 : (s.display_grid ? 3 : (s.contents ? 2 : convert(u32, s.hidden)));
+    compare_flag(c, "display", display == YGNodeStyleGetDisplay(ref));
 }

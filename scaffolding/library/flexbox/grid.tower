@@ -259,7 +259,9 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
     var across = grid.by_column ? rows : columns;
     var down = grid.by_column ? columns : rows;
     var empty: FlexGrid = default;
-    var widest = 0;
+    // The cursor needs a first track even with no in-flow items.
+    // Its implicit size can give an empty grid a nonzero extent.
+    var widest = 1;
     for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
         var child = flex_node(tree, id);
         var spec = child.style.grid == null ? &empty : child.style.grid;

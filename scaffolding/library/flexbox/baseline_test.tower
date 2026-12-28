@@ -141,9 +141,25 @@ test() {
     }
 }
 
+// A width change need not republish any descendant of an unchanged
+// baseline group. The group's own height is intrinsic.
+test() {
+    var c: LineCase = default;
+    line_begin(&c, 100, FlexUndefined);
+    line_box(&c, 1, 50, FlexUndefined);
+    line_box(&c, 2, 50, 10);
+    line_run(&c);
+    c.nodes[2].new_layout = false;
+    flex_set_dimension(&c.tree, 1, FlexDimension.Width, flex_points(125));
+    line_run(&c);
+    assert(c.nodes[0].layout.size.height == 10 && !c.nodes[2].new_layout);
+}
+
 test() {
     var c: LineCase = default;
     line_begin(&c, 300, 200).items = FlexAlign.Start;
+    var events: FlexEvents = default;
+    c.tree.events = &events;
     line_box(&c, 1, FlexUndefined, FlexUndefined);
     var strip = line_box(&c, 2, FlexUndefined, FlexUndefined);
     strip.axis = FlexAxis.Row;
@@ -163,6 +179,9 @@ test() {
         assert(c.nodes[2].layout.size.height == 80, "baseline row height");
         assert(c.nodes[4].layout.position.top == 10, "baseline content position");
         assert(c.nodes[3].layout.padding.top == (pass == 0 ? 10 : 40), "baseline padding");
+        var stats = &events.current;
+        assert(stats.layouts == (pass == 0 ? 7 : 1) && stats.measures == (pass == 0 ? 7 : 4));
+        assert(stats.cached_layouts == (pass == 0 ? 2 : 1) && stats.cached_measures == (pass == 0 ? 2 : 1));
         if pass != 0 {
             assert(!c.nodes[2].new_layout, "clean baseline row");
             assert(!c.nodes[3].new_layout, "clean baseline child");

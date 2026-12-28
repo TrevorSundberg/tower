@@ -3,6 +3,7 @@
 // sequence of layout passes to supply the two constraints.
 import tower;
 import oracle;
+import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.flexbox.sizing;
@@ -12,13 +13,13 @@ extern fn YGNodeCanUseCachedMeasurement(wm: u32, w: f32, hm: u32, h: f32,
     measured_h: f32, margin_x: f32, margin_y: f32, config: ReferenceConfig*): bool;
 
 fn check_cache_pair(config: ReferenceConfig*, entry: FlexMeasurement*, x: FlexConstraint, y: FlexConstraint,
-    margins: FlexSize, c: Comparison*): void {
+    margins: FlexSize, c: Comparison*): bool {
     var reference = YGNodeCanUseCachedMeasurement(convert(u32, x.mode), x.value, convert(u32, y.mode), y.value,
         convert(u32, entry.x.mode), entry.x.value, convert(u32, entry.y.mode), entry.y.value,
         entry.size.width, entry.size.height, margins.width, margins.height, config);
     var reuse = flex_cache_fits(entry, x, y, margins);
     c.visits++;
-    if reuse == reference { return; }
+    if reuse == reference { return reference; }
     if c.errors < 3 {
         printf("%s sample=%zu old=%zu next=%zu %s old=%08x next=%08x\n", "cache", c.visits,
             convert(usize, entry.x.mode), convert(usize, x.mode), "limits", bits(u32, entry.x.value), bits(u32, x.value));
@@ -26,11 +27,112 @@ fn check_cache_pair(config: ReferenceConfig*, entry: FlexMeasurement*, x: FlexCo
             convert(usize, reuse), convert(usize, reference), "inputs", bits(u32, entry.size.width), bits(u32, margins.width));
     }
     c.errors++;
+    return reference;
+}
+
+// CacheTest order. The first registration invalidates one dimension at
+// a time. Each other registration has one native decision to reproduce.
+struct Decision {
+    old: FlexConstraint; next: FlexConstraint; measured: f32; margin: f32;
+}
+struct Request {
+    x: Decision; y: Decision; scale: f32; should_reuse: bool;
+}
+
+fn fixed(value: f32): FlexConstraint { return { mode: FlexMode.Exactly, value: value }; }
+fn cap(value: f32): FlexConstraint { return { mode: FlexMode.AtMost, value: value }; }
+
+fn registered(index: usize): Request {
+    var free: FlexConstraint = { mode: FlexMode.Undefined, value: FlexUndefined };
+    var r: Request = { scale: 1, should_reuse: true, ..default };
+    r.x = { old: fixed(100), next: fixed(100), measured: 100, margin: 0 };
+    r.y = { old: fixed(50), next: fixed(50), measured: 50, margin: 0 };
+    if index <= 2 {
+        r.should_reuse = false;
+        if index == 1 { r.x.measured = -1; } else { r.y.measured = -0.5; }
+    } else if index == 3 {
+        r.x.measured = 95;
+        r.y = { old: cap(50), next: cap(50), measured: 45, margin: 0 };
+    } else if index == 4 {
+        r.should_reuse = false;
+        r.x = { old: free, next: fixed(200), measured: 95, margin: 0 };
+        r.y = r.x;
+    } else if index == 5 {
+        r.x = { old: cap(90), next: fixed(100), measured: 90, margin: 10 };
+        r.y = { old: fixed(60), next: fixed(60), measured: 60, margin: 0 };
+    } else if index == 6 {
+        r.x = { old: free, next: cap(120), measured: 80, margin: 0 };
+    } else if index == 7 {
+        r.x = { old: cap(105), next: cap(100), measured: 80, margin: -10 };
+    } else if index == 8 {
+        r.scale = 0;
+        r.x = { old: cap(101), next: cap(100), measured: 10, margin: -1000000000 };
+    } else if index == 9 {
+        r.should_reuse = false;
+        r.x = { old: cap(150), next: cap(100), measured: 120, margin: 0 };
+    } else {
+        r.scale = 2;
+        r.x = { old: fixed(10.5), next: fixed(10.25), measured: 10.5, margin: 0 };
+        r.y = { old: fixed(20), next: fixed(20), measured: 20, margin: 0 };
+    }
+    return r;
+}
+
+fn replay_pair(config: ReferenceConfig*, x: Decision, y: Decision, scale: f32, c: Comparison*): bool {
+    var entry: FlexMeasurement = { valid: true, x: x.old, y: y.old, scale: scale,
+        size: { width: x.measured, height: y.measured }, ..default };
+    var margins: FlexSize = { width: x.margin, height: y.margin };
+    return check_cache_pair(config, &entry, x.next, y.next, margins, c);
+}
+
+fn replay(config: ReferenceConfig*, wrong: bool): i32 {
+    var c: Comparison = default;
+    var axes: Decision[20];
+    for (var i: usize = 1; i <= 10; i++) {
+        var r = registered(i);
+        axes[2 * i - 2] = r.x;
+        axes[2 * i - 1] = r.y;
+        YGConfigSetPointScaleFactor(config, r.scale);
+        var reuse = replay_pair(config, r.x, r.y, r.scale, &c);
+        if reuse != r.should_reuse { c.errors++; }
+        if wrong && i == 2 {
+            // This height is invalid even though both limits are identical.
+            r.y.measured = 50;
+            if replay_pair(config, r.x, r.y, r.scale, &c) != reuse { c.errors++; }
+        }
+        printf("%s sample=%zu reused=%zu errors=%zu%s\n", "registered", i, convert(usize, reuse), c.errors, "", 0, 0);
+    }
+    // Cross every horizontal and vertical decision on both axes, varying
+    // each limit independently around the pixel and equality thresholds.
+    var scales: f32[6] = { 0, 0.5, 1, 1.25, 2, 3 };
+    var offsets: f32[9] = { -1, -0.5, -0.25, -0.00009, 0, 0.00009, 0.25, 0.5, 1 };
+    var hits: usize = 0;
+    foreach (var scale in &scales) {
+        YGConfigSetPointScaleFactor(config, scale);
+        foreach (var &a in &axes) {
+            foreach (var &b in &axes) {
+                foreach (var dx in &offsets) {
+                    foreach (var dy in &offsets) {
+                        var x = *a;
+                        var y = *b;
+                        x.next.value += dx;
+                        y.next.value += dy;
+                        if replay_pair(config, x, y, scale, &c) { hits++; }
+                    }
+                }
+            }
+        }
+    }
+    printf("%s registrations=9 decisions=%zu hits=%zu errors=%zu%s\n", "cache", c.visits, hits, c.errors, "", 0, 0);
+    return c.errors == 0 ? 0 : 1;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
     var config = YGConfigNew();
     defer YGConfigFree(config);
+    if argc == 2 && strcmp(argv[1], "--replay") == 0 { return replay(config, false); }
+    if argc == 2 && strcmp(argv[1], "--wrong-height") == 0 { return replay(config, true); }
+    if argc != 1 { return 2; }
     var c: Comparison = default;
     var inf = bits(f32, 2139095040);
     var huge = bits(f32, 2139095039);

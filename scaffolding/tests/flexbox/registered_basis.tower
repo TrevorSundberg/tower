@@ -1,0 +1,852 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 and Arm64, using the same wrapped Event::publish as visit_trace.
+// 1..15 YGFlexBasis, 16..21 YGPercentHeight, 22..23 YGPercentMinMax,
+// 24 YGContentSizedPercentErrata and 25 YGFitContentRowErrata.
+// [--bounds] [--edit] [--wrong-width] [index]. Keep each original history
+// intact before exercising cache hits, resizes and restoration.
+// --bounds selects 30 extra width and growth combinations.
+import tower;
+import oracle;
+import visit_trace;
+import style_checks;
+import measure_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+
+extern fn YGConfigSetUseWebDefaults(config: ReferenceConfig*, value: bool): void;
+extern fn YGConfigGetUseWebDefaults(config: ReferenceConfig*): bool;
+extern fn YGConfigIsExperimentalFeatureEnabled(config: ReferenceConfig*, feature: u32): bool;
+extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
+    callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeStyleSetWidthAuto(node: ReferenceNode*): void;
+
+enum BasisCase: u8 {
+    All, Content, Clamped, InfiniteShare, InfiniteBasis, Inflexible, Percent,
+    Separate, Defaults, OnClone, Stretch, Equivalence, Conflict, Transparent,
+    Fraction, BeforeRefresh, Number, Unknown, Growing, Freeze, Frozen,
+    Independent, Owner, Bounds, Root, Wrapping
+}
+var Classic: u32 = 2147483646;
+
+struct Policy { tower: FlexConfig; cpp: ReferenceConfig*; }
+struct Answer { node: usize; x: FlexConstraint; y: FlexConstraint; size: FlexSize; }
+struct Side {
+    kind: BasisCase; limit: usize; tree: FlexTree*; policy: FlexConfig*; stream: Observed;
+    sequence: u32[1024]; used: usize; created: usize; retired: usize; dirty: usize;
+    calls: Answer[64]; count: usize; snapshot: usize; requests: usize;
+}
+struct Trial {
+    c: Comparison; tree: FlexTree; local: Side; native: Side; refs: ReferenceNode*[25];
+    outer: Policy; inner: Policy; hook: VisitHook; populated: usize; detail: bool;
+    edit: bool; wrong: bool; layouts: usize; visits: usize; differences: VisitFailures;
+    checks: usize; original: usize; follow: usize;
+}
+
+// Allocation order gives both graphs stable names, including a copy made
+// *inside* a measurement. C++ slots expire at the release notification.
+fn note(s: Side*, tag: u32, id: usize): void {
+    if s.used == sizeof(decltype(s.sequence)) / sizeof(u32) { trap("Basis event capacity", 0); }
+    s.sequence[s.used++] = (convert(u32, id) << 4) | tag;
+    if tag == 0 { s.created++; }
+    if tag == 1 { s.retired++; }
+    if tag == 9 { s.dirty++; }
+    if tag == 11 { s.requests++; }
+}
+
+fn identify(s: Side*, ref: ReferenceNode*): usize {
+    for (var id: usize = 1; id <= s.created; id++) {
+        if s.stream.refs[id] == ref { return id; }
+    }
+    trap("Unregistered basis node", 0);
+    return 0;
+}
+
+fn local_event(context: usize, event: FlexEvent): void {
+    var s = bits(Side*, context);
+    note(s, convert(u32, event.kind), event.id);
+    capture(bits(usize, &s.stream), event);
+}
+
+fn native_event(context: usize, ref: ReferenceNode*, tag: u32): void {
+    var s = bits(Side*, context);
+    var id = tag == 0 ? s.created + 1 : identify(s, ref);
+    if id >= s.limit { trap("Basis graph capacity", 0); }
+    note(s, tag, id);
+    if tag == 0 { s.stream.nodes = id; s.stream.refs[id] = ref; }
+    if tag == 1 { s.stream.refs[id] = null; }
+}
+
+fn side_for(node: ReferenceNode*): Side* {
+    return bits(Side*, YGConfigGetContext(YGNodeGetConfig(node)).context);
+}
+
+fn dirty_tower(context: usize, id: usize): void { note(bits(Side*, context), 9, id); }
+fn dirty_cpp(node: ReferenceNode*): void {
+    var s = side_for(node);
+    note(s, 9, identify(s, node));
+}
+
+fn request(s: Side*, source: usize, owner: usize, slot: usize): void {
+    note(s, 11, source);
+    note(s, 12, owner);
+    note(s, 13, slot);
+}
+
+fn copy_tower(context: usize, source: usize, owner: usize, slot: usize): usize {
+    var s = bits(Side*, context);
+    request(s, source, owner, slot);
+    var item = bits(Side*, flex_node(s.tree, source).context);
+    flex_config_web_basis(item.policy, !item.policy.web_basis);
+    return flex_clone(s.tree, source);
+}
+
+fn copy_cpp(node: ReferenceNode*, parent: ReferenceNode*, slot: usize): ReferenceNode* {
+    var s = side_for(parent);
+    request(s, identify(s, node), identify(s, parent), slot);
+    var config = bits(ReferenceConfig*, YGNodeGetContext(node));
+    YGConfigSetExperimentalFeatureEnabled(config, 0, !YGConfigIsExperimentalFeatureEnabled(config, 0));
+    return YGNodeClone(node);
+}
+
+fn answer(s: Side*, id: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    note(s, 10, id);
+    var size: FlexSize = { width: 100, height: 10 };
+    if s.kind == BasisCase.BeforeRefresh {
+        size.width = 40;
+        if s.snapshot == 0 {
+            // The earlier sibling must see the item's original basis.
+            if s.tree != null { s.snapshot = flex_clone(s.tree, 2); }
+            else {
+                var node = YGNodeClone(s.stream.refs[2]);
+                s.snapshot = identify(s, node);
+            }
+        }
+    } else if s.kind == BasisCase.Wrapping {
+        var narrow = x.mode != FlexMode.Undefined && x.value < 140;
+        size = { width: narrow ? x.value : 140, height: narrow ? 30 : 10 };
+    }
+    if s.count == sizeof(decltype(s.calls)) / sizeof(Answer) { trap("Basis callback capacity", 0); }
+    s.calls[s.count++] = { node: id, x: x, y: y, size: size };
+    return size;
+}
+
+fn measure_tower(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var s = bits(Side*, context);
+    return answer(s, flex_event_id(s.tree, s.tree.measuring), x, y);
+}
+
+fn measure_cpp(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var s = side_for(node);
+    var a = answer(s, identify(s, node), { value: w, mode: convert(FlexMode, wm) },
+        { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, a.width)) | (convert(u64, bits(u32, a.height)) << 32));
+}
+
+fn check_policy(c: Comparison*, active: Policy*): void {
+    compare_flag(c, "defaults", active.tower.web_defaults == YGConfigGetUseWebDefaults(active.cpp));
+    compare_flag(c, "web-basis", active.tower.web_basis == YGConfigIsExperimentalFeatureEnabled(active.cpp, 0));
+    count_difference(c, "errata", active.tower.errata, YGConfigGetErrata(active.cpp));
+}
+
+fn checkpoint(p: Trial*): void {
+    var c = &p.c;
+    check_policy(c, &p.outer);
+    check_policy(c, &p.inner);
+    compare_flag(c, "allocations", p.tree.count == p.native.created && p.native.created == p.local.created);
+    compare_flag(c, "action-count", p.local.used == p.native.used);
+    for (var i: usize = 0; i < p.native.used && i < p.local.used; i++) {
+        c.node = i;
+        count_difference(c, "action-order", p.local.sequence[i], p.native.sequence[i]);
+    }
+    p.local.used = 0;
+    p.native.used = 0;
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        if p.refs[id] == null || p.tree.nodes[id - 1].released { continue; }
+        c.node = id;
+        var node = flex_node(&p.tree, id);
+        compare_style(c, &node.style, p.refs[id]);
+        var primary = node.config == &p.outer.tower;
+        compare_flag(c, "policy", (primary || node.config == &p.inner.tower) &&
+            YGNodeGetConfig(p.refs[id]) == (primary ? p.outer.cpp : p.inner.cpp));
+    }
+    compare_slots(&p.tree, &p.refs[0], c, false, true);
+}
+
+fn check_calls(p: Trial*, start: usize): void {
+    var c = &p.c;
+    compare_flag(c, "calls", p.native.count == p.local.count);
+    compare_flag(c, "snapshot", p.native.snapshot == p.local.snapshot);
+    for (var i = start; i < p.native.count && i < p.local.count; i++) {
+        c.node = i;
+        var a = p.local.calls[i];
+        var b = p.native.calls[i];
+        compare_flag(c, "target", a.node == b.node);
+        compare_flag(c, "modes", a.x.mode == b.x.mode && a.y.mode == b.y.mode);
+        measure_bits(c, "offer-x", a.x.value, b.x.value);
+        measure_bits(c, "offer-y", a.y.value, b.y.value);
+        measure_bits(c, "answer-x", a.size.width, b.size.width);
+        measure_bits(c, "answer-y", a.size.height, b.size.height);
+    }
+}
+
+fn web(policy: Policy*, enabled: bool): void {
+    flex_config_web_basis(&policy.tower, enabled);
+    YGConfigSetExperimentalFeatureEnabled(policy.cpp, 0, enabled);
+}
+
+fn mask(p: Trial*, value: u32): void {
+    flex_config_errata(&p.outer.tower, value);
+    YGConfigSetErrata(p.outer.cpp, value);
+}
+
+// Initialize declarations once, before the first layout of each new
+// branch. Mutations below always use the two implementations' setters.
+fn populate(p: Trial*): void {
+    while p.populated < p.tree.count {
+        p.populated++;
+        var id = p.populated;
+        oracle_style(p.refs[id], &flex_node(&p.tree, id).style);
+    }
+}
+
+fn add(p: Trial*, parent: usize): usize {
+    var k = p.local.kind;
+    var inner = (k == BasisCase.Separate && p.tree.count >= 2) ||
+        (p.tree.count != 0 && (k == BasisCase.OnClone || k == BasisCase.Fraction || k == BasisCase.BeforeRefresh));
+    var policy = inner ? &p.inner : &p.outer;
+    var id = flex_add_configured(&p.tree, parent, &policy.tower);
+    var ref = YGNodeNewWithConfig(policy.cpp);
+    if p.refs[id] != ref { trap("Unexpected basis allocation", 0); }
+    var node = flex_node(&p.tree, id);
+    node.context = bits(usize, &p.local);
+    node.dirtied = dirty_tower;
+    YGNodeSetDirtiedFunc(ref, dirty_cpp);
+    if parent != 0 { YGNodeInsertChild(p.refs[parent], ref, YGNodeGetChildCount(p.refs[parent])); }
+    return id;
+}
+
+fn style(p: Trial*, id: usize): FlexStyle* { return &flex_node(&p.tree, id).style; }
+
+fn box(p: Trial*, parent: usize, width: f32, height: f32): usize {
+    var id = add(p, parent);
+    if width == width { style(p, id).width = flex_points(width); }
+    if height == height { style(p, id).height = flex_points(height); }
+    return id;
+}
+
+fn row(p: Trial*, parent: usize, width: f32, height: f32): usize {
+    var id = box(p, parent, width, height);
+    style(p, id).axis = FlexAxis.Row;
+    return id;
+}
+
+fn flexible(p: Trial*, parent: usize, basis: f32, grow: f32, shrink: f32): usize {
+    var id = add(p, parent);
+    var s = style(p, id);
+    if basis == basis { s.basis = flex_points(basis); }
+    if grow != 0 { s.grow = grow; }
+    if shrink != 0 { s.shrink = shrink; }
+    return id;
+}
+
+fn measured(p: Trial*, id: usize): void {
+    flex_set_measure(&p.tree, id, bits(usize, &p.local), measure_tower);
+    YGNodeSetMeasureFunc(p.refs[id], measure_cpp);
+}
+
+fn attach(p: Trial*, parent: usize, child: usize): void {
+    if !flex_insert_child(&p.tree, parent, child, 0) { trap("Invalid additional child", 0); }
+    YGNodeInsertChild(p.refs[parent], p.refs[child], 0);
+}
+
+fn retire(p: Trial*, root: usize): void {
+    flex_release(&p.tree, root, true);
+    YGNodeFreeRecursive(p.refs[root]);
+    checkpoint(p);
+}
+
+fn layout(p: Trial*, root: usize, w: f32, h: f32): void {
+    populate(p);
+    checkpoint(p);
+    p.local.stream = default;
+    p.native.stream = { refs: &p.refs[0], nodes: p.native.created, ..default };
+    var start = p.native.count;
+    flex_layout(&p.tree, root, w, h, FlexDirection.Ltr);
+    YGNodeCalculateLayout(p.refs[root], w, h, 1);
+    inspect_events(&p.c, &p.local.stream, &p.native.stream, &p.differences, p.detail);
+    check_calls(p, start);
+    p.c.node = root;
+    var actual = flex_node(&p.tree, root).layout.size.width;
+    if p.wrong && p.layouts == 0 { actual = actual == 0 ? 1 : 0; }
+    compare_number(&p.c, "published-width", actual, YGNodeLayoutGetWidth(p.refs[root]));
+    if p.detail {
+        printf("ROOT %s seed=%zu pass=%zu root=%zu %s=%08x height=%08x\n",
+            p.c.name, p.c.seed, p.c.pass, root, "width", bits(u32, actual),
+            bits(u32, YGNodeLayoutGetHeight(p.refs[root])));
+    }
+    p.populated = p.tree.count;
+    p.layouts++;
+    p.visits += p.native.stream.count;
+    checkpoint(p);
+}
+
+fn fit(p: Trial*, root: usize): void { layout(p, root, FlexUndefined, FlexUndefined); }
+
+// Count just the upstream predicates, independently of the broader paired
+// checks in layout(), the callback streams, and the retained-tree edit pass.
+fn required(p: Trial*, label: u8*, matches: bool): void {
+    p.checks++;
+    if !matches { p.original++; }
+    compare_flag(&p.c, label, matches);
+}
+
+fn width(p: Trial*, id: usize, value: f32): void {
+    p.c.node = id;
+    required(p, "registered-width", flex_node(&p.tree, id).layout.size.width == value &&
+        YGNodeLayoutGetWidth(p.refs[id]) == value);
+}
+
+fn height(p: Trial*, id: usize, value: f32): void {
+    p.c.node = id;
+    required(p, "registered-height", flex_node(&p.tree, id).layout.size.height == value &&
+        YGNodeLayoutGetHeight(p.refs[id]) == value);
+}
+
+fn left(p: Trial*, id: usize, value: f32): void {
+    p.c.node = id;
+    required(p, "registered-left", flex_node(&p.tree, id).layout.position.left == value &&
+        YGNodeLayoutGetLeft(p.refs[id]) == value);
+}
+
+fn put_width(p: Trial*, id: usize, length: FlexLength): void {
+    flex_set_dimension(&p.tree, id, FlexDimension.Width, length);
+    if length.unit == FlexUnit.Auto { YGNodeStyleSetWidthAuto(p.refs[id]); }
+    else { YGNodeStyleSetWidth(p.refs[id], length.value); }
+}
+
+// Extend the live graph with a clean repeat, two different width offers,
+// an equal setter write, and a return to the original declaration.
+fn extend(p: Trial*, root: usize, offer: f32, limit: f32): void {
+    if !p.edit { return; }
+    var before = p.c.errors;
+    var original = style(p, root).width;
+    layout(p, root, offer, limit);
+    var widths: f32[3] = { 83, 221, 221 };
+    foreach (var w in &widths) {
+        put_width(p, root, flex_points(w));
+        layout(p, root, offer, limit);
+    }
+    put_width(p, root, original);
+    layout(p, root, offer, limit);
+    p.follow += p.c.errors - before;
+}
+
+fn intrinsic(p: Trial*, k: BasisCase): void {
+    var measured_leaf = k == BasisCase.Inflexible;
+    var percent = k == BasisCase.Percent;
+    if measured_leaf { web(&p.outer, true); }
+    var root = row(p, 0, percent ? 200 : FlexUndefined, FlexUndefined);
+    var owner = percent ? row(p, root, FlexUndefined, FlexUndefined) : root;
+    var panel = add(p, owner);
+    if percent {
+        style(p, panel).basis = flex_percent(50);
+        style(p, panel).grow = 1;
+    } else { style(p, panel).basis = flex_points(300); }
+    if measured_leaf { measured(p, add(p, panel)); }
+    else { box(p, panel, percent ? 10 : 100, 10); }
+    fit(p, root);
+    if measured_leaf {
+        width(p, panel, 300);
+        required(p, "single-call", p.native.count == 1 && p.local.count == 1);
+    } else {
+        var subject = percent ? owner : panel;
+        width(p, subject, 100);
+        web(&p.outer, true);
+        fit(p, root);
+        width(p, subject, percent ? 10 : 300);
+    }
+}
+
+fn distribution(p: Trial*, k: BasisCase): void {
+    if k == BasisCase.Clamped {
+        var column = box(p, 0, 100, 200);
+        var first = flexible(p, column, 0, 1, 0);
+        style(p, first).min_height = flex_points(50);
+        var last = flexible(p, column, 0, 1, 0);
+        fit(p, column);
+        height(p, first, 125);
+        height(p, last, 75);
+        mask(p, p.outer.tower.errata & ~FlexClampBasis);
+        fit(p, column);
+        height(p, first, 100);
+        height(p, last, 100);
+    } else if k == BasisCase.InfiniteShare {
+        var root = row(p, 0, 40, 10);
+        var a = flexible(p, root, 75, 1, 2);
+        style(p, a).min_width = flex_points(10);
+        style(p, a).max_width = flex_points(50);
+        var b = flexible(p, root, 75, 0, 1);
+        var c = flexible(p, root, 0, 2, 2);
+        style(p, c).min_width = flex_points(25);
+        fit(p, root);
+        width(p, a, 50);
+        width(p, b, 75);
+        width(p, c, 28);
+    } else {
+        mask(p, 0);
+        var owner = row(p, 0, FlexUndefined, FlexUndefined);
+        flexible(p, owner, FlexUndefined, 0, 1);
+        var panel = flexible(p, owner, FlexUndefined, 3, 1);
+        var s = style(p, panel);
+        s.min_width = flex_percent(90);
+        s.axis = FlexAxis.Row;
+        s.justify = FlexAlign.Around;
+        style(p, add(p, panel)).position = FlexPosition.Absolute;
+        layout(p, owner, 333.3, 200);
+        left(p, panel, 0);
+        width(p, panel, 333);
+    }
+}
+
+fn start_column(p: Trial*, w: f32): usize {
+    var col = box(p, 0, w, FlexUndefined);
+    style(p, col).axis = FlexAxis.Column;
+    style(p, col).items = FlexAlign.Start;
+    return col;
+}
+
+fn separate(p: Trial*): void {
+    var root = start_column(p, 200);
+    var line = row(p, root, FlexUndefined, FlexUndefined);
+    var item = flexible(p, line, 0, 1, 0);
+    box(p, item, 60, 10);
+    for (var phase = 0; phase < 4; phase++) {
+        if phase != 0 { web(&p.outer, phase != 2); }
+        if phase == 2 {
+            web(&p.inner, true);
+            flex_set_grow(&p.tree, item, 2);
+            YGNodeStyleSetFlexGrow(p.refs[item], 2);
+        }
+        fit(p, root);
+        width(p, line, phase == 3 ? 60 : 0);
+    }
+    width(p, item, 60);
+}
+
+fn defaults(p: Trial*, legacy: bool): void {
+    p.outer.tower.web_defaults = true;
+    YGConfigSetUseWebDefaults(p.outer.cpp, true);
+    web(&p.outer, true);
+    mask(p, legacy ? FlexPreserveRowWidth : 0);
+    var root = start_column(p, 200);
+    var line = add(p, root);
+    var text = box(p, line, 160, 10);
+    style(p, text).basis = flex_points(0);
+    style(p, text).grow = 1;
+    var button = box(p, line, 40, 10);
+    fit(p, root);
+    width(p, line, legacy ? 40 : 200);
+    left(p, button, legacy ? 0 : 160);
+    width(p, button, 40);
+}
+
+fn during_clone(p: Trial*, enabled: bool): void {
+    web(&p.outer, enabled);
+    web(&p.inner, true);
+    p.outer.tower.context = bits(usize, &p.local);
+    p.outer.tower.clone = copy_tower;
+    YGConfigSetCloneNodeFunc(p.outer.cpp, copy_cpp);
+    var source = row(p, 0, FlexUndefined, FlexUndefined);
+    style(p, source).max_width = flex_points(200);
+    var item = box(p, source, 60, 10);
+    style(p, item).basis = flex_points(0);
+    style(p, item).grow = 1;
+    YGNodeSetContext(p.refs[item], bits(Trace*, p.outer.cpp));
+    populate(p);
+    var copy = flex_clone(&p.tree, source);
+    var ref = YGNodeClone(p.refs[source]);
+    if p.refs[copy] != ref { trap("Wrong basis clone identity", 0); }
+    p.populated = p.tree.count;
+    for (var i = 0; i < 2; i++) {
+        fit(p, copy);
+        width(p, copy, enabled ? 0 : 60);
+        width(p, identify(&p.native, YGNodeGetChild(ref, 0)), enabled ? 0 : 60);
+        compare_flag(&p.c, "clone-policy", p.native.requests == 1 && p.outer.tower.web_basis != enabled);
+    }
+    extend(p, copy, FlexUndefined, FlexUndefined);
+    retire(p, copy);
+}
+
+fn stretch(p: Trial*): void {
+    web(&p.outer, true);
+    mask(p, FlexStretchBasis);
+    var root = start_column(p, 200);
+    var line = row(p, root, FlexUndefined, FlexUndefined);
+    var item = flexible(p, line, 50, 0, 1);
+    box(p, item, 10, 10);
+    for (var i = 0; i < 2; i++) {
+        if i != 0 {
+            var s = flex_edit(&p.tree, root);
+            s.items = FlexAlign.Stretch;
+            s.wrap = FlexWrap.Wrap;
+            s.height = flex_points(100);
+            YGNodeStyleSetAlignItems(p.refs[root], 4);
+            YGNodeStyleSetFlexWrap(p.refs[root], 1);
+            YGNodeStyleSetHeight(p.refs[root], 100);
+        }
+        fit(p, root);
+        width(p, line, 50);
+        width(p, item, 50);
+    }
+    mask(p, 0);
+    fit(p, root);
+    width(p, line, 10);
+}
+
+fn equivalent(p: Trial*): void {
+    web(&p.outer, true);
+    var root = start_column(p, 200);
+    var items: usize[2];
+    for (var i: usize = 0; i < sizeof(decltype(items)) / sizeof(usize); i++) {
+        var line = row(p, root, i == 0 ? FlexUndefined : 60, FlexUndefined);
+        var item = flexible(p, line, 40, 0.5, 1);
+        style(p, item).min_width = flex_points(0);
+        items[i] = item;
+        box(p, item, 20, 10);
+        box(p, line, 40, 10);
+    }
+    fit(p, root);
+    width(p, 2, 60);
+    required(p, "equal-widths",
+        flex_node(&p.tree, items[0]).layout.size.width == flex_node(&p.tree, items[1]).layout.size.width &&
+        YGNodeLayoutGetWidth(p.refs[items[0]]) == YGNodeLayoutGetWidth(p.refs[items[1]]));
+}
+
+fn contribution(p: Trial*, transparent: bool, sample: usize): void {
+    web(&p.outer, true);
+    if transparent { mask(p, 0); }
+    var widths: f32[3] = { 20, 50, 200 };
+    var root = start_column(p, sample != 0 ? widths[(sample - 1) / 10] : (transparent ? 100 : 200));
+    var line = row(p, root, FlexUndefined, FlexUndefined);
+    if transparent {
+        var rigid = flexible(p, line, 150, 0, 0);
+        style(p, rigid).height = flex_points(10);
+        var grower = flexible(p, line, 0, 1, 0);
+        style(p, grower).min_width = flex_points(0);
+        box(p, grower, 40, 10);
+        style(p, add(p, line)).contents = true;
+        fit(p, root);
+        width(p, line, 150);
+        width(p, grower, 0);
+    } else {
+        style(p, line).min_width = flex_points(80);
+        style(p, line).max_width = flex_points(40);
+        var bases: f32[5] = { 0, 10, 20, 30, 80 };
+        var basis: f32 = sample == 0 ? 0 : bases[(sample - 1) % 5];
+        var growth: f32 = sample == 0 || (sample - 1) % 10 >= 5 ? 1 : 0;
+        box(p, flexible(p, line, basis, growth, 0), 60, 10);
+        box(p, flexible(p, line, basis, growth, 0), 20, 10);
+        fit(p, root);
+        if sample == 0 { width(p, line, 40); }
+    }
+}
+
+fn fractional(p: Trial*, measured_first: bool): void {
+    var offer = measured_first ? 100 : FlexUndefined;
+    var root = row(p, 0, measured_first ? FlexUndefined : 100, FlexUndefined);
+    var item = flexible(p, root, 20, 0.5, 1);
+    if measured_first { style(p, item).height = flex_points(10); }
+    else { box(p, root, 40, FlexUndefined); }
+    layout(p, root, offer, FlexUndefined);
+    var initial = p.outer.tower.errata;
+    if measured_first {
+        var peer = add(p, 0);
+        measured(p, peer);
+        attach(p, root, peer);
+    } else { width(p, item, 30); }
+    mask(p, initial & ~FlexIgnoreSmallFactors);
+    layout(p, root, offer, FlexUndefined);
+    width(p, item, 40);
+    if measured_first {
+        var copy = p.native.snapshot;
+        required(p, "callback-copy", copy != 0 && p.local.snapshot != 0);
+        if copy == 0 || copy != p.local.snapshot { trap("Missing callback clone", 0); }
+        var next = row(p, 0, FlexUndefined, FlexUndefined);
+        attach(p, next, copy);
+        flexible(p, next, 20, 0.5, 0);
+        layout(p, next, 100, FlexUndefined);
+        width(p, copy, 40);
+        extend(p, next, 100, FlexUndefined);
+        retire(p, next);
+    } else {
+        mask(p, initial);
+        fit(p, root);
+        width(p, item, 30);
+    }
+}
+
+fn automatic(p: Trial*, k: BasisCase): void {
+    if k == BasisCase.Unknown {
+        var line = row(p, 0, 200, FlexUndefined);
+        box(p, line, 50, 100);
+        var second = box(p, line, 50, FlexUndefined);
+        style(p, second).height = flex_percent(50);
+        fit(p, line);
+        height(p, second, 100);
+        return;
+    }
+    if k == BasisCase.Number { mask(p, p.outer.tower.errata & ~FlexIndefinitePercentHeight); }
+    var root = box(p, 0, 100, FlexUndefined);
+    var item = add(p, root);
+    if k == BasisCase.Number {
+        style(p, item).flex = 1;
+        var inner = add(p, item);
+        style(p, inner).height = flex_percent(50);
+        box(p, inner, FlexUndefined, 40);
+        fit(p, root);
+        height(p, item, 40);
+        height(p, inner, 40);
+    } else {
+        style(p, item).grow = 1;
+        style(p, item).max_height = flex_percent(50);
+        box(p, item, FlexUndefined, 100);
+        fit(p, root);
+        height(p, root, 50);
+        height(p, item, 50);
+    }
+}
+
+fn frozen(p: Trial*, remove: bool): void {
+    mask(p, remove ? FlexOuterBounds : (FlexOuterBounds | FlexClampBasis));
+    var root = remove ? row(p, 0, 100, 300) : box(p, 0, 100, FlexUndefined);
+    var column = add(p, root);
+    var high = flexible(p, column, FlexUndefined, 1, 0);
+    var low = flexible(p, column, FlexUndefined, 1, 0);
+    if remove {
+        style(p, root).items = FlexAlign.Start;
+        style(p, column).width = flex_points(100);
+        style(p, column).min_height = flex_points(200);
+        style(p, high).height = flex_points(100);
+        style(p, high).max_height = flex_percent(25);
+        style(p, low).height = flex_points(50);
+        fit(p, root);
+        height(p, column, 200);
+        height(p, high, 75);
+        height(p, low, 125);
+        if !flex_remove_child(&p.tree, column, low) { trap("Cannot detach grower", 0); }
+        YGNodeRemoveChild(p.refs[column], p.refs[low]);
+        fit(p, root);
+        height(p, column, 200);
+        height(p, high, 75);
+        retire(p, low);
+    } else {
+        style(p, column).height = flex_points(100);
+        style(p, high).height = flex_percent(20);
+        style(p, high).max_height = flex_percent(10);
+        style(p, low).height = flex_percent(30);
+        style(p, low).min_height = flex_percent(70);
+        fit(p, root);
+        height(p, high, 10);
+        height(p, low, 70);
+    }
+}
+
+fn content_size(p: Trial*, bounds: bool): void {
+    var root = add(p, 0);
+    style(p, root).max_height = flex_points(200);
+    var half = add(p, root);
+    style(p, half).width = flex_percent(50);
+    if bounds { style(p, half).max_height = flex_percent(10); }
+    else { style(p, half).height = flex_percent(50); }
+    box(p, half, 20, 40);
+    var sibling = box(p, root, 100, bounds ? 20 : 50);
+    var heights: f32[4] = { 40, 20, 40, 4 };
+    var phases: usize = bounds ? sizeof(decltype(heights)) / sizeof(f32) : 2;
+    for (var unresolved = 0; unresolved < 2; unresolved++) {
+        for (var phase: usize = 0; phase < phases; phase++) {
+            var bits_set: u32 = unresolved == 0 ? 0 : FlexLegacyPercentWidth;
+            if phase % 2 != 0 { bits_set |= FlexIndefinitePercentHeight; }
+            if phase >= 2 { bits_set |= FlexOuterBounds; }
+            mask(p, bits_set);
+            fit(p, root);
+            var h: f32 = bounds ? heights[phase] : (phase == 0 ? 40 : 100);
+            width(p, root, 100);
+            width(p, half, unresolved == 0 ? 50 : 100);
+            height(p, half, h);
+            if bounds {
+                p.c.node = sibling;
+                required(p, "registered-top", flex_node(&p.tree, sibling).layout.position.top == h &&
+                    YGNodeLayoutGetTop(p.refs[sibling]) == h);
+            } else { height(p, root, h + 50); }
+        }
+    }
+}
+
+fn owner_bounds(p: Trial*): void {
+    var root = box(p, 0, 100, 300);
+    var column = box(p, root, FlexUndefined, 200);
+    var item = add(p, column);
+    style(p, item).min_height = flex_percent(25);
+    var rest = flexible(p, column, FlexUndefined, 1, 0);
+    fit(p, root);
+    height(p, item, 75);
+    height(p, rest, 125);
+    mask(p, p.outer.tower.errata & ~FlexOuterBounds);
+    fit(p, root);
+    height(p, item, 50);
+    height(p, rest, 150);
+}
+
+fn legacy(p: Trial*, wrap: bool): void {
+    var root = wrap ? start_column(p, 100) : box(p, 0, FlexUndefined, 200);
+    var panel = wrap ? row(p, root, FlexUndefined, FlexUndefined) : root;
+    var target = add(p, panel);
+    if wrap {
+        style(p, target).shrink = 1;
+        measured(p, target);
+        box(p, panel, 40, 10);
+    } else {
+        style(p, target).width = flex_percent(50);
+        style(p, target).height = flex_points(50);
+        box(p, panel, 100, 50);
+    }
+    var flag = wrap ? FlexPreserveRowWidth : FlexLegacyPercentWidth;
+    required(p, "legacy-default", (YGConfigGetErrata(p.outer.cpp) & flag) != 0 &&
+        (p.outer.tower.errata & flag) != 0);
+    for (var phase = 0; phase < 3; phase++) {
+        if phase == 1 { mask(p, p.outer.tower.errata & ~flag); }
+        if phase == 2 { mask(p, Classic); }
+        fit(p, root);
+        if wrap || phase != 2 { width(p, panel, wrap && phase != 1 ? 140 : 100); }
+        width(p, target, phase == 1 ? (wrap ? 60 : 50) : 100);
+    }
+}
+
+struct Totals {
+    sample: usize;
+    cases: usize; histories: usize; layouts: usize; states: usize; nodes: usize; visits: usize;
+    calls: usize; requests: usize; dirty: usize; released: usize; payloads: usize; failed: usize; errors: usize;
+    checks: usize; original: usize; follow: usize;
+}
+
+fn history(k: BasisCase, alternate: bool, edit: bool, wrong: bool, detail: bool, total: Totals*): void {
+    var nodes: FlexNode[24];
+    var links: FlexLink[40];
+    var listener: FlexListener;
+    var events = flex_events(&listener, 1);
+    var p: Trial = default;
+    p.c = { name: alternate ? "basis-alt" : "basis", seed: convert(usize, k), verbose: true, ..default };
+    if total.sample != 0 { p.c.name = "bounds"; p.c.seed = total.sample; }
+    p.edit = edit;
+    p.wrong = wrong;
+    p.detail = detail;
+    p.tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    p.tree.fused_sizes = oracle_fused_sizes();
+    flex_share_storage(&p.tree, &links[0], sizeof(decltype(links)) / sizeof(FlexLink));
+    if !flex_listen(&events, bits(usize, &p.local), local_event) { trap("Listener unavailable", 0); }
+    p.tree.events = &events;
+    p.local.kind = k;
+    p.local.tree = &p.tree;
+    p.local.policy = &p.outer.tower;
+    p.native.kind = k;
+    p.native.stream.refs = &p.refs[0];
+    p.native.limit = sizeof(decltype(p.refs)) / sizeof(ReferenceNode*);
+    p.hook = { context: bits(usize, &p.native), publish: native_event, log: &p.native.stream };
+    p.outer = { tower: flex_config(), cpp: YGConfigNew() };
+    p.inner = { tower: flex_config(), cpp: YGConfigNew() };
+    defer YGConfigFree(p.outer.cpp);
+    defer YGConfigFree(p.inner.cpp);
+    YGConfigSetContext(p.outer.cpp, &p.hook);
+    YGConfigSetContext(p.inner.cpp, &p.hook);
+
+    if k == BasisCase.Content || k == BasisCase.Inflexible || k == BasisCase.Percent { intrinsic(&p, k); }
+    else if k == BasisCase.Clamped || k == BasisCase.InfiniteShare || k == BasisCase.InfiniteBasis {
+        distribution(&p, k);
+    }
+    else if k == BasisCase.Separate { separate(&p); }
+    else if k == BasisCase.Defaults { defaults(&p, alternate); }
+    else if k == BasisCase.OnClone { during_clone(&p, alternate); }
+    else if k == BasisCase.Stretch { stretch(&p); }
+    else if k == BasisCase.Equivalence { equivalent(&p); }
+    else if k == BasisCase.Conflict || k == BasisCase.Transparent {
+        contribution(&p, k == BasisCase.Transparent, total.sample);
+    }
+    else if k == BasisCase.Fraction || k == BasisCase.BeforeRefresh { fractional(&p, k == BasisCase.BeforeRefresh); }
+    else if k == BasisCase.Number || k == BasisCase.Unknown || k == BasisCase.Growing { automatic(&p, k); }
+    else if k == BasisCase.Freeze || k == BasisCase.Frozen { frozen(&p, k == BasisCase.Frozen); }
+    else if k == BasisCase.Independent || k == BasisCase.Bounds { content_size(&p, k == BasisCase.Bounds); }
+    else if k == BasisCase.Owner { owner_bounds(&p); }
+    else { legacy(&p, k == BasisCase.Wrapping); }
+
+    if k != BasisCase.OnClone {
+        var outer = k == BasisCase.InfiniteBasis;
+        extend(&p, 1, outer ? 333.3 : (k == BasisCase.BeforeRefresh ? 100 : FlexUndefined),
+            outer ? 200 : FlexUndefined);
+    }
+    retire(&p, 1);
+    compare_flag(&p.c, "balanced", p.native.retired == p.native.created && p.tree.released == p.tree.count);
+    printf("CASE %s seed=%zu layouts=%zu nodes=%zu %s=%u calls=%u\n", p.c.name, p.c.seed, p.layouts, p.c.visits,
+        "errors", convert(u32, p.c.errors), convert(u32, p.native.count));
+    printf("ASSERT %s seed=%zu checks=%zu failed=%zu %s=%u edit=%u\n", p.c.name, p.c.seed,
+        p.checks, p.original, "other", convert(u32, p.c.errors - p.original - p.follow), convert(u32, p.follow));
+    total.checks += p.checks;
+    total.original += p.original;
+    total.follow += p.follow;
+    total.histories++;
+    total.layouts += p.layouts;
+    total.states += p.c.pass;
+    total.nodes += p.c.visits;
+    total.visits += p.visits;
+    total.calls += p.native.count;
+    total.dirty += p.native.dirty;
+    total.requests += p.native.requests;
+    total.released += p.native.retired;
+    total.payloads += p.differences.direct;
+    total.errors += p.c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var bounds = argc > 1 && strcmp(argv[1], "--bounds") == 0;
+    if bounds { argc--; argv++; }
+    var edit = argc > 1 && strcmp(argv[1], "--edit") == 0;
+    if edit { argc--; argv++; }
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong-width") == 0;
+    if wrong { argc--; argv++; }
+    var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
+    var last: usize = bounds ? 30 : convert(usize, BasisCase.Wrapping);
+    if argc > 2 || chosen > last { return 2; }
+    var total: Totals = default;
+    for (var i: usize = 1; i <= last; i++) {
+        if chosen != 0 && i != chosen { continue; }
+        var k = bounds ? BasisCase.Conflict : convert(BasisCase, i);
+        if bounds { total.sample = i; }
+        var before = total.errors;
+        history(k, false, edit, wrong, chosen != 0, &total);
+        if k == BasisCase.Defaults || k == BasisCase.OnClone {
+            history(k, true, edit, wrong, chosen != 0, &total);
+        }
+        total.cases++;
+        if before != total.errors { total.failed++; }
+    }
+    printf("TOTAL %s cases=%zu histories=%zu layouts=%zu %s=%u errors=%u\n",
+        "basis", total.cases, total.histories, total.layouts, "failed", convert(u32, total.failed),
+        convert(u32, total.errors));
+    printf("TOTAL %s states=%zu nodes=%zu visits=%zu %s=%u payloads=%u\n",
+        "basis", total.states, total.nodes, total.visits, "calls", convert(u32, total.calls),
+        convert(u32, total.payloads));
+    printf("TOTAL %s releases=%zu dirty=%zu requests=%zu\n",
+        "basis", total.released, total.dirty, total.requests, "", 0, 0);
+    printf("TOTAL %s checks=%zu failed=%zu other=%zu %s=%u\n",
+        "assertions", total.checks, total.original, total.errors - total.original - total.follow,
+        "edit", convert(u32, total.follow), 0);
+    return total.failed == 0 ? 0 : 1;
+}

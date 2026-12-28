@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+// Shared native grid record queries for the Linux comparison programs.
+import tower;
+import ..library.libc;
+import oracle;
+
+struct LineArg { tag: u32; value: i32; }
+extern fn getauxval(key: usize): usize;
+extern fn YGNodeStyleGetGridColumnStart(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridColumnEnd(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridRowStart(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridRowEnd(node: ReferenceNode*): i32;
+
+// Test-only views into the pinned libstdc++ vector results.
+struct Buffer { begin: u8*; end: u8*; capacity: u8*; }
+struct Placement { items: Buffer; left: i32; top: i32; right: i32; bottom: i32; }
+struct SignedItem { x: i32; right: i32; y: i32; bottom: i32; node: ReferenceNode*; }
+struct IndexItem { x: usize; right: usize; y: usize; bottom: usize; node: ReferenceNode*; shim: f32; flags: u32; }
+struct Sizing { value: f32; kind: u8; }
+struct TrackRecord { minimum: Sizing; maximum: Sizing; base: f32; limit: f32; grow: bool; }
+struct TrackPair { columns: Buffer; rows: Buffer; }
+
+// The native functions return aggregates by value. Use libffi to
+// marshal both register results and hidden result pointers. In
+// particular, Linux AArch64 passes the hidden pointer in x8.
+extern fn _ZN8facebook4yoga20resolveLinePlacementERKNS0_8GridLineES3_i(): void;
+extern fn _ZN8facebook4yoga13AutoPlacement20performAutoPlacementEPNS0_4NodeEmm(): void;
+extern fn _ZN8facebook4yoga21ResolvedAutoPlacement25resolveGridItemPlacementsEPNS0_4NodeEmm(): void;
+extern fn _ZN8facebook4yoga18explicitGridTracksEPKNS0_4NodeENS0_9DirectionENS0_9DimensionEbffff(): void;
+extern fn _ZN8facebook4yoga16createGridTracksEPNS0_4NodeERKNS0_21ResolvedAutoPlacementERKSt6vectorINS0_13GridTrackSizeESaIS7_EESB_(): void;
+extern fn _ZdlPvm(p: u8*, size: usize): void;
+
+struct Kind { size: usize; alignment: u16; code: u16; members: Kind**; }
+struct Signature { opaque: u64[6]; }
+struct Primitives { ptr: Kind; integer: Kind; length: Kind; tag: Kind; number: Kind; }
+struct Interval { first: i32; last: i32; span: i32; }
+extern fn ffi_prep_cif(s: Signature*, abi: u32, count: u32, returned: Kind*, args: Kind**): i32;
+extern fn ffi_call(s: Signature*, method: function(void), destination: void*, values: void**): void;
+
+fn kinds(): Primitives {
+    return {
+        ptr: { size: 8, alignment: 8, code: 14, ..default },
+        integer: { size: 4, alignment: 4, code: 10, ..default },
+        length: { size: 8, alignment: 8, code: 11, ..default },
+        tag: { size: 1, alignment: 1, code: 5, ..default },
+        number: { size: 4, alignment: 4, code: 2, ..default }
+    };
+}
+
+fn dispatch(method: function(void), destination: void*, size: usize, fields: Kind**,
+    count: u32, parameters: Kind**, values: void**): void {
+    var arch = bits(u8*, getauxval(15));
+    var abi: u32 = 0;
+    if arch != null && strcmp(arch, "x86_64") == 0 { abi = 2; }
+    if arch != null && strcmp(arch, "aarch64") == 0 { abi = 1; }
+    var record: Kind = { code: 13, members: fields, ..default };
+    var sig: Signature = default;
+    if abi == 0 || ffi_prep_cif(&sig, abi, count, &record, parameters) != 0 || record.size != size {
+        trap("Unsupported grid record convention", 0);
+    }
+    ffi_call(&sig, method, destination, values);
+}
+
+fn line_query(a: LineArg*, b: LineArg*, count: i32): Interval {
+    var t = kinds();
+    var fields: Kind*[4] = {&t.integer, &t.integer, &t.integer, null};
+    var args: Kind*[3] = {&t.ptr, &t.ptr, &t.integer};
+    var values: void*[3] = {bits(void*, &a), bits(void*, &b), bits(void*, &count)};
+    var result: Interval = default;
+    dispatch(_ZN8facebook4yoga20resolveLinePlacementERKNS0_8GridLineES3_i, bits(void*, &result), sizeof(Interval),
+        &fields[0], 3, &args[0], &values[0]);
+    return result;
+}
+
+fn place_query(out: Placement*, root: ReferenceNode*, cols: usize, rows: usize, indexed: bool): void {
+    var t = kinds();
+    var fields: Kind*[8] = {&t.ptr, &t.ptr, &t.ptr, &t.integer, &t.integer, &t.integer, &t.integer, null};
+    var args: Kind*[3] = {&t.ptr, &t.length, &t.length};
+    var values: void*[3] = {bits(void*, &root), bits(void*, &cols), bits(void*, &rows)};
+    var method = indexed ? _ZN8facebook4yoga21ResolvedAutoPlacement25resolveGridItemPlacementsEPNS0_4NodeEmm :
+        _ZN8facebook4yoga13AutoPlacement20performAutoPlacementEPNS0_4NodeEmm;
+    dispatch(method, bits(void*, out), sizeof(Placement), &fields[0], 3, &args[0], &values[0]);
+}
+
+fn explicit_query(out: Buffer*, root: ReferenceNode*, axis: u8): void {
+    var t = kinds();
+    var fields: Kind*[4] = {&t.ptr, &t.ptr, &t.ptr, null};
+    var args: Kind*[8] = {&t.ptr, &t.tag, &t.tag, &t.tag, &t.number, &t.number, &t.number, &t.number};
+    var direction: u8 = 1;
+    var fixed: u8 = 0;
+    var zero: f32 = 0;
+    var z = bits(void*, &zero);
+    var values: void*[8] = {bits(void*, &root), bits(void*, &direction), bits(void*, &axis), bits(void*, &fixed),
+        z, z, z, z};
+    dispatch(_ZN8facebook4yoga18explicitGridTracksEPKNS0_4NodeENS0_9DirectionENS0_9DimensionEbffff,
+        bits(void*, out), sizeof(Buffer), &fields[0], 8, &args[0], &values[0]);
+}
+
+fn tracks_query(out: TrackPair*, root: ReferenceNode*, items: Placement*, cols: Buffer*, rows: Buffer*): void {
+    var t = kinds();
+    var fields: Kind*[7] = {&t.ptr, &t.ptr, &t.ptr, &t.ptr, &t.ptr, &t.ptr, null};
+    var args: Kind*[4] = {&t.ptr, &t.ptr, &t.ptr, &t.ptr};
+    var values: void*[4] = {bits(void*, &root), bits(void*, &items), bits(void*, &cols), bits(void*, &rows)};
+    dispatch(_ZN8facebook4yoga16createGridTracksEPNS0_4NodeERKNS0_21ResolvedAutoPlacementERKSt6vectorINS0_13GridTrackSizeESaIS7_EESB_,
+        bits(void*, out), sizeof(TrackPair), &fields[0], 4, &args[0], &values[0]);
+}
+
+// These vectors contain only trivially destructible records. Release
+// their full allocations with libstdc++ sized operator delete.
+fn release(v: Buffer): void {
+    if v.begin != null { _ZdlPvm(v.begin, bits(usize, v.capacity) - bits(usize, v.begin)); }
+}
+
+fn entries(v: Buffer, stride: usize): usize {
+    var start = bits(usize, v.begin);
+    var end = bits(usize, v.end);
+    if end < start || end > bits(usize, v.capacity) || (end - start) % stride != 0 {
+        trap("Unexpected grid vector layout", 0);
+    }
+    return (end - start) / stride;
+}

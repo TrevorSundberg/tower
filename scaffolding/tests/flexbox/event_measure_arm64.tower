@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+// Linux AArch64 test companion to event_contracts.tower. Link this object
+// in place of measure_arm64.o and wrap the direct Node::measure symbol too.
+// A native method returns its two floats in s0 and s1. The test program
+// expects the same two words packed into one f64, including all NaN bits.
+import tower;
+import measure_arm64;
+
+var Unsigned8Kind: u16 = 5;
+extern fn __real__ZN8facebook4yoga4Node7measureEfNS0_11MeasureModeEfS2_(): void;
+extern fn ffi_call(cif: Interface*, address: function(void), result: u32*, arguments: void**): void;
+
+export fn __wrap__ZN8facebook4yoga4Node7measureEfNS0_11MeasureModeEfS2_(
+    node: void*, w: f32, wm: u8, h: f32, hm: u8): f64 {
+    var run = shared_run();
+    if !run.ready { trap("Direct measure outside the Arm64 test", 0); }
+    // Node::measure takes the scoped 8-bit modes. Its callback takes
+    // the 32-bit C modes, so it uses the original adapter's signature.
+    var mode: FfiType = { size: 1, alignment: 1, kind: Unsigned8Kind, fields: null };
+    var types: FfiType*[5] = { &run.pointer, &run.number, &mode, &run.number, &mode };
+    var values: void*[5] = { &node, &w, &wm, &h, &hm };
+    var method: Interface = default;
+    if ffi_prep_cif(&method, SysV, 5, &run.size, &types[0]) != 0 {
+        trap("Unexpected Arm64 Node::measure signature", 0);
+    }
+    var words: u32[2];
+    ffi_call(&method, __real__ZN8facebook4yoga4Node7measureEfNS0_11MeasureModeEfS2_, &words[0], &values[0]);
+    return bits(f64, convert(u64, words[0]) | (convert(u64, words[1]) << 32));
+}

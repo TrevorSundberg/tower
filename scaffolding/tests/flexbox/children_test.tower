@@ -906,12 +906,21 @@ test() {
                 flex_add(&tree, 6);
             }
         }
+        var owners: usize[10];
+        var siblings: usize[10];
+        for (var id: usize = 0; id < tree.count; id++) {
+            owners[id] = nodes[id].parent;
+            siblings[id] = nodes[id].sibling;
+        }
         var i: usize = 0;
         for (var box = flex_box(&tree, nodes[0].first); box != 0; box = flex_box(&tree, flex_next_box(&tree, box))) {
             assert(i < count[scenario] && box == ids[first[scenario] + i]);
             i++;
         }
         assert(i == count[scenario] && flex_child_count(&tree, 1) == 3);
+        for (var id: usize = 0; id < tree.count; id++) {
+            assert(nodes[id].parent == owners[id] && nodes[id].sibling == siblings[id]);
+        }
     }
 }
 

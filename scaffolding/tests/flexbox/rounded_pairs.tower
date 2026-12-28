@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 comparisons with the pinned native oracle. Pass one case
+// number to inspect all visits and all node sizes in that registration.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeNew(): ReferenceNode*;
+
+enum Sample: u8 {
+    None, Snap, Repeat, LocalScales, Raw, Offset, Floor, Ceil, Inset,
+    WholeWidth, WholeHeight, Wrap, TooTall, ExtraSpace, Shrink, Reset, Nested,
+    Around, Gap, Margin, MarginAxis, MarginAll, MarginPair, Padding,
+    PaddingAxis, PaddingAll, PaddingPair, Leading, Trailing, Horizontal,
+    Vertical, HorizontalPair, VerticalPair, Sides
+}
+
+enum Control: u8 { Normal, ForceFloor, WrongScale, MissingShrink, Rigid }
+
+struct Example {
+    tree: FlexTree; boxes: FlexNode[5]; refs: ReferenceNode*[6];
+    count: usize; policies: FlexConfig[3]; native: ReferenceConfig*[3];
+    text: usize; local: Trace; remote: Trace; owner: FlexSize;
+}
+
+struct Results {
+    cases: usize; trees: usize; layouts: usize; nodes: usize;
+    scalars: usize; visits: usize; calls: usize;
+    states: usize; offers: usize; streams: usize; failed: usize;
+    listener: VisitFailures;
+}
+
+// Include the two small negative inputs which have only forced
+// rounding assertions, and all three combinations with undefined values.
+fn numbers(control: Control, detail: bool, total: Results*): void {
+    var c: Comparison = {name: "snap", seed: 1, verbose: detail, ..default};
+    var negatives: f64[8] = {-3.5, -3.4, -3.6, -3.499999, -3.500001, -3.5001, -3.00001, -3};
+    var magnitudes: f64[4] = {6.000001, 5.999999, 6.01, 5.99};
+    var pending = convert(f64, FlexUndefined);
+    for (var i: usize = 0; i < 19; i++) {
+        var scale: f64 = i < 8 ? 2 : 1;
+        var value: f64 = 0;
+        if i < 8 { value = magnitudes[i % 4] * (i < 4 ? 1 : -1); }
+        else if i < 16 { value = negatives[i - 8]; }
+        else {
+            value = i == 17 ? 1.5 : pending;
+            scale = i == 16 ? 1.5 : pending;
+        }
+        for (var m: usize = 0; m < 3; m++) {
+            if (m == 0 && (i == 14 || i == 15)) || (i >= 16 && m != 0) { continue; }
+            var mode = convert(FlexSnap, m);
+            var reference = YGRoundValueToPixelGrid(value, scale, mode == FlexSnap.Up, mode == FlexSnap.Down);
+            if control == Control.ForceFloor && mode == FlexSnap.Up { mode = FlexSnap.Down; }
+            var local = flex_round(value, scale, mode);
+            c.pass = i;
+            c.node = m;
+            compare_number(&c, "rounded", local, reference);
+            if detail {
+                printf("SNAP %s sample=%zu rule=%zu ordinal=%zu %s got=%08x ref=%08x\n",
+                    c.name, i, m, total.scalars, "", bits(u32, local), bits(u32, reference));
+            }
+            total.scalars++;
+        }
+    }
+    if c.errors != 0 { total.failed++; total.states++; }
+    total.cases++;
+    printf("%s id=%zu numbers=%zu differences=%zu\n", c.errors == 0 ? "PASS" : "FAIL", 1, total.scalars, c.errors, "", 0, 0);
+}
+
+fn set_scale(p: Example*, slot: usize, value: f32, wrong: bool): void {
+    if !flex_config_scale(&p.policies[slot], wrong ? 2 : value) { trap("Invalid scale", 0); }
+    YGConfigSetPointScaleFactor(p.native[slot], value);
+}
+
+fn policy(p: Example*, scale: f32): void {
+    var i = p.count;
+    p.count++;
+    p.policies[i] = flex_config();
+    p.native[i] = YGConfigNew();
+    if scale != 1 { set_scale(p, i, scale, false); }
+}
+
+fn box(p: Example*, parent: usize): FlexStyle* {
+    var cfg = p.count;
+    var id = cfg == 0 ? flex_add(&p.tree, parent) : flex_add_configured(&p.tree, parent, &p.policies[cfg - 1]);
+    p.refs[id] = cfg == 0 ? YGNodeNew() : YGNodeNewWithConfig(p.native[cfg - 1]);
+    return flex_edit(&p.tree, id);
+}
+
+fn dimensions(style: FlexStyle*, width: f32, height: f32): void {
+    style.width = flex_points(width);
+    style.height = flex_points(height);
+}
+
+fn measured_box(p: Example*, parent: usize, w: f32, h: f32): FlexStyle* {
+    var text = box(p, parent);
+    p.text = p.tree.count;
+    p.local.response = Response.Fixed;
+    p.local.intrinsic = {width: w, height: h};
+    p.remote = p.local;
+    return text;
+}
+
+fn connect(p: Example*): void {
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        var node = flex_node(&p.tree, id);
+        var ref = p.refs[id];
+        oracle_style(ref, &node.style);
+        if id == p.text {
+            flex_set_measure(&p.tree, id, bits(usize, &p.local), trace_measure);
+            YGNodeSetContext(ref, &p.remote);
+            YGNodeSetMeasureFunc(ref, reference_measure);
+        }
+        if node.parent != 0 {
+            var owner = p.refs[node.parent];
+            YGNodeInsertChild(owner, ref, YGNodeGetChildCount(owner));
+        }
+    }
+}
+
+fn release(p: Example*): void {
+    YGNodeSetContext(p.refs[1], null);
+    YGNodeFreeRecursive(p.refs[1]);
+    for (var i: usize = 0; i < p.count; i++) { YGConfigFree(p.native[i]); }
+}
+
+fn pixel_example(p: Example*, kind: Sample, variant: usize): void {
+    if kind == Sample.Wrap {
+        p.owner = {width: 400, height: 400};
+        dimensions(box(p, 0), 400, 400);
+        var shell = box(p, 1);
+        shell.align = FlexAlign.Start;
+        flex_set(&shell.border, FlexEdge.All, flex_points(1));
+        var line = box(p, 2);
+        line.wrap = FlexWrap.Wrap;
+        line.axis = FlexAxis.Row;
+        flex_set(&line.padding, FlexEdge.All, flex_points(16));
+        measured_box(p, 3, 84 + convert(f32, variant) / 100, 20);
+        dimensions(box(p, 3), 20, 20);
+        return;
+    }
+    var scale: f32 = kind == Sample.Repeat || kind == Sample.LocalScales ? 2 :
+        (kind == Sample.Raw ? 0.5 : (kind == Sample.Offset || kind == Sample.WholeWidth || kind == Sample.WholeHeight ? 3 : 1));
+    policy(p, scale);
+    var root = box(p, 0);
+    if kind == Sample.Repeat {
+        dimensions(root, 500, 500);
+        flex_set(&root.margin, FlexEdge.Top, flex_points(-1.49));
+        box(p, 1);
+        measured_box(p, 2, 10, 10);
+    } else if kind == Sample.LocalScales {
+        dimensions(root, 11.5, 11.5);
+        policy(p, 1);
+        dimensions(box(p, 1), 9.5, 9.5);
+        policy(p, 0.5);
+        dimensions(box(p, 2), 7, 7);
+    } else if kind == Sample.Raw {
+        dimensions(root, 11.5, 9.5);
+    } else if kind == Sample.Offset {
+        var whole: f32[5] = {1012, 1012, 2004, 2028, 4052};
+        var part: f32 = variant == 0 || variant == 2 ? 1 : 2;
+        root.width = flex_points(300);
+        box(p, 1).height = flex_points(whole[variant] + part / 3);
+        measured_box(p, 1, 292, 44);
+    } else if kind == Sample.Inset {
+        root.position = FlexPosition.Absolute;
+        var text = measured_box(p, 1, 0.5, 0.5);
+        flex_set(&text.inset, FlexEdge.Left, flex_points(73.625));
+    } else if kind == Sample.WholeWidth || kind == Sample.WholeHeight {
+        root.items = FlexAlign.Start;
+        var wide = kind == Sample.WholeWidth;
+        flex_set(&root.padding, wide ? FlexEdge.Left : FlexEdge.Top, flex_points(163.666641));
+        measured_box(p, 1, wide ? 54.666656 : 20, wide ? 20 : 54.666656);
+    } else {
+        var length: f32 = kind == Sample.Floor ? 10.2 : 10.5;
+        measured_box(p, 1, length, length);
+    }
+}
+
+fn flow_example(p: Example*, kind: Sample): void {
+    policy(p, 1);
+    var root = box(p, 0);
+    if kind == Sample.Around {
+        box(p, 1);
+        var square = box(p, 2);
+        square.ratio = 1;
+        flex_set(&square.margin, FlexEdge.Bottom, flex_percent(2));
+        var line = box(p, 2);
+        line.axis = FlexAxis.RowReverse;
+        line.justify = FlexAlign.Around;
+        line.min_width = flex_points(56);
+        box(p, 4).position = FlexPosition.Absolute;
+    } else if kind == Sample.Gap {
+        root.axis = FlexAxis.Row;
+        root.gap = flex_points(-20);
+        root.height = flex_points(200);
+        for (var i: usize = 0; i < 4; i++) { box(p, 1).width = flex_points(20); }
+    } else {
+        p.owner = {width: 200, height: 100};
+        dimensions(root, 200, 100);
+        var head = box(p, 1);
+        dimensions(head, 80, 40);
+        flex_set(&head.margin, FlexEdge.Top, flex_points(10));
+        flex_set(&head.margin, FlexEdge.Bottom, flex_points(kind == Sample.TooTall ? 15 : 10));
+        var tail = box(p, 1);
+        dimensions(tail, 80, 40);
+        if kind == Sample.Shrink { tail.shrink = 1; }
+        if kind == Sample.Nested {
+            tail = box(p, 3);
+            dimensions(tail, 80, 40);
+        }
+        flex_set(&tail.margin, FlexEdge.Bottom, flex_points(5));
+    }
+}
+
+fn edges_example(p: Example*, kind: Sample, variant: usize): void {
+    var root = box(p, 0);
+    dimensions(root, 100, 100);
+    if convert(usize, kind) < convert(usize, Sample.Leading) {
+        p.owner = {width: 100, height: 100};
+        var pad = convert(usize, kind) >= convert(usize, Sample.Padding);
+        var out = pad ? &root.padding : &root.margin;
+        if kind == Sample.Margin || kind == Sample.Padding {
+            flex_set(out, FlexEdge.Start, flex_percent(10));
+            return;
+        }
+        var group = kind == Sample.MarginPair || kind == Sample.PaddingPair;
+        var axis = kind == Sample.MarginAxis || kind == Sample.PaddingAxis;
+        var sides: FlexEdge[6] = {FlexEdge.Top, FlexEdge.Bottom, FlexEdge.Start, FlexEdge.End, FlexEdge.Left, FlexEdge.Right};
+        var edge = group ? (variant % 2 == 0 ? FlexEdge.Horizontal : FlexEdge.Vertical) : sides[variant % 6];
+        var vertical = edge == FlexEdge.Top || edge == FlexEdge.Bottom;
+        flex_set(out, axis ? (vertical ? FlexEdge.Vertical : FlexEdge.Horizontal) : FlexEdge.All, flex_points(10));
+        flex_set(out, edge, flex_points(convert(f32, variant / (group ? 2 : 6))));
+        return;
+    }
+    var child = box(p, 1);
+    child.grow = 1;
+    var out = &child.margin;
+    if kind == Sample.Leading || kind == Sample.Trailing {
+        root.axis = FlexAxis.Row;
+        flex_set(out, kind == Sample.Leading ? FlexEdge.Start : FlexEdge.End, flex_points(10));
+        flex_set(out, FlexEdge.Left, flex_points(20));
+        flex_set(out, FlexEdge.Right, flex_points(20));
+    } else if kind == Sample.Sides {
+        for (var i: usize = 0; i < 4; i++) { flex_set(out, convert(FlexEdge, i), flex_points(10)); }
+        flex_set(out, FlexEdge.All, flex_points(20));
+    } else {
+        if kind == Sample.Horizontal { root.axis = FlexAxis.Row; }
+        var horizontal = kind == Sample.Horizontal || kind == Sample.HorizontalPair;
+        flex_set(out, horizontal ? FlexEdge.Horizontal : FlexEdge.Vertical, flex_points(10));
+        var single = kind == Sample.Horizontal || kind == Sample.Vertical;
+        flex_set(out, single ? (horizontal ? FlexEdge.Left : FlexEdge.Top) : FlexEdge.All, flex_points(20));
+    }
+}
+
+fn edit(p: Example*, kind: Sample, pass: usize, control: Control): FlexDirection {
+    if kind == Sample.Repeat {
+        var n = convert(f32, pass + 1);
+        flex_set_edge(&p.tree, 1, FlexEdgeProperty.Margin, FlexEdge.Left, flex_points(n));
+        YGNodeStyleSetMargin(p.refs[1], convert(u32, FlexEdge.Left), n);
+    } else if kind == Sample.Floor {
+        var scales: f32[5] = {0, 1, 2, 4, 1.0 / 3.0};
+        set_scale(p, 0, scales[pass], control == Control.WrongScale && pass == 3);
+        return pass % 2 == 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    } else if kind == Sample.Ceil || kind == Sample.Inset {
+        set_scale(p, 0, kind == Sample.Ceil ? 1 : 2, false);
+    } else if kind == Sample.Reset && pass == 1 {
+        if control != Control.MissingShrink { flex_set_shrink(&p.tree, 3, 1); }
+        YGNodeStyleSetFlexShrink(p.refs[3], 1);
+    } else if pass != 0 { return FlexDirection.Rtl; }
+    return FlexDirection.Ltr;
+}
+
+fn display(p: Example*, c: Comparison*): void {
+    for (var i: usize = 0; i < p.tree.count; i++) {
+        var box = &p.boxes[i].layout;
+        printf("RECT %s id=%zu pass=%zu node=%zu %s left=%08x top=%08x\n", c.name, c.seed, c.pass, i + 1,
+            box.overflow ? "overflow" : "fits", bits(u32, box.position.left), bits(u32, box.position.top));
+        printf("RECT %s id=%zu pass=%zu node=%zu %s w=%08x h=%08x\n", c.name, c.seed, c.pass, i + 1,
+            "raw", bits(u32, box.raw.width), bits(u32, box.raw.height));
+        printf("RECT %s id=%zu pass=%zu node=%zu %s w=%08x h=%08x\n", c.name, c.seed, c.pass, i + 1,
+            "published", bits(u32, box.size.width), bits(u32, box.size.height));
+    }
+}
+
+fn run_tree(id: usize, variant: usize, detail: bool, control: Control, total: Results*): usize {
+    var kind = convert(Sample, id);
+    var p: Example = default;
+    p.tree = flex_tree(&p.boxes[0], 5);
+    p.tree.fused_sizes = oracle_fused_sizes();
+    p.owner = {width: FlexUndefined, height: FlexUndefined};
+    if id <= convert(usize, Sample.Wrap) { pixel_example(&p, kind, variant); }
+    else if id <= convert(usize, Sample.Gap) { flow_example(&p, kind); }
+    else { edges_example(&p, kind, variant); }
+    connect(&p);
+    defer release(&p);
+    var native: Observed = default;
+    var local: Observed = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    p.tree.events = &events;
+    YGNodeSetContext(p.refs[1], bits(Trace*, &native));
+    var state: Comparison = {name: "boxes", seed: id, verbose: detail, ..default};
+    var calls = state;
+    calls.name = "offers";
+    calls.node = p.text;
+    var stream = state;
+    stream.name = "visits";
+    var twice = kind == Sample.Reset || kind == Sample.Gap || kind == Sample.Margin ||
+        kind == Sample.Padding || kind == Sample.Leading || kind == Sample.Trailing;
+    var passes: usize = kind == Sample.Floor || kind == Sample.Repeat ? 5 : (twice ? 2 : 1);
+    for (var pass: usize = 0; pass < passes; pass++) {
+        state.pass = variant * passes + pass;
+        calls.pass = state.pass;
+        stream.pass = state.pass;
+        var dir = edit(&p, kind, pass, control);
+        // Keep the native input fixed for the negative controls.
+        if control == Control.Rigid { flex_edit(&p.tree, 5).width = flex_points(21); }
+        local = default;
+        native = {refs: &p.refs[0], nodes: p.tree.count, ..default};
+        p.local.count = 0;
+        p.remote.count = 0;
+        flex_layout(&p.tree, 1, p.owner.width, p.owner.height, dir);
+        YGNodeCalculateLayout(p.refs[1], p.owner.width, p.owner.height, convert(u32, dir));
+        compare_nodes(&p.tree, &p.refs[0], &state, false);
+        compare_calls(&calls, &p.local, &p.remote);
+        inspect_events(&stream, &local, &native, &total.listener, detail);
+        if detail { state.pass = stream.pass; display(&p, &state); }
+        total.visits += native.count;
+        total.calls += p.remote.count;
+        total.layouts++;
+    }
+    total.nodes += state.visits;
+    total.trees++;
+    if state.errors != 0 { total.states++; }
+    if calls.errors != 0 { total.offers++; }
+    if stream.errors != 0 { total.streams++; }
+    return state.errors + calls.errors + stream.errors;
+}
+
+fn check(id: usize, detail: bool, control: Control, total: Results*): void {
+    if id == 1 { numbers(control, detail, total); return; }
+    var kind = convert(Sample, id);
+    var variants: usize = 1;
+    if kind == Sample.Wrap { variants = 100; }
+    if kind == Sample.Offset { variants = 5; }
+    if kind == Sample.MarginPair || kind == Sample.PaddingPair { variants = 4; }
+    if kind == Sample.MarginAxis || kind == Sample.MarginAll ||
+        kind == Sample.PaddingAxis || kind == Sample.PaddingAll { variants = 12; }
+    var before = *total;
+    var differences: usize = 0;
+    for (var v: usize = 0; v < variants; v++) { differences += run_tree(id, v, detail, control, total); }
+    total.cases++;
+    if differences != 0 { total.failed++; }
+    printf("%s id=%zu trees=%zu layouts=%zu %s=%u calls=%u\n", differences == 0 ? "PASS" : "FAIL",
+        id, variants, total.layouts - before.layouts, "nodes", convert(u32, total.nodes - before.nodes),
+        convert(u32, total.calls - before.calls));
+    printf("CHECK %s id=%zu visits=%zu differences=%zu\n", "pair", id, total.visits - before.visits, differences, "", 0, 0);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: usize = 1;
+    var last = convert(usize, Sample.Sides);
+    var control = Control.Normal;
+    if argc == 2 {
+        if strcmp(argv[1], "--down") == 0 { control = Control.ForceFloor; }
+        else if strcmp(argv[1], "--scale") == 0 { first = 6; control = Control.WrongScale; }
+        else if strcmp(argv[1], "--shrink") == 0 { first = 15; control = Control.MissingShrink; }
+        else if strcmp(argv[1], "--rigid") == 0 { first = 11; control = Control.Rigid; }
+        else { first = convert(usize, seed_value(argv[1])); }
+        if first == 0 || first > last { return 2; }
+        last = first;
+    }
+    var total: Results = default;
+    for (var i = first; i <= last; i++) { check(i, argc == 2, control, &total); }
+    printf("TOTAL %s cases=%zu scalars=%zu trees=%zu %s=%u nodes=%u\n", "round", total.cases, total.scalars,
+        total.trees, "layouts", convert(u32, total.layouts), convert(u32, total.nodes));
+    printf("TOTAL %s visits=%zu calls=%zu failed=%zu %s=%u offers=%u\n", "round", total.visits, total.calls,
+        total.failed, "states", convert(u32, total.states), convert(u32, total.offers));
+    printf("TOTAL %s streams=%zu order=%zu stats=%zu %s=%u\n", "round", total.streams, total.listener.order,
+        total.listener.stats, "payloads", convert(u32, total.listener.payload), 0);
+    return total.failed == 0 ? 0 : 1;
+}

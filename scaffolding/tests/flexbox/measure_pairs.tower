@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: MIT
+// Live registration checks. Ordinals 1..10 follow YGMeasureModeTest,
+// 11..37 follow the non-death cases in YGMeasureTest. A single number
+// prints every callback, every visit and all published rectangles.
+import tower;
+import trees;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.logging;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeNew(): ReferenceNode*;
+
+enum Example: u8 {
+    None, StretchColumn, StretchRow, MainColumn, CrossColumn, MainRow,
+    CrossRow, Grow, Basis, ScrollColumn, ScrollRow,
+    SingleFlex, Absolute, FixedPoints, FixedPercent, AutoMargin, PercentWidth,
+    PercentHeight, Fits, Breaks, Spent, PaddedRow, PaddedColumn, SimpleRow,
+    AlignedRow, Sized, Shrunk, SimpleColumn, Clear, SmallColumn, SmallRow,
+    Banner, Margins, Padding, Both, Content, Border, WideMinimum
+}
+enum Answer: u8 { None, Width, Ten, Wrap, Zero, Banner, Hundred, Half }
+enum Control: u8 { Normal, ForceBasis, IgnoreWrap, ReturnHeight }
+
+struct Receiver {
+    trace: Trace; answer: Answer; control: Control;
+    below_zero: bool;
+}
+
+struct Pair {
+    tree: FlexTree; nodes: FlexNode[5]; refs: ReferenceNode*[6];
+    config: FlexConfig; source: ReferenceConfig*;
+    local: Receiver[5]; native: Receiver[5]; next: u32; other: u32;
+    owner: FlexSize;
+}
+
+struct Counts {
+    checked: usize; failed: usize; layouts: usize; visits: usize;
+    nodes: usize; calls: usize; events: VisitFailures;
+}
+
+fn reply(key: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var r = bits(Receiver*, key);
+    trace_measure(bits(usize, &r.trace), x, y);
+    if r.answer == Answer.Width {
+        // The mode tests intentionally derive a bounded height from
+        // the offered width. That width can itself be undefined.
+        var height = r.control == Control.ReturnHeight ? y.value : x.value;
+        return { width: x.mode == FlexMode.Undefined ? 10 : x.value,
+            height: y.mode == FlexMode.Undefined ? 10 : height };
+    }
+    if r.answer == Answer.Wrap {
+        var split = r.control != Control.IgnoreWrap && x.mode != FlexMode.Undefined && x.value < 68;
+        return { width: split ? 50 : 68, height: split ? 32 : 16 };
+    }
+    if r.answer == Answer.Zero {
+        if !(x.value >= 0 && y.value >= 0) { r.below_zero = true; }
+        return default;
+    }
+    if r.answer == Answer.Ten { return { width: 10, height: 10 }; }
+    if r.answer == Answer.Banner { return { width: 90, height: 10 }; }
+    if r.answer == Answer.Hundred { return { width: 100, height: 100 }; }
+    if r.answer == Answer.Half { return { width: x.value / 2, height: y.value / 2 }; }
+    trap("Unexpected measurement", 0);
+}
+
+fn native_reply(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var size = reply(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    // The two C++ floats occupy one x86-64 return register.
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn add_box(p: Pair*, parent: usize, answer: Answer): FlexStyle* {
+    var id = p.source == null ? flex_add(&p.tree, parent) : flex_add_configured(&p.tree, parent, &p.config);
+    if answer != Answer.None {
+        var local = &p.local[id - 1];
+        local.answer = answer;
+        local.trace.sequence = &p.next;
+        var native = &p.native[id - 1];
+        native.answer = answer;
+        native.trace.sequence = &p.other;
+        flex_set_measure(&p.tree, id, bits(usize, local), reply);
+    }
+    return flex_edit(&p.tree, id);
+}
+
+fn box_size(s: FlexStyle*, w: f32, h: f32): void {
+    s.width = flex_points(w);
+    s.height = flex_points(h);
+}
+
+fn modes(p: Pair*, root: FlexStyle*, example: Example): void {
+    var child = add_box(p, 1, Answer.Width);
+    root.height = flex_points(100);
+    if example == Example.Grow || example == Example.Basis {
+        child.grow = 1;
+        if example == Example.Basis { child.basis = flex_points(0); }
+        return;
+    }
+    root.width = root.height;
+    var scroll = example == Example.ScrollColumn || example == Example.ScrollRow;
+    if scroll { root.overflow = FlexOverflow.Scroll; }
+    if scroll || example == Example.CrossColumn || example == Example.CrossRow { root.items = FlexAlign.Start; }
+    if example == Example.StretchRow || example == Example.MainRow ||
+        example == Example.CrossRow || example == Example.ScrollRow { root.axis = FlexAxis.Row; }
+}
+
+fn fixed(p: Pair*, root: FlexStyle*, example: Example): void {
+    if example == Example.Absolute {
+        add_box(p, 1, Answer.None);
+        add_box(p, 2, Answer.Ten).position = FlexPosition.Absolute;
+        return;
+    }
+    var child = add_box(p, 1, Answer.Ten);
+    if example == Example.AutoMargin {
+        box_size(root, 500, 500);
+        flex_set(&child.margin, FlexEdge.Left, flex_auto());
+        return;
+    }
+    if example == Example.Spent {
+        p.owner.width = 282;
+        root.height = flex_points(200);
+        flex_set(&child.padding, FlexEdge.All, flex_points(100));
+        return;
+    }
+    box_size(root, 100, 100);
+    if example == Example.SingleFlex {
+        child.grow = 1;
+        child.shrink = 1;
+        return;
+    }
+    root.items = FlexAlign.Start;
+    var width = example == Example.FixedPercent || example == Example.PercentWidth;
+    var height = example == Example.FixedPercent || example == Example.PercentHeight;
+    child.min_width = width ? flex_percent(10) : flex_points(10);
+    child.min_height = height ? flex_percent(10) : flex_points(10);
+    child.max_width = child.min_width;
+    child.max_height = child.min_height;
+}
+
+fn word(p: Pair*, root: FlexStyle*, example: Example): void {
+    var label = add_box(p, 1, Answer.Wrap);
+    if example == Example.Fits || example == Example.Breaks {
+        root.width = flex_points(example == Example.Fits ? 100 : 55);
+        label.align = FlexAlign.Start;
+        return;
+    }
+    box_size(root, 50, 50);
+    box_size(add_box(p, 1, Answer.None), 5, 5);
+    if example == Example.PaddedRow || example == Example.SimpleRow || example == Example.AlignedRow {
+        root.axis = FlexAxis.Row;
+    }
+    if example == Example.PaddedRow {
+        for (var i: u32 = 0; i <= convert(u32, FlexEdge.Bottom); i++) {
+            flex_set(&root.padding, convert(FlexEdge, i), flex_points(25));
+        }
+    } else {
+        flex_set(&root.margin, FlexEdge.Top, flex_points(20));
+        if example == Example.PaddedColumn || example == Example.Sized || example == Example.Shrunk {
+            flex_set(&root.padding, FlexEdge.All, flex_points(25));
+        }
+    }
+    if example == Example.AlignedRow { root.items = FlexAlign.Start; }
+    if example == Example.Sized { box_size(label, 10, 10); }
+    if example == Example.Shrunk || example == Example.SimpleColumn { label.shrink = 1; }
+}
+
+fn percentages(p: Pair*, root: FlexStyle*, example: Example): void {
+    root.axis = FlexAxis.Row;
+    if example == Example.Banner {
+        box_size(root, 100, 80);
+        root.justify = FlexAlign.Between;
+        root.items = FlexAlign.Center;
+        add_box(p, 1, Answer.None);
+        var label = add_box(p, 1, Answer.Banner);
+        label.max_width = flex_percent(50);
+        flex_set(&label.padding, FlexEdge.Top, flex_percent(50));
+        return;
+    }
+    box_size(root, 500, 500);
+    if example != Example.Margins {
+        root.items = FlexAlign.Start;
+        root.content = FlexAlign.Start;
+    }
+    var amounts: FlexLength[4] = {flex_points(0), flex_points(100), flex_percent(10), flex_percent(20)};
+    foreach (var &amount in &amounts) {
+        var item = add_box(p, 1, Answer.Hundred);
+        if amount.unit == FlexUnit.Points || example == Example.Margins { box_size(item, 100, 100); }
+        if example != Example.Margins { flex_set(&item.padding, FlexEdge.Top, *amount); }
+        if example == Example.Margins || (amount.unit == FlexUnit.Percent && example == Example.Both) {
+            flex_set(&item.margin, FlexEdge.Top, *amount);
+        }
+    }
+}
+
+fn configure(p: Pair*, number: usize): void {
+    var example = convert(Example, number);
+    p.tree = flex_hosted_tree(&p.nodes[0], sizeof(decltype(p.nodes)) / sizeof(FlexNode));
+    p.tree.fused_sizes = oracle_fused_sizes();
+    p.owner = { width: FlexUndefined, height: FlexUndefined };
+    // Both native suites exercise the implicit configuration. Only
+    // the shared-config cases allocate a separate policy object.
+    if number >= convert(usize, Example.PaddedRow) && number <= convert(usize, Example.Both) &&
+        example != Example.Clear {
+        p.config = flex_config();
+        p.source = YGConfigNew();
+    }
+    var root = add_box(p, 0, Answer.None);
+    if number <= convert(usize, Example.ScrollRow) { modes(p, root, example); }
+    else if number <= convert(usize, Example.PercentHeight) || example == Example.Spent {
+        fixed(p, root, example);
+    } else if number <= convert(usize, Example.SimpleColumn) { word(p, root, example); }
+    else if example == Example.Clear { add_box(p, 1, Answer.None); }
+    else if example == Example.SmallColumn || example == Example.SmallRow {
+        var row = example == Example.SmallRow;
+        if row { root.axis = FlexAxis.Row; }
+        box_size(root, row ? 10 : 50, row ? 20 : 10);
+        var label = add_box(p, 1, Answer.Zero);
+        flex_set(&label.margin, row ? FlexEdge.Start : FlexEdge.Top, flex_points(20));
+    } else if number <= convert(usize, Example.Both) { percentages(p, root, example); }
+    else if example == Example.WideMinimum {
+        var panel = add_box(p, 1, Answer.None);
+        panel.axis = FlexAxis.Row;
+        panel.height = flex_points(50);
+        var child = add_box(p, 2, Answer.None);
+        box_size(child, 50, 50);
+        child.min_width = flex_points(100);
+    } else {
+        box_size(root, 100, 200);
+        root.content_box = example == Example.Content;
+        flex_set(&root.padding, FlexEdge.All, flex_points(5));
+        flex_set(&root.border, FlexEdge.All, flex_points(10));
+        add_box(p, 1, Answer.Half);
+    }
+}
+
+fn connect(p: Pair*): void {
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        var node = flex_node(&p.tree, id);
+        var ref = p.source == null ? YGNodeNew() : YGNodeNewWithConfig(p.source);
+        p.refs[id] = ref;
+        oracle_style(ref, &node.style);
+        var r = &p.native[id - 1];
+        if r.answer != Answer.None {
+            YGNodeSetContext(ref, bits(Trace*, r));
+            YGNodeSetMeasureFunc(ref, native_reply);
+        }
+        if id > 1 {
+            var parent = p.refs[node.parent];
+            YGNodeInsertChild(parent, ref, YGNodeGetChildCount(parent));
+        }
+    }
+}
+
+fn release(p: Pair*): void {
+    YGNodeSetContext(p.refs[1], null);
+    YGNodeFreeRecursive(p.refs[1]);
+    if p.source != null { YGConfigFree(p.source); }
+}
+
+fn compare_receivers(p: Pair*, c: Comparison*, detail: bool): void {
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        var got = &p.local[id - 1];
+        var want = &p.native[id - 1];
+        c.node = id;
+        compare_calls(c, &got.trace, &want.trace);
+        compare_flag(c, "nonnegative", !got.below_zero && !want.below_zero);
+        if detail {
+            for (var i: usize = 0; i < want.trace.count; i++) {
+                var call = &want.trace.calls[i];
+                printf("CALL %s case=%zu node=%zu order=%zu %s x=%u y=%u\n", c.name, c.seed, id,
+                    convert(usize, call.order), "modes", convert(u32, call.width.mode), convert(u32, call.height.mode));
+                printf("CALL %s case=%zu node=%zu order=%zu %s w=%08x h=%08x\n", c.name, c.seed, id,
+                    convert(usize, call.order), "limits", bits(u32, call.width.value), bits(u32, call.height.value));
+            }
+            var box = &p.nodes[id - 1].layout;
+            printf("RECT %s case=%zu node=%zu calls=%zu %s left=%08x top=%08x\n", c.name, c.seed, id,
+                got.trace.count, "position", bits(u32, box.position.left), bits(u32, box.position.top));
+            printf("RECT %s case=%zu node=%zu calls=%zu %s w=%08x h=%08x\n", c.name, c.seed, id,
+                got.trace.count, "size", bits(u32, box.size.width), bits(u32, box.size.height));
+        }
+    }
+}
+
+fn example_run(number: usize, detail: bool, control: Control, totals: Counts*): void {
+    var p: Pair = default;
+    configure(&p, number);
+    connect(&p);
+    defer release(&p);
+    var example = convert(Example, number);
+    var own: Observed = default;
+    var remote: Observed = { refs: &p.refs[0], nodes: p.tree.count, ..default };
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("Missing listener", 0); }
+    p.tree.events = &events;
+    YGNodeSetContext(p.refs[1], bits(Trace*, &remote));
+    var state: Comparison = { name: "measure", seed: number, verbose: detail, ..default };
+    var calls = state;
+    var stream = state;
+    calls.name = "measure-calls";
+    stream.name = "measure-events";
+    if example == Example.Clear {
+        flex_set_measure(&p.tree, 1, 0, null);
+        YGNodeSetMeasureFunc(p.refs[1], null);
+        compare_flag(&state, "null-assignment", p.nodes[0].measure == null && !YGNodeHasMeasureFunc(p.refs[1]));
+        compare_flag(&state, "no-layout", own.count == 0 && remote.count == 0 && own.ends == 0 && remote.ends == 0);
+    } else {
+        // Sensitivity controls change the Tower input after the C++
+        // side has been initialized. The comparisons stay identical.
+        if control == Control.ForceBasis { flex_edit(&p.tree, 2).basis = flex_points(0); }
+        p.local[1].control = control;
+        flex_layout(&p.tree, 1, p.owner.width, p.owner.height, FlexDirection.Ltr);
+        YGNodeCalculateLayout(p.refs[1], p.owner.width, p.owner.height, convert(u32, FlexDirection.Ltr));
+        inspect_events(&stream, &own, &remote, &totals.events, detail);
+        totals.layouts++;
+    }
+    compare_nodes(&p.tree, &p.refs[0], &state, false);
+    compare_receivers(&p, &calls, detail);
+    totals.checked++;
+    totals.nodes += state.visits;
+    totals.visits += remote.count;
+    totals.calls += convert(usize, p.other);
+    var errors = state.errors + calls.errors + stream.errors;
+    if errors != 0 { totals.failed++; }
+    printf("%s id=%zu nodes=%zu visits=%zu %s=%u differences=%u\n",
+        errors == 0 ? "PASS" : "FAIL", number, state.visits, remote.count, "calls",
+        p.other, convert(u32, errors));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var control = Control.Normal;
+    var first: usize = 1;
+    var last = convert(usize, Example.WideMinimum);
+    if argc == 2 {
+        if strcmp(argv[1], "--basis") == 0 {
+            first = convert(usize, Example.Grow);
+            control = Control.ForceBasis;
+        } else if strcmp(argv[1], "--word") == 0 {
+            first = convert(usize, Example.Breaks);
+            control = Control.IgnoreWrap;
+        } else if strcmp(argv[1], "--height") == 0 {
+            first = convert(usize, Example.ScrollRow);
+            control = Control.ReturnHeight;
+        } else { first = convert(usize, seed_value(argv[1])); }
+        if first < 1 || first > last { return 2; }
+        last = first;
+    }
+    var total: Counts = default;
+    for (var number = first; number <= last; number++) { example_run(number, argc == 2, control, &total); }
+    printf("TOTAL %s registrations=%zu layouts=%zu nodes=%zu %s=%u calls=%u\n", "measure",
+        total.checked, total.layouts, total.nodes, "visits", convert(u32, total.visits), convert(u32, total.calls));
+    printf("TOTAL %s failed=%zu order=%zu stats=%zu %s=%u\n", "measure",
+        total.failed, total.events.order, total.events.stats, "payloads", convert(u32, total.events.payload), 0);
+    return total.failed == 0 ? 0 : 1;
+}

@@ -5,6 +5,7 @@ import model;
 import pixels;
 import config;
 import children;
+import events;
 
 struct MinTrial {
     tree: FlexTree; config: FlexConfig; nodes: FlexNode[18];
@@ -369,6 +370,8 @@ fn min_width_as_height(context: usize, x: FlexConstraint, y: FlexConstraint): Fl
 }
 
 fn min_small(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    bits(MinTrial*, context).calls++;
+    assert(x.mode == FlexMode.Exactly && x.value != x.value);
     return { width: 10, height: 20 };
 }
 
@@ -383,7 +386,8 @@ test() {
     flex_set_measure(&t.tree, leaf, bits(usize, &t), min_small);
     flex_set_min_measure(&t.tree, leaf, min_width_as_height);
     min_spacer(&t, 1, 10);
-    assert(min_result(&t).height == 60);
+    var result = min_result(&t);
+    assert(result.height == 60 && result.width == 0 && t.calls == 1);
     assert(t.x.mode == FlexMode.AtMost && t.x.value == 60);
 }
 
@@ -393,7 +397,7 @@ fn min_word(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
 
 fn min_reverse(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var tree = bits(FlexTree*, context);
-    tree.measuring.style.direction = FlexDirection.Rtl;
+    flex_edit(tree, flex_event_id(tree, tree.measuring)).direction = FlexDirection.Rtl;
     return { width: 30, height: 10 };
 }
 
@@ -406,8 +410,11 @@ test() {
     flex_set(&style.padding, FlexEdge.Left, flex_points(20));
     flex_set_measure(&t.tree, leaf, bits(usize, &t.tree), min_word);
     flex_set_min_measure(&t.tree, leaf, min_reverse);
+    var stream: FlexEvents = default;
+    t.tree.events = &stream;
     assert(min_result(&t).width == 60);
     assert(style.direction == FlexDirection.Rtl);
+    assert(stream.current.max_cache == 2);
 }
 
 // Track which node supplies each measurement, including a shallow
@@ -562,9 +569,13 @@ test() {
     min_counted(&t, group, &b);
     var copy = flex_clone(&t.tree, item);
     assert(flex_insert_child(&t.tree, 1, copy, 0));
+    var stream: FlexEvents = default;
+    t.tree.events = &stream;
     flex_layout(&t.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
     assert(flex_node(&t.tree, copy).layout.size.width == 65);
     assert(a.own == 0 && b.own == 0 && a.copies > 0 && b.copies > 0);
+    assert(stream.current.measures == 3 && stream.current.layouts == 2);
+    assert(stream.current.cached_measures == 6 && stream.current.cached_layouts == 2);
 }
 
 // Request the first automatic height on a copied branch. The last
@@ -587,7 +598,10 @@ test() {
             flex_set_min_measure(&t.tree, leaf, min_count);
             flex_set_min_content(&t.tree, leaf, true, 20);
         }
+        var stream: FlexEvents = default;
+        t.tree.events = &stream;
         min_result(&t);
+        if mode == 2 { assert(stream.current.measures == 2 && stream.current.max_cache == 2); }
         var root = flex_clone(&t.tree, 1);
         var copy = flex_clone(&t.tree, item);
         assert(flex_swap_child(&t.tree, root, copy, 0));
@@ -596,6 +610,7 @@ test() {
         else { log.own = 0; log.copies = 0; }
         flex_layout(&t.tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
         assert(log.own == 0 && log.copies > 0);
+        if mode == 2 { assert(stream.current.measures == 1 && stream.current.max_cache == 2); }
         if mode != 0 { assert(log.copies == 1); }
         assert(flex_child_at(&t.tree, item, 0) == leaf);
         assert(flex_child_at(&t.tree, copy, 0) != leaf);

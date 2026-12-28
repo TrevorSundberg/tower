@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: MIT
+// Linux x86-64 and AArch64. Link as for native_placement, including libffi.
+// [--wrong] [case]. Registration order by file in the pinned C++ suite.
+// 1-7 GridStyle, 8-13 Style, 14-19 YGDefaultValues, 20-25 YGStyle, 26 YGValue.
+import tower;
+import oracle;
+import trees;
+import style_checks;
+import grid_records;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.grid;
+import ..library.flexbox.style;
+import ..library.flexbox.sizing;
+import ..library.flexbox.values;
+
+extern fn YGConfigSetUseWebDefaults(config: ReferenceConfig*, web: bool): void;
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeReset(node: ReferenceNode*): void;
+extern fn YGNodeCopyStyle(target: ReferenceNode*, source: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetWidthAuto(node: ReferenceNode*): void;
+
+struct Trial {
+    c: Comparison; wrong: bool; layouts: usize;
+    tree: FlexTree; nodes: FlexNode[6]; refs: ReferenceNode*[7];
+    settings: FlexConfig; config: ReferenceConfig*;
+}
+
+fn start(p: Trial*): void {
+    p.tree = flex_tree(&p.nodes[0], 6);
+    p.tree.fused_sizes = oracle_fused_sizes();
+    var n = p.c.seed;
+    if n >= 15 && n <= 18 {
+        p.settings = flex_config();
+        p.config = YGConfigNew();
+        if n <= 16 {
+            p.settings.web_defaults = true;
+            YGConfigSetUseWebDefaults(p.config, true);
+        } else if n == 17 {
+            flex_config_errata(&p.settings, FlexStretchBasis);
+            YGConfigSetErrata(p.config, 1);
+        }
+    }
+}
+
+fn finish(p: Trial*): void {
+    for (var i: usize = 1; i <= p.tree.count; i++) {
+        if flex_node(&p.tree, i).parent == 0 { YGNodeFreeRecursive(p.refs[i]); }
+    }
+    if p.config != null { YGConfigFree(p.config); }
+}
+
+fn style(p: Trial*, id: usize): FlexStyle* { return &flex_node(&p.tree, id).style; }
+
+fn add(p: Trial*, parent: usize): usize {
+    var id = flex_add_configured(&p.tree, parent, p.config != null ? &p.settings : null);
+    var ref = p.config != null ? YGNodeNewWithConfig(p.config) : YGNodeNew();
+    p.refs[id] = ref;
+    if parent != 0 { YGNodeInsertChild(p.refs[parent], ref, YGNodeGetChildCount(p.refs[parent])); }
+    return id;
+}
+
+// Compare clean and dirty nodes, including detached sources, without
+// consuming layout notifications or writing local defaults to the oracle.
+fn read_all(p: Trial*): void {
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        p.c.node = id;
+        compare_style(&p.c, style(p, id), p.refs[id]);
+    }
+    compare_nodes(&p.tree, &p.refs[0], &p.c, false);
+}
+
+fn layout(p: Trial*, id: usize, w: f32, h: f32): void {
+    flex_layout(&p.tree, id, w, h, FlexDirection.Ltr);
+    YGNodeCalculateLayout(p.refs[id], w, h, 1);
+    p.layouts++;
+    read_all(p);
+}
+
+fn observe_copy(p: Trial*, target: usize, source: usize, room: FlexStyleStorage*): void {
+    compare_flag(&p.c, "copy", flex_copy_style(&p.tree, target, style(p, source), room));
+    YGNodeCopyStyle(p.refs[target], p.refs[source]);
+    read_all(p);
+}
+
+fn square(p: Trial*, id: usize, amount: f32): void {
+    flex_set_dimension(&p.tree, id, FlexDimension.Width, flex_points(amount));
+    flex_set_dimension(&p.tree, id, FlexDimension.Height, flex_points(amount));
+    YGNodeStyleSetWidth(p.refs[id], amount);
+    YGNodeStyleSetHeight(p.refs[id], amount);
+}
+
+fn horizontal(p: Trial*, id: usize): void {
+    flex_edit(&p.tree, id).axis = FlexAxis.Row;
+    YGNodeStyleSetFlexDirection(p.refs[id], 2);
+}
+
+fn magnitudes(p: Trial*, id: usize, grow: bool, value: f32): void {
+    if grow {
+        flex_set_grow(&p.tree, id, value);
+        YGNodeStyleSetFlexGrow(p.refs[id], value);
+    } else {
+        flex_set_shrink(&p.tree, id, value);
+        YGNodeStyleSetFlexShrink(p.refs[id], value);
+    }
+}
+
+// Native grid list records are pairs of sizing functions. Query a
+// detached copy in a one-item grid to observe spans without depending
+// on the original node's private Style offset or its dirty state.
+struct Functions { low: Sizing; high: Sizing; }
+
+fn check_grid(p: Trial*, id: usize): void {
+    var c = &p.c;
+    c.node = id;
+    var empty: FlexGrid = default;
+    var actual = style(p, id).grid;
+    if actual == null { actual = &empty; }
+    var ref = p.refs[id];
+    compare_flag(c, "start", flex_line_number(actual.columns.start) == YGNodeStyleGetGridColumnStart(ref));
+    compare_flag(c, "row-start", flex_line_number(actual.rows.start) == YGNodeStyleGetGridRowStart(ref));
+    compare_flag(c, "row-end", flex_line_number(actual.rows.end) == YGNodeStyleGetGridRowEnd(ref));
+
+    var decl: Buffer = default;
+    explicit_query(&decl, ref, 0);
+    defer release(decl);
+    var list = actual.columns.tracks;
+    var count = entries(decl, sizeof(Functions));
+    compare_flag(c, "track-count", list.count == count);
+    var track = bits(Functions*, decl.begin);
+    for (var i: usize = 0; i < count && i < list.count; i++) {
+        var entry = &list.data[i];
+        var low = flex_track_minimum(entry);
+        var high = flex_track_maximum(entry);
+        var type_a: u8 = low.unit == FlexTrackUnit.Auto ? 3 : convert(u8, low.unit);
+        var type_b: u8 = high.unit == FlexTrackUnit.Fr ? 6 :
+            (high.unit == FlexTrackUnit.Auto ? 3 : convert(u8, high.unit));
+        compare_flag(c, "min-unit", type_a == track[i].low.kind);
+        compare_flag(c, "max-unit", type_b == track[i].high.kind);
+        if type_a != 3 { compare_number(c, "min-value", low.value, track[i].low.value); }
+        if type_b != 3 { compare_number(c, "max-value", high.value, track[i].high.value); }
+    }
+
+    var owner = YGNodeNew();
+    defer YGNodeFreeRecursive(owner);
+    if c.seed == 1 { YGNodeCopyStyle(owner, ref); }
+    YGNodeStyleSetDisplay(owner, 3);
+    var child = YGNodeNew();
+    YGNodeCopyStyle(child, ref);
+    YGNodeInsertChild(owner, child, 0);
+    var placed: Placement = default;
+    place_query(&placed, owner, 0, 0, false);
+    defer release(placed.items);
+    if entries(placed.items, sizeof(SignedItem)) != 1 { compare_flag(c, "single-item", false); return; }
+    var area = bits(SignedItem*, placed.items.begin);
+    var row = flex_range(actual.rows, 0);
+    compare_flag(c, "row-span", row.span == area.bottom - area.y);
+    if c.seed == 1 {
+        var resolved: Placement = default;
+        place_query(&resolved, owner, 0, 0, true);
+        defer release(resolved.items);
+        var vacant: Buffer = default;
+        var generated: TrackPair = default;
+        tracks_query(&generated, owner, &resolved, &vacant, &vacant);
+        defer release(generated.columns);
+        defer release(generated.rows);
+        var first = bits(TrackRecord*, generated.rows.begin);
+        compare_flag(c, "generated-row", entries(generated.rows, sizeof(TrackRecord)) == 1 &&
+            first.minimum.kind == 3 && first.maximum.kind == 3);
+    }
+}
+
+// A clean destination exposes native equality through copy invalidation.
+// Both directions get an independent destination to preserve the pair.
+fn equality(p: Trial*, equal: bool): void {
+    for (var i: usize = 1; i <= 2; i++) {
+        var j = 3 - i;
+        p.c.node = i;
+        var clone = YGNodeNew();
+        defer YGNodeFreeRecursive(clone);
+        YGNodeCopyStyle(clone, p.refs[i]);
+        YGNodeCalculateLayout(clone, FlexUndefined, FlexUndefined, 1);
+        p.layouts++;
+        compare_flag(&p.c, "clean", !YGNodeIsDirty(clone));
+        YGNodeCopyStyle(clone, p.refs[j]);
+        var same = flex_same_style(style(p, i), style(p, j));
+        compare_flag(&p.c, "style-equality", same == equal);
+        compare_flag(&p.c, "native-equality", same == !YGNodeIsDirty(clone));
+    }
+}
+
+fn track_write(p: Trial*, id: usize, slot: usize, unit: FlexTrackUnit, value: f32): void {
+    var local = value;
+    if p.wrong && ((p.c.seed == 4 && id == 2) || (p.c.seed == 7 && slot == 1)) { local++; }
+    var item: FlexTrack = { min: { unit: unit, value: local }, ..default };
+    compare_flag(&p.c, "set-track", flex_set_track(&p.tree, id, true, false, slot, item));
+    YGNodeStyleSetGridTemplateColumn(p.refs[id], slot, convert(u32, unit), value);
+}
+
+fn grids(p: Trial*): void {
+    var n = p.c.seed;
+    var grid: FlexGrid = default;
+    var slots: FlexTrack[2] = default;
+    var buffer: FlexTrack;
+    var storage: FlexStyleStorage = { tracks: &buffer, track_capacity: 1, ..default };
+    if n == 1 {
+        if p.wrong { style(p, 1).grid = &grid; grid.rows.end = flex_grid_line(2, true); }
+        check_grid(p, 1);
+        var blank: FlexGrid = default;
+        var effective = style(p, 1).grid;
+        compare_flag(&p.c, "absent", effective == null && flex_same_grid(effective, &blank));
+        if effective == null { effective = &blank; }
+        compare_flag(&p.c, "defaults", effective.columns.tracks.count == 0 && effective.rows.automatic.count == 0 &&
+            flex_same_line(effective.columns.start, default) && flex_same_line(effective.rows.end, default));
+        read_all(p);
+        return;
+    }
+    if n != 7 { add(p, 0); }
+    if n == 2 || n == 3 {
+        style(p, 2).grid = &grid;
+        if (n == 3) != p.wrong { grid.columns.start = flex_grid_line(2, false); }
+        if n == 2 { YGNodeStyleSetGridColumnStartAuto(p.refs[2]); }
+        else { YGNodeStyleSetGridColumnStart(p.refs[2], 2); }
+        check_grid(p, 1); check_grid(p, 2);
+        equality(p, n == 2);
+        read_all(p);
+        return;
+    }
+    if n == 5 {
+        // C++ exposes copy and reset, but no move operation in the C API.
+        // In Tower test two actual transfers. Probe the corresponding
+        // source and destination states on separately reset native nodes.
+        grid.rows.end = flex_grid_line(3, true);
+        style(p, 1).grid = &grid;
+        YGNodeStyleSetGridRowEndSpan(p.refs[1], 3);
+        add(p, 0);
+        for (var from: usize = 1; from <= 2; from++) {
+            var to = from + 1;
+            *style(p, to) = flex_take_style(style(p, from));
+            YGNodeCopyStyle(p.refs[to], p.refs[from]);
+            YGNodeReset(p.refs[from]);
+            if p.wrong && from == 2 { style(p, to).grid = null; }
+            var transferred = style(p, to).grid;
+            compare_flag(&p.c, "recipient", transferred != null && transferred.rows.end.span &&
+                transferred.rows.end.value == 3);
+            compare_flag(&p.c, "source-reset", style(p, from).grid == null);
+            check_grid(p, from); check_grid(p, to); read_all(p);
+        }
+        return;
+    }
+
+    var count: usize = n == 7 ? 2 : 1;
+    compare_flag(&p.c, "resize", flex_replace_tracks(&p.tree, 1, &grid, true, false,
+        { data: &slots[0], count: count }));
+    YGNodeStyleSetGridTemplateColumnsCount(p.refs[1], count);
+    if n == 7 {
+        track_write(p, 1, 0, FlexTrackUnit.Fr, 1);
+        track_write(p, 1, 1, FlexTrackUnit.Percent, 50);
+        check_grid(p, 1); read_all(p);
+        return;
+    }
+    track_write(p, 1, 0, FlexTrackUnit.Points, 10);
+    if n == 6 {
+        grid.rows.start = flex_grid_line(2, true);
+        YGNodeStyleSetGridRowStartSpan(p.refs[1], 2);
+        check_grid(p, 1);
+        observe_copy(p, 1, 2, null);
+        if p.wrong { style(p, 1).grid = &grid; }
+        check_grid(p, 1);
+        compare_flag(&p.c, "clear", style(p, 1).grid == null);
+        return;
+    }
+    grid.rows.end = flex_grid_line(3, true);
+    YGNodeStyleSetGridRowEndSpan(p.refs[1], 3);
+    observe_copy(p, 2, 1, &storage);
+    check_grid(p, 1); check_grid(p, 2); equality(p, true);
+    var copy = style(p, 2).grid;
+    compare_flag(&p.c, "independent", copy != null && copy != &grid && copy.columns.tracks.data != &slots[0]);
+    track_write(p, 2, 0, FlexTrackUnit.Points, 20);
+    check_grid(p, 1); check_grid(p, 2); equality(p, false);
+    compare_flag(&p.c, "unchanged", slots[0].min.value == 10);
+    read_all(p);
+}
+
+fn side(p: Trial*, id: usize, which: FlexEdgeProperty, edge: FlexEdge, amount: f32): void {
+    var local = amount;
+    if p.wrong && (p.c.seed == 8 || p.c.seed == 9 || p.c.seed == 13) { local = 1; }
+    if p.wrong && p.c.seed == 11 && which == FlexEdgeProperty.Inset &&
+        edge == FlexEdge.Left && amount != amount { local = 4; }
+    flex_set_edge(&p.tree, id, which, edge, flex_points(local));
+    var target = p.refs[id];
+    var slot = convert(u32, edge);
+    if which == FlexEdgeProperty.Border { YGNodeStyleSetBorder(target, slot, amount); }
+    else if which == FlexEdgeProperty.Padding { YGNodeStyleSetPadding(target, slot, amount); }
+    else if which == FlexEdgeProperty.Inset { YGNodeStyleSetPosition(target, slot, amount); }
+    else { YGNodeStyleSetMargin(target, slot, amount); }
+}
+
+fn one_edge(p: Trial*): void {
+    // Keep five isolated styles in a single pool. A logical margin at
+    // the start must not affect the opposite side.
+    for (var i = 1; i < 5; i++) { add(p, 0); }
+    side(p, 1, FlexEdgeProperty.Padding, FlexEdge.Left, 5);
+    side(p, 2, FlexEdgeProperty.Border, FlexEdge.Left, 2);
+    flex_set_edge(&p.tree, 3, FlexEdgeProperty.Inset, FlexEdge.Start, flex_auto());
+    YGNodeStyleSetPositionAuto(p.refs[3], 4);
+    flex_set_edge(&p.tree, 4, FlexEdgeProperty.Margin, FlexEdge.Start, flex_auto());
+    YGNodeStyleSetMarginAuto(p.refs[4], 4);
+    flex_set_edge(&p.tree, 5, FlexEdgeProperty.Margin, FlexEdge.Top, flex_percent(p.wrong ? 11 : 10));
+    YGNodeStyleSetMarginPercent(p.refs[5], 1, 10);
+    read_all(p);
+    for (var id: usize = 1; id <= 5; id++) {
+        layout(p, id, 0, 0);
+        var node = flex_node(&p.tree, id);
+        var s = &node.style;
+        p.c.node = id;
+        if id <= 2 {
+            compare_flag(&p.c, "has-frame", flex_has_frame(s));
+            compare_number(&p.c, "horizontal-frame", flex_frame(node, true), id == 1 ? 5 : 2);
+            if id == 2 { compare_number(&p.c, "border-sum", flex_span(node.layout.border, true), 2); }
+        } else if id == 3 {
+            compare_flag(&p.c, "auto-inset", flex_has_inset(s, true) &&
+                flex_edge(&s.inset, FlexEdge.Left, false).unit == FlexUnit.Auto);
+        } else if id == 4 {
+            compare_flag(&p.c, "logical-start", flex_get(&s.margin, FlexEdge.Start).unit == FlexUnit.Auto &&
+                flex_auto_margin(node, true, false));
+            compare_flag(&p.c, "logical-end", flex_get(&s.margin, FlexEdge.End).unit != FlexUnit.Auto &&
+                !flex_auto_margin(node, true, true));
+        } else {
+            compare_flag(&p.c, "owner-width", flex_depends_on_width(&s.margin) && flex_uses_owner_width(s));
+            layout(p, id, 150, 40);
+            compare_number(&p.c, "percent-margin", node.layout.margin.top, 15);
+        }
+    }
+}
+
+fn edges(p: Trial*): void {
+    var n = p.c.seed;
+    var node = flex_node(&p.tree, 1);
+    var s = &node.style;
+    if n == 12 { one_edge(p); return; }
+    if n == 11 {
+        var groups: FlexEdgeProperty[3] = {FlexEdgeProperty.Padding, FlexEdgeProperty.Border, FlexEdgeProperty.Inset};
+        var left: f32[3] = {5, 2, 4};
+        var top: f32[3] = {3, 1, 6};
+        for (var i = 0; i < 3; i++) {
+            side(p, 1, groups[i], FlexEdge.Left, left[i]);
+            side(p, 1, groups[i], FlexEdge.Top, top[i]);
+        }
+        read_all(p);
+        foreach (var prop in &groups) { side(p, 1, prop, FlexEdge.Left, FlexUndefined); }
+        layout(p, 1, 0, 0);
+        compare_number(&p.c, "top-padding", node.layout.padding.top, 3);
+        compare_number(&p.c, "top-border", node.layout.border.top, 1);
+        compare_number(&p.c, "top-position", node.layout.position.top, 6);
+        compare_flag(&p.c, "vertical-only", !flex_has_inset(s, true) && flex_has_inset(s, false));
+        compare_number(&p.c, "horizontal-frame", flex_frame(node, true), 0);
+        foreach (var prop in &groups) { side(p, 1, prop, FlexEdge.Top, FlexUndefined); }
+        layout(p, 1, 0, 0);
+        compare_flag(&p.c, "cleared", !flex_has_frame(s) && !flex_has_inset(s, false));
+        compare_number(&p.c, "vertical-frame", flex_frame(node, false), 0);
+        return;
+    }
+    horizontal(p, 1);
+    if n == 10 {
+        flex_set_gap(&p.tree, 1, FlexGutter.Column, flex_points(p.wrong ? 1 : -1));
+        YGNodeStyleSetGap(p.refs[1], 0, -1);
+        // Give the native grid-free row a visible gap between two items.
+        for (var i = 0; i < 2; i++) { square(p, add(p, 1), 0); }
+        layout(p, 1, 0, 0);
+        compare_number(&p.c, "computed-gap", flex_flow(node, default).gap, 0);
+        compare_number(&p.c, "native-gap", YGNodeLayoutGetLeft(p.refs[3]), 0);
+        return;
+    }
+    var key = n == 8 ? FlexEdgeProperty.Padding : (n == 9 ? FlexEdgeProperty.Border : FlexEdgeProperty.Margin);
+    side(p, 1, key, FlexEdge.All, -1);
+    layout(p, 1, 0, 0);
+    var box = &node.layout;
+    var actual = n == 8 ? box.padding.left : (n == 9 ? box.border.left : box.margin.left);
+    compare_number(&p.c, "computed-edge", actual, n == 13 ? -1 : 0);
+}
+
+fn defaults(p: Trial*): void {
+    var n = p.c.seed;
+    var s = style(p, 1);
+    if n == 17 {
+        square(p, 1, 500);
+        if p.wrong { s.width = flex_points(501); }
+        for (var i: usize = 1; i <= 3; i++) {
+            var id = add(p, i);
+            if i == 1 {
+                style(p, id).items = FlexAlign.Start;
+                YGNodeStyleSetAlignItems(p.refs[id], 1);
+            } else {
+                magnitudes(p, id, true, 1);
+                magnitudes(p, id, false, 1);
+            }
+        }
+        read_all(p);
+        layout(p, 1, FlexUndefined, FlexUndefined);
+        for (var i: usize = 1; i <= 4; i++) {
+            var box = &flex_node(&p.tree, i).layout;
+            p.c.node = i;
+            compare_number(&p.c, "legacy-x", box.position.left, 0);
+            compare_number(&p.c, "legacy-y", box.position.top, 0);
+            compare_number(&p.c, "legacy-w", box.size.width, i <= 2 ? 500 : 0);
+            compare_number(&p.c, "legacy-h", box.size.height, 500);
+        }
+        return;
+    }
+    if n == 19 {
+        flex_set_dimension(&p.tree, 1, FlexDimension.Height, flex_points(0.5));
+        YGNodeStyleSetHeight(p.refs[1], 0.5);
+        flex_set_dimension(&p.tree, 1, FlexDimension.Width, flex_points(0.25));
+        YGNodeStyleSetWidth(p.refs[1], 0.25);
+        read_all(p);
+        if !p.wrong { flex_set_dimension(&p.tree, 1, FlexDimension.Width, { unit: FlexUnit.MaxContent, ..default }); }
+        YGNodeStyleSetWidthMaxContent(p.refs[1]);
+        read_all(p);
+        compare_flag(&p.c, "keyword", s.width.unit == FlexUnit.MaxContent && s.height.value == 0.5);
+        return;
+    }
+    if n == 16 {
+        compare_flag(&p.c, "reset", flex_reset(&p.tree, 1));
+        YGNodeReset(p.refs[1]);
+    }
+    if p.wrong { s.content_box = true; }
+    read_all(p);
+    if n == 14 {
+        compare_flag(&p.c, "missing-child", flex_child_at(&p.tree, 1, 1) == 0 && YGNodeGetChild(p.refs[1], 1) == null);
+        compare_flag(&p.c, "defaults", s.axis == FlexAxis.Column && s.justify == FlexAlign.Auto &&
+            s.content == FlexAlign.Auto && s.shrink == 0);
+    } else if n == 18 {
+        compare_flag(&p.c, "border-box", !s.content_box);
+    } else {
+        compare_flag(&p.c, "web", s.axis == FlexAxis.Row && s.justify == FlexAlign.Auto &&
+            s.content == FlexAlign.Stretch && s.shrink == 1);
+    }
+}
+
+fn edits(p: Trial*): void {
+    var n = p.c.seed;
+    var s = style(p, 1);
+    if n == 24 {
+        var factors: f32[5] = {1, FlexUndefined, 3, FlexUndefined, 3};
+        for (var i = 0; i < 5; i++) {
+            magnitudes(p, 1, i == 2 || i == 3, factors[i]);
+            if i == 4 && p.wrong { s.grow = 3; }
+            read_all(p);
+        }
+        compare_flag(&p.c, "factors", !s.grow_set && s.shrink_set && s.grow == 0 && s.shrink == 3);
+        return;
+    }
+    read_all(p);
+    if n == 22 {
+        horizontal(p, 1);
+        flex_set_dimension(&p.tree, 1, FlexDimension.MaxHeight, flex_points(10));
+        YGNodeStyleSetMaxHeight(p.refs[1], 10);
+        layout(p, 1, FlexUndefined, FlexUndefined);
+    }
+    add(p, 0);
+    if n == 21 || n == 22 {
+        horizontal(p, 2);
+        flex_set_dimension(&p.tree, 2, FlexDimension.MaxHeight, flex_points(10));
+        YGNodeStyleSetMaxHeight(p.refs[2], 10);
+    }
+    if n == 23 {
+        style(p, 2).content_box = true;
+        YGNodeStyleSetBoxSizing(p.refs[2], 1);
+    }
+    if p.wrong { style(p, 2).hidden = true; }
+    observe_copy(p, 1, 2, null);
+    if n == 22 { compare_flag(&p.c, "same-keeps-layout", !flex_node(&p.tree, 1).dirty); }
+    // Repeat on a clean destination to distinguish a no-op from
+    // replacing an equal style and needlessly invalidating its cache.
+    layout(p, 1, FlexUndefined, FlexUndefined);
+    observe_copy(p, 1, 2, null);
+    compare_flag(&p.c, "stable", !flex_node(&p.tree, 1).dirty && flex_same_style(s, style(p, 2)));
+}
+
+fn contents(p: Trial*): void {
+    var positions: f32[2] = default;
+    for (var method = 0; method < 2; method++) {
+        if method == 1 {
+            finish(p);
+            p.refs = default;
+            start(p);
+            add(p, 0);
+        }
+        horizontal(p, 1);
+        square(p, 1, 100);
+        var group = add(p, 1);
+        side(p, group, FlexEdgeProperty.Padding, FlexEdge.Left, 10);
+        square(p, add(p, group), 30);
+        square(p, add(p, 1), 20);
+        var source = group;
+        if method == 1 {
+            source = add(p, 0);
+            observe_copy(p, source, group, null);
+        }
+        flex_edit(&p.tree, source).contents = method == 0 || !p.wrong;
+        YGNodeStyleSetDisplay(p.refs[source], 2);
+        if method == 1 { observe_copy(p, group, source, null); }
+        layout(p, 1, FlexUndefined, FlexUndefined);
+        for (var i: usize = 0; i < 2; i++) {
+            var actual = flex_node(&p.tree, 3 + i).layout.position.left;
+            if method == 0 { positions[i] = actual; }
+            compare_number(&p.c, "contents-direct", actual, i == 0 ? 0 : 30);
+            compare_number(&p.c, "contents-copy", actual, positions[i]);
+        }
+    }
+}
+
+// YGValue equality is inline. Exercise the seven raw pairs directly
+// and independently check whether each normalized width edit is a no-op.
+fn value_write(p: Trial*, v: FlexLength): void {
+    var node = p.refs[1];
+    flex_set_dimension(&p.tree, 1, FlexDimension.Width, v);
+    if v.unit == FlexUnit.Auto { YGNodeStyleSetWidthAuto(node); }
+    else if v.unit == FlexUnit.Percent { YGNodeStyleSetWidthPercent(node, v.value); }
+    else { YGNodeStyleSetWidth(node, v.unit == FlexUnit.Unset ? FlexUndefined : v.value); }
+}
+
+fn values(p: Trial*): void {
+    var percent = flex_percent(12.5);
+    var empty: FlexLength = { unit: FlexUnit.Unset, value: 12.5 };
+    var prior: FlexLength[7] = {percent, percent, percent, percent, percent, empty, {unit: FlexUnit.Auto, value: 0}};
+    var next: FlexLength[7] = {percent, flex_percent(56.7), flex_points(12.5),
+        {unit: FlexUnit.Auto, value: 12.5}, empty, {unit: FlexUnit.Unset, value: FlexUndefined},
+        {unit: FlexUnit.Auto, value: -1}};
+    if p.wrong { next[2] = percent; }
+    for (var i = 0; i < 7; i++) {
+        var equal = flex_value_equal(prior[i], next[i]);
+        compare_flag(&p.c, "value", equal == (i == 0 || i >= 5));
+        compare_flag(&p.c, "symmetric", equal == flex_value_equal(next[i], prior[i]));
+        value_write(p, prior[i]);
+        layout(p, 1, 100, 50);
+        value_write(p, next[i]);
+        read_all(p);
+        compare_flag(&p.c, "value-invalidation", equal == !YGNodeIsDirty(p.refs[1]));
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    if wrong { argc--; argv++; }
+    var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
+    if argc > 2 || chosen > 26 { return 2; }
+    var errors: usize = 0;
+    var failures: usize = 0;
+    var layouts: usize = 0;
+    var snapshots: usize = 0;
+    var observations: usize = 0;
+    var cases: usize = 0;
+    for (var n: usize = 1; n <= 26; n++) {
+        if chosen != 0 && chosen != n { continue; }
+        var p: Trial = { wrong: wrong,
+            c: { name: "native_style", seed: n, verbose: chosen != 0, ..default }, ..default };
+        start(&p);
+        add(&p, 0);
+        if n <= 7 { grids(&p); }
+        else if n <= 13 { edges(&p); }
+        else if n <= 19 { defaults(&p); }
+        else if n <= 24 { edits(&p); }
+        else if n == 25 { contents(&p); }
+        else { values(&p); }
+        finish(&p);
+        printf("CASE %s seed=%zu snapshots=%zu nodes=%zu %s=%u errors=%u\n", p.c.name, n, p.c.pass, p.c.visits,
+            "layouts", convert(u32, p.layouts), convert(u32, p.c.errors));
+        if p.c.errors != 0 { failures++; }
+        errors += p.c.errors;
+        layouts += p.layouts;
+        observations += p.c.visits;
+        snapshots += p.c.pass;
+        cases++;
+    }
+    printf("TOTAL %s cases=%zu snapshots=%zu nodes=%zu %s=%u errors=%u\n", "native_style", cases,
+        snapshots, observations, "failed", convert(u32, failures), convert(u32, errors));
+    printf("TOTAL %s layouts=%zu\n", "native_style", layouts, 0, 0, "", 0, 0);
+    return failures == 0 ? 0 : 1;
+}

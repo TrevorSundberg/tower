@@ -1458,6 +1458,8 @@ test() {
     flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
     assert(nodes[1].layout.size.width == 60, "size the row from its contents");
     assert(nodes[2].layout.size.width == nodes[6].layout.size.width, "use basis at final width");
+    assert(nodes[2].layout.size.width == 10 && nodes[4].layout.position.left == 10 &&
+        nodes[8].layout.position.left == 10, "the sole item takes half the remaining width");
 }
 
 test() {
@@ -1475,7 +1477,30 @@ test() {
         basis_content(&t, 3 + i * 2, i == 0 ? 60 : 20);
     }
     label_run(&t);
-    assert(t.nodes[2].layout.size.width == 40, "conflicting bounds");
+    assert(t.nodes[1].layout.size.width == 40, "the row respects its maximum");
+    assert(t.nodes[2].layout.size.width == 40 && t.nodes[4].layout.size.width == 40,
+        "the children still distribute from its minimum");
+}
+
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 20, FlexUndefined).items = FlexAlign.Start;
+    t.tree.web_basis = true;
+    var line = label_box(&t, 1);
+    line.axis = FlexAxis.Row;
+    line.min_width = flex_points(80);
+    line.max_width = flex_points(40);
+    for (var i: usize = 0; i < 2; i++) {
+        label_box(&t, 2).basis = flex_points(30);
+        basis_content(&t, 3 + i * 2, i == 0 ? 60 : 20);
+    }
+    var widths: f32[3] = { 20, 83, 20 };
+    foreach (var w in &widths) {
+        flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(w));
+        label_run(&t);
+        assert(t.nodes[1].layout.size.width == 40 && t.nodes[4].layout.position.left == 30);
+        assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow, "discard the narrower preview");
+    }
 }
 
 test() {

@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: MIT
+// Linux with the pinned Yoga archive, TestUtil, libffi and the visit_trace wrapper.
+// [--wrong] [case]. Cases follow the remaining rows in alphabetical name order
+// per file. 1-7 YGConfigTest, 8-12 YGLayoutableChildrenTest, 13-14 YGNodeOwnerTest,
+// 15 generated/YGDisplayContentsTest. Single cases print visits.
+import tower;
+import oracle;
+import style_checks;
+import visit_trace;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.logging;
+import ..library.flexbox.relocate;
+
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGConfigGetDefault(): ReferenceConfig*;
+extern fn YGConfigGetPointScaleFactor(config: ReferenceConfig*): f32;
+extern fn YGConfigGetUseWebDefaults(config: ReferenceConfig*): bool;
+extern fn YGConfigSetUseWebDefaults(config: ReferenceConfig*, web: bool): void;
+extern fn YGConfigIsExperimentalFeatureEnabled(config: ReferenceConfig*, feature: u32): bool;
+extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
+    callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
+extern fn YGConfigSetLogger(config: ReferenceConfig*,
+    callback: function(i32, ReferenceConfig*, ReferenceNode*, u32, u8*, void*)): void;
+extern fn _ZN8facebook4yoga4test8TestUtil18startCountingNodesEv(): void;
+extern fn _ZN8facebook4yoga4test8TestUtil17stopCountingNodesEv(): i32;
+
+// Out-of-line public C++ operations absent from the C surface.
+extern fn _ZN8facebook4yoga6Config9addErrataENS0_6ErrataE(c: ReferenceConfig*, mask: u32): void;
+extern fn _ZN8facebook4yoga6Config12removeErrataENS0_6ErrataE(c: ReferenceConfig*, mask: u32): void;
+extern fn _ZN8facebook4yoga29configUpdateInvalidatesLayoutERKNS0_6ConfigES3_(a: ReferenceConfig*, b: ReferenceConfig*): bool;
+extern fn _ZNK8facebook4yoga6Config9cloneNodeEPK6YGNodeS4_m(c: ReferenceConfig*,
+    source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode*;
+extern fn _ZN8facebook4yoga4NodeD2Ev(node: ReferenceNode*): void;
+extern fn _ZN8facebook4yoga4NodeC1EOS1_(destination: ReferenceNode*, source: ReferenceNode*): void;
+
+struct Pair {
+    c: Comparison; settings: FlexConfig; config: ReferenceConfig*;
+    tree: FlexTree; refs: ReferenceNode*[11]; hook: VisitHook;
+    local: Observed; native: Observed; layouts: usize; visits: usize;
+    local_owner: usize; native_owner: ReferenceNode*; watching: bool;
+    local_calls: usize; native_calls: usize;
+    wrong: bool; detail: bool;
+}
+
+fn event(context: usize, e: FlexEvent): void {
+    var p = bits(Pair*, context);
+    if p.watching && e.kind == FlexEventKind.Created {
+        p.local_owner = flex_node(&p.tree, e.id).parent;
+    }
+    capture(bits(usize, &p.local), e);
+}
+
+fn allocation(context: usize, node: ReferenceNode*, kind: u32): void {
+    var p = bits(Pair*, context);
+    if p.watching && kind == 0 { p.native_owner = YGNodeGetOwner(node); }
+}
+
+fn add(p: Pair*, parent: usize): usize {
+    var id = flex_add_configured(&p.tree, parent, &p.settings);
+    p.refs[id] = YGNodeNewWithConfig(p.config);
+    if parent != 0 {
+        var owner = p.refs[parent];
+        YGNodeInsertChild(owner, p.refs[id], YGNodeGetChildCount(owner));
+    }
+    return id;
+}
+
+fn attach(p: Pair*, owner: usize, child: usize): void {
+    var next = YGNodeGetChildCount(p.refs[owner]);
+    if !flex_insert_child(&p.tree, owner, child, next) { trap("Rejected an independent child", 0); }
+    YGNodeInsertChild(p.refs[owner], p.refs[child], next);
+}
+
+fn observe(p: Pair*): void {
+    var pass = p.c.pass;
+    compare_slots(&p.tree, &p.refs[0], &p.c, false, true);
+    p.c.pass = pass;
+    for (var i: usize = 1; i <= p.tree.count; i++) {
+        if p.refs[i] == null || p.tree.nodes[i - 1].released { continue; }
+        p.c.node = i;
+        compare_style(&p.c, &flex_node(&p.tree, i).style, p.refs[i]);
+    }
+}
+
+fn layout(p: Pair*, root: usize, direction: FlexDirection): void {
+    p.local = default;
+    p.native = { nodes: p.tree.count, refs: &p.refs[0], ..default };
+    flex_layout(&p.tree, root, FlexUndefined, FlexUndefined, direction);
+    YGNodeCalculateLayout(p.refs[root], FlexUndefined, FlexUndefined, convert(u32, direction));
+    observe(p);
+    var differences: VisitFailures = default;
+    inspect_events(&p.c, &p.local, &p.native, &differences, p.detail);
+    p.layouts++;
+    p.visits += p.native.count;
+}
+
+fn request(context: usize, source: usize, owner: usize, index: usize): usize {
+    var p = bits(Pair*, context);
+    p.local_calls++;
+    compare_flag(&p.c, "clone-request", source == 2 && owner == 3 && index == 0);
+    return (p.c.seed == 2) != p.wrong ? 4 : 0;
+}
+
+fn reference_request(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
+    var p = bits(Pair*, YGConfigGetContext(YGNodeGetConfig(owner)).context);
+    p.native_calls++;
+    compare_flag(&p.c, "native-request", source == p.refs[2] && owner == p.refs[3] && index == 0);
+    compare_flag(&p.c, "detached-inputs", YGNodeGetOwner(source) == null && YGNodeGetOwner(owner) == null);
+    return p.c.seed == 2 ? p.refs[4] : null;
+}
+
+// The config method takes detached inputs. Tower exposes clone dispatch
+// when the prospective owner claims a borrowed child. Attach the native
+// result only after checking identity, then compare the resulting graphs.
+fn clone_policy(p: Pair*): void {
+    add(p, 0);
+    var source = add(p, 0);
+    var owner = add(p, 0);
+    var spare = add(p, 0);
+    p.settings.clone = request;
+    p.settings.context = bits(usize, p);
+    YGConfigSetCloneNodeFunc(p.config, reference_request);
+    observe(p);
+    var copy = _ZNK8facebook4yoga6Config9cloneNodeEPK6YGNodeS4_m(p.config, p.refs[source], p.refs[owner], 0);
+    attach(p, 1, source);
+    if !flex_insert_shared(&p.tree, owner, source, 0) { trap("Shared insertion rejected", 0); }
+    var result = flex_own_child(&p.tree, owner, flex_front(flex_node(&p.tree, owner)));
+    compare_flag(&p.c, "clone-calls", p.local_calls == 1 && p.native_calls == 1);
+    compare_flag(&p.c, "non-null", copy != null && result != 0);
+    if copy == null { return; }
+    var supplied = copy == p.refs[spare];
+    compare_flag(&p.c, "detached-result", YGNodeGetOwner(copy) == null);
+    compare_flag(&p.c, "returned-identity", supplied == (p.c.seed == 2) && supplied == (result == spare));
+    if !supplied { p.refs[5] = copy; }
+    YGNodeInsertChild(p.refs[owner], copy, 0);
+    p.c.pass++;
+    observe(p);
+}
+
+fn config_state(c: Comparison*, local: FlexConfig*, native: ReferenceConfig*): void {
+    compare_number(c, "scale", local.scale, YGConfigGetPointScaleFactor(native));
+    count_difference(c, "errata", local.errata, YGConfigGetErrata(native));
+    compare_flag(c, "web", local.web_defaults == YGConfigGetUseWebDefaults(native));
+    compare_flag(c, "basis", local.web_basis == YGConfigIsExperimentalFeatureEnabled(native, 0));
+    compare_flag(c, "fit", local.fit_content == YGConfigIsExperimentalFeatureEnabled(native, 1));
+    compare_flag(c, "lanes", local.grid_lanes == YGConfigIsExperimentalFeatureEnabled(native, 2));
+}
+
+fn masks(p: Pair*): void {
+    var states: u32[6] = {8184, 0, 1, 3, 2, 0};
+    for (var i: usize = 0; i < 6; i++) {
+        p.c.pass = i;
+        if i != 0 {
+            var mask = states[i] ^ states[i - 1];
+            if i == 2 || i == 3 {
+                flex_config_add(&p.settings, mask);
+                _ZN8facebook4yoga6Config9addErrataENS0_6ErrataE(p.config, mask);
+            } else {
+                flex_config_remove(&p.settings, p.wrong && i == 1 ? 8 : mask);
+                _ZN8facebook4yoga6Config12removeErrataENS0_6ErrataE(p.config, mask);
+            }
+        }
+        var bits_set = YGConfigGetErrata(p.config);
+        count_difference(&p.c, "native-mask", bits_set, states[i]);
+        config_state(&p.c, &p.settings, p.config);
+        compare_flag(&p.c, "stretch", flex_config_has(&p.settings, FlexStretchBasis) == ((bits_set & 1) != 0));
+        compare_flag(&p.c, "absolute", flex_config_has(&p.settings, FlexAbsoluteWithoutPadding) == ((bits_set & 2) != 0));
+    }
+}
+
+fn invalidation(p: Pair*): void {
+    var left = flex_config();
+    var prior = YGConfigNew();
+    defer YGConfigFree(prior);
+    for (var i: usize = 0; i < 8; i++) {
+        p.c.pass = i;
+        var a = i % 2 == 1 ? &p.settings : &left;
+        var b = i % 2 == 1 ? p.config : prior;
+        if i == 1 || i == 2 {
+            flex_config_errata(a, FlexStretchBasis);
+            YGConfigSetErrata(b, 1);
+        } else if i == 3 || i == 4 {
+            flex_config_scale(a, p.wrong && i == 4 ? 2 : 3);
+            YGConfigSetPointScaleFactor(b, 3);
+        } else if i == 5 || i == 6 {
+            a.web_defaults = true;
+            YGConfigSetUseWebDefaults(b, true);
+        } else if i == 7 {
+            flex_config_web_basis(a, true);
+            YGConfigSetExperimentalFeatureEnabled(b, 0, true);
+        }
+        config_state(&p.c, a, b);
+        var changed = _ZN8facebook4yoga29configUpdateInvalidatesLayoutERKNS0_6ConfigES3_(prior, p.config);
+        compare_flag(&p.c, "invalidate", changed == (i % 2 == 1) && flex_config_differs(&left, &p.settings) == changed);
+    }
+}
+
+// getVersion is inline-only. Check the scalar in Tower and observe each
+// native change or no-op through retained-tree cache hits.
+fn revisions(p: Pair*): void {
+    add(p, 0);
+    for (var i: usize = 0; i <= 6; i++) {
+        p.c.pass = i;
+        if i == 1 || i == 2 {
+            flex_config_scale(&p.settings, p.wrong && i == 2 ? 3 : 2);
+            YGConfigSetPointScaleFactor(p.config, 2);
+        } else if i == 3 || i == 4 {
+            flex_config_errata(&p.settings, FlexStretchBasis);
+            YGConfigSetErrata(p.config, 1);
+        } else if i >= 5 {
+            flex_config_web_basis(&p.settings, true);
+            YGConfigSetExperimentalFeatureEnabled(p.config, 0, true);
+        }
+        config_state(&p.c, &p.settings, p.config);
+        count_difference(&p.c, "version", p.settings.version, convert(u32, (i + 1) / 2));
+        observe(p);
+        layout(p, 1, FlexDirection.Ltr);
+        var hit = i != 0 && i % 2 == 0;
+        compare_flag(&p.c, "cache-reuse", p.native.count == 1 && p.native.visits[0] == (hit ? 12 : 10));
+    }
+}
+
+fn defaults(p: Pair*): void {
+    var common = YGConfigGetDefault();
+    var shared = flex_default_config();
+    var copy = comptime(*flex_default_config());
+    if p.wrong { copy.errata = 0; }
+    compare_flag(&p.c, "singleton", common == YGConfigGetDefault() && shared == flex_default_config());
+    var node = flex_add(&p.tree, 0);
+    p.refs[node] = YGNodeNew();
+    var clone = flex_clone(&p.tree, node);
+    p.refs[clone] = YGNodeClone(p.refs[node]);
+    observe(p);
+    var fresh = YGConfigNew();
+    defer YGConfigFree(fresh);
+    for (var i: usize = 1; i <= 2; i++) {
+        p.c.node = i;
+        var a = i == 1 ? shared : &copy;
+        compare_flag(&p.c, "default-node", flex_node_config(flex_node(&p.tree, i)) == shared &&
+            YGNodeGetConfig(p.refs[i]) == common);
+        config_state(&p.c, a, common);
+        config_state(&p.c, a, fresh);
+        compare_flag(&p.c, "initial-context", a.context == 0 && a.version == 0 &&
+            YGConfigGetContext(common) == null && YGConfigGetContext(fresh) == null);
+    }
+}
+
+// The pinned log overload is variadic. Marshal its fixed prefix and two
+// promoted arguments with libffi; the callback consumes the true va_list.
+struct FfiType { size: usize; alignment: u16; tag: u16; fields: FfiType**; }
+struct Cif { opaque: u64[6]; }
+extern fn getauxval(key: usize): usize;
+extern fn _ZN8facebook4yoga3logEPKNS0_6ConfigENS0_8LogLevelEPKcz(): void;
+extern fn ffi_prep_cif_var(cif: Cif*, abi: u32, fixed: u32, count: u32, result: FfiType*, args: FfiType**): i32;
+extern fn ffi_call(cif: Cif*, method: function(void), dest: void*, values: void**): void;
+extern fn vsnprintf(bytes: u8*, size: usize, format: u8*, args: void*): i32;
+
+fn emit_error(config: ReferenceConfig*): void {
+    var arch = bits(u8*, getauxval(15));
+    var abi: u32 = 0;
+    if arch != null && strcmp(arch, "x86_64") == 0 { abi = 2; }
+    if arch != null && strcmp(arch, "aarch64") == 0 { abi = 1; }
+    var ptr: FfiType = { size: 8, alignment: 8, tag: 14, ..default };
+    var small: FfiType = { size: 1, alignment: 1, tag: 5, ..default };
+    var integer: FfiType = { size: 4, alignment: 4, tag: 10, ..default };
+    var none: FfiType = { size: 1, alignment: 1, ..default };
+    var types: FfiType*[5] = {&ptr, &small, &ptr, &ptr, &integer};
+    var cif: Cif = default;
+    if abi == 0 || ffi_prep_cif_var(&cif, abi, 3, 5, &none, &types[0]) != 0 {
+        trap("Unsupported log convention", 0);
+    }
+    var level: u8 = 0;
+    var pattern: u8* = "%s %d";
+    var word: u8* = "custom";
+    var value: i32 = 42;
+    var parameters: void*[5] = {bits(void*, &config), bits(void*, &level), bits(void*, &pattern),
+        bits(void*, &word), bits(void*, &value)};
+    ffi_call(&cif, _ZN8facebook4yoga3logEPKNS0_6ConfigENS0_8LogLevelEPKcz, null, &parameters[0]);
+}
+
+fn log_call(config: FlexConfig*, id: usize, level: FlexLogLevel, msg: FlexLogMessage): i32 {
+    var p = bits(Pair*, config.context);
+    p.local_calls++;
+    compare_flag(&p.c, "logger", id == 0 && level == FlexLogLevel.Error && msg.count == 2 &&
+        strcmp(msg.format, "%s %d") == 0 && strcmp(msg.args[0].text, "custom") == 0 &&
+        msg.args[1].text == null && msg.args[1].number == 42);
+    return 0;
+}
+
+fn reference_log(config: ReferenceConfig*, node: ReferenceNode*, level: u32, pattern: u8*, args: void*): i32 {
+    var p = bits(Pair*, YGConfigGetContext(config).context);
+    p.native_calls++;
+    var text: u8[32];
+    compare_flag(&p.c, "native-logger", node == null && level == 0 && strcmp(pattern, "%s %d") == 0 &&
+        vsnprintf(&text[0], 32, pattern, args) == 9 && strcmp(&text[0], "custom 42") == 0);
+    return 0;
+}
+
+fn logger(p: Pair*): void {
+    // There is no C config clone. Use two independently registered native
+    // loggers with shared context. Warm a layout cache per config first.
+    var other = YGConfigNew();
+    defer YGConfigFree(other);
+    YGConfigSetContext(other, YGConfigGetContext(p.config));
+    add(p, 0);
+    var copy = flex_config();
+    var alternate = flex_add_configured(&p.tree, 0, &copy);
+    p.refs[alternate] = YGNodeNewWithConfig(other);
+    layout(p, 1, FlexDirection.Ltr);
+    layout(p, alternate, FlexDirection.Ltr);
+    p.settings.context = bits(usize, p);
+    flex_set_logger(&p.settings, log_call);
+    copy = p.settings;
+    YGConfigSetLogger(p.config, reference_log);
+    YGConfigSetLogger(other, reference_log);
+    var args: FlexLogArg[2] = default;
+    args[0].text = "custom";
+    for (var i: usize = 0; i < 2; i++) {
+        p.c.pass = i + 1;
+        args[1].number = p.wrong && i == 1 ? 41 : 42;
+        var a = i == 0 ? &p.settings : &copy;
+        var b = i == 0 ? p.config : other;
+        var status = flex_log(a, 0, FlexLogLevel.Error, { format: "%s %d", args: &args[0], count: 2 });
+        emit_error(b);
+        compare_flag(&p.c, "dispatch", status == 0 && p.local_calls == p.native_calls && p.native_calls == i + 1);
+        compare_flag(&p.c, "logger-version", a.version == 0 && copy.context == p.settings.context);
+        config_state(&p.c, a, b);
+        layout(p, i + 1, FlexDirection.Ltr);
+        compare_flag(&p.c, "cached-after-logger", p.native.summary.cached_layouts == 1);
+    }
+}
+
+// With no order overrides, the first native visit to each leaf exposes
+// the flattened iteration order. Keep the exact iterator assertions as
+// well, even for the transparent root and the empty transparent child.
+fn flatten(p: Pair*, n: usize): void {
+    var order: usize[20] = {2, 4, 2, 3, 4, 5, 6, 7, 8, 9, 10, 2, 5, 7, 8, 4, 2, 5, 6, 4};
+    var at: usize[6] = {0, 2, 5, 11, 16, 20};
+    var start = at[n - 8];
+    var length = at[n - 7] - start;
+    add(p, 0);
+    for (var i = 0; i < 3; i++) { add(p, 1); }
+    if n == 10 {
+        for (var j: usize = 2; j <= 4; j++) { add(p, j); add(p, j); }
+    } else if n == 11 || n == 12 {
+        add(p, 3); add(p, 3);
+        if n == 11 { add(p, 6); add(p, 6); }
+    }
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        var group = n == 9 ? id == 1 : n == 10 ? (id >= 2 && id <= 4) : id == 3 || (n == 11 && id == 6);
+        if group {
+            flex_edit(&p.tree, id).contents = true;
+            YGNodeStyleSetDisplay(p.refs[id], 2);
+        }
+    }
+    if p.wrong { flex_edit(&p.tree, order[start]).contents = true; }
+    observe(p);
+    var box = flex_box(&p.tree, flex_node(&p.tree, 1).first);
+    for (var j: usize = 0; j < length; j++) {
+        p.c.node = j;
+        compare_flag(&p.c, "flattened-id", box == order[start + j]);
+        if box != 0 { box = flex_box(&p.tree, flex_next_box(&p.tree, box)); }
+    }
+    compare_flag(&p.c, "end", box == 0);
+    p.c.pass = 1;
+    layout(p, 1, FlexDirection.Ltr);
+    var seen: bool[11] = default;
+    var count: usize = 0;
+    for (var j: usize = 0; j < p.native.count; j++) {
+        var id = convert(usize, p.native.visits[j] / 10);
+        if id == 1 || seen[id] { continue; }
+        seen[id] = true;
+        p.c.node = j;
+        compare_flag(&p.c, "native-order", count < length && id == order[start + count]);
+        count++;
+    }
+    compare_flag(&p.c, "native-length", count == length);
+}
+
+fn copied(p: Pair*): void {
+    add(p, 0);
+    add(p, 1);
+    observe(p);
+    if p.wrong && !flex_remove_child(&p.tree, 1, 2) { trap("Cannot detach child", 0); }
+    // YGNodeClone synchronously publishes the copy before clearing its
+    // owner. Compare the callback state and the detached result separately.
+    p.watching = true;
+    var duplicate = flex_clone(&p.tree, 2);
+    p.refs[duplicate] = YGNodeClone(p.refs[2]);
+    p.watching = false;
+    p.c.pass = 1;
+    compare_flag(&p.c, "copied-parent", p.local_owner == 1 && p.native_owner == p.refs[1]);
+    compare_flag(&p.c, "independent-owner", flex_node(&p.tree, 2).parent == 1 &&
+        YGNodeGetOwner(p.refs[2]) == p.refs[1] && flex_node(&p.tree, duplicate).parent == 0 &&
+        YGNodeGetOwner(p.refs[duplicate]) == null);
+    observe(p);
+}
+
+fn moved(p: Pair*): void {
+    add(p, 0);
+    add(p, 1);
+    add(p, 2);
+    var target = add(p, 0);
+    observe(p);
+    // Use Yoga-allocated storage of precisely the same type. End the fresh
+    // detached object's lifetime and immediately reconstruct it with the
+    // public noexcept move constructor. Node has no virtual bases.
+    var slot = p.refs[target];
+    _ZN8facebook4yoga4NodeD2Ev(slot);
+    _ZN8facebook4yoga4NodeC1EOS1_(slot, p.refs[2]);
+    if !flex_move_node(&p.tree, 2, target) { trap("Unexpected move rejection", 0); }
+    var owner = p.wrong ? 2 : target;
+    compare_flag(&p.c, "moved-parent", YGNodeGetOwner(slot) == p.refs[1] && flex_node(&p.tree, owner).parent == 1);
+    compare_flag(&p.c, "moved-child", YGNodeGetOwner(p.refs[3]) == slot && flex_node(&p.tree, 3).parent == owner);
+    // The C++ constructor repairs outgoing children only. Normalize the
+    // incoming edge and retire the old source before comparing the arenas.
+    YGNodeSwapChild(p.refs[1], slot, 0);
+    YGNodeFree(p.refs[2]);
+    p.refs[2] = null;
+    flex_release(&p.tree, 2, false);
+    p.c.pass = 1;
+    observe(p);
+    layout(p, 1, FlexDirection.Ltr);
+}
+
+fn generated(p: Pair*): void {
+    var root = flex_edit(&p.tree, add(p, 0));
+    root.axis = FlexAxis.Row;
+    root.position = FlexPosition.Absolute;
+    root.width = flex_points(100);
+    root.height = flex_points(100);
+    var ref = p.refs[1];
+    YGNodeStyleSetFlexDirection(ref, 2);
+    YGNodeStyleSetPositionType(ref, 2);
+    YGNodeStyleSetWidth(ref, 100);
+    YGNodeStyleSetHeight(ref, 100);
+    flex_edit(&p.tree, add(p, 0)).contents = true;
+    YGNodeStyleSetDisplay(p.refs[2], 2);
+    attach(p, 1, 2);
+    for (var i: usize = 1; i <= 2; i++) {
+        var id = add(p, 0);
+        var cell = flex_edit(&p.tree, id);
+        cell.grow = 1;
+        cell.shrink = 1;
+        cell.basis = flex_percent(0);
+        cell.height = flex_points(p.wrong ? 9 : convert(f32, 10 * i));
+        var child = p.refs[id];
+        YGNodeStyleSetFlexGrow(child, 1);
+        YGNodeStyleSetFlexShrink(child, 1);
+        YGNodeStyleSetFlexBasisPercent(child, 0);
+        YGNodeStyleSetHeight(child, i == 1 ? 10 : 20);
+        attach(p, 2, id);
+    }
+    observe(p);
+    layout(p, 1, FlexDirection.Ltr);
+    p.c.pass++;
+    layout(p, 1, FlexDirection.Rtl);
+}
+
+struct Totals { cases: usize; nodes: usize; layouts: usize; visits: usize; failed: usize; errors: usize; }
+
+fn run(n: usize, wrong: bool, detail: bool, totals: Totals*): void {
+    var nodes: FlexNode[10];
+    var links: FlexLink[3];
+    var listener: FlexListener;
+    var events = flex_events(&listener, 1);
+    var p: Pair = default;
+    p.c = { name: "ownership", seed: n, verbose: true, ..default };
+    p.wrong = wrong;
+    p.detail = detail;
+    p.tree = flex_tree(&nodes[0], 10);
+    p.tree.fused_sizes = oracle_fused_sizes();
+    flex_share_storage(&p.tree, &links[0], 3);
+    if !flex_listen(&events, bits(usize, &p), event) { trap("Cannot observe events", 0); }
+    p.tree.events = &events;
+    p.hook = { context: bits(usize, &p), publish: allocation, log: &p.native };
+    p.settings = flex_config();
+    p.config = YGConfigNew();
+    defer YGConfigFree(p.config);
+    YGConfigSetContext(p.config, &p.hook);
+    _ZN8facebook4yoga4test8TestUtil18startCountingNodesEv();
+
+    if n <= 2 { clone_policy(&p); }
+    else if n == 3 { masks(&p); }
+    else if n == 4 { invalidation(&p); }
+    else if n == 5 { revisions(&p); }
+    else if n == 6 { logger(&p); }
+    else if n == 7 { defaults(&p); }
+    else if n <= 12 { flatten(&p, n); }
+    else if n == 13 { copied(&p); }
+    else if n == 14 { moved(&p); }
+    else { generated(&p); }
+
+    for (var i: usize = 10; i > 0; i--) {
+        if p.refs[i] != null { YGNodeFree(p.refs[i]); }
+        if i <= p.tree.count && !p.tree.nodes[i - 1].released { flex_release(&p.tree, i, false); }
+    }
+    var outstanding = _ZN8facebook4yoga4test8TestUtil17stopCountingNodesEv();
+    compare_flag(&p.c, "allocation-balance", outstanding == 0 && p.tree.released == p.tree.count);
+    printf("CASE %s seed=%zu layouts=%zu nodes=%zu %s=%u errors=%u\n", p.c.name, n, p.layouts, p.c.visits,
+        "visits", convert(u32, p.visits), convert(u32, p.c.errors));
+    totals.cases++;
+    totals.nodes += p.c.visits;
+    totals.layouts += p.layouts;
+    totals.visits += p.visits;
+    totals.errors += p.c.errors;
+    if p.c.errors != 0 { totals.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    if wrong { argc--; argv++; }
+    var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
+    if argc > 2 || chosen > 15 { return 2; }
+    var totals: Totals = default;
+    for (var i: usize = 1; i <= 15; i++) {
+        if chosen == 0 || chosen == i { run(i, wrong, chosen != 0, &totals); }
+    }
+    printf("TOTAL %s cases=%zu layouts=%zu nodes=%zu %s=%u errors=%u\n", "ownership", totals.cases,
+        totals.layouts, totals.nodes, "failed", convert(u32, totals.failed), convert(u32, totals.errors));
+    return totals.errors == 0 ? 0 : 1;
+}

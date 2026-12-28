@@ -276498,3 +276498,222 @@ pairs after warmup, median whole-compile times changed by +0.29% at one
 worker and −0.76% at four workers. The reversed comparison changed by
 +0.64% and +0.79%, and the statement control by +0.30% and +0.17%.
 All 84 outputs matched their respective compiler's reference.
+
+## 2026-12-28 — Flexbox registration audit after f15175b9
+
+On worker 6, the first full gate on `d49ac90a` timed out in platform
+checks after 900 seconds. The next attempt failed the Temporal compiler
+splice timing check at `internal.sh:429`. The WebAssembly import scan took
+4.784314 ms to repair and 1.005304 ms fresh, with zero wrong results.
+Three isolated timing probes then passed. I checked worker exit and the
+cache lock and ran the complete recipe again with the same settings.
+The hooks accepted tree `5be34bd6e3e59d6cb5524492acc5fc44f6e7dc49`
+on `d49ac90a570548243489289a92344b9b5f4f83b5` in 789.752 seconds.
+The local site SHA-256 was
+`a00dd534e6f5fa64ef0ff1f4a03728a9d5a7aaf25e8117bfc412f6949824f86c`.
+The run passed 164 native and 30 selected checks, both sanitizer lanes
+and 227 browser tests with one skip. Local deployment verification took
+34 seconds. A normal push published `f15175b956ac4e73e539d8f34dbcd48049285a44`
+to main. Rebuilding from its Git archive with the gate compiler produced
+223 identical program objects and the same Arm64 measurement adapter.
+All six Flexbox tests passed after relocating the installed test kit.
+Jenkins queued revision f15175b9 under 5340. Publication of the public
+site needs a separate receipt. Fast-forwarded over the Temporal update
+`b869fcd1` and rechecked all 196 Flexbox files and the guide.
+
+### A unit test checked the wrong node
+
+The inventory maps all 4,043 enabled test registrations. Its mapping
+alone overstates how much behavior is verified. On an archive of
+`f15175b9`, a new Tower driver replayed 25 flex basis, percentage size
+and errata registrations. Both x64 arithmetic modes found differences
+in 20 of the 25 when including the whole tree and event stream. In
+`YGFlexBasisTest.cpp` the original assertion at line 513 checks the
+width of a row with a minimum of 80 and a maximum of 40. The old
+Tower check read slot 2, the first child. That child is 40, so the
+test passed. The row is in slot 1 and was 80 in Tower and 40 in
+Yoga. The updated comparison on the measurement candidate counted
+126 of 127 original assertions passing across 57 layouts. Comparing
+the full outputs also found matching siblings of width 20 instead of
+10, a stale overflow flag and different wrapping callback constraints.
+
+A first correction that always published the smaller maximum failed
+a new inflexible-child control. A better version uses occupied space
+after distribution. It passed the original assertions and a separate
+30-history control with 150 edits in each mode. The remaining event
+stream and interaction with wrapping need separate verification.
+Other independent probes found an empty grid missing its implicit
+flow-axis track, and a sibling-order mismatch when a fixed-size leaf
+follows a stretched leaf. Applying the sibling change broadly produced
+new event differences in grid, ratio and baseline probes. Hold that
+variant for further work.
+
+Reproduction starts from the sibling evidence directory
+`flexbox-evidence/swarm/after-26c3`. See `expanded/commands.md` and
+`row-audit/verification.md` for the released revision, hashes and
+commands. The four follow-up areas are under `next-basis`,
+`next-grid`, `next-round` and `next-cache`. The 103 measurement,
+minimum and baseline registrations are under `more-guarded` with
+wider checks under `more-verified`. Trials in those directories
+are separate from the gate on the earlier revision.
+
+## 2026-12-28 — Flexbox measurements, empty grids and test coverage
+
+On Linux x64 worker 6, the reference remains Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. Repeated the native,
+assertion, JNI, JVM, JS and generator runs. All 4,043 enabled
+registrations passed. Jest also ran four benchmarks. The three
+preserved skips are still one nested grid case with 39 instead
+of 38 in forced runs. The earlier Jenkins queue entry 5340 for
+f15175b9 disappeared without a verified live revision and digest.
+
+The release at f15175b9 had 331 companion names with unit tests
+alone. The first 103 new comparisons exercise automatic minimums,
+baseline helpers and measurements. A callback can edit the direction
+of an already dirty measured leaf. Clearing earlier observations
+during that edit breaks the current layout. Retain them while
+measuring that node. Keep the constrained axis for stretch with
+opposite overflowing margins, but pass the unavailable inner span
+to the callback. Bound the margin box before removing margins.
+Measure a baseline row before publishing its final layout to avoid
+reporting an unchanged descendant as new. The 3,072 measurement
+histories had 2,688 mismatches before the correction. Replaying
+15,360 layouts now agrees on state, offers and visits.
+
+Added 118 further names. An empty grid needs a track even before
+the first participating item. A fixed sibling can finish ahead
+of stretch, but moving it unconditionally changed the event order
+in ten comparison runs. Limit that choice when earlier panels still
+need fitting. All 4,096 pixel histories and 1,024 sibling histories
+match with the narrower rule. A flex-basis test had confused the
+40-point child with its 80-point parent. Yoga expects a 40-point
+row. Separate the minimum used for distribution from the published
+extent and account for occupied space when a line cannot shrink.
+The corrected 25-case replay passes 127 original assertions, with
+a separate 30-history conflicting-bounds regression. Also checked
+the original cache decisions, 194,400 additional combinations and
+an independent 1,296,000-decision sweep.
+
+The last 110 include 44 optional, ordinal and storage cases, 26
+style and default cases, 25 subscriber and callback cases, and 15
+configuration and ownership cases. Their source keys exactly match
+the outstanding inventory. Four runs of the combined probes on x64
+and QEMU Arm64, with both arithmetic policies, returned the expected
+status on 124 positive invocations and 68 negative controls. This
+includes repeated single cases and placement controls. Each run
+of the internal value driver checks 57,999 predicates. The original
+copy exception runs in GTest. Tower checks the error and unchanged
+output independently. Eight ownership histories use the visible
+effects of some private operations. These and checked-error tests
+remain distinct from testing an identical native ABI.
+
+On Arm64 the first event replay passed 24 of 25. The direct
+`Node::measure` return in case 25 uses two floating-point registers.
+The callback adapter alone does not cover that call. Added a
+test-only Tower adapter for it. The unmodified pinned C++ sources
+supply the template symbols, including unoptimized instances for
+inlined methods. Matched all 25 cases and ten faults in both modes.
+A subsequent object comparison with the earlier drafts stopped on
+changed immediates. The only source changes were header comments.
+The disassembly showed the corresponding shifts in source offsets
+passed to `tower_trap`. Rebuilt and linked the final versions and
+reran the four-way checks. The public library uses no native oracle.
+
+A separate three-node reduction found a remaining discrepancy on
+a column with an absent sizing function. A 13 by 7 descendant
+makes its parent 13 wide in Tower and zero in Yoga. The independent
+trial preserves earlier tracks when growing an array and distinguishes
+undefined sizes from auto without a new public enum. Six field
+mismatches went to zero in both x64 and emulated Arm64 policies.
+The trial passed 16 additional resize histories per configuration.
+It still needs wider validation before inclusion.
+
+Fast-forwarded from b869fcd1 through ebe4266b while preserving the
+other suite registrations, the journal and all local Flexbox edits.
+The hosted commands in [the guide](flexbox.md) use Clang 19, system
+GTest, the GCC 12 debug reference, libffi and Node 22. The sibling
+evidence directory `flexbox-evidence/swarm/after-26c3` retains
+`named` for the engine, `companion-trial` for direct suite discovery,
+`all-names` for the four additional comparisons and `last-style`
+for the separate resize trial. Each area records its command sequence
+and the input revision or checksums.
+
+### Results on the combined inputs
+
+The ledger now has 3,370 generated matches, 603 companions with
+both a driver and a unit test, and 70 with a driver alone. Both
+arithmetic policies matched on Linux x64 and QEMU Arm64. All 437
+Tower declarations agree by file and position across native and
+interpreted discovery at one and four jobs. Each of the 340 paired
+runs agreed, with 48 expected rejections. Five scalar and worker
+comparisons each traversed 132,538 nodes in 1,024 trees. The ownership
+probe passed five runs each under ASan and TSan. Stronghold rejected
+the overlapping slot access as expected. These results cover slots
+and specific uses of borrowed storage. Broader proofs of tree
+lifetimes remain open.
+
+For each arithmetic policy the 22 x64 families matched 28,377,088
+histories or trees. They covered 2,233,156,667 observations with
+separate operations and 2,233,156,977 with fused. The 12 emulated
+Arm64 families matched 2,359,296 histories and 297,372,148 observations
+per policy. The separate panel sweep matched 4,456,448 histories and
+521,588,736 observations per x64 policy. The numerical entry matched
+70,828 distinct inputs. Counts overlap. A reserved awk identifier
+stopped the first name audit. Renaming the local array let all 673
+companion keys validate. Fixed a broken ledger link in the report
+footer and checked all 113 local destinations in Chromium.
+
+With the other jobs drained, five alternating pairs pinned to CPU 12
+measured 103.328 ms in Tower versus 62.529 ms in C++ for 1,024 width
+edits on 1,057 nodes. Tower made zero allocations during those edits.
+Yoga made 2,048. Median peak RSS was 4,684 and 5,684 KiB respectively.
+The timing gap remains open. There was no Temporal or GPU run.
+
+A wider separate resize trial found 42 differences in 4,096 mixed
+histories in each x64 policy. A finite two-node case reproduced on
+the earlier engine. Assigning a track limit directly can differ from
+adding the last increment to the extent. In a three-row example the
+third track shrank by two floating-point steps, causing incorrect
+overflow flags on both the wrapper and the grid. A private change
+retains the rounded result, freezing that track for redistribution.
+The trial cleared all 42 and passed the 4,096 static cap samples and
+39 direct grid tests. See `resize-wide/handoff.md` and the commands
+there. Keep this and the absent sizing functions in the checklist
+until they pass wider verification and the exact-tree gate.
+
+The main runs and final test additions have independent receipts.
+From `flexbox-evidence/swarm/after-26c3`, check
+`(cd named && sha256sum -c evidence.sha256)` and
+`(cd all-names && sha256sum -c audit.sha256)`. The respective
+SHA-256 values are
+`553d69e6c8be68ffd63fe9d99b213bfcb386b9a92171f7b2b8b34e301eca7a0a`
+and
+`fe8187e0aeaa27cd9de4fc9b18458d41335b393e6bc77e87fbf8b3313431d837`.
+
+### Qualification attempts on ebe4266b
+
+The unchanged 31-path candidate had tree
+`480a382b7f6b615cd39c31cf84104e120e5336d5`. Ran
+`PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v taskset -c 0-31 git commit -m 'Match measured flex sizing, grid placement and callback behavior against Yoga'`
+through the tracked hook on Linux x64. No attempt on that base
+qualified. The first ran out of the 900-second budget during browser
+tests. The second reached the Temporal splice timing check. Revision
+6 of the WebAssembly import scan took 2.067709 ms versus 1.024450 ms
+fresh, with zero wrong results. Three isolated repeats of the timing
+program in the exact checkout passed. The third full run passed the
+splice check, 164 native, 70 platform and 42 selected entries including
+all six Flexbox runs, both sanitizers, and 235 browser tests with
+one skip. The deployment verifier then saw `foreach.tower` instead
+of `templates.tower` at the five-second filename assertion.
+
+On that same packaged site, four isolated runs of
+`taskset -c 0-31 npm run test:deployment --prefix playground` returned
+1, 1, 0, 1. The failures included the wrong selection for memory
+and templates. The hook uses the system Node 24.22.3 for npm here
+and sets the editor bin to Node 22.23.5. No changes were made to
+these tests, the time limits or the environment selected by the hook.
+See `all-names/timing-114204`, `all-names/deployment-115631` and
+`all-names/deployment-repeat-115631`, and the three saved gate
+logs with prefix `gate-480a382b7f6b`. Verified process exit and the
+input hashes before advancing to 71210ef5. The new syntax comparison
+commit changed the journal but none of the 211 Flexbox inputs.

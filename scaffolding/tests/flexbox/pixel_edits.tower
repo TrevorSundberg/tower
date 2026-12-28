@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+// IDs 1..2048 put a measured leaf after a fractional spacer. The
+// second half uses bounded sizes around a line-breaking threshold.
+// Each history retains the same nodes and callback through eight passes.
+import tower;
+import trees;
+import oracle;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+struct EditSummary {
+    histories: usize; layouts: usize; nodes: usize; visits: usize; calls: usize;
+    state: usize; offers: usize; streams: usize; failed: usize; events: VisitFailures;
+}
+
+fn scale_at(index: usize): f32 {
+    var choices: f32[8] = {0, 0.5, 1, 1.25, 1.5, 2, 3, 4};
+    return choices[index % 8];
+}
+
+fn edit_scale(own: FlexConfig*, remote: ReferenceConfig*, value: f32): void {
+    if !flex_config_scale(own, value) { trap("Bad pixel scale", 0); }
+    YGConfigSetPointScaleFactor(remote, value);
+}
+
+fn along(row: bool, main: f32, cross: f32): FlexSize {
+    if row { return {width: main, height: cross}; }
+    return {width: cross, height: main};
+}
+
+fn build_track(tree: FlexTree*, standard: FlexConfig*, text_scale: FlexConfig*, mask: usize, bounded: bool): FlexSize {
+    var row = (mask & 64) != 0;
+    var reverse = (mask & 128) != 0;
+    var root = flex_edit(tree, flex_add_configured(tree, 0, standard));
+    root.axis = row ? (reverse ? FlexAxis.RowReverse : FlexAxis.Row) :
+        (reverse ? FlexAxis.ColumnReverse : FlexAxis.Column);
+    if (mask & 1024) == 0 { root.items = FlexAlign.Start; }
+    var offsets: f32[8] = {0.125, 1.0 / 3.0, 163.666641, 1012.333333, 1012.666667,
+        2004.333333, 2028.666667, 4052.666667};
+    var index = (mask / 8) % 8;
+    var span = offsets[index];
+    var length: f32 = 54.666656;
+    if bounded {
+        span = 80.25 + convert(f32, index) / 8;
+        if (mask & 256) != 0 { root.wrap = FlexWrap.Wrap; }
+        root.gap = flex_points(-1.25);
+        flex_set(&root.padding, FlexEdge.All, flex_points(1.25));
+        flex_set(&root.padding, FlexEdge.Start, flex_points(0.25));
+    } else {
+        if (mask & 256) != 0 { length = 44; }
+        flex_set(&root.margin, row ? FlexEdge.Left : FlexEdge.Top, flex_points(-1.49));
+    }
+    var spacer = flex_edit(tree, flex_add_configured(tree, 1, standard));
+    var text = flex_edit(tree, flex_add_configured(tree, 1, text_scale));
+    var last = flex_edit(tree, flex_add_configured(tree, 1, standard));
+    if row { spacer.width = flex_points(span); }
+    else { spacer.height = flex_points(span); }
+    if bounded {
+        flex_set(&text.margin, FlexEdge.Horizontal, flex_points(0.5));
+        flex_set(&text.margin, FlexEdge.Start, flex_points(0));
+    }
+    last.width = flex_points(11.5);
+    last.height = flex_points(10.5);
+    return along(row, length, 20);
+}
+
+fn history(seed: usize, detail: bool, total: EditSummary*): void {
+    var mask = (seed - 1) % 2048;
+    var bounded = seed > 2048;
+    var row = (mask & 64) != 0;
+    var split = (mask & 512) != 0;
+    var standard = flex_config();
+    var alternate = flex_config();
+    var first = YGConfigNew();
+    var second = YGConfigNew();
+    defer YGConfigFree(first);
+    defer YGConfigFree(second);
+    edit_scale(&standard, first, scale_at(mask));
+    edit_scale(&alternate, second, scale_at(mask + 3));
+    var slots: FlexNode[4];
+    var tree = flex_tree(&slots[0], 4);
+    tree.fused_sizes = oracle_fused_sizes();
+    var intrinsic = build_track(&tree, &standard, split ? &alternate : &standard, mask, bounded);
+    var own: Trace = {intrinsic: intrinsic, response: Response.Fixed, ..default};
+    var remote = own;
+    var refs: ReferenceNode*[5] = default;
+    for (var i: usize = 1; i <= tree.count; i++) {
+        var ref = YGNodeNewWithConfig(i == 3 && split ? second : first);
+        refs[i] = ref;
+        oracle_style(ref, &slots[i - 1].style);
+        if i == 3 {
+            flex_set_measure(&tree, i, bits(usize, &own), trace_measure);
+            YGNodeSetContext(ref, &remote);
+            YGNodeSetMeasureFunc(ref, reference_measure);
+        }
+        if i != 1 { YGNodeInsertChild(refs[1], ref, i - 2); }
+    }
+    defer YGNodeFreeRecursive(refs[1]);
+    var native: Observed = default;
+    var local: Observed = default;
+    var receiver: FlexListener = default;
+    var events = flex_events(&receiver, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    YGNodeSetContext(refs[1], bits(Trace*, &native));
+    defer YGNodeSetContext(refs[1], null);
+    tree.events = &events;
+    var c: Comparison = {name: "pixel-state", seed: seed, verbose: detail, ..default};
+    var calls = c;
+    calls.name = "pixel-offer";
+    calls.node = 3;
+    var trace = c;
+    trace.name = "pixel-event";
+    for (var step: usize = 0; step < 8; step++) {
+        c.pass = step;
+        calls.pass = step;
+        trace.pass = step;
+        var reset = step == 6;
+        // The scale may belong only to the measured leaf. A parent
+        // layout cache hit can leave that leaf entirely unvisited.
+        if step == 2 || reset {
+            var index = mask + (split ? 3 : 0) + (reset ? 0 : 5);
+            edit_scale(split ? &alternate : &standard, split ? second : first, scale_at(index));
+        }
+        if step == 4 || reset {
+            if bounded {
+                var shrink: f32 = reset ? 0 : 1;
+                flex_set_shrink(&tree, 3, shrink);
+                YGNodeStyleSetFlexShrink(refs[3], shrink);
+                var gap: f32 = reset ? -1.25 : 0.375;
+                flex_set_gap(&tree, 1, FlexGutter.All, flex_points(gap));
+                YGNodeStyleSetGap(refs[1], convert(u32, FlexGutter.All), gap);
+            } else {
+                var edge = row ? FlexEdge.Left : FlexEdge.Top;
+                var offset: f32 = reset ? -1.49 : 0.333333;
+                flex_set_edge(&tree, 1, FlexEdgeProperty.Margin, edge, flex_points(offset));
+                YGNodeStyleSetMargin(refs[1], convert(u32, edge), offset);
+            }
+        }
+        if step == 5 || reset {
+            own.intrinsic = reset ? intrinsic : along(row, 39.333333, 25.125);
+            remote.intrinsic = own.intrinsic;
+            if !flex_mark_dirty(&tree, 3) { trap("Expected a measured leaf", 0); }
+            YGNodeMarkDirty(refs[3]);
+        }
+        if step == 2 || step >= 4 && step <= 6 { compare_nodes(&tree, &refs[0], &c, false); c.pass = step; }
+        var narrow = step >= 3 && step <= 5;
+        var owner = along(row, bounded ? (narrow ? 142.25 : 149.5) : FlexUndefined, narrow ? 61.25 : 151.75);
+        var direction = narrow ? FlexDirection.Rtl : FlexDirection.Ltr;
+        own.count = 0;
+        remote.count = 0;
+        local = default;
+        native = {refs: &refs[0], nodes: tree.count, ..default};
+        compare_tree(&tree, &refs[0], &c, owner, direction);
+        compare_calls(&calls, &own, &remote);
+        inspect_events(&trace, &local, &native, &total.events, detail);
+        total.layouts++;
+        total.calls += remote.count;
+        total.visits += native.count;
+        if detail {
+            printf("LABEL %s seed=%zu pass=%zu calls=%zu %s width=%08x height=%08x\n",
+                c.name, seed, step, remote.count, "reference", bits(u32, YGNodeLayoutGetWidth(refs[3])),
+                bits(u32, YGNodeLayoutGetHeight(refs[3])));
+        }
+    }
+    total.histories++;
+    total.nodes += c.visits;
+    if c.errors != 0 { total.state++; }
+    if calls.errors != 0 { total.offers++; }
+    if trace.errors != 0 { total.streams++; }
+    if c.errors + calls.errors + trace.errors != 0 {
+        total.failed++;
+        printf("FAIL %s seed=%zu state=%zu calls=%zu %s=%u\n", bounded ? "threshold" : "spacer",
+            seed, c.errors, calls.errors, "stream", convert(u32, trace.errors), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = argc > 2 ? convert(usize, seed_value(argv[2])) : (argc == 2 ? first : 4096);
+    if argc > 3 || first == 0 || first > last || last > 4096 { return 2; }
+    var total: EditSummary = default;
+    for (var id = first; id <= last; id++) { history(id, first == last, &total); }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u calls=%u\n", "pixels",
+        total.histories, total.layouts, total.nodes, "visits", convert(u32, total.visits), convert(u32, total.calls));
+    printf("TOTAL %s failed=%zu states=%zu offers=%zu %s=%u\n", "pixels", total.failed,
+        total.state, total.offers, "streams", convert(u32, total.streams), 0);
+    report_measures("pixels", &total.events);
+    return total.failed == 0 ? 0 : 1;
+}

@@ -1,0 +1,477 @@
+// SPDX-License-Identifier: MIT
+// Compare the non-grid handwritten native baseline registrations, with
+// additional edits selected by --edits. A positive case number isolates one.
+import tower;
+import oracle;
+import trees;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+import ..library.flexbox.baseline;
+import ..library.flexbox.children;
+
+extern fn YGNodeRemoveChild(owner: ReferenceNode*, item: ReferenceNode*): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, f: function(f32, ReferenceNode*, f32, f32)): void;
+// Test-only entry points in the pinned C++ archive.
+extern fn _ZN8facebook4yoga16isBaselineLayoutEPKNS0_4NodeE(root: ReferenceNode*): bool;
+extern fn _ZN8facebook4yoga17calculateBaselineEPKNS0_4NodeE(root: ReferenceNode*): f32;
+
+struct Sample {
+    tree: FlexTree; nodes: FlexNode[6]; refs: ReferenceNode*[7];
+    target: usize; answer: f32;
+}
+
+struct Reply { w: f32; h: f32; y: f32; before: usize; }
+struct Track {
+    events: Observed; labels: Trace[2]; ordinal: u32;
+    target: usize; answer: f32; active: bool; malformed: bool;
+    calls: Reply[32]; started: usize; count: usize; ended: usize;
+}
+
+fn marker(log: Track*, id: usize, start: bool): void {
+    if log.target != id || log.active == start { log.malformed = true; }
+    log.active = start;
+    if start { log.started++; } else { log.ended++; }
+}
+
+fn adjacent(context: usize, event: FlexEvent): void {
+    var log = bits(Track*, context);
+    capture(bits(usize, &log.events), event);
+    if event.kind == FlexEventKind.BaselineBegin || event.kind == FlexEventKind.BaselineEnd {
+        marker(log, event.id, event.kind == FlexEventKind.BaselineBegin);
+    }
+}
+
+fn native_marker(context: usize, node: ReferenceNode*, kind: u32): void {
+    if kind != 7 && kind != 8 { return; }
+    var log = bits(Track*, context);
+    if log.events.refs[log.target] != node { log.malformed = true; }
+    marker(log, log.target, kind == 7);
+}
+
+fn respond(context: usize, w: f32, h: f32): f32 {
+    var log = bits(Track*, context);
+    if !log.active { log.malformed = true; }
+    if log.count >= 32 { trap("Too many baseline calls", 0); }
+    var value = log.answer >= 0 ? log.answer : h / 2;
+    log.calls[log.count] = { w: w, h: h, y: value, before: log.events.count };
+    log.count++;
+    return value;
+}
+
+fn native_respond(node: ReferenceNode*, w: f32, h: f32): f32 {
+    return respond(bits(usize, YGNodeGetContext(node)), w, h);
+}
+
+fn hook_up(s: Sample*, key: usize, a: Track*, b: Track*): void {
+    if key == 1 {
+        for (var i: usize = 0; i < 2; i++) {
+            var label: Trace = { response: Response.Fixed,
+                intrinsic: { width: i == 0 ? 42 : 279, height: i == 0 ? 50 : 126 }, ..default };
+            a.labels[i] = label;
+            b.labels[i] = label;
+            a.labels[i].sequence = &a.ordinal;
+            b.labels[i].sequence = &b.ordinal;
+            flex_set_measure(&s.tree, i + 2, bits(usize, &a.labels[i]), trace_measure);
+            YGNodeSetContext(s.refs[i + 2], &b.labels[i]);
+            YGNodeSetMeasureFunc(s.refs[i + 2], reference_measure);
+        }
+    }
+    if s.target == 0 { return; }
+    a.target = s.target;
+    a.answer = s.answer;
+    b.target = s.target;
+    b.answer = s.answer;
+    var item = flex_node(&s.tree, s.target);
+    item.context = bits(usize, a);
+    item.baseline = respond;
+    YGNodeSetContext(s.refs[s.target], bits(Trace*, b));
+    YGNodeSetBaselineFunc(s.refs[s.target], native_respond);
+}
+
+fn reset(log: Track*, s: Sample*): void {
+    log.events = { refs: &s.refs[0], nodes: s.tree.count, ..default };
+    log.started = 0;
+    log.count = 0;
+    log.ended = 0;
+    log.ordinal = 0;
+    log.labels[0].count = 0;
+    log.labels[1].count = 0;
+}
+
+fn complete(log: Track*): bool {
+    return !log.malformed && !log.active && log.count == log.started && log.count == log.ended;
+}
+
+fn check_calls(c: Comparison*, timing: Comparison*, a: Track*, b: Track*): void {
+    for (var i: usize = 0; i < 2; i++) {
+        c.node = i + 2;
+        compare_calls(c, &a.labels[i], &b.labels[i]);
+    }
+    c.node = a.target;
+    timing.node = a.target;
+    compare_flag(c, "baseline-markers", complete(a) && complete(b));
+    count_difference(c, "baseline-count", convert(u32, a.count), convert(u32, b.count));
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var x = a.calls[i];
+        var y = b.calls[i];
+        compare_number(c, "baseline-width", x.w, y.w);
+        compare_number(c, "baseline-height", x.h, y.h);
+        compare_number(c, "baseline", x.y, y.y);
+        count_difference(timing, "visits-before-baseline", convert(u32, x.before), convert(u32, y.before));
+    }
+}
+
+fn frame(s: Sample*, parent: usize, w: f32, h: f32): FlexStyle* {
+    var box = flex_edit(&s.tree, flex_add(&s.tree, parent));
+    if w >= 0 { box.width = flex_points(w); }
+    if h >= 0 { box.height = flex_points(h); }
+    return box;
+}
+
+fn arrange(s: Sample*, key: usize): void {
+    s.tree = flex_tree(&s.nodes[0], 6);
+    s.answer = FlexUndefined;
+    var root = frame(s, 0, -1, -1);
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Baseline;
+    if key == 1 {
+        root.width = flex_points(340);
+        root.content = FlexAlign.Stretch;
+        root.max_height = flex_points(170);
+        root.min_height = flex_points(0);
+        for (var i = 0; i < 2; i++) {
+            var label = frame(s, 1, -1, -1);
+            label.grow_set = true;
+            label.shrink = 1;
+        }
+    } else if key < 4 || key == 23 {
+        var contextual = key == 23;
+        root.width = flex_points(contextual ? 100 : 150);
+        frame(s, 1, 50, key == 3 ? 80 : 50);
+        frame(s, 1, 50, contextual ? 20 : (key == 2 ? 40 : 50));
+        if key == 2 { s.target = 3; }
+        if contextual {
+            root.height = flex_points(100);
+            frame(s, 3, 50, 20);
+            s.answer = 10;
+            s.target = 4;
+        }
+    } else if key <= 17 {
+        var row = (key >= 9 && key <= 11) || key == 13 || key == 15 || key == 17;
+        var sized = key < 14;
+        root.width = flex_points(1000);
+        if sized { root.height = root.width; }
+        frame(s, 1, 500, 600);
+        var holder = frame(s, 1, 500, sized ? 800 : -1);
+        if row { holder.axis = FlexAxis.Row; }
+        if row && sized { holder.items = FlexAlign.Baseline; }
+        frame(s, 3, 500, row ? 500 : 300);
+        var ref = frame(s, 3, 500, 400);
+        flex_reference(&s.tree, 5, true);
+        if key <= 11 || key == 14 || key == 15 { s.target = 5; }
+        var inset = key == 6 || key == 7 ? holder : ref;
+        for (var i = 0; i < 4; i++) {
+            var side = convert(FlexEdge, i);
+            if key == 5 || key == 6 || key == 10 { flex_set(&inset.padding, side, flex_points(100)); }
+            if key == 7 || key == 8 || key == 11 { flex_set(&inset.margin, side, flex_points(100)); }
+        }
+    } else if key <= 19 {
+        root.width = flex_points(100);
+        root.height = root.width;
+        var strip = frame(s, 1, 50, 100);
+        strip.axis = FlexAxis.Row;
+        strip.wrap = FlexWrap.Wrap;
+        strip.content = FlexAlign.Start;
+        for (var i = 0; i < 3; i++) { frame(s, 2, 50, i == 2 ? 40 : 10); }
+        frame(s, 1, 50, 10);
+    } else if key == 20 {
+        root.width = flex_points(300);
+        root.height = flex_points(200);
+        root.items = FlexAlign.Start;
+        frame(s, 1, -1, -1);
+        var row = frame(s, 2, -1, -1);
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Baseline;
+        flex_set(&frame(s, 3, 50, 50).padding, FlexEdge.Top, flex_percent(10));
+        frame(s, 4, -1, 10);
+        frame(s, 3, 50, 50);
+    } else if key == 21 {
+        // Construct the measured line-index fixture by forcing a real wrap.
+        root.items = FlexAlign.Start;
+        root.content = FlexAlign.Start;
+        root.width = flex_points(30);
+        root.height = flex_points(160);
+        root.wrap = FlexWrap.Wrap;
+        flex_set(&frame(s, 1, 30, 20).margin, FlexEdge.Top, flex_points(4));
+        flex_set(&frame(s, 1, 30, 10).margin, FlexEdge.Top, flex_points(76));
+        flex_reference(&s.tree, 3, true);
+        s.target = 3;
+        s.answer = 3;
+    } else {
+        root.items = FlexAlign.Stretch;
+        frame(s, 1, -1, -1).align = FlexAlign.Baseline;
+    }
+}
+
+fn rect(c: Comparison*, s: Sample*, id: usize, x: f32, y: f32, w: f32, h: f32): void {
+    c.node = id;
+    var box = &s.nodes[id - 1].layout;
+    compare_number(c, "expected-left", box.position.left, x);
+    compare_number(c, "expected-top", box.position.top, y);
+    compare_number(c, "expected-width", box.size.width, w);
+    compare_number(c, "expected-height", box.size.height, h);
+}
+
+// Pinned witnesses complement the full cross-engine node comparisons.
+fn witness(c: Comparison*, s: Sample*, key: usize): void {
+    if key == 1 {
+        rect(c, s, 1, 0, 0, 340, 126);
+        rect(c, s, 2, 0, 76, 42, 50);
+        rect(c, s, 3, 42, 0, 279, 126);
+    } else if key <= 3 {
+        rect(c, s, 1, 0, 0, 150, key == 2 ? 70 : 80);
+        rect(c, s, 2, 0, 0, 50, key == 2 ? 50 : 80);
+        rect(c, s, 3, 50, 30, 50, key == 2 ? 40 : 50);
+    } else if key <= 17 {
+        var row = (key >= 9 && key <= 11) || key == 13 || key == 15 || key == 17;
+        var inner: f32 = key == 6 ? 100 : 0;
+        var outer: f32 = key == 7 ? 100 : 0;
+        var last: f32 = key == 8 || key == 11 ? 100 : 0;
+        var tops: f32[14] = {100,100,0,100,0,100,100,100,0,100,100,400,0,200};
+        var heights: f32[4] = {800, 900, 700, 700};
+        rect(c, s, 1, 0, 0, 1000, key >= 14 ? heights[key - 14] : 1000);
+        rect(c, s, 2, 0, key == 12 || key == 16 ? 100 : 0, 500, 600);
+        rect(c, s, 3, 500 + outer, tops[key - 4], 500, key < 14 ? 800 : (row ? 500 : 700));
+        rect(c, s, 4, inner, inner, 500, row ? 500 : 300);
+        var y: f32 = row ? (key == 13 ? 100 : (key >= 14 ? 0 : 300)) : 300 + inner + last;
+        rect(c, s, 5, (row ? 500 : inner) + last, y, 500, 400);
+    } else if key <= 19 {
+        c.node = c.pass == 0 ? 4 : 6;
+        compare_number(c, "line-offset", s.nodes[c.node - 1].layout.position.top, c.pass == 0 ? 10 : 30);
+    } else if key == 20 {
+        c.node = 3;
+        compare_number(c, "clean-row", s.nodes[2].layout.size.height, 80);
+        if c.pass != 0 {
+            compare_flag(c, "row-retained", !s.nodes[2].new_layout);
+            c.node = 4;
+            compare_flag(c, "item-retained", !s.nodes[3].new_layout);
+        }
+        c.node = 5;
+        compare_number(c, "retained-content", s.nodes[4].layout.position.top, 10);
+    } else if key == 21 {
+        rect(c, s, 2, 0, 4, 30, 20);
+        rect(c, s, 3, 0, 100, 30, 10);
+        var own = flex_baseline(&s.tree, &s.nodes[0]);
+        var remote = _ZN8facebook4yoga17calculateBaselineEPKNS0_4NodeE(s.refs[1]);
+        compare_number(c, "first-line", own, remote);
+        compare_number(c, "expected-first-line", own, 24);
+    } else {
+        rect(c, s, 1, 0, 0, 100, 100);
+        rect(c, s, 2, 0, 0, 50, 50);
+        rect(c, s, 3, 50, 40, 50, 20);
+        rect(c, s, 4, 0, 0, 50, 20);
+    }
+}
+
+fn participation(c: Comparison*, s: Sample*): void {
+    var root = &s.nodes[0].style;
+    var child = &s.nodes[1].style;
+    for (var step: usize = 0; step < 3; step++) {
+        if step != 0 {
+            child.position = step == 1 ? FlexPosition.Absolute : FlexPosition.Relative;
+            YGNodeStyleSetPositionType(s.refs[2], step == 1 ? 2 : 1);
+        }
+        if step == 2 {
+            root.axis = FlexAxis.Column;
+            root.items = FlexAlign.Baseline;
+            YGNodeStyleSetFlexDirection(s.refs[1], convert(u32, root.axis));
+            YGNodeStyleSetAlignItems(s.refs[1], convert(u32, root.items));
+        }
+        c.pass = step;
+        var actual = flex_baseline_layout(&s.tree, 1);
+        var pinned = _ZN8facebook4yoga16isBaselineLayoutEPKNS0_4NodeE(s.refs[1]);
+        compare_flag(c, "participates", actual == pinned && actual == (step == 0));
+    }
+}
+
+fn resize(s: Sample*, width: f32): void {
+    flex_set_dimension(&s.tree, 1, FlexDimension.Width, flex_points(width));
+    YGNodeStyleSetWidth(s.refs[1], width);
+}
+
+fn second(s: Sample*, key: usize): void {
+    if key == 20 {
+        for (var id: usize = 3; id <= 4; id++) {
+            s.nodes[id - 1].new_layout = false;
+            YGNodeSetHasNewLayout(s.refs[id], false);
+        }
+        resize(s, 400);
+        return;
+    }
+    if !flex_remove_child(&s.tree, 2, 3) { trap("Expected wrapped child", 0); }
+    YGNodeRemoveChild(s.refs[2], s.refs[3]);
+    flex_release(&s.tree, 3, false);
+    YGNodeFree(s.refs[3]);
+    s.refs[3] = null;
+    var item = flex_edit(&s.tree, 4);
+    if key == 18 {
+        item.hidden = true;
+        YGNodeStyleSetDisplay(s.refs[4], 1);
+    } else {
+        item.position = FlexPosition.Absolute;
+        YGNodeStyleSetPositionType(s.refs[4], 2);
+    }
+}
+
+// Additional visits preserve the registered history as a prefix. Consume
+// layout notifications between the repeated and edited snapshots.
+fn extra(s: Sample*, key: usize, step: usize, original: f32): FlexDirection {
+    if step == 1 { resize(s, original * 0.625); }
+    if step == 4 { resize(s, original); }
+    if key >= 4 && key <= 17 && (step == 2 || step == 4) {
+        flex_reference(&s.tree, 5, step == 4);
+        YGNodeSetIsReferenceBaseline(s.refs[5], step == 4);
+    }
+    return step == 2 || step == 3 ? FlexDirection.Rtl : FlexDirection.Ltr;
+}
+
+struct Results {
+    histories: usize; failed: usize; nodes: usize; layouts: usize; visits: usize;
+    measurements: usize; baselines: usize; direct: usize;
+    checks: usize; state: usize; callbacks: usize; events: usize;
+}
+
+// Keep the nested percentage case cold for each combination. Switch
+// between an inherited and a custom baseline on the panel, its text
+// or its peer, and change the width twice before the direction edits.
+fn configure_column(s: Sample*, seed: usize): void {
+    var option = seed - 1;
+    var root = &s.nodes[0].style;
+    if (option & 1) != 0 { root.height = default; }
+    if (option & 2) != 0 { flex_set(&s.nodes[3].style.padding, FlexEdge.Top, flex_percent(5)); }
+    if (option & 4) != 0 { root.axis = FlexAxis.RowReverse; }
+    var targets: usize[4] = {0, 4, 5, 6};
+    s.target = targets[option / 8];
+}
+
+fn replay(key: usize, name: u8*, vary: bool, detail: bool, out: Results*, column: usize): void {
+    var s: Sample = default;
+    arrange(&s, key);
+    if column != 0 { configure_column(&s, column); }
+    var cfg = oracle_open(&s.tree, &s.refs[0], 7);
+    defer oracle_close(cfg, &s.refs[0]);
+    var own: Track = default;
+    var remote: Track = default;
+    hook_up(&s, key, &own, &remote);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &own), adjacent) { trap("Missing listener", 0); }
+    s.tree.events = &events;
+    var hook: VisitHook = { context: bits(usize, &remote), publish: native_marker, log: &remote.events };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var state: Comparison = {name: name, seed: column != 0 ? column : key, verbose: true, ..default};
+    var calls = state;
+    var stream = state;
+    var check = state;
+    var totals: VisitFailures = default;
+    var pinned: usize = key >= 18 && key <= 20 ? 2 : 1;
+    var times = pinned + (vary ? 6 : 0);
+    var width: f32 = 0;
+    if key == 22 {
+        participation(&check, &s);
+        out.direct += 3;
+        times = 0;
+    }
+    if key == 21 { out.direct++; }
+    for (var pass: usize = 0; pass < times; pass++) {
+        var dir = FlexDirection.Ltr;
+        if pass == 1 && pinned == 2 { second(&s, key); }
+        if pass >= pinned {
+            if pass == pinned { width = s.nodes[0].style.width.value; }
+            dir = extra(&s, key, pass - pinned, width);
+        }
+        reset(&own, &s);
+        reset(&remote, &s);
+        flex_layout(&s.tree, 1, FlexUndefined, FlexUndefined, dir);
+        YGNodeCalculateLayout(s.refs[1], FlexUndefined, FlexUndefined, convert(u32, dir));
+        check.pass = pass;
+        calls.pass = pass;
+        stream.pass = pass;
+        if pass < pinned && column == 0 { witness(&check, &s, key); }
+        compare_slots(&s.tree, &s.refs[0], &state, vary && pass + 1 >= pinned, true);
+        check_calls(&calls, &stream, &own, &remote);
+        inspect_events(&stream, &own.events, &remote.events, &totals, detail);
+        out.visits += remote.events.count;
+        out.baselines += remote.count;
+        out.measurements += remote.events.samples;
+    }
+    var errors = calls.errors + check.errors + state.errors + stream.errors;
+    if column != 0 {
+        printf("COLUMN %s seed=%zu states=%zu calls=%zu %s=%u\n", name, column, state.errors, calls.errors,
+            "stream-fields", convert(u32, stream.errors), 0);
+    }
+    printf("CASE %s layouts=%zu nodes=%zu errors=%zu %s=%u\n", name, times, state.visits, errors,
+        "stream-fields", convert(u32, stream.errors), 0);
+    out.histories++;
+    if errors != 0 { out.failed++; }
+    out.nodes += state.visits;
+    out.layouts += times;
+    out.checks += check.errors;
+    out.state += state.errors;
+    out.callbacks += calls.errors;
+    out.events += stream.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var names: u8*[23] = {
+        "align_baseline_parent_ht_not_specified", "align_baseline_with_no_parent_ht",
+        "align_baseline_with_no_baseline_func_and_no_parent_ht",
+        "align_baseline_parent_using_child_in_column_as_reference",
+        "align_baseline_parent_using_child_with_padding_in_column_as_reference",
+        "align_baseline_parent_with_padding_using_child_in_column_as_reference",
+        "align_baseline_parent_with_margin_using_child_in_column_as_reference",
+        "align_baseline_parent_using_child_with_margin_in_column_as_reference",
+        "align_baseline_parent_using_child_in_row_as_reference",
+        "align_baseline_parent_using_child_with_padding_in_row_as_reference",
+        "align_baseline_parent_using_child_with_margin_in_row_as_reference",
+        "align_baseline_parent_using_child_in_column_as_reference_with_no_baseline_func",
+        "align_baseline_parent_using_child_in_row_as_reference_with_no_baseline_func",
+        "align_baseline_parent_using_child_in_column_as_reference_with_height_not_specified",
+        "align_baseline_parent_using_child_in_row_as_reference_with_height_not_specified",
+        "align_baseline_parent_using_child_in_column_as_reference_with_no_baseline_func_and_height_not_specified",
+        "align_baseline_parent_using_child_in_row_as_reference_with_no_baseline_func_and_height_not_specified",
+        "align_baseline_ignores_stale_line_index_of_display_none",
+        "align_baseline_ignores_stale_line_index_of_absolute",
+        "measuring_clean_baseline_row_keeps_layout_of_its_items",
+        "calculate_baseline_ignores_children_after_first_line",
+        "baseline_layout_requires_row_and_participating_child",
+        "align_baseline_customer_func"
+    };
+    var columns = argc >= 2 && strcmp(argv[1], "--columns") == 0;
+    var vary = columns || (argc >= 2 && strcmp(argv[1], "--edits") == 0);
+    var next = vary ? 2 : 1;
+    var one = argc > next;
+    var first: usize = one ? convert(usize, seed_value(argv[next])) : 1;
+    var limit: usize = columns ? 32 : 23;
+    var last: usize = one ? first : limit;
+    if first < 1 || last > limit || argc > next + 1 { return 2; }
+    var total: Results = default;
+    for (var key = first; key <= last; key++) {
+        if columns { replay(20, "columns", true, one, &total, key); }
+        else { replay(key, names[key - 1], vary, one, &total, 0); }
+    }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u helper-calls=%u\n", "native-baselines",
+        total.histories, total.layouts, total.nodes, "visits", convert(u32, total.visits), convert(u32, total.direct));
+    printf("%s measures=%zu baselines=%zu failed=%zu %s=%u\n", "native-baselines", total.measurements,
+        total.baselines, total.failed, "witness-fields", convert(u32, total.checks), 0);
+    printf("%s states=%zu callbacks=%zu stream-fields=%zu\n", "native-baselines", total.state,
+        total.callbacks, total.events, "", 0, 0);
+    return total.failed == 0 ? 0 : 1;
+}

@@ -325,6 +325,9 @@ fn flex_forget_size(node: FlexNode*): void {
 fn flex_dirty(tree: FlexTree*, id: usize): void {
     while id != 0 {
         var node = flex_node(tree, id);
+        // While a dirty leaf is being measured, a callback may update
+        // its direction. This pass still owns the earlier measurements.
+        if tree.measuring == node && node.dirty { break; }
         flex_forget_size(node);
         if node.dirty { break; }
         node.dirty = true;

@@ -1,0 +1,607 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 and Arm64 differential using the pinned Yoga public subscriber interface.
+// The debug archive supplies its typed publishers. TestUtil.cpp.o supplies
+// libstdc++'s constructor and destructor for a function-reference target.
+import tower;
+import trees;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGConfigGetDefault(): ReferenceConfig*;
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, f: function(f32, ReferenceNode*, f32, f32)): void;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, f: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+
+// SysV returns YGSize in the low 64 bits of XMM0. The scoped measure
+// modes used by Node::measure have an 8-bit underlying type.
+extern fn _ZN8facebook4yoga4Node7measureEfNS0_11MeasureModeEfS2_(
+    node: ReferenceNode*, w: f32, wm: u8, h: f32, hm: u8): f64;
+extern fn _ZNK8facebook4yoga4Node8baselineEff(node: ReferenceNode*, width: f32, height: f32): f32;
+extern fn _ZN8facebook4yoga24LayoutPassReasonToStringENS0_16LayoutPassReasonE(id: u32): u8*;
+
+struct PassTotals {
+    layouts: u32; measures: u32; maximum: u32; cached_layouts: u32;
+    cached_measures: u32; callbacks: u32; reasons: u32[9];
+}
+struct PassResult { stats: PassTotals*; }
+struct Answer {
+    width: f32; horizontal: u32; height: f32; vertical: u32;
+    measured_width: f32; measured_height: f32; reason: u32;
+}
+extern fn _ZN8facebook4yoga5Event7publishILNS1_4TypeE3EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(
+    node: ReferenceNode*, empty: u8*): void;
+extern fn _ZN8facebook4yoga5Event7publishILNS1_4TypeE4EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(
+    node: ReferenceNode*, end: PassResult*): void;
+extern fn _ZN8facebook4yoga5Event7publishILNS1_4TypeE6EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(
+    node: ReferenceNode*, payload: Answer*): void;
+extern fn _ZN8facebook4yoga5Event5resetEv(): void;
+
+// Opaque aligned storage only. The real constructor starts the object's
+// lifetime, Event::subscribe moves it, and the destructor ends its lifetime.
+struct Subscriber { space: u64[4]; }
+var Receiver: type = function(void, ReferenceNode*, u32, void**);
+extern fn _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEEC1IRFvS2_S6_RKS7_EvEEOT_(
+    self: Subscriber*, receiver: Receiver): void;
+extern fn _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEED1Ev(self: Subscriber*): void;
+extern fn _ZN8facebook4yoga5Event9subscribeEOSt8functionIFvPK6YGNodeNS1_4TypeENS1_4DataEEE(
+    moved: Subscriber*): void;
+
+fn subscribe(handler: Receiver): void {
+    var storage: Subscriber;
+    _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEEC1IRFvS2_S6_RKS7_EvEEOT_(&storage, handler);
+    _ZN8facebook4yoga5Event9subscribeEOSt8functionIFvPK6YGNodeNS1_4TypeENS1_4DataEEE(&storage);
+    _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEED1Ev(&storage);
+}
+
+// IDs follow the three suites in the pinned handwritten inventory.
+enum Contract: u8 {
+    None, Fanout, Payload, Detach, Names, Fallback,
+    BaselineEvents, Clone, Free, Sequence, Revisit, Reuse, Siblings, Peak,
+    Single, MeasureEvents, DefaultConfig, Config,
+    Sum, DropBaseline, EmptyBaseline, AddBaseline, DropMeasure, EmptyMeasure, AddMeasure, Modes
+}
+
+struct Record {
+    slot: usize; origin: usize; config: usize; body: FlexEvent;
+}
+struct Log { rows: Record[48]; count: usize; }
+struct Local { sink: Log*; slot: usize; }
+struct Route { sink: Log*; }
+struct Request { x: FlexConstraint; y: FlexConstraint; before: usize; }
+struct Calls { count: usize; log: Log*; rows: Request[8]; formula: bool; }
+struct Trial {
+    c: Comparison; tree: FlexTree; refs: ReferenceNode*[4]; events: FlexEvents;
+    home: FlexConfig*; pin: ReferenceConfig*;
+    own: Log; remote: Log; binding: Local[2]; local_calls: Calls; cpp_calls: Calls;
+    assertions: usize; local_failures: usize; cpp_failures: usize; layouts: usize;
+}
+struct Accum {
+    cases: usize; failed: usize; witnesses: usize; tower_misses: usize; cpp_misses: usize;
+    observations: usize; calls: usize; layouts: usize; nodes: usize;
+}
+
+// Event::subscribe takes no context pointer. Scope the process-global
+// route to one synchronous registration, clearing it after reset.
+fn new_route(): Route* {
+    var storage = alloc(Route, 1);
+    *storage = default;
+    return storage;
+}
+fn route(): Route* { return comptime(new_route()); }
+
+fn append(log: Log*, row: Record): void {
+    if log == null || log.count >= 48 { trap("Unexpected event outside capture", 0); }
+    log.rows[log.count] = row;
+    log.count++;
+}
+
+fn observe(context: usize, value: FlexEvent): void {
+    var local = bits(Local*, context);
+    append(local.sink, { slot: local.slot, body: value, ..default });
+}
+
+// Snapshot typed payloads during delivery. Allocation fires before the
+// caller has a node pointer. Resolve its address against the returned
+// handle later, without ever reading storage belonging to a freed node.
+fn decode(slot: usize, node: ReferenceNode*, tag: u32, data: void**): void {
+    if tag > 8 { trap("Unexpected Yoga event type", 0); }
+    var row: Record = { slot: slot, origin: bits(usize, node), ..default };
+    var value = &row.body;
+    value.kind = convert(FlexEventKind, tag);
+    if tag == 0 || tag == 1 {
+        row.config = bits(usize, *bits(ReferenceConfig**, *data));
+    } else if tag == 2 {
+        value.visit = convert(FlexVisit, *bits(u32*, *data));
+    } else if tag == 4 {
+        var stats = bits(PassResult*, *data).stats;
+        if stats != null {
+            value.summary = { layouts: stats.layouts, measures: stats.measures,
+                cached_layouts: stats.cached_layouts, cached_measures: stats.cached_measures,
+                max_cache: stats.maximum, callbacks: stats.callbacks, reasons: stats.reasons };
+        }
+    } else if tag == 6 {
+        var answer = bits(Answer*, *data);
+        value.x = { value: answer.width, mode: convert(FlexMode, answer.horizontal) };
+        value.y = { value: answer.height, mode: convert(FlexMode, answer.vertical) };
+        value.result = { width: answer.measured_width, height: answer.measured_height };
+        value.reason = convert(FlexReason, answer.reason);
+    }
+    append(route().sink, row);
+}
+
+fn first(node: ReferenceNode*, tag: u32, data: void**): void { decode(0, node, tag, data); }
+fn second(node: ReferenceNode*, tag: u32, data: void**): void { decode(1, node, tag, data); }
+
+fn start(p: Trial*, pair: bool, omit: bool): void {
+    _ZN8facebook4yoga5Event5resetEv();
+    route().sink = &p.remote;
+    p.tree.events = &p.events;
+    for (var i: usize = 0; i < (pair ? 2 : 1); i++) {
+        p.binding[i] = { sink: &p.own, slot: i };
+        if !(omit && i == 1) && !flex_listen(&p.events, bits(usize, &p.binding[i]), observe) {
+            trap("Missing Tower listener", 0);
+        }
+        if i == 0 { subscribe(first); } else { subscribe(second); }
+    }
+}
+
+fn stop(p: Trial*): void {
+    _ZN8facebook4yoga5Event5resetEv();
+    route().sink = null;
+    flex_disconnect(&p.events);
+    p.tree.events = null;
+}
+
+// Require the named outcome on each side independently. Neither a
+// coincident error nor an absent native listener can pass by agreement.
+fn require_both(p: Trial*, label: u8*, own: bool, native: bool): void {
+    p.assertions++;
+    if !own { p.local_failures++; }
+    if !native { p.cpp_failures++; }
+    if !own || !native {
+        printf("WITNESS %s id=%zu step=%zu at=%zu %s tower=%u cpp=%u\n",
+            p.c.name, p.c.seed, p.assertions, p.c.node, label, own ? 1 : 0, native ? 1 : 0);
+    }
+}
+
+fn position(p: Trial*, index: usize, id: usize, kind: FlexEventKind): void {
+    p.c.node = index;
+    require_both(p, "identity-and-type",
+        index < p.own.count && p.own.rows[index].body.kind == kind && p.own.rows[index].body.id == id,
+        index < p.remote.count && p.remote.rows[index].body.kind == kind &&
+            p.remote.rows[index].origin == bits(usize, p.refs[id]));
+}
+
+fn last(p: Trial*, id: usize, kind: FlexEventKind): void {
+    require_both(p, "nonempty", p.own.count != 0, p.remote.count != 0);
+    if p.own.count == 0 || p.remote.count == 0 { return; }
+    position(p, p.remote.count - 1, id, kind);
+}
+
+fn same_offer(x: FlexConstraint, y: FlexConstraint): bool {
+    return x.mode == y.mode && flex_same(x.value, y.value);
+}
+
+fn inspect(p: Trial*): void {
+    var c = &p.c;
+    compare_flag(c, "stream-size", p.own.count == p.remote.count);
+    for (var i: usize = 0; i < p.own.count && i < p.remote.count; i++) {
+        var local = &p.own.rows[i];
+        var native = &p.remote.rows[i];
+        var a = &local.body;
+        var b = &native.body;
+        c.node = i;
+        if c.verbose {
+            printf("EVENT %s id=%zu index=%zu node=%zu %s tower=%u cpp=%u\n",
+                c.name, c.seed, i, a.id, "kind", convert(u32, a.kind), convert(u32, b.kind));
+        }
+        compare_flag(c, "listener", local.slot == native.slot);
+        compare_flag(c, "origin", a.id <= p.tree.count && native.origin == bits(usize, p.refs[a.id]));
+        compare_flag(c, "event", a.kind == b.kind);
+        if a.kind == FlexEventKind.Created || a.kind == FlexEventKind.Released {
+            compare_flag(c, "config", a.config == p.home && native.config == bits(usize, p.pin));
+        } else if a.kind == FlexEventKind.Visit {
+            compare_flag(c, "visit", a.visit == b.visit);
+        } else if a.kind == FlexEventKind.MeasureEnd {
+            compare_flag(c, "width-mode-value", same_offer(a.x, b.x));
+            compare_flag(c, "height-mode-value", same_offer(a.y, b.y));
+            compare_number(c, "measured-width", a.result.width, b.result.width);
+            compare_number(c, "measured-height", a.result.height, b.result.height);
+            compare_flag(c, "reason", a.reason == b.reason);
+        } else if a.kind == FlexEventKind.End {
+            var x = &a.summary;
+            var y = &b.summary;
+            compare_flag(c, "layouts", x.layouts == y.layouts);
+            compare_flag(c, "measures", x.measures == y.measures);
+            compare_flag(c, "cached-layouts", x.cached_layouts == y.cached_layouts);
+            compare_flag(c, "cached-measures", x.cached_measures == y.cached_measures);
+            compare_flag(c, "max-cache", x.max_cache == y.max_cache);
+            compare_flag(c, "callback-count", x.callbacks == y.callbacks);
+            for (var j: usize = 0; j < 9; j++) { compare_flag(c, "reason-count", x.reasons[j] == y.reasons[j]); }
+        }
+    }
+}
+
+fn label_case(p: Trial*, kind: Contract, negative: bool): void {
+    var known = kind == Contract.Names;
+    var prior: u8*[9];
+    var cpp: u8*[9];
+    for (var i: u32 = 0; i < (known ? 9 : 2); i++) {
+        var code: u32 = known ? i : (i == 0 ? 9999 : 9);
+        p.c.node = code;
+        var a = flex_reason_name(negative ? 0 : code);
+        var b = _ZN8facebook4yoga24LayoutPassReasonToStringENS0_16LayoutPassReasonE(code);
+        require_both(p, "present", a != null && *a != 0, b != null && *b != 0);
+        if a == null || b == null { continue; }
+        require_both(p, "fallback", (strcmp(a, "unknown") != 0) == known, (strcmp(b, "unknown") != 0) == known);
+        compare_flag(&p.c, "same-label", strcmp(a, b) == 0);
+        for (var j: u32 = 0; j < i && known; j++) {
+            require_both(p, "distinct", prior[j] != null && strcmp(a, prior[j]) != 0,
+                cpp[j] != null && strcmp(b, cpp[j]) != 0);
+        }
+        prior[i] = a;
+        cpp[i] = b;
+    }
+}
+
+fn expected_answer(a: FlexEvent*): bool {
+    return a.x.mode == FlexMode.AtMost && a.x.value == 100 &&
+        a.y.mode == FlexMode.Exactly && a.y.value == 200 &&
+        a.result.width == 42.5 && a.result.height == 84.25 && a.reason == FlexReason.FlexMeasure;
+}
+
+fn publish(p: Trial*, kind: Contract, negative: bool): void {
+    var both = kind == Contract.Fanout;
+    if both {
+        flex_add(&p.tree, 0);
+        p.refs[1] = YGNodeNew();
+    }
+    start(p, both, negative && both);
+    var empty: u8 = 0;
+    if kind == Contract.Payload {
+        flex_send(&p.events, { kind: FlexEventKind.MeasureEnd, x: { value: 100, mode: FlexMode.AtMost },
+            y: { value: 200, mode: FlexMode.Exactly }, result: { width: 42.5, height: negative ? 84.5 : 84.25 },
+            reason: FlexReason.FlexMeasure, ..default });
+        var answer: Answer = { width: 100, horizontal: 2, height: 200, vertical: 1,
+            measured_width: 42.5, measured_height: 84.25, reason: 7 };
+        _ZN8facebook4yoga5Event7publishILNS1_4TypeE6EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(null, &answer);
+        require_both(p, "once", p.own.count == 1, p.remote.count == 1);
+        position(p, 0, 0, FlexEventKind.MeasureEnd);
+        require_both(p, "typed-payload", expected_answer(&p.own.rows[0].body), expected_answer(&p.remote.rows[0].body));
+    } else {
+        var id: usize = both ? 1 : 0;
+        flex_send(&p.events, { kind: FlexEventKind.Begin, id: id, ..default });
+        _ZN8facebook4yoga5Event7publishILNS1_4TypeE3EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(p.refs[id], &empty);
+        position(p, 0, id, FlexEventKind.Begin);
+        if both {
+            position(p, 1, id, FlexEventKind.Begin);
+            require_both(p, "each-once", p.own.count == 2 && p.own.rows[0].slot != p.own.rows[1].slot,
+                p.remote.count == 2 && p.remote.rows[0].slot != p.remote.rows[1].slot);
+        } else {
+            require_both(p, "connected", p.own.count == 1, p.remote.count == 1);
+            _ZN8facebook4yoga5Event5resetEv();
+            if !negative { flex_disconnect(&p.events); }
+            flex_send(&p.events, { kind: FlexEventKind.Begin, ..default });
+            flex_send(&p.events, { kind: FlexEventKind.End, ..default });
+            var end: PassResult = default;
+            _ZN8facebook4yoga5Event7publishILNS1_4TypeE3EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(null, &empty);
+            _ZN8facebook4yoga5Event7publishILNS1_4TypeE4EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(null, &end);
+            require_both(p, "detached", p.own.count == 1, p.remote.count == 1);
+        }
+    }
+    if both {
+        flex_release(&p.tree, 1, false);
+        YGNodeFree(p.refs[1]);
+    }
+    stop(p);
+}
+
+fn allocate(p: Trial*, custom: bool, wrong: bool): void {
+    if custom {
+        flex_add_configured(&p.tree, 0, wrong ? null : p.home);
+        p.refs[1] = YGNodeNewWithConfig(p.pin);
+    } else {
+        flex_add(&p.tree, 0);
+        p.refs[1] = YGNodeNew();
+    }
+}
+
+fn lifetime(p: Trial*, kind: Contract, negative: bool): void {
+    var setting = flex_config();
+    var custom = kind != Contract.DefaultConfig;
+    if custom { p.home = &setting; p.pin = YGConfigNew(); }
+    start(p, false, false);
+    allocate(p, custom, negative);
+    var clone = kind == Contract.Clone;
+    if clone {
+        var copy = flex_clone(&p.tree, 1);
+        p.refs[2] = YGNodeClone(p.refs[1]);
+        require_both(p, "new-handle", copy == 2, p.refs[1] != p.refs[2]);
+    }
+    if kind == Contract.Free {
+        flex_release(&p.tree, 1, false);
+        YGNodeFree(p.refs[1]);
+    }
+    last(p, clone ? 2 : 1, kind == Contract.Free ? FlexEventKind.Released : FlexEventKind.Created);
+    require_both(p, "same-config", p.own.count != 0 && p.own.rows[p.own.count - 1].body.config == p.home,
+        p.remote.count != 0 && p.remote.rows[p.remote.count - 1].config == bits(usize, p.pin));
+    if kind != Contract.Free {
+        flex_release(&p.tree, 1, false);
+        YGNodeFree(p.refs[1]);
+    }
+    if clone {
+        flex_release(&p.tree, 2, false);
+        YGNodeFree(p.refs[2]);
+    }
+    stop(p);
+    // Compare config identity during the lifetime of the binding.
+    inspect(p);
+    if custom { YGConfigFree(p.pin); }
+}
+
+extern fn YGNodeSetContext(node: ReferenceNode*, state: Calls*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Calls*;
+
+fn remember(state: Calls*, x: FlexConstraint, y: FlexConstraint): void {
+    if state.count >= 8 { trap("Callback sequence exceeds witness capacity", 0); }
+    state.rows[state.count] = { x: x, y: y, before: state.log.count };
+    state.count++;
+}
+
+fn sample(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var state = bits(Calls*, context);
+    remember(state, x, y);
+    if !state.formula { return default; }
+    return { width: x.value * convert(f32, convert(u32, x.mode)),
+        height: y.value / convert(f32, convert(u32, y.mode)) };
+}
+
+fn native_sample(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var result = sample(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, result.width)) | (convert(u64, bits(u32, result.height)) << 32));
+}
+
+fn guide(context: usize, w: f32, h: f32): f32 {
+    var state = bits(Calls*, context);
+    remember(state, { value: w, ..default }, { value: h, ..default });
+    return state.formula ? w + h : 0;
+}
+
+fn native_guide(node: ReferenceNode*, w: f32, h: f32): f32 {
+    return guide(bits(usize, YGNodeGetContext(node)), w, h);
+}
+
+fn bind(p: Trial*, id: usize, measure: bool, formula: bool): void {
+    p.local_calls.log = &p.own;
+    p.cpp_calls.log = &p.remote;
+    p.local_calls.formula = formula;
+    p.cpp_calls.formula = formula;
+    YGNodeSetContext(p.refs[id], &p.cpp_calls);
+    if measure {
+        flex_set_measure(&p.tree, id, bits(usize, &p.local_calls), sample);
+        YGNodeSetMeasureFunc(p.refs[id], native_sample);
+    } else {
+        var node = flex_node(&p.tree, id);
+        node.context = bits(usize, &p.local_calls);
+        node.baseline = guide;
+        YGNodeSetBaselineFunc(p.refs[id], native_guide);
+    }
+}
+
+fn transfer(p: Trial*, kind: Contract, negative: bool): void {
+    allocate(p, false, false);
+    var node = flex_node(&p.tree, 1);
+    var ref = p.refs[1];
+    var measure = p.c.seed >= 22;
+    var empty = kind == Contract.EmptyMeasure || kind == Contract.EmptyBaseline;
+    var drop = kind == Contract.DropBaseline || kind == Contract.DropMeasure;
+    var run = kind == Contract.Modes || kind == Contract.Sum;
+    if !empty { bind(p, 1, measure, run); }
+    if drop {
+        if measure {
+            require_both(p, "installed", node.measure != null, YGNodeHasMeasureFunc(ref));
+            if !negative { flex_set_measure(&p.tree, 1, 0, null); }
+            YGNodeSetMeasureFunc(ref, null);
+        } else {
+            require_both(p, "installed", node.baseline != null, YGNodeHasBaselineFunc(ref));
+            if !negative { node.baseline = null; }
+            YGNodeSetBaselineFunc(ref, null);
+        }
+    }
+    var present = !empty && !drop;
+    require_both(p, "has-measure", (node.measure != null) == (measure && present),
+        YGNodeHasMeasureFunc(ref) == (measure && present));
+    require_both(p, "has-baseline", (node.baseline != null) == (!measure && present),
+        YGNodeHasBaselineFunc(ref) == (!measure && present));
+    compare_flag(&p.c, "text", node.text == (YGNodeGetNodeType(ref) == 1));
+    if kind == Contract.Sum {
+        var local = flex_sized_baseline(&p.tree, node, { width: negative ? 1 : 1.25, height: 2.5 });
+        var native = _ZNK8facebook4yoga4Node8baselineEff(ref, 1.25, 2.5);
+        require_both(p, "baseline-result", local == 3.75, native == 3.75);
+    } else if kind == Contract.Modes {
+        var x: FlexConstraint = { value: 23, mode: FlexMode.Exactly };
+        var y: FlexConstraint = { value: 24, mode: negative ? FlexMode.Exactly : FlexMode.AtMost };
+        var result = node.measure(node.context, x, y);
+        var pair = bits(u64, _ZN8facebook4yoga4Node7measureEfNS0_11MeasureModeEfS2_(ref, 23, 1, 24, 2));
+        var w = bits(f32, convert(u32, pair & 4294967295));
+        var h = bits(f32, convert(u32, pair >> 32));
+        require_both(p, "measured-size", result.width == 23 && result.height == 12, w == 23 && h == 12);
+    }
+    var needed: usize = run ? 1 : 0;
+    require_both(p, "dispatches", p.local_calls.count == needed, p.cpp_calls.count == needed);
+    flex_release(&p.tree, 1, false);
+    YGNodeFree(ref);
+}
+
+fn summary(x: FlexStatistics*, kind: Contract): bool {
+    if kind == Contract.Reuse {
+        return x.layouts == 0 && x.measures == 0 && x.cached_layouts == 1 && x.cached_measures == 0;
+    }
+    if kind == Contract.Revisit {
+        return x.layouts == 3 && x.measures == 0 && x.max_cache == 5 &&
+            x.cached_layouts == 0 && x.cached_measures == 4;
+    }
+    if kind == Contract.Peak { return x.layouts == 3 && x.measures == 3 && x.max_cache == 7; }
+    if kind == Contract.Siblings { return x.layouts == 3 && x.measures == 4 && x.max_cache == 3; }
+    return x.layouts == 1 && x.measures == 0 && x.max_cache == 1;
+}
+
+fn witness_layout(p: Trial*, kind: Contract): void {
+    last(p, 1, FlexEventKind.End);
+    if kind == Contract.Sequence {
+        position(p, 2, 1, FlexEventKind.Begin);
+        for (var i: usize = 3; i <= 5; i++) { position(p, i, 2, FlexEventKind.Visit); }
+        position(p, 6, 1, FlexEventKind.Visit);
+        position(p, 7, 1, FlexEventKind.End);
+        return;
+    }
+    if kind == Contract.MeasureEvents || kind == Contract.BaselineEvents {
+        if kind == Contract.MeasureEvents { position(p, 2, 1, FlexEventKind.MeasureBegin); }
+        else { position(p, 5, 2, FlexEventKind.BaselineBegin); }
+        require_both(p, "ran-callback", p.local_calls.count != 0, p.cpp_calls.count != 0);
+        return;
+    }
+    if kind == Contract.Single {
+        position(p, 1, 1, FlexEventKind.Begin);
+        position(p, 2, 1, FlexEventKind.Visit);
+        position(p, 3, 1, FlexEventKind.End);
+    } else if kind == Contract.Siblings {
+        position(p, 3, 1, FlexEventKind.Begin);
+        position(p, 11, 1, FlexEventKind.End);
+    } else if kind == Contract.Reuse {
+        position(p, 4, 1, FlexEventKind.Begin);
+        position(p, 6, 1, FlexEventKind.End);
+    }
+    require_both(p, "summary",
+        p.own.count > 0 && summary(&p.own.rows[p.own.count - 1].body.summary, kind),
+        p.remote.count > 0 && summary(&p.remote.rows[p.remote.count - 1].body.summary, kind));
+}
+
+fn layout(p: Trial*, kind: Contract, negative: bool): void {
+    start(p, false, false);
+    allocate(p, false, false);
+    var twice = kind == Contract.Siblings || kind == Contract.Revisit || kind == Contract.Peak;
+    var children: usize = twice ? 2 : ((kind == Contract.Sequence || kind == Contract.BaselineEvents) ? 1 : 0);
+    for (var i: usize = 0; i < children; i++) {
+        var id = flex_add(&p.tree, 1);
+        p.refs[id] = YGNodeNew();
+        YGNodeInsertChild(p.refs[1], p.refs[id], i);
+    }
+    if kind == Contract.MeasureEvents { bind(p, 1, true, false); }
+    if kind == Contract.BaselineEvents {
+        bind(p, 2, false, false);
+        var root = flex_edit(&p.tree, 1);
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Baseline;
+        YGNodeStyleSetFlexDirection(p.refs[1], 2);
+        YGNodeStyleSetAlignItems(p.refs[1], 5);
+    }
+    if kind == Contract.Peak {
+        flex_edit(&p.tree, 2).basis = flex_points(10);
+        YGNodeStyleSetFlexBasis(p.refs[2], 10);
+    }
+    var cycle = kind == Contract.Peak || kind == Contract.Revisit;
+    var passes: usize = cycle ? 3 : (kind == Contract.Reuse ? 2 : 1);
+    for (var pass: usize = 0; pass < passes; pass++) {
+        var w = FlexUndefined;
+        var h = FlexUndefined;
+        if kind == Contract.Sequence || kind == Contract.Revisit {
+            var small = kind == Contract.Sequence || pass == 1;
+            w = small ? 123 : 987;
+            h = small ? 456 : 654;
+        }
+        if kind == Contract.Peak { w = convert(f32, 20 + 10 * pass); h = w; }
+        var local_width = negative && pass == 2 ? w - 1 : w;
+        flex_layout(&p.tree, 1, local_width, h, FlexDirection.Ltr);
+        YGNodeCalculateLayout(p.refs[1], w, h, 1);
+        // Preserve new-layout flags across repeated passes as the native
+        // registrations do. Compare every node after every calculation.
+        compare_nodes(&p.tree, &p.refs[0], &p.c, false);
+        p.layouts++;
+    }
+    witness_layout(p, kind);
+    stop(p);
+    flex_release(&p.tree, 1, true);
+    YGNodeFreeRecursive(p.refs[1]);
+}
+
+fn run(id: usize, detail: bool, negative: bool, total: Accum*): void {
+    var kind = convert(Contract, id);
+    var p: Trial = default;
+    var nodes: FlexNode[3];
+    var slots: FlexListener[2];
+    p.tree = flex_tree(&nodes[0], 3);
+    p.tree.fused_sizes = oracle_fused_sizes();
+    p.events = flex_events(&slots[0], 2);
+    p.home = flex_default_config();
+    p.pin = YGConfigGetDefault();
+    p.c = { name: "event", seed: id, verbose: detail, ..default };
+    if id <= 3 { publish(&p, kind, negative); inspect(&p); }
+    else if id <= 5 { label_case(&p, kind, negative); }
+    else if kind == Contract.Clone || kind == Contract.Free || kind == Contract.DefaultConfig || kind == Contract.Config {
+        lifetime(&p, kind, negative);
+    } else if id <= 17 { layout(&p, kind, negative); inspect(&p); }
+    else { transfer(&p, kind, negative); }
+    compare_flag(&p.c, "callback-count", p.local_calls.count == p.cpp_calls.count);
+    for (var i: usize = 0; i < p.cpp_calls.count && i < p.local_calls.count; i++) {
+        var a = &p.local_calls.rows[i];
+        var b = &p.cpp_calls.rows[i];
+        p.c.node = i;
+        compare_flag(&p.c, "callback-position", a.before == b.before);
+        compare_flag(&p.c, "callback-x", same_offer(a.x, b.x));
+        compare_flag(&p.c, "callback-y", same_offer(a.y, b.y));
+        if detail {
+            printf("CALL %s id=%zu index=%zu before=%zu %s=%08x y=%08x\n",
+                "event", id, i, b.before, "x", bits(u32, b.x.value), bits(u32, b.y.value));
+        }
+    }
+    var failed = p.local_failures + p.cpp_failures + p.c.errors;
+    if failed != 0 { total.failed++; }
+    total.cases++;
+    total.layouts += p.layouts;
+    total.nodes += p.c.visits;
+    total.calls += p.cpp_calls.count;
+    total.witnesses += p.assertions;
+    total.tower_misses += p.local_failures;
+    total.cpp_misses += p.cpp_failures;
+    total.observations += p.remote.count;
+    printf("CASE %s id=%zu checks=%zu events=%zu %s=%u calls=%u\n", failed == 0 ? "pass" : "fail",
+        id, p.assertions, p.remote.count, "errors", convert(u32, failed), convert(u32, p.cpp_calls.count));
+    if detail {
+        printf("DETAIL %s id=%zu layouts=%zu nodes=%zu %s=%u cpp=%u\n", "event", id, p.layouts,
+            p.c.visits, "tower", convert(u32, p.local_failures), convert(u32, p.cpp_failures));
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var begin: usize = 1;
+    var end: usize = 25;
+    var negative = false;
+    if argc == 2 {
+        var option = argv[1];
+        negative = *option == 45;
+        if negative { option++; }
+        begin = convert(usize, seed_value(option));
+        if begin == 0 || begin > 25 { return 2; }
+        if negative && begin != 1 && begin != 2 && begin != 3 && begin != 5 && begin != 10 &&
+            begin != 17 && begin != 18 && begin != 19 && begin != 22 && begin != 25 { return 2; }
+        end = begin;
+    }
+    var total: Accum = default;
+    for (var id = begin; id <= end; id++) { run(id, argc == 2, negative, &total); }
+    printf("TOTAL %s cases=%zu checks=%zu events=%zu %s=%u nodes=%u\n", "event", total.cases, total.witnesses,
+        total.observations, "layouts", convert(u32, total.layouts), convert(u32, total.nodes));
+    printf("TOTAL %s calls=%zu failed=%zu tower=%zu %s=%u\n", "callback", total.calls, total.failed,
+        total.tower_misses, "cpp", convert(u32, total.cpp_misses), 0);
+    return total.failed == 0 ? 0 : 1;
+}
