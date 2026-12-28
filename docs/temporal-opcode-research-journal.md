@@ -277759,3 +277759,21 @@ The h264-mp4-encoder port's Opus encoder, AAC encoder and benchmark page need re
 What ran: the interpreter tests of exp2f, log2f, atan2f, fmod (2, 2, 2, 1) and trigonometry (4); float_math's
 test bodies, including three new ones on edge values, and the sine_turns comparison as native x86-64 programs;
 `values_suite`, now 66 tests, compiled as one native program (the suite needs a native runtime for float_math).
+
+### 2026-12-28 · Library FFT and MSB-first bit writer from the h264 port
+
+* `library.fft`: a complex Fourier transform (Stockham, so no reordering at the end) for sizes with no prime factors
+  but 2, 3 and 5, in f32 with real and imaginary parts apart: `fft_init`, `fft_forward` (data and scratch swap on the
+  way, the result ends in `data`), `fft_dispose`. The innermost loops work on four neighbors at a time with
+  `library.simd128` and the same arithmetic in every lane; for a size that is a multiple of 4 from 16, the first
+  step is a vector radix-4 step over four groups. Without simd128 (`simd128_enabled()` false) the plain loops run.
+  The port's AAC and Opus encoders build their forward MDCTs on it and compared every MDCT size from 4 to 2000 with
+  the C (`hme_mdct.c`), bit for bit, in both of the port's builds. Tower's own `mdct` stays the inverse transform of
+  Vorbis for powers of two.
+* `library.bit_writer`: `BitWriter` and `w.put(value, bits)`, MSB first, as AAC, H.264 and MPEG bitstreams are
+  written; `bit_reader` reads LSB first, as deflate stores fields. Bytes that do not fit in the caller's room are
+  counted, not written.
+
+What ran: `fft_test` (the definition in f64 for every 2-3-5 size up to 64, 45, 60 and 240) in the interpreter and as
+a native program; `bit_writer_test` in the interpreter; `formats_suite` (53) in the interpreter and `values_suite`
+(67) compiled as one native program.

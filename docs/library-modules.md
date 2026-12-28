@@ -26,6 +26,7 @@ output is empty. Damaged input is refused and never read past its end.
 | `utf8` | counts, encodes and decodes code points, with U+FFFD for invalid bytes | |
 | `color_text` | CSS color names and hex colors to RGBA bytes | color functions |
 | `bit_reader` | reads fields from the lowest bit up | |
+| `bit_writer` | writes fields from the highest bit down, as AAC, H.264 and MPEG store them | |
 
 `lzx` and functions with `_span` in their name write into storage of the caller. The
 other decompressors replace the contents of a `ByteBuffer`. They take a limit, and
@@ -95,6 +96,9 @@ error at its own place: `var text: syntax(JsonTree) = {"Power": 60};`.
 - `exp2f`, `log2f`, `atan2f` (with `atanf`) and `fmod` are ports of musl's functions
   that return the same bits for every input, for code that must agree with C. Their
   notices are in the files.
+- `fft` is a complex Fourier transform for sizes with no prime factors but 2, 3 and 5,
+  in `f32` with real and imaginary parts apart, four neighbors at a time with
+  `simd128`. The forward MDCTs of AAC and Opus are built on it.
 - `mdct` is the inverse transform of Vorbis for sizes from 64 to 65536. Threads may
   share a plan, each with its own scratch storage.
 - `random` has two generators whose state the caller owns. They are not for

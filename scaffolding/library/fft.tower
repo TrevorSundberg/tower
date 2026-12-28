@@ -1,0 +1,390 @@
+import tower;
+import simd128;
+import trigonometry;
+
+// A complex Fourier transform for sizes with no prime factors but 2, 3 and 5, as the modified discrete cosine
+// transforms of the h264-mp4-encoder port's AAC and Opus encoders use it.
+//
+// The Fourier transform is Stockham's, which needs no reordering at the end. Real and imaginary
+// parts are apart, and the innermost loops run over neighbors, so that they can work on four at a
+// time (clang vectorized them in the C; here library.simd128 does it, with the same arithmetic in
+// every lane). The result is X[k] = sum over n of x[n] exp(-2 pi i n k / size), not scaled.
+struct Complex {
+    re: f32;
+    im: f32;
+}
+
+// Real and imaginary parts, each in an array of its own
+struct SplitComplex {
+    re: f32*;
+    im: f32*;
+}
+
+struct Fft {
+    size: u32;
+    turns: Complex*; // exp(-2 pi i k / size)
+    // For a first step of radix 4 (a size that is a multiple of 4, from 16): the turns of each group j, turns[j],
+    // turns[2j] and turns[3j], with real and imaginary parts in arrays of size / 4 each. Null otherwise.
+    first: f32*;
+}
+
+// Prepares a transform of `size` values. False if memory ran out; dispose of it either way.
+fn fft_init(f: Fft*, size: u32): bool {
+    f.size = size;
+    var count = size / 4;
+    var four_groups = size % 4 == 0 && size >= 16;
+    // One allocation: the turns, and after them the table of the first step.
+    f.turns = alloc(Complex, four_groups ? size + 3 * count : size);
+    f.first = null;
+    if f.turns == null { return false; }
+    for (var k: u32 = 0; k < size; k++) {
+        var turn = -convert(f64, k) / convert(f64, size);
+        f.turns[k] = {re: convert(f32, sine_turns(turn + 0.25)), im: convert(f32, sine_turns(turn))};
+    }
+    if four_groups {
+        f.first = bits(f32*, f.turns + size);
+        for (var j: u32 = 0; j < count; j++) {
+            for (var n: u32 = 1; n <= 3; n++) {
+                f.first[(2 * n - 2) * count + j] = f.turns[n * j].re;
+                f.first[(2 * n - 1) * count + j] = f.turns[n * j].im;
+            }
+        }
+    }
+    return true;
+}
+
+fn fft_dispose(f: Fft*): void {
+    free(f.turns);
+    f.turns = null;
+    f.first = null;
+}
+
+// Stores the transpose of the 4 x 4 values in a, b, c, d at out: lane l of each goes to out[4 l .. 4 l + 3].
+fn fft_store_transposed(out: f32*, a: v128, b: v128, c: v128, d: v128): void {
+    var t0 = i32x4_shuffle(a, b, 0, 4, 1, 5);
+    var t1 = i32x4_shuffle(a, b, 2, 6, 3, 7);
+    var t2 = i32x4_shuffle(c, d, 0, 4, 1, 5);
+    var t3 = i32x4_shuffle(c, d, 2, 6, 3, 7);
+    v128_store(out, i32x4_shuffle(t0, t2, 0, 1, 4, 5));
+    v128_store(out + 4, i32x4_shuffle(t0, t2, 2, 3, 6, 7));
+    v128_store(out + 8, i32x4_shuffle(t1, t3, 0, 1, 4, 5));
+    v128_store(out + 12, i32x4_shuffle(t1, t3, 2, 3, 6, 7));
+}
+
+// The first step when it has radix 4 (stride 1): four groups at a time, each in its own lane, with the arithmetic of
+// fft_step. `count` is the number of groups, size / 4. Returns how many groups are done, a multiple of 4; fft_step
+// does the rest.
+fn fft_first4(f: Fft*, count: u32, input: SplitComplex, output: SplitComplex): u32 {
+    var in_re = input.re;
+    var in_im = input.im;
+    var table = f.first;
+    var j: u32 = 0;
+    for (; j + 4 <= count; j += 4) {
+        var r0 = v128_load(in_re + j);
+        var i0 = v128_load(in_im + j);
+        var r1 = v128_load(in_re + j + count);
+        var i1 = v128_load(in_im + j + count);
+        var r2 = v128_load(in_re + j + 2 * count);
+        var i2 = v128_load(in_im + j + 2 * count);
+        var r3 = v128_load(in_re + j + 3 * count);
+        var i3 = v128_load(in_im + j + 3 * count);
+        var ar = f32x4_add(r0, r2);
+        var ai = f32x4_add(i0, i2);
+        var br = f32x4_sub(r0, r2);
+        var bi = f32x4_sub(i0, i2);
+        var cr = f32x4_add(r1, r3);
+        var ci = f32x4_add(i1, i3);
+        var dr = f32x4_sub(i1, i3);
+        var di = f32x4_sub(r3, r1);
+        var w1_re = v128_load(table + j);
+        var w1_im = v128_load(table + count + j);
+        var w2_re = v128_load(table + 2 * count + j);
+        var w2_im = v128_load(table + 3 * count + j);
+        var w3_re = v128_load(table + 4 * count + j);
+        var w3_im = v128_load(table + 5 * count + j);
+        var x1_re = f32x4_add(br, dr);
+        var x1_im = f32x4_add(bi, di);
+        var x2_re = f32x4_sub(ar, cr);
+        var x2_im = f32x4_sub(ai, ci);
+        var x3_re = f32x4_sub(br, dr);
+        var x3_im = f32x4_sub(bi, di);
+        fft_store_transposed(output.re + 4 * j, f32x4_add(ar, cr),
+            f32x4_sub(f32x4_mul(x1_re, w1_re), f32x4_mul(x1_im, w1_im)),
+            f32x4_sub(f32x4_mul(x2_re, w2_re), f32x4_mul(x2_im, w2_im)),
+            f32x4_sub(f32x4_mul(x3_re, w3_re), f32x4_mul(x3_im, w3_im)));
+        fft_store_transposed(output.im + 4 * j, f32x4_add(ai, ci),
+            f32x4_add(f32x4_mul(x1_re, w1_im), f32x4_mul(x1_im, w1_re)),
+            f32x4_add(f32x4_mul(x2_re, w2_im), f32x4_mul(x2_im, w2_re)),
+            f32x4_add(f32x4_mul(x3_re, w3_im), f32x4_mul(x3_im, w3_re)));
+    }
+    return j;
+}
+
+// Stores (re + i im) w at `at`: the OUTPUT of hme_mdct.c.
+fn fft_put(out: SplitComplex*, at: u32, re: f32, im: f32, w: Complex*): void {
+    out.re[at] = re * w.re - im * w.im;
+    out.im[at] = re * w.im + im * w.re;
+}
+
+// fft_put for four neighbors, with w in all lanes.
+fn fft_put4(out: SplitComplex*, at: u32, re: v128, im: v128, w_re: v128, w_im: v128): void {
+    v128_store(out.re + at, f32x4_sub(f32x4_mul(re, w_re), f32x4_mul(im, w_im)));
+    v128_store(out.im + at, f32x4_add(f32x4_mul(re, w_im), f32x4_mul(im, w_re)));
+}
+
+// The inner loop of fft_step for one group, four neighbors at a time. stride is a multiple of 4.
+fn fft_group4(radix: u32, stride: u32, span: u32, in_re: f32*, in_im: f32*, out: SplitComplex*, w: Complex*): void {
+    var w1_re = f32x4_splat(w[1].re);
+    var w1_im = f32x4_splat(w[1].im);
+    if radix == 4 {
+        var w2_re = f32x4_splat(w[2].re);
+        var w2_im = f32x4_splat(w[2].im);
+        var w3_re = f32x4_splat(w[3].re);
+        var w3_im = f32x4_splat(w[3].im);
+        for (var k: u32 = 0; k < stride; k += 4) {
+            var r0 = v128_load(in_re + k);
+            var i0 = v128_load(in_im + k);
+            var r1 = v128_load(in_re + k + span);
+            var i1 = v128_load(in_im + k + span);
+            var r2 = v128_load(in_re + k + 2 * span);
+            var i2 = v128_load(in_im + k + 2 * span);
+            var r3 = v128_load(in_re + k + 3 * span);
+            var i3 = v128_load(in_im + k + 3 * span);
+            var ar = f32x4_add(r0, r2);
+            var ai = f32x4_add(i0, i2);
+            var br = f32x4_sub(r0, r2);
+            var bi = f32x4_sub(i0, i2);
+            var cr = f32x4_add(r1, r3);
+            var ci = f32x4_add(i1, i3);
+            var dr = f32x4_sub(i1, i3);
+            var di = f32x4_sub(r3, r1);
+            v128_store(out.re + k, f32x4_add(ar, cr));
+            v128_store(out.im + k, f32x4_add(ai, ci));
+            fft_put4(out, k + stride, f32x4_add(br, dr), f32x4_add(bi, di), w1_re, w1_im);
+            fft_put4(out, k + 2 * stride, f32x4_sub(ar, cr), f32x4_sub(ai, ci), w2_re, w2_im);
+            fft_put4(out, k + 3 * stride, f32x4_sub(br, dr), f32x4_sub(bi, di), w3_re, w3_im);
+        }
+    } else if radix == 2 {
+        for (var k: u32 = 0; k < stride; k += 4) {
+            var r0 = v128_load(in_re + k);
+            var i0 = v128_load(in_im + k);
+            var r1 = v128_load(in_re + k + span);
+            var i1 = v128_load(in_im + k + span);
+            v128_store(out.re + k, f32x4_add(r0, r1));
+            v128_store(out.im + k, f32x4_add(i0, i1));
+            fft_put4(out, k + stride, f32x4_sub(r0, r1), f32x4_sub(i0, i1), w1_re, w1_im);
+        }
+    } else if radix == 3 {
+        var w2_re = f32x4_splat(w[2].re);
+        var w2_im = f32x4_splat(w[2].im);
+        var s: f32 = 0.86602540378443864676;
+        var lane_s = f32x4_splat(s);
+        var half = f32x4_splat(0.5);
+        for (var k: u32 = 0; k < stride; k += 4) {
+            var r0 = v128_load(in_re + k);
+            var i0 = v128_load(in_im + k);
+            var r1 = v128_load(in_re + k + span);
+            var i1 = v128_load(in_im + k + span);
+            var r2 = v128_load(in_re + k + 2 * span);
+            var i2 = v128_load(in_im + k + 2 * span);
+            var ar = f32x4_add(r1, r2);
+            var ai = f32x4_add(i1, i2);
+            var br = f32x4_mul(lane_s, f32x4_sub(i1, i2));
+            var bi = f32x4_mul(lane_s, f32x4_sub(r2, r1));
+            var cr = f32x4_sub(r0, f32x4_mul(half, ar));
+            var ci = f32x4_sub(i0, f32x4_mul(half, ai));
+            v128_store(out.re + k, f32x4_add(r0, ar));
+            v128_store(out.im + k, f32x4_add(i0, ai));
+            fft_put4(out, k + stride, f32x4_add(cr, br), f32x4_add(ci, bi), w1_re, w1_im);
+            fft_put4(out, k + 2 * stride, f32x4_sub(cr, br), f32x4_sub(ci, bi), w2_re, w2_im);
+        }
+    } else {
+        var w2_re = f32x4_splat(w[2].re);
+        var w2_im = f32x4_splat(w[2].im);
+        var w3_re = f32x4_splat(w[3].re);
+        var w3_im = f32x4_splat(w[3].im);
+        var w4_re = f32x4_splat(w[4].re);
+        var w4_im = f32x4_splat(w[4].im);
+        var c1: f32 = 0.30901699437494742410;
+        var c2: f32 = -0.80901699437494742410;
+        var s1: f32 = 0.95105651629515357212;
+        var s2: f32 = 0.58778525229247312917;
+        var lane_c1 = f32x4_splat(c1);
+        var lane_c2 = f32x4_splat(c2);
+        var lane_s1 = f32x4_splat(s1);
+        var lane_s2 = f32x4_splat(s2);
+        var minus_s1 = f32x4_splat(-s1);
+        var minus_s2 = f32x4_splat(-s2);
+        for (var k: u32 = 0; k < stride; k += 4) {
+            var r0 = v128_load(in_re + k);
+            var i0 = v128_load(in_im + k);
+            var r1 = v128_load(in_re + k + span);
+            var i1 = v128_load(in_im + k + span);
+            var r2 = v128_load(in_re + k + 2 * span);
+            var i2 = v128_load(in_im + k + 2 * span);
+            var r3 = v128_load(in_re + k + 3 * span);
+            var i3 = v128_load(in_im + k + 3 * span);
+            var r4 = v128_load(in_re + k + 4 * span);
+            var i4 = v128_load(in_im + k + 4 * span);
+            var ar = f32x4_add(r1, r4);
+            var ai = f32x4_add(i1, i4);
+            var br = f32x4_add(r2, r3);
+            var bi = f32x4_add(i2, i3);
+            var cr = f32x4_sub(r1, r4);
+            var ci = f32x4_sub(i1, i4);
+            var dr = f32x4_sub(r2, r3);
+            var di = f32x4_sub(i2, i3);
+            var er = f32x4_add(f32x4_add(r0, f32x4_mul(lane_c1, ar)), f32x4_mul(lane_c2, br));
+            var ei = f32x4_add(f32x4_add(i0, f32x4_mul(lane_c1, ai)), f32x4_mul(lane_c2, bi));
+            var fr = f32x4_add(f32x4_add(r0, f32x4_mul(lane_c2, ar)), f32x4_mul(lane_c1, br));
+            var fi = f32x4_add(f32x4_add(i0, f32x4_mul(lane_c2, ai)), f32x4_mul(lane_c1, bi));
+            var gr = f32x4_add(f32x4_mul(lane_s1, ci), f32x4_mul(lane_s2, di));
+            var gi = f32x4_sub(f32x4_mul(minus_s1, cr), f32x4_mul(lane_s2, dr));
+            var hr = f32x4_sub(f32x4_mul(lane_s2, ci), f32x4_mul(lane_s1, di));
+            var hi = f32x4_add(f32x4_mul(minus_s2, cr), f32x4_mul(lane_s1, dr));
+            v128_store(out.re + k, f32x4_add(f32x4_add(r0, ar), br));
+            v128_store(out.im + k, f32x4_add(f32x4_add(i0, ai), bi));
+            fft_put4(out, k + stride, f32x4_add(er, gr), f32x4_add(ei, gi), w1_re, w1_im);
+            fft_put4(out, k + 2 * stride, f32x4_add(fr, hr), f32x4_add(fi, hi), w2_re, w2_im);
+            fft_put4(out, k + 3 * stride, f32x4_sub(fr, hr), f32x4_sub(fi, hi), w3_re, w3_im);
+            fft_put4(out, k + 4 * stride, f32x4_sub(er, gr), f32x4_sub(ei, gi), w4_re, w4_im);
+        }
+    }
+}
+
+// One step of the transform: `count` groups that are `count * stride` apart are combined by `radix`, from group
+// `first` on.
+fn fft_step(f: Fft*, radix: u32, count: u32, stride: u32, input: SplitComplex, output: SplitComplex, first: u32): void {
+    var in_re = input.re + first * stride;
+    var in_im = input.im + first * stride;
+    var out: SplitComplex = {re: output.re + first * stride * radix, im: output.im + first * stride * radix};
+    var span = stride * count; // From one input of a group to the next
+    for (var j = first; j < count; j++) {
+        var w: Complex[5];
+        for (var i: u32 = 0; i < radix; i++) {
+            w[i] = f.turns[i * j * stride];
+        }
+        // Without SIMD (simd128_enabled() is then a constant false), the plain loops below are the faster ones.
+        if stride % 4 == 0 && simd128_enabled() {
+            fft_group4(radix, stride, span, in_re, in_im, &out, &w[0]);
+        } else if radix == 4 {
+            for (var k: u32 = 0; k < stride; k++) {
+                var r0 = in_re[k];
+                var i0 = in_im[k];
+                var r1 = in_re[k + span];
+                var i1 = in_im[k + span];
+                var r2 = in_re[k + 2 * span];
+                var i2 = in_im[k + 2 * span];
+                var r3 = in_re[k + 3 * span];
+                var i3 = in_im[k + 3 * span];
+                var ar = r0 + r2;
+                var ai = i0 + i2;
+                var br = r0 - r2;
+                var bi = i0 - i2;
+                var cr = r1 + r3;
+                var ci = i1 + i3;
+                var dr = i1 - i3;
+                var di = r3 - r1;
+                out.re[k] = ar + cr;
+                out.im[k] = ai + ci;
+                fft_put(&out, k + stride, br + dr, bi + di, &w[1]);
+                fft_put(&out, k + 2 * stride, ar - cr, ai - ci, &w[2]);
+                fft_put(&out, k + 3 * stride, br - dr, bi - di, &w[3]);
+            }
+        } else if radix == 2 {
+            for (var k: u32 = 0; k < stride; k++) {
+                var r0 = in_re[k];
+                var i0 = in_im[k];
+                var r1 = in_re[k + span];
+                var i1 = in_im[k + span];
+                out.re[k] = r0 + r1;
+                out.im[k] = i0 + i1;
+                fft_put(&out, k + stride, r0 - r1, i0 - i1, &w[1]);
+            }
+        } else if radix == 3 {
+            var s: f32 = 0.86602540378443864676;
+            for (var k: u32 = 0; k < stride; k++) {
+                var r0 = in_re[k];
+                var i0 = in_im[k];
+                var r1 = in_re[k + span];
+                var i1 = in_im[k + span];
+                var r2 = in_re[k + 2 * span];
+                var i2 = in_im[k + 2 * span];
+                var ar = r1 + r2;
+                var ai = i1 + i2;
+                var br = s * (i1 - i2);
+                var bi = s * (r2 - r1);
+                var cr = r0 - 0.5 * ar;
+                var ci = i0 - 0.5 * ai;
+                out.re[k] = r0 + ar;
+                out.im[k] = i0 + ai;
+                fft_put(&out, k + stride, cr + br, ci + bi, &w[1]);
+                fft_put(&out, k + 2 * stride, cr - br, ci - bi, &w[2]);
+            }
+        } else {
+            var c1: f32 = 0.30901699437494742410;
+            var c2: f32 = -0.80901699437494742410;
+            var s1: f32 = 0.95105651629515357212;
+            var s2: f32 = 0.58778525229247312917;
+            for (var k: u32 = 0; k < stride; k++) {
+                var r0 = in_re[k];
+                var i0 = in_im[k];
+                var r1 = in_re[k + span];
+                var i1 = in_im[k + span];
+                var r2 = in_re[k + 2 * span];
+                var i2 = in_im[k + 2 * span];
+                var r3 = in_re[k + 3 * span];
+                var i3 = in_im[k + 3 * span];
+                var r4 = in_re[k + 4 * span];
+                var i4 = in_im[k + 4 * span];
+                var ar = r1 + r4;
+                var ai = i1 + i4;
+                var br = r2 + r3;
+                var bi = i2 + i3;
+                var cr = r1 - r4;
+                var ci = i1 - i4;
+                var dr = r2 - r3;
+                var di = i2 - i3;
+                var er = r0 + c1 * ar + c2 * br;
+                var ei = i0 + c1 * ai + c2 * bi;
+                var fr = r0 + c2 * ar + c1 * br;
+                var fi = i0 + c2 * ai + c1 * bi;
+                var gr = s1 * ci + s2 * di;
+                var gi = -s1 * cr - s2 * dr;
+                var hr = s2 * ci - s1 * di;
+                var hi = -s2 * cr + s1 * dr;
+                out.re[k] = r0 + ar + br;
+                out.im[k] = i0 + ai + bi;
+                fft_put(&out, k + stride, er + gr, ei + gi, &w[1]);
+                fft_put(&out, k + 2 * stride, fr + hr, fi + hi, &w[2]);
+                fft_put(&out, k + 3 * stride, fr - hr, fi - hi, &w[3]);
+                fft_put(&out, k + 4 * stride, er - gr, ei - gi, &w[4]);
+            }
+        }
+        in_re += stride;
+        in_im += stride;
+        out.re += stride * radix;
+        out.im += stride * radix;
+    }
+}
+
+// Transforms `data` with the help of `scratch`, which must not overlap it. Both are swapped on the
+// way, so that the result is in `data` at the end, which may then be the former scratch.
+fn fft_forward(f: Fft*, data: SplitComplex*, scratch: SplitComplex*): void {
+    // Factors of 4 first, as they are the cheapest.
+    var left = f.size;
+    var stride: u32 = 1;
+    while left > 1 {
+        var radix: u32 = left % 4 == 0 ? 4 : left % 2 == 0 ? 2 : left % 3 == 0 ? 3 : 5;
+        left /= radix;
+        var done: u32 = 0;
+        if stride == 1 && radix == 4 && f.first != null {
+            done = fft_first4(f, left, *data, *scratch);
+        }
+        fft_step(f, radix, left, stride, *data, *scratch, done);
+        stride *= radix;
+        var swap = *data;
+        *data = *scratch;
+        *scratch = swap;
+    }
+}

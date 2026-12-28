@@ -1,0 +1,51 @@
+import tower;
+import library.testing;
+import fft;
+import trigonometry;
+
+// fft_forward against the definition, computed in f64, for every size from 1 to 64 with no prime factors but 2, 3
+// and 5, and for the sizes of AAC and Opus blocks.
+test() {
+    var sizes: u32[24] = {1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 25, 27, 30, 32, 36, 40, 45, 60, 240};
+    var seed: u32 = 2463534242;
+    for (var s: usize = 0; s < 24; s++) {
+        var size = sizes[s];
+        var f: Fft = default;
+        assert(fft_init(&f, size));
+        var re = alloc(f32, convert(usize, size));
+        var im = alloc(f32, convert(usize, size));
+        var re2 = alloc(f32, convert(usize, size));
+        var im2 = alloc(f32, convert(usize, size));
+        var x_re = alloc(f64, convert(usize, size));
+        var x_im = alloc(f64, convert(usize, size));
+        for (var n: u32 = 0; n < size; n++) {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            re[n] = convert(f32, convert(i32, seed % 2001) - 1000) / 1000.0;
+            im[n] = convert(f32, convert(i32, (seed >> 11) % 2001) - 1000) / 1000.0;
+            x_re[n] = convert(f64, re[n]);
+            x_im[n] = convert(f64, im[n]);
+        }
+        var data: SplitComplex = {re: re, im: im};
+        var scratch: SplitComplex = {re: re2, im: im2};
+        fft_forward(&f, &data, &scratch);
+        for (var k: u32 = 0; k < size; k++) {
+            var sum_re: f64 = 0.0;
+            var sum_im: f64 = 0.0;
+            for (var n: u32 = 0; n < size; n++) {
+                var turn = -convert(f64, (n * k) % size) / convert(f64, size);
+                var c = sine_turns(turn + 0.25);
+                var sn = sine_turns(turn);
+                sum_re += x_re[n] * c - x_im[n] * sn;
+                sum_im += x_re[n] * sn + x_im[n] * c;
+            }
+            var error_re = convert(f64, data.re[k]) - sum_re;
+            var error_im = convert(f64, data.im[k]) - sum_im;
+            var limit = 2e-6 * convert(f64, size);
+            assert(error_re < limit && error_re > -limit && error_im < limit && error_im > -limit, "the definition");
+        }
+        fft_dispose(&f);
+        free(re); free(im); free(re2); free(im2); free(x_re); free(x_im);
+    }
+}

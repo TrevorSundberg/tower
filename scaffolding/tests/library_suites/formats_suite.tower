@@ -3,6 +3,7 @@
 import ..library.adler32_test;
 import ..library.base85_test;
 import ..library.bit_reader_test;
+import ..library.bit_writer_test;
 import ..library.block_texture_test;
 import ..library.color_text_test;
 import ..library.fixed_decimal_test;

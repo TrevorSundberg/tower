@@ -1,0 +1,22 @@
+import tower;
+
+// Writes bits from the highest down, as AAC, H.264 and MPEG bitstreams have them (bit_reader reads from the lowest
+// up, as deflate does). The caller owns the output bytes; what does not fit is counted, not written.
+struct BitWriter {
+    out: u8*;
+    room: u32;  // In bytes.
+    size: u32;  // In bytes. What does not fit is only counted.
+    count: u32; // Bits that are not written yet, the lowest of `held`
+    held: u64;
+}
+
+// Appends the low `bits` bits of value (at most 32). The higher bits of value must be zero.
+fn BitWriter_put(w: BitWriter*, value: u32, bits: u32): void {
+    w.held = w.held << bits | value;
+    w.count += bits;
+    while w.count >= 8 {
+        w.count -= 8;
+        if w.size < w.room { w.out[w.size] = convert(u8, (w.held >> w.count) & 0xff); }
+        w.size++;
+    }
+}

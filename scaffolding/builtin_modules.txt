@@ -17,6 +17,7 @@ library/base64.tower
 library/base85.tower
 library/big_endian.tower
 library/bit_reader.tower
+library/bit_writer.tower
 library/block_texture.tower
 library/bounds.tower
 library/browser_objects.tower
@@ -46,6 +47,7 @@ library/entity_stage_types.tower
 library/entity_types.tower
 library/exp2f.tower
 library/exponential.tower
+library/fft.tower
 library/file_posix.tower
 library/file_request_types.tower
 library/file_requests.tower
