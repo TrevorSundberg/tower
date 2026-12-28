@@ -275796,3 +275796,96 @@ Main advanced during that run and the hook correctly rejected the
 commit. Preserved both attempts and the receipt. Verified the
 196 inputs again after fast-forwarding to `d49ac90a` and preserving
 the Stronghold journal entry. The new tree requires a fresh gate.
+
+## 2026-12-28 — Follow linked inputs through copies and two-input decisions
+
+A trace of the generated Intgine match showed two operands changing from
+6 to 7 together. Checking either operand against the old value on the
+other side predicted a different branch. One input also reached a phi,
+a store, two reloads and several later comparisons. In the old host,
+even the unchanged decision required visiting an entire tick.
+
+The serial pass now describes an integer predicate with two producers or
+a representable constant in its existing width field. The direct
+single-reader form keeps its old encoding. A new map follows the executed
+operands from incoming bytes through phis and exact whole-value transfers.
+A branch can have two entries in that map. Both producers are ready when
+the branch is reached, so it runs once. Compare both unsigned order and
+the signs' relationship before guest dispatch. The compiled predicate
+checks the actual target. The coordinator stages final bytes only for
+stores which still own those lanes. Intermediate loads still see their
+original writer. Acceptance updates the saved values and drops any packet
+plan with stale operands. Cancellation releases the tentative values.
+
+The initial walk is optional for linked intervals with at most 65,535
+full visit rows, up to 8,192 indexed reads on the first 512 lines, and
+no untracked call arguments. An unsupported reader rules out its input
+lanes. This includes address dependencies, partial reads of a store and
+both arms of a selectable input. Crossing a comparison, running out of
+index space or missing a usable route leaves the edit with ordinary ordered
+repair before any guest dispatch. No new gameplay or file eligibility rules.
+A pending result no longer lives in every load entry. That halves the
+entry from 16 to 8 bytes. Each route costs another four bytes and wider
+coverage can increase total retained storage.
+
+Indexing every new path on repair cost too much. The first paired movement
+run went from 340 to 427 ms. Keep the original lightweight adjacent checks
+when producing the new path during ordered repair. The full index belongs
+to the initial recording and survives repeated forwarded edits. The first
+attempt to add a scratch vector also crossed the compiler's generic node
+limit. Sharing the type-independent trimming calculation across vectors
+kept the original limit. The linked regression initially specified the
+true successor for a false less-than comparison. Corrected the fixture
+and kept the compiled target check.
+
+### Measurements and checks
+
+Linux x64, Xeon Gold 6130, LLVM 19 and release towerc. Freeze the game
+at `8f558594b`, prior to the separate broadphase change. Use identical
+ordinary game code and interval bitcode. Instrument each version with
+`instrument_recovery.tower --serial`, verify it with `opt-19` and compile
+with `llc-19 -O1`. Use the existing two-human, two-bot generated DeathMatch
+driver. Edit tick 1 after 190 ticks. Tick 2 confirms neutral input except
+in the held-fire case. Four alternating process pairs per row with four
+requested gameplay lanes, `taskset -c 20,22,24,26 /usr/bin/time -v`.
+Repair is serial. No measured worker overlap in this run.
+
+| Input | Median to last projection in ms, before and after | Median forward window in ms, before and after |
+| --- | ---: | ---: |
+| Single aimed shot | 141.282 to 55.458 | 751.319 to 799.747 |
+| Movement | 355.008 to 352.834 | 755.788 to 793.147 |
+| Held fire | 428.694 to 442.571 | 752.290 to 798.805 |
+| Unused flag | 0.724 to 0.720 | 757.128 to 797.461 |
+| Fire without aim | 2.471 to 2.407 | 757.215 to 804.575 |
+
+On the aimed shot the host inspected 1,523,417 to 1,545,592 occurrences
+before and 507,859 after, out of 4,069,453. The baseline executed
+23,746–23,748 guest operations. The new host executed 23,646. Inspection counts cover
+the guest history visits, excluding the separate metadata searches whose
+time is included in the projection timing. Tick 180 went from 25 guest
+operations and 22,191 visits to 23 of each. A median 59.507 ms including
+the next tick still misses a 45 Hz deadline. Median summed history at
+projection rose from 142,675,988 to 146,784,092 bytes. Median process
+wall time was 0.94 to 0.91 s, CPU time 1.06 to 1.035 s and maximum RSS
+across samples 213,500 to 216,168 KiB. Those process totals include the
+ordinary Tower check. Two further pairs with one gameplay lane gave
+170.897 to 65.235 ms for the aimed shot, 424.831 to 439.217 for movement
+and 501.541 to 491.837 for held fire. Neither configuration solves broad
+corrections. Keeping an index for sparse readers adds recording cost.
+
+All timed runs compared player poses and ordered events with ordinary
+Tower and resumed play. The separate undo and cancellation drivers each
+passed all five inputs with per-tick projected checks, zero dispatches
+and writes on identical submissions, and stale acknowledgements rejected
+in the cancellation runs. The cancellation driver requires its matching
+private interval wrapper. The first compile lacked that wrapper. The
+linked x64 and Wasm `serial_preview` tests and all 18 LLVM predicate
+selection cases passed independently. These checks do not establish
+Unity performance, C# parity on this build or whole-compiler speedups.
+
+Logs, the frozen drivers, per-tick counts, compiler hashes and commands
+are under `build/temporal-multi-readers/evidence`. Check the full gate on
+the integrated tree. Keep the timing limit and track the independent
+Jenkins 1284 slow revision 36 alongside the earlier compiler-splice cases.
+Next investigate the broad path cost and reduce repeated reader scans
+without compromising byte ownership or the next correction.

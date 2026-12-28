@@ -392,7 +392,10 @@ fn check_branch_pair(n: usize): bool {
     var actual = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 0));
     var paired = n == 0 || (n >= 9 && n <= 11) || n >= 14;
     var wanted = paired ? convert(u64, CompiledPredicate) : convert(u64, NativeOpcode.Scalar)+1;
-    var format = n == 14 ? serial_literal_test(64,2) : 1;
+    var format: u32 = 1;
+    if n == 0 || n == 9 { format = serial_integer_test(64,0); }
+    if n == 10 || n == 15 || n == 17 { format = serial_integer_test(64,2); }
+    if n == 14 { format = serial_literal_test(64,2); }
     var short = LLVMGetNamedFunction(b.module, "tower_native_serial_scalar_v1");
     return actual == wanted && (LLVMGetFirstUse(short) == null) == paired &&
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 1)) == convert(u64,format) &&

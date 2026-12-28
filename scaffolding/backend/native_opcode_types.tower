@@ -24,6 +24,15 @@ var CompiledPredicate: u32 = ~convert(u32,1);
 // describe the width of its integer input and a fixed right operand.
 // A plain 1 remains valid for every predicate with no such information.
 var SerialLiteralTest: u32 = convert(u32,1) << 31;
+// A general integer comparison names both producers or a literal.
+// Unlike SerialLiteralTest, it makes no claim about the other readers
+// of either producer. The host must check all of them before dispatch.
+var SerialIntegerTest: u32 = convert(u32,1) << 30;
+fn serial_integer_test(width: u32, rhs: u64): u32 {
+    if width == 0 || width > 64 || rhs >= convert(u64,SerialIntegerTest>>SerialWidthBits) { return 1; }
+    return SerialIntegerTest | (convert(u32,rhs)<<SerialWidthBits) | width;
+}
+
 fn serial_literal_test(width: u32, rhs: u64): u32 {
     if width == 0 || width > 64 || rhs >= convert(u64,SerialLiteralTest>>SerialWidthBits) { return 1; }
     return SerialLiteralTest | (convert(u32,rhs)<<SerialWidthBits) | width;

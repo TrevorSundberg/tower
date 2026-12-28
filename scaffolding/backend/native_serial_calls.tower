@@ -272,11 +272,15 @@ fn take_comparison(ctx: void*, step: void*, scalar: void*, load: void*, entries:
     for (var j: u32 = 0; j < 6; ++j) { fields[j] = LLVMGetAggregateElement(before,j); }
     fields[0] = LLVMConstInt(LLVMTypeOf(fields[0]),convert(u64,CompiledPredicate),0);
     var bound = LLVMGetOperand(cmp,1);
-    if LLVMConstIntGetZExtValue(fields[3]) == 0 && LLVMIsAConstantInt(bound) != null &&
-        LLVMConstIntGetZExtValue(fields[2]) == at-1 && sole_load_test(cmp,LLVMGetOperand(step,0),at-1,load) {
+    if LLVMGetTypeKind(LLVMTypeOf(bound)) == 8 {
         var width = LLVMGetIntTypeWidth(LLVMTypeOf(bound));
         if width <= 64 {
-            var test = serial_literal_test(width,LLVMConstIntGetZExtValue(bound));
+            var test = serial_integer_test(width,0);
+            if LLVMConstIntGetZExtValue(fields[3]) == 0 {
+                var literal = LLVMConstIntGetZExtValue(bound);
+                test = LLVMConstIntGetZExtValue(fields[2]) == at-1 && sole_load_test(cmp,LLVMGetOperand(step,0),at-1,load)
+                    ? serial_literal_test(width,literal) : serial_integer_test(width,literal);
+            }
             fields[1] = LLVMConstInt(LLVMTypeOf(fields[1]),convert(u64,test),0);
         }
     }

@@ -949,6 +949,99 @@ fn nonnull_operand(site: u32, slots: void**, context: void*, size: usize, writte
     *written = 1;
 }
 
+// Two independent loan reads become equal through a phi, a store and a
+// reload. Changing both keeps the branch stable. Changing just one needs
+// ordered execution. A separate use of the same bytes must block a shortcut.
+fn check_loan_routes(): void {
+    var steps: CompiledEntryStep[9] = default;
+    var load: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var predicate: function(void,u32,void**,void*,usize,usize*) = less_than;
+    var arms: NativeConditionalTargets = {7,8,0};
+    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,inputs:{6,0,0},callback:bits(void*,load)};
+    steps[2] = {tag:convert(u32,NativeOpcode.JoinPhi)+1,..default};
+    steps[3] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,..default};
+    steps[4] = {tag:CompiledPredicate,width:serial_integer_test(8,0),inputs:{1,2,0},callback:bits(void*,predicate)};
+    steps[5] = {tag:convert(u32,NativeOpcode.Conditional)+1,inputs:{4,0,0},callback:bits(void*,&arms),..default};
+    predicate_site = 4;
+    for (var other: usize = 0; other < 3; ++other) {
+        var incoming: Incoming = default;
+        var s: Serial = {sites:countof(steps),steps:&steps[0],limit:16,incoming:&incoming,eligible:true,..default};
+        var lane = &s.coordinator;
+        lane.owner = &s;
+        s.lane = lane;
+        defer clear_plan(&s.plan);
+        defer dispose(&s.old);
+        defer dispose(&s.draft);
+        defer release_work(&s);
+        require(open_lane(&s,lane),"Missing multi-reader lane");
+        var bytes: u8[3] = {6,6,42};
+        var base = bits(usize,&bytes[0]);
+        claim(&s,base,sizeof(bytes),Area.Loan,0);
+        var value: u8;
+        var ids: u32[3];
+        for (var i: usize = 0; i < countof(ids); ++i) {
+            var address = base+i;
+            var ptr = append(&s,{site:6,value:convert(u64,address),..default},site_binding(lane,6));
+            if i == 2 {
+                var phi = append(&s,{site:2,value:6,inputs:{ids[0],0,0},..default},site_binding(lane,2));
+                lane.pc = 3;
+                transfer(&s,address,1,&value,phi+1);
+                append(&s,{site:3,value:6,inputs:{phi,ptr,0},..default},site_binding(lane,3));
+            }
+            lane.pc = 1;
+            transfer(&s,address,1,&value,0);
+            ids[i] = append(&s,{site:1,value:convert(u64,value),inputs:{ptr,0,0},..default},site_binding(lane,1));
+        }
+        append(&s,{site:5,value:convert(u64,arms.on_false),inputs:{ids[1],ids[2],0},..default},site_binding(lane,5));
+        if other == 1 {
+            require(vector_push(&s.plan.other,ids[2]),"Missing alternate reader");
+        } else if other == 2 {
+            // An additional address use prevents forwarding the byte.
+            append(&s,{site:6,inputs:{ids[2],0,0},..default},site_binding(lane,6));
+        }
+        s.draft.stats.occurrences = draft_count(&s.draft);
+        lane.returned = true;
+        require(finish(&s) && s.draft.routed,"Missing cross-reader dependencies");
+        s.incoming = null;
+        s.old = s.draft;
+        s.draft = default;
+        s.latest = 1;
+        s.accepted = 1;
+        s.forwarded = true;
+        drop_uses(&s.old);
+        var initial = digest(&s);
+        var edits: Edit[2] = {{base,6,7},{base+1,6,7}};
+        predicate_calls = 0;
+        require(!try_preview(&s,null,&edits[0],1) && predicate_calls == 0 && digest(&s) == initial,
+            "Speculative execution crossed a two-input guard");
+        if other != 0 {
+            require(!try_preview(&s,null,&edits[0],2) && predicate_calls == 0,"Incomplete reader coverage");
+            continue;
+        }
+        for (var ticket: u32 = 2; ticket <= 4; ++ticket) {
+            predicate_calls = 0;
+            require(s.old.tests.length == 2 && s.old.routes.length == 5,"Missing transfer or predicate");
+            require(try_preview(&s,null,&edits[0],2),s.problem ?? "Missing two-reader preview");
+            require(predicate_calls == 1,"Both changed readers must reach exactly one test");
+            require(s.draft.stats.executed == 6,"Wrong multi-reader count");
+            require(s.draft.deltas.length == 3 && s.draft.deltas.data[2].address == base+2,"Lost stored byte");
+            s.staged = true;
+            s.pending = ticket;
+            if ticket == 2 {
+                require(tw_native_discard(&s,ticket) && digest(&s) == initial,"Cancelled transfer escaped");
+                continue;
+            }
+            require(tw_native_accept(&s,ticket),"Publish multi-reader test");
+            var line = find_line(&s.old.pages,base+2-(base+2)%LineSize,base,0);
+            require(line != null && line.before[(base+2)%LineSize] == 42 && line.after[(base+2)%LineSize] == edits[0].after &&
+                saved_word(&s.old,ids[2]) == convert(u64,edits[0].after),"Wrong last writer or input");
+            edits[0] = {base,7,6};
+            edits[1] = {base+1,7,6};
+        }
+        require(digest(&s) == initial,"Multi-reader undo changed history");
+    }
+}
+
 // Exercise multiple occurrences of the same load and an independent
 // alias of its high byte. The wide load observes two one-byte fragments.
 // Neither a partially covered edit nor a later crossing can speculate.
@@ -998,7 +1091,7 @@ fn check_loan_tests(): void {
         }
         s.draft.stats.occurrences = draft_count(&s.draft);
         lane.returned = true;
-        require(finish(&s) && s.draft.tests.length == 3,"Missing incoming comparisons");
+        require(sizeof(LoanTest) == 8 && finish(&s) && s.draft.tests.length == 3,"Missing compact incoming comparisons");
         s.incoming = null;
         s.old = s.draft;
         s.draft = default;
@@ -1014,7 +1107,7 @@ fn check_loan_tests(): void {
         predicate_calls = 0;
         s.forwarded = true;
         require(!try_preview(&s,null,&edits[0],2) && predicate_calls == 0 && s.problem == null &&
-            s.draft.tests.length == 0 && s.draft.deltas.length == 0,"Speculative dispatch across a changed guard");
+            s.plan.changes.capacity == 0 && s.draft.deltas.length == 0,"Speculative dispatch across a changed guard");
         edits[1].after = 8;
         if alias != 0 {
             require(!try_preview(&s,null,&edits[0],3) && predicate_calls == 0,"Skipped overlapping byte reader");
@@ -1031,7 +1124,8 @@ fn check_loan_tests(): void {
             require(predicate_calls == 3,"Wrong number of comparison callbacks");
             require(s.draft.deltas.length == count,"Wrong forwarded count");
             if ticket == 2 {
-                require(tw_native_discard(&s,ticket) && digest(&s) == original,"Cancelled load escaped");
+                require(tw_native_discard(&s,ticket) && s.plan.changes.capacity == 0 &&
+                    digest(&s) == original,"Cancelled load escaped");
                 continue;
             }
             require(tw_native_accept(&s,ticket),"Accept incoming tests");
@@ -1927,6 +2021,7 @@ fn check_serial_preview(): i32 {
     check_field_store(true);
     check_branch_operand();
     check_loan_tests();
+    check_loan_routes();
     span_lookups();
     scalar_peers();
     line_growth();
