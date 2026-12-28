@@ -4,6 +4,7 @@ import proof_lean_chain_writers;
 import proof_lean_shared_intervals;
 import proof_lean_ordered_copy;
 import proof_lean_array_read_origins;
+import proof_lean_array_inventory;
 
 // Match saved and current versions at every comparison, then check
 // what the caller may use after any two of those comparisons.
@@ -19,6 +20,7 @@ fn lean_chain_versions(guarded: bool, shared_example: bool, checkout: bool): voi
     puts("end ObservedChain");
     lean_ordered_copy(shared_example, checkout);
     lean_array_read_origins();
+    lean_array_inventory(checkout);
 }
 
 fn lean_checked_positions(): void {
@@ -436,4 +438,5 @@ fn lean_chain_versions_audit(shared_example: bool, checkout: bool): void {
     lean_shared_intervals_audit(shared_example);
     lean_ordered_copy_audit(shared_example || checkout);
     lean_array_read_origins_audit();
+    lean_array_inventory_audit(checkout);
 }

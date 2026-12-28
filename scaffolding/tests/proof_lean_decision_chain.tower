@@ -2506,6 +2506,15 @@ export fn lean_chain_recorded(guarded: bool, shared_example: bool, checkout: boo
         puts("def capacity32 := physical32Slots");
         puts("def capacity64 := physical64Slots");
     }
+    // Both the numbered trace and the independent prediction use
+    // these same checks of the two compiler projections.
+    puts("theorem checkedInputs :");
+    puts("    verifyChain 32 4 input32Branch input32 capacity32 physical32Slots");
+    puts("      physical32Ids physical32Rows input32Steps input32Tests input32Tail helper32 = true ∧");
+    puts("    verifyChain 64 8 input64Branch input64 capacity64 physical64Slots");
+    puts("      physical64Ids physical64Rows input64Steps input64Tests input64Tail helper64 = true :=");
+    puts("  ⟨by decide +kernel,by decide +kernel⟩");
+    puts("");
     puts("theorem recorded :");
     puts("    VerifiedChain Guest.Heap32.actual 32 4 input32Branch input32 capacity32 physical32Slots");
     puts("      physical32Ids physical32Rows input32Steps input32Tests input32Tail helper32");
@@ -2515,10 +2524,10 @@ export fn lean_chain_recorded(guarded: bool, shared_example: bool, checkout: boo
     puts("      input64Choices input64Output := by");
     puts("  constructor");
     puts("  · refine linkChain (e := Guest.Heap32.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
-    puts("      (by decide +kernel) rfl (by decide +kernel) rfl ?_ rfl rfl rfl");
+    puts("      checkedInputs.1 rfl (by decide +kernel) rfl ?_ rfl rfl rfl");
     puts("    exact ⟨rfl,rfl,.inl rfl,by decide,by decide,rfl⟩");
     puts("  · refine linkChain (e := Guest.Heap64.actualEvents.headD ⟨0,0,0,0,0,0,0,0,0,0,0⟩)");
-    puts("      (by decide +kernel) rfl (by decide +kernel) rfl ?_ rfl rfl rfl");
+    puts("      checkedInputs.2 rfl (by decide +kernel) rfl ?_ rfl rfl rfl");
     puts("    exact ⟨rfl,rfl,.inr rfl,by decide,by decide,rfl⟩");
     puts("");
     puts("theorem recordedLoads :");
@@ -2716,6 +2725,7 @@ export fn lean_chain_audit(shared_example: bool, checkout: bool): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coveredChain");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allDecisionLoads");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainEvents");
+    puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedInputs");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainLoads");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedChainLoads");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sameComparisons");

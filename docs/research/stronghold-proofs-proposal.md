@@ -21213,3 +21213,153 @@ main to `56015aabe`. Stopped the superseded run, reconciled the
 journal and included the checked generalization for the fresh run.
 No receipt from the superseded run. Timings are in
 `live535-checkpoints.log` and `live535-slowest.log`.
+
+### 2026-12-28 · Checking the entire sequence of array accesses
+
+**What could still go wrong?** Identifying the most recent store for
+each reported load leaves a separate question. Did the report include
+every operation the projected program performs, in order? In
+[checkout](../../scaffolding/examples/proofs/stronghold_access/checkout_price.tower)
+two reads of different addresses both return 32. Even exchanging
+these reads would leave the printed prices unchanged.
+
+The [Tower proof exporter](../../scaffolding/tests/proof_lean_array_inventory.tower)
+now constructs a second description of the accesses. It starts with
+the array layout, initial words and projected operations. It uses the
+word evaluator for values and branch choices without reading the
+reported heap or scalar history. Initialization writes the slots
+in order. A copy reads and then writes. Printing an already saved
+value contributes no array read. Each predicted item gives the kind,
+allocation identity, address, width in bytes, scalar type and value.
+
+* `Inventory.family` proves equality with the ordered scalar actions
+  in the heap semantics for any accepted comparison chain, any fitting
+  initial words of the required length, each valid modeled allocation
+  and every branch route. It also proves equality for the route the
+  comparisons select.
+* `Inventory.verified` connects that result to `VerifiedChain` and
+  the actual exported scalar list. It derives an allocation followed
+  by release of the same identity and retains the last-store result
+  for every read. `checkedInputs` shares the original kernel
+  computation for the two targets. `Inventory.bothRecords` checks
+  the 32-bit and 64-bit records together.
+* `Inventory.altered` checks both original checkout lists and rejects
+  13 changes to each. The controls cover either missing half of a
+  copy, an extra load, reversing a copy, changing each item field
+  individually, and swapping or duplicating the two equal-valued
+  reads. Splitting the short list cases explicitly kept the theorem
+  free of classical axioms.
+
+The proof still assumes that the compiler projects the correct
+instructions and allocation metadata. It covers the sequential
+single-owner whole-word fragment. The next obligation is to account
+for each actual typed operation when forming that projection.
+General pointer lifetimes, partial writes and concurrent interference
+remain open. A normal profile build does not require this proof.
+
+**Evidence.** On base `56015aabe`, the first full run timed out
+after 203 browser passes (900.68 s including cleanup). The unchanged
+tree `192d0844df0e2cea76e11eac45e7f998a22f902b` passed the full
+hook recipe in 825.985 s with verified inputs, including 164 native
+and 27 driver tests, both sanitizers, bootstrap, packaging and
+227 browser passes with one skip. Both hooks verified the push of
+`d49ac90a5`. Local logs and checkpoints are under
+`stronghold-live-results/qualify/live53{6,7}*` beside the checkout.
+The checkout driver comparison matched 48 interpreted and 24 native
+runs. All 32 reversed-store cases were rejected. Jenkins queued
+revision `d49ac90a5` as item 5335. Queueing is separate from a pass.
+
+On that revision plus the access proof, I configured the Linux
+Release build with Clang 19, the bootstrap compiler,
+`TOWER_PARSER_ONLY=ON` and `TOWER_LEAN_KERNEL=ON`. I built
+`tower-proof-check` and `tower-check-lean`, ran the six registered
+price, changes and checkout exports and replayed their proofs.
+Lean 4.37.0 and Tower with one and four workers accepted all six.
+After adding the checkout controls I regenerated all six, compared
+the five unchanged proof sources byte for byte and replayed checkout
+again (1,124 axiom-free names, 6,612 declarations). Both kernels
+rejected all 13 substitutions of an individual proof in the separate
+checkout experiment. These are falsification tests. The quantified
+claim comes from the theorem above. The reproduction commands, reports
+and checksums are in `stronghold-resume-results/relocation/paths/operation-coverage`
+beside this repository.
+
+**Comparing with the instruction rows.** In a second experiment
+I read the owner instruction rows directly. The decoder reuses the
+initializer and branch parsers. It distinguishes owners, addresses
+and loaded values, checks both arms before discarding local slots
+and requires the final free to end the stream. It never reads the
+observer's operations or the heap history. `LowRows.fromRows`
+proves that agreement of this decoding with the projected operations
+for a verified chain implies the same allocation, kind, byte address,
+size and scalar type for every modeled access, in order, on any path.
+It includes the recorded certificate. `LowRows.twoWidths` passed
+both kernels for each of the six examples, including saved values
+and private copy calls. The same proof script worked on all six.
+
+On checkout, `LowRows.fromInitializers` additionally establishes that
+replacing the initializer words in the instruction rows with any
+fitting values of that length preserves the decoding and rechecks
+the new rows. The chosen branch route can change. Eleven changes
+to the instruction rows failed the access comparison on each target.
+A twelfth changed the source from slot 2 to slot 1, which names the
+same element. The locations still match and the original slot
+witness fails. Lean and Tower with one and four workers checked the
+results without axioms. I used direct list induction to remove a
+library dependency on propositional extensionality. See
+`typed-accesses/{Rows,Bridge,Controls,Reprice}.tower` beside
+`operation-coverage`. This remains an independent check on rows
+exported by `owner_rows` in `proof_lean_array_bindings.tower`.
+Establishing how every typed child and its type reach those rows
+remains open.
+
+**Qualification.** The first hook on `77a4a9ec7` hit the local
+limit building Intgine fixture 107/129. All 227 browser passes and
+one skip completed, as did bootstrap, both sanitizers, Node and both
+differential stages. No receipt. The added module name required
+fresh build inputs. Main advanced to `f15175b95` during the full
+rerun. Stopped those workers, verified that they exited and
+integrated the new base. Only this project's shared journal
+overlapped. The partial checkpoints are in `live538-checkpoints.log`
+and `live539-checkpoints.log`. The slowest completed browser checks
+covered different edits and platforms. Kept every check. Jenkins
+#1288 selected `d49ac90a5` after 1,925.79 s in queue. The job
+hit its 20-minute limit in the SwiftShader atlas check after 227
+browser passes, 556 Node passes and both differential targets. No
+artifacts were listed. Publication remains unverified.
+
+On `f15175b95` the hook hit 900 s after 222 browser passes and
+fixture 85 of 129. The next run on verified inputs cut packaging
+for Windows and Apple from 590 s to 12 s and x86 differential from
+316 s to 39 s. Main changed during that run. Stopped only the
+superseded jobs, verified their exit, merged both journal entries
+and checked all four staged source files against the original
+hashes. Partial timings are in `live540-checkpoints.log` and
+`live541-checkpoints.log`. The slowest checks cover fresh shader
+objects, desktop 503 recovery and mobile index loss. They already
+share fixture setup within each test. Preserve all three behaviors.
+
+**Separate proof experiment.** A second traversal of each typed
+initializer supplies its own scalar tags, pointer depths, offsets,
+local names and structured arms. Reusing the guarded owner reader
+for checkout, shared price, capped price and trial price gave
+both widths of all four programs. The checks show that the slots
+fit, have the operand types required by each row, do not overlap
+and produce exactly the same rows as the original exporter.
+Both branch continuations are covered, even if one arm never runs.
+Thirteen audited theorems used no axioms. Lean 4.37 and Tower at
+one and four workers accepted each 3,392-declaration export.
+Fifteen alterations per width failed for checkout, including a
+change on an untaken arm, a wrong depth at the same byte width
+and an invalid tag with the same derived slot shape. Trailing
+padding remained legal.
+
+The separate `typeAndHeap` result changes the literal statements
+themselves for every fitting initialization of the original length,
+rechecks their types, and proves the ordered accesses on every path
+and the recomputed route. All ten theorems passed the axiom audit
+and both kernels on all four examples. Evidence is in the local
+`stronghold-resume-results/relocation/paths` directories
+`typed-initializers` and `frame-replacements`. These experiments
+still trust the reader. They are separate from production admission
+and the registered access sequence theorem.

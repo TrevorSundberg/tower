@@ -275889,3 +275889,13 @@ the integrated tree. Keep the timing limit and track the independent
 Jenkins 1284 slow revision 36 alongside the earlier compiler-splice cases.
 Next investigate the broad path cost and reduce repeated reader scans
 without compromising byte ownership or the next correction.
+
+### 2026-12-28 · Stronghold checks the order and completeness of array accesses
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--checking-the-entire-sequence-of-array-accesses)
+records the comparison of the entire projected sequence with the
+heap events in the six single-owner array examples. The checkout
+control swaps two equally priced reads at distinct addresses.
+The output would stay the same but the check fails on both layouts.
+The remaining gap here is the translation from typed Foundation
+to the projected operations.

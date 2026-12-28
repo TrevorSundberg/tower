@@ -2355,6 +2355,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.coveredChain
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allDecisionLoads
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainEvents
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.checkedInputs
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainLoads
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.projectedChainLoads
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.sameComparisons
@@ -2420,9 +2421,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                             WholeWord.allReads WholeWord.whole WholeWord.fromCheck
                             WholeWord.renumber WholeWord.entryMarked WholeWord.numberJoin
                             WholeWord.splitMarked WholeWord.seePrefix WholeWord.counted
-                            WholeWord.exported WholeWord.automatic WholeWord.bothRecords)
+                            WholeWord.exported WholeWord.automatic WholeWord.bothRecords
+                            Inventory.app Inventory.counters Inventory.filled Inventory.one
+                            Inventory.body Inventory.closeUnchanged Inventory.footprint
+                            Inventory.selectedRun Inventory.family Inventory.events
+                            Inventory.allocationPair Inventory.verified Inventory.bothRecords)
                           list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.${name}")
                         endforeach()
+                        if(CHECKOUT_PRICE)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Inventory.altered")
+                        endif()
                       endif()
                     endif()
                   elseif(SWAP_PRICES)
