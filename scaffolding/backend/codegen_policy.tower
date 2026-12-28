@@ -87,3 +87,17 @@ export fn backend_set_object_addressing(b: Backend*): bool {
     b.object_addressing = true;
     return true;
 }
+
+// Internal functions that return an aggregate of 1, 2, 4 or 8 bytes through
+// a result pointer return it as an integer instead, and read-only aggregate
+// parameters become scalars, when nothing else can observe the memory. The
+// exported and foreign ABI is unchanged.
+export fn backend_set_small_aggregates(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "Temporal execution profiles keep aggregate results in memory");
+        return false;
+    }
+    b.small_aggregates = true;
+    return true;
+}

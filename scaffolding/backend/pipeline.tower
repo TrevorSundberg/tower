@@ -29,6 +29,7 @@ import loaded_choice;
 import indirect_reads;
 import simd_lowering;
 import observation_types;
+import return_values;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
 // lowering and the complete optimized module at the stage boundaries.
@@ -159,6 +160,14 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             if share_common_arguments(b.context,b.module) {
                 error = LLVMRunPasses(b.module, "cgscc(inline),function(sroa,instcombine<no-verify-fixpoint>,simplifycfg),ipsccp<no-func-spec>,deadargelim,globaldce", b.machine, options);
             }
+        }
+        // Opt-in internal aggregate values: small results return as integers,
+        // then argument promotion turns read-only aggregate parameters into
+        // scalars, SROA keeps the callers' former stack slots in registers, and
+        // dead argument elimination drops slot copies a callee overwrites.
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.small_aggregates {
+            return_small_aggregates(b.context, b.module, b.layout);
+            error = LLVMRunPasses(b.module, "cgscc(argpromotion),function(sroa,early-cse,instcombine<no-verify-fixpoint>,simplifycfg),deadargelim,function(instcombine<no-verify-fixpoint>,simplifycfg),globaldce", b.machine, options);
         }
         LLVMDisposePassBuilderOptions(options);
         failed = error != null;

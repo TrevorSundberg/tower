@@ -446,7 +446,8 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if (options.optimize_size && !backend_set_size_optimization(state.backend, true))
         || (options.static_relocation && !backend_set_static_relocation(state.backend))
         || (options.no_tower_imports && !backend_omit_tower_imports(state.backend))
-        || (options.object_addressing && !backend_set_object_addressing(state.backend)) {
+        || (options.object_addressing && !backend_set_object_addressing(state.backend))
+        || (options.small_aggregates && !backend_set_small_aggregates(state.backend)) {
         driver_backend_failed(state);
         return 1;
     }

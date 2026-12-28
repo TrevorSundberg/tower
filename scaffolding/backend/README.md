@@ -188,6 +188,9 @@ Local storage remains entry-block allocas. Raw loads/stores have alignment 1;
 pointer arithmetic uses non-inbounds GEP unless the unit selects
 `--address-semantics object`, which emits inbounds GEPs and `nsw` offset
 scaling under the object contract in [Foundation](../../docs/foundation.md#address-semantics).
+`--small-aggregates registers` lets `return_values.tower` return 1, 2, 4
+and 8-byte aggregate results of internal functions as integers and runs
+argument promotion; see [code generation hints](../../docs/attributes.md#code-generation-hints).
 Integer overflow wraps; division,
 remainder and checked conversions retain explicit Tower traps. External/exported
 bool and u8 parameters/results retain zero-extension attributes, including call

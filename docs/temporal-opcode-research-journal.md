@@ -277571,3 +277571,100 @@ instructions.
   compile-time target query is the next change.
 * LLVM 19's wasm backend does not fold a constant offset into `v128.load*_lane` and
   `v128.store*_lane`.
+
+### 2026-12-28 · Small aggregates as values between internal functions
+
+Tower passes every aggregate parameter as a pointer to a caller-owned value
+and returns every aggregate result through a trailing result pointer
+(`semantic_aggregates.tower`), and LLVM keeps that convention for internal
+functions. In the WebAssembly glue of the h264 port almost every browser
+value is a one-field record, `struct JsValue { handle: u32; }`, so each call
+of a bridge wrapper gave its caller a 4-byte stack slot, passed the slot's
+address and loaded the handle back. In one glue module built with
+`--optimize size`, 614 of the 698 `alloca`s were such 4-byte slots, and the
+callers needed a stack frame for them. The capture agent found that forcing
+the 110 one-line wrappers inline saved only about 2%, because the cost is in
+the callers.
+
+`--small-aggregates registers` is opt-in; the default `memory` keeps the
+output byte for byte. After the optimization pipeline, `return_values.tower`
+rewrites an internal function that returns `void` and whose trailing
+pointer parameter it writes but cannot capture (`nocapture` and neither
+`readonly` nor `readnone`, as LLVM's function attributes infer), when every
+use of the function is a direct call. The new function returns 1, 2, 4 or 8
+bytes as an integer; its body writes a local instead of the slot and loads
+the local at each return, and each call stores the integer into the
+caller's slot (alignment 1) right after the call. One of two rules must
+hold, and each makes the change invisible:
+
+- The callee only stores to the slot, directly or at constant offsets.
+  After each such store its block holds only more slot stores and
+  instructions that touch no memory before it returns. Every path to a
+  return writes every byte in [0, end), where end is 1, 2, 4 or 8. The
+  stores then move from just before the return to just after the call with
+  no memory access in between, whatever else can reach the caller's slot,
+  and the caller writes exactly the bytes the callee wrote. The local
+  starts at zero, which no return can expose.
+- Otherwise every caller passes a private `alloca` of one common size of
+  1, 2, 4 or 8 bytes. Only loads, stores into it, constant-offset element
+  addresses and calls that cannot capture it (memory intrinsics, lifetime
+  markers, functions with `nocapture` parameters) use it, and no other
+  argument of the same call passes it or one of its elements. Nothing else
+  can then touch the slot while the callee runs, so the rewrite copies it
+  in and out: each caller loads its slot before the call and passes the
+  bytes as a new last argument, which starts the callee's local, so bytes
+  the callee leaves alone keep their value.
+
+The rewrite repeats (at most eight rounds), so a caller that forwards its
+own slot becomes eligible once it returns a value itself. Then
+`cgscc(argpromotion)`, which `default<O2>` runs only at O3, turns read-only
+aggregate parameters into scalars where their loads can move to the
+callers; SROA, early CSE, instcombine and simplifycfg clean up both sides;
+and `deadargelim` drops a copied-in argument the callee always overwrites.
+
+A first version had neither the written-pointer condition nor the copy-in.
+It also rewrote `interpolate_chroma_simd`, whose trailing parameter is a
+4-byte motion vector the function only reads, so the function read zero.
+The SIMD encoder's stream changed (259,552 instead of 235,513 bytes),
+while the scalar flavor and every test still passed. A partly written
+out-parameter would have lost its other half the same way. Both cases are
+now in the test.
+
+Glue modules of the port (two snapshots of `src/api/glue.tower`, wasm32,
+`--optimize size --relocation-model static --no-tower-imports
+--address-semantics object`), memory against registers:
+
+| Module | Code bytes | Linked bytes (no runtime) | gzip -9 |
+|---|---|---|---|
+| glue A | 39,443 -> 30,734 (-22.1%) | 47,197 -> 38,464 (-18.5%) | 19,241 -> 16,038 (-16.6%) |
+| glue B | 40,804 -> 31,529 (-22.7%) | 48,665 -> 39,360 (-19.1%) | 19,736 -> 16,458 (-16.6%) |
+
+In glue A the `alloca`s went from 698 to 104 (4-byte slots from 614 to 18),
+and internal functions with a trailing written slot from 71 to 23: 19
+bridge callbacks whose address is taken, and 4 functions that already
+return a value beside their out-parameter.
+
+The h264 encoder module (port 013e5e3, recipe route through clang-19,
+640x360, speed 2, three frames, executed wasm instructions counted with
+h264-core's `wasmcount.mjs`) produced the identical stream (235,513 bytes,
+the C reference's hash) in both flavors: SIMD 121,345,893 -> 121,175,247
+instructions (-0.14%), scalar 495,809,212 -> 491,934,283 (-0.78%).
+
+Not covered: results of 3, 5, 6, 7 and more than 8 bytes (`Odd` in the
+test keeps its slot), 16-byte `v128` values, functions whose address is
+taken, functions that return a value and also write a trailing pointer,
+and the exported and foreign C ABI, which does not change.
+
+What ran: `tower-driver-codegen-policies` checks the IR (a 4-byte result
+becomes `i32`, an 8-byte pair `i64` with two scalar parameters, a recursive
+function `i32`, the 3-byte `Odd` stays in memory, a variable whose address
+another function keeps still gets its result right after the call, a
+read-only trailing aggregate stays a pointer until argument promotion makes
+it an `i32`, and a half-written private variable is copied in) and runs the
+same program built with and without the option (identical output).
+`tower-driver-library-storage` passes. The bootstrap comparison units
+(`compiler/utf8`, `library/bytes`, units `entities`, `interpreter`,
+`semantics`, `library/graph_components`, `host_linux`) compile with
+`--library --optimized-ir` to byte-identical IR and objects with the pin
+and with this compiler for x86_64-pc-linux-gnu, wasm32-unknown-unknown,
+x86_64-pc-windows-msvc and aarch64-apple-darwin.

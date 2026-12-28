@@ -28,12 +28,12 @@ fn driver_stronghold_executable(target: u8*): bool {
 // Opt-in code generation policies describe one compiled object. Each names
 // the requests it applies to instead of being silently ignored.
 fn driver_codegen_policies_valid(options: DriverOptions*): bool {
-    if !options.optimize_size && !options.static_relocation && !options.no_tower_imports && !options.object_addressing { return true; }
+    if !options.optimize_size && !options.static_relocation && !options.no_tower_imports && !options.object_addressing && !options.small_aggregates { return true; }
     var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
     if !compiled || options.interpret || options.test_mode != DriverTestMode.None || options.unit_count != 0
         || options.link_executable || options.check_format || options.stronghold {
-        driver_error("--optimize, --relocation-model, --no-tower-imports and --address-semantics apply to LLVM, object and executable output of one source; remove them from this request", "");
+        driver_error("--optimize, --relocation-model, --no-tower-imports, --address-semantics and --small-aggregates apply to LLVM, object and executable output of one source; remove them from this request", "");
         return false;
     }
     if options.optimize_size && !options.optimize {
@@ -54,6 +54,10 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
     }
     if options.object_addressing && options.execution_profile != null {
         driver_error("Temporal execution profiles keep wrapping address arithmetic; remove --address-semantics object", "");
+        return false;
+    }
+    if options.small_aggregates && (!options.optimize || options.execution_profile != null) {
+        driver_error("--small-aggregates registers rewrites optimized ordinary code; remove --no-optimize and temporal execution profiles", "");
         return false;
     }
     return true;
@@ -88,6 +92,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.Optimize => {
                 driver_error("Expected --optimize speed or size, got: ", options.argument);
+            }
+            DriverOptionError.SmallAggregates => {
+                driver_error("Expected --small-aggregates memory or registers, got: ", options.argument);
             }
             DriverOptionError.AddressSemantics => {
                 driver_error("Expected --address-semantics wrapping or object, got: ", options.argument);

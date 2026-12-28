@@ -1,0 +1,355 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+import .library.vector;
+
+extern fn LLVMGetLinkage(value: void*): u32;
+extern fn LLVMIsAAllocaInst(value: void*): void*;
+extern fn LLVMIsAStoreInst(value: void*): void*;
+extern fn LLVMIsALoadInst(value: void*): void*;
+extern fn LLVMIsAGetElementPtrInst(value: void*): void*;
+extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void*;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMRemoveBasicBlockFromParent(block: void*): void;
+extern fn LLVMAppendExistingBasicBlock(function: void*, block: void*): void;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+extern fn LLVMGetInstructionCallConv(call: void*): u32;
+extern fn LLVMGetCallSiteAttributeCount(call: void*, index: u32): u32;
+extern fn LLVMGetCallSiteAttributes(call: void*, index: u32, attributes: void**): void;
+extern fn LLVMDeleteFunction(function: void*): void;
+extern fn LLVMGetEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void*;
+extern fn LLVMSetValueName2(value: void*, name: u8*, length: usize): void;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMConstIntGetSExtValue(value: void*): i64;
+extern fn LLVMIsAAtomicRMWInst(value: void*): void*;
+extern fn LLVMIsAAtomicCmpXchgInst(value: void*): void*;
+extern fn LLVMIsAFenceInst(value: void*): void*;
+extern fn LLVMIsATerminatorInst(value: void*): void*;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+
+enum ReturnValueOp: u32 { Ret = 1, Branch = 2, Phi = 44, Call = 45 }
+
+var ReturnValueParameterLimit: u32 = 64;
+var ReturnValueRounds: u32 = 8;
+var ReturnValueNoPosition: u32 = 0xffffffff;
+
+// A stack slot that nothing but loads, stores, calls that cannot capture it
+// and the trailing position of this call can reach: no other pointer can
+// reach it while the callee runs, so copying its bytes into the call and
+// back out after it is invisible.
+fn return_value_private(slot: void*, call: void*, position: u32, depth: u32): bool {
+    for (var use = LLVMGetFirstUse(slot); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if user == call {
+            for (var i: u32 = 0; i < LLVMGetNumArgOperands(call); ++i) {
+                if i != position && LLVMGetOperand(call, i) == slot { return false; }
+            }
+            continue;
+        }
+        if LLVMIsALoadInst(user) != null { continue; }
+        // The slot may be the address of a store, never its stored value.
+        if LLVMIsAStoreInst(user) != null { if LLVMGetOperand(user, 0) == slot { return false; } continue; }
+        // Another call, before or after this one, may borrow the slot only
+        // through parameters that cannot keep its address past that call.
+        if LLVMIsACallInst(user) != null {
+            var callee = LLVMGetCalledValue(user);
+            if LLVMIsAFunction(callee) == null { return false; }
+            var nocapture = LLVMGetEnumAttributeKindForName("nocapture", 9);
+            for (var i: u32 = 0; i < LLVMGetNumArgOperands(user); ++i) {
+                if LLVMGetOperand(user, i) == slot && LLVMGetEnumAttributeAtIndex(callee, i + 1, nocapture) == null
+                    && LLVMGetCallSiteEnumAttribute(user, i + 1, nocapture) == null { return false; }
+            }
+            continue;
+        }
+        // An element address may not reach this call either, in any position.
+        if LLVMIsAGetElementPtrInst(user) != null && depth < 4 {
+            if !return_value_private(user, call, ReturnValueNoPosition, depth + 1) { return false; }
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+// Whether an address is the slot parameter itself or a constant-offset
+// element of it, and that offset in bytes.
+fn return_value_offset(layout: void*, address: void*, slot: void*, offset: u64*): bool {
+    var at = address;
+    var total: u64 = 0;
+    for (var depth = 0; depth < 4; depth++) {
+        if at == slot { *offset = total; return true; }
+        if LLVMIsAGetElementPtrInst(at) == null || LLVMGetNumOperands(at) != 2 { return false; }
+        var index = LLVMGetOperand(at, 1);
+        if LLVMIsAConstantInt(index) == null { return false; }
+        var scaled = LLVMConstIntGetSExtValue(index) * convert(i64, LLVMABISizeOfType(layout, LLVMGetGEPSourceElementType(at)));
+        if scaled < 0 { return false; }
+        total += convert(u64, scaled);
+        at = LLVMGetOperand(at, 0);
+    }
+    return false;
+}
+
+// After its store, a block may only finish writing the slot and compute
+// values before it returns, directly or through a block of phis and a return.
+fn return_value_store_last(layout: void*, store: void*, slot: void*): bool {
+    for (var next = LLVMGetNextInstruction(store); next != null; next = LLVMGetNextInstruction(next)) {
+        var offset: u64 = 0;
+        if LLVMIsAStoreInst(next) != null && return_value_offset(layout, LLVMGetOperand(next, 1), slot, &offset)
+            && LLVMGetOperand(next, 0) != slot { continue; }
+        if LLVMIsALoadInst(next) != null || LLVMIsAStoreInst(next) != null || LLVMIsACallInst(next) != null
+            || LLVMIsAAtomicRMWInst(next) != null || LLVMIsAAtomicCmpXchgInst(next) != null || LLVMIsAFenceInst(next) != null { return false; }
+        if LLVMIsATerminatorInst(next) == null { continue; }
+        var opcode = LLVMGetInstructionOpcode(next);
+        if opcode == convert(u32, ReturnValueOp.Ret) { return true; }
+        if opcode != convert(u32, ReturnValueOp.Branch) || LLVMGetNumSuccessors(next) != 1 { return false; }
+        var exit = LLVMGetSuccessor(next, 0);
+        var first = LLVMGetFirstInstruction(exit);
+        while first != null && LLVMGetInstructionOpcode(first) == convert(u32, ReturnValueOp.Phi) { first = LLVMGetNextInstruction(first); }
+        return first != null && LLVMGetInstructionOpcode(first) == convert(u32, ReturnValueOp.Ret);
+    }
+    return false;
+}
+
+// The bytes that one block's final stores write into the slot, one bit each.
+struct ReturnValueTail {
+    block: void*;
+    mask: u32;
+}
+
+fn return_value_tail_mask(tails: vector(ReturnValueTail)*, block: void*): u32 {
+    for (var i: usize = 0; i < tails.length; i++) {
+        if tails.data[i].block == block { return tails.data[i].mask; }
+    }
+    return 0;
+}
+
+fn return_value_tail_add(tails: vector(ReturnValueTail)*, block: void*, mask: u32): bool {
+    for (var i: usize = 0; i < tails.length; i++) {
+        if tails.data[i].block == block { tails.data[i].mask |= mask; return true; }
+    }
+    return vector_push(tails, {block: block, mask: mask});
+}
+
+// A block of phis and then the return.
+fn return_value_exit_block(block: void*): bool {
+    var first = LLVMGetFirstInstruction(block);
+    while first != null && LLVMGetInstructionOpcode(first) == convert(u32, ReturnValueOp.Phi) { first = LLVMGetNextInstruction(first); }
+    return first != null && LLVMGetInstructionOpcode(first) == convert(u32, ReturnValueOp.Ret);
+}
+
+// The bytes the callee writes when it writes its slot only at its end, all
+// of them on every path to a return: nothing reads the slot, no instruction
+// that touches memory runs between a store and the return, and each return
+// follows stores to every byte in [0, end). The caller can then store the
+// bytes right after the call, whatever else can reach its slot, and writes
+// exactly the bytes the callee wrote. Zero otherwise.
+fn return_value_late_bytes(layout: void*, function: void*, slot: void*): u64 {
+    var end: u64 = 0;
+    var pending: vector(void*) = default;
+    defer vector_dispose(&pending);
+    var tails: vector(ReturnValueTail) = default;
+    defer vector_dispose(&tails);
+    if !vector_push(&pending, slot) { return 0; }
+    for (var at: usize = 0; at < pending.length; at++) {
+        for (var use = LLVMGetFirstUse(pending.data[at]); use != null; use = LLVMGetNextUse(use)) {
+            var user = LLVMGetUser(use);
+            if LLVMIsAGetElementPtrInst(user) != null {
+                var offset: u64 = 0;
+                if pending.length > 16 || !return_value_offset(layout, user, slot, &offset) || !vector_push(&pending, user) { return 0; }
+                continue;
+            }
+            var offset: u64 = 0;
+            if LLVMIsAStoreInst(user) == null || LLVMGetOperand(user, 0) == pending.data[at]
+                || !return_value_offset(layout, LLVMGetOperand(user, 1), slot, &offset)
+                || !return_value_store_last(layout, user, slot) { return 0; }
+            var size = LLVMABISizeOfType(layout, LLVMTypeOf(LLVMGetOperand(user, 0)));
+            if size == 0 || offset + size > 8 { return 0; }
+            if offset + size > end { end = offset + size; }
+            var mask = ((convert(u32, 1) << convert(u32, size)) - 1) << convert(u32, offset);
+            if !return_value_tail_add(&tails, LLVMGetInstructionParent(user), mask) { return 0; }
+        }
+    }
+    if end != 1 && end != 2 && end != 4 && end != 8 { return 0; }
+    var full = (convert(u32, 1) << convert(u32, end)) - 1;
+    for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var exit = LLVMGetBasicBlockTerminator(block);
+        if exit == null || LLVMGetInstructionOpcode(exit) != convert(u32, ReturnValueOp.Ret) { continue; }
+        var own = return_value_tail_mask(&tails, block);
+        if own == full { continue; }
+        // Otherwise only a block of phis and the return, reached from blocks
+        // whose own final stores write every byte, keeps the bytes complete.
+        if own != 0 || !return_value_exit_block(block) { return 0; }
+        var predecessors: u32 = 0;
+        for (var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block)); use != null; use = LLVMGetNextUse(use)) {
+            var branch = LLVMGetUser(use);
+            if LLVMIsATerminatorInst(branch) == null || return_value_tail_mask(&tails, LLVMGetInstructionParent(branch)) != full { return 0; }
+            predecessors++;
+        }
+        if predecessors == 0 { return 0; }
+    }
+    return end;
+}
+
+// Every use must be a direct call. A slot of a known size must hold the bytes.
+fn return_value_direct(layout: void*, function: void*, count: u32, bytes: u64): bool {
+    for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != function || LLVMGetNumArgOperands(call) != count { return false; }
+        var slot = LLVMGetOperand(call, count - 1);
+        if LLVMIsAAllocaInst(slot) != null && LLVMABISizeOfType(layout, LLVMGetAllocatedType(slot)) < bytes { return false; }
+    }
+    return true;
+}
+
+// The bytes of the trailing slot, when every use of the function is a direct
+// call that passes a private slot of one common size: 1, 2, 4 or 8 bytes.
+// Zero when the function keeps its memory result.
+fn return_value_bytes(layout: void*, function: void*, count: u32): u64 {
+    var bytes: u64 = 0;
+    for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != function || LLVMGetNumArgOperands(call) != count { return 0; }
+        var slot = LLVMGetOperand(call, count - 1);
+        if LLVMIsAAllocaInst(slot) == null || !return_value_private(slot, call, count - 1, 0) { return 0; }
+        var size = LLVMABISizeOfType(layout, LLVMGetAllocatedType(slot));
+        if size != 1 && size != 2 && size != 4 && size != 8 || bytes != 0 && size != bytes { return 0; }
+        bytes = size;
+    }
+    return bytes;
+}
+
+fn return_value_copy_attributes(target: void*, target_index: u32, source: void*, source_index: u32): void {
+    var count = LLVMGetAttributeCountAtIndex(source, source_index);
+    if count == 0 { return; }
+    var attributes: void*[32];
+    if count > 32 { return; }
+    LLVMGetAttributesAtIndex(source, source_index, &attributes[0]);
+    for (var i: u32 = 0; i < count; ++i) { LLVMAddAttributeAtIndex(target, target_index, attributes[i]); }
+}
+
+fn return_value_copy_call_attributes(target: void*, target_index: u32, source: void*, source_index: u32): void {
+    var count = LLVMGetCallSiteAttributeCount(source, source_index);
+    if count == 0 || count > 32 { return; }
+    var attributes: void*[32];
+    LLVMGetCallSiteAttributes(source, source_index, &attributes[0]);
+    for (var i: u32 = 0; i < count; ++i) { LLVMAddCallSiteAttribute(target, target_index, attributes[i]); }
+}
+
+// Return the slot's bytes as one integer. The callee writes a local slot and
+// loads it at each return; each caller stores the result into its own slot.
+// With `copy_in`, each caller also passes its slot's bytes before the call as
+// a new last argument, which starts the callee's local: bytes the callee does
+// not write then keep their value. Otherwise the local starts at zero, and the
+// callee writes every byte before it returns. SROA then keeps both sides in
+// registers, and dead argument elimination drops a copy the callee overwrites.
+fn return_value_rewrite(context: void*, module: void*, builder: void*, function: void*, count: u32, bytes: u64, copy_in: bool): void {
+    var value_type = LLVMIntTypeInContext(context, convert(u32, bytes * 8));
+    var types: void*[64];
+    for (var i: u32 = 0; i + 1 < count; ++i) { types[i] = LLVMTypeOf(LLVMGetParam(function, i)); }
+    var arity = count - 1;
+    if copy_in { types[arity] = value_type; arity++; }
+    var type = LLVMFunctionType(value_type, &types[0], arity, 0);
+    var replacement = LLVMAddFunction(module, "", type);
+    LLVMSetLinkage(replacement, LLVMGetLinkage(function));
+    LLVMSetFunctionCallConv(replacement, LLVMGetFunctionCallConv(function));
+    return_value_copy_attributes(replacement, BackendFunctionAttributeIndex, function, BackendFunctionAttributeIndex);
+    for (var i: u32 = 0; i + 1 < count; ++i) { return_value_copy_attributes(replacement, i + 1, function, i + 1); }
+    for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetFirstBasicBlock(function)) {
+        LLVMRemoveBasicBlockFromParent(block);
+        LLVMAppendExistingBasicBlock(replacement, block);
+    }
+    for (var i: u32 = 0; i + 1 < count; ++i) { LLVMReplaceAllUsesWith(LLVMGetParam(function, i), LLVMGetParam(replacement, i)); }
+    var entry = LLVMGetFirstBasicBlock(replacement);
+    LLVMPositionBuilderBefore(builder, LLVMGetFirstInstruction(entry));
+    var slot = LLVMBuildAlloca(builder, value_type, "result");
+    LLVMBuildStore(builder, copy_in ? LLVMGetParam(replacement, count - 1) : LLVMConstNull(value_type), slot);
+    LLVMReplaceAllUsesWith(LLVMGetParam(function, count - 1), slot);
+    for (var block = entry; block != null; block = LLVMGetNextBasicBlock(block)) {
+        var exit = LLVMGetBasicBlockTerminator(block);
+        if exit == null || LLVMGetInstructionOpcode(exit) != convert(u32, ReturnValueOp.Ret) { continue; }
+        LLVMPositionBuilderBefore(builder, exit);
+        var value = LLVMBuildLoad2(builder, value_type, slot, "");
+        LLVMBuildRet(builder, value);
+        LLVMInstructionEraseFromParent(exit);
+    }
+    // Rewrite each call, the only kind of use the eligibility check admitted.
+    var use = LLVMGetFirstUse(function);
+    while use != null {
+        var call = LLVMGetUser(use);
+        use = LLVMGetNextUse(use);
+        var args: void*[64];
+        for (var i: u32 = 0; i + 1 < count; ++i) { args[i] = LLVMGetOperand(call, i); }
+        LLVMPositionBuilderBefore(builder, call);
+        if copy_in {
+            var initial = LLVMBuildLoad2(builder, value_type, LLVMGetOperand(call, count - 1), "");
+            LLVMSetAlignment(initial, 1);
+            args[count - 1] = initial;
+        }
+        var result = LLVMBuildCall2(builder, type, replacement, &args[0], arity, "");
+        LLVMSetInstructionCallConv(result, LLVMGetInstructionCallConv(call));
+        return_value_copy_call_attributes(result, BackendFunctionAttributeIndex, call, BackendFunctionAttributeIndex);
+        for (var i: u32 = 0; i + 1 < count; ++i) { return_value_copy_call_attributes(result, i + 1, call, i + 1); }
+        var store = LLVMBuildStore(builder, result, LLVMGetOperand(call, count - 1));
+        LLVMSetAlignment(store, 1);
+        LLVMInstructionEraseFromParent(call);
+    }
+    var length: usize = 0;
+    var name = LLVMGetValueName2(function, &length);
+    var saved: vector(u8) = default;
+    defer vector_dispose(&saved);
+    if vector_reserve(&saved, length + 1) {
+        copy(saved.data, name, length);
+        saved.data[length] = 0;
+        saved.length = length;
+    }
+    LLVMDeleteFunction(function);
+    if saved.data != null { LLVMSetValueName2(replacement, saved.data, saved.length); }
+}
+
+// Internal functions that write an aggregate of 1, 2, 4 or 8 bytes through a
+// trailing pointer, such as a result slot, return it as an integer value
+// instead, and each caller stores it into its slot after the call. Either the
+// callee writes all those bytes only just before it returns, or it cannot
+// capture the slot and every caller passes a private one, whose bytes then
+// also go in as an argument.
+export fn return_small_aggregates(context: void*, module: void*, layout: void*): bool {
+    var nocapture = LLVMGetEnumAttributeKindForName("nocapture", 9);
+    var readonly = LLVMGetEnumAttributeKindForName("readonly", 8);
+    var readnone = LLVMGetEnumAttributeKindForName("readnone", 8);
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+    // A caller that forwards its own result slot becomes eligible once the
+    // caller itself returns a value, so repeat until a round changes nothing.
+    for (var round: u32 = 0; round < ReturnValueRounds; round++) {
+        var progress = false;
+        var function = LLVMGetFirstFunction(module);
+        while function != null {
+            var next = LLVMGetNextFunction(function);
+            var count = LLVMCountParams(function);
+            var type = LLVMGlobalGetValueType(function);
+            if LLVMIsDeclaration(function) == 0 && LLVMGetLinkage(function) == 8 && count != 0 && count <= ReturnValueParameterLimit
+                && LLVMGetTypeKind(LLVMGetReturnType(type)) == 0 && LLVMIsFunctionVarArg(type) == 0
+                && LLVMGetTypeKind(LLVMTypeOf(LLVMGetParam(function, count - 1))) == 12
+                && LLVMGetEnumAttributeAtIndex(function, count, nocapture) != null
+                && LLVMGetEnumAttributeAtIndex(function, count, readonly) == null
+                && LLVMGetEnumAttributeAtIndex(function, count, readnone) == null {
+                // A callee that writes all its bytes only at its end lets every
+                // caller store them; otherwise each caller's slot must be private.
+                var bytes = return_value_late_bytes(layout, function, LLVMGetParam(function, count - 1));
+                var copy_in = bytes == 0 || !return_value_direct(layout, function, count, bytes);
+                if copy_in { bytes = return_value_bytes(layout, function, count); }
+                if bytes != 0 {
+                    return_value_rewrite(context, module, builder, function, count, bytes, copy_in);
+                    progress = true;
+                }
+            }
+            function = next;
+        }
+        changed ||= progress;
+        if !progress { break; }
+    }
+    return changed;
+}

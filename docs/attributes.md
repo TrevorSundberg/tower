@@ -264,6 +264,20 @@ speed pipeline and one marked `OptimizeSize` keeps `optsize` only. The
 pass pipeline stays `default<O2>`. The default `--optimize speed` adds no
 attribute.
 
+`towerc --small-aggregates registers` passes small aggregates between
+internal functions as values. After optimization, a function that returns
+an aggregate of 1, 2, 4 or 8 bytes through its result slot returns an
+integer instead, and each caller stores that integer into its slot right
+after the call. This happens only where nothing can tell the difference:
+the function writes every byte of the slot just before each return, or it
+cannot capture the slot and every caller passes a private local slot,
+whose bytes then also go into the call. Argument promotion then turns
+read-only aggregate parameters into scalars. A
+one-field handle such as `struct JsValue { handle: u32; }` then needs no
+stack frame in its callers. Exported and foreign functions keep the C
+ABI, and functions used as values keep their signatures. The default
+`memory` keeps the existing output.
+
 ## Link names
 
 `library.link_name` declares `[link_name("symbol")]` for extern and

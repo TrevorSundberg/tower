@@ -252,9 +252,81 @@ fn driver_policies_addressing(compiler: u8*): void {
         "Expected --address-semantics wrapping or object, got: c");
 }
 
+// Small aggregates between internal functions become integer values: a
+// one-field handle returns as i32, a pair parameter as two i32s and its
+// result as i64. A three-byte result keeps its memory slot. The native
+// program prints the same values with and without the option.
+fn driver_policies_aggregates(compiler: u8*): void {
+    // escape passes a variable whose address another function keeps as the
+    // result slot of make: make still returns a value, because it writes its
+    // slot only at its end, and escape stores the value right after the call.
+    // add_handle only reads its trailing aggregate, which stays in memory
+    // until argument promotion. set_low writes half of a private variable and
+    // then calls: the other half goes in with the call and comes back out.
+    var lines: u8*[20] = { "import tower;", "import library.optimization;",
+        "struct Handle { value: u32; }", "struct Pair { a: u32; b: u32; }", "struct Odd { a: u8; b: u8; c: u8; }",
+        "[optimize(OptimizeNoInline)] fn make(h: u32): Handle { return {value: h * 3 + 1}; }",
+        "[optimize(OptimizeNoInline)] fn swap(p: Pair): Pair { return {a: p.b, b: p.a}; }",
+        "[optimize(OptimizeNoInline)] fn odd(x: u8): Odd { return {a: x, b: x + 1, c: x + 2}; }",
+        "[optimize(OptimizeNoInline)] fn total(n: u32): Handle { if n == 0 { return {value: 0}; } var r = total(n - 1); return {value: r.value + n}; }",
+        "export fn entry(x: u32): u32 { var v = make(x); var p = swap({a: x, b: v.value}); var o = odd(convert(u8, x & 15)); return v.value + p.a * 3 + p.b + convert(u32, o.c) + total(x & 7).value; }",
+        "var kept: Handle* = null;",
+        "[optimize(OptimizeNoInline)] fn hold(h: Handle*): void { kept = h; }",
+        "[optimize(OptimizeNoInline)] fn seen(): u32 { return kept.value; }",
+        "export fn escape(x: u32): u32 { var k = make(x); hold(&k); var before = seen(); k = make(x + 1); return before * 100 + seen(); }",
+        "var added: u32 = 0;", "struct Half { a: u16; b: u16; }",
+        "[optimize(OptimizeNoInline)] fn add_handle(h: Handle): void { added += h.value; }",
+        "[optimize(OptimizeNoInline)] fn tick(): void { added += 1; }",
+        "[optimize(OptimizeNoInline)] fn set_low(v: u16, p: Half*): void { p.a = v; tick(); }",
+        "export fn partial(x: u32): u32 { add_handle({value: x}); var h: Half = {a: 1, b: convert(u16, x)}; set_low(7, &h); return added * 1000 + convert(u32, h.a) * 100 + convert(u32, h.b); }" };
+    driver_policies_fixture("driver aggregates.tower", &lines[0], countof(lines));
+    var none: u8*[1] = { "" };
+    driver_check(driver_policies_compile(compiler, "driver aggregates.tower", "llvm-optimized", "driver memory.ll", &none[0], 0) == 0,
+        "aggregates in memory");
+    driver_policies_text("driver memory.ll", "define internal fastcc void @tower.fn.make(i32 %0, ptr", true);
+    var registers: u8*[2] = { "--small-aggregates", "registers" };
+    driver_check(driver_policies_compile(compiler, "driver aggregates.tower", "llvm-optimized", "driver registers.ll", &registers[0], 2) == 0,
+        "aggregates in registers");
+    driver_policies_text("driver registers.ll", "define internal fastcc i32 @tower.fn.make(i32 %0)", true);
+    driver_policies_text("driver registers.ll", "define internal fastcc i64 @tower.fn.swap(i32", true);
+    driver_policies_text("driver registers.ll", "define internal fastcc i32 @tower.fn.total(i32 %0)", true);
+    driver_policies_text("driver registers.ll", "define internal fastcc void @tower.fn.odd(", true);
+    driver_policies_text("driver registers.ll", "call fastcc void @tower.fn.make(", false);
+    driver_policies_text("driver registers.ll", "call fastcc void @tower.fn.hold(ptr nonnull %k)", true);
+    driver_policies_text("driver registers.ll", "define internal fastcc void @tower.fn.add_handle(i32", true);
+    driver_policies_text("driver registers.ll", "define internal fastcc i32 @tower.fn.set_low(", true);
+    // The same results from native programs built with and without the option.
+    var program: u8*[2] = { "import driver_aggregates_entry;",
+        "print(entry(5)); print(entry(11)); print(escape(5)); print(escape(11)); print(partial(5)); print(partial(11));" };
+    driver_policies_fixture("driver_aggregates_entry.tower", &lines[0], countof(lines));
+    var run_lines: u8*[3] = { "import tower;", program[0], program[1] };
+    driver_policies_fixture("driver aggregates run.tower", &run_lines[0], countof(run_lines));
+    for (var mode: usize = 0 .. 2) {
+        var args: DriverArguments = default;
+        driver_arguments_init(&args);
+        defer driver_arguments_dispose(&args);
+        driver_argument(&args, "", compiler); driver_argument(&args, "", "driver aggregates run.tower");
+        driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
+        if mode == 1 { driver_argument(&args, "", "--small-aggregates"); driver_argument(&args, "", "registers"); }
+        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver aggregates");
+        driver_check(driver_test_capture(&args) == 0, "aggregate program");
+        var run: DriverArguments = default;
+        driver_arguments_init(&run);
+        defer driver_arguments_dispose(&run);
+        driver_argument(&run, "", "./driver aggregates");
+        driver_check(driver_test_capture(&run) == 0, "aggregate program execution");
+        driver_test_read("driver stdout.txt", "91\n166\n1619\n3437\n6705\n18711\n", true);
+    }
+    var plain: u8*[2] = { "import tower;", "export fn f(): i32 { return 1; }" };
+    var goal: u8*[2] = { "--small-aggregates", "stack" };
+    driver_policies_failure(compiler, "driver aggregates plain.tower", &plain[0], countof(plain), &goal[0], 2,
+        "Expected --small-aggregates memory or registers, got: stack");
+}
+
 fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_hints(compiler);
     driver_policies_link_names(compiler);
     driver_policies_wasm(compiler);
     driver_policies_addressing(compiler);
+    driver_policies_aggregates(compiler);
 }
