@@ -1,0 +1,21 @@
+import tower;
+import library.testing;
+import c_integers;
+
+// The results of the C casts, macros and builtins. ctz32 and popcount32 need a native runtime.
+test() {
+    assert(wrap_u8(300) == 44 && wrap_u8(-1) == 255);
+    assert(wrap_i8(200) == -56 && wrap_i8(-129) == 127);
+    assert(wrap_u16(70000) == 4464 && wrap_u16(-1) == 65535);
+    assert(wrap_i16(40000) == -25536 && wrap_i16(-32769) == 32767);
+    assert(max(i32, -3, 2) == 2 && min(i32, -3, 2) == -3 && abs(i32, -7) == 7);
+    assert(max(f32, 1.5, -2.0) == 1.5 && abs(f64, -0.25) == 0.25);
+    assert(swap32(305419896) == 2018915346, "0x12345678 to 0x78563412");
+    var value: u32 = 1;
+    for (var bit: u32 = 0; bit < 32; bit++) {
+        assert(clz32(value) == 31 - bit && ctz32(value) == bit && popcount32(value) == 1);
+        assert(popcount32(value | (value - 1)) == bit + 1);
+        value <<= 1;
+    }
+    assert(clz32(0) == 32 && ctz32(0) == 32 && popcount32(0) == 0 && popcount32(4294967295) == 32);
+}

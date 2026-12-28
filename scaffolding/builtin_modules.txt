@@ -14,6 +14,7 @@ library/audio_mixer.tower
 library/audio_output.tower
 library/base64.tower
 library/base85.tower
+library/big_endian.tower
 library/bit_reader.tower
 library/block_texture.tower
 library/bounds.tower
@@ -22,6 +23,7 @@ library/byte_span.tower
 library/bytes.tower
 library/bytes_interface.tower
 library/bytes_types.tower
+library/c_integers.tower
 library/checked.tower
 library/child_process.tower
 library/clock.tower
@@ -214,6 +216,7 @@ library/stack.tower
 library/storage.tower
 library/stream_feeder.tower
 library/stride.tower
+library/swar.tower
 library/syntax_selectors.tower
 library/syntax_snapshot.tower
 library/target_artifact.tower
@@ -232,6 +235,7 @@ library/text_map.tower
 library/threads.tower
 library/transform.tower
 library/trigonometry.tower
+library/unaligned.tower
 library/utf8.tower
 library/value_noise.tower
 library/vector.tower

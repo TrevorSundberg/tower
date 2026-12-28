@@ -33,6 +33,19 @@ other decompressors replace the contents of a `ByteBuffer`. They take a limit, a
 A packet of `ogg` is borrowed until the next call. The bytes given to
 `vorbis_open` must stay until `vorbis_close`.
 
+## Bytes and integers
+
+- `big_endian` loads and stores 16-, 32- and 64-bit integers most significant byte
+  first, at any address, as MP4, PNG and network protocols keep them. `unaligned`
+  loads and stores 32- and 64-bit words at any address in the byte order of the
+  target, as C does through `(uint32_t *)` casts.
+- `swar` does byte arithmetic on eight bytes in a 64-bit word: sums of absolute
+  differences and rounded averages, for targets without vector instructions.
+- `c_integers` has what ported C code gets from casts, macros and builtins: the
+  truncations of `(uint8_t)` and friends, `MAX`, `MIN`, `ABS`, and `__builtin_clz`,
+  `ctz`, `popcount` and `bswap32` as single instructions. `ctz32` and `popcount32`
+  need native code.
+
 ## Numbers and bytes as text
 
 - `fixed_decimal` writes an `f64` with a fixed number of digits after the point: the

@@ -277712,3 +277712,27 @@ of tower main 63b3acd (the same compiler sources as 88b9106a8). The port had che
 base85 round trips of its whole embedded corpus.
 
 Limits: `number_scan` reads a 32-bit `unsigned long`, as on wasm32; there is no `strtoull` yet.
+
+### 2026-12-28 · Library modules from the h264 port: byte order, unaligned words, SWAR, C integer helpers
+
+More generic code from the h264-mp4-encoder port, which will import these from the library and delete its copies.
+
+* `library.big_endian`: `load_be16/32/64` and `store_be16/32/64` at any address (the port's MP4 muxer).
+* `library.unaligned`: `load_u32`, `store_u32`, `load_i32`, `store_i32`, `load_u64`, `store_u64`, one access each at
+  any alignment in the target's byte order, as C's pointer casts (the port's H.264 kernels and color conversion).
+* `library.swar`: `swar_sad_u8x8`, `swar_sum_u16x4`, `swar_avg_round_u8x8`: byte arithmetic in 64-bit words whose
+  every byte equals the byte-wise operation (the scalar build of the port's H.264 kernels).
+* `library.c_integers`: `wrap_u8`, `wrap_i8`, `wrap_u16`, `wrap_i16` (C casts), `max`, `min`, `abs` (C macros), and
+  `clz32`, `ctz32`, `popcount32`, `swap32` (GCC builtins). ctz32 and popcount32 call `llvm.ctpop.i32` through
+  `link_name`: the port found that the population loop of `integer_bits.population_count` stayed a loop in 4 of
+  the 5 places where it was inlined. They need native code, as `float_math` does; `integer_bits` keeps its
+  interpreter-friendly loops.
+
+Decisions: a new module rather than additions to `integer_bits`, which the compiler's own units import and which
+must keep running in the interpreter. The port's `hme_pointer` (a `llvm.launder.invariant.group` hint for loop
+strength reduction) stays in the port. Its `asr` (a parameterized arithmetic shift) works around the lowering of a
+signed shift by a constant through a biased division; the compiler should lower that as `ashr` instead.
+
+What ran: `big_endian_test`, `unaligned_test` and `swar_test` (1 test each, `swar_test` against the byte-wise
+operations on 2,000 random pairs) with the compiler of tower main 63b3acd; `c_integers_test` as a native x86-64
+program, since the interpreter has no binding for the intrinsic. They join `values_suite`, now 55 tests.

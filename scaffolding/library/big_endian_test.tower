@@ -1,0 +1,18 @@
+import tower;
+import library.testing;
+import big_endian;
+
+test() {
+    var bytes: u8[16] = default;
+    store_be16(&bytes[1], 0xA1B2);
+    store_be32(&bytes[3], 0xC3D4F5A6);
+    store_be64(&bytes[7], 0x0102030405060708);
+    var wanted: u8[16] = {0, 0xA1, 0xB2, 0xC3, 0xD4, 0xF5, 0xA6, 1, 2, 3, 4, 5, 6, 7, 8, 0};
+    for (var i = 0 .. countof(bytes)) {
+        assert(bytes[i] == wanted[i], "most significant byte first, at any address");
+    }
+    assert(load_be16(&bytes[1]) == 0xA1B2);
+    assert(load_be32(&bytes[3]) == 0xC3D4F5A6);
+    assert(load_be64(&bytes[7]) == 0x0102030405060708);
+    assert(load_be64(&bytes[3]) == 0xC3D4F5A601020304);
+}

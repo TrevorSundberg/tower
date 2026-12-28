@@ -1,5 +1,7 @@
-// Math and containers.
+// Bytes, integers, math and containers.
 // One program for many short tests, so that the shared library compiles once.
+import ..library.big_endian_test;
+import ..library.c_integers_test;
 import ..library.easing_test;
 import ..library.exponential_test;
 import ..library.float_math_test;
@@ -10,8 +12,10 @@ import ..library.overlap_world_test;
 import ..library.random_test;
 import ..library.slice_test;
 import ..library.stable_sort_test;
+import ..library.swar_test;
 import ..library.text_map_test;
 import ..library.trigonometry_test;
+import ..library.unaligned_test;
 import ..library.value_noise_test;
 import ..library.graphics.bitmap_font_test;
 import ..library.graphics.texture_atlas_test;

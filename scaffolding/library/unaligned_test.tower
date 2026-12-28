@@ -1,0 +1,21 @@
+import tower;
+import library.testing;
+import unaligned;
+
+// Loads and stores at every alignment, in little-endian byte order, leaving the neighbors alone.
+test() {
+    var bytes: u8[24];
+    for (var at: usize = 0; at < 8; at++) {
+        for (var i: usize = 0; i < 24; i++) { bytes[i] = 0; }
+        store_u32(&bytes[at], 3735928559);
+        assert(bytes[at] == 239 && bytes[at + 1] == 190 && bytes[at + 2] == 173 && bytes[at + 3] == 222);
+        assert(load_u32(&bytes[at]) == 3735928559);
+        store_i32(&bytes[at + 4], -2);
+        assert(load_i32(&bytes[at + 4]) == -2 && bytes[at + 4] == 254 && bytes[at + 7] == 255);
+        store_u64(&bytes[at + 8], 72623859790382856);
+        for (var i: usize = 0; i < 8; i++) { assert(bytes[at + 8 + i] == convert(u8, 8 - i), "lowest byte first"); }
+        assert(load_u64(&bytes[at + 8]) == 72623859790382856);
+        assert(at == 0 || bytes[at - 1] == 0, "the byte before is untouched");
+        assert(bytes[at + 16] == 0, "the byte after is untouched");
+    }
+}

@@ -1,0 +1,38 @@
+import tower;
+import library.testing;
+import swar;
+
+fn swar_test_byte(word: u64, i: u64): u32 { return convert(u32, (word >> (8 * i)) & 255); }
+
+// Each function against the same operation one byte at a time, on random words and on the extremes.
+test() {
+    var seed: u64 = 88172645463325252;
+    for (var round = 0; round < 2000; round++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        var x = seed;
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        var y = round % 5 == 0 ? ~x : (round % 7 == 0 ? x : seed);
+        var sad = swar_sad_u8x8(x, y);
+        var total: u32 = 0;
+        for (var k: u64 = 0; k < 4; k++) {
+            var lane: u32 = 0;
+            for (var j: u64 = 0; j < 2; j++) {
+                var a = swar_test_byte(x, 2 * k + j);
+                var b = swar_test_byte(y, 2 * k + j);
+                lane += a > b ? a - b : b - a;
+            }
+            assert(convert(u32, (sad >> (16 * k)) & 65535) == lane, "sum of absolute differences per 16-bit lane");
+            total += lane;
+        }
+        assert(swar_sum_u16x4(sad) == total);
+        var average = swar_avg_round_u8x8(x, y);
+        for (var i: u64 = 0; i < 8; i++) {
+            assert(swar_test_byte(average, i) == (swar_test_byte(x, i) + swar_test_byte(y, i) + 1) >> 1, "rounded average");
+        }
+    }
+    assert(swar_sum_u16x4(18446744073709551615) == 262140);
+}
