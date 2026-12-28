@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
-import {savedProject} from './project-helpers.mjs';
+import {saveExamples, savedProject} from './project-helpers.mjs';
 
 for (const selection of ['bundled', 'standard']) {
   test(`one ${selection} analysis worker follows resolved script edges across project edits`, {tag:selection === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}) => {
@@ -167,6 +167,7 @@ test('unchanged saved example upgrades and an edited stdin project survives reop
   const legacy = new URL('../../../scaffolding/examples/script_import/', import.meta.url);
   const files = await Promise.all(['browser_host.tower','scripts/score.tower','scripts/offset.tower'].map(async path =>
     ({path,text:await readFile(new URL(path,legacy),'utf8')})));
+  await saveExamples(page, 'example:script_import');
   const seed = async () => {
     await page.evaluate(files => new Promise((resolve,reject) => {
       const open = indexedDB.open('tower-projects',1);

@@ -277777,3 +277777,61 @@ test bodies, including three new ones on edge values, and the sine_turns compari
 What ran: `fft_test` (the definition in f64 for every 2-3-5 size up to 64, 45, 60 and 240) in the interpreter and as
 a native program; `bit_writer_test` in the interpreter; `formats_suite` (53) in the interpreter and `values_suite`
 (67) compiled as one native program.
+
+### December 28 · The playground stores an example when somebody opens it
+
+The deployment check failed on `ebe4266be`: five seconds after a first visit the
+page still showed `foreach.tower` instead of the requested `templates.tower` or
+`memory.tower`. That name is fixed text in `index.html`. It stays until the
+editor starts, so the check had read a page that was not ready, and no selection
+was lost.
+
+A first visit stored all 96 examples as projects before it started the editor.
+Each project carried its own copy of the built-in modules, so the time grew with
+the library. Two changes had taken it from 157 to 241 modules, 761 to 1,246 KB.
+
+Storing them first was not needed. Opening a project already saves it, and the
+site's catalog has the text of every example that nobody has opened. Now only
+opened examples are in IndexedDB, and `installExamples` is gone. `save` keeps
+one copy of the modules while they equal their baseline, which only the first
+installation did before. Projects that visitors have already are read, upgraded
+and saved as before, also those that they never changed.
+
+Time from the load event until the editor shows the requested example, on Linux
+x64 with 16 threads. All cases served the same packaged site and differed only in
+`app.js` and in the modules listed in `builtin-sources.json`. "Busy" means that
+other work kept 20 to 33 threads runnable:
+
+| Pages at once | 157 modules | 241 modules | 241 modules, repaired |
+| --- | --- | --- | --- |
+| 1, median of 5, busy | 1,636 ms | 2,726 ms | 912 ms |
+| 6, median of 24, busy | 6,866 ms | 9,717 ms | 2,145 ms |
+| 6, slowest of 24, busy | 9,376 ms | 18,535 ms | 2,814 ms |
+| 1, median of 3, quiet | not measured | 981 ms | 288 ms |
+| 6, median of 12, quiet | not measured | 4,392 ms | 516 ms |
+| 6, slowest of 12, quiet | not measured | 5,515 ms | 580 ms |
+| Browser storage | 27 MB | 47 MB | 1 MB |
+
+The first analysis after that does not depend much on the number of modules: 2,407
+ms with 241 and 2,358 ms with 157, six pages at once on the quiet machine.
+
+`npm run test:deployment` on `ebe4266be` failed three times out of three here. With
+the repair it passed six times in a row in 41 to 52 seconds. It still failed twice
+at a load of 32 to 40, where the first analysis took longer than its ten seconds.
+
+A new browser test opens the page with an empty store and expects one saved
+project, then a second one after another example was opened, edited and
+reloaded. Two tests that replace saved examples with older versions open them
+first, because their records are no longer there on their own.
+
+What ran on `ebe4266be` with the repair, on a computer without other work: the
+browser tests for projects, imports of script modules, both upgrades of the
+foundation and of Bedrock, the compiler project, recordings, source traces,
+retained execution, overlapping edits and navigation. 58 of 59 passed, and one is
+skipped on phones by its own rule. An earlier run with a load of 37 and 120 MB
+of free memory had five failures in 38 tests, four of them certainly time-outs. All
+five passed in the quiet run.
+The graphics tests need a WebGPU adapter that this computer does not offer. The
+one changed here, "reload migrates stock shaders", passed on desktop and phone
+only in a copy that accepts an emulated adapter, on the browser's software GPU.
+The full recipe did not run on this change.

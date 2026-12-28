@@ -206,6 +206,14 @@ export async function projectStore() {
     }
     return projects;
   }
+  // Until somebody edits a module, the library equals its baseline. IndexedDB
+  // preserves shared references, so one copy of the text is enough then.
+  function stored(project, revision) {
+    const {builtins, baseline} = project;
+    const pristine = baseline && Object.keys(baseline).length === Object.keys(builtins).length &&
+      Object.keys(builtins).every(name => Object.hasOwn(baseline,name) && builtins[name] === baseline[name]);
+    return {...project, baseline:pristine ? builtins : baseline, storageRevision:revision};
+  }
   async function save(project) {
     const prior = pending.get(project.id);
     const predecessors = prior?.predecessors ?? new Set([revisions.get(project.id)]);
@@ -218,7 +226,7 @@ export async function projectStore() {
     dirty = true;
     try {
       await transaction('readwrite', store => {
-        const request = store.put({...project, storageRevision:revision});
+        const request = store.put(stored(project, revision));
         store.transaction.commit();
         return request;
       });
@@ -233,27 +241,6 @@ export async function projectStore() {
         if (checkpointed) checkpoint();
       }
     }
-  }
-  // Stock projects are reproducible on the next load. Insert them together
-  // before opening the editor, without checkpointing them as pending edits.
-  async function installExamples(examples) {
-    if (!examples.length) return;
-    // A new example can serialize its identical built-ins and baseline once.
-    const snapshots = examples.map(project => {
-      const {builtins, baseline} = project;
-      const pristine = baseline && Object.keys(baseline).length === Object.keys(builtins).length &&
-        Object.keys(builtins).every(name => Object.hasOwn(baseline,name) && builtins[name] === baseline[name]);
-      return {...project, baseline:pristine ? builtins : baseline, storageRevision:crypto.randomUUID()};
-    });
-    const count = await transaction('readwrite', store => {
-      const check = store.count();
-      check.onsuccess = () => {
-        if (check.result) return; // Another tab installed its projects first.
-        for (const snapshot of snapshots) store.add(snapshot);
-      };
-      return check;
-    });
-    if (!count) for (const snapshot of snapshots) revisions.set(snapshot.id,snapshot.storageRevision);
   }
   async function upgradeScriptProject(replacement) {
     let recovered, current;
@@ -276,7 +263,7 @@ export async function projectStore() {
     }
     return [current,...(recovered ? [recovered] : [])];
   }
-  return {list, save, checkpoint, installExamples, upgradeScriptProject};
+  return {list, save, checkpoint, upgradeScriptProject};
 }
 
 // The first Tower file is the project entry. Tower resolves its import closure.

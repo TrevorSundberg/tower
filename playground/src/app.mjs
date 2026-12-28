@@ -1572,9 +1572,7 @@ async function loadExampleProjects() {
     exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
     if (files.length === 1) bundledExamples.set(files[0].path, files[0].text);
   }
-  let firstInstall = false;
   try { storage = await projectStore(); const saved = (await storage.list()).map(validateProject);
-    firstInstall = saved.length === 0;
     const retired = await Promise.all(saved.map(isRetiredExample));
     projects = saved.filter((_, i) => !retired[i]);
     // Old example IDs can contain personal edits. Keep those accessible without
@@ -1588,7 +1586,6 @@ async function loadExampleProjects() {
     }
   }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
-  const initialExamples = [];
   for (const example of installedExamples(projects, exampleProjects)) {
     const {id, name, files, stdin = '', runtime, temporalInput} = example;
     const saved = projects.find(p => p.id === id);
@@ -1608,15 +1605,12 @@ async function loadExampleProjects() {
       }
       continue;
     }
+    // An example that nobody has opened stays in the catalog. Opening it saves it
+    // like any project, so the editor never waits for the others to be stored.
     const initial = newProject(name, builtins, files);
     if (example.shaderPackage) initial.shaderPackage = example.shaderPackage;
     Object.assign(initial, {id, stdin, runtime, temporalInput}); projects.push(initial);
-    if (firstInstall) initialExamples.push(initial);
-    else if (storage) try { await storage.save(initial); }
-    catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
   }
-  if (firstInstall) try { await storage.installExamples(initialExamples); }
-  catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
   return builtins;
 }
 

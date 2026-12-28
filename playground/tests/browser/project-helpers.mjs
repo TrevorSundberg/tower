@@ -135,6 +135,24 @@ export async function savedProject(page, id) {
     };
   }), id);
 }
+export async function savedProjectIds(page) {
+  return page.evaluate(() => new Promise((resolve,reject) => {
+    const open = indexedDB.open('tower-projects',1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, request = db.transaction('projects').objectStore('projects').getAllKeys();
+      request.onsuccess = () => {resolve(request.result); db.close();}; request.onerror = () => reject(request.error);
+    };
+  }));
+}
+// An example is saved once it was opened. Fixtures that replace a saved
+// example open it first.
+export async function saveExamples(page, ...ids) {
+  for (const id of ids) {
+    await page.locator('#project-kind').selectOption(id);
+    await expect.poll(() => savedProjectIds(page)).toContain(id);
+  }
+}
 export async function importLegacyScript(page) {
   const fixture = new URL('../../../scaffolding/tests/script_project_legacy/', import.meta.url);
   const guest = new URL('../../../scaffolding/examples/script_import/', import.meta.url);

@@ -166,7 +166,9 @@ such as `src/math.tower`. Rename, Delete and Earlier manage files and their
 compilation order. Each file has its own undo history while the project is open.
 
 Whole project snapshots (files, built-in overrides, order, selected file, standard
-input and link inputs) save atomically to **IndexedDB** after edits. The storage indicator reports
+input and link inputs) save atomically to **IndexedDB** after edits. An example is saved
+from the first time it is opened. Until then it comes from the site's catalog, so a first
+visit stores one project. The storage indicator reports
 completion or failure; it never silently claims a quota failure was saved. This
 avoids localStorage's small document limit. Browser quotas and eviction still
 apply. **Save** downloads the entire project as a standard `.zip`; **Open** restores

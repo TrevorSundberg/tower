@@ -12,7 +12,7 @@ import {observeFrameReplies, traceFrameResources} from './frame-readback-trace.m
 import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {shaderSourceDigest, shaderTarget, moduleKey} from '../../src/shader-package.mjs';
 import {newProject} from '../../src/projects.mjs';
-import {revealDiagnostics, savedProject} from './project-helpers.mjs';
+import {revealDiagnostics, saveExamples, savedProject} from './project-helpers.mjs';
 
 // Each profile owns its device, queue, canvas and readbacks.
 registerPongTest();
@@ -691,7 +691,8 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
     ({path, text:await readFile(new URL('shader_vertex_color/webgpu/perspective/' + path, prior), 'utf8')}))));
   const edited = oldFiles.get('example:gpu_indirect')[1].text.replace('count * 3u','count * 0u');
   oldFiles.get('example:gpu_indirect')[1].text = edited;
-  // Install the two historical snapshots in the same store read on startup.
+  await saveExamples(page, 'example:gpu_vertex_color', ordinaryId, 'example:gpu_indirect');
+  // Install the historical snapshots in the same store read on startup.
   await page.evaluate(({rows,ordinaryId}) => new Promise((resolve,reject) => {
     const open = indexedDB.open('tower-projects',1);
     open.onerror = () => reject(open.error);

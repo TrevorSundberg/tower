@@ -7,7 +7,7 @@ import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
 import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts,
-  observeTemporalGraph, openManualEditor, waitForAnalysis, expectMatchedOutput} from './project-helpers.mjs';
+  observeTemporalGraph, openManualEditor, savedProjectIds, waitForAnalysis, expectMatchedOutput} from './project-helpers.mjs';
 
 // Each case owns its browser storage, project and downloads. Keep the
 // edits within each project together while other projects run independently.
@@ -626,6 +626,31 @@ test('pending link-file reads cannot leak into a different project', {tag:'@desk
   await page.evaluate(()=>window.releaseLink());
   await expect(page.locator('#link-files')).toHaveText('Link files');
   expect((await savedProject(page)).links).toEqual({});
+});
+test('a first visit saves only the examples that were opened', {tag:'@desktop-only'}, async({page}) => {
+  // The first document of this browser store has opened the default example.
+  const picker = page.locator('#project-kind'), first = await picker.inputValue(), second = 'example:memory';
+  expect(await picker.locator('option').count()).toBeGreaterThan(20);
+  await expect.poll(() => savedProjectIds(page)).toEqual([first]);
+  const {builtins, baseline} = await savedProject(page);
+  expect(baseline).toEqual(builtins);
+  const stock = await outputText(page, 'editor');
+  await picker.selectOption(second);
+  await expect(page.locator('#filename')).toHaveText('memory.tower');
+  await expect.poll(async () => (await savedProjectIds(page)).sort()).toEqual([first, second].sort());
+  await edit(page, 'print(77);');
+  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+
+  await page.reload();
+  await expect(picker).toHaveValue(second);
+  await expect.poll(() => outputText(page, 'editor')).toBe('print(77);');
+  expect((await savedProjectIds(page)).sort()).toEqual([first, second].sort());
+  await picker.selectOption(first);
+  await expect.poll(() => outputText(page, 'editor')).toBe(stock);
+  await picker.selectOption('example:increment');
+  await expect(page.locator('#filename')).toHaveText('increment.tower');
+  await expect.poll(async () => (await savedProjectIds(page)).sort()).toEqual([first, second, 'example:increment'].sort());
+  expect((await savedProject(page)).files[0].text).toBe(await outputText(page, 'editor'));
 });
 test('storage errors are visible and project download remains available', {tag:'@mobile-only'}, async({page}) => {
   await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('Storage full','QuotaExceededError'); }; });
