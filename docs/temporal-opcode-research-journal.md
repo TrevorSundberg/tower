@@ -278108,3 +278108,10 @@ IR:
 The checks pass on the IR of this tree's compiler. Compiled to wasm by llc-19, the kernels give
 `v128.load64_splat` + `v128.load64_lane` per row pair, two `i8x16.shuffle` in the transform, one
 shuffle and one `i16x8.extend_low_i8x16_u` in the SSE2 form, and no calls.
+
+## 2026-12-28 · The C oracles of the SIMD library tests
+
+`scaffolding/tests/simd_oracles` holds the C programs that printed the digest tables of
+`library/simd128_test.tower` and `library/sse2_test.tower`, with how to rebuild them and refresh a
+table. Neither runs in the build: one needs clang's wasm headers and a WebAssembly engine, the other
+an x86-64 host.
