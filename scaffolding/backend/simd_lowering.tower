@@ -1,0 +1,938 @@
+import tower;
+import bindings;
+import import_bindings;
+import context;
+import codegen_types;
+import text;
+import execution_functions;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+import .library.simd_operations;
+
+// Vector lowering of library.simd128.
+//
+// A library function annotated with SimdLowering keeps its reference body in
+// Foundation, the interpreters and the other emitters. For target code with
+// SIMD enabled, the LLVM backend replaces that body with the IR clang 19
+// emits for the same wasm_simd128.h function: llvm.wasm.* intrinsics where
+// clang uses them on wasm32 with simd128, and generic vector IR elsewhere,
+// which LLVM selects as SSE2 on x86-64 or NEON on AArch64. Foundation passes
+// a record by value as a pointer to a copy and returns one through a final
+// result pointer, so a replaced body loads its vector operands from those
+// pointers and stores its vector result. Small replaced bodies are always
+// inlined; SROA then keeps the values in vector registers (see the hint
+// below), so a chain of operations becomes a chain of instructions.
+
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMBuildShuffleVector(builder: void*, x: void*, y: void*, mask: void*, name: u8*): void*;
+extern fn LLVMBuildExtractElement(builder: void*, value: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildInsertElement(builder: void*, vector_value: void*, scalar: void*, index: void*, name: u8*): void*;
+extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMGetPoison(type: void*): void*;
+extern fn LLVMBuildCast(builder: void*, op: u32, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildFNeg(builder: void*, value: void*, name: u8*): void*;
+extern fn LLVMBuildFAdd(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFSub(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFMul(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFDiv(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildAShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMBuildLShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMBuildShl(builder: void*, left: void*, right: void*, name: u8*): void*;
+
+// LLVM-C opcodes for LLVMBuildCast and integer predicates for LLVMBuildICmp.
+enum SimdCast: u32 { Trunc = 30, ZExt = 31, SExt = 32, FPToUI = 33, FPToSI = 34, UIToFP = 35, SIToFP = 36, FPTrunc = 37, FPExt = 38, BitCast = 41 }
+enum SimdPredicate: u32 { Equal = 32, NotEqual = 33, UnsignedGreater = 34, UnsignedGreaterEqual = 35, UnsignedLess = 36,
+    UnsignedLessEqual = 37, SignedGreater = 38, SignedGreaterEqual = 39, SignedLess = 40, SignedLessEqual = 41 }
+
+// The element type, lane count and interpretation of a lane shape. V128 is
+// clang's v128_t, <4 x i32>.
+struct SimdShape { element: void*; count: u32; bits: u32; float: bool; signed: bool; vector: void*; }
+
+fn simd_shape(b: Backend*, lanes: SimdLanes): SimdShape {
+    var bits: u32 = 32;
+    var float = false;
+    var signed = true;
+    if lanes == SimdLanes.I8x16 || lanes == SimdLanes.U8x16 { bits = 8; }
+    if lanes == SimdLanes.I16x8 || lanes == SimdLanes.U16x8 { bits = 16; }
+    if lanes == SimdLanes.I64x2 || lanes == SimdLanes.U64x2 || lanes == SimdLanes.F64x2 { bits = 64; }
+    if lanes == SimdLanes.U8x16 || lanes == SimdLanes.U16x8 || lanes == SimdLanes.U32x4 || lanes == SimdLanes.U64x2 { signed = false; }
+    var element = LLVMIntTypeInContext(b.context, bits);
+    if lanes == SimdLanes.F32x4 { float = true; element = LLVMFloatTypeInContext(b.context); }
+    if lanes == SimdLanes.F64x2 { float = true; element = LLVMDoubleTypeInContext(b.context); }
+    var count = 128 / bits;
+    return { element: element, count: count, bits: bits, float: float, signed: signed, vector: LLVMVectorType(element, count) };
+}
+
+// The shape with the same lane width and the opposite interpretation is not
+// needed; half and double widths are.
+fn simd_half_vector(b: Backend*, shape: SimdShape): void* { return LLVMVectorType(shape.element, shape.count / 2); }
+
+// ---------------------------------------------------------------------------
+// Protocol discovery.
+
+// The attribute record bound by the library's witness declaration, or null.
+fn simd_protocol_record(functions: void**, count: usize): void* {
+    for (var i: usize = 0; i < count; i++) {
+        var n = sem_get(functions[i]);
+        if !n.external || n.parameters.length != 1 || !sem_equal(sem_name(n), "tower_simd_lowering_v1") { continue; }
+        var marker = &sem_get(n.parameters.data[0]).type;
+        if marker.scalar != SStruct || marker.pointers != 1 || marker.record == null { return null; }
+        if sem_get(marker.record).items.length != 3 { return null; }
+        return marker.record;
+    }
+    return null;
+}
+
+fn simd_attribute_field(value: FoundationNode*, index: usize): u32 {
+    return convert(u32, sem_get(sem_get(value.items.data[index]).value).bits);
+}
+
+// The decoded attribute of one annotated declaration.
+struct SimdRequest { operation: SimdOperation; lanes: SimdLanes; source: SimdLanes; }
+
+// The lowering requested for a declaration, or SimdOperation.None.
+fn simd_lowering_of(b: Backend*, n: FoundationNode*): SimdRequest {
+    var none: SimdRequest = { operation: SimdOperation.None, lanes: SimdLanes.V128, source: SimdLanes.V128 };
+    if b.simd == BackendSimd.Off || b.simd_record == null || n.attributes.length == 0 || n.external { return none; }
+    var value = foundation_attribute_get(n, b.simd_record);
+    if value == null || value.items.length != 3 { return none; }
+    var lowering: SimdRequest = { operation: convert(SimdOperation, simd_attribute_field(value, 0)),
+        lanes: convert(SimdLanes, simd_attribute_field(value, 1)), source: convert(SimdLanes, simd_attribute_field(value, 2)) };
+    // Deterministic numeric semantics keep the reference bodies of operations
+    // whose NaN results the target could encode differently.
+    if b.float_lowering != FloatLowering.Native && simd_float_result(lowering) { return none; }
+    // Without vector rounding instructions LLVM would call ceilf and friends,
+    // which a Tower program does not link; the reference bodies need no libm.
+    var op = lowering.operation;
+    // Without vector registers simd128_enabled() keeps its reference body: false.
+    if b.simd == BackendSimd.Scalar && op == SimdOperation.Enabled { return none; }
+    if !b.simd_round && (op == SimdOperation.Ceiling || op == SimdOperation.Floor || op == SimdOperation.Truncate || op == SimdOperation.Nearest) {
+        return none;
+    }
+    return lowering;
+}
+
+fn simd_float_lanes(lanes: SimdLanes): bool { return lanes == SimdLanes.F32x4 || lanes == SimdLanes.F64x2; }
+
+// Float lane arithmetic, rounding and narrowing conversions can produce a
+// NaN; abs, neg, comparisons, selection and exact conversions cannot.
+fn simd_float_result(lowering: SimdRequest): bool {
+    var op = lowering.operation;
+    if op == SimdOperation.DemoteZero || op == SimdOperation.PromoteLow { return true; }
+    if !simd_float_lanes(lowering.lanes) { return false; }
+    return op == SimdOperation.Add || op == SimdOperation.Subtract || op == SimdOperation.Multiply || op == SimdOperation.Divide
+        || op == SimdOperation.Minimum || op == SimdOperation.Maximum || op == SimdOperation.SquareRoot
+        || op == SimdOperation.Ceiling || op == SimdOperation.Floor || op == SimdOperation.Truncate || op == SimdOperation.Nearest;
+}
+
+fn simd_vector_record(type: FoundationType*): bool {
+    return type.scalar == SStruct && type.record != null && semantic_size(type) == 16;
+}
+
+// Find the witness and collect every 16-byte record that a lowered operation
+// takes or returns: v128 and the typed vectors converted to and from it.
+fn simd_prepare(b: Backend*, functions: void**, count: usize): bool {
+    b.simd_records.length = 0;
+    b.simd_record = null;
+    if b.simd == BackendSimd.Off { return true; }
+    b.simd_record = simd_protocol_record(functions, count);
+    if b.simd_record == null { return true; }
+    for (var i: usize = 0; i < count; i++) {
+        var n = sem_get(functions[i]);
+        if simd_lowering_of(b, n).operation == SimdOperation.None { continue; }
+        foreach (var parameter in &n.parameters) {
+            var type = &sem_get(parameter).type;
+            if type.pointers != 1 { continue; }
+            var pointee = *type;
+            pointee.pointers = 0;
+            if !simd_vector_record(&pointee) || backend_has_pointer(&b.simd_records, pointee.record) { continue; }
+            if !vector_push(&b.simd_records, pointee.record) { return false; }
+        }
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// The SROA hint. Foundation copies a record field by field. A local that is
+// only ever copied would otherwise be split into scalar fields, and a vector
+// carried around a loop would be rebuilt lane by lane on every iteration. One
+// dead whole-vector load keeps each vector-typed slot a single partition,
+// which SROA then promotes to a vector register. SROA removes the load. The
+// hint has the type of C's v128_t, <4 x i32>, which v128's four 32-bit fields
+// match.
+
+fn simd_hint_vector(b: Backend*, address: void*): void {
+    var hint = LLVMBuildLoad2(b.builder, LLVMVectorType(b.i32, 4), address, "simd.hint");
+    LLVMSetAlignment(hint, 1);
+}
+
+fn simd_hint_slot(b: Backend*, slot: void*, type: FoundationType*): void {
+    if b.simd_records.length == 0 || type.pointers != 0 || type.record == null { return; }
+    if type.scalar == SStruct && backend_has_pointer(&b.simd_records, type.record) {
+        simd_hint_vector(b, slot);
+        return;
+    }
+    // A small array of vectors gets one partition per element.
+    if type.scalar == SArray {
+        var array = sem_get(type.record);
+        var element = &array.element;
+        var limit: usize = 16;
+        if element.pointers != 0 || element.scalar != SStruct || element.record == null
+            || !backend_has_pointer(&b.simd_records, element.record) || array.length > limit { return; }
+        for (var i: usize = 0; i < array.length; i++) {
+            var offset = LLVMConstInt(b.size_type, convert(u64, i * 16), 0);
+            simd_hint_vector(b, LLVMBuildGEP2(b.builder, b.i8, slot, &offset, 1, ""));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// IR construction helpers.
+
+fn simd_intrinsic(b: Backend*, name: u8*, types: void**, count: usize): void* {
+    var id = LLVMLookupIntrinsicID(name, backend_length(name));
+    if id == 0 { backend_fail(b, "Missing LLVM intrinsic for SIMD lowering: "); backend_text(&b.error, name); return null; }
+    return LLVMGetIntrinsicDeclaration(b.module, id, types, count);
+}
+
+fn simd_call(b: Backend*, function: void*, args: void**, count: u32): void* {
+    if function == null { return LLVMGetUndef(b.i32); }
+    return LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(function), function, args, count, "");
+}
+
+// An intrinsic overloaded on one type, such as llvm.smin.v16i8.
+fn simd_call1(b: Backend*, name: u8*, overload: void*, args: void**, count: u32): void* {
+    var types: void*[1] = {overload};
+    return simd_call(b, simd_intrinsic(b, name, &types[0], 1), args, count);
+}
+
+fn simd_call2(b: Backend*, name: u8*, first: void*, second: void*, args: void**, count: u32): void* {
+    var types: void*[2] = {first, second};
+    return simd_call(b, simd_intrinsic(b, name, &types[0], 2), args, count);
+}
+
+fn simd_call0(b: Backend*, name: u8*, args: void**, count: u32): void* {
+    return simd_call(b, simd_intrinsic(b, name, null, 0), args, count);
+}
+
+fn simd_i32(b: Backend*, value: u64): void* { return LLVMConstInt(b.i32, value, 0); }
+
+fn simd_cast(b: Backend*, op: SimdCast, value: void*, type: void*): void* {
+    return LLVMBuildCast(b.builder, convert(u32, op), value, type, "");
+}
+
+fn simd_bitcast(b: Backend*, value: void*, type: void*): void* {
+    if LLVMTypeOf(value) == type { return value; }
+    return LLVMBuildBitCast(b.builder, value, type, "");
+}
+
+fn simd_parameter(function: void*, index: usize): void* { return LLVMGetParam(function, convert(u32, index)); }
+
+fn simd_load(b: Backend*, type: void*, address: void*): void* {
+    var value = LLVMBuildLoad2(b.builder, type, address, "");
+    LLVMSetAlignment(value, 1);
+    return value;
+}
+
+fn simd_operand(b: Backend*, function: void*, index: usize, type: void*): void* {
+    return simd_load(b, type, simd_parameter(function, index));
+}
+
+fn simd_store(b: Backend*, value: void*, address: void*): void {
+    var store = LLVMBuildStore(b.builder, value, address);
+    LLVMSetAlignment(store, 1);
+}
+
+// A vector result goes through the final result pointer.
+fn simd_return_vector(b: Backend*, n: FoundationNode*, function: void*, value: void*): void {
+    simd_store(b, value, simd_parameter(function, n.parameters.length - 1));
+    LLVMBuildRetVoid(b.builder);
+}
+
+// A scalar result has the Foundation return type; bool is an i8, as the
+// ordinary lowering spells every integer of that width.
+fn simd_return_scalar(b: Backend*, n: FoundationNode*, value: void*): void {
+    var type = LLVMIntTypeInContext(b.context, semantic_width(&n.type));
+    if n.type.scalar == SF32 { type = LLVMFloatTypeInContext(b.context); }
+    if n.type.scalar == SF64 { type = LLVMDoubleTypeInContext(b.context); }
+    if LLVMTypeOf(value) != type { value = simd_cast(b, SimdCast.ZExt, value, type); }
+    LLVMBuildRet(b.builder, value);
+}
+
+fn simd_splat(b: Backend*, scalar: void*, shape: SimdShape): void* {
+    var inserted = LLVMBuildInsertElement(b.builder, LLVMGetPoison(shape.vector), scalar, simd_i32(b, 0), "");
+    var zeros = LLVMConstNull(LLVMVectorType(b.i32, shape.count));
+    return LLVMBuildShuffleVector(b.builder, inserted, LLVMGetPoison(shape.vector), zeros, "");
+}
+
+fn simd_mask(b: Backend*, indices: u32*, count: u32): void* {
+    var values: void*[16];
+    for (var i: u32 = 0; i < count; i++) { values[i] = simd_i32(b, convert(u64, indices[i])); }
+    return LLVMConstVector(&values[0], count);
+}
+
+// The 16 byte indices of a shuffle of count lanes: lane i of the result takes
+// the 16 / count bytes that start at lanes[i] * (16 / count). The lanes are
+// i32 values; constant lanes give constant bytes.
+fn simd_shuffle_bytes(b: Backend*, lanes: void**, count: u32, out: void**): void {
+    var width = 16 / count;
+    for (var i: u32 = 0; i < count; i++) {
+        var first = LLVMBuildMul(b.builder, lanes[i], simd_i32(b, convert(u64, width)), "");
+        for (var k: u32 = 0; k < width; k++) {
+            out[i * width + k] = k == 0 ? first : LLVMBuildAdd(b.builder, first, simd_i32(b, convert(u64, k)), "");
+        }
+    }
+}
+
+// wasm's i8x16.shuffle of the bytes of x and y with constant byte indices, as
+// clang emits it for wasm_i8x16_shuffle and the narrower-lane macros. Unlike a
+// shufflevector, neither InstCombine nor the DAG combiner merges it with its
+// neighbours into one irregular mask, which engines lower to a slow sequence
+// where the source's byte shifts and interleaves are one cheap instruction.
+fn simd_wasm_shuffle(b: Backend*, x: void*, y: void*, indices: void**): void* {
+    var bytes = LLVMVectorType(b.i8, 16);
+    var args: void*[18];
+    args[0] = simd_bitcast(b, x, bytes);
+    args[1] = simd_bitcast(b, y, bytes);
+    for (var i: u32 = 0; i < 16; i++) { args[2 + i] = indices[i]; }
+    return simd_call0(b, "llvm.wasm.shuffle", &args[0], 18);
+}
+
+// llvm.wasm.shuffle requires constant indices, but the lanes of a shuffle
+// such as mm_srli_si128(v, 4)'s are only known once inlined. Its body calls
+// this pure placeholder with the byte indices instead; simd_finish_shuffles
+// replaces each call after optimization.
+fn simd_shuffle_placeholder(b: Backend*): void* {
+    var name = "tower.simd.shuffle";
+    var existing = LLVMGetNamedFunction(b.module, name);
+    if existing != null { return existing; }
+    var bytes = LLVMVectorType(b.i8, 16);
+    var params: void*[18];
+    params[0] = bytes;
+    params[1] = bytes;
+    for (var i: u32 = 2; i < 18; i++) { params[i] = b.i32; }
+    var function = LLVMAddFunction(b.module, name, LLVMFunctionType(bytes, &params[0], 18, 0));
+    var names: u8*[4] = { "nounwind", "willreturn", "speculatable", "memory" };
+    for (var i: usize = 0; i < 4; i++) {
+        var kind = LLVMGetEnumAttributeKindForName(names[i], backend_length(names[i]));
+        // memory(none) is the value 0.
+        LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(b.context, kind, 0));
+    }
+    return function;
+}
+
+// Lanes start..start+count of a vector, or of the concatenation of two.
+fn simd_slice(b: Backend*, x: void*, y: void*, start: u32, count: u32): void* {
+    var indices: u32[16];
+    for (var i: u32 = 0; i < count; i++) { indices[i] = start + i; }
+    return LLVMBuildShuffleVector(b.builder, x, y ?? LLVMGetPoison(LLVMTypeOf(x)), simd_mask(b, &indices[0], count), "");
+}
+
+// Every other lane from first, as the even or odd lanes of a pair sum.
+fn simd_alternate(b: Backend*, x: void*, first: u32, count: u32): void* {
+    var indices: u32[16];
+    for (var i: u32 = 0; i < count; i++) { indices[i] = first + 2 * i; }
+    return LLVMBuildShuffleVector(b.builder, x, LLVMGetPoison(LLVMTypeOf(x)), simd_mask(b, &indices[0], count), "");
+}
+
+fn simd_compare_mask(b: Backend*, compare: void*, shape: SimdShape): void* {
+    var integer = LLVMVectorType(LLVMIntTypeInContext(b.context, shape.bits), shape.count);
+    return simd_cast(b, SimdCast.SExt, compare, integer);
+}
+
+// Trap unless index < limit, with the reference body's message and offset;
+// a constant index folds the check away.
+fn simd_guard_lane(b: Backend*, index: void*, limit: u32): void {
+    var valid = LLVMBuildICmp(b.builder, convert(u32, SimdPredicate.UnsignedLess), index,
+        LLVMConstInt(LLVMTypeOf(index), convert(u64, limit), 0), "");
+    var ok = LLVMAppendBasicBlockInContext(b.context, b.current, "lane.valid");
+    var bad = LLVMAppendBasicBlockInContext(b.context, b.current, "lane.error");
+    LLVMBuildCondBr(b.builder, valid, ok, bad);
+    LLVMPositionBuilderAtEnd(b.builder, bad);
+    var args: void*[2] = { LLVMBuildGlobalStringPtr(b.builder, "SIMD lane index out of range", ""), LLVMConstInt(b.size_type, 0, 0) };
+    LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(b.trap_fn), b.trap_fn, &args[0], 2, "");
+    LLVMBuildUnreachable(b.builder);
+    LLVMPositionBuilderAtEnd(b.builder, ok);
+}
+
+fn simd_lane_index(b: Backend*, function: void*, index: usize, limit: u32): void* {
+    var lane = simd_parameter(function, index);
+    simd_guard_lane(b, lane, limit);
+    return lane;
+}
+
+// ---------------------------------------------------------------------------
+// Operations.
+
+fn simd_wasm(b: Backend*): bool { return b.simd == BackendSimd.Wasm; }
+
+fn simd_integer_compare(b: Backend*, operation: SimdOperation, shape: SimdShape): u32 {
+    var predicate = SimdPredicate.Equal;
+    if operation == SimdOperation.NotEqual { predicate = SimdPredicate.NotEqual; }
+    if operation == SimdOperation.Less { predicate = shape.signed ? SimdPredicate.SignedLess : SimdPredicate.UnsignedLess; }
+    if operation == SimdOperation.Greater { predicate = shape.signed ? SimdPredicate.SignedGreater : SimdPredicate.UnsignedGreater; }
+    if operation == SimdOperation.LessEqual { predicate = shape.signed ? SimdPredicate.SignedLessEqual : SimdPredicate.UnsignedLessEqual; }
+    if operation == SimdOperation.GreaterEqual { predicate = shape.signed ? SimdPredicate.SignedGreaterEqual : SimdPredicate.UnsignedGreaterEqual; }
+    return convert(u32, predicate);
+}
+
+fn simd_float_compare(operation: SimdOperation): LLVMFloatPredicate {
+    if operation == SimdOperation.NotEqual { return LLVMFloatPredicate.UNE; }
+    if operation == SimdOperation.Less { return LLVMFloatPredicate.OLT; }
+    if operation == SimdOperation.Greater { return LLVMFloatPredicate.OGT; }
+    if operation == SimdOperation.LessEqual { return LLVMFloatPredicate.OLE; }
+    if operation == SimdOperation.GreaterEqual { return LLVMFloatPredicate.OGE; }
+    return LLVMFloatPredicate.OEQ;
+}
+
+// The scalar count splat for a shift, taken modulo the lane width as wasm does.
+fn simd_shift_count(b: Backend*, count: void*, shape: SimdShape): void* {
+    var lane = shape.element;
+    var masked: void*;
+    if shape.bits < 32 {
+        masked = LLVMBuildAnd(b.builder, simd_cast(b, SimdCast.Trunc, count, lane), LLVMConstInt(lane, convert(u64, shape.bits - 1), 0), "");
+    } else {
+        masked = LLVMBuildAnd(b.builder, count, simd_i32(b, convert(u64, shape.bits - 1)), "");
+        if shape.bits == 64 { masked = simd_cast(b, SimdCast.ZExt, masked, lane); }
+    }
+    return simd_splat(b, masked, shape);
+}
+
+// The lane-wise saturating truncation that wasm's narrow performs.
+fn simd_saturate_narrow(b: Backend*, value: void*, source: SimdShape, result: SimdShape): void* {
+    var low = result.signed ? -(convert(i64, 1) << (result.bits - 1)) : 0;
+    var high = result.signed ? (convert(i64, 1) << (result.bits - 1)) - 1 : (convert(i64, 1) << result.bits) - 1;
+    var args: void*[2] = { value, simd_splat(b, LLVMConstInt(source.element, bits(u64, low), 1), source) };
+    var clamped = simd_call1(b, "llvm.smax", source.vector, &args[0], 2);
+    args[0] = clamped;
+    args[1] = simd_splat(b, LLVMConstInt(source.element, bits(u64, high), 1), source);
+    clamped = simd_call1(b, "llvm.smin", source.vector, &args[0], 2);
+    return simd_cast(b, SimdCast.Trunc, clamped, LLVMVectorType(result.element, source.count));
+}
+
+fn simd_emit(b: Backend*, n: FoundationNode*, function: void*, lowering: SimdRequest): bool {
+    var op = lowering.operation;
+    var shape = simd_shape(b, lowering.lanes);
+    var source = simd_shape(b, lowering.source);
+    var bytes = LLVMVectorType(b.i8, 16);
+    var words = simd_shape(b, SimdLanes.V128).vector;
+    var args: void*[3];
+
+    // Memory.
+    if op == SimdOperation.Load {
+        simd_return_vector(b, n, function, simd_operand(b, function, 0, words));
+        return true;
+    }
+    if op == SimdOperation.Store {
+        simd_store(b, simd_operand(b, function, 1, words), simd_parameter(function, 0));
+        LLVMBuildRetVoid(b.builder);
+        return true;
+    }
+    if op == SimdOperation.LoadSplat {
+        simd_return_vector(b, n, function, simd_splat(b, simd_operand(b, function, 0, shape.element), shape));
+        return true;
+    }
+    if op == SimdOperation.LoadExtend {
+        var narrow = simd_operand(b, function, 0, LLVMVectorType(source.element, shape.count));
+        simd_return_vector(b, n, function, simd_cast(b, source.signed ? SimdCast.SExt : SimdCast.ZExt, narrow, shape.vector));
+        return true;
+    }
+    if op == SimdOperation.LoadZero {
+        var scalar = simd_operand(b, function, 0, shape.element);
+        var zero = LLVMConstNull(shape.vector);
+        simd_return_vector(b, n, function, LLVMBuildInsertElement(b.builder, zero, scalar, simd_i32(b, 0), ""));
+        return true;
+    }
+    if op == SimdOperation.LoadLane {
+        var lane = simd_lane_index(b, function, 2, shape.count);
+        var scalar = simd_operand(b, function, 0, shape.element);
+        var vec = simd_operand(b, function, 1, shape.vector);
+        simd_return_vector(b, n, function, LLVMBuildInsertElement(b.builder, vec, scalar, lane, ""));
+        return true;
+    }
+    if op == SimdOperation.StoreLane {
+        var lane = simd_lane_index(b, function, 2, shape.count);
+        var vec = simd_operand(b, function, 1, shape.vector);
+        simd_store(b, LLVMBuildExtractElement(b.builder, vec, lane, ""), simd_parameter(function, 0));
+        LLVMBuildRetVoid(b.builder);
+        return true;
+    }
+
+    // Construction and lanes.
+    if op == SimdOperation.Make {
+        var vec = LLVMGetPoison(shape.vector);
+        for (var i: u32 = 0; i < shape.count; i++) {
+            vec = LLVMBuildInsertElement(b.builder, vec, simd_parameter(function, convert(usize, i)), simd_i32(b, convert(u64, i)), "");
+        }
+        simd_return_vector(b, n, function, vec);
+        return true;
+    }
+    if op == SimdOperation.Splat {
+        simd_return_vector(b, n, function, simd_splat(b, simd_parameter(function, 0), shape));
+        return true;
+    }
+    if op == SimdOperation.ExtractLane {
+        var lane = simd_lane_index(b, function, 1, shape.count);
+        var vec = simd_operand(b, function, 0, shape.vector);
+        simd_return_scalar(b, n, LLVMBuildExtractElement(b.builder, vec, lane, ""));
+        return true;
+    }
+    if op == SimdOperation.ReplaceLane {
+        var lane = simd_lane_index(b, function, 1, shape.count);
+        var vec = simd_operand(b, function, 0, shape.vector);
+        simd_return_vector(b, n, function, LLVMBuildInsertElement(b.builder, vec, simd_parameter(function, 2), lane, ""));
+        return true;
+    }
+    if op == SimdOperation.Shuffle {
+        // One check covers every index because the limit is a power of two.
+        var limit = shape.count * 2;
+        var any = simd_parameter(function, 2);
+        for (var i: u32 = 1; i < shape.count; i++) { any = LLVMBuildOr(b.builder, any, simd_parameter(function, convert(usize, 2 + i)), ""); }
+        simd_guard_lane(b, any, limit);
+        var index_type = LLVMTypeOf(any);
+        if simd_wasm(b) {
+            var lanes: void*[16];
+            for (var i: u32 = 0; i < shape.count; i++) {
+                lanes[i] = LLVMBuildIntCast2(b.builder, simd_parameter(function, convert(usize, 2 + i)), b.i32, 0, "");
+            }
+            var placeholder = simd_shuffle_placeholder(b);
+            var args: void*[18];
+            args[0] = simd_operand(b, function, 0, bytes);
+            args[1] = simd_operand(b, function, 1, bytes);
+            simd_shuffle_bytes(b, &lanes[0], shape.count, &args[2]);
+            simd_return_vector(b, n, function, LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(placeholder), placeholder, &args[0], 18, ""));
+            return true;
+        }
+        var x = simd_operand(b, function, 0, shape.vector);
+        var y = simd_operand(b, function, 1, shape.vector);
+        var low_mask = LLVMConstInt(index_type, convert(u64, shape.count - 1), 0);
+        var vec = LLVMGetPoison(shape.vector);
+        // With constant indices this folds to a single shufflevector.
+        for (var i: u32 = 0; i < shape.count; i++) {
+            var index = simd_parameter(function, convert(usize, 2 + i));
+            var within = LLVMBuildAnd(b.builder, index, low_mask, "");
+            var first = LLVMBuildICmp(b.builder, convert(u32, SimdPredicate.UnsignedLess), index,
+                LLVMConstInt(index_type, convert(u64, shape.count), 0), "");
+            var lane = LLVMBuildSelect(b.builder, first, LLVMBuildExtractElement(b.builder, x, within, ""),
+                LLVMBuildExtractElement(b.builder, y, within, ""), "");
+            vec = LLVMBuildInsertElement(b.builder, vec, lane, simd_i32(b, convert(u64, i)), "");
+        }
+        simd_return_vector(b, n, function, vec);
+        return true;
+    }
+    if op == SimdOperation.Swizzle {
+        var x = simd_operand(b, function, 0, bytes);
+        var s = simd_operand(b, function, 1, bytes);
+        if simd_wasm(b) {
+            args[0] = x; args[1] = s;
+            simd_return_vector(b, n, function, simd_call0(b, "llvm.wasm.swizzle", &args[0], 2));
+            return true;
+        }
+        var vec = LLVMGetPoison(bytes);
+        var fifteen = LLVMConstInt(b.i8, 15, 0);
+        var sixteen = LLVMConstInt(b.i8, 16, 0);
+        for (var i: u32 = 0; i < 16; i++) {
+            var index = LLVMBuildExtractElement(b.builder, s, simd_i32(b, convert(u64, i)), "");
+            var lane = LLVMBuildExtractElement(b.builder, x, LLVMBuildAnd(b.builder, index, fifteen, ""), "");
+            var within = LLVMBuildICmp(b.builder, convert(u32, SimdPredicate.UnsignedLess), index, sixteen, "");
+            lane = LLVMBuildSelect(b.builder, within, lane, LLVMConstNull(b.i8), "");
+            vec = LLVMBuildInsertElement(b.builder, vec, lane, simd_i32(b, convert(u64, i)), "");
+        }
+        simd_return_vector(b, n, function, vec);
+        return true;
+    }
+
+    // Bitwise operations and reductions.
+    if op == SimdOperation.Not || op == SimdOperation.And || op == SimdOperation.Or || op == SimdOperation.Xor || op == SimdOperation.AndNot {
+        var x = simd_operand(b, function, 0, words);
+        var result: void*;
+        if op == SimdOperation.Not { result = LLVMBuildXor(b.builder, x, LLVMConstAllOnesVector(b, words), ""); }
+        else {
+            var y = simd_operand(b, function, 1, words);
+            if op == SimdOperation.And { result = LLVMBuildAnd(b.builder, x, y, ""); }
+            if op == SimdOperation.Or { result = LLVMBuildOr(b.builder, x, y, ""); }
+            if op == SimdOperation.Xor { result = LLVMBuildXor(b.builder, x, y, ""); }
+            if op == SimdOperation.AndNot { result = LLVMBuildAnd(b.builder, LLVMBuildXor(b.builder, y, LLVMConstAllOnesVector(b, words), ""), x, ""); }
+        }
+        simd_return_vector(b, n, function, result);
+        return true;
+    }
+    if op == SimdOperation.Bitselect {
+        var x = simd_operand(b, function, 0, words);
+        var y = simd_operand(b, function, 1, words);
+        var mask = simd_operand(b, function, 2, words);
+        if simd_wasm(b) {
+            args[0] = x; args[1] = y; args[2] = mask;
+            simd_return_vector(b, n, function, simd_call1(b, "llvm.wasm.bitselect", words, &args[0], 3));
+            return true;
+        }
+        var kept = LLVMBuildAnd(b.builder, x, mask, "");
+        var other = LLVMBuildAnd(b.builder, y, LLVMBuildXor(b.builder, mask, LLVMConstAllOnesVector(b, words), ""), "");
+        simd_return_vector(b, n, function, LLVMBuildOr(b.builder, kept, other, ""));
+        return true;
+    }
+    if op == SimdOperation.AnyTrue || op == SimdOperation.AllTrue || op == SimdOperation.Bitmask {
+        var vec = simd_operand(b, function, 0, op == SimdOperation.AnyTrue ? bytes : shape.vector);
+        if simd_wasm(b) {
+            args[0] = vec;
+            var name = op == SimdOperation.AnyTrue ? "llvm.wasm.anytrue" : op == SimdOperation.AllTrue ? "llvm.wasm.alltrue" : "llvm.wasm.bitmask";
+            var value = simd_call1(b, name, LLVMTypeOf(vec), &args[0], 1);
+            if op != SimdOperation.Bitmask { value = LLVMBuildICmp(b.builder, convert(u32, SimdPredicate.NotEqual), value, simd_i32(b, 0), ""); }
+            simd_return_scalar(b, n, value);
+            return true;
+        }
+        var count = op == SimdOperation.AnyTrue ? 16 : shape.count;
+        var lanes = LLVMVectorType(LLVMIntTypeInContext(b.context, 1), count);
+        var element_zero = LLVMConstNull(LLVMTypeOf(vec));
+        var predicate = op == SimdOperation.Bitmask ? SimdPredicate.SignedLess : SimdPredicate.NotEqual;
+        var tested = LLVMBuildICmp(b.builder, convert(u32, predicate), vec, element_zero, "");
+        var packed = simd_bitcast(b, tested, LLVMIntTypeInContext(b.context, count));
+        if op == SimdOperation.Bitmask {
+            simd_return_scalar(b, n, simd_cast(b, SimdCast.ZExt, packed, b.i32));
+            return true;
+        }
+        var test = op == SimdOperation.AnyTrue
+            ? LLVMBuildICmp(b.builder, convert(u32, SimdPredicate.NotEqual), packed, LLVMConstNull(LLVMTypeOf(packed)), "")
+            : LLVMBuildICmp(b.builder, convert(u32, SimdPredicate.Equal), packed, LLVMConstAllOnes(LLVMTypeOf(packed)), "");
+        simd_return_scalar(b, n, test);
+        return true;
+    }
+
+    // Comparisons.
+    if op == SimdOperation.Equal || op == SimdOperation.NotEqual || op == SimdOperation.Less
+        || op == SimdOperation.Greater || op == SimdOperation.LessEqual || op == SimdOperation.GreaterEqual {
+        var x = simd_operand(b, function, 0, shape.vector);
+        var y = simd_operand(b, function, 1, shape.vector);
+        var compare = shape.float ? LLVMBuildFCmp(b.builder, simd_float_compare(op), x, y, "")
+            : LLVMBuildICmp(b.builder, simd_integer_compare(b, op, shape), x, y, "");
+        simd_return_vector(b, n, function, simd_compare_mask(b, compare, shape));
+        return true;
+    }
+
+    // Lane arithmetic.
+    if op == SimdOperation.Negate || op == SimdOperation.Absolute || op == SimdOperation.PopulationCount
+        || op == SimdOperation.SquareRoot || op == SimdOperation.Ceiling || op == SimdOperation.Floor
+        || op == SimdOperation.Truncate || op == SimdOperation.Nearest {
+        var x = simd_operand(b, function, 0, shape.vector);
+        var result: void*;
+        args[0] = x;
+        if op == SimdOperation.Negate {
+            result = shape.float ? LLVMBuildFNeg(b.builder, x, "") : LLVMBuildSub(b.builder, LLVMConstNull(shape.vector), x, "");
+        } else if op == SimdOperation.Absolute {
+            if shape.float { result = simd_call1(b, "llvm.fabs", shape.vector, &args[0], 1); }
+            else {
+                args[1] = LLVMConstInt(LLVMIntTypeInContext(b.context, 1), 0, 0);
+                result = simd_call1(b, "llvm.abs", shape.vector, &args[0], 2);
+            }
+        } else {
+            var name = "llvm.ctpop";
+            if op == SimdOperation.SquareRoot { name = "llvm.sqrt"; }
+            if op == SimdOperation.Ceiling { name = "llvm.ceil"; }
+            if op == SimdOperation.Floor { name = "llvm.floor"; }
+            if op == SimdOperation.Truncate { name = "llvm.trunc"; }
+            if op == SimdOperation.Nearest { name = "llvm.nearbyint"; }
+            result = simd_call1(b, name, shape.vector, &args[0], 1);
+        }
+        simd_return_vector(b, n, function, result);
+        return true;
+    }
+    if op == SimdOperation.ShiftLeft || op == SimdOperation.ShiftRight {
+        var x = simd_operand(b, function, 0, shape.vector);
+        var count = simd_shift_count(b, simd_parameter(function, 1), shape);
+        var result = op == SimdOperation.ShiftLeft ? LLVMBuildShl(b.builder, x, count, "")
+            : shape.signed ? LLVMBuildAShr(b.builder, x, count, "") : LLVMBuildLShr(b.builder, x, count, "");
+        simd_return_vector(b, n, function, result);
+        return true;
+    }
+    if op == SimdOperation.Add || op == SimdOperation.Subtract || op == SimdOperation.Multiply || op == SimdOperation.Divide
+        || op == SimdOperation.AddSaturate || op == SimdOperation.SubtractSaturate || op == SimdOperation.Minimum
+        || op == SimdOperation.Maximum || op == SimdOperation.AverageRounded || op == SimdOperation.Q15MultiplyRoundSaturate
+        || op == SimdOperation.PseudoMinimum || op == SimdOperation.PseudoMaximum {
+        var x = simd_operand(b, function, 0, shape.vector);
+        var y = simd_operand(b, function, 1, shape.vector);
+        args[0] = x; args[1] = y;
+        var result: void*;
+        if op == SimdOperation.Add { result = shape.float ? LLVMBuildFAdd(b.builder, x, y, "") : LLVMBuildAdd(b.builder, x, y, ""); }
+        else if op == SimdOperation.Subtract { result = shape.float ? LLVMBuildFSub(b.builder, x, y, "") : LLVMBuildSub(b.builder, x, y, ""); }
+        else if op == SimdOperation.Multiply { result = shape.float ? LLVMBuildFMul(b.builder, x, y, "") : LLVMBuildMul(b.builder, x, y, ""); }
+        else if op == SimdOperation.Divide { result = LLVMBuildFDiv(b.builder, x, y, ""); }
+        else if op == SimdOperation.AddSaturate { result = simd_call1(b, shape.signed ? "llvm.sadd.sat" : "llvm.uadd.sat", shape.vector, &args[0], 2); }
+        else if op == SimdOperation.SubtractSaturate {
+            var name = shape.signed ? "llvm.ssub.sat" : "llvm.usub.sat";
+            if simd_wasm(b) { name = shape.signed ? "llvm.wasm.sub.sat.signed" : "llvm.wasm.sub.sat.unsigned"; }
+            result = simd_call1(b, name, shape.vector, &args[0], 2);
+        }
+        else if op == SimdOperation.Minimum || op == SimdOperation.Maximum {
+            var minimum = op == SimdOperation.Minimum;
+            var name = shape.float ? (minimum ? "llvm.minimum" : "llvm.maximum")
+                : shape.signed ? (minimum ? "llvm.smin" : "llvm.smax") : (minimum ? "llvm.umin" : "llvm.umax");
+            result = simd_call1(b, name, shape.vector, &args[0], 2);
+        }
+        else if op == SimdOperation.PseudoMinimum || op == SimdOperation.PseudoMaximum {
+            var minimum = op == SimdOperation.PseudoMinimum;
+            if simd_wasm(b) { result = simd_call1(b, minimum ? "llvm.wasm.pmin" : "llvm.wasm.pmax", shape.vector, &args[0], 2); }
+            else {
+                // pmin(a, b) = b < a ? b : a; pmax(a, b) = a < b ? b : a.
+                var test = minimum ? LLVMBuildFCmp(b.builder, LLVMFloatPredicate.OLT, y, x, "") : LLVMBuildFCmp(b.builder, LLVMFloatPredicate.OLT, x, y, "");
+                result = LLVMBuildSelect(b.builder, test, y, x, "");
+            }
+        }
+        else if op == SimdOperation.AverageRounded {
+            if simd_wasm(b) { result = simd_call1(b, "llvm.wasm.avgr.unsigned", shape.vector, &args[0], 2); }
+            else {
+                var wide = LLVMVectorType(LLVMIntTypeInContext(b.context, shape.bits * 2), shape.count);
+                var sum = LLVMBuildAdd(b.builder, simd_cast(b, SimdCast.ZExt, x, wide), simd_cast(b, SimdCast.ZExt, y, wide), "");
+                var one = simd_splat(b, LLVMConstInt(LLVMIntTypeInContext(b.context, shape.bits * 2), 1, 0), simd_wide_shape(b, shape));
+                sum = LLVMBuildLShr(b.builder, LLVMBuildAdd(b.builder, sum, one, ""), one, "");
+                result = simd_cast(b, SimdCast.Trunc, sum, shape.vector);
+            }
+        }
+        else {
+            if simd_wasm(b) { result = simd_call0(b, "llvm.wasm.q15mulr.sat.signed", &args[0], 2); }
+            else {
+                var wide_shape = simd_wide_shape(b, shape);
+                var product = LLVMBuildMul(b.builder, simd_cast(b, SimdCast.SExt, x, wide_shape.vector), simd_cast(b, SimdCast.SExt, y, wide_shape.vector), "");
+                product = LLVMBuildAdd(b.builder, product, simd_splat(b, LLVMConstInt(wide_shape.element, 16384, 0), wide_shape), "");
+                product = LLVMBuildAShr(b.builder, product, simd_splat(b, LLVMConstInt(wide_shape.element, 15, 0), wide_shape), "");
+                var bound: void*[2] = { product, simd_splat(b, LLVMConstInt(wide_shape.element, 32767, 0), wide_shape) };
+                product = simd_call1(b, "llvm.smin", wide_shape.vector, &bound[0], 2);
+                result = simd_cast(b, SimdCast.Trunc, product, shape.vector);
+            }
+        }
+        simd_return_vector(b, n, function, result);
+        return true;
+    }
+    if op == SimdOperation.Dot {
+        var x = simd_operand(b, function, 0, source.vector);
+        var y = simd_operand(b, function, 1, source.vector);
+        if simd_wasm(b) {
+            args[0] = x; args[1] = y;
+            simd_return_vector(b, n, function, simd_call0(b, "llvm.wasm.dot", &args[0], 2));
+            return true;
+        }
+        var wide = LLVMVectorType(b.i32, 8);
+        var product = LLVMBuildMul(b.builder, simd_cast(b, SimdCast.SExt, x, wide), simd_cast(b, SimdCast.SExt, y, wide), "");
+        var sum = LLVMBuildAdd(b.builder, simd_alternate(b, product, 0, 4), simd_alternate(b, product, 1, 4), "");
+        simd_return_vector(b, n, function, sum);
+        return true;
+    }
+
+    // Conversions.
+    if op == SimdOperation.TruncateSaturate || op == SimdOperation.Convert {
+        var x = simd_operand(b, function, 0, source.vector);
+        var result: void*;
+        if op == SimdOperation.TruncateSaturate {
+            args[0] = x;
+            result = simd_call2(b, shape.signed ? "llvm.fptosi.sat" : "llvm.fptoui.sat", shape.vector, source.vector, &args[0], 1);
+        } else {
+            result = simd_cast(b, source.signed ? SimdCast.SIToFP : SimdCast.UIToFP, x, shape.vector);
+        }
+        simd_return_vector(b, n, function, result);
+        return true;
+    }
+    if op == SimdOperation.ConvertLow || op == SimdOperation.PromoteLow {
+        var x = simd_operand(b, function, 0, source.vector);
+        var low = simd_slice(b, x, null, 0, 2);
+        var cast = op == SimdOperation.PromoteLow ? SimdCast.FPExt : source.signed ? SimdCast.SIToFP : SimdCast.UIToFP;
+        simd_return_vector(b, n, function, simd_cast(b, cast, low, shape.vector));
+        return true;
+    }
+    if op == SimdOperation.TruncateSaturateZero {
+        var x = simd_operand(b, function, 0, source.vector);
+        var half = LLVMVectorType(b.i32, 2);
+        args[0] = x;
+        var truncated = simd_call2(b, shape.signed ? "llvm.fptosi.sat" : "llvm.fptoui.sat", half, source.vector, &args[0], 1);
+        simd_return_vector(b, n, function, simd_slice(b, truncated, LLVMConstNull(half), 0, 4));
+        return true;
+    }
+    if op == SimdOperation.DemoteZero {
+        var x = simd_operand(b, function, 0, source.vector);
+        var widened = simd_slice(b, x, LLVMConstNull(source.vector), 0, 4);
+        simd_return_vector(b, n, function, simd_cast(b, SimdCast.FPTrunc, widened, shape.vector));
+        return true;
+    }
+    if op == SimdOperation.Narrow {
+        var x = simd_operand(b, function, 0, source.vector);
+        var y = simd_operand(b, function, 1, source.vector);
+        if simd_wasm(b) {
+            args[0] = x; args[1] = y;
+            simd_return_vector(b, n, function, simd_call2(b, shape.signed ? "llvm.wasm.narrow.signed" : "llvm.wasm.narrow.unsigned",
+                shape.vector, source.vector, &args[0], 2));
+            return true;
+        }
+        var low = simd_saturate_narrow(b, x, source, shape);
+        var high = simd_saturate_narrow(b, y, source, shape);
+        simd_return_vector(b, n, function, simd_slice(b, low, high, 0, shape.count));
+        return true;
+    }
+    if op == SimdOperation.ExtendLow || op == SimdOperation.ExtendHigh {
+        var x = simd_operand(b, function, 0, source.vector);
+        var half = simd_slice(b, x, null, op == SimdOperation.ExtendLow ? 0 : shape.count, shape.count);
+        simd_return_vector(b, n, function, simd_cast(b, source.signed ? SimdCast.SExt : SimdCast.ZExt, half, shape.vector));
+        return true;
+    }
+    if op == SimdOperation.ExtendAddPairwise {
+        var x = simd_operand(b, function, 0, source.vector);
+        if simd_wasm(b) {
+            args[0] = x;
+            simd_return_vector(b, n, function, simd_call1(b, source.signed ? "llvm.wasm.extadd.pairwise.signed"
+                : "llvm.wasm.extadd.pairwise.unsigned", shape.vector, &args[0], 1));
+            return true;
+        }
+        var cast = source.signed ? SimdCast.SExt : SimdCast.ZExt;
+        var even = simd_cast(b, cast, simd_alternate(b, x, 0, shape.count), shape.vector);
+        var odd = simd_cast(b, cast, simd_alternate(b, x, 1, shape.count), shape.vector);
+        simd_return_vector(b, n, function, LLVMBuildAdd(b.builder, even, odd, ""));
+        return true;
+    }
+    if op == SimdOperation.ExtendMultiplyLow || op == SimdOperation.ExtendMultiplyHigh {
+        var x = simd_operand(b, function, 0, source.vector);
+        var y = simd_operand(b, function, 1, source.vector);
+        var start = op == SimdOperation.ExtendMultiplyLow ? 0 : shape.count;
+        var cast = source.signed ? SimdCast.SExt : SimdCast.ZExt;
+        var left = simd_cast(b, cast, simd_slice(b, x, null, start, shape.count), shape.vector);
+        var right = simd_cast(b, cast, simd_slice(b, y, null, start, shape.count), shape.vector);
+        simd_return_vector(b, n, function, LLVMBuildMul(b.builder, right, left, ""));
+        return true;
+    }
+    if op == SimdOperation.Enabled {
+        simd_return_scalar(b, n, LLVMConstInt(LLVMIntTypeInContext(b.context, 1), 1, 0));
+        return true;
+    }
+    if op == SimdOperation.Reinterpret {
+        simd_return_vector(b, n, function, simd_operand(b, function, 0, bytes));
+        return true;
+    }
+    // An operation of a newer library than this compiler.
+    return false;
+}
+
+fn simd_wide_shape(b: Backend*, shape: SimdShape): SimdShape {
+    var element = LLVMIntTypeInContext(b.context, shape.bits * 2);
+    return { element: element, count: shape.count, bits: shape.bits * 2, float: false, signed: shape.signed,
+        vector: LLVMVectorType(element, shape.count) };
+}
+
+fn LLVMConstAllOnesVector(b: Backend*, type: void*): void* { return LLVMConstAllOnes(type); }
+
+extern fn LLVMConstAllOnes(type: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMConstIntGetZExtValue(value: void*): u64;
+
+// A shuffle whose lane operands are all constants at the call: one
+// shufflevector at the call site, independent of how InstCombine later folds
+// the inlined general body (which builds the result lane by lane). Returns
+// null to emit the ordinary call.
+fn simd_lower_call(b: Backend*, callee: FoundationNode*, args: void**, count: u32): void* {
+    var lowering = simd_lowering_of(b, callee);
+    if lowering.operation != SimdOperation.Shuffle { return null; }
+    var shape = simd_shape(b, lowering.lanes);
+    if count != shape.count + 3 { return null; }
+    var mask: u32[16];
+    for (var i: u32 = 0; i < shape.count; i++) {
+        var index = args[2 + i];
+        if LLVMIsAConstantInt(index) == null { return null; }
+        var lane = LLVMConstIntGetZExtValue(index);
+        // An index out of range keeps the call, whose body traps.
+        if lane >= convert(u64, shape.count * 2) { return null; }
+        mask[i] = convert(u32, lane);
+    }
+    var shuffled: void*;
+    if simd_wasm(b) {
+        var bytes = LLVMVectorType(b.i8, 16);
+        var lanes: void*[16];
+        var indices: void*[16];
+        for (var i: u32 = 0; i < shape.count; i++) { lanes[i] = simd_i32(b, convert(u64, mask[i])); }
+        simd_shuffle_bytes(b, &lanes[0], shape.count, &indices[0]);
+        shuffled = simd_wasm_shuffle(b, simd_load(b, bytes, args[0]), simd_load(b, bytes, args[1]), &indices[0]);
+    } else {
+        var x = simd_load(b, shape.vector, args[0]);
+        var y = simd_load(b, shape.vector, args[1]);
+        shuffled = LLVMBuildShuffleVector(b.builder, x, y, simd_mask(b, &mask[0], shape.count), "");
+    }
+    simd_store(b, shuffled, args[count - 1]);
+    return shuffled;
+}
+
+// Replace the body of an annotated function. Returns false to lower the
+// reference body instead (SIMD disabled or no annotation).
+fn simd_lower_body(b: Backend*, n: FoundationNode*, function: void*): bool {
+    var lowering = simd_lowering_of(b, n);
+    if lowering.operation == SimdOperation.None { return false; }
+    var kind = LLVMGetEnumAttributeKindForName("alwaysinline", 12);
+    if lowering.operation == SimdOperation.Inline {
+        // A one-instruction wrapper such as mm_add_epi16: its own body, inlined.
+        LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(b.context, kind, 0));
+        return false;
+    }
+    var entry = LLVMAppendBasicBlockInContext(b.context, function, "entry");
+    LLVMPositionBuilderAtEnd(b.builder, entry);
+    b.current = function;
+    if !simd_emit(b, n, function, lowering) {
+        // Unknown here: the reference body still has the meaning.
+        LLVMDeleteBasicBlock(entry);
+        return false;
+    }
+    LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(b.context, kind, 0));
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Shuffle placeholders. After optimization the lanes of an inlined shuffle are
+// usually constants: the call becomes wasm's shuffle with those immediates,
+// exactly what clang emits for the same source. Lanes that stay variable take
+// two swizzles, each of which yields zero for an index past its 16 bytes. A
+// module without SIMD shuffles has no placeholder and is not changed.
+
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMDeleteBasicBlock(block: void*): void;
+extern fn LLVMDeleteFunction(function: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+
+fn simd_finish_shuffles(b: Backend*): bool {
+    var placeholder = LLVMGetNamedFunction(b.module, "tower.simd.shuffle");
+    if placeholder == null { return true; }
+    var calls: vector(void*) = default;
+    defer vector_dispose(&calls);
+    for (var use = LLVMGetFirstUse(placeholder); use != null; use = LLVMGetNextUse(use)) {
+        if !vector_push(&calls, LLVMGetUser(use)) { backend_fail(b, "Out of memory finishing SIMD shuffles"); return false; }
+    }
+    var bytes = LLVMVectorType(b.i8, 16);
+    foreach (var call in &calls) {
+        LLVMPositionBuilderBefore(b.builder, call);
+        var x = LLVMGetOperand(call, 0);
+        var y = LLVMGetOperand(call, 1);
+        var indices: void*[16];
+        var constant = true;
+        for (var i: u32 = 0; i < 16; i++) {
+            indices[i] = LLVMGetOperand(call, 2 + i);
+            if LLVMIsAConstantInt(indices[i]) == null { constant = false; }
+        }
+        var result: void*;
+        if constant {
+            result = simd_wasm_shuffle(b, x, y, &indices[0]);
+        } else {
+            // The body checked every lane, so each index is below 32.
+            var index = LLVMGetPoison(bytes);
+            for (var i: u32 = 0; i < 16; i++) {
+                index = LLVMBuildInsertElement(b.builder, index, simd_cast(b, SimdCast.Trunc, indices[i], b.i8), simd_i32(b, convert(u64, i)), "");
+            }
+            var args: void*[2] = { x, index };
+            var low = simd_call0(b, "llvm.wasm.swizzle", &args[0], 2);
+            args[0] = y;
+            args[1] = LLVMBuildSub(b.builder, index, simd_splat(b, LLVMConstInt(b.i8, 16, 0), simd_shape(b, SimdLanes.I8x16)), "");
+            var high = simd_call0(b, "llvm.wasm.swizzle", &args[0], 2);
+            result = LLVMBuildOr(b.builder, low, high, "");
+        }
+        LLVMReplaceAllUsesWith(call, result);
+        LLVMInstructionEraseFromParent(call);
+    }
+    LLVMDeleteFunction(placeholder);
+    return !backend_failed(b);
+}

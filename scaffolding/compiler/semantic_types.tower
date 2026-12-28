@@ -481,7 +481,14 @@ fn sem_register_template(c: SemanticContext*, n: void*): void {
             stem = sem_text(c, name, end);
             if !sem_ok(c) { return; }
         }
-        for (var op: u32 = 0; op <= ORem; ++op) {
+        var unary: u8*[2] = {"_negate", "_bit_not"};
+        var unary_bits: u32[2] = {OperatorNegateBit, OperatorBitNotBit};
+        for (var k: usize = 0; k < 2; k++) {
+            var size = sem_length(unary[k]);
+            if end > size && sem_equal(stem + (end - size), unary[k]) { c.generic_arithmetic |= convert(u32, 1) << unary_bits[k]; }
+        }
+        for (var op: u32 = 0; op <= SurfaceShiftUnsigned; ++op) {
+            if !sem_operator_overloaded(op) && op != OEq { continue; }
             var suffix = sem_operator_function(op);
             var size = sem_length(suffix);
             if end > size && stem[end - size - 1] == b'_' && sem_equal(stem + (end - size), suffix) {

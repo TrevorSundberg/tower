@@ -116,6 +116,10 @@ struct Backend {
     optimize_size: bool; // Every definition is minsize/optsize unless it asks for speed or optsize.
     omit_tower_imports: bool; // Traps become llvm.trap; print and the tower.* imports are absent.
     object_addressing: bool; // Addresses stay within their object (or one past): inbounds GEPs.
+    simd: BackendSimd; // library.simd128 lowering for this target; Off for interpreter reconstruction.
+    simd_record: void*; // The SimdLowering attribute record bound by the library witness.
+    simd_records: vector(void*); // 16-byte vector records whose locals receive the SROA hint.
+    simd_round: bool; // Vector ceil/floor/trunc/nearest have instructions (SSE4.1, NEON, wasm simd128); otherwise reference bodies.
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {
@@ -286,6 +290,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.script_symbols);
     vector_dispose(&b.compute_producers);
     vector_dispose(&b.static_bytes);
+    vector_dispose(&b.simd_records);
     vector_dispose(&b.graphics_entries);
     vector_dispose(&b.locals);
     vector_dispose(&b.globals);

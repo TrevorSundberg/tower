@@ -295,6 +295,15 @@ Unary minus calls `T_negate(v)`. A scalar on the left of `*` calls
 only simple operands (literals, names, fields, elements, calls and loads)
 take this form.
 
+`&`, `|` and `^` call `T_bit_and`, `T_bit_or` and `T_bit_xor`, with the same `_scalar`
+rule as `+`, and `~v` calls `T_bit_not(v)`. `v << n`, `v >> n` and `v >>> n` call
+`T_shift_left_scalar`, `T_shift_right_scalar` and `T_shift_right_unsigned_scalar` for a
+scalar count, and `T_shift_left` and so on for a struct of counts. These operators, unary
+minus and `==` find a `generic_` fallback in the same way as `+`. The vector library declares
+them lane-wise for integer and bool vectors: `>>` is arithmetic on signed lanes, `>>>`
+logical, a count is taken modulo the lane width, and on bool lanes `&`, `|`, `^` and `~` are
+logical.
+
 Without a function, the error names the one to declare: "Binary operators
 require scalar or pointer operands; to define this one for Pair, declare a
 function 'Pair_add'".
@@ -321,6 +330,17 @@ which is passed whole, so overlapping writes such as `v.xy = v.yx` read both
 lanes first. One selector uses one naming. A write names each lane once
 ("A swizzle destination writes each lane once; 'yy' repeats one"), and a
 lane must exist ("Lane 'z' is outside Cell, which has two lanes").
+
+`vec(T, N)` from library/float_vectors.tower takes N = 2, 3, 4, 8 or 16. The 8- and 16-lane
+records have one array field, `lanes`. Besides `f32_2` to `f32_4` there are the aliases
+`i32_2` to `i32_4`, `u32_2` to `u32_4`, `i8_16`, `u8_16`, `i16_8`, `u16_8`, `i64_2`, `u64_2` and
+`f64_2`. library/vector_lanes.tower adds, for every such vector: `lane(v, i)` and
+`set_lane(&v, i, x)` with a run-time index (WGSL's `v[i]`; an index past the last lane traps),
+`equal_lanes`, `not_equal_lanes`, `less_lanes`, `less_equal_lanes`, `greater_lanes` and
+`greater_equal_lanes`, which return `vec(bool, N)` like GLSL's `lessThan`, and `and_lanes`,
+`or_lanes` and `not_lanes` on bool vectors. `==` on a vector stays true only when every lane
+is equal. The 16-byte vectors convert to library.simd128's `v128` for free; see
+[128-bit SIMD vectors](simd128.md).
 
 ### Reading a vector without changing its element type
 

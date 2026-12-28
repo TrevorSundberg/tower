@@ -277484,3 +277484,90 @@ require the vectorized scaling loop. `tower-counted-loops` gained the
 previous compiler. `integer_bits_width_test.tower` checks every
 single-bit value and its neighbors at u8, u16, u32, u64 and usize in the
 interpreter; its registration now expects two tests.
+## 2026-12-28 · 128-bit SIMD vectors: library.simd128, an SSE2 facade and their lowering
+
+`library.simd128` adds `v128` and the whole WebAssembly SIMD128 operation set, named as in clang's
+`wasm_simd128.h` without the `wasm_` prefix; `library.sse2` adds the SSE2 intrinsics minih264 uses,
+each matching an `_mm_*` function exactly. Every operation is an ordinary function with a portable
+reference body, so the interpreters, `comptime` and the emitters run them unchanged, and an
+attribute from `library.simd_operations` names the operation for the LLVM backend, which
+substitutes vector IR when it emits target code. `--target-features` selects LLVM features (and
+with them wasm simd128). See [128-bit SIMD vectors](simd128.md).
+
+Smaller parts of the same change: `vec(T, N)` takes 8 and 16 lanes, integer vector aliases
+(`i32_4`, `u8_16`, ...), lane-wise comparisons returning `vec(bool, N)`, `lane`/`set_lane` with a
+run-time index, and the operator protocol gains `&`, `|`, `^`, `~`, `<<`, `>>`, `>>>` and `generic_`
+fallbacks for unary minus and `==` ([Operators on structs](tower.md#operators-on-structs)).
+Pointer arithmetic in an argument for a `void*` parameter, such as `v128_load(p + 16)` with
+`p: u8*`, now offsets `p` in its own type instead of failing with "Cannot offset a void pointer".
+
+### Decisions
+
+* Records, not a new scalar kind. `v128` is four `u32` words with 16-byte alignment. Foundation,
+  both interpreters, the formatter and the C and WGSL emitters needed no change, and the
+  reference bodies define the semantics everywhere, compiled or not. The words are 32-bit because
+  Foundation copies records field by field: with two `u64` halves SROA typed every vector
+  `<2 x i64>`, and a target without vector registers then split and reassembled each f32 lane with
+  shifts.
+* The lowering replaces whole function bodies and marks them `alwaysinline`, so no operation
+  survives as a call. Four modes: off (interpreters, temporal profiles), wasm (wasm32 with
+  `+simd128`: the IR clang emits for `wasm_simd128.h`, including `llvm.wasm.*`), generic (x86-64
+  SSE2 and AArch64 NEON: target-independent vector IR) and scalar (wasm32 without simd128: the
+  generic IR, which LLVM scalarizes as it does C vector extensions). A dead whole-vector load per
+  vector local keeps it one SROA partition, so a loop carries it in a register.
+* Shuffles with constant lanes are `@llvm.wasm.shuffle` on wasm, as in clang. A generic
+  `shufflevector` let LLVM 19 merge a byte shift and an interleave into one irregular mask, which
+  V8 lowers to a slow sequence. A call with literal lanes emits it directly; a body whose lanes
+  are constants only after inlining (the SSE2 immediates) calls a pure placeholder that a final
+  pass turns into the intrinsic, or into two swizzles for run-time lanes.
+* Deterministic numeric semantics keep the reference bodies of float operations whose NaN
+  results a target could encode differently. x86-64 without SSE4.1 keeps the reference bodies of
+  vector rounding, which LLVM would otherwise lower to libm calls.
+* `simd128_enabled()` is a constant in compiled code (true with vector lowering), so
+  `if simd128_enabled() { vector } else { plain }` keeps one kernel; interpreters and `comptime`
+  see false.
+* An attribute code that this compiler does not know keeps the reference body, so a newer
+  library still builds with an older compiler.
+
+### Measurements
+
+All on the h264 port's code with an integration compiler (this change on the bridge and
+compiler units), wasm run in Node 26 (V8), medians of interleaved runs:
+
+| Code | Tower / C (clang, same flags) |
+| --- | --- |
+| AAC encoder, simd flavor | 0.81 to 0.88 |
+| AAC encoder, one v128 source built without simd128, against C's scalar build | 0.93 to 1.07 |
+| Opus encoder, same two flavors | 0.90 to 0.94, and 0.80 |
+| minih264 `hme_deblock`, `intra_choose_4x4`, `transform_4x4` kernels | 1.00 to 1.06 |
+
+Every shuffle count in h264-simd's kernel module equals clang's (`hme_luma_v` 38, deblocking 64,
+`hme_transform_inter` 38). With `--address-semantics object`, `k_sad_8x8` has clang's 271
+instructions.
+
+### What ran
+
+* Oracle digests (FNV-1a over 23 edge-case vectors) of all 193 simd128 operations and 48 SSE2
+  functions, produced by C with clang's `wasm_simd128.h` under wasmtime and Node and by real SSE2,
+  match in 24 configurations: graph and fast interpreters, native x86-64 with SSE2 and with SSE4.1,
+  wasm32 with simd128 and without, each with and without the C build's feature list, in wasmtime
+  52 and Node 26.
+* A module that calls each of the 278 simd128 and 73 SSE2 functions directly keeps no internal
+  definition and no call (wasm simd, scalar wasm, x86-64 with SSE4.1).
+* The bootstrap comparison units (`compiler/utf8`, `library/bytes`, units `entities`,
+  `interpreter`, `semantics`, `library/graph_components`, `host_linux`) compiled with
+  `--library --optimized-ir` to byte-identical IR and objects with the a189a0b compiler and with
+  this one, for x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
+  aarch64-apple-darwin. Modules that do not import these libraries are not changed.
+* The h264 port's native kernel test (every minih264 kernel, plain against SIMD, x86-64) passes.
+
+### Limits
+
+* The oracle and the kernel comparisons run from the port's workspace; they are not yet in
+  `ctest`.
+* A record copy that follows a 64-bit lane insert (`v128_load64_lane`, `i64x2_replace_lane`) is
+  rebuilt from 32-bit words; the next change gives vector records whole-vector copies.
+* `simd128_enabled()` cannot choose struct layouts or tables, because `comptime` sees false; a
+  compile-time target query is the next change.
+* LLVM 19's wasm backend does not fold a constant offset into `v128.load*_lane` and
+  `v128.store*_lane`.

@@ -74,4 +74,5 @@ struct DriverOptions {
     static_relocation: bool;
     no_tower_imports: bool;
     object_addressing: bool;
+    target_features: u8*; // LLVM feature list such as "+simd128"; empty keeps the target defaults.
 }

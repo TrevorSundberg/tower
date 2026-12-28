@@ -438,6 +438,11 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_backend_failed(state);
         return 1;
     }
+    // Target features also select the library.simd128 vector lowering.
+    if !backend_set_target_features(state.backend, options.target_features) {
+        driver_backend_failed(state);
+        return 1;
+    }
     if (options.optimize_size && !backend_set_size_optimization(state.backend, true))
         || (options.static_relocation && !backend_set_static_relocation(state.backend))
         || (options.no_tower_imports && !backend_omit_tower_imports(state.backend))
@@ -445,7 +450,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_backend_failed(state);
         return 1;
     }
-    var retain_ir =options.raw[0] != 0 || options.optimized[0] != 0
+    var retain_ir = options.raw[0] != 0 || options.optimized[0] != 0
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
     if !backend_retain_ir(state.backend, retain_ir) {
         driver_error("Cannot configure backend IR retention after lowering", ""); return 1;

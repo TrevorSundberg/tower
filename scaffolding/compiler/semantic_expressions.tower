@@ -507,10 +507,10 @@ fn sem_operator_call(c: SemanticContext*, n: void*, first: void*, right: void*, 
     if suffix == null || type.scalar != SStruct || type.pointers != 0 { return false; }
     var equality = op == OEq || op == ONe;
     var ordering = op >= OLt && op <= OGe;
-    if op <= ORem && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
+    if sem_operator_overloaded(op) && sem_operator_scalar_right(c, right) { suffix = sem_cat(c, suffix, "_scalar"); }
     if !sem_ok(c) { return false; }
     *wanted = sem_operator_name(c, type, suffix);
-    var function = sem_operator_instance(c, n, first, *wanted, 2, op <= ORem && (c.generic_arithmetic & (1 << op)) != 0);
+    var function = sem_operator_instance(c, n, first, *wanted, 2, sem_operator_generic(c, op));
     if !sem_ok(c) || function == null { return false; }
     var signature = sem_get(function);
     var name = sem_name(signature);
@@ -624,18 +624,31 @@ fn sem_swizzle_store(c: SemanticContext*, n: void*, left: void*, right: void*, o
 
 // `-v` on a struct calls T_negate(v), named as binary operator functions are.
 fn sem_operator_negate(c: SemanticContext*, n: void*, operand: void*): void {
+    sem_operator_unary(c, n, operand, "negate", OperatorNegateBit, "Unary minus requires a numeric operand; to define it for ");
+}
+
+// `~v` on a struct calls T_bit_not(v).
+fn sem_operator_bit_not(c: SemanticContext*, n: void*, operand: void*): void {
+    sem_operator_unary(c, n, operand, "bit_not", OperatorBitNotBit, "Bitwise complement requires an integer operand; to define it for ");
+}
+
+fn sem_operator_unary(c: SemanticContext*, n: void*, operand: void*, suffix: u8*, generic: u32, missing: u8*): void {
     var type = &sem_get(operand).type;
-    var function = sem_operator_lookup(c, n, type, "negate");
+    var name = sem_operator_name(c, type, suffix);
+    if !sem_ok(c) { return; }
+    // As for binary operators, a generic function (or a generic_ fallback in
+    // the module of a plain one) supplies other lane types.
+    var function = sem_operator_instance(c, n, operand, name, 1, (c.generic_arithmetic & (convert(u32, 1) << generic)) != 0);
     if !sem_ok(c) { return; }
     if function == null {
-        sem_fail(c, n, sem_cat(c, "Unary minus requires a numeric operand; to define it for ", sem_cat(c, sem_name(sem_get(type.record)),
-            sem_cat(c, ", declare a function '", sem_cat(c, sem_operator_name(c, type, "negate"), "'")))));
+        sem_fail(c, n, sem_cat(c, missing, sem_cat(c, sem_name(sem_get(type.record)),
+            sem_cat(c, ", declare a function '", sem_cat(c, sem_operator_name(c, type, suffix), "'")))));
         return;
     }
     var signature = sem_get(function);
     sem_query_input(c, function, SemanticQuery.Declaration);
     if signature.parameters.length != 1 || !semantic_type_equal(type, &sem_get(signature.parameters.data[0]).type) {
-        sem_fail(c, n, sem_cat(c, "A negate function takes one parameter of the operand's type; '", sem_cat(c, sem_name(signature), "' does not")));
+        sem_fail(c, n, sem_cat(c, "A ", sem_cat(c, suffix, sem_cat(c, " function takes one parameter of the operand's type; '", sem_cat(c, sem_name(signature), "' does not")))));
         return;
     }
     var call = sem_node_result(c, n, KCall);
@@ -696,7 +709,11 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     var input = expected_type;
     // An operation whose operands are wider than the expected integer type
     // computes in their type; its result narrows at the value boundary.
-    var infer = comparison || input == null || sem_implicit_narrowed_operation(c, left, input);
+    // Pointer arithmetic likewise computes in the operand's own pointer type
+    // when an opaque pointer is expected, so `load(p + 16)` passes the offset
+    // address to a void* parameter as it would in C.
+    var opaque = input != null && input.pointers == 1 && input.scalar == SVoid && input.record == null && (op == OAdd || op == OSub);
+    var infer = comparison || input == null || opaque || sem_implicit_narrowed_operation(c, left, input);
     if !sem_ok(c) { return n; }
     if infer {
         var anchor = left;
@@ -1047,6 +1064,10 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             sem_operator_negate(c, n, operand);
             return sem_surface_expected(c, n, expected_type);
         }
+        if op == "~" && sem_get(operand).type.scalar == SStruct && sem_get(operand).type.pointers == 0 {
+            sem_operator_bit_not(c, n, operand);
+            return sem_surface_expected(c, n, expected_type);
+        }
         if semantic_float(&sem_get(operand).type) && (op == "-" || op == "+") {
             if op == "+" { return sem_surface_expected(c, operand, expected_type); }
             var type = &sem_get(operand).type;
@@ -1258,6 +1279,16 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
             var wanted: u8* = null;
             if !sem_operator_call(c, n, value.left, right, SurfaceCompare, &wanted) && sem_ok(c) {
                 sem_fail(c, n, sem_cat(c, "Three-way comparison requires integer operands; to define it for ",
+                    sem_cat(c, sem_name(sem_get(sem_get(value.left).type.record)), sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
+            }
+            return sem_surface_expected(c, n, expected_type);
+        }
+        // `v << n` on a struct calls T_shift_left_scalar(v, n), and likewise
+        // for >> and >>>; a struct count calls T_shift_left(v, counts).
+        if shift && sem_get(value.left).type.scalar == SStruct && sem_get(value.left).type.pointers == 0 {
+            var wanted: u8* = null;
+            if !sem_operator_call(c, n, value.left, right, code, &wanted) && sem_ok(c) {
+                sem_fail(c, n, sem_cat(c, "Shifts require integer operands; to define this one for ",
                     sem_cat(c, sem_name(sem_get(sem_get(value.left).type.record)), sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
             }
             return sem_surface_expected(c, n, expected_type);

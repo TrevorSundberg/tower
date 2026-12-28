@@ -15,17 +15,46 @@ fn lanes4(T: type): type {
     return Result;
 }
 
+// Eight and sixteen lanes fill 128 bits with 16- and 8-bit lanes, as the
+// SIMD types of library.simd_vectors do. Index them as v.lanes[i].
+fn lanes8(T: type): type {
+    struct Result { lanes: T[8]; }
+    return Result;
+}
+
+fn lanes16(T: type): type {
+    struct Result { lanes: T[16]; }
+    return Result;
+}
+
 fn vec(T: type, width: usize): type {
     if width == 2 { return lanes2(T); }
     if width == 3 { return lanes3(T); }
     if width == 4 { return lanes4(T); }
-    trap("Expected two, three or four vector lanes", 0);
+    if width == 8 { return lanes8(T); }
+    if width == 16 { return lanes16(T); }
+    trap("Expected 2, 3, 4, 8 or 16 vector lanes", 0);
     return T;
 }
 
 var f32_2: type = vec(f32, 2);
 var f32_3: type = vec(f32, 3);
 var f32_4: type = vec(f32, 4);
+var i32_2: type = vec(i32, 2);
+var i32_3: type = vec(i32, 3);
+var i32_4: type = vec(i32, 4);
+var u32_2: type = vec(u32, 2);
+var u32_3: type = vec(u32, 3);
+var u32_4: type = vec(u32, 4);
+// The remaining 128-bit lane shapes; library.simd_vectors converts each of
+// these (and i32_4, u32_4, f32_4) to and from v128.
+var i8_16: type = vec(i8, 16);
+var u8_16: type = vec(u8, 16);
+var i16_8: type = vec(i16, 8);
+var u16_8: type = vec(u16, 8);
+var i64_2: type = vec(i64, 2);
+var u64_2: type = vec(u64, 2);
+var f64_2: type = vec(f64, 2);
 
 // Resolve the lane count before admitting any access to the packed f32 fields.
 fn f32_lane_count(V: type): usize {
@@ -357,4 +386,181 @@ fn lanes4_swizzle4_store(target: f32_4*, value: f32_4, first: usize, second: usi
     output[second] = input[1];
     output[third] = input[2];
     output[fourth] = input[3];
+}
+
+// Lane-wise operators for every lane type, completing the f32 ones above.
+// Integer lanes wrap and shift exactly as their scalars do: a shift count is
+// taken modulo the lane width, >> is arithmetic for signed lanes, >>> logical,
+// and a zero divisor lane traps. On bool lanes &, |, ^ and ~ are lane-wise
+// and, or, exclusive or and not. A plain f32 function of the same name keeps
+// its signature for function values and brace arguments; the generic_
+// functions supply the other lane types. a == b stays true only when every
+// lane is equal; equal_lanes in library.vector_lanes compares lane by lane.
+fn vector_lane_and(T: type, a: T, b: T): T {
+    comptime if type_value(T) == type_value(bool) { return a && b; } else { return a & b; }
+}
+fn vector_lane_or(T: type, a: T, b: T): T {
+    comptime if type_value(T) == type_value(bool) { return a || b; } else { return a | b; }
+}
+fn vector_lane_xor(T: type, a: T, b: T): T {
+    comptime if type_value(T) == type_value(bool) { return a != b; } else { return a ^ b; }
+}
+fn vector_lane_not(T: type, a: T): T {
+    comptime if type_value(T) == type_value(bool) { return !a; } else { return ~a; }
+}
+
+fn generic_lanes2_multiply(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) { return {x: left.x * right.x, y: left.y * right.y}; }
+fn generic_lanes2_divide(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) { return {x: left.x / right.x, y: left.y / right.y}; }
+fn lanes2_remainder(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) { return {x: left.x % right.x, y: left.y % right.y}; }
+fn lanes2_add_scalar(T: type, value: lanes2(T), scalar: T): lanes2(T) { return {x: value.x + scalar, y: value.y + scalar}; }
+fn lanes2_subtract_scalar(T: type, value: lanes2(T), scalar: T): lanes2(T) { return {x: value.x - scalar, y: value.y - scalar}; }
+fn lanes2_remainder_scalar(T: type, value: lanes2(T), scalar: T): lanes2(T) { return {x: value.x % scalar, y: value.y % scalar}; }
+fn generic_lanes2_negate(T: type, value: lanes2(T)): lanes2(T) { return {x: -value.x, y: -value.y}; }
+fn generic_lanes2_equal(T: type, left: lanes2(T), right: lanes2(T)): bool { return left.x == right.x && left.y == right.y; }
+fn lanes2_bit_and(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) {
+    return {x: vector_lane_and(T, left.x, right.x), y: vector_lane_and(T, left.y, right.y)};
+}
+fn lanes2_bit_or(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) {
+    return {x: vector_lane_or(T, left.x, right.x), y: vector_lane_or(T, left.y, right.y)};
+}
+fn lanes2_bit_xor(T: type, left: lanes2(T), right: lanes2(T)): lanes2(T) {
+    return {x: vector_lane_xor(T, left.x, right.x), y: vector_lane_xor(T, left.y, right.y)};
+}
+fn lanes2_bit_and_scalar(T: type, value: lanes2(T), scalar: T): lanes2(T) {
+    return {x: vector_lane_and(T, value.x, scalar), y: vector_lane_and(T, value.y, scalar)};
+}
+fn lanes2_bit_or_scalar(T: type, value: lanes2(T), scalar: T): lanes2(T) {
+    return {x: vector_lane_or(T, value.x, scalar), y: vector_lane_or(T, value.y, scalar)};
+}
+fn lanes2_bit_xor_scalar(T: type, value: lanes2(T), scalar: T): lanes2(T) {
+    return {x: vector_lane_xor(T, value.x, scalar), y: vector_lane_xor(T, value.y, scalar)};
+}
+fn lanes2_bit_not(T: type, value: lanes2(T)): lanes2(T) { return {x: vector_lane_not(T, value.x), y: vector_lane_not(T, value.y)}; }
+fn lanes2_shift_left(T: type, value: lanes2(T), count: lanes2(T)): lanes2(T) { return {x: value.x << count.x, y: value.y << count.y}; }
+fn lanes2_shift_right(T: type, value: lanes2(T), count: lanes2(T)): lanes2(T) { return {x: value.x >> count.x, y: value.y >> count.y}; }
+fn lanes2_shift_right_unsigned(T: type, value: lanes2(T), count: lanes2(T)): lanes2(T) { return {x: value.x >>> count.x, y: value.y >>> count.y}; }
+fn lanes2_shift_left_scalar(T: type, value: lanes2(T), count: u32): lanes2(T) { return {x: value.x << count, y: value.y << count}; }
+fn lanes2_shift_right_scalar(T: type, value: lanes2(T), count: u32): lanes2(T) { return {x: value.x >> count, y: value.y >> count}; }
+fn lanes2_shift_right_unsigned_scalar(T: type, value: lanes2(T), count: u32): lanes2(T) { return {x: value.x >>> count, y: value.y >>> count}; }
+
+fn generic_lanes3_add(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) { return {x: left.x + right.x, y: left.y + right.y, z: left.z + right.z}; }
+fn generic_lanes3_subtract(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) { return {x: left.x - right.x, y: left.y - right.y, z: left.z - right.z}; }
+fn generic_lanes3_multiply(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) { return {x: left.x * right.x, y: left.y * right.y, z: left.z * right.z}; }
+fn generic_lanes3_divide(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) { return {x: left.x / right.x, y: left.y / right.y, z: left.z / right.z}; }
+fn lanes3_remainder(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) { return {x: left.x % right.x, y: left.y % right.y, z: left.z % right.z}; }
+fn lanes3_add_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) { return {x: value.x + scalar, y: value.y + scalar, z: value.z + scalar}; }
+fn lanes3_subtract_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) { return {x: value.x - scalar, y: value.y - scalar, z: value.z - scalar}; }
+fn generic_lanes3_multiply_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) { return {x: value.x * scalar, y: value.y * scalar, z: value.z * scalar}; }
+fn generic_lanes3_divide_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) { return {x: value.x / scalar, y: value.y / scalar, z: value.z / scalar}; }
+fn lanes3_remainder_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) { return {x: value.x % scalar, y: value.y % scalar, z: value.z % scalar}; }
+fn generic_lanes3_negate(T: type, value: lanes3(T)): lanes3(T) { return {x: -value.x, y: -value.y, z: -value.z}; }
+fn generic_lanes3_equal(T: type, left: lanes3(T), right: lanes3(T)): bool { return left.x == right.x && left.y == right.y && left.z == right.z; }
+fn lanes3_bit_and(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) {
+    return {x: vector_lane_and(T, left.x, right.x), y: vector_lane_and(T, left.y, right.y), z: vector_lane_and(T, left.z, right.z)};
+}
+fn lanes3_bit_or(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) {
+    return {x: vector_lane_or(T, left.x, right.x), y: vector_lane_or(T, left.y, right.y), z: vector_lane_or(T, left.z, right.z)};
+}
+fn lanes3_bit_xor(T: type, left: lanes3(T), right: lanes3(T)): lanes3(T) {
+    return {x: vector_lane_xor(T, left.x, right.x), y: vector_lane_xor(T, left.y, right.y), z: vector_lane_xor(T, left.z, right.z)};
+}
+fn lanes3_bit_and_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) {
+    return {x: vector_lane_and(T, value.x, scalar), y: vector_lane_and(T, value.y, scalar), z: vector_lane_and(T, value.z, scalar)};
+}
+fn lanes3_bit_or_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) {
+    return {x: vector_lane_or(T, value.x, scalar), y: vector_lane_or(T, value.y, scalar), z: vector_lane_or(T, value.z, scalar)};
+}
+fn lanes3_bit_xor_scalar(T: type, value: lanes3(T), scalar: T): lanes3(T) {
+    return {x: vector_lane_xor(T, value.x, scalar), y: vector_lane_xor(T, value.y, scalar), z: vector_lane_xor(T, value.z, scalar)};
+}
+fn lanes3_bit_not(T: type, value: lanes3(T)): lanes3(T) {
+    return {x: vector_lane_not(T, value.x), y: vector_lane_not(T, value.y), z: vector_lane_not(T, value.z)};
+}
+fn lanes3_shift_left(T: type, value: lanes3(T), count: lanes3(T)): lanes3(T) { return {x: value.x << count.x, y: value.y << count.y, z: value.z << count.z}; }
+fn lanes3_shift_right(T: type, value: lanes3(T), count: lanes3(T)): lanes3(T) { return {x: value.x >> count.x, y: value.y >> count.y, z: value.z >> count.z}; }
+fn lanes3_shift_right_unsigned(T: type, value: lanes3(T), count: lanes3(T)): lanes3(T) {
+    return {x: value.x >>> count.x, y: value.y >>> count.y, z: value.z >>> count.z};
+}
+fn lanes3_shift_left_scalar(T: type, value: lanes3(T), count: u32): lanes3(T) { return {x: value.x << count, y: value.y << count, z: value.z << count}; }
+fn lanes3_shift_right_scalar(T: type, value: lanes3(T), count: u32): lanes3(T) { return {x: value.x >> count, y: value.y >> count, z: value.z >> count}; }
+fn lanes3_shift_right_unsigned_scalar(T: type, value: lanes3(T), count: u32): lanes3(T) { return {x: value.x >>> count, y: value.y >>> count, z: value.z >>> count}; }
+
+fn generic_lanes4_add(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: left.r + right.r, g: left.g + right.g, b: left.b + right.b, a: left.a + right.a};
+}
+fn generic_lanes4_subtract(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: left.r - right.r, g: left.g - right.g, b: left.b - right.b, a: left.a - right.a};
+}
+fn generic_lanes4_multiply(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: left.r * right.r, g: left.g * right.g, b: left.b * right.b, a: left.a * right.a};
+}
+fn generic_lanes4_divide(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: left.r / right.r, g: left.g / right.g, b: left.b / right.b, a: left.a / right.a};
+}
+fn lanes4_remainder(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: left.r % right.r, g: left.g % right.g, b: left.b % right.b, a: left.a % right.a};
+}
+fn lanes4_add_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: value.r + scalar, g: value.g + scalar, b: value.b + scalar, a: value.a + scalar};
+}
+fn lanes4_subtract_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: value.r - scalar, g: value.g - scalar, b: value.b - scalar, a: value.a - scalar};
+}
+fn generic_lanes4_multiply_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: value.r * scalar, g: value.g * scalar, b: value.b * scalar, a: value.a * scalar};
+}
+fn generic_lanes4_divide_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: value.r / scalar, g: value.g / scalar, b: value.b / scalar, a: value.a / scalar};
+}
+fn lanes4_remainder_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: value.r % scalar, g: value.g % scalar, b: value.b % scalar, a: value.a % scalar};
+}
+fn generic_lanes4_negate(T: type, value: lanes4(T)): lanes4(T) { return {r: -value.r, g: -value.g, b: -value.b, a: -value.a}; }
+fn generic_lanes4_equal(T: type, left: lanes4(T), right: lanes4(T)): bool {
+    return left.r == right.r && left.g == right.g && left.b == right.b && left.a == right.a;
+}
+fn lanes4_bit_and(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: vector_lane_and(T, left.r, right.r), g: vector_lane_and(T, left.g, right.g),
+        b: vector_lane_and(T, left.b, right.b), a: vector_lane_and(T, left.a, right.a)};
+}
+fn lanes4_bit_or(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: vector_lane_or(T, left.r, right.r), g: vector_lane_or(T, left.g, right.g),
+        b: vector_lane_or(T, left.b, right.b), a: vector_lane_or(T, left.a, right.a)};
+}
+fn lanes4_bit_xor(T: type, left: lanes4(T), right: lanes4(T)): lanes4(T) {
+    return {r: vector_lane_xor(T, left.r, right.r), g: vector_lane_xor(T, left.g, right.g),
+        b: vector_lane_xor(T, left.b, right.b), a: vector_lane_xor(T, left.a, right.a)};
+}
+fn lanes4_bit_and_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: vector_lane_and(T, value.r, scalar), g: vector_lane_and(T, value.g, scalar),
+        b: vector_lane_and(T, value.b, scalar), a: vector_lane_and(T, value.a, scalar)};
+}
+fn lanes4_bit_or_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: vector_lane_or(T, value.r, scalar), g: vector_lane_or(T, value.g, scalar),
+        b: vector_lane_or(T, value.b, scalar), a: vector_lane_or(T, value.a, scalar)};
+}
+fn lanes4_bit_xor_scalar(T: type, value: lanes4(T), scalar: T): lanes4(T) {
+    return {r: vector_lane_xor(T, value.r, scalar), g: vector_lane_xor(T, value.g, scalar),
+        b: vector_lane_xor(T, value.b, scalar), a: vector_lane_xor(T, value.a, scalar)};
+}
+fn lanes4_bit_not(T: type, value: lanes4(T)): lanes4(T) {
+    return {r: vector_lane_not(T, value.r), g: vector_lane_not(T, value.g), b: vector_lane_not(T, value.b), a: vector_lane_not(T, value.a)};
+}
+fn lanes4_shift_left(T: type, value: lanes4(T), count: lanes4(T)): lanes4(T) {
+    return {r: value.r << count.r, g: value.g << count.g, b: value.b << count.b, a: value.a << count.a};
+}
+fn lanes4_shift_right(T: type, value: lanes4(T), count: lanes4(T)): lanes4(T) {
+    return {r: value.r >> count.r, g: value.g >> count.g, b: value.b >> count.b, a: value.a >> count.a};
+}
+fn lanes4_shift_right_unsigned(T: type, value: lanes4(T), count: lanes4(T)): lanes4(T) {
+    return {r: value.r >>> count.r, g: value.g >>> count.g, b: value.b >>> count.b, a: value.a >>> count.a};
+}
+fn lanes4_shift_left_scalar(T: type, value: lanes4(T), count: u32): lanes4(T) {
+    return {r: value.r << count, g: value.g << count, b: value.b << count, a: value.a << count};
+}
+fn lanes4_shift_right_scalar(T: type, value: lanes4(T), count: u32): lanes4(T) {
+    return {r: value.r >> count, g: value.g >> count, b: value.b >> count, a: value.a >> count};
+}
+fn lanes4_shift_right_unsigned_scalar(T: type, value: lanes4(T), count: u32): lanes4(T) {
+    return {r: value.r >>> count, g: value.g >>> count, b: value.b >>> count, a: value.a >>> count};
 }

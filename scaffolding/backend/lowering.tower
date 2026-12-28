@@ -8,6 +8,7 @@ import foreign_reader;
 import foreign_symbol;
 import pipeline;
 import scalar_float;
+import simd_lowering;
 import temporal_scalar;
 import codegen_types;
 import codegen_policy;
@@ -499,6 +500,12 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
     }
     var definition = sem_get(n.binding);
     var function = b.functions.data[definition.index];
+    // A library.simd128 shuffle with constant lanes becomes one shuffle here.
+    var inline = simd_lower_call(b, definition, args.data, convert(u32, args.length));
+    if inline != null {
+        vector_dispose(&args);
+        return inline;
+    }
     var imported = backend_has_pointer(&b.script_symbols, function);
     if imported && !n.script_call {
         backend_fail(b, "Temporal frame requires a resolved script import for this call");
@@ -1517,6 +1524,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         i++;
     }
     if initialize_storage && !backend_library_storage(b, root) { return false; }
+    if !simd_prepare(b, functions, count) { backend_require(b, false); return false; }
     backend_observe(b, phase, false);
     phase = BackendPhase.IR;
     backend_observe(b, phase, true);
@@ -1540,6 +1548,11 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         b.locals.length = 0;
         b.loops.length = 0;
         b.labels.length = 0;
+        // A library.simd128 operation lowers to vector instructions instead of its reference body.
+        if simd_lower_body(b, n, function) {
+            i++;
+            continue;
+        }
         var entry = LLVMAppendBasicBlockInContext(b.context, function, "entry");
         LLVMPositionBuilderAtEnd(b.builder, entry);
         var j: usize = 0;
@@ -1553,6 +1566,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             if !local.global {
                 slot = LLVMBuildAlloca(b.builder, backend_type(b, &local.type), backend_name(local));
                 LLVMSetAlignment(slot, convert(u32, semantic_alignment(&local.type)));
+                simd_hint_slot(b, slot, &local.type);
             }
             backend_require(b, vector_push(&b.locals, slot));
             j++;

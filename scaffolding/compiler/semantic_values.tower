@@ -1441,9 +1441,35 @@ fn sem_operator_function(op: u32): u8* {
     if op == OMul { return "multiply"; }
     if op == ODiv { return "divide"; }
     if op == ORem { return "remainder"; }
+    if op == OAnd { return "bit_and"; }
+    if op == OOr { return "bit_or"; }
+    if op == OXor { return "bit_xor"; }
+    if op == SurfaceShiftLeft { return "shift_left"; }
+    if op == SurfaceShiftRight { return "shift_right"; }
+    if op == SurfaceShiftUnsigned { return "shift_right_unsigned"; }
     if op == OEq || op == ONe { return "equal"; }
     if op >= OLt && op <= OGe { return "compare"; }
     return null;
+}
+
+// Generic templates named *_negate and *_bit_not mark these bits of
+// generic_arithmetic, after the binary operator codes.
+var OperatorNegateBit: u32 = 17;
+var OperatorBitNotBit: u32 = 18;
+
+// Arithmetic, bitwise and shift operators call T_name for a struct right
+// operand and T_name_scalar for any other, and may use generic functions.
+fn sem_operator_overloaded(op: u32): bool {
+    return op <= OXor || op == SurfaceShiftLeft || op == SurfaceShiftRight || op == SurfaceShiftUnsigned;
+}
+
+// The generic_arithmetic bit of a binary operator that a generic template may
+// implement: the overloaded operators and equality, whose != shares T_equal.
+fn sem_operator_generic_code(op: u32): u32 { return op == ONe ? OEq : op; }
+
+fn sem_operator_generic(c: SemanticContext*, op: u32): bool {
+    var code = sem_operator_generic_code(op);
+    return (sem_operator_overloaded(code) || code == OEq) && (c.generic_arithmetic & (convert(u32, 1) << code)) != 0;
 }
 
 // The same names for an operator's spelling, as declaration checking reads
@@ -1644,11 +1670,16 @@ fn sem_operator_pending(c: SemanticContext*, node: void*, label: u8*): bool {
     }
     if c.generic_arithmetic == 0 || !sem_equal(label, "TowerExpression") || sem_member(node, "right") == null { return false; }
     var left = sem_member(node, "left");
-    if left == null { return false; }
+    if left == null {
+        var prefix = sem_surface_operator(c, node, null);
+        if !sem_ok(c) { return true; }
+        return (prefix == "-" && (c.generic_arithmetic & (convert(u32, 1) << OperatorNegateBit)) != 0)
+            || (prefix == "~" && (c.generic_arithmetic & (convert(u32, 1) << OperatorBitNotBit)) != 0);
+    }
     var text = sem_surface_operator(c, node, left);
     if !sem_ok(c) { return true; }
     var op = sem_surface_code(text);
-    return op <= ORem && (c.generic_arithmetic & (1 << op)) != 0;
+    return sem_operator_generic(c, op);
 }
 
 // Infer from the checked receiver. The signature gives the right operand
@@ -1671,7 +1702,8 @@ fn sem_operator_instance(c: SemanticContext*, n: void*, first: void*, name: u8*,
     }
     if !sem_ok(c) || definition == null { return plain; }
     if generic_value_count(c.generics, definition) != arity {
-        if arity == 2 { sem_fail(c, n, "An arithmetic operator needs two value parameters"); }
+        if arity == 1 { sem_fail(c, n, "A unary operator needs one value parameter"); }
+        else if arity == 2 { sem_fail(c, n, "An arithmetic operator needs two value parameters"); }
         else { sem_swizzle_arity(c, sem_member(n, "field"), name, type.pointers != 0); }
         return null;
     }

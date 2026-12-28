@@ -1,0 +1,156 @@
+import tower;
+import library.simd128;
+import library.simd_operations;
+
+// The SSE2 intrinsics used by minih264, expressed over library.simd128.
+//
+// Each function is a one-to-one semantic match for the Intel intrinsic of the
+// same name without its leading underscore, following h264-mp4-encoder's
+// native/wasm_sse2.h (MIT), and lowers to the same WebAssembly SIMD (or x86
+// SSE2) instructions once inlined. Immediate operands are ordinary
+// parameters: pass constants to get immediate instructions. Unlike the C
+// macros, which assumed constants in range, shifts follow SSE for every count.
+// Memory parameters take any pointer, as `void*`.
+
+var m128i: type = v128;
+var m128: type = v128;
+
+// Loads and stores. WebAssembly has no alignment faults, so the aligned forms
+// only document intent.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_load_si128(p: void*): m128i { return v128_load(p); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_loadu_si128(p: void*): m128i { return v128_load(p); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_loadl_epi64(p: void*): m128i { return v128_load64_zero(p); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_store_si128(p: void*, a: m128i): void { v128_store(p, a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_storeu_si128(p: void*, a: m128i): void { v128_store(p, a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_storel_epi64(p: void*, a: m128i): void { v128_store64_lane(p, a, 0); }
+
+// Constants and scalar moves.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_setzero_si128(): m128i { return i64x2_const_splat(0); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_set1_epi8(a: i8): m128i { return i8x16_splat(a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_set1_epi16(a: i16): m128i { return i16x8_splat(a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_set1_epi32(a: i32): m128i { return i32x4_splat(a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_set_epi32(e3: i32, e2: i32, e1: i32, e0: i32): m128i { return i32x4_make(e0, e1, e2, e3); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cvtsi32_si128(a: i32): m128i { return i32x4_replace_lane(i64x2_const_splat(0), 0, a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cvtsi128_si32(a: m128i): i32 { return i32x4_extract_lane(a, 0); }
+
+// Bitwise.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_and_si128(a: m128i, b: m128i): m128i { return v128_and(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_or_si128(a: m128i, b: m128i): m128i { return v128_or(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_xor_si128(a: m128i, b: m128i): m128i { return v128_xor(a, b); }
+// SSE inverts the first operand: ~a & b.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_andnot_si128(a: m128i, b: m128i): m128i { return v128_andnot(b, a); }
+
+// 8-bit lanes.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_sub_epi8(a: m128i, b: m128i): m128i { return i8x16_sub(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_adds_epu8(a: m128i, b: m128i): m128i { return u8x16_add_sat(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_subs_epu8(a: m128i, b: m128i): m128i { return u8x16_sub_sat(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_avg_epu8(a: m128i, b: m128i): m128i { return u8x16_avgr(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_min_epu8(a: m128i, b: m128i): m128i { return u8x16_min(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_max_epu8(a: m128i, b: m128i): m128i { return u8x16_max(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cmpeq_epi8(a: m128i, b: m128i): m128i { return i8x16_eq(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cmpgt_epi8(a: m128i, b: m128i): m128i { return i8x16_gt(a, b); }
+
+// 16-bit lanes.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_add_epi16(a: m128i, b: m128i): m128i { return i16x8_add(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_sub_epi16(a: m128i, b: m128i): m128i { return i16x8_sub(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_adds_epu16(a: m128i, b: m128i): m128i { return u16x8_add_sat(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_subs_epu16(a: m128i, b: m128i): m128i { return u16x8_sub_sat(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_mullo_epi16(a: m128i, b: m128i): m128i { return i16x8_mul(a, b); }
+// The high 16 bits of each 32-bit product.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_mulhi_epu16(a: m128i, b: m128i): m128i {
+    var low = u32x4_extmul_low_u16x8(a, b);
+    var high = u32x4_extmul_high_u16x8(a, b);
+    return i16x8_shuffle(low, high, 1, 3, 5, 7, 9, 11, 13, 15);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_mulhi_epi16(a: m128i, b: m128i): m128i {
+    var low = i32x4_extmul_low_i16x8(a, b);
+    var high = i32x4_extmul_high_i16x8(a, b);
+    return i16x8_shuffle(low, high, 1, 3, 5, 7, 9, 11, 13, 15);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_avg_epu16(a: m128i, b: m128i): m128i { return u16x8_avgr(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_min_epi16(a: m128i, b: m128i): m128i { return i16x8_min(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_max_epi16(a: m128i, b: m128i): m128i { return i16x8_max(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cmpeq_epi16(a: m128i, b: m128i): m128i { return i16x8_eq(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cmpgt_epi16(a: m128i, b: m128i): m128i { return i16x8_gt(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cmplt_epi16(a: m128i, b: m128i): m128i { return i16x8_lt(a, b); }
+
+// 32 and 64-bit lanes.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_add_epi32(a: m128i, b: m128i): m128i { return i32x4_add(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_sub_epi32(a: m128i, b: m128i): m128i { return i32x4_sub(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_add_epi64(a: m128i, b: m128i): m128i { return i64x2_add(a, b); }
+// Unsigned products of the even 32-bit lanes as two 64-bit lanes.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_mul_epu32(a: m128i, b: m128i): m128i {
+    var mask = i64x2_const_splat(4294967295);
+    return i64x2_mul(v128_and(a, mask), v128_and(b, mask));
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_madd_epi16(a: m128i, b: m128i): m128i { return i32x4_dot_i16x8(a, b); }
+
+// Shifts. SSE shifts every lane out (or fills it with the sign) for a count
+// past the lane width, where wasm takes the count modulo the width.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_slli_epi16(a: m128i, n: u32): m128i { return n > 15 ? mm_setzero_si128() : i16x8_shl(a, n); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_srli_epi16(a: m128i, n: u32): m128i { return n > 15 ? mm_setzero_si128() : u16x8_shr(a, n); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_srai_epi16(a: m128i, n: u32): m128i { return i16x8_shr(a, n > 15 ? 15 : n); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_slli_epi32(a: m128i, n: u32): m128i { return n > 31 ? mm_setzero_si128() : i32x4_shl(a, n); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_srli_epi32(a: m128i, n: u32): m128i { return n > 31 ? mm_setzero_si128() : u32x4_shr(a, n); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_srai_epi32(a: m128i, n: u32): m128i { return i32x4_shr(a, n > 31 ? 31 : n); }
+
+// Whole-register byte shifts with zero fill; a count of 16 or more clears it.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_srli_si128(a: m128i, n: u32): m128i {
+    var k: usize = n > 16 ? 16 : n;
+    return i8x16_shuffle(a, mm_setzero_si128(), k, k + 1, k + 2, k + 3, k + 4, k + 5, k + 6, k + 7,
+        k + 8, k + 9, k + 10, k + 11, k + 12, k + 13, k + 14, k + 15);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_slli_si128(a: m128i, n: u32): m128i {
+    var k: usize = n > 16 ? 16 : n;
+    var c: usize[16];
+    for (var i: usize = 0; i < 16; i++) { c[i] = i < k ? 0 : 16 + i - k; }
+    return i8x16_shuffle(mm_setzero_si128(), a, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+        c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15]);
+}
+
+// Packs, unpacks and shuffles.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_packus_epi16(a: m128i, b: m128i): m128i { return u8x16_narrow_i16x8(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_packs_epi16(a: m128i, b: m128i): m128i { return i8x16_narrow_i16x8(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_packs_epi32(a: m128i, b: m128i): m128i { return i16x8_narrow_i32x4(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpacklo_epi8(a: m128i, b: m128i): m128i {
+    return i8x16_shuffle(a, b, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpackhi_epi8(a: m128i, b: m128i): m128i {
+    return i8x16_shuffle(a, b, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpacklo_epi16(a: m128i, b: m128i): m128i { return i16x8_shuffle(a, b, 0, 8, 1, 9, 2, 10, 3, 11); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpackhi_epi16(a: m128i, b: m128i): m128i { return i16x8_shuffle(a, b, 4, 12, 5, 13, 6, 14, 7, 15); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpacklo_epi32(a: m128i, b: m128i): m128i { return i32x4_shuffle(a, b, 0, 4, 1, 5); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpackhi_epi32(a: m128i, b: m128i): m128i { return i32x4_shuffle(a, b, 2, 6, 3, 7); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpacklo_epi64(a: m128i, b: m128i): m128i { return i64x2_shuffle(a, b, 0, 2); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_unpackhi_epi64(a: m128i, b: m128i): m128i { return i64x2_shuffle(a, b, 1, 3); }
+// Two control bits per destination lane, as _MM_SHUFFLE builds them.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_shuffle_epi32(a: m128i, imm: u32): m128i {
+    return i32x4_shuffle(a, a, imm & 3, (imm >> 2) & 3, (imm >> 4) & 3, (imm >> 6) & 3);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_shufflelo_epi16(a: m128i, imm: u32): m128i {
+    return i16x8_shuffle(a, a, imm & 3, (imm >> 2) & 3, (imm >> 4) & 3, (imm >> 6) & 3, 4, 5, 6, 7);
+}
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_shufflehi_epi16(a: m128i, imm: u32): m128i {
+    return i16x8_shuffle(a, a, 0, 1, 2, 3, 4 + (imm & 3), 4 + ((imm >> 2) & 3), 4 + ((imm >> 4) & 3), 4 + ((imm >> 6) & 3));
+}
+
+// Single lanes. SSE takes the low bits of the lane selector.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_extract_epi16(a: m128i, imm: u32): i32 { return u16x8_extract_lane(a, imm & 7); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_insert_epi16(a: m128i, b: i32, imm: u32): m128i { return u16x8_replace_lane(a, imm & 7, convert(u16, b & 65535)); }
+// SSE4.1's pinsrd, used by minih264's native path.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_insert_epi32(a: m128i, b: i32, imm: u32): m128i { return i32x4_replace_lane(a, imm & 3, b); }
+// The mask fits in 16 bits, so reinterpreting it needs no range check.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_movemask_epi8(a: m128i): i32 { return bits(i32, i8x16_bitmask(a)); }
+
+// Float lanes (minih264's denoiser).
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_mul_ps(a: m128, b: m128): m128 { return f32x4_mul(a, b); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_cvtepi32_ps(a: m128i): m128 { return f32x4_convert_i32x4(a); }
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_castps_si128(a: m128): m128i { return a; }
+
+// Sum of absolute differences of each 8-byte half, zero-extended to 64 bits.
+[simd(SimdOperation.Inline, SimdLanes.V128)] fn mm_sad_epu8(a: m128i, b: m128i): m128i {
+    var difference = v128_or(u8x16_sub_sat(a, b), u8x16_sub_sat(b, a));
+    var sum = u32x4_extadd_pairwise_u16x8(u16x8_extadd_pairwise_u8x16(difference));
+    return v128_and(i64x2_add(sum, u64x2_shr(sum, 32)), i64x2_const_splat(4294967295));
+}

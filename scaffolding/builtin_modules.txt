@@ -200,8 +200,12 @@ library/script_application.tower
 library/script_native_watch.tower
 library/script_watch.tower
 library/sha256.tower
+library/simd128.tower
+library/simd_operations.tower
+library/simd_vectors.tower
 library/slice.tower
 library/sound_bank.tower
+library/sse2.tower
 library/stable_sort.tower
 library/stack.tower
 library/storage.tower

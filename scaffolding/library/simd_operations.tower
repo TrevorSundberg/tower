@@ -1,0 +1,70 @@
+import tower;
+
+// The lowering protocol shared by library.simd128 and the LLVM backend.
+//
+// Every SIMD operation is an ordinary Tower function whose body is its
+// portable reference implementation. Interpreters, comptime and the other
+// source emitters run that body. A function also carries one SimdLowering
+// attribute naming the operation; when the backend emits target code with
+// SIMD enabled it replaces the body with the equivalent vector instructions.
+// Both sides import these enums, so their numbering is one definition.
+
+// A lane interpretation of 128 bits. V128 is the untyped vector.
+enum SimdLanes: u32 {
+    V128 = 0, I8x16 = 1, U8x16 = 2, I16x8 = 3, U16x8 = 4,
+    I32x4 = 5, U32x4 = 6, I64x2 = 7, U64x2 = 8, F32x4 = 9, F64x2 = 10
+}
+
+// `lanes` is the shape of the result (for a load, store or lane access the
+// shape of the memory lane); `source` is the shape of the input where an
+// operation converts between shapes, and otherwise equals `lanes`.
+enum SimdOperation: u32 {
+    None = 0,
+    // Memory. Pointers are unaligned, little-endian.
+    Load = 1, LoadSplat = 2, LoadExtend = 3, LoadZero = 4, LoadLane = 5,
+    Store = 6, StoreLane = 7,
+    // Construction and single lanes.
+    Make = 10, Splat = 11, ExtractLane = 12, ReplaceLane = 13,
+    Shuffle = 14, Swizzle = 15,
+    // Bitwise and reductions.
+    Not = 20, And = 21, Or = 22, Xor = 23, AndNot = 24, Bitselect = 25,
+    AnyTrue = 26, AllTrue = 27, Bitmask = 28,
+    // Comparisons producing all-ones or zero lanes.
+    Equal = 30, NotEqual = 31, Less = 32, Greater = 33, LessEqual = 34, GreaterEqual = 35,
+    // Integer arithmetic.
+    Add = 40, Subtract = 41, Multiply = 42, Negate = 43, Absolute = 44, PopulationCount = 45,
+    AddSaturate = 46, SubtractSaturate = 47, Minimum = 48, Maximum = 49, AverageRounded = 50,
+    Q15MultiplyRoundSaturate = 51, Dot = 52, ShiftLeft = 53, ShiftRight = 54,
+    // Floating arithmetic (Add, Subtract, Multiply, Negate, Absolute, Minimum
+    // and Maximum above also take F32x4 and F64x2).
+    Divide = 60, SquareRoot = 61, Ceiling = 62, Floor = 63, Truncate = 64, Nearest = 65,
+    PseudoMinimum = 66, PseudoMaximum = 67,
+    // Conversions between shapes.
+    TruncateSaturate = 70, Convert = 71, ConvertLow = 72, TruncateSaturateZero = 73,
+    DemoteZero = 74, PromoteLow = 75, Narrow = 76, ExtendLow = 77, ExtendHigh = 78,
+    ExtendAddPairwise = 79, ExtendMultiplyLow = 80, ExtendMultiplyHigh = 81,
+    // Free reinterpretation between a typed vector record and v128.
+    Reinterpret = 90,
+    // Whether this compilation lowers the operations to SIMD instructions.
+    Enabled = 91,
+    // A wrapper over other operations: keep its body, always inline it.
+    Inline = 92
+}
+
+// The attribute value. Construct it with simd(...) or simd_convert(...). The
+// fields hold the enum values as plain words, so canonical Foundation spells
+// constants that the backend reads directly, as other protocols do.
+struct SimdLowering { operation: u32; lanes: u32; source: u32; }
+
+fn simd(operation: SimdOperation, lanes: SimdLanes): SimdLowering {
+    return { operation: convert(u32, operation), lanes: convert(u32, lanes), source: convert(u32, lanes) };
+}
+
+fn simd_convert(operation: SimdOperation, lanes: SimdLanes, source: SimdLanes): SimdLowering {
+    return { operation: convert(u32, operation), lanes: convert(u32, lanes), source: convert(u32, source) };
+}
+
+// Never called. The backend finds this declaration by name and binds the
+// attribute record through its parameter type, so a user struct that merely
+// shares the name SimdLowering marks nothing.
+extern fn tower_simd_lowering_v1(marker: SimdLowering*): void;

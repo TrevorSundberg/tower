@@ -27,6 +27,7 @@ import midpoint_division;
 import paired_clamp;
 import loaded_choice;
 import indirect_reads;
+import simd_lowering;
 import observation_types;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
@@ -169,6 +170,8 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         }
     }
     if backend_opcode_profile(b.execution_profile) && !native_opcode_lower(b) { return false; }
+    // Wasm shuffles of library.simd128 whose lanes are now known.
+    if !simd_finish_shuffles(b) { return false; }
     var valid = backend_verify(b);
     backend_observe(b, phase, false);
     phase = BackendPhase.OptimizedText;

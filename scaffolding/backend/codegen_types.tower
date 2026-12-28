@@ -14,6 +14,15 @@ enum NumericSemantics: u8 { Deterministic, Native }
 // Retain the lowering ABI used by versioned Playground reactor recipes.
 enum FloatLowering: u8 { Strict, Hardware, Automatic, Invalid, Native }
 
+// Vector lowering of library.simd128 operations (simd_lowering.tower). Off keeps
+// their portable reference bodies; Generic emits target-independent vector IR
+// (SSE2 on x86-64, NEON on AArch64); Wasm emits the IR clang uses for
+// wasm_simd128.h, including llvm.wasm.* intrinsics, and requires +simd128;
+// Scalar emits the Generic IR for a target without vector registers (wasm
+// without simd128), which LLVM legalizes to scalar code as it does for C
+// vector extensions there. simd128_enabled() is false only for Off and Scalar.
+enum BackendSimd: u8 { Off, Generic, Wasm, Scalar }
+
 fn backend_numeric_lowering(semantics: NumericSemantics): FloatLowering {
     match semantics {
         NumericSemantics.Native => { return FloatLowering.Native; }
