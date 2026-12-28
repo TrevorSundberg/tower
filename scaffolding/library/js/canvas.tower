@@ -1,0 +1,104 @@
+import tower;
+import .js;
+
+// Canvases and images: OffscreenCanvas and HTMLCanvasElement (one JsCanvas
+// type, as they share the members used here), 2D contexts, ImageBitmap and
+// ImageData. Thin wrappers over library/js.tower; each type converts
+// implicitly to JsValue. The WebGL2 context is in library/js/webgl2.tower.
+
+struct JsCanvas { value: JsValue; }
+struct JsCanvas2d { value: JsValue; }
+struct JsImageBitmap { value: JsValue; }
+struct JsImageData { value: JsValue; }
+
+[implicit] fn js_canvas_value(canvas: JsCanvas): JsValue { return canvas.value; }
+[implicit] fn js_canvas_2d_value(context: JsCanvas2d): JsValue { return context.value; }
+[implicit] fn js_image_bitmap_value(bitmap: JsImageBitmap): JsValue { return bitmap.value; }
+[implicit] fn js_image_data_value(image: JsImageData): JsValue { return image.value; }
+
+// new OffscreenCanvas(width, height)
+fn js_offscreen_canvas(width: u32, height: u32): JsCanvas {
+    return {value: js_new2("OffscreenCanvas", js_usize(width), js_usize(height))};
+}
+// document.createElement("canvas") with the given size, for pages without
+// OffscreenCanvas.
+fn js_document_canvas(width: u32, height: u32): JsCanvas {
+    var canvas = js_global("document").call1("createElement", js_literal("canvas"));
+    canvas.set_number("width", convert(f64, width));
+    canvas.set_number("height", convert(f64, height));
+    return {value: canvas};
+}
+fn js_canvas(value: JsValue): JsCanvas { return {value: value}; }
+fn JsCanvas_ok(canvas: JsCanvas): bool { return canvas.value.ok(); }
+fn JsCanvas_keep(canvas: JsCanvas): JsCanvas { canvas.value.keep(); return canvas; }
+fn JsCanvas_release(canvas: JsCanvas): void { canvas.value.release(); }
+fn JsCanvas_width(canvas: JsCanvas): u32 { return canvas.value.get_u32("width"); }
+fn JsCanvas_height(canvas: JsCanvas): u32 { return canvas.value.get_u32("height"); }
+fn JsCanvas_set_width(canvas: JsCanvas, width: u32): bool { return canvas.value.set_number("width", convert(f64, width)); }
+fn JsCanvas_set_height(canvas: JsCanvas, height: u32): bool { return canvas.value.set_number("height", convert(f64, height)); }
+// canvas.getContext(kind, attributes): null when the kind is unavailable or
+// the canvas already has a context of another kind; attributes may be undefined.
+fn JsCanvas_get_context(canvas: JsCanvas, kind: u8*, attributes: JsValue): JsValue {
+    return canvas.value.call2("getContext", js_literal(kind), attributes);
+}
+fn JsCanvas_context_2d(canvas: JsCanvas, attributes: JsValue): JsCanvas2d {
+    return {value: canvas.value.call2("getContext", js_literal("2d"), attributes)};
+}
+// canvas.transferToImageBitmap() (OffscreenCanvas).
+fn JsCanvas_transfer_to_image_bitmap(canvas: JsCanvas): JsImageBitmap { return {value: canvas.value.call0("transferToImageBitmap")}; }
+
+fn js_canvas_2d(value: JsValue): JsCanvas2d { return {value: value}; }
+fn JsCanvas2d_ok(context: JsCanvas2d): bool { return context.value.ok() && !context.value.is_null(); }
+fn JsCanvas2d_keep(context: JsCanvas2d): JsCanvas2d { context.value.keep(); return context; }
+fn JsCanvas2d_release(context: JsCanvas2d): void { context.value.release(); }
+fn JsCanvas2d_canvas(context: JsCanvas2d): JsCanvas { return {value: context.value.get("canvas")}; }
+fn JsCanvas2d_fill_rect(context: JsCanvas2d, x: f64, y: f64, width: f64, height: f64): void {
+    context.value.call4("fillRect", js_number(x), js_number(y), js_number(width), js_number(height));
+}
+fn JsCanvas2d_clear_rect(context: JsCanvas2d, x: f64, y: f64, width: f64, height: f64): void {
+    context.value.call4("clearRect", js_number(x), js_number(y), js_number(width), js_number(height));
+}
+fn JsCanvas2d_set_fill_style(context: JsCanvas2d, style: JsValue): bool { return context.value.set("fillStyle", style); }
+// drawImage(image, dx, dy) and drawImage(image, dx, dy, width, height).
+fn JsCanvas2d_draw_image(context: JsCanvas2d, image: JsValue, x: f64, y: f64): bool {
+    return context.value.call3("drawImage", image, js_number(x), js_number(y)).ok();
+}
+fn JsCanvas2d_draw_image_scaled(context: JsCanvas2d, image: JsValue, x: f64, y: f64, width: f64, height: f64): bool {
+    var arguments: JsValue[5] = {image, js_number(x), js_number(y), js_number(width), js_number(height)};
+    return context.value.call("drawImage", &arguments[0], 5).ok();
+}
+// getImageData(x, y, width, height): a SecurityError is pending when the
+// canvas is tainted by cross-origin content.
+fn JsCanvas2d_get_image_data(context: JsCanvas2d, x: i32, y: i32, width: u32, height: u32): JsImageData {
+    return {value: context.value.call4("getImageData", js_int(x), js_int(y), js_usize(width), js_usize(height))};
+}
+fn JsCanvas2d_put_image_data(context: JsCanvas2d, image: JsImageData, x: i32, y: i32): bool {
+    return context.value.call3("putImageData", image, js_int(x), js_int(y)).ok();
+}
+// getContextAttributes(): {alpha, willReadFrequently, ...}, undefined on
+// engines without it.
+fn JsCanvas2d_get_context_attributes(context: JsCanvas2d): JsValue {
+    if !context.value.get("getContextAttributes").is_function() { return js_undefined(); }
+    return context.value.call0("getContextAttributes");
+}
+
+// new ImageData(width, height) or new ImageData(data, width).
+fn js_image_data(width: u32, height: u32): JsImageData { return {value: js_new2("ImageData", js_usize(width), js_usize(height))}; }
+fn js_image_data_from(data: JsValue, width: u32): JsImageData { return {value: js_new2("ImageData", data, js_usize(width))}; }
+fn js_image_data_of(value: JsValue): JsImageData { return {value: value}; }
+fn JsImageData_width(image: JsImageData): u32 { return image.value.get_u32("width"); }
+fn JsImageData_height(image: JsImageData): u32 { return image.value.get_u32("height"); }
+// The pixels as a Uint8ClampedArray, RGBA in rows.
+fn JsImageData_data(image: JsImageData): JsValue { return image.value.get("data"); }
+
+// createImageBitmap(source[, options]): a promise of an ImageBitmap.
+fn js_create_image_bitmap(source: JsValue): JsValue { return js_global_this().call1("createImageBitmap", source); }
+fn js_create_image_bitmap_with(source: JsValue, options: JsValue): JsValue {
+    return js_global_this().call2("createImageBitmap", source, options);
+}
+fn js_image_bitmap(value: JsValue): JsImageBitmap { return {value: value}; }
+fn JsImageBitmap_keep(bitmap: JsImageBitmap): JsImageBitmap { bitmap.value.keep(); return bitmap; }
+fn JsImageBitmap_release(bitmap: JsImageBitmap): void { bitmap.value.release(); }
+fn JsImageBitmap_width(bitmap: JsImageBitmap): u32 { return bitmap.value.get_u32("width"); }
+fn JsImageBitmap_height(bitmap: JsImageBitmap): u32 { return bitmap.value.get_u32("height"); }
+fn JsImageBitmap_close(bitmap: JsImageBitmap): void { bitmap.value.call0("close"); }

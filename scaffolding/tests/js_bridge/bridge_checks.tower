@@ -1,0 +1,548 @@
+import tower;
+import library.js;
+import library.js.messaging;
+import library.js.node;
+import library.bytes;
+import library.bytes_types;
+import binding_checks;
+import media_checks;
+import webgpu_checks;
+import skips;
+
+// Every operation of library/js.tower against a real JavaScript engine. The
+// runner (run.mjs) instantiates this module with library/js/bridge.mjs in
+// Node or a browser page, calls bridge_checks(options) and awaits the
+// returned promise. options = {worker: URL of library/js/worker.mjs,
+// workerType: "module" or undefined, node: whether worker_threads is used}.
+
+fn check(condition: bool, message: u8*): void {
+    if !condition { trap(message, 0); }
+}
+
+fn text_is(value: JsValue, wanted: u8*): bool {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    if !value.utf8(&out) { return false; }
+    var length: usize = 0;
+    while wanted[length] != 0 { length++; }
+    return out.length == length && bytes_compare(out.data, out.length, wanted, length) == 0;
+}
+
+fn check_values(): void {
+    check(js_undefined().type() == JsType.Undefined, "undefined type");
+    check(js_null().type() == JsType.Null, "null type");
+    check(js_bool(true).type() == JsType.Boolean && js_bool(true).truthy(), "true");
+    check(!js_bool(false).truthy(), "false");
+    check(js_global_this().type() == JsType.Object, "globalThis type");
+    check(js_failed().type() == JsType.Failed && js_failed().failed(), "failed handle");
+
+    // Small integers are encoded in the handle; the bounds are inclusive.
+    var low = js_int(-1073741824);
+    var high = js_int(1073741823);
+    check(low.small() && high.small() && !low.owned(), "small integer bounds are tagged");
+    check(low.i32() == -1073741824 && high.i32() == 1073741823, "small integer round trip");
+    var beyond = js_int(1073741824);
+    check(!beyond.small() && beyond.owned(), "a larger integer takes a slot");
+    check(beyond.i32() == 1073741824 && beyond.type() == JsType.Number, "large integer round trip");
+    check(js_int(-5).number() == -5.0 && js_usize(7).u32() == 7, "negative and unsigned");
+    check(js_number(2.5).number() == 2.5 && !js_number(2.5).small(), "fraction");
+    check(js_number(3.0).small(), "whole doubles become small integers");
+    var negative_zero = js_number(-0.0);
+    check(!negative_zero.small(), "negative zero is not a small integer");
+    var object_class = js_global("Object");
+    var is_negative_zero = object_class.call2("is", negative_zero, js_number(-0.0));
+    check(is_negative_zero.same(js_bool(true)), "negative zero survives");
+    check(!object_class.call2("is", negative_zero, js_int(0)).truthy(), "negative zero differs from zero");
+    var not_a_number = js_number(0.0 / 0.0);
+    check(!(not_a_number.number() == not_a_number.number()), "NaN round trip");
+    check(js_number(1.0 / 0.0).number() == 1.0 / 0.0, "infinity round trip");
+    check(js_number(1e300).i32() == 2147483647 && js_number(-1e300).i32() == -2147483647 - 1, "i32 clamps");
+    check(js_number(-3.75).i32() == -3 && js_number(-3.75).u32() == 0 && js_number(4294967296.5).u32() == 4294967295, "integer conversions");
+    check(!js_int(0).truthy() && js_int(1).truthy() && js_number(0.5).truthy(), "number truthiness");
+}
+
+fn check_strings(): void {
+    var literal = js_literal("hello");
+    check(!literal.owned() && literal.type() == JsType.String, "literals are permanent strings");
+    check(literal.same(js_literal("hello")) && literal.equals("hello") && !literal.equals("help"), "literal identity");
+    check(text_is(literal, "hello"), "literal text");
+    var utf8 = "pi π, sun ☀, smile 😀";
+    var length: usize = 0;
+    while utf8[length] != 0 { length++; }
+    var decoded = js_string(utf8, length);
+    check(decoded.type() == JsType.String && decoded.owned(), "dynamic string");
+    // UTF-16 length: the smile is a surrogate pair.
+    check(decoded.length() == 21, "UTF-16 length of decoded text");
+    check(text_is(decoded, utf8), "UTF-8 round trip");
+    check(decoded.same(js_text(utf8)) && js_text(utf8).equals("pi π, sun ☀, smile 😀"), "string equality");
+    // A long text exercises the encoder paths beyond the ASCII fast path.
+    var long_text: ByteBuffer = default;
+    defer bytes_dispose(&long_text);
+    for (var i = 0; i < 200; i++) { check(bytes_append(&long_text, "été ", 6), "append"); }
+    var long_value = js_buffer_string(&long_text);
+    check(long_value.length() == 800, "long string length");
+    var round_trip: ByteBuffer = default;
+    defer bytes_dispose(&round_trip);
+    check(long_value.utf8(&round_trip) && round_trip.length == long_text.length, "long UTF-8 length");
+    check(bytes_compare(round_trip.data, round_trip.length, long_text.data, long_text.length) == 0, "long UTF-8 bytes");
+    // utf8() appends after existing bytes and grows the buffer as needed.
+    check(js_literal("!").utf8(&round_trip) && round_trip.length == long_text.length + 1, "append mode");
+    check(text_is(js_number(1.5).to_string(), "1.5") && text_is(js_int(-42), "-42"), "String(number)");
+    check(text_is(js_null(), "null") && text_is(js_undefined(), "undefined") && text_is(js_bool(true), "true"), "String(constants)");
+    var array = js_array();
+    array.push(js_int(1));
+    array.push(js_literal("two"));
+    check(text_is(array, "1,two"), "String(array)");
+}
+
+fn check_objects(): void {
+    var object = js_object();
+    check(object.type() == JsType.Object && object.instanceof("Object"), "plain object");
+    check(object.set_number("width", 1920.0) && object.set_bool("flag", true) && object.set_literal("kind", "frame"), "setters");
+    check(object.put("child", js_object()), "nested object");
+    check(object.get_number("width") == 1920.0 && object.get_u32("width") == 1920 && object.get_i32("width") == 1920, "numeric property");
+    check(object.get_bool("flag") && !object.get_bool("missing"), "boolean property");
+    check(object.get("kind").equals("frame") && object.get("missing").is_undefined(), "string property");
+    check(object.has("child") && !object.has("other"), "in");
+    check(object.remove("flag") && !object.has("flag"), "delete");
+    var keys = object.keys();
+    check(keys.length() == 3 && keys.at(0).equals("width") && keys.at(2).equals("child"), "Object.keys order");
+    var key = js_literal("dynamic");
+    check(object.set_key(key, js_int(9)) && object.get_key(key).i32() == 9 && object.get("dynamic").i32() == 9, "keys from values");
+    check(!(object.get_number("kind") == object.get_number("kind")), "a non-numeric property reads as NaN");
+
+    var array = js_array();
+    for (var i = 0; i < 5; i++) { check(array.push(js_int(i * i)), "push"); }
+    check(array.length() == 5 && array.at(4).i32() == 16, "array elements");
+    check(array.set_at(7, js_literal("x")) && array.length() == 8 && array.at(5).is_undefined(), "sparse write");
+    check(array.instanceof("Array") && !array.instanceof("Map") && !array.instanceof("NoSuchGlobal"), "instanceof global");
+    check(array.instanceof_value(js_global("Array")) && !object.instanceof_value(js_global("Array")), "instanceof value");
+
+    var math = js_global("Math");
+    check(math.call2("max", js_int(3), js_number(7.5)).number() == 7.5, "method call");
+    check(math.call0("random").number() < 1.0 && math.call1("abs", js_int(-4)).i32() == 4, "method arities");
+    var values: JsValue[5] = {js_int(4), js_int(9), js_int(2), js_int(7), js_int(5)};
+    check(math.call("min", &values[0], 5).i32() == 2, "call with an argument array");
+    var abs = math.get("abs");
+    check(abs.is_function() && abs.invoke1(js_int(-11)).i32() == 11, "invoke a function value");
+    var receiver = js_object();
+    receiver.set_number("base", 40.0);
+    var sum = js_global("Function").get("prototype").get("call");
+    check(sum.is_function(), "Function.prototype.call");
+    var map = js_new0("Map");
+    check(map.instanceof("Map") && map.call2("set", js_literal("a"), js_int(1)).same(map), "construct a global");
+    check(map.call1("get", js_literal("a")).i32() == 1 && map.get_u32("size") == 1, "use a constructed object");
+    var bytes = js_new1("Uint8Array", js_int(4));
+    check(bytes.byte_length() == 4 && bytes.length() == 4, "typed array constructor");
+    var date = js_global("Date").construct(null, 0);
+    check(date.instanceof("Date") && date.call_number0("getTime") > 0.0, "construct a value");
+    var performance = js_global("performance");
+    check(performance.call_number0("now") > 0.0, "performance.now");
+    check(js_global("NoSuchGlobal").is_undefined(), "missing global");
+}
+
+fn check_exceptions(): void {
+    var object = js_object();
+    var missing = object.call0("noSuchMethod");
+    check(missing.failed() && js_pending(), "calling a missing method fails");
+    // A failed value propagates without running anything or replacing the exception.
+    var chained = missing.get("anything").call1("other", js_int(1));
+    check(chained.failed() && !object.set("x", missing) && !object.has("x"), "failure propagates");
+    var error = js_exception();
+    check(!js_pending() && error.instanceof("TypeError"), "the exception is a TypeError");
+    check(js_exception().failed(), "no exception after taking it");
+    // Throwing from JavaScript constructors and conversions.
+    var bad = js_new1("Uint8Array", js_int(-1));
+    check(bad.failed() && js_exception().instanceof("RangeError"), "RangeError from a constructor");
+    var cause = js_literal("root cause");
+    var with_cause = js_error_text(JsErrorKind.RangeError, "outer", 5, cause);
+    check(with_cause.instanceof("RangeError") && with_cause.get("cause").equals("root cause"), "error cause");
+    check(text_is(with_cause.get("message"), "outer"), "error message");
+    var plain = js_error(JsErrorKind.Error, "plain");
+    check(plain.instanceof("Error") && !plain.instanceof("TypeError"), "plain error");
+    // Tower can make any value the pending exception.
+    var thrown = js_throw(js_literal("custom"));
+    check(thrown.failed() && js_pending() && js_exception().equals("custom"), "throw a string");
+}
+
+fn throw_range(context: usize, argument: JsValue): JsValue {
+    return js_throw_error(JsErrorKind.RangeError, "thrown from a callback");
+}
+
+fn to_string_throws(context: usize, argument: JsValue): JsValue {
+    return js_throw_error(JsErrorKind.TypeError, "no text");
+}
+
+fn check_callback_exceptions(): void {
+    // A Tower callback's exception crosses JavaScript back to the Tower caller.
+    var thrower = js_function(throw_range, 0);
+    var result = thrower.invoke0();
+    check(result.failed(), "a throwing callback fails its caller");
+    var error = js_exception();
+    check(error.instanceof("RangeError") && text_is(error.get("message"), "thrown from a callback"), "class and message survive");
+    // String(value) calling a throwing toString().
+    var object = js_object();
+    object.put("toString", js_function(to_string_throws, 0));
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    check(!object.utf8(&out) && js_exception().instanceof("TypeError"), "String() propagates a callback exception");
+}
+
+struct Counter { calls: u32; total: f64; kept: JsValue; }
+
+fn add_context(context: usize, argument: JsValue): JsValue {
+    var counter = bits(Counter*, context);
+    counter.calls++;
+    counter.total += argument.number();
+    return js_number(argument.number() * 2.0);
+}
+
+fn keep_argument(context: usize, argument: JsValue): JsValue {
+    var counter = bits(Counter*, context);
+    counter.kept = argument.dup().keep();
+    return js_undefined();
+}
+
+// keep() takes a borrowed argument over: the bridge no longer releases it.
+fn take_argument(context: usize, argument: JsValue): JsValue {
+    var counter = bits(Counter*, context);
+    counter.kept = argument.keep();
+    return js_undefined();
+}
+
+fn sum_arguments(context: usize, arguments: JsValue): JsValue {
+    var total = 0.0;
+    var count = arguments.length();
+    for (var i: u32 = 0; i < count; i++) { total += arguments.at(i).number(); }
+    return js_number(total);
+}
+
+// Three positional arguments: missing ones are undefined.
+fn positional(context: usize, a: JsValue, b: JsValue, c: JsValue): JsValue {
+    if c.is_undefined() { return js_number(a.number() * 10.0 + b.number()); }
+    return js_number(a.number() * 100.0 + b.number() * 10.0 + c.number());
+}
+
+fn nested_call(context: usize, argument: JsValue): JsValue {
+    // Re-enter JavaScript, which calls back into Tower again.
+    var inner = *bits(JsValue*, context);
+    return inner.invoke1(js_number(argument.number() + 1.0));
+}
+
+fn check_callbacks(): void {
+    var counter: Counter = default;
+    var doubler = js_function(add_context, bits(usize, &counter));
+    check(doubler.is_function() && doubler.invoke1(js_int(21)).i32() == 42, "callback result");
+    var array = js_array();
+    for (var i = 1; i <= 4; i++) { array.push(js_int(i)); }
+    var doubled = array.call1("map", doubler);
+    check(doubled.length() == 4 && doubled.at(3).i32() == 8 && counter.calls == 5 && counter.total == 31.0, "callbacks from Array.prototype.map");
+    var sum = js_function_arguments(sum_arguments, 0);
+    var arguments: JsValue[3] = {js_int(1), js_number(2.5), js_int(3)};
+    check(sum.invoke(&arguments[0], 3).number() == 6.5, "all arguments");
+    // A borrowed argument kept beyond the callback.
+    var keeper = js_function(keep_argument, bits(usize, &counter));
+    var stored = js_object();
+    stored.set_number("mark", 5.0);
+    keeper.invoke1(stored);
+    check(counter.kept.get_number("mark") == 5.0, "a kept argument outlives the callback");
+    counter.kept.release();
+    var taker = js_function(take_argument, bits(usize, &counter));
+    var before = js_live_handles();
+    taker.invoke1(stored);
+    check(js_live_handles() == before + 1 && counter.kept.get_number("mark") == 5.0, "keep() takes over a borrowed argument");
+    js_object().keep().release();
+    check(counter.kept.get_number("mark") == 5.0, "its slot is not reused");
+    counter.kept.release();
+    // Callbacks nest through JavaScript.
+    var inner = js_function(add_context, bits(usize, &counter));
+    var outer = js_function(nested_call, bits(usize, &inner));
+    check(outer.invoke1(js_int(4)).i32() == 10, "nested callbacks");
+    var three = js_function3(positional, 0);
+    var arguments3: JsValue[3] = {js_int(1), js_int(2), js_int(3)};
+    check(three.invoke(&arguments3[0], 3).i32() == 123 && three.invoke2(js_int(4), js_int(5)).i32() == 45, "positional callbacks");
+    var math = js_global("Math");
+    check(math.call_number1("abs", js_int(-3)) == 3.0 && math.call_number2("max", js_int(1), js_int(8)) == 8.0, "number calls");
+    check(math.call_number3("max", js_int(1), js_int(8), js_int(9)) == 9.0, "number call of three");
+    check(math.call_number4("min", js_int(4), js_int(8), js_int(2), js_int(6)) == 2.0, "number call of four");
+    var hypot = math.call4("hypot", js_int(1), js_int(2), js_int(2), js_int(4));
+    check(hypot.number() == 5.0, "call of four");
+}
+
+fn check_typed_arrays(): void {
+    var data = alloc(u8, 16);
+    defer free(data);
+    for (var i: usize = 0; i < 16; i++) { data[i] = convert(u8, i * 3); }
+    var copy = js_bytes(data, 16);
+    check(copy.instanceof("Uint8Array") && copy.byte_length() == 16 && copy.at(5).i32() == 15, "byte copy");
+    data[5] = 99;
+    check(copy.at(5).i32() == 15, "a copy is independent");
+    var buffer = js_array_buffer(data, 8);
+    check(buffer.instanceof("ArrayBuffer") && buffer.byte_length() == 8, "ArrayBuffer copy");
+    var floats: f32[3] = {1.5, -2.25, 3.0};
+    var float_copy = js_typed_copy(JsArray.Float32, &floats[0], 3);
+    check(float_copy.instanceof("Float32Array") && float_copy.length() == 3 && float_copy.at(1).number() == -2.25, "Float32Array copy");
+    var words: u32[2] = {4000000000, 7};
+    var word_copy = js_typed_copy(JsArray.Uint32, &words[0], 2);
+    check(word_copy.at(0).number() == 4000000000.0, "Uint32Array copy");
+
+    // A view aliases linear memory in both directions.
+    var view = js_bytes_view(data, 16);
+    check(view.instanceof("Uint8Array") && view.at(5).i32() == 99, "a view reads memory");
+    data[6] = 77;
+    check(view.at(6).i32() == 77, "a view sees later writes");
+    check(view.set_at(7, js_int(200)) && data[7] == 200, "writes through a view");
+    // Growing memory detaches old buffers; the bridge re-creates the view.
+    var memory = js_memory();
+    var before = memory.get("buffer").byte_length();
+    var big = alloc(u8, 48 * 1024 * 1024);
+    check(big != null, "allocate enough to grow memory");
+    defer free(big);
+    var after = memory.get("buffer").byte_length();
+    check(after > before, "memory grew");
+    big[0] = 1;
+    data[8] = 123;
+    check(view.byte_length() == 16 && view.at(8).i32() == 123, "a view survives memory growth");
+    check(view.get("buffer").same(memory.get("buffer")), "the view uses the current buffer");
+    var view_copy = view.dup();
+    check(view_copy.at(6).i32() == 77, "a duplicated view");
+    var float_view = js_view(JsArray.Float32, &floats[0], 3);
+    check(float_view.at(2).number() == 3.0, "typed view");
+
+    // A view of another WebAssembly.Memory survives that memory's growth.
+    var descriptor = js_object();
+    descriptor.set_number("initial", 1.0);
+    var other = js_global("WebAssembly").get("Memory").construct(&descriptor, 1);
+    check(other.instanceof_value(js_global("WebAssembly").get("Memory")), "a WebAssembly.Memory");
+    var other_bytes = js_new1("Uint8Array", other.get("buffer"));
+    other_bytes.set_at(9, js_int(42));
+    var foreign_view = js_bytes_view_of(other, 8, 4);
+    check(foreign_view.at(1).i32() == 42, "a view of another memory");
+    var foreign_copy = foreign_view.dup();
+    other.call1("grow", js_int(1));
+    check(other_bytes.byte_length() == 0, "growing detaches the old buffer");
+    check(foreign_view.byte_length() == 4 && foreign_view.at(1).i32() == 42, "the view follows the grown memory");
+    check(foreign_view.get("buffer").same(other.get("buffer")), "the view uses the new buffer");
+    check(foreign_copy.byte_length() == 4 && foreign_copy.at(1).i32() == 42, "a copy of the view follows too");
+
+    // Reading JavaScript bytes into linear memory.
+    var source = js_new1("Uint8Array", js_int(10));
+    for (var i: u32 = 0; i < 10; i++) { source.set_at(i, js_int(convert(i32, i) + 100)); }
+    var target: u8[10] = default;
+    check(source.read_bytes(3, &target[0], 10) == 7 && target[0] == 103 && target[6] == 109, "read with an offset");
+    var gathered: ByteBuffer = default;
+    defer bytes_dispose(&gathered);
+    check(source.bytes_into(&gathered) && gathered.length == 10 && gathered.data[9] == 109, "bytes into a buffer");
+    check(source.get("buffer").bytes_into(&gathered) && gathered.length == 20, "an ArrayBuffer source");
+    var part = js_new3("DataView", source.get("buffer"), js_int(2), js_int(3));
+    check(part.read_bytes(0, &target[0], 10) == 3 && target[0] == 102, "a DataView source");
+    var float_bytes: f32[3] = default;
+    check(float_copy.read_bytes(0, bits(u8*, &float_bytes[0]), 12) == 12 && float_bytes[1] == -2.25, "typed bytes");
+    // Shared memory exists only in Node and in cross-origin isolated pages.
+    var shared_class = js_global("SharedArrayBuffer");
+    if shared_class.is_undefined() {
+        not_checked("SharedArrayBuffer (not cross-origin isolated)");
+    } else {
+        var length: JsValue[1] = {js_int(8)};
+        var shared = shared_class.construct(&length[0], 1);
+        var shared_view = js_new1("Uint8Array", shared);
+        shared_view.set_at(0, js_int(7));
+        shared_view.set_at(7, js_int(9));
+        var shared_bytes: u8[8] = default;
+        check(shared.byte_length() == 8 && shared.read_bytes(0, &shared_bytes[0], 8) == 8, "a SharedArrayBuffer source");
+        check(shared_bytes[0] == 7 && shared_bytes[7] == 9, "SharedArrayBuffer bytes");
+        var upper = js_new3("Uint8Array", shared, js_int(4), js_int(4));
+        check(upper.read_bytes(0, &shared_bytes[0], 8) == 4 && shared_bytes[3] == 9, "a view of a SharedArrayBuffer");
+    }
+}
+
+fn check_scopes(): void {
+    var base = js_live_handles();
+    var scope = js_scope_open();
+    for (var i = 0; i < 100; i++) { js_object().set_number("i", convert(f64, i)); }
+    var kept = js_object().keep();
+    var forever = js_object();
+    forever.set_number("mark", 7.0);
+    var permanent = forever.permanent();
+    check(!permanent.owned() && permanent.type() == JsType.Object && permanent.get_number("mark") == 7.0, "a permanent value");
+    check(permanent.permanent().same(permanent) && permanent.dup().same(permanent), "permanent values need no copies");
+    check(js_live_handles() == base + 102, "temporaries are live inside the scope");
+    scope.close();
+    check(js_live_handles() == base + 1, "a scope releases what it did not keep");
+    check(permanent.get_number("mark") == 7.0, "a permanent value outlives its scope");
+    check(kept.type() == JsType.Object, "a kept value survives its scope");
+    kept.release();
+    check(js_live_handles() == base, "released");
+    var temporary = js_object();
+    temporary.release();
+    check(js_live_handles() == base, "explicit release inside an entry");
+    var nested = js_scope_open();
+    var inner = js_scope_open();
+    js_array();
+    inner.close();
+    js_array();
+    nested.close();
+    check(js_live_handles() == base, "nested scopes");
+}
+
+// Worker check: the worker module runs bridge_worker_receive for each message.
+// A browser runs a JsWorker and Node a JsNodeWorker; only one is set.
+struct Pending { resolve: JsValue; reject: JsValue; worker: JsWorker; node_worker: JsNodeWorker; node: bool; }
+var pending: Pending = default;
+
+fn worker_reply(context: usize, event: JsValue): JsValue {
+    var message = pending.node ? event : js_message_data(event);
+    var ok = message.get("sum").number() == 4950.0 && message.get("text").equals("worker: hello");
+    if pending.node { pending.node_worker.terminate(); } else { pending.worker.terminate(); }
+    if !ok {
+        pending.reject.invoke1(js_error(JsErrorKind.Error, "unexpected worker reply"));
+    } else {
+        pending.resolve.invoke1(js_literal("workers passed"));
+    }
+    pending.worker.release();
+    pending.node_worker.release();
+    pending.resolve.release();
+    pending.reject.release();
+    pending = default;
+    return js_undefined();
+}
+
+fn worker_error(context: usize, event: JsValue): JsValue {
+    pending.reject.invoke1(event);
+    return js_undefined();
+}
+
+fn start_worker(options: JsValue): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    pending.resolve = resolve.keep();
+    pending.reject = reject.keep();
+    pending.node = options.get_bool("node");
+    var url = options.get("worker");
+    var port: JsValue = js_undefined();
+    if pending.node {
+        pending.node_worker = js_node_worker(js_new1("URL", url), js_undefined()).keep();
+        check(pending.node_worker.on("message", js_function(worker_reply, 0)), "worker.on(message)");
+        check(pending.node_worker.on("error", js_function(worker_error, 0)), "worker.on(error)");
+        port = pending.node_worker;
+    } else {
+        var worker_options = js_object();
+        worker_options.set("type", options.get("workerType"));
+        pending.worker = js_worker(url, worker_options).keep();
+        check(pending.worker.set_onmessage(js_function(worker_reply, 0)), "worker.onmessage");
+        check(pending.worker.set_onerror(js_function(worker_error, 0)), "worker.onerror");
+        port = pending.worker;
+    }
+    check(port.ok(), "worker created");
+    // The worker gets this module and an ArrayBuffer it owns after transfer.
+    var message = js_object();
+    message.set("module", js_module());
+    message.set("entry", js_literal("bridge_worker_receive"));
+    var numbers = alloc(u8, 100);
+    defer free(numbers);
+    for (var i: usize = 0; i < 100; i++) { numbers[i] = convert(u8, i); }
+    var payload = js_array_buffer(numbers, 100);
+    message.set("payload", payload);
+    var transfer = js_array();
+    transfer.push(payload);
+    var posted = pending.node ? pending.node_worker.post_message(message, transfer) : pending.worker.post_message(message, transfer);
+    check(posted, "postMessage with a transfer list");
+    check(payload.byte_length() == 0, "the transferred buffer is detached");
+    return promise;
+}
+
+// Runs inside the worker for every message posted to it.
+export fn bridge_worker_receive(message_handle: u32): u32 {
+    var message = js_value(message_handle);
+    var payload = message.get("payload");
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    if !payload.bytes_into(&bytes) { return js_throw_error(JsErrorKind.Error, "worker could not read the payload").handle; }
+    var sum: f64 = 0.0;
+    for (var i: usize = 0; i < bytes.length; i++) { sum += convert(f64, bytes.data[i]); }
+    var reply = js_object();
+    reply.set_number("sum", sum);
+    reply.set_literal("text", "worker: hello");
+    var parent = js_node_parent_port();
+    var posted = parent.value.is_undefined() ? js_worker_scope_post_message(reply, js_undefined())
+        : parent.post_message(reply, js_undefined());
+    return posted ? js_undefined().handle : js_failed().handle;
+}
+
+// Promise checks chained by then().
+fn promise_value(context: usize, value: JsValue): JsValue {
+    check(value.get_number("answer") == 42.0, "fulfilled value");
+    return js_literal("next");
+}
+
+fn promise_next(context: usize, value: JsValue): JsValue {
+    check(value.equals("next"), "a callback result settles the next promise");
+    return js_throw_error(JsErrorKind.RangeError, "planned rejection");
+}
+
+fn promise_rejected(context: usize, error: JsValue): JsValue {
+    check(error.instanceof("RangeError") && text_is(error.get("message"), "planned rejection"), "a failed callback rejects");
+    return js_bool(true);
+}
+
+fn check_promises(): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    check(promise.instanceof("Promise") && resolve.is_function() && reject.is_function(), "promise and resolvers");
+    var chain = promise.then(promise_value, null, 0).then(promise_next, null, 0).then(null, promise_rejected, 0);
+    var answer = js_object();
+    answer.set_number("answer", 42.0);
+    resolve.invoke1(answer);
+    return chain;
+}
+
+struct Checks { options: JsValue; resolve: JsValue; reject: JsValue; }
+var checks: Checks = default;
+
+fn after_promises(context: usize, value: JsValue): JsValue {
+    check(value.same(js_bool(true)), "the promise chain finished");
+    return start_worker(checks.options);
+}
+
+fn after_workers(context: usize, value: JsValue): JsValue {
+    check(value.equals("workers passed"), "workers finished");
+    return start_binding_checks();
+}
+
+fn after_bindings(context: usize, value: JsValue): JsValue {
+    check(value.equals("bindings passed"), "binding checks finished");
+    return start_media_checks();
+}
+
+fn after_media(context: usize, value: JsValue): JsValue {
+    check(value.equals("media passed"), "media checks finished");
+    return start_webgpu_checks();
+}
+
+fn checks_passed(context: usize, value: JsValue): JsValue {
+    check(value.equals("webgpu passed"), "WebGPU checks finished");
+    checks.options.release();
+    return with_skipped(js_literal("all bridge checks passed"));
+}
+
+// The synchronous checks run first; the result is a promise for the rest.
+export fn bridge_checks(options_handle: u32): u32 {
+    var base = js_live_handles();
+    check_values();
+    check_strings();
+    check_objects();
+    check_exceptions();
+    check_callback_exceptions();
+    check_callbacks();
+    check_typed_arrays();
+    check_scopes();
+    check(!js_pending(), "no exception left pending");
+    checks.options = js_value(options_handle).dup().keep();
+    return check_promises().then(after_promises, null, 0).then(after_workers, null, 0)
+        .then(after_bindings, null, 0).then(after_media, null, 0).then(checks_passed, null, 0).handle;
+}
+
+// Live slots, called after the checks finish: the result must be zero.
+export fn bridge_live(): u32 { return js_usize(convert(usize, js_live_handles())).handle; }

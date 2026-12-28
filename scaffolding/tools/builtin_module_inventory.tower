@@ -59,6 +59,20 @@ fn builtin_modules(modules: vector(u8*)*): bool {
     return modules.length != 0;
 }
 
+// Library assets ship beside the modules. None of them is a Tower module, so
+// consumers of the module list never see them.
+fn builtin_assets(assets: vector(u8*)*): bool {
+    var library = "library/";
+    var sources = builtin_library_assets();
+    foreach (var name in &sources.paths) {
+        if name == null || !package_member_name(name, strlen(name)) || builtin_inventory_member(name)
+            || strncmp(name, library, strlen(library)) != 0 || strchr(name, convert(i32, *";")) != null { return false; }
+        foreach (var previous in assets) { if strcmp(previous, name) == 0 { return false; } }
+        if !vector_push(assets, name) { return false; }
+    }
+    return assets.length != 0;
+}
+
 // Browser examples consume the line-oriented export. Check its contents
 // and order before publishing. A checkout may use CRLF instead of LF.
 fn builtin_export_matches(text: ByteBuffer*, modules: vector(u8*)*): bool {

@@ -1,0 +1,157 @@
+import tower;
+import library.js;
+import library.bytes;
+import library.bytes_types;
+
+// Bridge costs: each export repeats one operation `count` times inside wasm,
+// so the host's time per iteration is the cost of the operation including
+// the wasm-to-JavaScript transition. The host (bench.mjs) times and prints.
+// subject = {width: 1920, child: {}, text: "0123456789abcdef", f() { return 1; }}; the
+// count arrives as a JavaScript number like every argument of bridge.call.
+
+export fn bench_loop(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var total: u32 = 0;
+    for (var i: u32 = 0; i < count; i++) { total += i ^ subject; }
+    return js_int(convert(i32, total & 1023)).handle;
+}
+
+export fn bench_get_number(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    var total = 0.0;
+    for (var i: u32 = 0; i < count; i++) { total += value.get_number("width"); }
+    return js_number(total).handle;
+}
+
+export fn bench_get_small(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    var total: i32 = 0;
+    for (var i: u32 = 0; i < count; i++) { total += value.get("width").i32() & 1; }
+    return js_int(total).handle;
+}
+
+export fn bench_get_object(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    for (var i: u32 = 0; i < count; i++) { value.get("child").release(); }
+    return js_undefined().handle;
+}
+
+export fn bench_get_scoped(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    var scope = js_scope_open();
+    for (var i: u32 = 0; i < count; i++) { value.get("child"); }
+    scope.close();
+    return js_undefined().handle;
+}
+
+export fn bench_set_number(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    for (var i: u32 = 0; i < count; i++) { value.set_number("x", convert(f64, i)); }
+    return js_undefined().handle;
+}
+
+export fn bench_call0(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    var total: i32 = 0;
+    for (var i: u32 = 0; i < count; i++) { total += value.call0("f").i32(); }
+    return js_int(total).handle;
+}
+
+export fn bench_call_number(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var value = js_value(subject);
+    var total = 0.0;
+    for (var i: u32 = 0; i < count; i++) { total += value.call_number0("f"); }
+    return js_number(total).handle;
+}
+
+export fn bench_call2(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var math = js_global("Math").keep();
+    var total: i32 = 0;
+    for (var i: u32 = 0; i < count; i++) { total += math.call2("max", js_int(1), js_int(convert(i32, i & 7))).i32(); }
+    math.release();
+    return js_int(total).handle;
+}
+
+export fn bench_literal(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var total: u32 = 0;
+    for (var i: u32 = 0; i < count; i++) { total += js_literal("type").handle & 1; }
+    return js_int(convert(i32, total)).handle;
+}
+
+export fn bench_string(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var text = "abcdefgh";
+    for (var i: u32 = 0; i < count; i++) { js_string(text, 8).release(); }
+    return js_undefined().handle;
+}
+
+export fn bench_string_long(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var text = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
+    for (var i: u32 = 0; i < count; i++) { js_string(text, 64).release(); }
+    return js_undefined().handle;
+}
+
+export fn bench_utf8(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var text = js_value(subject).get("text");
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    for (var i: u32 = 0; i < count; i++) {
+        out.length = 0;
+        text.utf8(&out);
+    }
+    return js_usize(out.length).handle;
+}
+
+export fn bench_equals(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var text = js_value(subject).get("text");
+    var total: i32 = 0;
+    for (var i: u32 = 0; i < count; i++) { if text.equals("0123456789abcdef") { total++; } }
+    return js_int(total).handle;
+}
+
+fn bench_identity(context: usize, argument: JsValue): JsValue { return argument; }
+
+export fn bench_callback(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var callback = js_function(bench_identity, 0);
+    var total: i32 = 0;
+    for (var i: u32 = 0; i < count; i++) { total += callback.invoke1(js_int(1)).i32(); }
+    return js_int(total).handle;
+}
+
+export fn bench_bytes_copy(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var data: u8[64] = default;
+    for (var i: u32 = 0; i < count; i++) { js_bytes(&data[0], 64).release(); }
+    return js_undefined().handle;
+}
+
+export fn bench_bytes_read(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    var source = js_new1("Uint8Array", js_int(64));
+    var data: u8[64] = default;
+    var total: usize = 0;
+    for (var i: u32 = 0; i < count; i++) { total += source.read_bytes(0, &data[0], 64); }
+    return js_usize(total & 1023).handle;
+}
+
+export fn bench_scope(subject: u32, count_handle: u32): u32 {
+    var count = js_value(count_handle).u32();
+    for (var i: u32 = 0; i < count; i++) { js_scope_open().close(); }
+    return js_undefined().handle;
+}
+
+// Called from JavaScript in a loop: the cost of an entry through bridge.call.
+export fn bench_entry(argument: u32): u32 { return argument; }

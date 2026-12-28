@@ -276717,3 +276717,427 @@ See `all-names/timing-114204`, `all-names/deployment-115631` and
 logs with prefix `gate-480a382b7f6b`. Verified process exit and the
 input hashes before advancing to 71210ef5. The new syntax comparison
 commit changed the journal but none of the 211 Flexbox inputs.
+## 2026-12-28 · JavaScript bridge for Tower compiled to WebAssembly
+
+Implementation and evidence. Tower code compiled to wasm32 needed a general
+way to use JavaScript values and APIs in browser pages, workers and Node,
+first for porting a TypeScript video encoder package (API objects, workers,
+WebCodecs, canvas, WebGL2, WebGPU) to Tower. The result is
+`library/js.tower`, `library/js/bridge.mjs`, `library/js/worker.mjs`,
+[docs/javascript-bridge.md](javascript-bridge.md) and the checks in
+`scaffolding/tests/js_bridge`.
+
+### What existed
+
+- `playground/src/platform.mjs`, `foreign.mjs` and `executeWasm` in
+  `llvm-host.mjs` bind individual imports with typed argument conversion.
+  They are synchronous and carry no JavaScript values.
+- `playground/src/graphics-imports.mjs` (824 lines) is the host of
+  `library/graphics/providers/webgpu_browser.tower`: one import per WebGPU
+  call, with its own handle maps and session logic written in JavaScript.
+  It serves that provider only.
+- `towerc --providers catalog.tower --webidl` selects the provider whose
+  marker carries `ProviderBrowserWebIDL` for `wasm32-unknown-unknown`. It does
+  not read WebIDL or generate bindings.
+- `library/graphics/browser/frame_bindings.tower` and `input_bindings.tower`
+  print JavaScript binding text for a realm from Tower.
+- The `script_*` libraries implement temporal script imports (re-executing
+  imported Tower modules after edits). They are unrelated to JavaScript.
+
+No generic value table or callback path existed.
+
+### ABI experiments
+
+With main a189a0b (checked-in pin and the compiler built from that source):
+
+- `extern fn f` becomes import `env.f`. An `export fn` in an imported
+  library module is exported from the linked module.
+- Aggregates in foreign or exported signatures are rejected with
+  `Foreign/exported aggregate signatures require an explicit pointer ABI`,
+  so the ABI passes `u32` handles and `JsValue` exists only in Tower.
+- An extern parameter of type `function(JsValue, usize, JsValue)` is
+  accepted. Its wasm signature passes the struct argument and result through
+  memory, so JavaScript never calls it directly: the exported
+  `jsb_callback(callback, context, argument)` makes the call in Tower and
+  JavaScript sees only `i32` values.
+- Function values cross as table indices (`__table_base` plus an offset in
+  towerc's position-independent output); null is 0.
+- Immutable module `var` constants fold to immediates. Mutable module
+  variables are initialized in `tower_main` in program mode and rejected by
+  `--library`, so the library keeps no module state.
+- `bool` lowers to `i32`, `u64` to `i64` (BigInt in JavaScript, kept out of
+  the ABI), `f64` to `f64`. `is`, `expected` and `skip` are reserved words,
+  and strings have no hexadecimal byte escape, so the checks write UTF-8
+  characters directly.
+
+### Design and alternatives
+
+Handles are `u32`: 0 marks failure, 1 to 5 are constants, the high bit
+carries a 31-bit integer, bit 30 marks interned string literals, and the
+rest are slots with a free list. Every slot made during an entry (an export
+called through `call`, or a callback) is released when the entry returns
+unless kept. Slots carry generations so that a scope never releases a slot
+that was kept or reused. A JavaScript exception returns handle 0 and stays
+pending; every operation with a failed input fails again without running.
+`js_throw` hands a value to the JavaScript caller, which rethrows it with its
+class. Names are string literals cached by address. Arguments are arrays of
+handles in linear memory. Views of linear memory are re-created when the
+bridge sees a detached buffer.
+
+Rejected or replaced:
+
+- `externref` tables: Tower has no reference type, so this needs compiler
+  work; a handle table is the established approach and costs nanoseconds.
+- One import with eight `f64` argument slots and a handle mask: replaced by
+  handle arrays in memory, which allow any arity, keep no staging state across
+  re-entry, and keep integers free through the tagged encoding.
+- Explicit release only: the first smoke test leaked `js_number(7.5)` passed
+  inline as an argument. Entry scopes release such temporaries.
+- The pending exception in a slot: a closing scope could release it while
+  pending. It is now held as a JavaScript value until taken.
+- Per-API imports implemented in JavaScript (the graphics-imports pattern):
+  they would put API knowledge outside Tower.
+
+### Measurements
+
+`scaffolding/tests/js_bridge/bench.mjs`, Node 26.15.1 on Windows 11 (AMD
+Ryzen AI Max+ 395), other agents running, 1,000,000 iterations inside one
+entry, best of seven, nanoseconds per operation: `get_number` 8,
+`set_number` 8, small-integer `get` 9, `js_literal` 5, `equals` 10, `call0`
+15, `call_number0` 14, `call2` 32, `get` of an object plus `release` 48,
+8-byte `js_string` plus release 71 (64 bytes 90), `utf8` of 16 characters
+21, 64-byte `js_bytes` plus release 66, 64-byte `read_bytes` 41, callback
+round trip 43, entry through `call` 49, scope open and close 22.
+
+The first benchmark passed its iteration counts as plain numbers to exports
+that received handles, so each loop ran about 2^31 times and the process grew
+to 2.4 GB. Besides fixing the benchmark (it now decodes `count` with
+`u32()`), this showed that a long entry that releases its slots still
+recorded every slot in its scope. Releasing the newest slot of the innermost
+scope now drops its record. Typed copies used `slice` and a second typed
+array; a `Uint8Array` copy is now one `slice` (276 ns to 66 ns).
+
+### Validation
+
+`bridge_checks.tower` covers every operation and ends with zero live slots.
+It passed in Node 26.15.1 (ES module host and CommonJS through `require`),
+Node 20.16.0 (ES module, and CommonJS through `import()`), Node 22.24.0 on
+Linux in the `tower_build` image (both hosts), and headless Chrome 159,
+Edge 159, Firefox 162 and WebKit 27.2 through Playwright 1.66 under
+`script-src 'self' 'wasm-unsafe-eval'`, where the page verifies that `eval`
+is refused and records no other violation. The worker check sends the
+module and a transferred `ArrayBuffer` to `library/js/worker.mjs` in a
+`worker_threads` worker or a module worker. `read_bytes` first tested
+`instanceof ArrayBuffer`, which copied nothing from a `SharedArrayBuffer`
+or a buffer of another realm; it now tests `ArrayBuffer.isView` and wraps
+anything else in a `Uint8Array`. The SharedArrayBuffer checks run in Node
+and in a cross-origin isolated page of every browser; the ordinary page
+reports them as skipped by name. A module built with the reactor
+recipe of the porting workspace (`--library`, clang, `--allow-imports`) ran
+the smoke test unchanged. `bridge.mjs` and `worker.mjs` parse with acorn at
+`ecmaVersion: 2019` with only named imports and exports, because bundlers
+inline them into ES2019 output.
+
+### Packaging and CI
+
+`library/js.tower` joins the builtin module inventory (158 entries, the
+checked-in `builtin_modules.txt` matches). The `.mjs` files are not modules:
+browser examples load every inventory entry as Tower source. They are listed
+by `builtin_library_assets()`, validated by `builtin_assets()` (under
+`library/`, not `.tower`), printed by `list_builtin_modules` with
+`TOWER_BUILTIN_ASSETS=1`, and copied by the CMake native build and the
+Linux self-build. A compiler self-built from this tree shipped
+`share/tower/library/js.tower` and both `.mjs` files; compiling the checks
+without `--foundation` against that packaged library passed.
+
+`check_node_exports` in `internal.sh` runs the Makefile: it compiles the
+checks with the tested `towerc` and runs both Node hosts and Chromium. On
+this machine the three steps take a few seconds after compilation.
+
+### Limits and next steps
+
+Names must be literals; computed names use `get_key`. A view already handed
+to a JavaScript API keeps a detached buffer after memory grows. The reactor
+recipe turns traps into a bare `unreachable`. Sanitizer passes do not apply:
+the change adds JavaScript and wasm library code with no native code path.
+Next: typed one-to-one wrappers for workers and messaging, WebAssembly,
+fetch and timers, WebCodecs, canvas, WebGL2, WebGPU and Node `fs` and
+`child_process`, each with checks in the same suite.
+
+## 2026-12-28 · Typed JavaScript bindings and permanent values in the bridge
+
+Implementation and evidence, following the JavaScript bridge entry above.
+
+### Typed bindings
+
+`library/js/messaging.tower`, `wasm.tower`, `fetch.tower`, `timers.tower` and
+`node.tower` wrap the APIs a ported video encoder package uses for workers,
+messages, loading and tests: browser `Worker`, `MessageChannel`,
+`MessagePort`, the worker global scope, `node:worker_threads`, `Blob` and
+object URLs; `WebAssembly.compile`, `instantiate`, `validate` and `Module`;
+`fetch`, `Response`, compression streams, `atob`, `btoa` and `URL`;
+`performance.now`, timeouts, intervals, `queueMicrotask` and the navigator;
+and `process`, `node:fs`, `node:fs/promises`, `node:child_process`,
+`node:path`, `node:url` and `node:os`. Each interface is a struct holding its
+`JsValue` with an `[implicit]` conversion back, so typed values flow into
+generic calls, message payloads and transfer lists unchanged. Node modules
+come from `process.getBuiltinModule` at run time and are undefined in
+browsers, so one wasm module serves both. Grammar replacements cannot paste
+identifiers, so each wrapper is written out; types that are stored across
+entries have `keep` and `release`.
+
+### Core changes found by the new checks
+
+- The clock caches `performance` in staged storage (`comptime` allocation,
+  which `--library` accepts) so that `js_now` costs one call. A kept slot
+  made the zero-live-slot check fail. `value.permanent()` now copies a value
+  into the bridge's permanent table, the one that holds interned literals:
+  bit-30 handles that are never released and are not counted as slots.
+- A failing check inside a nested scope trapped through Tower frames, which
+  skips `defer`, and the entry's cleanup then threw `Tower handle scopes
+  closed out of order`, hiding the trap message. `run()` now closes every
+  scope the entry opened; a normal return with a scope open still fails.
+- `JsValue_type` reported every bit-30 handle as a string, which became
+  wrong once permanent values can be objects. It now asks the bridge.
+
+### Engines
+
+The coordinator set the floor of the package: Chrome 91, Firefox 113,
+Safari 16.4, Node 20.16 and 22.3. A search of `bridge.mjs` and `worker.mjs`
+for later APIs (`Array.prototype.at`, `Object.hasOwn`, `structuredClone`,
+`Promise.withResolvers` and others) found only the `cause` option of
+`js_error_text`, which Chrome 91 and 92 ignore without throwing, as they did
+for the TypeScript original. Firefox 113 has no module workers, so
+`worker.mjs` is bundled into a classic worker there. Features beyond the
+floor, such as JavaScript Promise Integration, belong in optional modules.
+
+### Validation
+
+`binding_checks.tower` runs after the core checks. It passed in Node 26.15.1
+(ES module and CommonJS hosts), Node 20.16.0, and Chrome 159, Edge 159,
+Firefox 162 and WebKit 27.2 in ordinary and cross-origin isolated pages, with
+no live slots at the end. The five modules joined the builtin inventory (163
+entries); the inventory lister compiled with the pin matches
+`builtin_modules.txt`.
+
+## 2026-12-28 · Bridge follow-up: fixed-arity calls and optional fibers
+
+Implementation and evidence, following the typed bindings entry above.
+
+### Fixed-arity calls
+
+The ported package's realm program spent much of its code building argument
+arrays on the shadow stack, because every call went through
+`jsb_call(handle, name, arguments, count)`. Calls with up to four arguments
+now have their own imports (`jsb_call0` to `jsb_call4`, `jsb_invoke0` to
+`jsb_invoke2`, `jsb_new0` to `jsb_new3`) and the Tower helpers use them; the
+array forms remain for longer lists. In `bridge.mjs` all forms share one
+function per operation. The realm program, built with the porting recipe
+(`--library`, clang `-O2`, `--allow-imports`) from the same source, went from
+20,390 to 19,247 bytes, its code from 16,818 to 15,530 bytes (7.7 percent),
+with 42 instead of 33 imports.
+
+### Optional fibers
+
+The agent porting the package's Node tests wrote fibers for the bridge with
+JavaScript Promise Integration: `js_async`, `js_await`, `js_async_function`
+and the imports and exports behind them, including a shadow stack per fiber
+in linear memory and a stack-pointer switch done by the bridge, because
+Tower cannot set the stack pointer reliably (LLVM deletes a stack restore
+before a return). The design is theirs and its names are kept. The
+integration differs in where the code lives: `bridge.mjs` is inlined into
+every entry point of the package, which must run on engines without JSPI and
+within a bundle budget, so the fiber machinery moved into
+`library/js/fibers.mjs`, an extension of the core bridge. `createBridge` and
+`instantiate` accept extensions that receive the bridge's internals: the
+import table, the current scope context, the slot and exception helpers and
+callbacks run at attach. Scopes and the pending exception moved into a
+context object for this; the root context serves ordinary entries.
+`fibers.mjs` exports its own `instantiate`, which also rewrites the module's
+export section to export the stack pointer (the first mutable `i32` global
+of a wasm-ld module); the core no longer touches module bytes. `js_rethrow()`
+and `value.must()` joined the core with a warning: like a trap, they unwind
+Tower frames without running `defer`.
+
+### Validation
+
+`fiber_checks.tower` came with the fibers; its `0xdead` became 57005 because
+the pinned lexer reads hexadecimal literals containing `e` as floats. It
+passed in Node 26.15.1 and in Chrome 159, Edge 159, Firefox 162 and WebKit
+27.2, all of which have JSPI, in ordinary and cross-origin isolated pages, and
+in the playground's Playwright Chromium on Linux in the `tower_build` image.
+Node 20.16 and 22.24 have no JSPI; `fiber_run.mjs` reports the checks as
+skipped by name there, so the recipe's Node 22 run validates the core and
+its Chromium run the fibers. The core checks and the typed binding checks
+passed again on every host.
+
+Under load from other agents (every timing about 2.4 times its earlier
+value, the empty loop included), interleaved runs of the previous and the
+new bridge with their wasm modules, best of three rounds, 300,000
+iterations: `call0` 50.5 to 47.2 ns, `call2` 81.5 to 72.3 ns, a callback
+117.3 to 104.7 ns, `get_number` 19.3 to 19.2 ns; an entry through `call`
+106.5 to 119.7 ns and a scope open and close 49.1 to 55.3 ns, the cost of the
+context indirection, about 6 ns on a quiet machine.
+`library/js_async.tower` joined the builtin modules (164) and
+`library/js/fibers.mjs` the library assets.
+
+## 2026-12-28 · JavaScript bindings for WebCodecs, canvas and WebGL2
+
+Implementation and evidence, following the fiber entry above.
+
+`library/js/webcodecs.tower`, `canvas.tower` and `webgl2.tower` wrap the
+WebCodecs, canvas and WebGL2 calls of the ported package's capture and
+encoding paths: `VideoEncoder` (configuration support, configure, encode,
+flush, close, state, queue size, `ondequeue`), `VideoFrame` (from images and
+from buffers, format, sizes, visible rectangle, color space, allocation size,
+asynchronous `copyTo`, `clone`, `close`), `EncodedVideoChunk`, `AudioData`
+and `EncodedAudioChunk`; `OffscreenCanvas` and canvas elements as one type,
+2D contexts, `ImageData` and `ImageBitmap`; and the WebGL2 state, shader,
+texture, framebuffer, buffer, drawing, reading and sync calls. WebGL enum
+values are fixed by the WebGL 2.0 and OpenGL ES 3.0 specifications, so they
+are named Tower constants (decimal, because the pinned lexer misreads
+hexadecimal literals containing `e`), and the checks compare each with the
+context's own property. WebGL objects stay plain `JsValue`s: they are opaque
+and often null when state is saved and restored.
+
+The core gained `brand()` and `brand_is(name)`, the tag of
+`Object.prototype.toString`, which the package uses to recognize canvases,
+frames and buffers across realms. `init`, like `is`, `expected` and `skip`,
+is a reserved word.
+
+### Validation
+
+`media_checks.tower`, imported by the bridge checks, passed in Chrome 159,
+Edge 159 and Firefox 162 in ordinary and cross-origin isolated pages, with a
+real VP8 encode in each, and in the playground's Playwright Chromium on Linux
+in the `tower_build` image. The first run failed one check of the test
+itself: a 2D canvas scaled with image smoothing blends the edge pixel, so the
+check now turns smoothing off. The Windows WebKit 27.2 build has no
+`OffscreenCanvas` and no WebCodecs; the checks run the canvas and WebGL2
+parts on canvas elements there and name the rest as skipped, as Node does for
+all three. The three modules joined the builtin inventory (167 entries).
+
+## 2026-12-28 · JavaScript bindings for WebGPU compute
+
+Implementation and evidence, following the WebCodecs, canvas and WebGL2
+entry above.
+
+`library/js/webgpu.tower` wraps the WebGPU calls of the ported package's
+compute encoder and converters: adapters (limits, features, fallback flag,
+device requests), devices (queue, limits, `lost`, `destroy`, buffers,
+textures, shader modules, bind group and pipeline layouts, bind groups,
+synchronous and asynchronous compute pipelines, command encoders, error
+scopes), queues (`writeBuffer` in both forms, `writeTexture`,
+`copyExternalImageToTexture`, `submit`, `onSubmittedWorkDone`), buffers
+(`mapAsync`, `getMappedRange`, `unmap`, `destroy`), textures, compute
+pipelines, command encoders and compute passes, with the specification's
+usage, map mode and shader stage flags as named constants and helpers for
+the buffer, texture, shader and pipeline descriptors the package builds. It
+is independent of `library/graphics`, whose browser provider has its own
+JavaScript host.
+
+### A borrowed argument kept by mistake
+
+The first run read zeros back. Logging showed `popErrorScope` called on a
+`GPUComputePipeline`: the check had kept the device it received in a
+`then()` callback with `keep()`, while the documented rule was
+`dup().keep()`, so the bridge released the borrowed slot after the callback
+and the pipeline reused it. The mistake is natural to make, so the bridge
+now treats `keep()` of an entry's argument as taking it over: it records the
+slot's generation when it makes the argument and releases it afterwards only
+if the generation is unchanged. `bridge_checks.tower` keeps an argument
+directly, makes and releases another kept slot, and reads the first again.
+A method call on a missing method now fails with a `TypeError` that names
+the brand and the method (`GPUComputePipeline.popErrorScope is not a
+function`) instead of V8's message about `Function.prototype.apply`.
+
+### Validation
+
+`webgpu_checks.tower` doubles a storage buffer with a WGSL compute shader,
+first through `layout: "auto"` and `createComputePipelineAsync`, then through
+an explicit bind group and pipeline layout and `createComputePipeline`, and
+reads each result back with `mapAsync`; it writes and views a texture, checks
+that an error scope catches an invalid buffer usage, and destroys the device,
+whose `lost` promise reports `destroyed`. It passed in Chrome 159 and Edge
+159 on an AMD RDNA 3 GPU in ordinary and cross-origin isolated pages, and in
+the playground's Playwright Chromium in the `tower_build` image, which has no
+GPU, with the flags of `scaffolding/tests/webgpu` (SwiftShader's Vulkan).
+Headless Firefox 162 returned no adapter and WebKit 27.2 has no WebGPU; both
+report the checks as skipped by name. The module joined the builtin
+inventory (168 entries).
+
+### 2026-12-28 · WebGPU external textures in the bridge bindings
+
+`JsGpuDevice_import_external_texture(device, source, label)` wraps
+`importExternalTexture`, which the brief listed although the ported package
+does not call it. `webgpu_checks.tower` imports a 4 by 4 RGBA `VideoFrame`
+made from bytes and binds it through a layout entry of type
+`externalTexture`. Chrome 159 and Edge 159 on Windows import it. Playwright's
+Chromium on SwiftShader in the `tower_build` image refuses with
+`OperationError: Failed to import texture from video`, a limit of that
+platform's frames in memory; the check accepts only that refusal, names it
+as skipped, and fails on any other error, such as the `TypeError` a wrong
+descriptor would raise.
+
+## 2026-12-28 · Faster fixed-arity bridge calls, positional callbacks and foreign memory views
+
+Implementation and evidence. The agent porting the package's API profiled
+its per-frame path (16 by 16 frames, 14.4 microseconds per frame, about 9 of
+them encoding): bridge JavaScript took about 15 percent, with
+`argumentValues`, the argument arrays and `Reflect.apply` prominent even for
+the fixed-arity imports, which still built arrays internally. The owner set
+per-frame overhead at or below the C reference as a requirement.
+
+- `jsb_call0` to `jsb_call4`, `jsb_invoke0` to `jsb_invoke2` and `jsb_new0`
+  to `jsb_new3` now check their handles inline and call the function with
+  `Function.prototype.call` or `new`, without arrays. New
+  `jsb_call_number0` to `jsb_call_number4` do the same with a numeric
+  result, for calls of another instance's exports.
+- `js_function3` wraps a `function(JsValue, usize, JsValue, JsValue,
+  JsValue)` through the new export `jsb_callback3`, so a JavaScript method
+  with up to three arguments needs no arguments array per call.
+- `js_view_of` and `js_bytes_view_of` view another instance's
+  `WebAssembly.Memory`. The bridge keeps such views in a separate map and,
+  when it reads one whose buffer is detached, makes a new view of that
+  memory's current buffer.
+
+Interleaved runs of the previous and the new bridge with their wasm
+modules, under load from other agents, best of three rounds, 300,000
+iterations: `call0` 46.3 to 27.3 ns, `call_number0` 36.6 to 26.0 ns, `call2`
+75.1 to 66.2 ns, a callback 172.1 to 157.6 ns, `get_number` 20.6 to 18.6 ns
+(unchanged code), an entry through `call` unchanged; peak resident memory of
+the benchmark 183 to 120 MiB with fewer short-lived arrays.
+`bridge_checks.tower` covers positional callbacks with a missing argument,
+the numeric calls of every arity, `call4`, and a view of a second
+`WebAssembly.Memory` that keeps reading the same bytes after that memory
+grows. All suites passed in Node 20.16, 22.24 and 26.15, Chrome, Edge,
+Firefox and WebKit, and in the recipe's Linux Playwright Chromium.
+
+## 2026-12-28 · One WebGL2 binding for the library and the capture port
+
+Implementation and evidence. The agent porting the package's capture paths
+had written its own WebGL2 wrapper, meant for `library/js/webgl2.tower`,
+before the typed bindings reached its Tower root; the library's module
+(landing with the media bindings) had other names. To keep one copy, the
+library module now uses the capture port's conventions: `enum Gl: i32` with
+the constants its code uses, methods named after the JavaScript methods
+(`pixel_store`, `tex_parameter`, `tex_sub_image`, `copy_tex_sub_image`,
+`framebuffer_texture`, `get_parameter_of` for the constants of an
+extension) and `bool` results where JavaScript returns nothing, so a caller
+can stop at the first failure. The library keeps what the capture port did
+not need (`clear_color`, `clear`, `finish`, `get_error`, shader info,
+`read_pixels` into a view, `tex_sub_image_pixels`, drawing buffer size and
+colour space). The constants of `WEBGL_polygon_mode` left the enum: they are
+read from the extension object, as the package does.
+
+The capture port's checks, compiled against the library module after
+renaming only the struct (`WebGl2` to `JsWebGl2`), its constructor and its
+field, gave a module of the same size (80,946 bytes) as with the port's own
+copy. `media_checks.tower` uses the new names, compares every enum value with
+the context's own and reads the polygon mode through `get_parameter_of`
+where the extension exists. All suites passed in Node 20.16, 22.24 and
+26.15, Chrome, Edge, Firefox and WebKit, and in the recipe's Linux Playwright
+Chromium.
+The same unit makes `dup()` of a view of another memory follow that memory's
+growth too, and stops a three-argument callback from allocating an array per
+call.

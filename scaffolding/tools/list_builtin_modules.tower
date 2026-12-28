@@ -25,7 +25,9 @@ fn list_builtin_modules(): i32 {
     if depfile != null { return list_builtin_inputs(depfile); }
     var modules: vector(u8*) = default;
     defer vector_dispose(&modules);
-    if !builtin_modules(&modules) { return 1; }
+    // TOWER_BUILTIN_ASSETS lists the library's run-time files instead.
+    var assets = getenv("TOWER_BUILTIN_ASSETS") != null;
+    if assets ? !builtin_assets(&modules) : !builtin_modules(&modules) { return 1; }
     foreach (var name in &modules) { if puts(name) < 0 { return 1; } }
     return fflush(null) == 0 ? 0 : 1;
 }

@@ -1,0 +1,27 @@
+import tower;
+import .js;
+
+// The WebAssembly namespace. compile and instantiate return promises;
+// instantiate(module, imports) resolves to an Instance when given a Module
+// and to {module, instance} when given bytes.
+
+struct JsWasmModule { value: JsValue; }
+[implicit] fn js_wasm_module_value(module: JsWasmModule): JsValue { return module.value; }
+
+fn js_webassembly(): JsValue { return js_global("WebAssembly"); }
+fn js_wasm_compile(bytes: JsValue): JsValue { return js_webassembly().call1("compile", bytes); }
+fn js_wasm_instantiate(source: JsValue, imports: JsValue): JsValue { return js_webassembly().call2("instantiate", source, imports); }
+fn js_wasm_validate(bytes: JsValue): bool { return js_webassembly().call1("validate", bytes).truthy(); }
+// new WebAssembly.Module(bytes): synchronous compilation.
+fn js_wasm_module(bytes: JsValue): JsWasmModule {
+    var arguments: JsValue[1] = {bytes};
+    return {value: js_webassembly().get("Module").construct(&arguments[0], 1)};
+}
+// value instanceof WebAssembly.Module
+fn js_is_wasm_module(value: JsValue): bool { return value.instanceof_value(js_webassembly().get("Module")); }
+fn JsWasmModule_ok(module: JsWasmModule): bool { return module.value.ok(); }
+fn JsWasmModule_keep(module: JsWasmModule): JsWasmModule { module.value.keep(); return module; }
+fn JsWasmModule_release(module: JsWasmModule): void { module.value.release(); }
+// WebAssembly.Module.imports(module) and exports(module): arrays of descriptors.
+fn JsWasmModule_imports(module: JsWasmModule): JsValue { return js_webassembly().get("Module").call1("imports", module); }
+fn JsWasmModule_exports(module: JsWasmModule): JsValue { return js_webassembly().get("Module").call1("exports", module); }

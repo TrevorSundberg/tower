@@ -1,0 +1,396 @@
+import tower;
+import library.js;
+import library.js.canvas;
+import library.js.webgl2;
+import library.js.webcodecs;
+import library.js.timers;
+import skips;
+
+// Checks of library/js/canvas.tower, webgl2.tower and webcodecs.tower and of
+// brand checks. Hosts without OffscreenCanvas, WebGL2 or WebCodecs (Node, or
+// some headless browsers) report those parts as skipped by name.
+
+fn media_check(condition: bool, message: u8*): void {
+    if !condition { trap(message, 0); }
+}
+
+fn check_brands(): void {
+    media_check(js_object().brand_is("Object") && js_array().brand_is("Array") && !js_array().brand_is("Object"), "brands");
+    media_check(js_new1("Uint8Array", js_int(1)).brand_is("Uint8Array") && js_null().brand_is("Null"), "typed array and null brands");
+    media_check(js_new0("Map").brand().equals("Map"), "brand text");
+}
+
+// Pixel (x, y) of an RGBA ImageData is four bytes at 4 * (y * width + x).
+fn pixel_is(data: JsValue, width: u32, x: u32, y: u32, red: i32, green: i32, blue: i32, alpha: i32): bool {
+    var offset = 4 * (y * width + x);
+    return data.at(offset).i32() == red && data.at(offset + 1).i32() == green && data.at(offset + 2).i32() == blue
+        && data.at(offset + 3).i32() == alpha;
+}
+
+// An OffscreenCanvas, else a canvas element, else a failed value.
+fn make_canvas(width: u32, height: u32): JsCanvas {
+    if js_has_global("OffscreenCanvas") { return js_offscreen_canvas(width, height); }
+    if js_has_global("document") { return js_document_canvas(width, height); }
+    return {value: js_failed()};
+}
+
+fn check_canvas(): void {
+    var offscreen = js_has_global("OffscreenCanvas");
+    if !offscreen { not_checked("OffscreenCanvas"); }
+    var canvas = make_canvas(4, 2);
+    if canvas.value.failed() {
+        not_checked("canvas (no OffscreenCanvas or document)");
+        return;
+    }
+    media_check(canvas.ok() && canvas.width() == 4 && canvas.height() == 2
+        && canvas.value.brand_is(offscreen ? "OffscreenCanvas" : "HTMLCanvasElement"), "a canvas");
+    var attributes = js_object();
+    attributes.set_bool("willReadFrequently", true);
+    var context = canvas.context_2d(attributes);
+    media_check(context.ok() && context.value.brand_is(offscreen ? "OffscreenCanvasRenderingContext2D" : "CanvasRenderingContext2D"),
+        "2d context");
+    media_check(context.canvas().value.same(canvas), "context.canvas");
+    context.set_fill_style(js_literal("#ff0000"));
+    context.fill_rect(0.0, 0.0, 2.0, 2.0);
+    var image = context.get_image_data(0, 0, 4, 2);
+    media_check(image.width() == 4 && image.height() == 2 && image.data().brand_is("Uint8ClampedArray"), "getImageData");
+    media_check(pixel_is(image.data(), 4, 1, 1, 255, 0, 0, 255) && pixel_is(image.data(), 4, 3, 0, 0, 0, 0, 0), "filled pixels");
+    var copy = make_canvas(4, 2);
+    var copy_context = copy.context_2d(js_undefined());
+    copy_context.value.set_bool("imageSmoothingEnabled", false);
+    media_check(copy_context.draw_image(canvas, 0.0, 0.0), "drawImage");
+    media_check(pixel_is(copy_context.get_image_data(0, 0, 4, 2).data(), 4, 0, 0, 255, 0, 0, 255), "drawn pixels");
+    copy_context.clear_rect(0.0, 0.0, 4.0, 2.0);
+    media_check(copy_context.draw_image_scaled(canvas, 0.0, 0.0, 8.0, 4.0), "scaled drawImage");
+    media_check(pixel_is(copy_context.get_image_data(0, 0, 4, 2).data(), 4, 3, 1, 255, 0, 0, 255), "scaled pixels");
+    var blue = js_image_data(1, 1);
+    blue.data().set_at(2, js_int(255));
+    blue.data().set_at(3, js_int(255));
+    media_check(copy_context.put_image_data(blue, 3, 0), "putImageData");
+    media_check(pixel_is(copy_context.get_image_data(0, 0, 4, 2).data(), 4, 3, 0, 0, 0, 255, 255), "put pixels");
+    var attributes_back = context.get_context_attributes();
+    media_check(attributes_back.is_undefined() || attributes_back.get_bool("willReadFrequently"), "getContextAttributes");
+    if offscreen {
+        var bitmap = canvas.transfer_to_image_bitmap();
+        media_check(bitmap.width() == 4 && bitmap.height() == 2 && bitmap.value.brand_is("ImageBitmap"), "transferToImageBitmap");
+        bitmap.close();
+        media_check(bitmap.width() == 0, "a closed ImageBitmap");
+    }
+    if js_has_global("document") {
+        var element = js_document_canvas(3, 5);
+        media_check(element.width() == 3 && element.height() == 5 && element.value.brand_is("HTMLCanvasElement"), "a canvas element");
+    } else {
+        not_checked("HTMLCanvasElement (no document)");
+    }
+}
+
+// The named constants must equal the context's own values.
+fn constant_is(gl: JsWebGl2, name: u8*, value: Gl): bool { return gl.value.get(name).same(gl_enum(value)); }
+
+fn check_webgl2_constants(gl: JsWebGl2): void {
+    media_check(constant_is(gl, "TRIANGLES", Gl.Triangles) && constant_is(gl, "COLOR_BUFFER_BIT", Gl.ColorBufferBit)
+        && constant_is(gl, "BACK", Gl.Back) && constant_is(gl, "FRONT_AND_BACK", Gl.FrontAndBack)
+        && constant_is(gl, "CULL_FACE", Gl.CullFace) && constant_is(gl, "DEPTH_TEST", Gl.DepthTest)
+        && constant_is(gl, "VIEWPORT", Gl.Viewport) && constant_is(gl, "BLEND", Gl.Blend)
+        && constant_is(gl, "READ_BUFFER", Gl.ReadBuffer) && constant_is(gl, "SCISSOR_TEST", Gl.ScissorTest)
+        && constant_is(gl, "COLOR_WRITEMASK", Gl.ColorWritemask) && constant_is(gl, "UNPACK_ALIGNMENT", Gl.UnpackAlignment)
+        && constant_is(gl, "PACK_ROW_LENGTH", Gl.PackRowLength) && constant_is(gl, "PACK_SKIP_ROWS", Gl.PackSkipRows)
+        && constant_is(gl, "PACK_SKIP_PIXELS", Gl.PackSkipPixels) && constant_is(gl, "PACK_ALIGNMENT", Gl.PackAlignment)
+        && constant_is(gl, "MAX_TEXTURE_SIZE", Gl.MaxTextureSize) && constant_is(gl, "TEXTURE_2D", Gl.Texture2D)
+        && constant_is(gl, "UNSIGNED_BYTE", Gl.UnsignedByte) && constant_is(gl, "FLOAT", Gl.Float)
+        && constant_is(gl, "RGBA", Gl.Rgba) && constant_is(gl, "NEAREST", Gl.Nearest) && constant_is(gl, "LINEAR", Gl.Linear)
+        && constant_is(gl, "TEXTURE_MAG_FILTER", Gl.TextureMagFilter) && constant_is(gl, "TEXTURE_MIN_FILTER", Gl.TextureMinFilter)
+        && constant_is(gl, "TEXTURE_WRAP_S", Gl.TextureWrapS) && constant_is(gl, "TEXTURE_WRAP_T", Gl.TextureWrapT), "WebGL constants 1");
+    media_check(constant_is(gl, "RGB8", Gl.Rgb8) && constant_is(gl, "RGBA8", Gl.Rgba8)
+        && constant_is(gl, "TEXTURE_BINDING_2D", Gl.TextureBinding2D) && constant_is(gl, "CLAMP_TO_EDGE", Gl.ClampToEdge)
+        && constant_is(gl, "TEXTURE0", Gl.Texture0) && constant_is(gl, "ACTIVE_TEXTURE", Gl.ActiveTexture)
+        && constant_is(gl, "VERTEX_ARRAY_BINDING", Gl.VertexArrayBinding) && constant_is(gl, "BUFFER_SIZE", Gl.BufferSize)
+        && constant_is(gl, "CURRENT_QUERY", Gl.CurrentQuery) && constant_is(gl, "ARRAY_BUFFER", Gl.ArrayBuffer)
+        && constant_is(gl, "STREAM_READ", Gl.StreamRead) && constant_is(gl, "STATIC_DRAW", Gl.StaticDraw)
+        && constant_is(gl, "PIXEL_PACK_BUFFER", Gl.PixelPackBuffer) && constant_is(gl, "PIXEL_PACK_BUFFER_BINDING", Gl.PixelPackBufferBinding)
+        && constant_is(gl, "SAMPLER_BINDING", Gl.SamplerBinding) && constant_is(gl, "FRAGMENT_SHADER", Gl.FragmentShader)
+        && constant_is(gl, "VERTEX_SHADER", Gl.VertexShader) && constant_is(gl, "DELETE_STATUS", Gl.DeleteStatus)
+        && constant_is(gl, "COMPILE_STATUS", Gl.CompileStatus) && constant_is(gl, "LINK_STATUS", Gl.LinkStatus)
+        && constant_is(gl, "CURRENT_PROGRAM", Gl.CurrentProgram), "WebGL constants 2");
+    media_check(constant_is(gl, "IMPLEMENTATION_COLOR_READ_TYPE", Gl.ImplementationColorReadType)
+        && constant_is(gl, "IMPLEMENTATION_COLOR_READ_FORMAT", Gl.ImplementationColorReadFormat)
+        && constant_is(gl, "ANY_SAMPLES_PASSED", Gl.AnySamplesPassed)
+        && constant_is(gl, "TRANSFORM_FEEDBACK_VARYINGS", Gl.TransformFeedbackVaryings)
+        && constant_is(gl, "RASTERIZER_DISCARD", Gl.RasterizerDiscard)
+        && constant_is(gl, "DRAW_FRAMEBUFFER_BINDING", Gl.DrawFramebufferBinding)
+        && constant_is(gl, "READ_FRAMEBUFFER", Gl.ReadFramebuffer) && constant_is(gl, "DRAW_FRAMEBUFFER", Gl.DrawFramebuffer)
+        && constant_is(gl, "READ_FRAMEBUFFER_BINDING", Gl.ReadFramebufferBinding)
+        && constant_is(gl, "FRAMEBUFFER_COMPLETE", Gl.FramebufferComplete) && constant_is(gl, "COLOR_ATTACHMENT0", Gl.ColorAttachment0)
+        && constant_is(gl, "FRAMEBUFFER", Gl.Framebuffer)
+        && constant_is(gl, "ANY_SAMPLES_PASSED_CONSERVATIVE", Gl.AnySamplesPassedConservative)
+        && constant_is(gl, "RGBA8UI", Gl.Rgba8ui) && constant_is(gl, "RGBA_INTEGER", Gl.RgbaInteger)
+        && constant_is(gl, "TRANSFORM_FEEDBACK_ACTIVE", Gl.TransformFeedbackActive)
+        && constant_is(gl, "SYNC_GPU_COMMANDS_COMPLETE", Gl.SyncGpuCommandsComplete)
+        && constant_is(gl, "ALREADY_SIGNALED", Gl.AlreadySignaled) && constant_is(gl, "TIMEOUT_EXPIRED", Gl.TimeoutExpired)
+        && constant_is(gl, "CONDITION_SATISFIED", Gl.ConditionSatisfied) && constant_is(gl, "WAIT_FAILED", Gl.WaitFailed)
+        && constant_is(gl, "UNPACK_FLIP_Y_WEBGL", Gl.UnpackFlipYWebgl)
+        && constant_is(gl, "UNPACK_PREMULTIPLY_ALPHA_WEBGL", Gl.UnpackPremultiplyAlphaWebgl)
+        && constant_is(gl, "SYNC_FLUSH_COMMANDS_BIT", Gl.SyncFlushCommandsBit) && constant_is(gl, "NO_ERROR", Gl.NoError), "WebGL constants 3");
+    // The constants of an extension come from the extension object.
+    var polygon = gl.get_extension("WEBGL_polygon_mode");
+    if !polygon.is_null() {
+        media_check(gl.get_parameter_of(polygon.get("POLYGON_MODE_WEBGL")).same(polygon.get("FILL_WEBGL")), "WEBGL_polygon_mode state");
+    }
+}
+
+fn compile_shader(gl: JsWebGl2, kind: Gl, source: u8*): JsValue {
+    var shader = gl.create_shader(kind);
+    gl.shader_source(shader, js_literal(source));
+    gl.compile_shader(shader);
+    media_check(gl.get_shader_parameter(shader, Gl.CompileStatus).truthy(), "a GLSL ES 3.00 shader compiles");
+    return shader;
+}
+
+fn check_webgl2(): void {
+    var canvas = make_canvas(4, 4);
+    if canvas.value.failed() {
+        not_checked("WebGL2 (no canvas)");
+        return;
+    }
+    var attributes = js_object();
+    attributes.set_bool("antialias", false);
+    attributes.set_bool("depth", false);
+    var gl = js_webgl2_context(canvas, attributes);
+    if !gl.ok() {
+        js_exception();
+        not_checked("WebGL2 (no context)");
+        return;
+    }
+    media_check(gl.value.brand_is("WebGL2RenderingContext") && !gl.is_context_lost().truthy(), "a WebGL2 context");
+    check_webgl2_constants(gl);
+    media_check(gl.get_parameter(Gl.MaxTextureSize).u32() >= 2048 && gl.get_parameter(Gl.Viewport).length() == 4, "getParameter");
+    media_check(gl.drawing_buffer_width() == 4 && gl.drawing_buffer_height() == 4, "drawing buffer size");
+
+    // A full-screen triangle from gl_VertexID with a constant color.
+    var vertex = compile_shader(gl, Gl.VertexShader,
+        "#version 300 es\nvoid main() { vec2 p = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0); gl_Position = vec4(p, 0.0, 1.0); }");
+    var fragment = compile_shader(gl, Gl.FragmentShader,
+        "#version 300 es\nprecision highp float; out vec4 color; void main() { color = vec4(1.0, 0.5, 0.0, 1.0); }");
+    var program = gl.create_program();
+    gl.attach_shader(program, vertex);
+    gl.attach_shader(program, fragment);
+    gl.link_program(program);
+    media_check(gl.get_program_parameter(program, Gl.LinkStatus).truthy() && gl.is_program(program).truthy(), "a program links");
+    gl.delete_shader(vertex);
+    gl.delete_shader(fragment);
+
+    // Render into a texture through a framebuffer.
+    var texture = gl.create_texture();
+    gl.bind_texture(Gl.Texture2D, texture);
+    gl.tex_storage_2d(Gl.Texture2D, 1, Gl.Rgba8, 4, 4);
+    gl.tex_parameter(Gl.Texture2D, Gl.TextureMinFilter, Gl.Nearest);
+    gl.tex_parameter(Gl.Texture2D, Gl.TextureMagFilter, Gl.Nearest);
+    var framebuffer = gl.create_framebuffer();
+    gl.bind_framebuffer(Gl.Framebuffer, framebuffer);
+    gl.framebuffer_texture(Gl.Framebuffer, Gl.ColorAttachment0, Gl.Texture2D, texture, 0);
+    media_check(gl.check_framebuffer_status(Gl.Framebuffer).same(gl_enum(Gl.FramebufferComplete)), "a complete framebuffer");
+    var array = gl.create_vertex_array();
+    gl.bind_vertex_array(array);
+    gl.viewport(0, 0, 4, 4);
+    gl.use_program(program);
+    gl.clear_color(0.0, 0.0, 1.0, 1.0);
+    gl.clear(Gl.ColorBufferBit);
+    gl.draw_arrays(Gl.Triangles, 0, 3);
+    var pixels = js_new1("Uint8Array", js_int(64));
+    media_check(gl.read_pixels(0, 0, 4, 4, Gl.Rgba, Gl.UnsignedByte, pixels), "readPixels");
+    media_check(pixels.at(0).i32() == 255 && pixels.at(1).i32() >= 127 && pixels.at(1).i32() <= 128
+        && pixels.at(2).i32() == 0 && pixels.at(63).i32() == 255, "rendered pixels");
+
+    // Upload a row with texSubImage2D and read it through a pixel pack buffer.
+    var row = js_new1("Uint8Array", js_int(16));
+    for (var i: u32 = 0; i < 16; i++) { row.set_at(i, js_int(convert(i32, i * 16))); }
+    media_check(gl.tex_sub_image_pixels(Gl.Texture2D, 0, 0, 0, 4, 1, Gl.Rgba, Gl.UnsignedByte, row), "texSubImage2D with pixels");
+    var buffer = gl.create_buffer();
+    gl.bind_buffer(Gl.PixelPackBuffer, buffer);
+    gl.buffer_data_size(Gl.PixelPackBuffer, 64, Gl.StreamRead);
+    media_check(gl.get_buffer_parameter(Gl.PixelPackBuffer, Gl.BufferSize).u32() == 64, "bufferData size");
+    media_check(gl.read_pixels_to_buffer(0, 0, 4, 4, Gl.Rgba, Gl.UnsignedByte, 0), "readPixels into a buffer");
+    var sync = gl.fence_sync(Gl.SyncGpuCommandsComplete, 0);
+    gl.flush();
+    var waited = gl.client_wait_sync(sync, 0, 0);
+    media_check(waited.same(gl_enum(Gl.AlreadySignaled)) || waited.same(gl_enum(Gl.ConditionSatisfied))
+        || waited.same(gl_enum(Gl.TimeoutExpired)), "clientWaitSync");
+    gl.finish();
+    gl.delete_sync(sync);
+    var packed = js_new1("Uint8Array", js_int(64));
+    media_check(gl.get_buffer_sub_data(Gl.PixelPackBuffer, 0, packed), "getBufferSubData");
+    media_check(packed.at(0).i32() == 0 && packed.at(5).i32() == 80 && packed.at(15).i32() == 240 && packed.at(16).i32() == 255,
+        "pixels through a pixel pack buffer");
+    gl.bind_buffer(Gl.PixelPackBuffer, js_null());
+
+    // A canvas as an image source.
+    var source = make_canvas(4, 4);
+    var source_context = source.context_2d(js_undefined());
+    source_context.set_fill_style(js_literal("#00ff00"));
+    source_context.fill_rect(0.0, 0.0, 4.0, 4.0);
+    media_check(gl.pixel_store(Gl.UnpackPremultiplyAlphaWebgl, js_bool(true)), "pixelStorei");
+    media_check(gl.tex_sub_image(Gl.Texture2D, 0, 0, 0, Gl.Rgba, Gl.UnsignedByte, source), "texSubImage2D with a canvas");
+    media_check(gl.read_pixels(0, 0, 4, 4, Gl.Rgba, Gl.UnsignedByte, pixels) && pixels.at(1).i32() == 255 && pixels.at(0).i32() == 0,
+        "pixels from a canvas");
+    media_check(gl.get_error().same(gl_enum(Gl.NoError)), "no WebGL error");
+    gl.bind_framebuffer(Gl.Framebuffer, js_null());
+    gl.delete_framebuffer(framebuffer);
+    gl.delete_texture(texture);
+    gl.delete_buffer(buffer);
+    gl.delete_vertex_array(array);
+    gl.delete_program(program);
+}
+
+// WebCodecs: frames and audio data synchronously, then a promise chain.
+fn check_webcodecs_sync(): void {
+    var bytes = js_new1("Uint8Array", js_int(12));
+    for (var i: u32 = 0; i < 12; i++) { bytes.set_at(i, js_int(convert(i32, i * 10))); }
+    var setup = js_object();
+    setup.set_literal("format", "I420");
+    setup.set_number("codedWidth", 4.0);
+    setup.set_number("codedHeight", 2.0);
+    setup.set_number("timestamp", 1000.0);
+    var frame = js_video_frame_from_buffer(bytes, setup);
+    media_check(frame.ok() && js_is_video_frame(frame) && frame.value.brand_is("VideoFrame"), "a VideoFrame from bytes");
+    media_check(frame.format().equals("I420") && frame.coded_width() == 4 && frame.coded_height() == 2, "frame format and size");
+    media_check(frame.display_width() == 4 && frame.visible_rect().get_number("width") == 4.0 && frame.timestamp() == 1000.0, "frame geometry");
+    media_check(frame.allocation_size() == 12 && !frame.color_space().is_undefined(), "allocationSize and colorSpace");
+    var copy = frame.clone();
+    frame.close();
+    media_check(copy.coded_width() == 4 && frame.format().is_null(), "clone outlives close");
+    copy.close();
+
+    var samples = js_new1("Float32Array", js_int(8));
+    for (var i: u32 = 0; i < 8; i++) { samples.set_at(i, js_number(convert(f64, i) * 0.125)); }
+    var audio_init = js_object();
+    audio_init.set_literal("format", "f32-planar");
+    audio_init.set_number("sampleRate", 48000.0);
+    audio_init.set_number("numberOfFrames", 4.0);
+    audio_init.set_number("numberOfChannels", 2.0);
+    audio_init.set_number("timestamp", 0.0);
+    audio_init.set("data", samples);
+    var audio = js_audio_data_new(audio_init);
+    media_check(audio.value.ok() && audio.format().equals("f32-planar") && audio.number_of_channels() == 2, "AudioData");
+    media_check(audio.number_of_frames() == 4 && audio.sample_rate() == 48000.0, "AudioData frames and rate");
+    var plane = js_object();
+    plane.set_number("planeIndex", 1.0);
+    media_check(audio.allocation_size(plane) == 16, "AudioData allocationSize");
+    var second = js_new1("Float32Array", js_int(4));
+    media_check(audio.copy_to(second, plane) && second.at(0).number() == 0.5 && second.at(3).number() == 0.875, "AudioData copyTo");
+    audio.close();
+}
+
+fn frame_copied(context: usize, layouts: JsValue): JsValue {
+    var target = js_value(convert(u32, context));
+    media_check(layouts.length() == 3 && target.at(0).i32() == 0 && target.at(11).i32() == 110, "VideoFrame copyTo");
+    target.release();
+    return js_literal("frame copy");
+}
+
+fn start_frame_copy(): JsValue {
+    var bytes = js_new1("Uint8Array", js_int(12));
+    for (var i: u32 = 0; i < 12; i++) { bytes.set_at(i, js_int(convert(i32, i * 10))); }
+    var setup = js_object();
+    setup.set_literal("format", "I420");
+    setup.set_number("codedWidth", 4.0);
+    setup.set_number("codedHeight", 2.0);
+    setup.set_number("timestamp", 0.0);
+    var frame = js_video_frame_from_buffer(bytes, setup);
+    var target = js_new1("Uint8Array", js_int(12)).keep();
+    var copied = frame.copy_to(target);
+    frame.close();
+    return copied.then(frame_copied, null, convert(usize, target.handle));
+}
+
+// The encoder check: chunks collected by the output callback.
+struct EncoderRun { encoder: JsVideoEncoder; chunks: u32; bytes: usize; first_key: bool; failed: bool; }
+var encoder_run: EncoderRun = default;
+
+fn encoder_output(context: usize, arguments: JsValue): JsValue {
+    var chunk = js_encoded_video_chunk(arguments.at(0));
+    var size = chunk.byte_length();
+    var copy = js_new1("Uint8Array", js_usize(size));
+    media_check(chunk.copy_to(copy) && copy.byte_length() == size, "EncodedVideoChunk copyTo");
+    if encoder_run.chunks == 0 { encoder_run.first_key = chunk.type().equals("key"); }
+    encoder_run.chunks++;
+    encoder_run.bytes += size;
+    return js_undefined();
+}
+
+fn encoder_error(context: usize, error: JsValue): JsValue {
+    encoder_run.failed = true;
+    return js_undefined();
+}
+
+fn encoder_flushed(context: usize, value: JsValue): JsValue {
+    media_check(!encoder_run.failed && encoder_run.chunks >= 2 && encoder_run.first_key && encoder_run.bytes > 0, "VideoEncoder output");
+    media_check(encoder_run.encoder.state().equals("configured"), "encoder state");
+    encoder_run.encoder.close();
+    media_check(encoder_run.encoder.state().equals("closed"), "closed encoder");
+    encoder_run.encoder.release();
+    encoder_run = default;
+    return js_literal("encoder");
+}
+
+fn encoder_supported(context: usize, support: JsValue): JsValue {
+    if !support.get_bool("supported") {
+        not_checked("VideoEncoder (vp8 unsupported)");
+        return js_literal("encoder");
+    }
+    var config = support.get("config");
+    encoder_run.encoder = js_video_encoder(js_function_arguments(encoder_output, 0), js_function(encoder_error, 0)).keep();
+    media_check(encoder_run.encoder.ok() && encoder_run.encoder.state().equals("unconfigured"), "a VideoEncoder");
+    media_check(encoder_run.encoder.configure(config), "configure");
+    var size: u32 = 64 * 64 * 3 / 2;
+    for (var index: u32 = 0; index < 3; index++) {
+        var data = js_new1("Uint8Array", js_usize(size));
+        data.call1("fill", js_int(convert(i32, 40 + index * 60)));
+        var setup = js_object();
+        setup.set_literal("format", "I420");
+        setup.set_number("codedWidth", 64.0);
+        setup.set_number("codedHeight", 64.0);
+        setup.set_number("timestamp", convert(f64, index) * 33333.0);
+        var frame = js_video_frame_from_buffer(data, setup);
+        var options = js_object();
+        options.set_bool("keyFrame", index == 0);
+        media_check(encoder_run.encoder.encode(frame, options), "encode");
+        frame.close();
+    }
+    media_check(encoder_run.encoder.encode_queue_size() <= 3, "encodeQueueSize");
+    return encoder_run.encoder.flush().then(encoder_flushed, null, 0);
+}
+
+fn start_encoder(): JsValue {
+    if !js_has_global("VideoEncoder") {
+        not_checked("VideoEncoder");
+        return js_global("Promise").call1("resolve", js_literal("encoder"));
+    }
+    var config = js_object();
+    config.set_literal("codec", "vp8");
+    config.set_number("width", 64.0);
+    config.set_number("height", 64.0);
+    config.set_number("bitrate", 200000.0);
+    config.set_number("framerate", 30.0);
+    return js_video_encoder_is_config_supported(config).then(encoder_supported, null, 0);
+}
+
+fn media_all(context: usize, results: JsValue): JsValue {
+    media_check(results.length() == 2 && results.at(0).equals("frame copy") && results.at(1).equals("encoder"), "media steps settled");
+    return js_literal("media passed");
+}
+
+// Synchronous checks, then a promise for the asynchronous ones.
+fn start_media_checks(): JsValue {
+    check_brands();
+    check_canvas();
+    check_webgl2();
+    if !js_has_global("VideoFrame") {
+        not_checked("WebCodecs");
+        return js_global("Promise").call1("resolve", js_literal("media passed"));
+    }
+    check_webcodecs_sync();
+    var steps = js_array();
+    steps.push(start_frame_copy());
+    steps.push(start_encoder());
+    return js_global("Promise").call1("all", steps).then(media_all, null, 0);
+}

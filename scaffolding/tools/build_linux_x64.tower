@@ -100,6 +100,9 @@ fn install(b: Build*): bool {
     var modules: vector(u8*) = default; defer vector_dispose(&modules);
     if !builtin_modules(&modules) { message("Invalid built-in module selection\n"); return false; }
     foreach (var name in &modules) { if !copy_member(b.src, output, name) { return false; } }
+    var assets: vector(u8*) = default; defer vector_dispose(&assets);
+    if !builtin_assets(&assets) { message("Invalid built-in library assets\n"); return false; }
+    foreach (var name in &assets) { if !copy_member(b.src, output, name) { return false; } }
     return build_guest_resources(b, output);
 }
 

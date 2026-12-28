@@ -1,0 +1,268 @@
+import tower;
+import library.js;
+import library.js_async;
+
+fn check(condition: bool, message: u8*): void {
+    if !condition { trap(message, 0); }
+}
+
+fn sleep(milliseconds: i32): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    js_global_this().call2("setTimeout", resolve, js_int(milliseconds));
+    return promise;
+}
+
+// Lets JavaScript see the bytes, so the array must live in linear memory (on
+// the shadow stack) and every later read must load it again.
+fn pin(data: u8*, length: usize): void { js_bytes(data, length).release(); }
+
+// A pseudo-random number generator per fiber, so the waits interleave.
+fn next_random(state: u32*): u32 {
+    var x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
+// Recursion with data on the stack at every level, waiting at the bottom.
+fn deep(id: u32, depth: u32, random: u32*): u32 {
+    var marks: u32[32] = default;
+    for (var i: usize = 0; i < 32; i++) { marks[i] = id * 1000 + depth; }
+    pin(bits(u8*, &marks[0]), 128);
+    var sum: u32 = 0;
+    if depth == 0 {
+        var waited = js_await(sleep(convert(i32, next_random(random) % 5)));
+        check(waited.ok(), "a timer promise fulfills");
+        sum = 1;
+    } else {
+        sum = deep(id, depth - 1, random) + 1;
+    }
+    for (var i: usize = 0; i < 32; i++) { check(marks[i] == id * 1000 + depth, "stack data survives waiting"); }
+    return sum;
+}
+
+struct Worker { id: u32; rounds: u32; total: u32; }
+
+fn worker_fiber(context: usize, unused: JsValue): JsValue {
+    var worker = bits(Worker*, context);
+    var random: u32 = worker.id * 2654435761 + 1;
+    var local: u32[128] = default;
+    for (var i: usize = 0; i < 128; i++) { local[i] = worker.id; }
+    pin(bits(u8*, &local[0]), 512);
+    for (var round: u32 = 0; round < worker.rounds; round++) {
+        worker.total += deep(worker.id, next_random(&random) % 12, &random);
+        for (var i: usize = 0; i < 128; i++) { check(local[i] == worker.id, "the fiber's frame survives"); }
+    }
+    return js_int(convert(i32, worker.total));
+}
+
+// Fiber B started by fiber A; A keeps using its stack while B waits.
+fn inner_fiber(context: usize, unused: JsValue): JsValue {
+    var data: u32[64] = default;
+    for (var i: usize = 0; i < 64; i++) { data[i] = 77; }
+    pin(bits(u8*, &data[0]), 256);
+    js_await(sleep(3));
+    for (var i: usize = 0; i < 64; i++) { check(data[i] == 77, "inner fiber data survives"); }
+    return js_literal("inner done");
+}
+
+fn scribble(depth: u32): u32 {
+    var junk: u32[64] = default;
+    for (var i: usize = 0; i < 64; i++) { junk[i] = 57005; }
+    pin(bits(u8*, &junk[0]), 256);
+    if depth == 0 { return junk[3]; }
+    return scribble(depth - 1) + junk[5];
+}
+
+fn outer_fiber(context: usize, unused: JsValue): JsValue {
+    var promise = js_async(inner_fiber, 0);
+    check(promise.instanceof("Promise"), "js_async returns a promise");
+    // Use a lot of stack while the inner fiber waits.
+    var junk = scribble(20);
+    check(junk != 0, "scribbled");
+    var result = js_await(promise);
+    check(result.equals("inner done"), "awaiting another fiber");
+    return js_literal("outer done");
+}
+
+fn reject_now(context: usize, unused: JsValue): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    reject.invoke1(js_error(JsErrorKind.RangeError, "planned"));
+    var result = js_await(promise);
+    check(result.failed() && js_pending(), "a rejection is a failed value");
+    var error = js_exception();
+    check(error.instanceof("RangeError") && error.get("message").equals("planned"), "the reason is pending");
+    var plain = js_await(js_int(5));
+    check(plain.i32() == 5, "a plain value");
+    var failed = js_await(js_object().call0("missing"));
+    check(failed.failed() && js_exception().instanceof("TypeError"), "awaiting a failed value fails again");
+    return js_throw_error(JsErrorKind.TypeError, "rejected on purpose");
+}
+
+// A callback that JavaScript calls inside a fiber cannot wait.
+fn try_to_wait(context: usize, unused: JsValue): JsValue {
+    var result = js_await(sleep(1));
+    check(result.failed(), "waiting in a callback fails");
+    return js_exception();
+}
+
+fn wait_in_callback(context: usize, unused: JsValue): JsValue {
+    var error = js_function(try_to_wait, 0).invoke0();
+    check(error.instanceof("TypeError"), "a TypeError explains it");
+    var after = js_await(sleep(1));
+    check(after.ok(), "the fiber can still wait");
+    return js_literal("refused");
+}
+
+fn trap_now(context: usize, unused: JsValue): JsValue {
+    var data: u32[16] = default;
+    data[0] = 1;
+    if data[0] == 1 { trap("trap before waiting", 0); }
+    return js_undefined();
+}
+
+fn trap_later(context: usize, unused: JsValue): JsValue {
+    js_await(sleep(2));
+    var data: u32[16] = default;
+    data[0] = 1;
+    if data[0] == 1 { trap("trap after waiting", 0); }
+    return js_undefined();
+}
+
+// Many fibers whose waits settle in the same microtask checkpoint.
+struct Spinner { id: u32; sum: u32; }
+fn spin_level(spinner: Spinner*, depth: u32): void {
+    var frame: u32[24] = default;
+    for (var i: usize = 0; i < 24; i++) { frame[i] = spinner.id * 100 + depth; }
+    pin(bits(u8*, &frame[0]), 96);
+    if depth == 0 {
+        for (var round: u32 = 0; round < 50; round++) {
+            var value = js_await(js_int(convert(i32, round)));
+            check(value.u32() == round, "a plain value comes back");
+            spinner.sum += value.u32();
+        }
+    } else {
+        spin_level(spinner, depth - 1);
+    }
+    for (var i: usize = 0; i < 24; i++) { check(frame[i] == spinner.id * 100 + depth, "frames survive same-checkpoint resumes"); }
+}
+fn spinner_fiber(context: usize, unused: JsValue): JsValue {
+    var spinner = bits(Spinner*, context);
+    spin_level(spinner, spinner.id % 7);
+    return js_int(convert(i32, spinner.sum));
+}
+
+// Frames made after a resume that stay alive across the next wait.
+fn after_resume(id: u32, rounds: u32): void {
+    var frame: u32[16] = default;
+    for (var i: usize = 0; i < 16; i++) { frame[i] = id * 7 + rounds; }
+    pin(bits(u8*, &frame[0]), 64);
+    js_await(js_int(0));
+    for (var i: usize = 0; i < 16; i++) { check(frame[i] == id * 7 + rounds, "frames made after a resume survive"); }
+    if rounds > 0 { after_resume(id, rounds - 1); }
+}
+fn resumer_fiber(context: usize, unused: JsValue): JsValue {
+    js_await(js_int(0));
+    after_resume(convert(u32, context), 12);
+    return js_undefined();
+}
+
+// A handler that JavaScript awaits.
+fn handler(context: usize, argument: JsValue): JsValue {
+    js_await(sleep(1));
+    return js_number(argument.number() * 3.0);
+}
+
+fn must_fail(context: usize, unused: JsValue): JsValue {
+    js_await(sleep(1));
+    js_object().call0("missing").must();
+    return js_literal("not reached");
+}
+
+fn rethrow_now(context: usize, unused: JsValue): JsValue {
+    js_throw(js_error(JsErrorKind.SyntaxError, "thrown with its class"));
+    js_rethrow();
+    return js_literal("not reached");
+}
+
+// A timer callback (a plain entry) that runs while fibers wait: it uses the stack.
+struct Ticks { count: u32; }
+fn tick(context: usize, unused: JsValue): JsValue {
+    var ticks = bits(Ticks*, context);
+    ticks.count += scribble(10) - scribble(10) + 1;
+    return js_undefined();
+}
+
+struct Main { workers: Worker[6]; ticks: Ticks; }
+
+fn main_fiber(context: usize, unused: JsValue): JsValue {
+    var main = bits(Main*, context);
+    var base = js_live_handles();
+    // Timer callbacks keep firing while the fibers wait.
+    var interval = js_global_this().call2("setInterval", js_function(tick, bits(usize, &main.ticks)), js_int(1));
+    var promises = js_array();
+    for (var i: u32 = 0; i < 6; i++) {
+        main.workers[i] = {id: i + 1, rounds: 6, total: 0};
+        promises.push(js_async(worker_fiber, bits(usize, &main.workers[i])));
+    }
+    var totals = js_await(js_global("Promise").call1("all", promises));
+    check(totals.ok() && totals.length() == 6, "Promise.all of fibers");
+    for (var i: u32 = 0; i < 6; i++) {
+        check(totals.at(i).u32() == main.workers[i].total && main.workers[i].total > 0, "each fiber's result");
+    }
+    check(js_await(js_async(outer_fiber, 0)).equals("outer done"), "nested fibers");
+    var spinners: Spinner[20] = default;
+    var spinning = js_array();
+    for (var i: u32 = 0; i < 20; i++) {
+        spinners[i].id = i + 1;
+        spinning.push(js_async(spinner_fiber, bits(usize, &spinners[i])));
+    }
+    var resumers = js_array();
+    for (var i: usize = 1; i <= 8; i++) { resumers.push(js_async(resumer_fiber, i)); }
+    check(js_await(js_global("Promise").call1("all", resumers)).ok(), "resumers finish");
+    var sums = js_await(js_global("Promise").call1("all", spinning));
+    check(sums.ok() && sums.length() == 20, "all spinners finish");
+    for (var i: u32 = 0; i < 20; i++) { check(sums.at(i).u32() == 1225, "each spinner sums 0..49"); }
+    var rejected = js_await(js_async(reject_now, 0));
+    check(rejected.failed() && js_exception().get("message").equals("rejected on purpose"), "a fiber's failure rejects");
+    var refused = js_await(js_async(wait_in_callback, 0));
+    if !refused.equals("refused") {
+        var why = js_exception();
+        js_global("console").call2("log", js_literal("refused case:"), why);
+        check(false, "waiting in a callback is refused");
+    }
+    var early = js_await(js_async(trap_now, 0));
+    check(early.failed() && js_exception().get("message").equals("trap before waiting"), "a trap before waiting rejects");
+    var late = js_await(js_async(trap_later, 0));
+    check(late.failed() && js_exception().get("message").equals("trap after waiting"), "a trap after waiting rejects");
+    var function_value = js_async_function(handler, 0);
+    var tripled = js_await(function_value.invoke1(js_int(14)));
+    check(tripled.i32() == 42, "an async function");
+    var must = js_await(js_async(must_fail, 0));
+    check(must.failed() && js_exception().instanceof("TypeError"), "must() rethrows the original exception");
+    var rethrown = js_await(js_async(rethrow_now, 0));
+    check(rethrown.failed() && js_exception().instanceof("SyntaxError"), "js_rethrow keeps the class");
+    // Everything still works after the traps.
+    var again: Worker = {id: 9, rounds: 3, total: 0};
+    check(js_await(js_async(worker_fiber, bits(usize, &again))).u32() == again.total, "fibers after traps");
+    js_global_this().call1("clearInterval", interval);
+    check(main.ticks.count > 0, "the timer ran");
+    var summary = js_object();
+    summary.set_number("ticks", convert(f64, main.ticks.count));
+    summary.set_number("leaked", convert(f64, js_live_handles()) - convert(f64, base));
+    return summary;
+}
+
+var main_state: Main = default;
+
+export fn fiber_checks(unused: u32): u32 {
+    return js_async(main_fiber, bits(usize, &main_state)).handle;
+}
+
+export fn fiber_live(): u32 { return js_usize(convert(usize, js_live_handles())).handle; }

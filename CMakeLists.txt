@@ -104,6 +104,13 @@ if(TOWER_NATIVE)
   foreach(resource IN LISTS builtin_modules)
     configure_file("scaffolding/${resource}" "share/tower/${resource}" COPYONLY)
   endforeach()
+  # Run-time files of library modules, such as the JavaScript bridge.
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env --unset=TOWER_BUILTIN_DEPFILE TOWER_BUILTIN_ASSETS=1 "${builtin_host}"
+    OUTPUT_FILE "${builtin_inventory}.assets" COMMAND_ERROR_IS_FATAL ANY)
+  file(STRINGS "${builtin_inventory}.assets" builtin_assets)
+  foreach(resource IN LISTS builtin_assets)
+    configure_file("scaffolding/${resource}" "share/tower/${resource}" COPYONLY)
+  endforeach()
   # A reused build must not silently ship a retired or test-only module.
   file(GLOB installed_modules RELATIVE "${CMAKE_CURRENT_BINARY_DIR}/share/tower"
     "${CMAKE_CURRENT_BINARY_DIR}/share/tower/library/*.tower")

@@ -1,0 +1,236 @@
+import tower;
+import library.js;
+import library.js.messaging;
+import library.js.wasm;
+import library.js.fetch;
+import library.js.timers;
+import library.js.node;
+import library.bytes;
+import library.bytes_types;
+
+// Checks of the typed wrappers in library/js/*.tower that every host has:
+// timers, WebAssembly, fetch-related objects, messages, and in Node the
+// built-in modules. bridge_checks.tower runs them after its own checks.
+
+fn binding_check(condition: bool, message: u8*): void {
+    if !condition { trap(message, 0); }
+}
+
+fn binding_text_is(value: JsValue, wanted: u8*): bool {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    if !value.utf8(&out) { return false; }
+    var length: usize = 0;
+    while wanted[length] != 0 { length++; }
+    return out.length == length && bytes_compare(out.data, out.length, wanted, length) == 0;
+}
+
+// The smallest module: the magic number and version 1.
+fn binding_empty_module(): JsValue {
+    var bytes: u8[8] = {0, 97, 115, 109, 1, 0, 0, 0};
+    return js_bytes(&bytes[0], 8);
+}
+
+fn check_binding_values(): void {
+    var start = js_now();
+    binding_check(start > 0.0 && js_now() >= start, "performance.now is monotonic");
+    binding_check(js_has_global("Math") && !js_has_global("NoSuchGlobal"), "global presence");
+    if !js_navigator().is_undefined() { binding_check(js_hardware_concurrency() > 0, "hardwareConcurrency"); }
+    binding_check(js_user_agent().is_undefined() || js_user_agent().is_string(), "userAgent");
+
+    binding_check(js_is_wasm_module(js_module()) && !js_is_wasm_module(js_object()), "WebAssembly.Module test");
+    var own: JsWasmModule = {value: js_module()};
+    binding_check(own.imports().length() > 0 && own.exports().length() > 0, "Module imports and exports");
+    var empty = binding_empty_module();
+    binding_check(js_wasm_validate(empty), "WebAssembly.validate");
+    var compiled = js_wasm_module(empty);
+    binding_check(compiled.ok() && compiled.imports().length() == 0, "synchronous Module");
+    var broken: u8[4] = {1, 2, 3, 4};
+    binding_check(!js_wasm_validate(js_bytes(&broken[0], 4)), "invalid bytes do not validate");
+    binding_check(js_wasm_module(js_bytes(&broken[0], 4)).value.failed() && js_exception().instanceof_value(js_webassembly().get("CompileError")),
+        "a CompileError from new WebAssembly.Module");
+
+    binding_check(binding_text_is(js_atob(js_literal("aGVsbG8=")), "hello"), "atob");
+    binding_check(binding_text_is(js_btoa(js_literal("hello")), "aGVsbG8="), "btoa");
+    var url = js_url(js_literal("https://example.com/a/b?c=1"));
+    binding_check(js_is_url(url) && binding_text_is(url.get("pathname"), "/a/b"), "URL");
+    var relative = js_url_with_base(js_literal("x.wasm"), js_literal("https://example.com/dir/"));
+    binding_check(binding_text_is(relative.get("href"), "https://example.com/dir/x.wasm"), "URL with a base");
+    var response = js_response(js_literal("text body"));
+    binding_check(js_is_response(response) && response.ok() && response.status() == 200, "Response");
+
+    var parts = js_array();
+    parts.push(js_literal("abc"));
+    var blob = js_blob(parts, "text/plain");
+    binding_check(blob.size() == 3.0 && blob.value.get("type").equals("text/plain"), "Blob");
+    var object_url = js_object_url(blob);
+    binding_check(object_url.is_string(), "URL.createObjectURL");
+    js_revoke_object_url(object_url);
+    binding_check(!js_pending(), "revokeObjectURL");
+}
+
+fn check_node_bindings(): void {
+    if !js_is_node() {
+        binding_check(js_node_builtin("node:fs").is_undefined() && js_node_parent_port().value.is_undefined(), "no Node built-ins in a browser");
+        return;
+    }
+    binding_check(js_process_argv().length() >= 1 && js_process_platform().is_string() && js_process_cwd().is_string(), "process");
+    binding_check(js_process_env("PATH").is_string() || js_process_env("Path").is_string(), "process.env");
+    var directory = js_fs_mkdtemp_sync(js_path_join(js_tmpdir(), js_literal("tower-js-")));
+    binding_check(directory.is_string() && js_fs_exists_sync(directory), "mkdtempSync");
+    var file = js_path_join(directory, js_literal("data.bin"));
+    var data: u8[5] = {1, 2, 3, 4, 5};
+    binding_check(js_fs_write_file_sync(file, js_bytes(&data[0], 5)), "writeFileSync");
+    var read = js_fs_read_file_sync(file);
+    var back: u8[5] = default;
+    binding_check(read.read_bytes(0, &back[0], 5) == 5 && back[4] == 5, "readFileSync bytes");
+    binding_check(js_fs_stat_sync(file).get_number("size") == 5.0, "statSync");
+    var copy = js_path_join(directory, js_literal("copy.bin"));
+    binding_check(js_fs_copy_file_sync(file, copy) && js_fs_readdir_sync(directory).length() == 2, "copyFileSync and readdirSync");
+    binding_check(js_fs_mkdir_sync(js_path_join(directory, js_literal("a/b")), true), "mkdirSync recursive");
+    var url = js_file_url(file);
+    binding_check(url.call1("startsWith", js_literal("file:")).truthy() && js_file_path(url).same(js_path_resolve(file)), "file URLs");
+    binding_check(js_path_dirname(file).same(directory), "path.dirname");
+    var arguments = js_array();
+    arguments.push(js_literal("-e"));
+    arguments.push(js_literal("process.stdout.write('child ok')"));
+    var result = js_spawn_sync(js_global("process").get("execPath"), arguments, js_undefined());
+    binding_check(result.get_i32("status") == 0 && binding_text_is(result.get("stdout"), "child ok"), "spawnSync");
+    var output = js_exec_file_sync(js_global("process").get("execPath"), arguments, js_undefined());
+    binding_check(binding_text_is(output, "child ok"), "execFileSync");
+    binding_check(js_fs_rm_sync(directory, true, false) && !js_fs_exists_sync(directory), "rmSync");
+}
+
+// Asynchronous checks run together; each step's promise settles with a literal.
+struct BindingChannel { resolve: JsValue; port1: JsMessagePort; port2: JsMessagePort; }
+var binding_channel: BindingChannel = default;
+
+fn binding_port_message(context: usize, event: JsValue): JsValue {
+    binding_check(js_message_data(event).get_number("n") == 5.0, "a MessageChannel message");
+    binding_channel.port1.close();
+    binding_channel.port2.close();
+    binding_channel.resolve.invoke1(js_literal("channel"));
+    binding_channel.resolve.release();
+    binding_channel.port1.release();
+    binding_channel.port2.release();
+    binding_channel = default;
+    return js_undefined();
+}
+
+fn start_channel(): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    var channel = js_message_channel();
+    binding_channel.resolve = resolve.keep();
+    binding_channel.port1 = channel.port1().keep();
+    binding_channel.port2 = channel.port2().keep();
+    binding_check(binding_channel.port1.set_onmessage(js_function(binding_port_message, 0)), "port onmessage");
+    var message = js_object();
+    message.set_number("n", 5.0);
+    binding_check(binding_channel.port2.post_message(message, js_undefined()), "port postMessage");
+    return promise;
+}
+
+fn binding_never(context: usize, value: JsValue): JsValue {
+    trap("a cleared timer ran", 0);
+    return js_undefined();
+}
+
+fn start_timer(): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    var cleared = js_set_timeout(js_function(binding_never, 0), 0.0);
+    js_clear_timeout(cleared);
+    js_set_timeout_with(resolve, 1.0, js_literal("timer"));
+    return promise;
+}
+
+fn binding_text_body(context: usize, text: JsValue): JsValue {
+    binding_check(text.equals("text body"), "Response.text()");
+    return js_literal("response");
+}
+
+fn binding_round_trip(context: usize, buffer: JsValue): JsValue {
+    var bytes = js_new1("Uint8Array", buffer);
+    binding_check(bytes.length() == 1000 && bytes.at(999).i32() == 999 % 251, "a gzip round trip");
+    return js_literal("streams");
+}
+
+fn binding_decompress(context: usize, compressed: JsValue): JsValue {
+    binding_check(compressed.byte_length() > 0 && compressed.byte_length() < 1000, "gzip compresses");
+    var parts = js_array();
+    parts.push(compressed);
+    var stream = js_pipe_through(js_blob(parts, "application/gzip").stream(), js_decompression_stream("gzip"));
+    return js_response(stream).array_buffer().then(binding_round_trip, null, 0);
+}
+
+fn start_streams(): JsValue {
+    var data = alloc(u8, 1000);
+    defer free(data);
+    for (var i: usize = 0; i < 1000; i++) { data[i] = convert(u8, i % 251); }
+    var parts = js_array();
+    parts.push(js_bytes(data, 1000));
+    var stream = js_pipe_through(js_blob(parts, "").stream(), js_compression_stream("gzip"));
+    return js_response(stream).array_buffer().then(binding_decompress, null, 0);
+}
+
+fn binding_instance(context: usize, instance: JsValue): JsValue {
+    binding_check(instance.instanceof_value(js_webassembly().get("Instance")), "WebAssembly.instantiate of a Module");
+    return js_literal("wasm");
+}
+
+fn binding_compiled(context: usize, module: JsValue): JsValue {
+    binding_check(js_is_wasm_module(module), "WebAssembly.compile");
+    return js_wasm_instantiate(module, js_object()).then(binding_instance, null, 0);
+}
+
+fn start_wasm(): JsValue { return js_wasm_compile(binding_empty_module()).then(binding_compiled, null, 0); }
+
+struct BindingFiles { directory: JsValue; }
+var binding_files: BindingFiles = default;
+
+fn binding_removed(context: usize, value: JsValue): JsValue {
+    binding_check(!js_fs_exists_sync(binding_files.directory), "fs/promises rm");
+    binding_files.directory.release();
+    binding_files = default;
+    return js_literal("fs");
+}
+
+fn binding_file_read(context: usize, text: JsValue): JsValue {
+    binding_check(text.equals("promised text"), "fs/promises readFile");
+    return js_fs_rm(binding_files.directory, true, false).then(binding_removed, null, 0);
+}
+
+fn binding_file_written(context: usize, value: JsValue): JsValue {
+    return js_fs_read_text(js_path_join(binding_files.directory, js_literal("text.txt"))).then(binding_file_read, null, 0);
+}
+
+fn start_node(): JsValue {
+    if !js_is_node() { return js_global("Promise").call1("resolve", js_literal("fs")); }
+    binding_files.directory = js_fs_mkdtemp_sync(js_path_join(js_tmpdir(), js_literal("tower-js-"))).keep();
+    var file = js_path_join(binding_files.directory, js_literal("text.txt"));
+    return js_fs_write_file(file, js_literal("promised text")).then(binding_file_written, null, 0);
+}
+
+fn binding_all(context: usize, results: JsValue): JsValue {
+    binding_check(results.length() == 6 && results.at(0).equals("channel") && results.at(1).equals("timer")
+        && results.at(2).equals("response") && results.at(3).equals("streams") && results.at(4).equals("wasm")
+        && results.at(5).equals("fs"), "every asynchronous binding check settled");
+    return js_literal("bindings passed");
+}
+
+// The synchronous checks, then a promise for the asynchronous ones.
+fn start_binding_checks(): JsValue {
+    check_binding_values();
+    check_node_bindings();
+    var steps = js_array();
+    steps.push(start_channel());
+    steps.push(start_timer());
+    steps.push(js_response(js_literal("text body")).text().then(binding_text_body, null, 0));
+    steps.push(start_streams());
+    steps.push(start_wasm());
+    steps.push(start_node());
+    return js_global("Promise").call1("all", steps).then(binding_all, null, 0);
+}

@@ -1,0 +1,75 @@
+// Browser host for bridge_checks.tower: serves scaffolding/ under a strict
+// Content-Security-Policy and runs the checks headless in each named browser,
+// once in an ordinary page and once in a cross-origin isolated page (where
+// SharedArrayBuffer exists).
+// Usage: node browsers.mjs bridge_checks.wasm [chromium|chrome|msedge|firefox|webkit ...]
+// fiber_checks.wasm is read from the directory of bridge_checks.wasm.
+// TOWER_PLAYWRIGHT names the playwright module (default: the playground's).
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {dirname, extname, join, normalize, resolve} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const wasm = resolve(process.argv[2]);
+const fiberWasm = join(dirname(wasm), 'fiber_checks.wasm');
+const names = process.argv.length > 3 ? process.argv.slice(3) : ['chromium'];
+const module = process.env.TOWER_PLAYWRIGHT ? pathToFileURL(process.env.TOWER_PLAYWRIGHT).href :
+  new URL('../../../playground/node_modules/playwright/index.mjs', import.meta.url).href;
+const playwright = await import(module);
+const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'";
+const isolation = {'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp'};
+const types = {'.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.wasm': 'application/wasm'};
+// Playwright's Chromium gets the flags of the WebGPU checks in scaffolding/tests/webgpu,
+// which give it SwiftShader's Vulkan where no GPU exists.
+const webgpu = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--ignore-gpu-blocklist',
+  '--enable-features=Vulkan', '--disable-vulkan-surface', '--use-angle=vulkan'];
+
+async function serve(extra) {
+  const server = createServer(async (request, response) => {
+    const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const file = path === '/bridge_checks.wasm' ? wasm : path === '/fiber_checks.wasm' ? fiberWasm : normalize(join(root, path));
+    const headers = {'content-security-policy': policy, 'cache-control': 'no-store', ...extra};
+    if (file !== wasm && file !== fiberWasm && !file.startsWith(root)) return response.writeHead(403, headers).end();
+    try {
+      const body = await readFile(file);
+      response.writeHead(200, {...headers, 'content-type': types[extname(file)] || 'application/octet-stream'}).end(body);
+    } catch {
+      response.writeHead(404, headers).end();
+    }
+  });
+  await new Promise(listening => server.listen(0, '127.0.0.1', listening));
+  return {server, url: `http://127.0.0.1:${server.address().port}/tests/js_bridge/page.html`};
+}
+
+const pages = [{label: '', ...await serve({})}, {label: ' (isolated)', ...await serve(isolation)}];
+let failures = 0;
+try {
+  for (const name of names) {
+    const channel = name === 'chrome' || name === 'msedge' ? name : undefined;
+    const args = name === 'chromium' ? webgpu : [];
+    const browser = await playwright[channel ? 'chromium' : name].launch({channel, headless: true, args});
+    try {
+      for (const {label, url} of pages) {
+        const page = await browser.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(String(error)));
+        await page.goto(url);
+        const handle = await page.waitForFunction(() => globalThis.bridgeResult, null, {timeout: 120000});
+        const result = await handle.jsonValue();
+        console.log(`${name} ${browser.version()}${label}: ${result.ok ? result.text : 'FAILED\n' + result.text}`);
+        for (const error of errors) console.log(`${name}${label} page error: ${error}`);
+        if (!result.ok || errors.length) ++failures;
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  for (const {server} of pages) server.close();
+}
+if (failures) {
+  console.error(`Bridge checks failed in ${failures} page(s)`);
+  process.exitCode = 1;
+}

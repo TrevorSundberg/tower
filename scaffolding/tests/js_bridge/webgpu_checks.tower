@@ -1,0 +1,210 @@
+import tower;
+import library.js;
+import library.js.webgpu;
+import skips;
+
+// Checks of library/js/webgpu.tower: a compute shader doubles a storage
+// buffer through an automatic and then an explicit pipeline layout, the
+// result is read back with mapAsync, a texture is written and viewed, a
+// validation error is caught by an error scope, and destroying the device
+// resolves its lost promise. Hosts without WebGPU or an adapter report the
+// checks as skipped by name.
+
+fn gpu_check(condition: bool, message: u8*): void {
+    if !condition { trap(message, 0); }
+}
+
+var DoubleShader: u8* = "@group(0) @binding(0) var<storage, read_write> data: array<u32>;\n@compute @workgroup_size(4) fn main(@builtin(global_invocation_id) id: vec3<u32>) { data[id.x] = data[id.x] * 2u; }\n";
+
+struct GpuRun {
+    device: JsGpuDevice; storage: JsGpuBuffer; readback: JsGpuBuffer; module: JsValue;
+    factor: u32; round: u32;
+}
+var gpu_run: GpuRun = default;
+
+fn gpu_skip(reason: u8*): JsValue {
+    not_checked(reason);
+    return js_literal("webgpu passed");
+}
+
+fn gpu_finish(): void {
+    gpu_run.storage.destroy();
+    gpu_run.readback.destroy();
+    gpu_run.storage.release();
+    gpu_run.readback.release();
+    gpu_run.module.release();
+}
+
+fn gpu_lost(context: usize, info: JsValue): JsValue {
+    gpu_check(info.get("reason").equals("destroyed"), "device.lost after destroy");
+    gpu_run.device.release();
+    gpu_run = default;
+    return js_literal("webgpu passed");
+}
+
+fn gpu_error_checked(context: usize, error: JsValue): JsValue {
+    gpu_check(!error.is_null() && error.get("message").is_string(), "an error scope catches a validation error");
+    var lost = gpu_run.device.lost();
+    gpu_finish();
+    gpu_run.device.destroy();
+    return lost.then(gpu_lost, null, 0);
+}
+
+// Record one dispatch of `pipeline` over the storage buffer and read it back.
+fn gpu_dispatch(pipeline: JsGpuComputePipeline, group: JsValue): JsValue {
+    var encoder = gpu_run.device.create_command_encoder();
+    var pass = encoder.begin_compute_pass();
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, group);
+    pass.dispatch_workgroups(1, 1, 1);
+    pass.end();
+    encoder.copy_buffer_to_buffer(gpu_run.storage, 0, gpu_run.readback, 0, 16);
+    gpu_run.device.queue().submit(encoder.finish());
+    return gpu_run.readback.map_async(GpuMapRead);
+}
+
+fn gpu_storage_group(layout: JsValue): JsValue {
+    var resource = js_object();
+    resource.set("buffer", gpu_run.storage);
+    var entry = js_object();
+    entry.set_number("binding", 0.0);
+    entry.put("resource", resource);
+    var entries = js_array();
+    entries.push(entry);
+    var descriptor = js_object();
+    descriptor.set("layout", layout);
+    descriptor.put("entries", entries);
+    return gpu_run.device.create_bind_group(descriptor);
+}
+
+// An external texture of a VideoFrame, in a bind group whose layout entry
+// takes one.
+fn check_external_texture(): void {
+    if js_global("VideoFrame").is_undefined() {
+        not_checked("GPUExternalTexture (no VideoFrame)");
+        return;
+    }
+    var pixels = js_new1("Uint8Array", js_int(64));
+    var setup = js_object();
+    setup.set_literal("format", "RGBA");
+    setup.set_number("codedWidth", 4.0);
+    setup.set_number("codedHeight", 4.0);
+    setup.set_number("timestamp", 0.0);
+    var frame = js_new2("VideoFrame", pixels, setup);
+    defer frame.call0("close");
+    var external = gpu_run.device.import_external_texture(frame, js_literal("frame"));
+    if external.failed() {
+        // Some platforms cannot import a frame in memory, such as Chromium on
+        // SwiftShader; any other failure is a real one.
+        gpu_check(js_exception().get("name").equals("OperationError"), "importExternalTexture");
+        not_checked("GPUExternalTexture (the platform refused to import a frame)");
+        return;
+    }
+    gpu_check(external.brand_is("GPUExternalTexture"), "importExternalTexture");
+    var entry = js_object();
+    entry.set_number("binding", 0.0);
+    entry.set_number("visibility", convert(f64, GpuShaderCompute));
+    entry.put("externalTexture", js_object());
+    var entries = js_array();
+    entries.push(entry);
+    var layout_descriptor = js_object();
+    layout_descriptor.put("entries", entries);
+    var layout = gpu_run.device.create_bind_group_layout(layout_descriptor);
+    var group_entry = js_object();
+    group_entry.set_number("binding", 0.0);
+    group_entry.set("resource", external);
+    var group_entries = js_array();
+    group_entries.push(group_entry);
+    var group_descriptor = js_object();
+    group_descriptor.set("layout", layout);
+    group_descriptor.put("entries", group_entries);
+    gpu_check(gpu_run.device.create_bind_group(group_descriptor).brand_is("GPUBindGroup"), "a bind group with an external texture");
+}
+
+fn gpu_mapped(context: usize, value: JsValue): JsValue {
+    var words = js_new1("Uint32Array", gpu_run.readback.get_mapped_range());
+    var factor = gpu_run.factor;
+    gpu_check(words.length() == 4 && words.at(0).u32() == factor && words.at(3).u32() == 4 * factor, "the doubled buffer");
+    gpu_run.readback.unmap();
+    gpu_run.round++;
+    if gpu_run.round == 1 {
+        // The same shader through an explicit layout and a synchronous pipeline.
+        var buffer_layout = js_object();
+        buffer_layout.set_literal("type", "storage");
+        var entry = js_object();
+        entry.set_number("binding", 0.0);
+        entry.set_number("visibility", convert(f64, GpuShaderCompute));
+        entry.put("buffer", buffer_layout);
+        var entries = js_array();
+        entries.push(entry);
+        var layout_descriptor = js_object();
+        layout_descriptor.put("entries", entries);
+        var group_layout = gpu_run.device.create_bind_group_layout(layout_descriptor);
+        var layouts = js_array();
+        layouts.push(group_layout);
+        var pipeline_layout_descriptor = js_object();
+        pipeline_layout_descriptor.put("bindGroupLayouts", layouts);
+        var pipeline_layout = gpu_run.device.create_pipeline_layout(pipeline_layout_descriptor);
+        var pipeline = gpu_run.device.create_compute_pipeline(js_gpu_compute_pipeline_descriptor(pipeline_layout, gpu_run.module,
+            js_literal("explicit")));
+        gpu_check(pipeline.value.ok(), "a pipeline with an explicit layout");
+        gpu_run.factor = 4;
+        return gpu_dispatch(pipeline, gpu_storage_group(group_layout)).then(gpu_mapped, null, 0);
+    }
+    // A texture written by the queue and viewed.
+    var texture = gpu_run.device.create_texture(js_gpu_texture_descriptor(2, 2, "rgba8unorm",
+        GpuTextureTextureBinding | GpuTextureCopyDst));
+    var pixels = js_new1("Uint8Array", js_int(16));
+    gpu_check(gpu_run.device.queue().write_texture(texture, pixels, 8, 2, 2), "writeTexture");
+    gpu_check(texture.create_view().brand_is("GPUTextureView"), "createView");
+    texture.destroy();
+    check_external_texture();
+    // MAP_READ cannot be combined with STORAGE.
+    gpu_run.device.push_error_scope("validation");
+    gpu_run.device.create_buffer(js_gpu_buffer_descriptor(4, GpuBufferMapRead | GpuBufferStorage, js_undefined()));
+    return gpu_run.device.pop_error_scope().then(gpu_error_checked, null, 0);
+}
+
+fn gpu_pipeline_ready(context: usize, value: JsValue): JsValue {
+    var pipeline = js_gpu_compute_pipeline(value);
+    gpu_check(pipeline.value.brand_is("GPUComputePipeline"), "createComputePipelineAsync");
+    gpu_run.factor = 2;
+    return gpu_dispatch(pipeline, gpu_storage_group(pipeline.get_bind_group_layout(0))).then(gpu_mapped, null, 0);
+}
+
+fn gpu_device_ready(context: usize, value: JsValue): JsValue {
+    gpu_run.device = js_gpu_device(value).keep();  // keep() takes the borrowed argument over
+    gpu_check(gpu_run.device.ok() && gpu_run.device.value.brand_is("GPUDevice"), "requestDevice");
+    gpu_check(gpu_run.device.limits().get_number("maxComputeWorkgroupsPerDimension") >= 65535.0, "device limits");
+    gpu_run.storage = gpu_run.device.create_buffer(js_gpu_buffer_descriptor(16, GpuBufferStorage | GpuBufferCopySrc | GpuBufferCopyDst,
+        js_literal("storage"))).keep();
+    gpu_run.readback = gpu_run.device.create_buffer(js_gpu_buffer_descriptor(16, GpuBufferMapRead | GpuBufferCopyDst,
+        js_undefined())).keep();
+    gpu_check(gpu_run.storage.size() == 16.0, "buffer size");
+    var data = js_new1("Uint32Array", js_int(4));
+    for (var i: u32 = 0; i < 4; i++) { data.set_at(i, js_int(convert(i32, i + 1))); }
+    gpu_check(gpu_run.device.queue().write_buffer(gpu_run.storage, 0, data), "writeBuffer");
+    var spare = gpu_run.device.create_buffer(js_gpu_buffer_descriptor(16, GpuBufferStorage | GpuBufferCopyDst, js_undefined()));
+    var encoder = gpu_run.device.create_command_encoder();
+    encoder.clear_buffer(spare, 0, 16);
+    gpu_run.device.queue().submit(encoder.finish());
+    spare.destroy();
+    gpu_run.module = gpu_run.device.create_shader_module(js_gpu_shader_descriptor(js_literal(DoubleShader), js_literal("double"))).keep();
+    var descriptor = js_gpu_compute_pipeline_descriptor(js_literal("auto"), gpu_run.module, js_undefined());
+    return gpu_run.device.create_compute_pipeline_async(descriptor).then(gpu_pipeline_ready, null, 0);
+}
+
+fn gpu_adapter_ready(context: usize, value: JsValue): JsValue {
+    var adapter = js_gpu_adapter(value);
+    if !adapter.ok() { return gpu_skip("WebGPU (no adapter)"); }
+    gpu_check(adapter.limits().get_number("maxBufferSize") > 0.0 && !adapter.features().is_undefined(), "adapter limits");
+    return adapter.request_device(js_undefined()).then(gpu_device_ready, null, 0);
+}
+
+fn start_webgpu_checks(): JsValue {
+    if js_gpu().is_undefined() {
+        not_checked("WebGPU");
+        return js_global("Promise").call1("resolve", js_literal("webgpu passed"));
+    }
+    return js_gpu_request_adapter(js_undefined()).then(gpu_adapter_ready, null, 0);
+}

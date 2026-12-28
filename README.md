@@ -96,6 +96,7 @@ Portable, pure-Tower releases are still a goal.
 - [A tour of Tower](docs/tour.md): the language and its design, one runnable example at a time.
 - [Language guide](docs/tower.md): the complete reference for `import tower;`.
 - [Foundation](docs/foundation.md) and [modules](docs/modules.md): the low-level layer and how imports connect the layers.
+- [JavaScript bridge](docs/javascript-bridge.md): JavaScript values, callbacks and promises for Tower compiled to WebAssembly.
 - [Examples](scaffolding/examples): programs from collections to a [native Vulkan window](scaffolding/examples/tower_vulkan_window.md).
 - [Sources](scaffolding): the [compiler](scaffolding/compiler), [library](scaffolding/library) and [backend](scaffolding/backend/README.md).
 

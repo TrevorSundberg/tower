@@ -1,0 +1,55 @@
+import tower;
+import .js;
+
+// Timers, the monotonic clock and the navigator. Handlers are JavaScript
+// functions, usually made with js_function.
+
+// The bridge handle of `performance`, made permanent on first use. Staged
+// storage keeps the cache out of module initializers, so libraries can use it.
+struct JsClock { performance: JsValue; }
+fn js_clock_new(): JsClock* {
+    var clock = alloc(JsClock, 1);
+    *clock = default;
+    return clock;
+}
+fn js_clock(): JsClock* { return comptime(js_clock_new()); }
+
+// performance.now() in milliseconds.
+fn js_now(): f64 {
+    var clock = js_clock();
+    if clock.performance.handle == JsHandle.Failed { clock.performance = js_global("performance").permanent(); }
+    return clock.performance.call_number0("now");
+}
+
+// setTimeout(handler, milliseconds) returns the timer: a number in browsers,
+// a Timeout object in Node. Keep it to clear it from a later entry.
+fn js_set_timeout(handler: JsValue, milliseconds: f64): JsValue {
+    return js_global_this().call2("setTimeout", handler, js_number(milliseconds));
+}
+// setTimeout(handler, milliseconds, argument): the handler receives argument.
+fn js_set_timeout_with(handler: JsValue, milliseconds: f64, argument: JsValue): JsValue {
+    return js_global_this().call3("setTimeout", handler, js_number(milliseconds), argument);
+}
+fn js_clear_timeout(timer: JsValue): void { js_global_this().call1("clearTimeout", timer); }
+fn js_set_interval(handler: JsValue, milliseconds: f64): JsValue {
+    return js_global_this().call2("setInterval", handler, js_number(milliseconds));
+}
+fn js_clear_interval(timer: JsValue): void { js_global_this().call1("clearInterval", timer); }
+fn js_queue_microtask(handler: JsValue): void { js_global_this().call1("queueMicrotask", handler); }
+
+// globalThis.navigator, or undefined (Node before 21 has none).
+fn js_navigator(): JsValue { return js_global("navigator"); }
+// navigator.hardwareConcurrency, or 0 when it is unknown.
+fn js_hardware_concurrency(): u32 {
+    var navigator = js_navigator();
+    if navigator.is_undefined() { return 0; }
+    return navigator.get_u32("hardwareConcurrency");
+}
+// navigator.userAgent, or undefined.
+fn js_user_agent(): JsValue {
+    var navigator = js_navigator();
+    if navigator.is_undefined() { return js_undefined(); }
+    return navigator.get("userAgent");
+}
+// typeof globalThis[name] !== "undefined"
+fn js_has_global(name: u8*): bool { return !js_global(name).is_undefined(); }

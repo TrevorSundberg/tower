@@ -61,6 +61,17 @@ library/integer_bits.tower
 library/intervals.tower
 library/job_lists.tower
 library/jobs.tower
+library/js.tower
+library/js/canvas.tower
+library/js/fetch.tower
+library/js/messaging.tower
+library/js/node.tower
+library/js/timers.tower
+library/js/wasm.tower
+library/js/webcodecs.tower
+library/js/webgl2.tower
+library/js/webgpu.tower
+library/js_async.tower
 library/json.tower
 library/json_map.tower
 library/json_syntax.tower

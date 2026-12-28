@@ -272,6 +272,9 @@ check_node_exports() {
   (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
     "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
   make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
+  release_phase_boundary 'JavaScript bridge'
+  mkdir -p build/js-bridge
+  make -C build/js-bridge -f "$repo/scaffolding/tests/js_bridge/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 1 taskset -c "$verification_cpus" npm run test:node --prefix playground

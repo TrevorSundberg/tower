@@ -1,0 +1,89 @@
+import tower;
+import .js;
+
+// Node built-ins, reached at run time through process.getBuiltinModule (Node
+// 20.16 and later), so that a module using them still loads in browsers.
+// Thin wrappers over library/js.tower: each performs the JavaScript call of
+// its name, failures leave the exception pending, and results follow the
+// usual entry-scope lifetime.
+
+// process.getBuiltinModule(name), or undefined outside Node.
+fn js_node_builtin(name: u8*): JsValue {
+    var process = js_global("process");
+    if process.is_undefined() || !process.get("getBuiltinModule").is_function() { return js_undefined(); }
+    return process.call1("getBuiltinModule", js_literal(name));
+}
+// Whether this realm is Node with getBuiltinModule.
+fn js_is_node(): bool { return !js_node_builtin("node:process").is_undefined(); }
+
+// process.argv, process.env[name], process.exitCode = code, process.cwd().
+fn js_process_argv(): JsValue { return js_global("process").get("argv"); }
+fn js_process_env(name: u8*): JsValue { return js_global("process").get("env").get(name); }
+fn js_process_set_exit_code(code: i32): bool { return js_global("process").set("exitCode", js_int(code)); }
+fn js_process_cwd(): JsValue { return js_global("process").call0("cwd"); }
+fn js_process_platform(): JsValue { return js_global("process").get("platform"); }
+
+// node:fs/promises. Each returns a promise.
+fn js_fs_promises(): JsValue { return js_node_builtin("node:fs/promises"); }
+fn js_fs_read_file(path: JsValue): JsValue { return js_fs_promises().call1("readFile", path); }
+fn js_fs_read_text(path: JsValue): JsValue { return js_fs_promises().call2("readFile", path, js_literal("utf8")); }
+fn js_fs_write_file(path: JsValue, data: JsValue): JsValue { return js_fs_promises().call2("writeFile", path, data); }
+fn js_fs_mkdir(path: JsValue, recursive: bool): JsValue {
+    var options = js_object();
+    options.set_bool("recursive", recursive);
+    return js_fs_promises().call2("mkdir", path, options);
+}
+fn js_fs_rm(path: JsValue, recursive: bool, force: bool): JsValue {
+    var options = js_object();
+    options.set_bool("recursive", recursive);
+    options.set_bool("force", force);
+    return js_fs_promises().call2("rm", path, options);
+}
+fn js_fs_readdir(path: JsValue): JsValue { return js_fs_promises().call1("readdir", path); }
+fn js_fs_stat(path: JsValue): JsValue { return js_fs_promises().call1("stat", path); }
+fn js_fs_mkdtemp(prefix: JsValue): JsValue { return js_fs_promises().call1("mkdtemp", prefix); }
+
+// node:fs synchronous calls, which return their results directly.
+fn js_fs(): JsValue { return js_node_builtin("node:fs"); }
+fn js_fs_read_file_sync(path: JsValue): JsValue { return js_fs().call1("readFileSync", path); }
+fn js_fs_write_file_sync(path: JsValue, data: JsValue): bool { return js_fs().call2("writeFileSync", path, data).ok(); }
+fn js_fs_exists_sync(path: JsValue): bool { return js_fs().call1("existsSync", path).truthy(); }
+fn js_fs_mkdir_sync(path: JsValue, recursive: bool): bool {
+    var options = js_object();
+    options.set_bool("recursive", recursive);
+    return js_fs().call2("mkdirSync", path, options).ok();
+}
+fn js_fs_rm_sync(path: JsValue, recursive: bool, force: bool): bool {
+    var options = js_object();
+    options.set_bool("recursive", recursive);
+    options.set_bool("force", force);
+    return js_fs().call2("rmSync", path, options).ok();
+}
+fn js_fs_readdir_sync(path: JsValue): JsValue { return js_fs().call1("readdirSync", path); }
+fn js_fs_stat_sync(path: JsValue): JsValue { return js_fs().call1("statSync", path); }
+fn js_fs_copy_file_sync(source: JsValue, destination: JsValue): bool {
+    return js_fs().call2("copyFileSync", source, destination).ok();
+}
+fn js_fs_mkdtemp_sync(prefix: JsValue): JsValue { return js_fs().call1("mkdtempSync", prefix); }
+
+// node:child_process. spawn_sync returns {status, signal, stdout, stderr,
+// error}; spawn returns a ChildProcess. `options` may be undefined.
+fn js_child_process(): JsValue { return js_node_builtin("node:child_process"); }
+fn js_spawn_sync(command: JsValue, arguments: JsValue, options: JsValue): JsValue {
+    return js_child_process().call3("spawnSync", command, arguments, options);
+}
+fn js_spawn(command: JsValue, arguments: JsValue, options: JsValue): JsValue {
+    return js_child_process().call3("spawn", command, arguments, options);
+}
+fn js_exec_file_sync(command: JsValue, arguments: JsValue, options: JsValue): JsValue {
+    return js_child_process().call3("execFileSync", command, arguments, options);
+}
+
+// node:path, node:url and node:os helpers.
+fn js_path_join(left: JsValue, right: JsValue): JsValue { return js_node_builtin("node:path").call2("join", left, right); }
+fn js_path_resolve(path: JsValue): JsValue { return js_node_builtin("node:path").call1("resolve", path); }
+fn js_path_dirname(path: JsValue): JsValue { return js_node_builtin("node:path").call1("dirname", path); }
+// url.pathToFileURL(path).href and url.fileURLToPath(url).
+fn js_file_url(path: JsValue): JsValue { return js_node_builtin("node:url").call1("pathToFileURL", path).get("href"); }
+fn js_file_path(url: JsValue): JsValue { return js_node_builtin("node:url").call1("fileURLToPath", url); }
+fn js_tmpdir(): JsValue { return js_node_builtin("node:os").call0("tmpdir"); }

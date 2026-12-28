@@ -1,0 +1,69 @@
+import tower;
+import js;
+
+// Optional fibers: Tower code that waits for JavaScript promises, as an async
+// function does with await. js_async(callback, context) runs callback(context,
+// undefined) as a fiber at once and returns a promise for its result; inside
+// it, js_await(value) suspends the fiber until the value settles and returns
+// the fulfilled value, or a failed value with the rejection reason pending
+// (rule 3 of library/js). js_async_function makes a JavaScript function that
+// starts such a fiber on every call and returns its promise, for JavaScript
+// code that awaits a Tower handler.
+//
+// Fibers need JavaScript Promise Integration (WebAssembly.Suspending and
+// WebAssembly.promising), in Node 25 and Chrome and Edge 137 and later, and a
+// module instantiated by library/js/fibers.mjs instead of bridge.mjs. Without
+// them js_async fails with a TypeError. Code that must run on every engine the
+// core bridge supports keeps to then() callbacks; fibers suit tests and tools.
+//
+// Each fiber runs on a shadow stack of its own in linear memory, which
+// fibers.mjs switches, because fibers interleave: a fiber that waits keeps its
+// frames, and whatever runs meanwhile must not reuse them. js_await works only
+// in the fiber's own code: in a callback that JavaScript calls while the fiber
+// runs, it returns a failed value (TypeError), because JavaScript frames cannot
+// be suspended. Handles made in a fiber belong to it until it ends, as in an
+// entry, and so does its pending exception.
+
+// The bridge ABI for fibers.
+extern fn jsb_async(callback: function(JsValue, usize, JsValue), context: usize): u32;
+extern fn jsb_await_ready(handle: u32): u32;
+extern fn jsb_await(fiber: u32, handle: u32): u32;
+extern fn jsb_resume(fiber: u32): u32;
+extern fn jsb_async_return(handle: u32): void;
+
+// The bridge runs every fiber through this export, called with
+// WebAssembly.promising on the fiber's own stack.
+export fn jsb_async_callback(callback: function(JsValue, usize, JsValue), context: usize, argument: u32): void {
+    jsb_async_return(callback(context, {handle: argument}).handle);
+}
+
+// The stacks of fibers.
+export fn jsb_stack_reserve(bytes: usize): u8* { return alloc(u8, bytes); }
+export fn jsb_stack_release(stack: u8*): void { free(stack); }
+
+// Run callback(context, undefined) as a fiber. The result is a promise for its
+// result; a failed result rejects it with the pending exception, and so does
+// a trap or js_rethrow() inside the fiber.
+fn js_async(callback: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return {handle: jsb_async(callback, context)};
+}
+
+// A JavaScript function that runs callback(context, its first argument), or
+// (the second form) callback(context, an array of all its arguments), as a
+// fiber and returns a promise for the result.
+fn js_async_function(callback: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return {handle: jsb_function(callback, context, JsArguments.FirstInFiber)};
+}
+fn js_async_function_arguments(callback: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return {handle: jsb_function(callback, context, JsArguments.AllInFiber)};
+}
+
+// Wait for `value` (a promise, a thenable or any other value) in a fiber. A
+// failed value fails again at once, with its exception still pending.
+fn js_await(value: JsValue): JsValue {
+    // jsb_await_ready refuses where the engine could not suspend, with the
+    // reason pending; then jsb_await always suspends.
+    var fiber = jsb_await_ready(value.handle);
+    if fiber == 0 { return {handle: JsHandle.Failed}; }
+    return {handle: jsb_resume(jsb_await(fiber, value.handle))};
+}

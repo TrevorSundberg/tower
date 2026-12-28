@@ -1,0 +1,21 @@
+import tower;
+import library.js;
+
+// A check that needs something the host lacks is named in the result, never
+// counted as passed.
+struct Skipped { names: JsValue; }
+var skipped: Skipped = default;
+
+fn not_checked(reason: u8*): void {
+    if skipped.names.handle == 0 { skipped.names = js_array().keep(); }
+    skipped.names.push(js_literal(reason));
+}
+
+// `passed`, followed by the names of the checks that did not run.
+fn with_skipped(passed: JsValue): JsValue {
+    if skipped.names.handle == 0 { return passed; }
+    var names = skipped.names.call1("join", js_literal(", "));
+    skipped.names.release();
+    skipped = default;
+    return passed.call2("concat", js_literal("; skipped: "), names);
+}

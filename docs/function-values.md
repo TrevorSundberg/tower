@@ -70,7 +70,9 @@ External aggregate-by-value ABI classification, variadic callbacks, capturing
 closures and generic-function address deduction remain separate work. The C and
 BrightScript source emitters diagnose function values as unsupported; use LLVM
 native/Wasm or the portable interpreter. JavaScript host callback adaptation is
-separate from linking Tower callback code into a Wasm module.
+separate from linking Tower callback code into a Wasm module; the
+[JavaScript bridge](javascript-bridge.md) wraps `function(JsValue, usize, JsValue)`
+values as JavaScript functions.
 
 Implementation and tests live in Tower, using the existing ECS body/declaration
 workers, signature publication barrier and shared interpreter operations. Run
