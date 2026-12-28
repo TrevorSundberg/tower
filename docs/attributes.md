@@ -227,3 +227,64 @@ The driver lowers the bound declaration to WGSL and defines the accessor
 in the Wasm object. The module constructor borrows the exact UTF-8 range
 during its call. No external shader SDK is required for this target.
 [WebGPU application and readback](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-wgsl)
+
+## Code generation hints
+
+`library.optimization` declares `[optimize(hints)]` for functions. The
+argument combines `Optimize*` constants with `|`. The LLVM backend maps
+them to function attributes; they never change defined behavior.
+
+| Constant | LLVM attribute | Meaning |
+| --- | --- | --- |
+| `OptimizeNoInline` | `noinline` | Keep every call out of line |
+| `OptimizeAlwaysInline` | `alwaysinline` | Inline every direct call |
+| `OptimizeMinSize` | `minsize`, `optsize` | Smallest code, as clang `-Oz` |
+| `OptimizeSize` | `optsize` | Smaller code, as clang `-Os` |
+| `OptimizeSpeed` | none | Exempt from `--optimize size` |
+| `OptimizeCold` | `cold` | Rarely executed; calls are unlikely |
+
+```tower
+import tower;
+import library.optimization;
+
+[optimize(OptimizeNoInline)] fn encode_stage(x: u32): u32 { return x * 3 + 1; }
+[optimize(OptimizeCold | OptimizeNoInline)] fn report_failure(code: u32): u32 { return code ^ 23130; }
+[optimize(OptimizeCold)] extern fn abort_encoder(code: u32): void;
+```
+
+An extern accepts only `OptimizeCold`. `OptimizeNoInline` with
+`OptimizeAlwaysInline`, `OptimizeSpeed` with a size hint and unknown bits
+are reported at the declaration. Constant propagation can still remove a
+call to a `noinline` function whose result it computes.
+
+`towerc --optimize size` gives every defined function of the object
+`minsize` and `optsize`, as a clang `#pragma clang attribute` for
+`minsize` does for a file. A function marked `OptimizeSpeed` keeps the
+speed pipeline and one marked `OptimizeSize` keeps `optsize` only. The
+pass pipeline stays `default<O2>`. The default `--optimize speed` adds no
+attribute.
+
+## Link names
+
+`library.link_name` declares `[link_name("symbol")]` for extern and
+exported functions. The object symbol, wasm import name and wasm export
+name use the given bytes instead of the Tower name, so names that Tower
+reserves can still be foreign symbols:
+
+```tower
+import tower;
+import library.link_name;
+
+[link_name("free")] extern fn c_free(pointer: void*): void;
+[link_name("hme_version")] export fn version(): u32 { return 2; }
+```
+
+Calls use the Tower name. The constructor copies 1 to 128 nonzero bytes
+into a `u8[128]` field, so the attribute survives canonical Foundation.
+A link name on an ordinary function, a duplicate symbol, a Tower runtime
+name such as `tower_trap`, Stronghold symbols and temporal execution
+profiles are rejected. `--interpret` has no foreign bindings for these
+declarations, as for every other extern. The existing
+[foreign-name spellings](../scaffolding/backend/FOREIGN.md), such as
+``extern fn `c_name(void free(void* p))`(p: void*): void;``, remain an
+alternative that also derives C++ names.

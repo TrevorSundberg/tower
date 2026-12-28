@@ -446,6 +446,69 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
     foreach (var &slot in &entry.slots) { fill(entry.data.data + slot.offset, 0, slot.size); }
 }
 
+// Function and type values in a module variable's result become relocation
+// slots. Any other reference byte is an address the stage stored in plain
+// data; such a result is left to the variable's run-time initialization.
+fn sem_staged_source_slots(c: SemanticContext*, result: SemanticEvaluation*, type: FoundationType*, address: u64, origin: usize): bool {
+    var size = semantic_size(type);
+    var execution = sem_staged_execution(result);
+    if type.pointers == 0 && (type.scalar == SArray || type.scalar == SStruct) && sem_staged_references(c, type) {
+        var record = sem_get(type.record);
+        if type.scalar == SArray {
+            var stride = convert(u64, semantic_size(&record.element));
+            for (var index = 0 .. record.length) {
+                if !sem_staged_source_slots(c, result, &record.element, address + convert(u64, index) * stride, origin) { return false; }
+            }
+            return true;
+        }
+        foreach (var item in &record.items) {
+            var field = sem_get(item);
+            if !sem_staged_source_slots(c, result, &field.type, address + convert(u64, field.byte_offset), origin) { return false; }
+        }
+        return true;
+    }
+    var data = ix_bytes(&execution, address, size, 0);
+    var state = ix_state_bytes(&execution, address, size);
+    if data == null || result.invocation.state.failed { return false; }
+    var references: usize = 0;
+    for (var i: usize = 0; state != null && i < size; i++) {
+        if state[i] == StagedReferenceByte { references++; }
+    }
+    var reference = type.pointers == 0 && (type.scalar == SFunction || type.scalar == SType);
+    if !reference { return references == 0; }
+    var bits_value = sem_staged_bits(data, state, size);
+    if bits_value == 0 { return true; }
+    if references != size { return false; }
+    var slot: FoundationStorageSlot = default;
+    var offset = sem_get(result.subject).start;
+    if type.scalar == SFunction {
+        slot.function = interpreter_function_result(&result.invocation, bits_value, type, offset);
+        if result.invocation.state.failed || slot.function == null { return false; }
+    } else if !interpreter_type_result(&result.invocation, bits_value, &slot.type, offset) { return false; }
+    return sem_staged_slot(c, result, origin, address, size, slot);
+}
+
+// The initial bytes of a module variable, read from its optional stage's
+// retained result frame before the invocation is disposed. The source entry
+// owns no declaration, initializer or later-stage copy: the variable keeps its
+// own statements, and only a library replaces them with these bytes.
+fn sem_staged_source(c: SemanticContext*, result: SemanticEvaluation*): bool {
+    if result.invocation.context.address_exposed { return false; }
+    var declaration = result.storage_declaration;
+    var type = sem_get(declaration).type;
+    var entry: SemanticStagedStorage = { declaration: declaration, address: result.invocation.context.result,
+        bytes: convert(u64, semantic_size(&type)), object: true, built: true, source: true, ..default };
+    if !result.storage.push(entry) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return false; }
+    var index = result.storage.length - 1;
+    if !sem_staged_source_slots(c, result, &type, entry.address, index) || !sem_ok(c) {
+        result.storage.data[index].slots.dispose();
+        result.storage.length = index;
+        return false;
+    }
+    sem_staged_snapshot(c, result, index);
+    return sem_ok(c);
+}
+
 // Objects reached while initializing others join this evaluation in
 // discovery order, so shared and cyclic edges name one declaration each.
 fn sem_staged_build(c: SemanticContext*, result: SemanticEvaluation*): void {
@@ -524,7 +587,8 @@ fn sem_staged_reference(c: SemanticContext*, result: SemanticEvaluation*, node: 
 fn sem_staged_publish(c: SemanticContext*, result: SemanticEvaluation*): void {
     foreach (var &entry in &result.storage) {
         if !sem_ok(c) { return; }
-        if entry.imported { continue; }
+        // A source variable can change at run time; no stage may copy it.
+        if entry.imported || entry.source { continue; }
         var error: WorkBudgetError;
         var storage = bits(IMStagedStorage*, entity_component_data(entity_component_add_result(entry.declaration, c.evaluation_staged, &error)));
         if storage == null { sem_type_resource(c, result.subject, error); return; }
@@ -962,7 +1026,7 @@ fn sem_staged_storage_publish(c: SemanticContext*): void {
         var result = bits(SemanticEvaluation*, job);
         if result.storage.length == 0 || !result.ready.ready || result.ready.failed { continue; }
         foreach (var &entry in &result.storage) {
-            if entry.object && !entry.imported { sem_staged_declare(c, result.subject, entry.declaration); }
+            if entry.object && !entry.imported && !entry.source { sem_staged_declare(c, result.subject, entry.declaration); }
         }
     }
     sem_staged_tables(c);

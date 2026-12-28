@@ -41,6 +41,8 @@ struct SemanticProgram {
     test_mode: bool;
     // Allows the larger limits of template expansion.
     large: bool;
+    // A library build: module aggregates start from compile-time bytes.
+    static_storage: bool;
     test_count: usize;
     syntax_revisions: vector(FrontendRevision*);
 }

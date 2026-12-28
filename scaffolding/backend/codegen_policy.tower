@@ -1,0 +1,73 @@
+import tower;
+import bindings;
+import context;
+import text;
+import codegen_types;
+
+extern fn LLVMGetTargetMachineTarget(machine: void*): void*;
+extern fn LLVMGetTargetMachineTriple(machine: void*): u8*;
+extern fn LLVMGetTargetMachineCPU(machine: void*): u8*;
+extern fn LLVMGetTargetMachineFeatureString(machine: void*): u8*;
+
+// Each policy is explicit and opt-in. Callers select it after opening the
+// backend and before lowering; the default output of every target is unchanged.
+fn backend_policy_open(b: Backend*): bool {
+    return b != null && !backend_failed(b) && b.source_root == null && b.raw == null && b.optimized == null && b.object == null;
+}
+
+// Every defined function becomes minsize and optsize, like clang -Oz, except
+// a definition annotated OptimizeSpeed or OptimizeSize from library.optimization.
+export fn backend_set_size_optimization(b: Backend*, enabled: bool): bool {
+    if !backend_policy_open(b) { return false; }
+    b.optimize_size = enabled;
+    return true;
+}
+
+// Wasm32 objects default to the PIC model, so each static address is
+// __memory_base plus an offset. A standalone module or reactor that is linked
+// statically can request absolute addresses instead. The target machine is
+// rebuilt with the same target, CPU, features and machine-code level.
+export fn backend_set_static_relocation(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    var triple = LLVMGetTargetMachineTriple(b.machine);
+    var wasm32 = backend_prefix(triple, "wasm32");
+    if !wasm32 {
+        LLVMDisposeMessage(triple);
+        backend_fail(b, "The static relocation model is supported only for wasm32 targets");
+        return false;
+    }
+    var cpu = LLVMGetTargetMachineCPU(b.machine);
+    var features = LLVMGetTargetMachineFeatureString(b.machine);
+    var relocation_static: u32 = 1;
+    var code_model_default: u32 = 0;
+    var machine = LLVMCreateTargetMachine(LLVMGetTargetMachineTarget(b.machine), triple, cpu, features,
+        convert(u32, b.codegen), relocation_static, code_model_default);
+    LLVMDisposeMessage(triple);
+    LLVMDisposeMessage(cpu);
+    LLVMDisposeMessage(features);
+    if machine == null {
+        backend_fail(b, "Unable to create the static-relocation LLVM target");
+        return false;
+    }
+    LLVMDisposeTargetMachine(b.machine);
+    b.machine = machine;
+    return true;
+}
+
+// Wasm modules that must run with an empty import object: checked failures
+// and trap() become `unreachable`, and print is rejected at its call. The
+// object defines the runtime's trap and print entries itself, so the linked
+// runtime imports nothing from the `tower` host module either.
+export fn backend_omit_tower_imports(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if !b.wasm {
+        backend_fail(b, "Omitting the tower host imports applies only to wasm targets");
+        return false;
+    }
+    if b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "Temporal execution profiles record traps and output through the tower host imports");
+        return false;
+    }
+    b.omit_tower_imports = true;
+    return true;
+}

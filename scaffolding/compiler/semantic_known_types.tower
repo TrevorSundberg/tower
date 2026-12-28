@@ -10,6 +10,9 @@ enum SemanticKnownAction: u32 { Scan, Order, Publish, Inputs, Bind }
 
 // Independent facts: mutation/escape analysis proves a fixed binding; ordinary
 // interpreter execution may then prove its value. Neither fact implies the other.
+// A module aggregate is a storage candidate instead: its initializer may still
+// run in a stage, but only to supply the declaration's initial bytes. Reads are
+// never replaced, so the variable can be written at run time.
 struct SemanticKnownBinding {
     owner: void*;
     ordinal: usize;
@@ -20,6 +23,8 @@ struct SemanticKnownBinding {
     block: void*;
     begin: usize;
     end: usize;
+    storage: bool;
+    storage_evaluation: void*;
 }
 
 struct SemanticKnownCandidate { subject: void*; ordinal: usize; }

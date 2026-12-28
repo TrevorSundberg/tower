@@ -24,6 +24,7 @@ fn driver_execution_report(request: DriverRequest*, execution: ExecutionSession*
 }
 
 fn driver_execution_checked(request: DriverRequest*, execution: ExecutionSession*, text: u8*, length: usize, width: u32): bool {
+    execution.static_storage = request.options.library;
     if driver_execution_compile(execution, text, length, width, driver_request_modules(request))
         && execution.program.resource.error == WorkBudgetError.None { return true; }
     driver_execution_report(request, execution, null);

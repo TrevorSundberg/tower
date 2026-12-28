@@ -1,0 +1,229 @@
+import tower;
+import driver;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .host.driver_support;
+
+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
+
+// Opt-in code generation policies: library.optimization hints, the
+// unit-wide --optimize size goal, library.link_name symbols, the wasm32
+// static relocation model and wasm output without the tower host imports.
+
+fn driver_policies_fixture(path: u8*, lines: u8**, count: usize): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    for (var i = 0 .. count) { driver_check(driver_text(&text, lines[i]) && driver_text(&text, "\n"), path); }
+    driver_check(driver_write_file(path, text.data, text.length), path);
+}
+
+fn driver_policies_compile(compiler: u8*, source: u8*, emit: u8*, output: u8*, options: u8**, count: usize): i32 {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", compiler); driver_argument(&args, "", source);
+    driver_argument(&args, "", "--target"); driver_argument(&args, "", "wasm32-unknown-unknown");
+    driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
+    driver_argument(&args, "", "--emit"); driver_argument(&args, "", emit);
+    driver_argument(&args, "", "-o"); driver_argument(&args, "", output);
+    for (var i = 0 .. count) { driver_argument(&args, "", options[i]); }
+    return driver_test_capture(&args);
+}
+
+// Object and module bytes contain zeros, so search them as a byte span.
+fn driver_policies_contains(path: u8*, part: u8*, length: usize): bool {
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    driver_check(driver_read_file(path, &data), path);
+    for (var at: usize = 0; at + length <= data.length; at++) {
+        if memcmp(data.data + at, part, length) == 0 { return true; }
+    }
+    return false;
+}
+
+fn driver_policies_text(path: u8*, part: u8*, present: bool): void {
+    driver_check(driver_policies_contains(path, part, strlen(part)) == present, part);
+}
+
+// The attribute group of a defined or declared function in raw LLVM text:
+// the text between the braces of the group its definition line names.
+fn driver_policies_group(path: u8*, function: u8*, group: ByteBuffer*): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file(path, &text) && host_text_terminate(&text), path);
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    driver_check(driver_text(&name, "@") && driver_text(&name, function) && driver_text(&name, "(") && host_text_terminate(&name), function);
+    var at = strstr(text.data, name.data);
+    driver_check(at != null, function);
+    while *at != 10 && *at != *"#" { at++; }
+    driver_check(*at == *"#", "attribute group reference");
+    var end = at + 1;
+    while *end >= *"0" && *end <= *"9" { end++; }
+    var reference: ByteBuffer = default;
+    defer bytes_dispose(&reference);
+    driver_check(driver_text(&reference, "\nattributes ") && bytes_append(&reference, at, convert(usize, bits(usize, end) - bits(usize, at)))
+        && driver_text(&reference, " = { ") && host_text_terminate(&reference), "attribute group name");
+    var line = strstr(text.data, reference.data);
+    driver_check(line != null, reference.data);
+    var first = line + reference.length;
+    var last = first;
+    while *last != *"}" && *last != 0 { last++; }
+    group.length = 0;
+    driver_check(bytes_append(group, first, convert(usize, bits(usize, last) - bits(usize, first))) && host_text_terminate(group), "attribute group text");
+}
+
+fn driver_policies_attribute(path: u8*, function: u8*, attribute: u8*, present: bool): void {
+    var group: ByteBuffer = default;
+    defer bytes_dispose(&group);
+    driver_policies_group(path, function, &group);
+    driver_check((strstr(group.data, attribute) != null) == present, attribute);
+}
+
+fn driver_policies_failure(compiler: u8*, source: u8*, lines: u8**, count: usize, options: u8**, option_count: usize, message: u8*): void {
+    driver_policies_fixture(source, lines, count);
+    driver_check(driver_policies_compile(compiler, source, "llvm", "driver policies failed.ll", options, option_count) == 1, message);
+    driver_test_read("driver stderr.txt", message, false);
+}
+
+fn driver_policies_hints(compiler: u8*): void {
+    var none: u8*[1] = { "" };
+    var hints: u8*[14] = {
+        "import tower;", "import library.optimization;",
+        "[optimize(OptimizeNoInline)] fn stage(x: u32): u32 { return x * 3 + 1; }",
+        "[optimize(OptimizeAlwaysInline)] fn helper(x: u32): u32 { var t = x; for (var i: u32 = 0; i < 20; i++) { t = t * 5 + i; } return t; }",
+        "[optimize(OptimizeCold | OptimizeNoInline)] fn rare(x: u32, y: u32): u32 { return (x ^ 23130) * y; }",
+        "[optimize(OptimizeMinSize)] export fn small(x: u32): u32 { return x + 1; }",
+        "[optimize(OptimizeSize)] export fn smaller(x: u32): u32 { return x + 2; }",
+        "[optimize(OptimizeSpeed)] export fn fast(x: u32): u32 { return x + 3; }",
+        "[optimize(OptimizeCold)] extern fn report(code: u32): void;",
+        "export fn entry(x: u32, y: u32): u32 {",
+        "    var r = stage(x) + helper(x) + helper(y);",
+        "    if x > y { r += rare(x, y); report(r); }",
+        "    return r + small(x) + smaller(y) + fast(x);",
+        "}"
+    };
+    driver_policies_fixture("driver hints.tower", &hints[0], countof(hints));
+    driver_check(driver_policies_compile(compiler, "driver hints.tower", "llvm", "driver hints.ll", &none[0], 0) == 0, "optimization hints");
+    driver_policies_attribute("driver hints.ll", "tower.fn.stage", "noinline", true);
+    driver_policies_attribute("driver hints.ll", "tower.fn.helper", "alwaysinline", true);
+    driver_policies_attribute("driver hints.ll", "tower.fn.rare", "cold noinline", true);
+    driver_policies_attribute("driver hints.ll", "small", "minsize optsize", true);
+    driver_policies_attribute("driver hints.ll", "smaller", "minsize", false);
+    driver_policies_attribute("driver hints.ll", "smaller", "optsize", true);
+    driver_policies_attribute("driver hints.ll", "fast", "optsize", false);
+    driver_policies_attribute("driver hints.ll", "report", "cold", true);
+    driver_policies_attribute("driver hints.ll", "entry", "optsize", false);
+    // LLVM honors them: the always-inline body is gone, the out-of-line calls stay.
+    driver_check(driver_policies_compile(compiler, "driver hints.tower", "llvm-optimized", "driver hints optimized.ll", &none[0], 0) == 0,
+        "optimized hints");
+    driver_policies_text("driver hints optimized.ll", "@tower.fn.helper(", false);
+    driver_policies_text("driver hints optimized.ll", "call fastcc i32 @tower.fn.stage(", true);
+    driver_policies_text("driver hints optimized.ll", "call fastcc i32 @tower.fn.rare(", true);
+
+    // One goal for the object: every definition shrinks unless it asks otherwise.
+    var size: u8*[2] = { "--optimize", "size" };
+    driver_check(driver_policies_compile(compiler, "driver hints.tower", "llvm", "driver hints size.ll", &size[0], 2) == 0, "--optimize size");
+    driver_policies_attribute("driver hints size.ll", "entry", "minsize optsize", true);
+    driver_policies_attribute("driver hints size.ll", "tower.fn.stage", "minsize", true);
+    driver_policies_attribute("driver hints size.ll", "smaller", "minsize", false);
+    driver_policies_attribute("driver hints size.ll", "fast", "optsize", false);
+    driver_policies_attribute("driver hints size.ll", "report", "minsize", false);
+
+    var both: u8*[3] = { "import tower;", "import library.optimization;",
+        "[optimize(OptimizeNoInline | OptimizeAlwaysInline)] export fn f(x: u32): u32 { return x; }" };
+    driver_policies_failure(compiler, "driver hints both.tower", &both[0], countof(both), &none[0], 0,
+        "driver hints both.tower:3:53: OptimizeNoInline and OptimizeAlwaysInline contradict each other");
+    var speed: u8*[3] = { "import tower;", "import library.optimization;",
+        "[optimize(OptimizeSpeed | OptimizeSize)] export fn f(x: u32): u32 { return x; }" };
+    driver_policies_failure(compiler, "driver hints speed.tower", &speed[0], countof(speed), &none[0], 0,
+        "OptimizeSpeed contradicts OptimizeMinSize and OptimizeSize");
+    var external: u8*[4] = { "import tower;", "import library.optimization;",
+        "[optimize(OptimizeNoInline)] extern fn g(x: u32): u32;", "export fn f(x: u32): u32 { return g(x); }" };
+    driver_policies_failure(compiler, "driver hints extern.tower", &external[0], countof(external), &none[0], 0,
+        "An extern function accepts only OptimizeCold");
+    var unknown: u8*[3] = { "import tower;", "import library.optimization;", "[optimize(64)] export fn f(x: u32): u32 { return x; }" };
+    driver_policies_failure(compiler, "driver hints unknown.tower", &unknown[0], countof(unknown), &none[0], 0, "Unknown optimization hint");
+    var plain: u8*[2] = { "import tower;", "export fn f(x: u32): u32 { return x; }" };
+    var unoptimized: u8*[3] = { "--optimize", "size", "--no-optimize" };
+    driver_policies_failure(compiler, "driver hints plain.tower", &plain[0], countof(plain), &unoptimized[0], 3,
+        "--optimize size runs the optimizer; remove --no-optimize");
+    var goal: u8*[2] = { "--optimize", "fast" };
+    driver_policies_failure(compiler, "driver hints plain.tower", &plain[0], countof(plain), &goal[0], 2, "Expected --optimize speed or size, got: fast");
+}
+
+fn driver_policies_link_names(compiler: u8*): void {
+    var none: u8*[1] = { "" };
+    var links: u8*[5] = { "import tower;", "import library.link_name;",
+        "[link_name(\"free\")] extern fn c_free(pointer: void*): void;",
+        "[link_name(\"hme_fill_byte\")] export fn fill_byte(): u8 { return 165; }",
+        "export fn release(pointer: void*): void { c_free(pointer); }" };
+    driver_policies_fixture("driver links.tower", &links[0], countof(links));
+    driver_check(driver_policies_compile(compiler, "driver links.tower", "llvm", "driver links.ll", &none[0], 0) == 0, "link names");
+    driver_policies_text("driver links.ll", "declare void @free(ptr)", true);
+    driver_policies_text("driver links.ll", "\"wasm-import-name\"=\"free\"", true);
+    driver_policies_text("driver links.ll", "@hme_fill_byte()", true);
+    driver_policies_text("driver links.ll", "\"wasm-export-name\"=\"hme_fill_byte\"", true);
+    driver_policies_text("driver links.ll", "c_free", false);
+    var internal: u8*[4] = { "import tower;", "import library.link_name;",
+        "[link_name(\"inner\")] fn helper(): i32 { return 1; }", "export fn f(): i32 { return helper(); }" };
+    driver_policies_failure(compiler, "driver links internal.tower", &internal[0], countof(internal), &none[0], 0,
+        "driver links internal.tower:3:22: A link name applies only to an extern or exported function");
+    var reserved: u8*[4] = { "import tower;", "import library.link_name;",
+        "[link_name(\"tower_trap\")] extern fn t(m: u8*, o: usize): void;", "export fn f(): void { t(\"x\", 0); }" };
+    driver_policies_failure(compiler, "driver links reserved.tower", &reserved[0], countof(reserved), &none[0], 0,
+        "Duplicate or reserved foreign symbol: tower_trap");
+    var empty: u8*[4] = { "import tower;", "import library.link_name;",
+        "[link_name(\"\")] extern fn a(): i32;", "export fn f(): i32 { return a(); }" };
+    driver_policies_failure(compiler, "driver links empty.tower", &empty[0], countof(empty), &none[0], 0, "A link name needs at least one byte");
+}
+
+fn driver_policies_wasm(compiler: u8*): void {
+    var none: u8*[1] = { "" };
+    // Static wasm32 addresses: no __memory_base or __table_base reference.
+    var tables: u8*[5] = { "import tower;",
+        "fn make(): i16* { var p = alloc(i16, 64); for (var i = 0 .. 64) { p[i] = convert(i16, i * 3 - 70); } return p; }",
+        "export fn lookup(i: u32): i32 { var t = comptime(make()); return convert(i32, t[i & 63]); }",
+        "fn twice(x: i32): i32 { return x * 2; }",
+        "export fn pick(): function(i32, i32) { return twice; }" };
+    driver_policies_fixture("driver relocation.tower", &tables[0], countof(tables));
+    driver_check(driver_policies_compile(compiler, "driver relocation.tower", "object", "driver pic.o", &none[0], 0) == 0, "default relocation");
+    driver_policies_text("driver pic.o", "__memory_base", true);
+    var relocation: u8*[2] = { "--relocation-model", "static" };
+    driver_check(driver_policies_compile(compiler, "driver relocation.tower", "object", "driver static.o", &relocation[0], 2) == 0, "static relocation");
+    driver_policies_text("driver static.o", "__memory_base", false);
+    driver_policies_text("driver static.o", "__table_base", false);
+    var plain: u8*[2] = { "import tower;", "export fn f(): i32 { return 1; }" };
+    var native_static: u8*[4] = { "--relocation-model", "static", "--target", "x86_64-pc-linux-gnu" };
+    driver_policies_failure(compiler, "driver relocation native.tower", &plain[0], countof(plain), &native_static[0], 4,
+        "--relocation-model static is supported only for wasm32 targets");
+
+    // A module without tower host imports: failed checks are unreachable traps.
+    var checks: u8*[4] = { "import tower;", "export fn narrow(x: i32): u8 { return convert(u8, x); }",
+        "export fn divide(a: i32, b: i32): i32 { return a / b; }",
+        "export fn grow(n: u32): u32 { var p = alloc(u32, convert(usize, n)); p[0] = n; var r = p[0]; free(p); return r; }" };
+    driver_policies_fixture("driver imports.tower", &checks[0], countof(checks));
+    // An import entry spells its module and name with a length byte before each.
+    var tower_trap: u8[11] = { 5, b't', b'o', b'w', b'e', b'r', 4, b't', b'r', b'a', b'p' };
+    driver_check(driver_policies_compile(compiler, "driver imports.tower", "exe", "driver imports.wasm", &none[0], 0) == 0, "default wasm module");
+    driver_check(driver_policies_contains("driver imports.wasm", &tower_trap[0], countof(tower_trap)), "default module imports tower.trap");
+    var isolated: u8*[1] = { "--no-tower-imports" };
+    driver_check(driver_policies_compile(compiler, "driver imports.tower", "exe", "driver isolated.wasm", &isolated[0], 1) == 0, "isolated wasm module");
+    driver_check(!driver_policies_contains("driver isolated.wasm", &tower_trap[0], 6), "isolated module has no tower imports");
+    driver_check(driver_policies_compile(compiler, "driver imports.tower", "llvm", "driver isolated.ll", &isolated[0], 1) == 0, "isolated IR");
+    driver_policies_text("driver isolated.ll", "call void @llvm.trap()", true);
+    driver_policies_text("driver isolated.ll", "define weak_odr void @tower_trap(", true);
+    driver_policies_text("driver isolated.ll", "call void @tower_trap(", false);
+    var printing: u8*[2] = { "import tower;", "export fn f(x: i32): i32 { print(x); return x; }" };
+    driver_policies_failure(compiler, "driver imports print.tower", &printing[0], countof(printing), &isolated[0], 1,
+        "driver imports print.tower:2:28: print needs the host's tower.print import");
+    var wasi: u8*[3] = { "--no-tower-imports", "--target", "wasm32-wasi" };
+    driver_policies_failure(compiler, "driver imports wasi.tower", &plain[0], countof(plain), &wasi[0], 3,
+        "--no-tower-imports applies to wasm32-unknown-unknown output");
+}
+
+fn driver_test_codegen_policies(compiler: u8*): void {
+    driver_policies_hints(compiler);
+    driver_policies_link_names(compiler);
+    driver_policies_wasm(compiler);
+}

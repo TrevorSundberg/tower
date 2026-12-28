@@ -10,6 +10,8 @@ import pipeline;
 import scalar_float;
 import temporal_scalar;
 import codegen_types;
+import codegen_policy;
+import function_attributes;
 import observation_types;
 import text;
 import .compiler.foundation_tags;
@@ -223,10 +225,17 @@ fn backend_runtime_declarations(b: Backend*): void {
     types[1] = b.i64;
     types[2] = b.i32;
     var empty = LLVMVoidTypeInContext(b.context);
-    b.print_fn = backend_runtime(b, "tower_print", empty, &types[0], 3, "print");
+    var host = !b.omit_tower_imports;
+    b.print_fn = backend_runtime(b, "tower_print", empty, &types[0], 3, host ? "print" : null);
     types[0] = b.pointer_type;
     types[1] = b.size_type;
-    b.trap_fn = backend_runtime(b, "tower_trap", empty, &types[0], 2, "trap");
+    b.trap_fn = backend_runtime(b, "tower_trap", empty, &types[0], 2, host ? "trap" : null);
+    if !host {
+        // The linked runtime still calls these entries. One weak definition per
+        // object resolves them without host imports; every copy only traps.
+        backend_trap_body(b, b.print_fn);
+        backend_trap_body(b, b.trap_fn);
+    }
     types[0] = b.size_type;
     types[1] = b.size_type;
     b.allocate_fn = backend_runtime(b, "tower_allocate", b.pointer_type, &types[0], 2, null);
@@ -243,15 +252,35 @@ fn backend_call_values(b: Backend*, function: void*, args: void**, count: u32): 
     return call;
 }
 
+// Without the tower host imports a failed check is `unreachable` (llvm.trap):
+// the message and source offset have no consumer in that module.
+fn backend_trap_instruction(b: Backend*): void {
+    var function = LLVMGetNamedFunction(b.module, "llvm.trap");
+    if function == null { function = LLVMAddFunction(b.module, "llvm.trap", LLVMFunctionType(LLVMVoidTypeInContext(b.context), null, 0, 0)); }
+    backend_call_values(b, function, null, 0);
+}
+
+fn backend_trap_body(b: Backend*, function: void*): void {
+    var weak_odr: u32 = 6;
+    LLVMSetLinkage(function, weak_odr);
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, function, "entry"));
+    backend_trap_instruction(b);
+    LLVMBuildUnreachable(b.builder);
+}
+
 fn backend_guard(b: Backend*, valid: void*, message: u8*): void {
     var ok = LLVMAppendBasicBlockInContext(b.context, b.current, "valid");
     var bad = LLVMAppendBasicBlockInContext(b.context, b.current, "error");
     LLVMBuildCondBr(b.builder, valid, ok, bad);
     LLVMPositionBuilderAtEnd(b.builder, bad);
-    var args: void*[2];
-    args[0] = LLVMBuildGlobalStringPtr(b.builder, message, "");
-    args[1] = backend_size_value(b, b.source_offset);
-    backend_call_values(b, b.trap_fn, &args[0], 2);
+    if b.omit_tower_imports {
+        backend_trap_instruction(b);
+    } else {
+        var args: void*[2];
+        args[0] = LLVMBuildGlobalStringPtr(b.builder, message, "");
+        args[1] = backend_size_value(b, b.source_offset);
+        backend_call_values(b, b.trap_fn, &args[0], 2);
+    }
     LLVMBuildUnreachable(b.builder);
     LLVMPositionBuilderAtEnd(b.builder, ok);
 }
@@ -321,7 +350,16 @@ fn backend_address(b: Backend*, entity: void*): void* {
             // Reading a module variable before its first write has no portable
             // result. Zero is one the rules allow, and the interpreter has it.
             // Undefined storage lets LLVM remove whatever depends on the read.
-            LLVMSetInitializer(global, LLVMConstNull(type));
+            var initial = LLVMConstNull(type);
+            if b.library_storage {
+                initial = definition.value == null ? LLVMConstNull(type) : backend_static_value(b, definition);
+                if initial == null {
+                    b.source_offset = definition.start;
+                    backend_fail(b, "Library module variable has no static initial value");
+                    initial = LLVMConstNull(type);
+                }
+            }
+            LLVMSetInitializer(global, initial);
             LLVMSetAlignment(global, convert(u32, semantic_alignment(&definition.type)));
             backend_require(b, backend_associate(&b.globals, binding, global));
             vector_dispose(&name);
@@ -834,7 +872,8 @@ fn backend_statement(b: Backend*, entity: void*): void {
         var args: void*[2];
         args[0] = backend_read(b, n.left);
         args[1] = LLVMBuildIntCast2(b.builder, backend_read(b, n.right), b.size_type, 0, "");
-        backend_call_values(b, b.trap_fn, &args[0], 2);
+        if b.omit_tower_imports { backend_trap_instruction(b); }
+        else { backend_call_values(b, b.trap_fn, &args[0], 2); }
         LLVMBuildUnreachable(b.builder);
         return;
     }
@@ -911,6 +950,10 @@ fn backend_statement(b: Backend*, entity: void*): void {
     }
     `match` = n.kind == KPrint;
     if `match` {
+        if b.omit_tower_imports {
+            backend_fail(b, "print needs the host's tower.print import, which --no-tower-imports omits; return the value or write it through an extern instead");
+            return;
+        }
         var source = sem_get(n.value);
         var value = backend_read(b, n.value);
         if semantic_float(&source.type) {
@@ -1126,9 +1169,36 @@ fn backend_storage_value(b: Backend*, declaration: FoundationNode*, storage: Fou
     return LLVMConstStructInContext(b.context, fields.data, convert(u32, fields.length), 1);
 }
 
-// Only the stage's own startup operations may be replaced by static data.
-// Index by the checked module locals so shared edges and cycles require no
-// recursive initialization or search by spelling.
+// A library module variable can start from the value its declaration already
+// holds when that value needs no code: a literal, a string literal, a function
+// or type value, or an address a stage relocated. Its initial bytes are then
+// exactly what the declaration statement would store.
+fn backend_static_declaration(n: FoundationNode*): bool {
+    if n.kind != KDeclare || !n.global { return false; }
+    if n.value == null { return true; }
+    var value = sem_get(n.value);
+    if value == null { return false; }
+    if value.kind == KString || value.kind == KFunctionReference || value.kind == KTypeReference { return true; }
+    if value.kind != KOperand { return false; }
+    if value.constant { return true; }
+    if value.binding == null || value.type.pointers == 0 { return false; }
+    var storage = bits(FoundationStorage*, compiler_node_get(value.binding, CompilerStagedStorage));
+    return storage != null && storage.target != null;
+}
+
+fn backend_static_value(b: Backend*, n: FoundationNode*): void* {
+    if !backend_static_declaration(n) { return null; }
+    var value = sem_get(n.value);
+    if value.kind != KOperand { return backend_read(b, n.value); }
+    if value.constant { return backend_constant(b, &n.type, value.bits); }
+    var storage = bits(FoundationStorage*, compiler_node_get(value.binding, CompilerStagedStorage));
+    return backend_storage_address(b, storage.target, storage.offset);
+}
+
+// Only the stage's own startup operations, and a module variable's own
+// initialization whose result its storage records, may be replaced by static
+// data. Index by the checked module locals so shared edges and cycles require
+// no recursive initialization or search by spelling.
 fn backend_library_storage(b: Backend*, root: void*): bool {
     var locals = &sem_get(root).locals;
     if !b.globals.reserve(locals.length) { backend_resource_fail(b, WorkBudgetError.Memory); return false; }
@@ -1140,7 +1210,13 @@ fn backend_library_storage(b: Backend*, root: void*): bool {
         b.source_offset = n.start;
         var value = backend_storage_value(b, n, storage, false);
         if value == null { return false; }
-        var global = LLVMAddGlobal(b.module, LLVMTypeOf(value), "tower.staged");
+        // A source variable keeps its program-mode name; generated storage has none.
+        var name: vector(u8) = default;
+        defer vector_dispose(&name);
+        backend_require(b, backend_text(&name, n.static_initializer ? "tower.global." : "tower.staged")
+            && (!n.static_initializer || backend_text(&name, backend_name(n))));
+        if backend_failed(b) { return false; }
+        var global = LLVMAddGlobal(b.module, LLVMTypeOf(value), name.data);
         LLVMSetLinkage(global, LLVMPrivateLinkage);
         LLVMSetAlignment(global, convert(u32, semantic_alignment(&n.type)));
         LLVMSetInitializer(global, value);
@@ -1190,18 +1266,27 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     var initialize_storage = false;
     if library {
         var program = sem_get(root);
+        var ordinary = b.execution_profile == BackendExecutionProfile.Ordinary;
+        // Stronghold certifies executable statements, never their static bytes.
+        var source_storage = ordinary && !b.stronghold_symbols;
+        // An aggregate's initialization temporaries carry no span of their
+        // own. Report them at the declaration they initialize.
+        var declared: FoundationNode* = null;
         foreach(var & item in &program.items) {
             var n = sem_get(*item);
-            if n.staged_initializer && b.execution_profile == BackendExecutionProfile.Ordinary {
+            if ordinary && (n.staged_initializer || source_storage && n.static_initializer) {
                 initialize_storage = true;
                 continue;
             }
-            if n.kind != KFunction && n.kind != KType {
-                b.source_offset = n.start;
-                backend_fail(b, "Library source cannot contain top-level executable statements");
+            if n.kind == KFunction || n.kind == KType { continue; }
+            if !source_storage || !backend_static_declaration(n) {
+                b.source_offset = n.start == n.end && declared != null ? declared.start : n.start;
+                backend_fail(b, "Library source cannot contain top-level executable statements; a module variable needs an initializer that compile-time evaluation can produce");
                 return false;
             }
+            if n.start != n.end { declared = n; }
         }
+        b.library_storage = source_storage;
     }
     backend_runtime_declarations(b);
     var retained: vector(u8) = default;
@@ -1220,6 +1305,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     backend_observe(b, phase, false);
     phase = BackendPhase.Declarations;
     backend_observe(b, phase, true);
+    var attribute_records = backend_function_attribute_records(functions, count);
     var i: usize = 0;
     loop {
         var done = i == count;
@@ -1280,7 +1366,14 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var name: vector(u8);
         vector_init(&name);
         var convention: u32 = 0;
-        if entry {
+        if !entry && !backend_link_name(b, n, &attribute_records, &name) {
+            vector_dispose(&name);
+            return false;
+        }
+        if name.length != 0 {
+            // An explicit link name is the symbol verbatim, with the C convention.
+        }
+        else if entry {
             backend_text(&name, "tower_main");
         }
         else if public && b.stronghold_symbols {
@@ -1354,6 +1447,10 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             LLVMSetLinkage(function, 8);
         }
         backend_abi(b, function, n, false);
+        if !backend_function_hints(b, function, n, &attribute_records, entry) {
+            vector_dispose(&name);
+            return false;
+        }
         if n.external && b.static_bytes.length != 0 {
             var bytes = backend_find(&b.static_bytes, functions[i]);
             if bytes != null {

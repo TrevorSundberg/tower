@@ -967,7 +967,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
         }
         var declaration = statement.kind == KDeclare;
         var known = declaration ? sem_known_binding(c, n) : null;
-        if known != null && known.evaluation != null {
+        if known != null && (known.evaluation != null || known.storage_evaluation != null) {
             known.block = block;
             known.begin = value.items.length;
         }
@@ -978,6 +978,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             if !sem_ok(c) { return; }
             sem_lift_initialization(c, block, sem_control_read(c, n, n), initial);
             if !sem_ok(c) { return; }
+            if known != null && known.storage_evaluation != null { known.end = value.items.length; }
             sem_capture_range(c, n, block, begin);
             continue;
         }

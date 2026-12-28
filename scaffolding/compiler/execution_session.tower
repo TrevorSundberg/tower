@@ -41,6 +41,9 @@ struct ExecutionSession {
     write_output: function(bool, void*, i32, u8*, usize);
     graph_temporal: ExecutionGraphTemporal*;
     fast_opcodes: bool;
+    // The next compilation is a library whose module aggregates start from
+    // compile-time bytes. It survives the reset of the previous program.
+    static_storage: bool;
 }
 
 extern fn compiler_node_world(node: void*): void*;
@@ -144,7 +147,9 @@ fn execution_session_compile_tests(execution: ExecutionSession*, text: u8*, leng
 }
 
 fn execution_session_compile_mode(execution: ExecutionSession*, world: void*, sources: FrontendSource*, count: usize, width: u32, modules: void*, test_mode: bool): bool {
+    var static_storage = execution.static_storage;
     execution_session_close(execution);
+    execution.static_storage = static_storage;
     execution.machine.budget = compiler_world_work_budget(world);
     var root_error: WorkBudgetError;
     var root = entity_create_result(world == null ? null : compiler_world_store(world), &root_error);
@@ -154,6 +159,7 @@ fn execution_session_compile_mode(execution: ExecutionSession*, world: void*, so
     }
     semantic_initialize(&execution.program, root, width);
     execution.program.test_mode = test_mode;
+    execution.program.static_storage = static_storage;
     // Preflight every counted span before creating any frontend module. The
     // synchronous frontend owns its SyntaxSource copies; these inputs stay
     // borrowed and immutable only until that call returns.

@@ -25,6 +25,36 @@ fn driver_stronghold_executable(target: u8*): bool {
         || driver_wasi_command(target);
 }
 
+// Opt-in code generation policies describe one compiled object. Each names
+// the requests it applies to instead of being silently ignored.
+fn driver_codegen_policies_valid(options: DriverOptions*): bool {
+    if !options.optimize_size && !options.static_relocation && !options.no_tower_imports { return true; }
+    var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
+        || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
+    if !compiled || options.interpret || options.test_mode != DriverTestMode.None || options.unit_count != 0
+        || options.link_executable || options.check_format || options.stronghold {
+        driver_error("--optimize, --relocation-model and --no-tower-imports apply to LLVM, object and executable output of one source; remove them from this request", "");
+        return false;
+    }
+    if options.optimize_size && !options.optimize {
+        driver_error("--optimize size runs the optimizer; remove --no-optimize", "");
+        return false;
+    }
+    if options.static_relocation && strstr(options.target, "wasm32") != options.target {
+        driver_error("--relocation-model static is supported only for wasm32 targets, not ", options.target);
+        return false;
+    }
+    if options.no_tower_imports && (strstr(options.target, "wasm") != options.target || strstr(options.target, "wasi") != null) {
+        driver_error("--no-tower-imports applies to wasm32-unknown-unknown output, whose host would supply tower.trap and tower.print, not ", options.target);
+        return false;
+    }
+    if options.no_tower_imports && options.execution_profile != null {
+        driver_error("Temporal execution profiles record traps and output through the tower host imports; remove --no-tower-imports", "");
+        return false;
+    }
+    return true;
+}
+
 // CLI-only composition of the existing parser. 0 continues, 1 is failure,
 // 2 is an already-reported successful --help/--version early exit.
 export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): i32 {
@@ -51,6 +81,12 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.NumericSemantics => {
                 driver_error("Expected --numeric-semantics native or deterministic, got: ", options.argument);
+            }
+            DriverOptionError.Optimize => {
+                driver_error("Expected --optimize speed or size, got: ", options.argument);
+            }
+            DriverOptionError.RelocationModel => {
+                driver_error("Expected --relocation-model pic or static, got: ", options.argument);
             }
             _ => {
                 driver_error("Unable to allocate command-line inputs", "");
@@ -97,6 +133,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if options.providers == null && (options.api != null || options.webidl) {
         driver_error("--api and --webidl require --providers", ""); return 1;
     }
+    if !driver_codegen_policies_valid(options) { return 1; }
     if driver_same(options.emit, "shader-object") {
         if options.providers == null || options.source[0] == 0 || options.output[0] == 0 || options.link_count != 0
             || options.symbol != null || options.execution_profile != null || options.interpret

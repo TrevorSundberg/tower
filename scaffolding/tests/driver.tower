@@ -19,6 +19,7 @@ import driver_measure_cases;
 import driver_units;
 import driver_stronghold;
 import driver_formatting;
+import driver_codegen_policies;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -352,6 +353,58 @@ fn driver_test_outputs(compiler: u8*, source: u8*): void {
     driver_test_link_depfile(compiler);
 }
 
+// One module runs as a library and as an imported program module. The library
+// starts from static bytes, the program executes the same initializers; both
+// must print the same values, including after writes to the tables.
+fn driver_test_library_storage(compiler: u8*): void {
+    driver_units_fixture("driver_tables.tower",
+        "import tower;\nstruct Step { delta: i16; weight: u8; }\nfn twice(value: i32): i32 { return value * 2; }\nfn pick(index: u32): u32 { return index * 2 + 1; }\nvar Limit: u32 = 4;\nvar Table: u8[4] = {1, 2, 3, 250};\nvar Steps: Step[2] = {{delta: -1, weight: 2}, {delta: 300, weight: 4}};\nvar Derived: u32[2] = {Limit * 2, pick(Limit)};\nvar Calls: function(i32, i32)[1] = {twice};\nvar Counter: u32 = 40;\nvar Scratch: u32[4] = default;\nvar Spare: u32[2];\nvar Text: u8* = \"ok\";\nexport fn lookup(i: u32): u32 { return convert(u32, Table[i & 3]) + Derived[i & 1]; }\nexport fn step(i: u32): i32 { return convert(i32, Steps[i & 1].delta) * convert(i32, Steps[i & 1].weight); }\nexport fn call(value: i32): i32 { return Calls[0](value); }\nexport fn next(): u32 { Counter += 1; Table[0] += 1; return Counter; }\nexport fn scratch(i: u32): u32 { var old = Scratch[i & 3]; Scratch[i & 3] = i; return old; }\nexport fn text(): u8 { return Text[1]; }\nexport fn spare(i: u32): u32 { return Spare[i & 1]; }\n");
+    var calls = "print(lookup(3));\nprint(lookup(0));\nprint(step(0));\nprint(step(1));\nprint(call(21));\nprint(next());\nprint(next());\nprint(lookup(0));\nprint(scratch(2));\nprint(scratch(2));\nprint(text());\n";
+    var wanted = "259\n9\n-2\n1200\n42\n41\n42\n11\n0\n2\n107\n";
+    var program: ByteBuffer = default;
+    defer bytes_dispose(&program);
+    var header = "import tower;\nimport driver_tables;\n";
+    driver_check(bytes_append(&program, header, strlen(header)) && bytes_append(&program, calls, strlen(calls) + 1), "table program text");
+    driver_units_fixture("driver tables program.tower", program.data);
+    // Only a library defines an uninitialized module variable's bytes: zero.
+    var externs = "import tower;\nextern fn lookup(i: u32): u32;\nextern fn step(i: u32): i32;\nextern fn call(value: i32): i32;\nextern fn next(): u32;\nextern fn scratch(i: u32): u32;\nextern fn text(): u8;\nextern fn spare(i: u32): u32;\nprint(spare(1));\n";
+    program.length = 0;
+    driver_check(bytes_append(&program, externs, strlen(externs)) && bytes_append(&program, calls, strlen(calls) + 1), "table client text");
+    driver_units_fixture("driver tables client.tower", program.data);
+    driver_check(driver_test_compile(compiler, "driver_tables.tower", "object", "driver tables.o", "--library", null) == 0,
+        "library module tables start from static bytes");
+    var interpreted: DriverArguments = default;
+    driver_arguments_init(&interpreted);
+    defer driver_arguments_dispose(&interpreted);
+    var words: u8*[3] = {compiler, "driver tables program.tower", "--interpret"};
+    foreach (var word in &words) { driver_argument(&interpreted, "", word); }
+    driver_check(driver_test_capture(&interpreted) == 0, "interpreted module table initializers");
+    driver_test_read("driver stdout.txt", wanted, true);
+    var sources: u8*[2] = {"driver tables program.tower", "driver tables client.tower"};
+    for (var i: usize = 0 .. 2) {
+        var args: DriverArguments = default;
+        driver_arguments_init(&args);
+        defer driver_arguments_dispose(&args);
+        driver_argument(&args, "", compiler);
+        driver_argument(&args, "", sources[i]);
+        driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
+        if i == 1 { driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver tables.o"); }
+        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver tables");
+        driver_check(driver_test_capture(&args) == 0, sources[i]);
+        var run: DriverArguments = default;
+        driver_arguments_init(&run);
+        defer driver_arguments_dispose(&run);
+        driver_argument(&run, "", "./driver tables");
+        driver_check(driver_test_capture(&run) == 0, "module tables execution");
+        driver_test_read("driver stdout.txt", i == 0 ? wanted : "0\n259\n9\n-2\n1200\n42\n41\n42\n11\n0\n2\n107\n", true);
+    }
+    // Pointer elements keep run-time initialization, reported at the declaration.
+    driver_units_fixture("driver names.tower", "import tower;\nvar Count: u32 = 2;\n  var Names: u8*[2] = {\"a\", \"b\"};\nexport fn name(i: u32): u8* { return Names[i % Count]; }\n");
+    driver_check(driver_test_compile(compiler, "driver names.tower", "object", "driver names.o", "--library", null) != 0,
+        "reject pointer table initialization in a library");
+    driver_test_read("driver stderr.txt", "driver names.tower:3:3: Library source cannot contain top-level executable statements", false);
+}
+
 fn driver_test_link_depfile(compiler: u8*): void {
     // The second call goes through the exported callback. It must observe
     // the first call's write through the same staged interior pointer.
@@ -596,9 +649,17 @@ fn driver_test_run(argc: i32, argv: u8**): i32 {
             if argc != 4 { return 2; }
             driver_test_work_view_dispose(argv[2], argv[3]); return 0;
         }
+        if driver_same(argv[1], "--library-storage") {
+            if argc != 3 { return 2; }
+            driver_test_library_storage(argv[2]); return 0;
+        }
         if driver_same(argv[1], "--link-depfile") {
             if argc != 3 { return 2; }
             driver_test_link_depfile(argv[2]); return 0;
+        }
+        if driver_same(argv[1], "--codegen-policies") {
+            if argc != 3 { return 2; }
+            driver_test_codegen_policies(argv[2]); return 0;
         }
         if driver_same(argv[1], "--formatting") {
             var required_arguments: i32 = 4; var usage: i32 = 2;

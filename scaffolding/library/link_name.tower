@@ -1,0 +1,26 @@
+import tower;
+
+// The object symbol of an extern or exported function, used instead of its
+// Tower name. It can spell names that Tower reserves for itself, such as free:
+//
+//     [link_name("free")] extern fn c_free(pointer: void*): void;
+//
+// Calls still use the Tower name. Wasm imports and exports take the symbol as
+// their name. The bytes are copied into the attribute, so it survives
+// canonical Foundation; a symbol holds 1 to 128 bytes and no zero byte.
+struct LinkName { length: u32; text: u8[128]; }
+
+fn link_name(symbol: u8*): LinkName {
+    var result: LinkName = default;
+    while symbol[result.length] != 0 {
+        if convert(usize, result.length) == countof(result.text) { trap("A link name holds at most 128 bytes", 0); }
+        result.text[result.length] = symbol[result.length];
+        result.length++;
+    }
+    if result.length == 0 { trap("A link name needs at least one byte", 0); }
+    return result;
+}
+
+// Its bound parameter identifies the nominal attribute type in a checked
+// program. The backend matches this field layout before reading metadata.
+extern fn tower_link_name_v1(value: LinkName*): void;

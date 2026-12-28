@@ -8,6 +8,7 @@ import foundation_tags;
 import foundation_types;
 import semantic_context;
 import semantic_evaluation;
+import semantic_evaluation_storage;
 import semantic_expressions;
 import semantic_known_bindings;
 import semantic_modules;
@@ -80,11 +81,25 @@ fn sem_known_candidate(subject: void*): bool {
     return mark == null || !mark.computed;
 }
 
+// A module aggregate whose initializer is a Tower expression. A stage may
+// supply its initial bytes; pointers stay with run-time initialization because
+// an optional stage cannot relocate their targets. Function and type values
+// keep their bindings through the storage's relocation slots.
+fn sem_known_storage_candidate(c: SemanticContext*, subject: void*): bool {
+    var value = sem_get(subject);
+    var eligible = c.program.static_storage && value != null && value.kind == KDeclare && value.global && value.value != null
+        && value.type.pointers == 0 && semantic_aggregate(&value.type) && !sem_staged_pointers(c, &value.type)
+        && sem_known_surface(sem_member(subject, "value"));
+    if !eligible { return false; }
+    var mark = bits(SyntaxExpansion*, sem_lexical_mark(sem_member(subject, "name")));
+    return mark == null || !mark.computed;
+}
+
 // Avoid attaching analysis metadata to Foundation-only reconstructions. The
 // existing declaration index suffices for this short-circuit eligibility check.
 fn sem_known_needed(c: SemanticContext*): bool {
     foreach(var node in &sem_get(c.program.root).items) {
-        if sem_known_candidate(node) { return true; }
+        if sem_known_candidate(node) || sem_known_storage_candidate(c, node) { return true; }
     }
     foreach(var function in &c.program.functions) {
         foreach(var node in &sem_get(function).locals) {
@@ -143,7 +158,9 @@ fn semantic_known_kernel(result: SemanticKnownWork*): void {
         var selected: usize = 0;
         foreach(var &candidate in &result.candidates) {
             var binding = sem_known_binding(result.context, candidate.subject);
-            if binding != null && binding.immutable && binding.ordered
+            // Storage supplies only initial bytes, so a written or forward-read
+            // aggregate still qualifies. Its inputs keep the fixed-value rules.
+            if binding != null && (binding.storage || binding.immutable && binding.ordered)
                 && sem_known_inputs(&context, sem_get(candidate.subject).value, &pending) {
                 result.candidates.data[selected++] = *candidate;
             }

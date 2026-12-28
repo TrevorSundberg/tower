@@ -1606,6 +1606,55 @@ User-written top-level executable statements still fail in a library.
 Recompiling a printed Foundation listing loses the distinction between
 generated initialization and user-written statements.
 
+#### Module variables in a library
+
+A library has no startup code, so each module variable starts from bytes
+in the object file. A variable without an initializer starts as zero
+bytes. A scalar or pointer variable whose initializer is a literal, a
+string literal, `null`, a function or type value or a `comptime` result
+starts from that value. An array or struct variable starts from the value
+its initializer computes: the compiler runs the initializer in an optional
+stage with the ordinary interpreter and keeps the resulting bytes.
+
+```tower
+import tower;
+
+struct Step { delta: i16; weight: u8; }
+fn pick(index: u32): u32 { return index * 2 + 1; }
+var Limit: u32 = 4;
+var Table: u8[4] = {1, 2, 3, 250};
+var Steps: Step[2] = {{delta: -1, weight: 2}, {delta: 300, weight: 4}};
+var Derived: u32[2] = {Limit * 2, pick(Limit)};
+var Counter: u32 = 0;
+var Scratch: u32[16];
+
+export fn lookup(i: u32): u32 { return convert(u32, Table[i & 3]) + Derived[i & 1]; }
+export fn next(): u32 { Counter += 1; return Counter; }
+```
+
+These remain ordinary variables. `Counter` and `Scratch` can change at run
+time; the object holds only their initial bytes. A table that no function
+writes and whose address stays private becomes read-only data in optimized
+output, and loads at constant indexes fold. Function values in a table keep
+their bindings, so calls through a fixed table can become direct calls.
+
+Like an inferred scalar, the initializer may read fixed scalar module
+variables and call ordinary functions. It must not allocate, read another
+array or struct variable, change module storage, print or call a foreign
+function. Elements that hold pointers also keep run-time initialization.
+Such an initializer stays a run-time statement, and a library reports
+`Library source cannot contain top-level executable statements` at its
+declaration. Write `comptime(...)` around an initializer that allocates
+while it computes the value, for example `var Table: Steps = comptime(build());`.
+A function can return relocated pointer data instead, for example
+`fn names(): u8** { return comptime(make_names()); }`.
+
+A program and the interpreter still execute each initializer where it is
+declared, so the order of startup effects does not change. The stages run
+only when one source is compiled with `--library`, which replaces those
+statements with the stages' bytes. Inputs given with `--unit` keep the
+previous rule.
+
 The stage expression reports an address that cannot be relocated. That
 includes a local of the finished evaluation, freed storage, an address
 stored in non-pointer data, pointer bytes not written as an address, an

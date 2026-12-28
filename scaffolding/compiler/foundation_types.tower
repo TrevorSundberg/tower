@@ -71,6 +71,9 @@ struct FoundationNode {
     exported: bool;
     global: bool;
     staged_initializer: bool; // Generated startup work represented by FoundationStorage in a library.
+    // A source module variable's own initialization, whose result the variable's
+    // FoundationStorage also holds. A library starts from those bytes instead.
+    static_initializer: bool;
     script_call: bool; // Direct call through a resolved script import edge.
     comments: vector(u8); // Lexer-derived source metadata, never an operation.
     attributes: vector(void*); // Typed immutable values on this declaration entity.

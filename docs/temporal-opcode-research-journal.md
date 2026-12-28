@@ -277141,3 +277141,233 @@ Chromium.
 The same unit makes `dup()` of a view of another memory follow that memory's
 growth too, and stops a three-argument callback from allocating an array per
 call.
+## 2026-12-28 · Opt-in function hints, link names and standalone wasm output
+
+The h264-mp4-encoder port needs what its C build gets from clang: `noinline`
+stages, `always_inline` helpers, `minsize` on the AAC, Opus, audio and muxer
+files, foreign symbols named `free` or `realloc`, wasm objects without
+`__memory_base` addressing and modules that run with an empty import object.
+All five are opt-in. A program that uses none of them compiles as before.
+
+### Implementation
+
+`library.optimization` declares `[optimize(hints)]`, a mask of
+`OptimizeNoInline`, `OptimizeAlwaysInline`, `OptimizeMinSize`, `OptimizeSize`,
+`OptimizeSpeed` and `OptimizeCold`. `library.link_name` declares
+`[link_name("symbol")]`, which copies up to 128 bytes into a `u8[128]` field
+so the value survives canonical Foundation. Both follow the witness-extern
+protocol of `library.target_artifact`: `backend/function_attributes.tower`
+finds `tower_optimization_v1` and `tower_link_name_v1`, checks their field
+layouts and reads `foundation_attribute_get` while declaring LLVM functions.
+Contradictory masks, size hints on an extern, a link name on an ordinary
+function, an empty or over-long name, a reserved runtime symbol and a duplicate
+symbol are diagnosed at the declaration.
+
+`backend/codegen_policy.tower` adds three setters, called by the driver before
+lowering. `--optimize size` gives every definition `minsize` and `optsize`
+unless its hint asks for speed or for `optsize` only. `--relocation-model
+static` rebuilds a wasm32 target machine with the static model, keeping the
+target, CPU, features and machine-code level. `--no-tower-imports` lowers
+failed checks and `trap` to `llvm.trap`, rejects `print` at its statement and
+emits weak `tower_trap` and `tower_print` definitions that only trap, so the
+unmodified runtime resolves its own references without a `tower` import. The
+driver rejects these options for interpretation, tests, `--unit`, Stronghold,
+non-LLVM output, static relocation on other targets and the missing imports
+on WASI or under a temporal profile.
+
+### Measurements
+
+With a HEAD build of a189a0b (`work/compiler/compilers/b-1`) and LLVM 19.1.7,
+the mux-color agent's port of `native/hme_muxer.c` (809 lines, imports
+included) has these wasm32 object CODE sizes. The C build reports 6,736 bytes
+with `minsize` and 32,325 bytes without it.
+
+| Options | CODE bytes |
+| --- | ---: |
+| default | 37,030 |
+| `--relocation-model static` | 36,718 |
+| `--optimize size` | 9,222 |
+| `--optimize size --relocation-model static` | 8,930 |
+| the same plus `--no-tower-imports` | 8,922 |
+
+A generated writer with about 220 `put_32`/`put_16` call sites shrank from
+6,075 to 3,282 bytes. In a table lookup, static relocation removed
+`global.get __memory_base; i32.const; i32.add` and the `__table_base` form
+for a function value: 40 instead of 54 CODE bytes. The load still adds the
+table address separately, because the non-inbounds GEP gives LLVM no proof
+that folding it into the load offset cannot wrap.
+
+The bootstrap comparison's sources (`compiler/utf8.tower`, `library/bytes.tower`,
+`compiler/units/{entities,interpreter,semantics}.tower`,
+`library/graph_components.tower` and the Linux or WASI host unit) compiled
+with `--jobs 1 --library --optimized-ir` for x86_64-pc-linux-gnu and
+wasm32-unknown-unknown gave byte-identical IR and objects from the unmodified
+HEAD compiler and from the changed one, 14 of 14 pairs.
+
+### Validation
+
+`tower-driver-codegen-policies` (native lane, `driver_codegen_policies.tower`)
+compiles fixtures for wasm32 and checks the raw attribute groups of each
+function, the optimized calls and inlining, `--optimize size` with its
+exemptions, link-name imports and exports, the absence of `__memory_base` and
+`__table_base` in a static object, the absence of a `tower` import in a linked
+module, `llvm.trap` in place of `tower_trap` calls and every diagnostic above.
+It passed in 16.2 s. Against the unmodified compiler it fails at its first
+check, and with the `cold` attribute deliberately dropped it fails at
+`cold noinline`. Separately, link names linked against glibc (`malloc`,
+`realloc`, `free`) and a C caller of `[link_name("free")] export fn` printed
+42. Node 22 ran a towerc-linked static wasm program, a static WASI command
+and import-free modules linked by towerc and by `wasm-ld-19` from the
+unmodified runtime IR. Their checked conversion, division by zero and
+explicit `trap` each raised `RuntimeError: unreachable`.
+
+### Limits and next steps
+
+A unit-wide size goal applies to one object; a per-module default inside one
+object still needs a declaration form. The pipeline stays `default<O2>`, as
+in the C build, whose `minsize` comes from attributes too. At 8,930 bytes the
+muxer remains above the 6,736 reported for the C object. Removing the separate table-address
+add would mean inbounds GEPs for proven in-bounds accesses, which changes
+ordinary output and so needs its own measurement and a new pin.
+
+### 2026-12-28 · Library module variables start from static data
+
+A library has no startup code, yet `backend_lower_program` rejected every
+module item that was not a function, a type or generated `comptime`
+storage. A module array such as `var Table: u8[4] = {1, 2, 3, 250};`,
+an uninitialized `var State: u32[16];` and a written scalar such as
+`var Counter: u32 = 0;` therefore all failed with `Library source cannot
+contain top-level executable statements`. Only fixed scalars survived,
+because known-binding inference folds their reads and drops the
+declaration. Codec ports (CAVLC, quantization, AAC and Opus tables, a
+kernel table of function values) need such tables in Wasm libraries.
+In a program the same initializer lowers to module temporaries that take
+the variable's address and one store per element in `tower_main`.
+
+#### Approach
+
+The ordinary interpreter supplies the bytes; nothing folds constants on
+the side. Known-binding inference gains a second kind of candidate: a
+module array or struct declaration with a Tower initializer and no
+pointer inside it (function and type values are allowed). Its reads are
+never replaced and it may be written, so neither immutability nor order
+is required of the variable itself. Its initializer keeps the inferred
+input rules: it may read only fixed, ordered scalar bindings, and a
+storage candidate is never an input of another stage. The candidate gets
+an optional stage in a storage mode: the evaluation prepares the
+aggregate in its retained result frame, exactly as an aggregate
+`comptime` does, but publishes no literal and links no value input, so
+no other stage or read can take the result as the variable's value.
+
+At completion `sem_staged_source` copies the frame's initialized bytes
+(uninitialized bytes become zero) into a `source` entry of the stage's
+storage and turns each function or type value into a relocation slot
+through `interpreter_function_result` and `interpreter_type_result`.
+Any other reference byte, or an evaluation that exposed an address as an
+integer, leaves the variable to run-time initialization like any failed
+optional stage. Source entries publish no `IMStagedStorage`, so a later
+stage still needs the ordinary fixed-capture proof to read the variable,
+and `sem_staged_storage_publish` attaches the bytes as the declaration's
+`FoundationStorage` without declaring it again or generating stores.
+Before known publication removes folded ranges, the declaration's own
+lowered initialization range is marked with the new
+`FoundationNode.static_initializer` flag.
+
+Programs, the interpreter, Foundation text and temporal recording are
+unchanged: the statements still run where the declaration is. The
+candidates exist only when the driver compiles one source with
+`--library`: `driver_execution_checked` sets `ExecutionSession.static_storage`,
+which survives the session reset and reaches `SemanticProgram`. In a
+program the unused stages cost 43% more peak memory on a 14,336-entry
+table benchmark, and a program with a very large table could reach the
+component budget it did not reach before. `--unit` inputs, the IDE and
+script hosts keep the previous rule. The backend library check now accepts
+`static_initializer` items, declarations without an initializer (zero
+bytes) and declarations whose lowered value is already static: a
+literal, a string literal, `null`, a function or type value, or a read of
+a relocated `comptime` reference. `backend_library_storage` names a
+source variable `tower.global.NAME`; generated storage keeps
+`tower.staged`. Lazily created library globals start from zero or from
+the static value instead of `undef`. Stronghold symbols and temporal
+profiles keep the previous rejection. A rejected aggregate's
+initialization temporaries carry no span, so the diagnostic now uses the
+declaration's position, with the hint `a module variable needs an
+initializer that compile-time evaluation can produce`.
+
+Testing arrays of function values exposed an interpreter false positive:
+under `require_relocatable` the check for function-value representation
+casts also fired for a `bits` cast between pointers, here from
+`function(i32, i32)[1]*` to `function(i32, i32)*`. Only a non-pointer
+function value has no address representation; the check now says so.
+
+#### Decisions and limitations
+
+- Allocation inside an optional stage stays an error, because skipping a
+  run-time allocation would change later heap addresses that the
+  interpreter and compiled code must share. `comptime(...)` around such
+  an initializer works, and its result becomes static data.
+- Aggregates holding pointers keep run-time initialization: an optional
+  stage cannot relocate string literals or heap objects without changing
+  program behavior. A function can return relocated data with
+  `comptime`, as before.
+- An initializer cannot read another aggregate module variable.
+- Recompiling a printed Foundation listing loses the static marks, as it
+  already loses generated storage marks.
+- Program mode still runs the initializers at startup. Starting a program
+  from the bytes would need an order proof against earlier statements,
+  including indirect and foreign calls; that is future work.
+
+#### Validation
+
+- The new native-lane test `tower-driver-library-storage`
+  (`tower-driver-tests --library-storage`, `driver_test_library_storage`) uses
+  one module with an array, an array of structs, a derived array calling a
+  function, an array of function values, a written scalar, a `default`
+  array, an uninitialized array and a string. It runs as an imported
+  program module under `--interpret` and natively, and as a library
+  object linked into a client. All print the same eleven values,
+  including after writes; the library client also reads zero from the
+  uninitialized array. A pointer table is rejected at its declaration's
+  line and column.
+- x86-64 objects called from a C harness returned the expected values for
+  every element type above plus `f64` `-0.0`, nested arrays and an
+  inferred `[_]` length. Unwritten tables became `private unnamed_addr
+  constant` in optimized IR, written ones `private global`; calls through
+  an unwritten table of function values became direct and inlined.
+- The bootstrap comparison inputs (`compiler/utf8`, `library/bytes`,
+  units `entities`, `interpreter`, `semantics`, `library/graph_components`
+  and `host_linux`) compiled with `--library --optimized-ir` to
+  byte-identical IR and objects with an unchanged a189a0b compiler and
+  with this change, for x86_64-pc-linux-gnu, wasm32-unknown-unknown,
+  x86_64-pc-windows-msvc and aarch64-apple-darwin: these units contain no
+  module variables, so the pin needs no update.
+- A program with module tables produced identical optimized LLVM,
+  Foundation and interpreter output with both compilers.
+- A full `ctest` of the native build (377 tests, all optional test targets
+  enabled) failed only where an unmodified a189a0b build fails too:
+  `tower-selected-range-*` (`range_test.tower` has two `test()` blocks,
+  its registration expects one), `tower-source-location-*` (six tests
+  where one is expected) and the `*-owner-*` selections that count those
+  files, plus two timeouts under load (`tower-native-opcode-repair`,
+  `tower-execution`). The native lane's selection runs none of them.
+
+#### Measurements
+
+Linux x64 in the `tower_build` image on a shared 32-thread Windows host
+under heavy load from other builds (load average about 25), so wall times
+are noisy; five alternating rounds, peak RSS of the compiler process, one
+worker. The input has 40 `u16[256]` tables and one `u32[4096]` table
+(14,336 entries) and an exported lookup.
+
+| Request | Before (median s, peak KiB) | After (median s, peak KiB) |
+| --- | --- | --- |
+| program object | 9.43 s, 324,016 | 9.48 s, 324,156 |
+| program `--interpret` | 3.22 s, 268,916 | 3.28 s, 268,524 |
+| `--library` object | rejected | 3.68 s, 410,148 |
+
+The program objects are byte-identical. The library object is 37,808
+bytes against 265,928 for the program object, whose `tower_main` holds one
+store per element. Before the `static_storage` flag the unused stages in a
+program raised peak RSS from 323 to 463 MB on the same input. The library
+cost is the optional stages: a cloned initializer, its prepared function
+and the interpreter's result frame per table.

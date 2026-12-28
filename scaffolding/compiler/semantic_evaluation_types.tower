@@ -19,6 +19,9 @@ struct SemanticStagedStorage {
     object: bool;
     built: bool;
     imported: bool;
+    // The initial bytes of a source module variable. Its own statements still
+    // initialize it; no declaration, store or later-stage copy is generated.
+    source: bool;
     // An object's initial target bytes and the references stored in them,
     // which later stages copy. A reference names its object and byte offset.
     data: vector(u8);
@@ -60,4 +63,7 @@ struct SemanticEvaluation {
     // once from the bytes the evaluation allocated.
     tabled: bool;
     tabled_known: bool;
+    // An optional stage of a module variable's initializer. Its result frame
+    // supplies the variable's initial bytes; the evaluation has no literal value.
+    storage_declaration: void*;
 }

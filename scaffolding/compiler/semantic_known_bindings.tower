@@ -42,7 +42,8 @@ fn sem_known_edges(c: SemanticContext*, pending: vector(void*)*, node: Foundatio
 
 fn sem_known_register(c: SemanticContext*, subject: void*, owner: void*, ordinal: usize): void {
     if !sem_ok(c) { return; }
-    if !sem_known_candidate(subject) { return; }
+    var storage = owner == null && sem_known_storage_candidate(c, subject);
+    if !storage && !sem_known_candidate(subject) { return; }
     if sem_known_binding(c, subject) != null { return; }
     if c.known_bindings == null {
         var error: WorkBudgetError;
@@ -65,6 +66,38 @@ fn sem_known_register(c: SemanticContext*, subject: void*, owner: void*, ordinal
     binding.ordinal = ordinal;
     binding.immutable = true;
     binding.ordered = true;
+    binding.storage = storage;
+}
+
+// Stage a module aggregate's initializer for its initial bytes only. No value
+// input links the declaration to this producer: the variable may be written,
+// so no other stage or read may take this result as the variable's value.
+fn sem_known_stage_storage(c: SemanticContext*, node: void*, binding: SemanticKnownBinding*): void {
+    sem_evaluation_begin_at(c, node);
+    if !sem_ok(c) { return; }
+    var subject = sem_evaluation_node(c, node);
+    if subject == null { return; }
+    var declaration = sem_get(node);
+    sem_set_type(&sem_get(subject).type, &declaration.type);
+    var result = sem_evaluation_state(c, subject);
+    if result == null { return; }
+    result.owner = c.program.root;
+    result.literal = subject;
+    result.requested = true;
+    result.inferred = true;
+    result.expression = declaration.value;
+    // The private result frame holds the bytes until publication reads them.
+    result.aggregate = true;
+    result.aggregate_type = declaration.type;
+    result.storage_declaration = node;
+    sem_evaluation_request(c, result);
+    if !sem_ok(c) { return; }
+    if !work_depend(&c.queries,
+        work_find(&c.queries, subject, SemanticQuery.KnownClone, 0), binding.input_query) {
+        sem_type_resource(c, node, sem_query_error(c)); return;
+    }
+    binding.storage_evaluation = subject;
+    c.surface_expressions = true;
 }
 
 fn sem_known_stage(c: SemanticContext*, node: void*, binding: SemanticKnownBinding*): void {
@@ -129,8 +162,9 @@ fn sem_known_inputs(c: SemanticContext*, expression: void*, pending: vector(void
         var value = sem_get(node);
         if value == null { continue; }
         if value.kind == KOperand && value.binding != null && !value.constant {
+            // A storage candidate has no staged value for another stage to read.
             var input = sem_known_binding(c, value.binding);
-            if input == null || !input.immutable || !input.ordered { return false; }
+            if input == null || input.storage || !input.immutable || !input.ordered { return false; }
         }
         // Optional arms are evaluated only if ordinary interpreter control flow
         // selects them. This bounded admission scan checks mandatory inputs;
@@ -250,7 +284,8 @@ export fn sem_known_infer(c: SemanticContext*): void {
     foreach(var node in nodes) {
         var binding = sem_known_binding(c, node);
         if binding == null || binding.input_query == 0 { continue; }
-        if binding.evaluation == null { sem_known_stage(c, node, binding); }
+        if binding.storage { sem_known_stage_storage(c, node, binding); }
+        else if binding.evaluation == null { sem_known_stage(c, node, binding); }
         else {
             var result = sem_evaluation_get(c, binding.evaluation);
             result.requested = true;
@@ -280,10 +315,30 @@ export fn sem_known_infer(c: SemanticContext*): void {
     }
 }
 
+// A module aggregate whose stage succeeded keeps its own initialization, which
+// still runs in programs and in the interpreter. Mark that exact lowered range
+// so a library can start from the bytes instead. Mark before any folded range
+// is removed below, while the recorded item indexes are still current.
+fn sem_known_storage_ranges(c: SemanticContext*): void {
+    var root = sem_get(c.program.root);
+    foreach(var item in &root.items) {
+        var binding = sem_known_binding(c, item);
+        if binding == null || !binding.storage || binding.storage_evaluation == null
+            || binding.block != c.program.root || binding.end <= binding.begin || binding.end > root.items.length { continue; }
+        var evaluation = sem_evaluation_get(c, binding.storage_evaluation);
+        if evaluation == null || !evaluation.ready.ready || evaluation.ready.failed || evaluation.storage.length == 0 { continue; }
+        for (var at = binding.begin; at < binding.end; at++) {
+            var initializer = sem_get(root.items.data[at]);
+            if initializer != null { initializer.static_initializer = true; }
+        }
+    }
+}
+
 export fn sem_known_publish(c: SemanticContext*): void {
     if !sem_ok(c) || !work_ok(&c.queries) || c.known_bindings == null { return; }
     sem_captures_finalize(c);
     if !sem_ok(c) { return; }
+    sem_known_storage_ranges(c);
     var kind = sem_known_kind(c);
     var count: usize = 0;
     for (var index = 0 .. c.program.functions.length) {

@@ -23,6 +23,7 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
         backend_fail(b, "Unsupported backend code-generation policy");
         return b;
     }
+    b.codegen = codegen;
     backend_initialize_targets();
     b.wasm = backend_prefix(triple, "wasm");
     b.foreign_profile = foreign_profile_for_target(triple);
