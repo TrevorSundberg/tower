@@ -176,6 +176,19 @@ fn driver_policies_link_names(compiler: u8*): void {
     var empty: u8*[4] = { "import tower;", "import library.link_name;",
         "[link_name(\"\")] extern fn a(): i32;", "export fn f(): i32 { return a(); }" };
     driver_policies_failure(compiler, "driver links empty.tower", &empty[0], countof(empty), &none[0], 0, "A link name needs at least one byte");
+    // A WASI import names its module; other externs keep env.
+    var modules: u8*[5] = { "import tower;", "import library.link_name;",
+        "[link_module(\"wasi_snapshot_preview1\")] [link_name(\"proc_exit\")] extern fn wasi_exit(code: i32): void;",
+        "extern fn host_tick(): void;",
+        "export fn stop(code: i32): void { host_tick(); wasi_exit(code); }" };
+    driver_policies_fixture("driver modules.tower", &modules[0], countof(modules));
+    driver_check(driver_policies_compile(compiler, "driver modules.tower", "llvm", "driver modules.ll", &none[0], 0) == 0, "link modules");
+    driver_policies_text("driver modules.ll", "\"wasm-import-module\"=\"wasi_snapshot_preview1\" \"wasm-import-name\"=\"proc_exit\"", true);
+    driver_policies_text("driver modules.ll", "\"wasm-import-module\"=\"env\" \"wasm-import-name\"=\"host_tick\"", true);
+    var definition: u8*[3] = { "import tower;", "import library.link_name;",
+        "[link_module(\"wasi_snapshot_preview1\")] export fn f(): i32 { return 1; }" };
+    driver_policies_failure(compiler, "driver modules definition.tower", &definition[0], countof(definition), &none[0], 0,
+        "A link module applies only to an extern function");
 }
 
 fn driver_policies_wasm(compiler: u8*): void {

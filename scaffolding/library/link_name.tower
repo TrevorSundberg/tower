@@ -25,6 +25,29 @@ fn link_name(symbol: u8*): LinkName {
 // program. The backend matches this field layout before reading metadata.
 extern fn tower_link_name_v1(value: LinkName*): void;
 
+// The WebAssembly import module of an extern function, used instead of env:
+//
+//     [link_module("wasi_snapshot_preview1")] [link_name("fd_write")]
+//     extern fn wasi_fd_write(fd: i32, iovs: void*, count: u32, written: u32*): u16;
+//
+// Other targets have no import modules and ignore it. A module name holds 1 to
+// 64 bytes and no zero byte.
+struct LinkModule { length: u32; text: u8[64]; }
+
+fn link_module(module: u8*): LinkModule {
+    var result: LinkModule = default;
+    while module[result.length] != 0 {
+        if convert(usize, result.length) == countof(result.text) { trap("A link module holds at most 64 bytes", 0); }
+        result.text[result.length] = module[result.length];
+        result.length++;
+    }
+    if result.length == 0 { trap("A link module needs at least one byte", 0); }
+    return result;
+}
+
+// The witness of the link_module attribute, as for link_name.
+extern fn tower_link_module_v1(value: LinkModule*): void;
+
 // A function whose body is the portable definition of an LLVM intrinsic:
 //
 //     [llvm_intrinsic("llvm.fptosi.sat.i32.f32")] fn saturate(value: f32): i32 { ... }

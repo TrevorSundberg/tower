@@ -27,7 +27,7 @@ var HintKnown: u32 = 63;
 
 // The nominal records of the declaration attributes the backend consumes.
 // Each is null when the program does not import the protocol's library.
-struct FunctionAttributeRecords { optimization: void*; link_name: void*; bit_count: void*; intrinsic: void*; }
+struct FunctionAttributeRecords { optimization: void*; link_name: void*; bit_count: void*; intrinsic: void*; link_module: void*; }
 
 // Kinds of library.integer_bits' bit_count attribute.
 var BitCountLeadingZeros: u64 = 1;
@@ -76,6 +76,8 @@ fn backend_function_attribute_records(functions: void**, count: usize): Function
         if link != null && backend_text_record(link) { records.link_name = link; }
         var intrinsic = backend_witness_record(f, "tower_llvm_intrinsic_v1");
         if intrinsic != null && backend_text_record(intrinsic) { records.intrinsic = intrinsic; }
+        var module_record = backend_witness_record(f, "tower_link_module_v1");
+        if module_record != null && backend_text_record(module_record) { records.link_module = module_record; }
     }
     return records;
 }
@@ -156,6 +158,28 @@ fn backend_bit_count_body(b: Backend*, n: FoundationNode*, function: void*, reco
     var counted = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &args[0], kind == BitCountPopulation ? 1 : 2, "");
     LLVMBuildRet(b.builder, width == 32 ? counted : LLVMBuildIntCast2(b.builder, counted, b.i32, 0, ""));
     backend_enum_attribute(b, function, "alwaysinline");
+    return true;
+}
+
+// The wasm import module that link_module("...") gives an extern, or env.
+// Returns false after a diagnostic.
+fn backend_link_module(b: Backend*, n: FoundationNode*, records: FunctionAttributeRecords*, out: vector(u8)*): bool {
+    var value = records.link_module == null ? null : foundation_attribute_get(n, records.link_module);
+    if value == null { return backend_text(out, "env"); }
+    if !n.external {
+        return backend_hint_failure(b, n, "A link module applies only to an extern function; it names the wasm module of its import");
+    }
+    var length: u64 = 0;
+    var text = value.items.length == 2 ? sem_get(sem_get(value.items.data[1]).value) : null;
+    var valid = text != null && backend_metadata_constant(value.items.data[0], &length) && length != 0 && length <= convert(u64, text.items.length);
+    for (var i: usize = 0; valid && i < convert(usize, length); i++) {
+        var byte: u64 = 0;
+        valid = backend_metadata_constant(text.items.data[i], &byte) && byte != 0 && byte <= 255 && out.push(convert(u8, byte));
+    }
+    if !valid || !out.push(0) {
+        return backend_hint_failure(b, n, "Invalid link module attribute; use link_module(\"module\") from library.link_name");
+    }
+    out.length--;
     return true;
 }
 

@@ -1522,10 +1522,18 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             }
         }
         if b.wasm {
+            // The import module is env unless the extern names another with link_module.
+            var import_module: vector(u8) = default;
+            if !backend_link_module(b, n, &attribute_records, &import_module) {
+                vector_dispose(&import_module);
+                vector_dispose(&name);
+                return false;
+            }
             if n.external && symbol.external {
-                backend_attribute(b, function, "wasm-import-module", "env");
+                backend_attribute(b, function, "wasm-import-module", import_module.data);
                 backend_attribute(b, function, "wasm-import-name", name.data);
             }
+            vector_dispose(&import_module);
             if n.exported {
                 backend_attribute(b, function, "wasm-export-name", name.data);
             }

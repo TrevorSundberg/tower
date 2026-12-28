@@ -314,6 +314,21 @@ declarations, as for every other extern. The existing
 ``extern fn `c_name(void free(void* p))`(p: void*): void;``, remain an
 alternative that also derives C++ names.
 
+On wasm targets an extern is imported from the module `env` unless
+`[link_module("module")]` names another, so a WASI call needs no renaming
+step after linking:
+
+```tower
+import tower;
+import library.link_name;
+
+[link_module("wasi_snapshot_preview1")] [link_name("proc_exit")]
+extern fn wasi_exit(code: i32): void;
+```
+
+The module name holds 1 to 64 nonzero bytes. Other targets have no import
+modules and ignore it; on a function with a body it is an error.
+
 ## LLVM intrinsics
 
 `library.link_name` also declares `[llvm_intrinsic("name")]` for a Tower

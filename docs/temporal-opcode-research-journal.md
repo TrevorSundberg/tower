@@ -278978,3 +278978,28 @@ natively. `tower-driver-codegen-policies` checks that `f32_sqrt`,
 `llvm.launder.invariant.group.p0` are single intrinsic calls in optimized
 wasm32 IR with no Tower function left, and that an unknown intrinsic name is
 rejected.
+
+### 2026-12-29 · Wasm import modules for extern functions
+
+Every Tower extern on a wasm target was imported from the module `env`;
+`[link_name]` could rename the import but not move it. A WASI program
+therefore declared `extern fn wasip1_fd_write(...)` and relied on a step
+after linking that renamed those imports to `wasi_snapshot_preview1`, as the
+h264 port's `cli.wasm` build does with a Node tool.
+
+`[link_module("module")]`, beside `link_name` in `library.link_name`, names
+the import module of an extern: the LLVM backend sets the function's
+`wasm-import-module` attribute to it instead of `env`. With
+`[link_module("wasi_snapshot_preview1")] [link_name("proc_exit")]` the
+linked module imports `wasi_snapshot_preview1.proc_exit` directly, and
+`wasm-ld` accepts the undefined symbol without `--allow-undefined`, because
+the import names it explicitly. Other targets ignore the attribute; on a
+function with a body it is an error.
+
+What ran: `tower-driver-codegen-policies` checks the attributes of a WASI
+import and of a plain extern (still `env`) in wasm32 IR and the error for a
+definition; a module with only the WASI import links with `wasm-ld --no-entry`
+and Node lists exactly that import. The bootstrap comparison units compile
+to byte-identical IR and objects with the pin and with this compiler for
+x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
+aarch64-apple-darwin.
