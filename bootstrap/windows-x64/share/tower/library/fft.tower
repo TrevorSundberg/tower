@@ -120,6 +120,55 @@ fn fft_first4(f: Fft*, count: u32, input: SplitComplex, output: SplitComplex): u
     return j;
 }
 
+// The first step without SIMD: fft_step's radix-4 loop for stride 1, with the turns of group j from the first-step
+// table (turns[j], turns[2j], turns[3j]) rather than fetched for every group. Returns count (all groups done).
+fn fft_first_plain(f: Fft*, count: u32, input: SplitComplex, output: SplitComplex): u32 {
+    var in_re = input.re;
+    var in_im = input.im;
+    var table = f.first;
+    for (var j: u32 = 0; j < count; j++) {
+        var r0 = in_re[j];
+        var i0 = in_im[j];
+        var r1 = in_re[j + count];
+        var i1 = in_im[j + count];
+        var r2 = in_re[j + 2 * count];
+        var i2 = in_im[j + 2 * count];
+        var r3 = in_re[j + 3 * count];
+        var i3 = in_im[j + 3 * count];
+        var ar = r0 + r2;
+        var ai = i0 + i2;
+        var br = r0 - r2;
+        var bi = i0 - i2;
+        var cr = r1 + r3;
+        var ci = i1 + i3;
+        var dr = i1 - i3;
+        var di = r3 - r1;
+        var out_re = output.re + 4 * j;
+        var out_im = output.im + 4 * j;
+        out_re[0] = ar + cr;
+        out_im[0] = ai + ci;
+        var x1_re = br + dr;
+        var x1_im = bi + di;
+        var w1_re = table[j];
+        var w1_im = table[count + j];
+        out_re[1] = x1_re * w1_re - x1_im * w1_im;
+        out_im[1] = x1_re * w1_im + x1_im * w1_re;
+        var x2_re = ar - cr;
+        var x2_im = ai - ci;
+        var w2_re = table[2 * count + j];
+        var w2_im = table[3 * count + j];
+        out_re[2] = x2_re * w2_re - x2_im * w2_im;
+        out_im[2] = x2_re * w2_im + x2_im * w2_re;
+        var x3_re = br - dr;
+        var x3_im = bi - di;
+        var w3_re = table[4 * count + j];
+        var w3_im = table[5 * count + j];
+        out_re[3] = x3_re * w3_re - x3_im * w3_im;
+        out_im[3] = x3_re * w3_im + x3_im * w3_re;
+    }
+    return count;
+}
+
 // Stores (re + i im) w at `at`: the OUTPUT of hme_mdct.c.
 fn fft_put(out: SplitComplex*, at: u32, re: f32, im: f32, w: Complex*): void {
     out.re[at] = re * w.re - im * w.im;
@@ -379,7 +428,7 @@ fn fft_forward(f: Fft*, data: SplitComplex*, scratch: SplitComplex*): void {
         left /= radix;
         var done: u32 = 0;
         if stride == 1 && radix == 4 && f.first != null {
-            done = fft_first4(f, left, *data, *scratch);
+            done = simd128_enabled() ? fft_first4(f, left, *data, *scratch) : fft_first_plain(f, left, *data, *scratch);
         }
         fft_step(f, radix, left, stride, *data, *scratch, done);
         stride *= radix;

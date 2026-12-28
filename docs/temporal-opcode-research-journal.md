@@ -279908,3 +279908,14 @@ What ran: hashes of the output bits for every size from 4 to 2000 with no prime 
 input, before and after, are identical in the interpreter and in wasm32 with and without simd128, and equal across
 them; the wasm32 module without simd128 is 1 KB smaller. `fft`'s tests (15 with its companions) and `values_suite`
 (67) pass in the interpreter.
+
+## 2026-12-29 · bootstrap/windows-x64 rebuilt from main `5972f6c64`
+
+The h264-mp4-encoder build pins one tower commit and on Windows takes the
+compiler that this commit carries in `bootstrap/windows-x64`, after checking
+that the pin was built from the commit's own `scaffolding` tree. The pin is
+rebuilt from main `5972f6c64` with the recipe of the earlier entries: built by
+the previous pin and again by itself with identical results, equal to the
+executable linked from the Linux CMake objects of the same tree, and rebuilt
+byte for byte from a fresh clone. `bootstrap/README.md` records the tree and
+the hashes.
