@@ -225,7 +225,8 @@ fn execution_semantic_narrow_site(modules: void*, width: u32): void {
         && driver_text(&source, "fn membership(): bool { var shared = syntax(Word, word height); var added = syntax(Word, [a b]);\n")
         && driver_text(&source, "var direct = origin.captured_word(syntax(Word, word height)); var local = 3; var location = origin.captured_location(local);\n")
         && driver_text(&source, "return syntax_info(direct.item).text[0] == b'h' && syntax_info(location).child_count == 1 && origin.admits_word(shared)\n")
-        && driver_text(&source, " && !origin.admits_word(added) && extended(added) && origin.original_word(shared) == shared; }\n")
+        && driver_text(&source, " && !origin.admits_word(added) && extended(added) && origin.original_word(shared) == shared\n")
+        && driver_text(&source, " && direct != added && added != direct; }\n")
         && driver_text(&source, "print(membership()); print(comptime(membership()));\n")
         && driver_text(&source, "print(syntax_info(first(syntax(Word, word height))).child_count);\n")
         && driver_text(&source, "print(syntax_info(second(syntax(Number, 7))).child_count);")
@@ -260,8 +261,11 @@ fn execution_semantic_nested_word(modules: void*, width: u32): void {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     execution_check(driver_text(&source, "import tower; import tests.syntax_rule_origin as origin; parse Word |= '[' $item:Identifier* ']';\n")
-        && driver_text(&source, "fn same(a: syntax(), b: syntax()): bool { return a == b; }\n")
-        && driver_text(&source, "fn shared(): bool { var p = syntax(Phrase, (word height)); var batch = syntax(Words, <word depth [x y]>); var raw: syntax() = batch; return same(origin.phrase_word(p), p[1]) && same(origin.word_at(batch, 0), raw.words[0]) && syntax_info(raw.words[1].item).child_count == 2; }\n")
+        && driver_text(&source, "fn shared(): bool { var p = syntax(Phrase, (word height)); var batch = syntax(Words, <word depth [x y]>); var raw: syntax() = batch;\n")
+        && driver_text(&source, "var root = syntax(Word, plain name); var leaf: syntax(PlainWord) = root;\n")
+        && driver_text(&source, "var first = origin.word_at(batch, 0); var i = 0;\n")
+        && driver_text(&source, "return leaf != root && root != leaf && leaf == root[0] && origin.phrase_word(p) == p[1]\n")
+        && driver_text(&source, " && first == raw.words[i++] && first != raw.words[i++] && i == 2 && syntax_info(raw.words[1].item).child_count == 2; }\n")
         && driver_text(&source, "verify_splices plain name \"text\"; print(shared()); print(comptime(shared()));\n")
         && driver_text(&source, width == 4 ? "print(syntax_info(origin.phrase_word(syntax(Phrase, ([a b])))).child_count);"
             : "print(syntax_info(origin.word_at(syntax(Words, <word ok [a b]>), 1)).child_count);")

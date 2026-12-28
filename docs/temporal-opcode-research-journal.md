@@ -276441,3 +276441,60 @@ Windows. What failed:
 Not reached in that run: the language checks after those time limits,
 the rest of the platform checks, the deployment test, the splice timings
 and the atlas.
+
+## 28 December 2026 — Comparing the parser entities of syntax handles
+
+A [typed token and an erased child](../scaffolding/tests/execution_semantics.tower)
+could compare differently when their order changed. For a rule
+`parse Item = Number | Identifier;`, capture `root = syntax(Item, 42)`
+and bind `var number: syntax(Number) = root;`. The explicit binding selects
+the child. On the parent compiler `number == root` was true and
+`root == number` was false. The two entities have the same span but
+different identities. Comparing the number with an erased identifier
+also trapped when the number came first.
+
+[Binary checking](../scaffolding/compiler/semantic_expressions.tower)
+used the left type as the expected type of the right operand. A trial
+inspected the right declaration first. It fixed a direct comparison
+but broke `number == root[0]`. For capture selection the
+[projection](../scaffolding/compiler/semantic_declarations.tower)
+can stop at the syntax receiver. Here it reported the parent's
+`Item`, while the actual indexed child is a `syntax()` handle.
+
+The [operand check](../scaffolding/compiler/semantic_values.tower)
+passes the comparison only to the immediate right operand. Once the
+[handle conversion](../scaffolding/compiler/semantic_syntax_values.tower)
+knows both types it reuses the two directions of the grammar inclusion
+check. Where a conversion would narrow the right handle, it widens the
+left instead. Neither identity changes. The operands keep their order
+and no extra expression or rule walk is needed. Unrelated rules still
+require an explicit widening. Contextual tokens, assignments, calls and
+returns keep their own expected types. The [example](tower.md#compile-time-value-goals)
+uses existing grammar and operators. There is no new keyword, parser
+entity, snapshot owner or run-time lookup.
+
+The [imported rule](../scaffolding/tests/syntax_rule_origin.tower)
+now compares a spliced child directly. The existing execution cases
+also compare a rule with an alternative added by the importer, a wrapper
+with its child and a typed handle with two successive indexed children.
+Both target widths test run-time and staged results. They still require
+a real narrowing failure at the original field, index or return.
+These tests replace two local comparison helpers that erased both types.
+
+On Linux x64 with LLVM 19 the parent and successor agreed on 361 existing
+sources under `--emit foundation --jobs 1`. In 65 focused programs Graph
+with one worker and Fast on WASI with four agreed on 50 successes and
+15 expected errors. All 100 compiled Linux and WASI runs of the successes
+matched. The 31 focused CTests included capture admission, worker pool
+limits, failed queries, syntax expansion and execution. Formatting the
+guide and an imported grammar example twice was stable and preserved
+their outputs.
+
+A loop comparing the same handle through two rule types still reported
+compile-time fuel exhaustion at the stage with one or four workers.
+A separate fixture compared a number and its widened alias 128 times.
+Its Foundation output shrank from 37,936 to 35,795 bytes. In six alternating
+pairs after warmup, median whole-compile times changed by +0.29% at one
+worker and −0.76% at four workers. The reversed comparison changed by
++0.64% and +0.79%, and the statement control by +0.30% and +0.17%.
+All 84 outputs matched their respective compiler's reference.

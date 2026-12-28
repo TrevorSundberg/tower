@@ -734,7 +734,8 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
             if !sem_ok(c) { return default; }
         }
     }
-    value.right = sem_operand(c, right, right_type);
+    var syntax_equality = (op == OEq || op == ONe) && input.scalar == SSyntax && input.pointers == 0;
+    value.right = sem_operand_with_peer(c, right, right_type, syntax_equality ? value : null);
     if !sem_ok(c) {
         return n;
     }

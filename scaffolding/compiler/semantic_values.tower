@@ -260,6 +260,11 @@ fn sem_record_field(record: void*, name: u8*): void* {
 }
 
 export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    return sem_operand_with_peer(c, n, expected_type, null);
+}
+
+// Only the immediate right operand of a syntax comparison may widen its peer.
+fn sem_operand_with_peer(c: SemanticContext*, n: void*, expected_type: FoundationType*, comparison: FoundationNode*): void* {
     if c.program.resource.error != WorkBudgetError.None { return null; }
     if sem_editor_contains(c, n) {
         c.editor.value_required = true;
@@ -279,7 +284,7 @@ export fn sem_operand(c: SemanticContext*, n: void*, expected_type: FoundationTy
     var result: void* = null;
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0
         && !sem_is(sem_surface_unwrap(n), "CoreSyntaxCapture") && !sem_is(sem_surface_unwrap(n), "CoreSyntaxOperand") {
-        result = sem_syntax_operand(c, n, expected_type);
+        result = sem_syntax_operand(c, n, expected_type, comparison);
     } else { result = sem_operand_impl(c, n, expected_type); }
     c.value_depth--;
     if c.program.resource.error != WorkBudgetError.None { return null; }

@@ -443,7 +443,7 @@ fn sem_explicit_capture(c: SemanticContext*, node: void*, expected_type: Foundat
     return sem_syntax_capture_as(c, node, sem_member(node, "tree"), sem_syntax_revision(c, node), type, expected_type);
 }
 
-fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: FoundationType*): void* {
+fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: FoundationType*, comparison: FoundationNode*): void* {
     var requested_rule = bits(SyntaxRuleView*, expected_type.record);
     var revision = sem_syntax_revision(c, node);
     var waiting: usize = 0;
@@ -463,7 +463,7 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     if declared != null && declared.pointers == 0 && declared.scalar == SSyntax {
         var value = sem_operand_impl(c, node, null);
         if !sem_ok(c) || value == null { return null; }
-        return sem_syntax_coerce_handle(c, revision, node, value, expected_type);
+        return sem_syntax_coerce_handle(c, revision, node, value, expected_type, comparison);
     }
     var tree = node;
     while tree != null {
@@ -483,7 +483,8 @@ fn sem_syntax_operand(c: SemanticContext*, node: void*, expected_type: Foundatio
     return null;
 }
 
-fn sem_syntax_coerce_handle(c: SemanticContext*, revision: FrontendRevision*, site: void*, value: void*, wanted: FoundationType*): void* {
+fn sem_syntax_coerce_handle(c: SemanticContext*, revision: FrontendRevision*, site: void*, value: void*,
+    wanted: FoundationType*, comparison: FoundationNode*): void* {
     var source = bits(SyntaxRuleView*, sem_get(value).type.record);
     var requested = bits(SyntaxRuleView*, wanted.record);
     if !sem_rule_accepts(c, revision, requested, source) {
@@ -491,10 +492,20 @@ fn sem_syntax_coerce_handle(c: SemanticContext*, revision: FrontendRevision*, si
             sem_syntax_mismatch(c, site, requested, source);
             return null;
         }
+        // A checked narrowing can select a child or trap. Equality compares
+        // the original entities, so widen the left handle to the right type.
+        if comparison != null {
+            comparison.left = sem_syntax_widen_handle(c, comparison.left, comparison.left, &sem_get(value).type);
+            return value;
+        }
         var narrowed = sem_control_node(c, site, KSyntaxProperty);
         if narrowed == null || !sem_syntax_narrowing(c, revision, narrowed, value, SyntaxProperty.Narrow, requested, wanted) { return null; }
         return narrowed;
     }
+    return sem_syntax_widen_handle(c, site, value, wanted);
+}
+
+fn sem_syntax_widen_handle(c: SemanticContext*, site: void*, value: void*, wanted: FoundationType*): void* {
     if semantic_type_equal(&sem_get(value).type, wanted) { return value; }
     var widened = sem_control_node(c, site, KBits);
     if widened != null { sem_get(widened).type = *wanted; sem_get(widened).value = value; }
@@ -512,10 +523,10 @@ fn sem_syntax_forward(c: SemanticContext*, node: void*, expression: void*, expec
         sem_fail(c, expression, "A syntax hole must evaluate to a syntax value"); return null;
     }
     var revision = sem_syntax_revision(c, node);
-    value = sem_syntax_coerce_handle(c, revision, expression, value, wanted);
+    value = sem_syntax_coerce_handle(c, revision, expression, value, wanted, null);
     if value == null || !sem_ok(c) { return null; }
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
-        return sem_syntax_coerce_handle(c, revision, node, value, expected_type);
+        return sem_syntax_coerce_handle(c, revision, node, value, expected_type, null);
     }
     return sem_surface_expected(c, value, expected_type);
 }
@@ -539,7 +550,7 @@ fn sem_syntax_build(c: SemanticContext*, node: void*, template: void*, expected_
         if !sem_push_checked(c, &op.items, arg) { return null; }
     }
     if expected_type != null && expected_type.scalar == SSyntax && expected_type.pointers == 0 {
-        return sem_syntax_coerce_handle(c, sem_syntax_revision(c, node), node, node, expected_type);
+        return sem_syntax_coerce_handle(c, sem_syntax_revision(c, node), node, node, expected_type, null);
     }
     return sem_surface_expected(c, node, expected_type);
 }

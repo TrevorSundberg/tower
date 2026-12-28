@@ -1383,6 +1383,26 @@ an alternative with `parse Rule |= ...`, a test in the original module accepts
 a shared production and rejects the added production. A typed function
 parameter in the original module makes the same check on a forwarded handle.
 
+For `==` and `!=`, two existing handles compare by parser entity. Either
+handle can widen to the other's type, including `syntax()`. The comparison
+never narrows a handle to select a child. A wrapper and its child can cover
+exactly the same text and still compare unequal.
+
+```tower
+import tower;
+parse Item = Number | Identifier;
+var root = syntax(Item, 42);
+var number: syntax(Number) = root;
+var saved: syntax() = number;
+print(number != root && root != number);  // true
+print(number == root[0] && saved == number);  // true
+```
+
+The two handle types must be related by widening. To compare a
+`syntax(Number)` with a `syntax(Identifier)`, first store either handle
+as `syntax()`. Assignments, arguments and returns still check a requested
+narrower type.
+
 For a directly written capture the parser has already selected the production.
 An imported module can declare a rule and read its named child.
 
