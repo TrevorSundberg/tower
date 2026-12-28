@@ -179,9 +179,39 @@ extern fn LLVMIsABranchInst(value:void*):void*;
 extern fn LLVMIsAConstantPointerNull(value:void*):void*;
 extern fn LLVMIsConstant(value:void*):i32;
 
+// Only a load whose sole guest use is the comparison can end propagation
+// at that branch. Accept the recorder's own word conversion and dead
+// extensions left by operand packing. An escaping extension counts as a use.
+fn sole_load_test(cmp: void*, lane: void*, id: u64, load: void*): bool {
+    var input = LLVMGetOperand(cmp,0);
+    if LLVMIsALoadInst(input) == null || LLVMGetVolatile(input) != 0 || LLVMGetOrdering(input) != 0 { return false; }
+    // A single use in a loop can consume a load from its preheader many
+    // times. Require one execution of the load per comparison.
+    if parts.LLVMGetInstructionParent(input) != parts.LLVMGetInstructionParent(cmp) { return false; }
+    var recorded = false;
+    for (var use = LLVMGetFirstUse(input); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if user == cmp { continue; }
+        var word = input;
+        if LLVMIsAZExtInst(user) != null {
+            var link = LLVMGetFirstUse(user);
+            if link == null { continue; }
+            if LLVMGetNextUse(link) != null { return false; }
+            word = user;
+            user = LLVMGetUser(link);
+        }
+        if recorded || LLVMIsACallInst(user) == null || LLVMGetCalledValue(user) != load ||
+            LLVMGetFirstUse(user) != null || LLVMGetOperand(user,0) != lane || LLVMGetOperand(user,2) != word ||
+            LLVMIsAConstantInt(LLVMGetOperand(user,1)) == null ||
+            LLVMConstIntGetZExtValue(LLVMGetOperand(user,1)) != id { return false; }
+        recorded = true;
+    }
+    return recorded;
+}
+
 // Only pair a comparison with the branch consuming its one-bit result.
 // The operand and observed-word conversions can leave unused extensions.
-fn take_comparison(ctx: void*, step: void*, scalar: void*, entries: vector(void*)*): void* {
+fn take_comparison(ctx: void*, step: void*, scalar: void*, load: void*, entries: vector(void*)*): void* {
     var dest = LLVMGetOperand(step,1);
     var source = LLVMGetOperand(step,6);
     if LLVMIsAConstantInt(dest) == null || LLVMIsAConstantInt(source) == null { return null; }
@@ -241,6 +271,15 @@ fn take_comparison(ctx: void*, step: void*, scalar: void*, entries: vector(void*
     var fields: void*[6];
     for (var j: u32 = 0; j < 6; ++j) { fields[j] = LLVMGetAggregateElement(before,j); }
     fields[0] = LLVMConstInt(LLVMTypeOf(fields[0]),convert(u64,CompiledPredicate),0);
+    var bound = LLVMGetOperand(cmp,1);
+    if LLVMConstIntGetZExtValue(fields[3]) == 0 && LLVMIsAConstantInt(bound) != null &&
+        LLVMConstIntGetZExtValue(fields[2]) == at-1 && sole_load_test(cmp,LLVMGetOperand(step,0),at-1,load) {
+        var width = LLVMGetIntTypeWidth(LLVMTypeOf(bound));
+        if width <= 64 {
+            var test = serial_literal_test(width,LLVMConstIntGetZExtValue(bound));
+            fields[1] = LLVMConstInt(LLVMTypeOf(fields[1]),convert(u64,test),0);
+        }
+    }
     entries.data[index] = LLVMConstStructInContext(ctx,&fields[0],6,0);
     return prev;
 }
@@ -336,7 +375,7 @@ fn lower_serial_calls(m: void*): bool {
                 var call: void* = null;
                 if table != null && LLVMIsAConstantInt(args[2]) != null &&
                     LLVMConstIntGetZExtValue(args[2]) == convert(u64,NativeOpcode.Conditional) {
-                    var prior = take_comparison(ctx,i,scalar,&entries);
+                    var prior = take_comparison(ctx,i,scalar,load,&entries);
                     if prior != null {
                         LLVMInstructionEraseFromParent(prior);
                         changed = true;

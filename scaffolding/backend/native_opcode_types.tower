@@ -20,6 +20,14 @@ var NativeReplayInvalid: u64 = ~convert(u64,0);
 // retains a fixed integer or null right operand when the second site is zero.
 var CompiledLoadOffset: u32 = 0xffffffff;
 var CompiledPredicate: u32 = ~convert(u32,1);
+// A paired predicate always returns one bit. Its private width column can
+// describe the width of its integer input and a fixed right operand.
+// A plain 1 remains valid for every predicate with no such information.
+var SerialLiteralTest: u32 = convert(u32,1) << 31;
+fn serial_literal_test(width: u32, rhs: u64): u32 {
+    if width == 0 || width > 64 || rhs >= convert(u64,SerialLiteralTest>>SerialWidthBits) { return 1; }
+    return SerialLiteralTest | (convert(u32,rhs)<<SerialWidthBits) | width;
+}
 var CompiledStoreOffset: u32 = ~convert(u32,2);
 var CompiledLiteralSite: usize = convert(usize,1) << 31;
 

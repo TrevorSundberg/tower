@@ -122,7 +122,7 @@ fn check_serial_sources(): bool {
             LLVMGetOperand(call, 4) != dynamic || LLVMGetOperand(call, 5) != literal { return false; }
     }
     if !check_phi_storage(b) || !check_serial_fields(false) || !check_serial_fields(true) { return false; }
-    for (var n: usize = 0; n < 14; ++n) {
+    for (var n: usize = 0; n < 18; ++n) {
         if !check_branch_pair(n) { return false; }
     }
     return true;
@@ -343,6 +343,22 @@ fn check_branch_pair(n: usize): bool {
         rhs = n == 11 ? LLVMConstNull(b.pointer_type) : lane;
     }
     if n == 12 { rhs = LLVMGetUndef(b.i64); }
+    if n >= 14 {
+        // The comparison can always pair with its branch. Only a sole
+        // local consumer with an encodable literal can close the dependency.
+        lhs = LLVMBuildLoad2(b.builder,b.i64,lane,"");
+        rhs = n == 16 ? LLVMConstInt(b.i64,convert(u64,1)<<32,0) : two;
+        var load: void*[9] = {lane,two,LLVMConstInt(b.i64,convert(u64,NativeOpcode.Load),0),
+            LLVMConstInt(b.i64,64,0),hook,lhs,a,zero,zero};
+        LLVMBuildCall2(b.builder,full,step,&load[0],9,"");
+        operand[2] = lhs;
+        a = LLVMBuildCall2(b.builder,signature,hook,&operand[0],3,"");
+        if n == 17 {
+            var header = LLVMAppendBasicBlockInContext(b.context,record,"header");
+            LLVMBuildBr(b.builder,header);
+            LLVMPositionBuilderAtEnd(b.builder,header);
+        }
+    }
     var test = LLVMBuildICmp(b.builder, lhs == left ? 40 : 32, lhs, rhs, "");
     var word = LLVMBuildZExt(b.builder, test, b.i64, "");
     // Different lane, missing second operand and wrong producer.
@@ -364,6 +380,7 @@ fn check_branch_pair(n: usize): bool {
     LLVMPositionBuilderAtEnd(b.builder, yes);
     // Escape the scalar word, its return value, the observed word or the bit.
     var extra = n == 4 ? word : n == 5 ? result : n == 6 ? observed : left;
+    if n == 15 { extra = lhs; }
     if n == 7 { extra = LLVMBuildZExt(b.builder, test, b.i64, ""); }
     LLVMBuildRet(b.builder, extra);
     LLVMPositionBuilderAtEnd(b.builder, no);
@@ -373,12 +390,14 @@ fn check_branch_pair(n: usize): bool {
     var before = LLVMGetAggregateElement(data, 3);
     var after = LLVMGetAggregateElement(data, 4);
     var actual = LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 0));
-    var paired = n == 0 || (n >= 9 && n <= 11);
+    var paired = n == 0 || (n >= 9 && n <= 11) || n >= 14;
     var wanted = paired ? convert(u64, CompiledPredicate) : convert(u64, NativeOpcode.Scalar)+1;
+    var format = n == 14 ? serial_literal_test(64,2) : 1;
     var short = LLVMGetNamedFunction(b.module, "tower_native_serial_scalar_v1");
     return actual == wanted && (LLVMGetFirstUse(short) == null) == paired &&
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 1)) == convert(u64,format) &&
         LLVMGetAggregateElement(before, 5) == hook && LLVMGetAggregateElement(after, 5) == target &&
-        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 2)) == 1 &&
+        LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 2)) == (n >= 14 ? 2 : 1) &&
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(before, 3)) == (single ? 0 : 2) &&
         LLVMConstIntGetZExtValue(LLVMGetAggregateElement(after, 2)) == (n == 3 ? 2 : 3);
 }

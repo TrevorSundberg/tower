@@ -419,6 +419,7 @@ fn private_rows_iterate_end(T: type, rows: private_rows(T)*, state: vector_itera
 
 struct Trace {
     ranges: RangeIndex;
+    tests: vector(LoanTest);
     first: private_rows(u32);
     runs: private_rows(LaneRun);
     visits: vector(SavedVisit);
@@ -594,6 +595,7 @@ fn dispose(t: Trace*): void {
     release_private(t.first.data);
     release_private(t.runs.data);
     vector_dispose(&t.visits);
+    vector_dispose(&t.tests);
     release_private(t.repair.data);
     release_private(t.links.data);
     foreach (var index in &t.copies) { release_block(t.blocks.data[index]); }
@@ -1005,6 +1007,31 @@ fn remember_heap_reader(r: RangeIndex*, slot: usize, id: u32): void {
     if births.data[slot] == 0 { births.data[slot] = id; }
 }
 
+// Range summaries are independent of the load's compiled width.
+fn remember_transfer(s: Serial*, area: Span*, addr: usize, n: usize, writer: u32): void {
+    var ranges = &s.draft.ranges;
+    if writer == 0 && area.kind == Area.Fresh && area.generation <= s.draft.visits.length {
+        remember_heap_reader(ranges,convert(usize,area.generation),convert(u32,draft_count(&s.draft)+1));
+    }
+    if writer == 0 && s.input_id != 0 && addr < s.input_base+ranges.readers.length &&
+        addr+n > s.input_base {
+        var first = addr < s.input_base ? 0 : addr-s.input_base;
+        var end = addr+n-s.input_base;
+        if end > ranges.readers.length { end = ranges.readers.length; }
+        for (var i = first; i < end; ++i) {
+            if ranges.readers.data[i] == 0 {
+                ranges.readers.data[i] = convert(u32,draft_count(&s.draft)+1);
+            }
+        }
+    }
+    // A completed child may write into any live caller's storage.
+    // The birth occurrence distinguishes successive uses of a slot.
+    if writer != 0 {
+        var birth = area.kind == Area.Global ? 0 : area.generation;
+        if !vector_push(&ranges.writes,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
+    }
+}
+
 fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32): void {
     var buf = bits(u8*,buffer);
     // Only a complete word within one line has a fixed fragment width.
@@ -1016,29 +1043,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
     if n == 0 || s.problem != null { return; }
     var area = locate(s,addr,n);
     if area == null { return; }
-    var ranges = &s.draft.ranges;
-    if ranges.enabled && s.isolated && buf != null {
-        if writer == 0 && area.kind == Area.Fresh && area.generation <= s.draft.visits.length {
-            remember_heap_reader(ranges,convert(usize,area.generation),convert(u32,draft_count(&s.draft)+1));
-        }
-        if writer == 0 && s.input_id != 0 && addr < s.input_base+ranges.readers.length &&
-            addr+n > s.input_base {
-            var first = addr < s.input_base ? 0 : addr-s.input_base;
-            var end = addr+n-s.input_base;
-            if end > ranges.readers.length { end = ranges.readers.length; }
-            for (var i = first; i < end; ++i) {
-                if ranges.readers.data[i] == 0 {
-                    ranges.readers.data[i] = convert(u32,draft_count(&s.draft)+1);
-                }
-            }
-        }
-        // A completed child may write into any live caller's storage.
-        // The birth occurrence distinguishes successive uses of a slot.
-        if writer != 0 {
-            var birth = area.kind == Area.Global ? 0 : area.generation;
-            if !vector_push(&ranges.writes,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
-        }
-    }
+    if s.draft.ranges.enabled && s.isolated && buf != null { remember_transfer(s,area,addr,n,writer); }
     if area.kind == Area.Constant {
         if writer != 0 { fail(s,"Write to immutable storage"); return; }
         copy(buf,bits(u8*,addr),n);
@@ -1165,7 +1170,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 if uniform {
                     if from == 0 {
                         if s.incoming != null && area.kind == Area.Loan {
-                            note_incoming(s, line, index, width, n, reader);
+                            note_incoming(s, line, index, width, n, reader,addr);
                         }
                         line.exposed |= span;
                     }
@@ -1203,7 +1208,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 var from = line_producer(pages,line,lane);
                 if from == 0 {
                     if s.incoming != null && area.kind == Area.Loan {
-                        note_incoming(s, line, lane, 1, n, reader);
+                        note_incoming(s, line, lane, 1, n, reader,addr);
                     }
                     line.exposed |= mask;
                 }
@@ -2542,6 +2547,7 @@ fn finish_visit_job(job: VisitJob*): void {
         if data != null {
             prior.old.packed = bits(PackedVisits*,data);
             vector_dispose(&prior.old.visits);
+            vector_dispose(&prior.old.tests);
             prior.old.stats.history = history_storage(prior,&prior.old);
             return;
         }
@@ -4022,6 +4028,7 @@ fn finish(s: Serial*): bool {
     trim_history(&t.pages.sources,4096);
     trim_slots(&t.pages);
     t.stats.writes = t.effects.length;
+    if s.incoming != null { seal_loan_tests(s); }
     pack_blocks(t);
     if t.packing_peak != 0 {
         var peak = t.packing_peak+workspace_storage(s);
@@ -4200,6 +4207,7 @@ fn next_coupling(s: Serial*, edits: Edit*, count: usize, observed: bool*): u32 {
     var span: Span* = null;
     var base: usize = 0;
     var mask: u64 = 0;
+    var line: Line* = null;
     for (var i: usize = 0; i < count; ++i) {
         var edit = &edits[i];
         var witness = &prior.old.deltas.data[i];
@@ -4211,10 +4219,18 @@ fn next_coupling(s: Serial*, edits: Edit*, count: usize, observed: bool*): u32 {
             span = lookup(&s.old,a);
             if span == null || span.kind != Area.Loan { *observed = true; continue; }
             base = a-lane;
-            var line = find_line(&s.old.pages,base,span.start,0);
+            line = find_line(&s.old.pages,base,span.start,0);
             mask = line == null ? 0 : line.exposed;
         }
-        if (mask & (convert(u64,1)<<convert(u64,lane))) != 0 { *observed = true; }
+        var bit = convert(u64,1)<<convert(u64,lane);
+        if (mask & bit) == 0 { continue; }
+        // Avoid preparing the inbox for a broad change with even one
+        // uncovered reader. Only the local screening mask loses bits.
+        var index = (bits(usize,line)-bits(usize,s.old.pages.lines.data))/sizeof(Line);
+        foreach (var &r in &s.old.tests) {
+            if r.line == index { mask &= ~(convert(u64,r.lanes)<<convert(u64,r.start)); }
+        }
+        if (mask & bit) != 0 { *observed = true; }
     }
     return prior.accepted;
 }
@@ -4411,13 +4427,15 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
     s.unchanged = same_inputs && identical;
     s.forwarded = linked && identical;
-    // A forwarded ticket owns just its incoming and outgoing edits. The
-    // accepted packet stays valid through both cancellation and commit.
+    // A forwarded ticket owns just incoming and outgoing edits plus
+    // tentative values for any directly affected loads.
     if s.forwarded && try_preview(s,old.data,delta,n) {
         s.pending = revision;
         s.staged = true;
         return true;
     }
+    if s.problem != null { return false; }
+    s.forwarded = false;
     if !s.unchanged {
         if !bytes_reserve(&t.input,length) || !bytes_append(&t.input,old.data,offset) ||
             !bytes_append(&t.input,inserted,size) ||
@@ -4437,7 +4455,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         return true;
     }
     var carried = n != 0 && s.later != 0 && s.old.clocks.length == 0 && s.plan.words.length != 0;
-    if !s.forwarded && (n == 0 || linked || carried) && s.plan.ready && length == old.length &&
+    if (n == 0 || linked || carried) && s.plan.ready && length == old.length &&
         try_preview(s,t.input.data,delta,n) {
         s.pending = revision;
         s.staged = true;
@@ -4496,6 +4514,13 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     var task: VisitJob = default;
     start_visit_job(&task,s.prior);
     defer finish_visit_job(&task);
+    // A new control path can introduce or remove incoming loads. Build
+    // the new index in the candidate while executing that path.
+    if s.later != 0 && s.loans.length != 0 {
+        s.incoming = alloc(Incoming,1);
+        if s.incoming != null { *s.incoming = default; }
+    }
+    defer { if s.incoming != null { free(s.incoming); s.incoming = null; } }
     if !validate_order(s) { return false; }
     // Only a loan or an allocation in either revision can survive the
     // interval. A newly allocated or retired region still needs checking.
@@ -6280,6 +6305,7 @@ fn page_storage(p: PageMap*): usize {
 fn workspace_storage(s: Serial*): usize {
     var n = page_storage(&s.locals)+s.temp.capacity+s.literals.capacity*sizeof(u32)
         +s.scratch.capacity*sizeof(u8*)+s.scratch_bytes;
+    if s.incoming != null { n += sizeof(Incoming)+s.incoming.reads.capacity*sizeof(InitialLoad); }
     n += s.coordinator.sparse.capacity*sizeof(SiteBinding);
     n += s.stack_bytes.capacity*sizeof(StackByte);
     n += s.stack_spans.capacity*sizeof(Span);
@@ -6301,6 +6327,7 @@ fn workspace_storage(s: Serial*): usize {
 fn trace_storage(t: Trace*): usize {
     var index = &t.ranges;
     return t.visits.capacity*sizeof(SavedVisit)
+        +t.tests.capacity*sizeof(LoanTest)
         +(index.readers.capacity+index.heap_readers.capacity+index.outer.capacity+index.incoming.capacity)*sizeof(u32)
         +index.writes.capacity*sizeof(WriterOccurrence)+index.crossing.capacity*sizeof(RangeLink)
         +index.literals.capacity*sizeof(LiteralOccurrence)+index.returns.capacity*sizeof(ReturnRange)
@@ -6421,12 +6448,44 @@ struct Incoming {
     reads: vector(InitialLoad);
     reject: u8[512];
     repeat: u8[512];
+    blocked: u64[512];
 }
 
-fn note_incoming(s: Serial*, line: Line*, lane: usize, width: usize, size: usize, id: u32): void {
+// A loan can be read even when this interval's own input is unchanged.
+// Remember loads used only by a paired comparison. Each bit in lanes
+// names an incoming byte relative to the load, including partial overlaps.
+struct LoanTest { id: u32; line: u16; start: u8; lanes: u8; next: u64; }
+
+fn note_test(s: Serial*, index: usize, lane: usize, width: usize, size: usize, id: u32, addr: usize): bool {
+    var pc = s.lane.pc;
+    var start = addr%LineSize;
+    if pc == 0 || pc+2 >= s.sites || size > sizeof(u64) || size > LineSize-start { return false; }
+    var test = &s.steps[pc+1];
+    if test.tag != CompiledPredicate || test.inputs[0] != pc || test.inputs[1] != 0 ||
+        (test.width & SerialLiteralTest) == 0 || test.callback == null { return false; }
+    var load = &s.steps[pc];
+    var branch = &s.steps[pc+2];
+    if load.tag != convert(u32,NativeOpcode.Load)+1 || load.width != convert(u32,size*8) || load.callback == null ||
+        load.width != (test.width & ((convert(u32,1)<<SerialWidthBits)-1)) ||
+        branch.tag != convert(u32,NativeOpcode.Conditional)+1 || branch.callback == null { return false; }
+    var tests = &s.draft.tests;
+    var lanes = convert(u8,line_mask(lane-start,width));
+    if tests.length != 0 && tests.data[tests.length-1].id == id {
+        tests.data[tests.length-1].lanes |= lanes;
+        return true;
+    }
+    // Bound staging work even if a loop keeps reading the same byte.
+    // Unindexed reads disqualify that byte for every test.
+    if tests.length >= countof(s.incoming.blocked) { return false; }
+    return vector_push(tests,init(LoanTest){id,convert(u16,index),convert(u8,start),lanes,0});
+}
+
+fn note_incoming(s: Serial*, line: Line*, lane: usize, width: usize, size: usize, id: u32, addr: usize): void {
     var log = s.incoming;
     var index = (bits(usize,line)-bits(usize,s.draft.pages.lines.data))/sizeof(Line);
     if index >= countof(log.reject) { return; }
+    if !note_test(s,index,lane,width,size,id,addr) { log.blocked[index] |= line_mask(lane,width); }
+    if s.accepted != 0 { return; }
     var bit = convert(u8,1)<<convert(u8,lane/8);
     if width == 8 && size == 8 && lane%8 == 0 && (log.reject[index]&bit) == 0 &&
         s.lane.pc != 0 && s.lane.pc < s.sites && s.steps[s.lane.pc].tag == convert(u32,NativeOpcode.Load)+1 &&
@@ -6437,6 +6496,31 @@ fn note_incoming(s: Serial*, line: Line*, lane: usize, width: usize, size: usize
     for (var j = lane/8; j <= (lane+width-1)/8; ++j) {
         log.reject[index] |= convert(u8,1)<<convert(u8,j);
     }
+}
+
+// The compiler proved the sole use. Verify it was the next occurrence
+// (another lane can interleave) and exclude bytes with uncovered readers.
+fn seal_loan_tests(s: Serial*): void {
+    var t = &s.draft;
+    var tests = &t.tests;
+    if tests.length == 0 { return; }
+    var n = prefix_count(t);
+    if t.block_rows != 0 { vector_dispose(tests); return; }
+    var log = s.incoming;
+    foreach (var &r in tests) {
+        if r.id < n {
+            var next = read_visit(t,r.id+1);
+            if next.inputs[0] == r.id && next.site == read_visit(t,r.id).site+2 { continue; }
+        }
+        log.blocked[r.line] |= convert(u64,r.lanes)<<convert(u64,r.start);
+    }
+    var count: usize = 0;
+    foreach (var &r in tests) {
+        r.lanes &= convert(u8,(~log.blocked[r.line]>>convert(u64,r.start))&255);
+        if r.lanes != 0 { tests.data[count++] = *r; }
+    }
+    tests.length = count;
+    trim_history(tests,0);
 }
 
 // Select repeatedly loaded words by their readers and final writer.
@@ -6831,6 +6915,8 @@ fn cancel_inbox(s: Serial*): void {
 fn try_preview(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     s.plan.original_lines = s.old.pages.lines.length;
     if inspect_changes(s,input,edits,n) { return true; }
+    vector_dispose(&s.draft.tests);
+    s.draft.deltas.length = 0;
     cancel_inbox(s);
     return false;
 }
@@ -6846,6 +6932,70 @@ fn packet_can_preview(p: Plan*, prior: u8*, input: u8*): bool {
             if (convert(u32,input[load.offset]^prior[load.offset]) & load.guard_bits) != 0 { return false; }
         } else if bytes_compare(input+load.offset,load.width,prior+load.offset,load.width) != 0 { return false; }
         id = load.peer;
+    }
+    return true;
+}
+
+// Collect distinct affected occurrences in order. Several edited bytes
+// can belong to one load, and a byte can reach more than one load.
+fn stage_tests(s: Serial*, index: u32, lane: usize, after: u8): bool {
+    var pending = &s.draft.tests;
+    var found = false;
+    var at: usize = 0;
+    foreach (var &r in &s.old.tests) {
+        if r.line != index || lane < r.start { continue; }
+        var part = lane-convert(usize,r.start);
+        if part >= sizeof(u64) || (r.lanes & (convert(u8,1)<<convert(u8,part))) == 0 { continue; }
+        while at < pending.length && pending.data[at].id < r.id { ++at; }
+        if at == pending.length || pending.data[at].id != r.id {
+            if !vector_reserve(pending,pending.length+1) { return false; }
+            for (var j = pending.length; j > at; --j) { pending.data[j] = pending.data[j-1]; }
+            ++pending.length;
+            pending.data[at] = *r;
+            pending.data[at].next = saved_word(&s.old,r.id);
+        }
+        bits(u8*,&pending.data[at].next)[part] = after;
+        found = true;
+    }
+    return found;
+}
+
+// Signed and unsigned order both stay fixed when the sign bit and the
+// relation to the literal stay fixed. Decide eligibility for the entire
+// proposal before dispatching even the first load. A crossing takes the
+// ordinary path, which can enter the other arm or discover convergence.
+fn preview_tests(s: Serial*): bool {
+    var old = &s.old;
+    foreach (var &r in &s.draft.tests) {
+        var load = read_visit(old,r.id);
+        if r.next == load.value { continue; }
+        var sign = convert(u64,1)<<convert(u64,s.steps[load.site].width-1);
+        var rhs = convert(u64,(s.steps[load.site+1].width & ~SerialLiteralTest)>>SerialWidthBits);
+        if ((load.value^r.next)&sign) != 0 || (load.value < rhs) != (r.next < rhs) ||
+            (load.value == rhs) != (r.next == rhs) { return false; }
+    }
+    var saved = s.coordinator.pc;
+    var lane = s.lane;
+    s.lane = &s.coordinator;
+    defer { s.coordinator.pc = saved; s.lane = lane; }
+    foreach (var &r in &s.draft.tests) {
+        var load = read_visit(old,r.id);
+        if r.next == load.value { continue; }
+        var args: u64[3] = {load.inputs[0] == 0 ? 0 : saved_word(old,load.inputs[0]),r.next,0};
+        var result: u64 = 0;
+        s.lane.pc = load.site;
+        execute(s,&s.steps[load.site],&args[0],bits(u8*,&result),sizeof(result));
+        if s.problem != null { return false; }
+        args[0] = result;
+        args[1] = 0;
+        s.lane.pc = load.site+2;
+        if result != r.next || checked_target(s,s.lane.pc,&args[0]) != saved_word(old,r.id+1) {
+            fail(s,"Inconsistent compiled incoming test");
+            return false;
+        }
+        if s.problem != null { return false; }
+        s.draft.stats.inspected += 2;
+        s.draft.stats.executed += 2;
     }
     return true;
 }
@@ -6893,7 +7043,9 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
         // the next edit. Only lanes without a final writer pass through.
         var mask = convert(u64,1)<<convert(u64,lane);
         if (saved.known&mask) != 0 && saved.before[lane] != e.before { return false; }
-        if (saved.exposed&mask) != 0 {
+        if (saved.exposed&mask) != 0 && s.forwarded {
+            if !stage_tests(s,index,lane,e.after) { return false; }
+        } else if (saved.exposed&mask) != 0 {
             var found = false;
             foreach (var &word in &p.words) {
                 if word.line == index && convert(usize,word.lane) == lane-lane%8 {
@@ -6908,6 +7060,10 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
         var pass = line_producer(&old.pages,saved,lane) == 0;
         p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass};
         if pass { t.deltas.data[t.deltas.length++] = *e; }
+    }
+    if t.tests.length != 0 {
+        measure_draft(s);
+        if !preview_tests(s) { return false; }
     }
     if !s.forwarded {
         t.stats.edges = p.edges;
@@ -6977,6 +7133,14 @@ fn publish_plan(s:Serial*):void {
     if !s.forwarded {
         bytes_dispose(&old.input);
         old.input = s.draft.input;
+    } else if s.draft.tests.length != 0 {
+        foreach (var &r in &s.draft.tests) {
+            if r.id <= old.visits.length { old.visits.data[r.id-1].value = r.next; }
+            else { old.repair.data[r.id-1].value = r.next; }
+        }
+        vector_dispose(&s.draft.tests);
+        // A packet plan can cache these loads as fixed operands.
+        clear_plan(p);
     }
     old.read_dispatches = 0;
     old.print_dispatches = 0;

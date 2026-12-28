@@ -949,6 +949,118 @@ fn nonnull_operand(site: u32, slots: void**, context: void*, size: usize, writte
     *written = 1;
 }
 
+// Exercise multiple occurrences of the same load and an independent
+// alias of its high byte. The wide load observes two one-byte fragments.
+// Neither a partially covered edit nor a later crossing can speculate.
+fn check_loan_tests(): void {
+    var steps: CompiledEntryStep[6] = default;
+    var load: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var predicate: function(void,u32,void**,void*,usize,usize*) = nonnull_operand;
+    var arms: NativeConditionalTargets = {4,5,0};
+    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:16,inputs:{4,0,0},callback:bits(void*,load)};
+    steps[2] = {tag:CompiledPredicate,width:serial_literal_test(16,0),inputs:{1,0,0},callback:bits(void*,predicate)};
+    steps[3] = {tag:convert(u32,NativeOpcode.Conditional)+1,inputs:{2,0,0},callback:bits(void*,&arms),..default};
+    predicate_site = 2;
+    var storage: u8[LineSize*2] = default;
+    var ptr = &storage[LineSize-bits(usize,&storage[0])%LineSize+1];
+    var address = bits(usize,ptr);
+    for (var alias: usize = 0; alias < 2; ++alias) {
+        var incoming: Incoming = default;
+        var head: Serial = {recent:1,accepted:2,projected:2,..default};
+        var s: Serial = {sites:countof(steps),steps:&steps[0],limit:16,incoming:&incoming,..default};
+        var lane = &s.coordinator;
+        lane.owner = &s;
+        s.lane = lane;
+        defer clear_plan(&s.plan);
+        defer dispose(&s.old);
+        defer dispose(&s.draft);
+        defer dispose(&head.old);
+        defer release_work(&s);
+        require(open_lane(&s,lane),"Missing loan lane");
+        claim(&s,address,4,Area.Loan,0);
+        ptr[0] = 5;
+        ptr[1] = 0;
+        ptr[2] = 9;
+        if alias != 0 {
+            lane.pc = 4;
+            var byte: u8;
+            transfer(&s,address+1,1,&byte,0);
+            append(&s,{site:4,value:convert(u64,byte),..default},site_binding(lane,4));
+        }
+        for (var i: usize = 0; i < 3; ++i) {
+            var cell: usize = i == 1 ? 2 : 0;
+            var id = append(&s,{site:4,value:convert(u64,address+cell),..default},site_binding(lane,4));
+            lane.pc = 1;
+            var word: u64 = 0;
+            transfer(&s,address+cell,2,bits(u8*,&word),0);
+            append(&s,{site:1,value:word,inputs:{id,0,0},..default},site_binding(lane,1));
+            append(&s,{site:3,value:5,inputs:{id+1,0,0},..default},site_binding(lane,3));
+        }
+        s.draft.stats.occurrences = draft_count(&s.draft);
+        lane.returned = true;
+        require(finish(&s) && s.draft.tests.length == 3,"Missing incoming comparisons");
+        s.incoming = null;
+        s.old = s.draft;
+        s.draft = default;
+        s.accepted = 1;
+        s.latest = 1;
+        s.projected = 1;
+        s.coupled = 1;
+        s.prior = &head;
+        head.follows = &s;
+        drop_uses(&s.old);
+        var original = digest(&s);
+        var edits: Edit[3] = {{address,5,4},{address+2,9,0},{address+1,0,1}};
+        predicate_calls = 0;
+        s.forwarded = true;
+        require(!try_preview(&s,null,&edits[0],2) && predicate_calls == 0 && s.problem == null &&
+            s.draft.tests.length == 0 && s.draft.deltas.length == 0,"Speculative dispatch across a changed guard");
+        edits[1].after = 8;
+        if alias != 0 {
+            require(!try_preview(&s,null,&edits[0],3) && predicate_calls == 0,"Skipped overlapping byte reader");
+        }
+        var count = countof(edits)-alias;
+        for (var j: usize = 0; j < count; ++j) {
+            require(vector_push(&head.old.deltas,edits[j]),"Incoming test edits");
+        }
+        for (var ticket: u32 = 2; ticket <= 4; ++ticket) {
+            predicate_calls = 0;
+            require(tw_native_heap_image(&s,s.accepted,ticket,null,0,&edits[0],count),s.problem ?? "Incoming proposal");
+            require(s.staged && s.forwarded,"Incoming test took ordered path");
+            require(s.draft.stats.executed == 6 && s.draft.stats.inspected == 6,"Unexpected dispatch count");
+            require(predicate_calls == 3,"Wrong number of comparison callbacks");
+            require(s.draft.deltas.length == count,"Wrong forwarded count");
+            if ticket == 2 {
+                require(tw_native_discard(&s,ticket) && digest(&s) == original,"Cancelled load escaped");
+                continue;
+            }
+            require(tw_native_accept(&s,ticket),"Accept incoming tests");
+            var want: u64 = ticket == 4 ? 5 : (alias == 0 ? 260 : 4);
+            require(saved_word(&s.old,convert(u32,alias+2)) == want &&
+                saved_word(&s.old,convert(u32,alias+8)) == want &&
+                saved_word(&s.old,convert(u32,alias+5)) == (ticket == 4 ? 9 : 8),"Wrong accepted load");
+            var runs: Region;
+            var changes: Edit[3];
+            var n: usize;
+            var written: usize;
+            require(tw_native_project_heap(&s,ticket,&runs,1,&n,&changes[0],countof(changes),&written) &&
+                written == count && n == 1,"Wrong forwarded edits");
+            if ticket == 3 {
+                head.recent = 2;
+                head.accepted = 3;
+                head.projected = 3;
+                for (var j: usize = 0; j < count; ++j) {
+                    var prior = edits[j].before;
+                    edits[j].before = edits[j].after;
+                    edits[j].after = prior;
+                    require(vector_push(&head.old.deltas,edits[j]),"Undo test edits");
+                }
+            }
+        }
+        require(digest(&s) == original,"Undo changed incoming history");
+    }
+}
+
 // Use a real branch from this guest for its generated replay decision.
 // Compare two live words or one live word against a fixed null.
 fn check_branch_operand(): void {
@@ -1814,6 +1926,7 @@ fn check_serial_preview(): i32 {
     check_field_store(false);
     check_field_store(true);
     check_branch_operand();
+    check_loan_tests();
     span_lookups();
     scalar_peers();
     line_growth();

@@ -274711,3 +274711,98 @@ After the 60 s Flexbox layout timeout in Jenkins #1272, distribute
 the same 399 tests across three groups at each worker count. The
 test identities matched both independent discovery and the earlier
 run in the source tree and the relocated kit.
+
+## 2026-12-28 — Stop linked Temporal repair at converged comparisons
+
+A late input can leave a tick's own packet unchanged and change a few bytes
+of storage it borrows from the previous tick. One extra aimed shot in the
+generated Intgine match changed a health value. In tick 3 the serial host
+visited all 20,177 occurrences to discover that the branch still took the
+same edge. The old preview knew that a byte had readers without knowing
+which occurrences could close that dependency.
+
+The serial LLVM pass now marks an ordinary integer load used solely by a
+paired comparison against a small literal in the same basic block. This
+excludes volatile and atomic loads, escaping values and uses in another
+block, where one static use could execute repeatedly for one load. The
+existing private predicate width column carries the marker, input width
+and literal. The original callback still evaluates the actual predicate.
+Other predicates keep their old encoding. This change applies to callers
+of `lower_serial_calls` and includes no guest or component names.
+
+The trace indexes incoming bytes by line, mask and load occurrence. The
+recorder checks that the next dynamic occurrence consumed the load and
+excludes bytes with even one uncovered observer. A bounded index can miss
+an opportunity safely. For a matching projected predecessor, merge all
+touched fragments of each load and check every affected comparison before
+the first dispatch. Unchanged sign and order relative to the literal
+preserve each integer predicate. A possible crossing or uncovered reader
+takes ordinary ordered repair. A converged edit executes each load and
+paired decision once in occurrence order, keeping its other consumers
+reusable. Publication updates the saved values and retires a packet plan
+that could have captured an old operand. Candidate values disappear on
+discard. A replacement path collects its own readers. Retiring or packing
+a trace releases its direct index.
+
+An early attempt to discover all consumers while walking the entire trace
+added work to recording. Moving the sole-use test to LLVM avoids that walk.
+The larger generic transfer body also exhausted the compiler node budget
+in the linked test. Sharing the width-independent range bookkeeping across
+instantiations kept the existing budget. The final same-block guard gave
+byte-identical instrumented Intgine bitcode and prevents a preheader load
+from qualifying a loop comparison.
+
+### Evidence and remaining costs
+
+On Linux x64, Xeon Gold 6130, LLVM 19 and the release towerc from
+`650531741`, freeze the guest at `f6f24cab4` and build the serial interval
+with `instrument_recovery.tower`, `--serial`, `opt-19 -passes=verify` and
+`llc-19 -O1`. Link both serial hosts to the same instrumented tick and
+ordinary game library. Run the stock generated DeathMatch with two humans
+and two bots. Correct tick 1 after tick 190 and confirm neutral input at
+tick 2 except for held fire. Each process checks poses and ordered events
+against ordinary Tower play and resumes live simulation. Timing starts
+at scheduling and ends at the last corrected projection, before the next
+tick and independent comparison. Four alternating process pairs per case
+used `taskset -c 20,22,24,26 /usr/bin/time -v` with four requested gameplay
+lanes. Repair is serial. Worker overlap was not measured in these runs.
+
+| Late input | Old to new median ms | Inspected before and after | Executed before and after |
+| --- | ---: | ---: | ---: |
+| Unused flag | 0.693 to 0.714 | 597 both | 12 both |
+| Fire without aim | 2.291 to 2.387 | 16,948 both | 339 both |
+| Aimed shot | 349.012 to 148.719 | 4,068,693 to 1,523,157 | 23,996 to 23,746 |
+| Movement | 348.184 to 366.368 | 4,056,282 both | 224,461 both |
+| Held aimed fire | 413.875 to 451.088 | 4,127,207 both | 678,071 both |
+
+The extra shot added one fire and two hit records, with two deaths in
+both worlds. Tick 3 now inspects and executes just two occurrences.
+Through the next tick the median fell from 353.023 to 152.324 ms. Recording
+191 ticks rose from 764.676 to 775.688 ms. Process CPU including the
+oracle fell from 1.305 to 1.110 s, median peak RSS rose from 212,514 to
+213,614 KiB and the sum of reported interval history rose from 140.843
+to 142.678 MB. Two additional pairs with one gameplay lane and the same
+scheduled host gave 410.710 to 170.529 ms for the shot, 420.712 to
+450.933 ms for movement and 552.279 to 524.775 ms for held fire. There is
+a real cost to gathering and checking extra readers on broader paths.
+Movement slowed on both configurations. These are small samples and the
+shot still misses the 45 Hz deadline.
+
+The private `undo.tower` and `cancellable.tower` sequences each checked
+all five inputs, identical resubmission and undo against the ordinary
+world at 190 projections per revision. Both passed. Identical edits had
+zero guest dispatches, inspections and changed heap bytes. Checks cover
+player identities, transforms, health and ordered event bytes. The
+backend source test covers 18 branch configurations. Linked x64 and
+Wasm `serial_preview` exercise repeated and partial readers, an escaping
+alias, crossing before dispatch, cancellation, acceptance and undo with
+the original digest. The game checks do not establish complete history
+equality, C# parity, Unity frame latency or compiler self-application.
+Next measure smaller reader records and direct execution through more
+affected operations while retaining the same dependency evidence.
+
+Local inputs, commands, compiler and guest hashes, individual process
+timings, per-tick counters and linked test logs are under
+`build/temporal-direct-readers/evidence`. Use `interval/same/final` and
+`interval/same/single` for the comparisons. The qualification directory
+holds the staged base and tree, hook output and elapsed checkpoints.
