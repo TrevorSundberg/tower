@@ -170,7 +170,7 @@ fn cells_slots(): void {
     puts("#print axioms Accurate.header");
 }
 
-fn cells_inspect(): void {
+fn cells_inspect(plain: bool): void {
     puts("-- An exact guard result can rule out one edge. An unknown comparison");
     puts("-- requires both. No scalar input appears in a continuation choice.");
     puts("structure Effect where");
@@ -237,6 +237,7 @@ fn cells_inspect(): void {
     puts("def checkCells (f : Frame) (call : Sequence.Invoke) :=");
     puts("  safeRows f.width f.count call f.words.length (headerDetails f.entry) [] f.words.tail");
     puts("");
+    if plain { return; }
     puts("theorem checkedCells :");
     puts("    checkCells typed32 (Sequence.dispatch narrow flow32Decls 32) = true ∧");
     puts("    checkCells typed64 (Sequence.dispatch wide flow64Decls 64) = true := by decide +kernel");
@@ -666,7 +667,7 @@ fn cells_literals(): void {
     puts("#print axioms safeRows_writesFor");
 }
 
-fn cells_prices(): void {
+fn cells_prices(plain: bool): void {
     puts("theorem InitialPrices.cells {f p} (init : InitialPrices f p) {vs : List Nat}");
     puts("    (len : vs.length = p.values.length) (old : literals f.width p.values = true)");
     puts("    (fresh : literals f.width vs = true) (call : Sequence.Invoke) :");
@@ -700,6 +701,12 @@ fn cells_prices(): void {
     puts("  exact allCells ready ((init.lifetime len).trans last) entry");
     puts("    ((init.cells len old fresh call).trans cells) st");
     puts("");
+    if plain {
+        puts("#print axioms InitialPrices.cells");
+        puts("#print axioms InitialPrices.finishes");
+        cells_plain();
+        return;
+    }
     puts("theorem finishesPrices32 {vs : List Nat} (count : vs.length = source32.count)");
     puts("    (fit : literals 4 vs = true) {first} (entry : ValidEntry typed32 first) (st : Bytes) :");
     puts("    ∃ xs, Finishes (typed32.prices vs) first (Sequence.dispatch narrow flow32Decls 32) st xs :=");
@@ -714,6 +721,113 @@ fn cells_prices(): void {
     puts("#print axioms InitialPrices.finishes");
     puts("#print axioms finishesPrices32");
     puts("#print axioms finishesPrices64");
+}
+
+fn cells_plain(): void {
+    puts("-- The plain initializer has only constructors. Even an unexpected");
+    puts("-- call returning the condition taken by the sample run must fail.");
+    puts("def noCalls : Sequence.Invoke := fun _ _ _ => none");
+    puts("");
+    puts("theorem plainCells :");
+    puts("    checkCells typed32 noCalls = true ∧ checkCells typed64 noCalls = true := by decide +kernel");
+    puts("");
+    puts("theorem Finishes.history {f first call st xs} (done : Finishes f first call st xs) :");
+    puts("    SafeObservation call (8*f.width) f.width first f.shapes f.entry f.words st xs := by");
+    puts("  obtain ⟨start,result,begin,taken,_,ran,_,_,clean,dead,prints⟩ := done");
+    puts("  exact ⟨start,result,begin,taken,releaseOnce ran ⟨clean,dead⟩,⟨clean,dead⟩,prints⟩");
+    puts("");
+    puts("-- Choose one result before quantifying over the bytes in the caller's");
+    puts("-- stack. A previous use of these slots cannot affect the answer.");
+    puts("def Completes (f : Frame) (first : Nat) :=");
+    puts("  ∃ xs, ∀ st : Bytes, Finishes f first noCalls st xs ∧");
+    puts("    SafeObservation noCalls (8*f.width) f.width first f.shapes f.entry f.words st xs");
+    puts("");
+    puts("theorem InitialPrices.completes {f k w bytes ss b p slots ids raw gs ts tail h}");
+    puts("    (init : InitialPrices f p)");
+    puts("    (ok : validate f k w bytes ss b p slots ids raw gs ts tail h = true)");
+    puts("    (last : checkLifetime f = true) (cells : checkCells f noCalls = true)");
+    puts("    {vs : List Nat} (count : vs.length = p.count) (fit : literals w vs = true)");
+    puts("    {first} (entry : ValidEntry f first) :");
+    puts("    Completes (f.prices vs) first := by");
+    puts("  obtain ⟨xs,done⟩ := init.finishes ok last cells count fit entry (fun _ => 0)");
+    puts("  have ready := (init.accepts ok vs).mpr ⟨count,fit⟩");
+    puts("  have len := count.trans (initialWords (transport ok).2).1.symm");
+    puts("  refine ⟨xs,fun st => ?_⟩");
+    puts("  have ran := confirmed ready ((init.lifetime len).trans last) entry done.printed st");
+    puts("  exact ⟨ran,ran.history⟩");
+    puts("");
+    puts("theorem complete32 {vs : List Nat} (count : vs.length = source32.count)");
+    puts("    (fit : literals 4 vs = true) {first} (entry : ValidEntry typed32 first) :");
+    puts("    Completes (typed32.prices vs) first :=");
+    puts("  initialBoth.1.completes both.1 terminalBoth.1 plainCells.1 count fit entry");
+    puts("");
+    puts("theorem complete64 {vs : List Nat} (count : vs.length = source64.count)");
+    puts("    (fit : literals 8 vs = true) {first} (entry : ValidEntry typed64 first) :");
+    puts("    Completes (typed64.prices vs) first :=");
+    puts("  initialBoth.2.completes both.2 terminalBoth.2 plainCells.2 count fit entry");
+    puts("");
+    puts("-- Exhibit a legal allocation and connect the original output to the");
+    puts("-- same typed execution for every stack.");
+    puts("theorem plainOutput :");
+    puts("    ValidEntry typed32 4194304 ∧ ValidEntry typed64 4194304 ∧");
+    puts("    measurePrice noCalls 32 4 4194304 typed32.shapes typed32.entry typed32.words (fun _ => 0) =");
+    puts("      some input32Output ∧");
+    puts("    measurePrice noCalls 64 8 4194304 typed64.shapes typed64.entry typed64.words (fun _ => 0) =");
+    puts("      some input64Output := by decide +kernel");
+    puts("");
+    puts("theorem plainHistory (left right : Bytes) :");
+    puts("    SafeObservation noCalls 32 4 4194304 typed32.shapes typed32.entry typed32.words left input32Output ∧");
+    puts("    SafeObservation noCalls 64 8 4194304 typed64.shapes typed64.entry typed64.words right input64Output := by");
+    puts("  obtain ⟨a,b,x,y⟩ := plainOutput");
+    puts("  exact ⟨(confirmed both.1 terminalBoth.1 a x left).history,");
+    puts("    (confirmed both.2 terminalBoth.2 b y right).history⟩");
+    puts("");
+    cells_plain_controls();
+    puts("#print axioms plainCells");
+    puts("#print axioms Finishes.history");
+    puts("#print axioms InitialPrices.completes");
+    puts("#print axioms complete32");
+    puts("#print axioms complete64");
+    puts("#print axioms plainOutput");
+    puts("#print axioms plainHistory");
+    puts("#print axioms incomplete");
+    puts("#print axioms plainControls");
+}
+
+fn cells_plain_controls(): void {
+    puts("-- Isolate lifetime from bounds. The cell check alone accepts a missing");
+    puts("-- or premature release. A one-past address still has a final release.");
+    puts("def onePast (f : Frame) : Frame :=");
+    puts("  match f.body with");
+    puts("  | first :: .simple (.address d s _) :: rest =>");
+    puts("    {f with body := first :: .simple (.address d s f.count) :: rest}");
+    puts("  | _ => f");
+    puts("");
+    puts("def missingRelease (f : Frame) := {f with body := f.body.dropLast}");
+    puts("def earlyRelease (f : Frame) :=");
+    puts("  {f with body := .simple (.free f.entry.owner) :: f.body}");
+    puts("");
+    puts("def stopsOnEmpty (f : Frame) :=");
+    puts("  measurePrice noCalls (8*f.width) f.width 4194304 f.shapes f.entry f.words (fun _ => 0) = none");
+    puts("");
+    puts("theorem incomplete {f} (stop : stopsOnEmpty f) : ¬ Completes f 4194304 := by");
+    puts("  rintro ⟨xs,done⟩");
+    puts("  have bad := ((done (fun _ => 0)).1.printed).symm.trans stop");
+    puts("  cases bad");
+    puts("");
+    puts("def badFrames (f : Frame) :=");
+    puts("  (checkLifetime (missingRelease f) = false ∧ checkCells (missingRelease f) noCalls = true ∧");
+    puts("    ¬ Completes (missingRelease f) 4194304) ∧");
+    puts("  (checkLifetime (earlyRelease f) = false ∧ checkCells (earlyRelease f) noCalls = true ∧");
+    puts("    ¬ Completes (earlyRelease f) 4194304) ∧");
+    puts("  (checkLifetime (onePast f) = true ∧ checkCells (onePast f) noCalls = false ∧");
+    puts("    ¬ Completes (onePast f) 4194304)");
+    puts("");
+    puts("theorem plainControls : badFrames typed32 ∧ badFrames typed64 := by");
+    puts("  constructor <;> unfold badFrames <;> refine ⟨⟨?_,?_,incomplete ?_⟩,⟨?_,?_,incomplete ?_⟩,⟨?_,?_,incomplete ?_⟩⟩");
+    puts("  all_goals try unfold stopsOnEmpty");
+    puts("  all_goals decide +kernel");
+    puts("");
 }
 
 fn cells_controls(): void {
@@ -747,14 +861,14 @@ fn cells_controls(): void {
     puts("#print axioms armControls");
 }
 
-export fn lean_initialized_cells(example: bool): void {
+export fn lean_initialized_cells(example: bool, plain: bool): void {
     cells_initialized();
     cells_slots();
-    cells_inspect();
+    cells_inspect(plain);
     cells_action();
     cells_paths();
     cells_finish();
     cells_literals();
-    cells_prices();
+    cells_prices(plain);
     if example { cells_controls(); }
 }

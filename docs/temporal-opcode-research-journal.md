@@ -278259,3 +278259,42 @@ For a variable `a` of type `A`, I defined both `A_add_scalar(A, i32)` and
 then resetting with `a = default;`, produced 7, 10, 15, 15 and 0 in both
 interpreters, Linux x64 and WASI. The old and new compilers emitted identical
 Foundation for this program.
+
+### 2026-12-28 · Stronghold checks the array lifetime through the final release
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--successful-array-execution-for-every-fitting-price-list)
+records the typed frame checks on four comparison programs. For
+each fitting list of the original length and valid allocation, the
+modeled run gets the same output from any incoming stack and frees
+the array once. Missing and premature releases and a one-past address
+each refute the result on both target widths. The normal profile
+still trusts the translation and does not require proof replay.
+
+**Deployment check during Stronghold qualification.** The workspace
+assertion read the static placeholder `foreach.tower` during startup.
+Keeping both preferences through isolation reloads passed two repeats
+but failed in the full recipe. In a separate copy of the packaged
+site, I recorded the requested ID in storage, an empty project picker,
+`Loading Tower…` and the placeholder at the five-second filename
+deadline. The same pages then selected `memory.tower` and
+`templates.tower` and completed analysis at 7.756 and 7.807 seconds.
+See `stronghold-live-results/qualify/live547-diagnostic-2.log`.
+Removed the preference workaround. The shared browser helper now
+waits for its existing analysis check before asserting the project
+ID and filename. No product code, deadlines or persistence checks
+changed. Two full repeats of `npm run test:deployment --prefix playground`
+on the same 387 assets passed in 37.74 and 38.27 seconds. The slowest
+browser cases exercise distinct desktop and mobile transports and
+fresh versus retained shader reads. Kept all of them.
+
+**IDE completion during Stronghold qualification.** Main advanced to
+`88b9106a8`. The IDE reactor failed on the completion of `lane_`.
+The vector library now has a third function returning a type,
+`lane_mask_type`. Both the direct and qualified import tests now
+require it between `lane_destination` and `lane_type`. Kept the
+exact ordered assertions. Rebuilt an isolated copy of the candidate
+with `bash playground/scripts/build-wasm.sh --ide-test-only` and
+ran `npm run test:ide --prefix playground -- "$PWD/build/browser-wasi/tower.wasm"`.
+The fixtures passed in 70.52 s after a 66.28 s build. See
+`stronghold-live-results/qualify/live549-ide.log` and the failed
+hook's `live549-checkpoints.log`. No test was removed.

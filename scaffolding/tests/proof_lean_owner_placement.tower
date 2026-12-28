@@ -370,6 +370,11 @@ fn observed_result(): void {
     puts("    return []");
     puts("  | some _ => measurePrice (ownerCall f) (8*f.width) f.width e.start f.shapes f.entry f.words st");
     puts("");
+    lean_finished_output();
+    object_enters();
+}
+
+export fn lean_finished_output(): void {
     puts("theorem Finishes.printed {f first call st xs} (done : Finishes f first call st xs) :");
     puts("    measurePrice call (8*f.width) f.width first f.shapes f.entry f.words st = some xs := by");
     puts("  obtain ⟨start,result,begin,take,_,ran,_,_,clean,closed,out⟩ := done");
@@ -391,6 +396,9 @@ fn observed_result(): void {
     puts("  rw [guard,ite_eq_left ⟨clean,closed⟩,out]");
     puts("  rfl");
     puts("");
+}
+
+fn object_enters(): void {
     puts("-- Show that the call selected by the program enters the same ready");
     puts("-- stack used by the body proof. A missing or malformed flag cannot");
     puts("-- silently select the empty result.");

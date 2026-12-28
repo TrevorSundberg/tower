@@ -871,7 +871,7 @@ fn operand_controls(): void {
 
 // The guard implementation is part of the input. A private helper
 // has no semantics in this evaluator, so it cannot certify completion.
-fn operand_completion(): void {
+fn operand_completion(plain: bool): void {
     puts("-- A successful output has to come from the very execution whose");
     puts("-- reached reads were checked. No normal exit can retain the array.");
     puts("def Finishes (f : Frame) (first : Nat) (call : Sequence.Invoke) (st : Bytes) (xs : List Nat) :=");
@@ -923,6 +923,7 @@ fn operand_completion(): void {
     puts("  unfold ValidEntry PriceAccess");
     puts("  infer_instance");
     puts("");
+    if plain { return; }
     puts("theorem confirmedOutput :");
     puts("    measurePrice (Sequence.dispatch narrow flow32Decls 32) 32 4 4194304 typed32.shapes");
     puts("      typed32.entry typed32.words (fun _ => 0) = some input32Output ∧");
@@ -940,7 +941,7 @@ fn operand_completion(): void {
     puts("#print axioms completeBoth");
 }
 
-fn lean_operand_checks(example: bool, direct_guard: bool): void {
+fn lean_operand_checks(example: bool, direct_guard: bool, plain: bool): void {
     puts("open OwnerKinds GuardCopy");
     operand_declarations();
     operand_slots();
@@ -949,13 +950,15 @@ fn lean_operand_checks(example: bool, direct_guard: bool): void {
     operand_failures();
     operand_progress();
     operand_program();
-    if direct_guard {
-        operand_completion();
-        lean_relocation(example);
-    }
+    if direct_guard || plain { operand_completion(plain); }
+    if direct_guard { lean_relocation(example); }
     lean_price_inputs(example);
+    if plain {
+        lean_finished_output();
+        puts("#print axioms Finishes.printed");
+    }
+    if direct_guard || plain { lean_initialized_cells(example, plain); }
     if direct_guard {
-        lean_initialized_cells(example);
         lean_guarded_transfers(example);
         lean_transferred_words();
         lean_object_actions(example);

@@ -237,11 +237,11 @@ fn frame_header(r: FrameReader*, items: void**, startup: bool): bool {
 // Read declarations from the front. An earlier executable item must
 // never disappear simply because the last five rows form an initializer.
 // Keep the live entity comparisons here. An index cannot stand in for one.
-fn frame_prefix(r: FrameReader*, direct: bool, first: usize*): bool {
+fn frame_prefix(r: FrameReader*, functions: usize, first: usize*): bool {
     var table = &r.program.functions;
     var items = &r.root.items;
     if r.root.index != 0 || r.root.external || r.root.exported || r.root.staged_initializer
-        || table.length != (direct ? 4 : 5) || table.data[0] != r.program.root { return false; }
+        || table.length != functions || table.data[0] != r.program.root { return false; }
     var next: usize = 1;
     var i: usize = 0;
     while i < items.length {
@@ -288,13 +288,24 @@ fn frame_prefix(r: FrameReader*, direct: bool, first: usize*): bool {
 }
 
 export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool {
+    return read_frame(program, root, width, emit, direct ? 4 : 5);
+}
+
+// The only functions in this form are the root and the two constructors.
+// It has neither an imported guard nor a private copy helper.
+export fn read_plain_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool {
+    return read_frame(program, root, width, emit, 3);
+}
+
+fn read_frame(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, functions: usize): bool {
     if program == null || program.pointer_bytes != width || root == null || frame_node(program.root) != root
         || root.kind != KProgram || root.items.length < 5 { return false; }
     var r: FrameReader = default;
     r.program = program;
     r.root = root;
     var first: usize = 0;
-    if !frame_prefix(&r, direct, &first) { return false; }
+    if !frame_prefix(&r, functions, &first) { return false; }
+    var direct = functions == 4;
     r.emit = emit;
     if direct && !guard_declaration(program, width == 4 ? "declared32" : "declared64", emit) { return false; }
     if emit {
@@ -316,7 +327,7 @@ export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, wid
         lean_text(width == 4 ? ",typed32.locals,[" : ",typed64.locals,[");
         foreach (var item in &program.functions) { lean_index(frame_node(item).index); lean_text(","); }
         puts(width == 4 ? "],declared32,[" : "],declared64,[");
-        if !frame_prefix(&r, direct, &first) { return false; }
+        if !frame_prefix(&r, functions, &first) { return false; }
         return frame_header(&r, &root.items.data[first], true);
     }
     return true;

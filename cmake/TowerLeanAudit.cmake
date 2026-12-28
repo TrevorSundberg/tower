@@ -636,9 +636,16 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.resumeScope
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bytesIn
                       OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.enterScope)
+                    set(plain_prices OFF)
+                    if(BRANCH_PRICE AND (CHECKOUT_PRICE OR SHARED_PRICE OR CAPPED_PRICE OR TRIAL_PRICE))
+                      set(plain_prices ON)
+                    endif()
                     if(GUARDED_RESTORE OR GUARDED_OFFER OR GUARDED_SEQUENCE OR GUARDED_CHANGES)
                       list(APPEND THEOREM
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.importedGuard
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.importedGuard)
+                    endif()
+                    if(GUARDED_RESTORE OR GUARDED_OFFER OR GUARDED_SEQUENCE OR GUARDED_CHANGES OR plain_prices)
+                      list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.parsed
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.run
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.safety
@@ -693,7 +700,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.bothOutputs)
                     endif()
                     if(BRANCH_PRICE)
-                      if(GUARDED_OFFER OR GUARDED_SEQUENCE OR GUARDED_CHANGES)
+                      if(GUARDED_OFFER OR GUARDED_SEQUENCE OR GUARDED_CHANGES OR plain_prices)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.upToTest
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.beforeTestRun
@@ -703,8 +710,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.runGuarded
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.anyPrices)
                       endif()
-                      if(GUARDED_CHANGES)
-                        set(module "recorded_guarded_changes")
+                      if(GUARDED_CHANGES OR plain_prices)
                         list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.routeSteps
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.checkJoin
@@ -713,15 +719,23 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.advanceJoin
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.advanceRun
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.sameDecisions
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.checkedGroups
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.checkedGroups)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.guarded32
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.guarded64
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.trackingStarts
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.ObservedChain.Stamped.trackingStarts)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.groupsSafe
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.groupTrace
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.admittedGroups
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allGroups
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedGroups
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allGroups)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
+                            OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.recordedGroups)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.refillWrites
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.repriceRows
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.atSameSlot
@@ -738,7 +752,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.fixedGroups
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.nextCalls
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.repeatGroups
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.repeatedBoth
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.repeatedBoth)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.heapOfExecution
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.fillHeap
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.releaseShape
@@ -746,7 +762,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.exercise
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.scalarIrrelevant
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.witness32
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.witness64
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.GuardCopy.witness64)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.item
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.inRange
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.ordered
@@ -916,7 +934,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.fromSavePrices
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.readThenTransferSound
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.inferredTransferSound
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.followTransfer
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.followTransfer)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.followsBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Safe.testAt
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.firstCompared
@@ -964,7 +984,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Inspection.displayAccess
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Inspection.displayJoined
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.displayFirst
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.displayBoth
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.displayBoth)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.projectedWrites
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.BodyRow.shorter
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.BodyRow.unambiguous
@@ -1101,8 +1123,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.compareMiss
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.compareHit
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.transport
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.execute
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Startup.exact
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.execute)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
+                            OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Startup.exact)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.both
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.executeBothFrames
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.findLocal
@@ -1142,7 +1168,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.terminalBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.preserveBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.CheckedExecution.finish
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.confirmed
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.confirmed)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.confirmedOutput
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.completeBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Relative.read
@@ -1169,7 +1197,9 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.finishes32
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.finishes64
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.edgePrograms
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.wrongBase
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.wrongBase)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.fillWords
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.fillValid
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.fillIds
@@ -1181,10 +1211,17 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.InitialPrices.checked
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.initialBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.checkedPrices32
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.checkedPrices64
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.checkedPrices64)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.priceRange
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.rangeControls
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.changedPrograms
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.changedPrograms)
+                        else()
+                          list(APPEND THEOREM
+                            OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Finishes.printed)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.ValidEntry.cellAt
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.PriceAccess.enabled
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Initialized.load
@@ -1192,8 +1229,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Bindings.keepsOwner
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.put
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.read
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.header
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.checkedCells
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Accurate.header)
+                        if(GUARDED_CHANGES)
+                          list(APPEND THEOREM
+                            OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.checkedCells)
+                        endif()
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.wordBound
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Detail.follows
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Detail.base
@@ -1207,7 +1248,23 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.safeRows.address
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.safeRows_writesFor
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.InitialPrices.cells
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.InitialPrices.finishes
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.InitialPrices.finishes)
+                      endif()
+                      if(plain_prices)
+                        list(APPEND THEOREM
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.plainCells
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.Finishes.history
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.InitialPrices.completes
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.complete32
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.complete64
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.plainOutput
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.plainHistory
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.incomplete
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.plainControls)
+                      endif()
+                      if(GUARDED_CHANGES)
+                        set(module "recorded_guarded_changes")
+                        list(APPEND THEOREM
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.finishesPrices32
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.finishesPrices64
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Initializer.rejectsUnsafe

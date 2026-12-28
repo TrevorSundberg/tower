@@ -85,8 +85,11 @@ export async function waitForAnalysis(page, timeout = 10000) {
 export async function openExample(page, id, url = '/playground/') {
   const preference = await page.addInitScript(name => localStorage.setItem('tower-project-selected-v1', 'example:' + name), id);
   try { await page.goto(url); } finally { await preference.dispose(); }
-  await expect(page.locator('#filename')).toHaveText(id + '.tower');
+  // The static page shows foreach.tower while the project catalog loads.
+  // Check the selection in the initialized editor, including after isolation reloads.
   await waitForAnalysis(page);
+  await expect(page.locator('#project-kind')).toHaveValue('example:' + id);
+  await expect(page.locator('#filename')).toHaveText(id + '.tower');
 }
 // Start analysis in the user's manual mode. These fixtures either exercise
 // the editor alone or supply their own program before requesting execution.

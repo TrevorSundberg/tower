@@ -1160,7 +1160,29 @@ export fn lean_group_rows(): void {
     puts("#print axioms guarded64");
 }
 
-export fn lean_checked_groups(): void {
+// Keep the original operands and both arms. A plain group has no
+// transfer calls between its instructions, so its physical rows are
+// already the input to verifyChain. The typed frame must match them.
+export fn lean_plain_groups(): void {
+    puts("def plainGroup (d : Decision) : GuardCopy.Group :=");
+    puts("  ⟨[.instructions d.before],d.yes,d.no⟩");
+    puts("def input32Groups := input32Steps.map plainGroup");
+    puts("def input64Groups := input64Steps.map plainGroup");
+    puts("def input32Rest : List GuardCopy.Part := [.instructions input32Tail]");
+    puts("def input64Rest : List GuardCopy.Part := [.instructions input64Tail]");
+    puts("def source32 := input32");
+    puts("def source64 := input64");
+    puts("def source32Branch := input32Branch");
+    puts("def source64Branch := input64Branch");
+    puts("def frame32Slots := physical32Slots");
+    puts("def frame64Slots := physical64Slots");
+    puts("def frame32Ids := physical32Ids");
+    puts("def frame64Ids := physical64Ids");
+    puts("def frame32Rows := physical32Rows");
+    puts("def frame64Rows := physical64Rows");
+}
+
+export fn lean_checked_groups(plain: bool): void {
     puts("namespace GuardCopy");
     puts("open OwnerInput.Runtime.Sequence");
     puts("");
@@ -1262,15 +1284,17 @@ export fn lean_checked_groups(): void {
     puts("  ⟨(GuardCopy.groupsSafe Sequence.guards.1 admittedGroups.1).2,");
     puts("   (GuardCopy.groupsSafe Sequence.guards.2 admittedGroups.2).2⟩");
     puts("");
-    puts("theorem recordedGroups :");
-    puts("    GuardCopy.GroupTrace (Sequence.dispatch narrow flow32Decls 32) Guest.Heap32.actual");
-    puts("      32 4 source32 input32Groups input32Tests input32Rest input32Choices input32Output ∧");
-    puts("    GuardCopy.GroupTrace (Sequence.dispatch wide flow64Decls 64) Guest.Heap64.actual");
-    puts("      64 8 source64 input64Groups input64Tests input64Rest input64Choices input64Output :=");
-    puts("  ⟨GuardCopy.groupTrace guarded32 recorded.1,GuardCopy.groupTrace guarded64 recorded.2⟩");
+    if !plain {
+        puts("theorem recordedGroups :");
+        puts("    GuardCopy.GroupTrace (Sequence.dispatch narrow flow32Decls 32) Guest.Heap32.actual");
+        puts("      32 4 source32 input32Groups input32Tests input32Rest input32Choices input32Output ∧");
+        puts("    GuardCopy.GroupTrace (Sequence.dispatch wide flow64Decls 64) Guest.Heap64.actual");
+        puts("      64 8 source64 input64Groups input64Tests input64Rest input64Choices input64Output :=");
+        puts("  ⟨GuardCopy.groupTrace guarded32 recorded.1,GuardCopy.groupTrace guarded64 recorded.2⟩");
+    }
     puts("#print axioms admittedGroups");
     puts("#print axioms allGroups");
-    puts("#print axioms recordedGroups");
+    if !plain { puts("#print axioms recordedGroups"); }
     lean_price_literals();
     puts("#print axioms refillWrites");
     puts("#print axioms repriceRows");

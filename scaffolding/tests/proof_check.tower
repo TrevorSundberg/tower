@@ -82,13 +82,15 @@ extern fn lean_decision_chain(): void;
 extern fn lean_fork_loans(guarded: bool): void;
 extern fn lean_guarded_groups(): void;
 extern fn lean_group_rows(): void;
-extern fn lean_checked_groups(): void;
+extern fn lean_plain_groups(): void;
+extern fn lean_checked_groups(plain: bool): void;
 extern fn lean_call_witness(): void;
 extern fn lean_owner_layout(): void;
 extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool;
+extern fn read_plain_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool;
 extern fn guard_declaration(program: SemanticProgram*, name: u8*, emit: bool): bool;
 extern fn lean_initializer_rules(direct_guard: bool): void;
-extern fn lean_initializer_result(example: bool, direct_guard: bool, loans: bool): void;
+extern fn lean_initializer_result(example: bool, direct_guard: bool, loans: bool, plain: bool): void;
 extern fn lean_owner_values(has_saved_transfer: bool, has_test: bool, has_update: bool, has_display: bool): void;
 extern fn lean_owner_examples(): void;
 extern fn lean_chain_recorded(guarded: bool, shared_example: bool, checkout: bool): void;
@@ -581,11 +583,12 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, chec
     var multiple = narrow.owner.comparisons.length > 1;
     var guards = narrow.owner.guards;
     var direct_guard = narrow.helper.target == 0 && narrow.helper.slots == 0;
-    if shared_example && (narrow.owner.comparisons.length != 3 || guards != 0) {
-        return heap_problem("The shared price example needs three comparisons without transfer guards.");
+    var plain = multiple && guards == 0 && direct_guard && narrow.unguarded;
+    if shared_example && (narrow.owner.comparisons.length != 3 || !plain) {
+        return heap_problem("The shared price example needs three comparisons without a transfer guard or copy helper.");
     }
-    if checkout && (narrow.owner.comparisons.length != 4 || guards != 0) {
-        return heap_problem("The checkout example needs four comparisons without transfer guards.");
+    if checkout && (narrow.owner.comparisons.length != 4 || !plain) {
+        return heap_problem("The checkout example needs four comparisons without a transfer guard or copy helper.");
     }
     if example && (!multiple || guards == 0 || !direct_guard) {
         return heap_problem("The guarded changes example needs multiple comparisons and a guarded transfer without a separate copy helper.");
@@ -607,6 +610,10 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, chec
         if !admitted_initializer(left, narrow.frame, 4) || !admitted_initializer(right, wide.frame, 8)
             || narrow.frame.locals.length != narrow.code.slots || wide.frame.locals.length != wide.code.slots {
             return heap_problem("The admitted array frame no longer matches its target and instructions.");
+        }
+        if plain && (!read_plain_initializer(left, narrow.frame, 4, false)
+            || !read_plain_initializer(right, wide.frame, 8, false)) {
+            return heap_problem("Cannot read both comparison-only array initializers from their typed Foundation frames.");
         }
         if multiple && guards != 0 && (!read_initializer(left, narrow.frame, 4, false, direct_guard)
             || !read_initializer(right, wide.frame, 8, false, direct_guard)) {
@@ -674,9 +681,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, chec
                         puts("end OwnerInput.Runtime.BindingTime");
                         lean_loan_rules(!conditional, !direct);
                         if conditional { lean_conditional_rules(); }
-                        if guards != 0 { lean_guard_rules(conditional); }
+                        if plain || guards != 0 { lean_guard_rules(conditional); }
                         if multiple { lean_decision_chain(); }
-                        if multiple && guards != 0 { lean_guarded_groups(); }
+                        if multiple && (plain || guards != 0) { lean_guarded_groups(); }
                         if !emit_pointer_words(&narrow.owner, &narrow.observed.values, "input32")
                             || !emit_pointer_words(&wide.owner, &wide.observed.values, "input64") {
                             return heap_problem("Use an array index or a saved reference for each element in the assignment.");
@@ -688,8 +695,9 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, chec
                             emit_comparison_positions(&narrow.code, "input32");
                             emit_comparison_positions(&wide.code, "input64");
                             lean_chain_recorded(guards != 0, shared_example, checkout);
-                            if guards != 0 {
-                                lean_checked_groups();
+                            if plain || guards != 0 {
+                                if plain { lean_plain_groups(); }
+                                lean_checked_groups(plain);
                                 if example { lean_call_witness(); }
                                 lean_owner_slots(narrow.frame, "owner32Shapes", "owner32Bytes");
                                 lean_owner_slots(wide.frame, "owner64Shapes", "owner64Bytes");
@@ -700,13 +708,18 @@ fn record_array_entry(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, chec
                                 lean_owner_values(example || saved_copy, example || saved_copy && a.compared && b.compared,
                                     example || saved_copy && a.updated && b.updated,
                                     example || saved_copy && a.displayed && b.displayed);
-                                lean_initializer_rules(direct_guard);
+                                lean_initializer_rules(!plain && direct_guard);
                                 if example && direct_guard && (!changed_guard(&narrow, true) || !changed_guard(&wide, true)) {
                                     return false;
                                 }
-                                if !read_initializer(frontend_units_program(narrow.batch, 1), narrow.frame, 4, true, direct_guard)
-                                    || !read_initializer(frontend_units_program(wide.batch, 1), wide.frame, 8, true, direct_guard) { return false; }
-                                lean_initializer_result(example, direct_guard, loans);
+                                var left = frontend_units_program(narrow.batch, 1);
+                                var right = frontend_units_program(wide.batch, 1);
+                                if plain {
+                                    if !read_plain_initializer(left, narrow.frame, 4, true)
+                                        || !read_plain_initializer(right, wide.frame, 8, true) { return false; }
+                                } else if !read_initializer(left, narrow.frame, 4, true, direct_guard)
+                                    || !read_initializer(right, wide.frame, 8, true, direct_guard) { return false; }
+                                lean_initializer_result(example, !plain && direct_guard, loans, plain);
                                 if example { lean_owner_examples(); }
                             }
                             lean_conditional_audit();

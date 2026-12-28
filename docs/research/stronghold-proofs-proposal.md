@@ -21363,3 +21363,377 @@ and both kernels on all four examples. Evidence is in the local
 `typed-initializers` and `frame-replacements`. These experiments
 still trust the reader. They are separate from production admission
 and the registered access sequence theorem.
+
+### 2026-12-28 · Successful array execution for every fitting price list
+
+**Question.** A proof about the order of the recorded accesses can
+miss an error when the compiler turns a reference into a local slot.
+Even a run that prints the expected values could free too early or
+skip the last release. Can the instruction evaluator itself finish
+safely on every input in the family?
+
+**First check.** In a separate model of the same four programs,
+the operand proof established that a local read is supplied by
+the entry code or by a write on its own path. Seven checkout
+edits per target used an operand written only on another path.
+All passed slot typing and declaration order, then failed definite
+initialization. Comparing runs with any two incoming stacks gave
+the same explicit results for every fitting list. The prefix
+result covered a checked stop, at which point an allocation can
+remain live. Six checkout price pairs at each width gave actual
+successful runs with a single release. The null case skipped
+the body. Nine altered runs per width failed observation, five
+of them despite printing the expected values. The local evidence
+is in `stronghold-resume-results/relocation/paths/live-frame`
+beside the repository.
+
+**Change.** For the comparison chains with no guard or copy
+helper, [the exporter](../../scaffolding/tests/proof_check.tower)
+now reads each already admitted initializer again through
+[the typed frame reader](../../scaffolding/tests/proof_lean_owner_foundation.tower).
+It requires exactly the root and two constructors, and checks the
+identity of every top-level declaration against the function table.
+Both widths must pass preflight before proof emission. The shared
+and checkout example modes require this form explicitly. The
+ordinary compiler and its admission rules are unchanged.
+
+Group each run of instructions with the two arms of the comparison
+it precedes. Keep every physical operand and row. Reuse the same
+instruction semantics and checking rules as the guarded program.
+The proof compares the frame size, slot shapes, indices, entry,
+operands and both arms from the second traversal with the
+projection. A call has no valid result in this model. The
+[guarded program](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+and the private copy helper still have separate exports. Both
+exports are byte-identical to their predecessors.
+
+**Proof.** In [the cell rules](../../scaffolding/tests/proof_lean_owner_cells.tower),
+`InitialPrices.completes` accepts any machine-word list of the
+original length, a nonzero aligned allocation address and enough
+address space for every element. No successful run, expected
+output or branch choice is a premise. The proof first establishes
+completion for an empty stack. It rechecks the new initializer
+rows, including the final release. `confirmed` then gives the
+**same output for every incoming stack**. Each reachable state
+has the required typed local values and progress for remaining
+instructions. The evaluator completes without a checked stop.
+`Finishes.history` obtains a checked access history for that run,
+including initialization, liveness, alignment, bounds, updates
+and a release count of one.
+
+`complete32` and `complete64` apply this to
+[checkout](../../scaffolding/examples/proofs/stronghold_access/checkout_price.tower),
+[shared price](../../scaffolding/examples/proofs/stronghold_access/shared_price.tower),
+[trial price](../../scaffolding/examples/proofs/stronghold_access/trial_price.tower)
+and [capped price](../../scaffolding/examples/proofs/stronghold_access/capped_price.tower).
+`plainOutput` exhibits a valid allocation at 4194304 and
+`plainHistory` connects the original printed values to the
+same evaluator. `plainControls` proves that removing the final
+release, freeing before initialization or forming the first
+address one past the array excludes completion. The first two
+changes pass the cell check and fail the lifetime check. The
+third passes the lifetime check and fails the cell check.
+A failed execution on a zeroed stack refutes the universal
+claim in each case.
+
+**Reproduce.** On Linux x64 with the checked-in bootstrap,
+Clang 19, Ninja Release and Lean 4.37.0, configure with
+`TOWER_PARSER_ONLY=ON`, `TOWER_LEAN_KERNEL=ON` and the paths to
+`TOWER_BOOTSTRAP_COMPILER` and `TOWER_LEAN_EXECUTABLE`. Build
+`tower-proof-check` and `tower-check-lean`. Run CTest for
+`^tower-proof-(lean-)?((checkout|shared|trial|capped)-price|guarded-changes|price-changes)$`.
+The six native tests took 7.12 s with four jobs. For the Lean
+checks I ran the registered commands from CTest's JSON output in
+separate directories with two Lean threads. The audit requires
+the exact named results with no axioms. Lean's export checker
+and Tower with one and four workers accepted each of the four
+changed exports. Tower's two reports matched byte for byte.
+
+| Program | Results audited | Declarations with dependencies |
+| --- | ---: | ---: |
+| Checkout | 1,558 | 7,930 |
+| Shared price | 1,560 | 7,929 |
+| Trial price | 1,556 | 7,918 |
+| Capped price | 1,556 | 7,918 |
+
+The two other registered programs passed the same replay procedure.
+For private copy and guarded changes, even the serialized proofs
+matched the previous exports byte for byte. Four extra driver checks
+inserted either an unused guard import or an unused private helper
+into shared price and checkout. Both example modes failed before
+emitting any proof. Previously, an unused guard could select the
+older export and omit the new result.
+
+There are 24 negative cases across those programs and widths.
+In addition, replacing ten different proof terms individually
+with the expression for `Nat.zero` in the checkout export made
+all three replays reject the altered declaration. The original
+file still matched its checksum. Local commands, inputs, exports,
+reports, replay timings and altered record numbers are under
+`stronghold-resume-results/relocation/paths/plain-completion`.
+An earlier independent use of the same rules on saved frames
+passed eight axiom checks and 2,022 checked declarations per
+example. These counts overlap across modules.
+
+**Scope.** The proof uses a separate reserved stack with offsets
+relative to zero and one array of whole words. It assumes a valid
+allocation, the correctness of the typed reader and the instruction
+semantics. The kernels check the exported proposition. General
+allocation identity across calls, arbitrary aliases, partial
+writes, concurrent interference and backend correctness remain
+open. A normal Stronghold build does not require the certificate.
+Next connect the instruction history to the ordered heap events
+for the same input, then remove the remaining translation assumptions.
+
+**Previous qualification.** Tree `f5737cfbc148ed55c8c308c08c350862df80abae`
+on `b869fcd19` timed out at fixture 91 of 129 with 221 browser
+passes. The full rerun with verified inputs passed in 800.196 s.
+Both hooks checked `8f7eaf7de`, including packaging, 164 native
+tests, 27 driver tests, sanitizers, bootstrap, 227 browser passes
+and one browser skip. The packaged sources of 69 examples matched
+all 83 checked files. Logs and stage checkpoints are in
+`stronghold-live-results/qualify/live54{2,3}*`. Queue item 5347
+waited 436.010 s for Jenkins #1291 to start. Its executor timed
+out after 20 minutes during deployment verification. Node had
+556 passes with two skips and the browser run had 227 passes with
+one skip. No artifact was listed. The slowest browser cases
+cover a changed shader emitter, a failed desktop request and a
+missing mobile object index. They share setup within each test
+and need fresh contexts across transports. Kept all three. See
+`stronghold-live-results/qualify/jenkins1291` for the console,
+metadata, stage and test checkpoints and checksums.
+
+**Local qualification and next proof.** On base `ebe4266be`,
+tree `e0b4a3764` timed out after 206 browser passes. The repeat
+passed the native and sanitizer core in 391 s, Node with 557 passes
+and two skips, and Playwright with 235 passes and one skip. Local
+deployment verification failed to select the memory project. See
+the 544 and 545 checkpoints in `stronghold-live-results/qualify`
+and the deployment note in the project journal. A new base and the
+browser fix require another complete run.
+
+Independently of the staged exporter, the Tower emitters under
+`stronghold-resume-results/relocation/paths/instruction-record`
+now instrument the typed evaluator. The erasure proof relates the
+log to the original execution. For every fitting replacement, each
+read has a unique earlier store, even when values repeat. For the
+original prices only, the index agrees with the supplying store in
+the audited byte history. Lean and Tower replayed the final 4,140
+declarations for each example with both Tower worker counts. The
+checkout controls reject 38 record changes and a stale price at
+both widths. This experiment still uses one aligned machine word
+array with a supplied identity. Register these results in the
+exporter and connect variable inputs to the byte history next.
+
+The checkout experiment in `instruction-record/refined` now proves
+the exact digits of each load from the latest store in the executed
+prefix for every fitting pair, including different branch choices.
+The proof carries an invariant for every aligned address and relates
+the actual pre-load heap to the unique earlier store. Lean and Tower
+replayed 2,135 declarations. With the original prices the separate
+4,140-declaration proof also retains the cell bound, address, identity,
+entry at the store index and byte origins from the recorded machine.
+This last correspondence still needs a compiler record for changed
+inputs. Both audits reported no axioms and both worker counts agreed.
+
+The full hook on `71210ef5c` first missed the core deadline. With
+verified inputs the core passed in 387 s and Playwright passed 235
+cases with one skip. The 900 s deadline expired in deployment checks
+after verifying 387 assets. The startup diagnosis and two successful
+local repeats are in the temporal journal. Neither attempt produced
+a qualifying receipt. Reconcile the new base and rerun the whole
+recipe before publication.
+
+Upstream then advanced twice during qualification. Stopped the
+superseded recipe on `5fe3c848c` and verified all its workers had
+exited. On `88b9106a8` the new JavaScript bridge stage, both sanitizer
+lanes, 164 native language tests, 74 driver and platform tests and
+557 Node tests passed, with two Node skips. The IDE completion
+expectations missed the new vector mask type. Updated both imports
+and passed the isolated IDE suite as recorded in the temporal journal.
+The failed recipe took 510.92 s. See the 548 and 549 checkpoints in
+`stronghold-live-results/qualify`. No passing result carries forward.
+
+The full hook on `88b9106a8` then passed the 593 s core and bootstrap
+but timed out at 900 s with 207 browser passes. Verified the inputs
+and repeated. The next run was superseded after 428.48 s by aggregate
+return work on `67fe0f639`. Both were incomplete. See checkpoints 550
+and 551 in `stronghold-live-results/qualify`. The only overlap was
+the temporal journal. Kept both entries.
+
+In a separate experiment, `instruction-record/refined/terminal/Simulation.tower`
+now starts from the recorded checkout allocation at both widths and
+constructs a legal byte-machine history from the typed execution for
+every fitting pair of prices. Each read uses the same last store in
+both histories. They agree on every final byte and the retired identity
+cannot support any later access, ownership or second release. A local
+review identified a weaker intermediate claim. The empty prefix had
+no bad reads and could be closed while the evaluator was still live.
+Require the evaluator to have stopped successfully with the object
+released. The strengthened lemma excludes that prefix and all live
+prefixes. Lean 4.37.0 found no axioms in 20 named results. Its export
+checker and Tower with one and four workers accepted 4,220 declarations.
+This uses the projected frame and a separate stack. Replacement prices
+produce a constructed witness, with no independent compiler recording
+for those prices. Matching the longer-lived source loans and closing
+the gap to ordinary profile admission remain open. This experiment
+is separate from the four completion proofs in the compiler tests.
+
+**Shared reads from the supplying store.** In a separate checkout
+experiment, for each selected load and every natural number of aliases,
+construct a checked schedule for the full history. Lend the interval
+immediately after its last store, advance through intervening operations
+and the read, and return each grant. The proof uses the live block's
+element type and aligned addresses to establish disjointness for
+intervening writes. Repeating an identical positive-size write while
+one alias remains must fail, even after one of two aliases returns.
+The checkout result covers both widths and all fitting replacement
+lists of the original length. Each load has its own schedule.
+
+Run the Tower emitter in
+`stronghold-resume-results/relocation/paths/instruction-record/refined/terminal/Loans.tower`
+after Simulation and check `Loans.sums`. Lean found no axioms in
+19 named results. The default kernel and Tower with one and four
+workers accepted the 4,262-declaration export. This result still
+needs a combined plan and a link to the aliases in the input
+program. It does not establish thread safety.
+
+Qualification attempts 551–553 were superseded. Interrupting the
+platform request pair after the first test left its fixture in the
+verified build directory, which broke both tests in 554. Reproduced
+the two failures privately, removed only the stale test data and
+verified two consecutive pairs. Attempt 555 passed both tests,
+the native and sanitizer lanes in 422 s and the IDE checks. Stopped
+it after 567.76 s when main advanced to `994bfd544`, which already
+contained the same IDE fix. See `stronghold-live-results/qualify`,
+including `live554-requests.log` and the individual checkpoint logs.
+No qualification receipt or commit came from these runs.
+
+**One schedule and typed pointer slots.** The separate checkout
+experiment now constructs one checked schedule for the entire
+execution. Each store returns just the aliases of the overwritten
+word and issues the requested number again. Each read reaches a
+state with exactly that many readers. Unrelated grants keep their
+multiplicities, even when the store repeats the same value. This
+holds at both widths for every fitting price list of the required
+length and any previous stack contents.
+
+The next theorem uses the same history position to recover the
+instruction and the actual declared pointer slot, including the
+offset for indexed loads. It checks that the slot bytes yield the
+address of the access, which has a supplying store or the specified
+write effect. Build `Together.tower` after Loans, then `Slots.tower`
+in the same evidence directory. Lean reported 29 and 9 axiom-free
+results respectively. Its kernel and Tower replayed the exports,
+with identical one- and four-worker Tower reports on 4,306 and
+4,327 declarations. The alias count remains a parameter. Mapping
+each named reference to a particular grant and proving its scope
+are still open. The new modules are local experiments outside the
+completion patch.
+
+On `994bfd544` the full hook passed 236 browser tests with one skip,
+557 Node tests with two skips, bootstrap and the language checks.
+All 126 current Intgine fixtures ran. Main had merged two fixtures
+into the entity lifecycle test. At the 900 s limit the hook was in
+the temporal splice timings. No receipt or commit. See
+`stronghold-live-results/qualify/live556-checkpoints.log` and
+`live556-slowest.log`. The next run uses the upstream editor
+changes in `e7ac6c6a3` and verified build inputs.
+
+**Independent replay controls.** In the terminal experiment,
+replaced ten proof references individually. The final substitution
+uses the actual proof of the weaker permission-schedule theorem in
+place of the pointer-slot theorem for the same program. Lean and
+Tower (one and four workers) rejected every change at the intended
+declaration. See `refined/terminal/changed/alterations` and
+`SHA256SUMS`. A separate compiler export of the combined schedule
+passed six native fixtures and replay of the 1,678 named checkout
+results in Lean and Tower (8,168 declarations). This export precedes
+the standalone typed slot extension.
+
+Main moved during the next recipe. Stopped attempt 557 after
+287.45 s, verified the build processes exited and finished the
+interrupted platform requests fixture with the original reader.
+No commit. The new base `f7865a456` includes SIMD changes to the
+compiler, driver and tests. Regenerate the proof exports on it.
+
+**Pointer origins and local identities, December 28.** In the
+separate checkout experiment, every pointer operand traces back
+through executed, typed copies or in-range element addresses to
+the one allocation header. A proposed table of slot chains must
+agree with every defining instruction, including skipped arms.
+For the read of receipt through slot 41 the chain back to the
+owner is 41, 2, 13, 1, 12, 11, 0. Skipping the copy through
+13 and 2 gives the same address, but fails the check on both
+layouts for every pair of initial prices.
+
+Build Rooted after Slots and Routes after Rooted in the same
+evidence directory. Lean reported 12 and 14 results without
+axioms. Lean replay and Tower accepted both exports. Tower checked
+4,352 and 4,384 declarations with one and four workers. All three
+checks rejected twelve changes to Rooted, including substitution
+of the weaker slot theorem. These proofs concern the local slot
+numbers in the projection. They still need a proof relating each
+reference to the lifetime of its grant. They do not cover references
+to a different allocation or establish that every Stronghold build
+has a proof.
+
+After the SIMD change, a fresh build of the six native export
+checks passed in 25.80 s. All six proof inputs reproduced byte
+for byte. The JavaScript bridge update superseded hook 558 after
+171.08 s. On 4997696f8 the next run passed 164 language, 74 driver
+and platform, six temporal and one compiler opcode tests. The core
+deadline expired in native package verification. Stopped the failed
+recipe at 622.67 s. With verified inputs the full retry completed
+the 164 language tests in 294 s. Stopped at 335.61 s when shader
+modules reached main in ad614f6e0. Both sanitizer lanes passed.
+No receipt or commit. See live558 through live560 and their
+checkpoint logs in stronghold-live-results/qualify.
+
+On ad614f6e0 the core lane timed out during native packaging
+(live561). Reusing verified inputs, live562 passed the core in
+442 s and bootstrap in 472 s. Node rejected the old compound
+reset diagnostic after 3938cfbbd added operator resolution.
+Stopped the failed run after 707.56 s. The old WebAssembly test
+failed again in isolation. Kept the error and offset assertions
+and required the entire new message naming A_add_scalar. All
+seven cases passed in 5.15 s against the same compiler. See
+stronghold-live-results/qualify/compound562. The slowest completed
+browser checkpoints covered shader objects and desktop and mobile
+compiler edits. Preserve those distinct checks when sharing setup.
+No test was removed. Restart the full hook on the changed tree.
+
+In the separate instruction-record experiment, the compiler
+extension in named/ passed the six native exports. Checkout
+replayed 8,244 declarations with one and four Tower workers and
+Lean accepted the export. CMake initially expected two controls
+in the wrong order. Correcting the expected order left the proof
+input identical and passed all 1,713 named axiom checks.
+
+The standalone References and Lifespan extensions link two
+distinct grants to checkout reads. From the last supplying store
+to the read, no step can return either permission, even across
+disjoint writes. Lean reported eight and nine additional results
+without axioms. The last export replayed 4,420 declarations with
+both worker counts. All three checks rejected all 17 altered
+terms. Reproduce from refined/terminal under instruction-record.
+The count is supplied to the proof. Mapping each grant to the
+lifetime of a particular source alias is still open.
+
+The live563 retry passed core in 410 s, bootstrap in 457 s
+and Node in 490 s (557 passes, two skips). Main changed during
+the browser run. Stopped at 597.46 s with 126 browser passes and
+no commit. See live563-checkpoints.log. The new base c2c43cf7c
+fixes the actual aggregate diagnostic and checks the full text
+and offset in Tower. Withdrew my obsolete WebAssembly expectation
+change. Keep both the existing browser assertion and the new
+native check.
+
+Duration in the same standalone experiment ties both grant
+positions to the last supplying store. For every intervening
+step up to and including the load the count cannot decrease
+below the initial two and all protected bytes are preserved.
+Lean reported ten named results without axioms and accepted the
+export. Tower checked 4,433 declarations with one and four workers.
+All three rejected ten substitutions including the preceding
+lifetime theorem in place of the stronger program result.
