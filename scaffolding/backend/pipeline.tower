@@ -72,6 +72,8 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         // Early simplification exposes clamps and sign-selected biases while
         // the two bounds of a checked signed conversion are still explicit.
         var error: void* = null;
+        // Field copies of library.simd128 vectors become whole-vector copies.
+        if !simd_prepare_fields(b, options) { LLVMDisposePassBuilderOptions(options); return false; }
         if b.execution_profile == BackendExecutionProfile.Ordinary && b.has_checked_signed_narrowing {
             error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instsimplify,simplifycfg)", b.machine, options);
             if error == null {
@@ -180,7 +182,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
     }
     if backend_opcode_profile(b.execution_profile) && !native_opcode_lower(b) { return false; }
     // Wasm shuffles of library.simd128 whose lanes are now known.
-    if !simd_finish_shuffles(b) { return false; }
+    if !simd_finish_shuffles(b, optimize) { return false; }
     var valid = backend_verify(b);
     backend_observe(b, phase, false);
     phase = BackendPhase.OptimizedText;
@@ -198,6 +200,7 @@ export fn backend_emit(b: Backend*): bool {
     if failed {
         return false;
     }
+    simd_select_saturation(b);
     var message: u8* = null;
     // LLVMObjectFile, not assembly or an interchange encoding.
     var status = LLVMTargetMachineEmitToMemoryBuffer(b.machine, b.module, 1, &message, &b.object);

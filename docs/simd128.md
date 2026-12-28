@@ -77,9 +77,19 @@ The backend reads each operation's attribute and chooses one of four modes for t
 
 Every operation and every SSE2 wrapper is always inlined. A shuffle with constant lanes is one
 `i8x16.shuffle` on wasm, made with `@llvm.wasm.shuffle` as clang does, so LLVM does not merge
-neighbouring shuffles into one irregular mask; lanes that are constants only after inlining
+neighbouring shuffles into one irregular mask. Lanes that are constants only after inlining
 (the immediates of `mm_srli_si128` and friends) get the same, and run-time lanes become two
-swizzles. Each vector local stays one SSA vector, so a loop carries it in a register.
+swizzles. An interleave with a zero vector (`mm_unpacklo_epi8(v, zero)`) becomes an unsigned
+extension (`i16x8.extend_low_i8x16_u`), which needs no zero vector.
+
+Each vector local stays one SSA vector, so a loop carries it in a register. Foundation copies a
+record field by field; the backend turns those field copies back into whole-vector copies before
+SROA, so a 64-bit lane load (`v128.load64_lane`) survives being copied. Without vector registers
+(wasm without simd128), a vector whose uses all read float lanes is kept as floats.
+
+The optimized IR (`--emit llvm-optimized`) uses only intrinsics that LLVM 23 also has: saturating
+subtraction is the generic `llvm.usub.sat`/`llvm.ssub.sat`, which towerc's own object output
+(LLVM 19) turns into `llvm.wasm.sub.sat.*` just before emission.
 
 `--target-features` takes LLVM's comma-separated list, such as
 `+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext`, and rejects names it does not know for

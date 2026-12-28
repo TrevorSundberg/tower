@@ -277912,3 +277912,65 @@ in 17 s with the release reactors on d88261039. Substituting
 `less_equal_lanes` in a private copy made both native interpreters
 fail the new assertion. The template limit and all expected output stay
 unchanged.
+## 2026-12-28 · SIMD lowering for LLVM 23, whole-vector record copies and float phis
+
+Three fixes to the library.simd128 lowering. Wasm saturating subtraction is written in the
+intrinsics LLVM 23 still has. A copy of a vector record stays a vector copy, which restores
+64-bit lane loads. On wasm without simd128, a vector that two paths assign keeps float lanes.
+
+### Decisions
+
+* LLVM 23 removed `llvm.wasm.sub.sat.signed/unsigned` and selects `i8x16.sub_sat_s/u` from the
+  generic `llvm.ssub.sat/usub.sat`. LLVM 19 expands the generic ones into several instructions
+  (`max_u` and `sub`, or a dozen for the signed case). The lowering now emits the generic
+  intrinsics, so optimized IR from `--emit llvm-optimized` can be finished by LLVM 23. towerc's own
+  object code switches to the wasm intrinsics just before emission. Every other `llvm.wasm.*`
+  intrinsic the lowering uses still exists in LLVM 23 (checked one by one with wasi-sdk 35).
+* Foundation copies a record field by field, and since `v128` became four 32-bit words a copy
+  that followed a 64-bit lane insert (`v128_load64_lane`, `v128_load64_zero`, `mm_loadl_epi64`)
+  was rebuilt from 32-bit pieces: `i64.load`, `i64x2.replace_lane`, `i32.wrap_i64`,
+  `i32x4.replace_lane` and a fix-up shuffle. The backend now notes every field address of a
+  16-byte vector record while lowering. Before the first SROA it promotes the pointer temporaries
+  (`mem2reg`) and turns the field accesses into whole-vector ones. A run of fields copied from
+  another such record becomes one vector copy (or one lane select). Any other field load becomes
+  an extract, any other field store an insert. Runs end at any other memory access and need
+  records that cannot overlap (one of them a local). A module without vector records is
+  unchanged.
+* Every wasm shuffle, including those with constant lanes at the call, goes through the pure
+  placeholder that the final pass rewrites after optimization. The pass then also sees which
+  input is zero: an interleave with zero (`mm_unpacklo_epi8(v, zero)` and friends) becomes an
+  unsigned extension (`i16x8.extend_low_i8x16_u`). An InstCombine run follows, which drops the
+  loads of the lanes the extension does not read.
+* Without vector registers (wasm without simd128), a `v128` assigned on two paths became a
+  `<4 x i32>` phi, and each float lane was reinterpreted on the way in and out. In that mode,
+  after optimization, a vector phi or load whose users are all bitcasts to one float vector type
+  takes that type.
+
+### Measurements
+
+Wasm instruction counts with LLVM 19, `--target-features +simd128 --address-semantics object`.
+The second column is the compiler with 04-simd, the last one the compiler before 04-simd (int-4).
+
+| Repro (h264-simd, h264-search) | Before | After | int-4 |
+| --- | --- | --- | --- |
+| `rows2`: load64_zero, load64_lane, shuffle | 9 + fix-up shuffle | `load64_splat`, `load64_lane`, shuffle | same |
+| `rows4`: load32 ×4, unpack with zero | 17 | 9 (`extend_low_u`, unused lanes dropped) | 9 |
+| `avg_sad` (three `hme_load_2x8`) | lane chains | 3 `load64_splat` + 3 `load64_lane` | same |
+| byte lane after a phi (`outparam`) | `extract_lane` + `shr_u` + `store8` | `v128.store8_lane` | `i64x2.extract_lane` + `i64.store8` |
+| h264-simd kernel module, `i64x2.replace_lane` | 87 | 1 | |
+
+AAC on wasm without simd128: `bits_needed` has the 8 f32/i32 reinterprets of the C's scalar
+build (20 before), and the repro's phi is `<4 x float>`.
+
+### What ran
+
+The oracle digests of all 193 simd128 operations and 48 SSE2 functions match in the same 24
+configurations as before. No operation survives as a call in wasm simd, scalar wasm or x86-64
+with SSE4.1. The bootstrap comparison units are byte-identical between the a189a0b compiler and
+this one for the four targets.
+
+### Limits
+
+* A copy between two vector records reached only through pointers (neither is a local) still
+  goes one field at a time, as a lane select per field.
+* LLVM 19 does not fold a constant offset into `v128.load*_lane`/`store*_lane`; LLVM 23 does.

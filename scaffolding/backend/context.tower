@@ -120,6 +120,7 @@ struct Backend {
     simd: BackendSimd; // library.simd128 lowering for this target; Off for interpreter reconstruction.
     simd_record: void*; // The SimdLowering attribute record bound by the library witness.
     simd_records: vector(void*); // 16-byte vector records whose locals receive the SROA hint.
+    simd_fields: vector(void*); // Field addresses of those records (simd_coalesce_fields).
     simd_round: bool; // Vector ceil/floor/trunc/nearest have instructions (SSE4.1, NEON, wasm simd128); otherwise reference bodies.
 }
 
@@ -292,6 +293,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.compute_producers);
     vector_dispose(&b.static_bytes);
     vector_dispose(&b.simd_records);
+    vector_dispose(&b.simd_fields);
     vector_dispose(&b.graphics_entries);
     vector_dispose(&b.locals);
     vector_dispose(&b.globals);

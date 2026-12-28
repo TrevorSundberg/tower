@@ -338,7 +338,9 @@ fn backend_address(b: Backend*, entity: void*): void* {
             value = LLVMBuildIntCast2(b.builder, value, b.size_type, backend_signed(&right.type), "");
             offset = backend_scale(b, value, semantic_size(&n.type));
         }
-        return backend_gep(b, base, offset);
+        var address = backend_gep(b, base, offset);
+        if field { simd_note_field(b, n, address); }
+        return address;
     }
     var binding = n.binding;
     var absent = binding == null;

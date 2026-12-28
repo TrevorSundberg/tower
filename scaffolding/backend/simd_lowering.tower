@@ -305,9 +305,10 @@ fn simd_wasm_shuffle(b: Backend*, x: void*, y: void*, indices: void**): void* {
 }
 
 // llvm.wasm.shuffle requires constant indices, but the lanes of a shuffle
-// such as mm_srli_si128(v, 4)'s are only known once inlined. Its body calls
-// this pure placeholder with the byte indices instead; simd_finish_shuffles
-// replaces each call after optimization.
+// such as mm_srli_si128(v, 4)'s are only known once inlined. Every wasm
+// shuffle calls this pure placeholder with its byte indices instead, and
+// simd_finish_shuffles replaces each call after optimization, when it can also
+// see which inputs are zero.
 fn simd_shuffle_placeholder(b: Backend*): void* {
     var name = "tower.simd.shuffle";
     var existing = LLVMGetNamedFunction(b.module, name);
@@ -663,11 +664,8 @@ fn simd_emit(b: Backend*, n: FoundationNode*, function: void*, lowering: SimdReq
         else if op == SimdOperation.Multiply { result = shape.float ? LLVMBuildFMul(b.builder, x, y, "") : LLVMBuildMul(b.builder, x, y, ""); }
         else if op == SimdOperation.Divide { result = LLVMBuildFDiv(b.builder, x, y, ""); }
         else if op == SimdOperation.AddSaturate { result = simd_call1(b, shape.signed ? "llvm.sadd.sat" : "llvm.uadd.sat", shape.vector, &args[0], 2); }
-        else if op == SimdOperation.SubtractSaturate {
-            var name = shape.signed ? "llvm.ssub.sat" : "llvm.usub.sat";
-            if simd_wasm(b) { name = shape.signed ? "llvm.wasm.sub.sat.signed" : "llvm.wasm.sub.sat.unsigned"; }
-            result = simd_call1(b, name, shape.vector, &args[0], 2);
-        }
+        // The generic intrinsics select i8x16.sub_sat_s/u like clang-19's llvm.wasm.sub.sat.*, which LLVM 23 removed.
+        else if op == SimdOperation.SubtractSaturate { result = simd_call1(b, shape.signed ? "llvm.ssub.sat" : "llvm.usub.sat", shape.vector, &args[0], 2); }
         else if op == SimdOperation.Minimum || op == SimdOperation.Maximum {
             var minimum = op == SimdOperation.Minimum;
             var name = shape.float ? (minimum ? "llvm.minimum" : "llvm.maximum")
@@ -847,10 +845,13 @@ fn simd_lower_call(b: Backend*, callee: FoundationNode*, args: void**, count: u3
     if simd_wasm(b) {
         var bytes = LLVMVectorType(b.i8, 16);
         var lanes: void*[16];
-        var indices: void*[16];
         for (var i: u32 = 0; i < shape.count; i++) { lanes[i] = simd_i32(b, convert(u64, mask[i])); }
-        simd_shuffle_bytes(b, &lanes[0], shape.count, &indices[0]);
-        shuffled = simd_wasm_shuffle(b, simd_load(b, bytes, args[0]), simd_load(b, bytes, args[1]), &indices[0]);
+        var call: void*[18];
+        call[0] = simd_load(b, bytes, args[0]);
+        call[1] = simd_load(b, bytes, args[1]);
+        simd_shuffle_bytes(b, &lanes[0], shape.count, &call[2]);
+        var placeholder = simd_shuffle_placeholder(b);
+        shuffled = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(placeholder), placeholder, &call[0], 18, "");
     } else {
         var x = simd_load(b, shape.vector, args[0]);
         var y = simd_load(b, shape.vector, args[1]);
@@ -895,7 +896,50 @@ extern fn LLVMDeleteBasicBlock(block: void*): void;
 extern fn LLVMDeleteFunction(function: void*): void;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
 
-fn simd_finish_shuffles(b: Backend*): bool {
+extern fn LLVMIsNull(value: void*): i32;
+
+// Byte index i of a constant shuffle mask.
+fn simd_mask_byte(indices: void**, i: u32): u64 { return LLVMConstIntGetZExtValue(indices[i]); }
+
+// unpacklo/unpackhi of x with zero lanes of the same width (mm_unpacklo_epi8(v,
+// zero) and friends) is the unsigned extension of x's low or high half, which
+// wasm does in one instruction, extend_low/high_u, without the zero vector.
+// Returns null for any other mask.
+fn simd_zero_interleave(b: Backend*, x: void*, y: void*, indices: void**): void* {
+    var source = x;
+    var flip: u64 = 0;
+    if LLVMIsNull(y) == 0 {
+        if LLVMIsNull(x) == 0 { return null; }
+        // The zero vector comes first: count bytes from the other input.
+        source = y;
+        flip = 16;
+    }
+    if LLVMIsNull(source) != 0 { return null; }
+    for (var width: u32 = 1; width <= 4; width *= 2) {
+        for (var half: u32 = 0; half < 2; half++) {
+            var fits = true;
+            for (var i: u32 = 0; i < 16 && fits; i++) {
+                var byte = (simd_mask_byte(indices, i) + flip) % 32;
+                var element = i / (2 * width);
+                var part = i % (2 * width);
+                if part < width { fits = byte == convert(u64, half * 8 + element * width + part); }
+                else { fits = byte >= 16; }
+            }
+            if !fits { continue; }
+            var lanes = 16 / width;
+            var narrow = LLVMVectorType(LLVMIntTypeInContext(b.context, width * 8), lanes);
+            var picked: u32[16];
+            for (var i: u32 = 0; i < lanes / 2; i++) { picked[i] = half * (lanes / 2) + i; }
+            var part = LLVMBuildShuffleVector(b.builder, simd_bitcast(b, source, narrow), LLVMGetPoison(narrow), simd_mask(b, &picked[0], lanes / 2), "");
+            var wide = LLVMVectorType(LLVMIntTypeInContext(b.context, width * 16), lanes / 2);
+            return simd_bitcast(b, simd_cast(b, SimdCast.ZExt, part, wide), LLVMVectorType(b.i8, 16));
+        }
+    }
+    return null;
+}
+
+fn simd_finish_shuffles(b: Backend*, optimize: bool): bool {
+    if optimize && !simd_float_values(b) { return false; }
     var placeholder = LLVMGetNamedFunction(b.module, "tower.simd.shuffle");
     if placeholder == null { return true; }
     var calls: vector(void*) = default;
@@ -904,6 +948,7 @@ fn simd_finish_shuffles(b: Backend*): bool {
         if !vector_push(&calls, LLVMGetUser(use)) { backend_fail(b, "Out of memory finishing SIMD shuffles"); return false; }
     }
     var bytes = LLVMVectorType(b.i8, 16);
+    var extended = false;
     foreach (var call in &calls) {
         LLVMPositionBuilderBefore(b.builder, call);
         var x = LLVMGetOperand(call, 0);
@@ -916,7 +961,8 @@ fn simd_finish_shuffles(b: Backend*): bool {
         }
         var result: void*;
         if constant {
-            result = simd_wasm_shuffle(b, x, y, &indices[0]);
+            result = simd_zero_interleave(b, x, y, &indices[0]);
+            if result != null { extended = true; } else { result = simd_wasm_shuffle(b, x, y, &indices[0]); }
         } else {
             // The body checked every lane, so each index is below 32.
             var index = LLVMGetPoison(bytes);
@@ -934,5 +980,351 @@ fn simd_finish_shuffles(b: Backend*): bool {
         LLVMInstructionEraseFromParent(call);
     }
     LLVMDeleteFunction(placeholder);
+    return simd_cleanup(b, extended && optimize);
+}
+
+// An extension reads only half of its input: drop what fed the other half.
+fn simd_cleanup(b: Backend*, extended: bool): bool {
+    if extended && !backend_failed(b) {
+        var options = LLVMCreatePassBuilderOptions();
+        var error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,dce)", b.machine, options);
+        LLVMDisposePassBuilderOptions(options);
+        if error != null {
+            var message = LLVMGetErrorMessage(error);
+            backend_fail(b, message);
+            LLVMDisposeErrorMessage(message);
+        }
+    }
     return !backend_failed(b);
+}
+
+// ---------------------------------------------------------------------------
+// Whole-vector field access. Foundation copies a record field by field, so a
+// v128 copy is four i32 loads and stores. SROA would build the vector around
+// those 32-bit pieces and InstCombine would rebuild a copied vector lane by
+// lane, which turns a 64-bit lane insert such as v128.load64_lane into a pair
+// of 32-bit inserts and a fix-up shuffle. Lowering notes every field address
+// of a 16-byte vector record; before the first SROA each field access becomes
+// a whole-vector one: a run of fields copied from another such record becomes
+// one vector copy (or one lane select), any other field load an extract and
+// any other field store an insert. A module without vector records is not
+// changed.
+
+extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
+extern fn LLVMMDNodeInContext2(context: void*, operands: void**, count: usize): void*;
+extern fn LLVMGetMetadata(instruction: void*, kind: u32): void*;
+extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
+extern fn LLVMIsALoadInst(value: void*): void*;
+extern fn LLVMIsAStoreInst(value: void*): void*;
+extern fn LLVMIsAInvokeInst(value: void*): void*;
+extern fn LLVMIsAAllocaInst(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMStoreSizeOfType(layout: void*, type: void*): u64;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+
+fn simd_field_kind(b: Backend*): u32 { return LLVMGetMDKindIDInContext(b.context, "tower.simd.field", 16); }
+
+// Called for every field address while lowering.
+fn simd_note_field(b: Backend*, n: FoundationNode*, address: void*): void {
+    if b.simd_records.length == 0 || LLVMIsAInstruction(address) == null { return; }
+    var record = &sem_get(n.left).type;
+    if (n.indirect && record.pointers != 1) || (!n.indirect && record.pointers != 0) { return; }
+    if record.scalar != SStruct || record.record == null || !backend_has_pointer(&b.simd_records, record.record) { return; }
+    LLVMSetMetadata(address, simd_field_kind(b), LLVMMetadataAsValue(b.context, LLVMMDNodeInContext2(b.context, null, 0)));
+    backend_require(b, vector_push(&b.simd_fields, address));
+}
+
+// A noted field access through `address` of a scalar of `type`: lane `lane`
+// of the record at `base` viewed as `count` lanes of that type.
+struct SimdField { base: void*; lane: u32; count: u32; element: void*; }
+
+fn simd_field_of(b: Backend*, address: void*, type: void*, kind: u32, out: SimdField*): bool {
+    if address == null || LLVMIsAInstruction(address) == null || LLVMGetMetadata(address, kind) == null { return false; }
+    var offset = LLVMGetOperand(address, 1);
+    if LLVMIsAConstantInt(offset) == null { return false; }
+    // Integer, float and double lanes.
+    var type_kind = LLVMGetTypeKind(type);
+    if type_kind != 8 && type_kind != 2 && type_kind != 3 { return false; }
+    var byte = LLVMConstIntGetZExtValue(offset);
+    var size = LLVMStoreSizeOfType(b.layout, type);
+    if size == 0 || 16 % size != 0 || byte % size != 0 || byte + size > 16 { return false; }
+    out.base = LLVMGetOperand(address, 0);
+    out.lane = convert(u32, byte / size);
+    out.count = convert(u32, 16 / size);
+    out.element = type;
+    return true;
+}
+
+fn simd_field_vector(b: Backend*, field: SimdField*): void* {
+    var value = LLVMBuildLoad2(b.builder, LLVMVectorType(field.element, field.count), field.base, "");
+    LLVMSetAlignment(value, 1);
+    return value;
+}
+
+fn simd_field_store(b: Backend*, value: void*, field: SimdField*): void {
+    var store = LLVMBuildStore(b.builder, value, field.base);
+    LLVMSetAlignment(store, 1);
+}
+
+// Whether an instruction can write memory.
+fn simd_writes(instruction: void*): bool {
+    if LLVMIsAStoreInst(instruction) != null || LLVMIsACallInst(instruction) != null || LLVMIsAInvokeInst(instruction) != null { return true; }
+    // LLVM-C opcodes: AtomicCmpXchg and AtomicRMW.
+    var opcode = LLVMGetInstructionOpcode(instruction);
+    return opcode == 56 || opcode == 57;
+}
+
+// A field copy `store (load from src field) to dst field`: nothing between the
+// load and the store writes memory, except earlier stores to fields of the
+// same destination, which cannot change the source when the two records are
+// distinct (a local) or the same.
+fn simd_field_copy(b: Backend*, load: void*, store: void*, dst: SimdField*, kind: u32, src: SimdField*): bool {
+    if LLVMIsALoadInst(load) == null || LLVMGetInstructionParent(load) != LLVMGetInstructionParent(store) { return false; }
+    if !simd_field_of(b, LLVMGetOperand(load, 0), LLVMTypeOf(load), kind, src) || src.lane != dst.lane || src.count != dst.count
+        || src.element != dst.element { return false; }
+    var safe = simd_distinct(src, dst);
+    for (var at = LLVMGetNextInstruction(load); at != null && at != store; at = LLVMGetNextInstruction(at)) {
+        if !simd_writes(at) { continue; }
+        var earlier: SimdField;
+        if !safe || LLVMIsAStoreInst(at) == null || !simd_field_of(b, LLVMGetOperand(at, 1), LLVMTypeOf(LLVMGetOperand(at, 0)), kind, &earlier)
+            || earlier.base != dst.base { return false; }
+    }
+    return true;
+}
+
+// Two records that are the same or cannot overlap: one is a local.
+fn simd_distinct(src: SimdField*, dst: SimdField*): bool {
+    return src.base == dst.base || LLVMIsAAllocaInst(src.base) != null || LLVMIsAAllocaInst(dst.base) != null;
+}
+
+// One run of field copies from src.base to dst.base: stores to erase and lanes.
+struct SimdCopyRun { dst: SimdField; src: SimdField; lanes: u32; open: bool; }
+
+fn simd_copy_close(b: Backend*, run: SimdCopyRun*, stores: vector(void*)*): void {
+    if !run.open { return; }
+    run.open = false;
+    var last = stores.data[stores.length - 1];
+    LLVMPositionBuilderBefore(b.builder, last);
+    var value = simd_field_vector(b, &run.src);
+    var all = (convert(u32, 1) << run.dst.count) - 1;
+    if run.lanes != all {
+        var mask: u32[16];
+        for (var i: u32 = 0; i < run.dst.count; i++) { mask[i] = ((run.lanes >> i) & 1) != 0 ? run.dst.count + i : i; }
+        value = LLVMBuildShuffleVector(b.builder, simd_field_vector(b, &run.dst), value, simd_mask(b, &mask[0], run.dst.count), "");
+    }
+    simd_field_store(b, value, &run.dst);
+    foreach (var store in stores) {
+        var load = LLVMGetOperand(store, 0);
+        LLVMInstructionEraseFromParent(store);
+        if LLVMGetFirstUse(load) == null { LLVMInstructionEraseFromParent(load); }
+    }
+    stores.length = 0;
+}
+
+// Runs before the first SROA: promotes the pointer temporaries, so that field
+// loads and stores use the noted addresses directly, then coalesces.
+fn simd_prepare_fields(b: Backend*, options: void*): bool {
+    if b.simd_fields.length == 0 { return true; }
+    var error = LLVMRunPasses(b.module, "function(mem2reg)", b.machine, options);
+    if error != null {
+        var message = LLVMGetErrorMessage(error);
+        backend_fail(b, message);
+        LLVMDisposeErrorMessage(message);
+        return false;
+    }
+    simd_coalesce_fields(b);
+    return !backend_failed(b);
+}
+
+fn simd_coalesce_fields(b: Backend*): void {
+    var kind = simd_field_kind(b);
+    var stores: vector(void*) = default;
+    defer vector_dispose(&stores);
+    for (var function = LLVMGetFirstFunction(b.module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var run: SimdCopyRun = default;
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null {
+                var next = LLVMGetNextInstruction(instruction);
+                var dst: SimdField;
+                var src: SimdField;
+                if LLVMIsAStoreInst(instruction) != null
+                    && simd_field_of(b, LLVMGetOperand(instruction, 1), LLVMTypeOf(LLVMGetOperand(instruction, 0)), kind, &dst) {
+                    var value = LLVMGetOperand(instruction, 0);
+                    if simd_field_copy(b, value, instruction, &dst, kind, &src) {
+                        var lane = convert(u32, 1) << dst.lane;
+                        if run.open && (run.dst.base != dst.base || run.src.base != src.base || run.dst.element != dst.element
+                            || (run.lanes & lane) != 0) {
+                            simd_copy_close(b, &run, &stores);
+                        }
+                        if !run.open { run = { dst: dst, src: src, lanes: 0, open: true }; }
+                        run.lanes |= lane;
+                        backend_require(b, vector_push(&stores, instruction));
+                        // Records that may overlap copy one field at a time.
+                        if !simd_distinct(&src, &dst) { simd_copy_close(b, &run, &stores); }
+                    } else {
+                        simd_copy_close(b, &run, &stores);
+                        LLVMPositionBuilderBefore(b.builder, instruction);
+                        var vector_value = LLVMBuildInsertElement(b.builder, simd_field_vector(b, &dst), value, simd_i32(b, convert(u64, dst.lane)), "");
+                        simd_field_store(b, vector_value, &dst);
+                        LLVMInstructionEraseFromParent(instruction);
+                    }
+                } else if run.open && (simd_writes(instruction) || (LLVMIsALoadInst(instruction) != null
+                    && !(simd_field_of(b, LLVMGetOperand(instruction, 0), LLVMTypeOf(instruction), kind, &src) && src.base == run.src.base))) {
+                    // Any other memory access ends a run; the next field load of
+                    // the same source does not.
+                    simd_copy_close(b, &run, &stores);
+                }
+                instruction = next;
+            }
+            simd_copy_close(b, &run, &stores);
+        }
+    }
+    // Field loads that remain read one lane of the whole vector.
+    foreach (var address in &b.simd_fields) {
+        var loads: vector(void*) = default;
+        defer vector_dispose(&loads);
+        for (var use = LLVMGetFirstUse(address); use != null; use = LLVMGetNextUse(use)) {
+            var user = LLVMGetUser(use);
+            if LLVMIsALoadInst(user) != null && LLVMGetOperand(user, 0) == address { backend_require(b, vector_push(&loads, user)); }
+        }
+        foreach (var load in &loads) {
+            var field: SimdField;
+            if !simd_field_of(b, address, LLVMTypeOf(load), kind, &field) { continue; }
+            LLVMPositionBuilderBefore(b.builder, load);
+            var lane = LLVMBuildExtractElement(b.builder, simd_field_vector(b, &field), simd_i32(b, convert(u64, field.lane)), "");
+            LLVMReplaceAllUsesWith(load, lane);
+            LLVMInstructionEraseFromParent(load);
+        }
+        LLVMSetMetadata(address, kind, null);
+    }
+    b.simd_fields.length = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Float lanes without vector registers. v128 values are <4 x i32> (C's
+// v128_t), so a v128 variable assigned on two paths becomes an integer phi
+// even when every use reads float lanes, and InstCombine keeps a load with two
+// users in its integer type. With vector registers the bitcasts are free;
+// without them (Scalar) each one costs a reinterpret per lane. When every
+// user of such a phi or load is a bitcast to one float vector type, give the
+// value that type. Only modules that use library.simd128 vectors in Scalar
+// mode are changed.
+
+extern fn LLVMIsAPHINode(value: void*): void*;
+extern fn LLVMIsABitCastInst(value: void*): void*;
+extern fn LLVMBuildPhi(builder: void*, type: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMCountIncoming(phi: void*): u32;
+extern fn LLVMGetIncomingValue(phi: void*, index: u32): void*;
+extern fn LLVMGetIncomingBlock(phi: void*, index: u32): void*;
+extern fn LLVMGetBasicBlockTerminator(block: void*): void*;
+extern fn LLVMBuildBitCast(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMGetElementType(type: void*): void*;
+extern fn LLVMGetAlignment(value: void*): u32;
+
+// The one float vector type that every user of `value` bitcasts it to, or null.
+fn simd_float_view(value: void*): void* {
+    var view: void* = null;
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsABitCastInst(user) == null { return null; }
+        var type = LLVMTypeOf(user);
+        // Vector (13) of float (2) or double (3).
+        if LLVMGetTypeKind(type) != 13 { return null; }
+        var element = LLVMGetTypeKind(LLVMGetElementType(type));
+        if element != 2 && element != 3 { return null; }
+        if view == null { view = type; } else if view != type { return null; }
+    }
+    return view;
+}
+
+// Replace every user (all bitcasts to the view) by `replacement`.
+fn simd_float_users(value: void*, replacement: void*): void {
+    var users: vector(void*) = default;
+    defer vector_dispose(&users);
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) { vector_push(&users, LLVMGetUser(use)); }
+    foreach (var user in &users) {
+        LLVMReplaceAllUsesWith(user, replacement);
+        LLVMInstructionEraseFromParent(user);
+    }
+}
+
+fn simd_float_values(b: Backend*): bool {
+    if b.simd != BackendSimd.Scalar || b.simd_records.length == 0 { return true; }
+    var changed = false;
+    var round: u32 = 0;
+    var again = true;
+    // Retyping one value can make another one eligible.
+    while again && round < 4 {
+        again = false;
+        round++;
+        for (var function = LLVMGetFirstFunction(b.module); function != null; function = LLVMGetNextFunction(function)) {
+            for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+                var instruction = LLVMGetFirstInstruction(block);
+                while instruction != null {
+                    var next = LLVMGetNextInstruction(instruction);
+                    var phi = LLVMIsAPHINode(instruction) != null;
+                    var load = LLVMIsALoadInst(instruction) != null && LLVMGetTypeKind(LLVMTypeOf(instruction)) == 13;
+                    var view: void* = null;
+                    if (phi || load) && LLVMGetTypeKind(LLVMGetElementType(LLVMTypeOf(instruction))) == 8 { view = simd_float_view(instruction); }
+                    if view != null && phi {
+                        LLVMPositionBuilderBefore(b.builder, instruction);
+                        var typed = LLVMBuildPhi(b.builder, view, "");
+                        var count = LLVMCountIncoming(instruction);
+                        for (var i: u32 = 0; i < count; i++) {
+                            var incoming = LLVMGetIncomingBlock(instruction, i);
+                            LLVMPositionBuilderBefore(b.builder, LLVMGetBasicBlockTerminator(incoming));
+                            var cast = LLVMBuildBitCast(b.builder, LLVMGetIncomingValue(instruction, i), view, "");
+                            LLVMAddIncoming(typed, &cast, &incoming, 1);
+                        }
+                        simd_float_users(instruction, typed);
+                        LLVMInstructionEraseFromParent(instruction);
+                        changed = true;
+                        again = true;
+                    } else if view != null && load {
+                        LLVMPositionBuilderBefore(b.builder, instruction);
+                        var typed = LLVMBuildLoad2(b.builder, view, LLVMGetOperand(instruction, 0), "");
+                        LLVMSetAlignment(typed, LLVMGetAlignment(instruction));
+                        simd_float_users(instruction, typed);
+                        LLVMInstructionEraseFromParent(instruction);
+                        changed = true;
+                        again = true;
+                    }
+                    instruction = next;
+                }
+            }
+        }
+    }
+    // Fold the bitcast pairs that the new types leave behind.
+    return simd_cleanup(b, changed);
+}
+
+// ---------------------------------------------------------------------------
+// Saturating subtraction. LLVM 19's wasm backend selects i8x16.sub_sat_s/u
+// and i16x8.sub_sat_s/u only from llvm.wasm.sub.sat.*, which LLVM 23 removed
+// in favour of the generic llvm.ssub.sat/usub.sat (LLVM 19 expands those into
+// several instructions). The lowering emits the generic form, so optimized IR
+// that another LLVM finishes stays valid, and towerc's own object code takes
+// the wasm form just before emission.
+
+fn simd_select_saturation(b: Backend*): void {
+    if b.simd != BackendSimd.Wasm || b.simd_records.length == 0 { return; }
+    var generic: u8*[4] = { "llvm.usub.sat.v16i8", "llvm.ssub.sat.v16i8", "llvm.usub.sat.v8i16", "llvm.ssub.sat.v8i16" };
+    var target: u8*[4] = { "llvm.wasm.sub.sat.unsigned", "llvm.wasm.sub.sat.signed", "llvm.wasm.sub.sat.unsigned", "llvm.wasm.sub.sat.signed" };
+    for (var i: usize = 0; i < 4; i++) {
+        var function = LLVMGetNamedFunction(b.module, generic[i]);
+        if function == null { continue; }
+        var calls: vector(void*) = default;
+        defer vector_dispose(&calls);
+        for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) { vector_push(&calls, LLVMGetUser(use)); }
+        foreach (var call in &calls) {
+            if LLVMIsACallInst(call) == null { continue; }
+            LLVMPositionBuilderBefore(b.builder, call);
+            var args: void*[2] = { LLVMGetOperand(call, 0), LLVMGetOperand(call, 1) };
+            var replacement = simd_call1(b, target[i], LLVMTypeOf(call), &args[0], 2);
+            LLVMReplaceAllUsesWith(call, replacement);
+            LLVMInstructionEraseFromParent(call);
+        }
+    }
 }
