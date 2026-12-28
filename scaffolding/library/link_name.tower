@@ -24,3 +24,29 @@ fn link_name(symbol: u8*): LinkName {
 // Its bound parameter identifies the nominal attribute type in a checked
 // program. The backend matches this field layout before reading metadata.
 extern fn tower_link_name_v1(value: LinkName*): void;
+
+// A function whose body is the portable definition of an LLVM intrinsic:
+//
+//     [llvm_intrinsic("llvm.fptosi.sat.i32.f32")] fn saturate(value: f32): i32 { ... }
+//
+// The LLVM backend replaces the body with a call of the named intrinsic,
+// declared with the function's own parameter and result types, and always
+// inlines it, so the call is the target's instruction. The interpreters,
+// compile-time evaluation and the other emitters run the Tower body, which
+// must compute the same results. The name is the full mangled intrinsic name
+// of 1 to 64 bytes; every parameter of the function is one intrinsic operand.
+struct LlvmIntrinsic { length: u32; text: u8[64]; }
+
+fn llvm_intrinsic(name: u8*): LlvmIntrinsic {
+    var result: LlvmIntrinsic = default;
+    while name[result.length] != 0 {
+        if convert(usize, result.length) == countof(result.text) { trap("An LLVM intrinsic name holds at most 64 bytes", 0); }
+        result.text[result.length] = name[result.length];
+        result.length++;
+    }
+    if result.length == 0 { trap("An LLVM intrinsic name needs at least one byte", 0); }
+    return result;
+}
+
+// The witness of the llvm_intrinsic attribute, as for link_name.
+extern fn tower_llvm_intrinsic_v1(value: LlvmIntrinsic*): void;

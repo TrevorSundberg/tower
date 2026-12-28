@@ -8,7 +8,8 @@ test() {
     assert(round_even(0.0) == 0 && round_even(16777215.0) == 16777215, "whole numbers stay");
 }
 
-// The intrinsics exist only in native code. Below 4194304 the arithmetic form
+// Compiled code calls the intrinsics, the interpreter runs their Tower bodies;
+// both give these results. Below 4194304 the arithmetic form
 // agrees with the intrinsic.
 test() {
     assert(f32_sqrt(9.0) == 3.0 && f32_sqrt(0.25) == 0.5 && f32_sqrt(0.0) == 0.0, "exact roots");

@@ -313,3 +313,33 @@ declarations, as for every other extern. The existing
 [foreign-name spellings](../scaffolding/backend/FOREIGN.md), such as
 ``extern fn `c_name(void free(void* p))`(p: void*): void;``, remain an
 alternative that also derives C++ names.
+
+## LLVM intrinsics
+
+`library.link_name` also declares `[llvm_intrinsic("name")]` for a Tower
+function whose body defines what an LLVM intrinsic computes:
+
+```tower
+import tower;
+import library.link_name;
+
+[llvm_intrinsic("llvm.fptosi.sat.i32.f32")] fn saturate(value: f32): i32 {
+    if value != value { return 0; }
+    if value >= 2147483648.0 { return 2147483647; }
+    if value < -2147483648.0 { return -2147483647 - 1; }
+    return convert(i32, value);
+}
+```
+
+The LLVM backend replaces the body with one call of the named intrinsic,
+declared with the function's own parameter and result types, and always
+inlines it, so on wasm32 `saturate` is `i32.trunc_sat_f32_s`. The
+interpreters, compile-time evaluation and the other emitters run the body,
+which must give the same results. The name is the full mangled intrinsic
+name of 1 to 64 bytes, and each parameter is one operand; an intrinsic with
+an immediate operand, or with a result of another type, needs a wrapper. An
+unknown name, or two functions with one name and different types, are
+rejected. `library.float_math` defines its square roots, roundings and
+saturating conversions this way, so they also run in `--interpret`. A
+backtick declaration such as ``extern fn `llvm.sqrt.f32`(value: f32): f32;``
+still calls the intrinsic directly, but only in compiled code.

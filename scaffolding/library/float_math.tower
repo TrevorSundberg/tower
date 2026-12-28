@@ -1,4 +1,5 @@
 import tower;
+import link_name;
 
 // Scalar f32 math that the language has no operator for.
 
@@ -13,28 +14,132 @@ fn round_even(value: f32): i32 {
     return whole;
 }
 
-// The functions below lower to LLVM intrinsics. Loops that use them vectorize,
-// and shaders can use them too. f32_floor becomes a C library call on targets
-// without a rounding instruction, such as baseline x86-64.
-// The interpreter has no binding for them, so test their callers in native code.
-extern fn `llvm.sqrt.f32`(value: f32): f32;
-extern fn `llvm.floor.f32`(value: f32): f32;
-extern fn `llvm.fabs.f32`(value: f32): f32;
-extern fn `llvm.fptosi.sat.i32.f32`(value: f32): i32;
+// The functions marked llvm_intrinsic(...) below are one LLVM intrinsic each
+// in compiled code: the backend replaces their bodies, so loops that use them
+// vectorize, and shaders can use them too. f32_floor becomes a C library call
+// on targets without a rounding instruction, such as baseline x86-64. The
+// interpreters, compile-time evaluation and the other emitters run the Tower
+// bodies, which give the same results bit for bit, apart from NaN payloads.
 
-// Correctly rounded. A negative value gives NaN.
-fn f32_sqrt(value: f32): f32 { return `llvm.sqrt.f32`(value); }
-fn f32_floor(value: f32): f32 { return `llvm.floor.f32`(value); }
-fn f32_abs(value: f32): f32 { return `llvm.fabs.f32`(value); }
+// The unbiased exponent of a finite value; the fraction holds no integer part
+// from 23 (52 for f64) on, and infinities and NaN have 128 (1024).
+fn float_math_exponent32(word: u32): i32 { return convert(i32, (word >> 23) & 0xFF) - 127; }
+fn float_math_exponent64(word: u64): i32 { return convert(i32, (word >> 52) & 0x7FF) - 1023; }
+
+// Correctly rounded square root, bit by bit (fdlibm's e_sqrt.c in the default
+// rounding mode). Rounding this root of an f32 to f32 is also correct.
+fn float_math_sqrt(value: f64): f64 {
+    var word = bits(u64, value);
+    var ix0 = bits(i32, convert(u32, word >> 32));
+    var ix1 = convert(u32, word & 0xFFFFFFFF);
+    if (ix0 & 0x7FF00000) == 0x7FF00000 { return value * value + value; }
+    if ix0 <= 0 {
+        if ((ix0 & 0x7FFFFFFF) | bits(i32, ix1)) == 0 { return value; }
+        if ix0 < 0 { return (value - value) / (value - value); }
+    }
+    var m = ix0 >> 20;
+    if m == 0 {
+        while ix0 == 0 {
+            m -= 21;
+            ix0 |= bits(i32, ix1 >> 11);
+            ix1 <<= 21;
+        }
+        var i: i32 = 0;
+        while (ix0 & 0x00100000) == 0 { ix0 <<= 1; i++; }
+        m -= i - 1;
+        if i > 0 {
+            ix0 |= bits(i32, ix1 >> convert(u32, 32 - i));
+            ix1 <<= convert(u32, i);
+        }
+    }
+    m -= 1023;
+    ix0 = (ix0 & 0x000FFFFF) | 0x00100000;
+    if (m & 1) != 0 {
+        ix0 += ix0 + bits(i32, ix1 >> 31);
+        ix1 += ix1;
+    }
+    m >>= 1;
+    ix0 += ix0 + bits(i32, ix1 >> 31);
+    ix1 += ix1;
+    var q: i32 = 0;
+    var s0: i32 = 0;
+    var r: i32 = 0x00200000;
+    while r != 0 {
+        var t = s0 + r;
+        if t <= ix0 {
+            s0 = t + r;
+            ix0 -= t;
+            q += r;
+        }
+        ix0 += ix0 + bits(i32, ix1 >> 31);
+        ix1 += ix1;
+        r >>= 1;
+    }
+    var q1: u32 = 0;
+    var s1: u32 = 0;
+    var bit: u32 = 0x80000000;
+    while bit != 0 {
+        var t1 = s1 + bit;
+        var t = s0;
+        if t < ix0 || (t == ix0 && t1 <= ix1) {
+            s1 = t1 + bit;
+            if (t1 & 0x80000000) != 0 && (s1 & 0x80000000) == 0 { s0 += 1; }
+            ix0 -= t;
+            if ix1 < t1 { ix0 -= 1; }
+            ix1 -= t1;
+            q1 += bit;
+        }
+        ix0 += ix0 + bits(i32, ix1 >> 31);
+        ix1 += ix1;
+        bit >>= 1;
+    }
+    // A nonzero remainder: the extra low bit rounds to nearest.
+    if (bits(u32, ix0) | ix1) != 0 {
+        if q1 == 0xFFFFFFFF { q1 = 0; q += 1; } else { q1 += q1 & 1; }
+    }
+    var high = (q >> 1) + 0x3FE00000;
+    var low = q1 >> 1;
+    if (q & 1) == 1 { low |= 0x80000000; }
+    high += m << 20;
+    return bits(f64, (convert(u64, bits(u32, high)) << 32) | convert(u64, low));
+}
+
+// Correctly rounded. A negative value gives NaN, -0.0 gives -0.0.
+[llvm_intrinsic("llvm.sqrt.f32")] fn f32_sqrt(value: f32): f32 { return convert(f32, float_math_sqrt(convert(f64, value))); }
+
+[llvm_intrinsic("llvm.floor.f32")] fn f32_floor(value: f32): f32 {
+    var word = bits(u32, value);
+    var e = float_math_exponent32(word);
+    if e >= 23 { return value; }
+    var negative = (word & 0x80000000) != 0;
+    if e < 0 {
+        if !negative || (word & 0x7FFFFFFF) == 0 { return bits(f32, word & 0x80000000); }
+        return -1.0;
+    }
+    var fraction: u32 = 0x007FFFFF;
+    var one: u32 = 0x00800000;
+    var mask = fraction >> convert(u32, e);
+    if (word & mask) == 0 { return value; }
+    if negative { word += one >> convert(u32, e); }
+    return bits(f32, word & ~mask);
+}
+
+// The magnitude; it clears the sign of a NaN too.
+[llvm_intrinsic("llvm.fabs.f32")] fn f32_abs(value: f32): f32 { return bits(f32, bits(u32, value) & 0x7FFFFFFF); }
 
 // Drops the fraction. Out of range gives the nearest i32 and NaN gives zero.
 // An ordinary convert(i32, value) traps there, which also stops vectorization.
-fn f32_to_i32(value: f32): i32 { return `llvm.fptosi.sat.i32.f32`(value); }
+[llvm_intrinsic("llvm.fptosi.sat.i32.f32")] fn f32_to_i32(value: f32): i32 {
+    if value != value { return 0; }
+    if value >= 2147483648.0 { return 2147483647; }
+    if value < -2147483648.0 { return -2147483647 - 1; }
+    return convert(i32, value);
+}
 
 // Drops the fraction of a value below 4194304 in magnitude. Pure arithmetic, so
 // it vectorizes on every target. Larger values and NaN give a meaningless result.
 fn f32_to_i32_small(value: f32): i32 {
-    var size = `llvm.fabs.f32`(value);
+    var size = f32_abs(value);
     // Adding 2^23 rounds to the nearest integer and leaves it in the low bits.
     var rounded = bits(i32, size + 8388608.0) - 1258291200;
     var whole = rounded - (convert(f32, rounded) > size ? 1 : 0);
@@ -43,45 +148,150 @@ fn f32_to_i32_small(value: f32): i32 {
 
 // The f64 forms, the other roundings and the other saturating conversions of WebAssembly, named after its
 // instructions, for code that must give their results (C compiled by clang for wasm32 rounds and converts with
-// them). They lower to LLVM intrinsics as well: one instruction on wasm32 (roundss and cvttss2si sequences on
-// x86-64), and native code only.
-extern fn `llvm.sqrt.f64`(value: f64): f64;
-extern fn `llvm.floor.f64`(value: f64): f64;
-extern fn `llvm.ceil.f32`(value: f32): f32;
-extern fn `llvm.ceil.f64`(value: f64): f64;
-extern fn `llvm.trunc.f32`(value: f32): f32;
-extern fn `llvm.trunc.f64`(value: f64): f64;
-extern fn `llvm.roundeven.f32`(value: f32): f32;
-extern fn `llvm.roundeven.f64`(value: f64): f64;
-extern fn `llvm.fabs.f64`(value: f64): f64;
-extern fn `llvm.fptoui.sat.i32.f32`(value: f32): u32;
-extern fn `llvm.fptosi.sat.i32.f64`(value: f64): i32;
-extern fn `llvm.fptoui.sat.i32.f64`(value: f64): u32;
-extern fn `llvm.fptosi.sat.i64.f32`(value: f32): i64;
-extern fn `llvm.fptoui.sat.i64.f32`(value: f32): u64;
-extern fn `llvm.fptosi.sat.i64.f64`(value: f64): i64;
-extern fn `llvm.fptoui.sat.i64.f64`(value: f64): u64;
+// them). In compiled code each is one LLVM intrinsic as well: one instruction on wasm32 (roundss and cvttss2si
+// sequences on x86-64).
 
-fn f64_sqrt(value: f64): f64 { return `llvm.sqrt.f64`(value); }
-fn f64_floor(value: f64): f64 { return `llvm.floor.f64`(value); }
-fn f64_abs(value: f64): f64 { return `llvm.fabs.f64`(value); }
+[llvm_intrinsic("llvm.sqrt.f64")] fn f64_sqrt(value: f64): f64 { return float_math_sqrt(value); }
+
+[llvm_intrinsic("llvm.floor.f64")] fn f64_floor(value: f64): f64 {
+    var word = bits(u64, value);
+    var e = float_math_exponent64(word);
+    if e >= 52 { return value; }
+    var negative = (word & 0x8000000000000000) != 0;
+    if e < 0 {
+        if !negative || (word & 0x7FFFFFFFFFFFFFFF) == 0 { return bits(f64, word & 0x8000000000000000); }
+        return -1.0;
+    }
+    var fraction: u64 = 0x000FFFFFFFFFFFFF;
+    var one: u64 = 0x0010000000000000;
+    var mask = fraction >> convert(u64, e);
+    if (word & mask) == 0 { return value; }
+    if negative { word += one >> convert(u64, e); }
+    return bits(f64, word & ~mask);
+}
+
+[llvm_intrinsic("llvm.fabs.f64")] fn f64_abs(value: f64): f64 { return bits(f64, bits(u64, value) & 0x7FFFFFFFFFFFFFFF); }
 
 // Up (ceilf), toward zero (truncf), and to the nearest integral value with halves going to the even one
-// (WebAssembly's f32.nearest, C's nearbyintf in the default rounding mode).
-fn f32_ceil(value: f32): f32 { return `llvm.ceil.f32`(value); }
-fn f64_ceil(value: f64): f64 { return `llvm.ceil.f64`(value); }
-fn f32_trunc(value: f32): f32 { return `llvm.trunc.f32`(value); }
-fn f64_trunc(value: f64): f64 { return `llvm.trunc.f64`(value); }
-fn f32_nearest(value: f32): f32 { return `llvm.roundeven.f32`(value); }
-fn f64_nearest(value: f64): f64 { return `llvm.roundeven.f64`(value); }
+// (WebAssembly's f32.nearest, C's nearbyintf in the default rounding mode). Each keeps the sign of a zero result.
+[llvm_intrinsic("llvm.ceil.f32")] fn f32_ceil(value: f32): f32 {
+    var word = bits(u32, value);
+    var e = float_math_exponent32(word);
+    if e >= 23 { return value; }
+    var negative = (word & 0x80000000) != 0;
+    if e < 0 {
+        if negative || word == 0 { return bits(f32, word & 0x80000000); }
+        return 1.0;
+    }
+    var fraction: u32 = 0x007FFFFF;
+    var one: u32 = 0x00800000;
+    var mask = fraction >> convert(u32, e);
+    if (word & mask) == 0 { return value; }
+    if !negative { word += one >> convert(u32, e); }
+    return bits(f32, word & ~mask);
+}
+
+[llvm_intrinsic("llvm.ceil.f64")] fn f64_ceil(value: f64): f64 {
+    var word = bits(u64, value);
+    var e = float_math_exponent64(word);
+    if e >= 52 { return value; }
+    var negative = (word & 0x8000000000000000) != 0;
+    if e < 0 {
+        if negative || word == 0 { return bits(f64, word & 0x8000000000000000); }
+        return 1.0;
+    }
+    var fraction: u64 = 0x000FFFFFFFFFFFFF;
+    var one: u64 = 0x0010000000000000;
+    var mask = fraction >> convert(u64, e);
+    if (word & mask) == 0 { return value; }
+    if !negative { word += one >> convert(u64, e); }
+    return bits(f64, word & ~mask);
+}
+
+[llvm_intrinsic("llvm.trunc.f32")] fn f32_trunc(value: f32): f32 {
+    var word = bits(u32, value);
+    var e = float_math_exponent32(word);
+    if e >= 23 { return value; }
+    if e < 0 { return bits(f32, word & 0x80000000); }
+    var fraction: u32 = 0x007FFFFF;
+    return bits(f32, word & ~(fraction >> convert(u32, e)));
+}
+
+[llvm_intrinsic("llvm.trunc.f64")] fn f64_trunc(value: f64): f64 {
+    var word = bits(u64, value);
+    var e = float_math_exponent64(word);
+    if e >= 52 { return value; }
+    if e < 0 { return bits(f64, word & 0x8000000000000000); }
+    var fraction: u64 = 0x000FFFFFFFFFFFFF;
+    return bits(f64, word & ~(fraction >> convert(u64, e)));
+}
+
+// Adding and subtracting 2^23 (2^52) rounds in the default mode, halves to even.
+[llvm_intrinsic("llvm.roundeven.f32")] fn f32_nearest(value: f32): f32 {
+    var word = bits(u32, value);
+    if float_math_exponent32(word) >= 23 { return value; }
+    var negative = (word & 0x80000000) != 0;
+    var shift: f32 = negative ? -8388608.0 : 8388608.0;
+    var rounded = (value + shift) - shift;
+    if rounded == 0.0 { return negative ? -0.0 : 0.0; }
+    return rounded;
+}
+
+[llvm_intrinsic("llvm.roundeven.f64")] fn f64_nearest(value: f64): f64 {
+    var word = bits(u64, value);
+    if float_math_exponent64(word) >= 52 { return value; }
+    var negative = (word & 0x8000000000000000) != 0;
+    var shift: f64 = negative ? -4503599627370496.0 : 4503599627370496.0;
+    var rounded = (value + shift) - shift;
+    if rounded == 0.0 { return negative ? -0.0 : 0.0; }
+    return rounded;
+}
 
 // Toward zero, saturating: NaN gives 0, a value below the range the smallest integer and one above it the largest.
 // i32_trunc_sat_f32 is f32_to_i32.
-fn i32_trunc_sat_f32(value: f32): i32 { return `llvm.fptosi.sat.i32.f32`(value); }
-fn u32_trunc_sat_f32(value: f32): u32 { return `llvm.fptoui.sat.i32.f32`(value); }
-fn i32_trunc_sat_f64(value: f64): i32 { return `llvm.fptosi.sat.i32.f64`(value); }
-fn u32_trunc_sat_f64(value: f64): u32 { return `llvm.fptoui.sat.i32.f64`(value); }
-fn i64_trunc_sat_f32(value: f32): i64 { return `llvm.fptosi.sat.i64.f32`(value); }
-fn u64_trunc_sat_f32(value: f32): u64 { return `llvm.fptoui.sat.i64.f32`(value); }
-fn i64_trunc_sat_f64(value: f64): i64 { return `llvm.fptosi.sat.i64.f64`(value); }
-fn u64_trunc_sat_f64(value: f64): u64 { return `llvm.fptoui.sat.i64.f64`(value); }
+[llvm_intrinsic("llvm.fptosi.sat.i32.f32")] fn i32_trunc_sat_f32(value: f32): i32 { return f32_to_i32(value); }
+
+[llvm_intrinsic("llvm.fptoui.sat.i32.f32")] fn u32_trunc_sat_f32(value: f32): u32 {
+    if !(value >= 1.0) { return 0; }
+    if value >= 4294967296.0 { return 4294967295; }
+    return convert(u32, value);
+}
+
+[llvm_intrinsic("llvm.fptosi.sat.i32.f64")] fn i32_trunc_sat_f64(value: f64): i32 {
+    if value != value { return 0; }
+    if value >= 2147483648.0 { return 2147483647; }
+    if value <= -2147483649.0 { return -2147483647 - 1; }
+    return convert(i32, value);
+}
+
+[llvm_intrinsic("llvm.fptoui.sat.i32.f64")] fn u32_trunc_sat_f64(value: f64): u32 {
+    if !(value >= 1.0) { return 0; }
+    if value >= 4294967296.0 { return 4294967295; }
+    return convert(u32, value);
+}
+
+[llvm_intrinsic("llvm.fptosi.sat.i64.f32")] fn i64_trunc_sat_f32(value: f32): i64 {
+    if value != value { return 0; }
+    if value >= 9223372036854775808.0 { return 9223372036854775807; }
+    if value < -9223372036854775808.0 { return -9223372036854775807 - 1; }
+    return convert(i64, value);
+}
+
+[llvm_intrinsic("llvm.fptoui.sat.i64.f32")] fn u64_trunc_sat_f32(value: f32): u64 {
+    if !(value >= 1.0) { return 0; }
+    if value >= 18446744073709551616.0 { return 18446744073709551615; }
+    return convert(u64, value);
+}
+
+[llvm_intrinsic("llvm.fptosi.sat.i64.f64")] fn i64_trunc_sat_f64(value: f64): i64 {
+    if value != value { return 0; }
+    if value >= 9223372036854775808.0 { return 9223372036854775807; }
+    if value < -9223372036854775808.0 { return -9223372036854775807 - 1; }
+    return convert(i64, value);
+}
+
+[llvm_intrinsic("llvm.fptoui.sat.i64.f64")] fn u64_trunc_sat_f64(value: f64): u64 {
+    if !(value >= 1.0) { return 0; }
+    if value >= 18446744073709551616.0 { return 18446744073709551615; }
+    return convert(u64, value);
+}

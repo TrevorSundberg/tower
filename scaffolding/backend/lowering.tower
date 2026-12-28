@@ -1570,6 +1570,11 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             i++;
             continue;
         }
+        // A function marked llvm_intrinsic(...) becomes one call of that intrinsic.
+        if backend_intrinsic_body(b, n, function, &attribute_records) {
+            i++;
+            continue;
+        }
         var entry = LLVMAppendBasicBlockInContext(b.context, function, "entry");
         LLVMPositionBuilderAtEnd(b.builder, entry);
         var j: usize = 0;

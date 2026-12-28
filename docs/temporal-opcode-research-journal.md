@@ -278932,3 +278932,49 @@ identical objects (179,825 bytes). The `tower-driver` and
 `tower-driver-codegen-policies` CTests passed on Linux; on Windows the same
 fixture vectorized by default, stayed scalar with the option and reported the
 wrong value.
+### 2026-12-29 · LLVM intrinsics with portable Tower bodies
+
+`library.float_math` declared its square roots, roundings and saturating
+conversions as backtick externs such as ``extern fn `llvm.sqrt.f32`(value:
+f32): f32;``. Compiled, each call is the intrinsic: one instruction on wasm32,
+which the h264 port's audio encoders need bit for bit. The interpreter has no
+binding for these names, so any module importing `float_math` failed there,
+and `values_suite` could not run interpreted ("No native interpreter binding
+for 'llvm.sqrt.f32'").
+
+`[llvm_intrinsic("name")]` (in `library.link_name`, beside `link_name`)
+marks a Tower function whose body defines what the named intrinsic computes.
+The LLVM backend replaces the body with one call of the intrinsic, declared
+with the function's own parameter and result types, and marks the function
+`alwaysinline`, so compiled code is the same single instruction as before;
+the interpreters, compile-time evaluation and the other emitters run the
+body. An unknown intrinsic name, or two functions sharing one name with
+different types, are errors; LLVM's verifier rejects a signature that does
+not fit the intrinsic. `library.integer_bits` keeps its own `bit_count`
+attribute: its counts return a `u32` for every width, while the intrinsics
+return the operand's width, and `llvm.ctlz` and `llvm.cttz` take an
+immediate operand.
+
+All 21 intrinsic functions of `float_math` now have portable bodies:
+bit-level floor, ceil and trunc (integral values from 2^23, or 2^52, on,
+infinities and NaN unchanged, zero results keep their sign), round-to-even
+by adding and subtracting 2^23 (2^52), the magnitude by masking the sign bit
+(also of a NaN), saturating conversions by compares around `convert`, and a
+correctly rounded square root by fdlibm's bit-by-bit integer method; the f32
+root rounds the f64 root, which is exact for square roots. A native program
+compared every body with its intrinsic: all 2^32 f32 bit patterns for the
+ten f32 functions, and for the ten f64 functions 200,000,000 pseudo-random
+patterns, as many values near integers, and 8,192 neighbors of each of 12
+special values (zeros, infinities, NaN, 1, 2^52, 2^31, 2^63, 2^64 and their
+negatives): no difference apart from NaN payloads. mux-color confirmed that
+the port relies on WebAssembly's results, not on NaN payloads or the sign of
+zero results.
+
+What ran: `float_math_test` and `c_integers_test` pass in the interpreter
+(new registrations `float-math-interpreted` and `c-integers-interpreted`),
+and the whole `values_suite` (67 tests) now passes interpreted as well as
+natively. `tower-driver-codegen-policies` checks that `f32_sqrt`,
+`f32_to_i32`, `f64_floor`, `u64_trunc_sat_f64` and an attributed
+`llvm.launder.invariant.group.p0` are single intrinsic calls in optimized
+wasm32 IR with no Tower function left, and that an unknown intrinsic name is
+rejected.

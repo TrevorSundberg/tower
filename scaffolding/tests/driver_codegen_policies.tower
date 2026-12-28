@@ -405,6 +405,28 @@ fn driver_policies_slp(compiler: u8*): void {
         "Expected --slp-vectorization on or off, got: partial");
 }
 
+// A function marked llvm_intrinsic(...) is one call of that intrinsic in
+// compiled code, inlined into its callers; an unknown name is an error.
+fn driver_policies_intrinsics(compiler: u8*): void {
+    var lines: u8*[6] = { "import tower;", "import library.float_math;", "import library.link_name;",
+        "[llvm_intrinsic(\"llvm.launder.invariant.group.p0\")] fn launder(p: void*): void* { return p; }",
+        "export fn mix(x: f32, y: f64): i64 { return convert(i64, f32_to_i32(f32_sqrt(x))) + bits(i64, u64_trunc_sat_f64(f64_floor(y))); }",
+        "export fn opaque(p: void*): void* { return launder(p); }" };
+    driver_policies_fixture("driver intrinsics.tower", &lines[0], countof(lines));
+    var none: u8*[1] = { "" };
+    driver_check(driver_policies_compile(compiler, "driver intrinsics.tower", "llvm-optimized", "driver intrinsics.ll", &none[0], 0) == 0, "intrinsics");
+    driver_policies_text("driver intrinsics.ll", "@llvm.sqrt.f32(", true);
+    driver_policies_text("driver intrinsics.ll", "@llvm.fptosi.sat.i32.f32(", true);
+    driver_policies_text("driver intrinsics.ll", "@llvm.floor.f64(", true);
+    driver_policies_text("driver intrinsics.ll", "@llvm.fptoui.sat.i64.f64(", true);
+    driver_policies_text("driver intrinsics.ll", "@llvm.launder.invariant.group.p0(", true);
+    driver_policies_text("driver intrinsics.ll", "@tower.fn.", false);
+    var unknown: u8*[3] = { "import tower;", "import library.link_name;",
+        "[llvm_intrinsic(\"llvm.no.such.thing\")] export fn f(x: i32): i32 { return x; }" };
+    driver_policies_failure(compiler, "driver intrinsic unknown.tower", &unknown[0], countof(unknown), &none[0], 0,
+        "Unknown LLVM intrinsic: llvm.no.such.thing");
+}
+
 fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_hints(compiler);
     driver_policies_link_names(compiler);
@@ -414,4 +436,5 @@ fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_bit_counts(compiler);
     driver_policies_array_bounds(compiler);
     driver_policies_slp(compiler);
+    driver_policies_intrinsics(compiler);
 }

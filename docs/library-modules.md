@@ -90,8 +90,8 @@ error at its own place: `var text: syntax(JsonTree) = {"Power": 60};`.
   arithmetic of the h264-mp4-encoder's C code, and `Pi`.
 - `float_math` has square root, floor, magnitude and conversions of `f32`, and every
   rounding, square root and saturating conversion of WebAssembly in `f32` and `f64`
-  under the names of its instructions (`f64_nearest`, `u32_trunc_sat_f64`). They need
-  native code, so `towerc --test` without a native runtime cannot call them.
+  under the names of its instructions (`f64_nearest`, `u32_trunc_sat_f64`). Compiled,
+  each is one LLVM intrinsic; the interpreter runs Tower bodies with the same results.
 - `exp2f`, `log2f`, `atan2f` (with `atanf`) and `fmod` are ports of musl's functions
   that return the same bits for every input, for code that must agree with C. Their
   notices are in the files.

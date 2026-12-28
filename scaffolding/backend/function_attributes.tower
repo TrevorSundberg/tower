@@ -13,6 +13,7 @@ extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, cou
 extern fn LLVMCountParams(function: void*): u32;
 extern fn LLVMGetTypeKind(type: void*): u32;
 extern fn LLVMGetIntTypeWidth(type: void*): u32;
+extern fn LLVMGetReturnType(type: void*): void*;
 
 // Bits of library.optimization. The witness record's layout is checked before
 // any value is read, so an unrelated `optimize` attribute is never consumed.
@@ -26,7 +27,7 @@ var HintKnown: u32 = 63;
 
 // The nominal records of the declaration attributes the backend consumes.
 // Each is null when the program does not import the protocol's library.
-struct FunctionAttributeRecords { optimization: void*; link_name: void*; bit_count: void*; }
+struct FunctionAttributeRecords { optimization: void*; link_name: void*; bit_count: void*; intrinsic: void*; }
 
 // Kinds of library.integer_bits' bit_count attribute.
 var BitCountLeadingZeros: u64 = 1;
@@ -49,6 +50,15 @@ fn backend_witness_record(f: FoundationNode*, name: u8*): void* {
     return type.record;
 }
 
+// A record of a byte count and a byte array named text, as link_name's.
+fn backend_text_record(record: void*): bool {
+    if sem_get(record).items.length != 2 || backend_field(record, 0, "length", SU32) == null { return false; }
+    var text = sem_get(sem_get(record).items.data[1]);
+    var element = text.type.record == null ? null : sem_get(text.type.record);
+    return backend_equal(backend_name(text), "text") && text.type.scalar == SArray && text.type.pointers == 0
+        && element != null && element.element.scalar == SU8 && element.element.pointers == 0;
+}
+
 fn backend_function_attribute_records(functions: void**, count: usize): FunctionAttributeRecords {
     var records: FunctionAttributeRecords = default;
     for (var i = 0 .. count) {
@@ -63,14 +73,9 @@ fn backend_function_attribute_records(functions: void**, count: usize): Function
             records.bit_count = count;
         }
         var link = backend_witness_record(f, "tower_link_name_v1");
-        if link != null && sem_get(link).items.length == 2 && backend_field(link, 0, "length", SU32) != null {
-            var text = sem_get(sem_get(link).items.data[1]);
-            var element = text.type.record == null ? null : sem_get(text.type.record);
-            if backend_equal(backend_name(text), "text") && text.type.scalar == SArray && text.type.pointers == 0
-                && element != null && element.element.scalar == SU8 && element.element.pointers == 0 {
-                records.link_name = link;
-            }
-        }
+        if link != null && backend_text_record(link) { records.link_name = link; }
+        var intrinsic = backend_witness_record(f, "tower_llvm_intrinsic_v1");
+        if intrinsic != null && backend_text_record(intrinsic) { records.intrinsic = intrinsic; }
     }
     return records;
 }
@@ -150,6 +155,51 @@ fn backend_bit_count_body(b: Backend*, n: FoundationNode*, function: void*, reco
     args[1] = LLVMConstInt(LLVMIntTypeInContext(b.context, 1), 0, 0);
     var counted = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &args[0], kind == BitCountPopulation ? 1 : 2, "");
     LLVMBuildRet(b.builder, width == 32 ? counted : LLVMBuildIntCast2(b.builder, counted, b.i32, 0, ""));
+    backend_enum_attribute(b, function, "alwaysinline");
+    return true;
+}
+
+// A function marked llvm_intrinsic("name") from library.link_name: its body
+// becomes one call of the named intrinsic with the function's own type and
+// parameters, and the function is always inlined. Returns false to lower the
+// Tower body instead; a malformed or unknown name fails the backend.
+fn backend_intrinsic_body(b: Backend*, n: FoundationNode*, function: void*, records: FunctionAttributeRecords*): bool {
+    if records.intrinsic == null || n.attributes.length == 0 || n.external || b.execution_profile != BackendExecutionProfile.Ordinary { return false; }
+    var value = foundation_attribute_get(n, records.intrinsic);
+    if value == null { return false; }
+    var length: u64 = 0;
+    var text = value.items.length == 2 ? sem_get(sem_get(value.items.data[1]).value) : null;
+    var bytes: vector(u8) = default;
+    defer bytes.dispose();
+    var valid = text != null && backend_metadata_constant(value.items.data[0], &length) && length != 0 && length <= convert(u64, text.items.length);
+    for (var i: usize = 0; valid && i < convert(usize, length); i++) {
+        var byte: u64 = 0;
+        valid = backend_metadata_constant(text.items.data[i], &byte) && byte != 0 && byte <= 255 && bytes.push(convert(u8, byte));
+    }
+    if !valid || !bytes.push(0) {
+        backend_hint_failure(b, n, "Invalid llvm_intrinsic attribute; use llvm_intrinsic(\"llvm.name.types\") from library.link_name");
+        return false;
+    }
+    if LLVMLookupIntrinsicID(bytes.data, convert(usize, length)) == 0 {
+        backend_hint_failure(b, n, "Unknown LLVM intrinsic: ");
+        backend_text(&b.error, bytes.data);
+        return false;
+    }
+    var type = LLVMGlobalGetValueType(function);
+    var callee = LLVMGetNamedFunction(b.module, bytes.data);
+    if callee == null { callee = LLVMAddFunction(b.module, bytes.data, type); }
+    if LLVMGlobalGetValueType(callee) != type {
+        backend_hint_failure(b, n, "Every function marked with one LLVM intrinsic needs the same parameter and result types: ");
+        backend_text(&b.error, bytes.data);
+        return false;
+    }
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, function, "entry"));
+    var count = LLVMCountParams(function);
+    var args: vector(void*) = default;
+    defer args.dispose();
+    for (var i: u32 = 0; i < count; i++) { backend_require(b, args.push(LLVMGetParam(function, i))); }
+    var result = LLVMBuildCall2(b.builder, type, callee, args.data, count, "");
+    if LLVMGetTypeKind(LLVMGetReturnType(type)) == 0 { LLVMBuildRetVoid(b.builder); } else { LLVMBuildRet(b.builder, result); }
     backend_enum_attribute(b, function, "alwaysinline");
     return true;
 }
