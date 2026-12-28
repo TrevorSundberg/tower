@@ -1,0 +1,88 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMDeleteFunction(function: void*): void;
+
+// One 8-byte half of a small copy: its load at `offset` from the source.
+fn small_copy_load(builder: void*, word: void*, byte: void*, index_type: void*, source: void*, offset: u64): void* {
+    var address = source;
+    if offset != 0 {
+        var index = LLVMConstInt(index_type, offset, 0);
+        address = LLVMBuildInBoundsGEP2(builder, byte, source, &index, 1, "");
+    }
+    var load = LLVMBuildLoad2(builder, word, address, "");
+    LLVMSetAlignment(load, 1);
+    return load;
+}
+
+fn small_copy_store(builder: void*, byte: void*, index_type: void*, value: void*, destination: void*, offset: u64): void {
+    var address = destination;
+    if offset != 0 {
+        var index = LLVMConstInt(index_type, offset, 0);
+        address = LLVMBuildInBoundsGEP2(builder, byte, destination, &index, 1, "");
+    }
+    var store = LLVMBuildStore(builder, value, address);
+    LLVMSetAlignment(store, 1);
+}
+
+// A copy of 9 to 16 constant bytes on wasm32 without simd128 becomes two
+// 8-byte loads, at the start and at the end of the source (they overlap
+// below 16 bytes), then the two stores. Both loads come first, so the copy
+// keeps memmove's meaning. A copy defines every byte of both ranges, so
+// each offset stays within its object and the address can be inbounds: the
+// wasm backend then folds it into the access. LLVM 19's own expansion adds
+// that offset without a no-wrap flag and keeps a separate addition.
+export fn expand_small_copies(context: void*, module: void*): void {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var word = LLVMIntTypeInContext(context, 64);
+    var byte = LLVMIntTypeInContext(context, 8);
+    var index_type = LLVMIntTypeInContext(context, 32);
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var i = LLVMGetFirstInstruction(b);
+            while i != null {
+                var next = LLVMGetNextInstruction(i);
+                if LLVMIsACallInst(i) != null && LLVMGetNumArgOperands(i) == 4 {
+                    var callee = LLVMGetCalledValue(i);
+                    var length: usize = 0;
+                    var name = LLVMIsAFunction(callee) == null ? null : LLVMGetValueName2(callee, &length);
+                    var size = LLVMGetOperand(i, 2);
+                    var volatile = LLVMGetOperand(i, 3);
+                    if name != null && (backend_prefix(name, "llvm.memmove.p0.p0.") || backend_prefix(name, "llvm.memcpy.p0.p0."))
+                        && LLVMIsAConstantInt(size) != null && LLVMIsAConstantInt(volatile) != null
+                        && LLVMConstIntGetZExtValue(volatile) == 0 {
+                        var bytes = LLVMConstIntGetZExtValue(size);
+                        if bytes > 8 && bytes <= 16 {
+                            LLVMPositionBuilderBefore(builder, i);
+                            var destination = LLVMGetOperand(i, 0);
+                            var source = LLVMGetOperand(i, 1);
+                            var low = small_copy_load(builder, word, byte, index_type, source, 0);
+                            var high = small_copy_load(builder, word, byte, index_type, source, bytes - 8);
+                            small_copy_store(builder, byte, index_type, low, destination, 0);
+                            small_copy_store(builder, byte, index_type, high, destination, bytes - 8);
+                            LLVMInstructionEraseFromParent(i);
+                        }
+                    }
+                }
+                i = next;
+            }
+        }
+    }
+    // Drop an intrinsic declaration that no copy calls anymore.
+    var f = LLVMGetFirstFunction(module);
+    while f != null {
+        var next = LLVMGetNextFunction(f);
+        var length: usize = 0;
+        var name = LLVMGetValueName2(f, &length);
+        if LLVMIsDeclaration(f) != 0 && LLVMGetFirstUse(f) == null
+            && (backend_prefix(name, "llvm.memmove.p0.p0.") || backend_prefix(name, "llvm.memcpy.p0.p0.")) {
+            LLVMDeleteFunction(f);
+        }
+        f = next;
+    }
+}

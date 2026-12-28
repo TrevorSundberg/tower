@@ -585,7 +585,10 @@ In exchange LLVM may treat each such address as an `inbounds` element
 address. On wasm32 a constant offset then folds into the immediate of the
 load or store, so `s.b` becomes `i32.load 4` instead of an `i32.add`
 followed by `i32.load 0`. Alias analysis and loop optimizations also
-use the guarantee. The option applies to LLVM, object and executable
+use the guarantee. On wasm32 without simd128 the option also copies 9 to
+16 constant bytes with two 8-byte loads and two stores at folded offsets,
+where LLVM 19's own expansion of the copy keeps a separate addition. The
+option applies to LLVM, object and executable
 output of one source, outside temporal execution profiles. The default
 keeps the wrapping semantics and the existing output.
 

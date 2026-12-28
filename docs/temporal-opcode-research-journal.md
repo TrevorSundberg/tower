@@ -278809,3 +278809,32 @@ pass. The bootstrap comparison units compile to byte-identical IR and
 objects with the pin and with this compiler for x86_64-pc-linux-gnu,
 wasm32-unknown-unknown, x86_64-pc-windows-msvc and aarch64-apple-darwin, so
 the compiler units contain no signed shift by a constant.
+
+### 2026-12-28 · Small constant copies at folded offsets on wasm32
+
+`copy(d, s, 16)` lowers to `llvm.memmove`, which LLVM 19's SelectionDAG
+expands on wasm32 without simd128 into two 8-byte loads and two stores. The
+second pair addresses `s + 8` and `d + 8` through an addition without a
+no-wrap flag, so the wasm backend cannot fold the 8 into the instructions'
+offsets and keeps an `i32.add` before each (the h264-plain agent found it in
+the kernels' 16-byte copies; newer LLVM marks those additions).
+
+`small_copies.tower` now expands, after optimization, a memmove or memcpy of
+9 to 16 constant bytes itself: an 8-byte load at the start and one at the
+end of the source (overlapping below 16 bytes), then the two stores, so the
+copy keeps memmove's meaning. A copy defines every byte of both ranges, so
+the end offsets stay within their objects and the addresses can be
+`inbounds` GEPs, which fold. The expansion needs no contract, but it changes
+the IR of one bootstrap comparison unit (`units/semantics` on wasm32 has
+such a copy), so it runs only under `--address-semantics object`, whose
+purpose is exactly these folded offsets. With simd128 LLVM's own lowering
+stays.
+
+On the h264 port's scalar encoder (640x360, speed 2, three frames) the
+executed instructions went from 491,528,376 to 491,240,268 with the
+identical stream. `tower-driver-small-copies-ir` and
+`tower-driver-small-copies-shape` check that 16- and 12-byte copies have
+inbounds 8- and 4-byte offsets and no memmove left in the optimized wasm32
+IR. The bootstrap comparison units compile to byte-identical IR and objects
+with the pin and with this compiler for x86_64-pc-linux-gnu,
+wasm32-unknown-unknown, x86_64-pc-windows-msvc and aarch64-apple-darwin.

@@ -31,6 +31,7 @@ import simd_lowering;
 import observation_types;
 import return_values;
 import signed_shift;
+import small_copies;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
 // lowering and the complete optimized module at the stage boundaries.
@@ -179,6 +180,12 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.small_aggregates {
             return_small_aggregates(b.context, b.module, b.layout);
             error = LLVMRunPasses(b.module, "cgscc(argpromotion),function(sroa,early-cse,instcombine<no-verify-fixpoint>,simplifycfg),deadargelim,function(instcombine<no-verify-fixpoint>,simplifycfg),globaldce", b.machine, options);
+        }
+        // Wasm without simd128, under the object addressing option: a small
+        // constant copy as two 8-byte loads and stores whose offsets fold into
+        // the instructions. The default keeps LLVM's own expansion.
+        if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.simd == BackendSimd.Scalar && b.object_addressing {
+            expand_small_copies(b.context, b.module);
         }
         LLVMDisposePassBuilderOptions(options);
         failed = error != null;

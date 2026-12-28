@@ -1,0 +1,7 @@
+import tower;
+// Copies of 9 to 16 constant bytes on wasm32 without simd128, under
+// --address-semantics object: two 8-byte loads, then two stores, at inbounds
+// offsets instead of a memmove call.
+export fn copy16(d: u8*, s: u8*): void { copy(d, s, 16); }
+export fn copy12(d: u8*, s: u8*): void { copy(d, s, 12); }
+export fn copy8(d: u8*, s: u8*): void { copy(d, s, 8); }

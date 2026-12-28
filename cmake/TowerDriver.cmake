@@ -525,6 +525,14 @@ function(tower_driver_integrate)
         add_test(NAME tower-driver-signed-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${signed_shift_ir}")
         set_tests_properties(tower-driver-signed-shift-shape PROPERTIES FIXTURES_REQUIRED signed_shift LABELS "native;focused"
           PASS_REGULAR_EXPRESSION "ashr i32 %[^,]+, 1\n" FAIL_REGULAR_EXPRESSION "udiv|lshr|xor i")
+        # Under --address-semantics object, wasm without simd128 copies 9 to 16 constant bytes with two words at folded offsets.
+        set(small_copies_ir "${CMAKE_CURRENT_BINARY_DIR}/small-copies.ll")
+        add_test(NAME tower-driver-small-copies-ir COMMAND towerc
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/small_copies.tower" --library --target wasm32-unknown-unknown --address-semantics object --jobs 1 --emit llvm-optimized -o "${small_copies_ir}")
+        set_tests_properties(tower-driver-small-copies-ir PROPERTIES FIXTURES_SETUP small_copies LABELS "native;focused")
+        add_test(NAME tower-driver-small-copies-shape COMMAND "${CMAKE_COMMAND}" -E cat "${small_copies_ir}")
+        set_tests_properties(tower-driver-small-copies-shape PROPERTIES FIXTURES_REQUIRED small_copies LABELS "native;focused"
+          PASS_REGULAR_EXPRESSION "getelementptr inbounds i8, ptr %[^,]+, i32 8\n" FAIL_REGULAR_EXPRESSION "llvm[.]mem(move|cpy)")
         # A width hint would let LLVM reassociate the float sum; the scaling loop keeps it.
         set(reduction_ir "${CMAKE_CURRENT_BINARY_DIR}/float-reduction-order.ll")
         add_test(NAME tower-driver-float-reduction-ir COMMAND towerc
