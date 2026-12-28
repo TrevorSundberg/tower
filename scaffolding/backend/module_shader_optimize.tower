@@ -293,13 +293,38 @@ fn so_replace_block(m: SmModule*, block: SmBlock*, v: SmVariable*, value: SmExpr
     }
 }
 
+// Whether a statement, or one nested in it, assigns to w.
+fn so_assigns(s: SmStmt*, w: SmVariable*): bool {
+    if s.removed { return false; }
+    if s.kind == SmStmtKind.Assign && sm_place_root(s.target) == w { return true; }
+    if s.body != null { foreach (var t in &s.body.items) { if so_assigns(t, w) { return true; } } }
+    if s.otherwise != null { foreach (var t in &s.otherwise.items) { if so_assigns(t, w) { return true; } } }
+    return false;
+}
+
+// let a = w; with w a local or parameter whose address is not taken and that nothing after
+// the declaration in its block assigns: every read of a, all of them in that rest of the
+// block, reads w.
+fn so_alias_later(block: SmBlock*, i: usize): SmExpr* {
+    var s = block.items.data[i];
+    if s.removed || s.kind != SmStmtKind.Declare || s.value == null || s.value.kind != SmExprKind.Variable { return null; }
+    var v = s.variable;
+    if v.writes != 0 || v.addressed != 0 || v.space != SmSpace.Function { return null; }
+    var w = s.value.variable;
+    if w.addressed != 0 || (w.space != SmSpace.Function && w.space != SmSpace.Parameter) { return null; }
+    for (var j = i + 1; j < block.items.length; j++) { if so_assigns(block.items.data[j], w) { return null; } }
+    return s.value;
+}
+
 fn so_alias_block(m: SmModule*, f: SmFunction*, block: SmBlock*): bool {
     var changed = false;
-    foreach (var s in &block.items) {
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var s = block.items.data[i];
         if s.removed { continue; }
         if s.body != null && so_alias_block(m, f, s.body) { changed = true; }
         if s.otherwise != null && so_alias_block(m, f, s.otherwise) { changed = true; }
         var value = so_alias_value(s);
+        if value == null { value = so_alias_later(block, i); }
         if value == null { continue; }
         var v = s.variable;
         s.removed = true;
@@ -329,7 +354,10 @@ fn so_selectable(e: SmExpr*): bool {
     if e.kind == SmExprKind.Member || e.kind == SmExprKind.Swizzle { return so_selectable(e.left); }
     if e.kind == SmExprKind.Unary || e.kind == SmExprKind.Convert || e.kind == SmExprKind.Bitcast { return so_selectable(e.left); }
     if e.kind == SmExprKind.Binary {
-        if e.op == SmOp.Div || e.op == SmOp.Rem { return false; }
+        // Division only by a constant other than zero, which compilers turn into cheap operations.
+        if (e.op == SmOp.Div || e.op == SmOp.Rem) && (e.right.kind != SmExprKind.Literal || (e.right.bits & 4294967295) == 0) {
+            return false;
+        }
         return so_selectable(e.left) && so_selectable(e.right);
     }
     if e.kind == SmExprKind.Select { return so_selectable(e.left) && so_selectable(e.right) && so_selectable(e.third); }
@@ -358,7 +386,7 @@ fn so_conditional_block(m: SmModule*, block: SmBlock*): bool {
         if s.removed { continue; }
         if s.body != null && so_conditional_block(m, s.body) { changed = true; }
         if s.otherwise != null && so_conditional_block(m, s.otherwise) { changed = true; }
-        if s.kind != SmStmtKind.Declare || s.value == null { continue; }
+        if s.kind != SmStmtKind.Declare { continue; }
         var next: SmStmt* = null;
         for (var j = i + 1; j < block.items.length; j++) { if !block.items.data[j].removed { next = block.items.data[j]; break; } }
         if next == null || next.kind != SmStmtKind.If { continue; }
@@ -368,7 +396,7 @@ fn so_conditional_block(m: SmModule*, block: SmBlock*): bool {
         var then_count = so_live(next.body, &then_only);
         var else_count = so_live(next.otherwise, &else_only);
         // var t = x; if x { t = b; }  is  x && b;  var t = x; if x {} else { t = b; }  is  x || b.
-        if v.type.kind == SmKind.Bool && so_same(next.value, s.value) && then_count + else_count == 1 {
+        if v.type.kind == SmKind.Bool && s.value != null && so_same(next.value, s.value) && then_count + else_count == 1 {
             var only = then_count == 1 ? then_only : else_only;
             if only.kind == SmStmtKind.Assign && only.target.kind == SmExprKind.Variable && only.target.variable == v
                 && !so_reads(only.value, v) {
@@ -378,11 +406,12 @@ fn so_conditional_block(m: SmModule*, block: SmBlock*): bool {
                 continue;
             }
         }
-        // var t = default; if c { t = a; } else { t = b; }  is  select(b, a, c).
+        // var t = default; if c { t = a; } else { t = b; }  is  select(b, a, c). The condition runs once
+        // either way, after values that read nothing it could change.
         if then_count == 1 && else_count == 1 && then_only.kind == SmStmtKind.Assign && else_only.kind == SmStmtKind.Assign
             && then_only.target.kind == SmExprKind.Variable && then_only.target.variable == v
             && else_only.target.kind == SmExprKind.Variable && else_only.target.variable == v
-            && !so_effects(s.value) && so_selectable(then_only.value) && so_selectable(else_only.value) && so_selectable(next.value)
+            && !so_effects(s.value) && so_selectable(then_only.value) && so_selectable(else_only.value) && !so_effects(next.value)
             && !so_reads(then_only.value, v) && !so_reads(else_only.value, v) && !so_reads(next.value, v)
             && (sm_scalar_kind(v.type.kind) || v.type.kind == SmKind.Vector) {
             var e = sm_new_expr(m, SmExprKind.Select, v.type);

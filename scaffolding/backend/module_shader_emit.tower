@@ -429,6 +429,8 @@ fn sm_write_entry(m: SmModule*, entry: SmFunction*, out: ByteBuffer*, closure: S
         if f.entry == SmEntry.None { f.name = sm_next_name(&next, true); }
         sm_name_locals(f);
     }
+    sm_mark_array_aliases(m, &closure.structs);
+    foreach (var v in &closure.globals) { sm_keep_held_structs(v); }
     var w: SmWriter = {m: m, out: out, dialect: m.dialect, entry: entry, function: entry, ..default};
     if m.dialect == SmDialect.GLSL {
         sw_text(&w, "#version 300 es\nprecision highp float;precision highp int;");
@@ -443,6 +445,27 @@ fn sm_write_entry(m: SmModule*, entry: SmFunction*, out: ByteBuffer*, closure: S
     foreach (var f in &closure.functions) { sw_function(&w, f); }
     if w.failed && sm_ok(m) { sm_fail(m, entry.declaration, "This shader construct has no spelling in the selected shading language"); }
     return !w.failed && sm_ok(m);
+}
+
+// WGSL spells a struct whose only field is an array as an alias of that array, which drops the
+// field from every use, unless a module variable holds it: buffers, workgroup memory and their
+// atomics keep their structs.
+fn sm_mark_array_aliases(m: SmModule*, structs: vector(SmType*)*): void {
+    foreach (var t in structs) {
+        t.array_alias = m.dialect == SmDialect.WGSL && t.field_count == 1 && t.fields[0].type.kind == SmKind.Array;
+    }
+}
+
+fn sm_keep_struct(t: SmType*): void {
+    if t == null { return; }
+    if t.kind == SmKind.Array { sm_keep_struct(t.element); return; }
+    if t.kind != SmKind.Struct { return; }
+    t.array_alias = false;
+    for (var i: u32 = 0; i < t.field_count; i++) { sm_keep_struct(t.fields[i].type); }
+}
+
+fn sm_keep_held_structs(v: SmVariable*): void {
+    if v.space != SmSpace.Constant && v.space != SmSpace.Override { sm_keep_struct(v.type); }
 }
 
 // ----- Manifest
@@ -894,6 +917,9 @@ fn sm_combined_build(m: SmModule*, c: SmCombined*): bool {
 }
 
 fn sm_write_combined(m: SmModule*, c: SmCombined*, out: ByteBuffer*): bool {
+    sm_mark_array_aliases(m, &c.structs);
+    foreach (var v in &c.globals) { sm_keep_held_structs(v); }
+    foreach (var &variant in &c.variants) { sm_keep_held_structs(variant.variable); }
     var w: SmWriter = {m: m, out: out, dialect: m.dialect, ..default};
     foreach (var t in &c.structs) { sw_struct(&w, t); }
     foreach (var v in &c.globals) { sw_global(&w, v); }

@@ -278838,3 +278838,31 @@ inbounds 8- and 4-byte offsets and no memmove left in the optimized wasm32
 IR. The bootstrap comparison units compile to byte-identical IR and objects
 with the pin and with this compiler for x86_64-pc-linux-gnu,
 wasm32-unknown-unknown, x86_64-pc-windows-msvc and aarch64-apple-darwin.
+
+## 2026-12-29 · Module shaders: more selects, fewer copies, arrays without wrappers
+
+Four changes shorten the text that `--emit wgsl-module` and
+`--emit glsl-module` write. An `if`/`else` whose branches each assign one
+local now becomes `select` also when the local has no initializer, when the
+condition reads memory (it runs once either way, after values that read
+nothing it could change), and when a value divides by a constant other than
+zero, which compilers turn into cheap operations. `let a = w;` now reads `w`
+directly also when `w` is assigned before the declaration, as long as
+nothing after it in its block assigns `w`. WGSL spells a struct whose only
+field is an array as an alias of the array (`alias B=array<vec4i,4>;`), so
+its uses drop the field and its constructor takes the elements; a struct
+that a module variable holds keeps its form, since buffers, workgroup memory
+and their atomics depend on it. The largest `u32` prints as `~0u`.
+
+#### Evidence
+
+The h264-mp4-encoder's one WGSL module of 21 passes shrinks from 49,517 to
+48,074 bytes (17,120 to 16,705 gzipped). Its passes stay byte-identical to
+the reference passes in the GPU lockstep comparison: 510 dispatches at
+64x48, 17x33, 100x60, 1x1 and 250x18, BT.601 and BT.709, RGBA and BGRA, and
+quantizers 10 to 51. Timed interleaved at 1920x1080, they take 100% to 101%
+of the reference's GPU time per P frame before and after, within the
+noise of the measurement. The fixtures of
+`cmake/TowerModuleShaderTests.cmake`, whose compute and graphics shaders
+use structs of one array as values, constants and parameters, still compile
+and create pipelines in Chrome's WebGPU and WebGL2.

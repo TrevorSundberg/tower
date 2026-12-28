@@ -75,6 +75,7 @@ struct SmType {
     field_count: u32;
     name: u32;                 // emitted struct name, 0 until named
     host_size: usize;          // Foundation layout of the host record
+    array_alias: bool;         // WGSL spells this struct of one array as an alias of the array
 }
 
 fn sm_scalar_kind(kind: SmKind): bool {

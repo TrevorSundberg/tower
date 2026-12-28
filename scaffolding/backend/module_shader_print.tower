@@ -260,7 +260,12 @@ fn sw_literal(w: SmWriter*, e: SmExpr*): void {
     if kind == SmKind.F32 { sw_float(w, convert(u32, e.bits & 4294967295)); return; }
     var word = convert(u32, e.bits & 4294967295);
     var bare = w.bare && sw_wgsl(w);
-    if kind == SmKind.U32 { sw_number(w, convert(u64, word)); if !bare { sw_byte(w, 117); } return; }
+    if kind == SmKind.U32 {
+        if word == 0xffffffff { sw_text(w, "~0u"); return; }
+        sw_number(w, convert(u64, word));
+        if !bare { sw_byte(w, 117); }
+        return;
+    }
     // i32
     if word == 0x80000000 { sw_text(w, sw_wgsl(w) ? "i32(0x80000000u)" : "int(0x80000000u)"); return; }
     if (word & 0x80000000) != 0 {
@@ -409,6 +414,7 @@ fn sw_place(w: SmWriter*, e: SmExpr*): void {
             return;
         }
         sw_place(w, base);
+        if base.type.kind == SmKind.Struct && base.type.array_alias { return; }
         sw_byte(w, 46);
         if base.type.kind == SmKind.Vector { sw_lane_letter(w, e.member); }
         else { sw_name(w, base.type.fields[e.member].name, false); }
@@ -513,6 +519,7 @@ fn sw_expr_inner(w: SmWriter*, e: SmExpr*): void {
         if sm_is_place(e) { sw_place(w, e); return; }
         // A postfix access of a value that is not a place.
         sw_expr(w, e.left, SmLevelPostfix);
+        if kind == SmExprKind.Member && e.left.type.kind == SmKind.Struct && e.left.type.array_alias { return; }
         if kind == SmExprKind.Member {
             sw_byte(w, 46);
             if e.left.type.kind == SmKind.Vector { sw_lane_letter(w, e.member); }
@@ -624,6 +631,13 @@ fn sw_expr_inner(w: SmWriter*, e: SmExpr*): void {
     }
     if kind == SmExprKind.Construct {
         if e.arg_count == 0 && !wgsl { sw_glsl_zero(w, e.type); return; }
+        // A struct of one array is that array: its constructor takes the elements.
+        if e.type.kind == SmKind.Struct && e.type.array_alias && e.arg_count == 1 {
+            var inner = e.args[0];
+            if inner.kind == SmExprKind.Construct && inner.type.kind == SmKind.Array { sw_type(w, e.type); sw_args(w, inner); }
+            else { sw_expr(w, inner, SmLevelPostfix); }
+            return;
+        }
         sw_type(w, e.type);
         sw_args(w, e);
         return;
@@ -792,6 +806,14 @@ fn sw_statement(w: SmWriter*, s: SmStmt*): void {
 // ----- Declarations
 
 fn sw_struct(w: SmWriter*, t: SmType*): void {
+    if t.array_alias {
+        sw_text(w, "alias ");
+        sw_name(w, t.name, true);
+        sw_byte(w, 61);
+        sw_type(w, t.fields[0].type);
+        sw_byte(w, 59);
+        return;
+    }
     sw_text(w, "struct ");
     sw_name(w, t.name, true);
     sw_byte(w, 123);

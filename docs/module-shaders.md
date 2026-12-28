@@ -101,9 +101,11 @@ The intrinsics are `workgroup_barrier`, `storage_barrier`, `workgroup_uniform_lo
 On the GPU nothing traps. Division by zero, out-of-range conversions and `f32`-to-integer conversion
 follow WGSL and GLSL. Float literals are exact `f32` values, and float operations keep their order.
 
-The output is compact: names are minified, single-use values are inlined, small functions are inlined
-at their calls, branches become `select`, `&&` and `||`, loops become `for` and `while`, and WGSL
-literals drop their suffixes where the context gives them a type.
+The output is compact: names are minified, single-use values are inlined, copies of locals are read
+from the original, small functions are inlined at their calls, branches become `select`, `&&` and
+`||`, loops become `for` and `while`, and WGSL literals drop their suffixes where the context gives
+them a type. In WGSL a struct whose only field is an array is an alias of that array
+(`alias B=array<vec4i,4>;`), unless a module variable holds it.
 
 ## Output
 
