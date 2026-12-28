@@ -1,0 +1,9 @@
+import tower;
+// Signed right shifts by constant counts. Each is one arithmetic shift, as
+// C's are, instead of the biased unsigned division they are written as.
+export fn average_up(x: i32, y: i32): i32 { return (x + y + 1) >> 1; }
+export fn shift_i8(x: i8): i8 { return x >> 3; }
+export fn shift_i16(x: i16): i16 { return x >> 15; }
+export fn shift_i32(x: i32): i32 { return x >> 7; }
+export fn shift_i64(x: i64): i64 { return x >> 40; }
+export fn shift_masked(x: i32): i32 { return x >> 33; }

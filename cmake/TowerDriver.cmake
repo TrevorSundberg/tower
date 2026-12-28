@@ -513,6 +513,18 @@ function(tower_driver_integrate)
         add_test(NAME tower-driver-dynamic-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${shift_ir}")
         set_tests_properties(tower-driver-dynamic-shift-shape PROPERTIES FIXTURES_REQUIRED dynamic_shift LABELS "native;focused"
           PASS_REGULAR_EXPRESSION "lshr i64" FAIL_REGULAR_EXPRESSION " phi |br label|br i1|sdiv ")
+        # A signed shift by a constant is one arithmetic shift, not a biased unsigned division.
+        set(signed_shift_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/signed_shift_constants_test.tower")
+        add_test(NAME tower-driver-signed-shift-values COMMAND tower-selected-test-count "1 test passed for ${signed_shift_test}"
+          "$<TARGET_FILE:towerc>" --test "${signed_shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
+        set_tests_properties(tower-driver-signed-shift-values PROPERTIES LABELS "native;focused")
+        set(signed_shift_ir "${CMAKE_CURRENT_BINARY_DIR}/signed-shift-constants.ll")
+        add_test(NAME tower-driver-signed-shift-ir COMMAND towerc
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/signed_shift_constants.tower" --library --target wasm32-unknown-unknown --jobs 1 --emit llvm-optimized -o "${signed_shift_ir}")
+        set_tests_properties(tower-driver-signed-shift-ir PROPERTIES FIXTURES_SETUP signed_shift LABELS "native;focused")
+        add_test(NAME tower-driver-signed-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${signed_shift_ir}")
+        set_tests_properties(tower-driver-signed-shift-shape PROPERTIES FIXTURES_REQUIRED signed_shift LABELS "native;focused"
+          PASS_REGULAR_EXPRESSION "ashr i32 %[^,]+, 1\n" FAIL_REGULAR_EXPRESSION "udiv|lshr|xor i")
         # A width hint would let LLVM reassociate the float sum; the scaling loop keeps it.
         set(reduction_ir "${CMAKE_CURRENT_BINARY_DIR}/float-reduction-order.ll")
         add_test(NAME tower-driver-float-reduction-ir COMMAND towerc

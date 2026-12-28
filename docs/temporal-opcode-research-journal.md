@@ -278771,3 +278771,41 @@ in the interpreter. The bootstrap comparison units compile to
 byte-identical IR and objects with the pin and with this compiler for
 x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
 aarch64-apple-darwin.
+
+### 2026-12-28 · A signed shift by a constant is one arithmetic shift
+
+Foundation has no shift operation. Semantic lowering writes a shift by a
+constant count as a multiplication or division by a power of two, and a
+signed right shift `x >> k` as `((x ^ sign) /u 2^k) - (sign >> k)`: the bias
+moves the signed range into unsigned order so that the division floors, and
+removing the scaled bias gives exactly `x >> k` for every `x` and
+`1 <= k < width`. LLVM 19 never recognizes the result as an arithmetic
+shift. Instcombine folds the bias into neighboring additions instead, so
+`(x + y + 1) >> 1` became `add -2147483647; i32.shr_u 1; add -1073741824`
+where clang emits `add 1; i32.shr_s 1`: two more instructions for every
+signed shift by a constant. The h264-plain agent found it in every kernel.
+
+`signed_shift.tower` replaces `sub (udiv (xor x, sign), 2^k), sign >> k`
+with `ashr x, k` in ordinary code, after SROA and mem2reg and before the
+first instcombine, while the three operations still have their written
+form. For that the early pipeline now runs SROA and mem2reg, then the fold,
+then instcombine and simplifycfg: the same passes in the same order, and
+code without the pattern comes out unchanged. Temporal profiles keep their
+pipeline. Dynamic counts were already folded by `fold_counted_shifts`.
+
+The rounded average above is now `add 1; add; ashr 1`, and `x >> 3` on an
+`i8`, `x >> 15` on an `i16`, `x >> 40` on an `i64` and `x >> 33` on an
+`i32` (count 1 after masking) are one `ashr` each. On the h264 port's
+encoder (640x360, speed 2, three frames, identical stream) the executed
+wasm instructions went from 121,175,247 to 121,098,531 with SIMD and from
+491,934,283 to 491,528,376 without; `put_se` became small enough to inline.
+
+What ran: `tower-driver-signed-shift-values` checks the results at the
+extremes of every width natively (minimum, -1, maximum, odd negatives, a
+masked count), and `tower-driver-signed-shift-ir` with
+`tower-driver-signed-shift-shape` requires `ashr i32 ..., 1` and no `udiv`,
+`lshr` or `xor` in the optimized wasm32 IR. `tower-driver-dynamic-shift-*`
+pass. The bootstrap comparison units compile to byte-identical IR and
+objects with the pin and with this compiler for x86_64-pc-linux-gnu,
+wasm32-unknown-unknown, x86_64-pc-windows-msvc and aarch64-apple-darwin, so
+the compiler units contain no signed shift by a constant.

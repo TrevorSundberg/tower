@@ -1,0 +1,12 @@
+import library.testing;
+import signed_shift_constants;
+test() {
+    assert(average_up(3, 4) == 4 && average_up(-3, -4) == -3 && average_up(2147483647, 0) == -1073741824
+        && average_up(-2147483648, 0) == -1073741824, "Rounded average");
+    assert(shift_i8(-128) == -16 && shift_i8(-1) == -1 && shift_i8(127) == 15 && shift_i8(-9) == -2, "i8");
+    assert(shift_i16(-32768) == -1 && shift_i16(-1) == -1 && shift_i16(32767) == 0 && shift_i16(0) == 0, "i16");
+    assert(shift_i32(-2147483648) == -16777216 && shift_i32(-129) == -2 && shift_i32(2147483647) == 16777215, "i32");
+    assert(shift_i64(-9223372036854775808) == -8388608 && shift_i64(-1) == -1
+        && shift_i64(9223372036854775807) == 8388607, "i64");
+    assert(shift_masked(-6) == -3 && shift_masked(6) == 3, "Count modulo the width");
+}

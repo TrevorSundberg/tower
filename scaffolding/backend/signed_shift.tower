@@ -1,0 +1,67 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMBuildAShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(value: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+
+enum SignedShiftOp: u32 { Sub = 10, UnsignedDivide = 14, Xor = 25 }
+
+fn signed_shift_op(value: void*, op: SignedShiftOp): bool {
+    return LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32, op);
+}
+
+// The constant right operand of a binary instruction, when it has one.
+fn signed_shift_constant(instruction: void*, value: u64*): bool {
+    var operand = LLVMGetOperand(instruction, 1);
+    if LLVMIsAConstantInt(operand) == null { return false; }
+    *value = LLVMConstIntGetZExtValue(operand);
+    return true;
+}
+
+// Semantic lowering writes a signed `x >> k` with a constant count as
+// ((x ^ sign) /u 2^k) - (sign >> k): the bias moves the signed range into
+// unsigned order, and removing the scaled bias gives floor(x / 2^k), which is
+// exactly an arithmetic shift right by k. LLVM keeps the biased form as an
+// add, a logical shift and another add, so emit the arithmetic shift.
+fn fold_signed_shift(builder: void*, sub: void*): void {
+    var difference: u64 = 0;
+    var divisor: u64 = 0;
+    var bias: u64 = 0;
+    var quotient = LLVMGetOperand(sub, 0);
+    if !signed_shift_constant(sub, &difference) || !signed_shift_op(quotient, SignedShiftOp.UnsignedDivide)
+        || !signed_shift_constant(quotient, &divisor) { return; }
+    var biased = LLVMGetOperand(quotient, 0);
+    if !signed_shift_op(biased, SignedShiftOp.Xor) || !signed_shift_constant(biased, &bias) { return; }
+    var type = LLVMTypeOf(sub);
+    if LLVMGetTypeKind(type) != 8 { return; }
+    var width = LLVMGetIntTypeWidth(type);
+    if width != 8 && width != 16 && width != 32 && width != 64 { return; }
+    var sign = convert(u64, 1) << convert(u64, width - 1);
+    if bias != sign || divisor < 2 || (divisor & (divisor - 1)) != 0 || divisor > sign { return; }
+    var count: u64 = 0;
+    while (convert(u64, 1) << count) != divisor { count++; }
+    if difference != sign >> count { return; }
+    LLVMPositionBuilderBefore(builder, sub);
+    var shifted = LLVMBuildAShr(builder, LLVMGetOperand(biased, 0), LLVMConstInt(type, count, 0), "");
+    LLVMReplaceAllUsesWith(sub, shifted);
+    LLVMInstructionEraseFromParent(sub);
+}
+
+fn fold_signed_shifts(context: void*, module: void*): void {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var i = LLVMGetFirstInstruction(b);
+            while i != null {
+                var next = LLVMGetNextInstruction(i);
+                if LLVMGetInstructionOpcode(i) == convert(u32, SignedShiftOp.Sub) { fold_signed_shift(builder, i); }
+                i = next;
+            }
+        }
+    }
+}

@@ -30,6 +30,7 @@ import indirect_reads;
 import simd_lowering;
 import observation_types;
 import return_values;
+import signed_shift;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
 // lowering and the complete optimized module at the stage boundaries.
@@ -78,6 +79,14 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instsimplify,simplifycfg)", b.machine, options);
             if error == null {
                 fold_rounded_divisions(b.context, b.module);
+                fold_signed_shifts(b.context, b.module);
+                error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
+            }
+        } else if b.execution_profile == BackendExecutionProfile.Ordinary {
+            // A signed shift by a constant is still its biased division here.
+            error = LLVMRunPasses(b.module, "function(sroa,mem2reg)", b.machine, options);
+            if error == null {
+                fold_signed_shifts(b.context, b.module);
                 error = LLVMRunPasses(b.module, "function(instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
             }
         } else {
