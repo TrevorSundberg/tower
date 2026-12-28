@@ -1,0 +1,282 @@
+import tower;
+import .js;
+
+// WebGL2RenderingContext over the JavaScript bridge (library/js.tower): one
+// function per method, for what a canvas capture path uses, grouped by
+// topic. Every method looks its function up on
+// the context when it is called, so a page or a test that replaces a method
+// of WebGL2RenderingContext.prototype sees the call. A method that throws
+// returns a failed value (or false) and leaves its exception pending, so a
+// caller can stop at the first failure as JavaScript stops at an exception.
+// WebGL objects (programs, shaders, textures, buffers, framebuffers, vertex
+// arrays, samplers, syncs, queries) are plain JsValues, null where WebGL
+// allows it.
+//
+// The constants are those of the specification, the same in every browser,
+// written in decimal with the hexadecimal value of the IDL in the comment.
+// The constants of extensions are read from the extension object.
+
+struct JsWebGl2 { value: JsValue; }
+[implicit] fn js_webgl2_value(gl: JsWebGl2): JsValue { return gl.value; }
+
+enum Gl: i32 {
+    NoError = 0,                                // 0x0000
+    SyncFlushCommandsBit = 1,                   // 0x00000001
+    Triangles = 4,                              // 0x0004
+    Back = 1029,                                // 0x0405
+    FrontAndBack = 1032,                        // 0x0408
+    CullFace = 2884,                            // 0x0B44
+    DepthTest = 2929,                           // 0x0B71
+    Viewport = 2978,                            // 0x0BA2
+    Blend = 3042,                               // 0x0BE2
+    ReadBuffer = 3074,                          // 0x0C02
+    ScissorTest = 3089,                         // 0x0C11
+    ColorWritemask = 3107,                      // 0x0C23
+    UnpackAlignment = 3317,                     // 0x0CF5
+    PackRowLength = 3330,                       // 0x0D02
+    PackSkipRows = 3331,                        // 0x0D03
+    PackSkipPixels = 3332,                      // 0x0D04
+    PackAlignment = 3333,                       // 0x0D05
+    MaxTextureSize = 3379,                      // 0x0D33
+    Texture2D = 3553,                           // 0x0DE1
+    UnsignedByte = 5121,                        // 0x1401
+    Float = 5126,                               // 0x1406
+    Rgba = 6408,                                // 0x1908
+    Nearest = 9728,                             // 0x2600
+    Linear = 9729,                              // 0x2601
+    TextureMagFilter = 10240,                   // 0x2800
+    TextureMinFilter = 10241,                   // 0x2801
+    TextureWrapS = 10242,                       // 0x2802
+    TextureWrapT = 10243,                       // 0x2803
+    ColorBufferBit = 16384,                     // 0x4000
+    Rgb8 = 32849,                               // 0x8051
+    Rgba8 = 32856,                              // 0x8058
+    TextureBinding2D = 32873,                   // 0x8069
+    ClampToEdge = 33071,                        // 0x812F
+    Texture0 = 33984,                           // 0x84C0
+    ActiveTexture = 34016,                      // 0x84E0
+    VertexArrayBinding = 34229,                 // 0x85B5
+    BufferSize = 34660,                         // 0x8764
+    CurrentQuery = 34917,                       // 0x8865
+    ArrayBuffer = 34962,                        // 0x8892
+    StreamRead = 35041,                         // 0x88E1
+    StaticDraw = 35044,                         // 0x88E4
+    PixelPackBuffer = 35051,                    // 0x88EB
+    PixelPackBufferBinding = 35053,             // 0x88ED
+    SamplerBinding = 35097,                     // 0x8919
+    FragmentShader = 35632,                     // 0x8B30
+    VertexShader = 35633,                       // 0x8B31
+    DeleteStatus = 35712,                       // 0x8B80
+    CompileStatus = 35713,                      // 0x8B81
+    LinkStatus = 35714,                         // 0x8B82
+    CurrentProgram = 35725,                     // 0x8B8D
+    ImplementationColorReadType = 35738,        // 0x8B9A
+    ImplementationColorReadFormat = 35739,      // 0x8B9B
+    AnySamplesPassed = 35887,                   // 0x8C2F
+    TransformFeedbackVaryings = 35971,          // 0x8C83
+    RasterizerDiscard = 35977,                  // 0x8C89
+    DrawFramebufferBinding = 36006,             // 0x8CA6
+    ReadFramebuffer = 36008,                    // 0x8CA8
+    DrawFramebuffer = 36009,                    // 0x8CA9
+    ReadFramebufferBinding = 36010,             // 0x8CAA
+    FramebufferComplete = 36053,                // 0x8CD5
+    ColorAttachment0 = 36064,                   // 0x8CE0
+    Framebuffer = 36160,                        // 0x8D40
+    AnySamplesPassedConservative = 36202,       // 0x8D6A
+    Rgba8ui = 36220,                            // 0x8D7C
+    RgbaInteger = 36249,                        // 0x8D99
+    TransformFeedbackActive = 36388,            // 0x8E24
+    SyncGpuCommandsComplete = 37143,            // 0x9117
+    AlreadySignaled = 37146,                    // 0x911A
+    TimeoutExpired = 37147,                     // 0x911B
+    ConditionSatisfied = 37148,                 // 0x911C
+    WaitFailed = 37149,                         // 0x911D
+    UnpackFlipYWebgl = 37440,                   // 0x9240
+    UnpackPremultiplyAlphaWebgl = 37441         // 0x9241
+}
+
+fn js_webgl2(value: JsValue): JsWebGl2 { return {value: value}; }
+// canvas.getContext("webgl2", attributes) of an OffscreenCanvas or canvas
+// element; null where WebGL2 is unavailable.
+fn js_webgl2_context(canvas: JsValue, attributes: JsValue): JsWebGl2 {
+    return {value: canvas.call2("getContext", js_literal("webgl2"), attributes)};
+}
+fn JsWebGl2_ok(gl: JsWebGl2): bool { return gl.value.ok() && !gl.value.is_null(); }
+fn JsWebGl2_keep(gl: JsWebGl2): JsWebGl2 { gl.value.keep(); return gl; }
+fn JsWebGl2_release(gl: JsWebGl2): void { gl.value.release(); }
+
+// A constant as a JavaScript number, to compare with what WebGL returns.
+fn gl_enum(value: Gl): JsValue { return js_int(value); }
+
+// ----- State
+
+fn JsWebGl2_get_parameter(gl: JsWebGl2, name: Gl): JsValue { return gl.value.call1("getParameter", js_int(name)); }
+// For the constants of extensions, which are read from the extension object.
+fn JsWebGl2_get_parameter_of(gl: JsWebGl2, name: JsValue): JsValue { return gl.value.call1("getParameter", name); }
+fn JsWebGl2_get_error(gl: JsWebGl2): JsValue { return gl.value.call0("getError"); }
+fn JsWebGl2_is_enabled(gl: JsWebGl2, capability: Gl): JsValue { return gl.value.call1("isEnabled", js_int(capability)); }
+fn JsWebGl2_enable(gl: JsWebGl2, capability: i32): bool { return gl.value.call1("enable", js_int(capability)).ok(); }
+fn JsWebGl2_disable(gl: JsWebGl2, capability: i32): bool { return gl.value.call1("disable", js_int(capability)).ok(); }
+fn JsWebGl2_get_extension(gl: JsWebGl2, name: u8*): JsValue { return gl.value.call1("getExtension", js_literal(name)); }
+fn JsWebGl2_get_context_attributes(gl: JsWebGl2): JsValue { return gl.value.call0("getContextAttributes"); }
+fn JsWebGl2_is_context_lost(gl: JsWebGl2): JsValue { return gl.value.call0("isContextLost"); }
+fn JsWebGl2_drawing_buffer_width(gl: JsWebGl2): u32 { return gl.value.get_u32("drawingBufferWidth"); }
+fn JsWebGl2_drawing_buffer_height(gl: JsWebGl2): u32 { return gl.value.get_u32("drawingBufferHeight"); }
+// "srgb" or "display-p3"; undefined on engines without it.
+fn JsWebGl2_drawing_buffer_color_space(gl: JsWebGl2): JsValue { return gl.value.get("drawingBufferColorSpace"); }
+// pixelStorei(name, value): value is a number or boolean.
+fn JsWebGl2_pixel_store(gl: JsWebGl2, name: i32, value: JsValue): bool {
+    return gl.value.call2("pixelStorei", js_int(name), value).ok();
+}
+fn JsWebGl2_color_mask(gl: JsWebGl2, red: bool, green: bool, blue: bool, alpha: bool): bool {
+    return gl.value.call4("colorMask", js_bool(red), js_bool(green), js_bool(blue), js_bool(alpha)).ok();
+}
+fn JsWebGl2_viewport(gl: JsWebGl2, x: i32, y: i32, width: i32, height: i32): bool {
+    return gl.value.call4("viewport", js_int(x), js_int(y), js_int(width), js_int(height)).ok();
+}
+fn JsWebGl2_clear_color(gl: JsWebGl2, red: f64, green: f64, blue: f64, alpha: f64): bool {
+    return gl.value.call4("clearColor", js_number(red), js_number(green), js_number(blue), js_number(alpha)).ok();
+}
+fn JsWebGl2_clear(gl: JsWebGl2, mask: i32): bool { return gl.value.call1("clear", js_int(mask)).ok(); }
+fn JsWebGl2_active_texture(gl: JsWebGl2, unit: i32): bool { return gl.value.call1("activeTexture", js_int(unit)).ok(); }
+fn JsWebGl2_read_buffer(gl: JsWebGl2, source: i32): bool { return gl.value.call1("readBuffer", js_int(source)).ok(); }
+fn JsWebGl2_flush(gl: JsWebGl2): bool { return gl.value.call0("flush").ok(); }
+fn JsWebGl2_finish(gl: JsWebGl2): bool { return gl.value.call0("finish").ok(); }
+
+// ----- Objects
+
+fn JsWebGl2_create_program(gl: JsWebGl2): JsValue { return gl.value.call0("createProgram"); }
+fn JsWebGl2_create_shader(gl: JsWebGl2, type: Gl): JsValue { return gl.value.call1("createShader", js_int(type)); }
+fn JsWebGl2_create_vertex_array(gl: JsWebGl2): JsValue { return gl.value.call0("createVertexArray"); }
+fn JsWebGl2_create_framebuffer(gl: JsWebGl2): JsValue { return gl.value.call0("createFramebuffer"); }
+fn JsWebGl2_create_texture(gl: JsWebGl2): JsValue { return gl.value.call0("createTexture"); }
+fn JsWebGl2_create_buffer(gl: JsWebGl2): JsValue { return gl.value.call0("createBuffer"); }
+fn JsWebGl2_delete_program(gl: JsWebGl2, program: JsValue): bool { return gl.value.call1("deleteProgram", program).ok(); }
+fn JsWebGl2_delete_shader(gl: JsWebGl2, shader: JsValue): bool { return gl.value.call1("deleteShader", shader).ok(); }
+fn JsWebGl2_delete_vertex_array(gl: JsWebGl2, array: JsValue): bool { return gl.value.call1("deleteVertexArray", array).ok(); }
+fn JsWebGl2_delete_framebuffer(gl: JsWebGl2, framebuffer: JsValue): bool {
+    return gl.value.call1("deleteFramebuffer", framebuffer).ok();
+}
+fn JsWebGl2_delete_texture(gl: JsWebGl2, texture: JsValue): bool { return gl.value.call1("deleteTexture", texture).ok(); }
+fn JsWebGl2_delete_buffer(gl: JsWebGl2, buffer: JsValue): bool { return gl.value.call1("deleteBuffer", buffer).ok(); }
+fn JsWebGl2_is_program(gl: JsWebGl2, program: JsValue): JsValue { return gl.value.call1("isProgram", program); }
+
+// ----- Bindings
+
+fn JsWebGl2_bind_framebuffer(gl: JsWebGl2, target: Gl, framebuffer: JsValue): bool {
+    return gl.value.call2("bindFramebuffer", js_int(target), framebuffer).ok();
+}
+fn JsWebGl2_bind_texture(gl: JsWebGl2, target: Gl, texture: JsValue): bool {
+    return gl.value.call2("bindTexture", js_int(target), texture).ok();
+}
+fn JsWebGl2_bind_buffer(gl: JsWebGl2, target: Gl, buffer: JsValue): bool {
+    return gl.value.call2("bindBuffer", js_int(target), buffer).ok();
+}
+fn JsWebGl2_bind_sampler(gl: JsWebGl2, unit: i32, sampler: JsValue): bool {
+    return gl.value.call2("bindSampler", js_int(unit), sampler).ok();
+}
+fn JsWebGl2_bind_vertex_array(gl: JsWebGl2, array: JsValue): bool { return gl.value.call1("bindVertexArray", array).ok(); }
+fn JsWebGl2_use_program(gl: JsWebGl2, program: JsValue): bool { return gl.value.call1("useProgram", program).ok(); }
+
+// ----- Programs
+
+fn JsWebGl2_shader_source(gl: JsWebGl2, shader: JsValue, source: JsValue): bool {
+    return gl.value.call2("shaderSource", shader, source).ok();
+}
+fn JsWebGl2_compile_shader(gl: JsWebGl2, shader: JsValue): bool { return gl.value.call1("compileShader", shader).ok(); }
+fn JsWebGl2_get_shader_parameter(gl: JsWebGl2, shader: JsValue, name: Gl): JsValue {
+    return gl.value.call2("getShaderParameter", shader, js_int(name));
+}
+fn JsWebGl2_get_shader_info_log(gl: JsWebGl2, shader: JsValue): JsValue { return gl.value.call1("getShaderInfoLog", shader); }
+fn JsWebGl2_attach_shader(gl: JsWebGl2, program: JsValue, shader: JsValue): bool {
+    return gl.value.call2("attachShader", program, shader).ok();
+}
+fn JsWebGl2_link_program(gl: JsWebGl2, program: JsValue): bool { return gl.value.call1("linkProgram", program).ok(); }
+fn JsWebGl2_get_program_parameter(gl: JsWebGl2, program: JsValue, name: Gl): JsValue {
+    return gl.value.call2("getProgramParameter", program, js_int(name));
+}
+fn JsWebGl2_get_program_info_log(gl: JsWebGl2, program: JsValue): JsValue { return gl.value.call1("getProgramInfoLog", program); }
+
+// ----- Queries
+
+fn JsWebGl2_get_query(gl: JsWebGl2, target: Gl, name: Gl): JsValue {
+    return gl.value.call2("getQuery", js_int(target), js_int(name));
+}
+
+// ----- Textures and framebuffers
+
+fn JsWebGl2_tex_storage_2d(gl: JsWebGl2, target: Gl, levels: i32, format: Gl, width: u32, height: u32): bool {
+    var arguments: JsValue[5] = {js_int(target), js_int(levels), js_int(format), js_usize(width), js_usize(height)};
+    return gl.value.call("texStorage2D", &arguments[0], 5).ok();
+}
+fn JsWebGl2_tex_parameter(gl: JsWebGl2, target: Gl, name: Gl, value: Gl): bool {
+    return gl.value.call3("texParameteri", js_int(target), js_int(name), js_int(value)).ok();
+}
+// texSubImage2D(target, level, x, y, format, type, source) with a TexImageSource.
+fn JsWebGl2_tex_sub_image(gl: JsWebGl2, target: Gl, level: i32, x: i32, y: i32, format: Gl, type: Gl, source: JsValue): bool {
+    var arguments: JsValue[7] = {js_int(target), js_int(level), js_int(x), js_int(y), js_int(format), js_int(type), source};
+    return gl.value.call("texSubImage2D", &arguments[0], 7).ok();
+}
+// texSubImage2D(target, level, x, y, width, height, format, type, pixels) with
+// an ArrayBufferView.
+fn JsWebGl2_tex_sub_image_pixels(gl: JsWebGl2, target: Gl, level: i32, x: i32, y: i32, width: u32, height: u32,
+                                 format: Gl, type: Gl, pixels: JsValue): bool {
+    var arguments: JsValue[9] = {
+        js_int(target), js_int(level), js_int(x), js_int(y), js_usize(width), js_usize(height), js_int(format), js_int(type), pixels
+    };
+    return gl.value.call("texSubImage2D", &arguments[0], 9).ok();
+}
+fn JsWebGl2_copy_tex_sub_image(gl: JsWebGl2, target: Gl, level: i32, x_offset: i32, y_offset: i32, x: i32, y: i32,
+                               width: u32, height: u32): bool {
+    var arguments: JsValue[8] = {
+        js_int(target), js_int(level), js_int(x_offset), js_int(y_offset), js_int(x), js_int(y), js_usize(width), js_usize(height)
+    };
+    return gl.value.call("copyTexSubImage2D", &arguments[0], 8).ok();
+}
+fn JsWebGl2_framebuffer_texture(gl: JsWebGl2, target: Gl, attachment: Gl, texture_target: Gl, texture: JsValue, level: i32): bool {
+    var arguments: JsValue[5] = {js_int(target), js_int(attachment), js_int(texture_target), texture, js_int(level)};
+    return gl.value.call("framebufferTexture2D", &arguments[0], 5).ok();
+}
+fn JsWebGl2_check_framebuffer_status(gl: JsWebGl2, target: Gl): JsValue {
+    return gl.value.call1("checkFramebufferStatus", js_int(target));
+}
+
+// ----- Buffers
+
+fn JsWebGl2_buffer_data_size(gl: JsWebGl2, target: Gl, size: usize, usage: Gl): bool {
+    return gl.value.call3("bufferData", js_int(target), js_usize(size), js_int(usage)).ok();
+}
+fn JsWebGl2_get_buffer_parameter(gl: JsWebGl2, target: Gl, name: Gl): JsValue {
+    return gl.value.call2("getBufferParameter", js_int(target), js_int(name));
+}
+// getBufferSubData(target, srcByteOffset, dstBuffer) with an ArrayBufferView.
+fn JsWebGl2_get_buffer_sub_data(gl: JsWebGl2, target: Gl, offset: usize, destination: JsValue): bool {
+    return gl.value.call3("getBufferSubData", js_int(target), js_usize(offset), destination).ok();
+}
+
+// ----- Drawing and reading
+
+fn JsWebGl2_draw_arrays(gl: JsWebGl2, mode: Gl, first: i32, count: i32): bool {
+    return gl.value.call3("drawArrays", js_int(mode), js_int(first), js_int(count)).ok();
+}
+// readPixels(x, y, width, height, format, type, offset) into the bound pixel pack buffer.
+fn JsWebGl2_read_pixels_to_buffer(gl: JsWebGl2, x: i32, y: i32, width: u32, height: u32, format: Gl, type: Gl, offset: usize): bool {
+    var arguments: JsValue[7] = {js_int(x), js_int(y), js_usize(width), js_usize(height), js_int(format), js_int(type), js_usize(offset)};
+    return gl.value.call("readPixels", &arguments[0], 7).ok();
+}
+// readPixels(x, y, width, height, format, type, destination) into an ArrayBufferView.
+fn JsWebGl2_read_pixels(gl: JsWebGl2, x: i32, y: i32, width: u32, height: u32, format: Gl, type: Gl, destination: JsValue): bool {
+    var arguments: JsValue[7] = {js_int(x), js_int(y), js_usize(width), js_usize(height), js_int(format), js_int(type), destination};
+    return gl.value.call("readPixels", &arguments[0], 7).ok();
+}
+
+// ----- Synchronization
+
+fn JsWebGl2_fence_sync(gl: JsWebGl2, condition: Gl, flags: i32): JsValue {
+    return gl.value.call2("fenceSync", js_int(condition), js_int(flags));
+}
+// ALREADY_SIGNALED, TIMEOUT_EXPIRED, CONDITION_SATISFIED or WAIT_FAILED.
+fn JsWebGl2_client_wait_sync(gl: JsWebGl2, sync: JsValue, flags: i32, timeout: i32): JsValue {
+    return gl.value.call3("clientWaitSync", sync, js_int(flags), js_int(timeout));
+}
+fn JsWebGl2_delete_sync(gl: JsWebGl2, sync: JsValue): bool { return gl.value.call1("deleteSync", sync).ok(); }

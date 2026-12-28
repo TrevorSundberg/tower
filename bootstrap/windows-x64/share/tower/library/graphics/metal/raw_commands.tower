@@ -1,0 +1,28 @@
+import tower;
+
+// Apple Metal, metal-cpp 8cdde68a. Metal command methods are Objective-C
+// messages. Keep encoder, buffer and selector references distinct.
+struct MTLRenderCommandEncoder {}
+struct MTLComputeCommandEncoder {}
+struct MTLBuffer {}
+struct ObjcSelector {}
+struct MTLSize { width: usize; height: usize; depth: usize; }
+
+extern fn sel_registerName(name: u8*): ObjcSelector*;
+extern fn objc_msgSend(): void;
+
+var DrawPrimitivesMessage: type = function(void, MTLRenderCommandEncoder*, ObjcSelector*,
+    usize, usize, usize, usize, usize);
+var DrawIndirectMessage: type = function(void, MTLRenderCommandEncoder*, ObjcSelector*, usize, MTLBuffer*, usize);
+
+struct MetalCommandSelectors {
+    draw: ObjcSelector*;
+    draw_indirect: ObjcSelector*;
+    dispatch: ObjcSelector*;
+}
+
+fn metal_command_selectors(): MetalCommandSelectors {
+    return {draw: sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
+        draw_indirect: sel_registerName("drawPrimitives:indirectBuffer:indirectBufferOffset:"),
+        dispatch: sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:")};
+}

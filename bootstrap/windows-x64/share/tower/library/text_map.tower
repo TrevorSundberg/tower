@@ -1,0 +1,65 @@
+import tower;
+import byte_span;
+
+// Open-addressed hash map from byte strings to u32. Start from default. Keys are
+// borrowed and must outlive the map. There is no removal. Reads may run on many
+// threads while nothing writes.
+struct TextMapSlot { key: u8*; length: u32; hash: u32; value: u32; }
+struct TextMap { slots: TextMapSlot*; capacity: usize; count: usize; }
+
+// 32-bit FNV-1a.
+fn text_hash(key: u8*, length: usize): u32 {
+    var hash: u32 = 2166136261;
+    for (var i: usize = 0; i < length; i++) { hash = (hash ^ convert(u32, key[i])) * 16777619; }
+    return hash;
+}
+
+fn text_map_slot(map: TextMap*, key: u8*, length: usize, hash: u32): TextMapSlot* {
+    var mask = map.capacity - 1;
+    var index = convert(usize, hash) & mask;
+    loop {
+        var slot = &map.slots[index];
+        if slot.key == null { return slot; }
+        if slot.hash == hash && convert(usize, slot.length) == length && bytes_equal(slot.key, key, length) { return slot; }
+        index = (index + 1) & mask;
+    }
+}
+
+fn text_map_grow(map: TextMap*): bool {
+    var capacity: usize = map.capacity == 0 ? 64 : map.capacity * 2;
+    var slots = alloc(TextMapSlot, capacity);
+    if slots == null { return false; }
+    for (var i: usize = 0; i < capacity; i++) { slots[i] = default; }
+    var next: TextMap = {slots: slots, capacity: capacity, count: map.count};
+    for (var i: usize = 0; i < map.capacity; i++) {
+        var old = &map.slots[i];
+        if old.key != null { *text_map_slot(&next, old.key, convert(usize, old.length), old.hash) = *old; }
+    }
+    free(map.slots);
+    *map = next;
+    return true;
+}
+
+// Adds the key or replaces its value. False means out of memory.
+fn TextMap_put(map: TextMap*, key: u8*, length: usize, value: u32): bool {
+    // Growing at three quarters full always leaves an empty slot to stop a probe.
+    if (map.count + 1) * 4 > map.capacity * 3 && !text_map_grow(map) { return false; }
+    var hash = text_hash(key, length);
+    var slot = text_map_slot(map, key, length, hash);
+    if slot.key == null { map.count++; }
+    *slot = {key: key, length: convert(u32, length), hash: hash, value: value};
+    return true;
+}
+
+fn TextMap_get(map: TextMap*, key: u8*, length: usize, value: u32*): bool {
+    if map.count == 0 { return false; }
+    var slot = text_map_slot(map, key, length, text_hash(key, length));
+    if slot.key == null { return false; }
+    *value = slot.value;
+    return true;
+}
+
+fn TextMap_dispose(map: TextMap*): void {
+    free(map.slots);
+    *map = default;
+}

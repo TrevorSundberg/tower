@@ -1,0 +1,320 @@
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+
+// Module shaders: shader modules written as ordinary Tower code, whose resources
+// are module variables. A module declares entry points and resources with the
+// attributes below; `towerc --emit wgsl-module` (or `glsl-module`) translates
+// every entry and the functions, types and module variables it reaches into WGSL
+// or GLSL ES 3.00. The same functions also run on the CPU, where the intrinsics
+// below follow the WGSL definitions, so helpers can be tested against their
+// shader output. This path coexists with library.graphics.shader, whose entries
+// take their resources as parameters; see docs/module-shaders.md.
+//
+// [compute(64, 1, 1)] fn pass(invocation: ComputeInvocation): void { ... }
+// [storage(0, 1)] var words: u32*;          // runtime-sized array<u32>
+// [uniform(0, 0)] var frame: Frame;         // struct, vector or scalar
+// [workgroup] var tile: i32[64];
+// [private] var scratch: u32;
+// [override] var COLUMNS: u32;              // set per pipeline; no initializer
+
+// ----- Entry points
+
+// A compute entry with its workgroup size. The entry takes no parameter or one
+// ComputeInvocation by value and returns void.
+struct ShaderCompute { x: u32; y: u32; z: u32; }
+fn compute(x: u32, y: u32, z: u32): ShaderCompute { return {x: x, y: y, z: z}; }
+
+// Built-in inputs of a compute invocation. Only the fields an entry reads
+// become inputs of the emitted entry point.
+struct ComputeInvocation {
+    global_id: vec(u32, 3);
+    local_id: vec(u32, 3);
+    local_index: u32;
+    workgroup_id: vec(u32, 3);
+    workgroup_count: vec(u32, 3);
+}
+
+// A fragment entry takes no parameter or one FragmentInput by value and returns
+// the value of color target 0 (a scalar or vector of f32, i32 or u32).
+struct ShaderFragment { reserved: u32; }
+var fragment: ShaderFragment = default;
+struct FragmentInput { position: vec(f32, 4); }
+
+// A vertex entry takes no parameter or one VertexInput by value and returns the
+// clip-space position.
+struct ShaderVertex { reserved: u32; }
+var vertex: ShaderVertex = default;
+struct VertexInput { vertex_index: u32; instance_index: u32; }
+
+// ----- Resources and module variables
+
+// A storage buffer. Declare the variable as `T*` for a runtime-sized array of T.
+// Whether an entry reads, writes or uses it atomically is inferred from the
+// code that entry reaches and reported in the manifest.
+struct ShaderStorage { group: u32; binding: u32; }
+fn storage(group: u32, binding: u32): ShaderStorage { return {group: group, binding: binding}; }
+
+// A uniform buffer. `dynamic_uniform` asks the host to bind it with a dynamic
+// offset; the shader side is the same.
+struct ShaderUniform { group: u32; binding: u32; dynamic_offset: bool; }
+fn uniform(group: u32, binding: u32): ShaderUniform {
+    return {group: group, binding: binding, dynamic_offset: false};
+}
+fn dynamic_uniform(group: u32, binding: u32): ShaderUniform {
+    return {group: group, binding: binding, dynamic_offset: true};
+}
+
+// A sampled 2D texture of floats (WGSL texture_2d<f32>, GLSL sampler2D).
+struct ShaderTexture { group: u32; binding: u32; }
+fn texture(group: u32, binding: u32): ShaderTexture { return {group: group, binding: binding}; }
+
+// Memory shared by the invocations of a workgroup.
+struct ShaderWorkgroup { reserved: u32; }
+var workgroup: ShaderWorkgroup = default;
+
+// Memory of one invocation that keeps its value across function calls.
+struct ShaderPrivate { reserved: u32; }
+var private: ShaderPrivate = default;
+
+// A scalar constant that the host can set per pipeline (WGSL override). The
+// initializer is its default and may use other overrides and constants.
+struct ShaderOverride { reserved: u32; }
+var override: ShaderOverride = default;
+
+// The CPU side of a texture: tests fill these fields. Shader code only passes
+// the declared variable to texture_load.
+struct Texture2D { width: u32; height: u32; texels: vec(f32, 4)*; }
+
+// ----- Synchronization
+
+// Every invocation of the workgroup waits here, and workgroup memory written
+// before is visible after. Call it in uniform control flow.
+fn workgroup_barrier(): void {}
+// The same for storage buffer memory.
+fn storage_barrier(): void {}
+// Reads workgroup memory with a barrier, giving every invocation the same value.
+fn workgroup_uniform_load(T: type, source: T*): T { return *source; }
+
+// ----- Atomics on i32 or u32 in workgroup or storage memory. A variable that
+// an entry uses atomically is declared atomic in that entry; its other reads
+// and writes there become atomic loads and stores.
+
+fn atomic_load(T: type, target: T*): T { return *target; }
+fn atomic_store(T: type, target: T*, value: T): void { *target = value; }
+fn atomic_add(T: type, target: T*, value: T): T { var old = *target; *target = old + value; return old; }
+fn atomic_sub(T: type, target: T*, value: T): T { var old = *target; *target = old - value; return old; }
+fn atomic_max(T: type, target: T*, value: T): T { var old = *target; *target = value > old ? value : old; return old; }
+fn atomic_min(T: type, target: T*, value: T): T { var old = *target; *target = value < old ? value : old; return old; }
+fn atomic_and(T: type, target: T*, value: T): T { var old = *target; *target = old & value; return old; }
+fn atomic_or(T: type, target: T*, value: T): T { var old = *target; *target = old | value; return old; }
+fn atomic_xor(T: type, target: T*, value: T): T { var old = *target; *target = old ^ value; return old; }
+fn atomic_exchange(T: type, target: T*, value: T): T { var old = *target; *target = value; return old; }
+
+// ----- Textures
+
+// Texel of a sampled texture at integer coordinates of the base level (WGSL
+// textureLoad, GLSL texelFetch). Coordinates are i32 or u32.
+fn texture_load(T: type, image: Texture2D*, x: T, y: T, level: u32): vec(f32, 4) {
+    return image.texels[convert(usize, y) * convert(usize, image.width) + convert(usize, x)];
+}
+
+// ----- Arithmetic with the WGSL definitions, for scalars and vectors of i32,
+// u32 and f32 (lane by lane).
+
+// abs of the most negative i32 is itself; f32 clears the sign bit.
+fn abs(T: type, value: T): T {
+    comptime if lanesof(T) == 1 {
+        comptime if type_value(T) == type_value(f32) {
+            return bits(f32, bits(u32, value) & 0x7fffffff);
+        } else {
+            comptime if type_value(T) == type_value(i32) {
+                return value < 0 ? 0 - value : value;
+            } else {
+                return value;
+            }
+        }
+    } else {
+        var result = value;
+        var lanes = bits(lane_type(T)*, &result);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = abs(lane_type(T), lanes[i]); }
+        return result;
+    }
+}
+
+fn min(T: type, left: T, right: T): T {
+    comptime if lanesof(T) == 1 {
+        return right < left ? right : left;
+    } else {
+        var result = left;
+        var lanes = bits(lane_type(T)*, &result);
+        var others = bits(lane_type(T)*, &right);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = min(lane_type(T), lanes[i], others[i]); }
+        return result;
+    }
+}
+
+fn max(T: type, left: T, right: T): T {
+    comptime if lanesof(T) == 1 {
+        return right > left ? right : left;
+    } else {
+        var result = left;
+        var lanes = bits(lane_type(T)*, &result);
+        var others = bits(lane_type(T)*, &right);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = max(lane_type(T), lanes[i], others[i]); }
+        return result;
+    }
+}
+
+// min(max(value, low), high), also when low > high.
+fn clamp(T: type, value: T, low: T, high: T): T { return min(max(value, low), high); }
+
+// Sum of the lane products, in lane order.
+fn dot(T: type, left: T, right: T): lane_type(T) {
+    var a = bits(lane_type(T)*, &left);
+    var b = bits(lane_type(T)*, &right);
+    var sum = a[0] * b[0];
+    for (var i: usize = 1; i < lanesof(T); i++) { sum = sum + a[i] * b[i]; }
+    return sum;
+}
+
+// Position of the most significant 1 of a u32, or of the most significant bit
+// that differs from the sign of an i32; -1 (all ones for u32) when there is none.
+fn first_leading_bit(T: type, value: T): T {
+    comptime if lanesof(T) == 1 {
+        var word = bits(u32, value);
+        comptime if type_value(T) == type_value(i32) {
+            if value < 0 { word = ~word; }
+        }
+        if word == 0 { return bits(T, ~convert(u32, 0)); }
+        var position: u32 = 31;
+        while (word & 0x80000000) == 0 { word <<= 1; position--; }
+        return bits(T, position);
+    } else {
+        var result = value;
+        var lanes = bits(lane_type(T)*, &result);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = first_leading_bit(lane_type(T), lanes[i]); }
+        return result;
+    }
+}
+
+// Number of 1 bits.
+fn count_one_bits(T: type, value: T): T {
+    comptime if lanesof(T) == 1 {
+        var word = bits(u32, value);
+        var count: u32 = 0;
+        while word != 0 { count += word & 1; word >>= 1; }
+        return bits(T, count);
+    } else {
+        var result = value;
+        var lanes = bits(lane_type(T)*, &result);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = count_one_bits(lane_type(T), lanes[i]); }
+        return result;
+    }
+}
+
+// ----- Floating point functions for f32 and vectors of f32 (lane by lane),
+// with the WGSL definitions. Shaders get the GPU's own versions, whose
+// precision the GPU decides; on the CPU sin and cos are accurate to about
+// 1e-7 and the rest are exact.
+
+fn shader_float_lanes(T: type, value: T, operation: u32): T {
+    var result = value;
+    var lanes = bits(f32*, &result);
+    for (var i: usize = 0; i < lanesof(T); i++) {
+        var x = lanes[i];
+        if operation == 0 { lanes[i] = floor(f32, x); }
+        else if operation == 1 { lanes[i] = fract(f32, x); }
+        else if operation == 2 { lanes[i] = sin(f32, x); }
+        else if operation == 3 { lanes[i] = cos(f32, x); }
+        else { lanes[i] = sqrt(f32, x); }
+    }
+    return result;
+}
+
+// The largest whole number that is not greater.
+fn floor(T: type, value: T): T {
+    comptime if lanesof(T) == 1 {
+        // From 2^23 on, and for infinities and NaN, f32 values are whole already.
+        if !(abs(f32, value) < 8388608.0) { return value; }
+        var whole = convert(f32, convert(i32, value));
+        return whole > value ? whole - 1.0 : whole;
+    } else {
+        return shader_float_lanes(T, value, 0);
+    }
+}
+
+// value - floor(value)
+fn fract(T: type, value: T): T {
+    comptime if lanesof(T) == 1 { return value - floor(f32, value); } else { return shader_float_lanes(T, value, 1); }
+}
+
+fn shader_sine(x: f64): f64 {
+    // Reduce to [-pi, pi], then sum the Taylor series up to x^19.
+    if !(x > -1.0e15 && x < 1.0e15) { return x - x; }
+    var turns = x / 6.283185307179586;
+    var whole = convert(f64, convert(i64, turns < 0.0 ? turns - 0.5 : turns + 0.5));
+    var r = x - whole * 6.283185307179586;
+    var square = r * r;
+    var term = r;
+    var sum = r;
+    for (var i: u32 = 1; i < 10; i++) {
+        var n = convert(f64, 2 * i);
+        term = 0.0 - term * square / (n * (n + 1.0));
+        sum = sum + term;
+    }
+    return sum;
+}
+
+fn sin(T: type, value: T): T {
+    comptime if lanesof(T) == 1 { return convert(f32, shader_sine(convert(f64, value))); } else { return shader_float_lanes(T, value, 2); }
+}
+
+fn cos(T: type, value: T): T {
+    comptime if lanesof(T) == 1 { return convert(f32, shader_sine(convert(f64, value) + 1.5707963267948966)); }
+    else { return shader_float_lanes(T, value, 3); }
+}
+
+// The square root; NaN below 0.
+fn sqrt(T: type, value: T): T {
+    comptime if lanesof(T) == 1 {
+        if !(value > 0.0) { return value == 0.0 ? value : bits(f32, convert(u32, 0x7fc00000)); }
+        if value == bits(f32, convert(u32, 0x7f800000)) { return value; }
+        // Newton's method in f64 from a guess within a factor of two, then rounded once.
+        var x = convert(f64, value);
+        var guess = convert(f64, bits(f32, (bits(u32, value) >> 1) + 0x1fc00000));
+        for (var i: u32 = 0; i < 6; i++) { guess = (guess + x / guess) * 0.5; }
+        return convert(f32, guess);
+    } else {
+        return shader_float_lanes(T, value, 4);
+    }
+}
+
+// t * t * (3 - 2 * t) with t = clamp((value - low) / (high - low), 0, 1)
+fn smoothstep(T: type, low: T, high: T, value: T): T {
+    comptime if lanesof(T) == 1 {
+        var t = clamp(f32, (value - low) / (high - low), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    } else {
+        var result = value;
+        var lanes = bits(f32*, &result);
+        var lows = bits(f32*, &low);
+        var highs = bits(f32*, &high);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = smoothstep(f32, lows[i], highs[i], lanes[i]); }
+        return result;
+    }
+}
+
+// a * (1 - t) + b * t
+fn mix(T: type, a: T, b: T, t: T): T {
+    comptime if lanesof(T) == 1 {
+        return a * (1.0 - t) + b * t;
+    } else {
+        var result = a;
+        var lanes = bits(f32*, &result);
+        var others = bits(f32*, &b);
+        var weights = bits(f32*, &t);
+        for (var i: usize = 0; i < lanesof(T); i++) { lanes[i] = mix(f32, lanes[i], others[i], weights[i]); }
+        return result;
+    }
+}

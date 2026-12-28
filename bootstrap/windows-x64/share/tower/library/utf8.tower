@@ -1,0 +1,75 @@
+import tower;
+import bytes;
+import bytes_types;
+
+// UTF-8 text by character, meaning by Unicode code point. The text must be valid
+// and end with a zero byte. Offsets are in bytes.
+
+fn utf8_continues(byte: u8): bool { return (byte & 192) == 128; }
+
+fn utf8_count(text: u8*): usize {
+    var count: usize = 0;
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if !utf8_continues(text[i]) { count++; }
+    }
+    return count;
+}
+
+// Where a character starts, or the end of the text when it has fewer.
+fn utf8_offset(text: u8*, character: usize): usize {
+    var at: usize = 0;
+    for (var left = character; left > 0 && text[at] != 0; left--) {
+        at++;
+        while utf8_continues(text[at]) { at++; }
+    }
+    return at;
+}
+
+// Appends one code point, without a zero byte after it. False when memory runs
+// out, or for a surrogate or a number beyond 0x10FFFF. The buffer is then unchanged.
+fn utf8_append(out: ByteBuffer*, code: u32): bool {
+    if code >= 1114112 || (code >= 55296 && code < 57344) { return false; }
+    var encoded: u8[4] = default;
+    if code < 128 {
+        encoded[0] = convert(u8, code);
+        return bytes_append(out, &encoded[0], 1);
+    }
+    var last = convert(u8, 128 | (code & 63));
+    if code < 2048 {
+        encoded[0] = convert(u8, 192 | (code >> 6));
+        encoded[1] = last;
+        return bytes_append(out, &encoded[0], 2);
+    }
+    var middle = convert(u8, 128 | ((code >> 6) & 63));
+    if code < 65536 {
+        encoded[0] = convert(u8, 224 | (code >> 12));
+        encoded[1] = middle;
+        encoded[2] = last;
+        return bytes_append(out, &encoded[0], 3);
+    }
+    encoded[0] = convert(u8, 240 | (code >> 18));
+    encoded[1] = convert(u8, 128 | ((code >> 12) & 63));
+    encoded[2] = middle;
+    encoded[3] = last;
+    return bytes_append(out, &encoded[0], 4);
+}
+
+// Reads the code point at *at and moves past it. *at must be below length. A
+// byte that does not start a valid sequence gives U+FFFD and moves by one.
+fn utf8_next(text: u8*, length: usize, at: usize*): u32 {
+    var first = convert(u32, text[*at]);
+    (*at)++;
+    if first < 128 { return first; }
+    var count: usize = first >= 240 ? 3 : first >= 224 ? 2 : 1;
+    if first < 194 || first > 244 || length - *at < count { return 65533; }
+    var code = first & (63 >> convert(u32, count));
+    for (var i: usize = 0; i < count; i++) {
+        if !utf8_continues(text[*at + i]) { return 65533; }
+        code = code << 6 | convert(u32, text[*at + i] & 63);
+    }
+    // Refuse surrogates, overlong forms and numbers beyond the last code point.
+    if (count == 2 && (code < 2048 || (code >= 55296 && code < 57344)))
+        || (count == 3 && (code < 65536 || code >= 1114112)) { return 65533; }
+    *at += count;
+    return code;
+}

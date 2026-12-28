@@ -1,0 +1,312 @@
+import tower;
+import library.float_vectors;
+import library.operand_type;
+
+// Use the nominal vector type. A padded record can have the same size.
+fn matching_lanes(V: type, T: type): usize {
+    if type_value(V) == type_value(T) { return 1; }
+    if type_value(V) == type_value(lanes2(T)) { return 2; }
+    if type_value(V) == type_value(lanes3(T)) { return 3; }
+    if type_value(V) == type_value(lanes4(T)) { return 4; }
+    return 0;
+}
+
+fn supported_lanes(V: type): usize {
+    var width = matching_lanes(V, f32);
+    if width == 0 { width = matching_lanes(V, i32); }
+    if width == 0 { width = matching_lanes(V, u32); }
+    if width == 0 { width = matching_lanes(V, bool); }
+    return width;
+}
+
+// A scalar supplies one component to a constructor or a broadcast.
+fn vector_lane_count(V: type): usize {
+    var width = supported_lanes(V);
+    if width == 0 { trap("lanesof expects f32, i32, u32, bool or a vec of one of these types", 0); }
+    return width;
+}
+
+parse TowerExpression |= 'lanesof' '(' $input:TowerExpression ')'
+    => replace { comptime(vector_lane_count(inspect_operand($input).resolved_type)) };
+
+// A scalar is its own lane type. Keep the same nominal tests as lanesof.
+fn lane_type(V: type): type {
+    if matching_lanes(V, f32) != 0 { return f32; }
+    if matching_lanes(V, i32) != 0 { return i32; }
+    if matching_lanes(V, u32) != 0 { return u32; }
+    if matching_lanes(V, bool) != 0 { return bool; }
+    trap("lane_type expects f32, i32, u32, bool or a vec of one of these types", 0);
+    return V;
+}
+
+// Decimal literals have type f64 until the explicit scalar conversion.
+fn lane_input_count(V: type): usize {
+    if type_value(V) == type_value(f64) { return 1; }
+    return supported_lanes(V);
+}
+
+fn lane_destination(To: type, From: type): type {
+    var width = supported_lanes(To);
+    if width == 0 { trap("convert_lanes destination must be f32, i32, u32, bool or a vec of one of these types", 0); }
+    var count = lane_input_count(From);
+    if count == 0 { trap("convert_lanes expects a scalar f32, f64, i32, u32 or bool, or an f32, i32, u32 or bool vector", 0); }
+    if count != 1 && count != width {
+        trap("convert_lanes needs a scalar or a vector with the destination's lane count", 0);
+    }
+    return To;
+}
+
+fn broadcast_lane(To: type, value: lane_type(To)): To {
+    comptime if vector_lane_count(To) == 2 {
+        return {value, value};
+    } else if vector_lane_count(To) == 3 {
+        return {value, value, value};
+    } else if vector_lane_count(To) == 4 {
+        return {value, value, value, value};
+    } else {
+        return value;
+    }
+}
+
+// Select fields at compile time so image helpers need no pointer casts.
+fn converted_lanes(To: type, From: type, value: From): lane_destination(To, From) {
+    comptime if type_value(To) == type_value(From) {
+        return value;
+    } else if lane_input_count(From) == 1 {
+        // Avoid an identity cast when the scalar already has the lane type.
+        comptime if matching_lanes(To, From) != 0 {
+            return broadcast_lane(To, value);
+        } else {
+            return broadcast_lane(To, convert(lane_type(To), value));
+        }
+    } else if vector_lane_count(To) == 2 {
+        return {convert(lane_type(To), value.x), convert(lane_type(To), value.y)};
+    } else if vector_lane_count(To) == 3 {
+        return {convert(lane_type(To), value.x), convert(lane_type(To), value.y), convert(lane_type(To), value.z)};
+    } else {
+        return {convert(lane_type(To), value.r), convert(lane_type(To), value.g),
+            convert(lane_type(To), value.b), convert(lane_type(To), value.a)};
+    }
+}
+
+// Resolve the destination here so a shape error points at the call.
+parse CoreCall |= 'convert_lanes' '(' $target:TowerExpression ',' $value:TowerExpression ')'
+    => replace { converted_lanes(lane_destination($target, decltype($value)), decltype($value), $value) };
+
+fn mask_result(V: type): type {
+    if matching_lanes(V, bool) == 0 {
+        trap("any and all expect a bool or a vector of bool", 0);
+    }
+    return bool;
+}
+
+fn any(V: type, value: V): mask_result(V) {
+    comptime if matching_lanes(V, bool) == 1 { return value; }
+    else if matching_lanes(V, bool) == 2 { return value.x || value.y; }
+    else if matching_lanes(V, bool) == 3 { return value.x || value.y || value.z; }
+    else { return value.r || value.g || value.b || value.a; }
+}
+
+fn all(V: type, value: V): mask_result(V) {
+    comptime if matching_lanes(V, bool) == 1 { return value; }
+    else if matching_lanes(V, bool) == 2 { return value.x && value.y; }
+    else if matching_lanes(V, bool) == 3 { return value.x && value.y && value.z; }
+    else { return value.r && value.g && value.b && value.a; }
+}
+
+fn selection_result(A: type, B: type, Mask: type): type {
+    if type_value(A) != type_value(B) { trap("select_lanes expects both values to have the same type", 0); }
+    var width = supported_lanes(A);
+    if width == 0 { trap("select_lanes expects f32, i32, u32, bool or a vector of one of these types", 0); }
+    var count = matching_lanes(Mask, bool);
+    if count == 0 { trap("select_lanes expects a bool or a vector of bool as its mask", 0); }
+    if count != 1 && count != width { trap("select_lanes needs a scalar mask or one Boolean per value lane", 0); }
+    return A;
+}
+
+fn select_lanes(A: type, B: type, Mask: type, a: A, b: B, mask: Mask): selection_result(A, B, Mask) {
+    comptime if matching_lanes(Mask, bool) == 1 {
+        return mask ? b : a;
+    } else if matching_lanes(Mask, bool) == 2 {
+        return {mask.x ? b.x : a.x, mask.y ? b.y : a.y};
+    } else if matching_lanes(Mask, bool) == 3 {
+        return {mask.x ? b.x : a.x, mask.y ? b.y : a.y, mask.z ? b.z : a.z};
+    } else {
+        return {mask.r ? b.r : a.r, mask.g ? b.g : a.g, mask.b ? b.b : a.b, mask.a ? b.a : a.a};
+    }
+}
+
+fn pair_lane_type(V: type): type {
+    if supported_lanes(V) != 2 {
+        trap("Expected a two-lane vector of i32, u32, f32 or bool", 0);
+    }
+    return lane_type(V);
+}
+
+// Either pair can supply the type of a braced initializer on the other side.
+fn join_lanes(V: type, first: V, last: V): vec(pair_lane_type(V), 4) {
+    return {first.x, first.y, last.x, last.y};
+}
+
+// Infer V from the vector alone so the scalar gets the expected lane type.
+fn extension_lane_type(V: type): type {
+    var width = supported_lanes(V);
+    if width != 2 && width != 3 {
+        trap("Expected a two- or three-lane vector of i32, u32, f32 or bool", 0);
+    }
+    return lane_type(V);
+}
+
+fn extended_vector(V: type): type {
+    return vec(extension_lane_type(V), supported_lanes(V) + 1);
+}
+
+fn prepend_lane(V: type, first: extension_lane_type(V), value: V): extended_vector(V) {
+    comptime if supported_lanes(V) == 2 { return {first, value.x, value.y}; }
+    else { return {first, value.x, value.y, value.z}; }
+}
+
+fn append_lane(V: type, value: V, last: extension_lane_type(V)): extended_vector(V) {
+    comptime if supported_lanes(V) == 2 { return {value.x, value.y, last}; }
+    else { return {value.x, value.y, value.z, last}; }
+}
+
+// Lane counts of every vec(T, N), including the 8- and 16-lane shapes and the
+// 128-bit integer lane types. The helpers above keep their narrower set.
+fn any_lanes(V: type, T: type): usize {
+    var width = matching_lanes(V, T);
+    if width != 0 { return width; }
+    if type_value(V) == type_value(lanes8(T)) { return 8; }
+    if type_value(V) == type_value(lanes16(T)) { return 16; }
+    return 0;
+}
+
+// Type arguments must be known while checking, so each lane type is spelled
+// out rather than taken from a table in a loop.
+fn any_lane_width(V: type): usize {
+    var width = any_lanes(V, f32);
+    if width < 2 { width = any_lanes(V, i32); }
+    if width < 2 { width = any_lanes(V, u32); }
+    if width < 2 { width = any_lanes(V, bool); }
+    if width < 2 { width = any_lanes(V, i8); }
+    if width < 2 { width = any_lanes(V, u8); }
+    if width < 2 { width = any_lanes(V, i16); }
+    if width < 2 { width = any_lanes(V, u16); }
+    if width < 2 { width = any_lanes(V, i64); }
+    if width < 2 { width = any_lanes(V, u64); }
+    if width < 2 { width = any_lanes(V, f64); }
+    return width < 2 ? 0 : width;
+}
+
+// A vector of at least two lanes; scalars are not vectors here.
+// `comptime if` instantiates only the branch taken (a plain `if` instantiates
+// every call in the body), so the common f32, i32, u32 and bool vectors of two
+// to four lanes never test the other lane types: shader code with many vector
+// types stays inside the compiler's template budget.
+fn vector_lane_total(V: type): usize {
+    comptime if supported_lanes(V) > 1 {
+        return supported_lanes(V);
+    } else {
+        var width = any_lane_width(V);
+        if width == 0 { trap("Expected a vec(T, N) of 2, 3, 4, 8 or 16 lanes", 0); }
+        return width;
+    }
+}
+
+fn vector_element(V: type): type {
+    comptime if supported_lanes(V) > 1 { return lane_type(V); } else { return wide_vector_element(V); }
+}
+
+fn wide_vector_element(V: type): type {
+    if any_lanes(V, f32) > 1 { return f32; }
+    if any_lanes(V, i32) > 1 { return i32; }
+    if any_lanes(V, u32) > 1 { return u32; }
+    if any_lanes(V, bool) > 1 { return bool; }
+    if any_lanes(V, i8) > 1 { return i8; }
+    if any_lanes(V, u8) > 1 { return u8; }
+    if any_lanes(V, i16) > 1 { return i16; }
+    if any_lanes(V, u16) > 1 { return u16; }
+    if any_lanes(V, i64) > 1 { return i64; }
+    if any_lanes(V, u64) > 1 { return u64; }
+    if any_lanes(V, f64) > 1 { return f64; }
+    trap("Expected a vec(T, N) of 2, 3, 4, 8 or 16 lanes", 0);
+    return V;
+}
+
+fn lane_mask_type(V: type): type { return vec(bool, vector_lane_total(V)); }
+
+// The lane i of a vector: WGSL's v[i]. An index past the last lane traps.
+fn lane(V: type, value: V, i: usize): vector_element(V) {
+    if i >= comptime(vector_lane_total(V)) { trap("Vector lane index out of range", 0); }
+    return bits(vector_element(V)*, &value)[i];
+}
+
+// Replace lane i in place: WGSL's v[i] = x.
+fn set_lane(V: type, target: V*, i: usize, x: vector_element(V)): void {
+    if i >= comptime(vector_lane_total(V)) { trap("Vector lane index out of range", 0); }
+    bits(vector_element(V)*, target)[i] = x;
+}
+
+// Lane-wise comparisons, one bool per lane, as GLSL's equal and lessThan do.
+// Float lanes follow IEEE 754: NaN is unequal to everything.
+fn equal_lanes(V: type, a: V, b: V): lane_mask_type(V) {
+    var result: lane_mask_type(V);
+    var x = bits(vector_element(V)*, &a); var y = bits(vector_element(V)*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] == y[i]; }
+    return result;
+}
+fn not_equal_lanes(V: type, a: V, b: V): lane_mask_type(V) {
+    var result: lane_mask_type(V);
+    var x = bits(vector_element(V)*, &a); var y = bits(vector_element(V)*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] != y[i]; }
+    return result;
+}
+fn less_lanes(V: type, a: V, b: V): lane_mask_type(V) {
+    var result: lane_mask_type(V);
+    var x = bits(vector_element(V)*, &a); var y = bits(vector_element(V)*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] < y[i]; }
+    return result;
+}
+fn less_equal_lanes(V: type, a: V, b: V): lane_mask_type(V) {
+    var result: lane_mask_type(V);
+    var x = bits(vector_element(V)*, &a); var y = bits(vector_element(V)*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] <= y[i]; }
+    return result;
+}
+fn greater_lanes(V: type, a: V, b: V): lane_mask_type(V) {
+    var result: lane_mask_type(V);
+    var x = bits(vector_element(V)*, &a); var y = bits(vector_element(V)*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] > y[i]; }
+    return result;
+}
+fn greater_equal_lanes(V: type, a: V, b: V): lane_mask_type(V) {
+    var result: lane_mask_type(V);
+    var x = bits(vector_element(V)*, &a); var y = bits(vector_element(V)*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] >= y[i]; }
+    return result;
+}
+
+fn bool_lanes(V: type): type {
+    if type_value(vector_element(V)) != type_value(bool) { trap("Expected a vector of bool", 0); }
+    return V;
+}
+
+// Lane-wise logic on vec(bool, N), the same as &, | and ~ on such vectors.
+fn and_lanes(V: type, a: V, b: V): bool_lanes(V) {
+    var result: V;
+    var x = bits(bool*, &a); var y = bits(bool*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] && y[i]; }
+    return result;
+}
+fn or_lanes(V: type, a: V, b: V): bool_lanes(V) {
+    var result: V;
+    var x = bits(bool*, &a); var y = bits(bool*, &b); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = x[i] || y[i]; }
+    return result;
+}
+fn not_lanes(V: type, a: V): bool_lanes(V) {
+    var result: V;
+    var x = bits(bool*, &a); var o = bits(bool*, &result);
+    for (var i: usize = 0; i < comptime(vector_lane_total(V)); i++) { o[i] = !x[i]; }
+    return result;
+}

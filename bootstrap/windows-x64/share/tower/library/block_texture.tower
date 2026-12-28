@@ -1,0 +1,95 @@
+import tower;
+import float_vectors;
+import format_error;
+import image;
+
+// Decodes BC1, BC2 and BC3 block textures (DXT1, DXT3 and DXT5) to RGBA8. Each
+// block covers 4 x 4 pixels. Colors of a picture whose size is not a multiple of
+// four are cropped. Alpha is returned as stored: whether colors were multiplied
+// by it before compression is up to the producer.
+enum BlockFormat: u32 { Bc1 = 1, Bc2 = 2, Bc3 = 3 }
+
+fn block_texture_bytes(format: BlockFormat, width: u32, height: u32): usize {
+    var blocks = ((convert(usize, width) + 3) / 4) * ((convert(usize, height) + 3) / 4);
+    return blocks * (format == BlockFormat.Bc1 ? 8 : 16);
+}
+
+fn block_u16(data: u8*): u32 { return convert(u32, data[0]) | (convert(u32, data[1]) << 8); }
+
+// Five and six bit channels widen by repeating their high bits.
+fn block_color(packed: u32): vec(u32, 4) {
+    var red = packed >> 11;
+    var green = (packed >> 5) & 63;
+    var blue = packed & 31;
+    return {(red << 3) | (red >> 2), (green << 2) | (green >> 4), (blue << 3) | (blue >> 2), 255};
+}
+
+fn block_mix(a: vec(u32, 4), b: vec(u32, 4), a_parts: u32, b_parts: u32): vec(u32, 4) {
+    var whole = a_parts + b_parts;
+    return {(a.r * a_parts + b.r * b_parts) / whole, (a.g * a_parts + b.g * b_parts) / whole,
+        (a.b * a_parts + b.b * b_parts) / whole, 255};
+}
+
+// Only BC1 has the three-color form, whose fourth entry is transparent black.
+fn block_decode_colors(data: u8*, allow_transparent: bool, out: vec(u32, 4)*): void {
+    var first = block_u16(data);
+    var second = block_u16(data + 2);
+    var colors: vec(u32, 4)[4];
+    colors[0] = block_color(first);
+    colors[1] = block_color(second);
+    if first > second || !allow_transparent {
+        colors[2] = block_mix(colors[0], colors[1], 2, 1);
+        colors[3] = block_mix(colors[0], colors[1], 1, 2);
+    } else {
+        colors[2] = block_mix(colors[0], colors[1], 1, 1);
+        colors[3] = {0, 0, 0, 0};
+    }
+    for (var i: usize = 0; i < 16; i++) { out[i] = colors[(data[4 + i / 4] >> convert(u8, i % 4 * 2)) & 3]; }
+}
+
+// Sixteen three-bit indices into two end points and the steps between them.
+fn block_decode_smooth_alpha(data: u8*, out: vec(u32, 4)*): void {
+    var first: u32 = data[0];
+    var second: u32 = data[1];
+    var levels: u32[8] = {first, second, 0, 0, 0, 0, 0, 255};
+    var steps: u32 = first > second ? 7 : 5;
+    for (var i: u32 = 1; i < steps; i++) { levels[i + 1] = (first * (steps - i) + second * i) / steps; }
+    var indices: u64 = 0;
+    for (var i: u32 = 0; i < 6; i++) { indices |= convert(u64, data[2 + i]) << (i * 8); }
+    for (var i: u32 = 0; i < 16; i++) { out[i].a = levels[(indices >> (i * 3)) & 7]; }
+}
+
+// Bytes beyond the first level are ignored. On success the caller owns `out`.
+fn block_texture_decode(format: BlockFormat, data: u8*, length: usize, width: u32, height: u32, out: Image*): FormatError {
+    *out = default;
+    if format != BlockFormat.Bc1 && format != BlockFormat.Bc2 && format != BlockFormat.Bc3 { return FormatError.Unsupported; }
+    if width == 0 || height == 0 { return FormatError.Corrupt; }
+    if length < block_texture_bytes(format, width, height) { return FormatError.Truncated; }
+    if !image_allocate(width, height, out) { return FormatError.OutOfMemory; }
+    var from = data;
+    for (var top: u32 = 0; top < height; top += 4) {
+        for (var left: u32 = 0; left < width; left += 4) {
+            var block: vec(u32, 4)[16];
+            if format == BlockFormat.Bc1 { block_decode_colors(from, true, &block[0]); }
+            else {
+                block_decode_colors(from + 8, false, &block[0]);
+                if format == BlockFormat.Bc3 { block_decode_smooth_alpha(from, &block[0]); }
+                else {
+                    for (var i: usize = 0; i < 16; i++) {
+                        block[i].a = ((convert(u32, from[i / 2]) >> convert(u32, i % 2 * 4)) & 15) * 17;
+                    }
+                }
+            }
+            for (var i: u32 = 0; i < 16; i++) {
+                var x = left + i % 4;
+                var y = top + i / 4;
+                if x >= width || y >= height { continue; }
+                var pixel = block[i];
+                out.pixels[convert(usize, y) * width + x] = {convert(u8, pixel.r), convert(u8, pixel.g),
+                    convert(u8, pixel.b), convert(u8, pixel.a)};
+            }
+            from += format == BlockFormat.Bc1 ? 8 : 16;
+        }
+    }
+    return FormatError.None;
+}

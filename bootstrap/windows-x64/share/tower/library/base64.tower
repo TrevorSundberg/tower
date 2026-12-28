@@ -1,0 +1,144 @@
+import tower;
+
+// Standard RFC 4648 Base64 encoding and decoding in caller-owned storage.
+// Writers emit no NUL terminator. The decoder ignores ASCII spaces, tabs,
+// carriage returns and line feeds, requires four-character groups and accepts
+// trailing `=` padding only in the final group.
+
+// Writes four characters for a group of one to three input bytes.
+fn encode_group(input: u8*, count: usize, output: u8*): void {
+    var alphabet: u8* = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var padding: u8 = 61; // ASCII =
+
+    var bits = convert(u32, input[0]) << 16;
+    if count > 1 { bits |= convert(u32, input[1]) << 8; }
+    if count > 2 { bits |= convert(u32, input[2]); }
+
+    output[0] = alphabet[(bits >> 18) & 63];
+    output[1] = alphabet[(bits >> 12) & 63];
+    output[2] = count > 1 ? alphabet[(bits >> 6) & 63] : padding;
+    output[3] = count > 2 ? alphabet[bits & 63] : padding;
+}
+
+// Exact character count, or zero if the result cannot fit in usize.
+fn base64_encoded_length(count: usize): usize {
+    if count > (~convert(usize, 0) / 4) * 3 { return 0; }
+    return (count / 3 + convert(usize, count % 3 != 0)) * 4;
+}
+
+// Encode `count` bytes into `out`, which must hold base64_encoded_length(count)
+// bytes and must not overlap `data`. Empty input and unrepresentable output
+// lengths return zero without accessing either pointer.
+fn base64_encode(out: u8*, data: u8*, count: usize): usize {
+    if base64_encoded_length(count) == 0 { return 0; }
+    var full = count - (count % 3);
+    var dst: usize = 0;
+    for (var i: usize = 0; i < full; i += 3) {
+        encode_group(data + i, 3, out + dst);
+        dst += 4;
+    }
+    var rem = count - full;
+    if rem != 0 {
+        encode_group(data + full, rem, out + dst);
+        dst += 4;
+    }
+    return dst;
+}
+
+// Lookup class for every byte value, offset by 33 so the table stays printable
+// ASCII: 0..63 = alphabet values, 64 = '=', 65 = ASCII whitespace, 89 = invalid.
+fn base64_decode_table(): u8* {
+    return "zzzzzzzzzbbzzbzzzzzzzzzzzzzzzzzzbzzzzzzzzzz_zzz`UVWXYZ[\\]^zzzazzz!\"#$%&'()*+,-./0123456789:zzzzzz;<=>?@ABCDEFGHIJKLMNOPQRSTzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
+}
+
+// Decode one standard Base64 character to 0..63. All other bytes return -1.
+fn base64_value(c: u8): i32 {
+    var table = base64_decode_table();
+    var v = convert(u32, table[c]) - 33;
+    return v < 64 ? convert(i32, v) : -1;
+}
+
+// Upper bound on decoded bytes for any Base64 text of `text_length` bytes.
+fn base64_max_decoded_length(text_length: usize): usize {
+    return (text_length / 4) * 3;
+}
+
+// Count six-bit symbols, excluding whitespace and padding. This gives the
+// exact size for valid text, including wrapped lines. Decode validates syntax.
+fn base64_decoded_bound(data: u8*, size: usize): usize {
+    var symbols: usize = 0;
+    for (var i: usize = 0; i < size; ++i) {
+        var c = data[i];
+        symbols += convert(usize, c > 32 && c != 61);
+    }
+    // Divide first so the intermediate product fits on 32-bit hosts.
+    return base64_max_decoded_length(symbols) + (symbols % 4) * 3 / 4;
+}
+
+// Decode standard Base64 into `out[0..capacity)`, ignoring ASCII space, tab, CR
+// and LF. On success writes the exact byte count to `*written` (if non-null) and
+// returns true. On malformed input or insufficient capacity sets `*written` to 0
+// without writing past `capacity` and returns false.
+fn base64_decode(out: u8*, capacity: usize, data: u8*, size: usize, written: usize*): bool {
+    var table = base64_decode_table();
+    var quad: u32[4];
+    var count: usize = 0;
+    var pos: usize = 0;
+    var ended = false;
+    var i: usize = 0;
+    while i < size {
+        if count == 0 && !ended {
+            while size - i >= 4 {
+                var v0 = convert(u32, table[data[i]]) - 33;
+                var v1 = convert(u32, table[data[i + 1]]) - 33;
+                var v2 = convert(u32, table[data[i + 2]]) - 33;
+                var v3 = convert(u32, table[data[i + 3]]) - 33;
+                if (v0 | v1 | v2 | v3) >= 64 { break; }
+                if capacity - pos < 3 {
+                    if written != null { *written = 0; }
+                    return false;
+                }
+                var bits = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+                out[pos] = convert(u8, bits >> 16);
+                out[pos + 1] = convert(u8, (bits >> 8) & 255);
+                out[pos + 2] = convert(u8, bits & 255);
+                pos += 3;
+                i += 4;
+            }
+            if i == size { break; }
+        }
+        var v = convert(u32, table[data[i++]]) - 33;
+        if v == 65 { continue; }
+        if ended || v > 64 {
+            if written != null { *written = 0; }
+            return false;
+        }
+        quad[count++] = v;
+        if count == 4 {
+            count = 0;
+            if quad[0] == 64 || quad[1] == 64 || (quad[2] == 64 && quad[3] != 64) {
+                if written != null { *written = 0; }
+                return false;
+            }
+            var need: usize = quad[2] == 64 ? 1 : (quad[3] == 64 ? 2 : 3);
+            if capacity - pos < need {
+                if written != null { *written = 0; }
+                return false;
+            }
+            out[pos++] = convert(u8, (quad[0] << 2) | (quad[1] >> 4));
+            if quad[2] != 64 {
+                out[pos++] = convert(u8, ((quad[1] & 15) << 4) | (quad[2] >> 2));
+                if quad[3] != 64 {
+                    out[pos++] = convert(u8, ((quad[2] & 3) << 6) | quad[3]);
+                }
+            }
+            ended = quad[3] == 64;
+        }
+    }
+    if count != 0 {
+        if written != null { *written = 0; }
+        return false;
+    }
+    if written != null { *written = pos; }
+    return true;
+}

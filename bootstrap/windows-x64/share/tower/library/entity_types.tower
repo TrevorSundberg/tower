@@ -1,0 +1,228 @@
+import tower;
+import work_buffer_types;
+import work_budget_types;
+
+// Shared compiler entities. Raw pointers are valid only while their owner lives.
+// Components keep stable addresses; type indexes support component-wise queries.
+struct EntityStore {
+    // Constructor-owned storage and immutable borrowed ledger. The ledger must
+    // outlive all store allocations; this field does not itself account buffers.
+    allocation: WorkBuffer;
+    budget: WorkBudget*;
+    resource_error: WorkBudgetError;
+    next_id: usize;
+    entity_count: usize;
+    component_count: usize;
+    views: usize;
+    deferred: Entity*;
+    reclaiming: usize;
+    // Borrowed owner context, installed before the first entity is created.
+    // The store does not interpret or destroy it; compiler worlds use it to
+    // resolve node-local component identities without an ambient singleton.
+    context: void*;
+    storage: EntityComponentPool;
+    // Descriptor/name/query blocks reuse the stable page machinery without
+    // entering component/type indexes. Workers have a private stage pool.
+    buffers: EntityComponentPool;
+    tables: EntityTable*[256];
+    // One coordinator-only hint. Both tables are borrowed until either is pruned.
+    last_addition: EntityTableAddition;
+}
+struct EntityTableAddition {
+    source: EntityTable*;
+    destination: EntityTable*;
+    type_id: usize;
+    column: usize;
+}
+
+// Allocation indexes only. Canonical component identity/payloads stay on entities.
+// A coordinator owns the store pool; a worker owns its stage's separate pool.
+// Small fixed availability index; the owned chain includes full pages too.
+var EntityComponentPoolBuckets: usize = 8;
+struct EntityComponentPool {
+    retain_empty: bool;
+    available: EntityComponentPage*[EntityComponentPoolBuckets];
+    owned: EntityComponentPage*;
+}
+struct EntityComponentPage {
+    allocation: WorkBuffer;
+    pool: EntityComponentPool*;
+    previous: EntityComponentPage*;
+    next: EntityComponentPage*;
+    owner: EntityComponentPool*;
+    owned_previous: EntityComponentPage*;
+    owned_next: EntityComponentPage*;
+    type_id: usize;
+    used: usize;
+    live: usize;
+    // One-based dead slot chain; live components retain their type index.
+    free_slot: usize;
+    capacity: usize;
+    stride: usize;
+    // Null for raw descriptor/name/query pages: no semantic component metadata.
+    // Their retired payload slot stores the free link; live payloads stay stable.
+    components: EntityDetails*;
+    data: u8*;
+}
+
+struct EntityChild {
+    entity: Entity*;
+    name: u8*;
+}
+
+// The first three fields are immutable registration data. Only registered
+// kinds need an instance buffer. The coordinator can replace that buffer
+// after readers join. The layout block itself stays at a stable address.
+struct EntityLayout {
+    data_size: usize;
+    data_alignment: usize;
+    lifecycle: usize;
+    instances: EntityComponent**;
+    instance_capacity: usize;
+}
+// Only kinds registered with an enabled prefix allocate this extended layout.
+// Payloads stay in their original slots. The type index orders their pointers.
+struct EntityEnabledLayout { layout: EntityLayout; flag_offset: usize; enabled: usize; }
+
+struct Entity {
+    store: EntityStore*;
+    id: usize;
+    references: usize;
+    parent: Entity*;
+    children: EntityChild*;
+    child_count: usize;
+    child_capacity: usize;
+    components: EntityComponent**;
+    component_count: usize;
+    component_capacity: usize;
+    instance_count: usize;
+    registered: bool;
+    queued: bool;
+    // Immutable after kind registration. Zero selects the default; otherwise
+    // limit newly allocated private-stage pages only. Published pages keep
+    // their capacity and may be reused by the coordinator without relocation.
+    stage_page_rows: u8;
+    enabled_prefix: bool;
+    reclaiming_components: bool;
+    // The first promoted index can belong to the coordinator's raw page pool.
+    pooled_components: bool;
+    layout: EntityLayout*;
+    // While queued, links the view's deferred owners. After dequeue and the
+    // last release, links the suspended owner during depth-first reclamation.
+    deferred: Entity*;
+    // A private new entity, or an existing entity exclusively leased to one
+    // stage. Component indexes publish after pinned readers join. A lease owns
+    // the owner's component list; unrelated readers may only use pinned indexes.
+    stage: void*;
+    storage: EntityComponentPool*;
+    table: EntityTable*;
+    table_row: usize;
+    pending_table: EntityTable*;
+    // Two words formerly used for the kind index now hold component
+    // references. This keeps the size of the owner descriptor unchanged.
+    inline_components: EntityComponent*[3];
+    // Stable first ordered/named child edge; larger indexes remain replaceable.
+    inline_children: EntityChild[1];
+    reclaim_index: usize;
+}
+
+// The coordinator opens/closes views and owns refcounts. Workers borrow the
+// view and query ranges until they join; no worker mutates this bookkeeping.
+// Payload access still needs declared read/write permissions. A view pins
+// structure and lifetime, not arbitrary writes through Foundation raw pointers.
+struct EntityView {
+    store: EntityStore*;
+    queries: EntityTableQuery*;
+}
+
+struct EntityQuery {
+    data: EntityComponent**;
+    length: usize;
+}
+
+// Caller-owned lifetime pin for dense queries. Keep it in place until
+// borrowers have joined. Workers borrow only the query ranges.
+struct EntityPin { store: EntityStore*; }
+
+// The handle is the four bytes immediately before a live payload. Its
+// metadata always precedes it in the same allocation. Moving the allocation
+// is forbidden while any handle is live. A retired slot may be reused.
+struct EntityComponent { distance: u32; }
+
+fn entity_component_details(component: EntityComponent*): EntityDetails* {
+    return bits(EntityDetails*, bits(u8*, component) - convert(usize, component.distance));
+}
+
+fn entity_component_bind(component: EntityComponent*, info: EntityDetails*): void {
+    component.distance = convert(u32, bits(usize, component) - bits(usize, info));
+}
+
+// Less frequently read fields stay in page order or in the header
+// of a standalone payload. The free list borrows type_index in dead slots.
+struct EntityDetails {
+    owner: Entity*;
+    type: Entity*;
+    type_index: usize;
+    page: EntityComponentPage*;
+}
+
+// Oversized stable payloads own one physical allocation, like pooled pages.
+// Copy the receipt out before freeing the allocation that contains this header.
+struct EntityComponentAllocation {
+    // Keep this first so release can recover the physical allocation.
+    details: EntityDetails;
+    allocation: WorkBuffer;
+}
+
+// Independently replaceable indexes can be resized by different leased workers.
+// Their physical allocation carries its receipt; freeing one never mutates a
+// shared page. The header and old/new overlap both count against the budget.
+struct EntityBufferAllocation { allocation: WorkBuffer; }
+
+// Dense entity rows and component-pointer columns for an exact type signature.
+// Payloads remain in their stable allocations; this index does not pack them.
+struct EntityTable {
+    store: EntityStore*;
+    next: EntityTable*;
+    hash: usize;
+    types: usize*;
+    arity: usize;
+    rows: Entity**;
+    columns: EntityComponent**;
+    length: usize;
+    capacity: usize;
+    pending: usize;
+    early: u8[16];
+}
+struct EntityTableMatch {
+    table: EntityTable*;
+    first: usize;
+    columns: usize*;
+}
+struct EntityTableQuery {
+    next: EntityTableQuery*;
+    types: usize*;
+    arity: usize;
+    matches: EntityTableMatch*;
+    columns: usize*;
+    count: usize;
+    length: usize;
+}
+struct EntityTableRange {
+    table: EntityTable*;
+    columns: usize*;
+    arity: usize;
+    first: usize;
+    length: usize;
+}
+
+// Borrowed for the lifetime of the open view. Row i is at data + i * stride.
+// A standalone allocation forms a span of one row and has zero stride.
+struct EntityPayloadSpan {
+    data: u8*;
+    stride: usize;
+}
+
+// Byte displacement in query order. A descending column starts at
+// its logical first element and stays within one allocation.
+struct EntityPayloadStream { data: u8*; stride: i64; }

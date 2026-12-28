@@ -1,0 +1,385 @@
+import foundation;
+
+// This is an ordinary source module supplying Tower's surface language.
+// `import tower;` resolves this file, not the compiler or its Wasm binary.
+// An existing compiler reads these rules while compiling its successor;
+// the successor does not need to run before its own source can be compiled.
+// Calls may omit all `type` parameters when their exact types can be deduced
+// from runtime operands. This reuses ordinary call syntax and shared-node
+// specialization; explicit type arguments remain supported for ambiguity.
+// Ordinary Foundation var declarations carry named values. Mutation/escape
+// analysis and ordinary staged execution infer fixed compile-time bindings;
+// no extra declaration rule, keyword or accessor function is needed.
+
+parse CoreEnumMember |= $name:Identifier;
+
+// Structured surface control flow. Tower semantic lowering attaches only existing
+// Foundation operations to these shared nodes; every body is a lexical block.
+parse TowerMatchLiteral = Number | '-' Number | 'true' | 'false' | CoreLocation;
+parse TowerMatchPatterns = TowerMatchLiteral | TowerMatchPatterns '|' TowerMatchLiteral;
+parse TowerMatchArm = $patterns:TowerMatchPatterns '=>' $body:CoreBlock ','?;
+[expected_before("}", "A match statement requires a final _ => {}")]
+parse TowerMatchDefault = '_' '=>' $body:CoreBlock ','?;
+parse TowerMatch = 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}';
+parse TowerWhile = 'while' $condition:CoreValue $body:CoreBlock;
+parse Statement |= TowerMatch | TowerWhile;
+
+// Higher-level expression grammar; Foundation itself keeps its small operands.
+parse Statement = ';';
+// Grammar declarations in this module use Bedrock attributes. Activate full
+// expression-valued attributes with the complete surface grammar below.
+parse Attribute = '[' $name:Identifier ']' | '[' $name:Identifier '(' $args:AttributeArguments ')' ']';
+parse TowerExpression = CoreLocation | CoreCall | Number | FloatNumber | String | 'true' | 'false' | 'null'
+                       | '(' $value:TowerComma ')';
+// Integer literals beyond decimal digits share one token: a byte literal
+// spells one byte's value, as b'a' or b'\n' (either quote delimits a string,
+// so the prefix marks the byte), and `0xff`, `0b1010` and digit groups such as
+// `1_000_000` spell a number. Each takes the integer type its context gives,
+// and the checker reports a byte literal that is not exactly one byte.
+[contextual][number] token IntegerLiteral = /b'([^'\\\r\n]|\\[nrt0\\'"])*'|0[xX][0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?|0[bB][01]([01_]*[01])?|[0-9]+(_[0-9]+)+/;
+parse TowerExpression |= IntegerLiteral;
+// `implicit` is the marker value of an implicit conversion; the marker type
+// and the primitive conversions are in the type prelude, types.tower.
+// The rule sits among the expression rules; one after the last declaration
+// made a small program's compile 19% slower.
+parse TowerExpression |= 'implicit' => replace { init(ImplicitConversion) { lossless: true } };
+[precedence(150, left)] parse TowerPostfixOperator = '++' | '--';
+[precedence(150, left)] parse TowerExpression |= $left:TowerExpression TowerPostfixOperator;
+[precedence(140, right)] parse TowerPrefixOperator = '+' | '-' | '!' | '~' | '&' | '++' | '--';
+[precedence(140, right)] parse TowerExpression |= TowerPrefixOperator $right:TowerExpression | '*' $right:TowerExpression;
+[precedence(140, right)] parse TowerExpression |= '*';
+[precedence(130, left)] parse TowerExpression |= $left:TowerExpression '*';
+[precedence(130, left)] parse TowerProductOperator = '/' | '%';
+[precedence(130, left)] parse TowerExpression |= $left:TowerExpression '*' $right:TowerExpression
+                        | $left:TowerExpression TowerProductOperator $right:TowerExpression;
+[precedence(120, left)] parse TowerAdditiveOperator = '+' | '-';
+[precedence(120, left)] parse TowerExpression |= $left:TowerExpression TowerAdditiveOperator $right:TowerExpression;
+[precedence(110, left)] parse TowerShiftOperator = '<<' | '>>' | '>>>';
+[precedence(110, left)] parse TowerExpression |= $left:TowerExpression TowerShiftOperator $right:TowerExpression;
+[precedence(100, left)] parse TowerExpression |= $left:TowerExpression '<=>' $right:TowerExpression;
+[precedence(90, left)] parse TowerRelationalOperator = '<' | '<=' | '>' | '>=';
+[precedence(90, left)] parse TowerExpression |= $left:TowerExpression TowerRelationalOperator $right:TowerExpression;
+[precedence(90, left)] parse TowerExpression |= $left:TowerExpression 'is' 'null'
+    => replace { $left == null };
+[precedence(90, left)] parse TowerExpression |= $left:TowerExpression 'is' 'not' 'null'
+    => replace { $left != null };
+// A syntax handle is a narrower rule when its unit productions selected it.
+// Naming one rule keeps this alternative from reopening the type grammar.
+[precedence(90, left)] parse TowerExpression |= $tested:TowerExpression 'is' $kind:Identifier '(' $rule:Identifier ')';
+[precedence(80, left)] parse TowerEqualityOperator = '==' | '!=';
+[precedence(80, left)] parse TowerExpression |= $left:TowerExpression TowerEqualityOperator $right:TowerExpression;
+[precedence(70, left)] parse TowerBitAndOperator = '&';
+[precedence(70, left)] parse TowerExpression |= $left:TowerExpression TowerBitAndOperator $right:TowerExpression;
+[precedence(60, left)] parse TowerBitXorOperator = '^';
+[precedence(60, left)] parse TowerExpression |= $left:TowerExpression TowerBitXorOperator $right:TowerExpression;
+[precedence(50, left)] parse TowerBitOrOperator = '|';
+[precedence(50, left)] parse TowerExpression |= $left:TowerExpression TowerBitOrOperator $right:TowerExpression;
+[precedence(40, left)] parse TowerAndOperator = '&&';
+[precedence(40, left)] parse TowerExpression |= $left:TowerExpression TowerAndOperator $right:TowerExpression;
+[precedence(30, left)] parse TowerOrOperator = '||';
+[precedence(30, left)] parse TowerExpression |= $left:TowerExpression TowerOrOperator $right:TowerExpression;
+// `?? return VALUE` returns from the function when the left operand is null.
+[precedence(20, right)] parse TowerExpression |= $left:TowerExpression '??' $right:TowerExpression
+                        | $left:TowerExpression '??' 'return' $result:TowerExpression;
+[precedence(10, right)] parse TowerExpression |= $condition:TowerExpression '?' $body:TowerComma ':' $otherwise:TowerExpression;
+[precedence(10, right)] parse TowerAssignmentOperator = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '<<=' | '>>=' | '>>>=' | '&=' | '^='
+                               | '|=' | '&&=' | '||=' | '??=';
+[precedence(10, right)] parse TowerExpression |= $left:TowerExpression TowerAssignmentOperator $right:TowerExpression;
+parse TowerComma = TowerExpression | $left:TowerComma ',' $right:TowerExpression;
+// Invoke computed function values without adding precedence to Foundation.
+parse TowerInvoke = '(' $callee:TowerComma ')' '(' $args:CoreArguments? ')'
+                  | $callee:CoreCall '(' $args:CoreArguments? ')'
+                  | $callee:TowerInvoke '(' $args:CoreArguments? ')';
+parse TowerExpression |= TowerInvoke;
+[precedence(150, left)] parse TowerNullAccess = $base:TowerExpression '?.' $field:Identifier
+                       | $base:TowerExpression '?[' $index:TowerExpression ']';
+[precedence(150, left)] parse TowerNullAccess |= $base:TowerNullAccess '.' $field:Identifier
+                        | $base:TowerNullAccess '[' $index:TowerExpression ']';
+parse TowerExpression |= TowerNullAccess;
+parse CoreLocation |= '(' $base:TowerComma ')' '.' $field:Identifier
+                     | '(' $base:TowerComma ')' '[' $index:TowerExpression ']'
+                     | $base:CoreCall '.' $field:Identifier | $base:CoreCall '[' $index:TowerExpression ']';
+parse CoreLocation |= $base:TowerInvoke '.' $field:Identifier | $base:TowerInvoke '[' $index:TowerExpression ']'
+                     | $base:CoreSyntaxProperty '[' $index:TowerExpression ']';
+// Disable the Foundation binary alternative before activating nested operands.
+parse CoreValue = CoreOperand;
+parse CoreCallArgument = CoreOperand;
+parse CoreOperand = TowerExpression;
+// syntax(Rule, operand) reads its operand with Rule. The session parses the
+// call with a table rooted at Rule and supplies it as one SyntaxOperand token,
+// accepted where a complete operand is expected.
+[contextual] token SyntaxOperand = /\x00/;
+parse CoreOperand |= SyntaxOperand;
+// Keep .right typed as TowerExpression on ordinary binary expressions.
+[precedence(10, right)] parse TowerExpression |= $left:TowerExpression '=' $capture:SyntaxOperand;
+parse Expression = TowerExpression;
+// A syntax handle uses the ordinary type-constructor grammar with a rule name.
+[contextual][keyword] token ExpectedTypeProperty = /expected_type/;
+parse CoreExpectedType = 'context_of' '(' ')' '.' ExpectedTypeProperty;
+parse CoreType |= CoreExpectedType;
+parse TowerExpression |= CoreExpectedType;
+// Unevaluated type query. Semantic resolution uses ordinary bindings/types;
+// canonical Foundation spells the resolved type, with no runtime query call.
+[contextual][keyword] token StaticTypeProperty = /static_type/;
+[contextual][keyword] token StagedValueProperty = /staged_value/;
+parse CoreExpressionType = 'inspect_operand' '(' $value:TowerExpression ')' '.' StaticTypeProperty;
+parse CoreType |= CoreExpressionType;
+parse TowerExpression |= CoreExpressionType;
+parse CoreType |= 'decltype' '(' $value:TowerExpression ')' => replace { inspect_operand($value).static_type };
+parse TowerExpression |= 'decltype' '(' $value:TowerExpression ')' => replace { inspect_operand($value).static_type };
+// Only the captured value runs in the stage. A following field or index
+// belongs to the caller, including when a module adds another spelling.
+parse CoreRequiredValue = 'inspect_operand' '(' $value:TowerExpression ')' '.' StagedValueProperty;
+parse CoreRequiredValue |= 'comptime' '(' $value:TowerExpression ')';
+parse TowerExpression |= CoreRequiredValue;
+parse CoreLocation |= $base:CoreRequiredValue '.' $field:Identifier | $base:CoreRequiredValue '[' $index:TowerExpression ']';
+// Layout projections read the selected target's type. Asking for an array
+// extent needs only its type identity, so the operand has no value effects.
+parse TowerExpression |= TowerTypeProperty;
+parse CoreSyntaxProperty = 'syntax_info' '(' $operand:TowerExpression ')' '.' $property:Identifier;
+parse CoreSyntaxProperty |= 'syntax_info' '(' $capture:SyntaxOperand ')' '.' $property:Identifier;
+parse TowerExpression |= CoreSyntaxProperty;
+parse TowerExpression |= 'alignof' '(' $type:CoreType ')'
+    => replace { type_layout($type).alignment };
+parse TowerExpression |= 'countof' '(' $value:TowerExpression ')'
+    => replace { type_layout(decltype($value)).extent };
+// Field address on a zero-based record pointer, measured in target bytes.
+// Taking the address reads layout and never loads the field's value.
+parse TowerExpression |= 'offsetof' '(' $record:TowerExpression ',' $field:Identifier ')'
+    => replace { bits(usize, &(bits($record *, convert(usize, 0))).$field) };
+// Type positions accept the same operands as calls. Semantic parameter roles
+// decide whether an operand denotes a type or a staged integer value.
+parse CoreTypeArgument = CoreOperand;
+parse CoreArrayCount = CoreOperand;
+// Contextual zero value. Aggregate defaults initialize their destination in place.
+parse TowerStorageFill = 'init_bytes' '(' $byte:Number ')'
+                       | 'init_bytes' '(' $type:CoreType ',' $byte:Number ')';
+parse TowerExpression |= TowerStorageFill;
+parse TowerExpression |= 'default' => replace { init_bytes(0) };
+parse TowerExpression |= 'default' '(' $type:CoreType ')' => replace { init_bytes($type, 0) };
+// Aggregate construction initializes destination storage, including value temporaries.
+// Bare braces require an entry so an empty statement block stays unambiguous.
+parse TowerInitializerDefault = '..' $base:CoreValue;
+parse TowerInitializerField = $name:Identifier ':' $value:CoreValue;
+parse TowerInitializerEntry = TowerInitializerField | TowerInitializerDefault;
+parse TowerInitializerEntries = TowerInitializerEntry | TowerInitializerEntries ',' TowerInitializerEntry;
+// Reuse the comma expression prefix shared with a block's first statement.
+// Inside braces its top-level operands are separate positional elements.
+// A capture starts a positional-only suffix. Keep the shared expression
+// prefix and leave the comma operator and assignment grammar unchanged.
+parse TowerCapturedElements = SyntaxOperand
+    | $prefix:TowerComma ',' SyntaxOperand
+    | $left:TowerCapturedElements ',' SyntaxOperand
+    | $left:TowerCapturedElements ',' $right:TowerExpression;
+parse TowerInitializerFields = TowerInitializerEntries ','? | $elements:TowerComma ','?
+    | $captures:TowerCapturedElements ','?;
+// A nonempty block starts with its first statement rather than reducing an
+// empty Statement* before that token. This lets ':' distinguish named fields.
+parse CoreBlock = '{' '}' | '{' Statement Statement* '}';
+parse TowerInitializer = '{' $fields:TowerInitializerFields '}'
+    | 'init' '(' $type:CoreType ')' '{' $fields:TowerInitializerFields '}'
+    | 'init' '(' $type:CoreType ')' '{' '}' @ 160 right;
+parse TowerExpression |= TowerInitializer;
+parse TowerExpressionStatement = $value:TowerComma ';';
+parse TowerDefer = 'defer' $body:TowerExpressionStatement | 'defer' $body:CoreBlock;
+// A scoped initializer, a bool test before each iteration, and an update after
+// the body (including continue). Empty clauses mean no initialization/test/update.
+// Borrowed finite traversal resolves ordinary functions on the nominal owner.
+parse TowerIterationBorrow = '&';
+parse TowerForeach = 'foreach' '(' 'var' $borrow:TowerIterationBorrow? $name:Identifier 'in' $source:CoreValue ')' $body:CoreBlock;
+parse TowerForInitial = CoreDeclare | TowerExpressionStatement | ';';
+parse TowerForCondition = TowerComma?;
+parse TowerForStep = TowerComma?;
+parse TowerFor = 'for' '(' $initial:TowerForInitial $condition:TowerForCondition ';' $step:TowerForStep ')' $body:CoreBlock;
+// Share the call prefix until the following block distinguishes a declaration.
+// The semantic header requires precisely test(). Existing bindings named test
+// still use ordinary identifier and call syntax.
+parse TowerTest = $head:CoreCall $body:CoreBlock;
+// Storage size of an unevaluated expression on the selected target.
+// Bind at the unary tier. A type-valued operand denotes the type to inspect.
+[precedence(140, right)] parse TowerExpression |= 'sizeof' $operand:TowerExpression
+    => replace { operand_layout($operand).size };
+parse TowerExpression |= 'bytesof' '(' $value:TowerExpression ')'
+    => replace { type_layout(decltype($value)).size };
+
+// `else if` continues a conditional with another conditional. Its else
+// branch is a block whose only statement is that conditional, so checking,
+// flow and lowering see ordinary nested conditionals.
+parse TowerElseIf = $statement:CoreIf;
+parse CoreIf |= 'if' $condition:CoreOperand $body:CoreBlock 'else' $otherwise:TowerElseIf;
+// `try value;` returns a call's error code when it is not zero. The checker
+// expands it to the local, conditional and cleanup it spells.
+parse TowerExitStatement = 'try' $value:TowerExpression ';';
+// Reuse the ordinary conditional and block grammar. At module scope the
+// selected block contributes declarations to its enclosing module.
+parse TowerConditionalDeclaration = 'comptime' $selection:CoreIf;
+
+[contextual][keyword] token EnclosingResultProperty = /return_type/;
+parse TowerResultProperty = 'context_of' '(' ')' '.' EnclosingResultProperty;
+parse CoreEnclosingResultType = TowerResultProperty;
+parse CoreStorageType = 'storage_type' '(' $type:CoreType ')';
+parse CoreType |= CoreEnclosingResultType | CoreStorageType;
+parse TowerExpression |= CoreEnclosingResultType | CoreStorageType;
+
+parse MatchSteps = '[' $first:Statement $items:Statement* ']';
+parse MatchCases = '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}';
+parse MatchKey = '(' $expr:TowerExpression ')';
+parse MatchKeys = '[' $keys:MatchKey* ']';
+parse MatchHistory = '[' $arms:MatchKeys* ']';
+parse MatchBranchBoundary = 'begin_match' '(' $value:CoreValue ')' | 'after_match' $test:Identifier $body:CoreBlock;
+parse TowerExpression |= 'match_operand' '(' $value:TowerMatchLiteral ')';
+
+parse Attribute = '[' $value:CoreMetadataOperand ']';
+// Counted traversal expands to the existing checked for-loop. The half-open
+// interval keeps the familiar lower-inclusive, upper-exclusive convention and
+// follows the expression evaluation rules of that loop: the start runs once and
+// the end is re-read before every test. Without a declared type the counter
+// takes the common type of both bounds, so a literal bound follows a typed
+// peer exactly as it does in a comparison. `decltype` evaluates nothing.
+[source_appendix(group)] parse MatchValidate = 'validate_subject' $subject:CoreLocation ',' $next:Statement;
+parse MatchCompare = 'compare_match_key' $name:Identifier $subject:CoreLocation ',' $current:MatchKey
+                   $site:TowerMatchLiteral ',' $history:MatchHistory $earlier:MatchKeys ';';
+parse MatchEmit = 'emit_match_arm' $subject:Identifier $boundary:MatchBranchBoundary $cases:MatchCases $history:MatchHistory;
+parse MatchStart = 'match' $value:CoreValue '{' $arms:TowerMatchArm* $fallback:TowerMatchDefault '}';
+parse MatchAction = MatchValidate | MatchCompare | MatchEmit | MatchStart;
+parse CoreIf |= 'if' 'var' $condition:CoreValue $body:CoreBlock 'else' $otherwise:CoreBlock;
+parse TowerWhile = 'while' $condition:CoreValue $body:CoreBlock
+    => replace { loop { if var $condition $body else { break; } } };
+parse Statement = CoreDeclare | CoreBlock | CoreIf | CoreLoop | CoreBreak | CoreContinue | CoreFunction
+                 | CoreReturn | CoreStruct | CoreEnum | CoreExternal | CoreExport
+                 | TowerMatch | TowerWhile | TowerFor | TowerForeach | TowerDefer
+                 | TowerExpressionStatement | CoreAttributed | TowerTest | TowerConditionalDeclaration
+                 | TowerExitStatement;
+parse Statement |= 'for' '(' 'var' $name:Identifier '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+    => replace { for (var $name: decltype($start + $end) = $start; $name < $end; $name += 1) $body };
+parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $start:TowerExpression '..' $end:TowerExpression ')' $body:CoreBlock
+    => replace { for (var $name: $type = $start; $name < $end; $name += 1) $body };
+
+parse TowerExitStatement = 'try' $value:TowerExpression ';' => run {
+    var returned = run_result_type();
+    if !checked_info(returned).valid || !checked_info(returned).is_scalar {
+        report(checked_output(), "try requires an enclosing function that returns a scalar error value");
+    }
+    if checked_info(returned).is_enum {
+        replace { { var code: context_of().return_type = $value;
+            if convert(storage_type(context_of().return_type), code) != 0 { return code; } else {} } };
+    }
+    replace { { var code: context_of().return_type = $value;
+        if code != default(decltype(code)) { return code; } else {} } };
+};
+
+// Bind the subject once. Validate it at the first use so that expanding
+// a match cannot request a specialization ahead of the initializer. Check
+// each pattern in its own comparison's scope, retaining earlier keys for
+// duplicate diagnostics and each original pattern for the report site.
+parse TowerMatch = $action:MatchAction => run {
+    if action is syntax(MatchValidate) {
+        var check: syntax(MatchValidate) = action;
+        var subject = check.subject;
+        var next = check.next;
+        if !syntax_info(subject).is_integer && syntax_info(subject).static_type != bool {
+            report(checked_output(), "match requires an integer or bool subject");
+        }
+        replace { $next };
+    }
+    if action is syntax(MatchCompare) {
+        var compare: syntax(MatchCompare) = action;
+        var name = compare.name;
+        var subject = compare.subject;
+        var current = compare.current;
+        var site = compare.site;
+        var history = compare.history;
+        var earlier = compare.earlier;
+        var type = syntax_info(subject).static_type;
+        var key = checked_operand(current.expr, type);
+        if !checked_info(key).constant { report(site, "Match patterns must be literals or enum members"); }
+        var arms = syntax_info(history.arms).child_count;
+        for (var i: usize = 0; i <= arms; i++) {
+            var group = i == arms ? earlier : history.arms[i];
+            for (var j = 0 .. syntax_info(group.keys).child_count) {
+                var prior = checked_operand(group.keys[j].expr, type);
+                if checked_info(key).bits == checked_info(prior).bits { report(site, "Duplicate match pattern"); }
+            }
+        }
+        replace { var $name = $subject == $(current.expr); };
+    }
+    if action is syntax(MatchStart) {
+        var start: syntax(MatchStart) = action;
+        var arms = start.arms;
+        var fallback = start.fallback;
+        var value = start.value;
+        var count = syntax_info(arms).child_count;
+        if count > 128 { report(checked_output(), "match supports at most 128 arms"); }
+        if run_block_depth() + count + 3 > 128 { report(checked_output(), "match lowering exceeds Foundation block nesting limit of 128"); }
+        var subject = fresh_identifier(syntax(Identifier, subject));
+        var cases = syntax(MatchCases, { $arms $fallback });
+        replace { emit_match_arm $subject begin_match ($value) $cases [] };
+    }
+    var step = syntax(MatchEmit, $action);
+    var subject = step.subject;
+    var history = step.history;
+    var cases = step.cases;
+    var boundary = step.boundary;
+    var i = syntax_info(history.arms).child_count;
+    if i == syntax_info(cases.arms).child_count {
+        if i == 0 { replace { { var $subject = $(boundary.value); validate_subject $subject, $(cases.fallback.body) } }; }
+        replace { if $(boundary.test) $(boundary.body) else { $(cases.fallback.body) } };
+    }
+    var earlier = syntax(MatchKeys, []);
+    var arm = cases.arms[i];
+    var choices = arm.patterns;
+    var length: usize = 1;
+    while syntax_info(choices).child_count > 1 { length++; choices = choices[0]; }
+    var patterns = alloc(syntax(TowerMatchLiteral), length);
+    choices = arm.patterns;
+    for (var j = length; j != 0; j--) {
+        var last = syntax_info(choices).child_count - 1;
+        var pat = syntax(TowerMatchLiteral, $(choices[last]));
+        patterns[j - 1] = pat;
+        if last != 0 { choices = choices[0]; }
+    }
+    var selected = fresh_identifier(syntax(Identifier, hit));
+    var steps = syntax(MatchSteps, [ var $selected = false; ]);
+    for (var j = 0 .. length) {
+        var pat = patterns[j];
+        var expr: syntax(TowerExpression);
+        if pat is syntax(CoreLocation) {
+            var place = syntax(CoreLocation, $pat); expr = place;
+        } else {
+            var literal = syntax(TowerExpression, match_operand($pat)); expr = literal;
+        }
+        var cmp = length > 1 ? fresh_identifier(selected) : selected;
+        var key = syntax(MatchKey, ($expr));
+        var test = syntax(Statement, compare_match_key $cmp $subject, $key $pat, $history $earlier;);
+        if length > 1 {
+            var next = syntax(MatchSteps, [ $(steps.first) $(steps.items) $test if $cmp { $selected = true; } else {} ]);
+            steps = next;
+        } else { var single = syntax(MatchSteps, [ $test ]); steps = single; }
+        var seen = syntax(MatchKeys, [ $(earlier.keys) $key ]);
+        earlier = seen;
+    }
+    free(patterns);
+    var history_next = syntax(MatchHistory, [ $(history.arms) $earlier ]);
+    var next = syntax(Statement, emit_match_arm $subject after_match $selected $(arm.body) $cases $history_next);
+    if i == 0 { replace { { var $subject = $(boundary.value); validate_subject $subject, $(steps.first) $(steps.items) $next } }; }
+    replace { if $(boundary.test) $(boundary.body) else { $(steps.first) $(steps.items) $next } };
+};
+// The largest and smallest values of an integer type on the selected target.
+// These are ordinary functions, so they add no grammar; each instance returns
+// its type's constant.
+fn maxof(T: type): T { return type_layout(T).max; }
+fn minof(T: type): T { return type_layout(T).min; }
+
+// `==` and `!=` between a u8 pointer and a string literal compare the bytes
+// up to the terminating zero through this function. A null pointer equals
+// no string. Like every function of this module, it is emitted only when a
+// program calls it.
+fn text_equal(left: u8*, right: u8*): bool {
+    if left == null || right == null { return false; }
+    var i: usize = 0;
+    while left[i] == right[i] {
+        if left[i] == 0 { return true; }
+        i++;
+    }
+    return false;
+}

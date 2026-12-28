@@ -1,0 +1,51 @@
+import tower;
+import library.program_types;
+
+// Runs a program's functions in order. Every backend shares this and adds only
+// what calls program_step: a loop on a desktop, a display callback in a browser.
+
+struct ProgramLoop { program: Program; started: bool; ended: bool; status: i32; index: u64; last: u64; next: u64; }
+
+fn program_finish(run: ProgramLoop*, status: i32): bool {
+    run.ended = true;
+    run.status = status;
+    if run.program.stop != null { run.program.stop(run.program.context); }
+    return false;
+}
+
+// Runs start before the first frame. Returns false once the program has ended and
+// stop has run. run.status is then the exit status.
+fn program_step(run: ProgramLoop*, now: u64): bool {
+    if run.ended { return false; }
+    if !run.started {
+        run.started = true;
+        if run.program.start != null && !run.program.start(run.program.context) { return program_finish(run, 1); }
+    }
+    var frame: ProgramFrame = {index: run.index, now: now, elapsed: run.index == 0 || now < run.last ? 0 : now - run.last};
+    run.last = now;
+    run.index++;
+    return run.program.frame(run.program.context, &frame) || program_finish(run, 0);
+}
+
+// When the next frame may begin. A late frame moves the schedule instead of
+// leaving a debt of short frames.
+fn program_next_frame(run: ProgramLoop*, now: u64): u64 {
+    if run.program.frame_rate == 0 { return now; }
+    var period = 1000000000 / convert(u64, run.program.frame_rate);
+    if run.next == 0 { run.next = run.last; }
+    run.next += period;
+    if run.next < now { run.next = now; }
+    return run.next;
+}
+
+// For a backend that the display calls: whether this call should run a frame. A
+// frame may begin a 32nd of its period early. Otherwise a 60 Hz program would lose
+// every other frame on a display that runs a little over 60 Hz.
+fn program_frame_due(run: ProgramLoop*, now: u64): bool {
+    if run.program.frame_rate == 0 { return true; }
+    var period = 1000000000 / convert(u64, run.program.frame_rate);
+    if now + period / 32 < run.next { return false; }
+    run.next = now < run.next || run.next == 0 ? now + period : run.next + period;
+    if run.next < now { run.next = now; }
+    return true;
+}

@@ -1,0 +1,130 @@
+import tower;
+import library.simd_operations;
+import library.simd128;
+import library.float_vectors;
+
+// Typed 128-bit vectors on top of library.simd128.
+//
+// The 16-byte vec(T, N) types (i8_16, u8_16, i16_8, u16_8, i32_4, u32_4,
+// f32_4, i64_2, u64_2, f64_2) convert to and from v128 for free with
+// to_v128(x) and from_v128(T, v); in compiled code the conversion is a
+// register reinterpretation. The 8- and 16-lane vectors also get lane-wise
+// operators here, each one SIMD instruction: + - and, for 16-bit lanes, *;
+// & | ^ ~; << >> >>> by a scalar count (modulo the lane width); unary - on
+// signed lanes; == when every lane is equal. 2- and 4-lane vectors keep
+// their operators in library.float_vectors.
+
+fn simd_bytes(value: void*): v128 {
+    var r: v128;
+    copy(&r, value, sizeof(v128));
+    return r;
+}
+
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn i8_16_to_v128(x: i8_16): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn u8_16_to_v128(x: u8_16): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn i16_8_to_v128(x: i16_8): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn u16_8_to_v128(x: u16_8): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn i32_4_to_v128(x: i32_4): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn u32_4_to_v128(x: u32_4): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn f32_4_to_v128(x: f32_4): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn i64_2_to_v128(x: i64_2): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn u64_2_to_v128(x: u64_2): v128 { return simd_bytes(&x); }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn f64_2_to_v128(x: f64_2): v128 { return simd_bytes(&x); }
+
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_i8_16(v: v128): i8_16 { var r: i8_16; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_u8_16(v: v128): u8_16 { var r: u8_16; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_i16_8(v: v128): i16_8 { var r: i16_8; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_u16_8(v: v128): u16_8 { var r: u16_8; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_i32_4(v: v128): i32_4 { var r: i32_4; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_u32_4(v: v128): u32_4 { var r: u32_4; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_f32_4(v: v128): f32_4 { var r: f32_4; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_i64_2(v: v128): i64_2 { var r: i64_2; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_u64_2(v: v128): u64_2 { var r: u64_2; copy(&r, &v, sizeof(v128)); return r; }
+[simd(SimdOperation.Reinterpret, SimdLanes.V128)] fn v128_to_f64_2(v: v128): f64_2 { var r: f64_2; copy(&r, &v, sizeof(v128)); return r; }
+
+fn simd_vector_type(V: type): type {
+    if type_value(V) != type_value(i8_16) && type_value(V) != type_value(u8_16) && type_value(V) != type_value(i16_8)
+        && type_value(V) != type_value(u16_8) && type_value(V) != type_value(i32_4) && type_value(V) != type_value(u32_4)
+        && type_value(V) != type_value(f32_4) && type_value(V) != type_value(i64_2) && type_value(V) != type_value(u64_2)
+        && type_value(V) != type_value(f64_2) {
+        trap("Expected a 16-byte vector: i8_16, u8_16, i16_8, u16_8, i32_4, u32_4, f32_4, i64_2, u64_2 or f64_2", 0);
+    }
+    return V;
+}
+
+fn to_v128(V: type, x: V): v128 {
+    comptime if type_value(V) == type_value(i8_16) { return i8_16_to_v128(x); }
+    else if type_value(V) == type_value(u8_16) { return u8_16_to_v128(x); }
+    else if type_value(V) == type_value(i16_8) { return i16_8_to_v128(x); }
+    else if type_value(V) == type_value(u16_8) { return u16_8_to_v128(x); }
+    else if type_value(V) == type_value(i32_4) { return i32_4_to_v128(x); }
+    else if type_value(V) == type_value(u32_4) { return u32_4_to_v128(x); }
+    else if type_value(V) == type_value(f32_4) { return f32_4_to_v128(x); }
+    else if type_value(V) == type_value(i64_2) { return i64_2_to_v128(x); }
+    else if type_value(V) == type_value(u64_2) { return u64_2_to_v128(x); }
+    else if type_value(V) == type_value(f64_2) { return f64_2_to_v128(x); }
+    else { trap("Expected a 16-byte vector: i8_16, u8_16, i16_8, u16_8, i32_4, u32_4, f32_4, i64_2, u64_2 or f64_2", 0); return default; }
+}
+
+fn from_v128(V: type, v: v128): simd_vector_type(V) {
+    comptime if type_value(V) == type_value(i8_16) { return v128_to_i8_16(v); }
+    else if type_value(V) == type_value(u8_16) { return v128_to_u8_16(v); }
+    else if type_value(V) == type_value(i16_8) { return v128_to_i16_8(v); }
+    else if type_value(V) == type_value(u16_8) { return v128_to_u16_8(v); }
+    else if type_value(V) == type_value(i32_4) { return v128_to_i32_4(v); }
+    else if type_value(V) == type_value(u32_4) { return v128_to_u32_4(v); }
+    else if type_value(V) == type_value(f32_4) { return v128_to_f32_4(v); }
+    else if type_value(V) == type_value(i64_2) { return v128_to_i64_2(v); }
+    else if type_value(V) == type_value(u64_2) { return v128_to_u64_2(v); }
+    else { return v128_to_f64_2(v); }
+}
+
+// Operators on the 16-bit lane vectors, i16_8 and u16_8.
+fn lanes8_add(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), i16x8_add(to_v128(left), to_v128(right))); }
+fn lanes8_subtract(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), i16x8_sub(to_v128(left), to_v128(right))); }
+fn lanes8_multiply(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), i16x8_mul(to_v128(left), to_v128(right))); }
+fn lanes8_add_scalar(T: type, value: lanes8(T), scalar: T): lanes8(T) {
+    return from_v128(lanes8(T), i16x8_add(to_v128(value), u16x8_splat(bits(u16, scalar))));
+}
+fn lanes8_subtract_scalar(T: type, value: lanes8(T), scalar: T): lanes8(T) {
+    return from_v128(lanes8(T), i16x8_sub(to_v128(value), u16x8_splat(bits(u16, scalar))));
+}
+fn lanes8_multiply_scalar(T: type, value: lanes8(T), scalar: T): lanes8(T) {
+    return from_v128(lanes8(T), i16x8_mul(to_v128(value), u16x8_splat(bits(u16, scalar))));
+}
+// Integer multiplication commutes, so `s * v` is `v * s`.
+fn lanes8_scalar_multiply(T: type, scalar: T, value: lanes8(T)): lanes8(T) { return lanes8_multiply_scalar(T, value, scalar); }
+fn lanes8_negate(T: type, value: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), i16x8_neg(to_v128(value))); }
+fn lanes8_bit_and(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), v128_and(to_v128(left), to_v128(right))); }
+fn lanes8_bit_or(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), v128_or(to_v128(left), to_v128(right))); }
+fn lanes8_bit_xor(T: type, left: lanes8(T), right: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), v128_xor(to_v128(left), to_v128(right))); }
+fn lanes8_bit_not(T: type, value: lanes8(T)): lanes8(T) { return from_v128(lanes8(T), v128_not(to_v128(value))); }
+fn lanes8_shift_left_scalar(T: type, value: lanes8(T), count: u32): lanes8(T) { return from_v128(lanes8(T), i16x8_shl(to_v128(value), count)); }
+fn lanes8_shift_right_scalar(T: type, value: lanes8(T), count: u32): lanes8(T) {
+    comptime if type_value(T) == type_value(i16) { return from_v128(lanes8(T), i16x8_shr(to_v128(value), count)); }
+    else { return from_v128(lanes8(T), u16x8_shr(to_v128(value), count)); }
+}
+fn lanes8_shift_right_unsigned_scalar(T: type, value: lanes8(T), count: u32): lanes8(T) { return from_v128(lanes8(T), u16x8_shr(to_v128(value), count)); }
+fn lanes8_equal(T: type, left: lanes8(T), right: lanes8(T)): bool { return i16x8_all_true(i16x8_eq(to_v128(left), to_v128(right))); }
+
+// Operators on the 8-bit lane vectors, i8_16 and u8_16 (wasm has no 8-bit multiply).
+fn lanes16_add(T: type, left: lanes16(T), right: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), i8x16_add(to_v128(left), to_v128(right))); }
+fn lanes16_subtract(T: type, left: lanes16(T), right: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), i8x16_sub(to_v128(left), to_v128(right))); }
+fn lanes16_add_scalar(T: type, value: lanes16(T), scalar: T): lanes16(T) {
+    return from_v128(lanes16(T), i8x16_add(to_v128(value), u8x16_splat(bits(u8, scalar))));
+}
+fn lanes16_subtract_scalar(T: type, value: lanes16(T), scalar: T): lanes16(T) {
+    return from_v128(lanes16(T), i8x16_sub(to_v128(value), u8x16_splat(bits(u8, scalar))));
+}
+fn lanes16_negate(T: type, value: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), i8x16_neg(to_v128(value))); }
+fn lanes16_bit_and(T: type, left: lanes16(T), right: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), v128_and(to_v128(left), to_v128(right))); }
+fn lanes16_bit_or(T: type, left: lanes16(T), right: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), v128_or(to_v128(left), to_v128(right))); }
+fn lanes16_bit_xor(T: type, left: lanes16(T), right: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), v128_xor(to_v128(left), to_v128(right))); }
+fn lanes16_bit_not(T: type, value: lanes16(T)): lanes16(T) { return from_v128(lanes16(T), v128_not(to_v128(value))); }
+fn lanes16_shift_left_scalar(T: type, value: lanes16(T), count: u32): lanes16(T) { return from_v128(lanes16(T), i8x16_shl(to_v128(value), count)); }
+fn lanes16_shift_right_scalar(T: type, value: lanes16(T), count: u32): lanes16(T) {
+    comptime if type_value(T) == type_value(i8) { return from_v128(lanes16(T), i8x16_shr(to_v128(value), count)); }
+    else { return from_v128(lanes16(T), u8x16_shr(to_v128(value), count)); }
+}
+fn lanes16_shift_right_unsigned_scalar(T: type, value: lanes16(T), count: u32): lanes16(T) { return from_v128(lanes16(T), u8x16_shr(to_v128(value), count)); }
+fn lanes16_equal(T: type, left: lanes16(T), right: lanes16(T)): bool { return i8x16_all_true(i8x16_eq(to_v128(left), to_v128(right))); }

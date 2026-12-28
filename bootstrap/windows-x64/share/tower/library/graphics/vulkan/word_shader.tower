@@ -1,0 +1,8 @@
+import tower;
+import .gpu;
+import .shader_code;
+
+// Scalar compute callers need only the code span and the frame ABI. The
+// combined memory_shader interface also declares this Vulkan entry point.
+extern fn vk_gpu_word_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*): GpuShader*;
+extern fn vk_gpu_indexed_shader_memory(frame: GpuFrame*, input: VulkanIndexedWordShader*): GpuShader*;

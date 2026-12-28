@@ -1,0 +1,18 @@
+import tower;
+
+// Code generation hints for one function. They choose how the LLVM backend
+// optimizes and places a definition and never change its defined behavior.
+// Combine hints with `|`; the backend rejects contradictory combinations.
+var OptimizeNoInline: u32 = 1;      // Keep every call out of line (LLVM noinline).
+var OptimizeAlwaysInline: u32 = 2;  // Inline every direct call (LLVM alwaysinline).
+var OptimizeMinSize: u32 = 4;       // Smallest code, like clang -Oz (LLVM minsize and optsize).
+var OptimizeSize: u32 = 8;          // Smaller code, like clang -Os (LLVM optsize).
+var OptimizeSpeed: u32 = 16;        // Exempt from `--optimize size` for the whole object.
+var OptimizeCold: u32 = 32;         // Rarely executed; callers treat calls as unlikely (LLVM cold).
+
+struct Optimization { hints: u32; }
+fn optimize(hints: u32): Optimization { return { hints: hints }; }
+
+// Its bound parameter identifies the nominal attribute type in a checked
+// program. The backend matches this field layout before reading metadata.
+extern fn tower_optimization_v1(value: Optimization*): void;

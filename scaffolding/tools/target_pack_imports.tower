@@ -11,7 +11,7 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 
 enum TargetImportState: u32 { Library, Exports, Symbols }
 struct TargetImports { dll: ByteBuffer; symbols: vector(ByteBuffer); }
-var TargetImportLimit: usize = 256;
+var TargetImportLimit: usize = 2048;
 var TargetImportArchiveBytes: usize = 1048576;
 
 fn target_imports_close(imports: TargetImports*): void {

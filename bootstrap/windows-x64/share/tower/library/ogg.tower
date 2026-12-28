@@ -1,0 +1,219 @@
+import tower;
+import bytes;
+import bytes_types;
+import format_error;
+
+// Reads the packets of one logical stream from an Ogg file (RFC 3533) held in
+// memory. The first page chooses the stream. Pages of other streams are
+// skipped, and a second stream chained after the first ends is not read. Every
+// page's CRC is checked. One reader belongs to one thread at a time.
+
+var OggPageHeaderBytes: usize = 27;
+var OggNoGranule: i64 = -1;
+
+struct OggPacket {
+    data: u8*;       // Borrowed until the next call.
+    length: usize;
+    granule: i64;    // The page's position if this is its last complete packet, else -1.
+    last: bool;      // The stream ends with this packet.
+}
+
+struct OggPage {
+    continued: bool;
+    first: bool;
+    last: bool;
+    granule: i64;
+    serial: u32;
+    sequence: u32;
+    lacing: u8*;     // One byte count for each segment.
+    segments: usize;
+    body: u8*;
+    size: usize;     // Of the whole page.
+}
+
+struct OggReader {
+    data: u8*;
+    length: usize;
+    at: usize;           // Next page.
+    page: OggPage;       // Current page.
+    segment: usize;      // Next segment in it.
+    offset: usize;       // Next body byte in it.
+    final_segment: usize;  // One past the segment that ends its last packet.
+    started: bool;
+    joined: ByteBuffer;  // A packet that spans pages.
+    crc: u32[256][4];
+}
+
+// A place to return to with ogg_restore.
+struct OggMark { at: usize; page: OggPage; segment: usize; offset: usize; final_segment: usize; }
+
+fn ogg_u32(data: u8*): u32 {
+    return convert(u32, data[0]) | (convert(u32, data[1]) << 8) | (convert(u32, data[2]) << 16) | (convert(u32, data[3]) << 24);
+}
+
+// Polynomial 0x04c11db7, most significant bit first, no complements. Table t
+// advances a byte past t further zero bytes, so four bytes go in one step.
+fn ogg_build_crc(reader: OggReader*): void {
+    for (var i: u32 = 0; i < 256; i++) {
+        var value = i << 24;
+        for (var bit: u32 = 0; bit < 8; bit++) { value = (value << 1) ^ ((value >> 31) * 79764919); }
+        reader.crc[0][i] = value;
+    }
+    for (var t: usize = 1; t < 4; t++) {
+        for (var i: usize = 0; i < 256; i++) {
+            var value = reader.crc[t - 1][i];
+            reader.crc[t][i] = (value << 8) ^ reader.crc[0][value >> 24];
+        }
+    }
+}
+
+fn ogg_crc(reader: OggReader*, state: u32, data: u8*, length: usize): u32 {
+    var at: usize = 0;
+    while length - at >= 4 {
+        state ^= (convert(u32, data[at]) << 24) | (convert(u32, data[at + 1]) << 16) | (convert(u32, data[at + 2]) << 8)
+            | data[at + 3];
+        state = reader.crc[3][state >> 24] ^ reader.crc[2][(state >> 16) & 255] ^ reader.crc[1][(state >> 8) & 255]
+            ^ reader.crc[0][state & 255];
+        at += 4;
+    }
+    while at < length {
+        state = (state << 8) ^ reader.crc[0][(state >> 24) ^ data[at]];
+        at++;
+    }
+    return state;
+}
+
+// Read the header of the page at `at` without checking its CRC.
+fn ogg_parse_page(data: u8*, length: usize, at: usize, page: OggPage*): FormatError {
+    var left = length - at;
+    var from = data + at;
+    var magic = "OggS";
+    for (var i: usize = 0; i < 4; i++) {
+        if i == left { return FormatError.Truncated; }
+        if from[i] != magic[i] { return at == 0 ? FormatError.BadSignature : FormatError.Corrupt; }
+    }
+    if left < OggPageHeaderBytes { return FormatError.Truncated; }
+    if from[4] != 0 { return FormatError.Unsupported; }
+    page.continued = (from[5] & 1) != 0;
+    page.first = (from[5] & 2) != 0;
+    page.last = (from[5] & 4) != 0;
+    page.granule = bits(i64, convert(u64, ogg_u32(from + 6)) | (convert(u64, ogg_u32(from + 10)) << 32));
+    page.serial = ogg_u32(from + 14);
+    page.sequence = ogg_u32(from + 18);
+    page.segments = from[26];
+    page.lacing = from + OggPageHeaderBytes;
+    page.body = page.lacing + page.segments;
+    page.size = OggPageHeaderBytes + page.segments;
+    if left < page.size { return FormatError.Truncated; }
+    for (var i: usize = 0; i < page.segments; i++) { page.size += page.lacing[i]; }
+    return left < page.size ? FormatError.Truncated : FormatError.None;
+}
+
+// Move to the stream's next page.
+fn ogg_next_page(reader: OggReader*): FormatError {
+    loop {
+        // Every stream should flag its last page, so running out is truncation.
+        if reader.at >= reader.length { return FormatError.Truncated; }
+        var page: OggPage = default;
+        try ogg_parse_page(reader.data, reader.length, reader.at, &page);
+        var from = reader.data + reader.at;
+        reader.at += page.size;
+        // The CRC covers the page with its own field as zero.
+        var zero: u8[4] = default;
+        var state = ogg_crc(reader, 0, from, 22);
+        state = ogg_crc(reader, state, &zero[0], 4);
+        state = ogg_crc(reader, state, from + 26, page.size - 26);
+        if state != ogg_u32(from + 22) { return FormatError.BadChecksum; }
+        if reader.started {
+            if page.serial != reader.page.serial { continue; }
+            if page.sequence != reader.page.sequence + 1 || page.first { return FormatError.Corrupt; }
+        } else if !page.first || page.continued { return FormatError.Corrupt; }
+        reader.started = true;
+        reader.page = page;
+        reader.segment = 0;
+        reader.offset = 0;
+        reader.final_segment = page.segments;
+        while reader.final_segment != 0 && page.lacing[reader.final_segment - 1] == 255 { reader.final_segment--; }
+        return FormatError.None;
+    }
+}
+
+// Borrows the file until ogg_close. The first page must be complete.
+fn ogg_open(data: u8*, length: usize, reader: OggReader*): FormatError {
+    fill(reader, 0, sizeof(OggReader));
+    reader.data = data;
+    reader.length = length;
+    ogg_build_crc(reader);
+    return ogg_next_page(reader);
+}
+
+fn ogg_close(reader: OggReader*): void { bytes_dispose(&reader.joined); }
+
+// True when no packets remain.
+fn ogg_ended(reader: OggReader*): bool { return reader.page.last && reader.segment == reader.final_segment; }
+
+// Check ogg_ended first. After an error the reader cannot continue.
+fn ogg_next_packet(reader: OggReader*, packet: OggPacket*): FormatError {
+    *packet = default;
+    reader.joined.length = 0;
+    var joining = false;
+    loop {
+        var page = &reader.page;
+        if reader.segment == page.segments {
+            if page.last { return FormatError.Truncated; }
+            try ogg_next_page(reader);
+            if page.continued != joining { return FormatError.Corrupt; }
+            if page.segments == 0 { continue; }
+        }
+        var start = reader.offset;
+        var complete = false;
+        while reader.segment < page.segments && !complete {
+            var size = page.lacing[reader.segment];
+            reader.offset += size;
+            reader.segment++;
+            complete = size < 255;
+        }
+        var part = page.body + start;
+        var size = reader.offset - start;
+        if joining || !complete {
+            if !bytes_append(&reader.joined, part, size) { return FormatError.OutOfMemory; }
+            part = reader.joined.data;
+            size = reader.joined.length;
+        }
+        if complete {
+            var last = reader.segment == reader.final_segment;
+            *packet = {part, size, last ? page.granule : OggNoGranule, last && page.last};
+            return FormatError.None;
+        }
+        joining = true;
+    }
+}
+
+fn ogg_mark(reader: OggReader*): OggMark {
+    return {reader.at, reader.page, reader.segment, reader.offset, reader.final_segment};
+}
+
+fn ogg_restore(reader: OggReader*, mark: OggMark): void {
+    reader.at = mark.at;
+    reader.page = mark.page;
+    reader.segment = mark.segment;
+    reader.offset = mark.offset;
+    reader.final_segment = mark.final_segment;
+}
+
+// The position on the stream's last page, found from page headers alone. A file
+// cut short gives the last position present and `complete` false.
+fn ogg_final_granule(reader: OggReader*, complete: bool*): i64 {
+    var granule = reader.page.granule;
+    var at = reader.at;
+    *complete = reader.page.last;
+    while !*complete && at < reader.length {
+        var page: OggPage = default;
+        if ogg_parse_page(reader.data, reader.length, at, &page) != FormatError.None { break; }
+        at += page.size;
+        if page.serial != reader.page.serial { continue; }
+        if page.granule != OggNoGranule { granule = page.granule; }
+        *complete = page.last;
+    }
+    return granule;
+}

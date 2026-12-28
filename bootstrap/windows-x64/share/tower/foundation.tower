@@ -1,0 +1,4 @@
+// Foundation combines its grammar with source-defined standard types.
+// Bedrock remains independent of the type prelude.
+import foundation_syntax;
+import types;

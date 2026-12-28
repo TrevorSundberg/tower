@@ -6,6 +6,29 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
+## Windows x64
+
+`windows-x64/towerc.exe` and its adjacent `share/tower` resources run directly
+from the checkout on Windows x64. `windows-x64/lib/kernel32.lib` lets Tower
+programs link any kernel32 function without the Windows SDK. The compiler loads
+`LLVM-C.dll` 19.1.1: `playground/scripts/install_windows_llvm.ps1` installs it,
+with clang, lld and their DLLs, from the conda-forge packages pinned in
+`windows-x64/llvm.json` and checks every archive and extracted file.
+`playground/scripts/build_windows_x64.ps1` checks `windows-x64/SHA256SUMS`
+before it uses the pin as the predecessor of a native build. See
+[the Windows x64 native compiler](../docs/platform-target-matrix.md#windows-x64-native-compiler).
+
+The pin was built natively on Windows 11 by `build_windows_x64.ps1` from the
+`scaffolding` tree `dc7a7c3450b435bdf2aed703f47b34f497d71611` (main `2f30a00ae` with the
+Windows recipe), LLVM 19.1.1 from conda-forge, MSVC 14.44 and Windows SDK
+10.0.26100. Two further native generations, a build from a fresh clone and the
+executable linked from Linux-built CMake objects of the same tree were
+identical. The compiler SHA-256 is
+`200faa6c6314b4616b4c9a5a93ff4ea5e81ad757c7bac7a426ad59afa45f90dc`. The
+package checks 291 members; the SHA-256 of its `SHA256SUMS` is `bac1d0ef8cd6815aa9a9e8826799efe421037e54cc6e972cf55ceee36c9b63bc`.
+
+## Linux x64
+
 The Linux x64 development pin built from `e0dabd846` and
 [the accompanying source changes](source-changes.patch) reads
 `expected_before` on grammar declarations. Its own resources still use

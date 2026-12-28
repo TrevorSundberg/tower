@@ -736,7 +736,7 @@ experiments are preserved in Git history; they are not required build tooling.
 
 The same runtime/parser now also runs in the [static WASM playground](../../playground/README.md).
 `target_pack_import_checks.tower` checks the minimal import-definition grammar,
-duplicate/unsupported declarations, the 256-symbol limit and atomic COFF output
+duplicate/unsupported declarations, the 2,048-symbol limit and atomic COFF output
 ownership. Build/link it like the POSIX utility checks above. The portable
 `coff_import_checks.tower` fingerprints the original stack-probe import archive;
 run it with `run-guest-runtime.mjs COMPILER SOURCE EXPECTED_OUTPUT_FILE`, where

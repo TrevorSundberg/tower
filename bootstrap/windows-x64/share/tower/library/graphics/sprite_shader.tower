@@ -1,0 +1,74 @@
+import library.float_vectors;
+import library.float_constructors;
+import shader;
+
+// Draws many rectangles of one texture page, one instance for each. Draw a triangle
+// strip of 4 vertices. The strip splits a rectangle from the top right to the bottom
+// left corner of its source.
+//
+// The pixel is the nearest texel times the color. No sampler is involved, so a sprite
+// never shows a neighbour on its page. Both alphas are straight, so blend with
+// SourceAlpha and OneMinusSourceAlpha.
+//
+// Bindings: 0 SpriteShaderView, uniform. 1 SpriteShaderInstance, read-only storage. 2 the page.
+
+struct SpriteShaderInstance {
+    x: f32; y: f32; z: f32;                // where the source rectangle's x, y corner goes
+    color: u32;                            // red in the low byte, then green, blue, alpha
+    edges: f32_4;                          // along the source's width in x, y and its height in z, w
+    source: f32_4;                         // x, y, width, height in texels. Not negative
+}
+
+// The bytes of a Matrix4: clip = columns * (x, y, z, 1), with +Y up. down.r moves the outlines
+// down by this share of half the picture's height, but not the texels. sprite_painter
+// uses it to decide who gets a pixel center on an outline.
+struct SpriteShaderView { columns: f32_4[4]; down: f32_4; }
+
+[varyings().flat(1).flat(2)]
+struct SpritePoint { position: f32_4; texel: f32_2; source: f32_4; color: f32_4; }
+
+fn sprite_channel(color: u32, shift: u32): f32 { return convert(f32, (color >> shift) & 255) / 255.0; }
+
+[vertex_shader().uniform(0, 0).storage(0, 1)]
+fn sprite_vertex(input: VertexInput, view: SpriteShaderView*, sprites: SpriteShaderInstance*): SpritePoint {
+    var sprite = &sprites[input.instance];
+    var across = convert(f32, input.vertex & 1);
+    var down = convert(f32, (input.vertex >> 1) & 1);
+    var edges = sprite.edges;
+    var source = sprite.source;
+    var x = sprite.x + edges.r * across + edges.b * down;
+    var y = sprite.y + edges.g * across + edges.a * down;
+    var clip = view.columns[0] * x + view.columns[1] * y + view.columns[2] * sprite.z + view.columns[3];
+    // The corner's new place in shares of the two edges, so that every pixel keeps its texel.
+    var shift = view.down.r * clip.a;
+    var wide = view.columns[0] * edges.r + view.columns[1] * edges.g;
+    var high = view.columns[0] * edges.b + view.columns[1] * edges.a;
+    var area = wide.r * high.g - wide.g * high.r;
+    var back = area == 0.0 ? 0.0 : shift / area;
+    var point: SpritePoint;
+    point.position = f32_4(clip.r, shift - clip.g, clip.b, clip.a);
+    point.texel = f32_2(source.b * (across + high.r * back), source.a * (down - wide.r * back));
+    point.source = source;
+    point.color = f32_4(sprite_channel(sprite.color, 0), sprite_channel(sprite.color, 8),
+        sprite_channel(sprite.color, 16), sprite_channel(sprite.color, 24));
+    return point;
+}
+
+// The texel at a position, inside the source rectangle. Texture units disagree about a
+// position on the edge of a texel, which is common when a picture is scaled. This step,
+// 1/65536, is larger than most interpolation errors, so devices pick the same texel. It is
+// this small because a position within it of the next texel shows that texel too early.
+// README.md has the measurements.
+// The position counts from the source's first texel: on a large page an f32 is too coarse.
+fn sprite_texel(position: f32, first: f32, count: f32): u32 {
+    var texel = position + 0.0000152587890625;
+    var last = count - 1.0;
+    return convert(u32, first) + convert(u32, texel > last ? last : texel < 0.0 ? 0.0 : texel);
+}
+
+[fragment_shader().texture(0, 2)]
+fn sprite_pixel(input: SpritePoint, page: Texture2D*): f32_4 {
+    var x = sprite_texel(input.texel.x, input.source.r, input.source.b);
+    var y = sprite_texel(input.texel.y, input.source.g, input.source.a);
+    return load_texel(page, x, y, 0) * input.color;
+}

@@ -1,0 +1,14 @@
+import tower;
+
+// The time. Any thread may ask. Backends: host/clock_*.tower.
+
+// Nanoseconds from an arbitrary start. Never goes back.
+extern fn clock_now(): u64;
+// Wall clock, in seconds since 1970 UTC. Use it for dates, not for intervals.
+extern fn clock_unix_seconds(): i64;
+
+// Converts counter ticks without overflow. frequency is ticks per second and must
+// be below 18 billion.
+fn ticks_to_nanoseconds(ticks: u64, frequency: u64): u64 {
+    return ticks / frequency * 1000000000 + ticks % frequency * 1000000000 / frequency;
+}

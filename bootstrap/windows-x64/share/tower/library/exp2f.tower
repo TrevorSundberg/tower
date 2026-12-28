@@ -1,0 +1,110 @@
+import tower;
+import float_errors;
+
+// 2 to the power of an f32: a port of exp2f from musl (src/math/exp2f.c and exp2f_data.c, which come
+// from Arm's optimized-routines), as wasi-libc 35 (commit 1b72a152edb3) builds it for wasm32. It returns
+// the same bits as that function for every input.
+//
+// exp2f.c and exp2f_data.c:
+//   Copyright (c) 2017-2018, Arm Limited.
+//   SPDX-License-Identifier: MIT
+//
+// musl as a whole is licensed under the following standard MIT license:
+//
+//   Copyright © 2005-2020 Rich Felker, et al.
+//
+//   Permission is hereby granted, free of charge, to any person obtaining
+//   a copy of this software and associated documentation files (the
+//   "Software"), to deal in the Software without restriction, including
+//   without limitation the rights to use, copy, modify, merge, publish,
+//   distribute, sublicense, and/or sell copies of the Software, and to
+//   permit persons to whom the Software is furnished to do so, subject to
+//   the following conditions:
+//
+//   The above copyright notice and this permission notice shall be
+//   included in all copies or substantial portions of the Software.
+//
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+//   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+//   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+//   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+//   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+//   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+//   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+//
+// The arithmetic is in f64 (musl's double_t on wasm32), in the order of the C. The table holds bit
+// patterns, written in decimal because the pinned Tower compiler reads a hexadecimal literal with an e
+// in it as a float; the floats are the shortest decimals that read back as musl's doubles, whose hex
+// spelling the comments give. exp2f_test.tower checks the bits.
+
+// ULP error: 0.502 (nearest rounding.)
+// Relative error: 1.69 * 2^-34 in [-1/64, 1/64] (before rounding.)
+// Wrong count: 168353 (all nearest rounding wrong results with fma.)
+// Non-nearest ULP error: 1 (rounded ULP error)
+var Exp2fTableBits: u64 = 5;
+var Exp2fTableSize: u64 = 32; // 1 << Exp2fTableBits
+
+// __exp2f_data.tab[i] = uint(2^(i/N)) - (i << 52-BITS)
+// used for computing 2^(k/N) for an int |k| < 150 N as
+// double(tab[k%N] + (k << 52-BITS))
+var Exp2fTable: u64[32] = {
+    4607182418800017408, 4607140297302181236, 4607100335213349135, 4607062579818421073,
+    4607027079437701499, 4606993883449571754, 4606963042313658936, 4606934607594512097,
+    4606908631985796885, 4606885169335019979, 4606864274668794914, 4606846004218661165,
+    4606830415447468583, 4606817567076339586, 4606807519112221737, 4606800332876043653,
+    4606796071031487437, 4606794797614391156, 4606796578062795143, 4606801479247646227,
+    4606809569504174299, 4606820918663955941, 4606835598087680144, 4606853680698631517,
+    4606875241016906669, 4606900355194379847, 4606929101050434204, 4606961558108475497,
+    4606997807633245319, 4607037932668951391, 4607082018078232794, 4607130150581978432,
+};
+
+// __exp2f_data.shift_scaled: 0x1.8p+52 / N
+var Exp2fShiftScaled: f64 = 211106232532992.0;
+
+// __exp2f_data.poly
+var Exp2fPoly: f64[3] = {
+    0.05550361559341535, // 0x1.c6af84b912394p-5
+    0.2402284522445722,  // 0x1.ebfce50fac4f3p-3
+    0.6931471806916203,  // 0x1.62e42ff0c52d6p-1
+};
+
+fn exp2f_top12(x: f32): u32 {
+    return bits(u32, x) >> 20;
+}
+
+fn exp2f(x: f32): f32 {
+    var xd = convert(f64, x);
+    var abstop = exp2f_top12(x) & 0x7ff;
+    if abstop >= exp2f_top12(128.0) {
+        // |x| >= 128 or x is nan.
+        if bits(u32, x) == 0xff800000 { // -INFINITY
+            return 0.0;
+        }
+        if abstop >= exp2f_top12(bits(f32, 0x7f800000)) { // INFINITY
+            return x + x;
+        }
+        if x > 0.0 {
+            return math_oflowf(0);
+        }
+        if x <= -150.0 {
+            return math_uflowf(0);
+        }
+    }
+
+    // x = k/N + r with r in [-1/(2N), 1/(2N)] and int k.
+    var kd = xd + Exp2fShiftScaled;
+    var ki = bits(u64, kd);
+    kd -= Exp2fShiftScaled; // k/N for int k.
+    var r = xd - kd;
+
+    // exp2(x) = 2^(k/N) * 2^r ~= s * (C0*r^3 + C1*r^2 + C2*r + 1)
+    var t = Exp2fTable[ki % Exp2fTableSize];
+    t += ki << (52 - Exp2fTableBits);
+    var s = bits(f64, t);
+    var z = Exp2fPoly[0] * r + Exp2fPoly[1];
+    var r2 = r * r;
+    var y = Exp2fPoly[2] * r + 1.0;
+    y = z * r2 + y;
+    y = y * s;
+    return convert(f32, y);
+}

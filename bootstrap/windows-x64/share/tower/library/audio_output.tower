@@ -1,0 +1,22 @@
+import tower;
+
+// Stereo sound output that the device pulls. Backends: host/audio_*.tower. Open and
+// close it on the main thread. audio_mixer.tower supplies a render function.
+
+struct AudioOutput {}              // opaque
+enum AudioOutputState: u32 {
+    Waiting,                       // render is not called yet. A browser waits for a key or button press.
+    Playing,                       // samples reach a device
+    Silent                         // no device works. render still runs in real time, so sounds end.
+}
+
+// render(context, samples, frames, rate) writes frames pairs of f32, left first, for
+// a device that plays rate frames per second. It runs on a thread of the device, or
+// between frames where there are no threads. It must not lock, allocate or wait.
+// The rate and the frames asked for may change between calls. When the user picks
+// another device, the output follows and render does not notice.
+// Returns null when out of memory. A missing device is a state, not an error.
+extern fn audio_output_open(render: function(void, void*, f32*, u32, u32), context: void*): AudioOutput*;
+extern fn audio_output_state(output: AudioOutput*): u32;
+// render is not running and will not run again once this returns.
+extern fn audio_output_close(output: AudioOutput*): void;

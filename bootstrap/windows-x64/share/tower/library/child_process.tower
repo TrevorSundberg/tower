@@ -1,0 +1,17 @@
+import tower;
+
+// Starts other programs, for build tools. Backends: host/process_*.tower. Only
+// Linux has one so far, because the Tower compiler runs only there.
+
+struct ChildProcess { id: i32; ended: bool; status: i32; }
+
+// arguments ends with null. The first names the program: a path, or a name to look
+// for in PATH. What it prints replaces the file output, or goes where this program
+// prints if that is null. False when nothing was started. A program that cannot be
+// run ends with status 127.
+extern fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool;
+// True once it ended. status is then its exit status, or 128 plus the signal that
+// ended it. Never waits. Call it until it returns true, also after process_stop.
+extern fn process_ended(process: ChildProcess*): bool;
+// Ends it at once. Programs that it started itself go on.
+extern fn process_stop(process: ChildProcess*): void;

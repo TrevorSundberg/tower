@@ -1,0 +1,55 @@
+import tower;
+import library.bounds;
+import library.float_vectors;
+import library.vector_math;
+import matrix4;
+
+// What a camera can see, as six planes whose normals point inward. They come out of the
+// matrix without a square root, so the normals do not have length one.
+//
+// The tests never miss anything visible. Near an edge of the view they can say yes to
+// something that lies just outside, as such tests do.
+//
+//     var view = frustum_of(&clip);
+//     if view.sees_sphere(ball) { draw(ball); }
+struct Frustum { planes: Plane[6]; }    // left, right, bottom, top, depth 0, depth 1
+
+fn frustum_plane(row: f32_4): Plane { return {normal: {row.r, row.g, row.b}, offset: row.a}; }
+
+// clip is projection * view, or projection * view * model for a frustum in the model's
+// space. A point is visible when -w <= x <= w, -w <= y <= w and 0 <= z <= w, so each plane
+// is a sum of two rows. This holds for normal, reversed and infinite depth.
+fn frustum_of(clip: Matrix4*): Frustum {
+    var x: f32_4 = {clip.columns[0].r, clip.columns[1].r, clip.columns[2].r, clip.columns[3].r};
+    var y: f32_4 = {clip.columns[0].g, clip.columns[1].g, clip.columns[2].g, clip.columns[3].g};
+    var z: f32_4 = {clip.columns[0].b, clip.columns[1].b, clip.columns[2].b, clip.columns[3].b};
+    var w: f32_4 = {clip.columns[0].a, clip.columns[1].a, clip.columns[2].a, clip.columns[3].a};
+    return {planes: {frustum_plane(w + x), frustum_plane(w - x), frustum_plane(w + y), frustum_plane(w - y), frustum_plane(z), frustum_plane(w - z)}};
+}
+
+fn Frustum_sees_point(frustum: Frustum*, point: f32_3): bool {
+    for (var i: u32 = 0; i < 6; ++i) { if frustum.planes[i].side(point) < 0.0 { return false; } }
+    return true;
+}
+
+// Compare squares, because the normals have any length.
+fn Frustum_sees_sphere(frustum: Frustum*, sphere: Sphere): bool {
+    for (var i: u32 = 0; i < 6; ++i) {
+        var plane = frustum.planes[i];
+        var side = plane.side(sphere.center);
+        var square = plane.normal.dot(plane.normal);
+        if side < 0.0 && side * side > sphere.radius * sphere.radius * square { return false; }
+    }
+    return true;
+}
+
+// The corner furthest along the normal decides.
+fn Frustum_sees_box(frustum: Frustum*, box: Box3): bool {
+    for (var i: u32 = 0; i < 6; ++i) {
+        var plane = frustum.planes[i];
+        var corner: f32_3 = {plane.normal.x < 0.0 ? box.low.x : box.high.x, plane.normal.y < 0.0 ? box.low.y : box.high.y,
+            plane.normal.z < 0.0 ? box.low.z : box.high.z};
+        if plane.side(corner) < 0.0 { return false; }
+    }
+    return true;
+}

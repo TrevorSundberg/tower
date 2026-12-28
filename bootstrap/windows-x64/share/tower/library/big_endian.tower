@@ -1,0 +1,32 @@
+import tower;
+
+// Unsigned integers stored most significant byte first, as ISO base media (MP4) files, PNG, and
+// network protocols keep them. The addresses need no alignment.
+fn store_be16(at: u8*, value: u16): void {
+    at[0] = convert(u8, value >> 8);
+    at[1] = convert(u8, value & 0xFF);
+}
+
+fn store_be32(at: u8*, value: u32): void {
+    at[0] = convert(u8, value >> 24);
+    at[1] = convert(u8, (value >> 16) & 0xFF);
+    at[2] = convert(u8, (value >> 8) & 0xFF);
+    at[3] = convert(u8, value & 0xFF);
+}
+
+fn store_be64(at: u8*, value: u64): void {
+    store_be32(at, convert(u32, value >> 32));
+    store_be32(at + 4, convert(u32, value & 0xFFFFFFFF));
+}
+
+fn load_be16(at: u8*): u16 {
+    return convert(u16, at[0]) << 8 | convert(u16, at[1]);
+}
+
+fn load_be32(at: u8*): u32 {
+    return convert(u32, at[0]) << 24 | convert(u32, at[1]) << 16 | convert(u32, at[2]) << 8 | convert(u32, at[3]);
+}
+
+fn load_be64(at: u8*): u64 {
+    return convert(u64, load_be32(at)) << 32 | convert(u64, load_be32(at + 4));
+}

@@ -1,0 +1,5 @@
+import tower;
+
+struct UniformBinding { group: u32; binding: u32; }
+fn uniform_binding(group: u32, binding: u32): UniformBinding { return {group, binding}; }
+extern fn tower_shader_uniform_binding_v1(value: UniformBinding*): void;

@@ -1,0 +1,15 @@
+import tower;
+
+// The named binding belongs to the importer. A configured dependency reads it
+// through the ordinary type checker and staged expression evaluator.
+parse ImportDeclaration |= 'import' $name:ImportName '(' $property:Identifier ')' 'as' $alias:Identifier ';'
+                         | 'import' $name:String '(' $property:Identifier ')' 'as' $alias:Identifier ';';
+
+fn module_property(T: type): type {
+    struct Property { value: T; }
+    return Property;
+}
+
+fn property_value(T: type, property: module_property(T)): T {
+    return property.value;
+}

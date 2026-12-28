@@ -1,0 +1,83 @@
+import tower;
+import library.angle;
+import library.float_math;
+import library.float_vectors;
+import library.quaternion;
+import library.range;
+import library.vector_math;
+
+// Cameras that a person moves: flying or walking through a scene, and orbiting a target.
+// The functions are pure. The pose and what the person did in this frame go in, and the
+// next pose comes out. Which key or stick means what is up to the program.
+//
+//     pose = pose.step(input, rules, seconds);
+//     camera.position = pose.position;
+//     camera.rotation = pose.rotation();
+//
+// Yaw turns around +Y and pitch up and down, in radians. At 0 and 0 a camera looks along
+// -Z. Positive yaw turns left and positive pitch looks up.
+
+fn look_rotation(yaw: f32, pitch: f32): Quaternion {
+    return quaternion_about({0.0, 1.0, 0.0}, yaw) * quaternion_about({1.0, 0.0, 0.0}, pitch);
+}
+
+// The yaw and pitch, in x and y, that look along a direction of any length but zero.
+fn look_angles(direction: f32_3): f32_2 {
+    var level = f32_sqrt(direction.x * direction.x + direction.z * direction.z);
+    return {convert(f32, angle_of(-convert(f64, direction.z), -convert(f64, direction.x))),
+        convert(f32, angle_of(convert(f64, level), convert(f64, direction.y)))};
+}
+
+// turn is in radians, to the right in x and up in y: a pointer's motion times a
+// sensitivity, or a stick times a speed and the seconds of the frame.
+fn look_turned(angles: f32_2, turn: f32_2, pitch_limit: f32): f32_2 {
+    return {convert(f32, wrap_angle(convert(f64, angles.x - turn.x))), clamp_symmetric(angles.y + turn.y, pitch_limit)};
+}
+
+// ---- Flying and walking ----------------------------------------------------
+
+struct FlyPose { position: f32_3; yaw: f32; pitch: f32; }
+struct FlyInput {
+    turn: f32_2;          // as for look_turned
+    move: f32_3;          // right, up and forward, each from -1 to 1
+}
+struct FlyRules {
+    speed: f32;           // units per second
+    pitch_limit: f32;     // below a quarter of a turn, such as 1.55
+    walks: bool;          // forward stays level and up is +Y, wherever the camera looks
+}
+
+fn FlyPose_rotation(pose: FlyPose): Quaternion { return look_rotation(pose.yaw, pose.pitch); }
+
+// Turns first, then moves. Several directions at once are not faster than one.
+fn FlyPose_step(pose: FlyPose, input: FlyInput, rules: FlyRules, seconds: f32): FlyPose {
+    var angles = look_turned({pose.yaw, pose.pitch}, input.turn, rules.pitch_limit);
+    var move: f32_3 = {input.move.x, input.move.y, -input.move.z};
+    var length = move.length();
+    if length > 1.0 { move = move / length; }
+    var rotation = look_rotation(angles.x, rules.walks ? convert(f32, 0.0) : angles.y);
+    return {position: pose.position + rotation.turn(move) * (rules.speed * seconds), yaw: angles.x, pitch: angles.y};
+}
+
+// ---- Orbiting --------------------------------------------------------------
+
+struct OrbitPose { target: f32_3; yaw: f32; pitch: f32; distance: f32; }
+struct OrbitInput {
+    turn: f32_2;          // as for look_turned
+    pan: f32_2;           // moves the target right and up in the picture, in world units
+    closer: f32;          // the distance is divided by this. 1 keeps it
+}
+struct OrbitRules { pitch_limit: f32; nearest: f32; furthest: f32; }
+
+fn OrbitPose_rotation(pose: OrbitPose): Quaternion { return look_rotation(pose.yaw, pose.pitch); }
+
+// Where the camera is.
+fn OrbitPose_position(pose: OrbitPose): f32_3 {
+    return pose.target + pose.rotation().turn({0.0, 0.0, pose.distance});
+}
+
+fn OrbitPose_step(pose: OrbitPose, input: OrbitInput, rules: OrbitRules): OrbitPose {
+    var angles = look_turned({pose.yaw, pose.pitch}, input.turn, rules.pitch_limit);
+    var move = look_rotation(angles.x, angles.y).turn({input.pan.x, input.pan.y, 0.0});
+    return {target: pose.target + move, yaw: angles.x, pitch: angles.y, distance: clamp(pose.distance / input.closer, rules.nearest, rules.furthest)};
+}

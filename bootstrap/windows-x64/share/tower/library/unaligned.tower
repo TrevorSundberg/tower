@@ -1,0 +1,24 @@
+import tower;
+
+// Word access through byte pointers, as C code does with (uint32_t *) and (int *) casts.
+//
+// Each is one load or store at any alignment, in the byte order of the target: little-endian on every target that
+// Tower has. WebAssembly and the native targets allow unaligned accesses.
+
+// *(uint32_t *)p
+fn load_u32(p: u8*): u32 { return *bits(u32*, p); }
+
+// *(uint32_t *)p = value
+fn store_u32(p: u8*, value: u32): void { *bits(u32*, p) = value; }
+
+// *(int32_t *)p
+fn load_i32(p: u8*): i32 { return *bits(i32*, p); }
+
+// *(int32_t *)p = value
+fn store_i32(p: u8*, value: i32): void { *bits(i32*, p) = value; }
+
+// *(uint64_t *)p
+fn load_u64(p: u8*): u64 { return *bits(u64*, p); }
+
+// *(uint64_t *)p = value
+fn store_u64(p: u8*, value: u64): void { *bits(u64*, p) = value; }

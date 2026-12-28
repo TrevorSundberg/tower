@@ -1,0 +1,7 @@
+import types;
+
+// Allowed binary operations for integer_type and float_type.
+var Add: address_type() = 1;
+var Subtract: address_type() = 2;
+var Multiply: address_type() = 4;
+var Divide: address_type() = 8;

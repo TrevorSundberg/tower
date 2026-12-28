@@ -1,0 +1,472 @@
+import tower;
+import bytes;
+import bytes_types;
+import crc32;
+import float_vectors;
+import format_error;
+import image;
+import zlib;
+
+// PNG (ISO/IEC 15948) to and from straight-alpha RGBA8.
+//
+// Reading covers every color type, bit depth and transparency form, Adam7
+// interlacing, split IDAT chunks and all CRCs. Samples of other depths scale to
+// 8 bits as the specification's section 13.12 describes. Color space, text and
+// other ancillary chunks are checked and skipped. An unknown critical chunk is
+// Unsupported. The functions own no global state.
+
+struct PngInfo {
+    width: u32;
+    height: u32;
+    depth: u8;          // Bits per sample: 1, 2, 4, 8 or 16.
+    color: u8;          // PngGray, PngRgb, PngPalette, PngGrayAlpha or PngRgba.
+    interlaced: bool;
+}
+
+var PngGray: u8 = 0;
+var PngRgb: u8 = 2;
+var PngPalette: u8 = 3;
+var PngGrayAlpha: u8 = 4;
+var PngRgba: u8 = 6;
+
+var PngSignatureBytes: usize = 8;
+var PngChunkBytes: usize = 12;            // Length, name and CRC around the body.
+var PngMaximumInteger: u32 = 0x7fff_ffff;
+var PngMaximumRatio: usize = 1032;        // Deflate cannot expand further than this.
+
+struct PngReader {
+    info: PngInfo;
+    bits_per_pixel: u32;
+    keyed: bool;                          // tRNS names one transparent color.
+    key: u32[3];
+    palette_size: u32;
+    palette: vec(u8, 4)[256];
+}
+
+struct PngPass { x: u32; y: u32; step_x: u32; step_y: u32; width: u32; height: u32; row_bytes: usize; }
+
+fn png_u16(data: u8*): u32 { return (convert(u32, data[0]) << 8) | data[1]; }
+
+fn png_u32(data: u8*): u32 { return (png_u16(data) << 16) | png_u16(data + 2); }
+
+fn png_signature_byte(at: usize): u8 {
+    var signature: u8[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    return signature[at];
+}
+
+fn png_channels(color: u8): u32 {
+    match color {
+        0 | 3 => { return 1; }
+        4 => { return 2; }
+        2 => { return 3; }
+        6 => { return 4; }
+        _ => { return 0; }
+    }
+}
+
+fn png_check_signature(data: u8*, length: usize): FormatError {
+    for (var i: usize = 0; i < PngSignatureBytes; i++) {
+        if i == length { return FormatError.Truncated; }
+        if data[i] != png_signature_byte(i) { return FormatError.BadSignature; }
+    }
+    return FormatError.None;
+}
+
+struct PngChunk { name: u8*; body: u8*; size: u32; }
+
+fn PngChunk_named(chunk: PngChunk*, name: u8*): bool {
+    return chunk.name[0] == name[0] && chunk.name[1] == name[1] && chunk.name[2] == name[2] && chunk.name[3] == name[3];
+}
+
+fn png_next_chunk(data: u8*, length: usize, at: usize*, chunk: PngChunk*): FormatError {
+    var left = length - *at;
+    if left < PngChunkBytes { return FormatError.Truncated; }
+    var size = png_u32(data + *at);
+    if size > PngMaximumInteger { return FormatError.Corrupt; }
+    if left - PngChunkBytes < size { return FormatError.Truncated; }
+    chunk.size = size;
+    chunk.name = data + *at + 4;
+    chunk.body = chunk.name + 4;
+    *at += PngChunkBytes + size;
+    var crc = crc32_update(0, chunk.name, convert(usize, size) + 4);
+    return crc == png_u32(chunk.body + size) ? FormatError.None : FormatError.BadChecksum;
+}
+
+fn png_parse_header(chunk: PngChunk*, info: PngInfo*): FormatError {
+    if !chunk.named("IHDR") || chunk.size != 13 { return FormatError.Corrupt; }
+    var body = chunk.body;
+    *info = {png_u32(body), png_u32(body + 4), body[8], body[9], body[12] == 1};
+    if info.width == 0 || info.height == 0 { return FormatError.Corrupt; }
+    if info.width > PngMaximumInteger || info.height > PngMaximumInteger { return FormatError.Corrupt; }
+    var depth = info.depth;
+    var whole = depth == 8 || depth == 16;
+    var small = depth == 1 || depth == 2 || depth == 4;
+    var allowed = whole;
+    if info.color == PngGray { allowed = whole || small; }
+    if info.color == PngPalette { allowed = depth == 8 || small; }
+    if png_channels(info.color) == 0 || !allowed || body[12] > 1 { return FormatError.Corrupt; }
+    // One compression method and one filter method exist.
+    if body[10] != 0 || body[11] != 0 { return FormatError.Unsupported; }
+    return FormatError.None;
+}
+
+// Read only the dimensions and storage format.
+fn png_read_info(data: u8*, length: usize, info: PngInfo*): FormatError {
+    *info = default;
+    try png_check_signature(data, length);
+    var at = PngSignatureBytes;
+    var chunk: PngChunk = default;
+    try png_next_chunk(data, length, &at, &chunk);
+    return png_parse_header(&chunk, info);
+}
+
+fn png_opaque(red: u8, green: u8, blue: u8): vec(u8, 4) { return {red, green, blue, 255}; }
+
+fn png_parse_palette(chunk: PngChunk*, reader: PngReader*): FormatError {
+    var count = chunk.size / 3;
+    var color = reader.info.color;
+    if reader.palette_size != 0 || count == 0 || chunk.size % 3 != 0 || count > 256 { return FormatError.Corrupt; }
+    if color == PngGray || color == PngGrayAlpha { return FormatError.Corrupt; }
+    if color == PngPalette && count > convert(u32, 1) << reader.info.depth { return FormatError.Corrupt; }
+    reader.palette_size = count;
+    for (var i: u32 = 0; i < count; i++) {
+        var entry = chunk.body + i * 3;
+        reader.palette[i] = png_opaque(entry[0], entry[1], entry[2]);
+    }
+    return FormatError.None;
+}
+
+fn png_parse_transparency(chunk: PngChunk*, reader: PngReader*): FormatError {
+    if reader.info.color == PngPalette {
+        if chunk.size > reader.palette_size { return FormatError.Corrupt; }
+        for (var i: u32 = 0; i < chunk.size; i++) { reader.palette[i].a = chunk.body[i]; }
+        return FormatError.None;
+    }
+    var channels = png_channels(reader.info.color);
+    if channels % 2 == 0 || chunk.size != channels * 2 { return FormatError.Corrupt; }
+    for (var i: u32 = 0; i < channels; i++) { reader.key[i] = png_u16(chunk.body + i * 2); }
+    reader.keyed = true;
+    return FormatError.None;
+}
+
+fn png_paeth(left: i32, above: i32, corner: i32): i32 {
+    var to_left = above - corner;
+    var to_above = left - corner;
+    var to_corner = to_left + to_above;
+    to_left = to_left < 0 ? -to_left : to_left;
+    to_above = to_above < 0 ? -to_above : to_above;
+    to_corner = to_corner < 0 ? -to_corner : to_corner;
+    var best = to_above <= to_corner ? above : corner;
+    return to_left <= to_above && to_left <= to_corner ? left : best;
+}
+
+// Undo one row's filter in place. `above` is the unfiltered row before it, or
+// null for the first row of a pass. `step` is the distance to the left pixel.
+fn png_unfilter_row(filter: u8, row: u8*, above: u8*, size: usize, step: usize): bool {
+    if filter == 0 { return true; }
+    if filter > 4 { return false; }
+    if filter == 2 {
+        if above == null { return true; }
+        for (var i: usize = 0; i < size; i++) { row[i] += above[i]; }
+        return true;
+    }
+    // Paeth without a row above picks the left pixel, exactly like Sub.
+    if filter == 1 || (filter == 4 && above == null) {
+        for (var i = step; i < size; i++) { row[i] += row[i - step]; }
+        return true;
+    }
+    var first = step < size ? step : size;
+    if filter == 3 {
+        if above == null {
+            for (var i = step; i < size; i++) { row[i] += row[i - step] >> 1; }
+            return true;
+        }
+        for (var i: usize = 0; i < first; i++) { row[i] += above[i] >> 1; }
+        for (var i = step; i < size; i++) {
+            row[i] += convert(u8, (convert(u32, row[i - step]) + above[i]) >> 1);
+        }
+        return true;
+    }
+    // Each channel depends only on itself, so walk them one at a time and keep
+    // the neighbours in registers.
+    for (var channel: usize = 0; channel < first; channel++) {
+        var corner: i32 = above[channel];
+        var left = (row[channel] + corner) & 255;
+        row[channel] = convert(u8, left);
+        for (var i = channel + step; i < size; i += step) {
+            var up: i32 = above[i];
+            left = (row[i] + png_paeth(left, up, corner)) & 255;
+            corner = up;
+            row[i] = convert(u8, left);
+        }
+    }
+    return true;
+}
+
+// Nearest 8-bit value to a full-range 16-bit sample.
+fn png_narrow(sample: u32): u8 { return convert(u8, (sample * 255 + 32895) >> 16); }
+
+fn png_sample(data: u8*, depth: u32, index: u32): u32 {
+    if depth == 16 { return png_u16(data + convert(usize, index) * 2); }
+    if depth == 8 { return data[index]; }
+    var bit = convert(usize, index) * depth;
+    var shift = 8 - depth - convert(u32, bit & 7);
+    return (convert(u32, data[bit >> 3]) >> shift) & ((convert(u32, 1) << depth) - 1);
+}
+
+fn png_to_byte(sample: u32, depth: u32): u8 {
+    if depth == 16 { return png_narrow(sample); }
+    return convert(u8, sample * 255 / ((convert(u32, 1) << depth) - 1));
+}
+
+// Convert one unfiltered row, writing every `step`th output pixel. False if a
+// palette index has no entry.
+fn png_convert_row(reader: PngReader*, row: u8*, width: u32, out: vec(u8, 4)*, step: usize): bool {
+    var depth: u32 = reader.info.depth;
+    var color = reader.info.color;
+    if color == PngRgba && depth == 8 {
+        if step == 1 { copy(out, row, convert(usize, width) * 4); return true; }
+        for (var x: usize = 0; x < width; x++) {
+            var pixel = row + x * 4;
+            out[x * step] = {pixel[0], pixel[1], pixel[2], pixel[3]};
+        }
+        return true;
+    }
+    if color == PngRgb && depth == 8 && !reader.keyed {
+        for (var x: usize = 0; x < width; x++) {
+            var pixel = row + x * 3;
+            out[x * step] = png_opaque(pixel[0], pixel[1], pixel[2]);
+        }
+        return true;
+    }
+    if color == PngPalette {
+        for (var x: u32 = 0; x < width; x++) {
+            var index = png_sample(row, depth, x);
+            if index >= reader.palette_size { return false; }
+            out[x * step] = reader.palette[index];
+        }
+        return true;
+    }
+    var channels = png_channels(color);
+    var colors = channels - (channels % 2 == 0 ? 1 : 0);
+    for (var x: u32 = 0; x < width; x++) {
+        var sample: u32[4] = default;
+        for (var i: u32 = 0; i < channels; i++) { sample[i] = png_sample(row, depth, x * channels + i); }
+        // The key is compared before scaling. Its unused high bits are ignored.
+        var matches = reader.keyed;
+        for (var i: u32 = 0; i < colors; i++) {
+            if sample[i] != (reader.key[i] & ((convert(u32, 1) << depth) - 1)) { matches = false; }
+        }
+        var red = png_to_byte(sample[0], depth);
+        var pixel = png_opaque(red, red, red);
+        if colors == 3 { pixel = png_opaque(red, png_to_byte(sample[1], depth), png_to_byte(sample[2], depth)); }
+        if channels != colors { pixel.a = png_to_byte(sample[colors], depth); }
+        if matches { pixel.a = 0; }
+        out[x * step] = pixel;
+    }
+    return true;
+}
+
+// Adam7 pass 0 to 6, or the whole picture when it is not interlaced.
+fn png_pass(reader: PngReader*, index: usize): PngPass {
+    var info = &reader.info;
+    var pass: PngPass = {0, 0, 1, 1, info.width, info.height, 0};
+    if info.interlaced {
+        var first_x: u8[7] = {0, 4, 0, 2, 0, 1, 0};
+        var first_y: u8[7] = {0, 0, 4, 0, 2, 0, 1};
+        var step_x: u8[7] = {8, 8, 4, 4, 2, 2, 1};
+        var step_y: u8[7] = {8, 8, 8, 4, 4, 2, 2};
+        pass.x = first_x[index];
+        pass.y = first_y[index];
+        pass.step_x = step_x[index];
+        pass.step_y = step_y[index];
+        pass.width = (info.width + pass.step_x - 1 - pass.x) / pass.step_x;
+        pass.height = (info.height + pass.step_y - 1 - pass.y) / pass.step_y;
+    }
+    // A pass without columns has no filter bytes either.
+    if pass.width == 0 { pass.height = 0; }
+    pass.row_bytes = (convert(usize, pass.width) * reader.bits_per_pixel + 7) / 8;
+    return pass;
+}
+
+fn png_decode_pixels(reader: PngReader*, packed: u8*, length: usize, out: Image*): FormatError {
+    var passes: usize = reader.info.interlaced ? 7 : 1;
+    var raw_size: usize = 0;
+    for (var i: usize = 0; i < passes; i++) {
+        var pass = png_pass(reader, i);
+        raw_size += (pass.row_bytes + 1) * pass.height;
+    }
+    // Refuse to allocate for pixels the compressed data cannot hold.
+    if raw_size / PngMaximumRatio > length { return FormatError.Truncated; }
+    var raw = alloc(u8, raw_size);
+    if raw == null { return FormatError.OutOfMemory; }
+    defer free(raw);
+    var produced: usize = 0;
+    var error = zlib_decompress_span(packed, length, raw, raw_size, &produced);
+    // The caller chose no limit here, so excess pixel data is a broken file.
+    if error == FormatError.TooLarge || error == FormatError.BadSignature { return FormatError.Corrupt; }
+    try error;
+    if produced != raw_size { return FormatError.Corrupt; }
+    var picture: Image;
+    if !image_allocate(reader.info.width, reader.info.height, &picture) { return FormatError.OutOfMemory; }
+    var pixel_bytes: usize = reader.bits_per_pixel < 8 ? 1 : reader.bits_per_pixel / 8;
+    var row = raw;
+    for (var i: usize = 0; i < passes; i++) {
+        var pass = png_pass(reader, i);
+        var above: u8* = null;
+        for (var y: u32 = 0; y < pass.height; y++) {
+            var to = picture.pixels + (convert(usize, y) * pass.step_y + pass.y) * picture.width + pass.x;
+            if !png_unfilter_row(row[0], row + 1, above, pass.row_bytes, pixel_bytes)
+                || !png_convert_row(reader, row + 1, pass.width, to, pass.step_x) {
+                image_dispose(&picture);
+                return FormatError.Corrupt;
+            }
+            above = row + 1;
+            row += pass.row_bytes + 1;
+        }
+    }
+    *out = picture;
+    return FormatError.None;
+}
+
+// Decode a complete file. A picture of more than `pixel_limit` pixels is
+// TooLarge, which bounds what a hostile file can allocate. On success the caller
+// owns the image. On an error it is empty.
+fn png_decode(data: u8*, length: usize, pixel_limit: usize, out: Image*): FormatError {
+    *out = default;
+    try png_check_signature(data, length);
+    var reader: PngReader = default;
+    var info = &reader.info;
+    var at = PngSignatureBytes;
+    var chunk: PngChunk = default;
+    try png_next_chunk(data, length, &at, &chunk);
+    try png_parse_header(&chunk, info);
+    if convert(usize, info.height) > pixel_limit / info.width { return FormatError.TooLarge; }
+    reader.bits_per_pixel = png_channels(info.color) * info.depth;
+    // One IDAT is read in place. Several are joined.
+    var packed: u8* = null;
+    var packed_length: usize = 0;
+    var joined: u8* = null;
+    defer free(joined);
+    var data_ended = false;
+    loop {
+        try png_next_chunk(data, length, &at, &chunk);
+        if chunk.named("IDAT") {
+            if data_ended || (info.color == PngPalette && reader.palette_size == 0) { return FormatError.Corrupt; }
+            if packed == null {
+                packed = chunk.body;
+                packed_length = chunk.size;
+                continue;
+            }
+            if joined == null {
+                joined = alloc(u8, length);
+                if joined == null { return FormatError.OutOfMemory; }
+                copy(joined, packed, packed_length);
+                packed = joined;
+            }
+            copy(joined + packed_length, chunk.body, chunk.size);
+            packed_length += chunk.size;
+            continue;
+        }
+        data_ended = packed != null;
+        if chunk.named("IEND") { break; }
+        if chunk.named("PLTE") || chunk.named("tRNS") {
+            if data_ended { return FormatError.Corrupt; }
+            try chunk.named("PLTE") ? png_parse_palette(&chunk, &reader) : png_parse_transparency(&chunk, &reader);
+            continue;
+        }
+        if chunk.named("IHDR") { return FormatError.Corrupt; }
+        // An uppercase first letter marks a chunk no decoder may skip.
+        if (chunk.name[0] & 32) == 0 { return FormatError.Unsupported; }
+    }
+    if packed == null { return FormatError.Corrupt; }
+    return png_decode_pixels(&reader, packed, packed_length, out);
+}
+
+fn png_put_u32(out: ByteBuffer*, value: u32): bool {
+    var bytes: u8[4] = {convert(u8, value >> 24), convert(u8, (value >> 16) & 255), convert(u8, (value >> 8) & 255),
+        convert(u8, value & 255)};
+    return bytes_append(out, &bytes[0], 4);
+}
+
+fn png_put_chunk(out: ByteBuffer*, name: u8*, body: u8*, size: usize): bool {
+    var crc = crc32_update(crc32_update(0, name, 4), body, size);
+    return png_put_u32(out, convert(u32, size)) && bytes_append(out, name, 4) && bytes_append(out, body, size)
+        && png_put_u32(out, crc);
+}
+
+// Filter `row` into `out` and return the sum of the results read as signed
+// bytes, the specification's suggested measure of how well a row will compress.
+fn png_filter_row(filter: u8, row: u8*, above: u8*, size: usize, step: usize, out: u8*): u64 {
+    var total: u64 = 0;
+    for (var i: usize = 0; i < size; i++) {
+        var left: i32 = i < step ? 0 : row[i - step];
+        var up: i32 = above == null ? 0 : above[i];
+        var corner: i32 = i < step || above == null ? 0 : above[i - step];
+        var guess: i32 = 0;
+        if filter == 1 { guess = left; }
+        if filter == 2 { guess = up; }
+        if filter == 3 { guess = (left + up) >> 1; }
+        if filter == 4 { guess = png_paeth(left, up, corner); }
+        var value = (row[i] - guess) & 255;
+        out[i] = convert(u8, value);
+        total += convert(u32, value < 128 ? value : 256 - value);
+    }
+    return total;
+}
+
+// Append a complete file: 8-bit RGB when every pixel is opaque, else RGBA. An
+// error leaves the buffer's length unchanged.
+fn png_encode(image: Image*, out: ByteBuffer*): FormatError {
+    var count = image_count(image);
+    if count == 0 || image.width > PngMaximumInteger || image.height > PngMaximumInteger { return FormatError.TooLarge; }
+    var opaque = true;
+    for (var i: usize = 0; i < count; i++) { opaque = opaque && image.pixels[i].a == 255; }
+    var step: usize = opaque ? 3 : 4;
+    var row_bytes = convert(usize, image.width) * step;
+    // Two source rows, one candidate row, then the filtered picture.
+    var filtered_size = (row_bytes + 1) * image.height;
+    var scratch = alloc(u8, row_bytes * 3 + filtered_size);
+    if scratch == null { return FormatError.OutOfMemory; }
+    defer free(scratch);
+    var candidate = scratch + row_bytes * 2;
+    var filtered = scratch + row_bytes * 3;
+    var above: u8* = null;
+    for (var y: usize = 0; y < image.height; y++) {
+        var row = scratch + (y & 1) * row_bytes;
+        var from = image.pixels + y * image.width;
+        for (var x: usize = 0; x < image.width; x++) {
+            var pixel = from[x];
+            row[x * step] = pixel.r;
+            row[x * step + 1] = pixel.g;
+            row[x * step + 2] = pixel.b;
+            if !opaque { row[x * step + 3] = pixel.a; }
+        }
+        var to = filtered + y * (row_bytes + 1);
+        var best = ~convert(u64, 0);
+        for (var filter: u8 = 0; filter < 5; filter++) {
+            var total = png_filter_row(filter, row, above, row_bytes, step, candidate);
+            if total < best {
+                best = total;
+                to[0] = filter;
+                copy(to + 1, candidate, row_bytes);
+            }
+        }
+        above = row;
+    }
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    try zlib_append(filtered, filtered_size, &packed);
+    if packed.length > PngMaximumInteger { return FormatError.TooLarge; }
+    var header: ByteBuffer = default;
+    defer bytes_dispose(&header);
+    var format: u8[5] = {8, opaque ? PngRgb : PngRgba, 0, 0, 0};
+    var start = out.length;
+    var stored = png_put_u32(&header, image.width) && png_put_u32(&header, image.height)
+        && bytes_append(&header, &format[0], 5);
+    for (var i: usize = 0; i < PngSignatureBytes; i++) { stored = stored && bytes_push(out, png_signature_byte(i)); }
+    stored = stored && png_put_chunk(out, "IHDR", header.data, header.length)
+        && png_put_chunk(out, "IDAT", packed.data, packed.length) && png_put_chunk(out, "IEND", null, 0);
+    if !stored { out.length = start; return FormatError.OutOfMemory; }
+    return FormatError.None;
+}

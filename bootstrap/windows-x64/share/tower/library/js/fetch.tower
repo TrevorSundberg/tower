@@ -1,0 +1,37 @@
+import tower;
+import .js;
+
+// Loading data: fetch, Response, decompression streams, base64 and URLs.
+// Methods returning promises say so.
+
+struct JsResponse { value: JsValue; }
+[implicit] fn js_response_value(response: JsResponse): JsValue { return response.value; }
+
+// fetch(input): a promise of a Response.
+fn js_fetch(input: JsValue): JsValue { return js_global_this().call1("fetch", input); }
+// new Response(body), for example from a ReadableStream.
+fn js_response(body: JsValue): JsResponse { return {value: js_new1("Response", body)}; }
+// value instanceof Response
+fn js_is_response(value: JsValue): bool { return value.instanceof("Response"); }
+fn JsResponse_ok(response: JsResponse): bool { return response.value.get_bool("ok"); }
+fn JsResponse_status(response: JsResponse): u32 { return response.value.get_u32("status"); }
+fn JsResponse_url(response: JsResponse): JsValue { return response.value.get("url"); }
+fn JsResponse_body(response: JsResponse): JsValue { return response.value.get("body"); }
+// Promises of the whole body.
+fn JsResponse_array_buffer(response: JsResponse): JsValue { return response.value.call0("arrayBuffer"); }
+fn JsResponse_text(response: JsResponse): JsValue { return response.value.call0("text"); }
+
+// new DecompressionStream(format) / CompressionStream(format), with format
+// "gzip", "deflate" or "deflate-raw"; stream.pipeThrough(transform).
+fn js_decompression_stream(format: u8*): JsValue { return js_new1("DecompressionStream", js_literal(format)); }
+fn js_compression_stream(format: u8*): JsValue { return js_new1("CompressionStream", js_literal(format)); }
+fn js_pipe_through(stream: JsValue, transform: JsValue): JsValue { return stream.call1("pipeThrough", transform); }
+
+// atob(text) and btoa(text): binary strings and base64.
+fn js_atob(text: JsValue): JsValue { return js_global_this().call1("atob", text); }
+fn js_btoa(text: JsValue): JsValue { return js_global_this().call1("btoa", text); }
+
+// new URL(href) and new URL(href, base); value instanceof URL.
+fn js_url(href: JsValue): JsValue { return js_new1("URL", href); }
+fn js_url_with_base(href: JsValue, base: JsValue): JsValue { return js_new2("URL", href, base); }
+fn js_is_url(value: JsValue): bool { return value.instanceof("URL"); }

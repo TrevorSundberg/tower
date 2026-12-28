@@ -237,6 +237,60 @@ memory.exe > memory.compiled
 
 Check each exit code and compare the two output files byte for byte with the example's expected lines, including the final LF. Run the 16 companion files with the flags listed in the Wine section. To reproduce the Windows Server column, copy the nine PEs emitted by the Linux package into the guest and check their outputs against the same files.
 
+## Windows x64 native compiler
+
+`bootstrap/windows-x64` holds a Windows x64 compiler with its resources and a Tower-generated
+`lib/kernel32.lib`. It runs on Windows 10 1803 or later and needs no Docker, WSL or Linux host.
+It loads `LLVM-C.dll` from LLVM 19.1.1, which `playground/scripts/install_windows_llvm.ps1` installs
+from the conda-forge packages pinned in `bootstrap/windows-x64/llvm.json`. The script checks the
+SHA-256 of every archive and of every extracted file, and needs no installer or administrator rights.
+The official LLVM 19 Windows release is built for AArch64, ARM and X86 only, so its `LLVM-C.dll` and
+`clang.exe` cannot produce wasm32. conda-forge's build has every target, and 19.1.1 is the LLVM of the
+Ubuntu 24.04 image, so Windows and Linux emit the same bytes.
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\install_windows_llvm.ps1 "%LOCALAPPDATA%\Tower\llvm-19.1.1"
+set "PATH=%LOCALAPPDATA%\Tower\llvm-19.1.1\bin;%PATH%"
+bootstrap\windows-x64\towerc.exe scaffolding\tests\distribution_program.tower --interpret
+bootstrap\windows-x64\towerc.exe scaffolding\tests\distribution_program.tower -o example.exe
+example.exe
+```
+
+Both print `34 32 0A`, as do the program built with `--target wasm32-wasi` under wasmtime and the
+`--target wasm32-unknown-unknown` module in Node. Tower programs that call kernel32 functions beyond
+the runtime's ten imports link with `--link bootstrap\windows-x64\lib\kernel32.lib`. The library lists
+the 1,697 export names of Windows 11's `kernel32.dll` from `scaffolding/targets/kernel32_exports.def`,
+so no Windows SDK is needed. The SDK's own import libraries also work with `--link`.
+
+To rebuild the compiler natively, also install Visual Studio Build Tools 2022 with the MSVC x64 tools
+and a Windows 10/11 SDK: the compiler links the MSVC runtime and UCRT import libraries, which
+`lld-link` locates by itself. From a new output directory's parent:
+
+```bat
+set "TOWER_LLVM_ROOT=%LOCALAPPDATA%\Tower\llvm-19.1.1"
+powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\build_windows_x64.ps1 build\windows_x64
+```
+
+The script verifies the pin's `SHA256SUMS`, compiles `scaffolding/tools/build_windows_x64.tower`
+with the pin and runs it in a fresh directory. `TOWER_BOOTSTRAP_COMPILER` selects another predecessor
+and `TOWER_BUILD_JOBS` the parallel unit compiles. With 12 jobs on a Ryzen AI Max+ 395 a build takes
+about a minute. The first Windows compiler, before any Windows predecessor existed, came from the
+CMake cross build described under [Windows x64 compiler under Wine](#windows-x64-compiler-under-wine),
+with the registry generated from conda-forge's `include/llvm/Config`.
+
+On Windows 11 Pro 10.0.26200 the following held for the tree that the pin records:
+
+| Check | Result |
+| --- | --- |
+| Interpreter, PE, WASI and wasm32 outputs of `distribution_program.tower` | `34 32 0A` each |
+| Three object emissions | identical |
+| Self-build from the predecessor, then from each result | generations two and three identical |
+| Linked from the CMake objects cross-built on Linux with Ubuntu's LLVM 19.1.1 | identical executable |
+| `share/tower` against `build_linux_x64.sh` of the same tree | identical, without the two Linux script archives |
+| 39 wasm32, WASI and COFF outputs of eight examples and three libraries against the Linux compiler | identical |
+| The 16 example companions listed for Wine | 34 tests passed |
+| `tests/js_bridge` checks built with the pin, run in Node 26 (ES module, CommonJS, fibers) | passed |
+
 ## Reproduce the Linux checks
 
 ### Linux x64 installer and successor

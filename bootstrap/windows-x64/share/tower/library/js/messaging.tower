@@ -1,0 +1,103 @@
+import tower;
+import .js;
+import node;
+
+// Workers and messages: browser Worker, MessageChannel and MessagePort, the
+// worker global scope, Blob URLs, and Node worker_threads. Thin wrappers over
+// library/js.tower; each type converts implicitly to JsValue. Handlers are
+// JavaScript functions, usually made with js_function, and receive the
+// MessageEvent (browsers) or the message itself (Node's `on`).
+
+struct JsWorker { value: JsValue; }
+struct JsMessageChannel { value: JsValue; }
+struct JsMessagePort { value: JsValue; }
+struct JsNodeWorker { value: JsValue; }
+struct JsBlob { value: JsValue; }
+
+[implicit] fn js_worker_value(worker: JsWorker): JsValue { return worker.value; }
+[implicit] fn js_message_channel_value(channel: JsMessageChannel): JsValue { return channel.value; }
+[implicit] fn js_message_port_value(port: JsMessagePort): JsValue { return port.value; }
+[implicit] fn js_node_worker_value(worker: JsNodeWorker): JsValue { return worker.value; }
+[implicit] fn js_blob_value(blob: JsBlob): JsValue { return blob.value; }
+
+// new Worker(url, options); options is undefined or {type: "module"}.
+fn js_worker(url: JsValue, options: JsValue): JsWorker { return {value: js_new2("Worker", url, options)}; }
+fn JsWorker_ok(worker: JsWorker): bool { return worker.value.ok(); }
+fn JsWorker_keep(worker: JsWorker): JsWorker { worker.value.keep(); return worker; }
+fn JsWorker_release(worker: JsWorker): void { worker.value.release(); }
+// worker.postMessage(message, transfer); transfer is an array or undefined.
+// False when it throws (for example DataCloneError), with the exception pending.
+fn JsWorker_post_message(worker: JsWorker, message: JsValue, transfer: JsValue): bool {
+    return worker.value.call2("postMessage", message, transfer).ok();
+}
+fn JsWorker_terminate(worker: JsWorker): void { worker.value.call0("terminate"); }
+fn JsWorker_set_onmessage(worker: JsWorker, handler: JsValue): bool { return worker.value.set("onmessage", handler); }
+fn JsWorker_set_onmessageerror(worker: JsWorker, handler: JsValue): bool { return worker.value.set("onmessageerror", handler); }
+fn JsWorker_set_onerror(worker: JsWorker, handler: JsValue): bool { return worker.value.set("onerror", handler); }
+
+// new MessageChannel() and its ports.
+fn js_message_channel(): JsMessageChannel { return {value: js_new0("MessageChannel")}; }
+fn JsMessageChannel_port1(channel: JsMessageChannel): JsMessagePort { return {value: channel.value.get("port1")}; }
+fn JsMessageChannel_port2(channel: JsMessageChannel): JsMessagePort { return {value: channel.value.get("port2")}; }
+fn JsMessagePort_ok(port: JsMessagePort): bool { return port.value.ok(); }
+fn JsMessagePort_keep(port: JsMessagePort): JsMessagePort { port.value.keep(); return port; }
+fn JsMessagePort_release(port: JsMessagePort): void { port.value.release(); }
+fn JsMessagePort_post_message(port: JsMessagePort, message: JsValue, transfer: JsValue): bool {
+    return port.value.call2("postMessage", message, transfer).ok();
+}
+// port.onmessage = handler, which also starts the port.
+fn JsMessagePort_set_onmessage(port: JsMessagePort, handler: JsValue): bool { return port.value.set("onmessage", handler); }
+fn JsMessagePort_start(port: JsMessagePort): void { port.value.call0("start"); }
+fn JsMessagePort_close(port: JsMessagePort): void { port.value.call0("close"); }
+// port.on(event, handler): Node's MessagePort and parentPort.
+fn JsMessagePort_on(port: JsMessagePort, event: u8*, handler: JsValue): bool {
+    return port.value.call2("on", js_literal(event), handler).ok();
+}
+
+// The global scope of a browser worker: self.postMessage and self.onmessage.
+fn js_worker_scope_post_message(message: JsValue, transfer: JsValue): bool {
+    return js_global_this().call2("postMessage", message, transfer).ok();
+}
+fn js_worker_scope_set_onmessage(handler: JsValue): bool { return js_global_this().set("onmessage", handler); }
+
+// event.data of a MessageEvent.
+fn js_message_data(event: JsValue): JsValue { return event.get("data"); }
+
+// node:worker_threads: new Worker(script, options), where script is a path,
+// a file URL, or the source text with options {eval: true}.
+fn js_node_worker(script: JsValue, options: JsValue): JsNodeWorker {
+    var arguments: JsValue[2] = {script, options};
+    return {value: js_node_builtin("node:worker_threads").get("Worker").construct(&arguments[0], 2)};
+}
+fn JsNodeWorker_ok(worker: JsNodeWorker): bool { return worker.value.ok(); }
+fn JsNodeWorker_keep(worker: JsNodeWorker): JsNodeWorker { worker.value.keep(); return worker; }
+fn JsNodeWorker_release(worker: JsNodeWorker): void { worker.value.release(); }
+fn JsNodeWorker_post_message(worker: JsNodeWorker, message: JsValue, transfer: JsValue): bool {
+    return worker.value.call2("postMessage", message, transfer).ok();
+}
+// worker.terminate() returns a promise for the exit code.
+fn JsNodeWorker_terminate(worker: JsNodeWorker): JsValue { return worker.value.call0("terminate"); }
+// worker.on(event, handler) for "message", "error", "exit", "online".
+fn JsNodeWorker_on(worker: JsNodeWorker, event: u8*, handler: JsValue): bool {
+    return worker.value.call2("on", js_literal(event), handler).ok();
+}
+// worker_threads.parentPort inside a Node worker (null on the main thread),
+// undefined outside Node.
+fn js_node_parent_port(): JsMessagePort {
+    var threads = js_node_builtin("node:worker_threads");
+    if threads.is_undefined() { return {value: js_undefined()}; }
+    return {value: threads.get("parentPort")};
+}
+
+// new Blob(parts, {type}) and object URLs.
+fn js_blob(parts: JsValue, type: u8*): JsBlob {
+    var options = js_object();
+    options.set_literal("type", type);
+    return {value: js_new2("Blob", parts, options)};
+}
+fn JsBlob_stream(blob: JsBlob): JsValue { return blob.value.call0("stream"); }
+fn JsBlob_array_buffer(blob: JsBlob): JsValue { return blob.value.call0("arrayBuffer"); }
+fn JsBlob_size(blob: JsBlob): f64 { return blob.value.get_number("size"); }
+// URL.createObjectURL(blob) and URL.revokeObjectURL(url).
+fn js_object_url(blob: JsBlob): JsValue { return js_global("URL").call1("createObjectURL", blob); }
+fn js_revoke_object_url(url: JsValue): void { js_global("URL").call1("revokeObjectURL", url); }

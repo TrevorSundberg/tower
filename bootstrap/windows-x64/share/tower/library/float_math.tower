@@ -1,0 +1,87 @@
+import tower;
+
+// Scalar f32 math that the language has no operator for.
+
+// The nearest integer, with halves going to the even one. The value must fit
+// in i32.
+fn round_even(value: f32): i32 {
+    var whole = convert(i32, value);
+    var part = value - convert(f32, whole);
+    var odd = (whole & 1) != 0;
+    if part > 0.5 || (part == 0.5 && odd) { return whole + 1; }
+    if part < -0.5 || (part == -0.5 && odd) { return whole - 1; }
+    return whole;
+}
+
+// The functions below lower to LLVM intrinsics. Loops that use them vectorize,
+// and shaders can use them too. f32_floor becomes a C library call on targets
+// without a rounding instruction, such as baseline x86-64.
+// The interpreter has no binding for them, so test their callers in native code.
+extern fn `llvm.sqrt.f32`(value: f32): f32;
+extern fn `llvm.floor.f32`(value: f32): f32;
+extern fn `llvm.fabs.f32`(value: f32): f32;
+extern fn `llvm.fptosi.sat.i32.f32`(value: f32): i32;
+
+// Correctly rounded. A negative value gives NaN.
+fn f32_sqrt(value: f32): f32 { return `llvm.sqrt.f32`(value); }
+fn f32_floor(value: f32): f32 { return `llvm.floor.f32`(value); }
+fn f32_abs(value: f32): f32 { return `llvm.fabs.f32`(value); }
+
+// Drops the fraction. Out of range gives the nearest i32 and NaN gives zero.
+// An ordinary convert(i32, value) traps there, which also stops vectorization.
+fn f32_to_i32(value: f32): i32 { return `llvm.fptosi.sat.i32.f32`(value); }
+
+// Drops the fraction of a value below 4194304 in magnitude. Pure arithmetic, so
+// it vectorizes on every target. Larger values and NaN give a meaningless result.
+fn f32_to_i32_small(value: f32): i32 {
+    var size = `llvm.fabs.f32`(value);
+    // Adding 2^23 rounds to the nearest integer and leaves it in the low bits.
+    var rounded = bits(i32, size + 8388608.0) - 1258291200;
+    var whole = rounded - (convert(f32, rounded) > size ? 1 : 0);
+    return value < 0.0 ? 0 - whole : whole;
+}
+
+// The f64 forms, the other roundings and the other saturating conversions of WebAssembly, named after its
+// instructions, for code that must give their results (C compiled by clang for wasm32 rounds and converts with
+// them). They lower to LLVM intrinsics as well: one instruction on wasm32 (roundss and cvttss2si sequences on
+// x86-64), and native code only.
+extern fn `llvm.sqrt.f64`(value: f64): f64;
+extern fn `llvm.floor.f64`(value: f64): f64;
+extern fn `llvm.ceil.f32`(value: f32): f32;
+extern fn `llvm.ceil.f64`(value: f64): f64;
+extern fn `llvm.trunc.f32`(value: f32): f32;
+extern fn `llvm.trunc.f64`(value: f64): f64;
+extern fn `llvm.roundeven.f32`(value: f32): f32;
+extern fn `llvm.roundeven.f64`(value: f64): f64;
+extern fn `llvm.fabs.f64`(value: f64): f64;
+extern fn `llvm.fptoui.sat.i32.f32`(value: f32): u32;
+extern fn `llvm.fptosi.sat.i32.f64`(value: f64): i32;
+extern fn `llvm.fptoui.sat.i32.f64`(value: f64): u32;
+extern fn `llvm.fptosi.sat.i64.f32`(value: f32): i64;
+extern fn `llvm.fptoui.sat.i64.f32`(value: f32): u64;
+extern fn `llvm.fptosi.sat.i64.f64`(value: f64): i64;
+extern fn `llvm.fptoui.sat.i64.f64`(value: f64): u64;
+
+fn f64_sqrt(value: f64): f64 { return `llvm.sqrt.f64`(value); }
+fn f64_floor(value: f64): f64 { return `llvm.floor.f64`(value); }
+fn f64_abs(value: f64): f64 { return `llvm.fabs.f64`(value); }
+
+// Up (ceilf), toward zero (truncf), and to the nearest integral value with halves going to the even one
+// (WebAssembly's f32.nearest, C's nearbyintf in the default rounding mode).
+fn f32_ceil(value: f32): f32 { return `llvm.ceil.f32`(value); }
+fn f64_ceil(value: f64): f64 { return `llvm.ceil.f64`(value); }
+fn f32_trunc(value: f32): f32 { return `llvm.trunc.f32`(value); }
+fn f64_trunc(value: f64): f64 { return `llvm.trunc.f64`(value); }
+fn f32_nearest(value: f32): f32 { return `llvm.roundeven.f32`(value); }
+fn f64_nearest(value: f64): f64 { return `llvm.roundeven.f64`(value); }
+
+// Toward zero, saturating: NaN gives 0, a value below the range the smallest integer and one above it the largest.
+// i32_trunc_sat_f32 is f32_to_i32.
+fn i32_trunc_sat_f32(value: f32): i32 { return `llvm.fptosi.sat.i32.f32`(value); }
+fn u32_trunc_sat_f32(value: f32): u32 { return `llvm.fptoui.sat.i32.f32`(value); }
+fn i32_trunc_sat_f64(value: f64): i32 { return `llvm.fptosi.sat.i32.f64`(value); }
+fn u32_trunc_sat_f64(value: f64): u32 { return `llvm.fptoui.sat.i32.f64`(value); }
+fn i64_trunc_sat_f32(value: f32): i64 { return `llvm.fptosi.sat.i64.f32`(value); }
+fn u64_trunc_sat_f32(value: f32): u64 { return `llvm.fptoui.sat.i64.f32`(value); }
+fn i64_trunc_sat_f64(value: f64): i64 { return `llvm.fptosi.sat.i64.f64`(value); }
+fn u64_trunc_sat_f64(value: f64): u64 { return `llvm.fptoui.sat.i64.f64`(value); }

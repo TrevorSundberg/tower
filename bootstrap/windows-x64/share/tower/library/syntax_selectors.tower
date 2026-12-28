@@ -1,0 +1,7 @@
+import tower;
+
+// Like SyntaxOperand, this terminal comes from the parser session. A
+// following dot or bracket makes the capture the base of a location.
+[contextual] token SyntaxReceiver = /\x00/;
+parse CoreLocation |= $base:SyntaxReceiver '.' $field:Identifier
+                    | $base:SyntaxReceiver '[' $index:TowerExpression ']';

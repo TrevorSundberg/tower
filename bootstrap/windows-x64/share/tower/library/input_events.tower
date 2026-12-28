@@ -1,0 +1,177 @@
+import tower;
+import library.float_vectors;
+import library.input_state;
+
+// Compares two device samples and lists what happened: pressed, held, released,
+// typed, moved and scrolled. Input is large, so keep it in a global or allocate
+// it. It owns no memory. Call input_start first. To get events for triggers and
+// sticks, apply pad_past_zones to the pads of a sample before input_apply.
+
+enum InputEventKind: u32 {
+    KeyPressed, KeyHeld, KeyReleased, Typed, Edited,
+    ButtonPressed, ButtonHeld, ButtonReleased, Scrolled, Moved,
+    PadConnected, PadDisconnected, PadPressed, PadHeld, PadReleased,
+    TouchPressed, TouchHeld, TouchReleased
+}
+
+struct InputEvent {
+    kind: InputEventKind;
+    modifiers: u32;       // KeyModifiers flags
+    key: Key;             // Key* and Edited events
+    repeat: bool;         // Edited: the key is being held
+    character: u32;       // Typed: a Unicode code point
+    button: u32;          // one MouseButton or PadButton flag
+    pad: u32;
+    touch: TouchPoint;
+}
+
+struct Input {
+    now: DeviceState;
+    before: DeviceState;
+    events: InputEvent[1024];
+    event_count: usize;
+    activated: bool;      // the window gained focus since the last update
+    repeat_delay: u64;    // before a held key repeats, in the unit of now
+    repeat_interval: u64; // between repeats
+    repeat_key: Key;
+    repeat_at: u64;
+}
+
+// Pick any unit for the delays, such as frames or nanoseconds, and use the same
+// one for the now argument of input_apply.
+fn input_start(input: Input*, repeat_delay: u64, repeat_interval: u64): void {
+    *input = default;
+    input.repeat_delay = repeat_delay;
+    input.repeat_interval = repeat_interval;
+}
+
+fn key_down(input: Input*, key: Key): bool { return input.now.keys[key]; }
+fn key_pressed(input: Input*, key: Key): bool { return input.now.keys[key] && !input.before.keys[key]; }
+fn key_released(input: Input*, key: Key): bool { return !input.now.keys[key] && input.before.keys[key]; }
+fn button_down(input: Input*, button: MouseButton): bool { return (input.now.buttons & convert(u32, button)) != 0; }
+fn button_pressed(input: Input*, button: MouseButton): bool {
+    return (input.now.buttons & ~input.before.buttons & convert(u32, button)) != 0;
+}
+fn button_released(input: Input*, button: MouseButton): bool {
+    return (~input.now.buttons & input.before.buttons & convert(u32, button)) != 0;
+}
+fn pad_down(input: Input*, pad: usize, button: PadButton): bool {
+    return (input.now.pads[pad].buttons & convert(u32, button)) != 0;
+}
+fn pad_pressed(input: Input*, pad: usize, button: PadButton): bool {
+    return (input.now.pads[pad].buttons & ~input.before.pads[pad].buttons & convert(u32, button)) != 0;
+}
+fn input_modifiers(input: Input*): u32 {
+    var flags: u32 = 0;
+    if key_down(input, Key.LeftShift) || key_down(input, Key.RightShift) { flags |= convert(u32, KeyModifiers.Shift); }
+    if key_down(input, Key.LeftControl) || key_down(input, Key.RightControl) { flags |= convert(u32, KeyModifiers.Control); }
+    if key_down(input, Key.LeftAlt) || key_down(input, Key.RightAlt) { flags |= convert(u32, KeyModifiers.Alt); }
+    if key_down(input, Key.LeftMeta) || key_down(input, Key.RightMeta) { flags |= convert(u32, KeyModifiers.Meta); }
+    return flags;
+}
+
+fn input_event(input: Input*, kind: InputEventKind): InputEvent* {
+    // 255 keys with 3 events each, 64 characters, 7 pointer, 104 pad and 10 touch
+    // events fit, so a full list is a mistake here and not in the caller.
+    if input.event_count == countof(input.events) { trap("Too many input events in one frame", 0); }
+    var event = &input.events[input.event_count];
+    input.event_count++;
+    *event = {kind: kind, modifiers: input_modifiers(input), ..default};
+    return event;
+}
+
+// Keys that edit or navigate text. They repeat here, because systems disagree on
+// whether they do. Characters repeat as the user's system repeats them.
+fn key_edits(key: Key): bool {
+    match key {
+        Key.Backspace | Key.Delete | Key.Enter | Key.PadEnter | Key.Tab | Key.Left | Key.Right | Key.Up | Key.Down
+            | Key.Home | Key.End | Key.PageUp | Key.PageDown => { return true; }
+        _ => { return false; }
+    }
+}
+fn input_edited(input: Input*, key: Key, repeat: bool): void {
+    var event = input_event(input, InputEventKind.Edited);
+    event.key = key;
+    event.repeat = repeat;
+}
+fn input_keyboard(input: Input*, now: u64): void {
+    for (var code: u32 = 1 .. 256) {
+        var key = convert(Key, convert(u8, code));
+        var down = input.now.keys[code];
+        var was = input.before.keys[code];
+        if down && !was {
+            input_event(input, InputEventKind.KeyPressed).key = key;
+            if key_edits(key) {
+                input_edited(input, key, false);
+                input.repeat_key = key;
+                input.repeat_at = now + input.repeat_delay;
+            }
+        }
+        if down { input_event(input, InputEventKind.KeyHeld).key = key; }
+        else if was { input_event(input, InputEventKind.KeyReleased).key = key; }
+    }
+    // Key.None is never down.
+    if input.now.keys[input.repeat_key] && now >= input.repeat_at {
+        input_edited(input, input.repeat_key, true);
+        input.repeat_at = now + input.repeat_interval;
+    }
+    for (var i: u32 = 0 .. input.now.text_count) { input_event(input, InputEventKind.Typed).character = input.now.text[i]; }
+}
+
+// Lists the flags of two samples, one event per flag.
+fn input_flags(input: Input*, now: u32, was: u32, pressed: InputEventKind, held: InputEventKind, released: InputEventKind, pad: u32): void {
+    for (var shift: u32 = 0 .. 32) {
+        var flag = convert(u32, 1) << shift;
+        if ((now | was) & flag) == 0 { continue; }
+        if (now & ~was & flag) != 0 {
+            var event = input_event(input, pressed);
+            event.button = flag; event.pad = pad;
+        }
+        var after = input_event(input, (now & flag) != 0 ? held : released);
+        after.button = flag; after.pad = pad;
+    }
+}
+fn input_pointer(input: Input*): void {
+    input_flags(input, input.now.buttons, input.before.buttons, InputEventKind.ButtonPressed, InputEventKind.ButtonHeld, InputEventKind.ButtonReleased, 0);
+    if input.now.wheel.x != 0.0 || input.now.wheel.y != 0.0 { input_event(input, InputEventKind.Scrolled); }
+    if input.now.motion.x != 0.0 || input.now.motion.y != 0.0 { input_event(input, InputEventKind.Moved); }
+    for (var i: usize = 0 .. countof(input.now.touches)) {
+        var now = &input.now.touches[i]; var was = &input.before.touches[i];
+        var same = now.id == was.id;
+        if was.down && !(same && now.down) { input_event(input, InputEventKind.TouchReleased).touch = same ? *now : *was; }
+        if !now.down { continue; }
+        if !(same && was.down) { input_event(input, InputEventKind.TouchPressed).touch = *now; }
+        input_event(input, InputEventKind.TouchHeld).touch = *now;
+    }
+}
+fn input_pads(input: Input*): void {
+    for (var pad: u32 = 0 .. convert(u32, countof(input.now.pads))) {
+        var now = &input.now.pads[pad];
+        var was = &input.before.pads[pad];
+        if now.connected != was.connected {
+            input_event(input, now.connected ? InputEventKind.PadConnected : InputEventKind.PadDisconnected).pad = pad;
+        }
+        input_flags(input, now.buttons, was.buttons, InputEventKind.PadPressed, InputEventKind.PadHeld, InputEventKind.PadReleased, pad);
+    }
+}
+
+// Reads the next sample. The events describe this update only. A window without
+// focus reads as if nothing were pressed, so everything is released once.
+fn input_apply(input: Input*, devices: DeviceState*, now: u64): void {
+    input.before = input.now;
+    input.now = *devices;
+    input.event_count = 0;
+    input.activated = devices.active && !input.before.active;
+    if !devices.active {
+        fill(&input.now.keys[0], 0, countof(input.now.keys));
+        input.now.buttons = 0;
+        input.now.text_count = 0;
+        input.now.wheel = {0.0, 0.0};
+        input.now.motion = {0.0, 0.0};
+        for (var pad: usize = 0 .. countof(input.now.pads)) { input.now.pads[pad] = {connected: devices.pads[pad].connected, ..default}; }
+        for (var i: usize = 0 .. countof(input.now.touches)) { input.now.touches[i].down = false; }
+    }
+    input_keyboard(input, now);
+    input_pointer(input);
+    input_pads(input);
+}

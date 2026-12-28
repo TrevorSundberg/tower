@@ -1,0 +1,45 @@
+import tower;
+import float_vectors;
+
+// The cells of a line between two integer cells, both ends included. The line
+// takes one step along its longer axis at a time, and on the other axis picks
+// the cell nearest to the ideal line. A tie goes to the later cell when the
+// longer side is even, and there are no ties when it is odd.
+//
+// for (var line = grid_line(a, b); line.valid; line.next()) { use(line.cell); }
+//
+// Any cell can be read directly with cell_at. Each side of the line must be
+// shorter than 2^31 cells.
+
+struct GridLine {
+    cell: vec(i32, 2);
+    from: vec(i32, 2);
+    to: vec(i32, 2);
+    steps: i32;            // the longer side, one less than the number of cells
+    step: i32;
+    valid: bool;
+}
+
+// Move `step` of `steps` equal parts of the way from a to b, to the nearest cell.
+fn grid_part(a: i32, b: i32, step: i32, steps: i32): i32 {
+    if steps == 0 { return a; }
+    var side = b < a ? convert(i64, a) - convert(i64, b) : convert(i64, b) - convert(i64, a);
+    var moved = convert(i32, (side * convert(i64, step) + convert(i64, steps / 2)) / convert(i64, steps));
+    return b < a ? a - moved : a + moved;
+}
+
+fn GridLine_cell_at(line: GridLine*, step: i32): vec(i32, 2) {
+    return {grid_part(line.from.x, line.to.x, step, line.steps), grid_part(line.from.y, line.to.y, step, line.steps)};
+}
+
+fn grid_line(from: vec(i32, 2), to: vec(i32, 2)): GridLine {
+    var wide = to.x < from.x ? from.x - to.x : to.x - from.x;
+    var tall = to.y < from.y ? from.y - to.y : to.y - from.y;
+    return {cell: from, from: from, to: to, steps: wide > tall ? wide : tall, step: 0, valid: true};
+}
+
+fn GridLine_next(line: GridLine*): void {
+    line.step++;
+    line.valid = line.step <= line.steps;
+    if line.valid { line.cell = line.cell_at(line.step); }
+}

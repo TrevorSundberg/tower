@@ -1,0 +1,106 @@
+import tower;
+import byte_span;
+import bytes_types;
+import vector;
+
+// A parsed JSON document is one array of nodes in source order. Offsets and
+// indexes replace pointers between nodes, so a document stays compact and a
+// `comptime` stage can place it in static storage.
+enum JsonKind: u8 { Missing, Null, Bool, Number, String, Array, Object }
+
+struct JsonNode {
+    start: u32;     // byte offset of the value's first character in the source
+    length: u32;    // String: decoded bytes. Array, Object: entries. Others: spelled bytes
+    next: u32;      // the node after this value and its contents. Member name: its hash
+    kind: JsonKind;
+    integer: bool;  // a Number without a fraction or an exponent
+    used: bool;     // Member name: json_map asked for this member
+}
+
+// Lines and columns start at 1. Columns count characters, as Tower's own
+// diagnostics do.
+struct JsonLocation { offset: usize; line: usize; column: usize; }
+struct JsonError { message: u8*; at: JsonLocation; }
+
+// Borrows the source text, which must stay unchanged until json_dispose. A
+// string that contains escapes is decoded at its own offset in `text`, an owned
+// copy that exists only when some string needs it.
+struct JsonDocument {
+    source: u8*;
+    length: usize;
+    text: u8*;      // equals source when no string contains an escape
+    nodes: JsonNode*;
+    count: usize;
+    error: JsonError; // after json_read returns false
+}
+
+var JsonDepthLimit: usize = 1024;
+struct JsonOptions {
+    depth: usize;     // deepest nesting of arrays and objects
+    duplicates: bool; // accept repeated member names; the last one wins
+}
+
+// A borrowed position in a document. A failed lookup returns a value of kind
+// Missing, which further lookups pass through.
+struct JsonValue { document: JsonDocument*; index: u32; }
+
+// Borrowed UTF-8 bytes without a terminator. An escaped U+0000 is a zero byte.
+// A NUL-terminated string converts where a JsonText is expected.
+struct JsonText { data: u8*; length: usize; }
+[implicit] fn json_text_of(text: u8*): JsonText {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return { data: text, length: length };
+}
+fn JsonText_equal(left: JsonText, right: JsonText): bool {
+    return left.length == right.length && bytes_equal(left.data, right.data, left.length);
+}
+
+// `foreach (var &item in &value)` visits an array's elements or an object's
+// member values in source order, and nothing for any other kind.
+struct JsonIteration { next: u32; end: u32; step: u32; current: JsonValue; }
+fn JsonValue_iterate_begin(source: JsonValue*, state: JsonIteration*): void {
+    *state = { current: *source, ..default };
+    if source.document == null { return; }
+    var node = &source.document.nodes[source.index];
+    if node.kind != JsonKind.Array && node.kind != JsonKind.Object { return; }
+    // An object stores each member as a name node followed by its value.
+    state.step = node.kind == JsonKind.Object ? 1 : 0;
+    state.next = source.index + 1;
+    state.end = node.next;
+}
+fn JsonValue_iterate_next(source: JsonValue*, state: JsonIteration*): bool {
+    if state.next >= state.end { return false; }
+    state.current.index = state.next + state.step;
+    state.next = source.document.nodes[state.current.index].next;
+    return true;
+}
+fn JsonValue_iterate_element(source: JsonValue*, state: JsonIteration*): JsonValue* { return &state.current; }
+fn JsonValue_iterate_end(source: JsonValue*, state: JsonIteration*): void {}
+
+// How a writer places the entries of one array or object. Everything inside a
+// Line or Compact container stays on that container's line.
+enum JsonLayout: u8 {
+    Auto,    // one line if it holds no object and fits in 100 columns, else Lines
+    Lines,   // one entry per line, indented by two spaces
+    Line,    // one line, with a space after ':' and ','
+    Compact  // one line without spaces
+}
+
+struct JsonLevel {
+    start: usize;       // offset of the opening bracket in the output
+    end: u32;           // the node after a container that is copied from a document
+    layout: JsonLayout;
+    object: bool;
+    named: bool;        // a member name waits for its value
+    used: bool;         // an entry has been written
+    nested: bool;       // it holds an object at some depth
+}
+
+// Appends one JSON text to a borrowed buffer. The first error stays in `error`
+// until json_writer_close reports it.
+struct JsonWriter {
+    out: ByteBuffer*;
+    levels: vector(JsonLevel); // the document, then every open container
+    error: u8*;
+}

@@ -1,0 +1,91 @@
+import tower;
+
+// Sine and cosine in f64, written in Tower so that no C library is needed. Results
+// are within 1.2e-16 up to a million radians and within 1e-7 at the 2^30 limit. An
+// angle beyond 2^30 radians, an infinity or a NaN gives NaN.
+//
+// The polynomials and their evaluation are adapted from k_sin.c and k_cos.c of
+// FreeBSD's msun, and the split of pi/2 and its first step from e_rem_pio2.c there,
+// which was optimized by Bruce D. Evans:
+//
+//   Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+//   Developed at SunSoft, a Sun Microsystems, Inc. business.
+//   Permission to use, copy, modify, and distribute this
+//   software is freely granted, provided that this notice
+//   is preserved.
+
+struct SineCosine { sine: f64; cosine: f64; }
+
+fn sine_cosine(radians: f64): SineCosine {
+    if !(radians >= -1073741824.0 && radians <= 1073741824.0) {
+        var infinite = radians * 1e300 * 1e300;
+        return {infinite - infinite, infinite - infinite};
+    }
+    // Subtract the nearest multiple of pi/2. The first part of pi/2 has 33 bits,
+    // so its product is exact for small multiples.
+    var turns = radians * 0.6366197723675814;
+    var quarter = convert(i64, turns >= 0.0 ? turns + 0.5 : turns - 0.5);
+    var count = convert(f64, quarter);
+    var high = radians - count * 1.5707963267341256;
+    var low = count * 6.077100506506192e-11;
+    var rest = high - low;
+    var tail = (high - rest) - low;
+
+    var square = rest * rest;
+    var s = 1.58969099521155e-10;
+    s = s * square - 2.5050760253406863e-08;
+    s = s * square + 2.7557313707070068e-06;
+    s = s * square - 0.0001984126982985795;
+    s = s * square + 0.00833333333332249;
+    var cube = square * rest;
+    var sine = rest - ((square * (0.5 * tail - cube * s) - tail) + cube * 0.16666666666666632);
+
+    var c = -1.1359647557788195e-11;
+    c = c * square + 2.087572321298175e-09;
+    c = c * square - 2.7557314351390663e-07;
+    c = c * square + 2.480158728947673e-05;
+    c = c * square - 0.001388888888887411;
+    c = c * square + 0.0416666666666666;
+    var half = 0.5 * square;
+    var one = 1.0 - half;
+    var cosine = one + (((1.0 - one) - half) + (square * square * c - rest * tail));
+
+    match quarter & 3 {
+        0 => { return {sine, cosine}; }
+        1 => { return {cosine, -sine}; }
+        2 => { return {-sine, -cosine}; }
+        _ => { return {-cosine, sine}; }
+    }
+}
+
+fn sine(radians: f64): f64 { return sine_cosine(radians).sine; }
+fn cosine(radians: f64): f64 { return sine_cosine(radians).cosine; }
+
+var Pi: f64 = 3.14159265358979323846; // C's M_PI
+
+// The largest integral f64 at or below x, exactly, without a C library or an intrinsic (an f64 of 2^52 or more,
+// an infinity and a NaN are their own floor).
+fn trigonometry_floor(x: f64): f64 {
+    if !(x > -4503599627370496.0 && x < 4503599627370496.0) { return x; }
+    var whole = convert(f64, convert(i64, x));
+    return whole > x ? whole - 1.0 : whole;
+}
+
+// The sine of an angle in full turns: sine_turns(0.25) is 1, and sine_turns(t + 0.25) is the cosine of t. The
+// angle is brought into half a turn exactly and the sine summed as a Taylor series, with an error below 1e-13;
+// this is the arithmetic of the h264-mp4-encoder's hme_sine, so code ported from it gets the same bits.
+fn sine_turns(turns: f64): f64 {
+    var t = turns - trigonometry_floor(turns + 0.5);
+    if t > 0.25 || t < -0.25 {
+        t = (t > 0.0 ? 0.5 : -0.5) - t;
+    }
+    var x = t * (2.0 * Pi);
+    var square = x * x;
+    var sum: f64 = 0.0;
+    // The Taylor series, from its last term.
+    for (var n: i32 = 18; n > 0; n -= 2) {
+        sum = (1.0 - sum) * square / convert(f64, n * (n + 1));
+    }
+    return x * (1.0 - sum);
+}

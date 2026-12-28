@@ -1,0 +1,95 @@
+import tower;
+import .library.vector;
+import .library.bytes;
+import .library.bytes_types;
+import .compiler.host_text;
+import .host.driver_windows_arguments;
+
+// Explicit Windows x64 process ABI through the UCRT spawn functions and the
+// kernel32 wait. Arguments borrow caller-owned, NUL-terminated strings until
+// the call returns. _spawnv joins argv with spaces, so every argument is quoted
+// with the Microsoft CRT rules first. No PATH lookup and no shell.
+enum ToolProcessKind: i32 { Exited, Signaled, PipeFailed, ForkFailed, ExecFailed, WaitFailed, ReadFailed, RedirectFailed }
+struct ToolProcessResult {
+    kind: ToolProcessKind;
+    exit_code: i32;
+    signal: i32;
+    error: i32;
+}
+
+extern fn _spawnv(mode: i32, executable: u8*, argv: u8**): i64;
+extern fn _errno(): i32*;
+extern fn WaitForMultipleObjects(count: u32, handles: i64*, wait_all: i32, milliseconds: u32): u32;
+extern fn GetExitCodeProcess(process: i64, code: u32*): i32;
+extern fn CloseHandle(handle: i64): i32;
+
+// WaitForMultipleObjects accepts at most MAXIMUM_WAIT_OBJECTS handles.
+var ToolProcessWaitLimit: usize = 64;
+
+fn tool_process_argument(args: vector(u8*)*, text: u8*): bool {
+    return vector_push(args, text);
+}
+
+fn tool_process_quoted_dispose(quoted: vector(u8*)*): void {
+    foreach (var text in quoted) { if text != null { free(text); } }
+    vector_dispose(quoted);
+}
+
+// Quoted copies of a null-terminated argv, followed by null.
+fn tool_process_quote(args: u8**, quoted: vector(u8*)*): bool {
+    for (var at: usize = 0; args[at] != null; at++) {
+        var text: ByteBuffer = default;
+        if !driver_windows_quote(&text, args[at]) { bytes_dispose(&text); return false; }
+        if !vector_push(quoted, text.data) { bytes_dispose(&text); return false; }
+    }
+    return vector_push(quoted, null);
+}
+
+// Starts the executable without waiting and returns its process handle.
+// Returns -1 and the CRT error number in *error when it cannot start.
+fn tool_process_start(executable: u8*, args: u8**, error: i32*): i64 {
+    var quoted: vector(u8*) = default;
+    defer tool_process_quoted_dispose(&quoted);
+    var no_wait: i32 = 1;
+    var no_memory: i32 = 12;
+    *error = 0;
+    if !tool_process_quote(args, &quoted) { *error = no_memory; return -1; }
+    var handle = _spawnv(no_wait, executable, quoted.data);
+    if handle == -1 { *error = *_errno(); }
+    return handle;
+}
+
+// Waits until one of the started processes ends, closes its handle and stores
+// its position in *index. The handles stay caller-owned until they finish.
+fn tool_process_wait_any(handles: i64*, count: usize, index: usize*): ToolProcessResult {
+    var infinite: u32 = 4294967295;
+    var failed: u32 = 4294967295;
+    *index = count;
+    if count == 0 || count > ToolProcessWaitLimit {
+        return init(ToolProcessResult) { kind: ToolProcessKind.WaitFailed, ..default };
+    }
+    var signaled = WaitForMultipleObjects(convert(u32, count), handles, 0, infinite);
+    if signaled == failed || convert(usize, signaled) >= count {
+        return init(ToolProcessResult) { kind: ToolProcessKind.WaitFailed, ..default };
+    }
+    *index = convert(usize, signaled);
+    var code: u32 = 0;
+    var ok = GetExitCodeProcess(handles[*index], &code) != 0;
+    CloseHandle(handles[*index]);
+    if !ok { return init(ToolProcessResult) { kind: ToolProcessKind.WaitFailed, ..default }; }
+    return init(ToolProcessResult) { kind: ToolProcessKind.Exited, exit_code: bits(i32, code), ..default };
+}
+
+fn tool_process(executable: u8*, args: u8**): ToolProcessResult {
+    var error: i32 = 0;
+    var handle = tool_process_start(executable, args, &error);
+    if handle == -1 { return init(ToolProcessResult) { kind: ToolProcessKind.ExecFailed, error: error, ..default }; }
+    var index: usize = 0;
+    return tool_process_wait_any(&handle, 1, &index);
+}
+
+fn tool_process_status(result: ToolProcessResult): i32 {
+    var failure: i32 = 1;
+    if result.kind == ToolProcessKind.Exited { return result.exit_code; }
+    return failure;
+}

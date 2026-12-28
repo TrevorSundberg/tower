@@ -1,0 +1,123 @@
+import tower;
+import float_errors;
+
+// The base-2 logarithm of an f32: a port of log2f from musl (src/math/log2f.c and log2f_data.c, which
+// come from Arm's optimized-routines), as wasi-libc 35 (commit 1b72a152edb3) builds it for wasm32. It
+// returns the same bits as that function for every input.
+//
+// log2f.c and log2f_data.c:
+//   Copyright (c) 2017-2018, Arm Limited.
+//   SPDX-License-Identifier: MIT
+//
+// musl as a whole is licensed under the following standard MIT license:
+//
+//   Copyright © 2005-2020 Rich Felker, et al.
+//
+//   Permission is hereby granted, free of charge, to any person obtaining
+//   a copy of this software and associated documentation files (the
+//   "Software"), to deal in the Software without restriction, including
+//   without limitation the rights to use, copy, modify, merge, publish,
+//   distribute, sublicense, and/or sell copies of the Software, and to
+//   permit persons to whom the Software is furnished to do so, subject to
+//   the following conditions:
+//
+//   The above copyright notice and this permission notice shall be
+//   included in all copies or substantial portions of the Software.
+//
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+//   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+//   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+//   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+//   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+//   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+//   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+//
+// The arithmetic is in f64 (musl's double_t on wasm32), in the order of the C. Tower has no hexadecimal
+// float literals, so the numbers of the tables are written as the shortest decimals that read back as
+// the same doubles; the comments give them as musl writes them, and log2f_test.tower checks the bits.
+
+// ULP error: 0.752 (nearest rounding.)
+// Relative error: 1.9 * 2^-26 (before rounding.)
+var Log2fTableBits: u32 = 4;
+var Log2fTableSize: u32 = 16; // 1 << Log2fTableBits
+var Log2fOff: u32 = 0x3f330000;
+
+struct Log2fEntry {
+    invc: f64;
+    logc: f64;
+}
+
+// __log2f_data.tab: for each subinterval, 1/c and log2(c) for a c near its center.
+var Log2fTable: Log2fEntry[16] = {
+    {1.398907162146528, -0.48430022186289673},   // 0x1.661ec79f8f3bep+0, -0x1.efec65b963019p-2
+    {1.3403141896637998, -0.42257122959194704},  // 0x1.571ed4aaf883dp+0, -0x1.b0b6832d4fca4p-2
+    {1.286432210124115, -0.3633754347673556},    // 0x1.49539f0f010bp+0, -0x1.7418b0a1fb77bp-2
+    {1.2367150214269895, -0.30651309567405577},  // 0x1.3c995b0b80385p+0, -0x1.39de91a6dcf7bp-2
+    {1.1906977166711752, -0.25180720160537634},  // 0x1.30d190c8864a5p+0, -0x1.01d9bf3f2b631p-2
+    {1.1479821020556429, -0.19910014943794563},  // 0x1.25e227b0b8eap+0, -0x1.97c1d1b3b7afp-3
+    {1.1082251448272158, -0.14825100623281615},  // 0x1.1bb4a4a1a343fp+0, -0x1.2f9e393af3c9fp-3
+    {1.0711297413057381, -0.09913323807318392},  // 0x1.12358f08ae5bap+0, -0x1.960cbbf788d5cp-4
+    {1.036437278977283, -0.051632812977629436},  // 0x1.0953f419900a7p+0, -0x1.a6f9db6475fcep-5
+    {1.0, 0.0},                                  // 0x1p+0, 0x0p+0
+    {0.9492859795739057, 0.07508531937943004},   // 0x1.e608cfd9a47acp-1, 0x1.338ca9f24f53dp-4
+    {0.8951049428609004, 0.15987125980713107},   // 0x1.ca4b31f026aap-1, 0x1.476a9543891bap-3
+    {0.8476821620351103, 0.2384046664317681},    // 0x1.b2036576afce6p-1, 0x1.e840b4ac4e4d2p-3
+    {0.8050314851692001, 0.31288288605863257},   // 0x1.9c2d163a1aa2dp-1, 0x1.40645f0c6651cp-2
+    {0.7664671008843108, 0.38370422656453185},   // 0x1.886e6037841edp-1, 0x1.88e9c2c1b9ff8p-2
+    {0.731428603316328, 0.451211048935815},      // 0x1.767dcf5534862p-1, 0x1.ce0a44eb17bccp-2
+};
+
+// __log2f_data.poly
+var Log2fPoly: f64[4] = {
+    -0.36051725506874704, // -0x1.712b6f70a7e4dp-2
+    0.4811247078767291,   // 0x1.ecabf496832ep-2
+    -0.7213476299867769,  // -0x1.715479ffae3dep-1
+    1.4426950186867042,   // 0x1.715475f35c8b8p0
+};
+
+fn log2f(x: f32): f32 {
+    var ix = bits(u32, x);
+    // Fix sign of zero with downward rounding when x==1.
+    if ix == 0x3f800000 {
+        return 0.0;
+    }
+    if ix - 0x00800000 >= 0x7f800000 - 0x00800000 {
+        // x < 0x1p-126 or inf or nan.
+        if ix * 2 == 0 {
+            return math_divzerof(1);
+        }
+        if ix == 0x7f800000 {
+            return x; // log2(inf) == inf.
+        }
+        if (ix & 0x80000000) != 0 || ix * 2 >= 0xff000000 {
+            return math_invalidf(x);
+        }
+        // x is subnormal, normalize it.
+        ix = bits(u32, x * 8388608.0); // x * 0x1p23f
+        ix -= 23 << 23;
+    }
+
+    // x = 2^k z; where z is in range [OFF,2*OFF] and exact.
+    // The range is split into N subintervals.
+    // The ith subinterval contains z and c is near its center.
+    var tmp = ix - Log2fOff;
+    var i = (tmp >> (23 - Log2fTableBits)) % Log2fTableSize;
+    var top = tmp & 0xff800000;
+    var iz = ix - top;
+    var k = bits(i32, tmp) >> 23; // arithmetic shift
+    var invc = Log2fTable[i].invc;
+    var logc = Log2fTable[i].logc;
+    var z = convert(f64, bits(f32, iz));
+
+    // log2(x) = log1p(z/c-1)/ln2 + log2(c) + k
+    var r = z * invc - 1.0;
+    var y0 = logc + convert(f64, k);
+
+    // Pipelined polynomial evaluation to approximate log1p(r)/ln2.
+    var r2 = r * r;
+    var y = Log2fPoly[1] * r + Log2fPoly[2];
+    y = Log2fPoly[0] * r2 + y;
+    var p = Log2fPoly[3] * r + y0;
+    y = y * r2 + p;
+    return convert(f32, y);
+}

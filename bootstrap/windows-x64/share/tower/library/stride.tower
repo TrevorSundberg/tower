@@ -1,0 +1,43 @@
+import tower;
+
+// Keep word-addressable storage usable by word-based shader bindings.
+fn stride_uses_words(T: type, bytes: usize): bool {
+    return alignof(T) >= alignof(u32) && bytes % sizeof(u32) == 0;
+}
+
+// Check the target byte spacing at the caller before instantiating a record.
+// Keep the element's alignment, including when its size depends on pointer width.
+fn stride_padding(T: type, stride: usize): usize {
+    if stride < sizeof(T) { trap("Stride is smaller than the element size", 0); }
+    if stride % alignof(T) != 0 { trap("Stride must be a multiple of the element alignment", 0); }
+    var bytes = stride - sizeof(T);
+    var units = stride_uses_words(T, bytes) ? bytes / sizeof(u32) : bytes;
+    // Check the array_type bound here so the error points at the stride.
+    if units > 1048576 { trap("Stride padding exceeds 1048576 array elements", 0); }
+    return bytes;
+}
+
+// Use a marker only during type selection. An empty record would still occupy
+// a byte, and making it a field would increase an already exact stride.
+struct NoStridePadding {}
+
+fn stride_tail(T: type, bytes: usize): type {
+    if bytes == 0 { return NoStridePadding; }
+    if stride_uses_words(T, bytes) { return array_type(u32, bytes / sizeof(u32)); }
+    return array_type(u8, bytes);
+}
+
+fn stride_natural(T: type): type {
+    struct Slot { value: T; }
+    return Slot;
+}
+
+fn stride_padded(T: type, Tail: type): type {
+    struct Slot { value: T; padding: Tail; }
+    return Slot;
+}
+
+fn strided(T: type, stride: usize): type {
+    if stride == sizeof(T) { return stride_natural(T); }
+    return stride_padded(T, stride_tail(T, stride_padding(T, stride)));
+}

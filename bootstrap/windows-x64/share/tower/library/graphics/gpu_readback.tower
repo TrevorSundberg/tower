@@ -1,0 +1,9 @@
+import tower;
+import gpu;
+
+// Diagnostic operations on a frame-owned CPU-readable buffer. The host
+// checks these after submission completes, before reporting the frame.
+// The expected bytes are borrowed only during gpu_expect_bytes.
+extern fn gpu_expect_bytes(frame: GpuFrame*, readback: GpuBuffer*, offset: u64,
+    contents: void*, size: usize): void;
+extern fn gpu_report_vertex_count(frame: GpuFrame*, readback: GpuBuffer*, offset: u64): void;

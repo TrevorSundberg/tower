@@ -1,0 +1,7 @@
+import tower;
+import word_grid;
+
+// In an 8x8 compute entry the final parameter borrows this workgroup's tile.
+// The barrier is a shader operation on that same tile.
+struct WorkgroupTile { words: u32[TiledWordEdge * TiledWordEdge]; }
+extern fn tower_workgroup_barrier_v1(tile: WorkgroupTile*): void;

@@ -1,0 +1,71 @@
+import tower;
+import library.bounds;
+import library.float_math;
+import library.float_vectors;
+import library.vector_math;
+
+// Where a ray meets a plane, a box or a sphere:
+//
+//     var distance: f32;
+//     if ray.hits_box(box, &distance) { mark(ray.at(distance)); }
+//
+// A direction may have any length but zero. Distances count in lengths of the direction,
+// so they are world units when its length is one. Each function gives the first point at a
+// distance of 0 or more, and false when there is none. Boxes and spheres are solid: a ray
+// that starts inside meets them at 0. After false, `distance` is unchanged.
+
+struct Ray { origin: f32_3; direction: f32_3; }
+
+fn Ray_at(ray: Ray, distance: f32): f32_3 { return ray.origin + ray.direction * distance; }
+
+// From either side. A ray along the plane does not meet it, even when it lies within.
+fn Ray_hits_plane(ray: Ray, plane: Plane, distance: f32*): bool {
+    var toward = plane.normal.dot(ray.direction);
+    if toward == 0.0 { return false; }
+    var found = -plane.side(ray.origin) / toward;
+    if !(found >= 0.0) { return false; }
+    *distance = found;
+    return true;
+}
+
+// Narrow first..last to the part of a ray between low and high on one axis.
+fn ray_slab(origin: f32, direction: f32, low: f32, high: f32, first: f32*, last: f32*): bool {
+    // A ray along the slab is either always between its sides or never.
+    if direction == 0.0 { return origin >= low && origin <= high; }
+    var a = (low - origin) / direction;
+    var b = (high - origin) / direction;
+    var near = a < b ? a : b;
+    var far = a < b ? b : a;
+    if near > *first { *first = near; }
+    if far < *last { *last = far; }
+    return *first <= *last;
+}
+
+// A ray that only touches an edge or runs along a side meets the box.
+fn Ray_hits_box(ray: Ray, box: Box3, distance: f32*): bool {
+    var first: f32 = 0.0;
+    var last: f32 = 340282346638528859811704183484516925440.0;
+    if !ray_slab(ray.origin.x, ray.direction.x, box.low.x, box.high.x, &first, &last) { return false; }
+    if !ray_slab(ray.origin.y, ray.direction.y, box.low.y, box.high.y, &first, &last) { return false; }
+    if !ray_slab(ray.origin.z, ray.direction.z, box.low.z, box.high.z, &first, &last) { return false; }
+    *distance = first;
+    return true;
+}
+
+// Find the point of the ray nearest to the center first, then go back to the surface.
+// This keeps its digits when the sphere is small and far away.
+fn Ray_hits_sphere(ray: Ray, sphere: Sphere, distance: f32*): bool {
+    var from = ray.origin - sphere.center;
+    var room = sphere.radius * sphere.radius;
+    if from.dot(from) <= room { *distance = 0.0; return true; }
+    var square = ray.direction.dot(ray.direction);
+    var middle = -from.dot(ray.direction) / square;
+    if !(middle > 0.0) { return false; }
+    var nearest = from + ray.direction * middle;
+    var left = room - nearest.dot(nearest);
+    if !(left >= 0.0) { return false; }
+    var found = middle - f32_sqrt(left / square);
+    *distance = found;
+    if !(found > 0.0) { *distance = 0.0; }
+    return true;
+}

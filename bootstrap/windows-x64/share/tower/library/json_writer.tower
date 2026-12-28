@@ -1,0 +1,291 @@
+import tower;
+import bytes;
+import bytes_types;
+import decimal_text;
+import float_bits;
+import float_decimal;
+import float_text;
+import hex_text;
+import json;
+import json_types;
+import vector;
+
+// Deterministic JSON writer. Equal calls give equal bytes on every target.
+//
+//     var writer: JsonWriter = default;
+//     json_writer_open(&writer, &buffer, JsonLayout.Auto);
+//     json_begin_object(&writer, JsonLayout.Auto);
+//     json_put_name(&writer, "Mass");
+//     json_put(&writer, mass);
+//     json_end(&writer);
+//     if !json_writer_close(&writer) { ... the message was in writer.error ... }
+
+var JsonLineWidth: usize = 100;
+var JsonIndent: usize = 2;
+
+fn json_writer_open(writer: JsonWriter*, out: ByteBuffer*, layout: JsonLayout): void {
+    *writer = { out: out, ..default };
+    json_push_level(writer, layout, false);
+}
+
+fn json_write_fail(writer: JsonWriter*, message: u8*): void { writer.error = writer.error ?? message; }
+
+fn json_write_bytes(writer: JsonWriter*, data: u8*, count: usize): void {
+    if !bytes_append(writer.out, data, count) { json_write_fail(writer, "Out of memory"); }
+}
+
+fn json_push_level(writer: JsonWriter*, layout: JsonLayout, object: bool): void {
+    var levels = &writer.levels;
+    if !vector_reserve(levels, levels.length + 1) { json_write_fail(writer, "Out of memory"); return; }
+    levels.data[levels.length] = { start: writer.out.length, layout: layout, object: object, ..default };
+    levels.length++;
+}
+
+// The innermost open container, or null once the level stack failed to grow.
+fn json_level(writer: JsonWriter*): JsonLevel* {
+    return writer.levels.length == 0 ? null : &writer.levels.data[writer.levels.length - 1];
+}
+
+fn json_new_line(writer: JsonWriter*, depth: usize): void {
+    json_write_bytes(writer, "\n", 1);
+    for (var i: usize = 0 .. depth * JsonIndent) { json_write_bytes(writer, " ", 1); }
+}
+
+// Separate a new entry from the one before it.
+fn json_separate(writer: JsonWriter*, level: JsonLevel*): void {
+    if level.used { json_write_bytes(writer, ",", 1); }
+    if level.layout == JsonLayout.Line && level.used { json_write_bytes(writer, " ", 1); }
+    if level.layout == JsonLayout.Auto || level.layout == JsonLayout.Lines { json_new_line(writer, writer.levels.length - 1); }
+    level.used = true;
+}
+
+// Every value starts here. Returns false when it cannot be written.
+fn json_start_value(writer: JsonWriter*): bool {
+    var level = json_level(writer) ?? return false;
+    if level.object {
+        if !level.named { json_write_fail(writer, "A value in an object needs a member name"); return false; }
+        level.named = false;
+        return true;
+    }
+    if writer.levels.length > 1 { json_separate(writer, level); return true; }
+    if level.used { json_write_fail(writer, "A JSON text holds one value"); return false; }
+    level.used = true;
+    return true;
+}
+
+fn json_begin(writer: JsonWriter*, layout: JsonLayout, object: bool): void {
+    if !json_start_value(writer) { return; }
+    var outer = json_level(writer).layout;
+    if outer == JsonLayout.Line || outer == JsonLayout.Compact { layout = outer; }
+    json_push_level(writer, layout, object);
+    json_write_bytes(writer, object ? "{" : "[", 1);
+}
+fn json_begin_object(writer: JsonWriter*, layout: JsonLayout): void { json_begin(writer, layout, true); }
+fn json_begin_array(writer: JsonWriter*, layout: JsonLayout): void { json_begin(writer, layout, false); }
+
+// The offset after a line break and its indentation.
+fn json_skip_break(text: u8*, at: usize, length: usize): usize {
+    at++;
+    while at < length && text[at] == b' ' { at++; }
+    return at;
+}
+
+// Put a container that was written with one entry per line on a single line if
+// that fits. A line break in the output only ever separates entries. Measuring
+// stops at the limit, so closing a large container costs no more than one line.
+fn json_join_lines(writer: JsonWriter*, start: usize): void {
+    var text = writer.out.data;
+    var length = writer.out.length;
+    var first = start;
+    while first != 0 && text[first - 1] != b'\n' {
+        first--;
+        if start - first > JsonLineWidth { return; }
+    }
+    var width: usize = 1; // the closing bracket
+    for (var at = first; at < length;) {
+        if text[at] == b'\n' {
+            if text[at - 1] == b',' { width++; }
+            at = json_skip_break(text, at, length);
+            continue;
+        }
+        if (text[at] & 192) != 128 { width++; }
+        if width > JsonLineWidth { return; }
+        at++;
+    }
+    var out = start;
+    for (var at = start; at < length;) {
+        if text[at] == b'\n' {
+            if text[out - 1] == b',' { text[out++] = b' '; }
+            at = json_skip_break(text, at, length);
+            continue;
+        }
+        text[out++] = text[at++];
+    }
+    writer.out.length = out;
+    json_level(writer).layout = JsonLayout.Line;
+}
+
+// Close the innermost array or object.
+fn json_end(writer: JsonWriter*): void {
+    if writer.levels.length < 2 {
+        json_write_fail(writer, "No array or object is open");
+        return;
+    }
+    var level = json_level(writer);
+    if level.named { json_write_fail(writer, "A member name needs a value"); }
+    if level.used && writer.error == null {
+        if level.layout == JsonLayout.Auto && !level.nested { json_join_lines(writer, level.start); }
+        if level.layout == JsonLayout.Auto || level.layout == JsonLayout.Lines { json_new_line(writer, writer.levels.length - 2); }
+    }
+    json_write_bytes(writer, level.object ? "}" : "]", 1);
+    var nested = level.object || level.nested;
+    writer.levels.length--;
+    json_level(writer).nested ||= nested;
+}
+
+// Text in double quotes. It must be UTF-8 and may contain any character.
+fn json_write_quoted(writer: JsonWriter*, text: JsonText): void {
+    json_write_bytes(writer, "\"", 1);
+    var run: usize = 0;
+    var at: usize = 0;
+    loop {
+        at = json_plain(text.data, at, text.length);
+        while at < text.length && text.data[at] >= 128 {
+            var count = json_wide(text.data + at, text.length - at);
+            if count == 0 { json_write_fail(writer, "Invalid UTF-8 in a string"); at = text.length; break; }
+            at = json_plain(text.data, at + count, text.length);
+        }
+        json_write_bytes(writer, text.data + run, at - run);
+        if at == text.length { break; }
+        var c = text.data[at++];
+        run = at;
+        var escape: u8[6] = {b'\\', c, b'0', b'0', 0, 0};
+        var size: usize = 2;
+        if c == b'\n' { escape[1] = b'n'; }
+        else if c == b'\t' { escape[1] = b't'; }
+        else if c == b'\r' { escape[1] = b'r'; }
+        else if c == 8 { escape[1] = b'b'; }
+        else if c == 12 { escape[1] = b'f'; }
+        else if c < 32 {
+            escape[1] = b'u';
+            hex_unsigned(&escape[4], c, 2);
+            size = 6;
+        }
+        json_write_bytes(writer, &escape[0], size);
+    }
+    json_write_bytes(writer, "\"", 1);
+}
+
+fn json_put_name(writer: JsonWriter*, name: JsonText): void {
+    var level = json_level(writer);
+    if level == null { return; }
+    if !level.object || level.named { json_write_fail(writer, "A member name is out of place"); return; }
+    json_separate(writer, level);
+    level.named = true;
+    json_write_quoted(writer, name);
+    if level.layout == JsonLayout.Compact { json_write_bytes(writer, ":", 1); }
+    else { json_write_bytes(writer, ": ", 2); }
+}
+
+// Text that is already one JSON value, written as it is and not checked.
+fn json_put_raw(writer: JsonWriter*, text: JsonText): void {
+    if json_start_value(writer) { json_write_bytes(writer, text.data, text.length); }
+}
+fn json_put_null(writer: JsonWriter*): void { json_put_raw(writer, "null"); }
+
+fn json_put_text(writer: JsonWriter*, text: JsonText): void {
+    if json_start_value(writer) { json_write_quoted(writer, text); }
+}
+
+// The shortest text that reads back as the same bits. Values from 1e-6 up to
+// 1e21 have no exponent, and whole numbers have no decimal point.
+fn json_float_text(raw: u64, width: u32, output: u8*): usize {
+    var layout = float_layout(width);
+    var end: usize = 0;
+    if (raw & layout.sign) != 0 { output[end++] = b'-'; }
+    if (raw & ~layout.sign) == 0 { output[end++] = b'0'; return end; }
+    var digits: DecimalDigits;
+    var exponent: i32;
+    var count = float_shortest_digits(raw, width, &digits[0], &exponent);
+    var scientific = exponent < -6 || exponent >= 21;
+    if exponent < 0 && !scientific {
+        output[end++] = b'0';
+        output[end++] = b'.';
+        for (var i = exponent + 1; i < 0; i++) { output[end++] = b'0'; }
+    }
+    var whole = scientific ? 0 : exponent; // the digit before the decimal point
+    for (var i: usize = 0 .. count) {
+        if whole >= 0 && convert(i32, i) == whole + 1 { output[end++] = b'.'; }
+        output[end++] = digits[i];
+    }
+    if !scientific { for (var i = convert(i32, count); i <= exponent; i++) { output[end++] = b'0'; } }
+    else {
+        output[end++] = b'e';
+        end += decimal_signed(output + end, exponent);
+    }
+    return end;
+}
+
+fn json_put_float(writer: JsonWriter*, raw: u64, width: u32): void {
+    var infinity = float_layout(width).infinity;
+    if (raw & infinity) == infinity {
+        json_write_fail(writer, "NaN and infinity have no JSON spelling");
+        json_put_null(writer);
+        return;
+    }
+    var text: u8[40];
+    json_put_raw(writer, { data: &text[0], length: json_float_text(raw, width, &text[0]) });
+}
+
+// Copy a value from a document. Numbers keep their spelling.
+fn json_put_value(writer: JsonWriter*, value: JsonValue): void {
+    if value.document == null { json_write_fail(writer, "A missing value cannot be written"); json_put_null(writer); return; }
+    var document = value.document;
+    var nodes = document.nodes;
+    var outside = writer.levels.length;
+    var end = nodes[value.index].kind == JsonKind.Array || nodes[value.index].kind == JsonKind.Object
+        ? nodes[value.index].next : value.index + 1;
+    for (var at = value.index; at < end; at++) {
+        while writer.levels.length > outside && json_level(writer).end == at { json_end(writer); }
+        if writer.error != null { return; }
+        var node = &nodes[at];
+        var here: JsonValue = { document: document, index: at };
+        if at != value.index && json_level(writer).object && !json_level(writer).named { json_put_name(writer, json_text(here)); continue; }
+        if node.kind == JsonKind.Array || node.kind == JsonKind.Object {
+            json_begin(writer, JsonLayout.Auto, node.kind == JsonKind.Object);
+            json_level(writer).end = node.next;
+        }
+        else if node.kind == JsonKind.String { json_put_text(writer, json_text(here)); }
+        else { json_put_raw(writer, json_text(here)); }
+    }
+    while writer.levels.length > outside { json_end(writer); }
+}
+
+// Write a bool, any integer, f32, f64, JsonText, NUL-terminated u8* or JsonValue.
+fn json_put(T: type, writer: JsonWriter*, value: T): void {
+    comptime if type_value(T) == type_value(bool) { json_put_raw(writer, value ? "true" : "false"); }
+    else if type_value(T) == type_value(f32) { json_put_float(writer, bits(u32, value), Float32Width); }
+    else if type_value(T) == type_value(f64) { json_put_float(writer, bits(u64, value), Float64Width); }
+    else if type_value(T) == type_value(JsonText) { json_put_text(writer, value); }
+    else if type_value(T) == type_value(u8*) { json_put_text(writer, json_text_of(value)); }
+    else if type_value(T) == type_value(JsonValue) { json_put_value(writer, value); }
+    else {
+        var text: DecimalText;
+        var length = value < 0 ? decimal_signed(&text[0], convert(i64, value)) : decimal_unsigned(&text[0], convert(u64, value));
+        json_put_raw(writer, { data: &text[0], length: length });
+    }
+}
+
+// Finish the text and release the writer's own storage. The buffer stays with
+// the caller. Returns whether everything was written; `writer.error` keeps the
+// first problem.
+fn json_writer_close(writer: JsonWriter*): bool {
+    if writer.levels.length > 1 { json_write_fail(writer, "An array or object is still open"); }
+    var level = json_level(writer);
+    if level != null {
+        if !level.used { json_write_fail(writer, "A JSON text needs a value"); }
+        if level.layout != JsonLayout.Compact { json_write_bytes(writer, "\n", 1); }
+    }
+    writer.levels.dispose();
+    return writer.error == null;
+}

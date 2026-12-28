@@ -12,9 +12,10 @@ The development CLI loads system LLVM for emission and invokes matching Clang
 to compile the target runtime IR. LLD is retained only as a test/build-tool reference, not
 as a library linked into the production browser backend.
 
-The current policy is one Linux x64 bootstrap and a documented Docker build,
-usable from Windows/macOS/Linux. Native CLI packages for those hosts remain
-distribution goals; separate bootstrap chains for every OS are not required now.
+The canonical bootstrap is the Linux x64 one with its documented Docker build,
+usable from Windows/macOS/Linux. A second development pin, `bootstrap/windows-x64`,
+runs natively on Windows x64 and builds its own successor there without Docker or
+WSL. Native macOS CLI packages remain distribution goals.
 Audit remaining build/package scripts for removal or simplification before
 translating required behavior to Tower. The external dependency closure is not
 bundled as a standalone portable release.
@@ -43,6 +44,8 @@ source-only bootstrap. Portable release gates below remain explicit future work.
 On Linux x64 the checked-in Tower compiler can build its successor using Tower library units and the native hosted linker. The [driver entry](../scaffolding/compiler/units/driver_linux_x64.tower) selects the Linux services and imports the native main. Other units own the parser, interpreter, backend and runtime. The qualified recipe compiles 26 project objects from source, including the generated LLVM target registry and the runtime bindings. It uses the installed LLVM 19.1.7 library, Clang and GNU target SDK. The qualification used a Bash recipe with explicit tool paths. Its PATH contained only `cp` and `mkdir`.
 
 The resulting compiler built the next generation. The second and third executables matched byte for byte. The existing CMake/Ninja development build independently produced the same 26 objects at each of the first two generations. A single source file importing the entire compiler currently encounters incompatible declarations of `bytes_assign_text`. Separate library units preserve the interfaces used in the tested build.
+
+On Windows x64 the Windows compiler builds its successor natively. [build_windows_x64.tower](../scaffolding/tools/build_windows_x64.tower) is the counterpart of the Linux recipe. The predecessor compiles the same units for `x86_64-pc-windows-msvc` with the Windows driver, host, worker, trap and registry roots in `compiler/units`. A Windows `runtime_bind.exe` binds the runtime objects, and the registry comes from the installed LLVM's configuration headers. The recipe installs the resources and a Tower-generated `lib/kernel32.lib`, then links with `lld-link` against `LLVM-C.lib` and the MSVC and UCRT libraries. CMake, Ninja, a shell and a Linux host are absent. Generations two and three match byte for byte, and the executable equals the one linked from the CMake cross objects of the same tree. [Windows x64 native compiler](platform-target-matrix.md#windows-x64-native-compiler)
 
 The frozen source capsule, complete invocation and reproduction recipe are in worker evidence `dea6e911-5003-4a39-accd-aa934031ec0e` (archive SHA-256 `82ff33767138e1f341d3fb25508fe40e06a0c90857e9396174d3744d0f3cf5d5`). The journal records the SDK, linkage, generation hashes, failure cases and import-edit results. [Native self-build qualification](temporal-opcode-research-journal.md#linux-x64-native-self-build-through-ordinary-import-units)
 
@@ -249,7 +252,7 @@ and runs a driver fixture with MSVC. A native CLI needs its own install receipt.
 | Linux Arm64 | `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm`. Verify AArch64 ELF, loader, LLVM, Clang and Arm64 libc/startup objects. | Full compiler linked and run under QEMU. Native self-host, relocation and public install remain open. |
 | macOS x64 | `x86_64-apple-macos11` | `macos-15-intel`. Inspect Mach-O CPU, deployment minimum, `otool -L` dependencies and LC_RPATH of the CLI and tools. Verify signatures after relocation. | 28 Intel compiler objects checked. Directory ABI, final link, native execution and installation remain open. |
 | macOS Arm64 | `arm64-apple-macos11` | `macos-15`. Run the arm64 slice natively, check its SDK/libSystem inputs, dependencies and signatures. | 28 Arm64 compiler objects checked. Directory ABI, final link, native execution and installation remain open. |
-| Windows x64 | `x86_64-pc-windows-msvc` | `windows-2025`. Inspect PE machine and imports with `dumpbin /headers /dependents`. Resolve LLVM, CRT, stack probes and target import libraries. | The full compiler links with LLVM 19 and the Windows SDK. A standard user on offline Windows Server 2022 under QEMU interpreted, built and ran all nine examples with the relocated kit. The documented `windows-2025` runner remains untested here. [Windows results](platform-target-matrix.md#windows-server-x64-guest) |
+| Windows x64 | `x86_64-pc-windows-msvc` | `windows-2025`. Inspect PE machine and imports with `dumpbin /headers /dependents`. Resolve LLVM, CRT, stack probes and target import libraries. | Native Windows 11 x64: the pinned compiler interprets, links and runs PEs, emits wasm32 and WASI modules and rebuilds itself to a fixed point with conda-forge LLVM 19.1.1. [Native results](platform-target-matrix.md#windows-x64-native-compiler). Earlier, offline Windows Server 2022 under QEMU ran all nine examples with a relocated kit. [Guest results](platform-target-matrix.md#windows-server-x64-guest) |
 
 The Linux Arm64 handoff at `6f7ed3fe` contains the compiler and its adjacent
 resources. Its 2,049,512-byte ELF has SHA-256
@@ -284,7 +287,8 @@ On the Windows runner, the packet's `accept-windows.ps1` takes the LLVM
 import-library path and binary directory in an x64 VS Developer PowerShell.
 It links the CLI, records its PE headers, imports and exports, then checks the
 raw output of both the interpreter and a compiled guest for `34 32 0A`.
-These steps await execution on Windows. The Host verifier now reads the build's
+The [native Windows route](platform-target-matrix.md#windows-x64-native-compiler) has since
+linked and run the compiler on Windows 11 x64. The Host verifier now reads the build's
 configured profile and selects its Tower host module for each target. Both
 Windows objects in the predecessor/successor comparison matched the production
 COFF byte for byte. Windows Host admits the CRT spellings `_findfirst64` and

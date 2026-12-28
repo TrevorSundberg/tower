@@ -1,0 +1,11 @@
+import script_import;
+
+// Each application has one coordinator. Row bytes are borrowed until the next
+// successful finish or close. Begin leaves the published generation readable.
+struct ScriptApplication { generation: u64; rows: usize; compilations: usize; prebuilt: bool; }
+struct ScriptApplicationOutput { data: u8*; length: usize; entries: usize; reused: bool; }
+extern fn script_application_open(module: ScriptModule*, recorded: bool): ScriptApplication*;
+extern fn script_application_begin(app: ScriptApplication*): bool;
+extern fn script_application_finish(app: ScriptApplication*): bool;
+extern fn script_application_output(app: ScriptApplication*, i: usize, row: ScriptApplicationOutput*): bool;
+extern fn script_application_close(app: ScriptApplication*): void;

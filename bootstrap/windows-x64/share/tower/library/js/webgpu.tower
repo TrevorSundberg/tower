@@ -1,0 +1,264 @@
+import tower;
+import .js;
+
+// WebGPU for compute work: adapters, devices, queues, buffers, textures,
+// external textures, shader modules, bind group and pipeline layouts, compute
+// pipelines, command encoders and compute passes, error scopes and device loss. Thin wrappers
+// over library/js.tower; the main interfaces are typed and convert implicitly
+// to JsValue, while modules, layouts, bind groups, views and command buffers
+// stay plain JsValues. Descriptors are JavaScript objects; the helpers below
+// build the common ones. Usage flags are the specification's fixed values.
+// This is independent of library/graphics, whose browser provider has its own
+// JavaScript host.
+
+struct JsGpuAdapter { value: JsValue; }
+struct JsGpuDevice { value: JsValue; }
+struct JsGpuQueue { value: JsValue; }
+struct JsGpuBuffer { value: JsValue; }
+struct JsGpuTexture { value: JsValue; }
+struct JsGpuCommandEncoder { value: JsValue; }
+struct JsGpuComputePass { value: JsValue; }
+struct JsGpuComputePipeline { value: JsValue; }
+
+[implicit] fn js_gpu_adapter_value(adapter: JsGpuAdapter): JsValue { return adapter.value; }
+[implicit] fn js_gpu_device_value(device: JsGpuDevice): JsValue { return device.value; }
+[implicit] fn js_gpu_queue_value(queue: JsGpuQueue): JsValue { return queue.value; }
+[implicit] fn js_gpu_buffer_value(buffer: JsGpuBuffer): JsValue { return buffer.value; }
+[implicit] fn js_gpu_texture_value(texture: JsGpuTexture): JsValue { return texture.value; }
+[implicit] fn js_gpu_command_encoder_value(encoder: JsGpuCommandEncoder): JsValue { return encoder.value; }
+[implicit] fn js_gpu_compute_pass_value(pass: JsGpuComputePass): JsValue { return pass.value; }
+[implicit] fn js_gpu_compute_pipeline_value(pipeline: JsGpuComputePipeline): JsValue { return pipeline.value; }
+
+// GPUBufferUsage, GPUTextureUsage, GPUMapMode and GPUShaderStage.
+var GpuBufferMapRead: u32 = 1;
+var GpuBufferMapWrite: u32 = 2;
+var GpuBufferCopySrc: u32 = 4;
+var GpuBufferCopyDst: u32 = 8;
+var GpuBufferIndex: u32 = 16;
+var GpuBufferVertex: u32 = 32;
+var GpuBufferUniform: u32 = 64;
+var GpuBufferStorage: u32 = 128;
+var GpuBufferIndirect: u32 = 256;
+var GpuBufferQueryResolve: u32 = 512;
+var GpuTextureCopySrc: u32 = 1;
+var GpuTextureCopyDst: u32 = 2;
+var GpuTextureTextureBinding: u32 = 4;
+var GpuTextureStorageBinding: u32 = 8;
+var GpuTextureRenderAttachment: u32 = 16;
+var GpuMapRead: u32 = 1;
+var GpuMapWrite: u32 = 2;
+var GpuShaderVertex: u32 = 1;
+var GpuShaderFragment: u32 = 2;
+var GpuShaderCompute: u32 = 4;
+
+// navigator.gpu, or undefined where WebGPU is missing.
+fn js_gpu(): JsValue {
+    var navigator = js_global("navigator");
+    if navigator.is_undefined() { return js_undefined(); }
+    return navigator.get("gpu");
+}
+// navigator.gpu.requestAdapter(options): a promise of an adapter or null;
+// options may be undefined or {powerPreference: "high-performance"}.
+fn js_gpu_request_adapter(options: JsValue): JsValue { return js_gpu().call1("requestAdapter", options); }
+
+fn js_gpu_adapter(value: JsValue): JsGpuAdapter { return {value: value}; }
+fn JsGpuAdapter_ok(adapter: JsGpuAdapter): bool { return adapter.value.ok() && !adapter.value.is_nullish(); }
+// adapter.info.isFallbackAdapter (false where info is missing).
+fn JsGpuAdapter_is_fallback(adapter: JsGpuAdapter): bool {
+    var info = adapter.value.get("info");
+    return !info.is_undefined() && info.get_bool("isFallbackAdapter");
+}
+fn JsGpuAdapter_limits(adapter: JsGpuAdapter): JsValue { return adapter.value.get("limits"); }
+fn JsGpuAdapter_features(adapter: JsGpuAdapter): JsValue { return adapter.value.get("features"); }
+// adapter.requestDevice(descriptor): a promise of a device; descriptor may
+// be undefined or {requiredLimits: {...}, requiredFeatures: [...]}.
+fn JsGpuAdapter_request_device(adapter: JsGpuAdapter, descriptor: JsValue): JsValue {
+    return adapter.value.call1("requestDevice", descriptor);
+}
+
+fn js_gpu_device(value: JsValue): JsGpuDevice { return {value: value}; }
+fn JsGpuDevice_ok(device: JsGpuDevice): bool { return device.value.ok() && !device.value.is_nullish(); }
+fn JsGpuDevice_keep(device: JsGpuDevice): JsGpuDevice { device.value.keep(); return device; }
+fn JsGpuDevice_release(device: JsGpuDevice): void { device.value.release(); }
+fn JsGpuDevice_queue(device: JsGpuDevice): JsGpuQueue { return {value: device.value.get("queue")}; }
+fn JsGpuDevice_limits(device: JsGpuDevice): JsValue { return device.value.get("limits"); }
+// device.lost: a promise of {reason, message}.
+fn JsGpuDevice_lost(device: JsGpuDevice): JsValue { return device.value.get("lost"); }
+fn JsGpuDevice_destroy(device: JsGpuDevice): void { device.value.call0("destroy"); }
+fn JsGpuDevice_create_buffer(device: JsGpuDevice, descriptor: JsValue): JsGpuBuffer {
+    return {value: device.value.call1("createBuffer", descriptor)};
+}
+fn JsGpuDevice_create_texture(device: JsGpuDevice, descriptor: JsValue): JsGpuTexture {
+    return {value: device.value.call1("createTexture", descriptor)};
+}
+fn JsGpuDevice_create_shader_module(device: JsGpuDevice, descriptor: JsValue): JsValue {
+    return device.value.call1("createShaderModule", descriptor);
+}
+fn JsGpuDevice_create_bind_group_layout(device: JsGpuDevice, descriptor: JsValue): JsValue {
+    return device.value.call1("createBindGroupLayout", descriptor);
+}
+fn JsGpuDevice_create_pipeline_layout(device: JsGpuDevice, descriptor: JsValue): JsValue {
+    return device.value.call1("createPipelineLayout", descriptor);
+}
+fn JsGpuDevice_create_bind_group(device: JsGpuDevice, descriptor: JsValue): JsValue {
+    return device.value.call1("createBindGroup", descriptor);
+}
+fn JsGpuDevice_create_compute_pipeline(device: JsGpuDevice, descriptor: JsValue): JsGpuComputePipeline {
+    return {value: device.value.call1("createComputePipeline", descriptor)};
+}
+// A promise of a GPUComputePipeline.
+fn JsGpuDevice_create_compute_pipeline_async(device: JsGpuDevice, descriptor: JsValue): JsValue {
+    return device.value.call1("createComputePipelineAsync", descriptor);
+}
+// device.importExternalTexture({source, label}): a GPUExternalTexture of a
+// VideoFrame or video element, valid for bind groups until the frame closes.
+fn JsGpuDevice_import_external_texture(device: JsGpuDevice, source: JsValue, label: JsValue): JsValue {
+    var descriptor = js_object();
+    descriptor.set("source", source);
+    if !label.is_undefined() { descriptor.set("label", label); }
+    return device.value.call1("importExternalTexture", descriptor);
+}
+fn JsGpuDevice_create_command_encoder(device: JsGpuDevice): JsGpuCommandEncoder {
+    return {value: device.value.call0("createCommandEncoder")};
+}
+// pushErrorScope("validation" | "out-of-memory" | "internal"); popErrorScope()
+// is a promise of a GPUError or null.
+fn JsGpuDevice_push_error_scope(device: JsGpuDevice, filter: u8*): void { device.value.call1("pushErrorScope", js_literal(filter)); }
+fn JsGpuDevice_pop_error_scope(device: JsGpuDevice): JsValue { return device.value.call0("popErrorScope"); }
+
+// Descriptor helpers. `label` may be undefined.
+fn js_gpu_buffer_descriptor(size: usize, usage: u32, label: JsValue): JsValue {
+    var descriptor = js_object();
+    descriptor.set_number("size", convert(f64, size));
+    descriptor.set_number("usage", convert(f64, usage));
+    if !label.is_undefined() { descriptor.set("label", label); }
+    return descriptor;
+}
+// {size: [width, height], format, usage}
+fn js_gpu_texture_descriptor(width: u32, height: u32, format: u8*, usage: u32): JsValue {
+    var size = js_array();
+    size.push(js_usize(width));
+    size.push(js_usize(height));
+    var descriptor = js_object();
+    descriptor.put("size", size);
+    descriptor.set_literal("format", format);
+    descriptor.set_number("usage", convert(f64, usage));
+    return descriptor;
+}
+// {code, label}
+fn js_gpu_shader_descriptor(code: JsValue, label: JsValue): JsValue {
+    var descriptor = js_object();
+    descriptor.set("code", code);
+    if !label.is_undefined() { descriptor.set("label", label); }
+    return descriptor;
+}
+// {layout, compute: {module}}: layout is a GPUPipelineLayout or "auto".
+fn js_gpu_compute_pipeline_descriptor(layout: JsValue, module: JsValue, label: JsValue): JsValue {
+    var compute = js_object();
+    compute.set("module", module);
+    var descriptor = js_object();
+    descriptor.set("layout", layout);
+    descriptor.put("compute", compute);
+    if !label.is_undefined() { descriptor.set("label", label); }
+    return descriptor;
+}
+
+fn js_gpu_queue(value: JsValue): JsGpuQueue { return {value: value}; }
+// queue.writeBuffer(buffer, offset, data) and the form with a data offset and
+// size in elements of data.
+fn JsGpuQueue_write_buffer(queue: JsGpuQueue, buffer: JsGpuBuffer, offset: usize, data: JsValue): bool {
+    return queue.value.call3("writeBuffer", buffer, js_usize(offset), data).ok();
+}
+fn JsGpuQueue_write_buffer_range(queue: JsGpuQueue, buffer: JsGpuBuffer, offset: usize, data: JsValue, data_offset: usize, size: usize): bool {
+    var arguments: JsValue[5] = {buffer, js_usize(offset), data, js_usize(data_offset), js_usize(size)};
+    return queue.value.call("writeBuffer", &arguments[0], 5).ok();
+}
+// queue.writeTexture({texture}, data, {bytesPerRow}, [width, height]).
+fn JsGpuQueue_write_texture(queue: JsGpuQueue, texture: JsGpuTexture, data: JsValue, bytes_per_row: u32, width: u32, height: u32): bool {
+    var destination = js_object();
+    destination.set("texture", texture);
+    var layout = js_object();
+    layout.set_number("bytesPerRow", convert(f64, bytes_per_row));
+    var size = js_array();
+    size.push(js_usize(width));
+    size.push(js_usize(height));
+    return queue.value.call4("writeTexture", destination, data, layout, size).ok();
+}
+// queue.copyExternalImageToTexture({source}, {texture, premultipliedAlpha},
+// [width, height]); it can throw for an unusable source.
+fn JsGpuQueue_copy_external_image_to_texture(queue: JsGpuQueue, source: JsValue, texture: JsGpuTexture, premultiplied: bool,
+    width: u32, height: u32): bool {
+    var from = js_object();
+    from.set("source", source);
+    var to = js_object();
+    to.set("texture", texture);
+    to.set_bool("premultipliedAlpha", premultiplied);
+    var size = js_array();
+    size.push(js_usize(width));
+    size.push(js_usize(height));
+    return queue.value.call3("copyExternalImageToTexture", from, to, size).ok();
+}
+// queue.submit([commands]) for one command buffer.
+fn JsGpuQueue_submit(queue: JsGpuQueue, commands: JsValue): void {
+    var list = js_array();
+    list.push(commands);
+    queue.value.call1("submit", list);
+}
+fn JsGpuQueue_on_submitted_work_done(queue: JsGpuQueue): JsValue { return queue.value.call0("onSubmittedWorkDone"); }
+
+fn js_gpu_buffer(value: JsValue): JsGpuBuffer { return {value: value}; }
+fn JsGpuBuffer_keep(buffer: JsGpuBuffer): JsGpuBuffer { buffer.value.keep(); return buffer; }
+fn JsGpuBuffer_release(buffer: JsGpuBuffer): void { buffer.value.release(); }
+fn JsGpuBuffer_size(buffer: JsGpuBuffer): f64 { return buffer.value.get_number("size"); }
+// buffer.mapAsync(mode) and mapAsync(mode, offset, size): promises.
+fn JsGpuBuffer_map_async(buffer: JsGpuBuffer, mode: u32): JsValue { return buffer.value.call1("mapAsync", js_usize(mode)); }
+fn JsGpuBuffer_map_async_range(buffer: JsGpuBuffer, mode: u32, offset: usize, size: usize): JsValue {
+    return buffer.value.call3("mapAsync", js_usize(mode), js_usize(offset), js_usize(size));
+}
+// getMappedRange() and getMappedRange(offset, size): an ArrayBuffer that is
+// detached again by unmap().
+fn JsGpuBuffer_get_mapped_range(buffer: JsGpuBuffer): JsValue { return buffer.value.call0("getMappedRange"); }
+fn JsGpuBuffer_get_mapped_range_part(buffer: JsGpuBuffer, offset: usize, size: usize): JsValue {
+    return buffer.value.call2("getMappedRange", js_usize(offset), js_usize(size));
+}
+fn JsGpuBuffer_unmap(buffer: JsGpuBuffer): void { buffer.value.call0("unmap"); }
+fn JsGpuBuffer_destroy(buffer: JsGpuBuffer): void { buffer.value.call0("destroy"); }
+
+fn js_gpu_texture(value: JsValue): JsGpuTexture { return {value: value}; }
+fn JsGpuTexture_create_view(texture: JsGpuTexture): JsValue { return texture.value.call0("createView"); }
+fn JsGpuTexture_destroy(texture: JsGpuTexture): void { texture.value.call0("destroy"); }
+
+fn JsGpuComputePipeline_get_bind_group_layout(pipeline: JsGpuComputePipeline, index: u32): JsValue {
+    return pipeline.value.call1("getBindGroupLayout", js_usize(index));
+}
+fn js_gpu_compute_pipeline(value: JsValue): JsGpuComputePipeline { return {value: value}; }
+
+fn JsGpuCommandEncoder_begin_compute_pass(encoder: JsGpuCommandEncoder): JsGpuComputePass {
+    return {value: encoder.value.call0("beginComputePass")};
+}
+fn JsGpuCommandEncoder_copy_buffer_to_buffer(encoder: JsGpuCommandEncoder, source: JsGpuBuffer, source_offset: usize,
+    destination: JsGpuBuffer, destination_offset: usize, size: usize): void {
+    var arguments: JsValue[5] = {source, js_usize(source_offset), destination, js_usize(destination_offset), js_usize(size)};
+    encoder.value.call("copyBufferToBuffer", &arguments[0], 5);
+}
+fn JsGpuCommandEncoder_clear_buffer(encoder: JsGpuCommandEncoder, buffer: JsGpuBuffer, offset: usize, size: usize): void {
+    encoder.value.call3("clearBuffer", buffer, js_usize(offset), js_usize(size));
+}
+// encoder.finish(): a command buffer for queue.submit.
+fn JsGpuCommandEncoder_finish(encoder: JsGpuCommandEncoder): JsValue { return encoder.value.call0("finish"); }
+
+fn JsGpuComputePass_set_pipeline(pass: JsGpuComputePass, pipeline: JsGpuComputePipeline): void { pass.value.call1("setPipeline", pipeline); }
+fn JsGpuComputePass_set_bind_group(pass: JsGpuComputePass, index: u32, group: JsValue): void {
+    pass.value.call2("setBindGroup", js_usize(index), group);
+}
+// setBindGroup(index, group, dynamicOffsets) with an array of offsets.
+fn JsGpuComputePass_set_bind_group_offsets(pass: JsGpuComputePass, index: u32, group: JsValue, offsets: JsValue): void {
+    pass.value.call3("setBindGroup", js_usize(index), group, offsets);
+}
+fn JsGpuComputePass_dispatch_workgroups(pass: JsGpuComputePass, x: u32, y: u32, z: u32): void {
+    pass.value.call3("dispatchWorkgroups", js_usize(x), js_usize(y), js_usize(z));
+}
+fn JsGpuComputePass_dispatch_workgroups_indirect(pass: JsGpuComputePass, buffer: JsGpuBuffer, offset: usize): void {
+    pass.value.call2("dispatchWorkgroupsIndirect", buffer, js_usize(offset));
+}
+fn JsGpuComputePass_end(pass: JsGpuComputePass): void { pass.value.call0("end"); }

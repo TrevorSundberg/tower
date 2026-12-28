@@ -1,0 +1,29 @@
+import tower;
+
+// Hands out space in a ring buffer that a CPU fills and a GPU empties in order.
+// Offsets only: the caller owns the memory. Remember `head` when submitting work,
+// and pass it to upload_ring_release once the GPU has finished that work.
+struct UploadRing { size: u64; head: u64; tail: u64; } // head and tail only grow
+
+// A contiguous piece. alignment is a power of two that divides size. False when
+// the free space is too small; nothing changes then.
+fn upload_ring_take(ring: UploadRing*, bytes: u64, alignment: u64, offset: u64*): bool {
+    if bytes == 0 || bytes > ring.size { return false; }
+    var start = (ring.head + alignment - 1) & ~(alignment - 1);
+    var place = start % ring.size;
+    if place + bytes > ring.size { start += ring.size - place; place = 0; } // skip the end
+    if start + bytes - ring.tail > ring.size { return false; }
+    ring.head = start + bytes;
+    *offset = place;
+    return true;
+}
+
+fn upload_ring_release(ring: UploadRing*, head: u64): void {
+    if head > ring.tail { ring.tail = head; }
+    // An empty ring goes on at its start, so a large piece does not have to skip the end.
+    // It must not count from 0 again: work without uploads may still hold an old head.
+    if ring.tail == ring.head {
+        ring.head = (ring.head + ring.size - 1) / ring.size * ring.size;
+        ring.tail = ring.head;
+    }
+}

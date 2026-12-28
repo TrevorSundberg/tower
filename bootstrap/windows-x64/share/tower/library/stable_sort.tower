@@ -1,0 +1,51 @@
+import tower;
+
+// Merge sort for any type with `<`: numbers, or a struct T with T_compare.
+// Equal values keep their order. scratch holds count values and is overwritten.
+// Input that is already in order costs one comparison per value.
+fn stable_sort(T: type, values: T*, scratch: T*, count: usize): void {
+    var run: usize = 8;
+    for (var start: usize = 0; start < count; start += run) {
+        var end = count - start < run ? count : start + run;
+        for (var i = start + 1; i < end; i++) {
+            if !(values[i] < values[i - 1]) { continue; }
+            var moving = values[i];
+            var at = i;
+            loop {
+                values[at] = values[at - 1];
+                at--;
+                if at == start || !(moving < values[at - 1]) { break; }
+            }
+            values[at] = moving;
+        }
+    }
+    var from = values;
+    var to = scratch;
+    while run < count {
+        for (var start: usize = 0; start < count; start += 2 * run) {
+            var middle = count - start < run ? count : start + run;
+            var end = count - middle < run ? count : middle + run;
+            stable_merge(from, to, start, middle, end);
+        }
+        var swap = from; from = to; to = swap;
+        run *= 2;
+    }
+    if from != values {
+        for (var i: usize = 0; i < count; i++) { values[i] = from[i]; }
+    }
+}
+
+fn stable_merge(T: type, from: T*, to: T*, start: usize, middle: usize, end: usize): void {
+    var left = start;
+    var right = middle;
+    // Skip the comparisons when the two runs are already in order.
+    if middle < end && !(from[middle] < from[middle - 1]) { right = end; }
+    if right == end {
+        for (var i = start; i < end; i++) { to[i] = from[i]; }
+        return;
+    }
+    for (var i = start; i < end; i++) {
+        if left < middle && (right == end || !(from[right] < from[left])) { to[i] = from[left++]; }
+        else { to[i] = from[right++]; }
+    }
+}

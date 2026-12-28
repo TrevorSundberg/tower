@@ -1,0 +1,17 @@
+import tower;
+import .gpu;
+import .providers.webgpu_browser as browser;
+
+// Direct WebIDL operations for frame-owned, single-layer 2D textures. Format
+// names use GPUTextureFormat. Layout and view must belong to this device.
+var BrowserStorageBinding: u32 = 8;
+extern fn webgpu_device_texture_2d(device: browser.BrowserDevice*, width: u32, height: u32,
+    format: u8*, usage: u32): browser.BrowserTexture*;
+extern fn webgpu_device_view_group(device: browser.BrowserDevice*, layout: browser.BrowserLayout*,
+    binding: u32, view: browser.BrowserView*): browser.BrowserGroup*;
+
+// Buffer copies start at byte zero. bytes_per_row is the WebGPU copy pitch.
+extern fn webgpu_copy_buffer_to_texture(encoder: browser.BrowserEncoder*, source: GpuBuffer*, bytes_per_row: u32,
+    destination: browser.BrowserTexture*, x: u32, y: u32, width: u32, height: u32): void;
+extern fn webgpu_copy_texture_to_buffer(encoder: browser.BrowserEncoder*, source: browser.BrowserTexture*,
+    x: u32, y: u32, destination: GpuBuffer*, bytes_per_row: u32, width: u32, height: u32): void;

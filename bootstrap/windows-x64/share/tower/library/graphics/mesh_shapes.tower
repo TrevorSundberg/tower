@@ -1,0 +1,182 @@
+import tower;
+import library.float_math;
+import library.float_vectors;
+import library.trigonometry;
+
+// Simple solids as triangles: positions, normals, texture coordinates and indices, written
+// into memory of the caller.
+//
+// - Shapes are centered on the origin. Those with an axis stand along Y.
+// - Triangles are counterclockwise seen from outside, and normals point outward.
+// - Texture coordinates run from 0 to 1, to the right in x and down in y, seen from outside.
+//
+// Each shape is added after what the mesh already holds, so several share one buffer. When
+// there is no room for all of it, it adds nothing and returns false. To get the size of a
+// shape, add it to a mesh whose `counts` is set. That writes nothing and always fits.
+// Numbers of columns and rows go up to 16384.
+struct Mesh {
+    positions: f32_3*; normals: f32_3*;
+    places: f32_2*;                          // texture coordinates
+    indices: u32*;
+    point_room: u32; index_room: u32;
+    points: u32; index_count: u32;
+    counts: bool;
+}
+
+fn mesh_divides(count: u32, least: u32): bool { return count >= least && count <= 16384; }
+fn mesh_has_room(mesh: Mesh*, points: u32, indices: u32): bool {
+    return mesh.counts || mesh.point_room - mesh.points >= points && mesh.index_room - mesh.index_count >= indices;
+}
+
+fn mesh_point(mesh: Mesh*, position: f32_3, normal: f32_3, place: f32_2): void {
+    if !mesh.counts {
+        mesh.positions[mesh.points] = position;
+        mesh.normals[mesh.points] = normal;
+        mesh.places[mesh.points] = place;
+    }
+    ++mesh.points;
+}
+fn mesh_triangle(mesh: Mesh*, a: u32, b: u32, c: u32): void {
+    if !mesh.counts {
+        var at = mesh.indices + mesh.index_count;
+        at[0] = a; at[1] = b; at[2] = c;
+    }
+    mesh.index_count += 3;
+}
+
+// Two triangles for each cell of a grid of points, row by row from the top and each row
+// from left to right. The rows at the ends can be single places, such as the poles of a
+// sphere. Then half of their triangles have no area and are left out.
+fn mesh_grid(mesh: Mesh*, first: u32, columns: u32, rows: u32, top_is_place: bool, bottom_is_place: bool): void {
+    for (var row: u32 = 0; row < rows; ++row) {
+        for (var column: u32 = 0; column < columns; ++column) {
+            var top = first + row * (columns + 1) + column;
+            var bottom = top + columns + 1;
+            if row != 0 || !top_is_place { mesh_triangle(mesh, top, bottom, top + 1); }
+            if row + 1 != rows || !bottom_is_place { mesh_triangle(mesh, top + 1, bottom, bottom + 1); }
+        }
+    }
+}
+
+// Column of a shape that goes around Y, from +Z over +X. The last column is the first again.
+fn mesh_direction(column: u32, around: u32): f32_2 {
+    var turn = sine_cosine(convert(f64, column % around) * 6.283185307179586 / convert(f64, around));
+    return {convert(f32, turn.sine), convert(f32, turn.cosine)};
+}
+fn mesh_share(index: u32, count: u32): f32 { return convert(f32, index) / convert(f32, count); }
+
+// A rectangle that faces +Z, divided into columns and rows.
+fn Mesh_plane(mesh: Mesh*, size: f32_2, columns: u32, rows: u32): bool {
+    if !mesh_divides(columns, 1) || !mesh_divides(rows, 1) || !mesh_has_room(mesh, (columns + 1) * (rows + 1), columns * rows * 6) { return false; }
+    var first = mesh.points;
+    for (var row: u32 = 0; row <= rows; ++row) {
+        for (var column: u32 = 0; column <= columns; ++column) {
+            var x = mesh_share(column, columns);
+            var y = mesh_share(row, rows);
+            mesh_point(mesh, {(x - 0.5) * size.x, (0.5 - y) * size.y, 0.0}, {0.0, 0.0, 1.0}, {x, y});
+        }
+    }
+    mesh_grid(mesh, first, columns, rows, false, false);
+    return true;
+}
+
+// Six faces with four points each, so that the edges stay sharp.
+fn Mesh_box(mesh: Mesh*, size: f32_3): bool {
+    if !mesh_has_room(mesh, 24, 36) { return false; }
+    var normals: f32_3[6] = {{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}};
+    // To the right, for someone who looks at the face. Up is normal cross right.
+    var rights: f32_3[6] = {{0.0, 0.0, -1.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}};
+    for (var face: u32 = 0; face < 6; ++face) {
+        var normal = normals[face];
+        var right = rights[face];
+        var up: f32_3 = {normal.y * right.z - normal.z * right.y, normal.z * right.x - normal.x * right.z, normal.x * right.y - normal.y * right.x};
+        var first = mesh.points;
+        for (var corner: u32 = 0; corner < 4; ++corner) {
+            var x = convert(f32, corner & 1);
+            var y = convert(f32, corner >> 1);
+            mesh_point(mesh, (normal * 0.5 + right * (x - 0.5) + up * (0.5 - y)) * size, normal, {x, y});
+        }
+        mesh_grid(mesh, first, 1, 1, false, false);
+    }
+    return true;
+}
+
+// Divided like a globe: around is the number of columns, at least 3, and down the number of
+// rows from pole to pole, at least 2.
+fn Mesh_sphere(mesh: Mesh*, radius: f32, around: u32, down: u32): bool {
+    if !mesh_divides(around, 3) || !mesh_divides(down, 2) || !mesh_has_room(mesh, (around + 1) * (down + 1), around * (down - 1) * 6) { return false; }
+    var first = mesh.points;
+    for (var row: u32 = 0; row <= down; ++row) {
+        var turn = sine_cosine(convert(f64, row) * 3.141592653589793 / convert(f64, down));
+        var level = convert(f32, turn.sine);
+        if row == down { level = 0.0; }
+        for (var column: u32 = 0; column <= around; ++column) {
+            var way = mesh_direction(column, around);
+            var normal: f32_3 = {way.x * level, convert(f32, turn.cosine), way.y * level};
+            mesh_point(mesh, normal * radius, normal, {mesh_share(column, around), mesh_share(row, down)});
+        }
+    }
+    mesh_grid(mesh, first, around, down, true, true);
+    return true;
+}
+
+// A flat end at a height, facing up or down. Its texture is a round piece of a square one.
+fn mesh_disc(mesh: Mesh*, radius: f32, height: f32, side: f32, around: u32): void {
+    var first = mesh.points;
+    var normal: f32_3 = {0.0, side, 0.0};
+    mesh_point(mesh, {0.0, height, 0.0}, normal, {0.5, 0.5});
+    for (var column: u32 = 0; column < around; ++column) {
+        var way = mesh_direction(column, around);
+        mesh_point(mesh, {way.x * radius, height, way.y * radius}, normal, {0.5 + way.x * 0.5, 0.5 + way.y * side * 0.5});
+    }
+    for (var column: u32 = 0; column < around; ++column) {
+        var here = first + 1 + column;
+        var next = first + 1 + (column + 1) % around;
+        if side > 0.0 { mesh_triangle(mesh, first, here, next); } else { mesh_triangle(mesh, first, next, here); }
+    }
+}
+
+// A cylinder whose ends may differ. With one radius of zero it is a cone. around is at least 3.
+// closed adds the flat ends, except where the radius is zero.
+fn Mesh_cylinder(mesh: Mesh*, top_radius: f32, bottom_radius: f32, height: f32, around: u32, closed: bool): bool {
+    var ends: u32 = closed ? (top_radius > 0.0 ? 1 : 0) + (bottom_radius > 0.0 ? 1 : 0) : 0;
+    var halves: u32 = (top_radius > 0.0 ? 1 : 0) + (bottom_radius > 0.0 ? 1 : 0);
+    if !mesh_divides(around, 3) || halves == 0 || !(height > 0.0) ||
+        !mesh_has_room(mesh, (around + 1) * 2 + (around + 1) * ends, around * 3 * (halves + ends)) { return false; }
+    var first = mesh.points;
+    var lean = bottom_radius - top_radius;
+    var length = f32_sqrt(height * height + lean * lean);
+    for (var row: u32 = 0; row < 2; ++row) {
+        var radius = row == 0 ? top_radius : bottom_radius;
+        for (var column: u32 = 0; column <= around; ++column) {
+            var way = mesh_direction(column, around);
+            var normal: f32_3 = {way.x * height / length, lean / length, way.y * height / length};
+            mesh_point(mesh, {way.x * radius, row == 0 ? height * 0.5 : height * -0.5, way.y * radius}, normal, {mesh_share(column, around), convert(f32, row)});
+        }
+    }
+    mesh_grid(mesh, first, around, 1, !(top_radius > 0.0), !(bottom_radius > 0.0));
+    if closed && top_radius > 0.0 { mesh_disc(mesh, top_radius, height * 0.5, 1.0, around); }
+    if closed && bottom_radius > 0.0 { mesh_disc(mesh, bottom_radius, height * -0.5, -1.0, around); }
+    return true;
+}
+
+fn Mesh_cone(mesh: Mesh*, radius: f32, height: f32, around: u32, closed: bool): bool { return mesh.cylinder(0.0, radius, height, around, closed); }
+
+// A ring that lies flat. radius goes from its center to the middle of the tube. around divides
+// the ring and across the tube, both at least 3.
+fn Mesh_torus(mesh: Mesh*, radius: f32, tube: f32, around: u32, across: u32): bool {
+    if !mesh_divides(around, 3) || !mesh_divides(across, 3) || !mesh_has_room(mesh, (around + 1) * (across + 1), around * across * 6) { return false; }
+    var first = mesh.points;
+    for (var row: u32 = 0; row <= across; ++row) {
+        // From the inside over the top to the outside and back below.
+        var turn = mesh_direction(row, across);
+        for (var column: u32 = 0; column <= around; ++column) {
+            var way = mesh_direction(column, around);
+            var normal: f32_3 = {way.x * -turn.y, turn.x, way.y * -turn.y};
+            var center: f32_3 = {way.x * radius, 0.0, way.y * radius};
+            mesh_point(mesh, center + normal * tube, normal, {mesh_share(column, around), mesh_share(row, across)});
+        }
+    }
+    mesh_grid(mesh, first, around, across, false, false);
+    return true;
+}

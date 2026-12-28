@@ -1,0 +1,60 @@
+import tower;
+import library.frame_clock;
+
+// One owner-thread Wasm instance per world. The binding captures the instance,
+// owner and serial when arming. Its rAF handle may legitimately be zero.
+struct BrowserFramePump {
+    owner: FrameRequests*; context: void*; callback: function(void, void*, RequestedFrame*);
+    armed: u64; handle: u32;
+}
+extern fn browser_arm_frame(pump: BrowserFramePump*, serial: u64): u32;
+extern fn browser_cancel_frame(handle: u32): void;
+extern fn browser_now_ms(): f64;
+extern fn browser_width(): u32;
+extern fn browser_height(): u32;
+
+fn browser_ticks(ms: f64, ns: u64*): bool {
+    var scaled = ms * 1000000.0;
+    if !(scaled >= 0.0 && scaled < 18446744073709551616.0) { return false; }
+    ns[0] = convert(u64, scaled); return true;
+}
+
+fn browser_sync_request(pump: BrowserFramePump*): void {
+    var owner = pump.owner;
+    if pump.armed != 0 && pump.armed != owner.pending {
+        browser_cancel_frame(pump.handle); pump.armed = 0;
+    }
+    if owner.pending != 0 && !owner.ready && pump.armed == 0 {
+        pump.armed = owner.pending;
+        pump.handle = browser_arm_frame(pump, owner.pending);
+    }
+}
+
+fn browser_service(pump: BrowserFramePump*): void {
+    if pump.owner.ready && (browser_width() == 0 || browser_height() == 0) { stop_frames(pump.owner); }
+    if pump.owner.ready && pump.owner.submitted == 0 {
+        var now: u64;
+        if !browser_ticks(browser_now_ms(), &now) || !dispatch_frame(pump.owner, now, pump.context, pump.callback) {
+            close_frames(pump.owner);
+            trap("invalid monotonic frame delivery", 0);
+        }
+    }
+    browser_sync_request(pump);
+}
+
+export fn browser_display_event(pump: BrowserFramePump*, serial: u64, timestamp: f64): void {
+    if serial == 0 || serial != pump.armed { return; }
+    pump.armed = 0;
+    var display: u64;
+    if !browser_ticks(timestamp, &display) { close_frames(pump.owner); trap("invalid rAF timestamp", 0); }
+    var ticket: FrameTicket = {owner: pump.owner, serial: serial};
+    frame_display(pump.owner, ticket, display, browser_width(), browser_height());
+    browser_service(pump);
+}
+
+fn browser_finish_frame(pump: BrowserFramePump*, serial: u64): bool {
+    var ticket: FrameTicket = {owner: pump.owner, serial: serial};
+    if !frame_completed(pump.owner, ticket) { return false; }
+    browser_service(pump);
+    return true;
+}

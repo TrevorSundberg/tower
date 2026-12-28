@@ -1,0 +1,63 @@
+import tower;
+import library.float_vectors;
+import library.image;
+import gpu_device;
+import texture_atlas;
+
+// The images that sprites show, packed into a few large textures. Without a device
+// the pages stay in memory, for sprite_raster. Do not change or free an image while
+// a list that shows it still has to be drawn.
+var SpritePageLimit: usize = 4;
+struct SpritePages {
+    device: GpuDevice*;                       // borrowed. Null: pages are in `images`
+    atlas: TextureAtlas;
+    textures: GpuTexture*[4];
+    images: Image[4];
+}
+
+// size is the side of a page, a power of two and at most 8192.
+fn sprite_pages_open(pages: SpritePages*, device: GpuDevice*, size: u32): void {
+    *pages = default;
+    pages.device = device;
+    pages.atlas = atlas_open(size, 8, convert(u32, SpritePageLimit));
+}
+fn SpritePages_close(pages: SpritePages*): void {
+    for (var i: usize = 0; i < SpritePageLimit; i++) {
+        if pages.device != null { gpu_device_release_texture(pages.device, pages.textures[i]); }
+        image_dispose(&pages.images[i]);
+    }
+    atlas_close(&pages.atlas);
+    *pages = default;
+}
+fn sprite_page_exists(pages: SpritePages*, page: u32): bool { return pages.device != null ? pages.textures[page] != null : pages.images[page].pixels != null; }
+
+// Reserves room for an image. Its texels are undefined until they are written. False
+// when the pages are full, memory runs out or the device fails.
+fn SpritePages_add(pages: SpritePages*, width: u32, height: u32, out: AtlasRect*): bool {
+    if !atlas_place(&pages.atlas, width, height, out) { return false; }
+    if sprite_page_exists(pages, out.page) { return true; }
+    var size = pages.atlas.size;
+    if pages.device != null { pages.textures[out.page] = gpu_device_texture_2d(pages.device, size, size, 0); }
+    else if image_allocate(size, size, &pages.images[out.page]) {
+        fill(pages.images[out.page].pixels, 0, image_count(&pages.images[out.page]) * 4);
+    }
+    if sprite_page_exists(pages, out.page) { return true; }
+    atlas_free(&pages.atlas, *out);
+    return false;
+}
+// Writes a part of an image: x, y, width and height are inside it. Rows of data start
+// `stride` bytes apart and hold r, g, b and a with straight alpha.
+fn SpritePages_write(pages: SpritePages*, image: AtlasRect*, x: u32, y: u32, width: u32, height: u32, data: void*, stride: usize): void {
+    if pages.device != null {
+        gpu_device_write_texture(pages.device, pages.textures[image.page], image.x + x, image.y + y, width, height, data, stride);
+        return;
+    }
+    var page = &pages.images[image.page];
+    for (var row: u32 = 0; row < height; row++) {
+        copy(&page.pixels[convert(usize, image.y + y + row) * page.width + image.x + x], bits(u8*, data) + convert(usize, row) * stride, convert(usize, width) * 4);
+    }
+}
+fn SpritePages_remove(pages: SpritePages*, image: AtlasRect*): void {
+    if image.width != 0 { atlas_free(&pages.atlas, *image); }
+    *image = default;
+}

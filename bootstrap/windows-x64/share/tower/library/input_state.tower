@@ -1,0 +1,92 @@
+import tower;
+import library.float_vectors;
+import library.float_math;
+import {input_axis} from library.platform_input;
+
+// Keyboard, mouse, touch and gamepad state as one plain value, in units that no
+// platform owns. input_feed.tower fills it. input_events.tower compares samples.
+
+// A physical key, named by what a US keyboard prints on it, so W A S D stay in
+// place on every layout. Values are USB HID usages of the keyboard page. Text
+// follows the user's layout and arrives separately.
+enum Key: u8 {
+    None = 0, A = 4, B = 5, C = 6, D = 7, E = 8, F = 9, G = 10, H = 11, I = 12, J = 13, K = 14, L = 15,
+    M = 16, N = 17, O = 18, P = 19, Q = 20, R = 21, S = 22, T = 23, U = 24, V = 25, W = 26, X = 27, Y = 28,
+    Z = 29, Digit1 = 30, Digit2 = 31, Digit3 = 32, Digit4 = 33, Digit5 = 34, Digit6 = 35, Digit7 = 36,
+    Digit8 = 37, Digit9 = 38, Digit0 = 39, Enter = 40, Escape = 41, Backspace = 42, Tab = 43, Space = 44,
+    Minus = 45, Equal = 46, BracketLeft = 47, BracketRight = 48, Backslash = 49, Semicolon = 51, Quote = 52,
+    Backquote = 53, Comma = 54, Period = 55, Slash = 56, CapsLock = 57, F1 = 58, F2 = 59, F3 = 60, F4 = 61,
+    F5 = 62, F6 = 63, F7 = 64, F8 = 65, F9 = 66, F10 = 67, F11 = 68, F12 = 69, PrintScreen = 70,
+    ScrollLock = 71, Pause = 72, Insert = 73, Home = 74, PageUp = 75, Delete = 76, End = 77, PageDown = 78,
+    Right = 79, Left = 80, Down = 81, Up = 82, NumLock = 83, PadDivide = 84, PadMultiply = 85,
+    PadSubtract = 86, PadAdd = 87, PadEnter = 88, Pad1 = 89, Pad2 = 90, Pad3 = 91, Pad4 = 92, Pad5 = 93,
+    Pad6 = 94, Pad7 = 95, Pad8 = 96, Pad9 = 97, Pad0 = 98, PadDecimal = 99, IntlBackslash = 100, Menu = 101,
+    F13 = 104, F14 = 105, F15 = 106, F16 = 107, F17 = 108, F18 = 109, F19 = 110, F20 = 111, F21 = 112,
+    F22 = 113, F23 = 114, F24 = 115, VolumeMute = 127, VolumeUp = 128, VolumeDown = 129, LeftControl = 224,
+    LeftShift = 225, LeftAlt = 226, LeftMeta = 227, RightControl = 228, RightShift = 229, RightAlt = 230,
+    RightMeta = 231
+}
+
+// Flags.
+enum KeyModifiers: u32 { None = 0, Shift = 1, Control = 2, Alt = 4, Meta = 8 }
+enum MouseButton: u32 { None = 0, Left = 1, Right = 2, Middle = 4, Back = 8, Forward = 16 }
+// Flags, named by position. Bit n is button n of the W3C standard gamepad. The
+// last eight are sticks pushed aside. A backend reports neither those nor the two
+// triggers, because the program chooses when they count: see pad_past_zones.
+enum PadButton: u32 {
+    None = 0, South = 1, East = 2, West = 4, North = 8, LeftShoulder = 16, RightShoulder = 32,
+    LeftTrigger = 64, RightTrigger = 128, Select = 256, Start = 512, LeftStick = 1024, RightStick = 2048,
+    Up = 4096, Down = 8192, Left = 16384, Right = 32768, Home = 65536,
+    LeftStickUp = 131072, LeftStickDown = 262144, LeftStickLeft = 524288, LeftStickRight = 1048576,
+    RightStickUp = 2097152, RightStickDown = 4194304, RightStickLeft = 8388608, RightStickRight = 16777216
+}
+
+struct GamePad {
+    connected: bool;
+    buttons: u32;                          // PadButton flags
+    left: f32_2; right: f32_2;             // -1 to 1, +Y up, as the device reports them
+    left_trigger: f32; right_trigger: f32; // 0 to 1, as the device reports them
+}
+struct TouchPoint { id: u32; down: bool; position: f32_2; }
+
+// One sample of every device. A key, button or finger that went down and up again
+// between two samples still reads as down in one of them.
+struct DeviceState {
+    active: bool;                  // the window has keyboard focus
+    keys: bool[256];               // indexed by Key
+    pointer: f32_2;                // window pixels, +Y down
+    motion: f32_2;                 // pointer movement since the last sample, also while it is captured
+    wheel: f32_2;                  // notches since the last sample, +Y away from the user, +X right
+    buttons: u32;                  // MouseButton flags
+    pads: GamePad[4];
+    touches: TouchPoint[10];       // unused entries have id 0
+    text: u32[64]; text_count: u32; // Unicode code points typed since the last sample
+}
+
+// A stick at rest reports small values, so a program ignores those up to a dead
+// zone from 0 to below 1. What is past the zone is spread over the whole range.
+
+// Each axis on its own. It is easy to push along one axis only.
+fn stick_past_axes(stick: f32_2, zone: f32): f32_2 { return {input_axis(stick.x, zone), input_axis(stick.y, zone)}; }
+// The distance from the center. It keeps the direction and is never longer than 1.
+fn stick_past_circle(stick: f32_2, zone: f32): f32_2 {
+    var reach = f32_sqrt(stick.x * stick.x + stick.y * stick.y);
+    return reach > zone ? stick * (input_axis(reach, zone) / reach) : {0.0, 0.0};
+}
+
+struct PadZones { left: f32; right: f32; trigger: f32; }
+fn pad_flag(set: bool, button: PadButton): u32 { return set ? convert(u32, button) : 0; }
+// A pad whose axes begin past their zones, each on its own. A trigger or stick
+// that is past its zone also counts as a pressed button.
+fn pad_past_zones(pad: GamePad, zones: PadZones): GamePad {
+    pad.left = stick_past_axes(pad.left, zones.left);
+    pad.right = stick_past_axes(pad.right, zones.right);
+    pad.left_trigger = input_axis(pad.left_trigger, zones.trigger);
+    pad.right_trigger = input_axis(pad.right_trigger, zones.trigger);
+    pad.buttons |= pad_flag(pad.left_trigger > 0.0, PadButton.LeftTrigger) | pad_flag(pad.right_trigger > 0.0, PadButton.RightTrigger)
+        | pad_flag(pad.left.y > 0.0, PadButton.LeftStickUp) | pad_flag(pad.left.y < 0.0, PadButton.LeftStickDown)
+        | pad_flag(pad.left.x < 0.0, PadButton.LeftStickLeft) | pad_flag(pad.left.x > 0.0, PadButton.LeftStickRight)
+        | pad_flag(pad.right.y > 0.0, PadButton.RightStickUp) | pad_flag(pad.right.y < 0.0, PadButton.RightStickDown)
+        | pad_flag(pad.right.x < 0.0, PadButton.RightStickLeft) | pad_flag(pad.right.x > 0.0, PadButton.RightStickRight);
+    return pad;
+}

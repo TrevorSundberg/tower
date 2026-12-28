@@ -1,0 +1,43 @@
+import tower;
+import library.float_vectors;
+
+// Size suggests a lane count. Require the exact vector type before using it.
+fn bit_lane_count(V: type): usize {
+    var width = sizeof(V) / sizeof(u32);
+    comptime if sizeof(V) >= 2 * sizeof(u32) && sizeof(V) <= 4 * sizeof(u32) {
+        if type_value(V) == type_value(vec(f32, width)) || type_value(V) == type_value(vec(i32, width))
+            || type_value(V) == type_value(vec(u32, width)) { return width; }
+    }
+    trap("bits_lanes expects vectors of f32, i32 or u32", 0);
+    return 0;
+}
+
+fn bit_lane_type(V: type): type {
+    var width = bit_lane_count(V);
+    if type_value(V) == type_value(vec(f32, width)) { return f32; }
+    if type_value(V) == type_value(vec(i32, width)) { return i32; }
+    return u32;
+}
+
+fn bit_lane_destination(To: type, From: type): type {
+    if bit_lane_count(To) != bit_lane_count(From) {
+        trap("bits_lanes requires the same number of source and destination lanes", 0);
+    }
+    return To;
+}
+
+fn reinterpreted_lanes(To: type, From: type, value: From): bit_lane_destination(To, From) {
+    comptime if type_value(To) == type_value(From) {
+        return value;
+    } else if bit_lane_count(To) == 2 {
+        return {bits(bit_lane_type(To), value.x), bits(bit_lane_type(To), value.y)};
+    } else if bit_lane_count(To) == 3 {
+        return {bits(bit_lane_type(To), value.x), bits(bit_lane_type(To), value.y), bits(bit_lane_type(To), value.z)};
+    } else {
+        return {bits(bit_lane_type(To), value.r), bits(bit_lane_type(To), value.g),
+            bits(bit_lane_type(To), value.b), bits(bit_lane_type(To), value.a)};
+    }
+}
+
+parse CoreCall |= 'bits_lanes' '(' $target:TowerExpression ',' $value:TowerExpression ')'
+    => replace { reinterpreted_lanes(bit_lane_destination($target, decltype($value)), decltype($value), $value) };

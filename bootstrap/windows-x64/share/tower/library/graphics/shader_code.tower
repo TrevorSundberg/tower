@@ -1,0 +1,48 @@
+import tower;
+import word_grid;
+
+// Borrowed ranges of finalized code. The byte owner must outlive the consumer.
+struct BrowserWgslCode { data: u8*; size: usize; }
+struct VulkanSpirvCode { data: u8*; size: usize; }
+// Input to the offline macOS SDK compiler.
+struct MacMetalSourceCode { data: u8*; size: usize; }
+// Resident, precompiled library for a macOS arm64 Metal provider.
+struct MacMetalLibraryCode { data: u8*; size: usize; }
+
+// One checked compute package with indexed read/write word storage.
+struct VulkanIndexedWordShader { code: VulkanSpirvCode; storage: IndexedWordStorage; }
+
+// WebGpuArrayComputePackage begins with four aligned little-endian words,
+// followed by the NUL-terminated SHA-256 hex digest and the WGSL bytes.
+struct WebGpuArrayComputeHeader {
+    group: u32;
+    sampled_binding: u32;
+    storage_binding: u32;
+    code_offset: u32;
+}
+
+// Two sampled 2D views and a writable RGBA32Float view in a common group.
+// The digest and WGSL follow the same convention as the array package.
+struct WebGpuPlanePairComputeHeader {
+    group: u32;
+    first_binding: u32;
+    second_binding: u32;
+    storage_binding: u32;
+    code_offset: u32;
+}
+
+// The native plane-pair package starts with four little-endian words.
+// The remaining, word-aligned bytes are the finalized SPIR-V module.
+struct VulkanPlanePairComputeHeader {
+    group: u32;
+    first_binding: u32;
+    second_binding: u32;
+    storage_binding: u32;
+}
+
+// Followed immediately by the word-aligned native array compute module.
+struct VulkanArrayComputeHeader {
+    group: u32;
+    sampled_binding: u32;
+    storage_binding: u32;
+}

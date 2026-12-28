@@ -1,0 +1,63 @@
+import tower;
+import vector;
+import audio_mixer;
+
+// Sounds behind numbers that stay valid while their samples are replaced. New
+// voices use the new samples. Voices that already play keep the old ones until they
+// end, and bank_collect frees those afterwards. Everything runs on the mixer's owner
+// thread, so the device's thread never frees memory.
+
+var SoundId: type = u32;           // 0 is no sound
+struct SoundEntry { clip: AudioClip*; generation: u32; }
+struct SoundBank { entries: vector(SoundEntry); retired: vector(AudioClip*); }
+
+fn bank_init(bank: SoundBank*): void { *bank = default; vector_init(&bank.entries); vector_init(&bank.retired); }
+// A number without samples yet. 0 when out of memory.
+fn bank_reserve(bank: SoundBank*): SoundId {
+    var entry: SoundEntry = default;
+    if !vector_push(&bank.entries, entry) { return 0; }
+    return convert(u32, bank.entries.length);
+}
+fn bank_entry(bank: SoundBank*, id: SoundId): SoundEntry* {
+    return id == 0 || convert(usize, id) > bank.entries.length ? null : &bank.entries.data[id - 1];
+}
+// Null until the sound has samples. Do not keep it: ask again for each play.
+fn bank_clip(bank: SoundBank*, id: SoundId): AudioClip* {
+    var entry = bank_entry(bank, id);
+    return entry == null ? null : entry.clip;
+}
+// Counts the replacements. 0 before the first samples.
+fn bank_generation(bank: SoundBank*, id: SoundId): u32 {
+    var entry = bank_entry(bank, id);
+    return entry == null ? 0 : entry.generation;
+}
+// Takes over clip.samples, which came from alloc. On failure they stay the caller's
+// and the sound keeps its last version.
+fn bank_replace(bank: SoundBank*, id: SoundId, clip: AudioClip): bool {
+    var entry = bank_entry(bank, id);
+    if entry == null || clip.samples == null || clip.frames == 0 || clip.rate == 0 || clip.channels == 0 || clip.channels > 2 { return false; }
+    var added = alloc(AudioClip, 1);
+    if added == null { return false; }
+    if entry.clip != null && !vector_push(&bank.retired, entry.clip) { free(added); return false; }
+    *added = clip;
+    entry.clip = added;
+    entry.generation++;
+    return true;
+}
+fn bank_free_clip(clip: AudioClip*): void { if clip != null { free(clip.samples); free(clip); } }
+// Frees replaced samples that no voice reads any more. Call it after mixer_update.
+fn bank_collect(bank: SoundBank*, mixer: AudioMixer*): void {
+    var kept: usize = 0;
+    for (var i: usize = 0 .. bank.retired.length) {
+        var clip = bank.retired.data[i];
+        if mixer_clip_users(mixer, clip) == 0 { bank_free_clip(clip); } else { bank.retired.data[kept] = clip; kept++; }
+    }
+    bank.retired.length = kept;
+}
+// Close the audio output first, so that nothing reads the samples.
+fn bank_dispose(bank: SoundBank*): void {
+    for (var i: usize = 0 .. bank.entries.length) { bank_free_clip(bank.entries.data[i].clip); }
+    for (var i: usize = 0 .. bank.retired.length) { bank_free_clip(bank.retired.data[i]); }
+    vector_dispose(&bank.entries);
+    vector_dispose(&bank.retired);
+}

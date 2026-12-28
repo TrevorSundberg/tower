@@ -1,0 +1,288 @@
+import tower;
+
+// Byte offsets in two immutable file images. A move describes correspondence
+// between snapshots, never an instruction to mutate or copy guest memory.
+struct SourceSnapshot { data: u8*; size: usize; }
+enum SourceSpanKind: u8 { Deleted, Retained, Moved, Inserted }
+struct SourceRange { start: usize; size: usize; }
+struct SourceChange { before: SourceRange; after: SourceRange; }
+
+// Spans partition the new snapshot in order. "source" indexes the old snapshot
+// for Retained/Moved, or the diff's packed literal bytes for Inserted.
+struct SourceSpan { kind: SourceSpanKind; source: usize; size: usize; }
+struct TemporalSourceDiff {
+    spans: SourceSpan*; span_count: usize;
+    literals: u8*; literal_size: usize;
+    deleted: SourceRange*; deleted_count: usize;
+    // Replacement ranges between monotone retained spans. They include both
+    // ends of relocations. An insertion or deletion has one zero-length side.
+    changes: SourceChange*; change_count: usize;
+    allocation_bytes: usize;
+}
+
+fn temporal_source_diff_dispose(diff: TemporalSourceDiff*): void {
+    free(diff.spans);
+    free(diff.deleted);
+    free(diff.changes);
+    free(diff.literals);
+    *diff = default;
+}
+
+enum SourceDiffStatus: u8 { Ok, Disabled, Invalid, Limit, Memory }
+struct SourceDiffBudget { limit: usize; used: usize; status: SourceDiffStatus; }
+
+// The cap covers cumulative requested payload bytes, including temporaries.
+// Zero-element tables own no allocation. Checked arithmetic precedes alloc.
+fn source_diff_alloc(T: type, count: usize, budget: SourceDiffBudget*): T* {
+    if count == 0 || budget.status != SourceDiffStatus.Ok { return null; }
+    if count > (budget.limit - budget.used) / sizeof(T) {
+        budget.status = SourceDiffStatus.Limit;
+        return null;
+    }
+    var data = alloc(T, count);
+    if data == null { budget.status = SourceDiffStatus.Memory; return null; }
+    budget.used += count * sizeof(T);
+    return data;
+}
+
+var SourceAnchorBytes: usize = 8;
+var SourceFnvBasis: u32 = 2166136261;
+var SourceFnvPrime: u32 = 16777619;
+struct SourceBucket { representative: usize; old_hits: u8; new_hits: u8; }
+struct SourceAnchor { old_at: usize; new_at: usize; previous: usize; kind: SourceSpanKind; }
+
+fn source_bucket(data: u8*, count: usize, mask: u32): usize {
+    var hash = SourceFnvBasis;
+    for (var i: usize = 0; i < SourceAnchorBytes; i++) {
+        hash = (hash ^ convert(u32, data[i])) * SourceFnvPrime;
+    }
+    return convert(usize, hash & mask) % count;
+}
+
+fn source_anchor_equal(left: u8*, right: u8*): bool {
+    for (var i: usize = 0; i < SourceAnchorBytes; i++) {
+        if left[i] != right[i] { return false; }
+    }
+    return true;
+}
+
+// The first aligned old representative owns its bucket. Distinct colliding
+// keys can lose anchors. Count even unaligned and overlapping occurrences in
+// both snapshots, saturating at two. Only a byte-verified singleton may move.
+fn source_count_hits(image: SourceSnapshot, old: SourceSnapshot, table: SourceBucket*,
+    slots: usize, mask: u32, before: bool): void {
+    for (var i: usize = 0; image.size - i >= SourceAnchorBytes; i++) {
+        var bucket = &table[source_bucket(image.data + i, slots, mask)];
+        var hits = before ? &bucket.old_hits : &bucket.new_hits;
+        if bucket.representative != 0 && *hits < 2
+            && source_anchor_equal(old.data + (bucket.representative - 1), image.data + i) { (*hits)++; }
+    }
+}
+
+// Patience sorting on old offsets in new order. Overlapping new seeds prefer
+// the earliest start. Among equal-length increasing chains keep the smallest
+// old tail. Other unique matches are relocations. This is a deterministic
+// correspondence heuristic, with no minimal-edit or semantic-identity promise.
+fn source_anchors(old: SourceSnapshot, next: SourceSnapshot, mask: u32,
+    anchors: SourceAnchor*, capacity: usize, budget: SourceDiffBudget*): usize {
+    if capacity == 0 { return 0; }
+    var slots = old.size / SourceAnchorBytes * 2 + 1;
+    var table = source_diff_alloc(SourceBucket, slots, budget);
+    defer free(table);
+    var tails = source_diff_alloc(usize, capacity, budget);
+    defer free(tails);
+    if budget.status != SourceDiffStatus.Ok { return 0; }
+    fill(table, 0, slots * sizeof(SourceBucket));
+    for (var i: usize = 0; old.size - i >= SourceAnchorBytes; i += SourceAnchorBytes) {
+        var bucket = &table[source_bucket(old.data + i, slots, mask)];
+        if bucket.representative == 0 { bucket.representative = i + 1; }
+    }
+    source_count_hits(old, old, table, slots, mask, true);
+    source_count_hits(next, old, table, slots, mask, false);
+    var count: usize = 0;
+    var longest: usize = 0;
+    var at: usize = 0;
+    while next.size - at >= SourceAnchorBytes {
+        var bucket = &table[source_bucket(next.data + at, slots, mask)];
+        var offset = bucket.representative - 1;
+        if bucket.old_hits != 1 || bucket.new_hits != 1
+            || !source_anchor_equal(old.data + offset, next.data + at) { at++; continue; }
+        var lo: usize = 0;
+        var hi = longest;
+        while lo < hi {
+            var mid = lo + (hi - lo) / 2;
+            if anchors[tails[mid]].old_at < offset { lo = mid + 1; } else { hi = mid; }
+        }
+        anchors[count] = init(SourceAnchor) { old_at: offset, new_at: at,
+            previous: lo == 0 ? 0 : tails[lo - 1] + 1, kind: SourceSpanKind.Moved };
+        tails[lo] = count;
+        if lo == longest { longest++; }
+        count++;
+        at += SourceAnchorBytes;
+    }
+    if longest != 0 {
+        var link = tails[longest - 1] + 1;
+        while link != 0 {
+            var anchor = &anchors[link - 1];
+            anchor.kind = SourceSpanKind.Retained;
+            link = anchor.previous;
+        }
+    }
+    return count;
+}
+
+struct SourceMatches {
+    old: SourceSnapshot; next: SourceSnapshot;
+    kinds: SourceSpanKind*; // indexed by old offset; Deleted until claimed
+    origins: usize*;        // indexed by new offset; zero or 1 + old offset
+}
+
+fn source_claim(matches: SourceMatches*, old_at: usize, new_at: usize, kind: SourceSpanKind): void {
+    matches.kinds[old_at] = kind;
+    matches.origins[new_at] = old_at + 1;
+}
+
+fn source_extend(matches: SourceMatches*, old_at: usize, new_at: usize, kind: SourceSpanKind): bool {
+    if matches.kinds[old_at] != SourceSpanKind.Deleted || matches.origins[new_at] != 0
+        || matches.old.data[old_at] != matches.next.data[new_at] { return false; }
+    source_claim(matches, old_at, new_at, kind);
+    return true;
+}
+
+// Claim seeds first, then extend byte-equal adjacent runs, earliest new seed
+// first. Old and new bytes are each claimed once. For the remaining monotone
+// gaps trim equal prefix before suffix (also handles anchorless tiny files).
+fn source_refine(matches: SourceMatches*, anchors: SourceAnchor*, count: usize): void {
+    for (var i: usize = 0; i < count; i++) {
+        var a = anchors[i];
+        for (var j: usize = 0; j < SourceAnchorBytes; j++) {
+            source_claim(matches, a.old_at + j, a.new_at + j, a.kind);
+        }
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var a = anchors[i];
+        var back: usize = 0;
+        while back < a.old_at && back < a.new_at
+            && source_extend(matches, a.old_at - back - 1, a.new_at - back - 1, a.kind) { back++; }
+        var front = SourceAnchorBytes;
+        while front < matches.old.size - a.old_at && front < matches.next.size - a.new_at
+            && source_extend(matches, a.old_at + front, a.new_at + front, a.kind) { front++; }
+    }
+    var left: usize = 0;
+    var right: usize = 0;
+    for (var at: usize = 0; at <= matches.next.size; at++) {
+        var end = matches.old.size;
+        if at < matches.next.size {
+            var origin = matches.origins[at];
+            if origin == 0 || matches.kinds[origin - 1] != SourceSpanKind.Retained { continue; }
+            end = origin - 1;
+        }
+        while left < end && right < at && source_extend(matches, left, right, SourceSpanKind.Retained) {
+            left++; right++;
+        }
+        var back: usize = 0;
+        while back < end - left && back < at - right
+            && source_extend(matches, end - back - 1, at - back - 1, SourceSpanKind.Retained) { back++; }
+        left = end + 1;
+        right = at + 1;
+    }
+}
+
+fn source_change(out: TemporalSourceDiff*, left: usize, end: usize, right: usize, at: usize): void {
+    if left == end && right == at { return; }
+    if out.changes != null {
+        out.changes[out.change_count] = init(SourceChange) {
+            before: init(SourceRange) { start: left, size: end - left },
+            after: init(SourceRange) { start: right, size: at - right } };
+    }
+    out.change_count++;
+}
+
+// Run once to count, once to fill exact-size output tables.
+fn source_collect(m: SourceMatches*, out: TemporalSourceDiff*): void {
+    var at: usize = 0;
+    var left: usize = 0;
+    var right: usize = 0;
+    while at < m.next.size {
+        var start = at;
+        var origin = m.origins[at];
+        var kind = origin == 0 ? SourceSpanKind.Inserted : m.kinds[origin - 1];
+        at++;
+        while at < m.next.size {
+            var other = m.origins[at];
+            if origin == 0 {
+                if other != 0 { break; }
+            } else {
+                if other != origin + (at - start) || m.kinds[other - 1] != kind { break; }
+            }
+            at++;
+        }
+        var size = at - start;
+        var source = origin - 1;
+        if kind == SourceSpanKind.Inserted {
+            source = out.literal_size;
+            if out.literals != null { copy(out.literals + source, m.next.data + start, size); }
+            out.literal_size += size;
+        }
+        if kind == SourceSpanKind.Retained {
+            source_change(out, left, source, right, start);
+            left = source + size;
+            right = at;
+        }
+        if out.spans != null {
+            out.spans[out.span_count] = init(SourceSpan) { kind: kind, source: source, size: size };
+        }
+        out.span_count++;
+    }
+    source_change(out, left, m.old.size, right, m.next.size);
+    at = 0;
+    while at < m.old.size {
+        if m.kinds[at] != SourceSpanKind.Deleted { at++; continue; }
+        var start = at;
+        while at < m.old.size && m.kinds[at] == SourceSpanKind.Deleted { at++; }
+        if out.deleted != null {
+            out.deleted[out.deleted_count] = init(SourceRange) { start: start, size: at - start };
+        }
+        out.deleted_count++;
+    }
+}
+
+// Provide a default-initialized output owner (dispose before reuse). Only Ok
+// transfers ownership. No input pointer escapes. Disabled returns before reads
+// or allocation. Use all hash bits normally; mask zero stress-tests collisions.
+// For B total input bytes and K accepted seeds: O(B + K log(K+1)) time, O(B)
+// allocation, also for repetitive/adversarial bytes. Hash lookups never probe
+// chains. Equal bytes beside a seed have positional evidence only. Duplicate
+// seeds alone cannot establish a relocation.
+fn temporal_source_diff(old: SourceSnapshot, next: SourceSnapshot, enabled: bool,
+    limit: usize, hash_mask: u32, out: TemporalSourceDiff*): SourceDiffStatus {
+    if !enabled { return SourceDiffStatus.Disabled; }
+    if out == null || (old.size != 0 && old.data == null) || (next.size != 0 && next.data == null)
+        || old.size == ~convert(usize, 0) || next.size == ~convert(usize, 0) { return SourceDiffStatus.Invalid; }
+    var budget = init(SourceDiffBudget) { limit: limit, ..default };
+    var capacity = (old.size < next.size ? old.size : next.size) / SourceAnchorBytes;
+    var anchors = source_diff_alloc(SourceAnchor, capacity, &budget);
+    defer free(anchors);
+    var count = source_anchors(old, next, hash_mask, anchors, capacity, &budget);
+    var m = init(SourceMatches) { old: old, next: next,
+        kinds: source_diff_alloc(SourceSpanKind, old.size, &budget),
+        origins: source_diff_alloc(usize, next.size, &budget) };
+    defer free(m.kinds);
+    defer free(m.origins);
+    if budget.status != SourceDiffStatus.Ok { return budget.status; }
+    if old.size != 0 { fill(m.kinds, 0, old.size * sizeof(SourceSpanKind)); }
+    if next.size != 0 { fill(m.origins, 0, next.size * sizeof(usize)); }
+    source_refine(&m, anchors, count);
+    var sizes: TemporalSourceDiff = default;
+    source_collect(&m, &sizes);
+    var result = init(TemporalSourceDiff) {
+        spans: source_diff_alloc(SourceSpan, sizes.span_count, &budget),
+        deleted: source_diff_alloc(SourceRange, sizes.deleted_count, &budget),
+        changes: source_diff_alloc(SourceChange, sizes.change_count, &budget),
+        literals: source_diff_alloc(u8, sizes.literal_size, &budget), ..default };
+    if budget.status != SourceDiffStatus.Ok { temporal_source_diff_dispose(&result); return budget.status; }
+    source_collect(&m, &result);
+    result.allocation_bytes = budget.used;
+    *out = result;
+    return SourceDiffStatus.Ok;
+}

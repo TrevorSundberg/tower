@@ -1,0 +1,53 @@
+// X11 Present NotifyMSC. The owner selects CompleteNotify on its own window
+// and routes generic events here on the XCB event thread. Linux x86_64 ABI.
+import tower;
+import library.frame_clock;
+
+struct FrameConnection {}
+extern fn xcb_generate_id(conn: FrameConnection*): u32;
+extern fn xcb_present_select_input_checked(conn: FrameConnection*, event: u32, window: u32, mask: u32): u32;
+extern fn xcb_request_check(conn: FrameConnection*, cookie: u32): u8*;
+extern fn xcb_present_notify_msc(conn: FrameConnection*, window: u32, serial: u32,
+    target: u64, divisor: u64, remainder: u64): u32;
+extern fn xcb_flush(conn: FrameConnection*): i32;
+struct PresentClock {
+    conn: FrameConnection*; window: u32; event: u32; opcode: u8; msc: u64;
+}
+var FrameCompleteNotifyMask: u32 = 2;
+var FrameGenericEvent: u8 = 35;
+var FrameCompleteNotify: u16 = 1;
+var FrameNotifyMsc: u8 = 1;
+var FrameMaxPresentSerial: u64 = 4294967295;
+
+fn present_clock_open(conn: FrameConnection*, window: u32, opcode: u8, clock: PresentClock*): bool {
+    var event = xcb_generate_id(conn);
+    var error = xcb_request_check(conn, xcb_present_select_input_checked(conn, event, window, FrameCompleteNotifyMask));
+    if error != null { free(bits(void*, error)); return false; }
+    clock[0] = {conn: conn, window: window, event: event, opcode: opcode, ..default};
+    return true;
+}
+
+fn present_clock_arm(clock: PresentClock*, ticket: FrameTicket): bool {
+    if ticket.serial == 0 || ticket.serial > FrameMaxPresentSerial || clock.msc == LastClockTick { return false; }
+    xcb_present_notify_msc(clock.conn, clock.window, convert(u32, ticket.serial), clock.msc + 1, 0, 0);
+    return xcb_flush(clock.conn) > 0;
+}
+
+// XCB inserts full_sequence at byte 32. Split the unaligned MSC at byte
+// 36 into its two little-endian words. Only read the extension payload after
+// validating the XGE header and its wire length.
+struct FramePresentEvent {
+    kind: u8; extension: u8; sequence: u16; length: u32;
+    subtype: u16; complete_kind: u8; mode: u8; event: u32; window: u32; serial: u32;
+    ust: u64; full_sequence: u32; msc_low: u32; msc_high: u32;
+}
+fn present_clock_display(clock: PresentClock*, raw: u8*, owner: FrameRequests*, width: u32, height: u32): bool {
+    var event = bits(FramePresentEvent*, raw);
+    if event.kind != FrameGenericEvent || event.extension != clock.opcode || event.length < 2
+        || event.subtype != FrameCompleteNotify || event.complete_kind != FrameNotifyMsc
+        || event.event != clock.event || event.window != clock.window
+        || convert(u64, event.serial) != owner.pending || event.ust > LastClockTick / 1000 { return false; }
+    clock.msc = convert(u64, event.msc_low) | (convert(u64, event.msc_high) << 32);
+    var ticket: FrameTicket = {owner: owner, serial: convert(u64, event.serial)};
+    return frame_display(owner, ticket, event.ust * 1000, width, height);
+}

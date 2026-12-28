@@ -1,0 +1,233 @@
+import tower;
+import gpu;
+
+// A GPU device whose resources live as long as the program wants, for programs
+// that draw many frames. It shares buffers, shaders, pipelines, passes, gpu_draw
+// and gpu_dispatch with library.graphics.gpu. The build target selects the
+// backend. Import this file to use a device; never import a backend.
+//
+// Rules that hold on every backend:
+// - Call everything from the thread that opened the device.
+// - A write is copied during the call. It takes effect before the next submitted
+//   frame, for all of that frame. Of two writes to one place, the last one counts.
+// - Releasing a resource is safe while the GPU still uses it. Release null freely.
+// - A browser opens a device over some frames. Until then its status is Opening,
+//   creation returns null, and gpu_device_begin returns null.
+// - After a failure the device status names it and every later call does nothing:
+//   creation returns null, and gpu_device_begin returns null.
+// - A refused shader, pipeline or option is not such a failure. The function returns
+//   null, the detail names what was refused, and the device goes on. So a program can
+//   keep using what it has.
+// - In every options struct zero stands for the usual, so set what you need and leave the
+//   rest to `..default`. An option says so if no backend can do it yet.
+// - Bind group 0 is the only group.
+struct GpuDevice {}
+struct GpuTexture {}
+struct GpuSampler {}
+struct GpuLayout {}                        // what a pipeline's shaders can bind
+struct GpuBindings {}                      // resources bound together
+struct GpuReadback {}
+
+enum GpuStatus: u32 {
+    Ready,
+    NoDriver,        // no graphics driver on this machine
+    NoAdapter,       // no adapter has the needed features; the detail says why
+    OutOfMemory,
+    DeviceLost,      // the driver reset: close the device and open a new one
+    SurfaceLost,     // the window is gone
+    Refused,         // the detail names the refused call
+    Opening,         // a browser has not answered yet. Ask again in a later frame.
+}
+
+struct GpuDeviceOptions {
+    window: void*;                         // library.window's Window*. Null: no display.
+    width: u32; height: u32;               // of the window in pixels
+    vsync: bool;
+    adapter: u8*;                          // part of an adapter's name. Null: the fastest.
+    validation: bool;                      // use the driver's validation layer if installed
+}
+
+// Always returns a device to query and close, or null when memory runs out.
+extern fn gpu_device_open(options: GpuDeviceOptions*): GpuDevice*;
+// Waits for the GPU, then releases every resource of the device.
+extern fn gpu_device_close(device: GpuDevice*): void;
+extern fn gpu_device_status(device: GpuDevice*): GpuStatus;
+// The latest failure or refusal, for a log. The pointer lasts until the device is
+// closed, and the text until the next call.
+extern fn gpu_device_detail(device: GpuDevice*): u8*;
+extern fn gpu_device_name(device: GpuDevice*): u8*;
+extern fn gpu_device_resize(device: GpuDevice*, width: u32, height: u32): void;
+extern fn gpu_device_set_vsync(device: GpuDevice*, vsync: bool): void;
+
+// Times are for the latest frame the GPU has finished. Counts are totals.
+struct GpuDeviceStats {
+    gpu_ns: u64;                           // first to last command. 0: not measured.
+    wait_ns: u64;                          // time the caller has waited for the GPU or display
+    frames: u64;
+    uploads: u64; upload_bytes: u64;
+    validation: bool;                      // the validation layer is active
+    messages: u32;                         // its warnings and errors
+}
+extern fn gpu_device_stats(device: GpuDevice*, out: GpuDeviceStats*): void;
+
+// ---- Resources ---------------------------------------------------------------
+
+// usage: GpuUniform, GpuStorage, GpuIndirect or GpuCopySource. Every buffer can be
+// written. New buffers hold zeros.
+extern fn gpu_device_buffer(device: GpuDevice*, usage: u32, size: usize): GpuBuffer*;
+// offset and size are multiples of 4.
+extern fn gpu_device_write_buffer(device: GpuDevice*, buffer: GpuBuffer*, offset: u64, data: void*, size: usize): void;
+extern fn gpu_device_release_buffer(device: GpuDevice*, buffer: GpuBuffer*): void;
+
+// Shaders can read every texture. These add uses.
+var GpuTextureTarget: u32 = 1;             // render passes draw into it, frames can show it
+var GpuTextureStorage: u32 = 2;            // compute shaders write it
+// Depth of 32 bits, beside the formats of library.graphics.gpu. No backend has it yet.
+var GpuDepth32Float: u32 = 16;
+struct GpuTextureOptions {
+    width: u32; height: u32;               // sizes up to 8192 always work
+    uses: u32;                             // GpuTextureTarget, GpuTextureStorage or both
+    format: u32;                           // 0: GpuRgba8Unorm, the only one yet
+    layers: u32;                           // 0: 1. More are not built yet
+    mips: u32;                             // levels, 0: 1. More are not built yet
+    samples: u32;                          // for each pixel, 0: 1. More are not built yet
+}
+// New textures are transparent black.
+extern fn gpu_device_texture(device: GpuDevice*, options: GpuTextureOptions*): GpuTexture*;
+// The usual one: one layer, level and sample of GpuRgba8Unorm.
+fn gpu_device_texture_2d(device: GpuDevice*, width: u32, height: u32, uses: u32): GpuTexture* {
+    var options: GpuTextureOptions = {width: width, height: height, uses: uses, ..default};
+    return gpu_device_texture(device, &options);
+}
+// Rows of data start stride bytes apart.
+extern fn gpu_device_write_texture(device: GpuDevice*, texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32,
+    data: void*, stride: usize): void;
+extern fn gpu_device_release_texture(device: GpuDevice*, texture: GpuTexture*): void;
+struct GpuSamplerOptions {
+    linear: bool;                          // blends the four nearest texels. Not set: takes the nearest
+    repeat: bool;                          // wraps around outside the texture. Not set: takes its edge
+}
+extern fn gpu_device_sampler(device: GpuDevice*, options: GpuSamplerOptions*): GpuSampler*;
+extern fn gpu_device_release_sampler(device: GpuDevice*, sampler: GpuSampler*): void;
+
+// ---- Pipelines ---------------------------------------------------------------
+
+// The code comes from the Tower shader compiler, in the form of this backend. Null
+// if it is refused at once. A browser refuses it later, through its pipelines.
+extern fn gpu_device_shader(device: GpuDevice*, code: u8*, size: usize): GpuShader*;
+// The file name ending of that form, for example ".spv" or ".wgsl".
+extern fn gpu_shader_suffix(): u8*;
+// Pipelines keep what they need, so shaders can be released after creating them.
+extern fn gpu_device_release_shader(device: GpuDevice*, shader: GpuShader*): void;
+
+enum GpuSlotKind: u32 { Uniform, ReadStorage, Storage, Texture, StorageTexture, Sampler }
+var GpuStageVertex: u32 = 1;
+var GpuStageFragment: u32 = 2;
+var GpuStageCompute: u32 = 4;
+struct GpuSlot { binding: u32; kind: GpuSlotKind; stages: u32; }
+// At most GpuMaxSlots, and at most one Uniform.
+var GpuMaxSlots: usize = 12;
+extern fn gpu_device_layout(device: GpuDevice*, slots: GpuSlot*, count: usize): GpuLayout*;
+extern fn gpu_device_release_layout(device: GpuDevice*, layout: GpuLayout*): void;
+
+struct GpuSlotValue {
+    binding: u32;
+    buffer: GpuBuffer*; offset: u64; size: u64;   // for the buffer kinds
+    texture: GpuTexture*;
+    sampler: GpuSampler*;
+}
+// One value for each slot of the layout.
+extern fn gpu_device_bindings(device: GpuDevice*, layout: GpuLayout*, values: GpuSlotValue*, count: usize): GpuBindings*;
+extern fn gpu_device_release_bindings(device: GpuDevice*, bindings: GpuBindings*): void;
+
+// result = source * source_factor (operation) target * target_factor
+enum GpuFactor: u32 { Zero, One, SourceColor, TargetColor, SourceAlpha, OneMinusSourceAlpha }
+enum GpuBlendOperation: u32 { Add, Subtract }
+struct GpuBlendPart { source: GpuFactor; target: GpuFactor; operation: GpuBlendOperation; }
+struct GpuBlend { color: GpuBlendPart; alpha: GpuBlendPart; }
+
+var GpuTriangleStrip: u32 = 2;
+var GpuLineList: u32 = 3;
+// Which depth passes against the one that is there. Always is a pipeline without a depth
+// test. Reversed depth uses Greater.
+enum GpuCompare: u32 { Always, Never, Less, LessEqual, Equal, GreaterEqual, Greater, NotEqual }
+// Which triangles are left out. Front ones run counterclockwise in the picture.
+enum GpuCull: u32 { None, Front, Back }
+struct GpuDrawPipeline {
+    layout: GpuLayout*;
+    vertex: GpuShader*; fragment: GpuShader*;     // the entry point is "main"
+    topology: u32;                                // GpuTriangleList, GpuTriangleStrip or GpuLineList
+    blend: GpuBlend;                              // for every color target
+    formats: u32*; color_count: usize;            // of the color targets. 0: one of GpuRgba8Unorm, the only choice yet
+    // Not built yet: everything below.
+    depth_format: u32;                            // 0: passes without a depth target
+    depth_test: GpuCompare; depth_write: bool;
+    cull: GpuCull;
+    samples: u32;                                 // of the targets, 0: 1
+}
+// Null if a shader is null or the pipeline is refused. To replace a pipeline that
+// works, create the new one, wait until it is Ready, and then release the old one.
+extern fn gpu_device_draw_pipeline(device: GpuDevice*, options: GpuDrawPipeline*): GpuRenderPipeline*;
+extern fn gpu_device_release_draw_pipeline(device: GpuDevice*, pipeline: GpuRenderPipeline*): void;
+extern fn gpu_device_compute_pipeline(device: GpuDevice*, layout: GpuLayout*, shader: GpuShader*): GpuComputePipeline*;
+extern fn gpu_device_release_compute_pipeline(device: GpuDevice*, pipeline: GpuComputePipeline*): void;
+
+// A native backend answers at once. A browser says Checking until a later frame.
+// A draw or dispatch with a pipeline that is not Ready is left out. Null is Refused.
+enum GpuPipelineState: u32 { Ready, Checking, Refused }
+extern fn gpu_draw_pipeline_state(device: GpuDevice*, pipeline: GpuRenderPipeline*): GpuPipelineState;
+extern fn gpu_compute_pipeline_state(device: GpuDevice*, pipeline: GpuComputePipeline*): GpuPipelineState;
+
+// ---- Frames ------------------------------------------------------------------
+
+// Null: draw nothing now. The window is minimized or changing size, or the device
+// has failed. Otherwise end the frame with gpu_frame_end before the next begin.
+extern fn gpu_device_begin(device: GpuDevice*): GpuFrame*;
+struct GpuColorTarget {
+    texture: GpuTexture*;                  // a GpuTextureTarget
+    clear: f32*;                           // r, g, b, a. Null: keep the contents
+    layer: u32; mip: u32;                  // not built yet: others than 0
+    resolve: GpuTexture*;                  // not built yet: gets the average of the samples
+}
+struct GpuDepthTarget { texture: GpuTexture*; clear: f32*; layer: u32; mip: u32; }
+struct GpuRenderOptions {
+    colors: GpuColorTarget*; color_count: usize;   // exactly 1 yet
+    depth: GpuDepthTarget;                 // not built yet. Null texture: none
+}
+// Draw into textures. The pass covers all of them until gpu_render_area says otherwise.
+// Do not read a target during the pass. End it with gpu_end_render. Null when it is
+// refused. Every function that takes a pass accepts null and then does nothing.
+extern fn gpu_frame_render(frame: GpuFrame*, options: GpuRenderOptions*): GpuRenderPass*;
+// The usual one: a pass into one texture.
+fn gpu_frame_render_into(frame: GpuFrame*, target: GpuTexture*, clear: f32*): GpuRenderPass* {
+    var color: GpuColorTarget = {texture: target, clear: clear, ..default};
+    var options: GpuRenderOptions = {colors: &color, color_count: 1, ..default};
+    return gpu_frame_render(frame, &options);
+}
+// Each dispatch sees the writes of those before it. Within one pass a texture is
+// either read or written. End it with gpu_end_compute.
+extern fn gpu_frame_compute(frame: GpuFrame*): GpuComputePass*;
+// Copies tightly packed rows of texels. width is a multiple of 64.
+extern fn gpu_frame_buffer_to_texture(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64,
+    texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32): void;
+// Copies a rectangle that the program can read later. Release it afterwards.
+extern fn gpu_frame_read(frame: GpuFrame*, texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32): GpuReadback*;
+// Submits the frame. The window shows the top left of `shown`, which is a
+// GpuTextureTarget, or keeps its picture when shown is null.
+extern fn gpu_frame_end(frame: GpuFrame*, shown: GpuTexture*): GpuStatus;
+
+// The bytes of a readback, r, g, b, a in packed rows, once its frame has ended.
+// Null while the GPU has not finished. A native backend waits if wait is set. A
+// browser never waits: return to the event loop and ask again.
+extern fn gpu_readback_bytes(device: GpuDevice*, readback: GpuReadback*, wait: bool): u8*;
+extern fn gpu_readback_release(device: GpuDevice*, readback: GpuReadback*): void;
+
+// ---- Passes ------------------------------------------------------------------
+
+// A uniform slot starts uniform_offset bytes later, a multiple of 256.
+extern fn gpu_render_bindings(pass: GpuRenderPass*, layout: GpuLayout*, bindings: GpuBindings*, uniform_offset: u32): void;
+extern fn gpu_compute_bindings(pass: GpuComputePass*, layout: GpuLayout*, bindings: GpuBindings*, uniform_offset: u32): void;
+// Clip space covers this part of the target, in pixels from the top left.
+extern fn gpu_render_area(pass: GpuRenderPass*, x: u32, y: u32, width: u32, height: u32): void;
+// Drops pixels outside the rectangle, which must lie inside the target.
+extern fn gpu_render_scissor(pass: GpuRenderPass*, x: u32, y: u32, width: u32, height: u32): void;

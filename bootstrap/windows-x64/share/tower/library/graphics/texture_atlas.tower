@@ -1,0 +1,139 @@
+import tower;
+import library.vector;
+
+// Packs rectangles into square pages. Each page is cut into shelves whose heights
+// are multiples of a step, and each shelf into spans, so space can be reused after
+// atlas_free. This is bookkeeping only: the caller owns the textures.
+struct AtlasRect { page: u32; x: u32; y: u32; width: u32; height: u32; }
+
+struct AtlasSpan { x: u32; width: u32; }
+struct AtlasShelf { page: u32; y: u32; height: u32; free: vector(AtlasSpan); } // spans rise in x
+struct TextureAtlas {
+    size: u32; step: u32; max_pages: u32; pages: u32;
+    shelves: vector(AtlasShelf);           // ordered by page, then y
+}
+
+// size and step are powers of two in texels, and step divides size.
+fn atlas_open(size: u32, step: u32, max_pages: u32): TextureAtlas {
+    return {size: size, step: step, max_pages: max_pages, ..default};
+}
+
+fn atlas_close(atlas: TextureAtlas*): void {
+    for (var i: usize = 0; i < atlas.shelves.length; i++) { vector_dispose(&atlas.shelves.data[i].free); }
+    vector_dispose(&atlas.shelves);
+}
+
+// False when the rectangle is empty or larger than a page, when every page is
+// full, or when memory runs out. atlas.pages tells how many pages are in use.
+fn atlas_place(atlas: TextureAtlas*, width: u32, height: u32, out: AtlasRect*): bool {
+    if width == 0 || height == 0 || width > atlas.size || height > atlas.size { return false; }
+    var needed = (height + atlas.step - 1) / atlas.step * atlas.step;
+    // Take the lowest shelf that fits. A shelf twice as high wastes too much
+    // unless nothing is free, so the second pass accepts any height. An empty shelf
+    // wastes nothing, because it is cut to the height.
+    for (var pass: u32 = 0; pass < 2; pass++) {
+        var best: usize = atlas.shelves.length;
+        for (var i: usize = 0; i < atlas.shelves.length; i++) {
+            var shelf = &atlas.shelves.data[i];
+            if shelf.height < needed || (pass == 0 && shelf.height > needed + needed / 2 && !atlas_whole(atlas, shelf)) { continue; }
+            if best < atlas.shelves.length && atlas.shelves.data[best].height <= shelf.height { continue; }
+            if atlas_find_span(shelf, width) < shelf.free.length { best = i; }
+        }
+        if best < atlas.shelves.length { return atlas_take(atlas, best, width, height, needed, out); }
+        if pass == 0 && atlas_add_page(atlas) {
+            best = atlas.shelves.length - 1;
+            return atlas_take(atlas, best, width, height, needed, out);
+        }
+    }
+    return false;
+}
+
+fn atlas_find_span(shelf: AtlasShelf*, width: u32): usize {
+    for (var i: usize = 0; i < shelf.free.length; i++) {
+        if shelf.free.data[i].width >= width { return i; }
+    }
+    return shelf.free.length;
+}
+
+fn atlas_whole(atlas: TextureAtlas*, shelf: AtlasShelf*): bool {
+    return shelf.free.length == 1 && shelf.free.data[0].width == atlas.size;
+}
+
+// A new page starts as one empty shelf that is as high as the page.
+fn atlas_add_page(atlas: TextureAtlas*): bool {
+    if atlas.pages == atlas.max_pages { return false; }
+    if !atlas_insert_shelf(atlas, atlas.shelves.length, atlas.pages, 0, atlas.size) { return false; }
+    atlas.pages++;
+    return true;
+}
+
+fn atlas_insert_shelf(atlas: TextureAtlas*, at: usize, page: u32, y: u32, height: u32): bool {
+    var shelf: AtlasShelf = {page: page, y: y, height: height, ..default};
+    if !vector_push(&shelf.free, {x: 0, width: atlas.size}) { return false; }
+    if !vector_push(&atlas.shelves, shelf) { vector_dispose(&shelf.free); return false; }
+    for (var i = atlas.shelves.length - 1; i > at; i--) { atlas.shelves.data[i] = atlas.shelves.data[i - 1]; }
+    atlas.shelves.data[at] = shelf;
+    return true;
+}
+
+fn atlas_take(atlas: TextureAtlas*, index: usize, width: u32, height: u32, needed: u32, out: AtlasRect*): bool {
+    var shelf = &atlas.shelves.data[index];
+    // Split the unused height off an empty shelf.
+    if atlas_whole(atlas, shelf) && shelf.height > needed {
+        if !atlas_insert_shelf(atlas, index + 1, shelf.page, shelf.y + needed, shelf.height - needed) { return false; }
+        shelf = &atlas.shelves.data[index];
+        shelf.height = needed;
+    }
+    var at = atlas_find_span(shelf, width);
+    var span = &shelf.free.data[at];
+    *out = {page: shelf.page, x: span.x, y: shelf.y, width: width, height: height};
+    span.x += width;
+    span.width -= width;
+    if span.width == 0 { atlas_remove_span(shelf, at); }
+    return true;
+}
+
+fn atlas_remove_span(shelf: AtlasShelf*, at: usize): void {
+    for (var i = at + 1; i < shelf.free.length; i++) { shelf.free.data[i - 1] = shelf.free.data[i]; }
+    shelf.free.length--;
+}
+
+// Give back a rectangle from atlas_place, once. False when memory runs out; the
+// space is then lost until atlas_close.
+fn atlas_free(atlas: TextureAtlas*, rect: AtlasRect): bool {
+    var index: usize = 0;
+    while index < atlas.shelves.length && !(atlas.shelves.data[index].page == rect.page && atlas.shelves.data[index].y == rect.y) { index++; }
+    if index == atlas.shelves.length { return false; }
+    var shelf = &atlas.shelves.data[index];
+    var at: usize = 0;
+    while at < shelf.free.length && shelf.free.data[at].x < rect.x { at++; }
+    var joins_left = at > 0 && shelf.free.data[at - 1].x + shelf.free.data[at - 1].width == rect.x;
+    var joins_right = at < shelf.free.length && rect.x + rect.width == shelf.free.data[at].x;
+    if joins_left {
+        shelf.free.data[at - 1].width += rect.width;
+        if joins_right { shelf.free.data[at - 1].width += shelf.free.data[at].width; atlas_remove_span(shelf, at); }
+    } else if joins_right {
+        shelf.free.data[at].x = rect.x;
+        shelf.free.data[at].width += rect.width;
+    } else {
+        if !vector_push(&shelf.free, {x: rect.x, width: rect.width}) { return false; }
+        for (var i = shelf.free.length - 1; i > at; i--) { shelf.free.data[i] = shelf.free.data[i - 1]; }
+        shelf.free.data[at] = {x: rect.x, width: rect.width};
+    }
+    // Join empty neighbours, so the height can be cut differently next time.
+    if !atlas_whole(atlas, shelf) { return true; }
+    atlas_join_shelves(atlas, index);
+    if index > 0 { atlas_join_shelves(atlas, index - 1); }
+    return true;
+}
+
+fn atlas_join_shelves(atlas: TextureAtlas*, index: usize): void {
+    if index + 1 >= atlas.shelves.length { return; }
+    var upper = &atlas.shelves.data[index];
+    var lower = &atlas.shelves.data[index + 1];
+    if upper.page != lower.page || !atlas_whole(atlas, upper) || !atlas_whole(atlas, lower) { return; }
+    upper.height += lower.height;
+    vector_dispose(&lower.free);
+    for (var i = index + 2; i < atlas.shelves.length; i++) { atlas.shelves.data[i - 1] = atlas.shelves.data[i]; }
+    atlas.shelves.length--;
+}

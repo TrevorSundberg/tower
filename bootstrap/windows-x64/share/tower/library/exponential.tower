@@ -1,0 +1,19 @@
+import tower;
+
+// 2 to the power of exponent, within one part in a million. It gives 0 below
+// -126 and infinity from 128 on. One octave up in pitch is an exponent of 1.
+fn power_of_two(exponent: f32): f32 {
+    if exponent < -126.0 { return 0.0; }
+    if exponent >= 128.0 { return bits(f32, convert(u32, 2139095040)); }
+    var whole = convert(i32, exponent);
+    var part = exponent - convert(f32, whole);
+    if part > 0.5 { part -= 1.0; whole++; }
+    if part < -0.5 { part += 1.0; whole--; }
+    // The series of e^x for x up to 0.35, to its sixth power.
+    var x = part * 0.69314718;
+    var value = 1.0 + x * (1.0 + x * (0.5 + x * (0.16666667 + x * (0.041666667 + x * (0.0083333333 + x * 0.0013888889)))));
+    // Twice, because 2^128 alone does not fit.
+    if whole == 128 { value *= 2.0; whole = 127; }
+    if whole < -126 { value *= 0.5; whole = -126; }
+    return value * bits(f32, convert(u32, whole + 127) << 23);
+}

@@ -1,0 +1,89 @@
+import tower;
+import library.float_math;
+import library.float_vectors;
+
+// Methods of f32_2, f32_3 and f32_4, on the CPU and in shaders:
+//
+//     var light = saturate(normal.dot(toward_sun));
+//     var way = (target - position).normalize();
+//
+// They carry the names of the types, lanes2 to lanes4, as the operators of float_vectors
+// do. Those add, scale and compare vectors lane by lane.
+//
+// - Lanes are added from the first to the last, so the rounding is the same everywhere.
+// - f32_4 calls its lanes r, g, b and a. Here they are x, y, z and w.
+
+fn lanes2_dot(a: f32_2, b: f32_2): f32 { return a.x * b.x + a.y * b.y; }
+fn lanes3_dot(a: f32_3, b: f32_3): f32 { return a.x * b.x + a.y * b.y + a.z * b.z; }
+fn lanes4_dot(a: f32_4, b: f32_4): f32 { return a.r * b.r + a.g * b.g + a.b * b.b + a.a * b.a; }
+
+// Right-handed: x cross y is z.
+fn lanes3_cross(a: f32_3, b: f32_3): f32_3 {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+// The square of a length above 1.8e19 overflows, and that of one below 1e-23 is zero.
+fn lanes2_length(value: f32_2): f32 { return f32_sqrt(value.dot(value)); }
+fn lanes3_length(value: f32_3): f32 { return f32_sqrt(value.dot(value)); }
+fn lanes4_length(value: f32_4): f32 { return f32_sqrt(value.dot(value)); }
+
+fn lanes2_distance(a: f32_2, b: f32_2): f32 { return (a - b).length(); }
+fn lanes3_distance(a: f32_3, b: f32_3): f32 { return (a - b).length(); }
+fn lanes4_distance(a: f32_4, b: f32_4): f32 { return (a - b).length(); }
+
+// The same direction with length one. The caller makes sure that the length is not zero.
+// This divides each lane by the length, which rounds less than multiplying by its inverse.
+fn lanes2_normalize(value: f32_2): f32_2 { return value / value.length(); }
+fn lanes3_normalize(value: f32_3): f32_3 { return value / value.length(); }
+fn lanes4_normalize(value: f32_4): f32_4 { return value / value.length(); }
+
+// For a direction that may be missing: other when the length is zero or NaN.
+fn lanes2_normalize_or(value: f32_2, other: f32_2): f32_2 {
+    var length = value.length();
+    if length > 0.0 { return value / length; }
+    return other;
+}
+fn lanes3_normalize_or(value: f32_3, other: f32_3): f32_3 {
+    var length = value.length();
+    if length > 0.0 { return value / length; }
+    return other;
+}
+fn lanes4_normalize_or(value: f32_4, other: f32_4): f32_4 {
+    var length = value.length();
+    if length > 0.0 { return value / length; }
+    return other;
+}
+
+// Lane by lane the first, unless the second is less or greater. That is the rule of WGSL
+// and GLSL. A NaN in the second is passed over, and a NaN in the first stays.
+fn lanes2_min(a: f32_2, b: f32_2): f32_2 { return {b.x < a.x ? b.x : a.x, b.y < a.y ? b.y : a.y}; }
+fn lanes3_min(a: f32_3, b: f32_3): f32_3 {
+    return {b.x < a.x ? b.x : a.x, b.y < a.y ? b.y : a.y, b.z < a.z ? b.z : a.z};
+}
+fn lanes4_min(a: f32_4, b: f32_4): f32_4 {
+    return {b.r < a.r ? b.r : a.r, b.g < a.g ? b.g : a.g, b.b < a.b ? b.b : a.b, b.a < a.a ? b.a : a.a};
+}
+fn lanes2_max(a: f32_2, b: f32_2): f32_2 { return {a.x < b.x ? b.x : a.x, a.y < b.y ? b.y : a.y}; }
+fn lanes3_max(a: f32_3, b: f32_3): f32_3 {
+    return {a.x < b.x ? b.x : a.x, a.y < b.y ? b.y : a.y, a.z < b.z ? b.z : a.z};
+}
+fn lanes4_max(a: f32_4, b: f32_4): f32_4 {
+    return {a.r < b.r ? b.r : a.r, a.g < b.g ? b.g : a.g, a.b < b.b ? b.b : a.b, a.a < b.a ? b.a : a.a};
+}
+
+// Between two values of type f32 or f32_2 to f32_4. Exactly the first at 0 and exactly the
+// second at 1, if they are finite. Beyond them it goes on in a line.
+fn lerp(V: type, from: V, to: V, share: f32): V { return from * (1.0 - share) + to * share; }
+
+// Limit a value to 0..1. A NaN gives 0.
+fn saturate(value: f32): f32 {
+    var above = value > 0.0 ? value : 0.0;
+    return above < 1.0 ? above : 1.0;
+}
+
+// 0 up to low, 1 from high on, and between them a curve that starts and ends level.
+// low and high must differ. With low above high the curve falls.
+fn smoothstep(low: f32, high: f32, value: f32): f32 {
+    var share = saturate((value - low) / (high - low));
+    return share * share * (3.0 - 2.0 * share);
+}

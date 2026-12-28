@@ -1,0 +1,35 @@
+import tower;
+import bytes;
+import bytes_types;
+
+// Hosted POSIX targets with 64-bit off_t and ssize_t.
+extern fn open(path: u8*, flags: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn lseek(fd: i32, offset: i64, origin: i32): i64;
+extern fn read(fd: i32, data: u8*, count: usize): i64;
+
+// Read a stable, seekable binary file into caller-owned storage. The byte
+// limit is inclusive. Failures before the read leave out unchanged. If a
+// read fails or reaches EOF early, discard the length and retain storage.
+fn file_read_bytes(path: u8*, limit: usize, out: ByteBuffer*): bool {
+    var read_only: i32 = 0;
+    var fd = open(path, read_only);
+    if fd < 0 { return false; }
+    defer close(fd);
+    var seek_end: i32 = 2;
+    var size = lseek(fd, 0, seek_end);
+    if size < 0 || convert(u64, size) > convert(u64, limit) { return false; }
+    var length = convert(usize, size);
+    if lseek(fd, 0, 0) != 0 || !bytes_reserve(out, length) { return false; }
+    var offset: usize = 0;
+    while offset < length {
+        var count = read(fd, out.data + offset, length - offset);
+        if count <= 0 {
+            out.length = 0;
+            return false;
+        }
+        offset += convert(usize, count);
+    }
+    out.length = length;
+    return true;
+}

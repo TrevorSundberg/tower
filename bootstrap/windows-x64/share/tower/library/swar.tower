@@ -1,0 +1,36 @@
+import tower;
+
+// Byte arithmetic on eight bytes at once in a 64-bit word ("SIMD within a register"), for targets without vector
+// instructions. Each function gives exactly the bytes that the same operation one byte at a time gives.
+
+// Every even byte of a word (its low byte in each 16-bit lane)
+var SWAR_EVEN_BYTES: u64 = 0x00FF00FF00FF00FF;
+
+// The sums of the absolute differences of pairs of bytes: 16-bit lane k of the result is
+// |x[2k] - y[2k]| + |x[2k+1] - y[2k+1]| (at most 510), where x[i] is byte i of x.
+//
+// The bytes go into 16-bit lanes, even and odd ones separately, so that no difference borrows from a neighbor:
+// d = (256 + x) - y is in [1, 511], and bit 8 of d is clear exactly where x < y. There the absolute difference is
+// 256 - d = (d ^ 255) + 1 in the low byte, elsewhere d - 256 = d & 255.
+fn swar_sad_u8x8(x: u64, y: u64): u64 {
+    var bias: u64 = 0x0100010001000100;
+    var ones: u64 = 0x0001000100010001;
+    var d_even = ((x & SWAR_EVEN_BYTES) | bias) - (y & SWAR_EVEN_BYTES);
+    var d_odd = (((x >> 8) & SWAR_EVEN_BYTES) | bias) - ((y >> 8) & SWAR_EVEN_BYTES);
+    var below_even = (~d_even >> 8) & ones;
+    var below_odd = (~d_odd >> 8) & ones;
+    var r_even = ((d_even ^ (below_even * 255)) + below_even) & SWAR_EVEN_BYTES;
+    var r_odd = ((d_odd ^ (below_odd * 255)) + below_odd) & SWAR_EVEN_BYTES;
+    return r_even + r_odd;
+}
+
+// The sum of the four 16-bit lanes of a word
+fn swar_sum_u16x4(lanes: u64): u32 {
+    var pairs = (lanes & 0x0000FFFF0000FFFF) + ((lanes >> 16) & 0x0000FFFF0000FFFF);
+    return convert(u32, ((pairs & 0xFFFFFFFF) + (pairs >> 32)) & 0xFFFFFFFF);
+}
+
+// (x[i] + y[i] + 1) >> 1 for each byte i: x | y loses half of the bits that differ, rounding up.
+fn swar_avg_round_u8x8(x: u64, y: u64): u64 {
+    return (x | y) - (((x ^ y) & 0xFEFEFEFEFEFEFEFE) >> 1);
+}

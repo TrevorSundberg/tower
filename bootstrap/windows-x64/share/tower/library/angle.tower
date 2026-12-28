@@ -1,0 +1,36 @@
+import tower;
+import library.trigonometry;
+
+// Angles in radians, in f64 and without a C library.
+
+// The angle from the direction of +x to that of (x, y), counterclockwise when +y is up,
+// from -pi to pi. This is the arc tangent of y / x for all four quarters. Only the
+// direction matters, not the length. (0, 0) gives 0.
+fn angle_of(x: f64, y: f64): f64 {
+    var wide = x < 0.0 ? -x : x;
+    var tall = y < 0.0 ? -y : y;
+    var steep = tall > wide;
+    var more = steep ? tall : wide;
+    var less = steep ? wide : tall;
+    if more == 0.0 { return 0.0; }
+    // A parabola through the right angles for the slopes 0, 1/2 and 1 is within 0.006. Turn
+    // the direction back by it. What is left is so small that three terms of the arc
+    // tangent's series are exact.
+    var slope = less / more;
+    var angle = slope * (1.0692 - 0.2838 * slope);
+    var turn = sine_cosine(angle);
+    var rest = (slope * turn.cosine - turn.sine) / (turn.cosine + slope * turn.sine);
+    var square = rest * rest;
+    angle = angle + rest * (1.0 - square * (1.0 / 3.0 - square * 0.2));
+    if steep { angle = 1.5707963267948966 - angle; }
+    if x < 0.0 { angle = 3.141592653589793 - angle; }
+    return y < 0.0 ? -angle : angle;
+}
+
+// The same direction from -pi up to pi, for angles below 1e9.
+fn wrap_angle(radians: f64): f64 {
+    if radians >= -3.141592653589793 && radians <= 3.141592653589793 { return radians; }
+    var turns = radians * 0.15915494309189535;
+    var whole = convert(f64, convert(i64, turns < 0.0 ? turns - 0.5 : turns + 0.5));
+    return radians - whole * 6.283185307179586;
+}

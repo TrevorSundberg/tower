@@ -1,0 +1,40 @@
+import tower;
+import gpu;
+import gpu_device;
+
+// What gpu_device describes and no backend does yet, in one place, so that every
+// backend refuses it with the same words. Each function returns the reason, or null to
+// go on. A backend that learns one of these stops asking here for it.
+
+// largest is the backend's limit for width and height.
+fn gpu_texture_refusal(options: GpuTextureOptions*, largest: u32): u8* {
+    if options.width == 0 || options.height == 0 || options.width > largest || options.height > largest { return "gpu_device_texture: width and height"; }
+    if (options.uses & ~(GpuTextureTarget | GpuTextureStorage)) != 0 { return "gpu_device_texture: uses"; }
+    if options.format != 0 && options.format != GpuRgba8Unorm { return "gpu_device_texture: format"; }
+    if options.layers > 1 { return "gpu_device_texture: layers"; }
+    if options.mips > 1 { return "gpu_device_texture: mips"; }
+    if options.samples > 1 { return "gpu_device_texture: samples"; }
+    return null;
+}
+
+fn gpu_render_refusal(options: GpuRenderOptions*): u8* {
+    if options.colors == null || options.color_count != 1 { return "gpu_frame_render: color_count"; }
+    var color = &options.colors[0];
+    if color.texture == null { return "gpu_frame_render: texture"; }
+    if color.layer != 0 { return "gpu_frame_render: layer"; }
+    if color.mip != 0 { return "gpu_frame_render: mip"; }
+    if color.resolve != null { return "gpu_frame_render: resolve"; }
+    if options.depth.texture != null { return "gpu_frame_render: depth"; }
+    return null;
+}
+var GpuRenderNotTarget: u8* = "gpu_frame_render: the texture is no GpuTextureTarget";
+
+fn gpu_pipeline_refusal(options: GpuDrawPipeline*): u8* {
+    if options.color_count > 1 { return "gpu_device_draw_pipeline: color_count"; }
+    if options.color_count == 1 && options.formats != null && options.formats[0] != 0 && options.formats[0] != GpuRgba8Unorm { return "gpu_device_draw_pipeline: formats"; }
+    if options.depth_format != 0 { return "gpu_device_draw_pipeline: depth_format"; }
+    if options.depth_test != GpuCompare.Always || options.depth_write { return "gpu_device_draw_pipeline: depth_test without depth_format"; }
+    if options.cull != GpuCull.None { return "gpu_device_draw_pipeline: cull"; }
+    if options.samples > 1 { return "gpu_device_draw_pipeline: samples"; }
+    return null;
+}

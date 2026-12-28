@@ -1,0 +1,487 @@
+import tower;
+import bytes;
+import bytes_types;
+
+// JavaScript values for Tower code compiled to wasm32 and instantiated by
+// library/js/bridge.mjs. A JsValue names a slot in the bridge's handle table.
+// Handles with the high bit set carry a 31-bit integer, and handles with bit
+// 30 set name permanent values (interned string literals and values made
+// permanent); neither owns a slot.
+//
+// Lifetime: Tower runs inside an entry, an export called through the
+// bridge's `call` or a callback made by js_function or then(). Every slot made
+// during an entry is released when the entry returns unless keep() was called
+// on it; a kept value lives until release(). js_scope_open() opens a nested
+// scope for loops that make many temporaries. Arguments are borrowed: the
+// bridge releases them after the entry unless keep() took them over.
+//
+// Failure: handle 0 marks a failed operation. Its exception stays pending in
+// the bridge and every operation given a failed handle fails again without
+// running, so a chain of calls can be checked once at its end.
+struct JsValue { handle: u32; }
+struct JsScope { depth: u32; }
+
+enum JsHandle: u32 { Failed, Undefined, Null, True, False, Global }
+enum JsType: u32 { Undefined, Null, Boolean, Number, BigInt, String, Symbol, Function, Object, Failed }
+// Element kinds for typed array copies and views of linear memory.
+enum JsArray: u32 {
+    Int8, Uint8, Uint8Clamped, Int16, Uint16, Int32, Uint32, Float32, Float64, BigInt64, BigUint64, Buffer, DataView
+}
+enum JsErrorKind: u32 { Error, TypeError, RangeError, SyntaxError, ReferenceError, EvalError, UriError }
+// What a JavaScript caller passes to a Tower callback: its first argument, or
+// an array of all its arguments. The Fiber modes run each call as a fiber and
+// need library/js_async.tower and library/js/fibers.mjs.
+enum JsArguments: u32 { First, All, FirstInFiber, AllInFiber }
+
+var JsSmallTag: u32 = 0x80000000;
+var JsPermanentTag: u32 = 0x40000000;
+var JsUnownedTags: u32 = 0xc0000000;
+var JsSmallMask: u32 = 0x7fffffff;
+var JsSmallMinimum: i32 = -0x40000000;
+var JsSmallMaximum: i32 = 0x3fffffff;
+// jsb_string_read reports an exception with an impossible byte count.
+var JsReadFailed: u32 = 0xffffffff;
+
+// The bridge ABI. Names are static string literals: the bridge caches their
+// text by address, so they must never be heap or stack bytes. Calls with up to
+// four arguments pass handles directly; longer argument lists are arrays of
+// handles in linear memory. Prefer the JsValue methods below.
+extern fn jsb_release(handle: u32): void;
+extern fn jsb_keep(handle: u32): u32;
+extern fn jsb_dup(handle: u32): u32;
+extern fn jsb_permanent(handle: u32): u32;
+extern fn jsb_scope_open(): u32;
+extern fn jsb_scope_close(depth: u32): void;
+extern fn jsb_live(): u32;
+extern fn jsb_exception(): u32;
+extern fn jsb_pending(): bool;
+extern fn jsb_throw(handle: u32): u32;
+extern fn jsb_rethrow(): void;
+extern fn jsb_error(kind: u32, text: u8*, length: usize, cause: u32): u32;
+extern fn jsb_number(value: f64): u32;
+extern fn jsb_to_number(handle: u32): f64;
+extern fn jsb_truthy(handle: u32): bool;
+extern fn jsb_typeof(handle: u32): u32;
+extern fn jsb_instanceof(handle: u32, type: u32): bool;
+extern fn jsb_instanceof_global(handle: u32, name: u8*): bool;
+extern fn jsb_equals(left: u32, right: u32): bool;
+extern fn jsb_equals_literal(handle: u32, text: u8*): bool;
+extern fn jsb_brand(handle: u32): u32;
+extern fn jsb_brand_is(handle: u32, name: u8*): bool;
+extern fn jsb_string(text: u8*, length: usize): u32;
+extern fn jsb_literal(text: u8*): u32;
+extern fn jsb_to_string(handle: u32): u32;
+extern fn jsb_string_read(handle: u32, data: u8*, capacity: usize): u32;
+extern fn jsb_object(): u32;
+extern fn jsb_array(): u32;
+extern fn jsb_global(name: u8*): u32;
+extern fn jsb_get(handle: u32, name: u8*): u32;
+extern fn jsb_set(handle: u32, name: u8*, value: u32): bool;
+extern fn jsb_get_key(handle: u32, key: u32): u32;
+extern fn jsb_set_key(handle: u32, key: u32, value: u32): bool;
+extern fn jsb_get_index(handle: u32, index: u32): u32;
+extern fn jsb_set_index(handle: u32, index: u32, value: u32): bool;
+extern fn jsb_has(handle: u32, name: u8*): bool;
+extern fn jsb_delete(handle: u32, name: u8*): bool;
+extern fn jsb_get_number(handle: u32, name: u8*): f64;
+extern fn jsb_set_number(handle: u32, name: u8*, value: f64): bool;
+extern fn jsb_length(handle: u32): u32;
+extern fn jsb_uint8_length(handle: u32): f64;
+extern fn jsb_push(handle: u32, value: u32): bool;
+extern fn jsb_keys(handle: u32): u32;
+extern fn jsb_call(handle: u32, name: u8*, arguments: JsValue*, count: usize): u32;
+extern fn jsb_call_number(handle: u32, name: u8*, arguments: JsValue*, count: usize): f64;
+extern fn jsb_invoke(handle: u32, receiver: u32, arguments: JsValue*, count: usize): u32;
+extern fn jsb_construct(handle: u32, arguments: JsValue*, count: usize): u32;
+extern fn jsb_construct_global(name: u8*, arguments: JsValue*, count: usize): u32;
+extern fn jsb_call0(handle: u32, name: u8*): u32;
+extern fn jsb_call1(handle: u32, name: u8*, a: u32): u32;
+extern fn jsb_call2(handle: u32, name: u8*, a: u32, b: u32): u32;
+extern fn jsb_call2_kept(handle: u32, name: u8*, a: u32, b: u32): u32;
+extern fn jsb_call3(handle: u32, name: u8*, a: u32, b: u32, c: u32): u32;
+extern fn jsb_call4(handle: u32, name: u8*, a: u32, b: u32, c: u32, d: u32): u32;
+extern fn jsb_invoke0(handle: u32): u32;
+extern fn jsb_invoke1(handle: u32, a: u32): u32;
+extern fn jsb_invoke2(handle: u32, a: u32, b: u32): u32;
+extern fn jsb_new0(name: u8*): u32;
+extern fn jsb_new1(name: u8*, a: u32): u32;
+extern fn jsb_new2(name: u8*, a: u32, b: u32): u32;
+extern fn jsb_new3(name: u8*, a: u32, b: u32, c: u32): u32;
+extern fn jsb_call_number0(handle: u32, name: u8*): f64;
+extern fn jsb_call_number1(handle: u32, name: u8*, a: u32): f64;
+extern fn jsb_call_number2(handle: u32, name: u8*, a: u32, b: u32): f64;
+extern fn jsb_call_number3(handle: u32, name: u8*, a: u32, b: u32, c: u32): f64;
+extern fn jsb_call_number4(handle: u32, name: u8*, a: u32, b: u32, c: u32, d: u32): f64;
+extern fn jsb_typed_view_of(memory: u32, kind: u32, address: usize, count: usize): u32;
+extern fn jsb_function3(callback: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize): u32;
+extern fn jsb_typed_copy(kind: u32, data: void*, count: usize): u32;
+extern fn jsb_typed_view(kind: u32, data: void*, count: usize): u32;
+extern fn jsb_bytes_read(handle: u32, offset: usize, data: u8*, length: usize): usize;
+extern fn jsb_byte_length(handle: u32): usize;
+extern fn jsb_function(callback: function(JsValue, usize, JsValue), context: usize, mode: u32): u32;
+extern fn jsb_promise(resolve: JsValue*, reject: JsValue*): u32;
+extern fn jsb_then(handle: u32, fulfilled: function(JsValue, usize, JsValue),
+    rejected: function(JsValue, usize, JsValue), context: usize): u32;
+extern fn jsb_module(): u32;
+extern fn jsb_memory(): u32;
+
+// The bridge calls JavaScript functions made by js_function through this
+// export, in a fresh entry scope. A failed result rethrows the pending
+// exception into JavaScript.
+export fn jsb_callback(callback: function(JsValue, usize, JsValue), context: usize, argument: u32): u32 {
+    return callback(context, {handle: argument}).handle;
+}
+// The same for js_function3: three positional arguments.
+export fn jsb_callback3(callback: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize, a: u32, b: u32, c: u32): u32 {
+    return callback(context, {handle: a}, {handle: b}, {handle: c}).handle;
+}
+
+fn js_value(handle: u32): JsValue { return {handle: handle}; }
+
+// Constants own no slot and need no release.
+fn js_undefined(): JsValue { return {handle: JsHandle.Undefined}; }
+fn js_null(): JsValue { return {handle: JsHandle.Null}; }
+fn js_bool(value: bool): JsValue { return {handle: value ? JsHandle.True : JsHandle.False}; }
+fn js_global_this(): JsValue { return {handle: JsHandle.Global}; }
+fn js_failed(): JsValue { return {handle: JsHandle.Failed}; }
+
+// Integers in [-2^30, 2^30) are encoded in the handle; others take a slot.
+fn js_int(value: i32): JsValue {
+    if value >= JsSmallMinimum && value <= JsSmallMaximum {
+        return {handle: (bits(u32, value) & JsSmallMask) | JsSmallTag};
+    }
+    return {handle: jsb_number(convert(f64, value))};
+}
+fn js_number(value: f64): JsValue {
+    if value >= -1073741824.0 && value <= 1073741823.0 {
+        var whole = convert(i32, value);
+        if convert(f64, whole) == value && (whole != 0 || bits(u64, value) == 0) { return js_int(whole); }
+    }
+    return {handle: jsb_number(value)};
+}
+fn js_usize(value: usize): JsValue {
+    if value <= convert(usize, JsSmallMaximum) { return js_int(convert(i32, value)); }
+    return {handle: jsb_number(convert(f64, value))};
+}
+
+// Strings. A literal is decoded once per address; other text every call.
+fn js_literal(text: u8*): JsValue { return {handle: jsb_literal(text)}; }
+fn js_string(text: u8*, length: usize): JsValue { return {handle: jsb_string(text, length)}; }
+fn js_text(text: u8*): JsValue {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return {handle: jsb_string(text, length)};
+}
+fn js_buffer_string(buffer: ByteBuffer*): JsValue { return {handle: jsb_string(buffer.data, buffer.length)}; }
+
+fn js_object(): JsValue { return {handle: jsb_object()}; }
+fn js_array(): JsValue { return {handle: jsb_array()}; }
+// globalThis[name], or undefined.
+fn js_global(name: u8*): JsValue { return {handle: jsb_global(name)}; }
+// new globalThis[name](arguments...)
+fn js_new(name: u8*, arguments: JsValue*, count: usize): JsValue {
+    return {handle: jsb_construct_global(name, arguments, count)};
+}
+fn js_new0(name: u8*): JsValue { return {handle: jsb_new0(name)}; }
+fn js_new1(name: u8*, a: JsValue): JsValue { return {handle: jsb_new1(name, a.handle)}; }
+fn js_new2(name: u8*, a: JsValue, b: JsValue): JsValue { return {handle: jsb_new2(name, a.handle, b.handle)}; }
+fn js_new3(name: u8*, a: JsValue, b: JsValue, c: JsValue): JsValue {
+    return {handle: jsb_new3(name, a.handle, b.handle, c.handle)};
+}
+
+// Linear memory as JavaScript data. A copy is independent of later writes;
+// a view aliases linear memory and is re-created by the bridge after growth.
+fn js_bytes(data: u8*, length: usize): JsValue { return {handle: jsb_typed_copy(JsArray.Uint8, data, length)}; }
+fn js_array_buffer(data: u8*, length: usize): JsValue { return {handle: jsb_typed_copy(JsArray.Buffer, data, length)}; }
+fn js_typed_copy(kind: JsArray, data: void*, count: usize): JsValue { return {handle: jsb_typed_copy(kind, data, count)}; }
+fn js_view(kind: JsArray, data: void*, count: usize): JsValue { return {handle: jsb_typed_view(kind, data, count)}; }
+fn js_bytes_view(data: u8*, length: usize): JsValue { return {handle: jsb_typed_view(JsArray.Uint8, data, length)}; }
+// A live view of another instance's WebAssembly.Memory at an address of that
+// instance, re-created by the bridge when that memory grows.
+fn js_view_of(memory: JsValue, kind: JsArray, address: usize, count: usize): JsValue {
+    return {handle: jsb_typed_view_of(memory.handle, kind, address, count)};
+}
+fn js_bytes_view_of(memory: JsValue, address: usize, length: usize): JsValue {
+    return {handle: jsb_typed_view_of(memory.handle, JsArray.Uint8, address, length)};
+}
+
+// A JavaScript function calling `callback(context, argument)` as an entry.
+// The argument is borrowed: keep() it to store it. The result becomes
+// the JavaScript return value; a failed result throws the pending exception
+// to the JavaScript caller. The context word is the caller's to manage.
+fn js_function(callback: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return {handle: jsb_function(callback, context, JsArguments.First)};
+}
+// The same, passing an array of all arguments.
+fn js_function_arguments(callback: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return {handle: jsb_function(callback, context, JsArguments.All)};
+}
+// The same, passing the first three arguments as parameters (undefined when
+// missing), without an arguments array.
+fn js_function3(callback: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize): JsValue {
+    return {handle: jsb_function3(callback, context)};
+}
+
+// A new promise and its resolving functions.
+fn js_promise(resolve: JsValue*, reject: JsValue*): JsValue { return {handle: jsb_promise(resolve, reject)}; }
+
+// Exceptions. A failed operation leaves its exception pending until taken.
+fn js_pending(): bool { return jsb_pending(); }
+// Take the pending exception (a failed value when there is none).
+fn js_exception(): JsValue { return {handle: jsb_exception()}; }
+// Make `error` the pending exception and return a failed value, so an export
+// or callback can `return js_throw(error);` to its JavaScript caller.
+fn js_throw(error: JsValue): JsValue { return {handle: jsb_throw(error.handle)}; }
+fn js_error(kind: JsErrorKind, message: u8*): JsValue {
+    var length: usize = 0;
+    while message[length] != 0 { length++; }
+    return {handle: jsb_error(kind, message, length, JsHandle.Undefined)};
+}
+fn js_error_text(kind: JsErrorKind, message: u8*, length: usize, cause: JsValue): JsValue {
+    return {handle: jsb_error(kind, message, length, cause.handle)};
+}
+fn js_throw_error(kind: JsErrorKind, message: u8*): JsValue { return js_throw(js_error(kind, message)); }
+// Throw the pending exception into JavaScript now. Like a trap, this unwinds
+// the Tower frames of the current entry without running their `defer`
+// cleanup, so keep it to code that owns no Tower resources, such as tests;
+// JavaScript receives the original error object. Returning a failed value is
+// the ordinary way to throw.
+fn js_rethrow(): void { jsb_rethrow(); }
+// The value itself, or js_rethrow() of its pending exception when it failed.
+fn JsValue_must(value: JsValue): JsValue {
+    if value.handle == JsHandle.Failed { jsb_rethrow(); }
+    return value;
+}
+
+// Number of live table slots, for leak checks.
+fn js_live_handles(): u32 { return jsb_live(); }
+// A nested scope: close() releases the slots made since open that were not
+// kept. Scopes close in reverse order of opening.
+fn js_scope_open(): JsScope { return {depth: jsb_scope_open()}; }
+fn JsScope_close(scope: JsScope): void { jsb_scope_close(scope.depth); }
+// The WebAssembly.Module and Memory of this instance.
+fn js_module(): JsValue { return {handle: jsb_module()}; }
+fn js_memory(): JsValue { return {handle: jsb_memory()}; }
+
+fn JsValue_failed(value: JsValue): bool { return value.handle == JsHandle.Failed; }
+fn JsValue_ok(value: JsValue): bool { return value.handle != JsHandle.Failed; }
+fn JsValue_small(value: JsValue): bool { return (value.handle & JsSmallTag) != 0; }
+// Whether the value occupies a table slot that release() frees.
+fn JsValue_owned(value: JsValue): bool { return value.handle > JsHandle.Global && (value.handle & JsUnownedTags) == 0; }
+fn JsValue_release(value: JsValue): void {
+    if value.owned() { jsb_release(value.handle); }
+}
+// Keep the slot beyond the current entry and scopes until release(). Keeping
+// a borrowed argument takes it over from the bridge.
+fn JsValue_keep(value: JsValue): JsValue {
+    if value.owned() { jsb_keep(value.handle); }
+    return value;
+}
+// A permanent handle for the same value: never released and not a slot, for
+// values cached for the life of the instance, such as global objects.
+fn JsValue_permanent(value: JsValue): JsValue {
+    if !value.owned() { return value; }
+    return {handle: jsb_permanent(value.handle)};
+}
+// A second slot for the same value.
+fn JsValue_dup(value: JsValue): JsValue {
+    if !value.owned() { return value; }
+    return {handle: jsb_dup(value.handle)};
+}
+
+fn JsValue_type(value: JsValue): JsType {
+    if value.handle == JsHandle.Failed { return JsType.Failed; }
+    if (value.handle & JsSmallTag) != 0 { return JsType.Number; }
+    if value.handle == JsHandle.Undefined { return JsType.Undefined; }
+    if value.handle == JsHandle.Null { return JsType.Null; }
+    if value.handle == JsHandle.True || value.handle == JsHandle.False { return JsType.Boolean; }
+    return convert(JsType, jsb_typeof(value.handle));
+}
+fn JsValue_is_undefined(value: JsValue): bool { return value.handle == JsHandle.Undefined; }
+fn JsValue_is_null(value: JsValue): bool { return value.handle == JsHandle.Null; }
+fn JsValue_is_nullish(value: JsValue): bool { return value.handle == JsHandle.Undefined || value.handle == JsHandle.Null; }
+fn JsValue_is_string(value: JsValue): bool { return value.type() == JsType.String; }
+fn JsValue_is_number(value: JsValue): bool { return value.type() == JsType.Number; }
+fn JsValue_is_function(value: JsValue): bool { return value.type() == JsType.Function; }
+fn JsValue_is_object(value: JsValue): bool { return value.type() == JsType.Object; }
+fn JsValue_truthy(value: JsValue): bool {
+    if value.handle == JsHandle.True { return true; }
+    if value.handle <= JsHandle.False { return false; }
+    if (value.handle & JsSmallTag) != 0 { return value.handle != JsSmallTag; }
+    return jsb_truthy(value.handle);
+}
+fn JsValue_instanceof_value(value: JsValue, type: JsValue): bool { return jsb_instanceof(value.handle, type.handle); }
+// value instanceof globalThis[name]; false when that global does not exist.
+fn JsValue_instanceof(value: JsValue, name: u8*): bool { return jsb_instanceof_global(value.handle, name); }
+// Strict equality (===).
+fn JsValue_same(value: JsValue, other: JsValue): bool {
+    if (value.handle & other.handle & JsSmallTag) != 0 { return value.handle == other.handle; }
+    return jsb_equals(value.handle, other.handle);
+}
+// value === "literal"
+fn JsValue_equals(value: JsValue, literal: u8*): bool { return jsb_equals_literal(value.handle, literal); }
+// The tag of Object.prototype.toString.call(value) without "[object " and "]",
+// such as "VideoFrame", "HTMLCanvasElement" or "Uint8Array". Unlike
+// instanceof, it also recognizes values of other realms.
+fn JsValue_brand(value: JsValue): JsValue { return {handle: jsb_brand(value.handle)}; }
+fn JsValue_brand_is(value: JsValue, name: u8*): bool { return jsb_brand_is(value.handle, name); }
+
+// Number(value): NaN for a failed value.
+fn JsValue_number(value: JsValue): f64 {
+    if (value.handle & JsSmallTag) != 0 { return convert(f64, bits(i32, value.handle << 1) >> 1); }
+    return jsb_to_number(value.handle);
+}
+// Number(value) as an integer: truncated toward zero, 0 for NaN, clamped.
+fn JsValue_i32(value: JsValue): i32 {
+    if (value.handle & JsSmallTag) != 0 { return bits(i32, value.handle << 1) >> 1; }
+    return js_clamp_i32(jsb_to_number(value.handle));
+}
+fn JsValue_u32(value: JsValue): u32 {
+    if (value.handle & JsSmallTag) != 0 {
+        var small = bits(i32, value.handle << 1) >> 1;
+        return small < 0 ? 0 : convert(u32, small);
+    }
+    return js_clamp_u32(jsb_to_number(value.handle));
+}
+fn JsValue_bool(value: JsValue): bool { return value.truthy(); }
+
+fn js_clamp_i32(number: f64): i32 {
+    if !(number == number) { return 0; }
+    if number <= -2147483648.0 { return -2147483647 - 1; }
+    if number >= 2147483647.0 { return 2147483647; }
+    return convert(i32, number);
+}
+fn js_clamp_u32(number: f64): u32 {
+    if !(number > 0.0) { return 0; }
+    if number >= 4294967295.0 { return 4294967295; }
+    return convert(u32, number);
+}
+
+// String(value) as UTF-8 appended to `out`. False when String() throws.
+fn JsValue_utf8(value: JsValue, out: ByteBuffer*): bool {
+    var spare = out.capacity - out.length;
+    var length = jsb_string_read(value.handle, out.data + out.length, spare);
+    if length == JsReadFailed { return false; }
+    if convert(usize, length) > spare {
+        if !bytes_reserve(out, out.length + convert(usize, length)) { return false; }
+        length = jsb_string_read(value.handle, out.data + out.length, convert(usize, length));
+        if length == JsReadFailed { return false; }
+    }
+    out.length += convert(usize, length);
+    return true;
+}
+fn JsValue_to_string(value: JsValue): JsValue { return {handle: jsb_to_string(value.handle)}; }
+
+// Properties named by string literals.
+fn JsValue_get(value: JsValue, name: u8*): JsValue { return {handle: jsb_get(value.handle, name)}; }
+fn JsValue_set(value: JsValue, name: u8*, item: JsValue): bool { return jsb_set(value.handle, name, item.handle); }
+// Set and release `item`, for building objects from fresh values.
+fn JsValue_put(value: JsValue, name: u8*, item: JsValue): bool {
+    var ok = jsb_set(value.handle, name, item.handle);
+    item.release();
+    return ok;
+}
+fn JsValue_has(value: JsValue, name: u8*): bool { return jsb_has(value.handle, name); }
+fn JsValue_remove(value: JsValue, name: u8*): bool { return jsb_delete(value.handle, name); }
+fn JsValue_get_number(value: JsValue, name: u8*): f64 { return jsb_get_number(value.handle, name); }
+fn JsValue_get_i32(value: JsValue, name: u8*): i32 { return js_clamp_i32(jsb_get_number(value.handle, name)); }
+fn JsValue_get_u32(value: JsValue, name: u8*): u32 { return js_clamp_u32(jsb_get_number(value.handle, name)); }
+fn JsValue_get_bool(value: JsValue, name: u8*): bool {
+    var item = value.get(name);
+    var result = item.truthy();
+    item.release();
+    return result;
+}
+fn JsValue_set_number(value: JsValue, name: u8*, number: f64): bool { return jsb_set_number(value.handle, name, number); }
+fn JsValue_set_bool(value: JsValue, name: u8*, flag: bool): bool { return jsb_set(value.handle, name, js_bool(flag).handle); }
+fn JsValue_set_literal(value: JsValue, name: u8*, literal: u8*): bool { return value.put(name, js_literal(literal)); }
+// Properties named by another value (string, symbol or number).
+fn JsValue_get_key(value: JsValue, key: JsValue): JsValue { return {handle: jsb_get_key(value.handle, key.handle)}; }
+fn JsValue_set_key(value: JsValue, key: JsValue, item: JsValue): bool { return jsb_set_key(value.handle, key.handle, item.handle); }
+// Elements.
+fn JsValue_at(value: JsValue, index: u32): JsValue { return {handle: jsb_get_index(value.handle, index)}; }
+fn JsValue_set_at(value: JsValue, index: u32, item: JsValue): bool { return jsb_set_index(value.handle, index, item.handle); }
+fn JsValue_length(value: JsValue): u32 { return jsb_length(value.handle); }
+// The length of a Uint8Array (`value instanceof Uint8Array`, so Node's Buffer too), or -1 for any other value: what
+// instanceof("Uint8Array") and length() tell, in one call.
+fn JsValue_uint8_length(value: JsValue): f64 { return jsb_uint8_length(value.handle); }
+fn JsValue_push(value: JsValue, item: JsValue): bool { return jsb_push(value.handle, item.handle); }
+// Push and release `item`.
+fn JsValue_append(value: JsValue, item: JsValue): bool {
+    var ok = jsb_push(value.handle, item.handle);
+    item.release();
+    return ok;
+}
+fn JsValue_keys(value: JsValue): JsValue { return {handle: jsb_keys(value.handle)}; }
+
+// Method calls. `arguments` holds `count` values; they stay owned by the caller.
+fn JsValue_call(value: JsValue, name: u8*, arguments: JsValue*, count: usize): JsValue {
+    return {handle: jsb_call(value.handle, name, arguments, count)};
+}
+fn JsValue_call0(value: JsValue, name: u8*): JsValue { return {handle: jsb_call0(value.handle, name)}; }
+fn JsValue_call1(value: JsValue, name: u8*, a: JsValue): JsValue { return {handle: jsb_call1(value.handle, name, a.handle)}; }
+fn JsValue_call2(value: JsValue, name: u8*, a: JsValue, b: JsValue): JsValue {
+    return {handle: jsb_call2(value.handle, name, a.handle, b.handle)};
+}
+// call2 whose result comes back kept, as call2(...).keep() does in two calls: it outlives the scopes and the
+// entry until release(). For results that are stored, such as a copy of bytes made per frame.
+fn JsValue_call2_kept(value: JsValue, name: u8*, a: JsValue, b: JsValue): JsValue {
+    return {handle: jsb_call2_kept(value.handle, name, a.handle, b.handle)};
+}
+fn JsValue_call3(value: JsValue, name: u8*, a: JsValue, b: JsValue, c: JsValue): JsValue {
+    return {handle: jsb_call3(value.handle, name, a.handle, b.handle, c.handle)};
+}
+fn JsValue_call4(value: JsValue, name: u8*, a: JsValue, b: JsValue, c: JsValue, d: JsValue): JsValue {
+    return {handle: jsb_call4(value.handle, name, a.handle, b.handle, c.handle, d.handle)};
+}
+// A method call whose result is converted with Number(), without a handle.
+fn JsValue_call_number(value: JsValue, name: u8*, arguments: JsValue*, count: usize): f64 {
+    return jsb_call_number(value.handle, name, arguments, count);
+}
+fn JsValue_call_number0(value: JsValue, name: u8*): f64 { return jsb_call_number0(value.handle, name); }
+fn JsValue_call_number1(value: JsValue, name: u8*, a: JsValue): f64 { return jsb_call_number1(value.handle, name, a.handle); }
+fn JsValue_call_number2(value: JsValue, name: u8*, a: JsValue, b: JsValue): f64 {
+    return jsb_call_number2(value.handle, name, a.handle, b.handle);
+}
+fn JsValue_call_number3(value: JsValue, name: u8*, a: JsValue, b: JsValue, c: JsValue): f64 {
+    return jsb_call_number3(value.handle, name, a.handle, b.handle, c.handle);
+}
+fn JsValue_call_number4(value: JsValue, name: u8*, a: JsValue, b: JsValue, c: JsValue, d: JsValue): f64 {
+    return jsb_call_number4(value.handle, name, a.handle, b.handle, c.handle, d.handle);
+}
+// Call the value itself as a function with `this` undefined.
+fn JsValue_invoke(value: JsValue, arguments: JsValue*, count: usize): JsValue {
+    return {handle: jsb_invoke(value.handle, JsHandle.Undefined, arguments, count)};
+}
+fn JsValue_invoke0(value: JsValue): JsValue { return {handle: jsb_invoke0(value.handle)}; }
+fn JsValue_invoke1(value: JsValue, a: JsValue): JsValue { return {handle: jsb_invoke1(value.handle, a.handle)}; }
+fn JsValue_invoke2(value: JsValue, a: JsValue, b: JsValue): JsValue { return {handle: jsb_invoke2(value.handle, a.handle, b.handle)}; }
+fn JsValue_invoke_with(value: JsValue, receiver: JsValue, arguments: JsValue*, count: usize): JsValue {
+    return {handle: jsb_invoke(value.handle, receiver.handle, arguments, count)};
+}
+// new value(arguments...)
+fn JsValue_construct(value: JsValue, arguments: JsValue*, count: usize): JsValue {
+    return {handle: jsb_construct(value.handle, arguments, count)};
+}
+
+// Typed arrays and ArrayBuffers.
+fn JsValue_byte_length(value: JsValue): usize { return jsb_byte_length(value.handle); }
+// Copy up to `length` bytes from `offset` bytes into the buffer or view.
+fn JsValue_read_bytes(value: JsValue, offset: usize, data: u8*, length: usize): usize {
+    return jsb_bytes_read(value.handle, offset, data, length);
+}
+// Append all bytes of a buffer or view to `out`.
+fn JsValue_bytes_into(value: JsValue, out: ByteBuffer*): bool {
+    var length = jsb_byte_length(value.handle);
+    if !bytes_reserve(out, out.length + length) { return false; }
+    var copied = jsb_bytes_read(value.handle, 0, out.data + out.length, length);
+    out.length += copied;
+    return copied == length;
+}
+
+// Promises. Each callback receives the settled value; its result settles the
+// returned promise, and a failed result rejects it with the pending exception.
+fn JsValue_then(value: JsValue, fulfilled: function(JsValue, usize, JsValue),
+    rejected: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return {handle: jsb_then(value.handle, fulfilled, rejected, context)};
+}

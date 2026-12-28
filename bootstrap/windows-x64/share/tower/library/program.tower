@@ -1,0 +1,37 @@
+import tower;
+import library.program_types as types;
+import library.bytes_types;
+import selected_provider;
+
+// Program start, the frame loop and exit. Every program that uses window, clock,
+// thread, file or audio modules imports this. Build it with
+//     towerc ... --providers scaffolding/host/targets.tower
+// which selects the backends for the target. Only this module may import
+// selected_provider, because towerc --test does not accept a catalog.
+//
+// A program has no exported main. Its root source ends with one of
+//     program_run(&program);         a program with frames. program is a global.
+//     program_exit(run_checks());    a check or a tool
+// so it starts after every global has its value.
+
+var Program: type = types.Program;
+var ProgramFrame: type = types.ProgramFrame;
+
+// Must be the last statement. A desktop backend returns never, a browser backend
+// at once, so program and everything it points to must be globals or allocated.
+fn program_run(program: Program*): void { types.program_host_run(program); }
+// Ends the program now. Does not call stop.
+extern fn program_exit(status: i32): void;
+// Writes a line of text to the console, for checks and diagnosis.
+extern fn program_print(text: u8*): void;
+// Tells the person in front of the screen why the program cannot go on. It is printed
+// as well. Windows opens a message box and waits until it is closed, but only when the
+// printed text reaches no terminal, file or pipe, so a test never opens one. A page
+// shows the text in place of the program. Returns true when it was shown.
+fn program_alert(title: u8*, text: u8*): bool { return types.program_alert(title, text); }
+// Hands everything printed so far to the system. Without it, lines that go to a file
+// or a pipe are lost when something stops the program from outside.
+extern fn program_flush(): void;
+// Copies argument index as UTF-8. Index 0 is the first after the program's name.
+// Returns false past the last one.
+extern fn program_argument(index: usize, out: ByteBuffer*): bool;

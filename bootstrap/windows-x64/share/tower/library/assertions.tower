@@ -1,0 +1,13 @@
+import tower;
+
+// Evaluate the condition with the importing program's target layout. A trap
+// during staging reports the invocation site even in an imported module.
+fn static_assert_holds(condition: bool, message: u8*): bool {
+    if !condition { trap(message, 0); }
+    return condition;
+}
+
+parse Statement |= 'static_assert' '(' $condition:TowerExpression ')' ';'
+    => replace { comptime(static_assert_holds($condition, "static assertion failed")); };
+parse Statement |= 'static_assert' '(' $condition:TowerExpression ',' $message:String ')' ';'
+    => replace { comptime(static_assert_holds($condition, $message)); };

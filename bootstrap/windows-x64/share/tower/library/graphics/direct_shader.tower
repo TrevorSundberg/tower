@@ -1,0 +1,24 @@
+import tower;
+import gpu as api;
+import stage_artifact as artifacts;
+
+fn ShaderResult(T: type): type {
+    if T == type_value(u8*) { return type_value(api.GpuShader*); }
+    return api.GpuShaderStage;
+}
+
+// The checker binds this template's two routes in its defining module.
+// The foreign witness makes use with an older compiler fail at link time.
+extern fn tower_direct_shader_v1(): void;
+fn asset_shader(frame: api.GpuFrame*, asset: u8*): api.GpuShader* {
+    return api.gpu_shader(frame, asset);
+}
+fn compiled_shader(frame: api.GpuFrame*, product: artifacts.GpuStageArtifact*): api.GpuShaderStage {
+    return artifacts.gpu_shader_artifact(frame, product);
+}
+
+fn gpu_shader(T: type, frame: api.GpuFrame*, source: T): ShaderResult(T) {
+    tower_direct_shader_v1();
+    var result: ShaderResult(T) = default;
+    return result;
+}

@@ -1,0 +1,71 @@
+import tower;
+
+// Reads what a program built with ThreadSanitizer printed, and tells the data races
+// inside a library that nobody can change from all others.
+//
+// ThreadSanitizer sees no atomics of a library that was not built with it, so it reports
+// correct code there. A line of its own suppression list names a function or a library,
+// but not both together, and it matches when either side of the race fits. An excuse here
+// is narrower: the access that is reported is this function called by this library, and
+// every caller on both sides is in the library. A race that has the program itself on
+// one side is never excused.
+struct RaceExcuse { function: u8*; library: u8*; }
+struct RaceReports { count: u32; excused: u32; }
+
+fn race_line_starts(line: u8*, end: usize, word: u8*): bool {
+    for (var i: usize = 0; word[i] != 0; i++) { if i >= end || line[i] != word[i] { return false; } }
+    return true;
+}
+// Whether a word is in the line that starts here.
+fn race_line_has(line: u8*, end: usize, word: u8*): bool {
+    for (var i: usize = 0; i < end; i++) { if race_line_starts(line + i, end - i, word) { return true; } }
+    return false;
+}
+fn race_line_end(line: u8*): usize {
+    var end: usize = 0;
+    while line[end] != 0 && line[end] != b'\n' { end++; }
+    return end;
+}
+
+// The lines of a report look like these, with more frames and with other parts behind:
+//   WARNING: ThreadSanitizer: data race (pid=7)
+//     Write of size 1 at 0x7220 by thread T10:
+//       #0 pthread_mutex_destroy <null> (program+0x64902)
+//       #1 <null> <null> (libdriver.so+0x390e6f)
+//
+//     Previous read of size 1 at 0x7220 by thread T26:
+//       #0 pthread_mutex_lock <null> (program+0x64a82)
+//       #1 <null> <null> (libdriver.so+0x17ecbc)
+//
+//     Location is heap block ...
+//   SUMMARY: ThreadSanitizer: data race ...
+fn race_excused(report: u8*, excuse: RaceExcuse*): bool {
+    var side: u32 = 0;               // 1 and 2 are the two accesses, 3 is what follows
+    var callers: u32[4] = default;
+    var named = false;
+    if !race_line_has(report, race_line_end(report), "ThreadSanitizer: data race ") { return false; }
+    for (var line = report + race_line_end(report); *line == b'\n'; line += race_line_end(line)) {
+        line++;
+        var end = race_line_end(line);
+        if race_line_starts(line, end, "SUMMARY:") { return named && callers[1] != 0 && callers[2] != 0; }
+        if race_line_starts(line, end, "    #0 ") {
+            if side == 1 { named = race_line_starts(line + 7, end - 7, excuse.function); }
+        } else if race_line_starts(line, end, "    #") {
+            if side < 3 && !race_line_has(line, end, excuse.library) { return false; }
+            callers[side]++;
+        } else if race_line_starts(line, end, "  Previous ") { side = 2; }
+        else if end > 2 && line[2] != b' ' { side = side == 0 ? 1 : 3; }
+    }
+    return false;                    // the text ends inside the report
+}
+
+// Counts the reports of every kind in a text that ends with 0.
+fn race_reports(text: u8*, excuses: RaceExcuse*, excuse_count: usize): RaceReports {
+    var found: RaceReports = default;
+    for (var at = text; *at != 0; at++) {
+        if *at != b'W' || !race_line_starts(at, race_line_end(at), "WARNING: ThreadSanitizer: ") { continue; }
+        found.count++;
+        for (var i: usize = 0; i < excuse_count; i++) { if race_excused(at, &excuses[i]) { found.excused++; break; } }
+    }
+    return found;
+}

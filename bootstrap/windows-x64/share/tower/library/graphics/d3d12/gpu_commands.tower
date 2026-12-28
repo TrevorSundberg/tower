@@ -1,0 +1,75 @@
+import tower;
+import .gpu;
+import raw_commands;
+import descriptors;
+
+// The owner keeps this value live for the render scope. draw_signature is a
+// device-owned signature for one DRAW argument, stride sizeof(DrawArguments).
+struct D3D12RenderCommands {
+    list: ID3D12GraphicsCommandList*;
+    draw_signature: ID3D12CommandSignature*;
+}
+fn d3d12_gpu_render_pass(commands: D3D12RenderCommands*): GpuRenderPass* {
+    return bits(GpuRenderPass*, commands);
+}
+
+fn d3d12_gpu_compute_pass(list: ID3D12GraphicsCommandList*): GpuComputePass* {
+    return bits(GpuComputePass*, list);
+}
+
+fn d3d12_gpu_buffer(buffer: ID3D12Resource*): GpuBuffer* {
+    return bits(GpuBuffer*, buffer);
+}
+
+// These accessors borrow the original backend objects for native commands.
+fn d3d12_render_command_list(pass: GpuRenderPass*): ID3D12GraphicsCommandList* { return bits(D3D12RenderCommands*, pass).list; }
+fn d3d12_compute_command_list(pass: GpuComputePass*): ID3D12GraphicsCommandList* { return bits(ID3D12GraphicsCommandList*, pass); }
+fn d3d12_native_resource(buffer: GpuBuffer*): ID3D12Resource* { return bits(ID3D12Resource*, buffer); }
+
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void {
+    d3d12_draw_instanced(d3d12_render_command_list(pass), vertices, instances, first_vertex, first_instance);
+}
+
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    var commands = bits(D3D12RenderCommands*, pass);
+    d3d12_execute_indirect(commands.list, commands.draw_signature, 1,
+        d3d12_native_resource(buffer), offset, null, 0);
+}
+
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    d3d12_dispatch(d3d12_compute_command_list(pass), x, y, z);
+}
+
+// The host supplies one recording list for the frame and keeps both pipeline
+// objects alive through completion. These wrappers borrow all three pointers.
+struct D3D12BoundPipeline { root: ID3D12RootSignature*; state: ID3D12PipelineState*; }
+fn d3d12_gpu_render_pipeline(value: D3D12BoundPipeline*): GpuRenderPipeline* { return bits(GpuRenderPipeline*, value); }
+fn d3d12_gpu_compute_pipeline(value: D3D12BoundPipeline*): GpuComputePipeline* { return bits(GpuComputePipeline*, value); }
+fn d3d12_native_render_pipeline(value: GpuRenderPipeline*): D3D12BoundPipeline* { return bits(D3D12BoundPipeline*, value); }
+fn d3d12_native_compute_pipeline(value: GpuComputePipeline*): D3D12BoundPipeline* { return bits(D3D12BoundPipeline*, value); }
+fn d3d12_gpu_frame(list: ID3D12GraphicsCommandList*): GpuFrame* { return bits(GpuFrame*, list); }
+fn d3d12_frame_command_list(frame: GpuFrame*): ID3D12GraphicsCommandList* { return bits(ID3D12GraphicsCommandList*, frame); }
+
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void {
+    var list = d3d12_render_command_list(pass);
+    var native = d3d12_native_render_pipeline(pipeline);
+    list.lpVtbl.SetGraphicsRootSignature(list, native.root);
+    list.lpVtbl.SetPipelineState(list, native.state);
+}
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
+    var list = d3d12_compute_command_list(pass);
+    var native = d3d12_native_compute_pipeline(pipeline);
+    list.lpVtbl.SetComputeRootSignature(list, native.root);
+    list.lpVtbl.SetPipelineState(list, native.state);
+}
+export fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+    destination: GpuBuffer*, destination_offset: u64, size: u64): void {
+    var list = d3d12_frame_command_list(frame);
+    list.lpVtbl.CopyBufferRegion(list, d3d12_native_resource(destination), destination_offset,
+        d3d12_native_resource(source), source_offset, size);
+}
+export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {
+    d3d12_transition(d3d12_frame_command_list(frame), d3d12_native_resource(buffer),
+        D3D12UnorderedAccess, D3D12IndirectArgumentState);
+}

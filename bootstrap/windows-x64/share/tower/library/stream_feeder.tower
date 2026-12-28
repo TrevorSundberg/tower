@@ -1,0 +1,166 @@
+import tower;
+import atomics;
+import clock;
+import threads;
+import audio_mixer;
+
+// Decodes long sounds a little ahead of the mixer, on a thread of its own or, where
+// there are none, in feeder_update. The owner thread opens, replaces and closes
+// streams without waiting for the decoder.
+//
+// Replacing a stream's source takes effect where the old one ends: a looped stream
+// begins the new version instead of repeating the old one, and a stream that plays
+// once finishes the old version.
+
+// read writes up to the given number of interleaved frames and returns how many.
+// Fewer means the end. rewind makes the next read return the first frame. Both run
+// on the feeder's thread.
+struct StreamSource {
+    context: void*;
+    read: function(u32, void*, i16*, u32);
+    rewind: function(void, void*);
+}
+
+enum FeedState: u32 { Free, Running, Closing, Closed }        // Closing is set by the owner, Closed by the feeder
+enum FeedSwap: u32 { None, Offered, Taking, Taken }           // Offered by the owner, the others by the feeder
+struct StreamFeed {
+    stream: AudioStream;           // first, so that a stream is also its feed
+    state: u32; swap: u32; looped: bool; finished: bool;
+    source: StreamSource; next: StreamSource; replaced: StreamSource;
+    played: u32;                   // stream.read at the last feeder_update
+}
+var FeederStreams: usize = 8;
+var FeederFrames: u32 = 16384;     // of each stream, a third of a second at 48 kHz
+var FeederInterval: u64 = 20000000;
+var FeederPiece: u32 = 4096;       // what one feeder_update decodes of a stream at least, if it has room
+struct StreamFeeder { feeds: StreamFeed[8]; thread: Thread*; closing: u32; }
+
+// ---- Feeder thread ----
+
+fn feed_swap(feed: StreamFeed*): void {
+    if tower_atomic_compare_exchange_acq_rel_u32(&feed.swap, FeedSwap.Offered, FeedSwap.Taking) != convert(u32, FeedSwap.Offered) { return; }
+    feed.replaced = feed.source;
+    feed.source = feed.next;
+    tower_atomic_store_release_u32(&feed.swap, FeedSwap.Taken);
+}
+// Decodes up to `limit` frames.
+fn feed_fill(feed: StreamFeed*, limit: u32): void {
+    var empty = false; var left = limit;
+    while !feed.finished && left != 0 {
+        var room: u32 = 0;
+        var place = stream_reserve(&feed.stream, &room);
+        if room == 0 { return; }
+        // Small pieces, so that a decoder stops soon when the stream closes.
+        if room > 1024 { room = 1024; }
+        if room > left { room = left; }
+        var read = feed.source.read(feed.source.context, place, room);
+        if read != 0 { stream_commit(&feed.stream, read); left -= read; empty = false; }
+        if read == room { continue; }
+        // A source that never yields anything ends the stream.
+        if feed.looped && !empty { feed_swap(feed); feed.source.rewind(feed.source.context); empty = true; continue; }
+        feed.finished = true;
+        stream_end(&feed.stream);
+    }
+}
+fn feeder_pass(feeder: StreamFeeder*, threaded: bool): void {
+    for (var i: usize = 0 .. FeederStreams) {
+        var feed = &feeder.feeds[i];
+        var state = tower_atomic_load_acquire_u32(&feed.state);
+        if state == convert(u32, FeedState.Running) {
+            // In a frame of the program a new stream is filled bit by bit, but always
+            // faster than it plays.
+            var limit = FeederFrames;
+            if !threaded {
+                var played = tower_atomic_load_acquire_u32(&feed.stream.read);
+                limit = (played - feed.played) * 2;
+                if limit < FeederPiece { limit = FeederPiece; }
+                feed.played = played;
+            }
+            feed_fill(feed, limit);
+        }
+        else if state == convert(u32, FeedState.Closing) { tower_atomic_store_release_u32(&feed.state, FeedState.Closed); }
+    }
+}
+fn feeder_run(argument: void*): void {
+    var feeder = bits(StreamFeeder*, argument);
+    while tower_atomic_load_acquire_u32(&feeder.closing) == 0 {
+        feeder_pass(feeder, true);
+        thread_sleep_until(clock_now() + FeederInterval);
+    }
+}
+
+// ---- Owner ----
+
+// The feeder must stay in place until feeder_close.
+fn feeder_open(feeder: StreamFeeder*): void {
+    *feeder = default;
+    feeder.thread = thread_open(feeder_run, bits(void*, feeder), ThreadPriority.High);
+}
+// Call once per frame. Does the decoding when there is no thread.
+fn feeder_update(feeder: StreamFeeder*): void { if feeder.thread == null { feeder_pass(feeder, false); } }
+// Null when all eight streams are in use or memory is out. Pass the result to
+// mixer_play_stream.
+fn feeder_start(feeder: StreamFeeder*, source: StreamSource, channels: u32, rate: u32, looped: bool): AudioStream* {
+    if channels == 0 || channels > 2 || rate == 0 { return null; }
+    for (var i: usize = 0 .. FeederStreams) {
+        var feed = &feeder.feeds[i];
+        if tower_atomic_load_acquire_u32(&feed.state) != convert(u32, FeedState.Free) { continue; }
+        var samples = alloc(i16, convert(usize, FeederFrames * channels));
+        if samples == null { return null; }
+        // The feeder's thread may read state at any time, so that is not written here.
+        feed.stream = {samples: samples, capacity: FeederFrames, channels: channels, rate: rate, ..default};
+        feed.swap = FeedSwap.None;
+        feed.looped = looped;
+        feed.finished = false;
+        feed.played = 0;
+        feed.source = source;
+        tower_atomic_store_release_u32(&feed.state, FeedState.Running);
+        return &feed.stream;
+    }
+    return null;
+}
+// Offers a source with the same channels and rate. False when the last replacement
+// was not collected with feeder_replaced yet: source stays the caller's, to offer
+// again later. If an earlier offer was still waiting, unused is that source and the
+// caller's again. Otherwise its read is null.
+fn feeder_replace(stream: AudioStream*, source: StreamSource, unused: StreamSource*): bool {
+    var feed = bits(StreamFeed*, stream);
+    var was = tower_atomic_compare_exchange_acq_rel_u32(&feed.swap, FeedSwap.Offered, FeedSwap.None);
+    *unused = default;
+    if was == convert(u32, FeedSwap.Offered) { *unused = feed.next; }
+    else if was != convert(u32, FeedSwap.None) { return false; }
+    feed.next = source;
+    tower_atomic_store_release_u32(&feed.swap, FeedSwap.Offered);
+    return true;
+}
+// True once after the feeder began a replacement. replaced is then the caller's again.
+fn feeder_replaced(stream: AudioStream*, replaced: StreamSource*): bool {
+    var feed = bits(StreamFeed*, stream);
+    if tower_atomic_load_acquire_u32(&feed.swap) != convert(u32, FeedSwap.Taken) { return false; }
+    *replaced = feed.replaced;
+    tower_atomic_store_release_u32(&feed.swap, FeedSwap.None);
+    return true;
+}
+// Call when no voice plays the stream, then feeder_closed in later frames.
+fn feeder_stop(stream: AudioStream*): void { tower_atomic_store_release_u32(&bits(StreamFeed*, stream).state, FeedState.Closing); }
+// True once the feeder has let go. source, and offered when its read is not null,
+// are then the caller's again and the stream is gone.
+fn feeder_closed(stream: AudioStream*, source: StreamSource*, offered: StreamSource*): bool {
+    var feed = bits(StreamFeed*, stream);
+    if tower_atomic_load_acquire_u32(&feed.state) != convert(u32, FeedState.Closed) { return false; }
+    *source = feed.source;
+    *offered = default;
+    if feed.swap == convert(u32, FeedSwap.Offered) { *offered = feed.next; }
+    if feed.swap == convert(u32, FeedSwap.Taken) { *offered = feed.replaced; }
+    free(feed.stream.samples);
+    feed.stream.samples = null;
+    tower_atomic_store_release_u32(&feed.state, FeedState.Free);
+    return true;
+}
+// Close the audio output first. Sources of streams that are still open stay the caller's.
+fn feeder_close(feeder: StreamFeeder*): void {
+    tower_atomic_store_release_u32(&feeder.closing, 1);
+    if feeder.thread != null { thread_join(feeder.thread); }
+    feeder.thread = null;
+    for (var i: usize = 0 .. FeederStreams) { free(feeder.feeds[i].stream.samples); feeder.feeds[i].stream.samples = null; }
+}

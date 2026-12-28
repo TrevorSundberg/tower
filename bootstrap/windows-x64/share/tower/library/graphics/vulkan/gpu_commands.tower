@@ -1,0 +1,36 @@
+import tower;
+import .gpu;
+import counted_abi;
+
+// Borrow an already-recording Vulkan command buffer. Render commands require
+// an active render pass or dynamic rendering instance. Dispatch is outside it.
+fn vk_gpu_render_pass(cmd: VkCommandBufferHandle*): GpuRenderPass* {
+    return bits(GpuRenderPass*, cmd);
+}
+
+fn vk_gpu_compute_pass(cmd: VkCommandBufferHandle*): GpuComputePass* {
+    return bits(GpuComputePass*, cmd);
+}
+
+fn vk_gpu_buffer(buffer: VkBufferHandle*): GpuBuffer* {
+    return bits(GpuBuffer*, buffer);
+}
+
+// These accessors borrow the original backend objects for native commands.
+fn vk_render_command_buffer(pass: GpuRenderPass*): VkCommandBufferHandle* { return bits(VkCommandBufferHandle*, pass); }
+fn vk_compute_command_buffer(pass: GpuComputePass*): VkCommandBufferHandle* { return bits(VkCommandBufferHandle*, pass); }
+fn vk_native_buffer(buffer: GpuBuffer*): VkBufferHandle* { return bits(VkBufferHandle*, buffer); }
+
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void {
+    vkCmdDraw(vk_render_command_buffer(pass), vertices, instances, first_vertex, first_instance);
+}
+
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    vkCmdDrawIndirect(vk_render_command_buffer(pass), vk_native_buffer(buffer),
+        offset, 1, convert(u32, sizeof(DrawArguments)));
+}
+
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    vkCmdDispatch(vk_compute_command_buffer(pass), x, y, z);
+}

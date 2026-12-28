@@ -1,7 +1,9 @@
 import tower;
 import .library.bytes_types;
 import .library.bytes_interface;
-import driver_support;
+
+// Only the text terminator: tools import this module without the driver.
+extern fn host_text_terminate(out: ByteBuffer*): bool;
 
 // Microsoft CRT argv encoding, including embedded quotes and trailing slashes.
 // _spawnvp joins its argv with spaces; quote each argument before that boundary.

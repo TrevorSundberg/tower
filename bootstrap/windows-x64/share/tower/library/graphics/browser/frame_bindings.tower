@@ -1,0 +1,43 @@
+// Emit the browser ABI from Web API calls and bound Wasm exports. Scheduling,
+// invalidation, time conversions and the color sequence live in the guest.
+import tower;
+import library.platform;
+
+fn emit(s: u8*): void {
+    var length: usize = 0;
+    while s[length] != 0 { length++; }
+    if platform_write(1, s, length) != convert(i64, length) { trap("writing browser bindings", 0); }
+}
+
+fn call(target: u8*, method: u8*, args: u8*): void {
+    emit(target); emit("."); emit(method); emit("("); emit(args); emit(")");
+}
+fn method_line(result: u8*, target: u8*, method: u8*, args: u8*): void {
+    emit(result); call(target, method, args); emit(";\n");
+}
+fn binding(name: u8*, parameters: u8*): void {
+    emit("env."); emit(name); emit(" = ("); emit(parameters); emit(") => {\n");
+}
+fn bound_export(name: u8*, args: u8*): void {
+    emit("guest."); emit(name); emit(".bind(null"); emit(args); emit(")");
+}
+fn direct_binding(name: u8*, receiver: u8*, method: u8*): void {
+    emit("env."); emit(name); emit(" = "); emit(receiver); emit("."); emit(method); emit(".bind("); emit(receiver); emit(");\n");
+}
+fn set_field(object: u8*, field: u8*, value: u8*): void {
+    emit(object); emit("."); emit(field); emit(" = "); emit(value); emit(";\n");
+}
+fn begin_checked_binding(name: u8*, parameters: u8*): void { binding(name, parameters); emit("try {\n"); }
+fn end_checked_binding(): void { emit("return 1;\n} catch (error) { console.error(error); return 0; }\n};\n"); }
+fn end_binding(): void { emit("};\n"); }
+
+
+// The instantiating realm supplies window, performance, canvas, env and guest.
+fn emit_frame_bindings(): void {
+    direct_binding("browser_now_ms", "performance", "now");
+    direct_binding("browser_cancel_frame", "window", "cancelAnimationFrame");
+    binding("browser_arm_frame", "pump, serial");
+    emit("return window.requestAnimationFrame("); bound_export("browser_display_event", ", pump, serial"); emit(");\n"); end_binding();
+    binding("browser_width", ""); method_line("return ", "Math", "min", "canvas.width, canvas.clientWidth"); end_binding();
+    binding("browser_height", ""); method_line("return ", "Math", "min", "canvas.height, canvas.clientHeight"); end_binding();
+}

@@ -1,0 +1,103 @@
+import tower;
+
+// A single writer owns a bounded guest region and a disjoint event buffer.
+// The guest address is an offset. No host pointer into movable guest memory
+// survives a memory operation. The caller holds both buffers until detach.
+struct TemporalMemoryEvent {
+    payload: u64;
+    offset: u32;
+    width: u8;
+    write: bool;
+}
+
+struct TemporalRegion {
+    base: u64;
+    size: u32;
+    events: TemporalMemoryEvent*;
+    capacity: usize;
+    length: usize;
+}
+
+enum TemporalAccess: u32 { Load, Store, Copy, Fill }
+
+struct TemporalSlice {
+    prefix: usize;
+    offset: u32;
+    length: usize;
+}
+
+fn temporal_slice(region: TemporalRegion*, address: u64, count: usize): TemporalSlice {
+    var slice: TemporalSlice = default;
+    if address < region.base {
+        var prefix = region.base - address;
+        if prefix >= convert(u64, count) { return slice; }
+        slice.prefix = convert(usize, prefix);
+    } else {
+        var offset = address - region.base;
+        if offset >= convert(u64, region.size) { return slice; }
+        slice.offset = convert(u32, offset);
+    }
+    var available = convert(usize, region.size - slice.offset);
+    slice.length = count - slice.prefix;
+    if slice.length > available { slice.length = available; }
+    return slice;
+}
+
+fn temporal_rows(count: usize): usize {
+    return count / sizeof(u64) + convert(usize, count % sizeof(u64) != 0);
+}
+
+fn temporal_record_slice(region: TemporalRegion*, slice: TemporalSlice, previous: u8*,
+    incoming: u8*, value: u64, access: TemporalAccess): void {
+    var at: usize = 0;
+    while at < slice.length {
+        var width = slice.length - at;
+        if width > sizeof(u64) { width = sizeof(u64); }
+        var payload: u64 = 0;
+        for(var i: usize = 0; i < width; i++) {
+            var index = slice.prefix + at + i;
+            var byte = previous[index];
+            if access == TemporalAccess.Copy { byte ^= incoming[index]; }
+            if access == TemporalAccess.Fill { byte ^= convert(u8, value & 255); }
+            if access == TemporalAccess.Store { byte ^= convert(u8, (value >> (index * 8)) & 255); }
+            payload |= convert(u64, byte) << (i * 8);
+        }
+        region.events[region.length] = { payload: payload, offset: slice.offset + convert(u32, at),
+            width: convert(u8, width), write: access != TemporalAccess.Load };
+        region.length++;
+        at += width;
+    }
+}
+
+// Called after guest bounds checks and before the guest operation. A copy
+// records source observations and destination deltas against the same preimage,
+// even for overlapping addresses. Refusal appends no prefix of the operation.
+fn temporal_record(region: TemporalRegion*, access: TemporalAccess, address: u64, bytes: u8*,
+    source: u64, source_bytes: u8*, value: u64, count: usize): bool {
+    var target = temporal_slice(region, address, count);
+    var input: TemporalSlice = default;
+    if access == TemporalAccess.Copy { input = temporal_slice(region, source, count); }
+    var needed = temporal_rows(target.length) + temporal_rows(input.length);
+    if region.length > region.capacity || needed > region.capacity - region.length { return false; }
+    if input.length != 0 { temporal_record_slice(region, input, source_bytes, null, 0, TemporalAccess.Load); }
+    if target.length != 0 { temporal_record_slice(region, target, bytes, source_bytes, value, access); }
+    return true;
+}
+
+// Apply the log between two event boundaries to a private region image which
+// already represents 'from'. Reads carry observed bits. XOR store deltas are
+// reversible and include equal-value writes (needed for producer identity).
+fn temporal_region_seek(region: TemporalRegion*, image: u8*, size: usize, from: usize, to: usize): bool {
+    if size != convert(usize, region.size) || image == null || from > region.length || to > region.length { return false; }
+    while from != to {
+        var index = from;
+        if from > to { from--; index = from; } else { from++; }
+        var event = &region.events[index];
+        if event.write {
+            for(var i: usize = 0; i < convert(usize, event.width); i++) {
+                image[convert(usize, event.offset) + i] ^= convert(u8, (event.payload >> (i * 8)) & 255);
+            }
+        }
+    }
+    return true;
+}

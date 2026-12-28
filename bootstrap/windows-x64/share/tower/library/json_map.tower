@@ -1,0 +1,480 @@
+import tower;
+import bytes;
+import bytes_types;
+import decimal_text;
+import float_vectors;
+import json;
+import json_types;
+import json_writer;
+import slice;
+import vector;
+
+// Reads structs from JSON text and writes them back. One function names the
+// members of a struct, for both directions:
+//
+//     fn lamp_members(map: JsonMap*, lamp: Lamp*): void {
+//         json_field(map, "Name", &lamp.name);
+//         json_field(map, "Power", &lamp.power);
+//         json_names(map, "Mode", &lamp.mode, "Off Steady Blinking");
+//         json_object(map, "Base", &lamp.base, base_members);
+//         json_list(map, "Bulbs", &lamp.bulbs, default, bulb_members);   // a slice
+//     }
+//
+//     var lamp: Lamp = { power: 60.0, ..default };
+//     var memory: JsonMemory = default;
+//     var report: JsonReport = { file: "lamp.json", ..default };
+//     if !json_load(&lamp, lamp_members, text, length, &memory, &report) { ... report.text ... }
+//
+// A member that is absent or null keeps the value the struct had before, so the
+// caller's initializer holds the defaults. Loading depends only on its arguments.
+
+// One line for each problem, such as
+//     lamp.json:3:14: "Power" must be a number
+// Release `text` with bytes_dispose.
+struct JsonReport {
+    file: u8*;        // borrowed
+    text: ByteBuffer;
+    errors: usize;    // these make a load fail
+    unknown: usize;   // members that the struct does not have; the load goes on
+}
+
+// Owns the texts and lists of a loaded struct. They stay until json_release.
+struct JsonMemory { blocks: vector(void*); }
+
+struct JsonMap {
+    object: JsonValue;     // while reading
+    writer: JsonWriter*;   // null while reading
+    memory: JsonMemory*;
+    report: JsonReport*;
+}
+
+fn json_release(memory: JsonMemory*): void {
+    foreach (var &block in &memory.blocks) { free(*block); }
+    memory.blocks.dispose();
+}
+
+fn json_loading(map: JsonMap*): bool { return map.writer == null; }
+
+fn json_say(report: JsonReport*, text: JsonText): void { bytes_append(&report.text, text.data, text.length); }
+
+fn json_say_number(report: JsonReport*, number: usize): void {
+    var text: DecimalText;
+    json_say(report, { data: &text[0], length: decimal_unsigned(&text[0], number) });
+}
+
+// Starts a line with the place of a problem and the name it is about.
+fn json_say_place(report: JsonReport*, at: JsonLocation, name: JsonText): void {
+    if report.file != null { json_say(report, report.file); json_say(report, ":"); }
+    if at.line != 0 {
+        json_say_number(report, at.line);
+        json_say(report, ":");
+        json_say_number(report, at.column);
+        json_say(report, ":");
+    }
+    json_say(report, " ");
+    if name.length != 0 {
+        json_say(report, "\"");
+        json_say(report, name);
+        json_say(report, "\" ");
+    }
+}
+
+fn json_complain(map: JsonMap*, value: JsonValue, name: JsonText, message: u8*): void {
+    map.report.errors++;
+    json_say_place(map.report, json_locate(value), name);
+    json_say(map.report, message);
+    json_say(map.report, "\n");
+}
+
+// Keeps a block for json_release. False after a complaint.
+fn json_keep(map: JsonMap*, block: void*): bool {
+    if block != null && vector_push(&map.memory.blocks, block) { return true; }
+    free(block);
+    json_complain(map, map.object, default, "Out of memory");
+    return false;
+}
+
+// The member, marked as known. Null counts as absent.
+fn json_take(map: JsonMap*, name: u8*): JsonValue {
+    var member = json_member(map.object, name);
+    if !json_exists(member) { return default; }
+    member.document.nodes[member.index - 1].used = true;
+    return json_kind(member) == JsonKind.Null ? default : member;
+}
+
+// The compiler copies a generic function, with every branch, for each type that uses it.
+// So the generic functions here are short. They describe the type with a JsonShape, and
+// ordinary functions do the work.
+enum JsonPart: u8 { Bool, Signed, Unsigned, Float, Text, Chars }
+
+// One value of `size` bytes, or fixed arrays of it. counts[0] belongs to the outermost.
+struct JsonShape { part: JsonPart; size: usize; depth: usize; counts: usize[4]; }
+
+fn json_one(part: JsonPart, size: usize): JsonShape { return { part: part, size: size, ..default }; }
+fn json_lanes(part: JsonPart, size: usize, count: usize): JsonShape {
+    return { part: part, size: size, depth: 1, counts: {count, 0, 0, 0} };
+}
+
+// Runs while compiling, with type_value(T).
+fn json_shape_of(kind: decltype(type_value(bool))): JsonShape {
+    if kind == type_value(bool) { return json_one(JsonPart.Bool, 1); }
+    if kind == type_value(i8) { return json_one(JsonPart.Signed, 1); }
+    if kind == type_value(i16) { return json_one(JsonPart.Signed, 2); }
+    if kind == type_value(i32) { return json_one(JsonPart.Signed, 4); }
+    if kind == type_value(i64) { return json_one(JsonPart.Signed, 8); }
+    if kind == type_value(u8) { return json_one(JsonPart.Unsigned, 1); }
+    if kind == type_value(u16) { return json_one(JsonPart.Unsigned, 2); }
+    if kind == type_value(u32) { return json_one(JsonPart.Unsigned, 4); }
+    if kind == type_value(u64) { return json_one(JsonPart.Unsigned, 8); }
+    if kind == type_value(usize) { return json_one(JsonPart.Unsigned, sizeof(usize)); }
+    if kind == type_value(f32) { return json_one(JsonPart.Float, 4); }
+    if kind == type_value(f64) { return json_one(JsonPart.Float, 8); }
+    if kind == type_value(JsonText) { return json_one(JsonPart.Text, sizeof(JsonText)); }
+    if kind == type_value(u8*) { return json_one(JsonPart.Chars, sizeof(u8*)); }
+    if kind == type_value(lanes2(f32)) { return json_lanes(JsonPart.Float, 4, 2); }
+    if kind == type_value(lanes3(f32)) { return json_lanes(JsonPart.Float, 4, 3); }
+    if kind == type_value(lanes4(f32)) { return json_lanes(JsonPart.Float, 4, 4); }
+    if kind == type_value(lanes2(i32)) { return json_lanes(JsonPart.Signed, 4, 2); }
+    if kind == type_value(lanes3(i32)) { return json_lanes(JsonPart.Signed, 4, 3); }
+    if kind == type_value(lanes4(i32)) { return json_lanes(JsonPart.Signed, 4, 4); }
+    if kind == type_value(lanes2(u32)) { return json_lanes(JsonPart.Unsigned, 4, 2); }
+    if kind == type_value(lanes3(u32)) { return json_lanes(JsonPart.Unsigned, 4, 3); }
+    if kind == type_value(lanes4(u32)) { return json_lanes(JsonPart.Unsigned, 4, 4); }
+    if kind == type_value(lanes2(bool)) { return json_lanes(JsonPart.Bool, 1, 2); }
+    if kind == type_value(lanes3(bool)) { return json_lanes(JsonPart.Bool, 1, 3); }
+    if kind == type_value(lanes4(bool)) { return json_lanes(JsonPart.Bool, 1, 4); }
+    trap("JSON has no form for this member type. json_names writes an enum, json_object a struct, json_list or json_values a slice", 0);
+    return default;
+}
+
+fn json_array_shape(item: JsonShape, count: usize): JsonShape {
+    if item.depth == countof(item.counts) { trap("Too many arrays within arrays for json_field", 0); }
+    var shape = item;
+    for (var i = item.depth; i != 0; i--) { shape.counts[i] = shape.counts[i - 1]; }
+    shape.counts[0] = count;
+    shape.depth++;
+    return shape;
+}
+
+fn json_shape(T: type, value: T*): JsonShape {
+    comptime if type_layout(T).is_array { return json_array_shape(json_shape(&(*value)[0]), type_layout(T).extent); }
+    else { return comptime(json_shape_of(type_value(T))); }
+}
+
+// The bytes of one element at this depth of arrays.
+fn json_stride(shape: JsonShape*, depth: usize): usize {
+    var size = shape.size;
+    for (var i = depth + 1; i < shape.depth; i++) { size *= shape.counts[i]; }
+    return size;
+}
+
+fn json_store_integer(out: u8*, size: usize, value: u64): void {
+    if size == 1 { *out = convert(u8, value & 0xff); }
+    else if size == 2 { *bits(u16*, out) = convert(u16, value & 0xffff); }
+    else if size == 4 { *bits(u32*, out) = convert(u32, value & 0xffff_ffff); }
+    else { *bits(u64*, out) = value; }
+}
+fn json_load_integer(from: u8*, size: usize): u64 {
+    if size == 1 { return *from; }
+    if size == 2 { return *bits(u16*, from); }
+    if size == 4 { return *bits(u32*, from); }
+    return *bits(u64*, from);
+}
+
+fn json_assign_integer(value: JsonValue, out: u8*, size: usize, signed: bool): bool {
+    var negative = false;
+    var magnitude: u64 = 0;
+    if !json_magnitude(value, &negative, &magnitude) { return false; }
+    var most = maxof(u64) >> (64 - size * 8 + (signed ? 1 : 0));
+    if negative && magnitude != 0 {
+        if !signed || magnitude - 1 > most { return false; }
+        magnitude = 0 - magnitude;
+    }
+    else if magnitude > most { return false; }
+    json_store_integer(out, size, magnitude);
+    return true;
+}
+
+fn json_assign_float(value: JsonValue, out: u8*, size: usize): bool {
+    var raw: u64 = 0;
+    if json_kind(value) != JsonKind.Number || !json_float_bits(json_text(value), convert(u32, size * 8), &raw) { return false; }
+    json_store_integer(out, size, raw);
+    return true;
+}
+
+fn json_assign_text(map: JsonMap*, value: JsonValue, name: u8*, out: u8*, chars: bool): void {
+    if json_kind(value) != JsonKind.String { json_complain(map, value, name, "must be a text"); return; }
+    var text = json_text(value);
+    var block = alloc(u8, text.length + 1);
+    if !json_keep(map, block) { return; }
+    copy(block, text.data, text.length);
+    block[text.length] = 0;
+    if !chars { *bits(JsonText*, out) = { data: block, length: text.length }; return; }
+    for (var i: usize = 0 .. text.length) {
+        if block[i] == 0 { json_complain(map, value, name, "must not contain a zero character"); return; }
+    }
+    *bits(u8**, out) = block;
+}
+
+fn json_assign(map: JsonMap*, value: JsonValue, name: u8*, out: u8*, shape: JsonShape*, depth: usize): void {
+    if depth < shape.depth {
+        if json_kind(value) != JsonKind.Array || json_count(value) != shape.counts[depth] {
+            map.report.errors++;
+            json_say_place(map.report, json_locate(value), name);
+            json_say(map.report, "must be a list of ");
+            json_say_number(map.report, shape.counts[depth]);
+            json_say(map.report, "\n");
+            return;
+        }
+        var stride = json_stride(shape, depth);
+        var at = out;
+        foreach (var &item in &value) { json_assign(map, *item, name, at, shape, depth + 1); at = at + stride; }
+        return;
+    }
+    if shape.part == JsonPart.Text || shape.part == JsonPart.Chars { json_assign_text(map, value, name, out, shape.part == JsonPart.Chars); }
+    else if shape.part == JsonPart.Bool {
+        if json_kind(value) != JsonKind.Bool { json_complain(map, value, name, "must be true or false"); return; }
+        *bits(bool*, out) = json_text(value).length == 4;
+    }
+    else if shape.part == JsonPart.Float {
+        if !json_assign_float(value, out, shape.size) { json_complain(map, value, name, "must be a number in range"); }
+    }
+    else if !json_assign_integer(value, out, shape.size, shape.part == JsonPart.Signed) { json_complain(map, value, name, "must be a whole number in range"); }
+}
+
+fn json_store(writer: JsonWriter*, from: u8*, shape: JsonShape*, depth: usize): void {
+    if depth < shape.depth {
+        json_begin_array(writer, JsonLayout.Auto);
+        var stride = json_stride(shape, depth);
+        for (var i: usize = 0 .. shape.counts[depth]) { json_store(writer, from + i * stride, shape, depth + 1); }
+        json_end(writer);
+        return;
+    }
+    if shape.part == JsonPart.Text { json_put_text(writer, *bits(JsonText*, from)); return; }
+    if shape.part == JsonPart.Chars {
+        var text = *bits(u8**, from);
+        if text == null { json_put_null(writer); } else { json_put_text(writer, text); }
+        return;
+    }
+    if shape.part == JsonPart.Bool { json_put_raw(writer, *bits(bool*, from) ? "true" : "false"); return; }
+    var raw = json_load_integer(from, shape.size);
+    if shape.part == JsonPart.Float { json_put_float(writer, raw, convert(u32, shape.size * 8)); return; }
+    var unused = 64 - shape.size * 8;
+    var text: DecimalText;
+    var length = shape.part == JsonPart.Signed ? decimal_signed(&text[0], bits(i64, raw << unused) >> unused) : decimal_unsigned(&text[0], raw);
+    json_put_raw(writer, { data: &text[0], length: length });
+}
+
+// Complains when a member is absent or null.
+fn json_need(map: JsonMap*, name: u8*): void {
+    if json_loading(map) && !json_exists(json_take(map, name)) { json_complain(map, map.object, name, "is missing"); }
+}
+
+// T can be bool, any integer, f32, f64, JsonText, a zero-terminated u8*, a vector
+// of lanes, or a fixed array of these.
+fn json_field(T: type, map: JsonMap*, name: u8*, value: T*): void { json_field_as(map, name, bits(u8*, value), json_shape(value)); }
+
+fn json_field_as(map: JsonMap*, name: u8*, value: u8*, shape: JsonShape): void {
+    if !json_loading(map) { json_put_name(map.writer, name); json_store(map.writer, value, &shape, 0); return; }
+    var member = json_take(map, name);
+    if json_exists(member) { json_assign(map, member, name, value, &shape, 0); }
+}
+
+// A member that always holds this text, such as the type of an object.
+fn json_tag(map: JsonMap*, name: u8*, text: u8*): void {
+    if !json_loading(map) { json_put_name(map.writer, name); json_put_text(map.writer, text); return; }
+    var member = json_take(map, name);
+    if json_is(member, text) { return; }
+    map.report.errors++;
+    json_say_place(map.report, json_locate(json_exists(member) ? member : map.object), name);
+    json_say(map.report, "must be \"");
+    json_say(map.report, text);
+    json_say(map.report, "\"\n");
+}
+
+// An enum as text. `names` has one name for each value from zero, with a space
+// between them.
+fn json_names(T: type, map: JsonMap*, name: u8*, value: T*, names: u8*): void { json_names_as(map, name, bits(u8*, value), sizeof(T), names); }
+
+fn json_names_as(map: JsonMap*, name: u8*, value: u8*, size: usize, names: u8*): void {
+    var member: JsonValue = default;
+    var wanted: usize = 0;
+    if json_loading(map) {
+        member = json_take(map, name);
+        if !json_exists(member) { return; }
+    } else {
+        json_put_name(map.writer, name);
+        wanted = convert(usize, json_load_integer(value, size));
+    }
+    var index: usize = 0;
+    var start = names;
+    while start[0] != 0 {
+        var one: JsonText = { data: start, length: 0 };
+        while start[one.length] != 0 && start[one.length] != b' ' { one.length++; }
+        if json_loading(map) {
+            if json_is(member, one) { json_store_integer(value, size, index); return; }
+        } else if index == wanted { json_put_text(map.writer, one); return; }
+        start = start + one.length + (start[one.length] == 0 ? 0 : 1);
+        index++;
+    }
+    if !json_loading(map) { json_write_fail(map.writer, "An enum value has no name"); return; }
+    map.report.errors++;
+    json_say_place(map.report, json_locate(member), name);
+    json_say(map.report, "must be one of: ");
+    json_say(map.report, names);
+    json_say(map.report, "\n");
+}
+
+// Fills `value` from an object and reports the members that nothing asked for.
+fn json_fill(T: type, map: JsonMap*, value: JsonValue, name: u8*, out: T*, members: function(void, JsonMap*, T*)): void {
+    var inner = *map;
+    if !json_enter(&inner, value, name) { return; }
+    members(&inner, out);
+    json_leave(&inner);
+}
+
+fn json_enter(map: JsonMap*, value: JsonValue, name: u8*): bool {
+    if json_kind(value) != JsonKind.Object { json_complain(map, value, name, "must be an object"); return false; }
+    map.object = value;
+    return true;
+}
+
+fn json_leave(map: JsonMap*): void {
+    foreach (var &member in &map.object) {
+        if member.document.nodes[member.index - 1].used { continue; }
+        map.report.unknown++;
+        json_say_place(map.report, json_locate({ document: member.document, index: member.index - 1 }), json_name(*member));
+        json_say(map.report, "is unknown\n");
+    }
+}
+
+fn json_pour(T: type, map: JsonMap*, value: T*, members: function(void, JsonMap*, T*)): void {
+    json_begin_object(map.writer, JsonLayout.Auto);
+    members(map, value);
+    json_end(map.writer);
+}
+
+// A nested struct. `members` names its members.
+fn json_object(T: type, map: JsonMap*, name: u8*, value: T*, members: function(void, JsonMap*, T*)): void {
+    if !json_loading(map) { json_put_name(map.writer, name); json_pour(map, value, members); return; }
+    var member = json_take(map, name);
+    if json_exists(member) { json_fill(map, member, name, value, members); }
+}
+
+// Whether the member is a list, which can be empty.
+fn json_open_list(map: JsonMap*, name: u8*, list: JsonValue*): bool {
+    *list = json_take(map, name);
+    if !json_exists(*list) { return false; }
+    if json_kind(*list) != JsonKind.Array { json_complain(map, *list, name, "must be a list"); return false; }
+    return true;
+}
+
+// Storage for the entries. It has their type, because a list that is loaded in
+// `comptime` becomes part of the program.
+fn json_list_storage(T: type, map: JsonMap*, items: slice(T)*, count: usize): bool {
+    *items = default;
+    if count == 0 { return false; }
+    var block = alloc(T, count);
+    if !json_keep(map, block) { return false; }
+    items.data = block;
+    return true;
+}
+
+// A list of structs, where each one starts as a copy of `blank`. The slice borrows
+// from the memory of the load.
+fn json_list(T: type, map: JsonMap*, name: u8*, items: slice(T)*, blank: T, members: function(void, JsonMap*, T*)): void {
+    if !json_loading(map) {
+        json_put_name(map.writer, name);
+        json_begin_array(map.writer, JsonLayout.Auto);
+        for (var i: usize = 0 .. items.length) { json_pour(map, &items.data[i], members); }
+        json_end(map.writer);
+        return;
+    }
+    var list: JsonValue = default;
+    if !json_open_list(map, name, &list) || !json_list_storage(map, items, json_count(list)) { return; }
+    foreach (var &item in &list) {
+        var out = &items.data[items.length++];
+        *out = blank;
+        json_fill(map, *item, name, out, members);
+    }
+}
+
+// A list of values that json_field can read.
+fn json_values(T: type, map: JsonMap*, name: u8*, items: slice(T)*): void {
+    var list: JsonValue = default;
+    if json_loading(map) {
+        if !json_open_list(map, name, &list) || !json_list_storage(map, items, json_count(list)) { return; }
+        items.length = json_count(list);
+    }
+    json_values_as(map, name, bits(u8*, items.data), items.length, sizeof(T), json_shape(items.data), list);
+}
+
+fn json_values_as(map: JsonMap*, name: u8*, data: u8*, count: usize, size: usize, shape: JsonShape, list: JsonValue): void {
+    if json_loading(map) {
+        var at = data;
+        foreach (var &item in &list) { json_assign(map, *item, name, at, &shape, 0); at = at + size; }
+        return;
+    }
+    json_put_name(map.writer, name);
+    json_begin_array(map.writer, JsonLayout.Auto);
+    for (var i: usize = 0 .. count) { json_store(map.writer, data + i * size, &shape, 0); }
+    json_end(map.writer);
+}
+
+// Reads one struct from a value of a document that json_read accepted. `memory`
+// is empty before the call. On failure `value` and `memory` are as before, and
+// `report` tells why. The report also lists unknown members after a success.
+fn json_load_value(T: type, value: T*, members: function(void, JsonMap*, T*), object: JsonValue, memory: JsonMemory*, report: JsonReport*): bool {
+    var blocks: JsonMemory = default;
+    var map: JsonMap = { memory: &blocks, report: report, ..default };
+    var errors = report.errors;
+    var loaded = *value;
+    json_fill(&map, object, "", &loaded, members);
+    if report.errors != errors { json_release(&blocks); return false; }
+    *value = loaded;
+    *memory = blocks;
+    return true;
+}
+
+// The same for exactly `length` bytes. Nothing refers to them afterwards.
+fn json_load(T: type, value: T*, members: function(void, JsonMap*, T*), text: u8*, length: usize, memory: JsonMemory*, report: JsonReport*): bool {
+    var document: JsonDocument = default;
+    defer json_dispose(&document);
+    if json_read(&document, text, length) { return json_load_value(value, members, json_root(&document), memory, report); }
+    report.errors++;
+    json_say_place(report, document.error.at, default);
+    json_say(report, document.error.message);
+    json_say(report, "\n");
+    return false;
+}
+
+// Appends one struct to `out` as a JSON text that json_load reads back.
+fn json_save(T: type, value: T*, members: function(void, JsonMap*, T*), layout: JsonLayout, out: ByteBuffer*, report: JsonReport*): bool {
+    var writer: JsonWriter = default;
+    json_writer_open(&writer, out, layout);
+    var map: JsonMap = { writer: &writer, report: report, ..default };
+    json_pour(&map, value, members);
+    if json_writer_close(&writer) { return true; }
+    report.errors++;
+    json_say_place(report, default, default);
+    json_say(report, writer.error);
+    json_say(report, "\n");
+    return false;
+}
+
+// For `comptime`: the struct in a zero-terminated text, on top of `value`. Its
+// texts and lists become part of the program. Any problem, also an unknown
+// member, stops the compiler with the report.
+fn json_constant(T: type, value: T, members: function(void, JsonMap*, T*), text: u8*, file: u8*): T {
+    var memory: JsonMemory = default;
+    var report: JsonReport = { file: file, ..default };
+    json_load(&value, members, text, json_text_of(text).length, &memory, &report);
+    json_stop(&report);
+    return value;
+}
+
+fn json_stop(report: JsonReport*): void {
+    if report.errors + report.unknown == 0 { return; }
+    bytes_push(&report.text, 0);
+    trap(report.text.data, 0);
+}

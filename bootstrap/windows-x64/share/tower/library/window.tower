@@ -1,0 +1,87 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.float_vectors;
+import library.input_feed;
+
+// One window and its devices. Backends: host/window_*.tower. Call everything from
+// the main thread. A backend updates WindowStatus before each frame, so reading it
+// costs nothing and it does not change while a frame runs.
+//
+// It calls the system directly. library.graphics.native_window is for programs that
+// link SDL, and can also change a display's mode.
+
+struct Window {}                   // opaque
+struct WindowOptions {
+    title: u8*;
+    size: vec(i32, 2);             // content size in physical pixels
+    minimum_size: vec(i32, 2);     // of the content
+    icon: u8*;                     // path of an .ico file, or null
+    fullscreen: bool;
+    hidden: bool;                  // for checks
+}
+struct WindowStatus {
+    size: vec(i32, 2);             // content size in physical pixels, 0 by 0 while minimized
+    display_size: vec(i32, 2);     // of the display that holds the window
+    refresh_rate: f32;             // of that display in Hz, or 0 when unknown
+    scale: f32;                    // the user's scaling of that display, 1 for none
+    focused: bool; minimized: bool; fullscreen: bool;
+    close_requested: bool;         // the user asked. The window stays until window_close.
+    captured: bool;                // the pointer is hidden and only its motion is reported
+    title: ByteBuffer;             // as it was set last
+    feed: InputFeed;               // take one sample per frame with input_feed_take
+    clipboard: ByteBuffer; clipboard_ready: bool; // read with clipboard_take
+}
+enum CursorShape: u32 { Arrow, Text, Wait, Cross, Hand, Busy, Help, Forbidden, Move, ResizeX, ResizeY, ResizeDown, ResizeUp }
+
+// Returns null on failure. One window per program. In a browser it is the page's
+// canvas and the size is a request.
+extern fn window_open(options: WindowOptions*): Window*;
+extern fn window_close(window: Window*): void;
+extern fn window_status(window: Window*): WindowStatus*;
+extern fn window_set_size(window: Window*, width: i32, height: i32): void;
+// Fullscreen without changing the display's mode. Leaving it restores the earlier
+// place and size. A browser may refuse outside a key or button press, so read
+// WindowStatus.fullscreen afterwards.
+extern fn window_set_fullscreen(window: Window*, fullscreen: bool): void;
+extern fn window_set_minimized(window: Window*, minimized: bool): void;
+extern fn window_set_title(window: Window*, title: u8*): void;
+
+extern fn cursor_set_shape(window: Window*, shape: u32): void;
+extern fn cursor_set_visible(window: Window*, visible: bool): void;
+// Holds the pointer in the window and reports only its motion. Losing focus ends it.
+extern fn cursor_set_captured(window: Window*, captured: bool): void;
+
+// Asks for the clipboard's text, which may arrive in a later frame, or never if
+// the user refuses.
+extern fn clipboard_request(window: Window*): void;
+extern fn clipboard_write(window: Window*, text: u8*): bool;
+// Returns true once per arrived text and replaces out with it, as UTF-8.
+fn clipboard_take(window: Window*, out: ByteBuffer*): bool {
+    var state = window_status(window);
+    if !state.clipboard_ready { return false; }
+    state.clipboard_ready = false;
+    return bytes_assign_text(out, state.clipboard.data, state.clipboard.length);
+}
+
+// Opens an address in the user's browser. Only http and https are accepted.
+fn open_web_page(address: u8*): bool { return web_address(address) && web_page_show(address); }
+fn web_address(address: u8*): bool {
+    if address == null { return false; }
+    var plain: u8* = "http://"; var secure: u8* = "https://";
+    var a: usize = 0; var b: usize = 0;
+    while plain[a] != 0 && address[a] == plain[a] { a++; }
+    while secure[b] != 0 && address[b] == secure[b] { b++; }
+    if a != 7 && b != 8 { return false; }
+    for (var i: usize = 0; address[i] != 0; i++) { if address[i] <= b' ' || address[i] == b'"' || address[i] == 127 { return false; } }
+    return address[a == 7 ? a : b] != 0;
+}
+// Steps of the function above, of the frame loop and of the backends. Programs do not
+// call them.
+extern fn web_page_show(address: u8*): bool;
+extern fn window_pump(): void;
+fn window_keep_title(window: Window*, title: u8*): void {
+    var length: usize = 0;
+    while title != null && title[length] != 0 { length++; }
+    bytes_assign_text(&window_status(window).title, title ?? "", length);
+}

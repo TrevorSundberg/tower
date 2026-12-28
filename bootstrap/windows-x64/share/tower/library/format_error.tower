@@ -1,0 +1,28 @@
+import tower;
+
+// Why a file format reader or writer gave up. The value for success is None,
+// so `try` passes any other value to the caller.
+enum FormatError: i32 {
+    None,
+    Truncated,     // The input ends before the format says it should.
+    BadSignature,  // The input is not this kind of file.
+    Unsupported,   // Valid, but a variant the module documents as unread.
+    Corrupt,       // A field or code has an impossible value.
+    BadChecksum,   // A stored checksum does not match the data.
+    TooLarge,      // Beyond a limit the module or the caller set.
+    OutOfMemory
+}
+
+fn format_error_text(error: FormatError): u8* {
+    match error {
+        FormatError.None => { return "no error"; }
+        FormatError.Truncated => { return "data ends early"; }
+        FormatError.BadSignature => { return "wrong file signature"; }
+        FormatError.Unsupported => { return "unsupported format variant"; }
+        FormatError.Corrupt => { return "corrupt data"; }
+        FormatError.BadChecksum => { return "checksum mismatch"; }
+        FormatError.TooLarge => { return "size limit exceeded"; }
+        FormatError.OutOfMemory => { return "out of memory"; }
+        _ => { return "unknown format error"; }
+    }
+}

@@ -1,0 +1,129 @@
+import tower;
+import .js;
+
+// WebCodecs: VideoEncoder, VideoFrame, EncodedVideoChunk, AudioData and
+// EncodedAudioChunk. Thin wrappers over library/js.tower; each type converts
+// implicitly to JsValue. Dictionaries (configurations, frame and encode
+// options) are JavaScript objects built with js_object() and setters.
+
+struct JsVideoEncoder { value: JsValue; }
+struct JsVideoFrame { value: JsValue; }
+struct JsEncodedVideoChunk { value: JsValue; }
+struct JsAudioData { value: JsValue; }
+struct JsEncodedAudioChunk { value: JsValue; }
+
+[implicit] fn js_video_encoder_value(encoder: JsVideoEncoder): JsValue { return encoder.value; }
+[implicit] fn js_video_frame_value(frame: JsVideoFrame): JsValue { return frame.value; }
+[implicit] fn js_encoded_video_chunk_value(chunk: JsEncodedVideoChunk): JsValue { return chunk.value; }
+[implicit] fn js_audio_data_value(data: JsAudioData): JsValue { return data.value; }
+[implicit] fn js_encoded_audio_chunk_value(chunk: JsEncodedAudioChunk): JsValue { return chunk.value; }
+
+// new VideoEncoder({output, error}): both are JavaScript functions; output
+// receives (chunk, metadata) as an array when made with js_function_arguments.
+fn js_video_encoder(output: JsValue, error: JsValue): JsVideoEncoder {
+    var setup = js_object();
+    setup.set("output", output);
+    setup.set("error", error);
+    return {value: js_new1("VideoEncoder", setup)};
+}
+// VideoEncoder.isConfigSupported(config): a promise of {supported, config}.
+fn js_video_encoder_is_config_supported(config: JsValue): JsValue {
+    return js_global("VideoEncoder").call1("isConfigSupported", config);
+}
+fn JsVideoEncoder_ok(encoder: JsVideoEncoder): bool { return encoder.value.ok(); }
+fn JsVideoEncoder_keep(encoder: JsVideoEncoder): JsVideoEncoder { encoder.value.keep(); return encoder; }
+fn JsVideoEncoder_release(encoder: JsVideoEncoder): void { encoder.value.release(); }
+fn JsVideoEncoder_configure(encoder: JsVideoEncoder, config: JsValue): bool { return encoder.value.call1("configure", config).ok(); }
+// encoder.encode(frame, options); options is undefined or {keyFrame, avc: {quantizer}}.
+fn JsVideoEncoder_encode(encoder: JsVideoEncoder, frame: JsVideoFrame, options: JsValue): bool {
+    return encoder.value.call2("encode", frame, options).ok();
+}
+fn JsVideoEncoder_flush(encoder: JsVideoEncoder): JsValue { return encoder.value.call0("flush"); }
+fn JsVideoEncoder_reset(encoder: JsVideoEncoder): void { encoder.value.call0("reset"); }
+fn JsVideoEncoder_close(encoder: JsVideoEncoder): void { encoder.value.call0("close"); }
+// "unconfigured", "configured" or "closed".
+fn JsVideoEncoder_state(encoder: JsVideoEncoder): JsValue { return encoder.value.get("state"); }
+fn JsVideoEncoder_encode_queue_size(encoder: JsVideoEncoder): u32 { return encoder.value.get_u32("encodeQueueSize"); }
+fn JsVideoEncoder_set_ondequeue(encoder: JsVideoEncoder, handler: JsValue): bool { return encoder.value.set("ondequeue", handler); }
+
+// new VideoFrame(image, setup): image is a canvas, ImageBitmap, VideoFrame or
+// other image source; setup is {timestamp, alpha: "discard"} or similar.
+fn js_video_frame(image: JsValue, setup: JsValue): JsVideoFrame { return {value: js_new2("VideoFrame", image, setup)}; }
+// new VideoFrame(data, setup) from a BufferSource with setup {format,
+// codedWidth, codedHeight, timestamp, duration, colorSpace, ...}.
+fn js_video_frame_from_buffer(data: JsValue, setup: JsValue): JsVideoFrame { return {value: js_new2("VideoFrame", data, setup)}; }
+fn js_is_video_frame(value: JsValue): bool { return value.instanceof("VideoFrame"); }
+fn JsVideoFrame_ok(frame: JsVideoFrame): bool { return frame.value.ok(); }
+fn JsVideoFrame_keep(frame: JsVideoFrame): JsVideoFrame { frame.value.keep(); return frame; }
+fn JsVideoFrame_release(frame: JsVideoFrame): void { frame.value.release(); }
+fn JsVideoFrame_close(frame: JsVideoFrame): void { frame.value.call0("close"); }
+fn JsVideoFrame_clone(frame: JsVideoFrame): JsVideoFrame { return {value: frame.value.call0("clone")}; }
+// "I420", "NV12", "RGBA", "RGBX", "BGRA", "BGRX", ... or null.
+fn JsVideoFrame_format(frame: JsVideoFrame): JsValue { return frame.value.get("format"); }
+fn JsVideoFrame_coded_width(frame: JsVideoFrame): u32 { return frame.value.get_u32("codedWidth"); }
+fn JsVideoFrame_coded_height(frame: JsVideoFrame): u32 { return frame.value.get_u32("codedHeight"); }
+fn JsVideoFrame_display_width(frame: JsVideoFrame): u32 { return frame.value.get_u32("displayWidth"); }
+fn JsVideoFrame_display_height(frame: JsVideoFrame): u32 { return frame.value.get_u32("displayHeight"); }
+// {x, y, width, height} or null.
+fn JsVideoFrame_visible_rect(frame: JsVideoFrame): JsValue { return frame.value.get("visibleRect"); }
+// {primaries, transfer, matrix, fullRange}.
+fn JsVideoFrame_color_space(frame: JsVideoFrame): JsValue { return frame.value.get("colorSpace"); }
+fn JsVideoFrame_timestamp(frame: JsVideoFrame): f64 { return frame.value.get_number("timestamp"); }
+fn JsVideoFrame_duration(frame: JsVideoFrame): JsValue { return frame.value.get("duration"); }
+// frame.rotation and frame.flip, where the engine has them (undefined otherwise).
+fn JsVideoFrame_rotation(frame: JsVideoFrame): JsValue { return frame.value.get("rotation"); }
+fn JsVideoFrame_flip(frame: JsVideoFrame): JsValue { return frame.value.get("flip"); }
+// frame.allocationSize() with the frame's own layout.
+fn JsVideoFrame_allocation_size(frame: JsVideoFrame): usize {
+    var size = frame.value.call_number0("allocationSize");
+    if !(size >= 0.0) { return 0; }
+    return convert(usize, size);
+}
+// frame.copyTo(destination[, options]): a promise of the plane layouts. The
+// destination may be a view of linear memory; keep memory from growing until
+// the promise settles.
+fn JsVideoFrame_copy_to(frame: JsVideoFrame, destination: JsValue): JsValue { return frame.value.call1("copyTo", destination); }
+fn JsVideoFrame_copy_to_with(frame: JsVideoFrame, destination: JsValue, options: JsValue): JsValue {
+    return frame.value.call2("copyTo", destination, options);
+}
+
+// The chunks given to an encoder's output callback.
+fn js_encoded_video_chunk(value: JsValue): JsEncodedVideoChunk { return {value: value}; }
+fn JsEncodedVideoChunk_byte_length(chunk: JsEncodedVideoChunk): usize { return chunk.value.get_u32("byteLength"); }
+fn JsEncodedVideoChunk_timestamp(chunk: JsEncodedVideoChunk): f64 { return chunk.value.get_number("timestamp"); }
+// "key" or "delta".
+fn JsEncodedVideoChunk_type(chunk: JsEncodedVideoChunk): JsValue { return chunk.value.get("type"); }
+// chunk.copyTo(destination): synchronous.
+fn JsEncodedVideoChunk_copy_to(chunk: JsEncodedVideoChunk, destination: JsValue): bool {
+    return chunk.value.call1("copyTo", destination).ok();
+}
+
+// AudioData (decoded samples).
+fn js_audio_data(value: JsValue): JsAudioData { return {value: value}; }
+// new AudioData({format, sampleRate, numberOfFrames, numberOfChannels, timestamp, data}).
+fn js_audio_data_new(setup: JsValue): JsAudioData { return {value: js_new1("AudioData", setup)}; }
+// "u8", "s16", "s32", "f32" and the "-planar" forms, or null.
+fn JsAudioData_format(data: JsAudioData): JsValue { return data.value.get("format"); }
+fn JsAudioData_sample_rate(data: JsAudioData): f64 { return data.value.get_number("sampleRate"); }
+fn JsAudioData_number_of_channels(data: JsAudioData): u32 { return data.value.get_u32("numberOfChannels"); }
+fn JsAudioData_number_of_frames(data: JsAudioData): u32 { return data.value.get_u32("numberOfFrames"); }
+// data.allocationSize(options) and data.copyTo(destination, options) with
+// options {planeIndex[, format]}.
+fn JsAudioData_allocation_size(data: JsAudioData, options: JsValue): usize {
+    var arguments: JsValue[1] = {options};
+    var size = data.value.call_number("allocationSize", &arguments[0], 1);
+    if !(size >= 0.0) { return 0; }
+    return convert(usize, size);
+}
+fn JsAudioData_copy_to(data: JsAudioData, destination: JsValue, options: JsValue): bool {
+    return data.value.call2("copyTo", destination, options).ok();
+}
+fn JsAudioData_close(data: JsAudioData): void { data.value.call0("close"); }
+
+fn js_encoded_audio_chunk(value: JsValue): JsEncodedAudioChunk { return {value: value}; }
+fn JsEncodedAudioChunk_byte_length(chunk: JsEncodedAudioChunk): usize { return chunk.value.get_u32("byteLength"); }
+// Microseconds, or null.
+fn JsEncodedAudioChunk_duration(chunk: JsEncodedAudioChunk): JsValue { return chunk.value.get("duration"); }
+fn JsEncodedAudioChunk_copy_to(chunk: JsEncodedAudioChunk, destination: JsValue): bool {
+    return chunk.value.call1("copyTo", destination).ok();
+}

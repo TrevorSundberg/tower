@@ -1,0 +1,200 @@
+import tower;
+import work_pool;
+import atomics;
+
+// Parallel-for on the threads of a work_pool. An index range is split into
+// numbered pieces, and every worker takes pieces until none are left.
+//
+// A program links one host backend: host.jobs_windows, host.jobs_linux, or
+// host.jobs_portable, which has no threads and grants a single worker.
+//
+// A kernel gets [begin, end) and a worker index below jobs.workers. No two
+// kernels run at the same time with the same worker index, so per-worker
+// scratch needs no locks. begin / grain numbers the piece. That number does not
+// depend on the worker count; use it to order results, never the worker index.
+//
+// work_pool_batch would join every thread after each batch. A program that runs
+// many short batches then waits for threads that had not even started. Here each
+// thread enters the pool once, for as long as the jobs are open. The owner waits
+// for pieces, so a thread that comes late costs nothing.
+
+var JobKernel: type = function(void, void*, u32, u32, u32);
+
+struct JobLane { jobs: Jobs*; worker: u32; }
+// A counter in a cache line of its own.
+struct JobCounter { value: u32; pad: u32[31]; }
+
+struct Jobs {
+    pool: WorkPool;
+    lanes: JobLane*;
+    wake: void*;      // One post for each worker that leaves parked.
+    finished: void*;  // One post each time a worker clears owner_parked.
+    workers: u32;     // Including the calling thread.
+    // One batch at a time. The owner writes these while no piece is open, and a
+    // worker reads them only between taking a piece and counting it as done.
+    kernel: JobKernel;
+    context: void*;
+    count: u32;
+    grain: u32;
+    pieces: u32;
+    pad: u32[32];
+    left: JobCounter;         // Pieces that nobody has taken.
+    done: JobCounter;         // Pieces that are finished.
+    parked: JobCounter;       // Workers asleep, or about to be, and not yet called.
+    owner_parked: JobCounter;
+    stop: JobCounter;
+}
+
+// Looks at an empty queue before sleeping, about 50 to 100 us. The gap between
+// two batches of a frame is usually shorter, and waking a thread costs more.
+var JobSpins: u32 = 2000;
+
+// Takes pieces until none are left. Returns whether it ran any.
+fn jobs_take(jobs: Jobs*, worker: u32): bool {
+    var ran: u32 = 0;
+    loop {
+        var left = tower_atomic_load_acquire_u32(&jobs.left.value);
+        if left == 0 { break; }
+        if tower_atomic_compare_exchange_acq_rel_u32(&jobs.left.value, left, left - 1) != left { continue; }
+        // The batch cannot end before this piece is counted, so its description
+        // is stable from here on.
+        var begin = (jobs.pieces - left) * jobs.grain;
+        var end = jobs.count - begin > jobs.grain ? begin + jobs.grain : jobs.count;
+        jobs.kernel(jobs.context, worker, begin, end);
+        ++ran;
+    }
+    if ran == 0 { return false; }
+    var pieces = jobs.pieces;
+    if tower_atomic_fetch_add_acq_rel_u32(&jobs.done.value, ran) + ran == pieces
+        && tower_atomic_exchange_acq_rel_u32(&jobs.owner_parked.value, 0) != 0 { work_signal_post(jobs.finished); }
+    return true;
+}
+
+// Calls up to count parked workers, after the caller has exchanged left or stop.
+fn jobs_call(jobs: Jobs*, count: u32): void {
+    var parked = tower_atomic_load_acquire_u32(&jobs.parked.value);
+    loop {
+        var called = parked < count ? parked : count;
+        if called == 0 { return; }
+        var seen = tower_atomic_compare_exchange_acq_rel_u32(&jobs.parked.value, parked, parked - called);
+        if seen != parked { parked = seen; continue; }
+        for (var i: u32 = 0; i < called; ++i) { work_signal_post(jobs.wake); }
+        return;
+    }
+}
+
+// A worker counts itself as parked and then updates left. The owner exchanges
+// left and then reads parked. One of the two updates of left comes first: either
+// the owner sees the parked worker, or the worker sees the pieces. The same holds
+// for stop.
+fn jobs_park(jobs: Jobs*): void {
+    tower_atomic_fetch_add_acq_rel_u32(&jobs.parked.value, 1);
+    if tower_atomic_fetch_add_acq_rel_u32(&jobs.left.value, 0) != 0 || tower_atomic_fetch_add_acq_rel_u32(&jobs.stop.value, 0) != 0 {
+        // Work arrived meanwhile. Leave, unless a call is already on its way.
+        var parked = tower_atomic_load_acquire_u32(&jobs.parked.value);
+        while parked != 0 {
+            var seen = tower_atomic_compare_exchange_acq_rel_u32(&jobs.parked.value, parked, parked - 1);
+            if seen == parked { return; }
+            parked = seen;
+        }
+    }
+    work_signal_wait(jobs.wake);
+}
+
+// The whole life of one worker thread.
+fn jobs_lane(payload: void*): void {
+    var lane = bits(JobLane*, payload);
+    var jobs = lane.jobs;
+    var idle: u32 = 0;
+    loop {
+        if jobs_take(jobs, lane.worker) { idle = 0; continue; }
+        if tower_atomic_load_acquire_u32(&jobs.stop.value) != 0 { return; }
+        if idle < JobSpins { ++idle; tower_atomic_relax(); continue; }
+        jobs_park(jobs);
+        idle = 0;
+    }
+}
+
+// workers counts the calling thread. The host may grant fewer; read
+// jobs.workers afterwards. One worker runs everything inline.
+fn jobs_open(jobs: Jobs*, workers: u32): bool {
+    *jobs = default;
+    if workers == 0 { return false; }
+    jobs.workers = 1;
+    if workers == 1 { return true; }
+    // A pool with a single lane only gets a thread as a background pool.
+    if workers == 2 { if !work_pool_open_background(&jobs.pool, jobs_lane) { return false; } }
+    else if !work_pool_open_kernel(&jobs.pool, convert(usize, workers - 1), jobs_lane) { return false; }
+    if !jobs.pool.threaded { return true; }
+    var threads = convert(u32, jobs.pool.count);
+    jobs.lanes = alloc(JobLane, convert(usize, threads));
+    jobs.wake = work_signal_open();
+    jobs.finished = work_signal_open();
+    if jobs.lanes == null || jobs.wake == null || jobs.finished == null { jobs_close(jobs); return false; }
+    jobs.workers = threads + 1;
+    for (var i: u32 = 0; i < threads; i++) {
+        jobs.lanes[i] = {jobs: jobs, worker: i + 1};
+        if !work_pool_submit(&jobs.pool, bits(void*, &jobs.lanes[i])) { trap("The job pool refused a worker", 0); }
+    }
+    return true;
+}
+
+// jobs must stay at the same address from jobs_open to jobs_close.
+fn jobs_close(jobs: Jobs*): void {
+    if jobs.pool.count != 0 {
+        if jobs.workers > 1 {
+            tower_atomic_exchange_acq_rel_u32(&jobs.stop.value, 1);
+            jobs_call(jobs, jobs.workers);
+        }
+        work_pool_close(&jobs.pool);
+    }
+    if jobs.wake != null { work_signal_close(jobs.wake); }
+    if jobs.finished != null { work_signal_close(jobs.finished); }
+    free(jobs.lanes);
+    *jobs = default;
+}
+
+// Returns after every piece has finished. Everything written before the call is
+// visible to the kernels, and everything they wrote is visible afterwards.
+// Call from the owning thread only, never from inside a kernel.
+fn jobs_run(jobs: Jobs*, count: u32, grain: u32, kernel: JobKernel, context: void*): void {
+    jobs_run_on(jobs, jobs.workers, count, grain, kernel, context);
+}
+
+// Wakes no more threads than it takes to have this many workers. With one, the
+// caller does everything itself. Choose it by the amount of work: the pieces are
+// the same for any number.
+fn jobs_run_on(jobs: Jobs*, workers: u32, count: u32, grain: u32, kernel: JobKernel, context: void*): void {
+    if count == 0 { return; }
+    if grain == 0 { grain = 1; }
+    var pieces = (count - 1) / grain + 1;
+    if workers > jobs.workers { workers = jobs.workers; }
+    if workers > pieces { workers = pieces; }
+    if workers <= 1 {
+        for (var piece: u32 = 0; piece < pieces; piece++) {
+            var begin = piece * grain;
+            kernel(context, 0, begin, count - begin > grain ? begin + grain : count);
+        }
+        return;
+    }
+    jobs.kernel = kernel;
+    jobs.context = context;
+    jobs.count = count;
+    jobs.grain = grain;
+    jobs.pieces = pieces;
+    tower_atomic_store_release_u32(&jobs.done.value, 0);
+    tower_atomic_exchange_acq_rel_u32(&jobs.left.value, pieces);
+    // Threads that are still spinning find the pieces by themselves.
+    var awake = jobs.workers - 1 - tower_atomic_load_acquire_u32(&jobs.parked.value);
+    if workers - 1 > awake { jobs_call(jobs, workers - 1 - awake); }
+    jobs_take(jobs, 0);
+    var spins: u32 = 0;
+    while tower_atomic_load_acquire_u32(&jobs.done.value) != pieces {
+        if spins < JobSpins { ++spins; tower_atomic_relax(); continue; }
+        tower_atomic_exchange_acq_rel_u32(&jobs.owner_parked.value, 1);
+        if tower_atomic_fetch_add_acq_rel_u32(&jobs.done.value, 0) == pieces
+            && tower_atomic_exchange_acq_rel_u32(&jobs.owner_parked.value, 0) != 0 { return; }
+        // Whoever clears owner_parked posts exactly once.
+        work_signal_wait(jobs.finished);
+    }
+}

@@ -1,0 +1,263 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.queue;
+import library.vector;
+import library.libc;
+import library.file_system;
+import library.file_request_types;
+
+// Files without waiting: ask for one, then look in a later frame whether it has
+// finished. This is how a program reads and saves on every target. A desktop uses
+// threads, or small steps when it has none. A browser uses fetch and its database.
+//
+// Two places, both named with '/' and relative names such as "maps/first.json":
+//   content   files that ship with the program. Read only, results in any order.
+//   storage   data the program writes, such as saves and options. Requests take
+//             effect in the order they were made, so a read sees every earlier
+//             write and the newest of several writes wins.
+// Use the exact letter case of a file. A web server and a browser's database
+// compare names byte for byte.
+//
+// Call everything from the main thread. Every request returns a ticket. End each
+// one with file_request_take or file_request_cancel. A request that cannot begin,
+// for a bad name or no memory, returns a ticket that is done and has that error.
+
+struct FileTicket { slot: u32; serial: u32; } // 0, 0 is no request
+
+struct FileRequestOptions {
+    content: u8*;    // a full path, or relative to the program's directory or page. Null for that directory
+    storage: u8*;    // a full path, or relative to the user's documents. In a browser it names the database.
+                     // Null for a program that stores nothing
+    workers: u32;    // threads that read content, where there are threads. 0 chooses
+}
+
+struct FileSlot { transfer: FileTransfer*; serial: u32; }
+struct FileRequests {
+    host: FileHost*;
+    slots: vector(FileSlot);
+    free_slots: vector(u32);
+    reads: queue(FileTransfer*);       // the backend has not taken these yet
+    changes: queue(FileTransfer*);     // storage requests, which never wait for reads
+    cancelled: vector(FileTransfer*);  // the backend still holds these
+    storage: bool;
+}
+
+// Returns false without memory. The options are copied.
+fn file_requests_open(requests: FileRequests*, options: FileRequestOptions*): bool {
+    *requests = default;
+    requests.host = file_host_open(options.content, options.storage, options.workers);
+    requests.storage = options.storage != null;
+    return requests.host != null;
+}
+// Drops every read. A write or remove still takes effect: a desktop waits for it
+// here, and a browser finishes it later if the page stays open. To be certain,
+// keep running frames until file_requests_writing returns false.
+fn file_requests_close(requests: FileRequests*): void {
+    if requests.host == null { return; }
+    for (var i: usize = 0 .. requests.slots.length) {
+        var transfer = requests.slots.data[i].transfer;
+        if transfer != null && !file_changes_storage(transfer) { file_transfer_cancel(requests, transfer); }
+    }
+    // Hand over the writes that still wait their turn.
+    while requests.reads.length + requests.changes.length != 0 {
+        file_requests_begin(requests);
+        file_host_step(requests.host);
+    }
+    file_host_close(requests.host);
+    for (var i: usize = 0 .. requests.slots.length) { file_transfer_free(requests.slots.data[i].transfer); }
+    for (var i: usize = 0 .. requests.cancelled.length) { file_transfer_free(requests.cancelled.data[i]); }
+    vector_dispose(&requests.slots); vector_dispose(&requests.free_slots); vector_dispose(&requests.cancelled);
+    queue_dispose(&requests.reads); queue_dispose(&requests.changes);
+    *requests = default;
+}
+// Call once per frame, before asking for results.
+fn file_requests_update(requests: FileRequests*): void {
+    file_requests_begin(requests);
+    file_host_step(requests.host);
+    file_requests_begin(requests);
+    for (var i: usize = 0; i < requests.cancelled.length;) {
+        var transfer = requests.cancelled.data[i];
+        if !file_transfer_finished(transfer) { i++; continue; }
+        file_transfer_free(transfer);
+        requests.cancelled.length--;
+        requests.cancelled.data[i] = requests.cancelled.data[requests.cancelled.length];
+    }
+}
+// A write or remove has not finished, even if its ticket was cancelled.
+fn file_requests_writing(requests: FileRequests*): bool {
+    for (var i: usize = 0 .. requests.slots.length) {
+        var transfer = requests.slots.data[i].transfer;
+        if transfer != null && file_changes_storage(transfer) && !file_transfer_finished(transfer) { return true; }
+    }
+    for (var i: usize = 0 .. requests.cancelled.length) {
+        var transfer = requests.cancelled.data[i];
+        if file_changes_storage(transfer) && !file_transfer_finished(transfer) { return true; }
+    }
+    return false;
+}
+
+// Reads a whole file of at most limit bytes.
+fn file_request_read(requests: FileRequests*, path: u8*, limit: usize): FileTicket {
+    return file_request_make(requests, {operation: FileOperation.Read, limit: limit, ..default}, path, null, 0);
+}
+// Reads count bytes from offset. Gives fewer only at the end of the file, and none
+// past it.
+fn file_request_part(requests: FileRequests*, path: u8*, offset: u64, count: usize): FileTicket {
+    return file_request_make(requests, {operation: FileOperation.Part, offset: offset, count: count, ..default}, path, null, 0);
+}
+fn storage_request_read(requests: FileRequests*, name: u8*, limit: usize): FileTicket {
+    return file_request_make(requests, {operation: FileOperation.Load, limit: limit, ..default}, name, null, 0);
+}
+// Copies the bytes. Done means stored: a reader, also after a crash, finds the old
+// bytes or the new bytes and never a mixture. After an error the old bytes remain.
+fn storage_request_write(requests: FileRequests*, name: u8*, data: u8*, count: usize): FileTicket {
+    return file_request_make(requests, {operation: FileOperation.Store, ..default}, name, data, count);
+}
+// Removing a missing name succeeds.
+fn storage_request_remove(requests: FileRequests*, name: u8*): FileTicket {
+    return file_request_make(requests, {operation: FileOperation.Remove, ..default}, name, null, 0);
+}
+// Gives every name in a folder and the folders below it, or in the whole storage
+// for null. The names are sorted, start at the storage and each end with a NUL.
+// Unavailable where a target cannot list directories.
+fn storage_request_list(requests: FileRequests*, folder: u8*): FileTicket {
+    return file_request_make(requests, {operation: FileOperation.List, limit: maxof(usize), ..default}, folder, null, 0);
+}
+
+fn file_request_done(requests: FileRequests*, ticket: FileTicket): bool {
+    if ticket.slot == 0 && ticket.serial == 0 { return true; }
+    var transfer = file_request_find(requests, ticket);
+    return transfer != null && file_transfer_finished(transfer);
+}
+// Moves the result into out, which may be null, ends the ticket and returns a
+// FileError. The result has a NUL after it that length does not count. A request
+// that is not done returns Unfinished and keeps its ticket. A ticket that already
+// ended returns Unavailable, and 0, 0 returns NoMemory. out is empty after any error.
+fn file_request_take(requests: FileRequests*, ticket: FileTicket, out: ByteBuffer*): u32 {
+    if out != null { out.length = 0; }
+    if ticket.slot == 0 && ticket.serial == 0 { return FileError.NoMemory; }
+    var transfer = file_request_find(requests, ticket);
+    if transfer == null { return FileError.Unavailable; }
+    if !file_transfer_finished(transfer) { return FileError.Unfinished; }
+    file_request_release(requests, ticket);
+    var error = transfer.error;
+    if error == 0 && out != null && transfer.operation != convert(u32, FileOperation.Store) {
+        bytes_dispose(out);
+        *out = transfer.data;
+        transfer.data = default;
+    }
+    file_transfer_free(transfer);
+    return error;
+}
+// Ends the ticket without a result. A write or remove may still take effect, but
+// never by half.
+fn file_request_cancel(requests: FileRequests*, ticket: FileTicket): void {
+    var transfer = file_request_find(requests, ticket);
+    if transfer == null { return; }
+    file_request_release(requests, ticket);
+    if file_transfer_finished(transfer) { file_transfer_free(transfer); return; }
+    vector_push(&requests.cancelled, transfer); // has room, see file_request_slot
+    file_transfer_cancel(requests, transfer);
+}
+
+// A relative name whose parts every target can store. Refuses "..", an empty part,
+// characters Windows reserves, and the names of unfinished desktop writes.
+fn file_name_allowed(name: u8*): bool {
+    if name == null || name[0] == 0 { return false; }
+    var start: usize = 0;
+    for (var i: usize = 0; ; i++) {
+        var c = name[i];
+        if (c > 0 && c < 32) || c == b':' || c == b'*' || c == b'?' || c == b'"' || c == b'<' || c == b'>' || c == b'|' { return false; }
+        if c != 0 && c != b'/' && c != b'\\' { continue; }
+        if i == start || name[i - 1] == b'.' || name[i - 1] == b' ' { return false; }
+        if c == 0 { return !file_name_temporary(name, i); }
+        start = i + 1;
+    }
+}
+// file_write_atomic adds ".tmp" and two digits.
+fn file_name_temporary(name: u8*, length: usize): bool {
+    return length > 6 && bytes_compare(name + length - 6, 4, ".tmp", 4) == 0
+        && name[length - 2] >= b'0' && name[length - 2] <= b'9' && name[length - 1] >= b'0' && name[length - 1] <= b'9';
+}
+
+fn file_changes_storage(transfer: FileTransfer*): bool {
+    return transfer.operation == convert(u32, FileOperation.Store) || transfer.operation == convert(u32, FileOperation.Remove);
+}
+fn file_transfer_finished(transfer: FileTransfer*): bool { return transfer.over || (transfer.begun && file_host_finished(transfer)); }
+// One that still waits is finished by file_requests_begin when its turn comes.
+fn file_transfer_cancel(requests: FileRequests*, transfer: FileTransfer*): void {
+    if file_transfer_finished(transfer) { return; }
+    transfer.dropped = true;
+    if transfer.begun { file_host_cancel(requests.host, transfer); }
+}
+fn file_transfer_free(transfer: FileTransfer*): void {
+    if transfer == null { return; }
+    bytes_dispose(&transfer.name);
+    bytes_dispose(&transfer.data);
+    free(transfer);
+}
+fn file_request_find(requests: FileRequests*, ticket: FileTicket): FileTransfer* {
+    if ticket.serial == 0 || convert(usize, ticket.slot) >= requests.slots.length { return null; }
+    var slot = requests.slots.data[ticket.slot];
+    return slot.serial == ticket.serial ? slot.transfer : null;
+}
+fn file_request_release(requests: FileRequests*, ticket: FileTicket): void {
+    requests.slots.data[ticket.slot].transfer = null;
+    vector_push(&requests.free_slots, ticket.slot); // has room, see file_request_slot
+}
+
+fn file_request_make(requests: FileRequests*, description: FileTransfer, name: u8*, data: u8*, count: usize): FileTicket {
+    if requests.host == null { return default; }
+    var transfer = alloc(FileTransfer, 1);
+    if transfer == null { return default; }
+    *transfer = description;
+    var ticket = file_request_slot(requests, transfer);
+    if ticket.serial == 0 { file_transfer_free(transfer); return ticket; }
+    var error: u32 = FileError.None;
+    var everything = description.operation == convert(u32, FileOperation.List) && (name == null || name[0] == 0);
+    var storage = description.operation >= convert(u32, FileOperation.Load);
+    if storage && !requests.storage { error = FileError.Unavailable; }
+    else if !everything && !file_name_allowed(name) { error = FileError.BadPath; }
+    else if !bytes_assign_text(&transfer.name, everything ? "" : name, everything ? 0 : strlen(name)) || !bytes_append(&transfer.data, data, count)
+        || !queue_push(storage ? &requests.changes : &requests.reads, transfer) { error = FileError.NoMemory; }
+    if error != 0 {
+        transfer.error = error;
+        transfer.over = true;
+        return ticket;
+    }
+    for (var i: usize = 0 .. transfer.name.length) { if transfer.name.data[i] == b'\\' { transfer.name.data[i] = b'/'; } }
+    file_requests_begin(requests);
+    return ticket;
+}
+// Reserves what ending the ticket needs, so that ending one cannot fail.
+fn file_request_slot(requests: FileRequests*, transfer: FileTransfer*): FileTicket {
+    var index: u32 = 0;
+    if !vector_reserve(&requests.cancelled, requests.cancelled.length + requests.slots.length + 1) { return default; }
+    if !vector_pop(&requests.free_slots, &index) {
+        index = convert(u32, requests.slots.length);
+        if !vector_reserve(&requests.slots, requests.slots.length + 1) || !vector_reserve(&requests.free_slots, requests.slots.length + 1) { return default; }
+        requests.slots.length++;
+        requests.slots.data[index].serial = 0;
+    }
+    var slot = &requests.slots.data[index];
+    slot.transfer = transfer;
+    slot.serial++;
+    if slot.serial == 0 { slot.serial = 1; }
+    return {slot: index, serial: slot.serial};
+}
+fn file_requests_begin(requests: FileRequests*): void {
+    file_queue_begin(requests, &requests.changes);
+    file_queue_begin(requests, &requests.reads);
+}
+fn file_queue_begin(requests: FileRequests*, waiting: queue(FileTransfer*)*): void {
+    while waiting.length != 0 {
+        var transfer = waiting.data[waiting.head];
+        if transfer.dropped { transfer.over = true; }
+        else {
+            transfer.begun = true;
+            if !file_host_begin(requests.host, transfer) { transfer.begun = false; return; }
+        }
+        queue_pop(waiting, &transfer);
+    }
+}

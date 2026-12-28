@@ -1,0 +1,53 @@
+import tower;
+import entity_types;
+import work_budget_types;
+
+// Typed declarations for separately compiled clients of the shared Tower ECS.
+// The owning program links entities.tower once; this file owns no implementation.
+extern fn entity_store_create(): EntityStore*;
+extern fn entity_store_set_context(store: EntityStore*, context: void*): bool;
+extern fn entity_store_create_pooled(): EntityStore*;
+extern fn entity_store_reserve_descriptors(store: EntityStore*, available: usize): WorkBudgetError;
+extern fn entity_table_reserve_addition(owner: Entity*, added: Entity*, rows: usize, dest: EntityTable**): WorkBudgetError;
+extern fn entity_table_release_addition(dest: EntityTable**): void;
+extern fn entity_store_dispose(store: EntityStore*): bool;
+extern fn entity_create(store: EntityStore*): Entity*;
+// Required private receipt; coordinator-only mutation, no shared last-error.
+extern fn entity_create_result(store: EntityStore*, error: WorkBudgetError*): Entity*;
+extern fn entity_create_related(entity: Entity*): Entity*;
+extern fn entity_create_related_result(entity: Entity*, error: WorkBudgetError*): Entity*;
+extern fn entity_release(entity: Entity*): usize;
+extern fn entity_register(type: Entity*, size: usize, alignment: usize, lifecycle: usize): bool;
+extern fn entity_register_enabled(type: Entity*, size: usize, alignment: usize, lifecycle: usize, flag_offset: usize): bool;
+extern fn entity_set_component_enabled(component: EntityComponent*, enabled: bool): bool;
+extern fn entity_query_enabled_count(type: Entity*): usize;
+extern fn entity_register_stage_result(type: Entity*, size: usize, alignment: usize, lifecycle: usize, stage_rows: u8): WorkBudgetError;
+extern fn entity_component_add(owner: Entity*, type: Entity*): EntityComponent*;
+extern fn entity_component_add_result(owner: Entity*, type: Entity*, error: WorkBudgetError*): EntityComponent*;
+extern fn entity_component_remove_result(owner: Entity*, type: Entity*): WorkBudgetError;
+extern fn entity_component_get(owner: Entity*, type: Entity*): EntityComponent*;
+extern fn entity_component_data(component: EntityComponent*): u8*;
+extern fn entity_member_index(parent: Entity*, name: u8*): usize;
+extern fn entity_child_at(entity: Entity*, index: usize): Entity*;
+extern fn entity_attach(child: Entity*, parent: Entity*, name: u8*): bool;
+extern fn entity_attach_result(child: Entity*, parent: Entity*, name: u8*): WorkBudgetError;
+extern fn entity_replace_child_result(parent: Entity*, index: usize, replacement: Entity*): WorkBudgetError;
+extern fn entity_take_last_child_result(parent: Entity*, error: WorkBudgetError*): Entity*;
+extern fn entity_view_open(anchor: Entity*): EntityView*;
+extern fn entity_view_open_result(anchor: Entity*, error: WorkBudgetError*): EntityView*;
+extern fn entity_view_close(view: EntityView*): void;
+extern fn entity_pin(anchor: Entity*, pin: EntityPin*): bool;
+extern fn entity_unpin(pin: EntityPin*): void;
+extern fn entity_pin_query(pin: EntityPin*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool;
+extern fn entity_view_tables_result(view: EntityView*, terms: Entity**, count: usize, error: WorkBudgetError*): EntityTableQuery*;
+
+extern fn entity_component_at(entity: Entity*, index: usize): EntityComponent*;
+extern fn entity_component_count(entity: Entity*): usize;
+extern fn entity_component_from_data(data: u8*): EntityComponent*;
+extern fn entity_component_owner(component: EntityComponent*): Entity*;
+extern fn entity_component_type(component: EntityComponent*): Entity*;
+extern fn entity_id(entity: Entity*): usize;
+extern fn entity_query_at(type: Entity*, index: usize): EntityComponent*;
+extern fn entity_query_reserve_result(kind: Entity*, capacity: usize): WorkBudgetError;
+extern fn entity_query_count(type: Entity*): usize;
+extern fn entity_view_query(view: EntityView*, type: Entity*, first: usize, count: usize, result: EntityQuery*): bool;

@@ -1,0 +1,14 @@
+import tower;
+import library.provider_constraint;
+
+var desktop: u32 = ProviderLinuxX64Gnu | ProviderWindowsX64Msvc | ProviderWindowsX64Gnu | ProviderMacArm64;
+[provider_for(desktop)]
+struct vulkan {}
+[provider_for(desktop)]
+struct webgpu_native {}
+[provider_for(ProviderWindowsX64Msvc | ProviderWindowsX64Gnu)]
+struct d3d12 {}
+[provider_for(ProviderMacArm64)]
+struct metal {}
+[provider_for(ProviderBrowserWebIDL)]
+struct webgpu_browser {}

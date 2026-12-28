@@ -1,0 +1,79 @@
+import tower;
+import library.float_vectors;
+import library.vector;
+import matrix4;
+import texture_atlas;
+
+// The sprites of one frame, in drawing order, as sprite_painter and sprite_raster
+// draw them. Sprites are parallelograms that show a rectangle of texels, blended
+// with straight alpha. The list only holds numbers and owns nothing else.
+
+// The shader in sprite_shader.tower reads these 48 bytes from a storage buffer.
+struct SpriteInstance {
+    x: f32; y: f32; z: f32;      // where the corner at (source.x, source.y) is in the world
+    color: u32;                  // multiplies the texels. Red is in the low byte, then green, blue and alpha
+    edges: f32_4;                // the world vectors along the source's width (x, y) and height (z, w)
+    source: f32_4;               // x, y, width and height in texels of the page
+}
+
+// One picture of the world. The rectangle is in pixels of the target, +Y down, and
+// may reach past its edges. The matrix puts the world into clip space, with +Y up.
+// A pixel center exactly on a horizontal outline belongs to the sprite below it, as Vulkan
+// and WebGPU have it. With ties_up it belongs to the one above, as in a window of OpenGL.
+struct SpriteView { matrix: Matrix4; x: i32; y: i32; width: i32; height: i32; ties_up: bool; }
+// Neighbouring sprites of one view and one page.
+struct SpriteRun { view: u32; page: u32; first: u32; count: u32; }
+
+struct SpriteList { views: vector(SpriteView); runs: vector(SpriteRun); instances: vector(SpriteInstance); }
+
+fn SpriteList_clear(list: SpriteList*): void { list.views.length = 0; list.runs.length = 0; list.instances.length = 0; }
+fn SpriteList_dispose(list: SpriteList*): void { list.views.dispose(); list.runs.dispose(); list.instances.dispose(); *list = default; }
+
+// Sprites added from now on are seen through this view. False: out of memory.
+fn SpriteList_view(list: SpriteList*, view: SpriteView): bool { return list.views.push(view); }
+
+// Draws over everything added before. The sprite's source lies in this page. False:
+// out of memory. Add a view first.
+fn SpriteList_add(list: SpriteList*, page: u32, sprite: SpriteInstance): bool {
+    var view = convert(u32, list.views.length) - 1;
+    var first = convert(u32, list.instances.length);
+    if !list.instances.push(sprite) { return false; }
+    if list.runs.length != 0 {
+        var last = &list.runs.data[list.runs.length - 1];
+        if last.view == view && last.page == page { last.count++; return true; }
+    }
+    return list.runs.push({view: view, page: page, first: first, count: 1});
+}
+
+// How a sprite lies in the world: a point of its source goes to the position, and the
+// sprite is scaled and turned around it.
+struct SpritePlace {
+    position: f32_3;
+    origin: f32_2;               // the texel of the source that is put on the position
+    scale: f32_2;                // world units per texel. Negative y shows the first row on top
+    cosine: f32; sine: f32;      // of the counterclockwise turn around the position
+    mirror_x: bool; mirror_y: bool;    // swaps the texels and leaves the outline where it is
+}
+
+// x, y, width and height are in the image, which atlas_place put into a page. Parts
+// outside the image are moved to its edge, so no other image shows.
+fn sprite_place(image: AtlasRect*, x: i32, y: i32, width: i32, height: i32, place: SpritePlace*, color: u32): SpriteInstance {
+    var left = -place.origin.x * place.scale.x;
+    var top = -place.origin.y * place.scale.y;
+    var along = convert(f32, width) * place.scale.x;
+    var down = convert(f32, height) * place.scale.y;
+    if place.mirror_x { left += along; along = -along; }
+    if place.mirror_y { top += down; down = -down; }
+    var c = place.cosine; var s = place.sine;
+    var x0 = sprite_inside(x, 0, image.width - 1); var x1 = sprite_inside(x + width, x0 + 1, image.width);
+    var y0 = sprite_inside(y, 0, image.height - 1); var y1 = sprite_inside(y + height, y0 + 1, image.height);
+    return {
+        x: place.position.x + left * c - top * s, y: place.position.y + left * s + top * c, z: place.position.z, color: color,
+        edges: {along * c, along * s, -down * s, down * c},
+        source: {convert(f32, image.x + x0), convert(f32, image.y + y0), convert(f32, x1 - x0), convert(f32, y1 - y0)}
+    };
+}
+fn sprite_inside(value: i32, low: u32, high: u32): u32 {
+    if value < 0 || convert(u32, value) < low { return low; }
+    return convert(u32, value) > high ? high : convert(u32, value);
+}
