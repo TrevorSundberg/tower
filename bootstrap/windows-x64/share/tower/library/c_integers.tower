@@ -1,16 +1,13 @@
 import tower;
-import link_name;
+import integer_bits;
 
 // Integer operations that C code gets from casts, macros and compiler builtins, for code ported from C that must
 // give the same results. Tower's convert checks the range of a narrowing conversion and traps; a C cast keeps the
 // low bits, and so do the wrap_* functions. Each compiles to a plain truncation or extension.
 //
 // clz32, ctz32, popcount32 and swap32 become one instruction where the target has one (i32.clz, i32.ctz,
-// i32.popcnt in WebAssembly). ctz32 and popcount32 call the LLVM intrinsic, so they need native code:
-// `towerc --test` without a native runtime cannot call them. leading_zeros, trailing_zeros and population_count of
-// integer_bits.tower work in every engine.
-
-[link_name("llvm.ctpop.i32")] extern fn llvm_ctpop_i32(value: u32): u32;
+// i32.popcnt in WebAssembly), wherever they are inlined, and work in every engine: the bit counts are those of
+// integer_bits.tower.
 
 // (uint8_t)value
 fn wrap_u8(value: i32): u8 { return convert(u8, value & 0xFF); }
@@ -29,31 +26,16 @@ fn max(T: type, a: T, b: T): T { return a > b ? a : b; }
 fn min(T: type, a: T, b: T): T { return a < b ? a : b; }
 fn abs(T: type, a: T): T { return a >= 0 ? a : -a; }
 
-// __builtin_clz: the number of leading zero bits, 32 for zero. Written as the loop that LLVM's loop idiom
-// recognition turns into one ctlz.
-fn clz32(value: u32): u32 {
-    var v = value;
-    var n: u32 = 0;
-    while v != 0 {
-        v >>= 1;
-        n++;
-    }
-    return 32 - n;
-}
+// __builtin_clz: the number of leading zero bits, 32 for zero.
+fn clz32(value: u32): u32 { return leading_zeros_u32(value); }
 
-// __builtin_ctz: the number of trailing zero bits, 32 for zero. The population of the bits below the lowest set
-// bit; instcombine turns ctpop(~x & (x - 1)) into one cttz.
-fn ctz32(value: u32): u32 {
-    return llvm_ctpop_i32(~value & (value - 1));
-}
+// __builtin_ctz: the number of trailing zero bits, 32 for zero.
+fn ctz32(value: u32): u32 { return trailing_zeros_u32(value); }
 
 // __builtin_bswap32: reverses the byte order. The optimizer recognizes the pattern as one bswap.
 fn swap32(value: u32): u32 {
     return (value >> 24) | ((value >> 8) & 0xFF00) | ((value << 8) & 0xFF0000) | (value << 24);
 }
 
-// __builtin_popcount: the number of one bits, one ctpop. (A loop that LLVM's loop idiom recognition turns into a
-// ctpop stayed a loop in 4 of 5 places where the h264 port inlined it.)
-fn popcount32(value: u32): u32 {
-    return llvm_ctpop_i32(value);
-}
+// __builtin_popcount: the number of one bits.
+fn popcount32(value: u32): u32 { return population_count_u32(value); }

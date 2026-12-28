@@ -385,6 +385,26 @@ fn driver_policies_array_bounds(compiler: u8*): void {
         "Expected --array-bounds unchecked or checked, got: sometimes");
 }
 
+// Four adjacent loads, adds and stores become one vector of each on wasm32
+// with simd128; without the SLP vectorizer they stay scalar.
+fn driver_policies_slp(compiler: u8*): void {
+    var lines: u8*[2] = { "import tower;",
+        "export fn add4(q: u32*, p: u32*): void { var a = p[0]; var b = p[1]; var c = p[2]; var d = p[3]; q[0] = a + 1; q[1] = b + 2; q[2] = c + 3; q[3] = d + 4; }" };
+    driver_policies_fixture("driver slp.tower", &lines[0], countof(lines));
+    var simd: u8*[2] = { "--target-features", "+simd128" };
+    driver_check(driver_policies_compile(compiler, "driver slp.tower", "llvm-optimized", "driver slp on.ll", &simd[0], countof(simd)) == 0,
+        "SLP vectorization");
+    driver_policies_text("driver slp on.ll", "store <4 x i32>", true);
+    var off: u8*[4] = { "--target-features", "+simd128", "--slp-vectorization", "off" };
+    driver_check(driver_policies_compile(compiler, "driver slp.tower", "llvm-optimized", "driver slp off.ll", &off[0], countof(off)) == 0,
+        "no SLP vectorization");
+    driver_policies_text("driver slp off.ll", "<4 x i32>", false);
+    var plain: u8*[2] = { "import tower;", "export fn f(): i32 { return 1; }" };
+    var goal: u8*[2] = { "--slp-vectorization", "partial" };
+    driver_policies_failure(compiler, "driver slp plain.tower", &plain[0], countof(plain), &goal[0], countof(goal),
+        "Expected --slp-vectorization on or off, got: partial");
+}
+
 fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_hints(compiler);
     driver_policies_link_names(compiler);
@@ -393,4 +413,5 @@ fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_aggregates(compiler);
     driver_policies_bit_counts(compiler);
     driver_policies_array_bounds(compiler);
+    driver_policies_slp(compiler);
 }

@@ -37,18 +37,73 @@ fn unsigned_magnitude_i64(value: i64): u64 {
     return value < 0 ? 0 - word : word;
 }
 
-// Bit counts of an unsigned integer. Each loop has the shape LLVM recognizes
-// as one instruction where the target has it (Wasm i32/i64.clz, ctz and
-// popcnt; LZCNT, TZCNT and POPCNT on x86-64), and the interpreter runs the
-// same loop. A zero value has as many leading and trailing zeros as T has bits.
-fn leading_zeros(T: type, value: T): u32 {
+// Bit counts of an integer of any width, read as unsigned. A zero value has
+// as many leading and trailing zeros as its type has bits. Each width has a
+// function marked bit_count(...): the LLVM backend replaces its body with the
+// target's instruction (Wasm i32/i64.clz, ctz and popcnt; LZCNT, TZCNT and
+// POPCNT on x86-64), so a call stays one instruction wherever it is inlined.
+// The interpreter, comptime and the other emitters run the loop.
+var BitCountLeadingZeros: u32 = 1;
+var BitCountTrailingZeros: u32 = 2;
+var BitCountPopulation: u32 = 3;
+
+struct BitCount { kind: u32; }
+fn bit_count(kind: u32): BitCount { return { kind: kind }; }
+
+// Its bound parameter identifies the nominal attribute type in a checked
+// program. The backend matches this field layout before reading metadata.
+extern fn tower_bit_count_v1(value: BitCount*): void;
+
+[bit_count(BitCountLeadingZeros)] fn leading_zeros_u8(value: u8): u32 {
     var count: u32 = 0;
     var rest = value;
     while rest != 0 { rest >>= 1; count += 1; }
-    return convert(u32, sizeof(T) * 8) - count;
+    return 8 - count;
 }
 
-fn population_count(T: type, value: T): u32 {
+[bit_count(BitCountLeadingZeros)] fn leading_zeros_u16(value: u16): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest >>= 1; count += 1; }
+    return 16 - count;
+}
+
+[bit_count(BitCountLeadingZeros)] fn leading_zeros_u32(value: u32): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest >>= 1; count += 1; }
+    return 32 - count;
+}
+
+[bit_count(BitCountLeadingZeros)] fn leading_zeros_u64(value: u64): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest >>= 1; count += 1; }
+    return 64 - count;
+}
+
+[bit_count(BitCountPopulation)] fn population_count_u8(value: u8): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest &= rest - 1; count += 1; }
+    return count;
+}
+
+[bit_count(BitCountPopulation)] fn population_count_u16(value: u16): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest &= rest - 1; count += 1; }
+    return count;
+}
+
+[bit_count(BitCountPopulation)] fn population_count_u32(value: u32): u32 {
+    var count: u32 = 0;
+    var rest = value;
+    while rest != 0 { rest &= rest - 1; count += 1; }
+    return count;
+}
+
+[bit_count(BitCountPopulation)] fn population_count_u64(value: u64): u32 {
     var count: u32 = 0;
     var rest = value;
     while rest != 0 { rest &= rest - 1; count += 1; }
@@ -56,6 +111,28 @@ fn population_count(T: type, value: T): u32 {
 }
 
 // The bits below the lowest set bit, counted as a population.
+[bit_count(BitCountTrailingZeros)] fn trailing_zeros_u8(value: u8): u32 { return population_count_u8(~value & (value - 1)); }
+[bit_count(BitCountTrailingZeros)] fn trailing_zeros_u16(value: u16): u32 { return population_count_u16(~value & (value - 1)); }
+[bit_count(BitCountTrailingZeros)] fn trailing_zeros_u32(value: u32): u32 { return population_count_u32(~value & (value - 1)); }
+[bit_count(BitCountTrailingZeros)] fn trailing_zeros_u64(value: u64): u32 { return population_count_u64(~value & (value - 1)); }
+
+fn leading_zeros(T: type, value: T): u32 {
+    comptime if sizeof(T) == 1 { return leading_zeros_u8(bits(u8, value)); }
+    else { comptime if sizeof(T) == 2 { return leading_zeros_u16(bits(u16, value)); }
+    else { comptime if sizeof(T) == 4 { return leading_zeros_u32(bits(u32, value)); }
+    else { return leading_zeros_u64(bits(u64, value)); } } }
+}
+
 fn trailing_zeros(T: type, value: T): u32 {
-    return population_count(T, ~value & (value - 1));
+    comptime if sizeof(T) == 1 { return trailing_zeros_u8(bits(u8, value)); }
+    else { comptime if sizeof(T) == 2 { return trailing_zeros_u16(bits(u16, value)); }
+    else { comptime if sizeof(T) == 4 { return trailing_zeros_u32(bits(u32, value)); }
+    else { return trailing_zeros_u64(bits(u64, value)); } } }
+}
+
+fn population_count(T: type, value: T): u32 {
+    comptime if sizeof(T) == 1 { return population_count_u8(bits(u8, value)); }
+    else { comptime if sizeof(T) == 2 { return population_count_u16(bits(u16, value)); }
+    else { comptime if sizeof(T) == 4 { return population_count_u32(bits(u32, value)); }
+    else { return population_count_u64(bits(u64, value)); } } }
 }

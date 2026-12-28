@@ -278866,3 +278866,69 @@ noise of the measurement. The fixtures of
 `cmake/TowerModuleShaderTests.cmake`, whose compute and graphics shaders
 use structs of one array as values, constants and parameters, still compile
 and create pipelines in Chrome's WebGPU and WebGL2.
+## 2026-12-29 · Compiled output independent of the host C++ library
+
+The h264-mp4-encoder port built natively on Windows matched its Linux build in
+98 of 100 files. The two others came from one wasm module, 8 bytes apart. For
+its source `--emit llvm` was identical on both hosts and `--emit
+llvm-optimized` was not, so LLVM 19.1.1 as built by conda-forge with MSVC and
+by Ubuntu with GCC optimized identical IR differently, each deterministically.
+
+### Root cause
+
+* A local compiler that passes `-opt-bisect-limit` to LLVM ran the same
+  24,062 passes on both hosts. The outputs were identical through pass 20,703
+  and differed from pass 20,704, `SLPVectorizerPass` on one function.
+  `-pass-remarks=slp-vectorizer` showed Windows vectorizing four adjacent
+  `i32` stores with cost -1. With `-slp-threshold=-1000` Linux vectorized a
+  differently formed chain with cost 6.
+* The SLP pass alone, run through the same LLVM C API on the extracted
+  function, reproduced the difference. `llvm-reduce` with a test that ran
+  both hosts reduced it to 20 instructions: stores of a `mul`, three `add`s,
+  a `udiv`, an `and` and constants to two addresses. Replacing the `udiv`
+  with an `add`, or removing the `and`, made the hosts agree; `urem` and
+  `sdiv` kept the difference.
+* `vectorizeStoreChains` sorts the stores with `stable_sort` and a comparator
+  that treats two binary instructions as equal when `getSameOpcode` accepts
+  them as alternates, and otherwise orders them by opcode. Division and
+  remainder cannot alternate, so `add < udiv < and` while `add` equals
+  `and`: not a strict weak ordering. libstdc++ and the Microsoft library then
+  return different orders, and the vectorizer tries different chains. LLVM 20
+  removed the alternate-opcode test from this comparator (llvm-project
+  `0d6cb0ae9d4f`, issue 121019).
+* `default<O2>` sets SLP vectorization itself, so
+  `LLVMPassBuilderOptionsSetSLPVectorization` cannot turn it off; LLVM's
+  `-vectorize-slp=false` stops every SLP pass, including the explicit ones in
+  Tower's pipeline. With it the port's module gave identical optimized IR on
+  both hosts.
+
+### Change
+
+`towerc --slp-vectorization off` (opt-in, default `on`) calls
+`LLVMParseCommandLineOptions` with `-vectorize-slp=false` before optimizing,
+through `backend_disable_slp_vectorization`. LLVM reads the switch for the whole
+process, which serves one request on the command line. The driver accepts it
+for LLVM, object and executable output of one source, like the other code
+generation policies, and reports any value other than `on` and `off`.
+`driver_codegen_policies.tower` checks that four adjacent loads, adds and
+stores become `<4 x i32>` operations on wasm32 with simd128 by default and stay
+scalar with the option, and checks the message for a wrong value.
+
+### Measurements
+
+Objects of the port's simd flavor with and without the option: encoder 114,660
+and 117,360 bytes, audio 83,483 and 83,973 bytes; the module root, muxer and the
+glue (`--optimize size`, no simd128) were identical. Without simd128 wasm has no
+vector registers and SLP never vectorizes, so the scalar flavor is unaffected.
+The default output of every target is unchanged. Speed of the port with the
+option still needs the port's interleaved benchmark.
+
+### Validation
+
+On Windows 11 (conda-forge LLVM 19.1.1) and in the Ubuntu 24.04 image (LLVM
+19.1.1), the compilers of this tree built the port's module with
+`--slp-vectorization off` to identical optimized IR (506,046 bytes) and
+identical objects (179,825 bytes). The `tower-driver` and
+`tower-driver-codegen-policies` CTests passed on Linux; on Windows the same
+fixture vectorized by default, stayed scalar with the option and reported the
+wrong value.

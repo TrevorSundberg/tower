@@ -191,6 +191,8 @@ scaling under the object contract in [Foundation](../../docs/foundation.md#addre
 `--small-aggregates registers` lets `return_values.tower` return 1, 2, 4
 and 8-byte aggregate results of internal functions as integers and runs
 argument promotion; see [code generation hints](../../docs/attributes.md#code-generation-hints).
+`--slp-vectorization off` sets LLVM's `-vectorize-slp=false` before optimization,
+for output that does not depend on the host's C++ library.
 Integer overflow wraps; division,
 remainder and checked conversions retain explicit Tower traps. External/exported
 bool and u8 parameters/results retain zero-extension attributes, including call

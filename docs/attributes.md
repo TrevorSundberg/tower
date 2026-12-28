@@ -278,6 +278,17 @@ stack frame in its callers. Exported and foreign functions keep the C
 ABI, and functions used as values keep their signatures. The default
 `memory` keeps the existing output.
 
+`towerc --slp-vectorization off` compiles without LLVM's SLP vectorizer,
+which merges adjacent scalar operations and stores into vector ones. In
+LLVM 19 it can give different code for the same program on different
+hosts: it sorts the stores of a block with a comparator that is not a
+strict weak ordering when the stored values mix integer division or
+remainder with other binary operators, and libstdc++, libc++ and the
+Microsoft C++ library sort such stores differently. With the option, the
+LLVM IR and objects no longer depend on the C++ library that built the
+host's LLVM. LLVM reads the switch for the whole compiler process. The
+default `on` keeps the existing output.
+
 ## Link names
 
 `library.link_name` declares `[link_name("symbol")]` for extern and

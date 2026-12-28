@@ -92,6 +92,23 @@ export fn backend_set_object_addressing(b: Backend*): bool {
 // a result pointer return it as an integer instead, and read-only aggregate
 // parameters become scalars, when nothing else can observe the memory. The
 // exported and foreign ABI is unchanged.
+extern fn LLVMParseCommandLineOptions(argc: i32, argv: u8**, overview: u8*): void;
+
+// LLVM 19 sorts the store chains it tries to SLP-vectorize with a comparator
+// that is not a strict weak ordering: when the stored values mix integer
+// division or remainder with other binary operators, libstdc++, libc++ and the
+// Microsoft library can order the same stores differently, and the vectorizer
+// then merges different stores (LLVM 20 fixed the comparator). Without the SLP
+// vectorizer the optimized IR no longer depends on the C++ library that built
+// the host's LLVM. LLVM reads this switch for the whole process, so a compiler
+// process serves one such request, as the command line does.
+export fn backend_disable_slp_vectorization(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    var options: u8*[2] = {"towerc", "-vectorize-slp=false"};
+    LLVMParseCommandLineOptions(2, &options[0], null);
+    return true;
+}
+
 export fn backend_set_small_aggregates(b: Backend*): bool {
     if !backend_policy_open(b) { return false; }
     if b.execution_profile != BackendExecutionProfile.Ordinary {

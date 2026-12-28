@@ -28,12 +28,13 @@ fn driver_stronghold_executable(target: u8*): bool {
 // Opt-in code generation policies describe one compiled object. Each names
 // the requests it applies to instead of being silently ignored.
 fn driver_codegen_policies_valid(options: DriverOptions*): bool {
-    if !options.optimize_size && !options.static_relocation && !options.no_tower_imports && !options.object_addressing && !options.small_aggregates { return true; }
+    if !options.optimize_size && !options.static_relocation && !options.no_tower_imports && !options.object_addressing && !options.small_aggregates
+        && !options.no_slp_vectorization { return true; }
     var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
     if !compiled || options.interpret || options.test_mode != DriverTestMode.None || options.unit_count != 0
         || options.link_executable || options.check_format || options.stronghold {
-        driver_error("--optimize, --relocation-model, --no-tower-imports, --address-semantics and --small-aggregates apply to LLVM, object and executable output of one source; remove them from this request", "");
+        driver_error("--optimize, --relocation-model, --no-tower-imports, --address-semantics, --small-aggregates and --slp-vectorization apply to LLVM, object and executable output of one source; remove them from this request", "");
         return false;
     }
     if options.optimize_size && !options.optimize {
@@ -113,6 +114,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.SmallAggregates => {
                 driver_error("Expected --small-aggregates memory or registers, got: ", options.argument);
+            }
+            DriverOptionError.SlpVectorization => {
+                driver_error("Expected --slp-vectorization on or off, got: ", options.argument);
             }
             DriverOptionError.ArrayBounds => {
                 driver_error("Expected --array-bounds unchecked or checked, got: ", options.argument);

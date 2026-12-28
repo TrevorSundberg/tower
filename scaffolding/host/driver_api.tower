@@ -80,6 +80,7 @@ extern fn backend_omit_tower_imports(backend: void*): bool;
 extern fn backend_set_object_addressing(backend: void*): bool;
 extern fn backend_set_small_aggregates(backend: void*): bool;
 extern fn backend_set_checked_indexing(backend: void*): bool;
+extern fn backend_disable_slp_vectorization(backend: void*): bool;
 
 extern fn backend_close(backend: void*): void;
 
