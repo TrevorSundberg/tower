@@ -2763,6 +2763,10 @@ fn full_repeat(t: Trace*, b: Binding*, n: usize): bool {
 fn append_full(t: Trace*, header: u32, v: Visit*, b: Binding*, n: usize, id: u32): u32 {
     var rows = t.visits.data;
     link_full(t,b,id);
+    return store_full(t,rows,header,v,n,id);
+}
+
+fn store_full(t: Trace*, rows: SavedVisit*, header: u32, v: Visit*, n: usize, id: u32): u32 {
     rows[n] = {v.value,header,v.inputs[0],v.inputs[1],0};
     t.visits.length = n+1;
     return id;
@@ -2770,7 +2774,18 @@ fn append_full(t: Trace*, header: u32, v: Visit*, b: Binding*, n: usize, id: u32
 
 fn append_other(s: Serial*, header: u32, v: Visit*, b: Binding*, n: usize, id: u32): u32 {
     var t = &s.draft;
-    if b == null || b.latest == 0 { return append_saved(s,header,v,b); }
+    if b == null { return append_saved(s,header,v,b); }
+    if b.latest == 0 {
+        // Reserve the full row and its lane index together.
+        if n >= t.visits.capacity || t.block_rows != 0 || t.first.length == t.first.capacity ||
+            t.runs.length == 0 || t.runs.data[t.runs.length-1].lane != s.lane {
+            return append_saved(s,header,v,b);
+        }
+        t.first.data[t.first.length++] = id;
+        b.prior = 0;
+        b.latest = id;
+        return store_full(t,t.visits.data,header,v,n,id);
+    }
     if t.block_rows != 0 {
         if !add_block_fields(t,v.value,header,v.inputs[0],v.inputs[1],b) {
             fail(s,"Cannot store visits"); return 0;
@@ -4999,7 +5014,11 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, b: Binding*, load: bool): u6
     var old: SavedVisit* = null;
     var previous: SavedVisit;
     var candidate = previous_visit(s,b,v.site);
-    if candidate != 0 { previous = saved_row(&s.old,candidate); old = &previous; b.first = old.next; }
+    if candidate != 0 {
+        if candidate <= s.old.visits.length { old = &s.old.visits.data[candidate-1]; }
+        else { previous = saved_row(&s.old,candidate); old = &previous; }
+        b.first = old.next;
+    }
     var args: u64[3] = default;
     for (var i: usize = 0; i < 2; ++i) {
         var src = d.inputs[i];
@@ -5007,11 +5026,11 @@ fn validate_word(s: Serial*, d: CompiledEntryStep*, b: Binding*, load: bool): u6
         var from = input_id(s,src);
         if from == 0 { return 0; }
         v.inputs[i] = from;
-        args[i] = draft_word(t,from);
+        args[i] = from <= t.visits.length ? t.visits.data[from-1].value : draft_word(t,from);
         ++t.stats.edges;
         if old != null {
             var prior = i == 0 ? old.first : old.header == ExtendedVisit ? s.old.tails.data[old.second].second : old.second;
-            if prior == 0 || saved_word(&s.old,prior) != args[i] { old = null; }
+            if prior == 0 || (prior <= s.old.visits.length ? s.old.visits.data[prior-1].value : saved_word(&s.old,prior)) != args[i] { old = null; }
         }
     }
     if load {

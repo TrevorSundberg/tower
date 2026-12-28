@@ -279240,3 +279240,75 @@ Keep the HTTP status, saved count.tower selection and pixel checks. Make
 the Tower generator use the existing /playground/ editor path so rebuilding
 the binding does not send the Pong test back to the landing page. Verified
 all three generated modules with the Pong check-bindings target.
+
+## 2026-12-28 · Corrected Intgine words and first visits
+
+Tested the linked recorder on Linux x64, i7-12700KF, LLVM 19. The guest
+came from Tower `59d7f8367`. Built the standalone project with the Linux
+bootstrap, `CC=clang-19 INTGINE_EMIT_BITCODE=1`, then used
+`instrument-recovery --serial`, `opt-19 -passes=verify` and `llc-19 -O1`.
+Kept the same guest and runtime on both sides. The recorder built after
+integrating `e4a971c60` matched the measured object byte for byte.
+
+A first compact visit went through the general append even with space
+in both the full prefix and the current lane's first-visit index. Fill both
+slots directly when they fit. Keep lane transitions, growth, extended
+visits and spill blocks on their existing paths. For scalar and load
+validation, read the immutable accepted row and the two operands directly
+when in the full prefix. Still resolve the current producers, follow the
+old successor, check the addressed bytes and build the new links. A
+candidate in a short, packed or overflow history still needs decoding.
+No new allocation, simulation policy or replay mode.
+
+Moving sparse table growth or duplicating the sparse lookup saved less
+than 0.2% of the validation instructions, if any. Dropped both. The first
+append experiment alone gave 40.10 to 40.19 ms at 45 ticks. Keeping
+repeat visits on their previous path and including the word reads took
+the same case from 455,579,136 to 439,414,540 instructions under
+`valgrind --tool=callgrind --collect-atstart=no --toggle-collect=tower.fn.validate_order`.
+
+One late press held through the end of a 194-tick prediction. Wall time in
+ms from entering the correction API through return on one worker. Four
+quiet process pairs per delay, alternating order on CPUs 0,2,4,6. Median
+of process medians over windows four through eight of nine. Excluded
+three busy pairs across the four delays.
+
+| Ticks late | Original Tower | Changed Tower | Changed runs over 60 Hz | Over 45 Hz |
+| ---: | ---: | ---: | ---: | ---: |
+| 14 | 5.64 | 5.25 | 0/36 | 0/36 |
+| 24 | 17.65 | 16.93 | 36/36 | 0/36 |
+| 45 | 40.38 | 38.74 | 36/36 | 36/36 |
+| 190 | 228.39 | 226.20 | 36/36 | 36/36 |
+
+The budget counts include cold calls. At 24 ticks even the fastest call
+took 16.682 ms. There were four shots and no player hits. The 190-tick
+distributions overlap and the improvement is small compared to the stall.
+No full-game timing or memory improvement follows from these samples.
+
+Compared the 194 predicted observations and corrected endpoint at 28
+delays against standalone C# `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+under Unity Mono. The sampled state and ordered events matched at one,
+two and four workers with both dispatch settings. Also compared all nine
+endpoint pairs per delay on one worker. These checks do not cover every
+intermediate corrected state. The existing corrected-word test now
+exercises a full first index with spare row storage and repeats the three
+scalar edits with short rows. The x64 and Wasm previews, local resize
+and live heap cases passed. On x64, deliberately changing the first ID,
+successor, short operand, current operand or lane check failed the suite.
+Keep investigating independent regions of the validation walk. Repeated
+edits must retain the correct readers, writers and effects.
+
+Qualification through `59824b817` exposed the Deflate initializer and parser
+intrinsic order issues. The local fixes passed package creation and
+the full bootstrap comparison. That run reached the local time limit
+during deployment verification, which passed separately in 17.96 s.
+It had 292 passing CTest checks, 557 Node passes with two skips, all
+126 Intgine outputs unchanged, and 236 Playwright passes with one skip.
+The browser suite took 780 s. Its slow graphics transitions and
+first-edit checks exercise different state changes. Kept every case.
+
+Integrated `5e48335f7` and used its independent fixes for both issues.
+Its Deflate tables matched the original over every match length
+and distance and 15 generated raw and gzip inputs. The 245,744 output
+bytes matched by SHA-256. Kept only the recorder and its tests from
+the earlier patch. A new full qualification is required on that base.

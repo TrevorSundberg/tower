@@ -1524,7 +1524,10 @@ fn check_corrected_words(): void {
     var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
     var read_field: function(void,u32,void**,void*,usize,usize*) = corrected_field;
     var high = convert(u64,1)<<42;
-    for (var test: u32 = 0; test < 12; ++test) {
+    // Repeat the scalar edits with short rows on both sides of the edit.
+    for (var pass: u32 = 0; pass < 15; ++pass) {
+        var test = pass%12;
+        var compact = pass >= 12;
         var which = test%3;
         var load = test >= 6;
         var field = test >= 9;
@@ -1544,6 +1547,7 @@ fn check_corrected_words(): void {
         defer vector_dispose(&s.order);
         defer release_work(&s);
         require(open_lane(&s,lane),"No prior scalar lane");
+        if compact { require(reserve_private(&s.draft.repair,8),"No short scalar history"); }
         if load { claim(&s,address,sizeof(pair),Area.Loan,0); }
         var first: u64 = load ? convert(u64,address) : 13;
         append(&s,{value:first,..default},null);
@@ -1564,6 +1568,7 @@ fn check_corrected_words(): void {
         if which != 0 {
             steps[site].callback = field ? bits(void*,read_field) : load ? bits(void*,read) : bits(void*,entry);
         }
+        if compact { require(reserve_private(&s.draft.repair,8),"No short scalar draft"); }
         lane.control = append(&s,{value:99,..default},null);
         var a: u64 = which == 1 ? high+13 : 13;
         var b: u64 = which == 2 ? high+17 : 17;
@@ -1579,10 +1584,15 @@ fn check_corrected_words(): void {
         } else { first = a; }
         append(&s,{site:3,value:first,..default},site_binding(lane,3));
         append(&s,{site:4,value:b,..default},site_binding(lane,4));
-        require(validate_order(&s) && s.problem == null && lane.returned && s.draft.visits.length == 5,
+        // The next word fits in the prefix, but its first-visit index may need to grow.
+        if which == 1 { require(resize_private(&s.draft.first,2),"Cannot fill first-visit index"); }
+        require(validate_order(&s) && s.problem == null && lane.returned &&
+            (compact ? s.draft.repair.length : s.draft.visits.length) == 5,
             "Could not validate corrected word");
         var v = read_visit(&s.draft,4);
         var binding = site_binding(lane,site);
+        require(binding.prior == 0 && s.draft.first.capacity >= s.draft.first.length &&
+            s.draft.first.length >= 3 && s.draft.first.data[2] == 4,"Lost first corrected word");
         require(v.site == site && binding.first == 5 && binding.latest == 4 && v.inputs[0] == 2 && v.inputs[1] == (load ? 0 : 3) &&
             v.inputs[2] == 0 && v.control == 1 && v.value == a+b,"Correction used stale word inputs");
         var stats = &s.draft.stats;
