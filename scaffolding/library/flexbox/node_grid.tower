@@ -89,7 +89,7 @@ fn flex_js_track_size(host: FlexJsHost*, item: void*, nested: bool, result: Flex
     }
     var value = convert(f32, flex_js_track_field(host, item, "value"));
     if host.status != 0 { return false; }
-    if unit == FlexTrackUnit.FitContent && (nested || !(value >= 0) || value - value != 0) {
+    if unit == FlexTrackUnit.FitContent && (nested || !flex_valid_fit_limit(value)) {
         unit = FlexTrackUnit.Auto;
     }
     if unit == FlexTrackUnit.Auto || unit == FlexTrackUnit.MaxContent { value = 0; }

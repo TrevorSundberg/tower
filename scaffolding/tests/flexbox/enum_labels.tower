@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 differential. Only this program links the reference library.
+// The public C enum arguments occupy the low 32 bits on this ABI.
+import tower;
+import ..library.libc;
+import ..library.flexbox.enum_names;
+
+extern fn YGAlignToString(code: u32): u8*;
+extern fn YGBoxSizingToString(code: u32): u8*;
+extern fn YGDimensionToString(code: u32): u8*;
+extern fn YGDirectionToString(code: u32): u8*;
+extern fn YGDisplayToString(code: u32): u8*;
+extern fn YGEdgeToString(code: u32): u8*;
+extern fn YGErrataToString(code: u32): u8*;
+extern fn YGExperimentalFeatureToString(code: u32): u8*;
+extern fn YGFlexDirectionToString(code: u32): u8*;
+extern fn YGGridAutoFlowToString(code: u32): u8*;
+extern fn YGGridAutoRepeatToString(code: u32): u8*;
+extern fn YGGridTrackTypeToString(code: u32): u8*;
+extern fn YGGutterToString(code: u32): u8*;
+extern fn YGJustifyToString(code: u32): u8*;
+extern fn YGLogLevelToString(code: u32): u8*;
+extern fn YGMeasureModeToString(code: u32): u8*;
+extern fn YGNodeTypeToString(code: u32): u8*;
+extern fn YGOverflowToString(code: u32): u8*;
+extern fn YGPositionTypeToString(code: u32): u8*;
+extern fn YGUnitToString(code: u32): u8*;
+extern fn YGWrapToString(code: u32): u8*;
+extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32, e: u32): i32;
+
+struct Totals { groups: u32; checks: u32; named: u32; failures: u32; }
+
+fn compare_code(t: Totals*, group: FlexEnum, reference: function(u8*, u32), code: u32): void {
+    var actual = flex_enum_name(group, code);
+    var original = reference(code);
+    t.checks++;
+    if strcmp(original, "unknown") != 0 { t.named++; }
+    if strcmp(actual, original) != 0 {
+        if t.failures == 0 {
+            printf("Enum group=%u code=%u, Tower followed by reference\n", convert(u32, group), code, 0, 0, 0);
+            puts(actual);
+            puts(original);
+        }
+        t.failures++;
+    }
+}
+
+fn family(t: Totals*, group: FlexEnum, reference: function(u8*, u32), named: u32): void {
+    var previous = t.named;
+    // Include every combination of the thirteen public errata bits and
+    // every ordinary ordinal. Exercise boundaries of all higher bits.
+    for (var code: u32 = 0; code < 8192; code++) { compare_code(t, group, reference, code); }
+    for (var bit: u32 = 13; bit < 32; bit++) {
+        var value = convert(u32, 1) << bit;
+        if bit != 13 { compare_code(t, group, reference, value - 1); }
+        compare_code(t, group, reference, value);
+        compare_code(t, group, reference, value + 1);
+    }
+    var tail: u32[4] = {2147483645, 2147483646, 4294967294, 4294967295};
+    foreach (var value in &tail) { compare_code(t, group, reference, value); }
+    if t.named - previous != named {
+        printf("Enum group=%u named=%u want=%u\n", convert(u32, group), t.named - previous, named, 0, 0);
+        t.failures++;
+    }
+    t.groups++;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var t: Totals = default;
+    family(&t, FlexEnum.Align, YGAlignToString, 11);
+    family(&t, FlexEnum.BoxSizing, YGBoxSizingToString, 2);
+    family(&t, FlexEnum.Dimension, YGDimensionToString, 2);
+    family(&t, FlexEnum.Direction, YGDirectionToString, 3);
+    family(&t, FlexEnum.Display, YGDisplayToString, 5);
+    family(&t, FlexEnum.Edge, YGEdgeToString, 9);
+    family(&t, FlexEnum.Errata, YGErrataToString, 16);
+    family(&t, FlexEnum.ExperimentalFeature, YGExperimentalFeatureToString, 3);
+    family(&t, FlexEnum.FlexDirection, YGFlexDirectionToString, 4);
+    family(&t, FlexEnum.GridAutoFlow, YGGridAutoFlowToString, 4);
+    family(&t, FlexEnum.GridAutoRepeat, YGGridAutoRepeatToString, 3);
+    family(&t, FlexEnum.GridTrackType, YGGridTrackTypeToString, 7);
+    family(&t, FlexEnum.Gutter, YGGutterToString, 3);
+    family(&t, FlexEnum.Justify, YGJustifyToString, 10);
+    family(&t, FlexEnum.LogLevel, YGLogLevelToString, 6);
+    family(&t, FlexEnum.MeasureMode, YGMeasureModeToString, 3);
+    family(&t, FlexEnum.NodeType, YGNodeTypeToString, 2);
+    family(&t, FlexEnum.Overflow, YGOverflowToString, 4);
+    family(&t, FlexEnum.PositionType, YGPositionTypeToString, 3);
+    family(&t, FlexEnum.Unit, YGUnitToString, 7);
+    family(&t, FlexEnum.Wrap, YGWrapToString, 3);
+    printf("enum_labels groups=%u checks=%u named=%u unknown=%u failures=%u\n",
+        t.groups, t.checks, t.named, t.checks - t.named, t.failures);
+    return t.groups == 21 && t.checks == 173292 && t.named == 110 && t.failures == 0 ? 0 : 1;
+}

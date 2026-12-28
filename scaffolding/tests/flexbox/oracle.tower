@@ -242,6 +242,7 @@ fn oracle_style(node: ReferenceNode*, style: FlexStyle*): void {
     oracle_length(node, style.basis, YGNodeStyleSetFlexBasis, YGNodeStyleSetFlexBasisPercent);
     oracle_gap(node, 0, style.column_gap);
     oracle_gap(node, 1, style.row_gap);
+    oracle_gap(node, 2, style.gap);
     for (var edge: u32 = 0; edge <= convert(u32, FlexEdge.All); edge++) {
         var i = convert(usize, edge);
         var m = style.margin.values[i];

@@ -25,7 +25,7 @@ fn flex_same_tracks(a: FlexTracks, b: FlexTracks): bool {
         var x = &a.data[i];
         var y = &b.data[i];
         if !flex_same_track_size(flex_track_minimum(x), flex_track_minimum(y)) ||
-            !flex_same_track_size(x.range ? x.max : x.min, y.range ? y.max : y.min) { return false; }
+            !flex_same_track_size(flex_track_maximum(x), flex_track_maximum(y)) { return false; }
     }
     return true;
 }
@@ -76,8 +76,8 @@ fn flex_same_style(a: FlexStyle*, b: FlexStyle*): bool {
         a.display_grid != b.display_grid || a.display_lanes != b.display_lanes || a.order != b.order ||
         a.overflow != b.overflow || a.grow_set != b.grow_set || shrink != flex_authored_shrink(b) ||
         !flex_same(a.grow, b.grow) || (shrink && !flex_same(a.shrink, b.shrink)) || !flex_same(a.flex, b.flex) ||
-        !flex_same(a.ratio, b.ratio) || !flex_same_length(a.row_gap, b.row_gap) ||
-        !flex_same_length(a.column_gap, b.column_gap) { return false; }
+        !flex_same(a.ratio, b.ratio) || !flex_same_length(a.gap, b.gap) ||
+        !flex_same_length(a.row_gap, b.row_gap) || !flex_same_length(a.column_gap, b.column_gap) { return false; }
     for (var i: u32 = 0; i <= convert(u32, FlexDimension.Basis); i++) {
         var key = convert(FlexDimension, i);
         if !flex_same_length(flex_dimension(a, key), flex_dimension(b, key)) { return false; }

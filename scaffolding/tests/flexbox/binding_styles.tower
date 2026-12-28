@@ -188,7 +188,7 @@ fn binding_property(src: BindingInput*, key: u8*, style: FlexStyle*, grid: FlexG
         if same_text(key, "Gap") {
             var gutter = binding_enum(src, "Gutter", true);
             var gap = binding_length(src, unit, false);
-            if same_text(gutter, "all") { style.row_gap = gap; style.column_gap = gap; }
+            if same_text(gutter, "all") { style.gap = gap; }
             else if same_text(gutter, "column") { style.column_gap = gap; }
             else if same_text(gutter, "row") { style.row_gap = gap; }
             else { trap("Unexpected fixture gutter", 0); }

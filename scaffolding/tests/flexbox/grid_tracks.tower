@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Compare the four grid track lists at declaration, copy and edit time.
+// A direct mutation on an unshared list is the control for indexed writes.
+import tower;
+import oracle;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.style;
+
+extern fn YGNodeCopyStyle(destination: ReferenceNode*, source: ReferenceNode*): void;
+
+fn set_reference_track(node: ReferenceNode*, columns: bool, automatic: bool, index: usize, track: FlexTrack): void {
+    var low = convert(u32, track.min.unit);
+    var value = track.min.value;
+    if !track.range {
+        if automatic {
+            if columns { YGNodeStyleSetGridAutoColumn(node, index, low, value); }
+            else { YGNodeStyleSetGridAutoRow(node, index, low, value); }
+        } else {
+            if columns { YGNodeStyleSetGridTemplateColumn(node, index, low, value); }
+            else { YGNodeStyleSetGridTemplateRow(node, index, low, value); }
+        }
+        return;
+    }
+    var high = convert(u32, track.max.unit);
+    var top = track.max.value;
+    if automatic {
+        if columns { YGNodeStyleSetGridAutoColumnMinMax(node, index, low, value, high, top); }
+        else { YGNodeStyleSetGridAutoRowMinMax(node, index, low, value, high, top); }
+    } else {
+        if columns { YGNodeStyleSetGridTemplateColumnMinMax(node, index, low, value, high, top); }
+        else { YGNodeStyleSetGridTemplateRowMinMax(node, index, low, value, high, top); }
+    }
+}
+
+fn limit_history(key: usize, sample: usize): Comparison {
+    var columns = key < 2;
+    var automatic = key % 2 != 0;
+    var limits: f32[8] = {-1, bits(f32, 0x7fc00001), bits(f32, 0x7f800000), bits(f32, 0xff800000),
+        0, bits(f32, 0x80000000), 12.5, bits(f32, 0x7f7fffff)};
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.justify = FlexAlign.Stretch;
+    root.content = FlexAlign.Stretch;
+    flex_add(&tree, 1);
+    var record: FlexTrack = { min: { unit: FlexTrackUnit.FitContent, value: limits[sample] }, ..default };
+    var original = record;
+    var grid: FlexGrid = default;
+    if !flex_replace_tracks(&tree, 1, &grid, columns, automatic, { data: &record, count: 1 }) {
+        trap("Single fit-content record rejected", 0);
+    }
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "limit", seed: 1 + sample + key * 8, verbose: true, ..default };
+    var owner: FlexSize = { width: 100, height: 80 };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    var from = YGNodeNewWithConfig(config);
+    defer YGNodeFreeRecursive(from);
+    var source = *root;
+    var replacement = grid;
+    var axis = columns ? &replacement.columns : &replacement.rows;
+    var single: FlexTrack = default;
+    if automatic { axis.automatic.data = &single; }
+    else { axis.tracks.data = &single; }
+    source.grid = &replacement;
+    oracle_style(from, &source);
+    var saved: FlexTrack;
+    var storage: FlexStyleStorage = { tracks: &saved, track_capacity: 1, ..default };
+    if !flex_copy_style(&tree, 1, &source, &storage) { trap("Copy failed", 0); }
+    YGNodeCopyStyle(refs[1], from);
+    compare_nodes(&tree, &refs[0], &c, false);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    for (var pass = 0; pass < 2; pass++) {
+        if !flex_set_track(&tree, 1, columns, automatic, 0, original) { trap("Edit failed", 0); }
+        set_reference_track(refs[1], columns, automatic, 0, original);
+        compare_nodes(&tree, &refs[0], &c, false);
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    }
+    return c;
+}
+
+fn point_track(points: f32): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Points, value: points }, ..default };
+}
+
+fn edit_history(key: usize, direct: bool): Comparison {
+    var columns = key % 2 == 0;
+    var mode = key / 2;
+    var group = mode == 1 || mode == 2;
+    var automatic = mode == 3;
+    var grid: FlexGrid = default;
+    var axis = columns ? &grid.columns : &grid.rows;
+    var cells: FlexTrack[4] = {point_track(50), point_track(30), point_track(20), point_track(10)};
+    if group { cells[0] = point_track(10); }
+    axis.tracks = { data: &cells[0], count: group ? 4 : 1 };
+    if mode != 4 {
+        axis.repeat = { mode: mode == 2 ? FlexRepeatMode.Fit : FlexRepeatMode.Fill,
+            start: group ? 1 : 0, count: group ? 2 : 1 };
+    }
+    var spare: FlexTrack[2] = {point_track(15), point_track(25)};
+    if automatic { axis.automatic = { data: &spare[0], count: 2 }; }
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var place: FlexGrid = default;
+    var where = columns ? &place.columns : &place.rows;
+    where.start = flex_grid_line(automatic || mode == 2 ? 6 : (group ? -4 : -2), false);
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &place;
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: direct ? "direct" : "indexed", seed: key + 1, verbose: true, ..default };
+    var side: f32 = group ? 220 : 200;
+    var owner: FlexSize = { width: side, height: side };
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    var list = automatic ? axis.automatic : axis.tracks;
+    var index: usize = group || automatic ? 1 : 0;
+    var original = list.data[index];
+    for (var step = 0; step < 5; step++) {
+        var change = point_track(group ? 20 : 40);
+        if step == 2 { change = { min: point_track(10).min, max: change.min, range: true }; }
+        if step >= 3 { change = original; }
+        if direct {
+            list.data[index] = change;
+            flex_dirty(&tree, 1);
+        } else if !flex_set_track(&tree, 1, columns, automatic, index, change) { trap("Indexed edit failed", 0); }
+        set_reference_track(refs[1], columns, automatic, index, change);
+        compare_nodes(&tree, &refs[0], &c, false);
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var errors: usize = 0;
+    for (var i: usize = 0; i < 52; i++) {
+        var c = i < 32 ? limit_history(i / 8, i % 8) : edit_history((i - 32) % 10, i >= 42);
+        if c.errors != 0 { failed++; }
+        visits += c.visits;
+        errors += c.errors;
+        printf("CASE %s seed=%zu visits=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+    }
+    printf("%s visits=%zu errors=%zu failures=%zu\n", "grid-tracks", visits, errors, failed, "", 0, 0);
+    return failed == 0 ? 0 : 1;
+}

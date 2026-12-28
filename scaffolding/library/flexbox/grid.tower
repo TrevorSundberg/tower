@@ -47,7 +47,7 @@ fn flex_strip(node: FlexNode*, grid: FlexGrid*, horizontal: bool): FlexStrip {
     }
     return { axis: axis, horizontal: horizontal, limit: convert(i32, axis.tracks.count),
         content: horizontal ? node.style.justify : node.style.content,
-        gap: horizontal ? node.style.column_gap : node.style.row_gap, ..default };
+        gap: flex_layout_gap(&node.style, horizontal), ..default };
 }
 
 // Keep repetitions virtual. Only the computed bands, never an expanded
@@ -108,6 +108,39 @@ fn flex_line_number(edge: FlexLineIndex): i32 {
     return edge.span ? 0 : edge.value;
 }
 
+fn flex_valid_fit_limit(value: f32): bool {
+    return value >= 0 && flex_finite(value);
+}
+
+// A malformed fit-content limit has the same sizing functions as auto.
+// Leave borrowed declarations intact when resolving the effective maximum.
+fn flex_track_maximum(track: FlexTrack*): FlexTrackSize {
+    if track.range { return track.max; }
+    if track.min.unit == FlexTrackUnit.FitContent && !flex_valid_fit_limit(track.min.value) { return default; }
+    return track.min;
+}
+
+fn flex_valid_track(track: FlexTrack*): bool {
+    if track.min.unit == FlexTrackUnit.MinMax { return false; }
+    return !track.range || (track.min.unit != FlexTrackUnit.Fr && track.min.unit != FlexTrackUnit.FitContent &&
+        track.max.unit != FlexTrackUnit.MinMax && track.max.unit != FlexTrackUnit.FitContent);
+}
+
+// Edit one authored track on a private grid with an unshared list. The
+// repeat still refers to the same indices. Every accepted write dirties
+// the node, including a write of the current value.
+fn flex_set_track(tree: FlexTree*, id: usize, columns: bool, automatic: bool, index: usize, value: FlexTrack): bool {
+    var grid = flex_node(tree, id).style.grid;
+    if grid == null || !flex_valid_track(&value) { return false; }
+    var axis = columns ? &grid.columns : &grid.rows;
+    var list = automatic ? axis.automatic : axis.tracks;
+    if index >= list.count || list.data == null { return false; }
+    if !value.range { value.min = flex_track_maximum(&value); }
+    list.data[index] = value;
+    flex_dirty(tree, id);
+    return true;
+}
+
 // The caller supplies private grid storage for the edited node. If its
 // current grid is shared, write a copy into the new storage. Track arrays
 // and area names are still borrowed. A rejected list leaves both the
@@ -116,10 +149,7 @@ fn flex_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: 
     automatic: bool, list: FlexTracks): bool {
     if storage == null || (list.count != 0 && list.data == null) { return false; }
     for (var i: usize = 0; i < list.count; i++) {
-        var track = &list.data[i];
-        if track.min.unit == FlexTrackUnit.MinMax { return false; }
-        if track.range && (track.min.unit == FlexTrackUnit.Fr || track.min.unit == FlexTrackUnit.FitContent ||
-            track.max.unit == FlexTrackUnit.MinMax || track.max.unit == FlexTrackUnit.FitContent) { return false; }
+        if !flex_valid_track(&list.data[i]) { return false; }
     }
     var style = flex_edit(tree, id);
     if style.grid == null { *storage = default; }
@@ -369,7 +399,7 @@ fn flex_track_length(length: FlexTrackSize, available: f32): f32 {
 
 fn flex_band(track: FlexTrack, available: f32): FlexBand {
     var low = flex_track_length(track.min, available);
-    var high = track.range ? track.max : track.min;
+    var high = flex_track_maximum(&track);
     var grow = high.unit == FlexTrackUnit.Fr;
     var stretch = high.unit == FlexTrackUnit.Auto ||
         (high.unit == FlexTrackUnit.Percent && available != available);
@@ -456,7 +486,7 @@ fn flex_known_height(rows: FlexStrip*, lane: FlexRange, available: f32): f32 {
     for (var i = lane.first; i < lane.first + lane.span; i++) {
         if i != lane.first { sum += gap; }
         var track = flex_track_at(rows, i);
-        var high = track.range ? track.max : track.min;
+        var high = flex_track_maximum(&track);
         sum += flex_track_length(high, available);
         if sum != sum { break; }
     }

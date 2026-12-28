@@ -865,6 +865,20 @@ test() {
     flex_dirty(&tree, item);
     flex_unbounded(&tree, root, FlexDirection.Ltr);
     assert(box.position.left == 0 && box.size.width == 40);
+
+    // The first area masks a line selecting the second track. Clearing
+    // the name restores that line, even after a repeated clear.
+    selection.columns.start = flex_grid_line(2, false);
+    var edits: u8*[6] = {"key", null, null, "key", "", ""};
+    for (var i = 0; i < 6; i++) {
+        var previous = box.position.left;
+        selection.area = edits[i];
+        flex_dirty(&tree, item);
+        assert(nodes[0].dirty && nodes[1].dirty && box.position.left == previous);
+        flex_unbounded(&tree, root, FlexDirection.Ltr);
+        if i == 0 || i == 3 { assert(box.position.left == 0 && box.size.width == 40); }
+        else { assert(box.position.left == 40 && box.size.width == 60); }
+    }
 }
 
 // Explicitly clearing the automatic minimum allows a zero-fraction

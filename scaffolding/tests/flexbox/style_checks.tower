@@ -52,6 +52,7 @@ fn compare_style(c: Comparison*, s: FlexStyle*, ref: ReferenceNode*): void {
     check_value(c, "basis", s.basis, YGNodeStyleGetFlexBasis(ref));
     check_value(c, "column-gap", s.column_gap, YGNodeStyleGetGap(ref, 0));
     check_value(c, "row-gap", s.row_gap, YGNodeStyleGetGap(ref, 1));
+    check_value(c, "gap", s.gap, YGNodeStyleGetGap(ref, 2));
     for (var i: u32 = 0; i <= convert(u32, FlexEdge.All); i++) {
         var side = convert(FlexEdge, i);
         check_value(c, "margin-style", flex_get(&s.margin, side), YGNodeStyleGetMargin(ref, i));

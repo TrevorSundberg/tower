@@ -113,7 +113,7 @@ fn flex_min_container(tree: FlexTree*, id: usize, view: FlexNode*, row: bool, wi
         width: row ? width : (horizontal ? FlexUndefined : flex_probe_width(view, width)), ..default };
     flex_min_children(tree, id, &walk);
     if sum && walk.count > 1 {
-        var gap = flex_resolve(row ? view.style.column_gap : view.style.row_gap, 0);
+        var gap = flex_resolve(flex_layout_gap(&view.style, row), 0);
         walk.extent += flex_max(gap, 0) * convert(f32, walk.count - 1);
     }
     return { value: walk.extent + flex_frame(view, row),
@@ -137,7 +137,7 @@ fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: 
         var x = flex_constrain(FlexUndefined, row ? 0 : flex_probe_width(&view, width), 0);
         var y: FlexConstraint = { value: FlexUndefined, mode: FlexMode.Undefined };
         var size = flex_min_sample(tree, node, x, y);
-        flex_measure_warning(node.config, id, size, node.measure_min != null);
+        flex_layout_warning(tree, node.config, id, size, node.measure_min != null);
         result.value = flex_max(flex_along(size, row), 0);
         result.uses_width = !row;
     } else {

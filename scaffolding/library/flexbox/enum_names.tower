@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+import tower;
+
+// Public code families for interchange. These tags are local to Tower.
+enum FlexEnum: u8 {
+    Dimension, Unit, BoxSizing, Edge, Gutter,
+    PositionType, Direction, Display, Overflow, NodeType,
+    FlexDirection, Wrap, Align, Justify,
+    GridTrackType, GridAutoFlow, GridAutoRepeat,
+    MeasureMode, LogLevel, ExperimentalFeature, Errata
+}
+
+// Stage one compact index. Adjacent offsets bound the valid codes in
+// each family, so no runtime allocation or string construction is needed.
+struct FlexEnumNames { start: u8[22]; names: u8*[110]; }
+
+fn flex_build_enum_names(): FlexEnumNames* {
+    var rows = alloc(FlexEnumNames, 1);
+    var counts: u8[21] = {2,7,2,9,3, 3,3,5,4,2, 4,3,11,10, 7,4,3, 3,6,3,16};
+    rows.start[0] = 0;
+    for (var i: usize = 0; i < 21; i++) { rows.start[i + 1] = rows.start[i] + counts[i]; }
+    rows.names = {
+        "width", "height",
+        "undefined", "point", "percent", "auto", "max-content", "fit-content", "stretch",
+        "border-box", "content-box",
+        "left", "top", "right", "bottom", "start", "end", "horizontal", "vertical", "all",
+        "column", "row", "all",
+        "static", "relative", "absolute",
+        "inherit", "ltr", "rtl",
+        "flex", "none", "contents", "grid", "grid-lanes",
+        "visible", "hidden", "scroll", "clip",
+        "default", "text",
+        "column", "column-reverse", "row", "row-reverse",
+        "no-wrap", "wrap", "wrap-reverse",
+        "auto", "flex-start", "center", "flex-end", "stretch", "baseline",
+        "space-between", "space-around", "space-evenly", "start", "end",
+        "auto", "flex-start", "center", "flex-end", "space-between", "space-around",
+        "space-evenly", "stretch", "start", "end",
+        "auto", "points", "percent", "fr", "minmax", "max-content", "fit-content",
+        "row", "row-dense", "column", "column-dense",
+        "none", "auto-fill", "auto-fit",
+        "undefined", "exactly", "at-most",
+        "error", "warn", "info", "debug", "verbose", "fatal",
+        "web-flex-basis", "fix-flex-basis-fit-content", "grid-lanes",
+        // Zero, then single bits by significance, then the two named masks.
+        "none", "stretch-flex-basis", "absolute-position-without-insets-excludes-padding",
+        "absolute-percent-against-inner-size", "min-size-undefined-instead-of-auto",
+        "flex-first-pass-uses-running-totals", "fit-content-row-keeps-max-content-width",
+        "percent-height-against-indefinite-owner", "flex-item-percent-min-max-against-container-owner",
+        "flex-from-clamped-flex-basis", "content-sized-percent-width-unresolved",
+        "flex-aspect-ratio-uses-border-box", "flex-aspect-ratio-overrides-cross-size",
+        "flex-factor-sum-below-one-ignored", "classic", "all"
+    };
+    return rows;
+}
+
+// Supply a public numeric code. Internal storage can differ, for example
+// Unit 5 is fit-content and PositionType 0 is static. Borrow read-only.
+fn flex_enum_name(group: FlexEnum, code: u32): u8* {
+    var row = convert(usize, group);
+    if row >= 21 { return "unknown"; }
+    var index = code;
+    if group == FlexEnum.Errata && code != 0 {
+        if code == 2147483646 || code == 2147483647 { index = 14 + (code & 1); }
+        else {
+            if code > 4096 || (code & (code - 1)) != 0 { return "unknown"; }
+            index = 0;
+            while code != 0 { code >>= 1; index++; }
+        }
+    }
+    var table = comptime(flex_build_enum_names());
+    var first = convert(u32, table.start[row]);
+    if index >= convert(u32, table.start[row + 1]) - first { return "unknown"; }
+    return table.names[first + index];
+}

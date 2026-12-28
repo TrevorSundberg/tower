@@ -156,4 +156,34 @@ test() {
     flex_set_measure(&tree, root, config.context, flex_bad_measure);
     flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
     assert(step == 3 && storage.layout.size.width == 0 && storage.layout.size.height == 0);
+
+    // Clearing the node logger leaves a clean cache. A later dirty
+    // measurement falls back to the tree and keeps the same event order.
+    step = 0;
+    tree.warning_fallback = flex_capture_bad_measure;
+    flex_set_logger(&config, null);
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(step == 0 && !storage.dirty && config.version == 0);
+    assert(flex_mark_dirty(&tree, root));
+    flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(step == 3 && storage.layout.size.width == 0 && storage.layout.size.height == 0);
+}
+
+fn flex_check_default_warning(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    assert(config == flex_default_config() && id == 1 && level == FlexLogLevel.Warn);
+    assert(message.count == 2 && message.args[0].dimension == -2 && message.args[1].dimension == 4);
+    return 0;
+}
+
+test() {
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    var leaf = flex_add(&tree, 0);
+    var bad: FlexSize = { width: -2, height: 4 };
+    assert(tree.warning_fallback == null);
+    assert(!flex_layout_warning(&tree, node.config, leaf, bad, true));
+    tree.warning_fallback = flex_check_default_warning;
+    assert(flex_layout_warning(&tree, node.config, leaf, bad, true));
+    assert(!flex_layout_warning(&tree, node.config, leaf, { width: 0, height: 4 }, true));
+    assert(!flex_measure_warning(node.config, leaf, bad, true));
 }

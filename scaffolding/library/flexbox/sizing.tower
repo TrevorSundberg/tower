@@ -361,7 +361,7 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
         // The warning sees the original callback output. Observers see
         // the usable dimensions, including zero for an invalid axis.
         if !(content.width >= 0 && content.height >= 0) {
-            flex_measure_warning(node.config, flex_event_id(tree, node), content, false);
+            flex_layout_warning(tree, node.config, flex_event_id(tree, node), content, false);
             content.width = flex_max(content.width, 0);
             content.height = flex_max(content.height, 0);
         }
@@ -405,8 +405,8 @@ fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
     var row = axis == FlexAxis.Row || axis == FlexAxis.RowReverse;
     var flipped = axis == FlexAxis.RowReverse || axis == FlexAxis.ColumnReverse;
     var rtl = node.layout.direction == FlexDirection.Rtl;
-    var x = flex_max(flex_resolve(node.style.column_gap, inner.width), 0);
-    var y = flex_max(flex_resolve(node.style.row_gap, inner.height), 0);
+    var x = flex_max(flex_resolve(flex_layout_gap(&node.style, true), inner.width), 0);
+    var y = flex_max(flex_resolve(flex_layout_gap(&node.style, false), inner.height), 0);
     return { row: row, direction: node.layout.direction, reverse: flipped != (row && rtl), cross_reverse: !row && rtl,
         wrap: node.style.wrap, inner: inner, main: flex_along(inner, row), cross: flex_along(inner, !row),
         gap: row ? x : y, line_gap: row ? y : x, exact_cross: (row ? inner.height : inner.width) >= 0, ..default };

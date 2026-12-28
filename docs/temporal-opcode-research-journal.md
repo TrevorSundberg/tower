@@ -273624,3 +273624,208 @@ The full hook on 6b5b4b45a stopped after 84 s when main advanced to
 this entry after the incoming one, verified the remaining patch
 byte for byte, and restarted the complete recipe. Partial timings
 are under roadmap-20261227-import-advice/attempt-4/release.
+
+## 2026-12-27 Flexbox authored values and intrinsic sizing on worker 6
+
+The previous reconciled tree 3e9927cb7abf3f700364871f1d74e062ff584dfb
+on c2b7b86063c4bfca7cea625ca10a06ccb6f97b3a hit the 900-second
+wrapper at hosted ELF after 129 generated checks and 227 browser
+passes. The identical 22:28 UTC retry passed the full local gate
+in 799.094 seconds, queue 0. ThreadSanitizer took 252 seconds.
+Commit a8eba92898afb9c846171896538ebd7fe4ec562e and archive
+ea5c6e6cdb7d5ff68c634aa25244acc12e72f0ada70b4477c20844e77087f362
+passed the hooks. The gate compiler reproduced the 79 x86-64 and
+16 Arm64 hosted comparison objects byte for byte. Evidence is in
+../flexbox-evidence/swarm/mixed/placement/qualification.md.
+
+Jenkins 1259 ran for 1,082.236 seconds after a 1 ms queue interval.
+All four Flexbox checks passed, along with the sanitizers and
+227 browser cases. Temporal compiler splice timings failed at
+internal.sh line 429 on WebAssembly source_scan revision 6.
+Repair took 1,842,288 ns and fresh recording took 856,922 ns.
+This exceeds the 1,785,383 ns allowance by 56,905 ns with zero
+wrong results, history failures or fallbacks. See
+../flexbox-evidence/jenkins-1259.log. Requested one unchanged
+rerun as Jenkins 1260 after checking main and the queue. No
+compiler edits or timing threshold changes.
+
+Jenkins 1260 passed a8eba928 on retry, with a 5.687-second
+initial queue interval. The reported 1,607.794 seconds includes
+waiting for the executor after pipeline start. Entry 5278 was
+still waiting at 23:11 UTC. The first timed release phase started
+at 23:11:47 and deployment checks finished at 23:28:52 after
+matching 303 assets. The executor has its own 20-minute limit.
+The timing check passed in two seconds and Playwright passed 227
+with one skip. See jenkins-1260.log and jenkins-1260.json. The
+Jenkins gateway returned 404 for site.sha256. The public receipt
+still showed d9eec2ad at 23:29. Remote digest and rollout remain
+unverified. Main advanced in parallel to e07e3870 with the journal
+as the only overlapping file. Preserved its new entries.
+
+### Findings from the independent comparisons
+
+Against the read-only Yoga d2023f775376c1e8bf7895983a0f2d34052d22c1,
+three parallel investigations checked non-finite values, grid tracks
+and hosted warnings. The replay records are under
+../flexbox-evidence/swarm/{finite-inputs,grid-limits,default-warning}.
+Each agent used a private source copy. The final integrated library,
+regressions, stress programs and comparison drivers are Tower.
+Both x86-64 rounding modes repeated the same inputs.
+
+* Authored point and percent lengths clear for NaN and either
+  infinity. Compare ratio requests before normalization. Setting
+  infinity again can still notify the child and then the parent.
+  3,200 field differences became zero in 1,560 edits across
+  78 histories. Extreme finite values cover setters, getters and
+  state only. Layout arithmetic on those extremes remains open.
+* A fit-content limit below zero or non-finite can stretch like
+  auto. A single indexed track edit preserves a repeat that bulk
+  replacement can change. The 52 histories matched 888 node checks.
+  The caller still owns exclusive mutable storage for an indexed edit.
+* The core now preserves shorthand, row and column gaps independently.
+  Copying a masked shorthand must preserve what clearing a longhand
+  reveals later. The flattened control had 30,432 differences,
+  including missing authored fields. All 512 histories and 35,840
+  node checks matched. JavaScript reads the same three values.
+* Hosted automatic warnings now reach the default output after
+  logger reset. The portable constructor can still run without
+  host I/O. Corrected 22 missing records in 12 passes. All 55 passes
+  matched. See mixed/gutter-check and mixed/limits-next for controls.
+
+### Negative dimensions and content-sized parents
+
+Seven finite negative cases still failed with these changes.
+In mixed/signed-limits the expanded control failed 1,536 of 1,792
+histories. Recovering the defined basis and ratio alone left 1,024.
+Apply the negative maximum after distribution and before child
+layout. This matched all 21,504 node checks. The direct test
+reuses the tree through each edit and undo.
+
+A further review caught a regression missed by all those fixed
+parent sizes. A child with height 14 and a basis of -2 shrank
+to zero under an auto-height column. Its seven-point sibling moved
+to the top and the parent became 7 instead of 21. The previous
+release failed 128 of 576 additional histories. The intermediate
+mixed/declaration snapshot failed 48, including 16 new failures.
+With no main offer or height limit, the default policy needs the
+child's definite height before applying a frame floor. Preserve
+the distinction between a measurement limit and a percentage
+reference. Both modes now match all 8,640 node checks, including
+a zero and a positive point basis. See auto-basis-check/handoff.md,
+mixed/declaration.md and mixed/basis/pilot.md. Kept the earlier
+results as controls and repeated the broader comparisons.
+
+Clearing an area name exposes an underlying line. A clean repeated
+clear notifies the item then owner, while a dirty repeat adds no
+notification. Existing editing plus flex_dirty matched 44 writes and
+44 layouts with 176 node checks and 72 callbacks per mode. Added
+regressions without changing placement code. The optional staged
+enum lookup takes public codes independently of packed tags.
+All 21 categories matched 110 names and 173,182 unknown values per
+mode. A swapped pair produced two mismatches. The initial private
+compile lacked the tower import. See clear-area and enum-names.
+
+### Case accounting and integration checks
+
+The pinned runner reports in mixed/original and mixed/upstream.md
+cover 4,043 passing enabled registrations. The new 4,069-row
+inventory has SHA-256
+15003d3d5fa3d6512404700d477943cdc590827733c406fe78a7af97f5241397.
+Each x86-64 and QEMU Arm64 mode matched all 3,370 enabled generated
+cases. Retain the three upstream skips and 23 workload and fuzz
+entries separately. The forced skip investigation in mixed/skip-probe
+still documents 39 versus 38 in both implementations.
+
+The new mixed/basis/by-name/locations.tsv points to the module and
+example execution log for each of 673 independent companions.
+587 link to unit checks, 70 to standalone drivers and 16 to both.
+The combined tests can differ in setup and API. Five assertion,
+five JNI and two Kotlin logger checks agree on the observed results.
+C++ unwinding, global JVM setup, Kotlin logger dispatch, Android
+and Windows still need verification. The first intermediate JS run
+failed creating a directory before the parent existed. The retry
+and integrated run both passed the 37 live wrapper cases. The
+first report join used an outdated count filename. Corrected it
+and verified the names in order against the source inventory.
+
+The 169-file manifest mixed/basis/inputs.sha256 has SHA-256
+c60cd61a8bddf99c3616aa6ec2801edaa1b2b85690c5b15bdd852e6312852f8c.
+See mixed/basis/commands.md for the exact commands on Linux x86-64.
+Five discovery lists agree on 386 tests. Native CI uses groups of
+211 and 175 with one and four compiler jobs. Interpreter and
+independent native discovery use 256 and 130 tests. A loaded
+one-job component invocation took 62.41 seconds during emulation,
+over the 60-second CI threshold. After the workers stopped,
+both groups passed in 16.64 and 17.02 seconds with one job and
+15.42 and 16.88 with four jobs, with the same declared tests.
+See mixed/basis/fbIdle.log. No check or timeout was relaxed.
+
+Stronghold rejected overlapping borrows in both interpreters.
+Backing storage still needs lifetime proofs. Five threaded
+repetitions matched scalar behavior on 1,024 trees, 132,538 visits,
+5,224 callback invocations and 6,144 baselines each. Crossing
+rounding modes at seed 19 deliberately produced four one-bit
+differences. One million owner reads and writes passed. Each
+sanitizer exercised 500,000 additional reads and writes.
+
+All 504 primary batches passed. With the additional families each
+x86-64 mode matched 28,377,088 histories with 2,233,156,667 and
+2,233,156,977 node checks respectively. QEMU Arm64 covered a subset
+with 2,359,296 histories and 297,372,148 checks per mode. See
+mixed/basis/qualified/aggregate-final.txt. Each x86-64 mode also
+matched all 1,024 nested masks on 4,352 seeds, 4,456,448 histories
+and 521,588,736 node checks. Separately, 65,536 irregular edits
+matched 1,114,112 layouts and 24,840,379 visits in order. These
+are repeated inputs across policies. No differences on those runs.
+
+The 65-node UI comparison matched 65,536 histories and 29,818,880
+node observations per x86-64 mode. One label edit changed three
+rectangles while raising 20 flags. Resize changed 49 rectangles
+in LTR or 65 in RTL. This measures layout only. The future
+Temporal comparison will need full reruns, minimal replay and
+the heuristic on the same edit histories, including content-only
+updates. Keep extending arbitrary edits, callback and clone
+histories, extreme sizing and measured grid performance before
+shader work. Neither Temporal replay nor GPU parity is verified.
+
+Five alternating pairs on CPU 12 after draining the comparison runs
+gave medians for setup, 1,024 cached calls and 1,024 width edits
+of 0.903, 0.058 and 99.812 ms in Tower and 0.808, 0.114 and
+71.857 ms in C++. Setup for 1,057 nodes used 1,133,104 bytes in
+one call versus 752,344 in 1,289 calls. The new style retains
+the shorthand, taking a node from 1,064 to 1,072 bytes. Cached
+loops allocated nothing through the measured functions. Width
+edits made no Tower allocations and 2,048 C++ calls for 524,288
+bytes. Median process peaks were 4,672 and 5,488 KiB. C++ still
+handled 14,250 width edits per second to Tower's 10,259 on this
+one shape. See mixed/basis/qualified/bench/medians.txt.
+
+Fetched origin/main and reconciled to
+e07e3870d9750c9da581848bc91d72666eca40a5. Checked the 169 Tower sources, both
+guides, CMake and the explicit 29-path change list including
+this journal. Keep .githooks enabled with author Kinmen Flexbox.
+Record git write-tree, base, patch, exact timestamps, log and
+receipt under ../flexbox-evidence. The hook command is
+
+    PATH=/opt/node-v22.23.5-linux-x64/bin:$PATH /usr/bin/time -v taskset -c 0-31 git commit -m 'Match flexbox authored gaps, grid edits and signed sizing'
+
+Refetch main and check the parent, tree, receipt and archive
+digest before git push origin main. Record the Jenkins job,
+queue wait, archive and public receipt separately.
+
+The pre-stage fetch found 7dd79a08 before testing
+the preceding base. Preserved both journal entries and verified the
+169 input hashes again. Qualify the new parent 7dd79a08b4d8e164fec15d2d515169b55c2a8a21.
+
+The 23:29 UTC hook for 235cc78eec87a607b540a1153e0f9b1ec3daece2
+on 7dd79a08b4d8e164fec15d2d515169b55c2a8a21 timed out at
+115 of 129 generated steps after 227 browser passes. The 23:44
+retry passed 162 native tests, 28 selected checks, both sanitizers,
+556 Node cases and 227 browser cases. Main advanced during local
+deployment verification at 23:57. Stopped only the superseded
+internal.sh subprocess after 769 seconds. Neither run qualified.
+Retained both logs, the exact patch and the journal append under
+../flexbox-evidence. Fast-forwarded to
+d4ae89f3ae2ab8a7220dc3419b5df864d0fc2eec, preserving the new
+journal entry. Verified all comparison, CMake and guide hashes.
+Repeat the entire gate on the reconciled tree.

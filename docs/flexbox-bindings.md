@@ -277,8 +277,10 @@ It adds no registrations to the inventory.
 
 The optional [style adapter](../scaffolding/library/flexbox/node_style.tower)
 keeps a `FlexJsStyle` alongside each fresh node. Use its setters and
-`flex_js_reset_style` consistently. The record keeps the gap shorthand
-and which fields used floating storage. A compact zero loses its sign,
+`flex_js_reset_style` consistently. The record keeps track of fields
+that used floating storage. Gap declarations live in the node style,
+so style copies and host reads see the same shorthand and overrides.
+A compact zero loses its sign,
 whereas a field that needed floating storage can retain negative zero
 after a keyword assignment. The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
 keeps flex-start and flex-end distinct from the logical start and end.

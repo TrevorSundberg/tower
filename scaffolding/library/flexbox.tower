@@ -242,7 +242,7 @@ fn flex_empty_column(node: FlexNode*): bool {
         (s.height.unit != FlexUnit.Auto && s.height.unit != FlexUnit.Unset) ||
         (s.basis.unit != FlexUnit.Auto && s.basis.unit != FlexUnit.Unset) ||
         s.min_height.unit != FlexUnit.Unset || s.max_height.unit != FlexUnit.Unset ||
-        s.row_gap.unit != FlexUnit.Unset || s.column_gap.unit == FlexUnit.Percent ||
+        flex_layout_gap(s, false).unit != FlexUnit.Unset || flex_layout_gap(s, true).unit == FlexUnit.Percent ||
         flex_uses_owner_width(s) || flex_depends_on_width(&s.border) || flex_depends_on_width(&s.inset) { return false; }
     var vertical: FlexEdge[4] = {FlexEdge.Top, FlexEdge.Bottom, FlexEdge.Vertical, FlexEdge.All};
     foreach (var edge in &vertical) {
@@ -322,12 +322,17 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
         var item_web = flex_web_basis(tree, node);
         var offered = flow.row && !item_web ? width : flow.main;
         var main = flex_resolve(declared, offered);
-        // With no definite main size the default policy measures the
-        // content. This includes a zero basis implied by flex: 1.
+        // Without a main-axis offer the default policy measures content.
+        // A column can still have a height limit for point bases even
+        // when its height cannot resolve percentage lengths.
         if offered != offered && !item_web &&
-            (flow.row || node.style.basis.unit == FlexUnit.Auto || node.style.basis.unit == FlexUnit.Unset) {
+            (flow.row || flow.measure_limit.height != flow.measure_limit.height ||
+                node.style.basis.unit == FlexUnit.Auto || node.style.basis.unit == FlexUnit.Unset) {
             main = FlexUndefined;
         }
+        // A resolved basis still participates when its content extent
+        // is negative. The padding and border give it a floor.
+        if main < 0 { main = 0; }
         if main >= 0 && node.style.content_box { main += flex_frame(node, flow.row); }
         var reuse_basis = false;
         var resolved_basis = main >= 0 && flow.main == flow.main;
@@ -1084,7 +1089,8 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             var inner = item.cross + cross_margin - flex_span(child.layout.margin, !flow.row);
             item.cross = flex_bound(child, !flow.row, inner, flow.cross);
         }
-        if child.style.ratio > 0 && (item.measure_cross || (flex_errata(tree, child) & FlexOverrideCross) != 0) {
+        if child.style.ratio != 0 && flex_finite(child.style.ratio) &&
+            (item.measure_cross || (flex_errata(tree, child) & FlexOverrideCross) != 0) {
             var main_margin = flex_span(child.layout.margin, flow.row);
             var cross_margin = flex_span(child.layout.margin, !flow.row);
             var source = item.main + main_margin - main_margin;
@@ -1200,6 +1206,19 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
         if !chosen && flow.first == line.first && (item.align == FlexAlign.Baseline || child.reference_baseline) {
             parent.baseline_child = id;
             chosen = true;
+        }
+        // Constrain the child's final allocation after distributing
+        // space. A negative maximum doesn't limit the hypothetical
+        // basis, but can still bring the child's offer down to its frame.
+        if child.style.max_width.value < 0 && flex_maximum(child, true, flow.inner.width) < 0 {
+            var w = flex_bound(child, true, 0, flow.inner.width);
+            if flow.row { item.main = w; }
+            else { item.cross = w; }
+        }
+        if child.style.max_height.value < 0 && flex_maximum(child, false, flow.inner.height) < 0 {
+            var h = flex_bound(child, false, 0, flow.inner.height);
+            if flow.row { item.cross = h; }
+            else { item.main = h; }
         }
         var fit_now = !flow.preview && !flow.refit && flex_fit_item(parent, child);
         item.fitted = fit_now || (retained && item.fitted);
@@ -1914,7 +1933,7 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
     var extent = flex_bound(node, horizontal, flex_or(along, strip.extent) + frame, flex_along(owner, horizontal));
     if !flex_near(extent - frame, along) { flex_grid_size(tree, flow.first, strip, extent - frame); }
     var stack = flex_along(flow.inner, !horizontal);
-    var gap = flex_max(flex_resolve(horizontal ? node.style.row_gap : node.style.column_gap, stack), 0);
+    var gap = flex_max(flex_resolve(flex_layout_gap(&node.style, !horizontal), stack), 0);
     var rtl = node.layout.direction == FlexDirection.Rtl;
     var cursor = 0;
     var used: f32 = 0;

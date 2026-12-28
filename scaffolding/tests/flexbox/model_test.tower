@@ -14,6 +14,90 @@ import ..library.flexbox.values;
 // by layout. Reuse the same storage to exercise fresh initialization.
 struct PropertyCase { tree: FlexTree; nodes: FlexNode[4]; }
 
+// A negative basis still resolves and a negative maximum still caps
+// the child after the line has assigned space. Reset each declaration
+// before testing the next one on the same tree.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var panel = flex_edit(&tree, flex_add(&tree, 0));
+    panel.items = FlexAlign.Start;
+    var child = flex_edit(&tree, flex_add(&tree, 1));
+    child.width = flex_points(24);
+    child.height = flex_points(14);
+    flex_add(&tree, 1);
+    flex_layout(&tree, 1, 120, 80, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.top == 14);
+    for (var n: usize = 0; n < 6; n++) {
+        var property = convert(FlexDimension, 4 + n / 2);
+        var length = n % 2 == 0 ? flex_points(-2) : flex_percent(-2);
+        flex_set_dimension(&tree, 2, property, length);
+        flex_layout(&tree, 1, 120, 80, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == (n < 2 ? 0 : 24));
+        assert(nodes[1].layout.size.height == (n < 2 ? 14 : 0));
+        assert(nodes[2].layout.position.top == nodes[1].layout.size.height);
+        flex_set_dimension(&tree, 2, property, default);
+        flex_layout(&tree, 1, 120, 80, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 24);
+        assert(nodes[2].layout.position.top == 14);
+    }
+    flex_set_aspect_ratio(&tree, 2, -2);
+    flex_layout(&tree, 1, 120, 80, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 0 && nodes[1].layout.size.height == 14);
+    flex_set_aspect_ratio(&tree, 2, FlexUndefined);
+    flex_layout(&tree, 1, 120, 80, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 24);
+
+    // With no available height the column uses the child's own
+    // height. Neither an authored zero nor a positive point basis
+    // makes the main size definite.
+    flex_set_dimension(&tree, 3, FlexDimension.Height, flex_points(7));
+    var bases: f32[3] = {-2, 0, 10};
+    foreach (var amount in &bases) {
+        flex_set_dimension(&tree, 2, FlexDimension.Basis, flex_points(amount));
+        flex_layout(&tree, 1, 120, FlexUndefined, FlexDirection.Ltr);
+        assert(nodes[0].layout.size.height == 21);
+        assert(nodes[1].layout.size.height == 14);
+        assert(nodes[2].layout.position.top == 14);
+    }
+}
+
+// A new shorthand hidden by both axes changes the authored style.
+// Removing a row declaration later must reveal the copied value.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_add(&tree, 0);
+    for (var i = 0; i < 2; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        child.height = flex_points(10);
+    }
+    flex_set_gap(&tree, 1, FlexGutter.All, flex_points(5));
+    flex_set_gap(&tree, 1, FlexGutter.Column, flex_points(8));
+    flex_set_gap(&tree, 1, FlexGutter.Row, flex_points(9));
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.top == 19);
+    var source = nodes[0].style;
+    source.gap = flex_percent(7);
+    assert(flex_copy_style(&tree, 1, &source, null));
+    assert(nodes[0].dirty);
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.top == 19);
+    assert(flex_copy_style(&tree, 1, &source, null));
+    assert(!nodes[0].dirty);
+    flex_set_gap(&tree, 1, FlexGutter.Row, default);
+    assert(flex_gap(&nodes[0].style, FlexGutter.Row).unit == FlexUnit.Unset);
+    assert(flex_same_length(flex_gap(&nodes[0].style, FlexGutter.All), flex_percent(7)));
+    assert(flex_same_length(flex_layout_gap(&nodes[0].style, true), flex_points(8)));
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.top == 17);
+    flex_set_gap(&tree, 1, FlexGutter.Row, flex_points(FlexUndefined));
+    assert(!nodes[0].dirty);
+    flex_set_gap(&tree, 1, FlexGutter.Row, flex_points(0));
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[2].layout.position.top == 10);
+}
+
 // An unauthored shrink factor belongs to the receiving node's config.
 // Explicit zero and one travel with the style, even across defaults.
 test() {
@@ -60,6 +144,60 @@ fn absent(value: f32): bool { return value != value; }
 
 fn same_length(value: FlexLength, unit: FlexUnit, number: f32): void {
     assert(value.unit == unit && value.value == number, "unexpected authored length");
+}
+
+// A non-finite length clears the authored unit. Another such assignment
+// is a no-op, including when the caller supplies a raw length.
+test() {
+    var c: PropertyCase = default;
+    property_tree(&c, 1);
+    var child = &c.nodes[1];
+    var inf = bits(f32, 0x7f800000);
+    child.style.width = flex_points(24);
+    flex_set(&child.style.margin, FlexEdge.Start, flex_percent(10));
+    property_run(&c, 80, 40);
+    flex_set_dimension(&c.tree, 2, FlexDimension.Width, { unit: FlexUnit.Points, value: inf });
+    assert(child.dirty && c.nodes[0].dirty && child.style.width.unit == FlexUnit.Unset);
+    property_run(&c, 80, 40);
+    flex_set_edge(&c.tree, 2, FlexEdgeProperty.Margin, FlexEdge.Start, { unit: FlexUnit.Percent, value: -inf });
+    assert(child.dirty && flex_get(&child.style.margin, FlexEdge.Start).unit == FlexUnit.Unset);
+    property_run(&c, 80, 40);
+    assert(child.layout.size.width == 80 && child.layout.margin.left == 0);
+    flex_set_dimension(&c.tree, 2, FlexDimension.Width, flex_percent(-inf));
+    flex_set_edge(&c.tree, 2, FlexEdgeProperty.Margin, FlexEdge.Start, flex_points(inf));
+    assert(!child.dirty && !c.nodes[0].dirty);
+    var edges: FlexEdges = default;
+    flex_set(&edges, FlexEdge.Top, { unit: FlexUnit.Points, value: inf });
+    assert(flex_get(&edges, FlexEdge.Top).unit == FlexUnit.Unset);
+    assert(flex_points(-inf).unit == FlexUnit.Unset && flex_percent(inf).unit == FlexUnit.Unset);
+}
+
+// A zero or infinite ratio invalidates even a clean node whose getter
+// already reports no ratio. An explicit undefined request stays clean.
+test() {
+    var c: PropertyCase = default;
+    property_tree(&c, 1);
+    var child = &c.nodes[1];
+    var inf = bits(f32, 0x7f800000);
+    var values: f32[5] = {0, bits(f32, 0x80000000), inf, inf, -inf};
+    foreach (var value in &values) {
+        property_run(&c, 80, 40);
+        flex_set_aspect_ratio(&c.tree, 2, FlexUndefined);
+        assert(!child.dirty && !c.nodes[0].dirty);
+        flex_set_aspect_ratio(&c.tree, 2, value);
+        assert(child.dirty && c.nodes[0].dirty && absent(flex_aspect_ratio(&child.style)));
+    }
+    var huge = bits(f32, 0x7f7fffff);
+    var tiny = bits(f32, 1);
+    var finite: f32[4] = {huge, -huge, tiny, -tiny};
+    foreach (var value in &finite) {
+        flex_set_dimension(&c.tree, 2, FlexDimension.MinHeight, flex_points(value));
+        flex_set_edge(&c.tree, 2, FlexEdgeProperty.Inset, FlexEdge.End, flex_percent(value));
+        flex_set_aspect_ratio(&c.tree, 2, value);
+        same_length(child.style.min_height, FlexUnit.Points, value);
+        same_length(flex_get(&child.style.inset, FlexEdge.End), FlexUnit.Percent, value);
+        assert(flex_aspect_ratio(&child.style) == value);
+    }
 }
 
 test() {
@@ -1229,6 +1367,57 @@ test() {
     var storage: FlexStyleStorage = { tracks: &saved, track_capacity: 1, ..default };
     assert(flex_copy_style(&c.tree, 1, &source, &storage));
     assert(c.nodes[0].dirty && saved.range && saved.min.unit == FlexTrackUnit.Points);
+}
+
+// Invalid fit-content behaves like auto while its borrowed record stays
+// untouched. A finite zero is a real limit and remains distinct.
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 1);
+    root.display_grid = true;
+    root.justify = FlexAlign.Stretch;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.FitContent, value: -1 }, ..default };
+    var grid: FlexGrid = default;
+    assert(flex_replace_tracks(&c.tree, 1, &grid, true, false, { data: &track, count: 1 }));
+    property_run(&c, 100, 80);
+    assert(c.nodes[1].layout.raw.width == 100);
+    assert(track.min.unit == FlexTrackUnit.FitContent && track.min.value == -1);
+    var other: FlexTrack = default;
+    var copy = grid;
+    copy.columns.tracks.data = &other;
+    assert(flex_same_grid(&grid, &copy));
+    other.min.unit = FlexTrackUnit.FitContent;
+    assert(!flex_same_grid(&grid, &copy));
+}
+
+// The last repeated column moves after a track edit. A repeated write
+// also dirties the grid. A whole replacement clears the repeat.
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 1);
+    var track = overflow_track(50);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+    root.display_grid = true;
+    root.grid = &grid;
+    var slot: FlexGrid = default;
+    slot.columns.start = flex_grid_line(-2, false);
+    c.nodes[1].style.grid = &slot;
+    property_run(&c, 200, 20);
+    assert(c.nodes[1].layout.position.left == 150);
+    var invalid: FlexTrack = { max: { unit: FlexTrackUnit.MinMax, ..default }, range: true, ..default };
+    assert(!flex_set_track(&c.tree, 1, true, false, 1, overflow_track(40)));
+    assert(!flex_set_track(&c.tree, 1, true, false, 0, invalid));
+    assert(!c.nodes[0].dirty && track.min.value == 50);
+    for (var pass = 0; pass < 2; pass++) {
+        assert(flex_set_track(&c.tree, 1, true, false, 0, overflow_track(40)));
+        assert(c.nodes[0].dirty && grid.columns.repeat.mode == FlexRepeatMode.Fill);
+        property_run(&c, 200, 20);
+        assert(c.nodes[1].layout.position.left == 160);
+    }
+    assert(flex_replace_tracks(&c.tree, 1, &grid, true, false, grid.columns.tracks));
+    assert(grid.columns.repeat.mode == FlexRepeatMode.None);
 }
 
 // Copy every authored track list and the rectangle table. Check the

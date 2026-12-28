@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
+import enum_names;
 import model;
 import pixels;
 import slots;
@@ -135,7 +136,30 @@ test() {
     assert(pool.used == 2);
 }
 
+fn check_public_name(group: FlexEnum, code: u32, want: u8*): void {
+    var label = flex_enum_name(group, code);
+    for (var i: usize = 0; ; i++) {
+        assert(label[i] == want[i]);
+        if want[i] == 0 { return; }
+    }
+}
+
 test() {
+    // Public keyword codes are independent of the packed tags below.
+    check_public_name(FlexEnum.Unit, 5, "fit-content");
+    check_public_name(FlexEnum.Unit, 6, "stretch");
+    check_public_name(FlexEnum.PositionType, 0, "static");
+    check_public_name(FlexEnum.Align, 4, "stretch");
+    check_public_name(FlexEnum.Justify, 4, "space-between");
+    check_public_name(FlexEnum.GridTrackType, 1, "points");
+    check_public_name(FlexEnum.GridAutoFlow, 3, "column-dense");
+    check_public_name(FlexEnum.GridAutoRepeat, 2, "auto-fit");
+    check_public_name(FlexEnum.Errata, 128, "flex-item-percent-min-max-against-container-owner");
+    check_public_name(FlexEnum.Errata, FlexDefaultErrata, "unknown");
+    check_public_name(FlexEnum.Errata, 2147483646, "classic");
+    check_public_name(FlexEnum.Errata, 2147483647, "all");
+    check_public_name(FlexEnum.Unit, 4294967295, "unknown");
+    check_public_name(convert(FlexEnum, 255), 0, "unknown");
     var pool: FlexValues = default;
     var tags: FlexUnit[3] = {FlexUnit.MaxContent, FlexUnit.FitContent, FlexUnit.Stretch};
     var fresh: FlexPacked[3] = default;

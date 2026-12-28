@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// Change only the basis of a fixed-size item. Its sibling and the size of
+// the parent reveal whether the line used the declared basis or the box.
+import tower;
+import oracle;
+import style_checks;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn basis_history(seed: u32, detail: bool): Comparison {
+    var index = seed - 1;
+    var axis = convert(FlexAxis, index % 4);
+    var row = axis == FlexAxis.Row || axis == FlexAxis.RowReverse;
+    var percent = (index & 4) != 0;
+    var offer = (index / 32) % 3;
+    var amount: f32 = index < 192 ? -2 : index < 384 ? 0 : 10;
+    var storage: FlexNode[3];
+    var refs: ReferenceNode*[4];
+    var tree = flex_tree(&storage[0], 3);
+    tree.scale = 0;
+    tree.web_basis = (index / 96) % 2 != 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = axis;
+    root.items = FlexAlign.Start;
+    var child = flex_edit(&tree, flex_add(&tree, 1));
+    child.width = flex_points(24);
+    child.height = flex_points(14);
+    child.content_box = (index & 16) != 0;
+    if (index & 8) != 0 {
+        flex_set(&child.padding, FlexEdge.All, flex_points(2));
+        flex_set(&child.border, FlexEdge.All, flex_points(1));
+    }
+    var sibling = flex_edit(&tree, flex_add(&tree, 1));
+    sibling.width = flex_points(13);
+    sibling.height = flex_points(7);
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "auto-basis", seed: convert(usize, seed), verbose: detail, ..default };
+    var owner: FlexSize = { width: 120, height: 80 };
+    if offer == 1 || (offer == 0 && row) { owner.width = FlexUndefined; }
+    if offer == 1 || (offer == 0 && !row) { owner.height = FlexUndefined; }
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    flex_set_dimension(&tree, 2, FlexDimension.Basis, percent ? flex_percent(amount) : flex_points(amount));
+    if percent { YGNodeStyleSetFlexBasisPercent(refs[2], amount); }
+    else { YGNodeStyleSetFlexBasis(refs[2], amount); }
+    c.node = 2;
+    compare_style(&c, child, refs[2]);
+    compare_nodes(&tree, &refs[0], &c, false);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
+    flex_set_dimension(&tree, 2, FlexDimension.Basis, default);
+    YGNodeStyleSetFlexBasis(refs[2], FlexUndefined);
+    c.node = 2;
+    compare_style(&c, child, refs[2]);
+    compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 3 { return 2; }
+    var first: u32 = argc >= 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 3 ? seed_value(argv[2]) : argc == 2 ? first : 576;
+    if first == 0 || first > last || last > 576 { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var errors: u32 = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = basis_history(seed, argc == 2);
+        if c.errors > 0 { failed++; }
+        visits += c.visits;
+        errors += convert(u32, c.errors);
+    }
+    printf("%s histories=%zu failures=%zu visits=%zu %s=%u\n", "auto-basis",
+        convert(usize, last - first + 1), failed, visits, "errors", errors, 0);
+    return failed == 0 ? 0 : 1;
+}

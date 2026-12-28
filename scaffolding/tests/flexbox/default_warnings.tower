@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+// Hosted Linux x64 differential. Capture original stdout bytes before
+// they can interleave with the next layout. No custom sink for defaults.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.logging;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn pipe(fds: i32*): i32;
+extern fn dup(fd: i32): i32;
+extern fn dup2(from: i32, to: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn read(fd: i32, data: u8*, length: usize): i64;
+extern fn fflush(file: void*): i32;
+extern fn YGConfigGetDefault(): ReferenceConfig*;
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeGetConfig(node: ReferenceNode*): ReferenceConfig*;
+extern fn YGConfigSetLogger(config: ReferenceConfig*,
+    callback: function(i32, ReferenceConfig*, ReferenceNode*, u32, u8*, void*)): void;
+extern fn YGNodeSetContext(node: ReferenceNode*, context: Samples*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Samples*;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+extern fn YGNodeSetMinContentMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+extern fn YGNodeMarkDirty(node: ReferenceNode*): void;
+
+struct Request { x: FlexConstraint; y: FlexConstraint; minimum: bool; }
+struct Samples { requests: Request[4]; count: usize; warnings: usize; pass: usize; }
+
+fn sample(s: Samples*, x: FlexConstraint, y: FlexConstraint, minimum: bool): FlexSize {
+    if s.count >= 4 { trap("Extra measurement", 0); }
+    s.requests[s.count++] = { x: x, y: y, minimum: minimum };
+    if s.pass == 0 { return { width: minimum ? -2.75 : -3.25, height: 9.75 }; }
+    if s.pass == 2 { return { width: bits(f32, 2147483648), height: bits(f32, 2143289344) }; }
+    return { width: 6, height: 7 };
+}
+
+fn regular(ctx: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return sample(bits(Samples*, ctx), x, y, false);
+}
+fn intrinsic(ctx: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return sample(bits(Samples*, ctx), x, y, true);
+}
+fn pack(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32, minimum: bool): f64 {
+    var pair = sample(YGNodeGetContext(node), { value: w, mode: convert(FlexMode, wm) },
+        { value: h, mode: convert(FlexMode, hm) }, minimum);
+    return bits(f64, convert(u64, bits(u32, pair.width)) | (convert(u64, bits(u32, pair.height)) << 32));
+}
+fn ordinary(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    return pack(node, w, wm, h, hm, false);
+}
+fn minimum_size(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    return pack(node, w, wm, h, hm, true);
+}
+fn collect(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    if level != FlexLogLevel.Warn || id != 2 || message.count != 2 { trap("Incorrect warning", 0); }
+    bits(Samples*, config.context).warnings++;
+    return -1;
+}
+fn reference_log(config: ReferenceConfig*, node: ReferenceNode*, level: u32, format: u8*, args: void*): i32 {
+    if level != 1 || node == null { trap("Incorrect reference warning", 0); }
+    YGNodeGetContext(node).warnings++;
+    return -1;
+}
+
+struct Output { bytes: u8[1024]; input: i32; saved: i32; }
+
+fn capture(out: Output*): void {
+    var fds: i32[2];
+    if fflush(null) != 0 || pipe(&fds[0]) != 0 { trap("Cannot start capture", 0); }
+    out.input = fds[0];
+    out.saved = dup(1);
+    if out.saved < 0 || dup2(fds[1], 1) != 1 { trap("Cannot redirect stdout", 0); }
+    close(fds[1]);
+}
+
+fn finish(out: Output*): usize {
+    if fflush(null) != 0 || dup2(out.saved, 1) != 1 { trap("Cannot restore stdout", 0); }
+    close(out.saved);
+    defer { close(out.input); }
+    var total: usize = 0;
+    while total < 1023 {
+        var n = read(out.input, &out.bytes[total], 1023 - total);
+        if n < 0 { trap("Cannot read diagnostics", 0); }
+        if n == 0 { out.bytes[total] = 0; return total; }
+        total += convert(usize, n);
+    }
+    trap("Unexpected diagnostic size", 0);
+    return 0;
+}
+
+enum Policy: u8 { Inherited, Empty, Reset, Custom, Explicit, Shared }
+
+fn history(policy: Policy, separate: bool): usize {
+    var c: Comparison = { name: "default-warning", seed: 1 + 2 * convert(usize, policy) + convert(usize, separate),
+        verbose: true, ..default };
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_hosted_tree(&nodes[0], 2);
+    var shared = policy == Policy.Shared;
+    var local: Samples = default;
+    var native: Samples = default;
+    var config = flex_config();
+    config.errata = 0;
+    config.context = bits(usize, &local);
+    var root = flex_add(&tree, 0);
+    var leaf = root;
+    var original: ReferenceConfig* = null;
+    if shared {
+        // A bare measured root uses the original shared configuration,
+        // whose logger is initially null. Never write to this config.
+        tree.fused_sizes = oracle_fused_sizes();
+        refs[0] = null;
+        refs[root] = YGNodeNew();
+        compare_flag(&c, "shared-config", YGNodeGetConfig(refs[root]) == YGConfigGetDefault() &&
+            flex_node_config(flex_node(&tree, root)) == flex_default_config());
+    } else {
+        // Enable automatic minimum measurement for both implementations.
+        tree.errata = 0;
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Start;
+        row.width = flex_points(50);
+        row.height = flex_points(35);
+        leaf = flex_add_configured(&tree, root, policy == Policy.Inherited ? null : &config);
+        var item = flex_edit(&tree, leaf);
+        item.basis = flex_points(120);
+        item.shrink = 1;
+        original = oracle_open(&tree, &refs[0], 3);
+    }
+    defer {
+        if shared { YGNodeFreeRecursive(refs[root]); }
+        else { oracle_close(original, &refs[0]); }
+    }
+    flex_set_measure(&tree, leaf, config.context, regular);
+    YGNodeSetContext(refs[leaf], &native);
+    YGNodeSetMeasureFunc(refs[leaf], ordinary);
+    if separate {
+        flex_set_min_measure(&tree, leaf, intrinsic);
+        YGNodeSetMinContentMeasureFunc(refs[leaf], minimum_size);
+    }
+    if policy == Policy.Reset || policy == Policy.Custom {
+        flex_set_logger(&config, collect);
+        YGConfigSetLogger(original, reference_log);
+    }
+    if policy == Policy.Explicit { flex_set_logger(&config, flex_default_logger); }
+    for (var pass: usize = 0; pass < 5; pass++) {
+        if pass == 1 && policy == Policy.Reset {
+            flex_set_logger(&config, null);
+            YGConfigSetLogger(original, null);
+        }
+        if pass == 2 || pass == 3 {
+            if !flex_mark_dirty(&tree, leaf) { trap("Rejected dirty mark", 0); }
+            YGNodeMarkDirty(refs[leaf]);
+        }
+        local = { pass: pass, ..default };
+        native = { pass: pass, ..default };
+        compare_nodes(&tree, &refs[0], &c, false);
+        var a: Output;
+        var b: Output;
+        capture(&a);
+        flex_layout(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var got = finish(&a);
+        capture(&b);
+        YGNodeCalculateLayout(refs[root], FlexUndefined, FlexUndefined, convert(u32, FlexDirection.Ltr));
+        var want = finish(&b);
+        compare_nodes(&tree, &refs[0], &c, true);
+        var warm = pass == 1 || pass == 4;
+        var invalid = pass == 0 || pass == 2;
+        var custom = policy == Policy.Custom || (pass == 0 && policy == Policy.Reset);
+        var calls: usize = warm ? 0 : shared ? 1 : 2;
+        compare_flag(&c, "callback-count", local.count == native.count && native.count == calls);
+        compare_flag(&c, "custom-dispatch", local.warnings == native.warnings &&
+            native.warnings == (invalid && custom ? 2 : 0));
+        for (var i: usize = 0; i < local.count && i < native.count; i++) {
+            var x = &local.requests[i];
+            var y = &native.requests[i];
+            compare_flag(&c, "callback", x.minimum == y.minimum && y.minimum == (separate && i == 0));
+            compare_flag(&c, "modes", x.x.mode == y.x.mode && x.y.mode == y.y.mode);
+            compare_number(&c, "width", x.x.value, y.x.value);
+            compare_number(&c, "height", x.y.value, y.y.value);
+        }
+        compare_flag(&c, "reference-output", (want > 0) == (invalid && !custom));
+        if got != want || memcmp(&a.bytes[0], &b.bytes[0], want) != 0 {
+            printf("%s seed=%zu pass=%zu node=%zu %s got=%u want=%u\n", c.name, c.seed, pass,
+                leaf, "stdout", convert(u32, got), convert(u32, want));
+            puts(&a.bytes[0]);
+            puts(&b.bytes[0]);
+            c.errors++;
+        }
+    }
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var errors: usize = 0;
+    for (var i: u32 = 0; i < 5; i++) {
+        errors += history(convert(Policy, i), false);
+        errors += history(convert(Policy, i), true);
+    }
+    errors += history(Policy.Shared, false);
+    printf("%s histories=%zu passes=%zu node-checks=%zu %s=%u\n", "default-warning", 11, 55, 210,
+        "errors", convert(u32, errors), 0);
+    return errors == 0 ? 0 : 1;
+}

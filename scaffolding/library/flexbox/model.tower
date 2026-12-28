@@ -11,6 +11,7 @@ enum FlexAlign: u8 { Auto, Start, Center, End, Stretch, Baseline, Between, Aroun
 enum FlexPosition: u8 { Relative, Absolute, Static }
 enum FlexOverflow: u8 { Visible, Hidden, Scroll, Clip }
 enum FlexEdge: u8 { Left, Top, Right, Bottom, Start, End, Horizontal, Vertical, All }
+enum FlexGutter: u8 { Column, Row, All }
 enum FlexEdgeProperty: u8 { Margin, Padding, Border, Inset }
 enum FlexMode: u8 { Undefined, Exactly, AtMost }
 enum FlexDimension: u8 { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Basis }
@@ -139,7 +140,7 @@ struct FlexStyle {
     min_width: FlexLength; min_height: FlexLength;
     max_width: FlexLength; max_height: FlexLength;
     basis: FlexLength; grow: f32; shrink: f32; ratio: f32;
-    column_gap: FlexLength; row_gap: FlexLength;
+    column_gap: FlexLength; row_gap: FlexLength; gap: FlexLength;
     margin: FlexEdges; padding: FlexEdges; border: FlexEdges; inset: FlexEdges;
     order: i32; flex: f32;
     direction: FlexDirection; axis: FlexAxis; wrap: FlexWrap;
@@ -242,6 +243,8 @@ struct FlexTree {
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
     released: usize;
     events: FlexEvents*;
+    // Optional fallback for automatic warnings from measurement callbacks.
+    warning_fallback: function(i32, FlexConfig*, usize, FlexLogLevel, FlexLogMessage);
 }
 
 fn flex_tree(storage: FlexNode*, count: usize): FlexTree {
@@ -460,6 +463,31 @@ fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {
     flex_dirty(tree, id);
 }
 
+fn flex_gap_slot(style: FlexStyle*, key: FlexGutter): FlexLength* {
+    if key == FlexGutter.Column { return &style.column_gap; }
+    if key == FlexGutter.Row { return &style.row_gap; }
+    return &style.gap;
+}
+
+fn flex_gap(style: FlexStyle*, key: FlexGutter): FlexLength {
+    return *flex_gap_slot(style, key);
+}
+
+// A declaration for one axis takes precedence even if the shorthand
+// was changed later. Only layout reads through an unset axis.
+fn flex_layout_gap(style: FlexStyle*, column: bool): FlexLength {
+    var value = column ? style.column_gap : style.row_gap;
+    return value.unit == FlexUnit.Unset ? style.gap : value;
+}
+
+fn flex_set_gap(tree: FlexTree*, id: usize, key: FlexGutter, value: FlexLength): void {
+    var slot = flex_gap_slot(&flex_node(tree, id).style, key);
+    if !flex_finite(value.value) { value = default; }
+    if flex_same_length(*slot, value) { return; }
+    *slot = value;
+    flex_dirty(tree, id);
+}
+
 fn flex_dimension_slot(style: FlexStyle*, key: FlexDimension): FlexLength* {
     var slot = &style.width;
     if key == FlexDimension.Height { slot = &style.height; }
@@ -480,16 +508,28 @@ fn flex_same_length(a: FlexLength, b: FlexLength): bool {
     return (a.unit != FlexUnit.Points && a.unit != FlexUnit.Percent) || flex_same(a.value, b.value);
 }
 
+// Filter non-finite authored values without limiting finite magnitudes
+// or changing the result of later layout arithmetic.
+fn flex_finite(value: f32): bool {
+    return (bits(u32, value) & 0x7f800000) != 0x7f800000;
+}
+
 fn flex_set_dimension(tree: FlexTree*, id: usize, key: FlexDimension, value: FlexLength): void {
     var slot = flex_dimension_slot(&flex_node(tree, id).style, key);
-    if value.value != value.value { value = default; }
+    if !flex_finite(value.value) { value = default; }
     if flex_same_length(*slot, value) { return; }
     *slot = value;
     flex_dirty(tree, id);
 }
 
-fn flex_points(value: f32): FlexLength { return { value: value, unit: FlexUnit.Points }; }
-fn flex_percent(value: f32): FlexLength { return { value: value, unit: FlexUnit.Percent }; }
+fn flex_points(value: f32): FlexLength {
+    if !flex_finite(value) { return { value: FlexUndefined, unit: FlexUnit.Unset }; }
+    return { value: value, unit: FlexUnit.Points };
+}
+fn flex_percent(value: f32): FlexLength {
+    if !flex_finite(value) { return { value: FlexUndefined, unit: FlexUnit.Unset }; }
+    return { value: value, unit: FlexUnit.Percent };
+}
 fn flex_auto(): FlexLength { return { value: 0, unit: FlexUnit.Auto }; }
 fn flex_resolve(length: FlexLength, parent: f32): f32 {
     if length.unit == FlexUnit.Points { return length.value; }
@@ -518,14 +558,14 @@ fn flex_edges(style: FlexStyle*, property: FlexEdgeProperty): FlexEdges* {
 fn flex_set_edge(tree: FlexTree*, id: usize, property: FlexEdgeProperty,
     side: FlexEdge, value: FlexLength): void {
     var list = flex_edges(&flex_node(tree, id).style, property);
-    if value.value != value.value { value = default; }
+    if !flex_finite(value.value) { value = default; }
     if flex_same_length(flex_get(list, side), value) { return; }
     list.values[convert(usize, side)] = value;
     flex_dirty(tree, id);
 }
 
 fn flex_set(edges: FlexEdges*, edge: FlexEdge, value: FlexLength): void {
-    if value.value != value.value { value = default; }
+    if !flex_finite(value.value) { value = default; }
     edges.values[convert(usize, edge)] = value;
 }
 
@@ -589,14 +629,15 @@ fn flex_set_shrink(tree: FlexTree*, id: usize, value: f32): void {
 // The layout path represents an absent ratio with zero. Expose
 // absence as an undefined number for style queries.
 fn flex_aspect_ratio(style: FlexStyle*): f32 {
-    return style.ratio == 0 || (style.ratio - style.ratio) != 0 ? FlexUndefined : style.ratio;
+    return style.ratio == 0 || !flex_finite(style.ratio) ? FlexUndefined : style.ratio;
 }
 
 fn flex_set_aspect_ratio(tree: FlexTree*, id: usize, value: f32): void {
     var node = flex_node(tree, id);
-    if value - value != 0 { value = 0; }
-    if node.style.ratio == value { return; }
-    node.style.ratio = value;
+    // Compare the request before storage normalizes zero and infinity.
+    // Even an already absent ratio is invalidated by those requests.
+    if flex_same(flex_aspect_ratio(&node.style), value) { return; }
+    node.style.ratio = flex_finite(value) ? value : 0;
     flex_dirty(tree, id);
 }
 

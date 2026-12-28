@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// Keep the shorthand when both axis declarations hide it. Copy across
+// clean roots, consume the flags and clear one declaration at a time.
+import tower;
+import oracle;
+import style_checks;
+import trees;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.style;
+
+extern fn YGNodeCopyStyle(destination: ReferenceNode*, source: ReferenceNode*): void;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+
+fn write_gap(tree: FlexTree*, ref: ReferenceNode*, key: u32, value: FlexLength): void {
+    flex_set_gap(tree, 1, convert(FlexGutter, key), value);
+    if value.unit == FlexUnit.Unset { YGNodeStyleSetGap(ref, key, FlexUndefined); }
+    else { oracle_gap(ref, key, value); }
+}
+
+fn copy_gap(tree: FlexTree*, ref: ReferenceNode*, replacement: FlexLength): void {
+    var source = flex_node(tree, 1).style;
+    source.gap = replacement;
+    var other = YGNodeClone(ref);
+    defer YGNodeFree(other);
+    oracle_gap(other, 2, replacement);
+    if !flex_copy_style(tree, 1, &source, null) { trap("unexpected grid storage", 0); }
+    YGNodeCopyStyle(ref, other);
+}
+
+fn gap_sequence(seed: u32, detail: bool): Comparison {
+    var code = seed - 1;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = (code & 1) == 0 ? 0 : 1;
+    var style = flex_edit(&tree, flex_add(&tree, 0));
+    style.axis = convert(FlexAxis, (code >> 1) & 3);
+    style.wrap = (code & 8) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    style.display_grid = (code & 16) != 0;
+    style.items = FlexAlign.Start;
+    for (var i: usize = 0; i < 4; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        child.width = flex_points(37);
+        child.height = flex_points(26);
+    }
+    var config = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "gaps", seed: convert(usize, seed), verbose: detail, ..default };
+    var owner: FlexSize = { width: 96, height: 82 };
+    var dir = (code & 32) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var both = (code & 64) == 0 ? flex_points(5) : flex_percent(5);
+    var replacement = (code & 128) == 0 ? flex_points(7) : flex_percent(7);
+    var first: u32 = (code >> 8) & 1;
+    for (var step = 0; step < 14; step++) {
+        if step == 1 { write_gap(&tree, refs[1], 2, both); }
+        if step == 2 { write_gap(&tree, refs[1], 0, flex_points(8)); }
+        if step == 3 { write_gap(&tree, refs[1], 1, flex_points(9)); }
+        if step == 4 || step == 5 { copy_gap(&tree, refs[1], replacement); }
+        if step == 6 || step == 7 { write_gap(&tree, refs[1], first, default); }
+        if step == 8 { write_gap(&tree, refs[1], 1 - first, default); }
+        if step == 9 { write_gap(&tree, refs[1], first, flex_points(-2)); }
+        if step == 10 { write_gap(&tree, refs[1], 2, both); }
+        if step == 11 { write_gap(&tree, refs[1], first, flex_percent(0)); }
+        if step == 12 { write_gap(&tree, refs[1], first, default); }
+        if step == 13 { write_gap(&tree, refs[1], 2, default); }
+        c.node = 1;
+        compare_flag(&c, "dirty-before-layout", nodes[0].dirty == YGNodeIsDirty(refs[1]));
+        for (var key: u32 = 0; key < 3; key++) {
+            var actual = flex_gap(style, convert(FlexGutter, key));
+            check_value(&c, "authored-gap", actual, YGNodeStyleGetGap(refs[1], key));
+        }
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var first: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc == 2 ? first : 512;
+    if first == 0 || first > 512 { return 2; }
+    var failures: usize = 0;
+    var checks: usize = 0;
+    var errors: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = gap_sequence(seed, argc == 2);
+        if c.errors != 0 { failures++; }
+        checks += c.visits;
+        errors += c.errors;
+    }
+    printf("%s histories=%zu visits=%zu errors=%zu %s=%u\n", "gaps",
+        convert(usize, last - first + 1), checks, errors, "failures", convert(u32, failures), 0);
+    return failures == 0 ? 0 : 1;
+}

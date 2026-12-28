@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+// Drive the two style APIs with the same raw float. In particular, never
+// prepare the reference's input with the Tower length constructors.
+import tower;
+import oracle;
+import style_checks;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+
+struct Listener { id: usize; sequence: usize*; }
+extern fn YGNodeGetContext(node: ReferenceNode*): Listener*;
+extern fn YGNodeSetContext(node: ReferenceNode*, listener: Listener*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, handler: function(void, ReferenceNode*)): void;
+
+// Both nodes start clean. The two possible notifications have ids 2 and 1.
+fn dirtied(context: usize, id: usize): void {
+    var sequence = bits(usize*, context);
+    *sequence = *sequence * 10 + id;
+}
+fn reference_dirtied(node: ReferenceNode*): void {
+    var listener = YGNodeGetContext(node);
+    dirtied(bits(usize, listener.sequence), listener.id);
+}
+
+// Two units for each dimension. Each edge has two units each for margin,
+// padding and position, then points for border. The final seed tests ratio.
+fn edit(tree: FlexTree*, ref: ReferenceNode*, seed: usize, number: f32): void {
+    if seed == 77 {
+        flex_set_aspect_ratio(tree, 2, number);
+        YGNodeStyleSetAspectRatio(ref, number);
+        return;
+    }
+    var index = seed < 14 ? seed : (seed - 14) % 7;
+    var percent = index % 2 != 0;
+    var length: FlexLength = { unit: percent ? FlexUnit.Percent : FlexUnit.Points, value: number };
+    if seed < 14 {
+        var key = convert(FlexDimension, index / 2);
+        flex_set_dimension(tree, 2, key, length);
+        if key == FlexDimension.Width { oracle_length(ref, length, YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent); }
+        if key == FlexDimension.Height { oracle_length(ref, length, YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent); }
+        if key == FlexDimension.MinWidth { oracle_length(ref, length, YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent); }
+        if key == FlexDimension.MinHeight { oracle_length(ref, length, YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent); }
+        if key == FlexDimension.MaxWidth { oracle_length(ref, length, YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent); }
+        if key == FlexDimension.MaxHeight { oracle_length(ref, length, YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent); }
+        if key == FlexDimension.Basis { oracle_length(ref, length, YGNodeStyleSetFlexBasis, YGNodeStyleSetFlexBasisPercent); }
+        return;
+    }
+    var edge = convert(u32, (seed - 14) / 7);
+    var side = convert(FlexEdge, edge);
+    if index < 2 {
+        flex_set_edge(tree, 2, FlexEdgeProperty.Margin, side, length);
+        if percent { YGNodeStyleSetMarginPercent(ref, edge, number); }
+        else { YGNodeStyleSetMargin(ref, edge, number); }
+    } else if index < 4 {
+        flex_set_edge(tree, 2, FlexEdgeProperty.Padding, side, length);
+        if percent { YGNodeStyleSetPaddingPercent(ref, edge, number); }
+        else { YGNodeStyleSetPadding(ref, edge, number); }
+    } else if index < 6 {
+        flex_set_edge(tree, 2, FlexEdgeProperty.Inset, side, length);
+        if percent { YGNodeStyleSetPositionPercent(ref, edge, number); }
+        else { YGNodeStyleSetPosition(ref, edge, number); }
+    } else {
+        flex_set_edge(tree, 2, FlexEdgeProperty.Border, side, length);
+        YGNodeStyleSetBorder(ref, edge, number);
+    }
+}
+
+fn history(c: Comparison*, negative: bool): void {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    nodes[0].style.items = FlexAlign.Start;
+    nodes[1].style.width = flex_points(24);
+    nodes[1].style.height = flex_points(14);
+    var refs: ReferenceNode*[3];
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    var offer: FlexSize = { width: 120, height: 80 };
+    compare_tree(&tree, &refs[0], c, offer, FlexDirection.Ltr);
+    var actual: usize = 0;
+    var other: usize = 0;
+    var listeners: Listener[2];
+    for (var id: usize = 1; id <= 2; id++) {
+        nodes[id - 1].context = bits(usize, &actual);
+        nodes[id - 1].dirtied = dirtied;
+        listeners[id - 1] = { id: id, sequence: &other };
+        YGNodeSetContext(refs[id], &listeners[id - 1]);
+        YGNodeSetDirtiedFunc(refs[id], reference_dirtied);
+    }
+    var inf = bits(f32, 0x7f800000);
+    var huge = bits(f32, 0x7f7fffff);
+    var tiny = bits(f32, 1);
+    var normal = bits(f32, 0x00800000);
+    var inputs: f32[20] = { 12.5, inf, inf, -inf, FlexUndefined, 0, bits(f32, 0x80000000),
+        2.5, -inf, 0, FlexUndefined, bits(f32, 0x7fc00001), 2, 2,
+        huge, -huge, tiny, -tiny, normal, -normal };
+    // Isolate layout with a negative finite dimension from histories
+    // containing non-finite inputs. Each run starts with a fresh tree.
+    var count: usize = negative ? 1 : 20;
+    for (var i: usize = 0; i < count; i++) {
+        c.pass = i + 1;
+        c.node = 2;
+        actual = 0;
+        other = 0;
+        edit(&tree, refs[2], c.seed, negative ? -2 : inputs[i]);
+        compare_style(c, &nodes[1].style, refs[2]);
+        compare_number(c, "dirtied-order", convert(f32, actual), convert(f32, other));
+        compare_nodes(&tree, &refs[0], c, false);
+        // Keep the final six finite magnitudes at the style boundary.
+        // Laying them out would also exercise overflow in the solver.
+        if i < 14 {
+            c.pass = i + 1;
+            compare_tree(&tree, &refs[0], c, offer, FlexDirection.Ltr);
+        }
+    }
+    for (var id: usize = 1; id <= 2; id++) { YGNodeSetDirtiedFunc(refs[id], null); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 || (argc == 2 && strcmp(argv[1], "--negative") != 0) { return 2; }
+    var negative = argc == 2;
+    var name = negative ? "negative-layout" : "finite-inputs";
+    var failed: u32 = 0;
+    var errors: u32 = 0;
+    var visits: usize = 0;
+    for (var seed: usize = 0; seed < 78; seed++) {
+        var c: Comparison = { name: name, seed: seed, ..default };
+        history(&c, negative);
+        if c.errors != 0 { failed++; }
+        errors += convert(u32, c.errors);
+        visits += c.visits;
+    }
+    printf("%s histories=%zu edits=%zu visits=%zu %s=%u errors=%u\n",
+        name, 78, negative ? 78 : 78 * 20, visits, "failed", failed, errors);
+    return failed == 0 ? 0 : 1;
+}

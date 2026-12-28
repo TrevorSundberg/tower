@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// Clear and restore a named area with and without a masked column line.
+// Observe callbacks and the previous rectangle before each recalculation.
+import tower;
+import oracle;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+
+struct AreaCalls { order: usize; count: usize; }
+extern fn YGNodeGetContext(node: ReferenceNode*): AreaCalls*;
+extern fn YGNodeSetContext(node: ReferenceNode*, value: AreaCalls*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, listener: function(void, ReferenceNode*)): void;
+extern fn YGNodeStyleGetGridColumnStart(node: ReferenceNode*): i32;
+
+fn area_change(context: usize, id: usize): void {
+    var calls = bits(AreaCalls*, context);
+    calls.order = calls.order * 10 + id;
+    calls.count++;
+}
+
+fn area_reference_change(node: ReferenceNode*): void {
+    area_change(bits(usize, YGNodeGetContext(node)), YGNodeGetOwner(node) == null ? 1 : 2);
+}
+
+fn area_history(seed: usize, count: usize*): Comparison {
+    var nodes: FlexNode[2];
+    var refs: ReferenceNode*[3];
+    var tree = flex_tree(&nodes[0], 2);
+    var direction = seed % 2 == 1 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var columns: FlexTrack[3] = default;
+    for (var i = 0; i < 3; i++) {
+        columns[i].min = { unit: FlexTrackUnit.Points, value: convert(f32, (i + 1) * 10) };
+    }
+    var name: FlexArea = { name: "far", left: 3, right: 4, top: 1, bottom: 2 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: 3 };
+    grid.areas = { names: &name, count: 1, width: 3, height: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var selection: FlexGrid = { area: "far", ..default };
+    if seed >= 3 { selection.columns.start = flex_grid_line(2, false); }
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &selection;
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    var own: AreaCalls = default;
+    var native: AreaCalls = default;
+    for (var id: usize = 1; id <= 2; id++) {
+        nodes[id - 1].context = bits(usize, &own);
+        nodes[id - 1].dirtied = area_change;
+        YGNodeSetContext(refs[id], &native);
+        YGNodeSetDirtiedFunc(refs[id], area_reference_change);
+    }
+    var c: Comparison = { name: "grid-area", seed: seed, verbose: true, ..default };
+    var owner: FlexSize = { width: 60, height: 20 };
+    compare_tree(&tree, &refs[0], &c, owner, direction);
+    var names: u8*[9] = {null, null, "", "far", "far", "", "", null, "far"};
+    for (var step = 0; step < 9; step++) {
+        // Duplicate each kind of clear once while both nodes are dirty.
+        for (var write = 0; write < (step == 0 || step == 5 ? 2 : 1); write++) {
+            own.order = 0;
+            native.order = 0;
+            selection.area = names[step];
+            flex_dirty(&tree, 2);
+            YGNodeStyleSetGridArea(refs[2], names[step]);
+            c.node = 2;
+            compare_flag(&c, "dirtied", own.order == native.order && native.order == (write == 0 ? 21 : 0));
+            compare_flag(&c, "column-start", flex_line_number(selection.columns.start) == YGNodeStyleGetGridColumnStart(refs[2]));
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
+        compare_tree(&tree, &refs[0], &c, owner, direction);
+    }
+    compare_tree(&tree, &refs[0], &c, owner, direction);
+    compare_flag(&c, "count", own.count == native.count && native.count == 18);
+    *count += native.count;
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var errors: usize = 0;
+    var visits: usize = 0;
+    var calls: usize = 0;
+    for (var seed: usize = 1; seed <= 4; seed++) {
+        var c = area_history(seed, &calls);
+        errors += c.errors;
+        visits += c.visits;
+    }
+    printf("%s histories=4 visits=%zu callbacks=%zu errors=%zu\n", "grid-area", visits, calls, errors, "", 0, 0);
+    return errors == 0 ? 0 : 1;
+}

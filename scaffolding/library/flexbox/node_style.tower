@@ -27,12 +27,11 @@ var FlexJsPending: i32 = 10;
 // A field that has ever needed a float slot keeps it through keyword
 // assignments, until reset. That difference is visible for negative zero.
 enum FlexJsGutter: u8 { Column, Row, All }
-struct FlexJsStyle { tree: FlexTree*; id: usize; floating: u64; gaps: FlexLength[3]; }
+struct FlexJsStyle { tree: FlexTree*; id: usize; floating: u64; }
 
 fn flex_js_reset_style(target: FlexJsStyle*): bool {
     if !flex_reset(target.tree, target.id) { return false; }
     target.floating = 0;
-    target.gaps = default;
     return true;
 }
 
@@ -244,26 +243,16 @@ fn flex_js_edge_offset(property: usize): usize {
 }
 
 fn flex_js_gap(target: FlexJsStyle*, gutter: FlexJsGutter): FlexLength {
-    return target.gaps[convert(usize, gutter)];
+    return flex_gap(&flex_node(target.tree, target.id).style, convert(FlexGutter, convert(u8, gutter)));
 }
 
-// Preserve the three authored values for getGap, including a shorthand
-// masked by both longhands. Only publish the effective pair for layout.
 fn flex_js_set_gap(host: FlexJsHost*, target: FlexJsStyle*, gutter: FlexJsGutter, input: void*): bool {
     var value: FlexLength;
     if !flex_js_length(host, "setGap", input, false, false, &value) { return false; }
     var index = convert(usize, gutter);
     var offset = flex_js_edge_offset(convert(usize, FlexEdgeProperty.Inset) + 1);
     value = flex_js_store_length(target, offset + index, value);
-    if flex_same_length(value, target.gaps[index]) { return true; }
-    target.gaps[index] = value;
-    var col = flex_js_gap(target, FlexJsGutter.Column);
-    var row = flex_js_gap(target, FlexJsGutter.Row);
-    var both = flex_js_gap(target, FlexJsGutter.All);
-    var style = &flex_node(target.tree, target.id).style;
-    style.column_gap = col.unit == FlexUnit.Unset ? both : col;
-    style.row_gap = row.unit == FlexUnit.Unset ? both : row;
-    flex_dirty(target.tree, target.id);
+    flex_set_gap(target.tree, target.id, convert(FlexGutter, index), value);
     return true;
 }
 

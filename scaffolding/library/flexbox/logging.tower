@@ -131,15 +131,29 @@ fn flex_log_fatal(config: FlexConfig*, id: usize, message: u8*): bool {
     return flex_log(config, id, FlexLogLevel.Fatal, { format: "%s\n", args: &argument, count: 1 }) >= 0;
 }
 
-// Layout can also be linked without host I/O. Only call the installed
-// sink here. Hosted callers can install flex_default_logger explicitly.
+// Hosted layouts report invalid sizes even after a node's logger is
+// cleared. Ordinary flex_tree clients need no platform writer.
+fn flex_hosted_tree(storage: FlexNode*, count: usize): FlexTree {
+    var tree = flex_tree(storage, count);
+    tree.warning_fallback = flex_default_logger;
+    return tree;
+}
+
 fn flex_measure_warning(config: FlexConfig*, id: usize, size: FlexSize, min_content: bool): bool {
-    if config == null || config.logger == null || (size.width >= 0 && size.height >= 0) { return false; }
+    return flex_layout_warning(null, config, id, size, min_content);
+}
+
+fn flex_layout_warning(tree: FlexTree*, config: FlexConfig*, id: usize, size: FlexSize, min_content: bool): bool {
+    if size.width >= 0 && size.height >= 0 { return false; }
+    var source = flex_config_view(config);
+    var logger = source.logger;
+    if logger == null && tree != null { logger = tree.warning_fallback; }
+    if logger == null { return false; }
     var args: FlexLogArg[2] = default;
     args[0] = { dimension: size.width, floating: true, ..default };
     args[1] = { dimension: size.height, floating: true, ..default };
     var pattern = min_content ?
         "Min-content measure function returned an invalid dimension to Yoga: [width=%f, height=%f]" :
         "Measure function returned an invalid dimension to Yoga: [width=%f, height=%f]";
-    return config.logger(config, id, FlexLogLevel.Warn, { format: pattern, args: &args[0], count: 2 }) >= 0;
+    return logger(source, id, FlexLogLevel.Warn, { format: pattern, args: &args[0], count: 2 }) >= 0;
 }
