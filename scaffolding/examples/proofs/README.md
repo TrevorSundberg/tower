@@ -3661,6 +3661,18 @@ The permissions stay the same.
 checks both versions against the original instructions, including
 skipped guards. It checks the position even when neither arm writes.
 
+Which of two names can still be used? On element zero of
+[branch price](stronghold_access/branch_price.tower), the final
+`3` in the join row `⟨0,3,0,3⟩` means slot 1 (`first`).
+The writer tag adds two to distinguish a named write from no write
+or a direct write. Slot 2 (`same`) cannot also be current.
+[`RenewedAccess.projected`](../../tests/proof_lean_physical_position.tower)
+checks both directions. A renewed slot must refer to this element
+and have permission. If an earlier name for this element is used
+anywhere in an accepted continuation, it must be the renewed one.
+This rule applies to elements written on at least one path. Two
+names can still read an untouched price.
+
 `Immediate.lastUse` connects that bit to the loan rules. If the last
 thing you do after the comparison is read or write that element through
 the saved name, both paths must allow it. Later reads can still rule
@@ -4086,6 +4098,16 @@ borrow through `first`. Try moving
 `print(*first);` below the assignment. The compiler will report the
 conflict even when the other branch runs. The second element still
 holds 31, so you can use `other` after the write.
+
+An extra comparison that leaves both prices alone cannot make
+`first` current again. Take a fresh address, as `final_price` does.
+[The proof for successive comparisons](../../tests/proof_lean_repeated.tower)
+checks every interval of branches. A reference used after that
+interval must have been current at its start and survived both arms
+of each comparison. This also covers names created while preparing
+the first test in the interval. The proof separately checks the
+version at a load, including a read used to decide which arm to take.
+Comparing the saved number `current` does not read the array again.
 
 With the original limits the first branch prints 16 and 31. The
 restore branch prints 31, 31, 16 and 31. The last three numbers

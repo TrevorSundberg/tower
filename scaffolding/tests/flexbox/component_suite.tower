@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The lifecycle, distribution, event, style and JVM checks run here and in observer_suite.
+// The observer suite also runs the style checks from sizing_suite.
 import ..library.flexbox.baseline_test;
 import children_test;
 import ..library.flexbox.config_test;
@@ -8,6 +8,5 @@ import ..library.flexbox.errors_test;
 import events_test;
 import jvm_getters_test;
 import ..library.flexbox.logging_test;
-import model_test;
 import ..library.flexbox.pixels_test;
 import ..library.flexbox.values_test;

@@ -274697,3 +274697,17 @@ The ordinary code benefits. None of the measured 190-tick repairs fit
 a 22.22 ms frame. Gathering poses and writing columns for distant rows
 still warrant measurement, as does the cost of validating a tick in
 the two-player case without extra colliders.
+
+### 2026-12-28 · Stronghold references across successive comparisons
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-28--proving-which-references-survive-successive-comparisons)
+records a proof about the lifetime of an array reference across any
+finite sequence of comparisons in the model. It also records how a
+single comparison's compiler observations restrict later uses.
+All 16 single-comparison and four chain exports passed on both
+target widths. Lean and Tower rejected 35 individually changed
+proofs. Intermediate compiler tables in chains remain to be linked.
+After the 60 s Flexbox layout timeout in Jenkins #1272, distribute
+the same 399 tests across three groups at each worker count. The
+test identities matched both independent discovery and the earlier
+run in the source tree and the relocated kit.

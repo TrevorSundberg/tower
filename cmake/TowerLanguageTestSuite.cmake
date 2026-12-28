@@ -66,6 +66,9 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(DIRECTORY scaffolding/library/flexbox DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES scaffolding/tests/flexbox/layout_suite.tower scaffolding/tests/flexbox/component_suite.tower
+  scaffolding/tests/flexbox/sizing_suite.tower scaffolding/tests/flexbox/children_test.tower
+  scaffolding/tests/flexbox/distribution_test.tower scaffolding/tests/flexbox/events_test.tower
+  scaffolding/tests/flexbox/jvm_getters_test.tower scaffolding/tests/flexbox/model_test.tower
   DESTINATION scc-suite/share/tower/tests/flexbox ${scc_install})
 install(FILES scaffolding/host/memory.tower scaffolding/host/memory_libc.tower scaffolding/host/memory_types.tower
   scaffolding/host/work_linux.tower scaffolding/host/work_dispatch.tower

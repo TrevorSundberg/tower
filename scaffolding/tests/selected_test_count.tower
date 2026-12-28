@@ -10,9 +10,9 @@ extern fn runtime_write_all(stream: u32, data: u8*, length: usize): bool;
 // One CTest invocation shares discovery and timing logs. A nonempty
 // selection alone cannot tell us whether every required test exists.
 fn language_checks(build: u8*): i32 {
-    var groups: u8*[14] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
+    var groups: u8*[15] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
         "decimal-text", "integer-bits", "float-text", "float-text-direct", "float-text-round-trips",
-        "float-text-round-trips-direct", "flexbox-layout", "flexbox-components"};
+        "float-text-round-trips-direct", "flexbox-layout", "flexbox-components", "flexbox-sizing"};
     var widths: u8*[2] = {"1", "4"};
     var pattern: ByteBuffer = default;
     var list: ByteBuffer = default;

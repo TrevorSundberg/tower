@@ -1202,10 +1202,13 @@ Run the 251 library tests, the [observer suite](../scaffolding/tests/flexbox/obs
 and the executable example without Yoga. Grouping 34 lifecycle tests,
 14 distribution tests, 51 event tests, 44 style tests and five JVM tests
 separately keeps discovery within the compiler's semantic memory
-budget. CI runs the same 399 declarations in groups of 215 and 184 with one and four
-compiler jobs. Add each new companion file to exactly one of
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) or
-[components](../scaffolding/tests/flexbox/component_suite.tower).
+budget. CI runs the same 399 declarations with one and four compiler
+jobs. Each group keeps its 60-second limit. Add each new companion
+file to exactly one group. The current split gives
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 113 tests,
+[components](../scaffolding/tests/flexbox/component_suite.tower) 140 and
+[sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 146.
+Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against both local entries.
 
@@ -1218,7 +1221,7 @@ cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang \
   -DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++ -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
 cmake --build "$b" --target tower-language-tests --parallel 7
-ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout|components)-jobs-(1|4)$'
+ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout|components|sizing)-jobs-(1|4)$'
 tc="$b/towerc"
 src=scaffolding/tests/flexbox
 for unit in scaffolding/library/flexbox.tower "$src/observer_suite.tower"; do

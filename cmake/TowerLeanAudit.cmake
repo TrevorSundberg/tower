@@ -2361,6 +2361,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainOnBoth
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allChainInputs
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.severalChoices)
+                        foreach(name IN ITEMS arm afterArm mergeBits bothArms advance across
+                            readCurrent demanded splitAtJoin fromCheck atTest atLoads safe
+                            controls linked projected)
+                          list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.Repeated.${name}")
+                        endforeach()
                       endif()
                     endif()
                   elseif(SWAP_PRICES)
@@ -2727,6 +2732,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
     list(APPEND positions extract agreesWithFrame compared captured controls)
     foreach(name IN LISTS positions)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.PhysicalPosition.${name}")
+    endforeach()
+    foreach(name IN ITEMS marking scanWriters represents permissionAfter
+        nonzero hasWrite tagDecision namedWriter chosenName observedTag renewed
+        emptyAtZero positive stamped tagShape saved laterUse checked projected)
+      list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.RenewedAccess.${name}")
     endforeach()
   endif()
   set(expected "")

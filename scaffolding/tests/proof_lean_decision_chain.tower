@@ -49,6 +49,7 @@ import proof_lean_writer_replace;
 import proof_lean_observed_join;
 import proof_lean_continuation;
 import proof_lean_physical_position;
+import proof_lean_repeated;
 import proof_lean_shared_calls;
 
 // Keep the call and loan proof text in the second object so the primary
@@ -345,6 +346,7 @@ export fn lean_fork_loans(guarded: bool): void {
     lean_observed_join();
     lean_loan_continuation();
     lean_physical_position(guarded);
+    lean_renewed_access();
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
 }
 
@@ -2181,6 +2183,7 @@ export fn lean_decision_chain(): void {
     puts("  have checked := check vs size fits");
     puts("  exact ⟨checked,checkedDecisions checked,callerDecisions checked⟩");
     puts("");
+    lean_repeated_permissions();
     puts("def VerifiedChain (c : Certificate) (k w : Nat) (b : Branch) (p : Program) (capacity slots : Nat)");
     puts("    (ids code : List Nat) (ds : List Decision) (ts : List Test) (tail : List Op) (h : Helper)");
     puts("    (decisions : List Bool) (output : List Nat) :=");
@@ -2197,7 +2200,7 @@ export fn lean_decision_chain(): void {
     puts("       some (passed (route ds choices tail))) ∧");
     puts("  SafeDecisions k w b p ds ts tail h ∧ CallerDecisions k w b p ds ts tail h ∧");
     puts("  EveryInitialization k w b p capacity slots ids code ds ts tail h ∧");
-    puts("  (∀ choices, LiveCopies p.count (3*p.count) (route ds choices tail)) ∧");
+    puts("  Repeated.Safe p.count (3*p.count) ds tail ∧");
     puts("  ∃ e t, eventStep initialHeap e = some t ∧ Layout e p.count ∧");
     puts("    e.elementPointerBytes = w ∧ e.elementScalar = 8 ∧");
     puts("    TraceAt c k w e t p ds ts tail h decisions output");
@@ -2222,7 +2225,7 @@ export fn lean_decision_chain(): void {
     puts("  refine ⟨width,valid,prefixOK,disjointSlots unique,size,shape,sites,body,kind,tests,closedCopies loans tests,");
     puts("    privateChain hidden,chainBytes shape,checkedJoins loans,");
     puts("    armsOfChain loans,closedChain (disjointSlots unique) size shape loans,?_,");
-    puts("    checkedDecisions ok,callerDecisions ok,everyInitialization ok,chainCopies loans,e,t,step,layout,target,ty,");
+    puts("    checkedDecisions ok,callerDecisions ok,everyInitialization ok,Repeated.safe loans,e,t,step,layout,target,ty,");
     puts("    routeObserved (chainBytes shape) loans tests branch len fit width valid step layout target ty matchTrace⟩");
     puts("  · intro choices");
     puts("    rw [read,← onEachRoute]");
@@ -2552,6 +2555,7 @@ export fn lean_chain_recorded(guarded: bool): void {
     puts("  obtain ⟨cs,ys,_,small,large⟩ :=");
     puts("    chainOnBoth inputResults.2.1 inputResults.2.2 vs len fit");
     puts("  exact ⟨cs,ys,small,large⟩");
+    lean_repeated_projection();
 }
 
 export fn lean_chain_audit(): void {
@@ -2718,4 +2722,5 @@ export fn lean_chain_audit(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.chainOnBoth");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.allChainInputs");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.severalChoices");
+    lean_repeated_audit();
 }

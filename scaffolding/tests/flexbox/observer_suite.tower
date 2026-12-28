@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Lifecycle, distribution, event, style and host checks are also part of the component CI run.
+// The component and sizing suites cover these companions in native CI.
 import children_test;
 import distribution_test;
 import events_test;

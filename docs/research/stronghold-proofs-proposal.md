@@ -20505,3 +20505,213 @@ export bytes respectively. These short runs do not establish a
 speedup or application performance. The `performance` directory
 records the exact binaries by hash, per-run wall and CPU time,
 peak RSS and context switches.
+
+### 2026-12-28 · Proving which references survive successive comparisons
+
+**A reference and a saved value.** In [price changes](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower),
+`first` can still read the price after the first comparison. Restoring
+the price through `listed` in one arm of the second comparison ends
+that permission. Adding an empty third comparison cannot bring it back.
+Reading the saved number `current` is still allowed. An address
+taken after the second join can be used again without an annotation.
+Writing identical bits is still a write.
+
+**One observed comparison.** [RenewedAccess](../../scaffolding/tests/proof_lean_physical_position.tower)
+relates each touched element to the compiler's recorded versions and
+access table. A nonzero renewed version exists exactly when an old
+name still has permission for that element. A renewal tag of zero
+means there is no such name. A renewal tag of `s + 2` means slot
+`s` has permission. This rules out two distinct current aliases of a
+written element. It leaves the rules for untouched elements alone.
+The proof matches the ordered stamp list exactly, rules out the
+value one in the renewal tag and proves that an old name for that
+element used in any accepted continuation must have been renewed.
+One immediate read or write through it agrees with checking the two arms independently.
+
+**Any finite chain in this model.** [Repeated](../../scaffolding/tests/proof_lean_repeated.tower)
+adds three checks to [the exported result](../../scaffolding/tests/proof_lean_decision_chain.tower).
+The earlier claim about each reborrow remains part of the result.
+No second evaluation of the concrete chain is needed to derive
+`Repeated.projected` from `recorded`.
+
+- `SafeAfter` cuts a chain at any two decision boundaries. Every name
+  present at the first boundary is still mapped to the same element
+  at the second. Its permission is exactly its earlier permission
+  combined with survival in every intervening prefix and both arms.
+  Any later read, reborrow source or named renewal through that name
+  requires all of these conditions on any admitted continuation.
+- The initial environment has no saved names. A cut there says
+  nothing about references created while preparing the first test.
+  `FromTest` makes a cut after the common prefix instead. It proves
+  the same property for those names starting at the two arms. This
+  covers an empty interval after the first join, with or without an
+  explicit else arm.
+- `AtLoads` follows an arbitrary route. Immediately before a modeled
+  load through a saved name, it checks the prefix, the element
+  named by that slot, its version and the interval since binding.
+  This includes condition reads and direct copy sources. Helper calls and
+  grouped reads have separate proofs. It covers
+  newly bound names even if they expire inside an arm. The test slot
+  holds a number. It need not be the slot holding the reference.
+  `OnFrame` pairs these results with the same route's load sites and
+  the direct comparison byte proof, on both target layouts.
+
+**Scope.** The chain proof computes abstract versions from the typed
+projection. It does not yet read the compiler's intermediate tables
+after every comparison. Only the single-comparison loan audits connect
+the physical versions to those observations. Next, record one slice
+of names, writes and versions per comparison, including empty writes.
+Carry the inherited names and permissions between slices. A skipped
+guard still occupies its original two outer instructions. Reusing
+the first comparison's initial empty map at every join would forget
+stale names. The proof assumes faithful projection, the recorded
+compiler evidence, and the proof checkers. General pointers, nested
+ownership, concurrency, backend correctness and a proof for every
+successful profile build remain open.
+
+**Checking the evidence.** From the checkout, use Lean 4.37.0 and
+LLVM 19. Keep the Lean tools on PATH. The following uses the Linux
+bootstrap compiler.
+
+```sh
+b="$PWD/build/proofs"
+cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang-19 -DCMAKE_CXX_COMPILER=/usr/bin/clang++-19 \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" \
+  -DTOWER_PARSER_ONLY=ON -DTOWER_LEAN_KERNEL=ON -DTOWER_COMPILER_JOBS=1 \
+  -DTOWER_LEAN_EXECUTABLE="$(command -v lean)" -DTOWER_RUNTIME_LLVM_CONFIG=/usr/bin/llvm-config-19
+ninja -C "$b" -j8 tower-proof-check tower-check-lean
+cases='branch-price|choose-price|optional-offer|offer-helper|guarded-offer|guarded-sequence|local-offer|local-price|branch-call|guarded-changes|price-changes|trial-price|capped-price'
+ctest --test-dir "$b" --no-tests=error --output-on-failure -R "^tower-proof-(shared|$cases)$"
+LEAN_NUM_THREADS=2 ctest --test-dir "$b" --no-tests=error --output-on-failure -R "^tower-proof-lean-($cases)$"
+```
+
+Run the registered proof commands in separate working directories
+when keeping the exports. Use `leanchecker --from-export` on each
+NDJSON as an extra check. The workspace evidence is under
+`stronghold-resume-results/relocation/paths` beside the checkout.
+
+The first full single-comparison audit exposed an ambiguous `Row`
+in the combined namespace. Qualifying it as `ObservedJoin.Row`
+resolved that. Lean also rejected the first chain proof when it
+referred to a premise already split into parts. I extracted the
+load coverage proof before splitting the premise. A missing
+bootstrap path in the separate build was corrected in the command
+above. The records of the failed attempts are retained.
+
+All 14 native proof tests passed in 17.18 s. Lean reported no axioms
+for each audited result. The 16 single-comparison exports in
+`later/verified` include 19 new statements each. The final driver
+regenerated the same 16 inputs byte for byte. For the four chains
+in `cuts/verified`, the three smaller programs each have 1,002
+audited results and 6,260 checked declarations. Guarded changes has
+2,126 results and 9,658 declarations. Each chain includes all 16
+new statements and both target widths. Tower checked the exports
+with one and four workers. Lean's independent export checker also
+accepted them. Replacing each of the 19 new proof terms separately
+in branch price and each of the 16 in price changes with expression
+6 failed all three checks at the changed theorem. The controls in
+`Repeated.controls` include losing a reference in one branch and
+taking a new reference. The price changes execution proof checks
+that the saved number can still be printed. The full exports,
+registered arguments, replay logs, changes and checksums are in
+`later` and `cuts` under the evidence directory above.
+
+**Release checks and blocker.** Tree `7371f7551` on `0afd2a018` hit
+the local deadline after 204 browser passes. The identical full recipe
+on verified inputs passed in 826.719 s with all 303 deployed assets
+matching. Both hooks verified the tree. I matched 81 example files in
+67 packaged entries against commit `9ec0aa4ee`. The local archive SHA-256 was
+`3d6ab2d7fe66a2a0df90cb30263b1e0fac30b1ba5d71977d5168a9bbb89c9dac`.
+The exact base, tree, staged patch, hook output and timings are in
+`stronghold-live-results/qualify/live519*` beside the checkout.
+
+Jenkins #1272 selected that revision after a 1 ms pipeline queue wait.
+It failed in 1,067.150 s. The single-worker Flexbox layout registration
+timed out at 60.01 s. Its four-worker run took 51.69 s. Component
+checks took 57.80 and 54.50 s. All 162 native tests, 27 driver tests
+and both sanitizers passed. There were 556 Node passes, two skips,
+227 browser passes and one skip. No archive was produced. See
+`jenkins1272/checkpoints.log` and `jenkins1272/slowest.log` under that
+qualification directory for stage timings and expensive checks.
+
+**Retain the layout checks.** The earlier two jobs took 58.88 and
+54.55 s for that same layout case. Move sizing and style tests into
+[one shared setup](../../scaffolding/tests/flexbox/sizing_suite.tower)
+to distribute compilation over three groups of 113, 140 and 146 tests.
+Keep both worker counts, the same native providers, optimized compiler,
+all assertions and every 60 s limit. Include the five imported test
+files in the relocated kit. No tests were removed. The source tree
+and the relocated kit both passed 30 language registrations. The
+399 sorted test locations at each worker count matched the previous
+run and independent discovery of the 251 library and 148 observer
+tests. All eight lists had SHA-256
+`40bd4a41368caa322790fe549e5e4c5950c3fad067b2bb9a60d5f5b57c4a6741`.
+A missing suite, a disabled four-worker case and a count of 145
+instead of 146 all failed. See [the reproduction commands](../flexbox.md)
+and the `flex520` directory beside the checkpoints. Timing under
+proof replay load is diagnostic only. Jenkins must verify the change.
+
+**Next comparison, separate experiment.** On the isolated tree
+`2771c2d9a`, the observer recorded a table after every comparison
+for the four examples. Capped price recorded two distinct empty
+tables. All other declarations in the earlier exports stayed identical.
+For price changes, `ObservedChain.linked` uses the saved declaration
+sites in the encoded route to derive frame bounds, and checked visits
+to derive element bounds. It proves exact membership, ordering and the
+permission needed for subsequent use at every cut. A direct structural
+lookup replaced the first version's optional indexing, which introduced
+classical choice and propositional extensionality. The emitter uses
+native `puts`, unavailable in the interpreter. The ten final statements
+passed the axiom audit. Lean and Tower at one and four workers accepted
+2,964 declarations. Each rejected a stale slot marked current, reversed
+tables, missing names and a missing table on either width. The initial
+negative harness expected the last theorem to fail. It failed earlier
+in the corresponding width's helper. I verified these exact lines.
+See `relocation/paths/tables/README.md` in the proof evidence directory.
+This prototype still needs integration and physical version checks.
+
+**Local qualification.** The first run on that tree reached 900 s
+with 212 browser passes and 84 of 129 fixture steps. The six Flexbox
+checks took 24.26 to 31.64 s. The 162 native tests, 27 driver tests,
+sanitizers, platform handoffs and bootstrap passed. The cold shader
+and compiler edits require distinct starting states and targets.
+No tests were removed. The slowest checkpoints and log are under
+`stronghold-live-results/qualify/live520*`. Main also advanced to
+`e2b235eae`. Preserve the new staged-pointer tests and both journal
+entries, then rerun the entire recipe on that base.
+
+**After the staged-pointer change.** The rebuilt proof driver on
+tree `abeed65a8` on `e2b235eae` regenerated all 20 programs byte
+for byte. The first run reached 900 s with 215 browser passes
+and 79 of 129 fixture steps. With verified inputs the full recipe
+passed in 837.260 s. There were 227 browser passes and one skip,
+556 Node passes and two skips, 162 native and 27 driver passes.
+Both sanitizers, bootstrap, the package checks and deployment
+verification passed. All six Flexbox registrations took 24.02 to
+30.04 s. All 81 files across 67 selected examples matched. The
+site archive had SHA-256
+`0025956e34cfbaf1051616a719d795c52408b09148ac5efe94bb1890306bdbef`.
+See `same521`, `live521*` and `live522*` under the qualification
+directory. The commit hook stopped after main advanced again,
+to `e6a061d94`. Keep the Intgine collision changes and both journal
+entries. The full recipe must pass on the combined tree.
+
+**Intermediate permissions, separate from this build.** Starting
+with that same tree, [the price example](../../scaffolding/examples/proofs/stronghold_access/price_changes.tower)
+now has a separate proof for any earlier and later observed
+comparison. A stale name must remain stale in the later table.
+The slot must still denote the same element, including when the
+program never reads through that slot again. The new proof uses
+a direct induction on the first list in place of a library result
+that depended on propositional extensionality. Lean reported no
+axioms for all five results. The independent Lean and Tower checks
+accepted 3,003 declarations and rejected each of the five substituted
+proofs. The integrated prototype reports 1,017 axiom-free results
+for price changes and 6,297 checked declarations. It leaves full
+writer rows for the single-comparison loan audit. All 16 earlier
+proof inputs stayed identical and all four chain tables matched.
+See `relocation/paths/intervals/README.md` and
+`relocation/paths/checked-intervals/proof.patch` beside the checkout.
+The proof still needs the actual writer stamps for each
+comparison and a general connection to admission.
