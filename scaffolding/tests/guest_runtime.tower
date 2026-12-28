@@ -42,8 +42,57 @@ fn check_text(kind: u32, value: u64, width: u32, wanted: u8*, count: usize): voi
     }
 }
 
+// A block freed twice is free once, as C programs that free twice expect of a C library: the free list neither
+// loops nor hands the block out twice, whether the block is on the list, inside the free block before it, or
+// already back in the unused arena.
+fn guest_runtime_double_free(memory: u8*): void {
+    var heap: GuestHeap;
+    runtime_check(guest_heap_init(&heap, memory, memory + 4096));
+    var a = guest_heap_allocate(&heap, 48, 1);
+    var b = guest_heap_allocate(&heap, 48, 1);
+    var c = guest_heap_allocate(&heap, 48, 1);
+    var d = guest_heap_allocate(&heap, 48, 1);
+    guest_heap_free(&heap, b);
+    guest_heap_free(&heap, b);
+    var again = guest_heap_allocate(&heap, 48, 1);
+    var other = guest_heap_allocate(&heap, 48, 1);
+    var ok = again == b;
+    runtime_check(ok);
+    ok = other != b;
+    runtime_check(ok);
+    // b joins the free block a before it; b's second free finds it inside a.
+    guest_heap_free(&heap, a);
+    guest_heap_free(&heap, b);
+    guest_heap_free(&heap, b);
+    var both = guest_heap_allocate(&heap, 112, 1);
+    ok = both == a;
+    runtime_check(ok);
+    var next = guest_heap_allocate(&heap, 48, 1);
+    ok = next != b;
+    runtime_check(ok);
+    ok = next != a;
+    runtime_check(ok);
+    // The last block goes back to the arena on its first free.
+    guest_heap_free(&heap, next);
+    var cursor = heap.cursor;
+    guest_heap_free(&heap, next);
+    ok = heap.cursor == cursor;
+    runtime_check(ok);
+    ok = heap.available == null;
+    runtime_check(ok);
+    var first = guest_heap_allocate(&heap, 48, 1);
+    var second = guest_heap_allocate(&heap, 48, 1);
+    ok = first != second;
+    runtime_check(ok);
+    guest_heap_free(&heap, c);
+    guest_heap_free(&heap, d);
+    guest_heap_free(&heap, c);
+    guest_heap_free(&heap, d);
+}
+
 fn guest_runtime_tests(): void {
     var memory = alloc(u8, 131088);
+    guest_runtime_double_free(memory);
     var heap: GuestHeap;
     var begin = memory + 1;
     var end = memory + 4096;

@@ -277668,3 +277668,24 @@ same program built with and without the option (identical output).
 `--library --optimized-ir` to byte-identical IR and objects with the pin
 and with this compiler for x86_64-pc-linux-gnu, wasm32-unknown-unknown,
 x86_64-pc-windows-msvc and aarch64-apple-darwin.
+### 2026-12-28 · A block freed twice no longer breaks the guest heap
+
+Found by the review of the h264-mp4-encoder port: in its WebAssembly module, `hme_free(p)` twice made the next two
+`hme_alloc` calls return the same block, destroying a muxer twice trapped later, and destroying an encoder twice
+hung. The C module, on wasi-libc's dlmalloc, kept working in all three cases.
+
+Root cause: `guest_heap_free` (host/guest_memory.tower) walks the address-ordered free list to the first free
+block at or after the freed one and links the block in before it. When the block was already free, that inserted
+it a second time: a block still on the list was linked to itself (`block.next == block`), so the list looped and
+allocation either handed it out twice or never ended; a block that had merged into the free block before it was
+inserted inside that block; a block at the end of the arena had already moved the cursor below itself.
+
+Change: the walk returns without touching anything when the next free block is the block itself, when the block
+lies inside the free block before it, and when the block is at or past the cursor. A block that is allocated
+never meets any of the three conditions, so every valid free does exactly what it did. A block that was freed and
+then allocated again cannot be told from a valid one; freeing it a second time is still the caller's error.
+
+What ran: `scaffolding/tests/guest_runtime.tower` in the interpreter, with a new case per condition (a block freed
+twice on the list, inside the previous free block, and back in the arena), each followed by allocations that
+must return distinct blocks. Before the change the second allocation returned the doubly freed block again
+(check 3); after it the program passes, including its 10,000 random allocations and frees.

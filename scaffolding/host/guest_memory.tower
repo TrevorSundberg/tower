@@ -147,6 +147,12 @@ export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
     var block = bits(GuestBlock*, pointer);
     block--;
     var address = bits(usize, block);
+    // A second free of the same block changes nothing, as C programs that free twice expect: a block at or
+    // past the cursor went back to the unused arena, one on the list or inside the free block before it is free.
+    // Inserting it again would make the list loop, or hand the block out twice.
+    if address >= heap.cursor {
+        return;
+    }
     var previous: GuestBlock* = null;
     var link: GuestBlock** = &heap.available;
     var previous_link: GuestBlock** = link;
@@ -162,6 +168,16 @@ export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
         previous = next;
         previous_link = link;
         link = &next.next;
+    }
+    if *link == block {
+        return;
+    }
+    if previous != null {
+        var inside = previous + 1;
+        var previous_end = bits(usize, inside) + previous.size;
+        if address < previous_end {
+            return;
+        }
     }
     block.next = *link;
     *link = block;
