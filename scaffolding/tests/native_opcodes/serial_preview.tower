@@ -464,6 +464,59 @@ fn moving_loan(): void {
     head.problem = null;
     tail.old.live.length = 0;
     require(!recover_bytes(&head,&first,base,mask,&bytes[0]),"Crossed a retired loan");
+
+    // Look back from the borrowing interval. Only the final value of the
+    // live generation belongs to this loan. It may occupy a different row.
+    tail.prior = &head;
+    tail.later = 1;
+    head.projected = 1;
+    defer clear_map(&head.old.pages);
+    var line = get_line(&head.old.pages,base,owner,first.generation);
+    require(line != null,"Missing predecessor line");
+    line.after[lane] = 73;
+    require(!prior_bytes(&tail,&loan,base,mask,&bytes[0]),"Used an unknown lane");
+    line.known = mask;
+    require(prior_bytes(&tail,&loan,base,mask,&bytes[0]) && bytes[lane] == 73,
+        "Missed the projected allocation");
+    ++earlier[1].generation;
+    require(!prior_bytes(&tail,&loan,base,mask,&bytes[0]),"Reused a prior generation");
+    earlier[1] = first;
+    ++earlier[1].end;
+    require(!prior_bytes(&tail,&loan,base,mask,&bytes[0]),"Accepted a different extent");
+    earlier[1] = first;
+    ++head.accepted;
+    require(!prior_bytes(&tail,&loan,base,mask,&bytes[0]),"Accepted a later revision");
+}
+
+// Move the tail from a disjoint part of the block to the head's output.
+// Byte five is read but unchanged. The other bytes arrive as edits.
+fn linked_inputs(): void {
+    var l: Link;
+    open_link(&l,128);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    var n = change_head(&l,2);
+    l.far = 0;
+    set_packet(&l.tail_packet[0],ptr,35,31,1,1);
+    var want: u8[BlockSize];
+    expect_tail(&l,&l.head_bytes[0],&want[0]);
+    var physical = l.block;
+    // Poison only the diagnostic backing bytes during preparation. Both
+    // the old input and the unchanged read already have a recorded source.
+    for (var i: usize = 0; i < n; ++i) { *bits(u8*,l.edits[i].address) ^= 128; }
+    ptr[5] ^= 128;
+    require(stage_tail(&l,2,n) && !l.tail.staged,"Lost the projected input");
+    l.block = physical;
+    require(tw_native_discard(l.tail,2),"Discard the new path");
+    proof(l.tail,ptr,&l.tail_bytes[0]);
+    l.edits[n-1].before ^= 128;
+    require(!stage_tail(&l,3,n) && l.tail.pending == 0,"Trusted an unmatched list");
+    l.edits[n-1].before ^= 128;
+    ptr[5] ^= 128;
+    require(stage_tail(&l,4,n),"Retry the projected input");
+    l.block = physical;
+    settle_tail(&l,4,&want[0]);
+    check_link_history(&l);
 }
 
 // The head has never touched this line. Two later intervals each
@@ -2039,6 +2092,7 @@ fn check_serial_preview(): i32 {
     chain(64,true);
     chain(128,true);
     moving_loan();
+    linked_inputs();
     mixed_history();
     chain_in_flight(true);
     chain_in_flight(false);

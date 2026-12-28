@@ -848,6 +848,25 @@ fn survives(t: Trace*, owner: usize, generation: u32): bool {
         && (area.kind == Area.Loan || area.kind == Area.Fresh);
 }
 
+// After all incoming edits have been seeded, a newly reached access
+// can read untouched lanes from the previous interval's final version.
+// A fresh allocation in that interval becomes a loan here.
+fn prior_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*): bool {
+    var prior = s.prior;
+    if area.kind != Area.Loan || s.later == 0 || prior == null || prior.follows != s ||
+        prior.accepted != s.later || prior.projected != s.later || prior.pending != 0 { return false; }
+    var owner = lookup(&prior.old,area.start);
+    if owner == null || owner.start != area.start || owner.end != area.end ||
+        (owner.kind != Area.Loan && owner.kind != Area.Fresh) { return false; }
+    var line = find_line(&prior.old.pages,base,area.start,owner.generation);
+    if line == null || (line.known&wanted) != wanted { return false; }
+    for (var i: usize = 0; wanted != 0; ++i) {
+        if (wanted&1) != 0 { bytes[i] = line.after[i]; }
+        wanted = wanted>>1;
+    }
+    return true;
+}
+
 // Resolve only the requested lanes. Each stops at its first recorded
 // value. The rest can reach physical memory only if the same allocation
 // survives every intervening interval, including its full extent.
@@ -1226,7 +1245,8 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
         var saved = area.kind == Area.Global && s.global_input != null;
         var retained = s.accepted != 0 && !saved && !stack && !temporary && !private_heap;
         var missing = span & ~line.known;
-        if retained && missing != 0 && !recover_bytes(s,area,a-index,missing,&line.before[0]) { return; }
+        if retained && missing != 0 && !prior_bytes(s,area,a-index,missing,&line.before[0]) &&
+            !recover_bytes(s,area,a-index,missing,&line.before[0]) { return; }
         for (var j: usize = 0; j < width; ++j) {
             var lane = index+j;
             var mask = convert(u64,1)<<convert(u64,lane);
@@ -1606,7 +1626,10 @@ fn seed_edits(s: Serial*, edits: LoanEdits*): bool {
         }
         var first = i;
         var missing = lanes & ~line.known;
-        if missing != 0 && !recover_bytes(s,region,base,missing,&line.before[0]) { return false; }
+        // For a nonempty list, next_coupling verified every edit against
+        // the linked predecessor's projection. Its old output is our
+        // original input, even for a byte this interval never touched.
+        if missing != 0 && s.later == 0 && !recover_bytes(s,region,base,missing,&line.before[0]) { return false; }
         // Delivery supplies a value. Only guest reads before the first
         // store expose a byte to changes from the previous interval.
         line.known |= lanes;
@@ -1615,6 +1638,7 @@ fn seed_edits(s: Serial*, edits: LoanEdits*): bool {
             var lane = edit.address%LineSize;
             var mask = convert(u64,1)<<convert(u64,lane);
             if (missing&mask) != 0 {
+                if s.later != 0 { line.before[lane] = edit.before; }
                 line.after[lane] = line.before[lane];
                 missing &= ~mask;
             }

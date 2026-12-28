@@ -278298,3 +278298,54 @@ ran `npm run test:ide --prefix playground -- "$PWD/build/browser-wasi/tower.wasm
 The fixtures passed in 70.52 s after a 66.28 s build. See
 `stronghold-live-results/qualify/live549-ide.log` and the failed
 hook's `live549-checkpoints.log`. No test was removed.
+
+## 2026-12-28 · Read linked loan inputs from the accepted projection
+
+A delayed Intgine shot that missed still spent most of its correction
+time on the 122 active ticks. The 68 quiet ticks together took 2.23 ms
+of a 97.53 ms instrumented run. A byte newly reached during repair used
+to search later intervals for its first recorded value, sometimes
+crossing the entire remaining history.
+
+For a nonempty list, `next_coupling` checks every address, old byte and
+new byte against the linked predecessor's accepted projection. Its old
+byte supplies the input for an unrecorded edit lane. After seeding, a
+new guest access can also read an unchanged lane from that predecessor's
+final line. This requires the reciprocal link and revision, no pending
+edit, a live allocation of the same extent, its generation and every
+requested lane known. Otherwise the existing lifetime walk still applies.
+The change adds no retained state and needs no game-specific handling.
+
+With counters enabled, the 190-tick miss went from 2,268,455 later
+interval visits to 189,773. Seeding alone left 895,053. Both hosts
+inspected 1,270,802 and executed 88,755 of 1,932,374 occurrences.
+The lethal case went from 2,463,275 to 200,059 visits. The reverse
+corrections already needed no such walks.
+
+With counters off, four alternating pairs of processes per case ran
+nine windows each on Linux x64, i7-12700KF, one direct worker, identical
+instrumented guest, host baseline `ad614f6e0`. Median first repair in ms
+includes all 36 windows per host.
+
+| Late input | Baseline | Linked | Linked maximum | Above 16.67 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Miss, 15 ticks | 10.883 | 10.695 | 10.858 | 0/36 |
+| Miss, 25 ticks | 17.346 | 16.781 | 17.382 | 29/36 |
+| Miss, 190 ticks | 98.412 | 79.389 | 82.660 | 36/36 |
+| Lethal hit, 190 ticks | 139.062 | 117.273 | 120.701 | 36/36 |
+
+Ordinary ticks with history had medians of 0.498 to 0.502 ms on the
+changed host. Neither long repair fits 45 Hz. Process peak RSS moved
+in both directions. The 190-tick miss rose from 161,236 to 162,138 KiB
+at the median. The next cost to isolate is validation within active ticks.
+
+The x64 and Wasm `serial_preview` cases cover a redirected guest read,
+unavailable physical bytes, discard, a stale list, retry and publication
+against a fresh oracle. Eight deliberately broken hosts failed. The
+generated observations matched standalone C# under Unity's embedded
+Mono at reference `5dee413fc366e7fd30d2958c08d57198a05d19e8`. All
+60 recorded-input results and progress traces matched prior controls
+across one, two and four requested workers, both scheduling choices,
+two delivery orders and five authority cases. Six generated combat
+comparisons matched through tick 586. This does not measure Play Mode,
+rendering, Burst or IL2CPP.
