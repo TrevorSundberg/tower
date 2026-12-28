@@ -1,0 +1,139 @@
+# Module shaders
+
+Module shaders are shader programs written as ordinary Tower modules whose resources are module
+variables. `towerc` translates their entries, and the functions, types and module variables that each
+entry reaches, into WGSL for WebGPU or GLSL ES 3.00 for WebGL2:
+
+```sh
+towerc shaders.tower --emit wgsl-module -o shaders.json                # manifest of every entry
+towerc shaders.tower --emit wgsl-module -o generated.tower             # the same as a Tower module
+towerc shaders.tower --emit wgsl-module --one-module -o generated.tower    # one WGSL module, all entries
+towerc shaders.tower --emit glsl-module --entry color -o color.glsl    # the text of one entry
+```
+
+The same functions also run on the CPU. `library.graphics.shader_modules` defines its intrinsics as
+ordinary functions whose bodies follow the WGSL definitions, so helpers can be tested in the interpreter
+and compared with their GPU output.
+
+## Relation to shader entries
+
+Tower has a second shader path: the shader entries of `library.graphics.shader`, whose resources are
+entry parameters, lowered to the typed shader IR (`backend/shader_ir.tower`) that writes SPIR-V and WGSL
+(`--target webgpu-wgsl`, `--emit wgsl`). Module shaders are an interim path beside it, kept apart in
+name (`library.graphics.shader_modules`, `backend/module_shader_*.tower`,
+`--emit wgsl-module|glsl-module`). They exist because the h264-mp4-encoder's WebGPU encoder (21 compute
+passes) and its WebGL2 and WebGPU color converters need what the shader IR does not have yet:
+
+- atomics on storage and workgroup memory (`atomic_load` ... `atomic_exchange`);
+- pipeline-overridable constants (WGSL `override`, GLSL `#define`), which replace text spliced into
+  shaders at run time;
+- `workgroup_uniform_load`, and `storage_barrier`;
+- private module variables;
+- resources as module variables shared by many entries, with read-only, read-write or atomic access
+  inferred for each entry, and one WGSL module for many entries;
+- GLSL ES 3.00 output.
+
+The plan is to bring these features into the shader IR, compile the encoder's shaders through it, check
+them with the same byte-for-byte comparison against the reference encoder, and then retire module
+shaders.
+
+## Entries and resources
+
+Import `library.graphics.shader_modules`, and `library.float_vectors`, `library.vector_lanes` and
+`library.vector_bits` for vectors. Attributes declare entries and resources:
+
+```tower
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+import library.graphics.shader_modules;
+
+struct Frame { qp: u32; lambda: f32; scale: vec(i32, 4); }
+
+[uniform(0, 0)] var frame: Frame;              // var<uniform>; dynamic_uniform(g, b) for a dynamic offset
+[storage(0, 1)] var words: u32*;               // a runtime-sized array<u32>
+[texture(0, 2)] var image: Texture2D;          // texture_2d<f32>, or sampler2D in GLSL
+[workgroup] var tile: i32[64];                 // var<workgroup>
+[private] var length: u32;                     // var<private>
+[override] var COLUMNS: u32;                   // a pipeline constant, or a #define in GLSL
+var TABLE: Table = comptime(make_table());     // a module constant
+
+[compute(64, 1, 1)]
+fn pass(invocation: ComputeInvocation): void { // global_id, local_id, local_index, workgroup_id, workgroup_count
+    var id = invocation.local_index;
+    tile[id] = bits(i32, words[id]);
+    workgroup_barrier();
+    atomic_add(&words[0], 1);                   // makes `words` atomic in this entry
+}
+
+[fragment] fn color(input: FragmentInput): vec(f32, 4) { ... }   // input.position; returns color 0
+[vertex] fn cover(input: VertexInput): vec(f32, 4) { ... }       // vertex_index, instance_index; returns the position
+```
+
+- An entry takes no parameter or one input record, and only the fields it reads become inputs of the
+  entry point. Entries need different names.
+- Declare an override without an initializer. A module variable that is never written and has a
+  constant initializer is folded into its uses.
+- For each entry, the backend infers whether the entry reads a storage buffer, writes it or uses it
+  atomically, and declares it accordingly. A buffer that an entry only reads is `var<storage, read>`,
+  which keeps its loads uniform for barriers.
+
+## Values and code
+
+Shaders use `i32`, `u32`, `f32`, `bool`, `usize` (as `u32`), `vec(T, 2..4)` of these, fixed arrays and
+structs of them, passed, returned and copied by value. Pointer parameters to locals become
+`ptr<function, T>` (GLSL `inout`). All structured statements are supported: `if`, `for`, `while`,
+`match`, `break`, `continue`, `return` and `defer`. Recursion, function values, traps, prints and
+allocation are not.
+
+The vector library's operators (`+ - * / %`, the bitwise operators and shifts, with vector or scalar
+operands), swizzles (`.xzxz`, and `v.xy = w`), `select_lanes`, `any`, `all`, `convert_lanes`,
+`bits_lanes`, `lane`, `set_lane`, the lane-wise comparisons and `append_lane`, `prepend_lane` and
+`join_lanes` become native operations. In a generic library call, an `f64` literal such as
+`convert_lanes(f32_2, 0.5)` is the nearest `f32`.
+
+The intrinsics are `workgroup_barrier`, `storage_barrier`, `workgroup_uniform_load(&x)`, `atomic_load`,
+`atomic_store`, `atomic_add`, `atomic_sub`, `atomic_min`, `atomic_max`, `atomic_and`, `atomic_or`,
+`atomic_xor` and `atomic_exchange` on `i32` and `u32` in workgroup or storage memory,
+`texture_load(&image, x, y, level)`, and `abs`, `min`, `max`, `clamp`, `dot`, `first_leading_bit`,
+`count_one_bits`, `floor`, `fract`, `sin`, `cos`, `sqrt`, `smoothstep` and `mix` on scalars and vectors.
+
+On the GPU nothing traps. Division by zero, out-of-range conversions and `f32`-to-integer conversion
+follow WGSL and GLSL. Float literals are exact `f32` values, and float operations keep their order.
+
+The output is compact: names are minified, single-use values are inlined, small functions are inlined
+at their calls, branches become `select`, `&&` and `||`, loops become `for` and `while`, and WGSL
+literals drop their suffixes where the context gives them a type.
+
+## Output
+
+The JSON manifest has `{"dialect", "modules": [{"entry", "stage", "workgroup", "bindings": [{"name",
+"id", "group", "binding", "kind"}], "overrides": [{"name", "id", "type"}], "code"}]}`. The kind of a
+binding is `read-only-storage`, `storage`, `uniform`, `dynamic-uniform` or `texture`, as in a WebGPU
+bind group layout. `id` is the name in the emitted text, which is minified.
+
+A generated Tower module (`-o NAME.tower`) has `shader_module_count()`, `shader_module_at(i)` and, for
+every entry, `shader_ENTRY()` with a `ShaderModuleInfo`, `shader_ENTRY_binding(i)` with a
+`ShaderBindingInfo` and `shader_ENTRY_override(i)` with a `ShaderOverrideInfo`, all from
+`library.graphics.shader_module_info`. Import several generated modules under different names
+(`import generated_a as a;`).
+
+With `--one-module` (WGSL), all entries share one text: structs, helpers, constants and overrides appear
+once, the manifest's `code` is at its top level, and every `ShaderModuleInfo.code` is the same string
+(`shader_shared_code()`). Create the shader module once and give each pipeline its `entryPoint`. A
+storage or workgroup variable that entries use in different ways is declared once per way, at the same
+binding, which WGSL allows as long as no entry point uses two of them, and a helper that reaches such
+variables has a copy for each combination that entries call it with.
+
+In WGSL, set each override with the pipeline's `constants`, keyed by its `id`; an entry needs only the
+overrides in its own list. A GLSL text starts with exactly `#version 300 es\n`. Insert
+`#define ID VALUE` for every override after that line (`640u` for `u32`, `-3` for `i32`, a value with a
+point or an exponent for `f32`, `true` or `false` for `bool`). A GLSL fragment entry writes `out T o_`,
+a texture is `uniform highp sampler2D ID`, and a plain uniform is `uniform T ID`, whose location is
+found by its `id`.
+
+## Tests
+
+`scaffolding/tests/module_shaders` compiles a compute fixture and a graphics fixture in every output
+form, runs the intrinsics' CPU bodies in the interpreter, and checks that each entry of `refusals.tower`
+stops with its own message (`cmake/TowerModuleShaderTests.cmake`).

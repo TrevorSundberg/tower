@@ -1,0 +1,1241 @@
+import tower;
+import module_shader_ir;
+import library.vector;
+
+// Clean-up of translated shader functions. Foundation's lowering leaves one
+// temporary per operation, fieldwise copies of every aggregate and constructors
+// as one store per field. These passes put expressions back together, merge
+// copies and constructions into whole assignments and drop what is unused,
+// without changing what the shader computes or the order of its effects.
+
+// ----- Use counts
+
+fn so_reset(f: SmFunction*): void {
+    foreach (var v in &f.locals) { v.reads = 0; v.writes = 0; v.addressed = 0; }
+    foreach (var &p in &f.parameters) { p.variable.reads = 0; p.variable.writes = 0; p.variable.addressed = 0; }
+}
+
+fn so_count_expr(e: SmExpr*): void {
+    if e == null { return; }
+    if e.kind == SmExprKind.Variable { e.variable.reads++; return; }
+    if e.kind == SmExprKind.Address {
+        var root = sm_place_root(e.left);
+        if root != null { root.addressed++; }
+        so_count_place_indices(e.left);
+        return;
+    }
+    so_count_expr(e.left);
+    so_count_expr(e.right);
+    so_count_expr(e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { so_count_expr(e.args[i]); }
+}
+
+// Index expressions inside a place are reads; the root itself is not.
+fn so_count_place_indices(e: SmExpr*): void {
+    while e != null {
+        if e.kind == SmExprKind.Index { so_count_expr(e.right); e = e.left; continue; }
+        if e.kind == SmExprKind.Member || e.kind == SmExprKind.Swizzle { e = e.left; continue; }
+        if e.kind == SmExprKind.Deref { so_count_expr(e.left); return; }
+        return;
+    }
+}
+
+fn so_count_block(block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.kind == SmStmtKind.Declare { so_count_expr(s.value); continue; }
+        if s.kind == SmStmtKind.Assign {
+            var root = sm_place_root(s.target);
+            if root != null { root.writes++; }
+            so_count_place_indices(s.target);
+            so_count_expr(s.value);
+            continue;
+        }
+        so_count_expr(s.value);
+        so_count_block(s.body);
+        so_count_block(s.otherwise);
+    }
+}
+
+fn so_count(f: SmFunction*): void {
+    so_reset(f);
+    so_count_block(f.body);
+}
+
+// ----- Expression properties
+
+// Calls and atomics have effects; everything else here is pure.
+fn so_effects(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Call && (e.function == null || !e.function.purity_known || e.function.writes_memory) { return true; }
+    if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.WorkgroupBarrier)
+        && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) { return true; }
+    if so_effects(e.left) || so_effects(e.right) || so_effects(e.third) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if so_effects(e.args[i]) { return true; } }
+    return false;
+}
+
+fn so_reads(e: SmExpr*, v: SmVariable*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable { return e.variable == v; }
+    if so_reads(e.left, v) || so_reads(e.right, v) || so_reads(e.third, v) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if so_reads(e.args[i], v) { return true; } }
+    return false;
+}
+
+// Whether the expression reads memory that someone else could change:
+// anything but function locals and parameters.
+fn so_reads_shared(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable {
+        var s = e.variable.space;
+        return s == SmSpace.Private || s == SmSpace.Workgroup || s == SmSpace.Storage;
+
+    }
+    if e.kind == SmExprKind.Deref { return true; }
+    if e.kind == SmExprKind.Call && (e.function == null || !e.function.purity_known || e.function.reads_shared) { return true; }
+    if so_reads_shared(e.left) || so_reads_shared(e.right) || so_reads_shared(e.third) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if so_reads_shared(e.args[i]) { return true; } }
+    return false;
+}
+
+fn so_count_uses(e: SmExpr*, v: SmVariable*): u32 {
+    if e == null { return 0; }
+    if e.kind == SmExprKind.Variable { return e.variable == v ? 1 : 0; }
+    var n = so_count_uses(e.left, v) + so_count_uses(e.right, v) + so_count_uses(e.third, v);
+    for (var i: u32 = 0; i < e.arg_count; i++) { n += so_count_uses(e.args[i], v); }
+    return n;
+}
+
+// Replace the single use of v in e by value. Returns the new expression.
+fn so_substitute(e: SmExpr*, v: SmVariable*, value: SmExpr*): SmExpr* {
+    if e == null { return null; }
+    if e.kind == SmExprKind.Variable && e.variable == v { return value; }
+    e.left = so_substitute(e.left, v, value);
+    e.right = so_substitute(e.right, v, value);
+    e.third = so_substitute(e.third, v, value);
+    for (var i: u32 = 0; i < e.arg_count; i++) { e.args[i] = so_substitute(e.args[i], v, value); }
+    return e;
+}
+
+// Variables an expression reads (roots of places and plain variables).
+fn so_collect_reads(e: SmExpr*, out: vector(SmVariable*)*): void {
+    if e == null { return; }
+    if e.kind == SmExprKind.Variable { vector_push(out, e.variable); return; }
+    so_collect_reads(e.left, out);
+    so_collect_reads(e.right, out);
+    so_collect_reads(e.third, out);
+    for (var i: u32 = 0; i < e.arg_count; i++) { so_collect_reads(e.args[i], out); }
+}
+
+// Whether the expression reads a local whose address was taken (a call may
+// change it through the pointer).
+fn so_reads_addressed(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable { return e.variable.addressed != 0; }
+    if so_reads_addressed(e.left) || so_reads_addressed(e.right) || so_reads_addressed(e.third) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if so_reads_addressed(e.args[i]) { return true; } }
+    return false;
+}
+
+// Whether a statement may change a variable in the set, or memory that the
+// moved value reads: shared memory (`shared`) or addressed locals.
+fn so_statement_writes(s: SmStmt*, reads: vector(SmVariable*)*, shared: bool, addressed: bool): bool {
+    if s.removed { return false; }
+    if s.kind == SmStmtKind.Assign {
+        var root = sm_place_root(s.target);
+        if root == null { return true; }
+        foreach (var v in reads) { if v == root { return true; } }
+        if shared && root.space != SmSpace.Function && root.space != SmSpace.Parameter { return true; }
+        if root.space == SmSpace.Function && root.addressed != 0 && addressed { return true; }
+        if (shared || addressed) && (so_effects(s.value) || so_effects(s.target)) { return true; }
+        return false;
+    }
+    if s.kind == SmStmtKind.Declare {
+        foreach (var v in reads) { if v == s.variable { return true; } }
+        return (shared || addressed) && so_effects(s.value);
+    }
+    if s.kind == SmStmtKind.Evaluate { return (shared || addressed) && so_effects(s.value); }
+    // Control flow: conservatively a write.
+    return true;
+}
+
+// ----- Inlining of single-use values
+
+fn so_expression_of(s: SmStmt*): SmExpr** {
+    if s.kind == SmStmtKind.Declare || s.kind == SmStmtKind.Evaluate || s.kind == SmStmtKind.Return
+        || s.kind == SmStmtKind.If { return &s.value; }
+    if s.kind == SmStmtKind.Assign { return &s.value; }
+    return null;
+}
+
+// Uses of v directly in the statement's own expressions (not nested blocks).
+fn so_statement_uses(s: SmStmt*, v: SmVariable*): u32 {
+    if s.removed { return 0; }
+    var n = so_count_uses(s.value, v);
+    if s.kind == SmStmtKind.Assign { n += so_count_uses(s.target, v); }
+    return n;
+}
+
+fn so_block_uses(block: SmBlock*, v: SmVariable*): u32 {
+    if block == null { return 0; }
+    var n: u32 = 0;
+    foreach (var s in &block.items) {
+        n += so_statement_uses(s, v);
+        n += so_block_uses(s.body, v);
+        n += so_block_uses(s.otherwise, v);
+    }
+    return n;
+}
+
+// Whether the rest of a statement (all of it but the use of v) is pure and
+// reads no memory that a moved effect could change.
+fn so_rest_quiet(s: SmStmt*): bool {
+    if so_effects(s.value) || so_reads_shared(s.value) || so_reads_addressed(s.value) { return false; }
+    if s.kind == SmStmtKind.Assign && (so_effects(s.target) || so_reads_addressed(s.target)) { return false; }
+    return true;
+}
+
+fn so_inline_block(m: SmModule*, block: SmBlock*): bool {
+    var changed = false;
+    var reads: vector(SmVariable*) = default;
+    defer vector_dispose(&reads);
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var s = block.items.data[i];
+        if s.removed { continue; }
+        if s.body != null && so_inline_block(m, s.body) { changed = true; }
+        if s.otherwise != null && so_inline_block(m, s.otherwise) { changed = true; }
+        if s.kind != SmStmtKind.Declare || s.value == null { continue; }
+        var v = s.variable;
+        if v.writes != 0 || v.addressed != 0 || v.reads != 1 || v.space != SmSpace.Function { continue; }
+        var effects = so_effects(s.value);
+        var shared = so_reads_shared(s.value);
+        var addressed = so_reads_addressed(s.value);
+        reads.length = 0;
+        so_collect_reads(s.value, &reads);
+        for (var j = i + 1; j < block.items.length; j++) {
+            var next = block.items.data[j];
+            if next.removed { continue; }
+            var direct = so_statement_uses(next, v);
+            // A loop condition runs again on every iteration: never move a value into it.
+            if direct != 0 && next.kind == SmStmtKind.For { break; }
+            if direct == 1 {
+                // A value with effects moves only past nothing, into a statement
+                // whose remaining parts cannot observe the move.
+                if effects {
+                    var adjacent = true;
+                    for (var k = i + 1; k < j; k++) { if !block.items.data[k].removed { adjacent = false; } }
+                    var whole = so_expression_of(next);
+                    var is_whole = whole != null && *whole != null && (*whole).kind == SmExprKind.Variable && (*whole).variable == v;
+                    if !adjacent || !(is_whole || so_quiet_before(next, v)) { break; }
+                    if next.kind == SmStmtKind.Assign && so_effects(next.target) { break; }
+                }
+                if next.kind == SmStmtKind.Assign { next.target = so_substitute(next.target, v, s.value); }
+                next.value = so_substitute(next.value, v, s.value);
+                s.removed = true;
+                v.reads = 0;
+                changed = true;
+                break;
+            }
+            // Used inside a nested block, or not at all yet: check interference.
+            if direct > 1 || so_block_uses(next.body, v) != 0 || so_block_uses(next.otherwise, v) != 0 { break; }
+            if effects { break; }
+            if so_statement_writes(next, &reads, shared, addressed) { break; }
+        }
+    }
+    return changed;
+}
+
+// let a = b; with b a parameter, input or local that is never written: every
+// read of a reads b. Built-in input fields count as such values too.
+fn so_alias_value(s: SmStmt*): SmExpr* {
+    if s.removed || s.kind != SmStmtKind.Declare || s.value == null { return null; }
+    var v = s.variable;
+    if v.writes != 0 || v.addressed != 0 || v.space != SmSpace.Function { return null; }
+    var e = s.value;
+    if e.kind == SmExprKind.Member && e.left.kind == SmExprKind.Variable && e.left.variable.space == SmSpace.Input { return e; }
+    if e.kind != SmExprKind.Variable { return null; }
+    var w = e.variable;
+    if w.writes != 0 || w.addressed != 0 { return null; }
+    if w.space != SmSpace.Function && w.space != SmSpace.Parameter && w.space != SmSpace.Input
+        && w.space != SmSpace.Uniform && w.space != SmSpace.Override && w.space != SmSpace.Constant { return null; }
+    return e;
+}
+
+fn so_copy_leaf(m: SmModule*, value: SmExpr*): SmExpr* {
+    var e = sm_new_expr(m, value.kind, value.type);
+    if e == null { return null; }
+    e.variable = value.variable;
+    e.member = value.member;
+    if value.left != null { e.left = so_copy_leaf(m, value.left); }
+    return e;
+}
+
+fn so_replace_expr(m: SmModule*, e: SmExpr*, v: SmVariable*, value: SmExpr*): SmExpr* {
+    if e == null { return null; }
+    if e.kind == SmExprKind.Variable && e.variable == v { return so_copy_leaf(m, value); }
+    e.left = so_replace_expr(m, e.left, v, value);
+    e.right = so_replace_expr(m, e.right, v, value);
+    e.third = so_replace_expr(m, e.third, v, value);
+    for (var i: u32 = 0; i < e.arg_count; i++) { e.args[i] = so_replace_expr(m, e.args[i], v, value); }
+    return e;
+}
+
+fn so_replace_block(m: SmModule*, block: SmBlock*, v: SmVariable*, value: SmExpr*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        s.value = so_replace_expr(m, s.value, v, value);
+        if s.kind == SmStmtKind.Assign { s.target = so_replace_expr(m, s.target, v, value); }
+        so_replace_block(m, s.body, v, value);
+        so_replace_block(m, s.otherwise, v, value);
+    }
+}
+
+fn so_alias_block(m: SmModule*, f: SmFunction*, block: SmBlock*): bool {
+    var changed = false;
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.body != null && so_alias_block(m, f, s.body) { changed = true; }
+        if s.otherwise != null && so_alias_block(m, f, s.otherwise) { changed = true; }
+        var value = so_alias_value(s);
+        if value == null { continue; }
+        var v = s.variable;
+        s.removed = true;
+        so_replace_block(m, f.body, v, value);
+        changed = true;
+    }
+    return changed;
+}
+
+// ----- Conditionals that the lowering spelled with statements
+
+fn so_bool_literal(e: SmExpr*, value: bool): bool {
+    return e != null && e.kind == SmExprKind.Literal && e.type.kind == SmKind.Bool && (e.bits != 0) == value;
+}
+
+fn so_live(block: SmBlock*, only: SmStmt**): usize {
+    var n: usize = 0;
+    if block == null { return 0; }
+    foreach (var s in &block.items) { if !s.removed { n++; *only = s; } }
+    return n;
+}
+
+// A value cheap and safe to evaluate even when not selected.
+fn so_selectable(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Literal || e.kind == SmExprKind.Variable { return true; }
+    if e.kind == SmExprKind.Member || e.kind == SmExprKind.Swizzle { return so_selectable(e.left); }
+    if e.kind == SmExprKind.Unary || e.kind == SmExprKind.Convert || e.kind == SmExprKind.Bitcast { return so_selectable(e.left); }
+    if e.kind == SmExprKind.Binary {
+        if e.op == SmOp.Div || e.op == SmOp.Rem { return false; }
+        return so_selectable(e.left) && so_selectable(e.right);
+    }
+    if e.kind == SmExprKind.Select { return so_selectable(e.left) && so_selectable(e.right) && so_selectable(e.third); }
+    if e.kind == SmExprKind.Construct {
+        for (var i: u32 = 0; i < e.arg_count; i++) { if !so_selectable(e.args[i]) { return false; } }
+        return true;
+    }
+    // Lanes and elements of values in registers, not of memory that others may write
+    if e.kind == SmExprKind.Index {
+        var root = sm_place_root(e);
+        if root != null && (root.space == SmSpace.Storage || root.space == SmSpace.Workgroup || root.space == SmSpace.Private) { return false; }
+        return so_selectable(e.left) && so_selectable(e.right);
+    }
+    if e.kind == SmExprKind.Builtin && (e.op == SmOp.Abs || e.op == SmOp.Min || e.op == SmOp.Max || e.op == SmOp.Clamp
+        || e.op == SmOp.Dot || e.op == SmOp.All || e.op == SmOp.Any || e.op == SmOp.FirstLeadingBit || e.op == SmOp.CountOneBits) {
+        for (var i: u32 = 0; i < e.arg_count; i++) { if !so_selectable(e.args[i]) { return false; } }
+        return true;
+    }
+    return false;
+}
+
+fn so_conditional_block(m: SmModule*, block: SmBlock*): bool {
+    var changed = false;
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var s = block.items.data[i];
+        if s.removed { continue; }
+        if s.body != null && so_conditional_block(m, s.body) { changed = true; }
+        if s.otherwise != null && so_conditional_block(m, s.otherwise) { changed = true; }
+        if s.kind != SmStmtKind.Declare || s.value == null { continue; }
+        var next: SmStmt* = null;
+        for (var j = i + 1; j < block.items.length; j++) { if !block.items.data[j].removed { next = block.items.data[j]; break; } }
+        if next == null || next.kind != SmStmtKind.If { continue; }
+        var v = s.variable;
+        var then_only: SmStmt* = null;
+        var else_only: SmStmt* = null;
+        var then_count = so_live(next.body, &then_only);
+        var else_count = so_live(next.otherwise, &else_only);
+        // var t = x; if x { t = b; }  is  x && b;  var t = x; if x {} else { t = b; }  is  x || b.
+        if v.type.kind == SmKind.Bool && so_same(next.value, s.value) && then_count + else_count == 1 {
+            var only = then_count == 1 ? then_only : else_only;
+            if only.kind == SmStmtKind.Assign && only.target.kind == SmExprKind.Variable && only.target.variable == v
+                && !so_reads(only.value, v) {
+                s.value = sm_binary(m, then_count == 1 ? SmOp.LogicalAnd : SmOp.LogicalOr, s.value, only.value, m.bool_type);
+                next.removed = true;
+                changed = true;
+                continue;
+            }
+        }
+        // var t = default; if c { t = a; } else { t = b; }  is  select(b, a, c).
+        if then_count == 1 && else_count == 1 && then_only.kind == SmStmtKind.Assign && else_only.kind == SmStmtKind.Assign
+            && then_only.target.kind == SmExprKind.Variable && then_only.target.variable == v
+            && else_only.target.kind == SmExprKind.Variable && else_only.target.variable == v
+            && !so_effects(s.value) && so_selectable(then_only.value) && so_selectable(else_only.value) && so_selectable(next.value)
+            && !so_reads(then_only.value, v) && !so_reads(else_only.value, v) && !so_reads(next.value, v)
+            && (sm_scalar_kind(v.type.kind) || v.type.kind == SmKind.Vector) {
+            var e = sm_new_expr(m, SmExprKind.Select, v.type);
+            if e == null { return changed; }
+            e.left = else_only.value;
+            e.right = then_only.value;
+            e.third = next.value;
+            s.value = e;
+            next.removed = true;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+// Unused results of effects stay as statements.
+fn so_effect_statements(block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        so_effect_statements(s.body);
+        so_effect_statements(s.otherwise);
+        if s.kind == SmStmtKind.Declare && s.value != null && s.variable.reads == 0 && s.variable.writes == 0
+            && s.variable.addressed == 0 && so_effects(s.value) {
+            s.kind = SmStmtKind.Evaluate;
+            s.variable = null;
+        }
+    }
+}
+
+// ----- Whole-value assignments
+
+fn so_same(a: SmExpr*, b: SmExpr*): bool {
+    if a == b { return true; }
+    if a == null || b == null || a.kind != b.kind { return false; }
+    if a.kind == SmExprKind.Variable { return a.variable == b.variable; }
+    if a.kind == SmExprKind.Literal { return a.bits == b.bits && sm_same_type(a.type, b.type); }
+    if a.kind == SmExprKind.Member { return a.member == b.member && so_same(a.left, b.left); }
+    if a.kind == SmExprKind.Index { return so_same(a.left, b.left) && so_same(a.right, b.right); }
+    if a.kind == SmExprKind.Deref { return so_same(a.left, b.left); }
+    return false;
+}
+
+fn so_parts(t: SmType*): u32 {
+    if t.kind == SmKind.Vector { return t.count; }
+    if t.kind == SmKind.Struct { return t.field_count; }
+    if t.kind == SmKind.Array { return t.count; }
+    return 0;
+}
+
+// Statement i: target D.part0 or D[0]. Returns the base D and its part number.
+fn so_part_target(s: SmStmt*, base: SmExpr**, part: u32*): bool {
+    if s.removed || s.kind != SmStmtKind.Assign { return false; }
+    var t = s.target;
+    if t.kind == SmExprKind.Member && (t.left.type.kind == SmKind.Vector || t.left.type.kind == SmKind.Struct) {
+        *base = t.left; *part = t.member; return true;
+    }
+    if t.kind == SmExprKind.Index && t.left.type.kind == SmKind.Array && t.right.kind == SmExprKind.Literal {
+        *base = t.left; *part = convert(u32, t.right.bits); return true;
+    }
+    return false;
+}
+
+// The base S when value is S.part (or S[part]).
+fn so_part_source(value: SmExpr*, part: u32): SmExpr* {
+    if value.kind == SmExprKind.Member && value.member == part
+        && (value.left.type.kind == SmKind.Vector || value.left.type.kind == SmKind.Struct) { return value.left; }
+    if value.kind == SmExprKind.Index && value.left.type.kind == SmKind.Array && value.right.kind == SmExprKind.Literal
+        && value.right.bits == convert(u64, part) { return value.left; }
+    return null;
+}
+
+fn so_merge_block(m: SmModule*, block: SmBlock*): bool {
+    var changed = false;
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var s = block.items.data[i];
+        if s.removed { continue; }
+        if s.body != null && so_merge_block(m, s.body) { changed = true; }
+        if s.otherwise != null && so_merge_block(m, s.otherwise) { changed = true; }
+        var base: SmExpr* = null;
+        var part: u32 = 0;
+        if !so_part_target(s, &base, &part) || part != 0 { continue; }
+        var parts = so_parts(base.type);
+        if parts == 0 || parts > 64 { continue; }
+        // Collect the next parts-1 live assignments to base.1, base.2, ...
+        var indices: usize[64];
+        indices[0] = i;
+        var found: u32 = 1;
+        var j = i + 1;
+        while found < parts && j < block.items.length {
+            var next = block.items.data[j];
+            if next.removed { j++; continue; }
+            var next_base: SmExpr* = null;
+            var next_part: u32 = 0;
+            if !so_part_target(next, &next_base, &next_part) || next_part != found || !so_same(next_base, base) { break; }
+            indices[found] = j;
+            found++;
+            j++;
+        }
+        if found != parts { continue; }
+        var root = sm_place_root(base);
+        // A copy: every value is the same part of one source.
+        var source = so_part_source(block.items.data[indices[0]].value, 0);
+        var copy = source != null && sm_same_type(source.type, base.type);
+        for (var k: u32 = 1; copy && k < parts; k++) {
+            var other = so_part_source(block.items.data[indices[k]].value, k);
+            copy = other != null && so_same(other, source);
+        }
+        var replacement: SmExpr* = null;
+        if copy {
+            replacement = source;
+        } else {
+            // A construction: no value may read the destination being built.
+            var reads_destination = false;
+            for (var k: u32 = 0; k < parts; k++) {
+                if root != null && so_reads(block.items.data[indices[k]].value, root) { reads_destination = true; }
+            }
+            if reads_destination || base.type.kind == SmKind.Array && parts > 16 { continue; }
+            replacement = sm_new_expr(m, SmExprKind.Construct, base.type);
+            if replacement == null || !sm_new_args(m, replacement, parts) { return false; }
+            for (var k: u32 = 0; k < parts; k++) { replacement.args[k] = block.items.data[indices[k]].value; }
+        }
+        s.target = base;
+        s.value = replacement;
+        for (var k: u32 = 1; k < parts; k++) { block.items.data[indices[k]].removed = true; }
+        changed = true;
+    }
+    return changed;
+}
+
+// var t; t = value;  becomes  var t = value;  and  var t = a; t = f(t);
+// becomes  var t = f(a);  when t is read once in f and f has no effects.
+fn so_declare_merge(block: SmBlock*): bool {
+    var changed = false;
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var s = block.items.data[i];
+        if s.removed { continue; }
+        if s.body != null && so_declare_merge(s.body) { changed = true; }
+        if s.otherwise != null && so_declare_merge(s.otherwise) { changed = true; }
+        if s.kind != SmStmtKind.Declare { continue; }
+        for (var j = i + 1; j < block.items.length; j++) {
+            var next = block.items.data[j];
+            if next.removed { continue; }
+            if next.kind == SmStmtKind.Assign && next.target.kind == SmExprKind.Variable && next.target.variable == s.variable {
+                var uses = so_count_uses(next.value, s.variable);
+                if s.value == null && uses == 0 {
+                    s.value = next.value;
+                    next.removed = true;
+                    changed = true;
+                } else if s.value != null && uses == 1 && !so_effects(next.value) {
+                    s.value = so_substitute(next.value, s.variable, s.value);
+                    next.removed = true;
+                    changed = true;
+                } else if s.value != null && uses == 0 && !so_effects(s.value) {
+                    s.value = next.value;
+                    next.removed = true;
+                    changed = true;
+                }
+            }
+            break;
+        }
+    }
+    return changed;
+}
+
+// ----- Dead code
+
+fn so_dead_block(block: SmBlock*): bool {
+    var changed = false;
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.body != null && so_dead_block(s.body) { changed = true; }
+        if s.otherwise != null && so_dead_block(s.otherwise) { changed = true; }
+        if s.kind == SmStmtKind.Declare {
+            var v = s.variable;
+            if v.reads == 0 && v.addressed == 0 && v.space == SmSpace.Function && !so_effects(s.value) {
+                s.removed = true;
+                changed = true;
+            }
+            continue;
+        }
+        if s.kind == SmStmtKind.Assign {
+            var root = sm_place_root(s.target);
+            if root != null && root.space == SmSpace.Function && root.reads == 0 && root.addressed == 0
+                && !so_effects(s.value) && !so_effects(s.target) {
+                s.removed = true;
+                changed = true;
+            }
+            continue;
+        }
+        if s.kind == SmStmtKind.Evaluate && !so_effects(s.value) { s.removed = true; changed = true; }
+    }
+    return changed;
+}
+
+// ----- Expression rewrites
+
+fn so_literal_is(e: SmExpr*, value: u64): bool {
+    return e != null && e.kind == SmExprKind.Literal && (e.bits & 4294967295) == value;
+}
+
+fn so_power_of_two(e: SmExpr*): u32 {
+    if e == null || e.kind != SmExprKind.Literal { return 0; }
+    var value = e.bits & 4294967295;
+    if value < 2 || (value & (value - 1)) != 0 { return 0; }
+    var k: u32 = 0;
+    while (value >> convert(u64, k)) != 1 { k++; }
+    return k;
+}
+
+fn so_rewrite(m: SmModule*, e: SmExpr*): SmExpr* {
+    if e == null { return null; }
+    e.left = so_rewrite(m, e.left);
+    e.right = so_rewrite(m, e.right);
+    e.third = so_rewrite(m, e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { e.args[i] = so_rewrite(m, e.args[i]); }
+    var folded = so_fold(m, e);
+    if folded != e { return folded; }
+    if e.kind == SmExprKind.Binary && sm_integer(e.type) && e.type.kind != SmKind.Vector {
+        // 0 - x is -x and all-ones ^ x is ~x for integers.
+        if e.op == SmOp.Sub && so_literal_is(e.left, 0) { return sm_unary(m, SmOp.Negate, e.right, e.type); }
+        if e.op == SmOp.Xor && so_literal_is(e.left, 4294967295) { return sm_unary(m, SmOp.BitNot, e.right, e.type); }
+        // i32 right shift by a constant: i32(u32(s ^ 0x80000000) / 2^k) - 2^(31-k).
+        if e.op == SmOp.Sub && e.type.kind == SmKind.I32 && e.left.kind == SmExprKind.Convert {
+            var quotient = e.left.left;
+            if quotient.kind == SmExprKind.Binary && (quotient.op == SmOp.Div || quotient.op == SmOp.ShiftRight) && quotient.type.kind == SmKind.U32 {
+                var k = quotient.op == SmOp.Div ? so_power_of_two(quotient.right) : quotient.right.kind == SmExprKind.Literal ? convert(u32, quotient.right.bits & 31) : 0;
+                var unsigned = quotient.left;
+                if k != 0 && unsigned.kind == SmExprKind.Convert && unsigned.left.kind == SmExprKind.Binary {
+                    var flipped = unsigned.left;
+                    if flipped.op == SmOp.Xor && so_literal_is(flipped.right, 0x80000000) && so_literal_is(e.right, convert(u64, 1) << convert(u64, 31 - k)) {
+                        return sm_binary(m, SmOp.ShiftRight, flipped.left, sm_literal(m, m.u32_type, convert(u64, k)), e.type);
+                    }
+                }
+            }
+        }
+        // Unsigned division and multiplication by powers of two are shifts.
+        if e.type.kind == SmKind.U32 && (e.op == SmOp.Div || e.op == SmOp.Mul) {
+            var k = so_power_of_two(e.right);
+            if k != 0 {
+                return sm_binary(m, e.op == SmOp.Div ? SmOp.ShiftRight : SmOp.ShiftLeft, e.left,
+                    sm_literal(m, m.u32_type, convert(u64, k)), e.type);
+            }
+        }
+        if e.type.kind == SmKind.I32 && e.op == SmOp.Mul {
+            var k = so_power_of_two(e.right);
+            if k != 0 { return sm_binary(m, SmOp.ShiftLeft, e.left, sm_literal(m, m.u32_type, convert(u64, k)), e.type); }
+        }
+    }
+    // WGSL takes shift counts modulo the bit width already: x << (n & 31) is x << n.
+    if m.dialect == SmDialect.WGSL && e.kind == SmExprKind.Binary && (e.op == SmOp.ShiftLeft || e.op == SmOp.ShiftRight)
+        && e.right != null && e.right.kind == SmExprKind.Binary && e.right.op == SmOp.And && so_literal_is(e.right.right, 31) {
+        e.right = e.right.left;
+    }
+    // f32 negation is a flip of the sign bit in Foundation: -x.
+    if e.kind == SmExprKind.Bitcast && e.type.kind == SmKind.F32 && e.left.kind == SmExprKind.Binary
+        && e.left.op == SmOp.Xor && so_literal_is(e.left.right, 0x80000000) && e.left.left.kind == SmExprKind.Bitcast
+        && e.left.left.left.type.kind == SmKind.F32 {
+        var negated = e.left.left.left;
+        if negated.kind == SmExprKind.Literal { return sm_literal(m, m.f32_type, (negated.bits & 4294967295) ^ 0x80000000); }
+        return sm_unary(m, SmOp.Negate, negated, m.f32_type);
+    }
+    // Booleans: false == x is !x, x == true is x, !!x is x.
+    if e.kind == SmExprKind.Binary && (e.op == SmOp.Eq || e.op == SmOp.Ne) && e.left.type.kind == SmKind.Bool {
+        var literal = e.left.kind == SmExprKind.Literal ? e.left : e.right.kind == SmExprKind.Literal ? e.right : null;
+        var other = literal == e.left ? e.right : e.left;
+        if literal != null && other.kind != SmExprKind.Literal {
+            var positive = (literal.bits != 0) == (e.op == SmOp.Eq);
+            return positive ? other : sm_unary(m, SmOp.Not, other, m.bool_type);
+        }
+    }
+    if e.kind == SmExprKind.Unary && e.op == SmOp.Not && e.left.kind == SmExprKind.Unary && e.left.op == SmOp.Not {
+        return e.left.left;
+    }
+    // select(0, 1, c) is the conversion of c.
+    if e.kind == SmExprKind.Select && e.third.type.kind == SmKind.Bool && sm_scalar_kind(e.type.kind)
+        && e.type.kind != SmKind.Bool && e.left.kind == SmExprKind.Literal && e.right.kind == SmExprKind.Literal {
+        var one = e.type.kind == SmKind.F32 ? convert(u64, 0x3f800000) : convert(u64, 1);
+        if (e.left.bits & 4294967295) == 0 && (e.right.bits & 4294967295) == one {
+            return sm_convert(m, SmExprKind.Convert, e.third, e.type);
+        }
+    }
+    // u32(i32) of a u32 value and the like collapse.
+    if (e.kind == SmExprKind.Convert || e.kind == SmExprKind.Bitcast) && sm_same_type(e.left.type, e.type) { return e.left; }
+    if e.kind == SmExprKind.Convert && e.left.kind == SmExprKind.Literal && sm_integer(e.type) && sm_integer(e.left.type)
+        && e.type.kind != SmKind.Vector {
+        return sm_literal(m, e.type, e.left.bits & 4294967295);
+    }
+    return e;
+}
+
+fn so_rewrite_block(m: SmModule*, block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        s.value = so_rewrite(m, s.value);
+        if s.kind == SmStmtKind.Assign { s.target = so_rewrite(m, s.target); }
+        so_rewrite_block(m, s.body);
+        so_rewrite_block(m, s.otherwise);
+    }
+}
+
+// ----- Driver
+
+fn sm_optimize(m: SmModule*, f: SmFunction*): void {
+    so_rewrite_block(m, f.body);
+    for (var round: u32 = 0; round < 64; round++) {
+        var changed = false;
+        if so_inline_calls_block(m, f.body) { changed = true; }
+        so_count(f);
+        if so_inline_block(m, f.body) { changed = true; }
+        if so_merge_block(m, f.body) { changed = true; }
+        if so_declare_merge(f.body) { changed = true; }
+        so_count(f);
+        if so_alias_block(m, f, f.body) { changed = true; }
+        so_count(f);
+        if so_conditional_block(m, f.body) { changed = true; }
+        so_count(f);
+        if so_array_copies(f.body) { changed = true; }
+        if so_sink_declarations(f.body) { changed = true; }
+        so_count(f);
+        if so_loops(m, f.body) { changed = true; }
+        if so_return_merge(f.body) { changed = true; }
+        so_count(f);
+        if so_dead_block(f.body) { changed = true; }
+        if !changed {
+            so_rewrite_block(m, f.body);
+            so_count(f);
+            if !so_inline_block(m, f.body) { break; }
+        }
+    }
+    so_rewrite_block(m, f.body);
+    so_count(f);
+    so_effect_statements(f.body);
+    so_count(f);
+}
+
+// ----- Loops
+
+fn so_live_items(block: SmBlock*, out: SmStmt**, capacity: usize): usize {
+    var n: usize = 0;
+    if block == null { return 0; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if n < capacity { out[n] = s; }
+        n++;
+    }
+    return n;
+}
+
+fn so_counter_test(e: SmExpr*, limit: u64*): SmVariable* {
+    if e == null || e.kind != SmExprKind.Binary || e.op != SmOp.Eq || !sm_integer(e.left.type) { return null; }
+    if e.left.kind == SmExprKind.Variable && e.right.kind == SmExprKind.Literal { *limit = e.right.bits & 4294967295; return e.left.variable; }
+    if e.right.kind == SmExprKind.Variable && e.left.kind == SmExprKind.Literal { *limit = e.left.bits & 4294967295; return e.right.variable; }
+    return null;
+}
+
+fn so_increment(s: SmStmt*, v: SmVariable*): bool {
+    if s.kind != SmStmtKind.Assign || s.target.kind != SmExprKind.Variable || s.target.variable != v { return false; }
+    var value = s.value;
+    return value.kind == SmExprKind.Binary && value.op == SmOp.Add && value.left.kind == SmExprKind.Variable
+        && value.left.variable == v && so_literal_is(value.right, 1);
+}
+
+fn so_only_break(block: SmBlock*): bool {
+    var items: SmStmt*[2];
+    return so_live_items(block, &items[0], 2) == 1 && items[0].kind == SmStmtKind.Break;
+}
+
+fn so_continues(block: SmBlock*): bool {
+    if block == null { return false; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.kind == SmStmtKind.Continue { return true; }
+        if s.kind == SmStmtKind.Loop || s.kind == SmStmtKind.For { continue; }
+        if so_continues(s.body) || so_continues(s.otherwise) { return true; }
+    }
+    return false;
+}
+
+// i = 0; loop { if i == N { break; } D[i] = S[i]; i++; }  is  D = S.
+fn so_array_copies(block: SmBlock*): bool {
+    var changed = false;
+    var previous: SmStmt* = null;
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.body != null && so_array_copies(s.body) { changed = true; }
+        if s.otherwise != null && so_array_copies(s.otherwise) { changed = true; }
+        var before = previous;
+        previous = s;
+        if s.kind != SmStmtKind.Loop || before == null { continue; }
+        var items: SmStmt*[4];
+        if so_live_items(s.body, &items[0], 4) != 3 { continue; }
+        var limit: u64 = 0;
+        var test = items[0];
+        if test.kind != SmStmtKind.If || !so_only_break(test.body) || so_live_items(test.otherwise, &items[3], 1) != 0 { continue; }
+        var counter = so_counter_test(test.value, &limit);
+        if counter == null || !so_increment(items[2], counter) { continue; }
+        var copy = items[1];
+        if copy.kind != SmStmtKind.Assign || copy.target.kind != SmExprKind.Index || copy.value.kind != SmExprKind.Index { continue; }
+        var target = copy.target;
+        var source = copy.value;
+        if target.right.kind != SmExprKind.Variable || target.right.variable != counter
+            || source.right.kind != SmExprKind.Variable || source.right.variable != counter { continue; }
+        if target.left.type.kind != SmKind.Array || convert(u64, target.left.type.count) != limit
+            || !sm_same_type(target.left.type, source.left.type) { continue; }
+        if so_reads(target.left, counter) || so_reads(source.left, counter) { continue; }
+        var zero = before.kind == SmStmtKind.Declare && before.variable == counter && so_literal_is(before.value, 0)
+            || before.kind == SmStmtKind.Assign && before.target.kind == SmExprKind.Variable && before.target.variable == counter
+                && so_literal_is(before.value, 0);
+        if !zero { continue; }
+        s.kind = SmStmtKind.Assign;
+        s.target = target.left;
+        s.value = source.left;
+        s.body = null;
+        changed = true;
+    }
+    return changed;
+}
+
+// Structured loops: loop { if c { B } else { break; } U } is for (; c; U) B when B
+// does not continue. The first-entry flag of the Tower for loop,
+//   var f = true; loop { if f { f = false; } else { U } if c { B } else { break; } }
+// is for (; c; U) B with continue allowed.
+fn so_loops(m: SmModule*, block: SmBlock*): bool {
+    var changed = false;
+    var previous: SmStmt* = null;
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.body != null && so_loops(m, s.body) { changed = true; }
+        if s.otherwise != null && so_loops(m, s.otherwise) { changed = true; }
+        var before = previous;
+        previous = s;
+        if s.kind != SmStmtKind.Loop { continue; }
+        var items: SmStmt*[3];
+        var count = so_live_items(s.body, &items[0], 3);
+        if count >= 1 && count <= 2 && items[0].kind == SmStmtKind.If && so_only_break(items[0].otherwise)
+            && !so_continues(items[0].body) && (count == 1 || items[1].kind == SmStmtKind.Assign) {
+            var update = sm_new_block(m);
+            if update == null { return changed; }
+            if count == 2 { sm_append(m, update, items[1]); }
+            var body = items[0].body;
+            s.kind = SmStmtKind.For;
+            s.value = items[0].value;
+            s.body = body;
+            s.otherwise = update;
+            changed = true;
+            continue;
+        }
+        if count == 2 && before != null && before.kind == SmStmtKind.Declare && so_bool_literal(before.value, true)
+            && items[0].kind == SmStmtKind.If && items[0].value.kind == SmExprKind.Variable
+            && items[0].value.variable == before.variable && items[1].kind == SmStmtKind.If && so_only_break(items[1].otherwise) {
+            var flag = before.variable;
+            var reset: SmStmt*[2];
+            var advance: SmStmt*[2];
+            if so_live_items(items[0].body, &reset[0], 2) != 1 || so_live_items(items[0].otherwise, &advance[0], 2) != 1 { continue; }
+            var r = reset[0];
+            if r.kind != SmStmtKind.Assign || r.target.kind != SmExprKind.Variable || r.target.variable != flag
+                || !so_bool_literal(r.value, false) || advance[0].kind != SmStmtKind.Assign { continue; }
+            // The flag must have no other use.
+            if flag.reads != 1 || flag.writes != 1 || flag.addressed != 0 { continue; }
+            var update = sm_new_block(m);
+            if update == null { return changed; }
+            sm_append(m, update, advance[0]);
+            before.removed = true;
+            s.kind = SmStmtKind.For;
+            s.value = items[1].value;
+            s.body = items[1].body;
+            s.otherwise = update;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+// ----- Declarations close to their first assignment
+
+fn so_statement_mentions(s: SmStmt*, v: SmVariable*): bool {
+    if s.removed { return false; }
+    if s.kind == SmStmtKind.Declare && s.variable == v { return true; }
+    if so_count_uses(s.value, v) != 0 { return true; }
+    if s.kind == SmStmtKind.Assign && so_count_uses(s.target, v) != 0 { return true; }
+    if s.body != null { foreach (var item in &s.body.items) { if so_statement_mentions(item, v) { return true; } } }
+    if s.otherwise != null { foreach (var item in &s.otherwise.items) { if so_statement_mentions(item, v) { return true; } } }
+    return false;
+}
+
+fn so_sink_declarations(block: SmBlock*): bool {
+    var changed = false;
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var s = block.items.data[i];
+        if s.removed { continue; }
+        if s.body != null && so_sink_declarations(s.body) { changed = true; }
+        if s.otherwise != null && so_sink_declarations(s.otherwise) { changed = true; }
+        if s.kind != SmStmtKind.Declare || s.value != null { continue; }
+        var v = s.variable;
+        for (var j = i + 1; j < block.items.length; j++) {
+            var next = block.items.data[j];
+            if next.removed || !so_statement_mentions(next, v) { continue; }
+            if next.kind == SmStmtKind.Assign && next.target.kind == SmExprKind.Variable && next.target.variable == v
+                && so_count_uses(next.value, v) == 0 && j != i + 1 {
+                next.kind = SmStmtKind.Declare;
+                next.variable = v;
+                next.target = null;
+                s.removed = true;
+                changed = true;
+            }
+            break;
+        }
+    }
+    return changed;
+}
+
+// ----- Constant folding of integer scalars (wrapping, as WGSL and Tower agree)
+
+fn so_fold(m: SmModule*, e: SmExpr*): SmExpr* {
+    if e.kind == SmExprKind.Unary && e.left.kind == SmExprKind.Literal && sm_integer(e.type) && e.type.kind != SmKind.Vector {
+        var a = convert(u32, e.left.bits & 4294967295);
+        if e.op == SmOp.Negate { return sm_literal(m, e.type, convert(u64, 0 - a)); }
+        if e.op == SmOp.BitNot { return sm_literal(m, e.type, convert(u64, ~a)); }
+    }
+    if e.kind != SmExprKind.Binary || e.left.kind != SmExprKind.Literal || e.right.kind != SmExprKind.Literal { return e; }
+    if !sm_integer(e.left.type) || e.left.type.kind == SmKind.Vector { return e; }
+    var a = convert(u32, e.left.bits & 4294967295);
+    var b = convert(u32, e.right.bits & 4294967295);
+    var signed = e.left.type.kind == SmKind.I32;
+    var sa = bits(i32, a);
+    var sb = bits(i32, b);
+    var t = e.type;
+    if e.op == SmOp.Add { return sm_literal(m, t, convert(u64, a + b)); }
+    if e.op == SmOp.Sub { return sm_literal(m, t, convert(u64, a - b)); }
+    if e.op == SmOp.Mul { return sm_literal(m, t, convert(u64, a * b)); }
+    if e.op == SmOp.And { return sm_literal(m, t, convert(u64, a & b)); }
+    if e.op == SmOp.Or { return sm_literal(m, t, convert(u64, a | b)); }
+    if e.op == SmOp.Xor { return sm_literal(m, t, convert(u64, a ^ b)); }
+    if e.op == SmOp.ShiftLeft { return sm_literal(m, t, convert(u64, a << (b & 31))); }
+    if e.op == SmOp.ShiftRight {
+        if signed { return sm_literal(m, t, convert(u64, bits(u32, sa >> (b & 31)))); }
+        return sm_literal(m, t, convert(u64, a >> (b & 31)));
+    }
+    if (e.op == SmOp.Div || e.op == SmOp.Rem) && b != 0 && !(signed && sa == -2147483647 - 1 && sb == -1) {
+        if signed {
+            var q = e.op == SmOp.Div ? sa / sb : sa % sb;
+            return sm_literal(m, t, convert(u64, bits(u32, q)));
+        }
+        return sm_literal(m, t, convert(u64, e.op == SmOp.Div ? a / b : a % b));
+    }
+    var result = false;
+    var compare = true;
+    if e.op == SmOp.Eq { result = a == b; }
+    else if e.op == SmOp.Ne { result = a != b; }
+    else if e.op == SmOp.Lt { result = signed ? sa < sb : a < b; }
+    else if e.op == SmOp.Le { result = signed ? sa <= sb : a <= b; }
+    else if e.op == SmOp.Gt { result = signed ? sa > sb : a > b; }
+    else if e.op == SmOp.Ge { result = signed ? sa >= sb : a >= b; }
+    else { compare = false; }
+    if compare { return sm_literal(m, m.bool_type, result ? 1 : 0); }
+    return e;
+}
+
+// ----- Function purity: whether a call can move past other code
+
+fn so_shared_space(space: SmSpace): bool {
+    return space == SmSpace.Private || space == SmSpace.Workgroup || space == SmSpace.Storage;
+}
+
+fn so_purity_expr(f: SmFunction*, e: SmExpr*): void {
+    if e == null { return; }
+    if e.kind == SmExprKind.Variable && so_shared_space(e.variable.space) { f.reads_shared = true; }
+    if e.kind == SmExprKind.Deref { f.reads_shared = true; }
+    if e.kind == SmExprKind.Call {
+        var callee = e.function;
+        sm_purity(callee);
+        if callee.writes_memory { f.writes_memory = true; }
+        if callee.reads_shared { f.reads_shared = true; }
+    }
+    if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.WorkgroupBarrier)
+        && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) {
+        f.writes_memory = true;
+        f.reads_shared = true;
+    }
+    so_purity_expr(f, e.left);
+    so_purity_expr(f, e.right);
+    so_purity_expr(f, e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { so_purity_expr(f, e.args[i]); }
+}
+
+fn so_purity_block(f: SmFunction*, block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.kind == SmStmtKind.Assign {
+            var root = sm_place_root(s.target);
+            var through_pointer = false;
+            var t = s.target;
+            while t != null && t.kind != SmExprKind.Variable {
+                if t.kind == SmExprKind.Deref { through_pointer = true; }
+                t = t.left;
+            }
+            if root == null || through_pointer || root.space != SmSpace.Function { f.writes_memory = true; }
+            so_purity_expr(f, s.target);
+        }
+        so_purity_expr(f, s.value);
+        so_purity_block(f, s.body);
+        so_purity_block(f, s.otherwise);
+    }
+}
+
+// Computed once per translated function, callees first.
+fn sm_purity(f: SmFunction*): void {
+    if f.state != 2 || f.purity_known { return; }
+    f.purity_known = true;
+    so_purity_block(f, f.body);
+}
+
+// ----- Evaluation order
+
+// Walk e in evaluation order (operands left to right, a call after its
+// arguments) up to the read of v: 1 when v is reached with nothing before it
+// that a moved effect could disturb, 2 when an effect, a shared read or a read
+// of an addressed local comes first, 0 when v is not in e and e is quiet.
+fn so_before(e: SmExpr*, v: SmVariable*): u32 {
+    if e == null { return 0; }
+    if e.kind == SmExprKind.Variable {
+        if e.variable == v { return 1; }
+        if so_shared_space(e.variable.space) || e.variable.addressed != 0 { return 2; }
+        return 0;
+    }
+    if e.kind == SmExprKind.Deref { return 2; }
+    var r = so_before(e.left, v);
+    if r != 0 { return r; }
+    r = so_before(e.right, v);
+    if r != 0 { return r; }
+    r = so_before(e.third, v);
+    if r != 0 { return r; }
+    for (var i: u32 = 0; i < e.arg_count; i++) {
+        r = so_before(e.args[i], v);
+        if r != 0 { return r; }
+    }
+    // The node itself runs after its operands.
+    if e.kind == SmExprKind.Call && (e.function == null || !e.function.purity_known || e.function.writes_memory || e.function.reads_shared) { return 2; }
+    if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.WorkgroupBarrier)
+        && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) { return 2; }
+    return 0;
+}
+
+// Whether a value with effects can replace the read of v in the statement:
+// nothing evaluated before that read may observe or perform effects. The
+// target of an assignment counts as evaluated first.
+fn so_quiet_before(s: SmStmt*, v: SmVariable*): bool {
+    if s.kind == SmStmtKind.Assign {
+        var t = s.target;
+        while t != null && t.kind != SmExprKind.Variable {
+            if t.kind == SmExprKind.Index {
+                var r = so_before(t.right, v);
+                if r == 1 { return true; }
+                if r == 2 { return false; }
+            }
+            if t.kind == SmExprKind.Deref { return false; }
+            t = t.left;
+        }
+    }
+    return so_before(s.value, v) == 1;
+}
+
+// r = e; return r;  is  return e;
+fn so_return_merge(block: SmBlock*): bool {
+    var changed = false;
+    var previous: SmStmt* = null;
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.body != null && so_return_merge(s.body) { changed = true; }
+        if s.otherwise != null && so_return_merge(s.otherwise) { changed = true; }
+        if s.kind == SmStmtKind.Return && s.value != null && s.value.kind == SmExprKind.Variable && previous != null
+            && previous.kind == SmStmtKind.Assign && previous.target.kind == SmExprKind.Variable
+            && previous.target.variable == s.value.variable && previous.target.variable.space == SmSpace.Function {
+            s.value = previous.value;
+            previous.removed = true;
+            changed = true;
+        }
+        previous = s;
+    }
+    return changed;
+}
+
+// ----- Calls of small functions
+
+fn so_size(e: SmExpr*): u32 {
+    if e == null { return 0; }
+    var n: u32 = 1 + so_size(e.left) + so_size(e.right) + so_size(e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { n += so_size(e.args[i]); }
+    return n;
+}
+
+// A deep copy of e, in which the variables from[i] are copies of to[i].
+fn so_clone(m: SmModule*, e: SmExpr*, from: SmVariable**, to: SmExpr**, count: u32): SmExpr* {
+    if e == null { return null; }
+    if e.kind == SmExprKind.Variable {
+        for (var i: u32 = 0; i < count; i++) {
+            if e.variable == from[i] { return so_clone(m, to[i], from, to, 0); }
+        }
+    }
+    var c = sm_new_expr(m, e.kind, e.type);
+    if c == null { return null; }
+    c.op = e.op;
+    c.bits = e.bits;
+    c.member = e.member;
+    c.variable = e.variable;
+    c.function = e.function;
+    c.left = so_clone(m, e.left, from, to, count);
+    c.right = so_clone(m, e.right, from, to, count);
+    c.third = so_clone(m, e.third, from, to, count);
+    if e.arg_count != 0 {
+        if !sm_new_args(m, c, e.arg_count) { return null; }
+        for (var i: u32 = 0; i < e.arg_count; i++) { c.args[i] = so_clone(m, e.args[i], from, to, count); }
+    }
+    return c;
+}
+
+fn so_reads_locals(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable && e.variable.space == SmSpace.Function { return true; }
+    if so_reads_locals(e.left) || so_reads_locals(e.right) || so_reads_locals(e.third) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if so_reads_locals(e.args[i]) { return true; } }
+    return false;
+}
+
+// A value that may be computed more than once without cost or change.
+fn so_simple(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Literal { return true; }
+    if e.kind == SmExprKind.Variable { return e.variable.space != SmSpace.Storage && e.variable.space != SmSpace.Workgroup; }
+    if e.kind == SmExprKind.Member { return so_simple(e.left); }
+    return false;
+}
+
+// What a function returns, when its body is only `return value;` without effects, and the value
+// reads only parameters and module variables.
+fn so_inline_value(f: SmFunction*): SmExpr* {
+    if f.state != 2 || f.entry != SmEntry.None || f.body == null { return null; }
+    var only: SmStmt* = null;
+    if so_live(f.body, &only) != 1 || only.kind != SmStmtKind.Return || only.value == null { return null; }
+    foreach (var &p in &f.parameters) {
+        if p.role == SmParameterRole.Pointer || p.role == SmParameterRole.Invocation { return null; }
+    }
+    if so_effects(only.value) || so_reads_locals(only.value) { return null; }
+    return only.value;
+}
+
+// Calls of functions that are only `return value;` become the value, where that is no larger than
+// the call and its declaration: small values, and functions called once.
+fn so_inline_calls_expr(m: SmModule*, e: SmExpr*, changed: bool*): SmExpr* {
+    if e == null { return null; }
+    e.left = so_inline_calls_expr(m, e.left, changed);
+    e.right = so_inline_calls_expr(m, e.right, changed);
+    e.third = so_inline_calls_expr(m, e.third, changed);
+    for (var i: u32 = 0; i < e.arg_count; i++) { e.args[i] = so_inline_calls_expr(m, e.args[i], changed); }
+    if e.kind != SmExprKind.Call || e.function == null { return e; }
+    var f = e.function;
+    var value = so_inline_value(f);
+    if value == null { return e; }
+    var size = so_size(value);
+    if size > 8 && f.calls > 1 { return e; }
+    var from: SmVariable*[16] = default;
+    var count: u32 = 0;
+    foreach (var &p in &f.parameters) {
+        if p.role == SmParameterRole.Result { continue; }
+        if count == 16 { return e; }
+        from[count] = p.variable;
+        count++;
+    }
+    if count != e.arg_count { return e; }
+    for (var i: u32 = 0; i < count; i++) {
+        var argument = e.args[i];
+        if so_effects(argument) { return e; }
+        if so_count_uses(value, from[i]) > 1 && !so_simple(argument) { return e; }
+    }
+    var copy = so_clone(m, value, &from[0], e.args, count);
+    if copy == null { return e; }
+    *changed = true;
+    return copy;
+}
+
+fn so_inline_calls_block(m: SmModule*, block: SmBlock*): bool {
+    if block == null { return false; }
+    var changed = false;
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        s.value = so_inline_calls_expr(m, s.value, &changed);
+        if s.kind == SmStmtKind.Assign { s.target = so_inline_calls_expr(m, s.target, &changed); }
+        if so_inline_calls_block(m, s.body) { changed = true; }
+        if so_inline_calls_block(m, s.otherwise) { changed = true; }
+    }
+    return changed;
+}
+
+fn so_count_calls_expr(e: SmExpr*): void {
+    if e == null { return; }
+    if e.kind == SmExprKind.Call && e.function != null { e.function.calls++; }
+    so_count_calls_expr(e.left);
+    so_count_calls_expr(e.right);
+    so_count_calls_expr(e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { so_count_calls_expr(e.args[i]); }
+}
+
+fn so_count_calls_block(block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        so_count_calls_expr(s.value);
+        if s.kind == SmStmtKind.Assign { so_count_calls_expr(s.target); }
+        so_count_calls_block(s.body);
+        so_count_calls_block(s.otherwise);
+    }
+}
+
+fn so_collect_callees_expr(f: SmFunction*, e: SmExpr*): void {
+    if e == null { return; }
+    if e.kind == SmExprKind.Call && e.function != null {
+        var known = false;
+        foreach (var callee in &f.callees) { if callee == e.function { known = true; } }
+        if !known { vector_push(&f.callees, e.function); }
+    }
+    so_collect_callees_expr(f, e.left);
+    so_collect_callees_expr(f, e.right);
+    so_collect_callees_expr(f, e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { so_collect_callees_expr(f, e.args[i]); }
+}
+
+fn so_collect_callees_block(f: SmFunction*, block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        so_collect_callees_expr(f, s.value);
+        if s.kind == SmStmtKind.Assign { so_collect_callees_expr(f, s.target); }
+        so_collect_callees_block(f, s.body);
+        so_collect_callees_block(f, s.otherwise);
+    }
+}
+
+// Callees first, so that a call sees the callee's final body.
+fn so_optimize_tree(m: SmModule*, f: SmFunction*): void {
+    if f.optimized || f.state != 2 || f.intrinsic != 0 { return; }
+    f.optimized = true;
+    for (var i: usize = 0; i < f.callees.length; i++) { so_optimize_tree(m, f.callees.data[i]); }
+    sm_optimize(m, f);
+    f.callees.length = 0;
+    so_collect_callees_block(f, f.body);
+}
+
+fn sm_optimize_all(m: SmModule*): void {
+    foreach (var f in &m.functions) {
+        if f.state == 2 && f.intrinsic == 0 { so_count_calls_block(f.body); }
+    }
+    foreach (var f in &m.functions) { so_optimize_tree(m, f); }
+}

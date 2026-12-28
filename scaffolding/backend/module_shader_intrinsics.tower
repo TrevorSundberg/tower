@@ -1,0 +1,113 @@
+import tower;
+
+// Library functions with a native shader meaning. The vector library
+// (library.float_vectors, vector_lanes, vector_bits) and the shader library
+// (library.graphics.shader) define them as ordinary Tower functions with CPU
+// bodies; the shader writer replaces calls by operators and builtins. Generic
+// instances are named after their template, e.g. `lanes4_add(i32)`.
+
+enum SmIntrinsic: u32 {
+    None,
+    VecAdd, VecSub, VecMul, VecDiv, VecRem, VecAnd, VecOr, VecXor, VecShl, VecShr, VecShru,
+    VecAddScalar, VecSubScalar, VecMulScalar, VecDivScalar, VecRemScalar, VecAndScalar, VecOrScalar, VecXorScalar,
+    VecShlScalar, VecShrScalar, VecShruScalar,
+    VecScalarMultiply, VecNegate, VecBitNot, VecEqual, Swizzle, SwizzleStore,
+    SelectLanes, AnyLanes, AllLanes, ConvertLanes, BitsLanes, AppendLane, PrependLane, JoinLanes, Lane, SetLane,
+    EqualLanes, NotEqualLanes, LessLanes, LessEqualLanes, GreaterLanes, GreaterEqualLanes, AndLanes, OrLanes, NotLanes,
+    Abs, Min, Max, Clamp, Dot, FirstLeadingBit, CountOneBits, Floor, Fract, Sin, Cos, Smoothstep, Mix, Sqrt,
+    WorkgroupBarrier, StorageBarrier, WorkgroupUniformLoad,
+    AtomicLoad, AtomicStore, AtomicAdd, AtomicSub, AtomicMax, AtomicMin, AtomicAnd, AtomicOr, AtomicXor, AtomicExchange,
+    TextureLoad, Splat, Construct, ImplicitConversion
+}
+
+struct SmIntrinsicName { name: u8*; intrinsic: SmIntrinsic; }
+
+// Compare the template name, which ends at '(' for a generic instance.
+fn sm_base_equal(name: u8*, start: usize, wanted: u8*): bool {
+    var i: usize = 0;
+    while wanted[i] != 0 {
+        if name[start + i] != wanted[i] { return false; }
+        i++;
+    }
+    var end = name[start + i];
+    return end == 0 || end == 40;
+}
+
+fn sm_lanes_operation(name: u8*, start: usize, lanes: u32*): usize {
+    // lanes2_, lanes3_ or lanes4_
+    var prefix = "lanes";
+    for (var i: usize = 0; i < 5; i++) { if name[start + i] != prefix[i] { return 0; } }
+    var digit = name[start + 5];
+    if digit < 50 || digit > 52 || name[start + 6] != 95 { return 0; }
+    *lanes = convert(u32, digit - 48);
+    return start + 7;
+}
+
+fn sm_intrinsic_named(name: u8*): SmIntrinsic {
+    var conversion = "implicit_";
+    var is_implicit = true;
+    for (var i: usize = 0; i < 9; i++) { if name[i] != conversion[i] { is_implicit = false; break; } }
+    if is_implicit { return SmIntrinsic.ImplicitConversion; }
+    var start: usize = 0;
+    var generic = "generic_";
+    var is_generic = true;
+    for (var i: usize = 0; i < 8; i++) { if name[i] != generic[i] { is_generic = false; break; } }
+    if is_generic { start = 8; }
+    var lanes: u32 = 0;
+    var at = sm_lanes_operation(name, start, &lanes);
+    if at != 0 {
+        var vector_ops: SmIntrinsicName[32] = {
+            {"add", SmIntrinsic.VecAdd}, {"subtract", SmIntrinsic.VecSub}, {"multiply", SmIntrinsic.VecMul},
+            {"divide", SmIntrinsic.VecDiv}, {"remainder", SmIntrinsic.VecRem}, {"bit_and", SmIntrinsic.VecAnd},
+            {"bit_or", SmIntrinsic.VecOr}, {"bit_xor", SmIntrinsic.VecXor}, {"shift_left", SmIntrinsic.VecShl},
+            {"shift_right", SmIntrinsic.VecShr}, {"shift_right_unsigned", SmIntrinsic.VecShru},
+            {"add_scalar", SmIntrinsic.VecAddScalar}, {"subtract_scalar", SmIntrinsic.VecSubScalar},
+            {"multiply_scalar", SmIntrinsic.VecMulScalar}, {"divide_scalar", SmIntrinsic.VecDivScalar},
+            {"remainder_scalar", SmIntrinsic.VecRemScalar}, {"bit_and_scalar", SmIntrinsic.VecAndScalar},
+            {"bit_or_scalar", SmIntrinsic.VecOrScalar}, {"bit_xor_scalar", SmIntrinsic.VecXorScalar},
+            {"shift_left_scalar", SmIntrinsic.VecShlScalar}, {"shift_right_scalar", SmIntrinsic.VecShrScalar},
+            {"shift_right_unsigned_scalar", SmIntrinsic.VecShruScalar},
+            {"scalar_multiply", SmIntrinsic.VecScalarMultiply}, {"negate", SmIntrinsic.VecNegate},
+            {"bit_not", SmIntrinsic.VecBitNot}, {"equal", SmIntrinsic.VecEqual},
+            {"swizzle2", SmIntrinsic.Swizzle}, {"swizzle3", SmIntrinsic.Swizzle}, {"swizzle4", SmIntrinsic.Swizzle},
+            {"swizzle2_store", SmIntrinsic.SwizzleStore}, {"swizzle3_store", SmIntrinsic.SwizzleStore},
+            {"swizzle4_store", SmIntrinsic.SwizzleStore}
+        };
+        for (var i: usize = 0; i < countof(vector_ops); i++) {
+            if sm_base_equal(name, at, vector_ops[i].name) { return vector_ops[i].intrinsic; }
+        }
+        return SmIntrinsic.None;
+    }
+    if is_generic { return SmIntrinsic.None; }
+    var names: SmIntrinsicName[59] = {
+        {"select_lanes", SmIntrinsic.SelectLanes}, {"any", SmIntrinsic.AnyLanes}, {"all", SmIntrinsic.AllLanes},
+        {"convert_lanes", SmIntrinsic.ConvertLanes}, {"bits_lanes", SmIntrinsic.BitsLanes},
+        {"append_lane", SmIntrinsic.AppendLane}, {"prepend_lane", SmIntrinsic.PrependLane},
+        {"join_lanes", SmIntrinsic.JoinLanes}, {"lane", SmIntrinsic.Lane}, {"set_lane", SmIntrinsic.SetLane},
+        {"equal_lanes", SmIntrinsic.EqualLanes}, {"not_equal_lanes", SmIntrinsic.NotEqualLanes},
+        {"less_lanes", SmIntrinsic.LessLanes}, {"less_equal_lanes", SmIntrinsic.LessEqualLanes},
+        {"greater_lanes", SmIntrinsic.GreaterLanes}, {"greater_equal_lanes", SmIntrinsic.GreaterEqualLanes},
+        {"and_lanes", SmIntrinsic.AndLanes}, {"or_lanes", SmIntrinsic.OrLanes}, {"not_lanes", SmIntrinsic.NotLanes},
+        {"abs", SmIntrinsic.Abs}, {"min", SmIntrinsic.Min}, {"max", SmIntrinsic.Max}, {"clamp", SmIntrinsic.Clamp},
+        {"dot", SmIntrinsic.Dot}, {"first_leading_bit", SmIntrinsic.FirstLeadingBit},
+        {"count_one_bits", SmIntrinsic.CountOneBits}, {"floor", SmIntrinsic.Floor}, {"fract", SmIntrinsic.Fract},
+        {"sin", SmIntrinsic.Sin}, {"cos", SmIntrinsic.Cos}, {"smoothstep", SmIntrinsic.Smoothstep}, {"mix", SmIntrinsic.Mix},
+        {"sqrt", SmIntrinsic.Sqrt}, {"workgroup_barrier", SmIntrinsic.WorkgroupBarrier},
+        {"storage_barrier", SmIntrinsic.StorageBarrier}, {"workgroup_uniform_load", SmIntrinsic.WorkgroupUniformLoad},
+        {"atomic_load", SmIntrinsic.AtomicLoad}, {"atomic_store", SmIntrinsic.AtomicStore},
+        {"atomic_add", SmIntrinsic.AtomicAdd}, {"atomic_sub", SmIntrinsic.AtomicSub},
+        {"atomic_max", SmIntrinsic.AtomicMax}, {"atomic_min", SmIntrinsic.AtomicMin},
+        {"atomic_and", SmIntrinsic.AtomicAnd}, {"atomic_or", SmIntrinsic.AtomicOr},
+        {"atomic_xor", SmIntrinsic.AtomicXor}, {"atomic_exchange", SmIntrinsic.AtomicExchange},
+        {"texture_load", SmIntrinsic.TextureLoad}, {"converted_lanes", SmIntrinsic.ConvertLanes},
+        {"reinterpreted_lanes", SmIntrinsic.BitsLanes}, {"broadcast_lane", SmIntrinsic.Splat},
+        {"f32_2_splat", SmIntrinsic.Splat}, {"f32_3_splat", SmIntrinsic.Splat}, {"float4_splat", SmIntrinsic.Splat},
+        {"f32_2_components", SmIntrinsic.Construct}, {"f32_3_components", SmIntrinsic.Construct},
+        {"float4_components", SmIntrinsic.Construct}, {"f32_3_join", SmIntrinsic.Construct},
+        {"f32_4_join", SmIntrinsic.Construct}, {"f32_4_join_three", SmIntrinsic.Construct}
+    };
+    for (var i: usize = 0; i < countof(names); i++) {
+        if sm_base_equal(name, 0, names[i].name) { return names[i].intrinsic; }
+    }
+    return SmIntrinsic.None;
+}

@@ -212,6 +212,16 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("--webidl requires --target wasm32-unknown-unknown", ""); return 1;
         }
     }
+    var module_shader = driver_same(options.emit, "wgsl-module") || driver_same(options.emit, "glsl-module");
+    if module_shader && (options.source[0] == 0 || options.output[0] == 0 || options.providers != null || options.shader_stage != null
+        || options.workgroup_size != null || options.unit_count != 0 || options.link_count != 0 || options.link_executable
+        || options.interpret || options.library || options.test_mode != DriverTestMode.None || options.symbol != null
+        || options.execution_profile != null || (options.entry != null && options.entry[0] == 0)
+        || (options.one_module && (options.entry != null || !driver_same(options.emit, "wgsl-module")))) {
+        driver_error("--emit wgsl-module and --emit glsl-module take one Tower source and -o, and optionally --entry, or --one-module with wgsl-module", "");
+        return 1;
+    }
+    if options.one_module && !module_shader { driver_error("--one-module requires --emit wgsl-module", ""); return 1; }
     var webgpu = driver_same(options.target, "webgpu-spirv");
     var wgsl = driver_same(options.target, "webgpu-wgsl");
     if options.workgroup_size != null {
@@ -253,7 +263,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         }
     } else {
         if options.shader_stage != null { driver_error("--shader-stage requires --target vulkan1.1, webgpu-spirv or webgpu-wgsl", ""); return 1; }
-        if options.entry != null || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") {
+        if (options.entry != null && !module_shader) || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") {
             driver_error("--entry and shader output require --target vulkan1.1, webgpu-spirv or webgpu-wgsl", ""); return 1;
         }
     }

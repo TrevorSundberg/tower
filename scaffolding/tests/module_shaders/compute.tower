@@ -1,0 +1,131 @@
+// Compute entries for library.graphics.shader_modules: uniforms with and without a dynamic offset,
+// storage buffers that entries read, write and use atomically, a texture, workgroup and private
+// memory, pipeline constants, a constant table, structs and arrays by value, a pointer parameter,
+// loops with continue and break, barriers and the vector operations.
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+import library.vector_bits;
+import library.graphics.shader_modules;
+
+struct Block { rows: vec(i32, 4)[4]; }
+struct Tally { most: vec(f32, 4); squares: vec(f32, 4); }
+struct Frame { qp: u32; count: u32; lambda: f32; scale: vec(i32, 4); }
+
+[uniform(0, 0)] var frame: Frame;
+[dynamic_uniform(0, 1)] var wave: vec(u32, 4);
+[storage(0, 2)] var picture: u32*;
+[storage(0, 3)] var levels: u32*;
+[storage(0, 4)] var lists: u32*;
+[texture(0, 5)] var image: Texture2D;
+[workgroup] var work: i32[512];
+[workgroup] var best: u32[2];
+[workgroup] var choice: vec(u32, 4);
+[private] var length: u32;
+[override] var COLUMNS: u32;
+[override] var ROWS: u32;
+[override] var SWAPPED: bool;
+
+struct Table { words: u32[8]; }
+fn make_table(): Table {
+    var t: Table = default;
+    for (var i: u32 = 0; i < 8; i++) { t.words[i] = i * 3 + 1; }
+    return t;
+}
+var TABLE: Table = comptime(make_table());
+
+fn unpack(word: u32): vec(i32, 4) {
+    var shifts: vec(u32, 4) = {0, 8, 16, 24};
+    return convert_lanes(vec(i32, 4), (convert_lanes(vec(u32, 4), word) >> shifts) & 255);
+}
+
+fn pack(color: vec(i32, 4)): u32 {
+    var c = convert_lanes(vec(u32, 4), clamp(color, convert_lanes(vec(i32, 4), 0), convert_lanes(vec(i32, 4), 255)));
+    return c.x | (c.y << 8) | (c.z << 16) | (c.w << 24);
+}
+
+fn transpose4(m: Block): Block {
+    var t: Block = default;
+    for (var i: u32 = 0; i < 4; i++) {
+        t.rows[i] = {lane(m.rows[0], i), lane(m.rows[1], i), lane(m.rows[2], i), lane(m.rows[3], i)};
+    }
+    return t;
+}
+
+fn butterfly(m: Block): Block {
+    var a = m.rows[0] + m.rows[3];
+    var b = m.rows[1] + m.rows[2];
+    var c = m.rows[1] - m.rows[2];
+    var d = m.rows[0] - m.rows[3];
+    return {rows: {a + b, d + c, a - b, d - c}};
+}
+
+fn satd(m: Block): i32 {
+    var t = butterfly(transpose4(butterfly(m)));
+    var s = abs(t.rows[0]) + abs(t.rows[1]) + abs(t.rows[2]) + abs(t.rows[3]);
+    return (s.x + s.y + s.z + s.w) >> 1;
+}
+
+fn quantize_column(c: vec(i32, 4), f: vec(i32, 4), round: i32, shift: u32): vec(i32, 4) {
+    var level = (abs(c) * f + round) >> shift;
+    return select_lanes(level, -level, less_lanes(c, convert_lanes(vec(i32, 4), 0)));
+}
+
+fn tally(t: Tally*, even: vec(i32, 4), odd: vec(i32, 4)): void {
+    var v = convert_lanes(vec(f32, 4), even + odd);
+    t.most = t.most + abs(v);
+    t.squares = t.squares + v * v;
+}
+
+fn put(size: u32): void { length += size; }
+
+[compute(64, 1, 1)]
+fn blocks(invocation: ComputeInvocation): void {
+    var id = invocation.local_index;
+    var group = invocation.workgroup_id;
+    var my = wave.y + group.x;
+    var mx = wave.x - 2 * my;
+    var possible: bool[4] = {my > 0, mx > 0, true, mx > 0 && my > 0};
+    if id < 2 { atomic_store(&best[id], 0xffffffff); }
+    work[id] = bits(i32, picture[my * COLUMNS + mx + id]) - 128;
+    workgroup_barrier();
+    var m: Block = default;
+    for (var i: u32 = 0; i < 4; i++) { m.rows[i] = unpack(picture[id * 4 + i]); }
+    if possible[id / 16] { atomic_min(&best[id / 32], bits(u32, satd(m))); }
+    var q = quantize_column(m.rows[0], frame.scale, (1 << 15) / 3, 15 + frame.qp / 6);
+    var t: Tally = default;
+    tally(&t, q, m.rows[1]);
+    for (var step: u32 = 0; step < 10; step++) {
+        if step == 3 { continue; }
+        if (step & 1) != 0 && id == 0 { choice.x = step; }
+        workgroup_barrier();
+        if step > 7 { break; }
+    }
+    if id == 0 { choice = {1, TABLE.words[id % 8], atomic_load(&best[0]), 3}; }
+    var chosen = workgroup_uniform_load(&choice);
+    put(chosen.y);
+    var key = (bits(u32, satd(m) + convert(i32, frame.lambda * 4.0)) << 4) | chosen.x;
+    levels[my * 16 + id] = pack(q) ^ key ^ length ^ bits(u32, t.most.x + t.squares.y);
+    if q.x != 0 { atomic_store(&lists[4 + atomic_add(&lists[0], 1)], id); }
+}
+
+// Reads only `levels`, which this entry declares read-only, and `lists` without atomics.
+[compute(64, 1, 1)]
+fn totals(invocation: ComputeInvocation): void {
+    var id = invocation.global_id.x;
+    if id >= frame.count { return; }
+    var sum: u32 = 0;
+    for (var i: u32 = 0; i < 4; i++) { sum += levels[id * 4 + i]; }
+    picture[id] = sum + lists[0];
+}
+
+[compute(8, 8, 1)]
+fn convert_picture(invocation: ComputeInvocation): void {
+    var x = invocation.global_id.x * 8;
+    var y = invocation.global_id.y * 2;
+    if x >= COLUMNS * 16 || y >= ROWS * 16 { return; }
+    var color = texture_load(&image, min(x, COLUMNS * 16 - 1), y, 0);
+    var rgb = convert_lanes(vec(i32, 3), (SWAPPED ? color.bgr : color.rgb) * 255.0 + 0.5);
+    var luma = (rgb.x * 5983 + rgb.y * 20127 + rgb.z * 2032 + (16 << 15) + (1 << 14)) >> 15;
+    picture[y * COLUMNS * 4 + x / 4] = bits(u32, luma);
+}

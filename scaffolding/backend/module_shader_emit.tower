@@ -1,0 +1,940 @@
+import tower;
+import module_shader_ir;
+import module_shader_intrinsics;
+import module_shader_translate;
+import module_shader_optimize;
+import module_shader_print;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+
+// General shader modules: every function marked [compute(...)], [fragment] or
+// [vertex] (library.graphics.shader) becomes one WGSL or GLSL ES 3.00 module
+// with the functions, types and module variables it reaches. The result is
+// either one module's text or a JSON manifest of all of them with the
+// bindings, workgroup sizes and overrides a host needs to create pipelines.
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+
+fn sm_module_init(m: SmModule*, program: SemanticProgram*, modules: void*, dialect: SmDialect): bool {
+    m.program = program;
+    m.modules = modules;
+    m.dialect = dialect;
+    m.void_type = sm_new_type(m, SmKind.Void);
+    m.bool_type = sm_new_type(m, SmKind.Bool);
+    m.i32_type = sm_new_type(m, SmKind.I32);
+    m.u32_type = sm_new_type(m, SmKind.U32);
+    m.f32_type = sm_new_type(m, SmKind.F32);
+    return sm_ok(m) && m.void_type != null && m.f32_type != null;
+}
+
+fn sm_module_dispose(m: SmModule*): void {
+    foreach (var block in &m.blocks) { vector_dispose(&block.items); }
+    foreach (var f in &m.functions) {
+        vector_dispose(&f.parameters); vector_dispose(&f.locals); vector_dispose(&f.callees); vector_dispose(&f.globals);
+    }
+    vector_dispose(&m.blocks);
+    vector_dispose(&m.functions);
+    vector_dispose(&m.types);
+    vector_dispose(&m.globals);
+    vector_dispose(&m.entries);
+    sm_arena_dispose(&m.arena);
+}
+
+// ----- Entries
+
+fn sm_entry_attribute(declaration: void*, kind: SmEntry*, workgroup: u32*): bool {
+    var node = sem_get(declaration);
+    foreach (var attribute in &node.attributes) {
+        var value = sem_get(attribute);
+        if value.type.record == null { continue; }
+        var name = sm_record_name(value.type.record);
+        if sm_text_equal(name, "ShaderCompute") {
+            *kind = SmEntry.Compute;
+            for (var i: usize = 0; i < 3; i++) { workgroup[i] = convert(u32, sm_attribute_item(attribute, i)); }
+            return true;
+        }
+        if sm_text_equal(name, "ShaderFragment") { *kind = SmEntry.Fragment; return true; }
+        if sm_text_equal(name, "ShaderVertex") { *kind = SmEntry.Vertex; return true; }
+    }
+    return false;
+}
+
+fn sm_add_entry(m: SmModule*, declaration: void*, kind: SmEntry, workgroup: u32*): bool {
+    var f = sm_function(m, declaration);
+    if f == null { return false; }
+    f.entry = kind;
+    // The compiler qualifies a name that several modules use ("luma@/path/module.tower"); the
+    // entry point keeps its plain name, which must be unique among the entries.
+    var length: usize = 0;
+    while f.source_name[length] != 0 && f.source_name[length] != 64 { length++; }
+    if f.source_name[length] == 64 {
+        var plain = bits(u8*, sm_arena_allocate(&m.arena, length + 1, 1));
+        if plain == null { m.arena.failed = true; return false; }
+        for (var i: usize = 0; i < length; i++) { plain[i] = f.source_name[i]; }
+        plain[length] = 0;
+        f.source_name = plain;
+    }
+    foreach (var other in &m.entries) {
+        if sm_text_equal(other.source_name, f.source_name) { sm_fail(m, declaration, "Shader entries need different names"); return false; }
+    }
+    for (var i: usize = 0; i < 3; i++) { f.workgroup[i] = workgroup[i]; }
+    if kind == SmEntry.Compute {
+        var total = convert(u64, workgroup[0]) * convert(u64, workgroup[1]) * convert(u64, workgroup[2]);
+        if total == 0 || total > 1024 { sm_fail(m, declaration, "A compute workgroup has 1 to 1024 invocations"); return false; }
+        if f.result.kind != SmKind.Void { sm_fail(m, declaration, "A compute entry returns void"); return false; }
+    }
+    if kind == SmEntry.Vertex && (f.result.kind != SmKind.Vector || f.result.count != 4 || f.result.element.kind != SmKind.F32) {
+        sm_fail(m, declaration, "A vertex entry returns the clip position as vec(f32, 4)"); return false;
+    }
+    if kind == SmEntry.Fragment && (f.result.kind == SmKind.Void || f.result.kind == SmKind.Struct || f.result.kind == SmKind.Array) {
+        sm_fail(m, declaration, "A fragment entry returns a scalar or vector color"); return false;
+    }
+    var wanted: u32 = kind == SmEntry.Compute ? 1 : kind == SmEntry.Fragment ? 2 : 3;
+    var inputs: usize = 0;
+    foreach (var &p in &f.parameters) {
+        if p.role == SmParameterRole.Result { continue; }
+        inputs++;
+        if p.role != SmParameterRole.Invocation || sm_input_kind(sem_get(p.declaration).type.record) != wanted {
+            sm_fail(m, declaration, kind == SmEntry.Compute ? "A compute entry takes nothing or one ComputeInvocation"
+                : kind == SmEntry.Fragment ? "A fragment entry takes nothing or one FragmentInput" : "A vertex entry takes nothing or one VertexInput");
+            return false;
+        }
+    }
+    if inputs > 1 { sm_fail(m, declaration, "An entry takes at most one input record"); return false; }
+    if !vector_push(&m.entries, f) { m.arena.failed = true; return false; }
+    return sm_translate_function(m, f);
+}
+
+// ----- Module constants: values stored by the module's top-level code
+
+struct SmStore { path: u64[8]; depth: u32; value: SmExpr*; }
+struct SmInitAlias { declaration: void*; global: void*; path: u64[8]; depth: u32; decayed: bool; }
+
+fn sm_init_alias(aliases: vector(SmInitAlias)*, declaration: void*): SmInitAlias* {
+    var i = aliases.length;
+    while i != 0 { i--; if aliases.data[i].declaration == declaration { return &aliases.data[i]; } }
+    return null;
+}
+
+// Resolve a pointer expression of top-level code to a global and a constant path.
+fn sm_init_pointer(aliases: vector(SmInitAlias)*, entity: void*, out: SmInitAlias*): bool {
+    var n = sem_get(entity);
+    if n.kind == KOperand && !n.constant {
+        var alias = sm_init_alias(aliases, n.binding);
+        if alias == null { return false; }
+        *out = *alias;
+        return true;
+    }
+    if n.kind == KAddress {
+        var place = sem_get(n.value);
+        if place.kind == KOperand && !place.constant && sem_get(place.binding).global {
+            *out = {declaration: null, global: place.binding, depth: 0, decayed: false, ..default};
+            return true;
+        }
+        if place.kind == KField && place.indirect {
+            if !sm_init_pointer(aliases, place.left, out) || out.decayed || out.depth >= 8 { return false; }
+            var owner = sem_get(place.left).type;
+            out.path[out.depth++] = convert(u64, sm_field_index(owner.record, place.binding));
+            return true;
+        }
+        if place.kind == KIndex && place.indirect {
+            var index = sem_get(place.right);
+            if !index.constant || !sm_init_pointer(aliases, place.left, out) || !out.decayed || out.depth >= 8 { return false; }
+            out.path[out.depth++] = index.bits;
+            out.decayed = false;
+            return true;
+        }
+        return false;
+    }
+    if n.kind == KBits {
+        if !sm_init_pointer(aliases, n.value, out) { return false; }
+        out.decayed = true;
+        return true;
+    }
+    return false;
+}
+
+fn sm_init_value(m: SmModule*, entity: void*, type: SmType*): SmExpr* {
+    var n = sem_get(entity);
+    if n.kind == KOperand && n.constant { return sm_literal(m, type, n.bits & 4294967295); }
+    if n.kind == KBits {
+        var source = sem_get(n.value);
+        if source.kind == KOperand && source.constant { return sm_literal(m, type, source.bits & 4294967295); }
+    }
+    return null;
+}
+
+fn sm_type_at(type: SmType*, path: u64*, depth: u32): SmType* {
+    var t = type;
+    for (var i: u32 = 0; i < depth && t != null; i++) {
+        if t.kind == SmKind.Struct { t = path[i] < convert(u64, t.field_count) ? t.fields[path[i]].type : null; }
+        else if t.kind == SmKind.Array || t.kind == SmKind.Vector { t = path[i] < convert(u64, t.count) ? t.element : null; }
+        else { t = null; }
+    }
+    return t;
+}
+
+// Build the constant value of a type from the stores into it; parts never
+// stored are zero.
+fn sm_init_tree(m: SmModule*, type: SmType*, stores: vector(SmStore)*, prefix: u64*, depth: u32): SmExpr* {
+    var latest: SmExpr* = null;
+    foreach (var &store in stores) {
+        if store.depth != depth { continue; }
+        var same = true;
+        for (var i: u32 = 0; i < depth; i++) { if store.path[i] != prefix[i] { same = false; } }
+        if same { latest = store.value; }
+    }
+    if latest != null { return latest; }
+    if sm_scalar_kind(type.kind) { return sm_literal(m, type, 0); }
+    var parts = type.kind == SmKind.Struct ? type.field_count : type.count;
+    var e = sm_new_expr(m, SmExprKind.Construct, type);
+    if e == null || !sm_new_args(m, e, parts) || depth >= 8 { return null; }
+    var path: u64[8];
+    for (var i: u32 = 0; i < depth; i++) { path[i] = prefix[i]; }
+    for (var k: u32 = 0; k < parts; k++) {
+        path[depth] = convert(u64, k);
+        var part_type = type.kind == SmKind.Struct ? type.fields[k].type : type.element;
+        e.args[k] = sm_init_tree(m, part_type, stores, &path[0], depth + 1);
+        if e.args[k] == null { return null; }
+    }
+    return e;
+}
+
+// Constants and override defaults: the declaration's initializer, or the
+// stores that the top-level code makes into the variable.
+fn sm_initialize_global(m: SmModule*, v: SmVariable*): bool {
+    if v.initializer != null { return true; }
+    var declaration = sem_get(v.declaration);
+    if declaration.value != null {
+        var value = sem_get(declaration.value);
+        var literal = sm_init_value(m, declaration.value, v.type);
+        if literal != null { v.initializer = literal; return true; }
+        if value.kind == KOperand && !value.constant {
+            // Initialized from a temporary of top-level code: use its stores below.
+        } else if v.space == SmSpace.Override {
+            sm_fail(m, v.declaration, "An override default must be a constant"); return false;
+        }
+    }
+    var root = sem_get(m.program.root);
+    var aliases: vector(SmInitAlias) = default;
+    var stores: vector(SmStore) = default;
+    defer { vector_dispose(&aliases); vector_dispose(&stores); }
+    var temporaries: vector(SmVariableEntry) = default;
+    defer vector_dispose(&temporaries);
+    foreach (var item in &root.items) {
+        var n = sem_get(item);
+        if n.kind == KDeclare && n.type.pointers != 0 && n.value != null {
+            var alias: SmInitAlias = default;
+            if sm_init_pointer(&aliases, n.value, &alias) {
+                alias.declaration = item;
+                vector_push(&aliases, alias);
+            }
+            continue;
+        }
+        if n.kind == KAssign {
+            var target = sem_get(n.target);
+            if target.kind != KLoad { continue; }
+            var place: SmInitAlias = default;
+            if !sm_init_pointer(&aliases, target.value, &place) || place.global != v.declaration { continue; }
+            if place.decayed { if place.depth >= 8 { continue; } place.path[place.depth++] = 0; place.decayed = false; }
+            var part_type = sm_type_at(v.type, &place.path[0], place.depth);
+            if part_type == null || !sm_scalar_kind(part_type.kind) {
+                sm_fail(m, item, "Unsupported store into a shader constant"); return false;
+            }
+            var value = sm_init_value(m, n.value, part_type);
+            if value == null { sm_fail(m, item, "A shader constant must be stored from constants"); return false; }
+            var store: SmStore = {depth: place.depth, value: value, ..default};
+            for (var i: u32 = 0; i < place.depth; i++) { store.path[i] = place.path[i]; }
+            vector_push(&stores, store);
+        }
+    }
+    if stores.length == 0 && declaration.value == null && v.space == SmSpace.Override { return true; }
+    if stores.length == 0 && v.space == SmSpace.Constant && declaration.value == null {
+        sm_fail(m, v.declaration, "A module variable read by shader code needs a constant value or a [private] or [workgroup] attribute");
+        return false;
+    }
+    var prefix: u64[8];
+    v.initializer = sm_init_tree(m, v.type, &stores, &prefix[0], 0);
+    return v.initializer != null;
+}
+
+// ----- One entry's module
+
+struct SmClosure {
+    functions: vector(SmFunction*);   // callees before callers, entry last
+    globals: vector(SmVariable*);
+    structs: vector(SmType*);          // dependencies first
+}
+
+fn sm_closure_dispose(c: SmClosure*): void {
+    vector_dispose(&c.functions); vector_dispose(&c.globals); vector_dispose(&c.structs);
+}
+
+fn sm_closure_function(c: SmClosure*, f: SmFunction*): void {
+    if f.reachable { return; }
+    f.reachable = true;
+    foreach (var callee in &f.callees) { sm_closure_function(c, callee); }
+    vector_push(&c.functions, f);
+}
+
+fn sm_closure_type(c: SmClosure*, t: SmType*): void {
+    if t == null { return; }
+    if t.kind == SmKind.Array || t.kind == SmKind.Vector || t.kind == SmKind.Pointer { sm_closure_type(c, t.element); return; }
+    if t.kind != SmKind.Struct { return; }
+    foreach (var known in &c.structs) { if known == t { return; } }
+    for (var i: u32 = 0; i < t.field_count; i++) { sm_closure_type(c, t.fields[i].type); }
+    vector_push(&c.structs, t);
+}
+
+fn sm_closure_global(c: SmClosure*, v: SmVariable*): void {
+    var s = v.space;
+    if s == SmSpace.Function || s == SmSpace.Parameter || s == SmSpace.Input { return; }
+    foreach (var known in &c.globals) { if known == v { return; } }
+    vector_push(&c.globals, v);
+    sm_closure_type(c, v.type);
+    if v.initializer != null { sm_closure_expr(c, v.initializer); }
+}
+
+fn sm_closure_expr(c: SmClosure*, e: SmExpr*): void {
+    if e == null { return; }
+    var input = e.kind == SmExprKind.Variable && e.variable.space == SmSpace.Input;
+    if !input { sm_closure_type(c, e.type); }
+    if e.kind == SmExprKind.Variable { sm_closure_global(c, e.variable); }
+    if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.AtomicLoad)
+        && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) && e.arg_count != 0 {
+        var root = sm_place_root(e.args[0]);
+        if root != null {
+            root.atomic = true;
+            if root.space == SmSpace.Storage && e.op != SmOp.AtomicLoad { root.written_by_entry = true; }
+        }
+    }
+    sm_closure_expr(c, e.left);
+    sm_closure_expr(c, e.right);
+    sm_closure_expr(c, e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { sm_closure_expr(c, e.args[i]); }
+}
+
+fn sm_closure_block(c: SmClosure*, block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.kind == SmStmtKind.Declare { sm_closure_type(c, s.variable.type); }
+        if s.kind == SmStmtKind.Assign {
+            sm_closure_expr(c, s.target);
+            var root = sm_place_root(s.target);
+            if root != null && root.space == SmSpace.Storage { root.written_by_entry = true; }
+        }
+        sm_closure_expr(c, s.value);
+        sm_closure_block(c, s.body);
+        sm_closure_block(c, s.otherwise);
+    }
+}
+
+fn sm_check_writes(m: SmModule*, block: SmBlock*): bool {
+    if block == null { return true; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.kind == SmStmtKind.Assign {
+            var root = sm_place_root(s.target);
+            if root != null && (root.space == SmSpace.Uniform || root.space == SmSpace.Constant
+                || root.space == SmSpace.Override || root.space == SmSpace.Texture || root.space == SmSpace.Input) {
+                sm_fail(m, root.declaration, "Shader code cannot write a uniform, constant, override or input");
+                return false;
+            }
+        }
+        if !sm_check_writes(m, s.body) || !sm_check_writes(m, s.otherwise) { return false; }
+    }
+    return true;
+}
+
+fn sm_inputs_used(f: SmFunction*, e: SmExpr*): void {
+    if e == null { return; }
+    if e.kind == SmExprKind.Member && e.left.kind == SmExprKind.Variable && e.left.variable.space == SmSpace.Input {
+        if e.member < 8 && f.input_names[e.member] == 0 { f.input_names[e.member] = 1; }
+    }
+    sm_inputs_used(f, e.left);
+    sm_inputs_used(f, e.right);
+    sm_inputs_used(f, e.third);
+    for (var i: u32 = 0; i < e.arg_count; i++) { sm_inputs_used(f, e.args[i]); }
+}
+
+fn sm_inputs_block(f: SmFunction*, block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        sm_inputs_used(f, s.value);
+        if s.kind == SmStmtKind.Assign { sm_inputs_used(f, s.target); }
+        sm_inputs_block(f, s.body);
+        sm_inputs_block(f, s.otherwise);
+    }
+}
+
+// Whole-record reads of the input record are not supported: read its fields.
+fn sm_input_whole(e: SmExpr*, parent_member: bool): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable { return e.variable.space == SmSpace.Input && !parent_member; }
+    var member = e.kind == SmExprKind.Member;
+    if sm_input_whole(e.left, member) { return true; }
+    if sm_input_whole(e.right, false) || sm_input_whole(e.third, false) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if sm_input_whole(e.args[i], false) { return true; } }
+    return false;
+}
+
+fn sm_name_locals(f: SmFunction*): void {
+    var next: u32 = 0;
+    for (var i: usize = 0; i < 8; i++) {
+        if f.input_names[i] != 0 { f.input_names[i] = sm_next_name(&next, false); }
+    }
+    foreach (var &p in &f.parameters) {
+        if p.role != SmParameterRole.Result && p.role != SmParameterRole.Invocation { p.variable.name = sm_next_name(&next, false); }
+    }
+    // Only locals that live statements still use get a name.
+    foreach (var v in &f.locals) {
+        if v.space == SmSpace.Input || v.reads + v.writes + v.addressed == 0 && v != f.result_variable { continue; }
+        v.name = sm_next_name(&next, false);
+    }
+}
+
+// What an entry reaches, and how it uses its module variables (atomic, written_by_entry).
+fn sm_entry_closure(m: SmModule*, entry: SmFunction*, closure: SmClosure*): bool {
+    foreach (var f in &m.functions) { f.reachable = false; }
+    foreach (var &g in &m.globals) { g.variable.atomic = false; g.variable.written_by_entry = false; }
+    sm_closure_function(closure, entry);
+    foreach (var f in &closure.functions) {
+        sm_closure_block(closure, f.body);
+        foreach (var &p in &f.parameters) { if p.role != SmParameterRole.Invocation { sm_closure_type(closure, p.variable.type); } }
+        sm_closure_type(closure, f.result);
+        if !sm_check_writes(m, f.body) { return false; }
+    }
+    for (var i: usize = 0; i < 8; i++) { entry.input_names[i] = 0; }
+    sm_inputs_block(entry, entry.body);
+    return true;
+}
+
+fn sm_write_entry(m: SmModule*, entry: SmFunction*, out: ByteBuffer*, closure: SmClosure*): bool {
+    if !sm_entry_closure(m, entry, closure) { return false; }
+    // Names: structs, module variables and helpers share the uppercase space.
+    var next: u32 = 0;
+    foreach (var t in &closure.structs) {
+        t.name = sm_next_name(&next, true);
+        var member: u32 = 0;
+        for (var i: u32 = 0; i < t.field_count; i++) { t.fields[i].name = sm_next_name(&member, false); }
+    }
+    foreach (var v in &closure.globals) { v.name = sm_next_name(&next, true); }
+    foreach (var f in &closure.functions) {
+        if f.entry == SmEntry.None { f.name = sm_next_name(&next, true); }
+        sm_name_locals(f);
+    }
+    var w: SmWriter = {m: m, out: out, dialect: m.dialect, entry: entry, function: entry, ..default};
+    if m.dialect == SmDialect.GLSL {
+        sw_text(&w, "#version 300 es\nprecision highp float;precision highp int;");
+        if entry.entry == SmEntry.Fragment {
+            sw_text(&w, "out ");
+            sw_type(&w, entry.result);
+            sw_text(&w, " o_;");
+        }
+    }
+    foreach (var t in &closure.structs) { sw_struct(&w, t); }
+    foreach (var v in &closure.globals) { sw_global(&w, v); }
+    foreach (var f in &closure.functions) { sw_function(&w, f); }
+    if w.failed && sm_ok(m) { sm_fail(m, entry.declaration, "This shader construct has no spelling in the selected shading language"); }
+    return !w.failed && sm_ok(m);
+}
+
+// ----- Manifest
+
+fn sm_json_text(out: ByteBuffer*, text: u8*, length: usize): bool {
+    var ok = bytes_push(out, 34);
+    for (var i: usize = 0; i < length; i++) {
+        var c = text[i];
+        if c == 34 || c == 92 { ok &&= bytes_push(out, 92) && bytes_push(out, c); }
+        else if c == 10 { ok &&= bytes_push(out, 92) && bytes_push(out, 110); }
+        else if c < 32 { ok &&= bytes_push(out, 32); }
+        else { ok &&= bytes_push(out, c); }
+    }
+    return ok && bytes_push(out, 34);
+}
+
+fn sm_json_string(out: ByteBuffer*, text: u8*): bool {
+    var n: usize = 0;
+    while text[n] != 0 { n++; }
+    return sm_json_text(out, text, n);
+}
+
+fn sm_json_raw(out: ByteBuffer*, text: u8*): bool {
+    var n: usize = 0;
+    while text[n] != 0 { n++; }
+    return bytes_append(out, text, n);
+}
+
+fn sm_kind_name(kind: SmKind): u8* {
+    if kind == SmKind.I32 { return "i32"; }
+    if kind == SmKind.U32 { return "u32"; }
+    if kind == SmKind.F32 { return "f32"; }
+    return "bool";
+}
+
+fn sm_write_manifest_entry(m: SmModule*, entry: SmFunction*, closure: SmClosure*, code: ByteBuffer*, out: ByteBuffer*, shared: bool): bool {
+    var ok = sm_json_raw(out, "{\"entry\":") && sm_json_string(out, entry.source_name)
+        && sm_json_raw(out, ",\"stage\":") && sm_json_string(out, entry.entry == SmEntry.Compute ? "compute"
+            : entry.entry == SmEntry.Fragment ? "fragment" : "vertex");
+    if entry.entry == SmEntry.Compute {
+        ok &&= sm_json_raw(out, ",\"workgroup\":[");
+        for (var i: usize = 0; i < 3; i++) {
+            if i != 0 { ok &&= bytes_push(out, 44); }
+            ok &&= host_json_unsigned(out, convert(u64, entry.workgroup[i]));
+        }
+        ok &&= bytes_push(out, 93);
+    }
+    ok &&= sm_json_raw(out, ",\"bindings\":[");
+    var first = true;
+    foreach (var v in &closure.globals) {
+        var s = v.space;
+        if s != SmSpace.Storage && s != SmSpace.Uniform && s != SmSpace.Texture { continue; }
+        if !first { ok &&= bytes_push(out, 44); }
+        first = false;
+        var kind = s == SmSpace.Texture ? "texture" : s == SmSpace.Uniform ? (v.dynamic_offset ? "dynamic-uniform" : "uniform")
+            : (v.written_by_entry || v.atomic) ? "storage" : "read-only-storage";
+        var id: u8[8];
+        sm_short_name(v.name - 1, true, &id[0]);
+        ok &&= sm_json_raw(out, "{\"name\":") && sm_json_string(out, v.source_name)
+            && sm_json_raw(out, ",\"id\":") && sm_json_string(out, &id[0])
+            && sm_json_raw(out, ",\"group\":") && host_json_unsigned(out, convert(u64, v.group))
+            && sm_json_raw(out, ",\"binding\":") && host_json_unsigned(out, convert(u64, v.binding))
+            && sm_json_raw(out, ",\"kind\":") && sm_json_string(out, kind) && bytes_push(out, 125);
+    }
+    ok &&= sm_json_raw(out, "],\"overrides\":[");
+    first = true;
+    foreach (var v in &closure.globals) {
+        if v.space != SmSpace.Override { continue; }
+        if !first { ok &&= bytes_push(out, 44); }
+        first = false;
+        var name: u8[8];
+        sm_short_name(v.name - 1, true, &name[0]);
+        ok &&= sm_json_raw(out, "{\"name\":") && sm_json_string(out, v.source_name)
+            && sm_json_raw(out, ",\"id\":") && sm_json_string(out, &name[0])
+            && sm_json_raw(out, ",\"type\":") && sm_json_string(out, sm_kind_name(v.type.kind)) && bytes_push(out, 125);
+    }
+    if shared { return ok && sm_json_raw(out, "]}"); }
+    ok &&= sm_json_raw(out, "],\"code\":") && sm_json_text(out, code.data, code.length) && bytes_push(out, 125);
+    return ok;
+}
+
+// ----- Generated Tower module (output format 1)
+
+fn sm_tower_string(out: ByteBuffer*, text: u8*, length: usize): bool {
+    var ok = bytes_push(out, 34);
+    for (var i: usize = 0; i < length; i++) {
+        var c = text[i];
+        if c == 34 || c == 92 { ok &&= bytes_push(out, 92) && bytes_push(out, c); }
+        else if c == 10 { ok &&= bytes_push(out, 92) && bytes_push(out, 110); }
+        else if c < 32 { ok &&= bytes_push(out, 32); }
+        else { ok &&= bytes_push(out, c); }
+    }
+    return ok && bytes_push(out, 34);
+}
+
+fn sm_tower_cstring(out: ByteBuffer*, text: u8*): bool {
+    var n: usize = 0;
+    while text[n] != 0 { n++; }
+    return sm_tower_string(out, text, n);
+}
+
+fn sm_binding_kind(v: SmVariable*): u8* {
+    if v.space == SmSpace.Texture { return "ShaderBindingKind.Texture"; }
+    if v.space == SmSpace.Uniform { return v.dynamic_offset ? "ShaderBindingKind.DynamicUniform" : "ShaderBindingKind.Uniform"; }
+    return (v.written_by_entry || v.atomic) ? "ShaderBindingKind.Storage" : "ShaderBindingKind.ReadOnlyStorage";
+}
+
+fn sm_override_type(kind: SmKind): u8* {
+    if kind == SmKind.I32 { return "ShaderOverrideType.I32"; }
+    if kind == SmKind.U32 { return "ShaderOverrideType.U32"; }
+    if kind == SmKind.F32 { return "ShaderOverrideType.F32"; }
+    return "ShaderOverrideType.Bool";
+}
+
+fn sm_write_tower_entry(entry: SmFunction*, closure: SmClosure*, code: ByteBuffer*, out: ByteBuffer*, shared: bool): bool {
+    var name = entry.source_name;
+    var bindings: u64 = 0;
+    var overrides: u64 = 0;
+    foreach (var v in &closure.globals) {
+        if v.space == SmSpace.Storage || v.space == SmSpace.Uniform || v.space == SmSpace.Texture { bindings++; }
+        if v.space == SmSpace.Override { overrides++; }
+    }
+    var ok = sm_json_raw(out, "\nfn shader_") && sm_json_raw(out, name) && sm_json_raw(out, "(): ShaderModuleInfo {\n    return {entry: ")
+        && sm_tower_cstring(out, name) && sm_json_raw(out, ", stage: ")
+        && sm_json_raw(out, entry.entry == SmEntry.Compute ? "ShaderModuleStage.Compute"
+            : entry.entry == SmEntry.Fragment ? "ShaderModuleStage.Fragment" : "ShaderModuleStage.Vertex");
+    ok &&= sm_json_raw(out, ", workgroup_x: ") && host_json_unsigned(out, convert(u64, entry.workgroup[0]))
+        && sm_json_raw(out, ", workgroup_y: ") && host_json_unsigned(out, convert(u64, entry.workgroup[1]))
+        && sm_json_raw(out, ", workgroup_z: ") && host_json_unsigned(out, convert(u64, entry.workgroup[2]))
+        && sm_json_raw(out, ",\n        binding_count: ") && host_json_unsigned(out, bindings)
+        && sm_json_raw(out, ", override_count: ") && host_json_unsigned(out, overrides)
+        && sm_json_raw(out, ", code_length: ") && host_json_unsigned(out, convert(u64, code.length))
+        && sm_json_raw(out, ",\n        code: ") && (shared ? sm_json_raw(out, "shader_shared_code()") : sm_tower_string(out, code.data, code.length))
+        && sm_json_raw(out, "};\n}\n");
+    ok &&= sm_json_raw(out, "fn shader_") && sm_json_raw(out, name) && sm_json_raw(out, "_binding(index: usize): ShaderBindingInfo {\n");
+    var index: u64 = 0;
+    foreach (var v in &closure.globals) {
+        if v.space != SmSpace.Storage && v.space != SmSpace.Uniform && v.space != SmSpace.Texture { continue; }
+        var id: u8[8];
+        sm_short_name(v.name - 1, true, &id[0]);
+        ok &&= sm_json_raw(out, "    if index == ") && host_json_unsigned(out, index) && sm_json_raw(out, " { return {name: ")
+            && sm_tower_cstring(out, v.source_name) && sm_json_raw(out, ", id: ") && sm_tower_cstring(out, &id[0])
+            && sm_json_raw(out, ", group: ") && host_json_unsigned(out, convert(u64, v.group))
+            && sm_json_raw(out, ", binding: ") && host_json_unsigned(out, convert(u64, v.binding))
+            && sm_json_raw(out, ", kind: ") && sm_json_raw(out, sm_binding_kind(v)) && sm_json_raw(out, "}; }\n");
+        index++;
+    }
+    ok &&= sm_json_raw(out, "    return default;\n}\nfn shader_") && sm_json_raw(out, name)
+        && sm_json_raw(out, "_override(index: usize): ShaderOverrideInfo {\n");
+    index = 0;
+    foreach (var v in &closure.globals) {
+        if v.space != SmSpace.Override { continue; }
+        var id: u8[8];
+        sm_short_name(v.name - 1, true, &id[0]);
+        var has_default = v.initializer != null && v.initializer.kind == SmExprKind.Literal;
+        ok &&= sm_json_raw(out, "    if index == ") && host_json_unsigned(out, index) && sm_json_raw(out, " { return {name: ")
+            && sm_tower_cstring(out, v.source_name) && sm_json_raw(out, ", id: ") && sm_tower_cstring(out, &id[0])
+            && sm_json_raw(out, ", type: ") && sm_json_raw(out, sm_override_type(v.type.kind))
+            && sm_json_raw(out, ", default_bits: ") && host_json_unsigned(out, has_default ? v.initializer.bits & 4294967295 : 0)
+            && sm_json_raw(out, has_default ? ", has_default: true}; }\n" : ", has_default: false}; }\n");
+        index++;
+    }
+    return ok && sm_json_raw(out, "    return default;\n}\n");
+}
+
+// ----- Entry point for the driver
+
+fn sm_error_offset(m: SmModule*): usize {
+    if m.error_node == null { return 0; }
+    return sem_get(m.error_node).start;
+}
+
+// format 0: one entry's text (entry != null) or a JSON manifest of all entries;
+// format 1: a generated Tower module describing every selected entry.
+// Returns null or a diagnostic; *offset locates it in the source map.
+fn sm_emit_module(program: SemanticProgram*, modules: void*, entry: u8*, glsl: bool, format: u32, source: u8*,
+    result: ByteBuffer*, offset: usize*): u8* {
+    var m: SmModule = default;
+    defer sm_module_dispose(&m);
+    if !sm_module_init(&m, program, modules, glsl ? SmDialect.GLSL : SmDialect.WGSL) { return "Out of memory"; }
+    var selected = 0;
+    foreach (var declaration in &program.functions) {
+        var node = sem_get(declaration);
+        if node.kind != KFunction || node.body == null || node.external { continue; }
+        var kind = SmEntry.None;
+        var workgroup: u32[3] = {1, 1, 1};
+        if !sm_entry_attribute(declaration, &kind, &workgroup[0]) { continue; }
+        if entry != null && !sm_text_equal(sem_name(node), entry) { continue; }
+        selected++;
+        if !sm_add_entry(&m, declaration, kind, &workgroup[0]) { break; }
+    }
+    if sm_ok(&m) && selected == 0 {
+        return entry == null ? "No [compute], [fragment] or [vertex] entry in this module" : "Entry not found or not marked as a shader entry";
+    }
+    if sm_ok(&m) {
+        foreach (var f in &m.functions) {
+            if f.state == 2 && f.intrinsic == convert(u32, SmIntrinsic.None) { sm_purity(f); }
+        }
+        sm_optimize_all(&m);
+        foreach (var &g in &m.globals) {
+            var v = g.variable;
+            if (v.space == SmSpace.Constant || v.space == SmSpace.Override) && !sm_initialize_global(&m, v) { break; }
+        }
+    }
+    if sm_ok(&m) {
+        foreach (var f in &m.functions) {
+            if f.state != 2 { continue; }
+            foreach (var s in &f.body.items) {
+                if !s.removed && (sm_input_whole(s.value, false) || s.kind == SmStmtKind.Assign && sm_input_whole(s.target, false)) {
+                    sm_fail(&m, f.declaration, "Read the fields of the input record, not the whole record"); break;
+                }
+            }
+        }
+    }
+    // One module for all entries: format bit 2, WGSL, with no --entry.
+    var one = (format & 2) != 0;
+    format &= 1;
+    if one && (glsl || entry != null) { return "--one-module emits WGSL for all entries: drop --entry and --emit glsl-module"; }
+    if sm_ok(&m) && one {
+        var c: SmCombined = {m: &m, ..default};
+        defer sm_combined_dispose(&c);
+        var code: ByteBuffer = default;
+        defer bytes_dispose(&code);
+        if sm_combined_build(&m, &c) && sm_write_combined(&m, &c, &code) {
+            var ok = true;
+            if format == 0 {
+                ok = sm_json_raw(result, "{\"dialect\":\"wgsl\",\"code\":") && sm_json_text(result, code.data, code.length)
+                    && sm_json_raw(result, ",\"modules\":[");
+            } else {
+                ok = sm_json_raw(result, "// Generated by towerc --emit wgsl-module --one-module from ") && sm_json_raw(result, source)
+                    && sm_json_raw(result, ". Do not edit.\nimport tower;\nimport library.graphics.shader_module_info;\n\nfn shader_shared_code(): u8* { return ")
+                    && sm_tower_string(result, code.data, code.length) && sm_json_raw(result, "; }\nfn shader_module_count(): usize { return ")
+                    && host_json_unsigned(result, convert(u64, m.entries.length)) && sm_json_raw(result, "; }\nfn shader_module_at(index: usize): ShaderModuleInfo {\n");
+                for (var i: usize = 0; ok && i < m.entries.length; i++) {
+                    ok &&= sm_json_raw(result, "    if index == ") && host_json_unsigned(result, convert(u64, i)) && sm_json_raw(result, " { return shader_")
+                        && sm_json_raw(result, m.entries.data[i].source_name) && sm_json_raw(result, "(); }\n");
+                }
+                ok &&= sm_json_raw(result, "    return default;\n}\n");
+            }
+            for (var i: usize = 0; ok && i < c.entries.length; i++) {
+                var e = c.entries.data[i];
+                // The names and ways of this entry's variables
+                foreach (var &u in &e.uses) {
+                    var variant = sm_variant_of(&c, u.variable, u.mode);
+                    if variant != null { u.variable.name = variant.name; }
+                    u.variable.atomic = u.mode == 2;
+                    u.variable.written_by_entry = u.mode >= 1;
+                }
+                if format == 0 {
+                    if i != 0 { ok &&= bytes_push(result, 44); }
+                    ok &&= sm_write_manifest_entry(&m, e.entry, &e.closure, &code, result, true);
+                } else {
+                    ok &&= sm_write_tower_entry(e.entry, &e.closure, &code, result, true);
+                }
+            }
+            if ok && format == 0 { ok = sm_json_raw(result, "]}\n"); }
+            if !ok { return "Out of memory"; }
+        }
+    } else
+    if sm_ok(&m) {
+        var raw = format == 0 && entry != null;
+        if format == 0 && !raw && !sm_json_raw(result, glsl ? "{\"dialect\":\"glsl\",\"modules\":[" : "{\"dialect\":\"wgsl\",\"modules\":[") {
+            return "Out of memory";
+        }
+        if format == 1 {
+            var ok = sm_json_raw(result, "// Generated by towerc --emit ") && sm_json_raw(result, glsl ? "glsl-module" : "wgsl-module")
+                && sm_json_raw(result, " from ") && sm_json_raw(result, source)
+                && sm_json_raw(result, ". Do not edit.\nimport tower;\nimport library.graphics.shader_module_info;\n\nfn shader_module_count(): usize { return ")
+                && host_json_unsigned(result, convert(u64, m.entries.length)) && sm_json_raw(result, "; }\nfn shader_module_at(index: usize): ShaderModuleInfo {\n");
+            for (var i: usize = 0; ok && i < m.entries.length; i++) {
+                ok &&= sm_json_raw(result, "    if index == ") && host_json_unsigned(result, convert(u64, i)) && sm_json_raw(result, " { return shader_")
+                    && sm_json_raw(result, m.entries.data[i].source_name) && sm_json_raw(result, "(); }\n");
+            }
+            if !ok || !sm_json_raw(result, "    return default;\n}\n") { return "Out of memory"; }
+        }
+        for (var i: usize = 0; i < m.entries.length; i++) {
+            var f = m.entries.data[i];
+            var closure: SmClosure = default;
+            defer sm_closure_dispose(&closure);
+            var code: ByteBuffer = default;
+            defer bytes_dispose(&code);
+            if !sm_write_entry(&m, f, raw ? result : &code, &closure) { break; }
+            if format == 0 && !raw {
+                if i != 0 && !bytes_push(result, 44) { return "Out of memory"; }
+                if !sm_write_manifest_entry(&m, f, &closure, &code, result, false) { return "Out of memory"; }
+            }
+            if format == 1 && !sm_write_tower_entry(f, &closure, &code, result, false) { return "Out of memory"; }
+        }
+        if sm_ok(&m) && format == 0 && !raw && !sm_json_raw(result, "]}\n") { return "Out of memory"; }
+    }
+    if !sm_ok(&m) {
+        *offset = sm_error_offset(&m);
+        return m.error ?? "Out of memory";
+    }
+    return null;
+}
+
+// ----- One module for all entries (WGSL, --one-module)
+// Every entry point in one text: structs, helpers, constants and overrides once. A storage or
+// workgroup variable that entries use in different ways (read only, written, atomically) is
+// declared once for each way, at the same binding, which WGSL allows as long as no entry point
+// uses two of them; a helper that reaches such variables has a copy for each combination of ways
+// that entries call it with.
+
+struct SmUse { variable: SmVariable*; mode: u32; }   // 0 read, 1 written, 2 atomic
+struct SmVariant { variable: SmVariable*; mode: u32; name: u32; }
+struct SmCopy { function: SmFunction*; uses: vector(SmUse); name: u32; }
+struct SmEntryUse { entry: SmFunction*; closure: SmClosure; uses: vector(SmUse); }
+struct SmAccess { function: SmFunction*; variables: vector(SmVariable*); }
+
+struct SmCombined {
+    m: SmModule*;
+    entries: vector(SmEntryUse*);
+    variants: vector(SmVariant);
+    copies: vector(SmCopy*);
+    access: vector(SmAccess*);
+    structs: vector(SmType*);
+    globals: vector(SmVariable*);      // those without variants
+}
+
+fn sm_combined_dispose(c: SmCombined*): void {
+    foreach (var e in &c.entries) { sm_closure_dispose(&e.closure); vector_dispose(&e.uses); }
+    foreach (var copy in &c.copies) { vector_dispose(&copy.uses); }
+    foreach (var a in &c.access) { vector_dispose(&a.variables); }
+    vector_dispose(&c.entries); vector_dispose(&c.variants); vector_dispose(&c.copies); vector_dispose(&c.access);
+    vector_dispose(&c.structs); vector_dispose(&c.globals);
+}
+
+fn sm_varies(v: SmVariable*): bool { return v.space == SmSpace.Storage || v.space == SmSpace.Workgroup; }
+
+fn sm_access_expr(e: SmExpr*, out: vector(SmVariable*)*): bool {
+    if e == null { return true; }
+    if e.kind == SmExprKind.Variable && sm_varies(e.variable) {
+        var known = false;
+        foreach (var v in out) { if v == e.variable { known = true; } }
+        if !known && !vector_push(out, e.variable) { return false; }
+    }
+    if !sm_access_expr(e.left, out) || !sm_access_expr(e.right, out) || !sm_access_expr(e.third, out) { return false; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if !sm_access_expr(e.args[i], out) { return false; } }
+    return true;
+}
+
+fn sm_access_block(block: SmBlock*, out: vector(SmVariable*)*): bool {
+    if block == null { return true; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if !sm_access_expr(s.value, out) { return false; }
+        if s.kind == SmStmtKind.Assign && !sm_access_expr(s.target, out) { return false; }
+        if !sm_access_block(s.body, out) || !sm_access_block(s.otherwise, out) { return false; }
+    }
+    return true;
+}
+
+// The storage and workgroup variables that a function and its callees use.
+fn sm_access_of(c: SmCombined*, f: SmFunction*): SmAccess* {
+    foreach (var a in &c.access) { if a.function == f { return a; } }
+    var a = bits(SmAccess*, sm_arena_allocate(&c.m.arena, sizeof(SmAccess), alignof(SmAccess)));
+    if a == null { return null; }
+    *a = {function: f, ..default};
+    if !vector_push(&c.access, a) { return null; }
+    if !sm_access_block(f.body, &a.variables) { return null; }
+    foreach (var callee in &f.callees) {
+        var inner = sm_access_of(c, callee);
+        if inner == null { return null; }
+        foreach (var v in &inner.variables) {
+            var known = false;
+            foreach (var w in &a.variables) { if w == v { known = true; } }
+            if !known && !vector_push(&a.variables, v) { return null; }
+        }
+    }
+    return a;
+}
+
+fn sm_mode_in(entry: SmEntryUse*, v: SmVariable*): u32 {
+    foreach (var &u in &entry.uses) { if u.variable == v { return u.mode; } }
+    return 0;
+}
+
+// The copy of f for the ways an entry uses the variables that f reaches.
+fn sm_copy_for(c: SmCombined*, f: SmFunction*, entry: SmEntryUse*, create: bool): SmCopy* {
+    var access = sm_access_of(c, f);
+    if access == null { return null; }
+    foreach (var copy in &c.copies) {
+        if copy.function != f || copy.uses.length != access.variables.length { continue; }
+        var same = true;
+        foreach (var &u in &copy.uses) { if sm_mode_in(entry, u.variable) != u.mode { same = false; } }
+        if same { return copy; }
+    }
+    if !create { return null; }
+    var copy = bits(SmCopy*, sm_arena_allocate(&c.m.arena, sizeof(SmCopy), alignof(SmCopy)));
+    if copy == null { return null; }
+    *copy = {function: f, ..default};
+    if !vector_push(&c.copies, copy) { return null; }
+    foreach (var v in &access.variables) {
+        if !vector_push(&copy.uses, init(SmUse){variable: v, mode: sm_mode_in(entry, v)}) { return null; }
+    }
+    return copy;
+}
+
+fn sm_variant_of(c: SmCombined*, v: SmVariable*, mode: u32): SmVariant* {
+    foreach (var &variant in &c.variants) { if variant.variable == v && variant.mode == mode { return variant; } }
+    return null;
+}
+
+// Gives the variables the names and ways of one copy, and its callees the names of their copies.
+fn sm_apply_copy(c: SmCombined*, copy: SmCopy*, entry: SmEntryUse*): void {
+    foreach (var &u in &copy.uses) {
+        var variant = sm_variant_of(c, u.variable, u.mode);
+        if variant != null { u.variable.name = variant.name; }
+        u.variable.atomic = u.mode == 2;
+        u.variable.written_by_entry = u.mode >= 1;
+    }
+    foreach (var callee in &copy.function.callees) {
+        var inner = sm_copy_for(c, callee, entry, false);
+        if inner != null { callee.name = inner.name; }
+    }
+}
+
+fn sm_combined_build(m: SmModule*, c: SmCombined*): bool {
+    foreach (var f in &m.entries) {
+        var e = bits(SmEntryUse*, sm_arena_allocate(&c.m.arena, sizeof(SmEntryUse), alignof(SmEntryUse)));
+        if e == null { m.arena.failed = true; return false; }
+        *e = {entry: f, ..default};
+        if !vector_push(&c.entries, e) { m.arena.failed = true; return false; }
+        if !sm_entry_closure(m, f, &e.closure) { return false; }
+        foreach (var v in &e.closure.globals) {
+            if sm_varies(v) {
+                var mode: u32 = v.atomic ? 2 : (v.space == SmSpace.Storage && v.written_by_entry ? 1 : 0);
+                if !vector_push(&e.uses, init(SmUse){variable: v, mode: mode}) { m.arena.failed = true; return false; }
+                if sm_variant_of(c, v, mode) == null && !vector_push(&c.variants, init(SmVariant){variable: v, mode: mode, name: 0}) {
+                    m.arena.failed = true; return false;
+                }
+            } else {
+                var known = false;
+                foreach (var g in &c.globals) { if g == v { known = true; } }
+                if !known && !vector_push(&c.globals, v) { m.arena.failed = true; return false; }
+            }
+        }
+        foreach (var t in &e.closure.structs) {
+            var known = false;
+            foreach (var u in &c.structs) { if u == t { known = true; } }
+            if !known && !vector_push(&c.structs, t) { m.arena.failed = true; return false; }
+        }
+        foreach (var g in &e.closure.functions) {
+            if g.entry != SmEntry.None && g != f { continue; }
+            if sm_copy_for(c, g, e, true) == null { m.arena.failed = true; return false; }
+        }
+    }
+    // Names: structs, module variables, variants and helper copies share the uppercase space.
+    var next: u32 = 0;
+    foreach (var t in &c.structs) {
+        t.name = sm_next_name(&next, true);
+        var member: u32 = 0;
+        for (var i: u32 = 0; i < t.field_count; i++) { t.fields[i].name = sm_next_name(&member, false); }
+    }
+    foreach (var v in &c.globals) { v.name = sm_next_name(&next, true); }
+    foreach (var &variant in &c.variants) { variant.name = sm_next_name(&next, true); }
+    foreach (var copy in &c.copies) { if copy.function.entry == SmEntry.None { copy.name = sm_next_name(&next, true); } }
+    foreach (var a in &c.access) { sm_name_locals(a.function); }
+    return true;
+}
+
+fn sm_write_combined(m: SmModule*, c: SmCombined*, out: ByteBuffer*): bool {
+    var w: SmWriter = {m: m, out: out, dialect: m.dialect, ..default};
+    foreach (var t in &c.structs) { sw_struct(&w, t); }
+    foreach (var v in &c.globals) { sw_global(&w, v); }
+    foreach (var &variant in &c.variants) {
+        var v = variant.variable;
+        v.name = variant.name;
+        v.atomic = variant.mode == 2;
+        v.written_by_entry = variant.mode >= 1;
+        sw_global(&w, v);
+    }
+    foreach (var copy in &c.copies) {
+        var f = copy.function;
+        // A copy is printed with the ways of an entry that uses it.
+        var entry: SmEntryUse* = null;
+        foreach (var e in &c.entries) {
+            var matches = f.entry != SmEntry.None ? e.entry == f : sm_copy_for(c, f, e, false) == copy;
+            if matches && (f.entry != SmEntry.None || sm_reaches(e, f)) { entry = e; break; }
+        }
+        if entry == null { continue; }
+        sm_apply_copy(c, copy, entry);
+        if f.entry == SmEntry.None { f.name = copy.name; }
+        w.entry = f.entry != SmEntry.None ? f : null;
+        sw_function(&w, f);
+    }
+    if w.failed && sm_ok(m) { sm_fail(m, null, "This shader construct has no spelling in WGSL"); }
+    return !w.failed && sm_ok(m);
+}
+
+fn sm_reaches(e: SmEntryUse*, f: SmFunction*): bool {
+    foreach (var g in &e.closure.functions) { if g == f { return true; } }
+    return false;
+}

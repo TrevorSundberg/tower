@@ -1,0 +1,66 @@
+// Fragment and vertex entries for library.graphics.shader_modules, in WGSL and GLSL ES 3.00: the
+// fragment position and vertex index, a plain uniform, integer pipeline constants, texel loads,
+// float functions and a constant table of vectors.
+import tower;
+import library.float_vectors;
+import library.vector_lanes;
+import library.graphics.shader_modules;
+
+[override] var WIDTH: i32;
+[override] var HEIGHT: i32;
+[override] var UPSIDE_DOWN: bool;
+[texture(0, 0)] var image: Texture2D;
+[uniform(0, 1)] var time: f32;
+
+fn rgb(x: i32, y: i32): vec(i32, 3) {
+    var cx = min(x, WIDTH - 1);
+    var cy = min(y, HEIGHT - 1);
+    if UPSIDE_DOWN { cy = HEIGHT - 1 - cy; }
+    var color = convert_lanes(vec(i32, 4), texture_load(&image, cx, cy, 0) * 255.0 + 0.5);
+    return color.rgb;
+}
+
+fn luma(x: i32, y: i32): u32 {
+    var c = rgb(x, y);
+    return bits(u32, (c.x * 5983 + c.y * 20127 + c.z * 2032 + (16 << 15) + (1 << 14)) >> 15);
+}
+
+[fragment]
+fn rows(input: FragmentInput): vec(u32, 4) {
+    var x = convert(i32, input.position.x) * 4;
+    var y = convert(i32, input.position.y);
+    return {luma(x, y), luma(x + 1, y), luma(x + 2, y), luma(x + 3, y)};
+}
+
+fn hash(p: f32_2): f32 { return fract(sin(dot(p, {12.9898, 78.233})) * 43758.5453); }
+
+fn noise(p: f32_2): f32 {
+    var i = floor(p);
+    var f = smoothstep(convert_lanes(f32_2, 0.0), convert_lanes(f32_2, 1.0), fract(p));
+    var right: f32_2 = {1.0, 0.0};
+    var up: f32_2 = {0.0, 1.0};
+    return mix(mix(hash(i), hash(i + right), f.x), mix(hash(i + up), hash(i + 1.0), f.x), f.y);
+}
+
+[fragment]
+fn scene(input: FragmentInput): vec(f32, 4) {
+    var p = input.position.xy / 90.0;
+    var v: f32 = 0.0;
+    var scale: f32 = 0.5;
+    for (var i: i32 = 0; i < 4; i++) {
+        v += scale * noise(p + time * 0.03 * convert(f32, i + 1));
+        p = p * 2.0;
+        scale *= 0.5;
+    }
+    return {v, v * v, sqrt(1.0 - v), 1.0};
+}
+
+struct Corners { points: f32_2[3]; }
+fn corners(): Corners { return {points: {{-1.0, -1.0}, {3.0, -1.0}, {-1.0, 3.0}}}; }
+var CORNERS: Corners = comptime(corners());
+
+[vertex]
+fn cover(input: VertexInput): vec(f32, 4) {
+    var p = CORNERS.points[input.vertex_index];
+    return {p.x, p.y, 0.0, 1.0};
+}

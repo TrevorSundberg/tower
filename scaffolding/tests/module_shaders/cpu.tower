@@ -1,0 +1,34 @@
+// The CPU bodies of library.graphics.shader_modules follow the WGSL definitions.
+import tower;
+import library.testing;
+import library.float_vectors;
+import library.vector_lanes;
+import library.graphics.shader_modules;
+
+fn close(a: f32, b: f32): bool { return abs(f32, a - b) < 0.000001; }
+
+test() {
+    assert(abs(i32, -5) == 5 && abs(i32, -2147483647 - 1) == -2147483647 - 1);
+    assert(min(u32, 3, 7) == 3 && max(i32, -3, 7) == 7 && clamp(i32, 9, 0, 5) == 5);
+    assert(first_leading_bit(u32, 0) == 0xffffffff && first_leading_bit(u32, 0x80) == 7);
+    assert(first_leading_bit(i32, -1) == -1 && first_leading_bit(i32, -2) == 0 && first_leading_bit(i32, 0x100) == 8);
+    assert(count_one_bits(u32, 0xf0f0) == 8);
+    var a: vec(i32, 3) = {1, 2, 3};
+    var b: vec(i32, 3) = {4, 5, 6};
+    assert(dot(a, b) == 32);
+    var word: u32 = 5;
+    assert(atomic_add(&word, 3) == 5 && word == 8);
+    assert(atomic_min(&word, 2) == 8 && word == 2);
+    assert(atomic_exchange(&word, 9) == 2 && word == 9);
+    assert(floor(f32, 1.5) == 1.0 && floor(f32, -1.5) == -2.0 && floor(f32, -2.0) == -2.0);
+    assert(fract(f32, 2.25) == 0.25 && fract(f32, -0.25) == 0.75);
+    assert(close(sin(f32, 0.5), 0.47942554) && close(sin(f32, 100.0), -0.50636564) && close(cos(f32, 0.5), 0.87758256));
+    assert(sqrt(f32, 4.0) == 2.0 && sqrt(f32, 2.0) == 1.4142135);
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+    assert(smoothstep(f32, zero, one, 0.5) == 0.5);
+    assert(mix(f32, 1.0, 3.0, 0.25) == 1.5);
+    var v: vec(f32, 2) = {1.5, -0.5};
+    var f = floor(v);
+    assert(f.x == 1.0 && f.y == -1.0);
+}

@@ -1,0 +1,360 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+
+// Value-level form of checked Foundation for the general shader writer
+// (shader_module.tower). Foundation keeps memory explicit: aggregates move
+// through pointers and fieldwise copies, and shifts are loops. This form names
+// places and values again, so WGSL and GLSL can be written with expressions,
+// whole-aggregate assignments and native vectors. Entities borrowed from the
+// SemanticProgram stay owned by it; everything here lives in one arena.
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn semantic_size(type: FoundationType*): usize;
+
+// ----- Arena
+
+struct SmArenaChunk { next: SmArenaChunk*; used: usize; capacity: usize; }
+struct SmArena { head: SmArenaChunk*; failed: bool; }
+var SmArenaChunkBytes: usize = 65536;
+
+fn sm_arena_allocate(arena: SmArena*, size: usize, alignment: usize): void* {
+    if size == 0 { size = 1; }
+    var header = (sizeof(SmArenaChunk) + 15) / 16 * 16;
+    var chunk = arena.head;
+    if chunk != null {
+        var at = (chunk.used + alignment - 1) / alignment * alignment;
+        if at + size <= chunk.capacity {
+            chunk.used = at + size;
+            var base = bits(u8*, chunk);
+            var result = base + header + at;
+            fill(result, 0, size);
+            return result;
+        }
+    }
+    var capacity = size > SmArenaChunkBytes ? size : SmArenaChunkBytes;
+    var raw = alloc(u8, header + capacity);
+    if raw == null { arena.failed = true; return null; }
+    var next = bits(SmArenaChunk*, raw);
+    next.next = arena.head;
+    next.used = size;
+    next.capacity = capacity;
+    arena.head = next;
+    var result = raw + header;
+    fill(result, 0, size);
+    return result;
+}
+
+fn sm_arena_dispose(arena: SmArena*): void {
+    var chunk = arena.head;
+    while chunk != null {
+        var next = chunk.next;
+        free(bits(u8*, chunk));
+        chunk = next;
+    }
+    arena.head = null;
+}
+
+// ----- Types
+
+enum SmKind: u32 { Void, Bool, I32, U32, F32, Vector, Array, Struct, Texture, Pointer }
+
+struct SmField { declaration: void*; type: SmType*; name: u32; }
+
+struct SmType {
+    kind: SmKind;
+    element: SmType*;      // lane, array element or pointer target
+    count: u32;                // lanes, or array length (0: runtime-sized)
+    record: void*;             // Foundation record or array entity
+    fields: SmField*;
+    field_count: u32;
+    name: u32;                 // emitted struct name, 0 until named
+    host_size: usize;          // Foundation layout of the host record
+}
+
+fn sm_scalar_kind(kind: SmKind): bool {
+    return kind == SmKind.Bool || kind == SmKind.I32 || kind == SmKind.U32 || kind == SmKind.F32;
+}
+
+fn sm_type_scalar(t: SmType*): SmKind {
+    if t.kind == SmKind.Vector { return t.element.kind; }
+    return t.kind;
+}
+
+fn sm_integer(t: SmType*): bool {
+    var kind = sm_type_scalar(t);
+    return kind == SmKind.I32 || kind == SmKind.U32;
+}
+
+fn sm_same_type(a: SmType*, b: SmType*): bool {
+    if a == b { return true; }
+    if a == null || b == null || a.kind != b.kind || a.count != b.count { return false; }
+    if a.kind == SmKind.Vector || a.kind == SmKind.Array || a.kind == SmKind.Pointer {
+        return sm_same_type(a.element, b.element);
+    }
+    if a.kind == SmKind.Struct || a.kind == SmKind.Texture { return a.record == b.record; }
+    return true;
+}
+
+// ----- Variables
+
+enum SmSpace: u32 { Function, Parameter, Private, Workgroup, Storage, Uniform, Texture, Override, Constant, Input }
+
+// Built-in inputs, in the order of ComputeInvocation, FragmentInput and VertexInput.
+enum SmInput: u32 { None, GlobalId, LocalId, LocalIndex, WorkgroupId, WorkgroupCount, Position, VertexIndex, InstanceIndex }
+
+struct SmVariable {
+    declaration: void*;
+    type: SmType*;
+    space: SmSpace;
+    input: SmInput;
+    group: u32; binding: u32; dynamic_offset: bool;
+    initializer: SmExpr*;  // module constants and override defaults
+    reads: u32; writes: u32; addressed: u32;
+    declared: bool;            // a Declare statement introduces it
+    atomic: bool;              // used atomically by the entry being written
+    written_by_entry: bool;    // storage written by the entry being written
+    name: u32;
+    source_name: u8*;
+}
+
+// ----- Expressions
+
+enum SmExprKind: u32 {
+    Literal, Variable, Member, Index, Swizzle, Unary, Binary, Call, Builtin, Construct, Convert, Bitcast,
+    Address, Deref, Select
+}
+
+enum SmOp: u32 {
+    None,
+    // binary
+    Add, Sub, Mul, Div, Rem, And, Or, Xor, ShiftLeft, ShiftRight, Eq, Ne, Lt, Le, Gt, Ge, LogicalAnd, LogicalOr,
+    // unary
+    Negate, Not, BitNot,
+    // builtins
+    Abs, Min, Max, Clamp, Dot, FirstLeadingBit, CountOneBits, All, Any, TextureLoad,
+    WorkgroupBarrier, StorageBarrier, WorkgroupUniformLoad,
+    AtomicLoad, AtomicStore, AtomicAdd, AtomicSub, AtomicMax, AtomicMin, AtomicAnd, AtomicOr, AtomicXor, AtomicExchange,
+    Sqrt, Floor, Ceil, Trunc, Round, Exp2, Log2, Sin, Cos, Fract, Smoothstep, Mix,
+    Limit
+}
+
+struct SmExpr {
+    kind: SmExprKind;
+    type: SmType*;
+    op: SmOp;
+    bits: u64;                 // literal bits; packed swizzle lanes (4 bits each)
+    member: u32;               // field or lane index; swizzle lane count
+    variable: SmVariable*;
+    function: SmFunction*;
+    left: SmExpr*;
+    right: SmExpr*;
+    third: SmExpr*;
+    args: SmExpr**;
+    arg_count: u32;
+}
+
+// ----- Statements
+
+// For: value is the condition, body the loop body, otherwise holds the update
+// statement (empty for a while loop); continue runs the update.
+enum SmStmtKind: u32 { Declare, Assign, Evaluate, If, Loop, Break, Continue, Return, Block, For }
+
+struct SmBlock { items: vector(SmStmt*); }
+
+struct SmStmt {
+    kind: SmStmtKind;
+    variable: SmVariable*;
+    target: SmExpr*;
+    value: SmExpr*;
+    body: SmBlock*;
+    otherwise: SmBlock*;
+    removed: bool;
+}
+
+// ----- Functions
+
+enum SmEntry: u32 { None, Compute, Fragment, Vertex }
+enum SmParameterRole: u32 { Value, Aggregate, Result, Pointer, Invocation }
+
+struct SmParameter { declaration: void*; role: SmParameterRole; variable: SmVariable*; }
+
+struct SmFunction {
+    declaration: void*;
+    result: SmType*;
+    parameters: vector(SmParameter);
+    locals: vector(SmVariable*);
+    body: SmBlock*;
+    result_variable: SmVariable*;
+    entry: SmEntry;
+    workgroup: u32[3];
+    state: u32;                // 0 new, 1 translating, 2 done
+    callees: vector(SmFunction*);
+    globals: vector(SmVariable*);
+    name: u32;
+    source_name: u8*;
+    intrinsic: u32;            // ShaderIntrinsic, valid when intrinsic_resolved
+    intrinsic_resolved: bool;
+    input_names: u32[8];       // entry: names of the built-in inputs it reads, by field
+    reachable: bool;           // marked while collecting one entry's module
+    writes_memory: bool;       // writes memory other than its own locals, or synchronizes
+    reads_shared: bool;        // reads private, workgroup or storage memory, or through a pointer
+    purity_known: bool;
+    calls: u32;                // calls of it in all translated functions, before inlining
+    optimized: bool;
+}
+
+// ----- Module
+
+enum SmDialect: u32 { WGSL, GLSL }
+
+struct SmTypeEntry { scalar: u32; pointers: u32; record: void*; type: SmType*; }
+struct SmVariableEntry { declaration: void*; variable: SmVariable*; }
+
+struct SmModule {
+    program: SemanticProgram*;
+    modules: void*;
+    dialect: SmDialect;
+    arena: SmArena;
+    types: vector(SmTypeEntry);
+    functions: vector(SmFunction*);
+    globals: vector(SmVariableEntry);
+    blocks: vector(SmBlock*);
+    entries: vector(SmFunction*);
+    error: u8*;
+    error_node: void*;
+    // Common types.
+    void_type: SmType*; bool_type: SmType*; i32_type: SmType*; u32_type: SmType*; f32_type: SmType*;
+}
+
+fn sm_fail(m: SmModule*, node: void*, message: u8*): void {
+    if m.error == null { m.error = message; m.error_node = node; }
+}
+
+fn sm_ok(m: SmModule*): bool { return m.error == null && !m.arena.failed; }
+
+fn sm_new_type(m: SmModule*, kind: SmKind): SmType* {
+    var t = bits(SmType*, sm_arena_allocate(&m.arena, sizeof(SmType), alignof(SmType)));
+    if t != null { t.kind = kind; }
+    return t;
+}
+
+fn sm_new_expr(m: SmModule*, kind: SmExprKind, type: SmType*): SmExpr* {
+    var e = bits(SmExpr*, sm_arena_allocate(&m.arena, sizeof(SmExpr), alignof(SmExpr)));
+    if e != null { e.kind = kind; e.type = type; }
+    return e;
+}
+
+fn sm_new_args(m: SmModule*, e: SmExpr*, count: u32): bool {
+    if e == null { return false; }
+    e.arg_count = count;
+    if count == 0 { return true; }
+    e.args = bits(SmExpr**, sm_arena_allocate(&m.arena, convert(usize, count) * sizeof(SmExpr*), alignof(SmExpr*)));
+    return e.args != null;
+}
+
+fn sm_new_variable(m: SmModule*, declaration: void*, type: SmType*, space: SmSpace): SmVariable* {
+    var v = bits(SmVariable*, sm_arena_allocate(&m.arena, sizeof(SmVariable), alignof(SmVariable)));
+    if v != null { v.declaration = declaration; v.type = type; v.space = space; }
+    if v != null && declaration != null { v.source_name = sem_name(sem_get(declaration)); }
+    return v;
+}
+
+fn sm_new_block(m: SmModule*): SmBlock* {
+    var b = bits(SmBlock*, sm_arena_allocate(&m.arena, sizeof(SmBlock), alignof(SmBlock)));
+    if b == null { return null; }
+    if !vector_push(&m.blocks, b) { m.arena.failed = true; return null; }
+    return b;
+}
+
+fn sm_new_stmt(m: SmModule*, kind: SmStmtKind): SmStmt* {
+    var s = bits(SmStmt*, sm_arena_allocate(&m.arena, sizeof(SmStmt), alignof(SmStmt)));
+    if s != null { s.kind = kind; }
+    return s;
+}
+
+fn sm_append(m: SmModule*, block: SmBlock*, s: SmStmt*): bool {
+    if s == null || block == null { return false; }
+    if !vector_push(&block.items, s) { m.arena.failed = true; return false; }
+    return true;
+}
+
+fn sm_literal(m: SmModule*, type: SmType*, value: u64): SmExpr* {
+    var e = sm_new_expr(m, SmExprKind.Literal, type);
+    if e != null { e.bits = value; }
+    return e;
+}
+
+fn sm_variable_expr(m: SmModule*, v: SmVariable*): SmExpr* {
+    var e = sm_new_expr(m, SmExprKind.Variable, v.type);
+    if e != null { e.variable = v; }
+    return e;
+}
+
+fn sm_unary(m: SmModule*, op: SmOp, value: SmExpr*, type: SmType*): SmExpr* {
+    if value == null { return null; }
+    var e = sm_new_expr(m, SmExprKind.Unary, type);
+    if e != null { e.op = op; e.left = value; }
+    return e;
+}
+
+fn sm_binary(m: SmModule*, op: SmOp, left: SmExpr*, right: SmExpr*, type: SmType*): SmExpr* {
+    if left == null || right == null { return null; }
+    var e = sm_new_expr(m, SmExprKind.Binary, type);
+    if e != null { e.op = op; e.left = left; e.right = right; }
+    return e;
+}
+
+fn sm_member(m: SmModule*, base: SmExpr*, index: u32, type: SmType*): SmExpr* {
+    if base == null { return null; }
+    var e = sm_new_expr(m, SmExprKind.Member, type);
+    if e != null { e.left = base; e.member = index; }
+    return e;
+}
+
+fn sm_index(m: SmModule*, base: SmExpr*, index: SmExpr*, type: SmType*): SmExpr* {
+    if base == null || index == null { return null; }
+    var e = sm_new_expr(m, SmExprKind.Index, type);
+    if e != null { e.left = base; e.right = index; }
+    return e;
+}
+
+fn sm_builtin(m: SmModule*, op: SmOp, type: SmType*, count: u32): SmExpr* {
+    var e = sm_new_expr(m, SmExprKind.Builtin, type);
+    if e == null || !sm_new_args(m, e, count) { return null; }
+    e.op = op;
+    return e;
+}
+
+fn sm_convert(m: SmModule*, kind: SmExprKind, value: SmExpr*, type: SmType*): SmExpr* {
+    if value == null { return null; }
+    var e = sm_new_expr(m, kind, type);
+    if e != null { e.left = value; }
+    return e;
+}
+
+// The variable at the root of a place, or null for an expression that is not one.
+fn sm_place_root(e: SmExpr*): SmVariable* {
+    while e != null {
+        if e.kind == SmExprKind.Variable { return e.variable; }
+        if e.kind == SmExprKind.Member || e.kind == SmExprKind.Index || e.kind == SmExprKind.Swizzle
+            || e.kind == SmExprKind.Deref || e.kind == SmExprKind.Address { e = e.left; continue; }
+        return null;
+    }
+    return null;
+}
+
+fn sm_is_place(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable { return true; }
+    if e.kind == SmExprKind.Deref { return true; }
+    if e.kind == SmExprKind.Member || e.kind == SmExprKind.Index || e.kind == SmExprKind.Swizzle {
+        return sm_is_place(e.left);
+    }
+    return false;
+}

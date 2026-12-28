@@ -83,6 +83,7 @@ export fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8* {
 
 export fn driver_output_valid(emit: u8*): bool {
     if driver_equal(emit, "spirv") || driver_equal(emit, "wgsl") || driver_equal(emit, "shader") { return true; }
+    if driver_equal(emit, "wgsl-module") || driver_equal(emit, "glsl-module") { return true; }
     if driver_equal(emit, "source") { return true; }
     if driver_equal(emit, "brightscript") {
         return true;

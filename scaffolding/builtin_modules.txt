@@ -156,6 +156,8 @@ library/graphics/direct_shader.tower
 library/graphics/gpu_screen.tower
 library/graphics/shader_checks.tower
 library/graphics/shader_code.tower
+library/graphics/shader_module_info.tower
+library/graphics/shader_modules.tower
 library/graphics/shader_package.tower
 library/graphics/vulkan/command_submission_types.tower
 library/graphics/vulkan/counted_abi.tower

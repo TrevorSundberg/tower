@@ -6,6 +6,7 @@ import shader_ir;
 import shader_entry;
 import shader_wgsl;
 import shader_spirv;
+import module_shader_emit;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.graphics.word_grid;
@@ -39,4 +40,12 @@ export fn driver_emit_shader_entry(program: SemanticProgram*, name: u8*, stage: 
         return "--shader-stage does not match the attribute of this entry; it can be left out";
     }
     return wgsl ? shader_write_wgsl(&lowered, result) : shader_write_spirv(&lowered, result);
+}
+
+// Module shaders (--emit wgsl-module, --emit glsl-module): every entry of library.graphics.shader_modules.
+// format: 0 one entry's text or a JSON manifest, 1 a generated Tower module; 2 is added for one WGSL
+// module with every entry (--one-module).
+export fn driver_emit_shader_module(program: SemanticProgram*, modules: void*, entry: u8*, glsl: bool, format: u32, source: u8*,
+    result: ByteBuffer*, offset: usize*): u8* {
+    return sm_emit_module(program, modules, entry, glsl, format, source, result, offset);
 }

@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[272]; }
+struct BuiltinModuleSources { paths: u8*[274]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -164,6 +164,8 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/graphics/gpu_screen.tower",
         "library/graphics/shader_checks.tower",
         "library/graphics/shader_code.tower",
+        "library/graphics/shader_module_info.tower",
+        "library/graphics/shader_modules.tower",
         "library/graphics/shader_package.tower",
         "library/graphics/vulkan/command_submission_types.tower",
         "library/graphics/vulkan/counted_abi.tower",

@@ -707,6 +707,18 @@ uses `f32_3(xy, pixel.b)` and `f32_4(offset, pixel.a)`. The constructor
 chooses fields by type at compile time. Each input value is evaluated once,
 including when another argument modifies the original variable.
 
+## Module shaders
+
+Ordinary Tower code can be a shader whose resources are module variables.
+`library.graphics.shader_modules` declares entries and resources with attributes
+such as `[compute(64, 1, 1)]`, `[storage(0, 1)]` and `[override]`, and
+`towerc shaders.tower --emit wgsl-module` (or `--emit glsl-module`) writes WGSL
+or GLSL ES 3.00 for every entry, with a manifest of its bindings and pipeline
+constants or a generated Tower module. The same functions run on the CPU, where
+the shader intrinsics follow the WGSL definitions. This interim path stands
+beside the shader entries of `library.graphics.shader` until the shader IR has
+what it needs. See [Module shaders](module-shaders.md).
+
 ## Type queries and compile-time execution
 
 Tower defines `decltype(expression)` and `comptime(expression)` above Foundation.

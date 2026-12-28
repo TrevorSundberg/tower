@@ -1,0 +1,1137 @@
+import tower;
+import module_shader_ir;
+import .compiler.foundation_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+import library.float_text;
+
+// Writes the value-level shader form as compact WGSL or GLSL ES 3.00. Module
+// names start with an uppercase letter and locals with a lowercase one, so
+// neither can hide the other; struct members have their own short names.
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+
+struct SmWriter {
+    m: SmModule*;
+    out: ByteBuffer*;
+    dialect: SmDialect;
+    entry: SmFunction*;
+    function: SmFunction*;
+    depth: u32;
+    failed: bool;
+    // The literal printed next may leave out its suffix: its context gives it the type (WGSL).
+    bare: bool;
+}
+
+fn sw_text(w: SmWriter*, text: u8*): void {
+    var n: usize = 0;
+    while text[n] != 0 { n++; }
+    if !bytes_append(w.out, text, n) { w.failed = true; }
+}
+
+fn sw_byte(w: SmWriter*, byte: u8): void { if !bytes_push(w.out, byte) { w.failed = true; } }
+
+fn sw_number(w: SmWriter*, value: u64): void { if !host_json_unsigned(w.out, value) { w.failed = true; } }
+
+fn sw_wgsl(w: SmWriter*): bool { return w.dialect == SmDialect.WGSL; }
+
+// ----- Names
+
+// The reserved words of WGSL and GLSL ES 3.00 with at most three characters,
+// and the builtin functions that names could hide.
+fn sm_reserved_name(name: u8*): bool {
+    var words = " as do if in fn of for let var out int new asm use abs all any cos dot exp log max min mix pow sin tan cross sign step ";
+    var i: usize = 0;
+    while words[i] != 0 {
+        if words[i] == 32 { i++; continue; }
+        var j: usize = 0;
+        while words[i + j] != 32 && name[j] != 0 && words[i + j] == name[j] { j++; }
+        if words[i + j] == 32 && name[j] == 0 { return true; }
+        while words[i] != 32 { i++; }
+    }
+    return false;
+}
+
+// Short identifier number `index`: lowercase first for locals and members,
+// uppercase first for module names.
+fn sm_short_name(index: u32, upper: bool, text: u8*): void {
+    var first: u32 = upper ? 65 : 97;
+    if index < 26 { text[0] = convert(u8, first + index); text[1] = 0; return; }
+    var rest = index - 26;
+    var alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    var length: usize = 1;
+    var capacity: u32 = 26 * 62;
+    while rest >= capacity { rest -= capacity; capacity *= 62; length++; }
+    var digits: u32[4];
+    for (var k: usize = 0; k < length; k++) { digits[k] = rest % 62; rest /= 62; }
+    text[0] = convert(u8, first + rest % 26);
+    for (var k: usize = 0; k < length; k++) { text[1 + k] = alphabet[digits[length - 1 - k]]; }
+    text[1 + length] = 0;
+}
+
+fn sw_name(w: SmWriter*, id: u32, upper: bool): void {
+    var text: u8[8];
+    sm_short_name(id - 1, upper, &text[0]);
+    sw_text(w, &text[0]);
+}
+
+// Next usable name number (one-based) at or after `next`.
+fn sm_next_name(next: u32*, upper: bool): u32 {
+    var text: u8[8];
+    while true {
+        sm_short_name(*next, upper, &text[0]);
+        *next = *next + 1;
+        if !sm_reserved_name(&text[0]) { return *next; }
+    }
+    return 0;
+}
+
+// ----- Types
+
+fn sw_scalar(w: SmWriter*, kind: SmKind): void {
+    if sw_wgsl(w) {
+        if kind == SmKind.Bool { sw_text(w, "bool"); }
+        if kind == SmKind.I32 { sw_text(w, "i32"); }
+        if kind == SmKind.U32 { sw_text(w, "u32"); }
+        if kind == SmKind.F32 { sw_text(w, "f32"); }
+    } else {
+        if kind == SmKind.Bool { sw_text(w, "bool"); }
+        if kind == SmKind.I32 { sw_text(w, "int"); }
+        if kind == SmKind.U32 { sw_text(w, "uint"); }
+        if kind == SmKind.F32 { sw_text(w, "float"); }
+    }
+}
+
+fn sw_type(w: SmWriter*, t: SmType*): void {
+    if t.kind == SmKind.Void { sw_text(w, "void"); return; }
+    if sm_scalar_kind(t.kind) { sw_scalar(w, t.kind); return; }
+    if t.kind == SmKind.Vector {
+        var element = t.element.kind;
+        if sw_wgsl(w) {
+            sw_text(w, "vec");
+            sw_number(w, convert(u64, t.count));
+            if element == SmKind.Bool { sw_text(w, "<bool>"); return; }
+            sw_text(w, element == SmKind.I32 ? "i" : element == SmKind.U32 ? "u" : "f");
+        } else {
+            sw_text(w, element == SmKind.Bool ? "bvec" : element == SmKind.I32 ? "ivec" : element == SmKind.U32 ? "uvec" : "vec");
+            sw_number(w, convert(u64, t.count));
+        }
+        return;
+    }
+    if t.kind == SmKind.Array {
+        if sw_wgsl(w) {
+            sw_text(w, "array<");
+            sw_type(w, t.element);
+            if t.count != 0 { sw_byte(w, 44); sw_number(w, convert(u64, t.count)); }
+            sw_byte(w, 62);
+        } else {
+            sw_type(w, t.element);
+            sw_byte(w, 91);
+            sw_number(w, convert(u64, t.count));
+            sw_byte(w, 93);
+        }
+        return;
+    }
+    if t.kind == SmKind.Struct { sw_name(w, t.name, true); return; }
+    if t.kind == SmKind.Texture { sw_text(w, sw_wgsl(w) ? "texture_2d<f32>" : "sampler2D"); return; }
+    w.failed = true;
+}
+
+// The element type of an atomic place: atomic<u32> for u32, arrays of them.
+fn sw_atomic_type(w: SmWriter*, t: SmType*): void {
+    if t.kind == SmKind.Array {
+        sw_text(w, "array<");
+        sw_atomic_type(w, t.element);
+        if t.count != 0 { sw_byte(w, 44); sw_number(w, convert(u64, t.count)); }
+        sw_byte(w, 62);
+        return;
+    }
+    if t.kind == SmKind.U32 || t.kind == SmKind.I32 {
+        sw_text(w, "atomic<");
+        sw_scalar(w, t.kind);
+        sw_byte(w, 62);
+        return;
+    }
+    w.failed = true;
+}
+
+// ----- Literals
+
+// Shortest decimal that reads back as the same f32: try 1 to 9 significant
+// digits of the exact value and keep the first that parses back exactly.
+fn sw_float(w: SmWriter*, word: u32): void {
+    if (word & 0x7fffffff) == 0 {
+        if word == 0 { sw_text(w, sw_wgsl(w) ? (w.bare ? "0" : "0f") : "0."); }
+        else { sw_text(w, sw_wgsl(w) ? (w.bare ? "-0." : "-0f") : "-0."); }
+        return;
+    }
+    if ((word >> 23) & 255) == 255 { w.failed = true; return; }
+    var full: float_text_buffer();
+    var length = float_text(convert(u64, word), 32, &full[0]);
+    // float_text spells [-]d.ddd[e[-]x] with up to nine digits.
+    var negative = full[0] == 45;
+    var mantissa: u8[12];
+    var count: usize = 0;
+    var at: usize = negative ? 1 : 0;
+    while at < length && full[at] != 101 {
+        if full[at] >= 48 && full[at] <= 57 && count < 12 { mantissa[count++] = full[at]; }
+        at++;
+    }
+    var exponent: i32 = 0;
+    if at < length {
+        at++;
+        var sign: i32 = 1;
+        if full[at] == 45 { sign = -1; at++; }
+        while at < length { exponent = exponent * 10 + convert(i32, full[at] - 48); at++; }
+        exponent *= sign;
+    }
+    var text: u8[40];
+    for (var keep: usize = 1; keep <= count; keep++) {
+        var digits: u8[12];
+        var e = exponent;
+        for (var i: usize = 0; i < keep; i++) { digits[i] = mantissa[i]; }
+        if keep < count && mantissa[keep] >= 53 {
+            var i = keep;
+            while i != 0 && digits[i - 1] == 57 { digits[i - 1] = 48; i--; }
+            if i == 0 { digits[0] = 49; for (var k: usize = 1; k < keep; k++) { digits[k] = 48; } e++; }
+            else { digits[i - 1]++; }
+        }
+        var used = keep;
+        while used > 1 && digits[used - 1] == 48 { used--; }
+        var n = sm_float_spelling(&text[0], negative, &digits[0], used, e);
+        var status: FloatParseStatus;
+        if float_parse(&text[0], 32, &status) == convert(u64, word) {
+            if !bytes_append(w.out, &text[0], n) { w.failed = true; }
+            if sw_wgsl(w) { if !w.bare { sw_byte(w, 102); } }
+            else {
+                var has_point = false;
+                for (var i: usize = 0; i < n; i++) { if text[i] == 46 || text[i] == 101 { has_point = true; } }
+                if !has_point { sw_byte(w, 46); }
+            }
+            return;
+        }
+    }
+    w.failed = true;
+}
+
+// The shorter of plain and scientific spelling of d0.d1d2... x 10^exponent.
+fn sm_float_spelling(output: u8*, negative: bool, digits: u8*, count: usize, exponent: i32): usize {
+    var plain: u8[40];
+    var p: usize = 0;
+    if negative { plain[p++] = 45; }
+    if exponent >= 0 && exponent < 12 {
+        var whole = convert(usize, exponent) + 1;
+        for (var i: usize = 0; i < whole; i++) { plain[p++] = i < count ? digits[i] : 48; }
+        if count > whole {
+            plain[p++] = 46;
+            for (var i = whole; i < count; i++) { plain[p++] = digits[i]; }
+        }
+    } else if exponent < 0 && exponent > -8 {
+        plain[p++] = 46;
+        for (var i: i32 = 1; i < -exponent; i++) { plain[p++] = 48; }
+        for (var i: usize = 0; i < count; i++) { plain[p++] = digits[i]; }
+    } else {
+        p = 40;
+    }
+    var science: u8[40];
+    var s: usize = 0;
+    if negative { science[s++] = 45; }
+    science[s++] = digits[0];
+    if count > 1 {
+        science[s++] = 46;
+        for (var i: usize = 1; i < count; i++) { science[s++] = digits[i]; }
+    }
+    science[s++] = 101;
+    var magnitude = exponent;
+    if magnitude < 0 { science[s++] = 45; magnitude = -magnitude; }
+    if magnitude >= 10 { science[s++] = convert(u8, 48 + magnitude / 10); }
+    science[s++] = convert(u8, 48 + magnitude % 10);
+    var source = p <= s ? &plain[0] : &science[0];
+    var length = p <= s ? p : s;
+    for (var i: usize = 0; i < length; i++) { output[i] = source[i]; }
+    output[length] = 0;
+    return length;
+}
+
+fn sw_literal(w: SmWriter*, e: SmExpr*): void {
+    var kind = e.type.kind;
+    if kind == SmKind.Bool { sw_text(w, e.bits != 0 ? "true" : "false"); return; }
+    if kind == SmKind.F32 { sw_float(w, convert(u32, e.bits & 4294967295)); return; }
+    var word = convert(u32, e.bits & 4294967295);
+    var bare = w.bare && sw_wgsl(w);
+    if kind == SmKind.U32 { sw_number(w, convert(u64, word)); if !bare { sw_byte(w, 117); } return; }
+    // i32
+    if word == 0x80000000 { sw_text(w, sw_wgsl(w) ? "i32(0x80000000u)" : "int(0x80000000u)"); return; }
+    if (word & 0x80000000) != 0 {
+        sw_byte(w, 45);
+        sw_number(w, convert(u64, 0 - word));
+    } else { sw_number(w, convert(u64, word)); }
+    if sw_wgsl(w) && !bare { sw_byte(w, 105); }
+}
+
+fn sw_negative_literal(e: SmExpr*): bool {
+    if e.kind != SmExprKind.Literal { return false; }
+    if e.type.kind == SmKind.I32 { return (e.bits & 0x80000000) != 0; }
+    if e.type.kind == SmKind.F32 { return (e.bits & 0x80000000) != 0; }
+    return false;
+}
+
+// ----- Expressions
+
+// Binding strength, following WGSL's grammar, which is stricter than C's and
+// so also valid GLSL: bitwise and shift operands are unary expressions,
+// relational operands at most shifts, and && and || do not mix.
+var SmLevelOr: u32 = 10;
+var SmLevelAnd: u32 = 11;
+var SmLevelBitwise: u32 = 20;
+var SmLevelRelational: u32 = 30;
+var SmLevelShift: u32 = 40;
+var SmLevelAdditive: u32 = 50;
+var SmLevelMultiplicative: u32 = 60;
+var SmLevelUnary: u32 = 70;
+var SmLevelPostfix: u32 = 80;
+
+fn sw_binary_level(op: SmOp): u32 {
+    if op == SmOp.Mul || op == SmOp.Div || op == SmOp.Rem { return SmLevelMultiplicative; }
+    if op == SmOp.Add || op == SmOp.Sub { return SmLevelAdditive; }
+    if op == SmOp.ShiftLeft || op == SmOp.ShiftRight { return SmLevelShift; }
+    if op == SmOp.Eq || op == SmOp.Ne || op == SmOp.Lt || op == SmOp.Le || op == SmOp.Gt || op == SmOp.Ge {
+        return SmLevelRelational;
+    }
+    if op == SmOp.And || op == SmOp.Or || op == SmOp.Xor { return SmLevelBitwise; }
+    if op == SmOp.LogicalAnd { return SmLevelAnd; }
+    return SmLevelOr;
+}
+
+fn sw_level(e: SmExpr*): u32 {
+    if e.kind == SmExprKind.Binary { return sw_binary_level(e.op); }
+    if e.kind == SmExprKind.Unary || e.kind == SmExprKind.Deref || e.kind == SmExprKind.Address { return SmLevelUnary; }
+    if sw_negative_literal(e) { return SmLevelUnary; }
+    return SmLevelPostfix;
+}
+
+fn sw_operator(op: SmOp): u8* {
+    if op == SmOp.Add { return "+"; }
+    if op == SmOp.Sub { return "-"; }
+    if op == SmOp.Mul { return "*"; }
+    if op == SmOp.Div { return "/"; }
+    if op == SmOp.Rem { return "%"; }
+    if op == SmOp.And { return "&"; }
+    if op == SmOp.Or { return "|"; }
+    if op == SmOp.Xor { return "^"; }
+    if op == SmOp.ShiftLeft { return "<<"; }
+    if op == SmOp.ShiftRight { return ">>"; }
+    if op == SmOp.Eq { return "=="; }
+    if op == SmOp.Ne { return "!="; }
+    if op == SmOp.Lt { return "<"; }
+    if op == SmOp.Le { return "<="; }
+    if op == SmOp.Gt { return ">"; }
+    if op == SmOp.Ge { return ">="; }
+    if op == SmOp.LogicalAnd { return "&&"; }
+    if op == SmOp.LogicalOr { return "||"; }
+    return "?";
+}
+
+fn sw_builtin_name(w: SmWriter*, op: SmOp): u8* {
+    var wgsl = sw_wgsl(w);
+    if op == SmOp.Abs { return "abs"; }
+    if op == SmOp.Min { return "min"; }
+    if op == SmOp.Max { return "max"; }
+    if op == SmOp.Clamp { return "clamp"; }
+    if op == SmOp.Dot { return "dot"; }
+    if op == SmOp.All { return "all"; }
+    if op == SmOp.Any { return "any"; }
+    if op == SmOp.FirstLeadingBit { return wgsl ? "firstLeadingBit" : null; }
+    if op == SmOp.CountOneBits { return wgsl ? "countOneBits" : null; }
+    if op == SmOp.Floor { return "floor"; }
+    if op == SmOp.Fract { return "fract"; }
+    if op == SmOp.Sin { return "sin"; }
+    if op == SmOp.Cos { return "cos"; }
+    if op == SmOp.Smoothstep { return "smoothstep"; }
+    if op == SmOp.Mix { return "mix"; }
+    if op == SmOp.Sqrt { return "sqrt"; }
+    if op == SmOp.TextureLoad { return wgsl ? "textureLoad" : "texelFetch"; }
+    if op == SmOp.WorkgroupBarrier { return wgsl ? "workgroupBarrier" : null; }
+    if op == SmOp.StorageBarrier { return wgsl ? "storageBarrier" : null; }
+    if op == SmOp.WorkgroupUniformLoad { return wgsl ? "workgroupUniformLoad" : null; }
+    if op == SmOp.AtomicLoad { return wgsl ? "atomicLoad" : null; }
+    if op == SmOp.AtomicStore { return wgsl ? "atomicStore" : null; }
+    if op == SmOp.AtomicAdd { return wgsl ? "atomicAdd" : null; }
+    if op == SmOp.AtomicSub { return wgsl ? "atomicSub" : null; }
+    if op == SmOp.AtomicMax { return wgsl ? "atomicMax" : null; }
+    if op == SmOp.AtomicMin { return wgsl ? "atomicMin" : null; }
+    if op == SmOp.AtomicAnd { return wgsl ? "atomicAnd" : null; }
+    if op == SmOp.AtomicOr { return wgsl ? "atomicOr" : null; }
+    if op == SmOp.AtomicXor { return wgsl ? "atomicXor" : null; }
+    if op == SmOp.AtomicExchange { return wgsl ? "atomicExchange" : null; }
+    return null;
+}
+
+fn sw_lane_letter(w: SmWriter*, lane: u32): void {
+    var letters = "xyzw";
+    sw_byte(w, letters[lane]);
+}
+
+// Names of built-in inputs inside an entry: lowercase like locals.
+fn sw_input_name(w: SmWriter*, field: u32): void {
+    var f = w.entry;
+    if f == null { w.failed = true; return; }
+    if !sw_wgsl(w) {
+        if f.entry == SmEntry.Fragment && field == 0 { sw_text(w, "gl_FragCoord"); return; }
+        if f.entry == SmEntry.Vertex && field == 0 { sw_text(w, "uint(gl_VertexID)"); return; }
+        if f.entry == SmEntry.Vertex && field == 1 { sw_text(w, "uint(gl_InstanceID)"); return; }
+        w.failed = true;
+        return;
+    }
+    var id = f.input_names[field];
+    if id == 0 { w.failed = true; return; }
+    sw_name(w, id, false);
+}
+
+fn sw_variable(w: SmWriter*, v: SmVariable*): void {
+    var module = v.space != SmSpace.Function && v.space != SmSpace.Parameter && v.space != SmSpace.Input;
+    if v.name == 0 { w.failed = true; return; }
+    sw_name(w, v.name, module);
+}
+
+fn sw_place(w: SmWriter*, e: SmExpr*): void {
+    if e.kind == SmExprKind.Variable { sw_variable(w, e.variable); return; }
+    if e.kind == SmExprKind.Deref {
+        if sw_wgsl(w) { sw_text(w, "(*"); sw_expr(w, e.left, SmLevelUnary); sw_byte(w, 41); }
+        else { sw_expr(w, e.left, SmLevelPostfix); }
+        return;
+    }
+    if e.kind == SmExprKind.Member {
+        var base = e.left;
+        if base.kind == SmExprKind.Variable && base.variable.space == SmSpace.Input {
+            sw_input_name(w, e.member);
+            return;
+        }
+        sw_place(w, base);
+        sw_byte(w, 46);
+        if base.type.kind == SmKind.Vector { sw_lane_letter(w, e.member); }
+        else { sw_name(w, base.type.fields[e.member].name, false); }
+        return;
+    }
+    if e.kind == SmExprKind.Index {
+        sw_place(w, e.left);
+        sw_byte(w, 91);
+        sw_bare(w, e.right, 0);
+        sw_byte(w, 93);
+        return;
+    }
+    if e.kind == SmExprKind.Swizzle {
+        sw_place(w, e.left);
+        sw_byte(w, 46);
+        for (var i: u32 = 0; i < e.member; i++) { sw_lane_letter(w, convert(u32, (e.bits >> convert(u64, 4 * i)) & 15)); }
+        return;
+    }
+    w.failed = true;
+}
+
+fn sw_atomic_place(e: SmExpr*): bool {
+    var root = sm_place_root(e);
+    return root != null && root.atomic && e.kind != SmExprKind.Address;
+}
+
+// e in a context that gives a literal its type: a typed operand on the other side, a typed
+// parameter, element, index, conversion, assignment or return.
+fn sw_bare(w: SmWriter*, e: SmExpr*, required: u32): void {
+    w.bare = e != null && e.kind == SmExprKind.Literal;
+    sw_expr(w, e, required);
+    w.bare = false;
+}
+
+// min, max, clamp and the atomics take arguments of one type: one that is not a literal types the others.
+fn sw_typed_arguments(e: SmExpr*): bool {
+    if e.kind != SmExprKind.Builtin { return false; }
+    var op = e.op;
+    var shared = op == SmOp.Min || op == SmOp.Max || op == SmOp.Clamp
+        || convert(u32, op) >= convert(u32, SmOp.AtomicLoad) && convert(u32, op) <= convert(u32, SmOp.AtomicExchange);
+    if !shared { return false; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if e.args[i].kind != SmExprKind.Literal { return true; } }
+    return false;
+}
+
+fn sw_args(w: SmWriter*, e: SmExpr*): void {
+    sw_byte(w, 40);
+    for (var i: u32 = 0; i < e.arg_count; i++) {
+        if i != 0 { sw_byte(w, 44); }
+        if e.kind == SmExprKind.Call || e.kind == SmExprKind.Construct || sw_typed_arguments(e) { sw_bare(w, e.args[i], 0); } else { sw_expr(w, e.args[i], 0); }
+    }
+    sw_byte(w, 41);
+}
+
+// A GLSL zero of any type: constructors need every component.
+fn sw_glsl_zero(w: SmWriter*, t: SmType*): void {
+    if t.kind == SmKind.Bool { sw_text(w, "false"); return; }
+    if t.kind == SmKind.I32 { sw_text(w, "0"); return; }
+    if t.kind == SmKind.U32 { sw_text(w, "0u"); return; }
+    if t.kind == SmKind.F32 { sw_text(w, "0."); return; }
+    sw_type(w, t);
+    sw_byte(w, 40);
+    if t.kind == SmKind.Vector { sw_glsl_zero(w, t.element); }
+    if t.kind == SmKind.Array {
+        for (var i: u32 = 0; i < t.count; i++) { if i != 0 { sw_byte(w, 44); } sw_glsl_zero(w, t.element); }
+    }
+    if t.kind == SmKind.Struct {
+        for (var i: u32 = 0; i < t.field_count; i++) { if i != 0 { sw_byte(w, 44); } sw_glsl_zero(w, t.fields[i].type); }
+    }
+    sw_byte(w, 41);
+}
+
+fn sw_glsl_bitcast(w: SmWriter*, from: SmKind, to: SmKind): u8* {
+    if from == SmKind.F32 && to == SmKind.I32 { return "floatBitsToInt"; }
+    if from == SmKind.F32 && to == SmKind.U32 { return "floatBitsToUint"; }
+    if from == SmKind.I32 && to == SmKind.F32 { return "intBitsToFloat"; }
+    if from == SmKind.U32 && to == SmKind.F32 { return "uintBitsToFloat"; }
+    return null;
+}
+
+fn sw_expr(w: SmWriter*, e: SmExpr*, required: u32): void {
+    if e == null { w.failed = true; return; }
+    if w.failed { return; }
+    var wrap = sw_level(e) < required;
+    if wrap { sw_byte(w, 40); }
+    sw_expr_inner(w, e);
+    if wrap { sw_byte(w, 41); }
+}
+
+fn sw_expr_inner(w: SmWriter*, e: SmExpr*): void {
+    var wgsl = sw_wgsl(w);
+    var kind = e.kind;
+    if kind == SmExprKind.Literal { sw_literal(w, e); return; }
+    if kind == SmExprKind.Variable || kind == SmExprKind.Member || kind == SmExprKind.Index
+        || kind == SmExprKind.Swizzle || kind == SmExprKind.Deref {
+        if sm_is_place(e) && sw_atomic_place(e) {
+            sw_text(w, "atomicLoad(&");
+            sw_place(w, e);
+            sw_byte(w, 41);
+            return;
+        }
+        if sm_is_place(e) { sw_place(w, e); return; }
+        // A postfix access of a value that is not a place.
+        sw_expr(w, e.left, SmLevelPostfix);
+        if kind == SmExprKind.Member {
+            sw_byte(w, 46);
+            if e.left.type.kind == SmKind.Vector { sw_lane_letter(w, e.member); }
+            else { sw_name(w, e.left.type.fields[e.member].name, false); }
+        } else if kind == SmExprKind.Index {
+            sw_byte(w, 91); sw_bare(w, e.right, 0); sw_byte(w, 93);
+        } else if kind == SmExprKind.Swizzle {
+            sw_byte(w, 46);
+            for (var i: u32 = 0; i < e.member; i++) { sw_lane_letter(w, convert(u32, (e.bits >> convert(u64, 4 * i)) & 15)); }
+        } else { w.failed = true; }
+        return;
+    }
+    if kind == SmExprKind.Unary {
+        var op = e.op;
+        sw_text(w, op == SmOp.Negate ? "-" : op == SmOp.Not ? "!" : "~");
+        // "- -x" must not read as a decrement.
+        var inner = e.left;
+        if op == SmOp.Negate && (inner.kind == SmExprKind.Unary && inner.op == SmOp.Negate || sw_negative_literal(inner)) {
+            sw_byte(w, 40); sw_expr(w, inner, 0); sw_byte(w, 41); return;
+        }
+        sw_expr(w, inner, SmLevelUnary);
+        return;
+    }
+    if kind == SmExprKind.Binary {
+        var level = sw_binary_level(e.op);
+        var left_level = level;
+        var right_level = level + 1;
+        if level == SmLevelMultiplicative || level == SmLevelAdditive { right_level = level == SmLevelAdditive ? SmLevelMultiplicative : SmLevelUnary; }
+        if level == SmLevelShift { left_level = SmLevelUnary; right_level = SmLevelUnary; }
+        if level == SmLevelRelational { left_level = SmLevelShift; right_level = SmLevelShift; }
+        if level == SmLevelBitwise {
+            // Same-operator chains on the left; everything else unary.
+            var left = e.left;
+            left_level = left.kind == SmExprKind.Binary && left.op == e.op ? SmLevelBitwise : SmLevelUnary;
+            right_level = SmLevelUnary;
+        }
+        if level == SmLevelAnd || level == SmLevelOr {
+            var left = e.left;
+            left_level = left.kind == SmExprKind.Binary && left.op == e.op ? level : SmLevelRelational;
+            right_level = SmLevelRelational;
+        }
+        // "name<" could start a WGSL template list: write b>a instead, or
+        // parenthesize the name when an operand has effects.
+        var left_kind = e.left.kind;
+        var named = e.op == SmOp.Lt && sw_level(e.left) >= left_level
+            && (left_kind == SmExprKind.Variable || left_kind == SmExprKind.Member || left_kind == SmExprKind.Swizzle);
+        var shift = e.op == SmOp.ShiftLeft || e.op == SmOp.ShiftRight;
+        var left_bare = !shift && e.right.kind != SmExprKind.Literal;
+        var right_bare = shift || e.left.kind != SmExprKind.Literal;
+        if named && !sw_effects(e.left) && !sw_effects(e.right) {
+            if right_bare { sw_bare(w, e.right, SmLevelShift); } else { sw_expr(w, e.right, SmLevelShift); }
+            sw_byte(w, 62);
+            if left_bare { sw_bare(w, e.left, SmLevelShift); } else { sw_expr(w, e.left, SmLevelShift); }
+            return;
+        }
+        if named { sw_byte(w, 40); sw_expr(w, e.left, 0); sw_byte(w, 41); }
+        else if left_bare { sw_bare(w, e.left, left_level); }
+        else { sw_expr(w, e.left, left_level); }
+        sw_text(w, sw_operator(e.op));
+        var right = e.right;
+        if sw_negative_literal(right) || right.kind == SmExprKind.Unary && right.op == SmOp.Negate {
+            sw_byte(w, 40);
+            if right_bare { sw_bare(w, right, 0); } else { sw_expr(w, right, 0); }
+            sw_byte(w, 41);
+            return;
+        }
+        if right_bare { sw_bare(w, right, right_level); } else { sw_expr(w, right, right_level); }
+        return;
+    }
+    if kind == SmExprKind.Call {
+        sw_name(w, e.function.name, true);
+        sw_args(w, e);
+        return;
+    }
+    if kind == SmExprKind.Builtin {
+        if !wgsl && e.op == SmOp.Dot && sm_integer(e.args[0].type) {
+            // GLSL has no integer dot product.
+            var lanes = e.args[0].type.count;
+            sw_byte(w, 40);
+            for (var i: u32 = 0; i < lanes; i++) {
+                if i != 0 { sw_byte(w, 43); }
+                sw_expr(w, e.args[0], SmLevelPostfix); sw_byte(w, 46); sw_lane_letter(w, i);
+                sw_byte(w, 42);
+                sw_expr(w, e.args[1], SmLevelPostfix); sw_byte(w, 46); sw_lane_letter(w, i);
+            }
+            sw_byte(w, 41);
+            return;
+        }
+        var name = sw_builtin_name(w, e.op);
+        if name == null { w.failed = true; return; }
+        sw_text(w, name);
+        if !wgsl && e.op == SmOp.TextureLoad {
+            // texelFetch takes ivec2 coordinates and an int level.
+            sw_byte(w, 40);
+            sw_expr(w, e.args[0], 0);
+            sw_byte(w, 44);
+            var coordinates = e.args[1];
+            if coordinates.type.element.kind == SmKind.I32 { sw_expr(w, coordinates, 0); }
+            else { sw_text(w, "ivec2("); sw_expr(w, coordinates, 0); sw_byte(w, 41); }
+            sw_byte(w, 44);
+            var level = e.args[2];
+            if level.kind == SmExprKind.Literal { sw_number(w, level.bits & 4294967295); }
+            else { sw_text(w, "int("); sw_expr(w, level, 0); sw_byte(w, 41); }
+            sw_byte(w, 41);
+            return;
+        }
+        sw_args(w, e);
+        return;
+    }
+    if kind == SmExprKind.Construct {
+        if e.arg_count == 0 && !wgsl { sw_glsl_zero(w, e.type); return; }
+        sw_type(w, e.type);
+        sw_args(w, e);
+        return;
+    }
+    if kind == SmExprKind.Convert {
+        sw_type(w, e.type);
+        sw_byte(w, 40);
+        sw_bare(w, e.left, 0);
+        sw_byte(w, 41);
+        return;
+    }
+    if kind == SmExprKind.Bitcast {
+        if wgsl {
+            sw_text(w, "bitcast<"); sw_type(w, e.type); sw_text(w, ">(");
+            sw_expr(w, e.left, 0); sw_byte(w, 41);
+            return;
+        }
+        var name = sw_glsl_bitcast(w, sm_type_scalar(e.left.type), sm_type_scalar(e.type));
+        if name == null { sw_type(w, e.type); } else { sw_text(w, name); }
+        sw_byte(w, 40); sw_expr(w, e.left, 0); sw_byte(w, 41);
+        return;
+    }
+    if kind == SmExprKind.Select {
+        if wgsl {
+            sw_text(w, "select(");
+            if e.right.kind != SmExprKind.Literal { sw_bare(w, e.left, 0); } else { sw_expr(w, e.left, 0); }
+            sw_byte(w, 44);
+            if e.left.kind != SmExprKind.Literal { sw_bare(w, e.right, 0); } else { sw_expr(w, e.right, 0); }
+            sw_byte(w, 44); sw_expr(w, e.third, 0);
+            sw_byte(w, 41);
+            return;
+        }
+        if e.third.type.kind == SmKind.Bool {
+            sw_byte(w, 40);
+            sw_expr(w, e.third, SmLevelUnary); sw_byte(w, 63); sw_expr(w, e.right, SmLevelUnary);
+            sw_byte(w, 58); sw_expr(w, e.left, SmLevelUnary);
+            sw_byte(w, 41);
+            return;
+        }
+        if sm_type_scalar(e.type) == SmKind.F32 {
+            sw_text(w, "mix(");
+            sw_expr(w, e.left, 0); sw_byte(w, 44); sw_expr(w, e.right, 0); sw_byte(w, 44); sw_expr(w, e.third, 0);
+            sw_byte(w, 41);
+            return;
+        }
+        w.failed = true;
+        return;
+    }
+    if kind == SmExprKind.Address {
+        if !wgsl { w.failed = true; return; }
+        sw_byte(w, 38);
+        sw_place(w, e.left);
+        return;
+    }
+    w.failed = true;
+}
+
+// ----- Statements
+
+fn sw_same_place(a: SmExpr*, b: SmExpr*): bool {
+    if a == b { return true; }
+    if a == null || b == null || a.kind != b.kind { return false; }
+    if a.kind == SmExprKind.Variable { return a.variable == b.variable; }
+    if a.kind == SmExprKind.Literal { return a.bits == b.bits && a.type == b.type; }
+    if a.kind == SmExprKind.Member { return a.member == b.member && sw_same_place(a.left, b.left); }
+    if a.kind == SmExprKind.Index { return sw_same_place(a.left, b.left) && sw_same_place(a.right, b.right); }
+    if a.kind == SmExprKind.Deref { return sw_same_place(a.left, b.left); }
+    return false;
+}
+
+fn sw_block(w: SmWriter*, block: SmBlock*): void {
+    sw_byte(w, 123);
+    foreach (var s in &block.items) { if !s.removed { sw_statement(w, s); } }
+    sw_byte(w, 125);
+}
+
+fn sw_declaration_type(w: SmWriter*, v: SmVariable*): void {
+    if v.type.kind == SmKind.Array && !sw_wgsl(w) {
+        sw_type(w, v.type.element);
+        sw_byte(w, 32);
+        sw_variable(w, v);
+        sw_byte(w, 91); sw_number(w, convert(u64, v.type.count)); sw_byte(w, 93);
+        return;
+    }
+    sw_type(w, v.type);
+    sw_byte(w, 32);
+    sw_variable(w, v);
+}
+
+// A literal or expression whose WGSL type is fixed without an annotation.
+fn sw_typed_value(e: SmExpr*): bool { return e != null; }
+
+fn sw_statement(w: SmWriter*, s: SmStmt*): void {
+    var wgsl = sw_wgsl(w);
+    var kind = s.kind;
+    if kind == SmStmtKind.Declare {
+        var v = s.variable;
+        if wgsl {
+            var constant = s.value != null && v.writes == 0 && v.addressed == 0;
+            sw_text(w, constant ? "let " : "var ");
+            sw_variable(w, v);
+            if s.value == null || !sw_typed_value(s.value) { sw_byte(w, 58); sw_type(w, v.type); }
+            if s.value != null { sw_byte(w, 61); sw_expr(w, s.value, 0); }
+            sw_byte(w, 59);
+            return;
+        }
+        sw_declaration_type(w, v);
+        sw_byte(w, 61);
+        if s.value != null { sw_expr(w, s.value, 0); } else { sw_glsl_zero(w, v.type); }
+        sw_byte(w, 59);
+        return;
+    }
+    if kind == SmStmtKind.Assign { sw_assign(w, s, true); return; }
+    if kind == SmStmtKind.Evaluate {
+        var value = s.value;
+        var effects = value.kind == SmExprKind.Call || value.kind == SmExprKind.Builtin
+            && (value.op == SmOp.WorkgroupBarrier || value.op == SmOp.StorageBarrier
+                || convert(u32, value.op) >= convert(u32, SmOp.AtomicLoad) && convert(u32, value.op) <= convert(u32, SmOp.AtomicExchange));
+        if !effects { return; }
+        // A user function may be called for its effects alone; its value is dropped.
+        sw_expr(w, value, 0);
+        sw_byte(w, 59);
+        return;
+    }
+    if kind == SmStmtKind.If {
+        sw_text(w, wgsl ? "if " : "if(");
+        sw_expr(w, s.value, 0);
+        if !wgsl { sw_byte(w, 41); }
+        sw_block(w, s.body);
+        var otherwise = s.otherwise;
+        var live: usize = 0;
+        var only: SmStmt* = null;
+        if otherwise != null { foreach (var item in &otherwise.items) { if !item.removed { live++; only = item; } } }
+        if live == 0 { return; }
+        sw_text(w, "else");
+        if live == 1 && only.kind == SmStmtKind.If { sw_byte(w, 32); sw_statement(w, only); return; }
+        sw_block(w, otherwise);
+        return;
+    }
+    if kind == SmStmtKind.Loop { sw_loop(w, s); return; }
+    if kind == SmStmtKind.Break { sw_text(w, "break;"); return; }
+    if kind == SmStmtKind.Continue { sw_text(w, "continue;"); return; }
+    if kind == SmStmtKind.Return {
+        if w.function.entry == SmEntry.Fragment && !wgsl && s.value != null {
+            sw_text(w, "o_=");
+            sw_expr(w, s.value, 0);
+            sw_text(w, ";return;");
+            return;
+        }
+        if w.function.entry == SmEntry.Vertex && !wgsl && s.value != null {
+            sw_text(w, "gl_Position=");
+            sw_expr(w, s.value, 0);
+            sw_text(w, ";return;");
+            return;
+        }
+        sw_text(w, "return");
+        if s.value != null { sw_byte(w, 32); sw_bare(w, s.value, 0); }
+        sw_byte(w, 59);
+        return;
+    }
+    if kind == SmStmtKind.Block { sw_block(w, s.body); return; }
+    if kind == SmStmtKind.For { sw_for(w, s); return; }
+    w.failed = true;
+}
+
+// ----- Declarations
+
+fn sw_struct(w: SmWriter*, t: SmType*): void {
+    sw_text(w, "struct ");
+    sw_name(w, t.name, true);
+    sw_byte(w, 123);
+    for (var i: u32 = 0; i < t.field_count; i++) {
+        var field = &t.fields[i];
+        if sw_wgsl(w) {
+            if i != 0 { sw_byte(w, 44); }
+            sw_name(w, field.name, false); sw_byte(w, 58); sw_type(w, field.type);
+        } else {
+            if field.type.kind == SmKind.Array {
+                sw_type(w, field.type.element); sw_byte(w, 32); sw_name(w, field.name, false);
+                sw_byte(w, 91); sw_number(w, convert(u64, field.type.count)); sw_byte(w, 93);
+            } else { sw_type(w, field.type); sw_byte(w, 32); sw_name(w, field.name, false); }
+            sw_byte(w, 59);
+        }
+    }
+    sw_byte(w, 125);
+    if !sw_wgsl(w) { sw_byte(w, 59); }
+}
+
+fn sw_binding(w: SmWriter*, v: SmVariable*): void {
+    sw_text(w, "@group(");
+    sw_number(w, convert(u64, v.group));
+    sw_text(w, ")@binding(");
+    sw_number(w, convert(u64, v.binding));
+    sw_byte(w, 41);
+}
+
+fn sw_global(w: SmWriter*, v: SmVariable*): void {
+    var wgsl = sw_wgsl(w);
+    var space = v.space;
+    if !wgsl {
+        if space == SmSpace.Texture { sw_text(w, "uniform highp sampler2D "); sw_variable(w, v); sw_byte(w, 59); return; }
+        if space == SmSpace.Uniform { sw_text(w, "uniform "); sw_declaration_type(w, v); sw_byte(w, 59); return; }
+        if space == SmSpace.Override { return; }
+        if space == SmSpace.Constant {
+            sw_text(w, "const ");
+            sw_declaration_type(w, v);
+            sw_byte(w, 61);
+            sw_expr(w, v.initializer, 0);
+            sw_byte(w, 59);
+            return;
+        }
+        if space == SmSpace.Private { sw_declaration_type(w, v); sw_byte(w, 59); return; }
+        w.failed = true;
+        return;
+    }
+    if space == SmSpace.Storage {
+        sw_binding(w, v);
+        sw_text(w, (v.written_by_entry || v.atomic) ? "var<storage,read_write>" : "var<storage>");
+        sw_variable(w, v);
+        sw_byte(w, 58);
+        if v.atomic { sw_atomic_type(w, v.type); } else { sw_type(w, v.type); }
+        sw_byte(w, 59);
+        return;
+    }
+    if space == SmSpace.Uniform {
+        sw_binding(w, v); sw_text(w, "var<uniform>"); sw_variable(w, v); sw_byte(w, 58); sw_type(w, v.type); sw_byte(w, 59);
+        return;
+    }
+    if space == SmSpace.Texture {
+        sw_binding(w, v); sw_text(w, "var "); sw_variable(w, v); sw_byte(w, 58); sw_type(w, v.type); sw_byte(w, 59);
+        return;
+    }
+    if space == SmSpace.Workgroup || space == SmSpace.Private {
+        sw_text(w, space == SmSpace.Workgroup ? "var<workgroup>" : "var<private>");
+        sw_variable(w, v);
+        sw_byte(w, 58);
+        if v.atomic { sw_atomic_type(w, v.type); } else { sw_type(w, v.type); }
+        sw_byte(w, 59);
+        return;
+    }
+    if space == SmSpace.Override {
+        sw_text(w, "override ");
+        sw_variable(w, v);
+        sw_byte(w, 58);
+        sw_type(w, v.type);
+        if v.initializer != null { sw_byte(w, 61); sw_expr(w, v.initializer, 0); }
+        sw_byte(w, 59);
+        return;
+    }
+    if space == SmSpace.Constant {
+        if v.initializer == null { w.failed = true; return; }
+        sw_text(w, "const ");
+        sw_variable(w, v);
+        sw_byte(w, 58);
+        sw_type(w, v.type);
+        sw_byte(w, 61);
+        sw_expr(w, v.initializer, 0);
+        sw_byte(w, 59);
+        return;
+    }
+    w.failed = true;
+}
+
+fn sw_input_builtin(field: u32, kind: SmEntry): u8* {
+    if kind == SmEntry.Compute {
+        if field == 0 { return "@builtin(global_invocation_id)"; }
+        if field == 1 { return "@builtin(local_invocation_id)"; }
+        if field == 2 { return "@builtin(local_invocation_index)"; }
+        if field == 3 { return "@builtin(workgroup_id)"; }
+        if field == 4 { return "@builtin(num_workgroups)"; }
+    }
+    if kind == SmEntry.Fragment && field == 0 { return "@builtin(position)"; }
+    if kind == SmEntry.Vertex {
+        if field == 0 { return "@builtin(vertex_index)"; }
+        if field == 1 { return "@builtin(instance_index)"; }
+    }
+    return null;
+}
+
+fn sw_input_type(field: u32, kind: SmEntry): u8* {
+    if kind == SmEntry.Compute { return field == 2 ? "u32" : "vec3u"; }
+    if kind == SmEntry.Fragment { return "vec4f"; }
+    return "u32";
+}
+
+fn sw_function(w: SmWriter*, f: SmFunction*): void {
+    var wgsl = sw_wgsl(w);
+    w.function = f;
+    if f.entry != SmEntry.None {
+        if wgsl {
+            if f.entry == SmEntry.Compute {
+                sw_text(w, "@compute @workgroup_size(");
+                sw_number(w, convert(u64, f.workgroup[0]));
+                if f.workgroup[1] != 1 || f.workgroup[2] != 1 { sw_byte(w, 44); sw_number(w, convert(u64, f.workgroup[1])); }
+                if f.workgroup[2] != 1 { sw_byte(w, 44); sw_number(w, convert(u64, f.workgroup[2])); }
+                sw_byte(w, 41);
+            } else {
+                sw_text(w, f.entry == SmEntry.Fragment ? "@fragment " : "@vertex ");
+            }
+            sw_text(w, "fn ");
+            sw_text(w, f.source_name);
+            sw_byte(w, 40);
+            var first = true;
+            for (var field: u32 = 0; field < 8; field++) {
+                if f.input_names[field] == 0 { continue; }
+                if !first { sw_byte(w, 44); }
+                first = false;
+                sw_text(w, sw_input_builtin(field, f.entry));
+                sw_name(w, f.input_names[field], false);
+                sw_byte(w, 58);
+                sw_text(w, sw_input_type(field, f.entry));
+            }
+            sw_byte(w, 41);
+            if f.entry == SmEntry.Fragment { sw_text(w, "->@location(0)"); sw_type(w, f.result); }
+            if f.entry == SmEntry.Vertex { sw_text(w, "->@builtin(position)vec4f"); }
+        } else {
+            sw_text(w, "void main()");
+        }
+        sw_block(w, f.body);
+        return;
+    }
+    if wgsl {
+        sw_text(w, "fn ");
+        sw_name(w, f.name, true);
+        sw_byte(w, 40);
+        var first = true;
+        foreach (var &p in &f.parameters) {
+            if p.role == SmParameterRole.Result { continue; }
+            if !first { sw_byte(w, 44); }
+            first = false;
+            sw_variable(w, p.variable);
+            sw_byte(w, 58);
+            if p.role == SmParameterRole.Pointer {
+                sw_text(w, "ptr<function,"); sw_type(w, p.variable.type.element); sw_byte(w, 62);
+            } else { sw_type(w, p.variable.type); }
+        }
+        sw_byte(w, 41);
+        if f.result.kind != SmKind.Void { sw_text(w, "->"); sw_type(w, f.result); }
+    } else {
+        sw_type(w, f.result);
+        sw_byte(w, 32);
+        sw_name(w, f.name, true);
+        sw_byte(w, 40);
+        var first = true;
+        foreach (var &p in &f.parameters) {
+            if p.role == SmParameterRole.Result { continue; }
+            if !first { sw_byte(w, 44); }
+            first = false;
+            if p.role == SmParameterRole.Pointer {
+                sw_text(w, "inout ");
+                var target = p.variable.type.element;
+                sw_type(w, target); sw_byte(w, 32); sw_variable(w, p.variable);
+            } else { sw_declaration_type(w, p.variable); }
+        }
+        sw_byte(w, 41);
+    }
+    sw_block(w, f.body);
+}
+
+fn sw_effects(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Call { return true; }
+    if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.WorkgroupBarrier)
+        && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) { return true; }
+    if sw_effects(e.left) || sw_effects(e.right) || sw_effects(e.third) { return true; }
+    for (var i: u32 = 0; i < e.arg_count; i++) { if sw_effects(e.args[i]) { return true; } }
+    return false;
+}
+
+fn sw_terminate(w: SmWriter*, terminate: bool): void { if terminate { sw_byte(w, 59); } }
+
+fn sw_assign(w: SmWriter*, s: SmStmt*, terminate: bool): void {
+    if sw_atomic_place(s.target) {
+        sw_text(w, "atomicStore(&");
+        sw_place(w, s.target);
+        sw_byte(w, 44);
+        sw_bare(w, s.value, 0);
+        sw_byte(w, 41);
+        sw_terminate(w, terminate);
+        return;
+    }
+    var value = s.value;
+    if value.kind == SmExprKind.Binary && sw_same_place(value.left, s.target) && sw_binary_level(value.op) >= SmLevelBitwise
+        && value.op != SmOp.Eq && value.op != SmOp.Ne && value.op != SmOp.Lt && value.op != SmOp.Le
+        && value.op != SmOp.Gt && value.op != SmOp.Ge {
+        sw_place(w, s.target);
+        var right = value.right;
+        if (value.op == SmOp.Add || value.op == SmOp.Sub) && right.kind == SmExprKind.Literal
+            && right.bits == 1 && sm_integer(right.type) && right.type.kind != SmKind.Vector {
+            sw_text(w, value.op == SmOp.Add ? "++" : "--");
+            sw_terminate(w, terminate);
+            return;
+        }
+        sw_text(w, sw_operator(value.op));
+        sw_byte(w, 61);
+        sw_bare(w, right, 0);
+        sw_terminate(w, terminate);
+        return;
+    }
+    sw_place(w, s.target);
+    sw_byte(w, 61);
+    sw_bare(w, value, 0);
+    sw_terminate(w, terminate);
+}
+
+// Whether a block continues the loop that contains it (nested loops aside).
+fn sw_continues(block: SmBlock*): bool {
+    if block == null { return false; }
+    foreach (var s in &block.items) {
+        if s.removed { continue; }
+        if s.kind == SmStmtKind.Continue { return true; }
+        if s.kind == SmStmtKind.Loop { continue; }
+        if sw_continues(s.body) || sw_continues(s.otherwise) { return true; }
+    }
+    return false;
+}
+
+fn sw_only_break(block: SmBlock*): bool {
+    var only: SmStmt* = null;
+    var n: usize = 0;
+    if block == null { return false; }
+    foreach (var s in &block.items) { if !s.removed { n++; only = s; } }
+    return n == 1 && only.kind == SmStmtKind.Break;
+}
+
+fn sw_empty(block: SmBlock*): bool {
+    if block == null { return true; }
+    foreach (var s in &block.items) { if !s.removed { return false; } }
+    return true;
+}
+
+// loop { if c { B } else { break; } U }  is  for (; c; U) { B }  and without U
+// a while; loop { if c { break; } ... }  is  while !c { ... }.
+fn sw_loop(w: SmWriter*, s: SmStmt*): void {
+    var wgsl = sw_wgsl(w);
+    var live: SmStmt*[3];
+    var count: usize = 0;
+    foreach (var item in &s.body.items) {
+        if item.removed { continue; }
+        if count < 3 { live[count] = item; }
+        count++;
+    }
+    if count >= 1 && count <= 2 && live[0].kind == SmStmtKind.If && sw_only_break(live[0].otherwise) && !sw_continues(live[0].body)
+        && (count == 1 || live[1].kind == SmStmtKind.Assign) {
+        if count == 1 {
+            sw_text(w, wgsl ? "while " : "while(");
+            sw_expr(w, live[0].value, 0);
+            if !wgsl { sw_byte(w, 41); }
+        } else {
+            sw_text(w, "for(;");
+            sw_expr(w, live[0].value, 0);
+            sw_byte(w, 59);
+            sw_assign(w, live[1], false);
+            sw_byte(w, 41);
+        }
+        sw_block(w, live[0].body);
+        return;
+    }
+    if count >= 1 && live[0].kind == SmStmtKind.If && sw_only_break(live[0].body) && sw_empty(live[0].otherwise) {
+        sw_text(w, wgsl ? "while " : "while(");
+        sw_expr(w, sm_negate_condition(w, live[0].value), 0);
+        if !wgsl { sw_byte(w, 41); }
+        sw_byte(w, 123);
+        var first = true;
+        foreach (var item in &s.body.items) {
+            if item.removed { continue; }
+            if first { first = false; continue; }
+            sw_statement(w, item);
+        }
+        sw_byte(w, 125);
+        return;
+    }
+    sw_text(w, wgsl ? "loop" : "for(;;)");
+    sw_block(w, s.body);
+}
+
+// !c, simplified for comparisons.
+fn sm_negate_condition(w: SmWriter*, c: SmExpr*): SmExpr* {
+    var m = w.m;
+    if c.kind == SmExprKind.Unary && c.op == SmOp.Not { return c.left; }
+    if c.kind == SmExprKind.Binary && sm_type_scalar(c.left.type) != SmKind.F32 {
+        var op = SmOp.None;
+        if c.op == SmOp.Eq { op = SmOp.Ne; }
+        if c.op == SmOp.Ne { op = SmOp.Eq; }
+        if c.op == SmOp.Lt { op = SmOp.Ge; }
+        if c.op == SmOp.Le { op = SmOp.Gt; }
+        if c.op == SmOp.Gt { op = SmOp.Le; }
+        if c.op == SmOp.Ge { op = SmOp.Lt; }
+        if op != SmOp.None { return sm_binary(m, op, c.left, c.right, c.type); }
+    }
+    return sm_unary(m, SmOp.Not, c, m.bool_type);
+}
+
+// for(;c;u){...} or while c {...}; a continue in the body runs u.
+fn sw_for(w: SmWriter*, s: SmStmt*): void {
+    var wgsl = sw_wgsl(w);
+    var update: SmStmt* = null;
+    if s.otherwise != null { foreach (var item in &s.otherwise.items) { if !item.removed { update = item; } } }
+    if update == null {
+        sw_text(w, wgsl ? "while " : "while(");
+        sw_expr(w, s.value, 0);
+        if !wgsl { sw_byte(w, 41); }
+    } else {
+        sw_text(w, "for(;");
+        sw_expr(w, s.value, 0);
+        sw_byte(w, 59);
+        sw_assign(w, update, false);
+        sw_byte(w, 41);
+    }
+    sw_block(w, s.body);
+}

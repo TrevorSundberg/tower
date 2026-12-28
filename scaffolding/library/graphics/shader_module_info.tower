@@ -1,0 +1,48 @@
+import tower;
+
+// What `towerc --emit wgsl-module` or `--emit glsl-module` generates for each shader entry
+// when the output is a Tower module (-o NAME.tower): the module text and what a
+// host needs to create its pipeline. The generated module has
+//   fn shader_module_count(): usize
+//   fn shader_module_at(index: usize): ShaderModuleInfo
+//   fn shader_ENTRY(): ShaderModuleInfo
+//   fn shader_ENTRY_binding(index: usize): ShaderBindingInfo     (index < binding_count)
+//   fn shader_ENTRY_override(index: usize): ShaderOverrideInfo   (index < override_count)
+
+enum ShaderModuleStage: u32 { Compute, Fragment, Vertex }
+
+// How the entry uses a binding, in WebGPU bind group layout terms. A storage
+// buffer that the entry only reads is read-only storage.
+enum ShaderBindingKind: u32 { ReadOnlyStorage, Storage, Uniform, DynamicUniform, Texture }
+
+enum ShaderOverrideType: u32 { Bool, I32, U32, F32 }
+
+struct ShaderBindingInfo {
+    name: u8*;                 // the Tower module variable
+    id: u8*;                   // its identifier in the emitted text (GLSL uniform name)
+    group: u32;
+    binding: u32;
+    kind: ShaderBindingKind;
+}
+
+// WGSL: set by pipeline constants keyed by `id`. GLSL: insert "#define id value"
+// after the first line ("#version 300 es").
+struct ShaderOverrideInfo {
+    name: u8*;                 // the Tower module variable
+    id: u8*;                   // its identifier in the emitted text
+    type: ShaderOverrideType;
+    default_bits: u32;         // bits of the default value when has_default
+    has_default: bool;
+}
+
+struct ShaderModuleInfo {
+    entry: u8*;                // WGSL entry point name; GLSL uses main
+    stage: ShaderModuleStage;
+    workgroup_x: u32;
+    workgroup_y: u32;
+    workgroup_z: u32;
+    binding_count: usize;
+    override_count: usize;
+    code_length: usize;
+    code: u8*;                 // NUL-terminated module text
+}

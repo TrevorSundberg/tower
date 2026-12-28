@@ -54,6 +54,7 @@ struct DriverOptions {
     comments: bool;
     check_format: bool;
     link_executable: bool;
+    one_module: bool;          // --one-module: one WGSL module with every module-shader entry
     test_mode: DriverTestMode;
     test_details: bool;
     numeric_semantics: NumericSemantics;

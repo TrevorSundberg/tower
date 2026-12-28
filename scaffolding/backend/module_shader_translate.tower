@@ -1,0 +1,1347 @@
+import tower;
+import module_shader_ir;
+import module_shader_intrinsics;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import library.vector;
+
+// Checked Foundation to the value-level shader form. Pointer locals that the
+// lowering creates are aliases of places; aggregate parameters arrive through
+// pointers and become values again; calls with an aggregate result write a
+// destination place; library functions with shader meanings become builtins.
+
+// A pointer value during translation: the place it addresses, or for a decayed
+// pointer the array-like place whose elements it addresses from `offset` on.
+struct SmPointer { place: SmExpr*; decayed: bool; offset: SmExpr*; }
+struct SmAlias { declaration: void*; pointer: SmPointer; }
+
+struct SmTranslation {
+    m: SmModule*;
+    f: SmFunction*;
+    locals: vector(SmVariableEntry);
+    aliases: vector(SmAlias);
+    input_struct: void*;       // entry: local holding the copy of the built-in input record
+    input_param: void*;        // entry: parameter carrying that record
+    block: SmBlock*;
+}
+
+fn sm_text_prefix(text: u8*, prefix: u8*): bool {
+    for (var i: usize = 0; prefix[i] != 0; i++) { if text[i] != prefix[i] { return false; } }
+    return true;
+}
+
+fn sm_text_equal(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// ----- Types
+
+fn sm_record_name(record: void*): u8* { return sem_name(sem_get(record)); }
+
+fn sm_scalar_type(m: SmModule*, scalar: u32): SmType* {
+    if scalar == SI32 { return m.i32_type; }
+    if scalar == SU32 || scalar == SUSize { return m.u32_type; }
+    if scalar == SF32 { return m.f32_type; }
+    if scalar == SBool { return m.bool_type; }
+    if scalar == SVoid { return m.void_type; }
+    return null;
+}
+
+// lanesN(T) records of i32, u32, f32 or bool become native vectors.
+fn sm_vector_lanes(record: void*): u32 {
+    var name = sm_record_name(record);
+    var lanes: u32 = 0;
+    if sm_text_prefix(name, "lanes2(") { lanes = 2; }
+    if sm_text_prefix(name, "lanes3(") { lanes = 3; }
+    if sm_text_prefix(name, "lanes4(") { lanes = 4; }
+    if lanes == 0 { return 0; }
+    var node = sem_get(record);
+    if convert(u32, node.items.length) != lanes { return 0; }
+    var first = sem_get(node.items.data[0]).type;
+    if first.pointers != 0 || first.record != null { return 0; }
+    if first.scalar != SI32 && first.scalar != SU32 && first.scalar != SF32 && first.scalar != SBool { return 0; }
+    foreach (var field in &node.items) {
+        var t = sem_get(field).type;
+        if t.scalar != first.scalar || t.pointers != 0 || t.record != null { return 0; }
+    }
+    return lanes;
+}
+
+fn sm_type_of(m: SmModule*, t: FoundationType*, site: void*): SmType* {
+    foreach (var &entry in &m.types) {
+        if entry.scalar == t.scalar && entry.pointers == t.pointers && entry.record == t.record { return entry.type; }
+    }
+    var result: SmType* = null;
+    if t.pointers != 0 {
+        var target = *t;
+        target.pointers--;
+        var element = sm_type_of(m, &target, site);
+        if element == null { return null; }
+        result = sm_new_type(m, SmKind.Pointer);
+        if result == null { return null; }
+        result.element = element;
+    } else if t.scalar == SStruct && t.record != null {
+        var record = sem_get(t.record);
+        var lanes = sm_vector_lanes(t.record);
+        if lanes != 0 {
+            var lane = sm_scalar_type(m, sem_get(record.items.data[0]).type.scalar);
+            result = sm_new_type(m, SmKind.Vector);
+            if result == null { return null; }
+            result.element = lane;
+            result.count = lanes;
+        } else if sm_text_equal(sm_record_name(t.record), "Texture2D") {
+            result = sm_new_type(m, SmKind.Texture);
+            if result == null { return null; }
+        } else {
+            result = sm_new_type(m, SmKind.Struct);
+            if result == null { return null; }
+            result.field_count = convert(u32, record.items.length);
+            result.fields = bits(SmField*, sm_arena_allocate(&m.arena,
+                convert(usize, result.field_count) * sizeof(SmField), alignof(SmField)));
+            if result.fields == null { return null; }
+            // Register before the fields so a nested reference finds this type.
+            if !vector_push(&m.types, init(SmTypeEntry){scalar: t.scalar, pointers: t.pointers, record: t.record, type: result}) {
+                m.arena.failed = true; return null;
+            }
+            result.record = t.record;
+            result.host_size = record.size;
+            for (var i: usize = 0; i < record.items.length; i++) {
+                var field = sem_get(record.items.data[i]);
+                var field_type = sm_type_of(m, &field.type, site);
+                if field_type == null { return null; }
+                if field_type.kind == SmKind.Pointer || field_type.kind == SmKind.Texture {
+                    sm_fail(m, site, "A shader struct cannot hold pointers or textures"); return null;
+                }
+                result.fields[i] = {declaration: record.items.data[i], type: field_type, name: 0};
+            }
+            return result;
+        }
+    } else if t.scalar == SArray && t.record != null {
+        var array = sem_get(t.record);
+        var element = sm_type_of(m, &array.element, site);
+        if element == null { return null; }
+        result = sm_new_type(m, SmKind.Array);
+        if result == null { return null; }
+        result.element = element;
+        result.count = convert(u32, array.length);
+    } else {
+        result = sm_scalar_type(m, t.scalar);
+        if result == null {
+            sm_fail(m, site, "Shaders support only i32, u32, f32, bool, usize as u32, vec(T, 2..4), fixed arrays and structs of these");
+            return null;
+        }
+        return result;
+    }
+    result.record = t.record;
+    if t.record != null && t.scalar == SStruct { result.host_size = sem_get(t.record).size; }
+    if !vector_push(&m.types, init(SmTypeEntry){scalar: t.scalar, pointers: t.pointers, record: t.record, type: result}) {
+        m.arena.failed = true; return null;
+    }
+    return result;
+}
+
+fn sm_node_type(t: SmTranslation*, entity: void*): SmType* {
+    return sm_type_of(t.m, &sem_get(entity).type, entity);
+}
+
+// ----- Functions and parameters
+
+fn sm_generated_name(name: u8*): bool {
+    if name[0] != 118 || name[1] != 97 { return false; } // "va"
+    var i: usize = 2;
+    if name[i] < 48 || name[i] > 57 { return false; }
+    while name[i] >= 48 && name[i] <= 57 { i++; }
+    return name[i] == 95;
+}
+
+struct SmWriteScan { parameter: void*; aliases: vector(void*); written: bool; read: bool; }
+
+fn sm_scan_derived(scan: SmWriteScan*, entity: void*): bool {
+    var n = sem_get(entity);
+    while true {
+        if n.kind == KOperand && !n.constant {
+            if n.binding == scan.parameter { return true; }
+            foreach (var alias in &scan.aliases) { if alias == n.binding { return true; } }
+            return false;
+        }
+        if n.kind == KAddress || n.kind == KLoad || n.kind == KBits { n = sem_get(n.value); continue; }
+        if n.kind == KField || n.kind == KIndex { n = sem_get(n.left); continue; }
+        if n.kind == KBinary { n = sem_get(n.left); continue; }
+        return false;
+    }
+    return false;
+}
+
+fn sm_scan_writes(scan: SmWriteScan*, entity: void*): void {
+    if entity == null { return; }
+    var n = sem_get(entity);
+    if n.kind == KDeclare && n.type.pointers != 0 && n.value != null && sm_scan_derived(scan, n.value) {
+        vector_push(&scan.aliases, entity);
+    }
+    if n.kind == KAssign && sm_scan_derived(scan, n.target) { scan.written = true; }
+    if (n.kind == KFill || n.kind == KCopy) && sm_scan_derived(scan, n.left) { scan.written = true; }
+    if n.kind == KCall {
+        foreach (var argument in &n.items) {
+            var a = sem_get(argument);
+            if a.type.pointers != 0 && sm_scan_derived(scan, argument) { scan.written = true; }
+        }
+    }
+    if n.kind == KLoad && sm_scan_derived(scan, n.value) { scan.read = true; }
+    if (n.kind == KField || n.kind == KIndex) && n.indirect && sm_scan_derived(scan, n.left) { scan.read = true; }
+    if n.kind == KCopy && sm_scan_derived(scan, n.right) { scan.read = true; }
+    foreach (var item in &n.items) { sm_scan_writes(scan, item); }
+    if n.kind == KAssign {
+        sm_scan_writes(scan, n.value);
+        var target = sem_get(n.target);
+        if target.kind != KOperand { sm_scan_writes(scan, target.kind == KLoad ? target.value : n.target); }
+        return;
+    }
+    sm_scan_writes(scan, n.value);
+    sm_scan_writes(scan, n.left);
+    sm_scan_writes(scan, n.right);
+    sm_scan_writes(scan, n.body);
+    sm_scan_writes(scan, n.otherwise);
+}
+
+fn sm_input_kind(record: void*): u32 {
+    if record == null { return 0; }
+    var name = sm_record_name(record);
+    if sm_text_equal(name, "ComputeInvocation") { return 1; }
+    if sm_text_equal(name, "FragmentInput") { return 2; }
+    if sm_text_equal(name, "VertexInput") { return 3; }
+    return 0;
+}
+
+// Find or create the function record; classify its parameters.
+fn sm_function(m: SmModule*, entity: void*): SmFunction* {
+    foreach (var f in &m.functions) { if f.declaration == entity { return f; } }
+    var f = bits(SmFunction*, sm_arena_allocate(&m.arena, sizeof(SmFunction), alignof(SmFunction)));
+    if f == null { return null; }
+    f.declaration = entity;
+    var node = sem_get(entity);
+    f.source_name = sem_name(node);
+    if !vector_push(&m.functions, f) { m.arena.failed = true; return null; }
+    f.result = sm_type_of(m, &node.type, entity);
+    if f.result == null { return null; }
+    if f.result.kind == SmKind.Pointer { sm_fail(m, entity, "A shader function cannot return a pointer"); return null; }
+    // Library functions with a shader meaning take f64 literals as f32.
+    var library = sm_intrinsic_of(m, f) != SmIntrinsic.None;
+    foreach (var parameter in &node.parameters) {
+        var p = sem_get(parameter);
+        var entry: SmParameter = {declaration: parameter, role: SmParameterRole.Value, variable: null};
+        if p.type.pointers == 0 && library && p.type.scalar == SF64 {
+            entry.variable = sm_new_variable(m, parameter, m.f32_type, SmSpace.Parameter);
+        } else if p.type.pointers == 0 {
+            var type = sm_type_of(m, &p.type, parameter);
+            if type == null { return null; }
+            entry.variable = sm_new_variable(m, parameter, type, SmSpace.Parameter);
+        } else {
+            var target = p.type;
+            target.pointers--;
+            var type = sm_type_of(m, &target, parameter);
+            if type == null { return null; }
+            if p.type.pointers == 1 && sm_generated_name(sem_name(p)) && node.body != null
+                && (type.kind == SmKind.Struct || type.kind == SmKind.Vector || type.kind == SmKind.Array) {
+                var scan: SmWriteScan = {parameter: parameter, ..default};
+                sm_scan_writes(&scan, node.body);
+                vector_dispose(&scan.aliases);
+                if scan.written {
+                    entry.role = SmParameterRole.Result;
+                    f.result = type;
+                    entry.variable = sm_new_variable(m, parameter, type, SmSpace.Function);
+                    f.result_variable = entry.variable;
+                } else {
+                    entry.role = SmParameterRole.Aggregate;
+                    if sm_input_kind(target.record) != 0 { entry.role = SmParameterRole.Invocation; }
+                    entry.variable = sm_new_variable(m, parameter, type, SmSpace.Parameter);
+                }
+            } else {
+                entry.role = SmParameterRole.Pointer;
+                var pointer = sm_type_of(m, &p.type, parameter);
+                if pointer == null { return null; }
+                entry.variable = sm_new_variable(m, parameter, pointer, SmSpace.Parameter);
+            }
+        }
+        if entry.variable == null { return null; }
+        if !vector_push(&f.parameters, entry) { m.arena.failed = true; return null; }
+    }
+    return f;
+}
+
+fn sm_parameter_of(f: SmFunction*, declaration: void*): SmParameter* {
+    foreach (var &p in &f.parameters) { if p.declaration == declaration { return p; } }
+    return null;
+}
+
+// ----- Variables and aliases
+
+fn sm_local(t: SmTranslation*, declaration: void*): SmVariable* {
+    foreach (var &entry in &t.locals) { if entry.declaration == declaration { return entry.variable; } }
+    return null;
+}
+
+fn sm_alias(t: SmTranslation*, declaration: void*): SmPointer* {
+    var i = t.aliases.length;
+    while i != 0 { i--; if t.aliases.data[i].declaration == declaration { return &t.aliases.data[i].pointer; } }
+    return null;
+}
+
+// A module variable used by shader code. Its space comes from its attributes.
+fn sm_global(m: SmModule*, declaration: void*): SmVariable* {
+    foreach (var &entry in &m.globals) { if entry.declaration == declaration { return entry.variable; } }
+    var node = sem_get(declaration);
+    var space = SmSpace.Constant;
+    var group: u32 = 0;
+    var binding: u32 = 0;
+    var dynamic = false;
+    foreach (var attribute in &node.attributes) {
+        var value = sem_get(attribute);
+        if value.type.record == null { continue; }
+        var name = sm_record_name(value.type.record);
+        if sm_text_equal(name, "ShaderStorage") { space = SmSpace.Storage; }
+        else if sm_text_equal(name, "ShaderUniform") { space = SmSpace.Uniform; }
+        else if sm_text_equal(name, "ShaderTexture") { space = SmSpace.Texture; }
+        else if sm_text_equal(name, "ShaderWorkgroup") { space = SmSpace.Workgroup; }
+        else if sm_text_equal(name, "ShaderPrivate") { space = SmSpace.Private; }
+        else if sm_text_equal(name, "ShaderOverride") { space = SmSpace.Override; }
+        else { continue; }
+        if space == SmSpace.Storage || space == SmSpace.Uniform || space == SmSpace.Texture {
+            if !sm_attribute_words(attribute, &group, &binding, &dynamic) {
+                sm_fail(m, declaration, "Cannot read the binding of a shader resource"); return null;
+            }
+        }
+    }
+    var type: SmType* = null;
+    if space == SmSpace.Storage {
+        if node.type.pointers != 1 { sm_fail(m, declaration, "Declare a storage buffer as a pointer to its element type"); return null; }
+        var target = node.type;
+        target.pointers = 0;
+        var element = sm_type_of(m, &target, declaration);
+        if element == null { return null; }
+        type = sm_new_type(m, SmKind.Array);
+        if type == null { return null; }
+        type.element = element;
+        type.count = 0;
+    } else {
+        if node.type.pointers != 0 { sm_fail(m, declaration, "Only storage buffers are declared as pointers"); return null; }
+        type = sm_type_of(m, &node.type, declaration);
+        if type == null { return null; }
+        if space == SmSpace.Texture && type.kind != SmKind.Texture {
+            sm_fail(m, declaration, "A texture binding needs a Texture2D variable"); return null;
+        }
+        if space == SmSpace.Override && !sm_scalar_kind(type.kind) {
+            sm_fail(m, declaration, "An override is a scalar"); return null;
+        }
+    }
+    var v = sm_new_variable(m, declaration, type, space);
+    if v == null { return null; }
+    v.group = group;
+    v.binding = binding;
+    v.dynamic_offset = dynamic;
+    if !vector_push(&m.globals, init(SmVariableEntry){declaration: declaration, variable: v}) { m.arena.failed = true; return null; }
+    return v;
+}
+
+// Attribute values hold one item per field of their record, in order.
+fn sm_attribute_item(attribute: void*, index: usize): u64 {
+    var value = sem_get(attribute);
+    if index >= value.items.length { return 0; }
+    var item = sem_get(value.items.data[index]);
+    var operand = item.value != null ? sem_get(item.value) : item;
+    return operand.bits;
+}
+
+// Binding attributes are { group: u32, binding: u32 [, dynamic_offset: bool] } values.
+fn sm_attribute_words(attribute: void*, group: u32*, binding: u32*, dynamic: bool*): bool {
+    var value = sem_get(attribute);
+    if value.items.length < 2 { return false; }
+    *group = convert(u32, sm_attribute_item(attribute, 0));
+    *binding = convert(u32, sm_attribute_item(attribute, 1));
+    if value.items.length > 2 { *dynamic = sm_attribute_item(attribute, 2) != 0; }
+    return true;
+}
+
+// ----- Pointers and places
+
+fn sm_place_of_pointer(t: SmTranslation*, pointer: SmPointer, site: void*): SmExpr* {
+    if pointer.place == null { return null; }
+    if !pointer.decayed { return pointer.place; }
+    var element = pointer.place.type.kind == SmKind.Vector || pointer.place.type.kind == SmKind.Array
+        ? pointer.place.type.element : null;
+    if element == null { sm_fail(t.m, site, "Cannot index this shader pointer"); return null; }
+    var index = pointer.offset ?? sm_literal(t.m, t.m.u32_type, 0);
+    return sm_index(t.m, pointer.place, index, element);
+}
+
+fn sm_pointer(t: SmTranslation*, entity: void*): SmPointer {
+    var m = t.m;
+    var n = sem_get(entity);
+    var none: SmPointer = default;
+    if n.kind == KOperand && !n.constant {
+        var alias = sm_alias(t, n.binding);
+        if alias != null { return *alias; }
+        var parameter = sm_parameter_of(t.f, n.binding);
+        if parameter != null {
+            if parameter.role == SmParameterRole.Aggregate || parameter.role == SmParameterRole.Result
+                || parameter.role == SmParameterRole.Invocation {
+                return {place: sm_variable_expr(m, parameter.variable), decayed: false, offset: null};
+            }
+            if parameter.role == SmParameterRole.Pointer {
+                var deref = sm_convert(m, SmExprKind.Deref, sm_variable_expr(m, parameter.variable), parameter.variable.type.element);
+                return {place: deref, decayed: false, offset: null};
+            }
+        }
+        var declaration = sem_get(n.binding);
+        if declaration.kind == KDeclare && declaration.global {
+            var global = sm_global(m, n.binding);
+            if global == null { return none; }
+            if global.space == SmSpace.Storage {
+                return {place: sm_variable_expr(m, global), decayed: true, offset: null};
+            }
+        }
+        sm_fail(m, entity, "Unsupported pointer value in shader code"); return none;
+    }
+    if n.kind == KAddress {
+        var place = sm_place(t, n.value);
+        return {place: place, decayed: false, offset: null};
+    }
+    if n.kind == KBits {
+        var source = sem_get(n.value);
+        var inner = sm_pointer(t, n.value);
+        if inner.place == null { return none; }
+        if inner.decayed { return inner; }
+        var kind = inner.place.type.kind;
+        if (kind == SmKind.Array || kind == SmKind.Vector) && source.type.pointers == 1 {
+            return {place: inner.place, decayed: true, offset: null};
+        }
+        sm_fail(m, entity, "Unsupported pointer conversion in shader code"); return none;
+    }
+    if n.kind == KBinary && (n.op == OAdd || n.op == OSub) {
+        var base = sm_pointer(t, n.left);
+        if base.place == null { return none; }
+        if !base.decayed { sm_fail(m, entity, "Pointer arithmetic needs an array in shader code"); return none; }
+        var amount = sm_expr(t, n.right);
+        if amount == null { return none; }
+        if n.op == OSub { amount = sm_unary(m, SmOp.Negate, amount, amount.type); }
+        base.offset = base.offset == null ? amount : sm_binary(m, SmOp.Add, base.offset, amount, m.u32_type);
+        return base;
+    }
+    sm_fail(m, entity, "Unsupported pointer expression in shader code");
+    return none;
+}
+
+fn sm_field_index(record: void*, field: void*): u32 {
+    var node = sem_get(record);
+    for (var i: usize = 0; i < node.items.length; i++) { if node.items.data[i] == field { return convert(u32, i); } }
+    return ~convert(u32, 0);
+}
+
+fn sm_field_place(t: SmTranslation*, base: SmExpr*, n: FoundationNode*, site: void*): SmExpr* {
+    if base == null { return null; }
+    var owner = base.type;
+    if owner.kind != SmKind.Struct && owner.kind != SmKind.Vector {
+        sm_fail(t.m, site, "Field access on a shader value without fields"); return null;
+    }
+    var index = sm_field_index(owner.record, n.binding);
+    if index == ~convert(u32, 0) { sm_fail(t.m, site, "Unknown shader field"); return null; }
+    var type = owner.kind == SmKind.Vector ? owner.element : owner.fields[index].type;
+    return sm_member(t.m, base, index, type);
+}
+
+fn sm_place(t: SmTranslation*, entity: void*): SmExpr* {
+    var m = t.m;
+    var n = sem_get(entity);
+    if n.kind == KOperand && !n.constant {
+        var local = sm_local(t, n.binding);
+        if local != null { return sm_variable_expr(m, local); }
+        var parameter = sm_parameter_of(t.f, n.binding);
+        if parameter != null && parameter.role == SmParameterRole.Value { return sm_variable_expr(m, parameter.variable); }
+        var declaration = sem_get(n.binding);
+        if declaration.kind == KDeclare && declaration.global {
+            var global = sm_global(m, n.binding);
+            return global == null ? null : sm_variable_expr(m, global);
+        }
+        sm_fail(m, entity, "Unknown variable in shader code"); return null;
+    }
+    if n.kind == KLoad {
+        var pointer = sm_pointer(t, n.value);
+        return sm_place_of_pointer(t, pointer, entity);
+    }
+    if n.kind == KField {
+        var base: SmExpr* = null;
+        if n.indirect { base = sm_place_of_pointer(t, sm_pointer(t, n.left), entity); }
+        else { base = sm_place(t, n.left); }
+        return sm_field_place(t, base, n, entity);
+    }
+    if n.kind == KIndex {
+        var index = sm_expr(t, n.right);
+        if index == null { return null; }
+        if n.indirect {
+            var pointer = sm_pointer(t, n.left);
+            if pointer.place == null { return null; }
+            if !pointer.decayed { sm_fail(m, entity, "Indexing a pointer to a single shader value"); return null; }
+            if pointer.offset != null { index = sm_binary(m, SmOp.Add, pointer.offset, index, m.u32_type); }
+            var element = pointer.place.type.element;
+            return sm_index(m, pointer.place, index, element);
+        }
+        var base = sm_place(t, n.left);
+        if base == null { return null; }
+        if base.type.kind != SmKind.Array && base.type.kind != SmKind.Vector {
+            sm_fail(m, entity, "Indexing a shader value that is not an array"); return null;
+        }
+        return sm_index(m, base, index, base.type.element);
+    }
+    sm_fail(m, entity, "Expected a shader place");
+    return null;
+}
+
+// ----- Expressions
+
+fn sm_binary_op(op: u32): SmOp {
+    if op == OAdd { return SmOp.Add; }
+    if op == OSub { return SmOp.Sub; }
+    if op == OMul { return SmOp.Mul; }
+    if op == ODiv { return SmOp.Div; }
+    if op == ORem { return SmOp.Rem; }
+    if op == OAnd { return SmOp.And; }
+    if op == OOr { return SmOp.Or; }
+    if op == OXor { return SmOp.Xor; }
+    if op == OEq { return SmOp.Eq; }
+    if op == ONe { return SmOp.Ne; }
+    if op == OLt { return SmOp.Lt; }
+    if op == OLe { return SmOp.Le; }
+    if op == OGt { return SmOp.Gt; }
+    if op == OGe { return SmOp.Ge; }
+    return SmOp.None;
+}
+
+fn sm_expr(t: SmTranslation*, entity: void*): SmExpr* {
+    var m = t.m;
+    if !sm_ok(m) { return null; }
+    var n = sem_get(entity);
+    if n.kind == KOperand {
+        if n.constant {
+            // An f64 literal (one that sets the lane type of a generic library
+            // call, as in convert_lanes(f32_2, 0.5)) becomes the nearest f32.
+            if n.type.scalar == SF64 && n.type.pointers == 0 {
+                return sm_literal(m, m.f32_type, convert(u64, bits(u32, convert(f32, bits(f64, n.bits)))));
+            }
+            var type = sm_node_type(t, entity);
+            if type == null { return null; }
+            if !sm_scalar_kind(type.kind) { sm_fail(m, entity, "Unsupported shader constant"); return null; }
+            var value = n.bits;
+            if type.kind == SmKind.I32 || type.kind == SmKind.U32 { value &= 4294967295; }
+            if n.type.scalar == SUSize && n.bits > 4294967295 { sm_fail(m, entity, "A shader index constant exceeds u32"); return null; }
+            return sm_literal(m, type, value);
+        }
+        if n.type.pointers != 0 { sm_fail(m, entity, "A pointer is not a shader value"); return null; }
+        return sm_place(t, entity);
+    }
+    if n.kind == KLoad || n.kind == KField || n.kind == KIndex { return sm_place(t, entity); }
+    if n.kind == KBinary {
+        var left_node = sem_get(n.left);
+        if left_node.type.pointers != 0 { sm_fail(m, entity, "Pointer arithmetic is not a shader value"); return null; }
+        var op = sm_binary_op(n.op);
+        if op == SmOp.None { sm_fail(m, entity, "Unsupported shader operator"); return null; }
+        var left = sm_expr(t, n.left);
+        var right = sm_expr(t, n.right);
+        var type = sm_node_type(t, entity);
+        return sm_binary(m, op, left, right, type);
+    }
+    if n.kind == KConvert || n.kind == KBits {
+        var type = sm_node_type(t, entity);
+        if type == null { return null; }
+        var source = sem_get(n.value);
+        if n.kind == KBits && type.kind == SmKind.F32 && source.kind == KOperand && source.constant {
+            return sm_literal(m, type, source.bits & 4294967295);
+        }
+        var value = sm_expr(t, n.value);
+        if value == null { return null; }
+        if !sm_scalar_kind(type.kind) || !sm_scalar_kind(value.type.kind) {
+            sm_fail(m, entity, "Shader conversions take scalars"); return null;
+        }
+        if value.type == type { return value; }
+        var floating = type.kind == SmKind.F32 || value.type.kind == SmKind.F32;
+        var kind = n.kind == KBits && floating ? SmExprKind.Bitcast : SmExprKind.Convert;
+        if type.kind == SmKind.Bool {
+            return sm_binary(m, SmOp.Ne, value, sm_literal(m, value.type, 0), type);
+        }
+        return sm_convert(m, kind, value, type);
+    }
+    if n.kind == KCall {
+        return sm_call(t, entity, null);
+    }
+    if n.kind == KSizeOf || n.kind == KAlignOf {
+        var size = n.kind == KSizeOf ? semantic_size(&n.element) : 0;
+        if n.kind == KAlignOf { sm_fail(m, entity, "alignof is not a shader value"); return null; }
+        return sm_literal(m, m.u32_type, convert(u64, size));
+    }
+    if n.kind == KAddress {
+        var place = sm_place(t, n.value);
+        if place == null { return null; }
+        var pointer = sm_new_type(m, SmKind.Pointer);
+        if pointer == null { return null; }
+        pointer.element = place.type;
+        return sm_convert(m, SmExprKind.Address, place, pointer);
+    }
+    sm_fail(m, entity, "Unsupported expression in shader code");
+    return null;
+}
+
+// ----- Calls
+
+// Translate a call. A void call or one whose result goes to a destination
+// becomes a statement; a scalar result is returned as an expression.
+fn sm_call(t: SmTranslation*, entity: void*, statement: SmBlock*): SmExpr* {
+    var m = t.m;
+    var n = sem_get(entity);
+    if n.value != null || n.binding == null { sm_fail(m, entity, "Shader code cannot call function values"); return null; }
+    var callee_node = sem_get(n.binding);
+    if callee_node.kind != KFunction { sm_fail(m, entity, "Shader code calls only functions"); return null; }
+    var callee = sm_function(m, n.binding);
+    if callee == null { return null; }
+    if callee.parameters.length != n.items.length { sm_fail(m, entity, "Shader call arity mismatch"); return null; }
+    var count: u32 = 0;
+    var destination: SmExpr* = null;
+    var args = bits(SmExpr**, sm_arena_allocate(&m.arena, (n.items.length + 1) * sizeof(SmExpr*), alignof(SmExpr*)));
+    if args == null { return null; }
+    for (var i: usize = 0; i < n.items.length; i++) {
+        var p = &callee.parameters.data[i];
+        var argument = n.items.data[i];
+        if p.role == SmParameterRole.Value {
+            args[count] = sm_expr(t, argument);
+            if args[count] == null { return null; }
+            count++;
+        } else if p.role == SmParameterRole.Aggregate || p.role == SmParameterRole.Invocation {
+            args[count] = sm_place_of_pointer(t, sm_pointer(t, argument), argument);
+            if args[count] == null { return null; }
+            count++;
+        } else if p.role == SmParameterRole.Result {
+            destination = sm_place_of_pointer(t, sm_pointer(t, argument), argument);
+            if destination == null { return null; }
+        } else {
+            var place = sm_place_of_pointer(t, sm_pointer(t, argument), argument);
+            if place == null { return null; }
+            var pointer_type = sm_new_type(m, SmKind.Pointer);
+            if pointer_type == null { return null; }
+            pointer_type.element = place.type;
+            args[count] = sm_convert(m, SmExprKind.Address, place, pointer_type);
+            count++;
+        }
+    }
+    var result_type = callee.result;
+    var value: SmExpr* = null;
+    var intrinsic = sm_intrinsic_of(m, callee);
+    if intrinsic != SmIntrinsic.None {
+        var lowered = sm_lower_intrinsic(t, intrinsic, callee, args, count, entity);
+        if !sm_ok(m) { return null; }
+        if lowered.statement { return lowered.value ?? sm_literal(m, m.void_type, 0); }
+        value = lowered.value;
+        if value == null { sm_fail(m, entity, "Unsupported use of a shader library function"); return null; }
+    } else {
+        if callee_node.external || callee_node.body == null {
+            sm_fail(m, entity, "Shader code cannot call external functions"); return null;
+        }
+        if !sm_translate_function(m, callee) { return null; }
+        if !vector_push(&t.f.callees, callee) { m.arena.failed = true; return null; }
+        value = sm_new_expr(m, SmExprKind.Call, result_type);
+        if value == null || !sm_new_args(m, value, count) { return null; }
+        value.function = callee;
+        for (var i: u32 = 0; i < count; i++) { value.args[i] = args[i]; }
+    }
+    if destination != null {
+        var s = sm_new_stmt(m, SmStmtKind.Assign);
+        if s == null { return null; }
+        s.target = destination;
+        s.value = value;
+        if statement == null { sm_fail(m, entity, "An aggregate shader call result needs a destination"); return null; }
+        sm_append(m, statement, s);
+        return value;
+    }
+    if statement != null {
+        var s = sm_new_stmt(m, SmStmtKind.Evaluate);
+        if s == null { return null; }
+        s.value = value;
+        sm_append(m, statement, s);
+    }
+    return value;
+}
+
+// ----- Statements
+
+fn sm_emit(t: SmTranslation*, s: SmStmt*): bool { return sm_append(t.m, t.block, s); }
+
+fn sm_new_local(t: SmTranslation*, declaration: void*, type: SmType*): SmVariable* {
+    var v = sm_new_variable(t.m, declaration, type, SmSpace.Function);
+    if v == null { return null; }
+    if !vector_push(&t.locals, init(SmVariableEntry){declaration: declaration, variable: v})
+        || !vector_push(&t.f.locals, v) { t.m.arena.failed = true; return null; }
+    return v;
+}
+
+fn sm_writes_input(t: SmTranslation*, target: void*): bool {
+    if t.input_struct == null { return false; }
+    var n = sem_get(target);
+    while true {
+        if n.kind == KOperand && !n.constant { return n.binding == t.input_struct; }
+        if n.kind == KField || n.kind == KIndex {
+            if n.indirect {
+                var alias_root = sem_get(n.left);
+                if alias_root.kind == KOperand && !alias_root.constant {
+                    var alias = sm_alias(t, alias_root.binding);
+                    return alias != null && alias.place != null && sm_place_root(alias.place) == null
+                        && alias.place.kind == SmExprKind.Variable && alias.place.variable == null;
+                }
+                return false;
+            }
+            n = sem_get(n.left); continue;
+        }
+        if n.kind == KLoad {
+            var pointer = sem_get(n.value);
+            if pointer.kind == KOperand && !pointer.constant {
+                var alias = sm_alias(t, pointer.binding);
+                if alias != null && alias.place != null {
+                    var root = sm_place_root(alias.place);
+                    return root != null && root.declaration == t.input_struct;
+                }
+            }
+            return false;
+        }
+        return false;
+    }
+    return false;
+}
+
+fn sm_input_target(t: SmTranslation*, place: SmExpr*): bool {
+    if t.input_struct == null || place == null { return false; }
+    var root = sm_place_root(place);
+    return root != null && root.declaration == t.input_struct;
+}
+
+fn sm_block(t: SmTranslation*, entity: void*, into: SmBlock*): bool {
+    var saved = t.block;
+    t.block = into;
+    defer { t.block = saved; }
+    if entity == null { return true; }
+    var n = sem_get(entity);
+    if n.kind == KBlock {
+        foreach (var item in &n.items) { if !sm_statement(t, item) { return false; } }
+        return true;
+    }
+    return sm_statement(t, entity);
+}
+
+fn sm_statement(t: SmTranslation*, entity: void*): bool {
+    var m = t.m;
+    if !sm_ok(m) { return false; }
+    var n = sem_get(entity);
+    if n.kind == KBlock {
+        foreach (var item in &n.items) { if !sm_statement(t, item) { return false; } }
+        return true;
+    }
+    if n.kind == KDeclare {
+        if n.type.pointers != 0 {
+            if n.value == null { sm_fail(m, entity, "A shader pointer needs an initializer"); return false; }
+            var pointer = sm_pointer(t, n.value);
+            if pointer.place == null { return false; }
+            return vector_push(&t.aliases, init(SmAlias){declaration: entity, pointer: pointer});
+        }
+        var type = sm_node_type(t, entity);
+        if type == null { return false; }
+        var v = sm_new_local(t, entity, type);
+        if v == null { return false; }
+        if entity == t.input_struct { return true; }
+        var s = sm_new_stmt(m, SmStmtKind.Declare);
+        if s == null { return false; }
+        s.variable = v;
+        v.declared = true;
+        if n.value != null {
+            var value_node = sem_get(n.value);
+            if value_node.kind == KCall && sm_function(m, value_node.binding) != null
+                && sm_function(m, value_node.binding).result_variable != null {
+                if !sm_emit(t, s) { return false; }
+                return sm_call(t, n.value, t.block) != null;
+            }
+            s.value = sm_expr(t, n.value);
+            if s.value == null { return false; }
+        }
+        return sm_emit(t, s);
+    }
+    if n.kind == KAssign {
+        var target = sem_get(n.target);
+        if target.kind == KOperand && !target.constant && sm_alias(t, target.binding) != null {
+            sm_fail(m, entity, "A shader pointer cannot be reassigned"); return false;
+        }
+        var place = sm_place(t, n.target);
+        if place == null { return false; }
+        if sm_input_target(t, place) { return true; }
+        var s = sm_new_stmt(m, SmStmtKind.Assign);
+        if s == null { return false; }
+        s.target = place;
+        s.value = sm_expr(t, n.value);
+        if s.value == null { return false; }
+        return sm_emit(t, s);
+    }
+    if n.kind == KIf {
+        var s = sm_new_stmt(m, SmStmtKind.If);
+        if s == null { return false; }
+        s.value = sm_expr(t, n.value);
+        if s.value == null { return false; }
+        s.body = sm_new_block(m);
+        s.otherwise = sm_new_block(m);
+        if s.body == null || s.otherwise == null { return false; }
+        if !sm_block(t, n.body, s.body) || !sm_block(t, n.otherwise, s.otherwise) { return false; }
+        return sm_emit(t, s);
+    }
+    if n.kind == KLoop {
+        if sm_shift_loop(t, entity) { return sm_ok(m); }
+        if !sm_ok(m) { return false; }
+        var s = sm_new_stmt(m, SmStmtKind.Loop);
+        if s == null { return false; }
+        s.body = sm_new_block(m);
+        if s.body == null || !sm_block(t, n.body, s.body) { return false; }
+        return sm_emit(t, s);
+    }
+    if n.kind == KBreak { return sm_emit(t, sm_new_stmt(m, SmStmtKind.Break)); }
+    if n.kind == KContinue { return sm_emit(t, sm_new_stmt(m, SmStmtKind.Continue)); }
+    if n.kind == KReturn {
+        var s = sm_new_stmt(m, SmStmtKind.Return);
+        if s == null { return false; }
+        if n.value != null {
+            s.value = sm_expr(t, n.value);
+            if s.value == null { return false; }
+        } else if t.f.result_variable != null {
+            s.value = sm_variable_expr(m, t.f.result_variable);
+        }
+        return sm_emit(t, s);
+    }
+    if n.kind == KCall { return sm_call(t, entity, t.block) != null || (sm_ok(m) && sem_get(entity).type.scalar == SVoid); }
+    if n.kind == KFill {
+        var pointer = sm_pointer(t, n.left);
+        var place = sm_place_of_pointer(t, pointer, entity);
+        if place == null { return false; }
+        var size = sem_get(n.value);
+        var byte = sem_get(n.right);
+        var whole_size = sm_host_size(place.type);
+        var count = size.kind == KOperand && size.constant ? size.bits : sm_known_size(t, n.value);
+        if !(byte.kind == KOperand && byte.constant && byte.bits == 0) || count != convert(u64, whole_size) || whole_size == 0 {
+            sm_fail(m, entity, "Shader code fills only whole values with zero"); return false;
+        }
+        if sm_input_target(t, place) { return true; }
+        var zero = sm_new_expr(m, SmExprKind.Construct, place.type);
+        if zero == null { return false; }
+        var s = sm_new_stmt(m, SmStmtKind.Assign);
+        if s == null { return false; }
+        s.target = place;
+        s.value = zero;
+        return sm_emit(t, s);
+    }
+    if n.kind == KCopy {
+        var target = sm_place_of_pointer(t, sm_pointer(t, n.left), entity);
+        var source = sm_place_of_pointer(t, sm_pointer(t, n.right), entity);
+        if target == null || source == null { return false; }
+        if !sm_same_type(target.type, source.type) { sm_fail(m, entity, "Shader copies need equal types"); return false; }
+        var s = sm_new_stmt(m, SmStmtKind.Assign);
+        if s == null { return false; }
+        s.target = target;
+        s.value = source;
+        return sm_emit(t, s);
+    }
+    if n.kind == KTrap { sm_fail(m, entity, "Shader code cannot trap"); return false; }
+    if n.kind == KPrint { sm_fail(m, entity, "Shader code cannot print"); return false; }
+    if n.kind == KLabel || n.kind == KJump { sm_fail(m, entity, "Shader code needs structured control flow"); return false; }
+    sm_fail(m, entity, "Unsupported statement in shader code");
+    return false;
+}
+
+// Byte size of a host value of this shader type, for zero fills.
+fn sm_host_size(type: SmType*): usize {
+    if type.kind == SmKind.Bool { return 1; }
+    if type.kind == SmKind.I32 || type.kind == SmKind.U32 || type.kind == SmKind.F32 { return 4; }
+    if type.kind == SmKind.Vector { return convert(usize, type.count) * sm_host_size(type.element); }
+    if type.kind == SmKind.Array {
+        var element = sm_host_size(type.element);
+        return convert(usize, type.count) * element;
+    }
+    if type.kind == SmKind.Struct { return type.host_size; }
+    return 0;
+}
+
+// A size held in a local that a sizeof initialized.
+fn sm_known_size(t: SmTranslation*, entity: void*): u64 {
+    var n = sem_get(entity);
+    if n.kind == KOperand && !n.constant {
+        var declaration = sem_get(n.binding);
+        if declaration.kind == KDeclare && declaration.value != null {
+            var value = sem_get(declaration.value);
+            if value.kind == KSizeOf { return convert(u64, semantic_size(&value.element)); }
+            if value.kind == KOperand && value.constant { return value.bits; }
+        }
+    }
+    if n.kind == KSizeOf { return convert(u64, semantic_size(&n.element)); }
+    return ~convert(u64, 0);
+}
+
+// ----- Shift loops: Tower lowers `x << n`, `x >> n` with a variable count to a
+// loop that doubles or halves the word `n & (width - 1)` times.
+
+fn sm_operand_local(entity: void*): void* {
+    if entity == null { return null; }
+    var n = sem_get(entity);
+    return n.kind == KOperand && !n.constant ? n.binding : null;
+}
+
+fn sm_constant_is(entity: void*, value: u64): bool {
+    if entity == null { return false; }
+    var n = sem_get(entity);
+    return n.kind == KOperand && n.constant && n.bits == value;
+}
+
+fn sm_shift_loop(t: SmTranslation*, entity: void*): bool {
+    var m = t.m;
+    var looped = sem_get(entity);
+    var body = sem_get(looped.body);
+    if body.kind != KBlock || body.items.length < 6 { return false; }
+    var items = &body.items;
+    // var test: bool = count == 0; if test { break; }
+    var exit_test = sem_get(items.data[0]);
+    if exit_test.kind != KDeclare || exit_test.value == null { return false; }
+    var compare = sem_get(exit_test.value);
+    if compare.kind != KBinary || compare.op != OEq || !sm_constant_is(compare.right, 0) { return false; }
+    var count = sm_operand_local(compare.left);
+    var branch = sem_get(items.data[1]);
+    if count == null || branch.kind != KIf || sm_operand_local(branch.value) != items.data[0] { return false; }
+    var taken = sem_get(branch.body);
+    if taken.kind != KBlock || taken.items.length != 1 || sem_get(taken.items.data[0]).kind != KBreak { return false; }
+    // Last two: var next = count - 1; count = next;
+    var last = items.length;
+    var decrement = sem_get(items.data[last - 2]);
+    var update = sem_get(items.data[last - 1]);
+    if decrement.kind != KDeclare || decrement.value == null || update.kind != KAssign { return false; }
+    var minus = sem_get(decrement.value);
+    if minus.kind != KBinary || minus.op != OSub || sm_operand_local(minus.left) != count || !sm_constant_is(minus.right, 1) { return false; }
+    if sm_operand_local(update.target) != count || sm_operand_local(update.value) != items.data[last - 2] { return false; }
+    // word = step; the step is the third statement's declaration chain.
+    var store = sem_get(items.data[last - 3]);
+    if store.kind != KAssign { return false; }
+    var word = sm_operand_local(store.target);
+    if word == null { return false; }
+    var first = sem_get(items.data[2]);
+    if first.kind != KDeclare || first.value == null { return false; }
+    var step = sem_get(first.value);
+    if step.kind != KBinary || sm_operand_local(step.left) != word || !sm_constant_is(step.right, 2) { return false; }
+    var op = SmOp.None;
+    var word_type = sm_type_of(m, &sem_get(word).type, word);
+    if word_type == null { return false; }
+    if step.op == OMul && last == 6 && sm_operand_local(store.value) == items.data[2] { op = SmOp.ShiftLeft; }
+    if step.op == ODiv && last == 6 && sm_operand_local(store.value) == items.data[2] && word_type.kind == SmKind.U32 {
+        op = SmOp.ShiftRight;
+    }
+    // Signed: half = w / 2; bit = w & 1; negative = w < 0; r = half; if negative { r = half - bit; } w = r;
+    if step.op == ODiv && last == 10 && word_type.kind == SmKind.I32 { op = SmOp.ShiftRight; }
+    if op == SmOp.None { return false; }
+    var word_place = sm_place(t, store.target);
+    var count_value = sm_place(t, compare.left);
+    if word_place == null || count_value == null { return false; }
+    if count_value.type.kind != SmKind.U32 { count_value = sm_convert(m, SmExprKind.Convert, count_value, m.u32_type); }
+    var shifted = sm_binary(m, op, word_place, count_value, word_type);
+    var s = sm_new_stmt(m, SmStmtKind.Assign);
+    var reset = sm_new_stmt(m, SmStmtKind.Assign);
+    var count_place = sm_place(t, compare.left);
+    if s == null || reset == null || shifted == null || count_place == null { return false; }
+    s.target = word_place;
+    s.value = shifted;
+    reset.target = count_place;
+    reset.value = sm_literal(m, count_place.type, 0);
+    // A count of the lowering is dead after its loop; a source variable keeps 0.
+    var name = sem_name(sem_get(sm_operand_local(compare.left)));
+    if sm_temporary_name(name) { return sm_emit(t, s); }
+    return sm_emit(t, s) && sm_emit(t, reset);
+}
+
+// ----- Functions
+
+fn sm_translate_function(m: SmModule*, f: SmFunction*): bool {
+    if f.state == 2 { return true; }
+    if f.state == 1 { sm_fail(m, f.declaration, "Shader functions cannot be recursive"); return false; }
+    f.state = 1;
+    var node = sem_get(f.declaration);
+    var t: SmTranslation = {m: m, f: f, ..default};
+    defer { vector_dispose(&t.locals); vector_dispose(&t.aliases); }
+    // An entry's built-in input record is copied into a local by the prelude.
+    foreach (var &p in &f.parameters) {
+        if p.role == SmParameterRole.Invocation {
+            t.input_param = p.declaration;
+            t.input_struct = sm_input_local(node, p.declaration);
+            if t.input_struct == null { sm_fail(m, f.declaration, "Cannot find the entry's input record"); return false; }
+        }
+    }
+    f.body = sm_new_block(m);
+    if f.body == null { return false; }
+    if f.result_variable != null {
+        var declare = sm_new_stmt(m, SmStmtKind.Declare);
+        if declare == null { return false; }
+        declare.variable = f.result_variable;
+        f.result_variable.declared = true;
+        if !vector_push(&f.locals, f.result_variable) { m.arena.failed = true; return false; }
+        sm_append(m, f.body, declare);
+    }
+    if !sm_block(&t, node.body, f.body) { return false; }
+    // The input record local reads its fields from the built-in inputs.
+    if t.input_struct != null {
+        var local = sm_local(&t, t.input_struct);
+        if local != null { local.space = SmSpace.Input; local.input = SmInput.None; }
+    }
+    f.state = 2;
+    return sm_ok(m);
+}
+
+// The prelude declares the original parameter as a local of the same record.
+fn sm_input_local(function: FoundationNode*, parameter: void*): void* {
+    var record = sem_get(parameter).type.record;
+    var body = sem_get(function.body);
+    if body.kind != KBlock { return null; }
+    foreach (var item in &body.items) {
+        var n = sem_get(item);
+        if n.kind == KDeclare && n.type.pointers == 0 && n.type.record == record { return item; }
+    }
+    return null;
+}
+
+// ----- Library functions with shader meanings
+
+extern fn frontend_modules_location(modules: void*, offset: usize, line: usize*, column: usize*): u8*;
+
+fn sm_text_suffix(text: u8*, suffix: u8*): bool {
+    var a: usize = 0;
+    while text[a] != 0 { a++; }
+    var b: usize = 0;
+    while suffix[b] != 0 { b++; }
+    if b > a { return false; }
+    for (var i: usize = 0; i < b; i++) { if text[a - b + i] != suffix[i] { return false; } }
+    return true;
+}
+
+// Names identify library functions; when module paths are known they must
+// come from the library modules that define those meanings.
+fn sm_intrinsic_of(m: SmModule*, f: SmFunction*): SmIntrinsic {
+    if f.intrinsic_resolved { return convert(SmIntrinsic, f.intrinsic); }
+    f.intrinsic_resolved = true;
+    var intrinsic = sm_intrinsic_named(f.source_name);
+    if intrinsic != SmIntrinsic.None && m.modules != null {
+        var line: usize = 0;
+        var column: usize = 0;
+        var file = frontend_modules_location(m.modules, sem_get(f.declaration).start, &line, &column);
+        if file != null && !sm_intrinsic_module_ok(intrinsic, file) { intrinsic = SmIntrinsic.None; }
+    }
+    f.intrinsic = convert(u32, intrinsic);
+    return intrinsic;
+}
+
+struct SmLowered { value: SmExpr*; statement: bool; }
+
+fn sm_constant_lane(m: SmModule*, e: SmExpr*, lanes: u32, site: void*): u32 {
+    if e == null || e.kind != SmExprKind.Literal || e.bits >= convert(u64, lanes) {
+        sm_fail(m, site, "Vector lanes must be constants in range"); return 0;
+    }
+    return convert(u32, e.bits);
+}
+
+fn sm_vector_of(m: SmModule*, element: SmType*, lanes: u32): SmType* {
+    foreach (var &entry in &m.types) {
+        var t = entry.type;
+        if t.kind == SmKind.Vector && t.count == lanes && t.element == element { return t; }
+    }
+    var t = sm_new_type(m, SmKind.Vector);
+    if t == null { return null; }
+    t.element = element;
+    t.count = lanes;
+    if !vector_push(&m.types, init(SmTypeEntry){scalar: 0xffffffff, pointers: 0, record: null, type: t}) { m.arena.failed = true; return null; }
+    return t;
+}
+
+// Splat a scalar to the shape of a vector operand.
+fn sm_splat(m: SmModule*, scalar: SmExpr*, shape: SmType*, element: SmType*): SmExpr* {
+    if scalar == null { return null; }
+    var type = sm_vector_of(m, element, shape.count);
+    if type == null { return null; }
+    if scalar.type != element { scalar = sm_convert(m, SmExprKind.Convert, scalar, element); }
+    var e = sm_new_expr(m, SmExprKind.Construct, type);
+    if e == null || !sm_new_args(m, e, 1) { return null; }
+    e.args[0] = scalar;
+    return e;
+}
+
+fn sm_place_of_address(e: SmExpr*): SmExpr* {
+    if e == null || e.kind != SmExprKind.Address { return null; }
+    return e.left;
+}
+
+fn sm_vector_binary(intrinsic: SmIntrinsic): SmOp {
+    if intrinsic == SmIntrinsic.VecAdd || intrinsic == SmIntrinsic.VecAddScalar { return SmOp.Add; }
+    if intrinsic == SmIntrinsic.VecSub || intrinsic == SmIntrinsic.VecSubScalar { return SmOp.Sub; }
+    if intrinsic == SmIntrinsic.VecMul || intrinsic == SmIntrinsic.VecMulScalar { return SmOp.Mul; }
+    if intrinsic == SmIntrinsic.VecDiv || intrinsic == SmIntrinsic.VecDivScalar { return SmOp.Div; }
+    if intrinsic == SmIntrinsic.VecRem || intrinsic == SmIntrinsic.VecRemScalar { return SmOp.Rem; }
+    if intrinsic == SmIntrinsic.VecAnd || intrinsic == SmIntrinsic.VecAndScalar { return SmOp.And; }
+    if intrinsic == SmIntrinsic.VecOr || intrinsic == SmIntrinsic.VecOrScalar { return SmOp.Or; }
+    if intrinsic == SmIntrinsic.VecXor || intrinsic == SmIntrinsic.VecXorScalar { return SmOp.Xor; }
+    if intrinsic == SmIntrinsic.VecShl || intrinsic == SmIntrinsic.VecShlScalar { return SmOp.ShiftLeft; }
+    if intrinsic == SmIntrinsic.VecShr || intrinsic == SmIntrinsic.VecShrScalar
+        || intrinsic == SmIntrinsic.VecShru || intrinsic == SmIntrinsic.VecShruScalar { return SmOp.ShiftRight; }
+    if intrinsic == SmIntrinsic.EqualLanes { return SmOp.Eq; }
+    if intrinsic == SmIntrinsic.NotEqualLanes { return SmOp.Ne; }
+    if intrinsic == SmIntrinsic.LessLanes { return SmOp.Lt; }
+    if intrinsic == SmIntrinsic.LessEqualLanes { return SmOp.Le; }
+    if intrinsic == SmIntrinsic.GreaterLanes { return SmOp.Gt; }
+    if intrinsic == SmIntrinsic.GreaterEqualLanes { return SmOp.Ge; }
+    if intrinsic == SmIntrinsic.AndLanes { return SmOp.And; }
+    if intrinsic == SmIntrinsic.OrLanes { return SmOp.Or; }
+    return SmOp.None;
+}
+
+fn sm_builtin_op(intrinsic: SmIntrinsic): SmOp {
+    if intrinsic == SmIntrinsic.Abs { return SmOp.Abs; }
+    if intrinsic == SmIntrinsic.Min { return SmOp.Min; }
+    if intrinsic == SmIntrinsic.Max { return SmOp.Max; }
+    if intrinsic == SmIntrinsic.Clamp { return SmOp.Clamp; }
+    if intrinsic == SmIntrinsic.Dot { return SmOp.Dot; }
+    if intrinsic == SmIntrinsic.FirstLeadingBit { return SmOp.FirstLeadingBit; }
+    if intrinsic == SmIntrinsic.CountOneBits { return SmOp.CountOneBits; }
+    if intrinsic == SmIntrinsic.Floor { return SmOp.Floor; }
+    if intrinsic == SmIntrinsic.Fract { return SmOp.Fract; }
+    if intrinsic == SmIntrinsic.Sin { return SmOp.Sin; }
+    if intrinsic == SmIntrinsic.Cos { return SmOp.Cos; }
+    if intrinsic == SmIntrinsic.Smoothstep { return SmOp.Smoothstep; }
+    if intrinsic == SmIntrinsic.Mix { return SmOp.Mix; }
+    if intrinsic == SmIntrinsic.Sqrt { return SmOp.Sqrt; }
+    if intrinsic == SmIntrinsic.WorkgroupUniformLoad { return SmOp.WorkgroupUniformLoad; }
+    if intrinsic == SmIntrinsic.AtomicLoad { return SmOp.AtomicLoad; }
+    if intrinsic == SmIntrinsic.AtomicStore { return SmOp.AtomicStore; }
+    if intrinsic == SmIntrinsic.AtomicAdd { return SmOp.AtomicAdd; }
+    if intrinsic == SmIntrinsic.AtomicSub { return SmOp.AtomicSub; }
+    if intrinsic == SmIntrinsic.AtomicMax { return SmOp.AtomicMax; }
+    if intrinsic == SmIntrinsic.AtomicMin { return SmOp.AtomicMin; }
+    if intrinsic == SmIntrinsic.AtomicAnd { return SmOp.AtomicAnd; }
+    if intrinsic == SmIntrinsic.AtomicOr { return SmOp.AtomicOr; }
+    if intrinsic == SmIntrinsic.AtomicXor { return SmOp.AtomicXor; }
+    if intrinsic == SmIntrinsic.AtomicExchange { return SmOp.AtomicExchange; }
+    return SmOp.None;
+}
+
+fn sm_simple_value(e: SmExpr*): bool {
+    if e == null { return false; }
+    if e.kind == SmExprKind.Variable || e.kind == SmExprKind.Literal { return true; }
+    if e.kind == SmExprKind.Member { return sm_simple_value(e.left); }
+    return false;
+}
+
+fn sm_lower_intrinsic(t: SmTranslation*, intrinsic: SmIntrinsic, callee: SmFunction*, args: SmExpr**, count: u32,
+    site: void*): SmLowered {
+    var m = t.m;
+    var result = callee.result;
+    var none: SmLowered = default;
+    var op = sm_vector_binary(intrinsic);
+    if op != SmOp.None {
+        if count != 2 { return none; }
+        var left = args[0];
+        var right = args[1];
+        var scalar_right = convert(u32, intrinsic) >= convert(u32, SmIntrinsic.VecAddScalar)
+            && convert(u32, intrinsic) <= convert(u32, SmIntrinsic.VecShruScalar);
+        var shift = op == SmOp.ShiftLeft || op == SmOp.ShiftRight;
+        // WGSL mixes vectors and scalars only in + - * / %.
+        if scalar_right && (shift || op == SmOp.And || op == SmOp.Or || op == SmOp.Xor) {
+            right = sm_splat(m, right, left.type, shift ? m.u32_type : left.type.element);
+        }
+        if shift && !scalar_right && right.type.element != m.u32_type {
+            right = sm_convert(m, SmExprKind.Convert, right, sm_vector_of(m, m.u32_type, right.type.count));
+        }
+        // >>> on signed lanes shifts the unsigned bits.
+        if (intrinsic == SmIntrinsic.VecShru || intrinsic == SmIntrinsic.VecShruScalar) && left.type.element.kind == SmKind.I32 {
+            var unsigned = sm_vector_of(m, m.u32_type, left.type.count);
+            var shifted = sm_binary(m, op, sm_convert(m, SmExprKind.Bitcast, left, unsigned), right, unsigned);
+            return {value: sm_convert(m, SmExprKind.Bitcast, shifted, left.type), statement: false};
+        }
+        return {value: sm_binary(m, op, left, right, result), statement: false};
+    }
+    if intrinsic == SmIntrinsic.VecScalarMultiply {
+        if count != 2 { return none; }
+        return {value: sm_binary(m, SmOp.Mul, args[0], args[1], result), statement: false};
+    }
+    if intrinsic == SmIntrinsic.VecNegate {
+        return {value: sm_unary(m, SmOp.Negate, args[0], result), statement: false};
+    }
+    if intrinsic == SmIntrinsic.VecBitNot || intrinsic == SmIntrinsic.NotLanes {
+        var logical = args[0].type.element != null && args[0].type.element.kind == SmKind.Bool;
+        return {value: sm_unary(m, logical ? SmOp.Not : SmOp.BitNot, args[0], result), statement: false};
+    }
+    if intrinsic == SmIntrinsic.VecEqual {
+        var mask = sm_vector_of(m, m.bool_type, args[0].type.count);
+        var all = sm_builtin(m, SmOp.All, m.bool_type, 1);
+        if all == null { return none; }
+        all.args[0] = sm_binary(m, SmOp.Eq, args[0], args[1], mask);
+        return {value: all, statement: false};
+    }
+    if intrinsic == SmIntrinsic.Swizzle {
+        if count < 3 { return none; }
+        var source = args[0];
+        var e = sm_new_expr(m, SmExprKind.Swizzle, result);
+        if e == null { return none; }
+        e.left = source;
+        e.member = count - 1;
+        for (var i: u32 = 1; i < count; i++) {
+            e.bits |= convert(u64, sm_constant_lane(m, args[i], source.type.count, site)) << convert(u64, 4 * (i - 1));
+        }
+        return {value: e, statement: false};
+    }
+    if intrinsic == SmIntrinsic.SwizzleStore {
+        var place = sm_place_of_address(args[0]);
+        if place == null || count < 3 { return none; }
+        var value = args[1];
+        if !sm_simple_value(value) {
+            var temporary = sm_new_local(t, null, value.type);
+            var declare = sm_new_stmt(m, SmStmtKind.Declare);
+            if temporary == null || declare == null { return none; }
+            declare.variable = temporary;
+            declare.value = value;
+            temporary.declared = true;
+            if !sm_emit(t, declare) { return none; }
+            value = sm_variable_expr(m, temporary);
+        }
+        for (var i: u32 = 2; i < count; i++) {
+            var lane = sm_constant_lane(m, args[i], place.type.count, site);
+            var s = sm_new_stmt(m, SmStmtKind.Assign);
+            if s == null { return none; }
+            s.target = sm_member(m, place, lane, place.type.element);
+            s.value = sm_member(m, value, i - 2, value.type.element);
+            if !sm_emit(t, s) { return none; }
+        }
+        return {value: null, statement: true};
+    }
+    if intrinsic == SmIntrinsic.SelectLanes {
+        if count != 3 { return none; }
+        var e = sm_new_expr(m, SmExprKind.Select, result);
+        if e == null { return none; }
+        e.left = args[0];
+        e.right = args[1];
+        e.third = args[2];
+        return {value: e, statement: false};
+    }
+    if intrinsic == SmIntrinsic.AnyLanes || intrinsic == SmIntrinsic.AllLanes {
+        if count != 1 { return none; }
+        if args[0].type.kind == SmKind.Bool { return {value: args[0], statement: false}; }
+        var e = sm_builtin(m, intrinsic == SmIntrinsic.AnyLanes ? SmOp.Any : SmOp.All, m.bool_type, 1);
+        if e == null { return none; }
+        e.args[0] = args[0];
+        return {value: e, statement: false};
+    }
+    if intrinsic == SmIntrinsic.ConvertLanes || intrinsic == SmIntrinsic.BitsLanes {
+        if count != 1 { return none; }
+        var value = args[0];
+        if sm_same_type(value.type, result) { return {value: value, statement: false}; }
+        if intrinsic == SmIntrinsic.BitsLanes { return {value: sm_convert(m, SmExprKind.Bitcast, value, result), statement: false}; }
+        if result.kind == SmKind.Vector && value.type.kind != SmKind.Vector {
+            return {value: sm_splat(m, value, result, result.element), statement: false};
+        }
+        return {value: sm_convert(m, SmExprKind.Convert, value, result), statement: false};
+    }
+    if intrinsic == SmIntrinsic.AppendLane || intrinsic == SmIntrinsic.PrependLane || intrinsic == SmIntrinsic.JoinLanes {
+        var e = sm_new_expr(m, SmExprKind.Construct, result);
+        if e == null || !sm_new_args(m, e, count) { return none; }
+        for (var i: u32 = 0; i < count; i++) {
+            var part = args[i];
+            if part.type.kind != SmKind.Vector && part.type != result.element {
+                part = sm_convert(m, SmExprKind.Convert, part, result.element);
+            }
+            e.args[i] = part;
+        }
+        return {value: e, statement: false};
+    }
+    if intrinsic == SmIntrinsic.Lane {
+        if count != 2 { return none; }
+        return {value: sm_index(m, args[0], args[1], result), statement: false};
+    }
+    if intrinsic == SmIntrinsic.SetLane {
+        var place = sm_place_of_address(args[0]);
+        if place == null || count != 3 { return none; }
+        var s = sm_new_stmt(m, SmStmtKind.Assign);
+        if s == null { return none; }
+        s.target = sm_index(m, place, args[1], place.type.element);
+        s.value = args[2];
+        return {value: null, statement: sm_emit(t, s)};
+    }
+    if intrinsic == SmIntrinsic.WorkgroupBarrier || intrinsic == SmIntrinsic.StorageBarrier {
+        var e = sm_builtin(m, intrinsic == SmIntrinsic.WorkgroupBarrier ? SmOp.WorkgroupBarrier : SmOp.StorageBarrier, m.void_type, 0);
+        var s = sm_new_stmt(m, SmStmtKind.Evaluate);
+        if e == null || s == null { return none; }
+        s.value = e;
+        return {value: null, statement: sm_emit(t, s)};
+    }
+    if intrinsic == SmIntrinsic.TextureLoad {
+        var image = sm_place_of_address(args[0]);
+        if image == null || count != 4 { return none; }
+        var coordinates = sm_new_expr(m, SmExprKind.Construct, sm_vector_of(m, args[1].type, 2));
+        var e = sm_builtin(m, SmOp.TextureLoad, result, 3);
+        if coordinates == null || e == null || !sm_new_args(m, coordinates, 2) { return none; }
+        coordinates.args[0] = args[1];
+        coordinates.args[1] = args[2];
+        e.args[0] = image;
+        e.args[1] = coordinates;
+        e.args[2] = args[3];
+        return {value: e, statement: false};
+    }
+    if intrinsic == SmIntrinsic.Splat {
+        if count != 1 { return none; }
+        if result.kind != SmKind.Vector { return {value: args[0], statement: false}; }
+        return {value: sm_splat(m, args[0], result, result.element), statement: false};
+    }
+    if intrinsic == SmIntrinsic.Construct {
+        var e = sm_new_expr(m, SmExprKind.Construct, result);
+        if e == null || !sm_new_args(m, e, count) { return none; }
+        for (var i: u32 = 0; i < count; i++) { e.args[i] = args[i]; }
+        return {value: e, statement: false};
+    }
+    if intrinsic == SmIntrinsic.ImplicitConversion {
+        if count != 1 { return none; }
+        if sm_same_type(args[0].type, result) { return {value: args[0], statement: false}; }
+        return {value: sm_convert(m, SmExprKind.Convert, args[0], result), statement: false};
+    }
+    var builtin = sm_builtin_op(intrinsic);
+    if builtin == SmOp.None { return none; }
+    var e = sm_builtin(m, builtin, result, count);
+    if e == null { return none; }
+    for (var i: u32 = 0; i < count; i++) { e.args[i] = args[i]; }
+    if builtin == SmOp.AtomicStore {
+        var s = sm_new_stmt(m, SmStmtKind.Evaluate);
+        if s == null { return none; }
+        s.value = e;
+        return {value: null, statement: sm_emit(t, s)};
+    }
+    return {value: e, statement: false};
+}
+
+// Names the lowering gives its temporaries: v12_3 or va12_3.
+fn sm_temporary_name(name: u8*): bool {
+    if name[0] != 118 { return false; }
+    var i: usize = name[1] == 97 ? 2 : 1;
+    if name[i] < 48 || name[i] > 57 { return false; }
+    while name[i] >= 48 && name[i] <= 57 { i++; }
+    if name[i] != 95 { return false; }
+    i++;
+    if name[i] < 48 || name[i] > 57 { return false; }
+    while name[i] >= 48 && name[i] <= 57 { i++; }
+    return name[i] == 0;
+}
+
+fn sm_intrinsic_module_ok(intrinsic: SmIntrinsic, file: u8*): bool {
+    if intrinsic == SmIntrinsic.ImplicitConversion { return sm_text_suffix(file, "types.tower"); }
+    var value = convert(u32, intrinsic);
+    if value >= convert(u32, SmIntrinsic.Abs) && value <= convert(u32, SmIntrinsic.TextureLoad) {
+        return sm_text_suffix(file, "library/graphics/shader_modules.tower");
+    }
+    return sm_text_suffix(file, "library/float_vectors.tower") || sm_text_suffix(file, "library/vector_lanes.tower")
+        || sm_text_suffix(file, "library/vector_bits.tower") || sm_text_suffix(file, "library/float_constructors.tower");
+}

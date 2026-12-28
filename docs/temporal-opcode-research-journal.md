@@ -278141,3 +278141,102 @@ made in, is released, and a failed call reports its TypeError). It passes in
 the Node hosts `run.mjs` and `run.cjs`; `fiber_checks.tower` in `fiber_run.mjs`;
 both in `browsers.mjs` with headless Chrome 159, Firefox 162 and WebKit 27.2,
 plain and cross-origin isolated; built with the compiler of 67fe0f639.
+## 2026-12-28 · Module shaders: WGSL and GLSL ES 3.00 beside the shader IR
+
+`towerc shaders.tower --emit wgsl-module` (or `--emit glsl-module`)
+translates every entry of a module shader, together with the functions,
+types and module variables that the entry reaches, into compact WGSL or
+GLSL ES 3.00. A module shader is ordinary Tower whose resources are module
+variables: `library.graphics.shader_modules` declares entries and resources
+with typed attributes (`[compute(x, y, z)]`, `[fragment]`, `[vertex]`,
+`[storage(group, binding)]`, `[uniform]`, `[dynamic_uniform]`, `[texture]`,
+`[workgroup]`, `[private]`, `[override]`) and supplies the intrinsics as
+functions with CPU bodies that follow the WGSL definitions: the barriers,
+`workgroup_uniform_load`, the atomics, `texture_load`, `abs`, `min`, `max`,
+`clamp`, `dot`, `first_leading_bit`, `count_one_bits`, `floor`, `fract`,
+`sin`, `cos`, `sqrt`, `smoothstep` and `mix`. The output is a JSON manifest,
+a generated Tower module (`library.graphics.shader_module_info` records) or
+one entry's text. `--one-module` writes one WGSL module with every entry.
+See [Module shaders](module-shaders.md).
+
+#### Beside the shader IR
+
+This path stands beside the shader entries and typed shader IR of
+f2c40c396 and ebe4266 and changes none of their files or option meanings.
+Its names keep them apart: `library.graphics.shader_modules`,
+`backend/module_shader_{ir,translate,intrinsics,optimize,print,emit}.tower`
+with `Sm`/`sm_` identifiers, and `--emit wgsl-module|glsl-module`. It exists
+because the h264-mp4-encoder's WebGPU encoder (21 compute passes) and its
+WebGL2 and WebGPU color converters need what the shader IR does not have
+yet: atomics on storage and workgroup memory, pipeline-overridable
+constants (WGSL `override`, GLSL `#define`), `workgroup_uniform_load`,
+private module variables, resources as module variables shared by many
+entries with read-only, read-write or atomic access inferred for each
+entry, one WGSL module for many entries, and GLSL ES 3.00 output. The plan
+is to bring these features into the shader IR, compile the encoder's
+shaders through it, check them with the lockstep comparison below, and then
+retire module shaders.
+
+#### Approach
+
+The backend reads checked Foundation, which is memory-level: aggregates
+pass by pointer with a hidden result parameter, copies are fieldwise or
+loops, shifts by a variable are loops, signed shifts by constants are
+divisions on biased values, `&&`, `||` and `?:` are temporaries and
+branches, and loops with `continue` keep a first-entry flag.
+`module_shader_translate.tower` rebuilds values from this: parameters
+become value, aggregate, result or pointer parameters by a write scan,
+pointer temporaries become aliases of places, the idioms become operators,
+and calls of library functions become operators and builtins
+(`module_shader_intrinsics.tower`, matched by name and defining module).
+`module_shader_optimize.tower` then inlines single-use values (effects only
+in evaluation order, with a per-function purity analysis) and small
+functions at their calls, merges fieldwise copies and constructors, turns
+branches into `&&`, `||` and `select`, recognizes `for` and `while` loops,
+folds constants and removes dead code. `module_shader_emit.tower` discovers
+the entries, evaluates the stores of module constants into initializers,
+collects each entry's closure, infers for each storage buffer whether the
+entry reads it, writes it or uses it atomically, and names structs, module
+variables and helpers with short uppercase names and locals with short
+lowercase ones. With `--one-module` it declares a variable that entries use
+in different ways once per way at the same binding, which WGSL allows when
+no entry point uses two of them, and copies a helper for each combination
+of ways that entries call it with. `module_shader_print.tower` prints both
+dialects with WGSL's stricter precedence, shortest round-trip `f32`
+literals, literals without suffixes where the context types them, the
+template-list ambiguity of `name<` avoided, atomic types where atomics are
+used, and GLSL's `out` color, `gl_FragCoord`, `gl_VertexID`, `texelFetch`
+and `#define`d overrides.
+
+The driver accepts `--emit wgsl-module|glsl-module` only with one source
+and `-o`, optionally `--entry` or `--one-module`, and rejects the options of
+the other shader paths. Nothing else reaches the new units, so other
+targets compile as before.
+
+#### Evidence
+
+The encoder's 21 compute passes (2,000 lines of WGSL in TypeScript
+templates) were rewritten as module shaders with the size-dependent values
+as override constants. A lockstep harness replays the reference encoder's
+dispatch sequence in headless Chrome on a Radeon 8060S: before each dispatch
+it saves all buffers, runs the reference pass, restores the buffers, runs
+the emitted pass and compares every buffer. All 952 dispatches with one
+module per pass, and 643 dispatches with the one WGSL module of every pass,
+at 64x48, 17x33, 100x60, 320x240, 1x1 and 250x18, BT.601 and BT.709, RGBA
+and BGRA input and quantizers 10 to 51 matched. Timed interleaved at
+1920x1080, the emitted passes take 101% of the reference's GPU time per P
+frame (passes range from 89% to 122%). The one-module text of all passes is
+49,588 bytes, 17,123 gzipped, against 63,767 and 19,048 for 20 modules. The
+package's color converters produce the reference's bytes: the GLSL ES
+fragment and vertex shaders in Chrome, Firefox and WebKit (174 cases) and
+the WGSL compute shader in Chrome. `cmake/TowerModuleShaderTests.cmake`
+compiles a compute and a graphics fixture in every output form, runs the
+intrinsics' CPU bodies in the interpreter and checks seven refusals with
+their messages.
+
+#### Limits
+
+Unrolling of short loops over local arrays, sharper copy propagation and
+single-array structs printed as arrays would shorten the output further.
+Chrome crashed the page when `getCompilationInfo()` was called a second
+time on one shader module, so hosts call it at most once.

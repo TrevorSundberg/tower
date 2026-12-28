@@ -21,6 +21,7 @@ import driver_shader_package;
 import driver_static_artifact;
 import driver_symbol;
 import driver_spirv;
+import .backend.shader_emission_api;
 import .backend.shader_interface;
 import driver_paths;
 import driver_types;
@@ -631,13 +632,40 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
 
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
 
+// --emit wgsl-module|glsl-module: every module-shader entry of the source (or --entry) as a JSON
+// manifest, a generated Tower module (-o NAME.tower) or one entry's text; --one-module puts every
+// entry into one WGSL module.
+fn driver_shader_module_output(state: DriverCompilation*): i32 {
+    var request = state.request;
+    var options = request.options;
+    var output = options.output;
+    if output[0] == 0 { driver_error("--emit wgsl-module and --emit glsl-module require -o", ""); return 1; }
+    if !driver_output_safe(options.source, output) || !driver_depfile(request, request.modules, output, DriverDepfileRule.Source) {
+        return 1;
+    }
+    var length = strlen(output);
+    var tower_module = length > 6 && driver_same(output + length - 6, ".tower");
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var offset: usize = 0;
+    var error = driver_emit_shader_module(&state.execution.program, request.modules, options.entry, driver_same(options.emit, "glsl-module"),
+        (tower_module ? 1 : 0) | (options.one_module ? 2 : 0), options.source, &text, &offset);
+    if error != null {
+        var input = &request.text[DriverSourceText];
+        driver_report(error, offset, input.data, input.length, options.source, request.modules);
+        return 1;
+    }
+    return driver_write_file(output, text.data, text.length) ? 0 : 1;
+}
+
 fn driver_compile_run(state: DriverCompilation*): i32 {
     var options = state.request.options;
     state.text = state.request.text[DriverSourceText].data;
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
     var package_shader = driver_same(options.emit, "shader");
-    var shader = package_shader || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl");
+    var module_shader = driver_same(options.emit, "wgsl-module") || driver_same(options.emit, "glsl-module");
+    var shader = package_shader || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") || module_shader;
     if options.providers != null && state.packaged { driver_error("--providers requires Tower source input", ""); return 1; }
     if options.object_target != null && !driver_same(options.source + driver_extension(options.source), ".tower") {
         driver_error("Selected object requires a .tower source: ", options.source); return 1;
@@ -668,6 +696,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             }
             if !driver_compile_program(state) { return 1; }
             if package_shader { return driver_package_shader(state.request, &state.execution.program); }
+            if module_shader { return driver_shader_module_output(state); }
             return driver_spirv_output(state.request, &state.execution.program, "spirv-as", "spirv-val");
         }
         if !driver_compile_backend(state, options.object_target ?? options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {

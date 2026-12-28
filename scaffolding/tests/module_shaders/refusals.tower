@@ -1,0 +1,36 @@
+// Each entry must stop with its own message (selected with --entry).
+import tower;
+import library.float_vectors;
+import library.graphics.shader_modules;
+
+[uniform(0, 0)] var frame: vec(u32, 4);
+[storage(0, 1)] var words: u32*;
+
+[compute(64, 32, 1)]
+fn wide_group(): void { words[0] = 1; }
+
+[compute(1, 1, 1)]
+fn returns_value(): u32 { return 1; }
+
+[compute(1, 1, 1)]
+fn doubles(): void {
+    var x: f64 = convert(f64, words[0]);
+    words[1] = convert(u32, x * 0.5);
+}
+
+[compute(1, 1, 1)]
+fn traps(): void {
+    if words[0] == 0 { trap("no words", 0); }
+    words[1] = 2;
+}
+
+fn countdown(n: u32): u32 { return n == 0 ? 0 : countdown(n - 1); }
+
+[compute(1, 1, 1)]
+fn recursive(): void { words[0] = countdown(words[1]); }
+
+[compute(1, 1, 1)]
+fn writes_uniform(): void { frame.x = words[0]; }
+
+[fragment]
+fn bad_input(position: vec(f32, 4)): vec(f32, 4) { return position; }
