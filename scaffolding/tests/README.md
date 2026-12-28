@@ -690,8 +690,8 @@ comparisons, seeded mixed inputs, truncation/corruption rejection and recovery.
 file (10,000 tiny, 100 small or one large compression), prints input/output bytes,
 retained output capacity and repetition count, then checks buffer disposal.
 
-The gzip owner selects three imported byte-buffer tests, three CRC tests and
-its three local declarations. The first two gzip declarations check repeated encoding, rejection without changing the output, and input
+The gzip owner selects three imported byte-buffer tests, three CRC tests, the
+three Huffman tests that deflate brings in, and its local declarations. The first two gzip declarations check repeated encoding, rejection without changing the output, and input
 that aliases the output. They use the same six fixed inputs and 32 seeded
 inputs as the standalone fixture. The third checks the little-endian CRC-32
 trailer against the independent `123456789` vector. In the optional language

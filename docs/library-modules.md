@@ -16,6 +16,10 @@ output is empty. Damaged input is refused and never read past its end.
 | --- | --- | --- |
 | `inflate` | reads raw deflate data (RFC 1951), which `deflate` writes | input in pieces |
 | `zlib`, `adler32` | reads and writes zlib streams (RFC 1950), and their checksum | preset dictionaries |
+| `deflate`, `gzip` | write raw deflate data and gzip members (RFC 1952): quickly with fixed codes, or in the fewest bytes they find with `deflate_best` and `gzip_best` | input in pieces |
+| `huffman` | optimal code lengths within a limit, and the canonical codes of deflate for them | |
+| `lzma_decode` | reads LZMA data of a known size: raw, as `xz --format=raw` writes it, or after the 5-byte header of `lzma_encode` | `.lzma` and `.xz` files, data of unknown size |
+| `lzma_encode` | writes LZMA in the fewest bytes it finds, for data that is made once and read often | speed, input in pieces |
 | `lzx` | decodes the chunks of Microsoft LZX in order, windows of 2^15 to 2^21 bytes | the cabinet file around them |
 | `png` | reads every color type, bit depth and interlacing as straight-alpha RGBA8, and writes 8-bit RGB or RGBA | color profiles, animation, more than 8 bits in the result |
 | `image` | an 8-bit RGBA picture in memory | |

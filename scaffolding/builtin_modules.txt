@@ -62,6 +62,7 @@ library/float_errors.tower
 library/float_math.tower
 library/float_text.tower
 library/fmod.tower
+library/huffman.tower
 library/inferred_arrays.tower
 library/inflate.tower
 library/input_events.tower
@@ -91,6 +92,8 @@ library/key_codes.tower
 library/libc.tower
 library/link_name.tower
 library/log2f.tower
+library/lzma_decode.tower
+library/lzma_encode.tower
 library/lzx.tower
 library/match_value.tower
 library/mdct.tower

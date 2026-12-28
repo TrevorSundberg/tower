@@ -1,0 +1,123 @@
+import tower;
+import library.testing;
+import bytes;
+import bytes_types;
+import format_error;
+import lzma_decode;
+import lzma_encode;
+
+// Every encoding decodes back exactly (literal and position bits of every kind, inputs of many shapes and sizes), the
+// output is the same every time and in every engine, and damaged encodings give an error.
+
+fn lzma_test_length(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 {
+        length++;
+    }
+    return length;
+}
+
+fn lzma_test_round_trip(data: u8*, length: usize, properties: LzmaProperties, twice: bool): usize {
+    var packed: ByteBuffer = default;
+    var again: ByteBuffer = default;
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    defer bytes_dispose(&again);
+    defer bytes_dispose(&out);
+    assert(lzma_compress_with(data, length, properties, &packed), "encodes");
+    if twice {
+        assert(lzma_compress_with(data, length, properties, &again), "encodes again");
+        assert(bytes_compare(packed.data, packed.length, again.data, again.length) == 0, "the same output");
+    }
+    assert(packed.data[0] == lzma_properties_byte(properties), "the properties byte");
+    assert(lzma_unpack(packed.data, packed.length, length, &out) == FormatError.None, "decodes");
+    assert(bytes_compare(out.data, out.length, data, length) == 0, "exactly");
+    return packed.length;
+}
+
+// Inputs of many shapes, with every value of lc, lp and pb.
+test() {
+    var seed: u32 = 2463534242;
+    var data = alloc(u8, 1500);
+    defer free(data);
+    for (var round: u32 = 0; round < 9; round++) {
+        var length = convert(usize, (round * 397 + 7) % 1500);
+        var alphabet = round % 7 == 0 ? 256 : round % 5 + 2;
+        for (var i: usize = 0; i < length; i++) {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            if i > 4 && seed % 3 == 0 {
+                data[i] = data[i - 1 - convert(usize, seed >> 8) % i];
+            } else {
+                data[i] = convert(u8, (seed >> 16) % alphabet);
+            }
+        }
+        var properties: LzmaProperties = {lc: round, lp: (round + 2) % 5, pb: round % 5};
+        if properties.lc + properties.lp > 8 {
+            properties.lp = 8 - properties.lc;
+        }
+        lzma_test_round_trip(data, length, properties, true);
+    }
+    // The largest properties on a short input: 3147575 probabilities.
+    var most: LzmaProperties = {lc: 8, lp: 4, pb: 4};
+    lzma_test_round_trip("lc 8, lp 4 and pb 4: the most of each", 37, most, false);
+}
+
+// Empty input, one byte, short repeats, far repeats and long runs.
+test() {
+    var texts: u8*[4] = {"", "a", "abcabcabcabcabcabcabcabcabcabcabcabcabc",
+        "one two three four five six seven eight nine ten one two three four five six seven eight nine ten"};
+    for (var c: usize = 0; c < 4; c++) {
+        lzma_test_round_trip(texts[c], lzma_test_length(texts[c]), LzmaDefaultProperties, true);
+    }
+    var zeros = alloc(u8, 2000);
+    defer free(zeros);
+    fill(zeros, 0, 2000);
+    assert(lzma_test_round_trip(zeros, 2000, LzmaDefaultProperties, false) < 40, "2000 zeros take a few bytes");
+}
+
+// The output depends on nothing but the input: these bytes in every engine. (xz -9e writes the same 51 bytes of range
+// coder data first, then ends differently, with its end marker.)
+test() {
+    var text = "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog!";
+    var pinned: u8[57] = {3, 89, 0, 0, 0, 0, 42, 26, 217, 212, 115, 133, 200, 119, 252, 91, 235, 117, 213, 192, 149,
+        254, 216, 24, 211, 203, 111, 53, 38, 166, 247, 206, 236, 195, 193, 79, 205, 55, 124, 49, 203, 33, 203, 245, 31,
+        56, 120, 73, 143, 157, 10, 200, 169, 48, 14, 231, 54};
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    assert(lzma_compress(text, lzma_test_length(text), &packed), "encodes");
+    assert(bytes_compare(packed.data, packed.length, &pinned[0], 57) == 0, "these bytes");
+}
+
+// The input may be the output's own storage; refusals leave the output as it was.
+test() {
+    var text = "a long enough text, a long enough text that repeats, repeats, repeats and then ends.";
+    var length = lzma_test_length(text);
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    assert(bytes_append(&packed, text, length));
+    assert(lzma_compress(packed.data, packed.length, &packed), "encodes from its own storage");
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(lzma_unpack(packed.data, packed.length, length, &out) == FormatError.None, "decodes");
+    assert(bytes_compare(out.data, out.length, text, length) == 0, "the text");
+    var size = packed.length;
+    assert(!lzma_compress_with(text, length, {lc: 9, lp: 0, pb: 0}, &packed), "lc over 8");
+    assert(!lzma_compress_with(text, length, {lc: 0, lp: 5, pb: 0}, &packed), "lp over 4");
+    assert(!lzma_compress_with(text, length, {lc: 0, lp: 0, pb: 5}, &packed), "pb over 4");
+    assert(!lzma_compress(text, LzmaEncodeLimit + 1, &packed), "over the limit, without reading the input");
+    assert(!lzma_compress(null, 1, &packed), "no input");
+    assert(packed.length == size, "the output stays");
+    // Every cut fails, and every changed byte gives an error or the declared size.
+    for (var cut: usize = 0; cut < packed.length; cut++) {
+        assert(lzma_unpack(packed.data, cut, length, &out) != FormatError.None && out.length == 0, "a cut fails");
+    }
+    for (var at: usize = 5; at < packed.length; at++) {
+        var saved = packed.data[at];
+        packed.data[at] = saved ^ 85;
+        var error = lzma_unpack(packed.data, packed.length, length, &out);
+        assert(error != FormatError.None || out.length == length, "an error or the declared size");
+        packed.data[at] = saved;
+    }
+}

@@ -77,7 +77,8 @@ install(FILES
   scaffolding/library/big_endian_test.tower scaffolding/library/c_integers_test.tower scaffolding/library/swar_test.tower
   scaffolding/library/unaligned_test.tower scaffolding/library/atan2f_test.tower scaffolding/library/exp2f_test.tower
   scaffolding/library/fmod_test.tower scaffolding/library/log2f_test.tower scaffolding/library/bit_writer_test.tower
-  scaffolding/library/fft_test.tower
+  scaffolding/library/fft_test.tower scaffolding/library/deflate_best_test.tower scaffolding/library/huffman_test.tower
+  scaffolding/library/lzma_decode_test.tower scaffolding/library/lzma_encode_test.tower
   scaffolding/library/color_text_test.tower scaffolding/library/easing_test.tower scaffolding/library/exponential_test.tower
   scaffolding/library/float_decimal_test.tower scaffolding/library/float_math_test.tower scaffolding/library/grid_line_test.tower
   scaffolding/library/image_test.tower scaffolding/library/inflate_test.tower scaffolding/library/job_lists_test.tower

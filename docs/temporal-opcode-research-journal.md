@@ -279003,3 +279003,29 @@ and Node lists exactly that import. The bootstrap comparison units compile
 to byte-identical IR and objects with the pin and with this compiler for
 x86_64-pc-linux-gnu, wasm32-unknown-unknown, x86_64-pc-windows-msvc and
 aarch64-apple-darwin.
+### 2026-12-29 · Library LZMA, optimal deflate and Huffman codes from the h264 port
+
+* `library.lzma_decode` reads LZMA1, the format of the LZMA SDK and of xz's raw streams, for a known size:
+  `lzma_decode_span` writes into storage of the caller and keeps the model's probabilities in storage of the caller
+  as well, so it allocates nothing; `lzma_unpack` reads the compact form that `lzma_encode` writes (a 5-byte header,
+  the properties byte and the size as a u32, then the range coder data) with a limit from the caller, replacing a
+  `ByteBuffer` that may hold the input. Results are `FormatError`s: `Truncated` from the first read past the end
+  (checked after every literal and match, so a cut costs no more than the data before it), `Corrupt`,
+  `Unsupported` for lc, lp or pb out of range, `TooLarge`. The h264-mp4-encoder port's decoder module, which a
+  script instantiates synchronously before anything else (base85 text in, module bytes out), is 3,397 bytes with it.
+* `library.lzma_encode` writes the smallest LZMA its search finds: a binary-tree match finder and optimal parsing
+  over literals, matches, the four repeated distances, short repeats and the two-step combinations, priced with the
+  coder's current probabilities. For the fox sentence it writes the same first 51 bytes of range coder data as
+  `xz -9e`.
+* `library.deflate` gains `deflate_best` beside the unchanged `deflate_compress`: per-position match lengths from hash
+  chains, a first parse split into blocks where separate codes pay for their headers, then per block repeated
+  optimal parses under a cost model rebuilt from the previous result, and each block written stored, fixed or
+  dynamic, whichever is smallest. `library.gzip` gains `gzip_best` (XFL 2). `library.huffman` has the
+  length-limited code lengths (package-merge) and the canonical codes of RFC 1951 that `deflate_best` uses.
+
+What ran: the interpreter tests of `lzma_decode`, `lzma_encode`, `huffman` and `deflate_best_test`; the gzip owner
+(now 13 tests, with the three of `huffman` that deflate brings in); `formats_suite` (66) in the interpreter. Native
+comparisons with the port's encoders on four WebAssembly modules (846 KB) gave identical bytes for `lzma_compress`
+and `gzip_best`; on x86-64 they took 0.4 s and 1.1 s, with peaks of about 19 MB and 11 MB for the largest
+module (313 KB). 40,000 damaged inputs for each decoder ran under AddressSanitizer without a report; every error
+left the output empty and every success had the declared size.

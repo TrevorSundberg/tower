@@ -102,10 +102,10 @@ if(driver_tests)
   endif()
   register_language_tests(crc32 library/crc32 3)
   register_language_tests(zip-crc32 library/zip_archive 1 --test-suffix _crc_test.tower ${archive_links})
-  # Three bytes tests, three CRC tests and three gzip tests.
-  register_language_tests(gzip library/gzip 10 ${archive_links})
+  # Three bytes tests, three CRC tests, the three Huffman tests that deflate brings in, and gzip's own.
+  register_language_tests(gzip library/gzip 13 ${archive_links})
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
-  register_language_tests(library-formats tests/library_suites/formats_suite 53 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-formats tests/library_suites/formats_suite 66 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-values tests/library_suites/values_suite 67 ${archive_links} --test-suffix _ci_test.tower)
   # float_math and c_integers also in the interpreter, which runs the Tower bodies of their intrinsics.
   register_language_tests(float-math-interpreted library/float_math 5 INTERPRETED --test-suffix _test.tower)

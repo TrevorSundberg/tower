@@ -1,0 +1,80 @@
+import tower;
+import library.testing;
+import huffman;
+
+// The sum of 2^(15 - length) over the symbols with a code: 32768 for a complete code.
+fn huffman_test_kraft(lengths: u8*, count: usize): u64 {
+    var sum: u64 = 0;
+    for (var i: usize = 0; i < count; i++) {
+        if lengths[i] != 0 {
+            sum += convert(u64, 1) << (15 - convert(u64, lengths[i]));
+        }
+    }
+    return sum;
+}
+
+fn huffman_test_cost(frequencies: u64*, lengths: u8*, count: usize): u64 {
+    var cost: u64 = 0;
+    for (var i: usize = 0; i < count; i++) {
+        cost += frequencies[i] * convert(u64, lengths[i]);
+    }
+    return cost;
+}
+
+// The example of RFC 1951, section 3.2.2: lengths (3, 3, 3, 3, 3, 2, 4, 4) give the codes 010, 011, 100, 101, 110, 00,
+// 1110 and 1111, which come back bit-reversed.
+test() {
+    var lengths: u8[8] = {3, 3, 3, 3, 3, 2, 4, 4};
+    var codes: u16[8];
+    huffman_codes(&lengths[0], 8, &codes[0]);
+    var reversed: u16[8] = {2, 6, 1, 5, 3, 0, 7, 15};
+    for (var i: usize = 0; i < 8; i++) {
+        assert(codes[i] == reversed[i], "the canonical codes of the RFC");
+    }
+}
+
+// Optimal lengths, within the limit; unused symbols get none, a single one gets 1 bit.
+test() {
+    var frequencies: u64[6] = {1, 1, 2, 4, 8, 0};
+    var lengths: u8[6];
+    assert(huffman_lengths(&frequencies[0], 6, 15, &lengths[0]), "unlimited");
+    var unlimited: u8[6] = {4, 4, 3, 2, 1, 0};
+    for (var i: usize = 0; i < 6; i++) {
+        assert(lengths[i] == unlimited[i], "the lengths of Huffman's algorithm");
+    }
+    assert(huffman_lengths(&frequencies[0], 6, 3, &lengths[0]), "at most 3 bits");
+    assert(huffman_test_cost(&frequencies[0], &lengths[0], 6) == 32 && huffman_test_kraft(&lengths[0], 6) == 32768,
+        "the cheapest complete code within 3 bits: 3, 3, 3, 3, 1");
+    assert(!huffman_lengths(&frequencies[0], 6, 2, &lengths[0]), "five symbols do not fit in 2 bits");
+    var one: u64[3] = {0, 7, 0};
+    assert(huffman_lengths(&one[0], 3, 15, &lengths[0]) && lengths[0] == 0 && lengths[1] == 1 && lengths[2] == 0,
+        "a single symbol");
+    var none: u64[2] = {0, 0};
+    assert(huffman_lengths(&none[0], 2, 15, &lengths[0]) && lengths[0] == 0 && lengths[1] == 0, "no symbols");
+}
+
+// Fibonacci weights would need 29 bits; the limit holds, the code stays complete and the result stays the same.
+test() {
+    var frequencies: u64[30];
+    frequencies[0] = 1;
+    frequencies[1] = 1;
+    for (var i: usize = 2; i < 30; i++) {
+        frequencies[i] = frequencies[i - 1] + frequencies[i - 2];
+    }
+    var lengths: u8[30];
+    var again: u8[30];
+    assert(huffman_lengths(&frequencies[0], 30, 15, &lengths[0]) && huffman_lengths(&frequencies[0], 30, 15, &again[0]));
+    var longest: u8 = 0;
+    for (var i: usize = 0; i < 30; i++) {
+        if lengths[i] > longest {
+            longest = lengths[i];
+        }
+        assert(lengths[i] == again[i], "the same lengths every time");
+    }
+    assert(longest == 15 && huffman_test_kraft(&lengths[0], 30) == 32768, "15 bits at most, complete");
+    // Equal weights: an optimal complete code of 2 and 3 bits.
+    var equal: u64[5] = {1, 1, 1, 1, 1};
+    assert(huffman_lengths(&equal[0], 5, 15, &lengths[0]));
+    assert(huffman_test_cost(&equal[0], &lengths[0], 5) == 12 && huffman_test_kraft(&lengths[0], 5) == 32768,
+        "lengths 2, 2, 2, 3, 3 in some order");
+}

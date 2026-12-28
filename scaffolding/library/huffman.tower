@@ -1,0 +1,137 @@
+import tower;
+import vector;
+
+// Length-limited Huffman codes: optimal code lengths by package-merge (Larmore and Hirschberg), and the canonical codes
+// of RFC 1951 (section 3.2.2) for them, as deflate needs them. Written from the published algorithms; no code was
+// taken from zlib or zopfli. Equal weights are taken in the order of their symbols, so the lengths depend on nothing
+// but the frequencies.
+struct HuffmanNode {
+    weight: u64;
+    left: i32;      // children of a package, or -1 for a leaf
+    right: i32;
+    symbol: i32;    // the symbol of a leaf, or -1
+}
+
+struct HuffmanWork {
+    nodes: vector(HuffmanNode);
+    leaves: vector(i32);        // node indices of the leaves, by weight, then by symbol
+    current: vector(i32);
+    next: vector(i32);
+}
+
+fn huffman_work_dispose(w: HuffmanWork*): void {
+    vector_dispose(&w.nodes);
+    vector_dispose(&w.leaves);
+    vector_dispose(&w.current);
+    vector_dispose(&w.next);
+}
+
+fn huffman_add_node(w: HuffmanWork*, weight: u64, left: i32, right: i32, symbol: i32): i32 {
+    if !vector_reserve(&w.nodes, w.nodes.length + 1) { return -1; }
+    var at = w.nodes.length;
+    w.nodes.data[at] = { weight: weight, left: left, right: right, symbol: symbol };
+    w.nodes.length++;
+    return convert(i32, at);
+}
+
+// Counts how often each leaf occurs below node `index`: that is how much it adds to its symbol's code length.
+fn huffman_count(w: HuffmanWork*, index: i32, lengths: u8*): void {
+    var node = w.nodes.data[convert(usize, index)];
+    if node.symbol >= 0 {
+        lengths[convert(usize, node.symbol)]++;
+        return;
+    }
+    huffman_count(w, node.left, lengths);
+    huffman_count(w, node.right, lengths);
+}
+
+// Optimal code lengths, none longer than `limit`, for the `count` symbols with these frequencies; a symbol of
+// frequency 0 gets length 0. With one used symbol, its length is 1. False when `limit` cannot hold them
+// (2^limit < used symbols) or memory runs out.
+fn huffman_lengths(frequencies: u64*, count: usize, limit: u32, lengths: u8*): bool {
+    for (var i: usize = 0; i < count; i++) { lengths[i] = 0; }
+    var w: HuffmanWork = default;
+    defer huffman_work_dispose(&w);
+    for (var i: usize = 0; i < count; i++) {
+        if frequencies[i] == 0 { continue; }
+        var node = huffman_add_node(&w, frequencies[i], -1, -1, convert(i32, i));
+        if node < 0 || !vector_push(&w.leaves, node) { return false; }
+    }
+    var used = w.leaves.length;
+    if used == 0 { return true; }
+    if used == 1 {
+        lengths[convert(usize, w.nodes.data[0].symbol)] = 1;
+        return true;
+    }
+    if limit < 64 && (convert(u64, 1) << limit) < convert(u64, used) { return false; }
+    // Leaves by weight, then by symbol (insertion sort: at most a few hundred).
+    for (var at: usize = 1; at < used; at++) {
+        var value = w.leaves.data[at];
+        var weight = w.nodes.data[convert(usize, value)].weight;
+        var to = at;
+        while to != 0 && w.nodes.data[convert(usize, w.leaves.data[to - 1])].weight > weight {
+            w.leaves.data[to] = w.leaves.data[to - 1];
+            to--;
+        }
+        w.leaves.data[to] = value;
+    }
+    // List 1 is the leaves; list k merges the leaves with the packages (pairs) of list k-1. Equal weights take the
+    // leaf first, so the result does not depend on anything but the input.
+    for (var i: usize = 0; i < used; i++) { if !vector_push(&w.current, w.leaves.data[i]) { return false; } }
+    for (var level: u32 = 1; level < limit; level++) {
+        w.next.length = 0;
+        var leaf: usize = 0;
+        var pair: usize = 0;
+        var pairs = w.current.length / 2;
+        while leaf < used || pair < pairs {
+            var take_leaf = pair >= pairs;
+            var package_weight: u64 = 0;
+            if pair < pairs {
+                package_weight = w.nodes.data[convert(usize, w.current.data[2 * pair])].weight
+                    + w.nodes.data[convert(usize, w.current.data[2 * pair + 1])].weight;
+                if leaf < used && w.nodes.data[convert(usize, w.leaves.data[leaf])].weight <= package_weight { take_leaf = true; }
+            }
+            if take_leaf {
+                if !vector_push(&w.next, w.leaves.data[leaf]) { return false; }
+                leaf++;
+            } else {
+                var node = huffman_add_node(&w, package_weight, w.current.data[2 * pair], w.current.data[2 * pair + 1], -1);
+                if node < 0 || !vector_push(&w.next, node) { return false; }
+                pair++;
+            }
+        }
+        vector_move(&w.current, &w.next);
+    }
+    // The first 2n - 2 items of the last list: each leaf below them adds one to its symbol's length.
+    var take = 2 * used - 2;
+    for (var i: usize = 0; i < take; i++) { huffman_count(&w, w.current.data[i], lengths); }
+    return true;
+}
+
+// The canonical codes of RFC 1951 for these lengths (at most 15), bit-reversed so that they can be written least significant bit
+// first, as DEFLATE writes everything. Lengths of 0 get no code.
+fn huffman_codes(lengths: u8*, count: usize, codes: u16*): void {
+    var bl_count: u32[16];
+    for (var i: usize = 0; i < 16; i++) { bl_count[i] = 0; }
+    for (var i: usize = 0; i < count; i++) { bl_count[lengths[i]]++; }
+    bl_count[0] = 0;
+    var next_code: u32[16];
+    var code: u32 = 0;
+    next_code[0] = 0;
+    for (var bits: usize = 1; bits < 16; bits++) {
+        code = (code + bl_count[bits - 1]) << 1;
+        next_code[bits] = code;
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var length = convert(u32, lengths[i]);
+        if length == 0 { codes[i] = 0; continue; }
+        var value = next_code[length];
+        next_code[length]++;
+        var reversed: u32 = 0;
+        for (var bit: u32 = 0; bit < length; bit++) {
+            reversed = (reversed << 1) | (value & 1);
+            value >>= 1;
+        }
+        codes[i] = convert(u16, reversed);
+    }
+}

@@ -1,0 +1,110 @@
+import tower;
+import library.testing;
+import bytes;
+import bytes_types;
+import crc32;
+import deflate;
+import format_error;
+import gzip;
+import inflate;
+
+// deflate_best and gzip_best: what inflate reads back, no larger than deflate_compress's, the same every time and in
+// every engine, from the output's own storage too. formats_suite imports this file; alone, it runs with
+// `towerc --test library/deflate.tower --test-suffix _best_test.tower` (deflate's default companion name would bring
+// these slow tests, and inflate's, into every owner that imports deflate).
+
+fn deflate_test_length(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 {
+        length++;
+    }
+    return length;
+}
+
+// deflate_best of data[0, length): inflates back exactly, not larger than deflate_compress, and the same twice if
+// `twice`. Its size.
+fn deflate_test_best(data: u8*, length: usize, twice: bool): usize {
+    var best: ByteBuffer = default;
+    var again: ByteBuffer = default;
+    var quick: ByteBuffer = default;
+    var plain: ByteBuffer = default;
+    defer bytes_dispose(&best);
+    defer bytes_dispose(&again);
+    defer bytes_dispose(&quick);
+    defer bytes_dispose(&plain);
+    assert(deflate_best(data, length, &best), "encodes");
+    if twice {
+        assert(deflate_best(data, length, &again), "encodes again");
+        assert(bytes_compare(best.data, best.length, again.data, again.length) == 0, "the same output");
+    }
+    var result = inflate_bytes(best.data, best.length, length, &plain);
+    assert(result.error == FormatError.None && result.consumed == best.length, "inflates to its end");
+    assert(bytes_compare(plain.data, plain.length, data, length) == 0, "exactly");
+    assert(deflate_compress(data, length, &quick) && best.length <= quick.length, "no larger than deflate_compress");
+    return best.length;
+}
+
+// Empty input, one byte, text, repeats and a run; text and noise in blocks of their own.
+test() {
+    var texts: u8*[4] = {"", "a", "abcabcabcabcabcabcabcabcabcabcabcabcabc",
+        "one two three four five six seven eight nine ten one two three four five six seven eight nine ten"};
+    for (var c: usize = 0; c < 4; c++) {
+        deflate_test_best(texts[c], deflate_test_length(texts[c]), true);
+    }
+    var size: usize = 3500;
+    var data = alloc(u8, size);
+    defer free(data);
+    fill(data, 0, size);
+    assert(deflate_test_best(data, 1000, false) < 20, "a run of 1000 zeros");
+    // 1000 bytes of text, then 2500 of noise: enough items for the search of block boundaries.
+    var seed: u32 = 2463534242;
+    var words: u8* = "the quick brown fox jumps over the lazy dog ";
+    for (var i: usize = 0; i < size; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        data[i] = i < 1000 ? words[(i + convert(usize, seed % 3)) % 44] : convert(u8, seed >> 24);
+    }
+    deflate_test_best(data, size, false);
+}
+
+// The output depends on nothing but the input: these bytes in every engine.
+test() {
+    var text = "one two three four five six seven eight nine ten one two three four five six seven eight nine ten";
+    var pinned: u8[49] = {149, 203, 193, 13, 0, 32, 8, 4, 193, 86, 174, 185, 83, 249, 64, 2, 136, 150, 175, 150, 224,
+        115, 147, 29, 83, 34, 151, 33, 135, 147, 104, 54, 29, 77, 138, 8, 217, 8, 22, 21, 148, 62, 18, 42, 111, 188,
+        249, 11, 14};
+    var best: ByteBuffer = default;
+    defer bytes_dispose(&best);
+    assert(deflate_best(text, deflate_test_length(text), &best), "encodes");
+    assert(bytes_compare(best.data, best.length, &pinned[0], 49) == 0, "these bytes");
+}
+
+// From the output's own storage; refusals leave the output as it was; gzip_best's member.
+test() {
+    var text = "a long enough text, a long enough text that repeats, repeats, repeats and then ends.";
+    var length = deflate_test_length(text);
+    var out: ByteBuffer = default;
+    var plain: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    defer bytes_dispose(&plain);
+    assert(bytes_append(&out, text, length));
+    assert(deflate_best(out.data, out.length, &out), "encodes from its own storage");
+    assert(inflate_bytes(out.data, out.length, length, &plain).error == FormatError.None, "inflates");
+    assert(bytes_compare(plain.data, plain.length, text, length) == 0, "the text");
+    var size = out.length;
+    assert(!deflate_best(null, 1, &out) && !gzip_best(null, 1, &out), "no input");
+    assert(!deflate_best(text, DeflateBestLimit + 1, &out), "over the limit, without reading the input");
+    assert(out.length == size, "the output stays");
+    assert(gzip_best(text, length, &out), "a gzip member");
+    var header: u8[10] = {31, 139, 8, 0, 0, 0, 0, 0, 2, 255};
+    assert(out.length > 18 && bytes_compare(out.data, 10, &header[0], 10) == 0, "no name, no time, the slowest method");
+    var result = inflate_bytes(out.data + 10, out.length - 18, length, &plain);
+    assert(result.error == FormatError.None && result.consumed == out.length - 18, "the deflate data ends at the trailer");
+    assert(bytes_compare(plain.data, plain.length, text, length) == 0, "the text again");
+    var at = out.length - 8;
+    var crc = convert(u32, out.data[at]) | (convert(u32, out.data[at + 1]) << 8) | (convert(u32, out.data[at + 2]) << 16)
+        | (convert(u32, out.data[at + 3]) << 24);
+    assert(crc == crc32_update(0, text, length) && out.data[at + 4] == convert(u8, length) && out.data[at + 5] == 0,
+        "CRC-32 and size");
+}

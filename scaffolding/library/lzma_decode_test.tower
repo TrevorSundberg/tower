@@ -1,0 +1,94 @@
+import tower;
+import library.testing;
+import bytes;
+import bytes_types;
+import format_error;
+import lzma_decode;
+
+// Data that xz 5.4.5 wrote with --format=raw, decoded with the size known, and damaged copies of it, which must give an
+// error or the declared size, never a trap. lzma_encode_test has the round trips.
+
+// "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog!" (xz -9e: lc 3, lp 0,
+// pb 0), with xz's end marker after it.
+var LzmaFox: u8[57] = {0, 42, 26, 217, 212, 115, 133, 200, 119, 252, 91, 235, 117, 213, 192, 149, 254, 216, 24, 211, 203,
+    111, 53, 38, 166, 247, 206, 236, 195, 193, 79, 205, 55, 124, 49, 203, 33, 203, 245, 31, 56, 120, 73, 143, 157, 10,
+    200, 169, 72, 202, 242, 117, 255, 244, 100, 208, 0};
+var LzmaFoxText: u8* = "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog!";
+
+// The fox as lzma_unpack data: the properties byte 3 (lc 3), the size 89, then xz's data.
+fn lzma_test_fox(packed: u8*): void {
+    var header: u8[5] = {3, 89, 0, 0, 0};
+    copy(packed, &header[0], 5);
+    var data = LzmaFox;
+    copy(packed + 5, &data[0], 56);
+}
+
+test() {
+    var out: u8[89];
+    var properties: LzmaProperties = {lc: 3, lp: 0, pb: 0};
+    var p = alloc(u16, lzma_probability_count(properties));
+    defer free(p);
+    var data = LzmaFox;
+    assert(lzma_decode_span(&data[0], 57, properties, &out[0], 89, p) == FormatError.None, "xz -9e, lc 3, lp 0, pb 0");
+    assert(bytes_compare(&out[0], 89, LzmaFoxText, 89) == 0, "the fox");
+    // "abab..." of 40 bytes, xz -6 with lc 0, lp 2, pb 2.
+    var runs_data: u8[14] = {0, 48, 152, 168, 80, 24, 61, 255, 255, 255, 252, 32, 0, 0};
+    var runs: u8[40];
+    var other: LzmaProperties = {lc: 0, lp: 2, pb: 2};
+    var q = alloc(u16, lzma_probability_count(other));
+    defer free(q);
+    assert(lzma_decode_span(&runs_data[0], 14, other, &runs[0], 40, q) == FormatError.None, "xz -6, lc 0, lp 2, pb 2");
+    for (var i: usize = 0; i < 40; i++) {
+        assert(runs[i] == ((i & 1) == 0 ? 97 : 98), "abab");
+    }
+    var wrong: LzmaProperties = {lc: 9, lp: 0, pb: 0};
+    assert(lzma_decode_span(&data[0], 57, wrong, &out[0], 89, p) == FormatError.Unsupported, "lc over 8");
+}
+
+// lzma_unpack: whole, cut short, changed, and headers that cannot be.
+test() {
+    var packed: u8[61];
+    lzma_test_fox(&packed[0]);
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(lzma_unpack(&packed[0], 61, 1000, &out) == FormatError.None && out.length == 89, "whole");
+    assert(bytes_compare(out.data, out.length, LzmaFoxText, 89) == 0, "the fox again");
+    // xz's end marker is not read, so a cut decodes in full or fails, and fails as data that ends early.
+    for (var cut: usize = 0; cut < 61; cut++) {
+        var error = lzma_unpack(&packed[0], cut, 1000, &out);
+        if error == FormatError.None {
+            assert(cut > 50 && out.length == 89 && bytes_compare(out.data, 89, LzmaFoxText, 89) == 0, "in full");
+        } else {
+            assert(out.length == 0, "an error leaves the output empty");
+            assert(cut < 5 || error == FormatError.Truncated, "a cut is data that ends early");
+        }
+    }
+    for (var at: usize = 0; at < 61; at++) {
+        for (var flip: u32 = 0; flip < 8; flip++) {
+            packed[at] ^= convert(u8, 1 << flip);
+            var error = lzma_unpack(&packed[0], 61, 1000, &out);
+            assert(error != FormatError.None || out.length == convert(usize, packed[1]) + (convert(usize, packed[2]) << 8),
+                "a change gives an error or the declared size");
+            packed[at] ^= convert(u8, 1 << flip);
+        }
+    }
+    var bad: u8[5] = {225, 0, 0, 0, 0};
+    assert(lzma_unpack(&bad[0], 5, 1000, &out) == FormatError.Corrupt, "properties over 224");
+    assert(lzma_unpack(&packed[0], 4, 1000, &out) == FormatError.Truncated, "no room for the header");
+    assert(lzma_unpack(&packed[0], 61, 88, &out) == FormatError.TooLarge && out.length == 0, "a size over the limit");
+    var huge: u8[10] = {93, 255, 255, 255, 255, 0, 0, 0, 0, 0};
+    assert(lzma_unpack(&huge[0], 10, 1 << 20, &out) == FormatError.TooLarge, "4 GiB");
+    var empty: u8[5] = {93, 0, 0, 0, 0};
+    assert(lzma_unpack(&empty[0], 5, 0, &out) == FormatError.Truncated, "even nothing needs the coder's first bytes");
+}
+
+// The input may be the output's own storage: the result replaces it.
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(bytes_reserve(&out, 61));
+    lzma_test_fox(out.data);
+    out.length = 61;
+    assert(lzma_unpack(out.data, out.length, 89, &out) == FormatError.None, "decodes from its own storage");
+    assert(out.length == 89 && bytes_compare(out.data, 89, LzmaFoxText, 89) == 0, "and replaces it");
+}
