@@ -218,10 +218,18 @@ fn flex_lookup(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConst
 // Empty leaves and containers need matching modes and offers on
 // both axes. Only the callback path can reuse a looser constraint.
 fn flex_exact_sample(node: FlexNode*, owner: FlexSize, limit: FlexSize, modes: u32): FlexSample* {
+    return flex_match_sample(node, owner, limit, modes, false);
+}
+
+fn flex_match_sample(node: FlexNode*, owner: FlexSize, limit: FlexSize, modes: u32, basis: bool): FlexSample* {
     var history = &node.history;
     for (var i: u32 = 0; i < convert(u32, history.count); i++) {
         var entry = &history.entries[convert(usize, i)];
-        if ((history.modes >> (i * 4)) & 15) == modes && flex_sample_owner(node, entry.owner, owner) &&
+        // A custom clone can change which cross-axis queries share a basis
+        // entry. Between two basis requests that distinction is immaterial.
+        var prior = (history.modes >> (i * 4)) & 15;
+        var same_basis = basis && (convert(u32, history.basis_slots) & (convert(u32, 1) << i)) != 0;
+        if (prior == modes || (same_basis && (prior ^ modes) == 8)) && flex_sample_owner(node, entry.owner, owner) &&
             flex_near(entry.limit.width, limit.width) && flex_near(entry.limit.height, limit.height) {
             return entry;
         }
@@ -283,6 +291,11 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available
 
 fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
     size: FlexSize, layout: bool, reason: FlexReason): FlexSize {
+    return flex_measure_offer(tree, node, owner, available, size, layout, reason, owner.width);
+}
+
+fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available: FlexSize,
+    size: FlexSize, layout: bool, reason: FlexReason, maximum_owner: f32): FlexSize {
     var measured = node.measure != null;
     if !measured && !layout { return flex_empty_query(tree, node, owner, available, size); }
     // An empty layout uses its original request, before capping offers
@@ -302,7 +315,7 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     var outer = available;
     // Content-box limits group padding and border by edge, just
     // like flex_limits. The callback insets above group by type.
-    var max_w = flex_maximum(node, true, owner.width);
+    var max_w = flex_maximum(node, true, maximum_owner);
     var max_h = flex_maximum(node, false, owner.height);
     if reason == FlexReason.Initial {
         if size.width != size.width && max_w >= 0 { outer.width = max_w; space.width = max_w - margin.width; }
@@ -312,7 +325,10 @@ fn flex_measure_leaf(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availabl
     // box can still exceed it when the lower bound wins.
     // Absolute positioning applies limits to the resulting box. An
     // unconstrained dimension stays unconstrained during measurement.
-    if reason != FlexReason.Initial && reason != FlexReason.AbsoluteChild && reason != FlexReason.Absolute {
+    // Final multiline stretch queries use the whole line as their cache
+    // key. Apply authored caps to the result after testing for a hit.
+    if reason != FlexReason.Initial && reason != FlexReason.AbsoluteChild &&
+        reason != FlexReason.Absolute && reason != FlexReason.LineStretch {
         if max_w >= 0 && size.width > max_w { size.width = max_w + margin.width - margin.width; }
         if max_h >= 0 && size.height > max_h { size.height = max_h + margin.height - margin.height; }
         // Cap the outer offer before removing margins. With fractional

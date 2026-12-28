@@ -191,12 +191,14 @@ fn flex_clone(tree: FlexTree*, id: usize): usize {
     var copy = flex_allocate_node(tree, 0, source.config);
     var node = flex_node(tree, copy);
     *node = *source;
-    node.parent = 0;
     node.sibling = 0;
     node.links = flex_snapshot(tree, source);
+    // A synchronous allocation listener sees the copied owner. The
+    // caller receives a detached node after the notification returns.
     if tree.events != null {
         flex_send(tree.events, { kind: FlexEventKind.Created, id: copy, config: flex_config_view(node.config), ..default });
     }
+    node.parent = 0;
     return copy;
 }
 
@@ -218,6 +220,10 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
 }
 
 fn flex_own_child(tree: FlexTree*, parent: usize, pos: FlexCursor): usize {
+    return flex_own_branch(tree, parent, pos, false);
+}
+
+fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: bool): usize {
     if pos.link == null || flex_node(tree, pos.id).parent == parent { return pos.id; }
     var owner = flex_node(tree, parent);
     var config = owner.config;
@@ -232,12 +238,13 @@ fn flex_own_child(tree: FlexTree*, parent: usize, pos: FlexCursor): usize {
     if pos.index == 0 { owner.first = id; }
     if pos.link.next == null { owner.last = id; }
     node.parent = parent;
-    // Transparent wrappers have no independent layout pass. Claim their
-    // flattened descendants now, even when the copied box is still cached.
-    if node.style.contents { flex_own_children(tree, id); }
+    // While visiting a copied box's transparent children, its flattened
+    // descendants are already part of this traversal. A custom replacement
+    // can change the wrapper's display, even if the outer box stays cached.
+    if flattened || node.style.contents { flex_own_children(tree, id); }
     else if node.links != null {
         for (var sub = flex_front(node); sub.id != 0; sub = flex_next(tree, sub)) {
-            if flex_node(tree, sub.id).style.contents { flex_own_child(tree, id, sub); }
+            if flex_node(tree, sub.id).style.contents { flex_own_branch(tree, id, sub, true); }
         }
     }
     return id;
@@ -305,6 +312,35 @@ fn flex_insert_shared(tree: FlexTree*, parent: usize, child: usize, index: usize
     return true;
 }
 
+// Finalize a detached snapshot without disconnecting its borrowed
+// children. A listener can still inspect the list during delivery.
+// Reject any operation that would leave an owner or child ID dangling.
+fn flex_finalize_snapshot(tree: FlexTree*, id: usize): bool {
+    if tree == null || tree.nodes == null || id == 0 || id > tree.count { return false; }
+    var node = &tree.nodes[id - 1];
+    if node.released || node.parent != 0 { return false; }
+    if node.first != 0 && node.links == null { return false; }
+    for (var link = node.links; link != null; link = link.next) {
+        var child = &tree.nodes[link.id - 1];
+        if child.released || child.parent == id { return false; }
+    }
+    // A detached leaf can still appear in another snapshot after its
+    // original parent was released non-recursively.
+    if tree.link_count != 0 {
+        for (var i: usize = 0; i < tree.count; i++) {
+            var other = &tree.nodes[i];
+            if !other.released && other.links != null && flex_listed(tree, other, id) { return false; }
+        }
+    }
+    if tree.events != null {
+        flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: flex_config_view(node.config), ..default });
+    }
+    flex_unlink_children(tree, id, false);
+    *node = { released: true, ..default };
+    tree.released++;
+    return true;
+}
+
 // IDs remain reserved until the caller resets the arena. The caller
 // must keep any child referenced by another tree alive.
 fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
@@ -334,6 +370,11 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
         if pos.link != null { flex_recycle_link(tree, pos.link); }
         pos = next;
     }
+    // The node is readable until delivery finishes. Listeners must
+    // see an empty list even when borrowed children remain live.
+    node.first = 0;
+    node.last = 0;
+    node.links = null;
     if tree.events != null {
         flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: flex_config_view(node.config), ..default });
     }

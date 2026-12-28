@@ -24,24 +24,24 @@ struct Measurement { node: u32; visits_before: u32; data: NativeMeasure; }
 
 struct Observed {
     summary: FlexStatistics;
-    visits: u32[4096]; refs: ReferenceNode**; nodes: usize;
+    visits: u32[8192]; refs: ReferenceNode**; nodes: usize;
     count: usize;
     ends: usize;
-    measurements: Measurement[64]; samples: usize;
+    measurements: Measurement[512]; samples: usize;
     active: u32; malformed: bool;
 }
 
 // These callbacks do not recurse. Require a start and end on the
 // same node with no intervening layout visits.
 fn measure_started(log: Observed*, id: usize): void {
-    if log.samples == 64 { trap("Measurement event capacity exceeded", 0); }
+    if log.samples == sizeof(decltype(log.measurements)) / sizeof(Measurement) { trap("Measurement event capacity exceeded", 0); }
     if log.active != 0 { log.malformed = true; }
     log.active = convert(u32, id);
     log.measurements[log.samples].visits_before = convert(u32, log.count);
 }
 
 fn measure_finished(log: Observed*, id: usize, data: NativeMeasure): void {
-    if log.samples == 64 { trap("Measurement event capacity exceeded", 0); }
+    if log.samples == sizeof(decltype(log.measurements)) / sizeof(Measurement) { trap("Measurement event capacity exceeded", 0); }
     var pair = &log.measurements[log.samples];
     pair.node = convert(u32, id);
     if log.active != pair.node || pair.visits_before != convert(u32, log.count) { log.malformed = true; }
@@ -51,7 +51,7 @@ fn measure_finished(log: Observed*, id: usize, data: NativeMeasure): void {
 }
 
 fn note_visit(log: Observed*, id: usize, visit: u32): void {
-    if log.count == 4096 { trap("Trace overflow", 0); }
+    if log.count == sizeof(decltype(log.visits)) / sizeof(u32) { trap("Trace overflow", 0); }
     // Tens give the node id. Units give Layout, Measure, CachedLayout
     // or CachedMeasure (0 through 3), matching the pinned native ABI.
     log.visits[log.count] = convert(u32, id) * 10 + visit;

@@ -274806,3 +274806,422 @@ timings, per-tick counters and linked test logs are under
 `build/temporal-direct-readers/evidence`. Use `interval/same/final` and
 `interval/same/single` for the comparisons. The qualification directory
 holds the staged base and tree, hook output and elapsed checkpoints.
+
+## 2026-12-28 Flexbox measured rows, shared children and spanning tracks
+
+On Linux x64 worker 6 the previous tree e3d098904174efa969c2893dab343d0e6da94564
+on 150cc2db12b5a5d5262aa3d30292713f73cfbbec reached release step 115 of
+129 before the 900-second hook timeout. No commit on that attempt. The
+same isolated recipe passed on retry in 790.792 seconds. Pushed
+0afd2a018bb330f3deacca1dcd5ac7e09f5aacc1 by fast-forward. Local site
+SHA-256 was 6aa85beb2a0fdc91ef402e8f35cf889e16ab387a1bbcf71cc9106a2056f83601.
+All 186 comparison objects rebuilt with the gate compiler matched.
+
+Jenkins 1270 waited 1 ms and failed after 1,160.079 seconds. The four
+Flexbox jobs passed. Temporal import_scan.wasm revision 15 took
+1,660,611 ns for repair and 587,608 ns for a fresh run. One retry on
+the unchanged commit, Jenkins 1271, waited 8.939 seconds and passed
+in 1,074.663 seconds, including the Wasm check. At 03:23 UTC both
+public receipt reads still named d9eec2ad215981b8ccb387fd3d052c25579b784e.
+The artifact request through the Jenkins gateway returned HTTP 404.
+Publication of this revision remains unconfirmed. See the previous
+gate evidence under ../flexbox-evidence/swarm/mixed/lanes.
+
+### Coverage and reproductions
+
+Rechecked Yoga d2023f775376c1e8bf7895983a0f2d34052d22c1 against the
+original C++ suite, extra JNI and assertion tests, OpenJDK 17, Node
+22.23.5 and the generated fixture sources. The same inventory has
+3,370 enabled direct matches, 673 independently mapped companions
+and three preserved skips. Workloads and the numeric entry point
+are separate. Disabled assertions for grid_percent_items_nested_moderate
+still expect 38 where all three original runners and both Tower x64
+arithmetic modes give 39. Our separate forced runs left Yoga clean.
+
+A live OpenJDK comparison now exercises the 90 Kotlin names that
+previously had unit checks alone. Two aggregate loops needed explicit
+borrows. The 120 cases now split into 114 with unit and driver checks
+and six driver cases. Additional checks cover 21 scalars, 141 lengths,
+18 borders and 91 layout snapshots with 2,457 edge reads, including
+21 rejections. All 90 per-case corruptions and two altered callback
+checks failed as expected. This does not settle Android behavior.
+
+After the previous 65,536-seed sweep matched, adding one to nine
+containers and changing four measured leaves in one edit exposed
+2,408 failing histories in the first 4,096 seeds per mode. A private
+Tower reducer removes irrelevant subtrees and style fields. Its first
+selection included seed zero and a later build missed the sizing
+import. Corrected both. The reference for sizing and callback order
+was yoga/algorithm/CalculateLayout.cpp and the pinned executable.
+
+Only skip a single flexible basis on a definite main axis. Use
+the measured extent for shrink weights across legacy outer bounds.
+Even when the geometry matched, 1,436 histories still disagreed on
+events. Preserve sibling fit order, the cross offer to empty leaves
+and the final multiline stretch query before capping its result.
+The first larger run exhausted two trace buffers per mode. Increased
+capacity with overflow checks intact and repeated every window.
+Of 16 failing histories in 65,536, ten were last-line width offers,
+five were stretch queries and one was float grouping of a cross gap.
+Removing each of the basis, shrink-weight and gap corrections makes
+its direct regression fail.
+
+A 100-point panel with an 80-point occupied line can offer 64 points
+at an 80% cap and yield a 70-point label at a 70% minimum. Track
+the cap owner through preview and layout. Keep an already measured
+minimum on a nearby cache hit. Only reconcile conflicting limits
+when the minimum exceeds the maximum on the same basis. Extending
+the two new labels with 32.5% minimums reduced 3,431 initial misses
+in 4,096 to two. In 65,536 histories the remaining 60 became 16,
+then six and then zero. The first direct reconstruction used the
+wrong ancestor stretch settings. Restoring the reduced alignment
+made both earlier versions fail at the expected callback count.
+
+Each x64 mode passed irregular with no option, --branches and
+--minimums for seeds 1 through 65,536. These are separate matrices.
+Each added variant checked 1,114,112 layouts and 26,738,382 nodes.
+The minimum variant compared 3,036,629 separate or 3,036,668 fused
+calls and 37,483,897 ordered visits. The 27,648 focused measured
+width histories compared 165,888 layouts per mode.
+
+The grid comparisons changed three measured responses with overlapping
+spans. Percentage minima can replace automatic contributions before
+resolution. A cached child can retain a resolved margin while its
+area moves. Charge accepted shares in track order and defer spans
+containing flexible tracks until other floors are known. Extending
+the second axis found 438 failures in 18,432 histories. Four direct
+reductions check the two-axis fixes, including a one-bit growth limit.
+
+A clone callback can replace a transparent wrapper with a regular
+box. Claim its descendants in traversal order. Distinguish basis
+slots in the existing eight-entry cache and retire previews left
+dirty below a cached ancestor. Choose the empty leaf path from the
+shared list before replacement. A wrapper with a retained zero
+layout can stay shared. The primary lifetime matrix originally
+failed 528 histories and the held-out shape set failed 2,176.
+All 32,768 passed per x64 mode. Swapping release order was detected
+in every history. The primary matrix is in lifetime.tower. The
+separate held-out variant is retained with the comparison evidence.
+
+### Verification and next checks
+
+The Foundation semantic budget stopped single-module discovery after
+the grid additions. Moved the 34 unchanged grid declarations into
+the observer suite and retained the same native CI grouping. The
+419 names agreed before adding a final overflow check. All 420 now
+match between 224 library and 196 observer declarations and the
+native 222 and 198 groups. Ran the interpreter and native tests
+with one and four jobs. An extra numeric comparison started before
+the inventory file existed. Its retry waited for that file and
+passed the remaining seeds through 65,536 and the highest 5,292
+unsigned inputs. The original failure log remains in the evidence.
+
+Stronghold accepted the slot profile and rejected overlapping
+borrows in both interpreters. Raw callback and graph boundaries still
+use ordinary Tower. The access test checked 1,000,000 writes and
+reads in ten runs and another 500,000 each under each sanitizer.
+The deterministic three-worker comparison matched the scalar run
+on 1,024 trees. Temporal replay selection and UI publication need
+comparison with full reruns after layout correctness, including
+incremental text changes, sibling movement and viewport resizing.
+Native Arm64, Windows and Android validation and GPU work remain open.
+
+Evidence is under ../flexbox-evidence/swarm/mixed. See
+methods/{discovery.md,commands.md,screening.md} for the diagnostic
+runs and updates/{cases.html,verification.md,commands.md,qualification.md}
+for the candidate. Reproduce the comparisons with the Linux commands
+in docs/flexbox.md and docs/flexbox-bindings.md. Keep the separate
+and fused reference archives paired with their matching sizing modes.
+
+The upstream fast-forward from 0afd2a01 to
+9ec0aa4eedb473a2e70db7a79783e836783ec4c2 overlapped only this journal.
+Saved the original changes, checked both journal entries, and verified
+the comparison inputs again. All 504 ranges matched the earlier reports.
+The 22 x64 families covered 28,377,088 histories per mode and
+2,233,156,667 separate or 2,233,156,977 fused observations. The 12
+emulated Arm64 families covered 2,359,296 histories and 297,372,148
+observations per mode. The separate x64 deep panel sweep matched across
+1,024 masks and 4,456,448 histories per mode. These sets overlap.
+
+All 226 x64 and QEMU Arm64 pairs matched, including 12 deliberately
+wrong runs. Each architecture and mode passed 36,864 grid span histories
+and 294,912 layouts with 1,716,508 measurement calls and 13,243,928
+ordered visits. Both lifetime sets passed on both targets and detected
+each swapped release. Corrected a verification command that first read
+the additional set's checksum manifest from its parent directory.
+The forced skip comparison also reproduced 39 versus 38 on QEMU.
+
+After the ranges finished, five alternating 1,057-node runs on CPU 12
+gave median setup, 1,024 cached layouts and 1,024 edits of 0.948,
+0.117 and 112.711 ms in Tower and 0.762, 0.121 and 72.285 ms in Yoga.
+Peak RSS medians across all sizes were 4,676 and 5,712 KiB. The
+one Tower setup allocation requested 1,133,104 bytes versus 752,344
+across 1,289 C++ calls. Edits made zero counted Tower allocations
+versus 524,288 bytes across 2,048 C++ calls. Wall time on width edits
+and the fixed node footprint still need work.
+
+On the final archive with the other tests drained, native layout and
+component groups took 17.14 and 18.40 seconds with one job and 16.98
+and 17.21 seconds with four. All four reports have the expected 222
+or 198 entries and both job settings cover the same 420 declarations.
+For the full recipe, use the tracked pre-commit hook with Node 22.23.5
+and taskset -c 0-31 on worker 6. Retain the tested base, tree, failed
+runs, local receipt and upstream progress in the qualification record.
+
+The final fetch before staging found e2b235eae218eb4bf31ffb0a3c859faeb4dde59d.
+Again only the shared journal overlapped. Preserved both entries on
+the fast-forward and verified the final source, tool and guide digests.
+Compare the gate compiler's objects with the comparison inputs after
+qualification because both incoming commits changed compiler behavior.
+
+### Additional review during qualification
+
+The first staged tree aeafea7bb37d310116534b0da7f67c3e9d003345 on
+e2b235eae218eb4bf31ffb0a3c859faeb4dde59d passed the sanitizers, 162
+language checks, 28 selected checks and 227 Playwright checks with
+one skip. The 03:53:39 UTC run timed out at platform step 115 of 129.
+The 04:08:52 retry failed at the Wasm compiler splice timing check.
+At revision 6, import_scan.wasm replayed 12,002 of 12,023 operations.
+The fresh recording took 993,878 ns. Repair took 1,991,098 ns, 281 ns
+above the broad edit limit. No wrong results, refusals or fallbacks.
+
+At 04:21:29 the unchanged recipe passed in 788.066 seconds, including
+that timing check. The local site SHA-256 was
+babc4ae99f607d56f87b62a6aa9ab00a2736f3efa419f9a5a12af2c89498fe16.
+All 194 objects rebuilt from the staged tree with the gate compiler
+matched the comparison inputs. Main had advanced to
+e6a061d941a93d8a267245fa5389209584f188f1. The hook refused the
+commit. Verified the patch and archive, returned only those paths
+to the working tree and preserved both journal entries through the
+Intgine fast-forward. See ../flexbox-evidence/swarm/mixed/updates
+for this intermediate tree. It was never pushed.
+
+Independent review of the mapped grid, ownership and measurement
+cases raised two questions the preceding counts could not settle.
+The existing event tests checked identity and release order. Inside
+a synchronous event a listener can also inspect the owner, children
+and dirty state. YGNode.cpp publishes creation before attachment,
+cloning before detachment and ordinary free after clearing children.
+The first replay registered a detached spare too early. After moving
+its registration, the old library disagreed in 36 fields across
+18 snapshots. clone_edges.tower checks six histories. Changing one
+owner observation must fail all six. The distinct YGNodeFinalize
+contract remains untested.
+
+For an item spanning auto and 0fr, a factor of zero still marks a
+flexible track. A 40-point item gave 20 points to each track until we
+assigned the whole floor to the second one. A five-point item across
+1fr and 2fr also exposed a one-bit error from dividing too early.
+Placing the empty leaf before querying its size corrected visit order
+and cache inputs. Repeating that query after row sizing broke the
+padded cell in EventsTest.cpp. Preserve the no-feedback rule for an
+empty item without a ratio. The direct test now checks one cached
+measurement as well as the two original measurements. A late listener
+detected the same issue in four of six histories.
+
+Expanding 12 plans to 14 changed the maximum of a track with a
+seven-point minimum to 1fr. An item with an explicit 40-point width
+could leave the whole grid at seven. Recompute the common fraction
+after distributing floors. The first correction passed 1,344 new
+histories but regressed grid_fr_span_2_proportion_sub_1_sum_with_non_spanned_track.
+The earlier 1,017-file review had excluded Taffy. All three complete
+readers on x64 and emulated Arm64 in both arithmetic modes gave 90
+instead of 78. Stopped two long range jobs on that rejected variant.
+Their partial logs do not contribute to the counts.
+
+The final plan tests the case with a fractional track outside the
+span. Consulted yoga/algorithm/grid/TrackSizing.cpp for which floors
+constrain the calculation. Remove any track already requiring more
+than its proportional share and recompute before affecting the other
+tracks. An intermediate trial used a still undefined limit in place
+of a known extent. Correcting that preserved the fixed minimum checks.
+The final three widths were 24, 36 and 18. All 1,440 histories matched
+in each x64 mode. This included 8,640 layouts, 25,920 node observations
+and 42,000 visits. The complete 1,183-file reader again passed 1,182
+with the one declared skip. All 3,370 generated registrations matched
+on x64. Native groups of 224 and 199 passed with one and four jobs.
+
+The experiments, including controls and failed commands, are under
+../flexbox-evidence/swarm/mixed/observations. See diagnostics.md and
+the lifetimes, getters and weighted reports. Reproduce the final code
+with docs/flexbox.md and docs/flexbox-bindings.md. The tested code
+and comparisons remain standalone Tower sources, with only the hosted
+checks calling the pinned reference.
+
+### Flexbox follow-up on the shared child list and track sizing
+
+Fetched a189a0b5bc40244bb2fe632b7b1b63617dfa73c4 during the second
+comparison. Preserved the Stronghold layout, component and sizing
+split, both journal entries and the new selected-test checks. Added
+the moved grid companion to the installed SccTests list. All 179
+files outside the suite modules matched the frozen copy. A sorted
+comparison of all 423 locations across the two-group and three-group
+runs with one and four jobs also matched. The split then covered
+122 layout, 155 component and 146 sizing tests.
+
+A further three-way investigation found gaps even after the 4,043
+active registrations had passed. Results and commands are under
+../flexbox-evidence/swarm/mixed/observations. The verified directory
+records the comparison before the following corrections. Its first
+browser inspection was missing the report it linked to. Rechecked
+after writing the report. All 232 x64 and QEMU Arm64 pairs produced
+the required status and output, including 14 deliberate errors.
+These results describe that intermediate snapshot only.
+
+The nested study varied implicit tracks, five callbacks and three
+grids. In 384 of 4,096 histories the reference offered different
+constraints. Geometry or node flags also differed in 192. The
+two-node reduction failed 80 of 256 configurations. Revisited the
+fraction behavior in Yoga's TrackSizing.cpp. An item in a single
+fractional track also has to respect a fixed floor before it can
+affect a different track. If every flexible track in the area reaches
+its floor, leftover demand can still affect a track outside the area.
+Removed the early single-track shortcut. This applies to a zero
+weight too. With a 7.5-point minimum and a 0.5fr maximum the measured
+example gives 15.75 points instead of 21.5. Both x64 modes matched
+the two-node cases, the 4,096 histories and the full generated
+readers. See nested/handoff.md and verified/kkGridRead.log.
+
+The finalize study read children during deallocation in shared_order.
+Free clears a list. YGNodeFinalize publishes while the list is still
+intact. The previous pairing missed this in all 576 histories. In
+seed 1 stage 16 the callback should still see children 2, 3 and 4.
+Added flex_finalize_snapshot for a detached node with no owned
+children and no incoming references. Rejection causes no event or
+mutation. The list is recycled after callback delivery. The stronger
+comparison passed all 576 in both modes and caught all 576 swapped
+orders. This covers a checked subset of the native finalization
+contract. References outside the arena and arbitrary unreachable
+graphs still need a caller lifetime policy. See finalize/handoff.md.
+
+The large study exercised 64 to 128 nodes through 17 edits and layout
+passes per history. The old per-leaf recorder trapped at 64 calls.
+Seeds 1,051 and 1,557 need 77 and 68 on one leaf. Increased recording
+capacity and retained the overflow checks. With the first 24 eligible
+parents and percentage minimums, wide seed 209 changed two offsets.
+The 100-node case reduces to a row of three nodes. Increase 16 by one
+binary32 step and clear its height. The stretched first leaf publishes
+a cached width of 4, while the next item advances by 0x40800004.
+Changing only cursor advancement fixed those boxes. The fixed-height
+sibling still had to finish layout before stretch when the row's own
+height was automatic. The second change also fixed the visit order
+on a fresh row. See large/handoff.md, follow-through/cursor and
+follow-through/fit. All 32 warm and cold cases passed in both modes.
+
+The combined snapshot contains 186 Tower inputs. One- and four-job
+native runs passed all 426 declarations, split 123, 157 and 146.
+Each of four larger variants matched 4,096 histories and 6,672,126
+node checks per x64 mode. See verified/kkCombined.log. The original
+runners again passed 1,685 C++ cases, ten extra native checks, 1,214
+JVM cases, 1,131 JavaScript tests, four Jest workloads and three
+generator checks. Preserved three skips. The current directory holds
+the combined rerun. These investigations use the pinned Yoga revision
+and the same arithmetic modes as above. No Temporal integration yet.
+
+### Stretch cache precision and the aspect-ratio guard
+
+The three-group candidate still failed the aspect comparison on
+both architectures. See observations/current under the same evidence
+root. Its 426 unit tests, ordinary runners and full generated readers
+passed. Seven of the first 8,192 aspect histories differed per x64
+mode. The larger x64 and emulated Arm64 ranges both exposed seed 2
+on pass 13. Stopped only the three superseded range and panel process
+groups, including the two that had no failures yet. Their partial
+work earns no passes. Kept the paired comparison running to inspect
+other failures on that frozen snapshot.
+
+An empty stretched leaf without a ratio receives its main size from
+fitting. Aspect-ratio transfer follows a different path and a zero
+allocation can still produce a seven-point padded box. Using the
+unbounded allocation put its sibling at zero. Limited the new cursor
+rule to ordinary empty leaves. The measured case stays unchanged.
+The 60 by 80 row in distribution_test.tower fails on the earlier
+snapshot and passes on the corrected one. In fitted_cursor.tower the
+32 previous cases now run alongside 64 ratio cases with both
+directions, two box models, width or basis, margins and both ratio
+settings. The first combined driver run omitted the event context
+for those extra trees. Installed the listener on each tree and
+compared the complete event stream as well. The old candidate failed
+32 of the extra 64 per mode. The correction passed them all.
+
+Replayed seed 2 and 196,608 aspect histories per x64 mode across
+the low, middle and high intervals. No differences. See llBound.log,
+llRatio.log and llRegression2.log under observations/current. Only
+flexbox.tower, distribution_test.tower and fitted_cursor.tower
+changed in the 186-file comparison archive. The new inputs and logs
+are under observations/checked. An initial sanitizer setup command
+requested the LLVM host input with a mistyped extension. It stopped
+before compiling. Using the original .ll input with its checksum
+passed the ThreadSanitizer and AddressSanitizer probes.
+
+### Combined Flexbox comparison after the swarm
+
+Used the 186-file snapshot in
+../flexbox-evidence/swarm/mixed/observations/checked. The original
+checkout of Yoga stayed clean at
+d2023f775376c1e8bf7895983a0f2d34052d22c1. The commands in commands.md
+start from the correction in ../current/correction2. See also
+verification.md, cases.html and the original runner reports in
+original. Updated from Tower main through a189a0b5bc40244bb2fe632b7b1b63617dfa73c4.
+Preserved the three CI groups from a189a0b5. Include the moved grid
+tests in the installed kit. No changes to other roles' libraries.
+
+All 4,043 enabled registrations passed in the original runners.
+The inventory and direct log index cover 3,370 generated matches
+and three preserved skips across both modes on x64 and emulated
+Arm64. Forcing those skips still gives width 39 against 38. The
+673 named companions comprise 488 with unit tests alone, 70 with
+drivers alone and 115 with both. Rechecked the name at each review
+location. These groups can share test bodies. Exception transport,
+platform logging and OS-specific behavior require more evidence.
+
+The same 427 test declarations passed in the interpreter and in
+the one- and four-job native runs. The three groups contain 123,
+158 and 146 tests. The slowest repeat group took 14.52 seconds.
+Disjoint slots compiled. The deliberate overlap failed as expected.
+Matched the scalar and worker results on five runs of 1,024 trees.
+ThreadSanitizer and AddressSanitizer each covered 500,000 reads and
+500,000 writes during owner handoff.
+
+All 246 paired x64 and QEMU Arm64 checks agreed, including 14
+expected failures. The 504 range tasks and extra x64 families gave
+28,377,088 histories or trees per x64 arithmetic policy across 22
+families. With separate rounding the count was 2,233,156,667
+observations. With fusion it was 2,233,156,977. The 12 emulated
+Arm64 families matched 2,359,296 histories or trees and 297,372,148
+observations per mode. The panel sweep separately matched 4,456,448
+histories per mode across all 1,024 masks. Do not add overlapping
+runs. The full larger-tree, nested grid, finalization, ratio and
+lifetime regressions also passed. No reported differences remained
+in these positive runs.
+
+The alternating five-run CPU 12 measurements on 1,057 nodes gave
+102.930 ms in Tower and 69.346 ms in C++ for 1,024 width edits.
+Tower made no counted allocations during edits. Its single setup
+allocation requested more bytes than the sum of the C++ allocations.
+See the guide for the cache results, memory accounting and limitations.
+The 65-node UI histories matched on 65,536 seeds per x64 mode.
+A label edit changed three rectangles and flagged 20 nodes.
+Temporal's choice between replay and recomputation remains future
+work. Prioritize shared owners, mixed edits and host behavior before
+GPU execution. No GPU results in this run.
+
+### Reconcile the concurrent Temporal change before publication
+
+The first exact-tree run on 4941959a99b654baf6e52bb6371ed97f8ae292af
+against a189a0b5 timed out at 900 seconds after generated check
+108 of 129. Rechecked the patch, index and remote and repeated the
+whole recipe on warm caches. The recipe passed in 791.490 seconds
+with 227 browser passes and one skip, both sanitizers, 162 native
+language checks and 30 selected checks. The hook then detected a
+new upstream and refused the commit. Both attempts had zero local
+queue wait. The logs are gate-4941959a99b6-060755.log and
+gate-4941959a99b6-062308.log under ../flexbox-evidence. See
+observations/checked/preceding-gate.sha256 for the archive and logs.
+
+Saved the qualified patch and local receipt. After verifying the
+31 paths and their contents, unstaged only those paths. The only
+overlap with 55e1643f78702684abb467a8027c4d7f16000635 was the
+append-only project journal. Preserved both entries during the
+fast-forward. The 186 source digests, guide and build integration
+still match. The combined tree needs a fresh qualification.

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+// A spanning box and an empty marker expose the boundary between
+// flexible and intrinsic tracks. Single-seed replay prints binary32
+// offsets and sizes. Seeds 1, 2 and 3 isolate 0fr, 1fr and ratio rounding.
+import tower;
+import oracle;
+import trees;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.sizing;
+
+struct WeightCase {
+    first: FlexTrack; second: FlexTrack; third: FlexTrack;
+    tracks: usize; span: i32; demand: f32;
+}
+
+struct WeightReport {
+    nodes: usize; visits: usize; layouts: usize; states: usize; streams: usize; failures: usize;
+}
+
+fn fraction_track(value: f32): FlexTrack {
+    return { min: { unit: FlexTrackUnit.Fr, value: value }, ..default };
+}
+
+fn weight_plan(a: FlexTrack, b: FlexTrack, c: FlexTrack, count: usize, span: i32, demand: f32): WeightCase {
+    return { first: a, second: b, third: c, tracks: count, span: span, demand: demand };
+}
+
+fn weight_history(seed: u32, plan: WeightCase, flags: usize, verbose: bool, total: WeightReport*): void {
+    var columns = (flags & 1) == 0;
+    var mirror = (flags & 2) != 0;
+    var backwards = (flags & 4) != 0;
+    var marker_first = (flags & 8) != 0;
+    var minimum = (flags & 16) != 0;
+    var scales: f32[3] = {0, 1, 2};
+    var tracks: FlexTrack[3] = {plan.first, plan.second, plan.third};
+    if mirror {
+        tracks[0] = tracks[plan.tracks - 1];
+        tracks[plan.tracks - 1] = plan.first;
+    }
+    var fixed: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 10 }, ..default };
+    var across: FlexTrack[2] = {fixed, fixed};
+    var grid: FlexGrid = default;
+    var main = columns ? &grid.columns : &grid.rows;
+    var cross = columns ? &grid.rows : &grid.columns;
+    main.tracks = { data: &tracks[0], count: plan.tracks };
+    cross.tracks = { data: &across[0], count: 2 };
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = scales[flags / 32];
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_grid = true;
+    var cells: FlexGrid[2] = default;
+    var marker: usize = 0;
+    for (var i = 0; i < 2; i++) {
+        var id = flex_add(&tree, 1);
+        var item = flex_edit(&tree, id);
+        item.grid = &cells[i];
+        var axis = columns ? &cells[i].columns : &cells[i].rows;
+        var row = columns ? &cells[i].rows : &cells[i].columns;
+        var label = (i == 0) == marker_first;
+        var start = label ? 2 : 1;
+        var stop = label ? 3 : 1 + plan.span;
+        if mirror {
+            var end = convert(i32, plan.tracks) + 2;
+            var old_start = start;
+            start = end - stop;
+            stop = end - old_start;
+        }
+        axis.start = flex_grid_line(backwards ? stop : start, false);
+        axis.end = flex_grid_line(backwards ? start : stop, false);
+        row.start = flex_grid_line(label ? 2 : 1, false);
+        if label { marker = id; continue; }
+        var size = flex_points(plan.demand);
+        if columns {
+            if minimum { item.min_width = size; } else { item.width = size; }
+        } else {
+            if minimum { item.min_height = size; } else { item.height = size; }
+        }
+    }
+    var refs: ReferenceNode*[4];
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var local: Observed = default;
+    var remote: Observed = default;
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing grid listener", 0); }
+    tree.events = &events;
+    var state: Comparison = { name: "weights", seed: convert(usize, seed), verbose: verbose, ..default };
+    var stream = state;
+    stream.name = "weights-events";
+    var measures: VisitFailures = default;
+    var offers: f32[6] = {FlexUndefined, FlexUndefined, FlexUndefined, 3.5, 77.25, FlexUndefined};
+    for (var pass: usize = 0; pass < sizeof(decltype(offers)) / sizeof(f32); pass++) {
+        local = default;
+        remote = { refs: &refs[0], nodes: tree.count, ..default };
+        var dir = pass >= 2 && pass <= 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        compare_tree(&tree, &refs[0], &state, flex_size(columns, offers[pass], 20), dir);
+        stream.pass = pass;
+        inspect_events(&stream, &local, &remote, &measures, verbose);
+        total.layouts++;
+        total.visits += remote.count;
+        if verbose {
+            var box = &flex_node(&tree, marker).layout;
+            var ref = refs[marker];
+            printf("MARKER %s seed=%zu pass=%zu id=%zu %s got=%08x ref=%08x\n", state.name, state.seed, pass, marker,
+                "offset", bits(u32, columns ? box.position.left : box.position.top),
+                bits(u32, columns ? YGNodeLayoutGetLeft(ref) : YGNodeLayoutGetTop(ref)));
+            printf("MARKER %s seed=%zu pass=%zu id=%zu %s got=%08x ref=%08x\n", state.name, state.seed, pass, marker,
+                "raw", bits(u32, flex_along(box.raw, columns)),
+                bits(u32, columns ? YGNodeLayoutGetRawWidth(ref) : YGNodeLayoutGetRawHeight(ref)));
+        }
+    }
+    total.nodes += state.visits;
+    if state.errors != 0 { total.states++; }
+    if stream.errors != 0 { total.streams++; }
+    if state.errors + stream.errors != 0 { total.failures++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var zero = fraction_track(0);
+    var one = fraction_track(1);
+    var two = fraction_track(2);
+    var base: FlexTrack = { range: true, min: { unit: FlexTrackUnit.Points, value: 7 }, max: zero.min };
+    var growing = base;
+    growing.max = one.min;
+    var plans: WeightCase[15] = {
+        weight_plan(default, zero, default, 2, 2, 40), weight_plan(default, one, default, 2, 2, 40),
+        weight_plan(one, two, default, 2, 2, 5), weight_plan(zero, zero, default, 2, 2, 37.375),
+        weight_plan(zero, two, default, 2, 2, 37.375),
+        weight_plan(fraction_track(0.25), fraction_track(0.5), default, 2, 2, 5),
+        weight_plan(default, zero, zero, 3, 3, 37.375), weight_plan(default, zero, one, 3, 3, 37.375),
+        weight_plan(default, base, default, 2, 2, 40), weight_plan(default, base, zero, 3, 3, 40),
+        weight_plan(default, zero, one, 3, 2, 40), weight_plan(default, default, default, 2, 2, 40),
+        weight_plan(default, growing, default, 2, 2, 40), weight_plan(default, growing, zero, 3, 3, 40),
+        weight_plan(fraction_track(0.2), fraction_track(0.3), fraction_track(0.5), 3, 2, 60)
+    };
+    var choices = sizeof(decltype(plans)) / sizeof(WeightCase);
+    var limit = convert(u32, choices * 32 * 3);
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
+    if argc > 3 || first < 1 || last < first || last > limit { return 2; }
+    var tally: WeightReport = default;
+    for (var seed = first; seed <= last; seed++) {
+        var key = convert(usize, seed - 1);
+        weight_history(seed, plans[key % choices], key / choices, first == last, &tally);
+    }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "weights", convert(usize, last - first + 1),
+        tally.layouts, tally.nodes, "visits", convert(u32, tally.visits), 0);
+    printf("%s states=%zu streams=%zu failures=%zu\n", "weights", tally.states, tally.streams, tally.failures, "", 0, 0);
+    return tally.failures == 0 ? 0 : 1;
+}

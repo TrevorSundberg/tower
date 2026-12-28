@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MIT
+// Read node relationships during synchronous events. Link the Linux
+// reference with the same Event::publish wrapper as clone_visits.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+
+struct Edges {
+    owner: usize; count: usize; first: usize;
+    root_count: usize; dirty: bool; borrowed_owner: usize;
+}
+struct Readings {
+    tree: FlexTree*; refs: ReferenceNode**;
+    created: usize; released: usize; changes: usize; before_dirty: usize;
+    added: Edges; cloned: Edges; retired: Edges;
+}
+
+fn record(log: Readings*, release: bool, view: Edges): void {
+    if release { log.retired = view; log.released++; }
+    else {
+        if log.created == 0 { log.added = view; }
+        else { log.cloned = view; }
+        log.created++;
+    }
+}
+
+fn local_event(context: usize, event: FlexEvent): void {
+    var log = bits(Readings*, context);
+    var tree = log.tree;
+    var release = event.kind == FlexEventKind.Released;
+    if event.kind != FlexEventKind.Created && (!release || event.id != 6) { return; }
+    record(log, release, { owner: flex_node(tree, event.id).parent,
+        count: flex_child_count(tree, event.id), first: flex_child_at(tree, event.id, 0),
+        root_count: flex_child_count(tree, 1), dirty: flex_node(tree, 1).dirty,
+        borrowed_owner: flex_node(tree, 3).parent });
+}
+
+// Only the original root, panel and shared leaf are ever expected as
+// targets of these edges. All three outlive delivery and the clone.
+fn original(log: Readings*, node: ReferenceNode*): usize {
+    if node == null { return 0; }
+    for (var i: usize = 1; i <= 3; i++) {
+        if log.refs[i] == node { return i; }
+    }
+    trap("Unexpected edge target", 0);
+    return 0;
+}
+
+fn native_event(context: usize, node: ReferenceNode*, kind: u32): void {
+    var log = bits(Readings*, context);
+    if kind != 0 && (kind != 1 || node != log.refs[6]) { return; }
+    var root = log.refs[1];
+    record(log, kind == 1, { owner: original(log, YGNodeGetOwner(node)),
+        count: YGNodeGetChildCount(node), first: original(log, YGNodeGetChild(node, 0)),
+        root_count: YGNodeGetChildCount(root), dirty: YGNodeIsDirty(root),
+        borrowed_owner: original(log, YGNodeGetOwner(log.refs[3])) });
+}
+
+fn local_dirty(context: usize, id: usize): void {
+    var log = bits(Readings*, context);
+    log.before_dirty = log.created;
+    log.changes++;
+}
+
+fn native_dirty(node: ReferenceNode*): void {
+    var hook = YGConfigGetContext(YGNodeGetConfig(node));
+    local_dirty(hook.context, 1);
+}
+
+fn check_edges(c: Comparison*, a: Edges, b: Edges): void {
+    compare_number(c, "owner", convert(f32, a.owner), convert(f32, b.owner));
+    compare_number(c, "count", convert(f32, a.count), convert(f32, b.count));
+    compare_number(c, "first", convert(f32, a.first), convert(f32, b.first));
+    compare_flag(c, "root", a.root_count == b.root_count && a.dirty == b.dirty);
+    compare_flag(c, "borrowed", a.borrowed_owner == b.borrowed_owner && b.borrowed_owner == 2);
+    c.visits++;
+}
+
+fn observe(c: Comparison*, wrong: bool): void {
+    var nodes: FlexNode[6];
+    var links: FlexLink[3];
+    var refs: ReferenceNode*[7] = default;
+    var tree = flex_tree(&nodes[0], 6);
+    flex_share_storage(&tree, &links[0], 3);
+    flex_add(&tree, 0);
+    flex_add(&tree, 1);
+    flex_add(&tree, 2);
+    var config = oracle_open(&tree, &refs[0], 7);
+    defer YGConfigFree(config);
+    // The initial oracle tree has one root. Allocate the independent
+    // spare on each side before enabling the creation observer.
+    flex_add(&tree, 0);
+    refs[4] = YGNodeNewWithConfig(config);
+    var a: Readings = { tree: &tree, ..default };
+    var b: Readings = { refs: &refs[0], ..default };
+    var visits: Observed = { refs: &refs[0], nodes: tree.count, ..default };
+    var hook: VisitHook = { log: &visits, context: bits(usize, &b), ..default };
+    YGConfigSetContext(config, &hook);
+    flex_layout(&tree, 1, 80, 60, FlexDirection.Ltr);
+    YGNodeCalculateLayout(refs[1], 80, 60, convert(u32, FlexDirection.Ltr));
+    var listener: FlexListener;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &a), local_event) { trap("No listener", 0); }
+    tree.events = &events;
+    hook.publish = native_event;
+    nodes[0].context = bits(usize, &a);
+    nodes[0].dirtied = local_dirty;
+    YGNodeSetDirtiedFunc(refs[1], native_dirty);
+
+    c.pass = 0;
+    var added = flex_add(&tree, 1);
+    refs[5] = YGNodeNewWithConfig(config);
+    YGNodeInsertChild(refs[1], refs[5], 1);
+    compare_flag(c, "inserted", added == 5 && flex_node(&tree, added).parent == 1 && YGNodeGetOwner(refs[5]) == refs[1]);
+    compare_flag(c, "order", a.changes == 1 && b.changes == 1 && a.before_dirty == b.before_dirty);
+    check_edges(c, a.added, b.added);
+    c.pass = 1;
+    var copy = flex_clone(&tree, 2);
+    refs[6] = YGNodeClone(refs[2]);
+    compare_flag(c, "detached", copy == 6 && flex_node(&tree, copy).parent == 0 && YGNodeGetOwner(refs[6]) == null);
+    if wrong { a.cloned.owner = 0; }
+    check_edges(c, a.cloned, b.cloned);
+
+    var mixed = c.seed / 2 != 0;
+    var recursive = c.seed % 2 != 0;
+    if mixed {
+        var index = c.seed / 2 - 1;
+        if !flex_insert_child(&tree, copy, 4, index) { trap("Insertion failed", 0); }
+        YGNodeInsertChild(refs[6], refs[4], index);
+    }
+    c.pass = 2;
+    flex_release(&tree, copy, recursive);
+    if recursive { YGNodeFreeRecursive(refs[6]); }
+    else { YGNodeFree(refs[6]); }
+    hook.publish = null;
+    tree.events = null;
+    YGNodeSetDirtiedFunc(refs[1], null);
+    nodes[0].dirtied = null;
+    compare_flag(c, "events", a.created == 2 && b.created == 2 && a.released == 1 && b.released == 1);
+    check_edges(c, a.retired, b.retired);
+    compare_flag(c, "source", nodes[2].parent == 2 && YGNodeGetOwner(refs[3]) == refs[2]);
+    if !mixed || !recursive {
+        compare_flag(c, "spare", nodes[3].parent == 0 && YGNodeGetOwner(refs[4]) == null);
+        flex_release(&tree, 4, false);
+        YGNodeFree(refs[4]);
+    }
+    flex_release(&tree, 1, true);
+    YGNodeFreeRecursive(refs[1]);
+    compare_flag(c, "retired", tree.released == tree.count);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong-owner") == 0;
+    if argc != 1 && !wrong { return 2; }
+    var c: Comparison = { name: "clone-edges", verbose: true, ..default };
+    for (c.seed = 0; c.seed < 6; c.seed++) { observe(&c, wrong); }
+    printf("%s histories=%zu snapshots=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+    return c.errors == 0 ? 0 : 1;
+}

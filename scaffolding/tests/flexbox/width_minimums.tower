@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+// A label has a minimum against the panel and may have a percentage
+// maximum against its occupied line. Repeat with a percentage sibling
+// and fractional pixel scale, then with only a minimum.
+import tower;
+import trees;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.libc;
+
+struct WidthSummary {
+    histories: usize; layouts: usize; nodes: usize; visits: usize; calls: usize;
+    states: usize; offers: usize; streams: usize; failures: usize; events: VisitFailures;
+}
+
+fn width_history(seed: u32, verbose: bool, total: WidthSummary*): void {
+    var mask = (seed - 1) % 9216;
+    var plan = (seed - 1) / 9216;
+    var wrap = convert(FlexWrap, mask % 3);
+    mask /= 3;
+    var caps: f32[3] = {80, 50, 100};
+    var cap = caps[mask % 3];
+    mask /= 3;
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = plan == 1 ? 1.25 : 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.wrap = (mask & 4) == 0 ? FlexWrap.Reverse : FlexWrap.NoWrap;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.axis = (mask & 8) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    panel.wrap = wrap;
+    if (mask & 1) != 0 { panel.grow = 1; }
+    if (mask & 16) != 0 { panel.max_width = flex_points(157); }
+    if (mask & 32) != 0 { panel.column_gap = flex_points(2.25); }
+    if (mask & 64) != 0 { panel.items = FlexAlign.Start; }
+    var lead = flex_add(&tree, 2);
+    var peer = flex_edit(&tree, flex_add(&tree, 2));
+    peer.width = plan == 1 ? flex_percent(21.25) : flex_points(26);
+    var label = flex_add(&tree, 2);
+    var text = flex_edit(&tree, label);
+    if (mask & 2) != 0 { text.grow = 1; }
+    if (mask & 128) != 0 { text.shrink = 1; }
+    if (mask & 256) != 0 { flex_set(&text.margin, FlexEdge.Start, flex_points(0.25)); }
+    text.min_width = flex_percent(plan == 2 ? cap : 32.5);
+    if plan != 2 { text.max_width = flex_percent(cap); }
+    var own: Trace[2] = default;
+    var ref: Trace[2] = default;
+    var order: u32 = 0;
+    var remote_order: u32 = 0;
+    var leaves: usize[2] = {lead, label};
+    own[0].intrinsic = {width: 24.75, height: 11.25};
+    own[0].response = Response.FromWidth;
+    own[1].intrinsic = {width: 53, height: 16.75};
+    own[1].response = (mask & 512) == 0 ? Response.Fill : Response.Fixed;
+    var refs: ReferenceNode*[6];
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    for (var i: usize = 0; i < 2; i++) {
+        var id = leaves[i];
+        ref[i] = own[i];
+        own[i].sequence = &order;
+        ref[i].sequence = &remote_order;
+        flex_set_measure(&tree, id, bits(usize, &own[i]), trace_measure);
+        YGNodeSetContext(refs[id], &ref[i]);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
+    var native: Observed = default;
+    var tower_log: Observed = default;
+    var hook: VisitHook = {log: &native, ..default};
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &tower_log), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var state: Comparison = {name: "width-line", seed: convert(usize, seed), verbose: verbose, ..default};
+    var offers = state;
+    offers.name = "width-call";
+    var trace = state;
+    trace.name = "width-event";
+    for (var pass: usize = 0; pass < 6; pass++) {
+        if pass == 2 || pass == 4 {
+            own[0].intrinsic.width = pass == 2 ? 71.5 : 24.75;
+            ref[0].intrinsic = own[0].intrinsic;
+            flex_mark_dirty(&tree, lead);
+            YGNodeMarkDirty(refs[lead]);
+            state.pass = pass;
+            compare_nodes(&tree, &refs[0], &state, false);
+        }
+        var narrow = pass == 3;
+        var owner: FlexSize = {width: narrow ? 91 : 189, height: 139};
+        tower_log = default;
+        native = {refs: &refs[0], nodes: tree.count, ..default};
+        state.pass = pass;
+        compare_tree(&tree, &refs[0], &state, owner, narrow ? FlexDirection.Rtl : FlexDirection.Ltr);
+        trace.pass = pass;
+        inspect_events(&trace, &tower_log, &native, &total.events, verbose);
+        total.visits += native.count;
+        total.calls += convert(usize, remote_order);
+        total.layouts++;
+        offers.pass = pass;
+        for (var i: usize = 0; i < 2; i++) {
+            offers.node = leaves[i];
+            compare_calls(&offers, &own[i], &ref[i]);
+            own[i].count = 0;
+            ref[i].count = 0;
+        }
+        order = 0;
+        remote_order = 0;
+    }
+    total.histories++;
+    total.nodes += state.visits;
+    if state.errors != 0 { total.states++; }
+    if offers.errors != 0 { total.offers++; }
+    if trace.errors != 0 { total.streams++; }
+    if state.errors + offers.errors + trace.errors != 0 {
+        total.failures++;
+        printf("FAILED %s seed=%zu state=%zu offers=%zu %s=%u\n", "width-line", state.seed,
+            state.errors, offers.errors, "events", convert(u32, trace.errors), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 27648);
+    if argc > 3 || first == 0 || first > last || last > 27648 { return 2; }
+    var total: WidthSummary = default;
+    for (var seed = first; seed <= last; seed++) { width_history(seed, first == last, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "width", total.histories,
+        total.layouts, total.nodes, "calls", convert(u32, total.calls), 0);
+    printf("%s states=%zu offers=%zu streams=%zu %s=%u visits=%u\n", "width", total.states, total.offers,
+        total.streams, "failures", convert(u32, total.failures), convert(u32, total.visits));
+    report_measures("width", &total.events);
+    return total.failures == 0 ? 0 : 1;
+}

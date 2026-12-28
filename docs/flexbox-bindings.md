@@ -228,6 +228,16 @@ of three equal shares the measured child gets 34 pixels, then 33
 with default rounding and 34 again after reassigning the same
 measure function on a fresh tree.
 
+The same driver pairs the remaining 90 unit companions with live
+methods on the original Kotlin classes. These cover 79 style cases,
+nine node cases and two baseline cases. Across 25 histories, compare
+21 scalar results, 141 lengths with units and 18 border values.
+Another 45 layout scenarios check 91 snapshots, 2,457 edge queries and
+21 expected rejections. They include the outer positions of nested
+baseline rows and columns. Shared setups can cover more than one named
+case. The comparisons use OpenJDK 17 with JNI checking on Linux x64.
+Android lifecycle and platform-specific logging still need separate runs.
+
 For the optional [Tower adapter](../scaffolding/library/flexbox/jvm_getters.tower),
 keep a stationary, default-initialized `FlexJavaLayout` for each
 node at index `id - 1`.

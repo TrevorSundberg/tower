@@ -7,6 +7,7 @@ import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.flexbox.children;
 import ..library.flexbox.config;
+import ..library.flexbox.baseline;
 import ..library.flexbox.style;
 import ..library.flexbox.errors;
 import ..library.flexbox.jvm;
@@ -1030,6 +1031,498 @@ fn third_history(p: Probe*, probes: RecorderSet*, pass: u32): void {
     }
 }
 
+// Public Kotlin properties. Keep the Java setter arguments independent
+// of the Tower readback, especially for raw edges and absent values.
+struct MethodKeys {
+    align: void*[8]; position: void*[3]; display: void*[2]; overflow: void*[3];
+    units: void*[7]; unit: void*; number: void*;
+    scalars: u32; lengths: u32; borders: u32;
+}
+
+fn method_keys(p: Probe*, keys: MethodKeys*): void {
+    constants(p, "com/facebook/yoga/YogaAlign", "(I)Lcom/facebook/yoga/YogaAlign;", &keys.align[0], 8);
+    constants(p, "com/facebook/yoga/YogaPositionType", "(I)Lcom/facebook/yoga/YogaPositionType;", &keys.position[0], 3);
+    constants(p, "com/facebook/yoga/YogaDisplay", "(I)Lcom/facebook/yoga/YogaDisplay;", &keys.display[0], 2);
+    constants(p, "com/facebook/yoga/YogaOverflow", "(I)Lcom/facebook/yoga/YogaOverflow;", &keys.overflow[0], 3);
+    constants(p, "com/facebook/yoga/YogaUnit", "(I)Lcom/facebook/yoga/YogaUnit;", &keys.units[0], 7);
+    var klass = find_class(p, "com/facebook/yoga/YogaValue");
+    var field = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[94]);
+    keys.unit = field(p.env, klass, "unit", "Lcom/facebook/yoga/YogaUnit;");
+    require_result(p, keys.unit != null, "value unit");
+    keys.number = field(p.env, klass, "value", "F");
+    require_result(p, keys.number != null, "value payload");
+}
+
+fn read_length(p: Probe*, keys: MethodKeys*, ref: void*, getter: u8*, edge: void**, length: FlexLength): void {
+    var signature = edge == null ? "()Lcom/facebook/yoga/YogaValue;" :
+        "(Lcom/facebook/yoga/YogaEdge;)Lcom/facebook/yoga/YogaValue;";
+    var value = call_object(p, p.klass, ref, getter, signature, edge);
+    defer flex_java_forget(p.env, value);
+    var read = bits(function(void*, FlexJavaEnv*, void*, void*), p.env.slots[95]);
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*), p.env.slots[102]);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    var unit = read(p.env, value, keys.unit);
+    require_result(p, unit != null, getter);
+    defer flex_java_forget(p.env, unit);
+    var local: FlexJavaValue = default;
+    require_result(p, flex_java_value(length, &local), getter);
+    require_result(p, same(p.env, unit, keys.units[convert(usize, local.unit)]) != 0 &&
+        flex_same(number(p.env, value, keys.number), local.value), getter);
+    keys.lengths++;
+}
+
+fn send_number(p: Probe*, ref: void*, name: u8*, value: f32): void {
+    var arg = convert(u64, bits(u32, value));
+    send(p, ref, name, "(F)V", &arg);
+}
+
+fn write_length(p: Probe*, ref: void*, tree: FlexTree*, id: usize, key: FlexDimension, value: FlexLength): void {
+    var setters: u8*[14] = { "setWidth", "setHeight", "setMinWidth", "setMinHeight", "setMaxWidth", "setMaxHeight",
+        "setFlexBasis", "setWidthPercent", "setHeightPercent", "setMinWidthPercent", "setMinHeightPercent",
+        "setMaxWidthPercent", "setMaxHeightPercent", "setFlexBasisPercent" };
+    if value.unit == FlexUnit.Auto {
+        require_result(p, key == FlexDimension.Basis, "unexpected auto dimension");
+        send(p, ref, "setFlexBasisAuto", "()V", null);
+    } else {
+        var slot = convert(usize, key);
+        if value.unit == FlexUnit.Percent { slot += 7; }
+        send_number(p, ref, setters[slot], value.value);
+    }
+    flex_set_dimension(tree, id, key, value);
+}
+
+fn write_edge(p: Probe*, ref: void*, tree: FlexTree*, id: usize, view: FlexJavaLayout*,
+    family: FlexEdgeProperty, side: FlexEdge, value: FlexLength): void {
+    var names: u8*[4] = { "setMargin", "setPadding", "setBorder", "setPosition" };
+    var rates: u8*[4] = { "setMarginPercent", "setPaddingPercent", null, "setPositionPercent" };
+    var edge = p.edge[convert(usize, side)];
+    if value.unit == FlexUnit.Auto {
+        require_result(p, family == FlexEdgeProperty.Margin, "unexpected auto edge");
+        send(p, ref, "setMarginAuto", "(Lcom/facebook/yoga/YogaEdge;)V", &edge);
+    } else {
+        var i = convert(usize, family);
+        var name = value.unit == FlexUnit.Percent ? rates[i] : names[i];
+        require_result(p, name != null, "unexpected percentage border");
+        var args: u64[2] = { bits(u64, edge), convert(u64, bits(u32, value.value)) };
+        send(p, ref, name, "(Lcom/facebook/yoga/YogaEdge;F)V", &args[0]);
+    }
+    flex_java_set_edge(view, tree, id, family, side, value);
+}
+
+fn method_lengths(p: Probe*, keys: MethodKeys*): void {
+    var getters: u8*[7] = { "getWidth", "getHeight", "getMinWidth", "getMinHeight", "getMaxWidth", "getMaxHeight", "getFlexBasis" };
+    for (var i: usize = 0; i < 8; i++) {
+        p.cases++;
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var id = flex_add(&tree, 0);
+        var ref = make_node(p);
+        if i == 7 {
+            read_length(p, keys, ref, getters[5], null, nodes[0].style.max_height);
+            var source = make_node(p);
+            var other = flex_add(&tree, 0);
+            write_length(p, source, &tree, other, FlexDimension.MaxHeight, flex_points(100));
+            send(p, ref, "copyStyle", "(Lcom/facebook/yoga/YogaNode;)V", &source);
+            require_result(p, flex_copy_style(&tree, id, &nodes[1].style, null), "copy max height");
+            read_length(p, keys, ref, getters[5], null, nodes[0].style.max_height);
+            continue;
+        }
+        var key = convert(FlexDimension, i);
+        var edits: FlexLength[3] = { flex_points(i == 6 ? 50 : 123), flex_percent(i == 6 ? 20 : 45), flex_auto() };
+        read_length(p, keys, ref, getters[i], null, flex_dimension(&nodes[0].style, key));
+        foreach (var &value in &edits) {
+            if value.unit == FlexUnit.Auto && i != 6 { continue; }
+            write_length(p, ref, &tree, id, key, *value);
+            read_length(p, keys, ref, getters[i], null, flex_dimension(&nodes[0].style, key));
+        }
+    }
+    var names: u8*[4] = { "getMargin", "getPadding", "getBorder", "getPosition" };
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    // A pristine node for all defaults, then one independent history per
+    // family and sign. Do not carry positive margin edits into negative ones.
+    for (var step: usize = 0; step < 6; step++) {
+        p.cases++;
+        var node: FlexNode;
+        var tree = flex_tree(&node, 1);
+        var id = flex_add(&tree, 0);
+        var ref = make_node(p);
+        var view: FlexJavaLayout = default;
+        var sign: f32 = step == 5 ? -1 : 1;
+        for (var j: usize = 0; j < 9; j++) {
+            var edge = convert(FlexEdge, j);
+            for (var i: usize = 0; i < 4; i++) {
+                if step != 0 && (step - 1) % 4 != i { continue; }
+                var key = convert(FlexEdgeProperty, i);
+                var list = flex_edges(&node.style, key);
+                if i == 2 {
+                    if step != 0 { write_edge(p, ref, &tree, id, &view, key, edge, flex_points(2.5)); }
+                    var raw = number(p.env, ref, member(p, p.klass, names[i], "(Lcom/facebook/yoga/YogaEdge;)F"), &p.edge[j]);
+                    require_result(p, !flex_java_pending(p.env) && flex_same(raw, flex_resolve(flex_get(list, edge), 0)), names[i]);
+                    keys.borders++;
+                } else if step == 0 {
+                    read_length(p, keys, ref, names[i], &p.edge[j], flex_get(list, edge));
+                } else {
+                    var edits: FlexLength[3] = { flex_points(sign * 25), flex_percent(sign * 5), flex_auto() };
+                    foreach (var &value in &edits) {
+                        if i != 0 && value.unit == FlexUnit.Auto { continue; }
+                        write_edge(p, ref, &tree, id, &view, key, edge, *value);
+                        read_length(p, keys, ref, names[i], &p.edge[j], flex_get(list, edge));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn method_scalars(p: Probe*, keys: MethodKeys*): void {
+    var align_set: u8*[3] = { "setAlignItems", "setAlignSelf", "setAlignContent" };
+    var align_get: u8*[3] = { "getAlignItems", "getAlignSelf", "getAlignContent" };
+    var align: FlexAlign[3] = { FlexAlign.Around, FlexAlign.End, FlexAlign.Baseline };
+    var setters: u8*[3] = { "setFlexGrow", "setFlexShrink", "setAspectRatio" };
+    var getters: u8*[3] = { "getFlexGrow", "getFlexShrink", "getAspectRatio" };
+    var sizes: f32[3] = { 2.5, 2.5, 2.75 };
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    var integer = bits(function(i32, FlexJavaEnv*, void*, void*, void*), p.env.slots[51]);
+    for (var i: usize = 0; i < 10; i++) {
+        p.cases++;
+        var node: FlexNode;
+        var tree = flex_tree(&node, 1);
+        var id = flex_add(&tree, 0);
+        var ref = make_node(p);
+        var s = &node.style;
+        for (var edit = 0; edit < 2; edit++) {
+            if i < 3 {
+                var fields: FlexAlign*[3] = { &s.items, &s.align, &s.content };
+                if edit != 0 {
+                    send(p, ref, align_set[i], "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[convert(usize, align[i])]);
+                    *fields[i] = align[i];
+                }
+                enum_getter(p, ref, align_get[i], "()Lcom/facebook/yoga/YogaAlign;", keys.align[convert(usize, *fields[i])]);
+            } else if i == 3 {
+                if edit != 0 {
+                    send(p, ref, "setPositionType", "(Lcom/facebook/yoga/YogaPositionType;)V", &keys.position[2]);
+                    s.position = FlexPosition.Absolute;
+                }
+                var code: usize = s.position == FlexPosition.Relative ? 1 : (s.position == FlexPosition.Absolute ? 2 : 0);
+                enum_getter(p, ref, "getPositionType", "()Lcom/facebook/yoga/YogaPositionType;", keys.position[code]);
+            } else if i == 4 {
+                if edit != 0 {
+                    send(p, ref, "setOverflow", "(Lcom/facebook/yoga/YogaOverflow;)V", &keys.overflow[2]);
+                    s.overflow = FlexOverflow.Scroll;
+                }
+                enum_getter(p, ref, "getOverflow", "()Lcom/facebook/yoga/YogaOverflow;", keys.overflow[convert(usize, s.overflow)]);
+            } else if i == 5 {
+                if edit != 0 {
+                    send(p, ref, "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &keys.display[1]);
+                    s.hidden = true;
+                }
+                require_result(p, !s.contents && !s.display_grid && !s.display_lanes, "unexpected display");
+                enum_getter(p, ref, "getDisplay", "()Lcom/facebook/yoga/YogaDisplay;", keys.display[convert(usize, s.hidden)]);
+            } else if i < 9 {
+                var slot = i - 6;
+                if edit != 0 {
+                    send_number(p, ref, setters[slot], sizes[slot]);
+                    if slot == 0 { flex_set_grow(&tree, id, sizes[slot]); }
+                    if slot == 1 { flex_set_shrink(&tree, id, sizes[slot]); }
+                    if slot == 2 { flex_set_aspect_ratio(&tree, id, sizes[slot]); }
+                }
+                var raw = number(p.env, ref, member(p, p.klass, getters[slot], "()F"), null);
+                var amount = slot == 0 ? s.grow : (slot == 1 ? s.shrink : flex_aspect_ratio(s));
+                require_result(p, !flex_java_pending(p.env) && flex_same(raw, amount), getters[slot]);
+            } else {
+                if edit != 0 {
+                    var arg = convert(u64, bits(u32, convert(i32, -2)));
+                    send(p, ref, "setOrder", "(I)V", &arg);
+                    flex_set_order(&tree, id, -2);
+                }
+                var order = integer(p.env, ref, member(p, p.klass, "getOrder", "()I"), null);
+                require_result(p, !flex_java_pending(p.env) && order == s.order, "getOrder");
+            }
+            keys.scalars++;
+        }
+    }
+    p.cases++;
+    var config = flex_config();
+    config.web_defaults = true;
+    var storage: FlexNode;
+    var tree = flex_tree(&storage, 1);
+    flex_add_configured(&tree, 0, &config);
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    var policy = java_object(p, klass, "()V", null);
+    var enable = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var yes: u64 = 1;
+    enable(p.env, policy, member(p, klass, "setUseWebDefaults", "(Z)V"), &yes);
+    require_result(p, !flex_java_pending(p.env), "web defaults");
+    var axes: void*[4];
+    constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 4);
+    enum_getter(p, paired_node(p, policy), "getFlexDirection", "()Lcom/facebook/yoga/YogaFlexDirection;",
+        axes[convert(usize, storage.style.axis)]);
+    keys.scalars++;
+}
+
+// Paired trees use zero-based array slots for both sides. Configure each
+// node before insertion. Only the reference-baseline trees need grandchildren.
+struct MethodPanel {
+    p: Probe*; tree: FlexTree; nodes: FlexNode[5]; refs: void*[5]; views: FlexJavaLayout[5];
+    config: FlexConfig; seen: SeenDirections; receiver: usize; result: f32;
+}
+
+fn panel_begin(c: MethodPanel*, p: Probe*, count: usize): void {
+    p.cases++;
+    c.p = p;
+    c.tree = flex_tree(&c.nodes[0], 5);
+    var policy: void* = null;
+    var config: FlexConfig* = null;
+    if count == 5 {
+        c.config = flex_config();
+        config = &c.config;
+        policy = java_object(p, find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer"), "()V", null);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        c.refs[i] = paired_node(p, policy);
+        flex_add_configured(&c.tree, 0, config);
+    }
+}
+
+fn panel_publish(c: MethodPanel*, w: f32, h: f32): void {
+    var p = c.p;
+    for (var i: usize = 1; i < c.tree.count; i++) {
+        var owner: usize = i < 3 ? 0 : 2;
+        var place = i - owner - 1;
+        var pair: u64[2] = { bits(u64, c.refs[i]), convert(u64, place) };
+        send(p, c.refs[owner], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+        require_result(p, flex_insert_child(&c.tree, owner + 1, i + 1, place), "method child insertion");
+    }
+    var args: u64[2] = { convert(u64, bits(u32, w)), convert(u64, bits(u32, h)) };
+    send(p, c.refs[0], "calculateLayout", "(FF)V", &args[0]);
+    flex_layout(&c.tree, 1, w, h, c.nodes[0].style.direction);
+    require_result(p, flex_java_publish(&c.tree, 1, &c.views[0], 5), "method publication");
+    for (var i: usize = 0; i < c.tree.count; i++) { check_view(p, c.refs[i], &c.views[i]); }
+}
+
+fn panel_size(c: MethodPanel*, i: usize, key: FlexDimension, value: FlexLength): void {
+    write_length(c.p, c.refs[i], &c.tree, i + 1, key, value);
+}
+
+fn panel_edge(c: MethodPanel*, i: usize, key: FlexEdgeProperty, side: FlexEdge, value: FlexLength): void {
+    write_edge(c.p, c.refs[i], &c.tree, i + 1, &c.views[i], key, side, value);
+}
+
+fn panel_axis(c: MethodPanel*, i: usize, axis: FlexAxis, axes: void**): void {
+    send(c.p, c.refs[i], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &axes[convert(usize, axis)]);
+    c.nodes[i].style.axis = axis;
+}
+
+fn panel_absolute(c: MethodPanel*, i: usize, keys: MethodKeys*): void {
+    send(c.p, c.refs[i], "setPositionType", "(Lcom/facebook/yoga/YogaPositionType;)V", &keys.position[2]);
+    c.nodes[i].style.position = FlexPosition.Absolute;
+}
+
+fn panel_factor(c: MethodPanel*, i: usize, grow: bool): void {
+    send_number(c.p, c.refs[i], grow ? "setFlexGrow" : "setFlexShrink", 1);
+    if grow { flex_set_grow(&c.tree, i + 1, 1); }
+    else { flex_set_shrink(&c.tree, i + 1, 1); }
+}
+
+fn panel_limits(p: Probe*, axes: void**, i: usize, percent: bool): void {
+    var panel: MethodPanel = default;
+    var c = &panel;
+    var child = i >= 4;
+    var vertical = i % 2 != 0;
+    var key = vertical ? FlexDimension.Height : FlexDimension.Width;
+    panel_begin(c, p, child ? 2 : 1);
+    if child {
+        panel_size(c, 0, key, flex_points(200));
+        if vertical { panel_axis(c, 0, FlexAxis.Row, axes); }
+    }
+    var rate: f32 = child ? 80 : (i < 2 ? 75 : 120);
+    panel_size(c, child ? 1 : 0, convert(FlexDimension, i), percent ? flex_percent(rate) : flex_points(123));
+    var offer: f32 = percent && !child ? 200 : FlexUndefined;
+    panel_publish(c, vertical ? FlexUndefined : offer, vertical ? offer : FlexUndefined);
+}
+
+fn panel_placement(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
+    var panel: MethodPanel = default;
+    var c = &panel;
+    panel_begin(c, p, i < 5 ? 2 : 3);
+    var root = c.refs[0];
+    if i < 2 {
+        if i == 0 { set_direction(p, root, &c.tree, 1, FlexDirection.Rtl); }
+        else { panel_axis(c, 0, FlexAxis.RowReverse, axes); }
+        panel_size(c, 0, FlexDimension.Width, flex_points(200));
+        panel_size(c, 1, FlexDimension.Width, flex_percent(40));
+    } else if i < 5 {
+        if i == 2 {
+            var justify: void*[3];
+            constants(p, "com/facebook/yoga/YogaJustify", "(I)Lcom/facebook/yoga/YogaJustify;", &justify[0], 3);
+            send(p, root, "setJustifyContent", "(Lcom/facebook/yoga/YogaJustify;)V", &justify[2]);
+            c.nodes[0].style.justify = FlexAlign.Center;
+        } else if i == 3 {
+            send(p, root, "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
+            c.nodes[0].style.items = FlexAlign.Center;
+        } else {
+            send(p, c.refs[1], "setAlignSelf", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
+            c.nodes[1].style.align = FlexAlign.Center;
+        }
+        panel_size(c, 0, FlexDimension.Height, flex_points(200));
+        panel_size(c, 1, i == 2 ? FlexDimension.Height : FlexDimension.Width, flex_percent(40));
+    } else if i < 7 {
+        var wrap: void*[3];
+        constants(p, "com/facebook/yoga/YogaWrap", "(I)Lcom/facebook/yoga/YogaWrap;", &wrap[0], 3);
+        if i == 5 {
+            send(p, root, "setAlignContent", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[7]);
+            c.nodes[0].style.content = FlexAlign.Around;
+        }
+        send(p, root, "setWrap", "(Lcom/facebook/yoga/YogaWrap;)V", &wrap[i - 4]);
+        c.nodes[0].style.wrap = i == 5 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        set_points(p, root, &c.nodes[0], 200, 200);
+        panel_size(c, 1, FlexDimension.Width, i == 5 ? flex_percent(20) : flex_points(10));
+        panel_size(c, 1, FlexDimension.Height, flex_percent(60));
+        if i == 5 { panel_size(c, 2, FlexDimension.Width, flex_percent(20)); }
+        panel_size(c, 2, FlexDimension.Height, flex_percent(60));
+    } else if i == 7 {
+        panel_size(c, 0, FlexDimension.Height, flex_points(200));
+        panel_size(c, 1, FlexDimension.Height, flex_points(100));
+        panel_size(c, 2, FlexDimension.Height, flex_points(100));
+        panel_absolute(c, 2, keys);
+    } else {
+        panel_factor(c, 1, true);
+        send(p, c.refs[1], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &keys.display[1]);
+        c.nodes[1].style.hidden = true;
+        panel_factor(c, 2, true);
+    }
+    panel_publish(c, i == 3 || i == 4 || i == 8 ? 200 : FlexUndefined, i == 8 ? 200 : FlexUndefined);
+}
+
+fn panel_flex(p: Probe*, i: usize): void {
+    var panel: MethodPanel = default;
+    var c = &panel;
+    panel_begin(c, p, i < 2 || i >= 6 ? 2 : 3);
+    if i < 6 { panel_size(c, 0, FlexDimension.Height, flex_points(200)); }
+    if i < 2 {
+        panel_size(c, 1, FlexDimension.Height, flex_points(i == 0 ? 100 : 300));
+        send_number(p, c.refs[1], "setFlex", 1.25);
+        flex_set_flex(&c.tree, 2, 1.25);
+    } else if i < 4 {
+        var size = flex_points(i == 2 ? 50 : 150);
+        panel_size(c, 1, FlexDimension.Height, size);
+        panel_factor(c, 1, i == 2);
+        panel_size(c, 2, FlexDimension.Height, size);
+    } else if i < 6 {
+        for (var j: usize = 1; j <= 2; j++) {
+            panel_size(c, j, FlexDimension.Basis, i == 4 ? flex_points(150) : flex_percent(j == 1 ? 60 : 40));
+            if i == 4 { panel_factor(c, j, false); }
+        }
+    } else {
+        panel_size(c, 1, i == 6 ? FlexDimension.Width : FlexDimension.Height, flex_points(300));
+        send_number(p, c.refs[1], "setAspectRatio", 1.5);
+        flex_set_aspect_ratio(&c.tree, 2, 1.5);
+    }
+    panel_publish(c, FlexUndefined, FlexUndefined);
+}
+
+fn panel_edges(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
+    var panel: MethodPanel = default;
+    var c = &panel;
+    panel_begin(c, p, i == 0 || i == 8 ? 1 : 2);
+    var offer = FlexUndefined;
+    if i < 3 {
+        panel_edge(c, 0, convert(FlexEdgeProperty, i), FlexEdge.Top, flex_points(42));
+    } else if i < 5 {
+        panel_size(c, 0, FlexDimension.Height, flex_points(200));
+        if i == 4 { panel_edge(c, 0, FlexEdgeProperty.Padding, FlexEdge.Top, flex_percent(20)); }
+        panel_factor(c, 1, true);
+        if i == 3 { panel_edge(c, 1, FlexEdgeProperty.Margin, FlexEdge.Top, flex_percent(20)); }
+        offer = 200;
+    } else if i == 5 {
+        panel_size(c, 0, FlexDimension.Width, flex_points(200));
+        panel_axis(c, 0, FlexAxis.Row, axes);
+        panel_edge(c, 1, FlexEdgeProperty.Margin, FlexEdge.Left, flex_auto());
+        panel_edge(c, 1, FlexEdgeProperty.Margin, FlexEdge.Right, flex_auto());
+        panel_size(c, 1, FlexDimension.Width, flex_points(100));
+    } else if i < 8 {
+        var point = i == 6;
+        panel_size(c, 0, point ? FlexDimension.Height : FlexDimension.Width, flex_points(100));
+        panel_absolute(c, 1, keys);
+        panel_edge(c, 1, FlexEdgeProperty.Inset, point ? FlexEdge.Top : FlexEdge.Left, point ? flex_points(11) : flex_percent(11));
+        panel_edge(c, 1, FlexEdgeProperty.Inset, point ? FlexEdge.Bottom : FlexEdge.Right, point ? flex_points(22) : flex_percent(22));
+    } else {
+        panel_edge(c, 0, FlexEdgeProperty.Padding, FlexEdge.All, flex_percent(10));
+        offer = 50;
+    }
+    panel_publish(c, offer, offer);
+}
+
+fn panel_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var c = bits(MethodPanel*, context);
+    remember(&c.seen, flex_java_measure_direction(&c.views[0], &c.tree));
+    return { width: c.result, height: c.result };
+}
+
+fn panel_baseline(context: usize, width: f32, height: f32): f32 {
+    var c = bits(MethodPanel*, context);
+    remember(&c.seen, c.views[c.receiver].direction);
+    if c.receiver == 2 { return 0; }
+    require_result(c.p, height == 400, "reference baseline height");
+    return height / 2;
+}
+
+fn panel_callbacks(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
+    var panel: MethodPanel = default;
+    var c = &panel;
+    var array = find_class(p, "java/util/ArrayList");
+    var recorder: JavaRecorder;
+    if i < 4 {
+        panel_begin(c, p, 1);
+        var sides: f32[4] = { 100, 100.5, bits(f32, 1), 1000000 };
+        c.result = sides[i];
+        recorder = direction_recorder(p, array, false, c.result, c.result, null);
+        send(p, c.refs[0], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &recorder.callback);
+        flex_set_measure(&c.tree, 1, bits(usize, c), panel_measure);
+    } else {
+        var nested = i != 4;
+        panel_begin(c, p, nested ? 5 : 3);
+        var heights: f32[5] = { 1000, 600, 800, i == 5 ? 300 : 500, 400 };
+        for (var j: usize = 0; j < c.tree.count; j++) {
+            var row = j == 0 || (i == 6 && j == 2);
+            if nested || row { panel_axis(c, j, row ? FlexAxis.Row : FlexAxis.Column, axes); }
+            var width: f32 = nested ? (j == 0 ? 1000 : 500) : (j == 0 ? 100 : 40);
+            set_points(p, c.refs[j], &c.nodes[j], width, nested ? heights[j] : width);
+            if row {
+                send(p, c.refs[j], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[5]);
+                c.nodes[j].style.items = FlexAlign.Baseline;
+            }
+        }
+        c.receiver = c.tree.count - 1;
+        var ref = c.refs[c.receiver];
+        recorder = direction_recorder(p, array, true, nested ? 200 : 0, 0, null);
+        send(p, ref, "setBaselineFunction", "(Lcom/facebook/yoga/YogaBaselineFunction;)V", &recorder.callback);
+        c.nodes[c.receiver].context = bits(usize, c);
+        c.nodes[c.receiver].baseline = panel_baseline;
+        if nested {
+            var yes: u64 = 1;
+            send(p, ref, "setIsReferenceBaseline", "(Z)V", &yes);
+            flex_reference(&c.tree, c.receiver + 1, true);
+        }
+    }
+    panel_publish(c, FlexUndefined, FlexUndefined);
+    require_result(p, check_trace(p, array, recorder, &c.seen, "layout callback") > 0, "unused callback");
+}
+
+fn property_layouts(p: Probe*, keys: MethodKeys*): void {
+    var axes: void*[4];
+    constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 4);
+    for (var i: usize = 0; i < 45; i++) {
+        push_frame(p);
+        defer pop_frame(p);
+        if i < 12 { panel_limits(p, &axes[0], i / 2, i % 2 != 0); }
+        else if i < 21 { panel_placement(p, keys, &axes[0], i - 12); }
+        else if i < 29 { panel_flex(p, i - 21); }
+        else if i < 38 { panel_edges(p, keys, &axes[0], i - 29); }
+        else { panel_callbacks(p, keys, &axes[0], i - 38); }
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 3 { return 2; }
     var options: Option[3] = default;
@@ -1043,6 +1536,15 @@ export fn main(argc: i32, argv: u8**): i32 {
     if JNI_CreateJavaVM(&vm, &p.env, &args) != 0 { return 3; }
     setup(&p);
     var contracts = p;
+    var methods = p;
+    push_frame(&methods);
+    var keys: MethodKeys = default;
+    method_keys(&methods, &keys);
+    method_lengths(&methods, &keys);
+    method_scalars(&methods, &keys);
+    var layouts = p;
+    property_layouts(&layouts, &keys);
+    pop_frame(&methods);
     var authored = size_values(&p);
     for (var mask: u32 = 0; mask < 8; mask++) {
         for (var variant = 0; variant < 4; variant++) {
@@ -1090,5 +1592,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     printf("JVM size values fields=%u setters=%u reads=%u differences=%u\n", 7, 35, authored, 0);
     printf("JVM contracts histories=%u snapshots=%u edges=%u rejected=%u\n",
         contracts.cases, contracts.snapshots, contracts.edges, contracts.rejected);
+    printf("JVM methods histories=%u scalars=%u lengths=%u borders=%u\n",
+        methods.cases, keys.scalars, keys.lengths, keys.borders);
+    printf("JVM method layouts cases=%u snapshots=%u edges=%u rejected=%u\n",
+        layouts.cases, layouts.snapshots, layouts.edges, layouts.rejected);
     return 0;
 }

@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MIT
+// One extra float step on a stretched row can change its cursor even
+// while the stretched child publishes the previous cached box.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.flexbox;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct CursorReport {
+    layouts: usize; nodes: usize; visits: usize;
+    boxes: usize; streams: usize; failures: usize;
+}
+
+fn cursor_case(mask: usize, totals: CursorReport*): void {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    var cold = (mask & 1) != 0;
+    var loose = (mask & 2) != 0;
+    var fixed = (mask & 4) != 0;
+    var pair = (mask & 8) != 0;
+    var retain = (mask & 16) != 0;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    var wider = bits(f32, 0x41800001);
+    row.width = flex_points(cold ? wider : 16);
+    var exact = cold && !retain ? loose : !loose;
+    if exact { row.height = flex_points(20); }
+    for (var i = 0; i < (pair ? 2 : 1); i++) {
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.grow = 1;
+        var base = flex_points(i == 0 ? 4 : 2);
+        if fixed { item.width = base; }
+        else { flex_set(&item.padding, FlexEdge.Start, base); }
+    }
+    var marker = flex_edit(&tree, flex_add(&tree, 1));
+    marker.width = flex_points(pair ? 10 : 12);
+    marker.height = flex_points(20);
+    var refs: ReferenceNode*[5];
+    var config = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(config, &refs[0]);
+
+    var own: Observed = default;
+    var other: Observed = default;
+    var hook: VisitHook = { log: &other, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("Expected a test listener", 0); }
+    tree.events = &events;
+    var boxes: Comparison = { name: "cursor", seed: mask, ..default };
+    var stream = boxes;
+    var details: VisitFailures = default;
+    for (var pass: usize = cold ? 1 : 0; pass <= 1; pass++) {
+        if pass == 1 && !cold {
+            flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(wider));
+            YGNodeStyleSetWidth(refs[1], wider);
+            if !retain {
+                flex_set_dimension(&tree, 1, FlexDimension.Height, loose ? flex_points(20) : default);
+                YGNodeStyleSetHeight(refs[1], loose ? 20 : FlexUndefined);
+            }
+        }
+        boxes.pass = pass;
+        stream.pass = pass;
+        own = default;
+        other = { refs: &refs[0], nodes: tree.count, ..default };
+        compare_tree(&tree, &refs[0], &boxes, { width: FlexUndefined, height: FlexUndefined }, FlexDirection.Ltr);
+        inspect_events(&stream, &own, &other, &details, false);
+        totals.visits += other.count;
+        totals.layouts++;
+    }
+    totals.nodes += boxes.visits;
+    if boxes.errors != 0 { totals.boxes++; }
+    if stream.errors != 0 { totals.streams++; }
+    if boxes.errors + stream.errors != 0 { totals.failures++; }
+}
+
+// With a ratio the last transfer can give an item a larger frame than
+// its allocation. Vary both ratio settings, margins, the source of the
+// marker's basis, box sizing and direction.
+fn ratio_cursor(mask: usize): bool {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = 0;
+    if (mask & 1) == 0 { tree.errata = tree.errata & ~FlexOverrideCross; }
+    if (mask & 2) == 0 { tree.errata = tree.errata & ~FlexBorderRatio; }
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.width = flex_points(60);
+    row.height = flex_points(80);
+    var leaf = flex_edit(&tree, flex_add(&tree, 1));
+    leaf.width = flex_points(88);
+    leaf.ratio = 2;
+    leaf.grow = 1;
+    leaf.shrink = 1;
+    flex_set(&leaf.padding, FlexEdge.Left, flex_points(7));
+    if (mask & 4) != 0 { flex_set(&leaf.margin, FlexEdge.All, flex_points(5)); }
+    leaf.content_box = (mask & 8) != 0;
+    var marker = flex_edit(&tree, flex_add(&tree, 1));
+    if (mask & 16) != 0 { marker.basis = flex_points(72); }
+    else { marker.width = flex_points(72); }
+    var refs: ReferenceNode*[4];
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var own: Observed = default;
+    var other: Observed = { refs: &refs[0], nodes: tree.count, ..default };
+    var hook: VisitHook = { log: &other, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("Expected a test listener", 0); }
+    tree.events = &events;
+    var state: Comparison = { seed: mask, name: "ratio-cursor", ..default };
+    var dir = (mask & 32) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    compare_tree(&tree, &refs[0], &state, { width: FlexUndefined, height: FlexUndefined }, dir);
+    var details: VisitFailures = default;
+    inspect_events(&state, &own, &other, &details, false);
+    return state.errors == 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var totals: CursorReport = default;
+    for (var mask: usize = 0; mask < 32; mask++) { cursor_case(mask, &totals); }
+    printf("%s cases=32 layouts=%zu nodes=%zu visits=%zu\n", "cursor", totals.layouts, totals.nodes, totals.visits, "", 0, 0);
+    printf("%s boxes=%zu streams=%zu failures=%zu\n", "cursor", totals.boxes, totals.streams, totals.failures, "", 0, 0);
+    var wrong: usize = 0;
+    for (var mask: usize = 0; mask < 64; mask++) {
+        if !ratio_cursor(mask) { wrong++; }
+    }
+    printf("%s cases=64 failures=%zu\n", "ratio-cursor", wrong, 0, 0, "", 0, 0);
+    return totals.failures == 0 && wrong == 0 ? 0 : 1;
+}

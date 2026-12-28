@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Linux x64 hosted comparison. Link with the Event::publish wrapper
 // used by absolute_events. IDs follow observed allocation order.
-// Arguments are [--late|--silent] [first [last]]. A single seed
+// Arguments are [--live|--wrong-clone] [--late|--silent] [first [last]]. A single seed
 // reports every visit and interleaved event for that history.
 // Blocks of 1,024 combine the primary or split config with and
 // without edits to the source branches after a shallow copy.
@@ -10,6 +10,7 @@ import oracle;
 import trees;
 import visit_trace;
 import measure_trace;
+import style_checks;
 import ..library.libc;
 import ..library.flexbox;
 import ..library.flexbox.model;
@@ -19,11 +20,12 @@ import ..library.flexbox.children;
 
 extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
 extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
 extern fn YGNodeSwapChild(parent: ReferenceNode*, node: ReferenceNode*, index: usize): void;
 extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
     callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
 
-enum Choice: u8 { Default, Copy, Mixed, Width, Content, Toggle, Fresh, Alternate }
+enum Choice: u8 { Default, Copy, Mixed, Width, Content, Toggle, Fresh, Alternate, Box, Hide }
 enum Listen: u8 { Always, Late, Silent }
 
 struct Branch {
@@ -34,12 +36,14 @@ struct Branch {
     callbacks: usize; clones: usize; released: usize;
     trace: Trace[4]; order: u32;
     switched: bool; silent: bool; secondary: usize;
+    live: bool; fallback: usize; custom: usize; dirty: usize; alternate: usize;
 }
 
 struct Totals {
     histories: usize; passes: usize; nodes: usize; visits: usize; failed: usize;
     callbacks: usize; clones: usize; measured: usize; released: usize;
     state: usize; trace: usize; lifecycle: usize; observed: usize; events: VisitFailures;
+    fallback: usize; custom: usize; dirty: usize; alternate: usize;
 }
 
 // Kind in the low two decimal digits, node in the next two. The clone
@@ -77,11 +81,18 @@ fn watch(context: usize, node: ReferenceNode*, kind: u32): void {
     stamp(log, kind, identity(log, node), 0, 0);
 }
 
-fn request(log: Branch*, source: usize, owner: usize, index: usize): Choice {
+fn request(log: Branch*, source: usize, owner: usize, index: usize, contents: bool): Choice {
     log.callbacks++;
     var choice = log.choice;
     if choice == Choice.Mixed { choice = index == 0 ? Choice.Default : Choice.Copy; }
     if choice == Choice.Alternate { choice = log.callbacks % 2 == 0 ? Choice.Content : Choice.Width; }
+    if log.live {
+        if choice == Choice.Default || choice == Choice.Toggle { log.fallback++; }
+        else {
+            if contents { choice = choice == Choice.Width ? Choice.Hide : Choice.Box; }
+            log.custom++;
+        }
+    }
     stamp(log, 10 + convert(u32, choice), source, owner, index);
     return choice;
 }
@@ -91,7 +102,7 @@ fn copy_local(context: usize, source: usize, owner: usize, index: usize): usize 
     var tree = log.tree;
     var config = flex_node(tree, owner).config;
     if flex_child_at(tree, owner, index) != source { trap("Wrong Tower clone source", 0); }
-    var choice = request(log, source, owner, index);
+    var choice = request(log, source, owner, index, flex_node(tree, source).style.contents);
     if choice == Choice.Default { return 0; }
     if choice == Choice.Toggle {
         log.switched = !log.switched;
@@ -105,6 +116,11 @@ fn copy_local(context: usize, source: usize, owner: usize, index: usize): usize 
         return leaf;
     }
     var result = flex_clone(tree, source);
+    if choice == Choice.Box || choice == Choice.Hide {
+        var style = flex_edit(tree, result);
+        style.contents = false;
+        style.hidden = choice == Choice.Hide;
+    }
     if choice == Choice.Width { flex_set_dimension(tree, result, FlexDimension.Width, flex_points(37)); }
     if choice == Choice.Content && flex_node(tree, source).measure != null {
         flex_set_measure(tree, result, bits(usize, &log.trace[3]), trace_measure);
@@ -117,7 +133,8 @@ fn copy_native(source: ReferenceNode*, owner: ReferenceNode*, index: usize): Ref
     var config = YGNodeGetConfig(owner);
     var log = bits(Branch*, YGConfigGetContext(config).context);
     if YGNodeGetChild(owner, index) != source { trap("Wrong native clone source", 0); }
-    var choice = request(log, identity(log, source), identity(log, owner), index);
+    var choice = request(log, identity(log, source), identity(log, owner), index,
+        log.live && YGNodeStyleGetDisplay(source) == 2);
     if choice == Choice.Default { return null; }
     if choice == Choice.Toggle {
         log.switched = !log.switched;
@@ -131,12 +148,46 @@ fn copy_native(source: ReferenceNode*, owner: ReferenceNode*, index: usize): Ref
         return leaf;
     }
     var result = YGNodeClone(source);
+    if choice == Choice.Box || choice == Choice.Hide {
+        YGNodeStyleSetDisplay(result, choice == Choice.Hide ? 1 : 0);
+    }
     if choice == Choice.Width { YGNodeStyleSetWidth(result, 37); }
     if choice == Choice.Content && YGNodeHasMeasureFunc(source) {
         YGNodeSetContext(result, &log.trace[3]);
         YGNodeMarkDirty(result);
     }
     return result;
+}
+
+// Both functions return the same answer as the primary callback. Record
+// which function actually serviced the request, even for a fallback.
+fn alternate_local(context: usize, source: usize, owner: usize, index: usize): usize {
+    var log = bits(Branch*, context);
+    log.alternate++;
+    stamp(log, 20, source, owner, index);
+    return copy_local(context, source, owner, index);
+}
+
+fn alternate_native(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
+    var log = bits(Branch*, YGConfigGetContext(YGNodeGetConfig(owner)).context);
+    log.alternate++;
+    stamp(log, 20, identity(log, source), identity(log, owner), index);
+    return copy_native(source, owner, index);
+}
+
+fn dirty_local(context: usize, id: usize): void {
+    var log = bits(Branch*, context);
+    var node = flex_node(log.tree, id);
+    log.dirty++;
+    stamp(log, node.dirty ? 21 : 22, id, node.parent, flex_child_count(log.tree, id));
+}
+
+fn dirty_native(node: ReferenceNode*): void {
+    var log = bits(Branch*, YGConfigGetContext(YGNodeGetConfig(node)).context);
+    var owner = YGNodeGetOwner(node);
+    log.dirty++;
+    stamp(log, YGNodeIsDirty(node) ? 21 : 22, identity(log, node),
+        owner == null ? 0 : identity(log, owner), YGNodeGetChildCount(node));
 }
 
 fn check_stream(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*): void {
@@ -173,6 +224,11 @@ fn check_layout(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*): bool {
             c.node = id;
             var node = flex_node(tree, id);
             var ref = b.visits.refs[id];
+            if a.live {
+                check_value(c, "width-style", node.style.width, YGNodeStyleGetWidth(ref));
+                var display: u32 = node.style.hidden ? 1 : (node.style.contents ? 2 : 0);
+                compare_flag(c, "display", display == YGNodeStyleGetDisplay(ref));
+            }
             compare_flag(c, "secondary-config", (bits(usize, node.config) == a.secondary) ==
                 (bits(usize, YGNodeGetConfig(ref)) == b.secondary));
             if node.measure != null {
@@ -214,7 +270,7 @@ fn check_layout(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*): bool {
     return ok;
 }
 
-fn history(seed: u32, listen: Listen, verbose: bool, totals: Totals*): void {
+fn history(seed: u32, listen: Listen, live: bool, wrong: bool, verbose: bool, totals: Totals*): void {
     var key = seed - 1;
     var shape = (key / 8) % 8;
     var flags = key / 64;
@@ -226,6 +282,8 @@ fn history(seed: u32, listen: Listen, verbose: bool, totals: Totals*): void {
     flex_share_storage(&tree, &links[0], 32);
     var a: Branch = { choice: convert(Choice, key % 8), tree: &tree, ..default };
     var b: Branch = { choice: a.choice, silent: listen != Listen.Always, ..default };
+    a.live = live;
+    b.live = live;
     var settings = flex_config();
     settings.clone = copy_local;
     settings.context = bits(usize, &a);
@@ -243,8 +301,8 @@ fn history(seed: u32, listen: Listen, verbose: bool, totals: Totals*): void {
         if shape == 3 { group.contents = true; }
         if shape == 4 { group.hidden = true; }
         if shape == 5 { group.position = FlexPosition.Absolute; }
-        if shape == 6 {
-            group.width = flex_points(55);
+        if shape == 6 { group.width = flex_points(55); }
+        if shape == 6 || (live && shape != 3) {
             parent = flex_add_configured(&tree, parent, &settings);
             flex_edit(&tree, parent).contents = true;
         }
@@ -266,6 +324,17 @@ fn history(seed: u32, listen: Listen, verbose: bool, totals: Totals*): void {
     var hook: VisitHook = { context: bits(usize, &b), publish: watch, ..default };
     YGConfigSetContext(config, &hook);
     YGConfigSetCloneNodeFunc(config, copy_native);
+    if live {
+        // Measured leaves keep their own trace contexts. The dirtied
+        // callbacks on containers are inherited by their shallow copies.
+        for (var id: usize = 1; id <= tree.count; id++) {
+            var node = flex_node(&tree, id);
+            if node.measure != null { continue; }
+            node.context = bits(usize, &a);
+            node.dirtied = dirty_local;
+            YGNodeSetDirtiedFunc(refs[id], dirty_native);
+        }
+    }
     // The owner chooses the callback. One subtree may use the default
     // clone policy even while the outer root uses a custom one.
     var independent = flex_config();
@@ -330,6 +399,31 @@ fn history(seed: u32, listen: Listen, verbose: bool, totals: Totals*): void {
         var offer: FlexSize = { width: pass >= 3 && pass <= 6 ? 112 : 150, height: pass == 5 || pass == 6 ? 60 : 72 };
         var direction = pass == 5 || pass == 6 ? FlexDirection.Rtl : FlexDirection.Ltr;
         var native = target == root ? refs[1] : (target == copy ? first : second);
+        if live {
+            // Replace the callback while the fork can still reuse the
+            // original layout, repeat the same assignment on resize, then
+            // restore the first policy before the second fork is laid out.
+            if pass == 2 || pass == 3 {
+                if !wrong { settings.clone = alternate_local; }
+                YGConfigSetCloneNodeFunc(config, alternate_native);
+            }
+            if pass == 6 {
+                settings.clone = copy_local;
+                YGConfigSetCloneNodeFunc(config, copy_native);
+            }
+            if pass == 4 || pass == 5 {
+                var id = flex_child_at(&tree, target, 0);
+                var other_node = YGNodeGetChild(native, 0);
+                for (var i = 0; i < 2; i++) {
+                    flex_set_dimension(&tree, id, FlexDimension.Width, flex_points(37));
+                    YGNodeStyleSetWidth(other_node, 37);
+                }
+            }
+            flex_set_order(&tree, target, 0);
+            YGNodeStyleSetOrder(native, 0);
+            compare_nodes(&tree, &refs[0], &c, false);
+            c.pass = pass;
+        }
         flex_layout(&tree, target, offer.width, offer.height, direction);
         YGNodeCalculateLayout(native, offer.width, offer.height, convert(u32, direction));
         if !check_layout(&c, &a, &b, totals) { break; }
@@ -348,10 +442,17 @@ fn history(seed: u32, listen: Listen, verbose: bool, totals: Totals*): void {
     totals.callbacks += b.callbacks;
     totals.clones += b.clones;
     totals.released += b.released;
+    totals.fallback += b.fallback;
+    totals.custom += b.custom;
+    totals.dirty += b.dirty;
+    totals.alternate += b.alternate;
     if c.errors != 0 { totals.failed++; }
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong-clone") == 0;
+    var live = wrong || (argc > 1 && strcmp(argv[1], "--live") == 0);
+    if live { argc--; argv++; }
     var listen = Listen.Always;
     if argc > 1 && strcmp(argv[1], "--silent") == 0 { listen = Listen.Silent; }
     if argc > 1 && strcmp(argv[1], "--late") == 0 { listen = Listen.Late; }
@@ -360,7 +461,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 4096);
     if first > last || last > 4096 || argc > 3 { return 2; }
     var totals: Totals = default;
-    for (var seed = first; seed <= last; seed++) { history(seed, listen, argc == 2, &totals); }
+    for (var seed = first; seed <= last; seed++) { history(seed, listen, live, wrong, argc == 2, &totals); }
+    if live {
+        printf("LIVE %s alternate=%zu fallback=%zu custom=%zu %s dirty=%u\n", "clone", totals.alternate,
+            totals.fallback, totals.custom, "containers", convert(u32, totals.dirty), 0);
+    }
     printf("TOTAL %s histories=%zu passes=%zu nodes=%zu %s visits=%u failures=%u\n",
         "clone", totals.histories, totals.passes, totals.nodes, "reference", convert(u32, totals.visits), convert(u32, totals.failed));
     printf("CALLS %s callbacks=%zu allocated=%zu measures=%zu %s released=%u\n",

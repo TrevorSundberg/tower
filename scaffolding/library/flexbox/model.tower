@@ -119,7 +119,7 @@ struct FlexSample {
     owner: FlexSize; limit: FlexSize; result: FlexSize;
 }
 struct FlexHistory {
-    entries: FlexSample[8]; modes: u32; count: u8;
+    entries: FlexSample[8]; modes: u32; count: u8; basis_slots: u8;
     edge_width: f32;
 }
 struct FlexMeasurement {
@@ -417,14 +417,14 @@ fn flex_add(tree: FlexTree*, parent: usize): usize {
 }
 
 fn flex_add_configured(tree: FlexTree*, parent: usize, config: FlexConfig*): usize {
-    var id = flex_allocate_node(tree, parent, config);
-    if tree.events != null {
-        flex_send(tree.events, { kind: FlexEventKind.Created, id: id, config: flex_config_view(config), ..default });
-    }
-    return id;
+    return flex_make_node(tree, parent, config, true);
 }
 
 fn flex_allocate_node(tree: FlexTree*, parent: usize, config: FlexConfig*): usize {
+    return flex_make_node(tree, parent, config, false);
+}
+
+fn flex_make_node(tree: FlexTree*, parent: usize, config: FlexConfig*, publish: bool): usize {
     if tree.count == tree.capacity || parent > tree.count || tree.nodes == null {
         trap("Invalid flexbox parent or exhausted node storage", 0);
     }
@@ -435,8 +435,14 @@ fn flex_allocate_node(tree: FlexTree*, parent: usize, config: FlexConfig*): usiz
     var id = tree.count;
     // The caller need not initialize unused storage.
     var node = &tree.nodes[id - 1];
-    flex_initialize(node, parent, config);
+    flex_initialize(node, 0, config);
+    // New nodes are observed before insertion dirties the parent.
+    // A shallow clone sends its own notification once the copy exists.
+    if publish && tree.events != null {
+        flex_send(tree.events, { kind: FlexEventKind.Created, id: id, config: flex_config_view(config), ..default });
+    }
     if parent != 0 {
+        node.parent = parent;
         var owner = flex_node(tree, parent);
         if owner.links != null {
             var tail = owner.links;

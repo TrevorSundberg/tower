@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The component and sizing suites cover these companions in native CI.
+// Native CI splits these modules among layout, component and sizing suites.
 import children_test;
 import distribution_test;
 import events_test;
+import grid_test;
 import jvm_getters_test;
 import model_test;

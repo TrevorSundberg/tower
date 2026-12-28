@@ -21,7 +21,7 @@ struct FlexStrip {
     horizontal: bool; content: FlexAlign; gap: FlexLength;
     bands: FlexBand*; extent: f32; extra: i32; lanes: bool; definite: bool;
     minimum: f32; leading: f32; gutter: f32; fraction: f32;
-    intrinsic_offer: bool; maximize_rows: bool; deferred_fraction: bool; pending_max: bool; pending_growth: bool;
+    intrinsic_offer: bool; maximize_rows: bool; pending_max: bool; pending_growth: bool;
 }
 
 var FlexTrackLimit: i32 = 1048576;
@@ -523,17 +523,17 @@ fn flex_grid_limit(strip: FlexStrip*, index: i32, length: f32): bool {
 fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, length: f32, gap: f32,
     max_floor: bool): void {
     var start = lane.first - strip.first;
+    // An unresolved percentage minimum contributes no length yet but
+    // still replaces the automatic content minimum. The item resolves
+    // the percentage against its area after the tracks are sized.
+    var minimum = flex_resolve(strip.horizontal ? child.style.min_width : child.style.min_height, 0);
     if lane.span == 1 {
         var band = &strip.bands[start];
-        if !strip.definite && band.weight > 0 {
-            strip.fraction = flex_max(strip.fraction, length / flex_max(band.weight, 1));
-        }
         // An intrinsic upper bound responds independently of the minimum.
         // Even a zero-sized single-track item fixes a finite growth limit.
         if band.adaptive { flex_grid_limit(strip, start, length); }
         if band.floor == FlexFloor.Fixed { return; }
         var row = strip.horizontal;
-        var minimum = flex_resolve(row ? child.style.min_width : child.style.min_height, FlexUndefined);
         var frame = flex_frame(child, row);
         var margins = flex_span(child.layout.margin, row);
         var scroll = child.style.overflow == FlexOverflow.Hidden || child.style.overflow == FlexOverflow.Scroll;
@@ -574,14 +574,18 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
     var automatic = false;
     var percent = false;
     var content = false;
-    var weights: f32 = 0;
+    var flexible = false;
+    var shares = 0;
     var grow: f32 = 0;
     for (var j = start; j < start + lane.span; j++) {
         var band = &strip.bands[j];
         if j != start { occupied += gap; limited += gap; }
         occupied += band.extent;
         band.increase = 0;
-        if band.floor != FlexFloor.Fixed { grow += band.weight; }
+        if band.flexible {
+            flexible = true;
+            if band.floor != FlexFloor.Fixed { shares++; grow += band.weight; }
+        }
         if band.floor == FlexFloor.MaxContent { content = true; }
         if band.floor == FlexFloor.Auto { automatic = true; }
         if band.floor == FlexFloor.Percent { percent = true; }
@@ -592,15 +596,13 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
             if band.capped { limited += flex_grid_cap(strip, j); }
             else { limited = FlexUndefined; }
         } else { limited += band.limit; }
-        if band.weight > 0 { weights += band.weight; }
     }
-    if max_floor && (!content || weights > 0) { return; }
-    if !max_floor && !strip.intrinsic_offer && content && weights == 0 {
+    if max_floor && (!content || flexible) { return; }
+    if !max_floor && !strip.intrinsic_offer && content && !flexible {
         strip.pending_max = true;
     }
     if !max_floor && !(flex_specified(child, strip.horizontal, FlexUndefined) >= 0) {
         var axis = strip.horizontal;
-        var minimum = flex_resolve(axis ? child.style.min_width : child.style.min_height, FlexUndefined);
         var scroll = child.style.overflow == FlexOverflow.Hidden || child.style.overflow == FlexOverflow.Scroll;
         // An automatic minimum on any spanned column lets the item
         // contribute its content. Percentage tracks alone do not.
@@ -608,10 +610,9 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         var frame = flex_frame(child, axis);
         var base = flex_max(frame, minimum >= 0 ? minimum + (child.style.content_box ? frame : 0) : 0)
             + flex_span(child.layout.margin, axis);
-        if weights > 0 {
+        if flexible {
             // The fraction uses the entire demand after the other tracks
             // settle. An explicit minimum still contributes to its floor.
-            if !strip.definite { strip.deferred_fraction = true; }
             length = base;
         } else if !strip.intrinsic_offer {
             if (content && !automatic) || growth_only { length = base; }
@@ -625,26 +626,32 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
     // independent deficits here would inflate later overlapping spans.
     var extra = length - occupied;
     if !(extra > 0) { return; }
-    if grow > 0 {
+    // A zero-factor track still makes this a flexible span. If every
+    // eligible factor is zero, split only among those tracks. Otherwise
+    // scale the deficit before division to keep the binary32 rounding.
+    if flexible {
         for (var j = start; j < start + lane.span; j++) {
             var band = &strip.bands[j];
-            if band.floor != FlexFloor.Fixed { band.planned = flex_max(band.planned, extra * (band.weight / grow)); }
+            if !band.flexible || band.floor == FlexFloor.Fixed { continue; }
+            var delta = grow > 0 ? extra * band.weight / grow : extra / convert(f32, shares);
+            band.planned = flex_max(band.planned, delta);
         }
         return;
     }
     // Fill to each growth limit first. Distribute any residue to the
     // eligible tracks with intrinsic maxima, or all eligible tracks if
     // their maxima are fixed. Fixed minima never take a floor increase.
-    var minimum = flex_resolve(strip.horizontal ? child.style.min_width : child.style.min_height, FlexUndefined);
     var beyond = false;
+    var first = true;
     // Recombining fractional tracks with their gaps can leave a
     // subpixel residue. Do not distribute it as a new contribution.
     while extra > 0 && !flex_near(extra, 0) {
         var eligible = 0;
+        var full = 0;
         for (var j = start; j < start + lane.span; j++) {
             var band = &strip.bands[j];
             if !flex_span_accepts(band, max_floor) || (beyond && intrinsic_max && !band.adaptive) { continue; }
-            if !beyond && band.extent + band.increase >= band.limit { continue; }
+            if !beyond && band.extent + band.increase >= band.limit { full++; continue; }
             eligible++;
         }
         if eligible == 0 {
@@ -652,18 +659,21 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
             beyond = true;
             continue;
         }
-        var step = extra / convert(f32, eligible);
-        var left: f32 = 0;
+        // Saturated tracks return their first share before the open
+        // tracks divide the remainder. Keep that first rounding step.
+        var step = extra / convert(f32, first ? eligible + full : eligible);
+        first = false;
+        // Debit each increase in track order. Summing the clipped parts
+        // alone loses rounding from the tracks taking a whole share.
+        var left = extra;
         for (var j = start; j < start + lane.span; j++) {
             var band = &strip.bands[j];
             if !flex_span_accepts(band, max_floor) || (beyond && intrinsic_max && !band.adaptive) { continue; }
             var used = band.extent + band.increase;
             if !beyond && used >= band.limit { continue; }
-            var delta = step;
-            if !beyond && delta > band.limit - used {
-                delta = band.limit - used;
-                left += step - delta;
-            }
+            var available = band.limit - band.extent - band.increase;
+            var delta = !beyond && step > available ? available : step;
+            left -= delta;
             band.increase += delta;
             band.planned = flex_max(band.planned, band.increase);
         }
@@ -703,7 +713,14 @@ fn flex_grid_growth(tree: FlexTree*, head: usize, strip: FlexStrip*, span: i32, 
         // As with floors, recombining rounded tracks can leave a tiny
         // residual. It must not become a new growth contribution.
         var extra = target - limit;
-        var share = flex_near(extra, 0) ? 0 : extra / convert(f32, fresh > 0 ? fresh : count);
+        var share = flex_near(extra, 0) ? 0 : extra / convert(f32, count);
+        // When only some limits are open, reserve their first shares
+        // before redistributing the rest. The two rounds can differ
+        // by a float step from one division among the open tracks.
+        if fresh > 0 && fresh < count && share > 0 {
+            for (var i = 0; i < fresh; i++) { extra -= share; }
+            if extra > 0 && !flex_near(extra, 0) { share += extra / convert(f32, fresh); }
+        }
         for (var i = start; i < start + span; i++) {
             var band = &strip.bands[i];
             if flex_grid_can_grow(strip, i, retry) && (fresh == 0 || band.limit != band.limit) {
@@ -725,33 +742,49 @@ fn flex_grid_growth(tree: FlexTree*, head: usize, strip: FlexStrip*, span: i32, 
     return clipped;
 }
 
-// A spanning item's demand for a fractional track depends on the
-// other tracks in its area. Overlapping items may still grow those
-// tracks, so evaluate the demand only after all span groups commit.
+// Resolve each item against the final floors in its own area. Even a
+// single fractional track can reach its minimum, changing how much an
+// unrelated track may grow.
 fn flex_grid_fractions(tree: FlexTree*, head: usize, strip: FlexStrip*, gap: f32): void {
     for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
         var child = flex_node(tree, id);
         var lane = flex_lane(&child.item, strip.horizontal);
-        if lane.span < 2 || flex_specified(child, strip.horizontal, FlexUndefined) >= 0 { continue; }
         var unlocked = strip.lanes && !lane.locked;
         var start = unlocked ? 0 : lane.first - strip.first;
         var stop = unlocked ? strip.limit - strip.first - lane.span : start;
         for (var at = start; at <= stop; at++) {
-            var space = strip.horizontal ? child.item.main : child.item.cross;
-            var weights: f32 = 0;
-            for (var i = at; i < at + lane.span; i++) {
-                var band = &strip.bands[i];
-                if i + 1 != at + lane.span { space -= gap; }
-                if band.weight > 0 { weights += band.weight; }
-                else {
-                    // For indefinite space, count intrinsic growth
-                    // before assigning the rest to fractional tracks.
-                    var extent = band.extent;
-                    if band.limit > extent { extent = band.limit; }
-                    space -= extent;
+            var end = at + lane.span;
+            var flexible = false;
+            var reset = false;
+            while true {
+                var space = strip.horizontal ? child.item.main : child.item.cross;
+                var weights: f32 = 0;
+                for (var i = at; i < end; i++) {
+                    var band = &strip.bands[i];
+                    if i + 1 != end { space -= gap; }
+                    if band.flexible { flexible = true; }
+                    if band.weight > 0 && !band.frozen { weights += band.weight; }
+                    else if band.flexible { space -= band.extent + band.planned; }
+                    else { space -= flex_max(band.limit, band.extent); }
                 }
+                if !flexible { break; }
+                // Each item's fraction must respect the floors of its
+                // own tracks before influencing tracks outside its span.
+                var rate = space / flex_max(weights, 1);
+                var retry = false;
+                for (var i = at; i < end; i++) {
+                    var band = &strip.bands[i];
+                    if band.weight > 0 && !band.frozen && band.weight * rate < band.extent + band.planned {
+                        band.frozen = true;
+                        retry = true;
+                    }
+                }
+                if !retry { strip.fraction = flex_max(strip.fraction, rate); break; }
+                reset = true;
             }
-            if weights > 0 { strip.fraction = flex_max(strip.fraction, space / flex_max(weights, 1)); }
+            if reset {
+                for (var i = at; i < end; i++) { strip.bands[i].frozen = false; }
+            }
         }
     }
 }
@@ -794,7 +827,7 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         if (strip.maximize_rows || strip.intrinsic_offer) && band.limit > band.extent { band.extent = band.limit; }
         active++;
         if band.automatic { automatic++; }
-        if band.weight > 0 {
+        if band.flexible {
             weights += band.weight;
             indefinite = flex_max(indefinite, band.extent / flex_max(band.weight, 1));
         }
@@ -803,7 +836,9 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
     // fractional tracks before using the remaining finite allowance.
     var room = flex_grid_space(strip, available, gap);
     var initial = true;
-    while room > 0 || room != room {
+    // A subpixel remainder within the layout tolerance ends this
+    // distribution even if some tracks could accept another share.
+    while room != room || (room > 0 && !flex_near(room, 0)) {
         var open = 0;
         for (var i = 0; i < count; i++) {
             var band = &strip.bands[i];
@@ -881,15 +916,25 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
     }
 }
 
+fn flex_grid_crosses_weight(strip: FlexStrip*, lane: FlexRange): bool {
+    if lane.span == 1 || strip.lanes { return false; }
+    var first = lane.first - strip.first;
+    for (var i = first; i < first + lane.span; i++) {
+        if strip.bands[i].flexible { return true; }
+    }
+    return false;
+}
+
 fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f32): void {
     strip.definite = available == available;
     strip.fraction = 0;
-    strip.deferred_fraction = false;
     var count = strip.limit - strip.first;
     if count == 0 { return; }
     var gap = flex_max(flex_resolve(strip.gap, available), 0);
+    var has_weights = false;
     for (var i = 0; i < count; i++) {
         strip.bands[i] = flex_band(flex_track_at(strip, strip.first + i), available);
+        if strip.bands[i].flexible { has_weights = true; }
     }
     var repeat = strip.axis.repeat;
     if repeat.mode == FlexRepeatMode.Fit && repeat.start < strip.axis.tracks.count
@@ -910,6 +955,7 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
     // largest increase for each track before visiting larger spans.
     var span = 1;
     var max_floor = false;
+    var weighted = false;
     while span <= count {
         strip.pending_max = false;
         if !max_floor { strip.pending_growth = false; }
@@ -919,6 +965,7 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
             var lane = flex_lane(item, strip.horizontal);
             if lane.span > span && lane.span < next { next = lane.span; }
             if lane.span != span { continue; }
+            if has_weights && flex_grid_crosses_weight(strip, *lane) { weighted = true; continue; }
             var size = strip.horizontal ? item.main : item.cross;
             if strip.lanes && !lane.locked {
                 var possible = *lane;
@@ -950,7 +997,19 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
         }
         span = next;
     }
-    if strip.deferred_fraction { flex_grid_fractions(tree, head, strip, gap); }
+    // An overlapping item can raise a fixed or intrinsic floor. The
+    // flexible tracks take only the demand left after all such spans.
+    if weighted {
+        for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+            var child = flex_node(tree, id);
+            var lane = *flex_lane(&child.item, strip.horizontal);
+            if flex_grid_crosses_weight(strip, lane) {
+                var size = strip.horizontal ? child.item.main : child.item.cross;
+                flex_track_contribution(strip, child, lane, size, gap, false);
+            }
+        }
+    }
+    if has_weights && !strip.definite { flex_grid_fractions(tree, head, strip, gap); }
     flex_fill_bands(strip, available, gap);
 }
 
@@ -1021,9 +1080,10 @@ fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAl
     if specified == specified || align != FlexAlign.Stretch || flex_auto_margin(node, horizontal, true)
         || flex_auto_margin(node, horizontal, false) { return specified; }
     var offer = span - flex_span(node.layout.margin, horizontal);
-    // Callbacks see the offered span before the minimum bounds their
+    // The cache records a leaf's offer before its minimum bounds the
     // result. A ratio needs the bounded size to project the other axis.
-    if node.measure != null && !(node.style.ratio > 0) { return offer; }
+    if !(node.style.ratio > 0) && (node.measure != null ||
+        (node.first == 0 && !node.style.display_grid && !node.style.display_lanes)) { return offer; }
     return flex_bound(node, horizontal, offer, span);
 }
 

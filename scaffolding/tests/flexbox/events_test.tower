@@ -747,7 +747,7 @@ test() {
         var stats = event_layout(&r, FlexUndefined, FlexUndefined);
         var box = &r.nodes[1].layout;
         if pass == 0 {
-            assert(box.size.width == 10 && stats.measures == 2, "empty grid cell");
+            assert(box.size.width == 10 && stats.measures == 2 && stats.cached_measures == 1, "empty grid cell");
         } else {
             assert(box.size.width == 50 && stats.callbacks == 3, "width follows row");
             // Each pass has nine measurement visits. The child's
@@ -1288,6 +1288,34 @@ test() {
     assert(r.log.entries[6].visit == FlexVisit.Layout);
 }
 
+fn event_wrapped_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 53, height: 16.75 };
+}
+
+// At pixel scale one, 16.75 and 17 coincide after rounding. The final
+// stretch must still miss the layout cache when the full line exceeds
+// the width cap. A wider parent then permits a genuine cache hit.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var column = flex_edit(tree, flex_add(tree, 0));
+    column.wrap = FlexWrap.Reverse;
+    column.items = FlexAlign.Stretch;
+    var peer = flex_edit(tree, flex_add(tree, 1));
+    peer.width = flex_points(44);
+    peer.height = flex_points(8);
+    var label = flex_edit(tree, flex_add(tree, 1));
+    label.max_width = flex_percent(80);
+    flex_set(&label.margin, FlexEdge.Start, flex_points(0.25));
+    flex_set_measure(tree, 3, 0, event_wrapped_label);
+    var first = event_layout(&r, 53.25, 139);
+    assert(r.nodes[2].layout.raw.height == 17);
+    assert(first.layouts == 4 && first.cached_layouts == 0);
+    var next = event_layout(&r, 64, 139);
+    assert(r.nodes[2].layout.raw.height == 16.75);
+    assert(next.layouts == 2 && next.cached_layouts == 2);
+}
+
 // Measure the panel's fixed cross size against its allocated height while
 // previewing a loose wrapping column. The resize can reuse that exact pair.
 test() {
@@ -1483,4 +1511,57 @@ test() {
         }
     }
     assert(calls == 2 && visits == 10);
+}
+
+// A lone empty child stays at zero height as its cross constraint
+// changes. Returning to the old offer reuses the measurements and
+// needs a fresh layout. Stretch adds a second measurement.
+test() {
+    for (var count: usize = 1; count <= 2; count++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        tree.scale = 0;
+        var row = flex_edit(tree, flex_add(tree, 0));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.items = count == 1 ? FlexAlign.Start : FlexAlign.Stretch;
+        flex_add(tree, 1);
+        for (var pass = 0; pass < 4; pass++) {
+            run.log.count = 0;
+            var stats = event_layout(&run, 80, pass == 2 ? 60 : 40);
+            assert(run.nodes[1].layout.raw.height == 0);
+            if pass == 1 {
+                assert(run.log.count == 3 && stats.cached_layouts == 1);
+                continue;
+            }
+            assert(run.log.count == count + 4 && stats.layouts == 2 && stats.cached_layouts == 0);
+            for (var i: usize = 1; i <= count; i++) {
+                expect_flex(&run.log, i, 2, FlexEventKind.Visit);
+                assert(run.log.entries[i].visit == (pass == 3 ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+            }
+            expect_flex(&run.log, count + 1, 2, FlexEventKind.Visit);
+            assert(run.log.entries[count + 1].visit == FlexVisit.Layout);
+        }
+    }
+}
+
+// A taller sibling forces two layouts of the empty item. First it
+// takes its natural height, then it stretches to the line height.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    tree.scale = 0;
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    flex_edit(tree, flex_add(tree, 1)).height = flex_points(9);
+    flex_add(tree, 1);
+    run.log.count = 0;
+    var stats = event_layout(&run, 80, 40);
+    assert(run.nodes[2].layout.raw.height == 9);
+    assert(stats.layouts == 4 && stats.measures == 3 && run.log.count == 9);
+    for (var i: usize = 4; i < 7; i++) {
+        expect_flex(&run.log, i, 3, FlexEventKind.Visit);
+        assert(run.log.entries[i].visit == (i == 4 ? FlexVisit.Measure : FlexVisit.Layout));
+    }
 }

@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: MIT
+// Shared snapshots with deep display:contents paths and hidden neighbors.
+// Linux x86-64 with the visit_trace event wrapper.
+// [--misorder] [first [last]]. A single seed prints the event stream.
+import tower;
+import trees;
+import oracle;
+import style_checks;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.config;
+import ..library.flexbox.children;
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
+    callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
+
+enum Answer: u8 { Fallback, Copy, Box, Hidden }
+struct Timeline {
+    tree: FlexTree*; visits: Observed;
+    entries: u32[768]; used: usize; policy: usize;
+    calls: usize; fallback: usize; retired: usize; dirty: usize; dead: bool[256];
+}
+struct Totals {
+    histories: usize; passes: usize; visits: usize; states: usize; failures: usize;
+    callbacks: usize; fallback: usize; retired: usize; dirty: usize;
+    stream: usize; mismatch: usize; unequal: usize; events: VisitFailures;
+}
+
+// Use fixed field widths for event type, identity and owner, then the child
+// index. Record the still-attached child count on dirtied notifications.
+fn note(log: Timeline*, kind: u32, id: usize, owner: usize, index: usize): void {
+    if log.used == 768 || id > 255 || owner > 255 || index > 255 || log.dead[id] {
+        trap("Lifetime event outside graph", 0);
+    }
+    log.entries[log.used++] = kind | convert(u32, (id << 8) | (owner << 16) | (index << 24));
+    if kind == 1 { log.dead[id] = true; log.retired++; }
+    if kind == 16 { log.dirty++; }
+}
+
+fn identify(log: Timeline*, node: ReferenceNode*): usize {
+    if node == null { return 0; }
+    for (var i: usize = 1; i <= log.visits.nodes; i++) {
+        if !log.dead[i] && log.visits.refs[i] == node { return i; }
+    }
+    trap("Unknown live identity", 0);
+    return 0;
+}
+
+fn publish_local(context: usize, event: FlexEvent): void {
+    var log = bits(Timeline*, context);
+    note(log, convert(u32, event.kind), event.id, 0, 0);
+    capture(bits(usize, &log.visits), event);
+}
+
+fn publish_native(context: usize, node: ReferenceNode*, kind: u32): void {
+    var log = bits(Timeline*, context);
+    if kind == 0 {
+        if log.visits.nodes >= 255 { trap("Too many reference identities", 0); }
+        log.visits.nodes++;
+        log.visits.refs[log.visits.nodes] = node;
+    }
+    note(log, kind, identify(log, node), 0, 0);
+}
+
+fn native_log(node: ReferenceNode*): Timeline* {
+    return bits(Timeline*, YGConfigGetContext(YGNodeGetConfig(node)).context);
+}
+
+fn changed_local(context: usize, id: usize): void {
+    var log = bits(Timeline*, context);
+    var node = flex_node(log.tree, id);
+    note(log, node.dirty ? 16 : 17, id, node.parent, flex_child_count(log.tree, id));
+}
+
+fn changed_native(node: ReferenceNode*): void {
+    var log = native_log(node);
+    note(log, YGNodeIsDirty(node) ? 16 : 17, identify(log, node),
+        identify(log, YGNodeGetOwner(node)), YGNodeGetChildCount(node));
+}
+
+fn answer(log: Timeline*, source: usize, owner: usize, index: usize, transparent: bool): Answer {
+    var value = Answer.Fallback;
+    if log.policy == 1 && ((source + index) & 1) == 0 { value = Answer.Copy; }
+    if log.policy == 2 && transparent { value = Answer.Box; }
+    if log.policy == 3 && transparent { value = Answer.Hidden; }
+    if value == Answer.Fallback { log.fallback++; }
+    log.calls++;
+    note(log, 20 + convert(u32, value), source, owner, index);
+    return value;
+}
+
+fn local_copy(context: usize, source: usize, owner: usize, index: usize): usize {
+    var log = bits(Timeline*, context);
+    var tree = log.tree;
+    if flex_child_at(tree, owner, index) != source { trap("Invalid source child", 0); }
+    var choice = answer(log, source, owner, index, flex_node(tree, source).style.contents);
+    if choice == Answer.Fallback { return 0; }
+    var id = flex_clone(tree, source);
+    if choice != Answer.Copy {
+        var s = flex_edit(tree, id);
+        s.contents = false;
+        s.hidden = choice == Answer.Hidden;
+    }
+    return id;
+}
+
+fn native_copy(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
+    var log = native_log(owner);
+    if YGNodeGetChild(owner, index) != source { trap("Invalid native source child", 0); }
+    var choice = answer(log, identify(log, source), identify(log, owner), index, YGNodeStyleGetDisplay(source) == 2);
+    if choice == Answer.Fallback { return null; }
+    var node = YGNodeClone(source);
+    if choice != Answer.Copy { YGNodeStyleSetDisplay(node, choice == Answer.Hidden ? 1 : 0); }
+    return node;
+}
+
+fn event_order(c: Comparison*, a: Timeline*, b: Timeline*, totals: Totals*): void {
+    var before = c.errors;
+    for (var i: usize = 0; i < a.used || i < b.used; i++) {
+        c.node = i;
+        var x = i < a.used ? a.entries[i] : 0;
+        var y = i < b.used ? b.entries[i] : 0;
+        if c.verbose || (x != y && before == c.errors) {
+            printf("ORDER %s seed=%zu pass=%zu index=%zu %s got=%08x ref=%08x\n",
+                c.name, c.seed, c.pass, i, "transition", x, y);
+        }
+        if x != y { c.errors++; }
+    }
+    if c.errors != before { totals.stream++; }
+    a.used = 0;
+    b.used = 0;
+}
+
+// The roots remain independent. Only descendants of the original root
+// can be shared, and it is retired after both copies.
+fn check_live(c: Comparison*, a: Timeline*, b: Timeline*, totals: Totals*): bool {
+    if a.tree.count != b.visits.nodes {
+        c.node = 0;
+        compare_number(c, "allocated", convert(f32, a.tree.count), convert(f32, b.visits.nodes));
+        totals.unequal++;
+        return false;
+    }
+    var before = c.errors;
+    var tree = a.tree;
+    var refs = b.visits.refs;
+    if tree.released == 0 {
+        compare_nodes(tree, refs, c, false);
+        c.pass--;
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var node = &tree.nodes[id - 1];
+        compare_flag(c, "retired", node.released == b.dead[id] && a.dead[id] == b.dead[id]);
+        if node.released || b.dead[id] { continue; }
+        var ref = refs[id];
+        var display: u32 = node.style.hidden ? 1 : (node.style.contents ? 2 : 0);
+        compare_flag(c, "display", display == YGNodeStyleGetDisplay(ref));
+        if tree.released != 0 {
+            c.visits++;
+            compare_flag(c, "owner", node.parent == identify(b, YGNodeGetOwner(ref)));
+            compare_flag(c, "dirty", node.dirty == YGNodeIsDirty(ref));
+            compare_flag(c, "fresh", node.new_layout == YGNodeGetHasNewLayout(ref));
+            compare_number(c, "width", node.layout.raw.width, YGNodeLayoutGetRawWidth(ref));
+            compare_number(c, "height", node.layout.raw.height, YGNodeLayoutGetRawHeight(ref));
+            var count = flex_child_count(tree, id);
+            compare_flag(c, "child-count", count == YGNodeGetChildCount(ref));
+            for (var j: usize = 0; j < count; j++) {
+                compare_flag(c, "child", flex_child_at(tree, id, j) == identify(b, YGNodeGetChild(ref, j)));
+            }
+        }
+    }
+    if c.errors != before { totals.mismatch++; }
+    return true;
+}
+
+// Some consumers leave the new-layout bit set below a hidden box. Others
+// consume all nodes, no nodes, or just the last descendant in one branch.
+fn consume(tree: FlexTree*, refs: ReferenceNode**, mode: usize, tip: usize): void {
+    if mode == 0 { return; }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        if mode == 1 {
+            var path = id;
+            while path != 0 && !tree.nodes[path - 1].style.hidden { path = tree.nodes[path - 1].parent; }
+            if path != 0 { continue; }
+        }
+        if mode == 2 && id != tip { continue; }
+        tree.nodes[id - 1].new_layout = false;
+        YGNodeSetHasNewLayout(refs[id], false);
+    }
+}
+
+fn peer(tree: FlexTree*, config: FlexConfig*, parent: usize, hidden: bool, index: usize): usize {
+    var id = flex_add_configured(tree, parent, config);
+    var s = flex_edit(tree, id);
+    s.width = flex_points(convert(f32, 3 + index));
+    s.height = flex_points(convert(f32, 6 + index));
+    s.hidden = hidden;
+    if index % 2 != 0 { s.order = -1; }
+    if hidden {
+        var tip = flex_add_configured(tree, id, config);
+        flex_edit(tree, tip).width = flex_points(2);
+        return tip;
+    }
+    return id;
+}
+
+struct Plan { panel: usize; slot: usize; tip: usize; }
+
+fn prepare(tree: FlexTree*, config: FlexConfig*, key: usize): Plan {
+    var widths: usize[4] = { 0, 1, 3, 6 };
+    var depths: usize[4] = { 1, 2, 5, 10 };
+    var count = widths[key % 4];
+    var depth = depths[key / 4 % 4];
+    var kind = key / 16 % 4;
+    var backwards = (key & 1024) != 0;
+    var plan: Plan = { slot: backwards ? count : count / 2, ..default };
+    var root = flex_add_configured(tree, 0, config);
+    flex_edit(tree, root).axis = FlexAxis.Row;
+    flex_edit(tree, root).items = FlexAlign.Start;
+    for (var i: usize = 0; i <= count; i++) {
+        if i != plan.slot {
+            peer(tree, config, root, i % 2 == 0, i);
+            continue;
+        }
+        plan.panel = flex_add_configured(tree, root, config);
+        var box = flex_edit(tree, plan.panel);
+        box.width = flex_points(48);
+        box.height = flex_points(90);
+        box.items = FlexAlign.Start;
+        box.hidden = (key & 2048) != 0;
+        var parent = plan.panel;
+        for (var j: usize = 0; j < depth; j++) {
+            if kind != 0 && backwards { peer(tree, config, parent, true, j); }
+            var next = flex_add_configured(tree, parent, config);
+            var group = flex_edit(tree, next);
+            if kind == 3 && j % 2 == 1 {
+                group.width = flex_points(39);
+                group.height = flex_points(70);
+                group.items = FlexAlign.Start;
+            } else { group.contents = true; }
+            if kind != 0 && !backwards { peer(tree, config, parent, true, j); }
+            parent = next;
+        }
+        plan.tip = parent;
+        for (var j: usize = 0; j < count; j++) {
+            plan.tip = peer(tree, config, parent, kind == 2 || j % 3 == 1, j);
+        }
+    }
+    return plan;
+}
+
+fn flip(tree: FlexTree*, root: usize, native: ReferenceNode*, index: usize): void {
+    var id = flex_child_at(tree, root, index);
+    var ref = YGNodeGetChild(native, index);
+    if flex_node(tree, id).parent != root || YGNodeGetOwner(ref) != native { trap("Shared panel edit", 0); }
+    var value = !flex_node(tree, id).style.hidden;
+    flex_edit(tree, id).hidden = value;
+    YGNodeStyleSetDisplay(ref, value ? 1 : 0);
+}
+
+fn perturb(log: Timeline*): void {
+    var first = log.used;
+    for (var i: usize = 0; i < log.used; i++) {
+        if (log.entries[i] & 255) != 1 { continue; }
+        if first == log.used { first = i; continue; }
+        var x = log.entries[first];
+        log.entries[first] = log.entries[i];
+        log.entries[i] = x;
+        return;
+    }
+    trap("No release pair", 0);
+}
+
+fn history(seed: usize, detail: bool, wrong: bool, totals: Totals*): void {
+    var key = seed - 1;
+    var nodes: FlexNode[255];
+    var links: FlexLink[255];
+    var refs: ReferenceNode*[256] = default;
+    var tree = flex_tree(&nodes[0], 255);
+    flex_share_storage(&tree, &links[0], 255);
+    var a: Timeline = { tree: &tree, policy: key / 256 % 4, ..default };
+    var b: Timeline = { policy: a.policy, ..default };
+    var cfg = flex_config();
+    cfg.context = bits(usize, &a);
+    cfg.clone = local_copy;
+    var plan = prepare(&tree, &cfg, key);
+    var config = oracle_open(&tree, &refs[0], 256);
+    defer YGConfigFree(config);
+    var hook: VisitHook = { context: bits(usize, &b), publish: publish_native, log: &b.visits };
+    YGConfigSetContext(config, &hook);
+    YGConfigSetCloneNodeFunc(config, native_copy);
+    b.visits.refs = &refs[0];
+    b.visits.nodes = tree.count;
+    var slot: FlexListener;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &a), publish_local) { trap("Missing listener", 0); }
+    tree.events = &events;
+    for (var id: usize = 1; id <= tree.count; id++) {
+        nodes[id - 1].dirtied = changed_local;
+        nodes[id - 1].context = bits(usize, &a);
+        YGNodeSetDirtiedFunc(refs[id], changed_native);
+    }
+    var c: Comparison = { name: "lifetime", seed: seed, verbose: detail, ..default };
+    var roots: usize[3] = { 1, 0, 0 };
+    var native: ReferenceNode*[3] = { refs[1], null, null };
+    var target: usize[8] = { 0, 1, 1, 2, 1, 1, 2, 0 };
+    for (var pass: usize = 0; pass < 8; pass++) {
+        c.pass = pass;
+        if pass == 1 {
+            for (var i: usize = 1; i <= 2; i++) {
+                roots[i] = flex_clone(&tree, 1);
+                native[i] = YGNodeClone(refs[1]);
+            }
+        }
+        var which = target[pass];
+        var id = roots[which];
+        var ref = native[which];
+        if pass == 2 && (key & 4096) != 0 {
+            var panel = flex_clone(&tree, plan.panel);
+            var copy = YGNodeClone(refs[plan.panel]);
+            if !flex_swap_child(&tree, id, panel, plan.slot) { trap("Owned path swap failed", 0); }
+            YGNodeSwapChild(ref, copy, plan.slot);
+            flip(&tree, id, ref, plan.slot);
+        }
+        if pass == 4 || pass == 5 || pass == 6 { flip(&tree, id, ref, plan.slot); }
+        if !check_live(&c, &a, &b, totals) || c.errors != 0 { break; }
+        a.visits = default;
+        var size = b.visits.nodes;
+        b.visits = { refs: &refs[0], nodes: size, ..default };
+        var width: f32 = pass < 2 || pass == 7 ? 164 : (which == 1 ? 145 : 173);
+        var direction = which == 2 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        flex_layout(&tree, id, width, 104, direction);
+        YGNodeCalculateLayout(ref, width, 104, convert(u32, direction));
+        totals.passes++;
+        totals.visits += b.visits.count;
+        check_live(&c, &a, &b, totals);
+        inspect_events(&c, &a.visits, &b.visits, &totals.events, detail);
+        event_order(&c, &a, &b, totals);
+        if c.errors != 0 { break; }
+        consume(&tree, &refs[0], key / 64 % 4, plan.tip);
+    }
+    var first: usize = (key & 8192) == 0 ? 1 : 2;
+    var schedule: usize[3] = { first, 3 - first, 0 };
+    for (var pass: usize = 0; pass < 3; pass++) {
+        c.pass = pass + 8;
+        var i = schedule[pass];
+        if roots[i] == 0 { continue; }
+        flex_release(&tree, roots[i], true);
+        YGNodeFreeRecursive(native[i]);
+        if wrong && i == 0 { perturb(&a); }
+        event_order(&c, &a, &b, totals);
+        if c.errors == 0 { check_live(&c, &a, &b, totals); }
+    }
+    compare_flag(&c, "retirement", tree.released == tree.count && a.retired == tree.count && b.retired == b.visits.nodes);
+    totals.histories++;
+    totals.states += c.visits;
+    totals.callbacks += b.calls;
+    totals.fallback += b.fallback;
+    totals.retired += b.retired;
+    totals.dirty += b.dirty;
+    if c.errors != 0 {
+        totals.failures++;
+        printf("FAIL %s seed=%zu differences=%zu original=%zu\n", c.name, seed, c.errors, plan.panel, "", 0, 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--misorder") == 0;
+    if wrong { argc--; argv++; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 16384);
+    if first > last || last > 16384 || argc > 3 { return 2; }
+    var t: Totals = default;
+    for (var seed = first; seed <= last; seed++) { history(convert(usize, seed), first == last, wrong, &t); }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s visits=%u failed=%u\n",
+        "lifetime", t.histories, t.passes, t.states, "events", convert(u32, t.visits), convert(u32, t.failures));
+    printf("CALLS %s clones=%zu fallback=%zu dirty=%zu %s released=%u\n",
+        "lifetime", t.callbacks, t.fallback, t.dirty, "nodes", convert(u32, t.retired), 0);
+    printf("DIFFERENCES %s counts=%zu state=%zu stream=%zu %s order=%u stats=%u\n",
+        "lifetime", t.unequal, t.mismatch, t.stream, "visits", convert(u32, t.events.order), convert(u32, t.events.stats));
+    return t.failures == 0 ? 0 : 1;
+}

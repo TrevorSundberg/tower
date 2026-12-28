@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
-import .flexbox;
-import grid;
-import sizing;
-import model;
-import pixels;
+import ..library.flexbox;
+import ..library.flexbox.grid;
+import ..library.flexbox.sizing;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
 
 fn flex_check_lines(a: FlexLineIndex, b: FlexLineIndex, origin: i32, tracks: i32, fixed: bool): void {
     var axis: FlexTrackAxis = { start: a, end: b, ..default };
@@ -1079,4 +1079,300 @@ test() {
     flex_edit(&tree, 3).height = flex_points(11);
     flex_layout(&tree, 1, 80, 80, FlexDirection.Ltr);
     assert(nodes[4].layout.position.left == 40 && nodes[5].layout.position.left == 0);
+}
+
+// span_intrinsic --pair 25, reduced to a single label. The grid can
+// shrink auto tracks first and enforce the percentage on the final area.
+test() {
+    for (var span: usize = 1; span <= 3; span += 2) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var tracks: FlexTrack[3] = default;
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: span };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        var placement: FlexGrid = default;
+        placement.columns.end = flex_grid_line(convert(i32, span), true);
+        var label = flex_add(&tree, 1);
+        flex_edit(&tree, label).grid = &placement;
+        var size: FlexSize = { width: 60, height: 12 };
+        flex_set_measure(&tree, label, bits(usize, &size), grid_visit_label);
+        flex_layout(&tree, 1, 36, 24, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 60 && nodes[0].layout.overflow);
+        flex_edit(&tree, label).min_width = flex_percent(75);
+        flex_layout(&tree, 1, 36, 24, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 36 && !nodes[0].layout.overflow);
+        flex_edit(&tree, label).min_width = flex_percent(125);
+        flex_layout(&tree, 1, 84, 24, FlexDirection.Rtl);
+        assert(nodes[1].layout.raw.width == 105 && !nodes[0].layout.overflow);
+        flex_layout(&tree, 1, 36, 24, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 45 && !nodes[0].layout.overflow);
+    }
+}
+
+// The last two tracks cap at six. The one-point label in column two
+// exposes the exact first-track width after the rest is redistributed.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = 0;
+    var tracks: FlexTrack[3] = default;
+    tracks[1] = { max: { unit: FlexTrackUnit.Points, value: 6 }, range: true, ..default };
+    tracks[2] = tracks[1];
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 3 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var wide: FlexGrid = default;
+    wide.columns.end = flex_grid_line(3, true);
+    var span = flex_edit(&tree, flex_add(&tree, 1));
+    span.grid = &wide;
+    span.width = flex_points(20);
+    span.height = flex_points(5);
+    var small: FlexGrid = default;
+    small.columns.start = flex_grid_line(2, false);
+    var marker = flex_edit(&tree, flex_add(&tree, 1));
+    marker.grid = &small;
+    marker.width = flex_points(1);
+    marker.height = flex_points(5);
+    flex_layout(&tree, 1, 20, 20, FlexDirection.Ltr);
+    assert(bits(u32, nodes[2].layout.position.left) == 0x40ffffff);
+}
+
+// One ULP of track growth moves the label without replacing its
+// cached margin. A larger change refreshes both values.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var track = flex_test_track(100);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var label = flex_edit(&tree, flex_add(&tree, 1));
+    flex_set(&label.margin, FlexEdge.All, flex_percent(7.5));
+    flex_layout(&tree, 1, 150, 50, FlexDirection.Ltr);
+    assert(nodes[1].layout.margin.left == 7.5);
+    track.min.value = bits(f32, 0x42c80001);
+    flex_edit(&tree, 1).grid = &grid;
+    flex_layout(&tree, 1, 150, 50, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.position.left) == 0x40f00001 && nodes[1].layout.margin.left == 7.5);
+    track.min.value = bits(f32, 0x42c8000f);
+    flex_edit(&tree, 1).grid = &grid;
+    flex_layout(&tree, 1, 150, 50, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.margin.left) == 0x40f00012);
+}
+
+// The first span contributes 20 on the shared track. The second
+// needs only 10 more from the fractional track.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var tracks: FlexTrack[3] = {default, default, flex_test_track(-1)};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 3 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var first: FlexGrid = { columns: flex_axis_test(1, 3), ..default };
+    var second: FlexGrid = { columns: flex_axis_test(2, 4), ..default };
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &first;
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &second;
+    flex_edit(&tree, 2).width = flex_points(40);
+    flex_edit(&tree, 3).min_width = flex_points(30);
+    flex_layout(&tree, 1, FlexUndefined, 64, FlexDirection.Ltr);
+    assert(nodes[0].layout.raw.width == 50 && nodes[2].layout.raw.width == 30);
+    assert(nodes[2].layout.position.left == 20);
+}
+
+// The second column receives a share only while the remaining free
+// space exceeds the tolerance. A fixed first column returns its share.
+test() {
+    for (var pass = 0; pass < 2; pass++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var range: FlexTrack = { range: true, min: { unit: FlexTrackUnit.Points, value: 0 },
+            max: { unit: FlexTrackUnit.Points, value: 10 } };
+        var tracks: FlexTrack[2] = { flex_test_track(100), range };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: 2 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        var cell: FlexGrid = { columns: flex_axis_test(2, 3), ..default };
+        flex_edit(&tree, flex_add(&tree, 1)).grid = &cell;
+        var small: f32 = 1.0 / 16384;
+        flex_layout(&tree, 1, 100 + (pass == 0 ? small : 2 * small), 64, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == (pass == 0 ? 0 : small));
+    }
+}
+
+fn grid_follow_height(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: y.mode == FlexMode.Exactly ? y.value / 2 : 80, height: 18 };
+}
+
+// Resolving a percentage row restarts column sizing. The margin from
+// the previous row measurement must not widen the intrinsic column.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = 0;
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 25 }, ..default };
+    var column: FlexTrack = default;
+    var grid: FlexGrid = default;
+    grid.rows.tracks = { data: &row, count: 1 };
+    grid.columns.tracks = { data: &column, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var cell: FlexGrid = { columns: flex_axis_test(1, 2), rows: flex_axis_test(1, 2), ..default };
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &cell;
+    var label = flex_edit(&tree, flex_add(&tree, 1));
+    label.grid = &cell;
+    flex_set(&label.margin, FlexEdge.All, flex_percent(10));
+    var text: FlexSize = { width: 40, height: 16 };
+    flex_set_measure(&tree, 2, 0, grid_follow_height);
+    flex_set_measure(&tree, 3, bits(usize, &text), grid_visit_label);
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(!nodes[0].layout.overflow && nodes[1].layout.raw.width == 40);
+    assert(nodes[2].layout.margin.left == 4 && nodes[2].layout.raw.width == 32);
+}
+
+// The last track already has a zero growth limit. The other three
+// first receive one quarter each, then share the remaining quarter.
+// A single division by three gives a different rounded width.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = 0;
+    var range: FlexTrack = { range: true, min: { unit: FlexTrackUnit.Points, value: 0 }, ..default };
+    var tracks: FlexTrack[4] = {range, range, range, range};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 4 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var last: FlexGrid = { columns: flex_axis_test(4, 5), ..default };
+    var all: FlexGrid = { columns: flex_axis_test(1, 5), ..default };
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &last;
+    var label = flex_edit(&tree, flex_add(&tree, 1));
+    label.grid = &all;
+    label.width = flex_points(12.0 + 7.0 / 37);
+    flex_layout(&tree, 1, FlexUndefined, 32, FlexDirection.Ltr);
+    assert(bits(u32, nodes[0].layout.raw.width) == 0x414306ea);
+    assert(nodes[1].layout.position.left == nodes[0].layout.raw.width);
+}
+
+// weighted_spans 1–3 and 15. The spanning item sets the floor. A marker
+// in the next row exposes the exact split before pixel snapping.
+test() {
+    for (var by = 0; by < 4; by++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.scale = 0;
+        var zero: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 0 }, ..default };
+        var tracks: FlexTrack[3] = default;
+        if by == 2 { tracks[0] = flex_test_track(-1); }
+        tracks[1] = by == 0 ? zero : flex_test_track(-convert(f32, by));
+        if by == 3 {
+            tracks[0] = flex_test_track(-0.2);
+            tracks[1] = flex_test_track(-0.3);
+            tracks[2] = flex_test_track(-0.5);
+        }
+        var rows: FlexTrack[2] = {flex_test_track(10), flex_test_track(10)};
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: by == 3 ? 3 : 2 };
+        grid.rows.tracks = { data: &rows[0], count: 2 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.grid = &grid;
+        root.display_grid = true;
+        var wide: FlexGrid = { columns: flex_axis_test(1, 3), rows: flex_axis_test(1, 2), ..default };
+        var marker: FlexGrid = { columns: flex_axis_test(2, 3), rows: flex_axis_test(2, 3), ..default };
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.grid = &wide;
+        item.width = flex_points(by == 3 ? 60 : (by == 2 ? 5 : 40));
+        flex_edit(&tree, flex_add(&tree, 1)).grid = &marker;
+        flex_layout(&tree, 1, FlexUndefined, 20, FlexDirection.Ltr);
+        var cell = &nodes[2].layout;
+        if by == 3 {
+            // Both spanned tracks need their full floors. The remaining
+            // 0.5fr takes half the larger floor, not half the demand.
+            assert(cell.position.left == 24 && cell.raw.width == 36);
+            assert(nodes[0].layout.raw.width == 78);
+        } else if by == 2 { assert(bits(u32, cell.position.left) == 0x3fd55555, "5 points split 1:2"); }
+        else { assert(cell.position.left == 0 && cell.raw.width == 40, "only the flexible track grows"); }
+    }
+}
+
+// weighted_spans 13, 253 and 254. The fixed minimum never takes
+// a share of the deficit, but its positive maximum can expand later.
+test() {
+    for (var pass = 0; pass < 3; pass++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.scale = 0;
+        var events: FlexEvents = default;
+        tree.events = &events;
+        var tracks: FlexTrack[3] = default;
+        tracks[1] = { range: true, min: { unit: FlexTrackUnit.Points, value: 7 },
+            max: { unit: FlexTrackUnit.Fr, value: 1 } };
+        tracks[2].min.unit = FlexTrackUnit.Fr;
+        var count: usize = pass == 2 ? 3 : 2;
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: count };
+        var rows: FlexTrack[2] = {flex_test_track(10), flex_test_track(10)};
+        grid.rows.tracks = { data: &rows[0], count: 2 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        var wide: FlexGrid = { columns: flex_axis_test(1, convert(i32, count) + 1), rows: flex_axis_test(1, 2), ..default };
+        var marker: FlexGrid = { columns: flex_axis_test(2, 3), rows: flex_axis_test(2, 3), ..default };
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.grid = &wide;
+        if pass == 0 { item.width = flex_points(40); } else { item.min_width = flex_points(40); }
+        flex_edit(&tree, flex_add(&tree, 1)).grid = &marker;
+        flex_layout(&tree, 1, FlexUndefined, 20, FlexDirection.Ltr);
+        assert(nodes[0].layout.raw.width == (pass == 2 ? 66 : 40));
+        assert(nodes[2].layout.raw.width == (pass == 2 ? 33 : 40));
+        if pass == 1 {
+            flex_layout(&tree, 1, 3.5, 20, FlexDirection.Ltr);
+            assert(nodes[1].layout.raw.width == 40 && nodes[2].layout.raw.width == 7);
+            assert(events.current.layouts == 3 && events.current.cached_layouts == 0);
+        }
+    }
+}
+
+// grid_single_fraction 1, 6, 104 and 71. The label occupies only the
+// first row. Its fractional size must respect the row minimum before
+// it can influence the empty 1fr row, even when its own factor is zero.
+test() {
+    var factors: f32[4] = {0.5, 0.5, 0, 0.25};
+    var demand: f32[4] = {13.25, 15, 35, 15.25};
+    var heights: f32[4] = {15.75, 23.25, 35.75, 16};
+    for (var i: usize = 0; i < 4; i++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var rows: FlexTrack[2] = default;
+        rows[0] = { range: true, min: { unit: FlexTrackUnit.Points, value: 7.5 },
+            max: { unit: FlexTrackUnit.Fr, value: factors[i] } };
+        rows[1] = flex_test_track(-1);
+        var grid: FlexGrid = default;
+        grid.rows.tracks = { data: &rows[0], count: 2 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.row_gap = flex_points(0.75);
+        var label: FlexSize = { width: 8, height: demand[i] };
+        flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &label), grid_visit_label);
+        flex_layout(&tree, 1, 30, FlexUndefined, FlexDirection.Ltr);
+        assert(nodes[0].layout.raw.height == heights[i], "fraction from a single track");
+        assert(nodes[1].layout.raw.height == 7.5, "first row minimum");
+    }
 }

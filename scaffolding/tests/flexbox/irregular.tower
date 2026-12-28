@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Reuse one tree through edits and their inverse operations. Each panel
-// has 3-5 children. Two independently measured grandchildren share a clock.
+// starts with 3-5 children. With --branches, add a random tree and edit
+// four measured leaves before the next layout. They share a callback clock.
+// --minimums gives both additional leaves a percentage width floor.
+// --large grows to 64 through 128 nodes. --wide uses the same sizes,
+// with at most 24 eligible parents. Both accept --minimums.
 import tower;
 import trees;
 import oracle;
 import measure_trace;
 import visit_trace;
+import ..library.libc;
 import ..library.flexbox.events;
 import ..library.flexbox.children;
 import ..library.flexbox.model;
@@ -14,7 +19,7 @@ import ..library.flexbox.pixels;
 extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
 
 struct IrregularPlan {
-    labels: usize[2]; order: i32;
+    labels: usize[4]; order: i32;
     peer: usize; panel: usize; slot: usize; destination: usize;
 }
 
@@ -34,7 +39,9 @@ fn irregular_peer(style: FlexStyle*, state: u32*): void {
     if next_number(state, 3) == 0 { style.shrink = 1; }
 }
 
-fn irregular_tree(tree: FlexTree*, seed: u32): IrregularPlan {
+enum IrregularShape: u8 { Small, Large, Wide }
+
+fn irregular_tree(tree: FlexTree*, seed: u32, branches: bool, minimums: bool, shape: IrregularShape): IrregularPlan {
     var state = seed;
     var scales: f32[4] = {0, 1, 1.25, 2};
     tree.scale = scales[next_number(&state, 4)];
@@ -78,6 +85,41 @@ fn irregular_tree(tree: FlexTree*, seed: u32): IrregularPlan {
             } else { irregular_peer(item, &state); }
         }
     }
+    if branches {
+        // New nodes may extend a fixed-size box or form an unbounded
+        // chain. Only the four measured leaves must stay childless.
+        var parents: usize[124];
+        var choices: u32 = 0;
+        for (var id: usize = 1; id <= tree.count; id++) {
+            if id != plan.labels[0] && id != plan.labels[1] {
+                parents[choices++] = id;
+            }
+        }
+        // Leave two slots for the last labels. The first two labels
+        // are also absent from the parent list.
+        var extra = shape != IrregularShape.Small ? 64 + next_number(&state, 65) - convert(u32, tree.count) - 2 :
+            1 + next_number(&state, 9);
+        var last: usize = 0;
+        for (var i: u32 = 0; i < extra; i++) {
+            var id = flex_add(tree, parents[next_number(&state, choices)]);
+            last = id;
+            if shape != IrregularShape.Wide || choices < 24 { parents[choices++] = id; }
+            var style = flex_edit(tree, id);
+            irregular_panel(style, &state);
+            if next_number(&state, 2) == 0 { style.shrink = 1; }
+            if next_number(&state, 4) == 0 { style.grow = 1; }
+        }
+        for (var i: usize = 2; i < 4; i++) {
+            var parent = i == 2 ? last : parents[next_number(&state, choices)];
+            var label = flex_add(tree, parent);
+            plan.labels[i] = label;
+            var style = flex_edit(tree, label);
+            if next_number(&state, 2) == 0 { style.shrink = 1; }
+            if next_number(&state, 3) == 0 { style.max_width = flex_percent(80); }
+            if minimums { style.min_width = flex_percent(32.5); }
+            flex_set(&style.margin, FlexEdge.Start, flex_points(0.25));
+        }
+    }
     return plan;
 }
 
@@ -93,31 +135,42 @@ fn irregular_calls(c: Comparison*, engine: u8*, trace: Trace*): void {
 }
 
 struct IrregularStats {
+    smallest: usize; largest: usize;
     histories: usize; failed: usize; visits: usize;
     state_failures: usize; trace_failures: usize;
     tower_calls: usize; native_calls: usize; remeasured: usize;
     events: usize; stream_failures: usize; failures: VisitFailures;
 }
 
-fn irregular_history(seed: u32, verbose: bool, totals: IrregularStats*): void {
-    // Root and four child lists of at most five entries each.
-    var nodes: FlexNode[21];
-    var refs: ReferenceNode*[22];
-    var tree = flex_tree(&nodes[0], 21);
-    var plan = irregular_tree(&tree, seed);
+fn irregular_history(seed: u32, verbose: bool, branches: bool, minimums: bool, shape: IrregularShape, totals: IrregularStats*): void {
+    var nodes: FlexNode[128];
+    var refs: ReferenceNode*[129];
+    var tree = flex_tree(&nodes[0], shape != IrregularShape.Small ? 128 : 32);
+    var plan = irregular_tree(&tree, seed, branches, minimums, shape);
+    if totals.histories == 0 || tree.count < totals.smallest { totals.smallest = tree.count; }
+    if tree.count > totals.largest { totals.largest = tree.count; }
     var width = flex_node(&tree, plan.peer).style.width.value;
-    var original: FlexSize = { width: 31.25, height: 13.5 };
-    var actual: Trace[2] = default;
-    var native: Trace[2] = default;
+    var labels: usize = branches ? 4 : 2;
+    var original: FlexSize[4] = {
+        { width: 31.25, height: 13.5 }, { width: 24.75, height: 11.25 },
+        { width: 21.75, height: 29 }, { width: 53, height: 16.75 }
+    };
+    var revised: FlexSize[4] = {
+        { width: 79.75, height: 22.25 }, { width: 13, height: 55.75 },
+        { width: 65.5, height: 7.75 }, { width: 11.75, height: 38 }
+    };
+    var actual: Trace[4] = default;
+    var native: Trace[4] = default;
     var a: u32 = 0;
     var b: u32 = 0;
-    actual[0].intrinsic = original;
-    actual[1].intrinsic = { width: 24.75, height: 11.25 };
     actual[1].response = Response.FromWidth;
-    var cfg = oracle_open(&tree, &refs[0], 22);
+    actual[2].response = Response.FromHeight;
+    actual[3].response = (seed & 2) == 0 ? Response.Fixed : Response.Fill;
+    var cfg = oracle_open(&tree, &refs[0], tree.capacity + 1);
     defer oracle_close(cfg, &refs[0]);
-    for (var i: usize = 0; i < 2; i++) {
+    for (var i: usize = 0; i < labels; i++) {
         var id = plan.labels[i];
+        actual[i].intrinsic = original[i];
         native[i] = actual[i];
         actual[i].sequence = &a;
         native[i].sequence = &b;
@@ -146,14 +199,17 @@ fn irregular_history(seed: u32, verbose: bool, totals: IrregularStats*): void {
     for (var pass: usize = 0; pass < 17; pass++) {
         a = 0;
         b = 0;
-        for (var i: usize = 0; i < 2; i++) { actual[i].count = 0; native[i].count = 0; }
+        for (var i: usize = 0; i < labels; i++) { actual[i].count = 0; native[i].count = 0; }
         if pass == 2 || pass == 15 {
-            var size = original;
-            if pass == 2 { size = { width: 79.75, height: 22.25 }; }
-            actual[0].intrinsic = size;
-            native[0].intrinsic = size;
-            if !flex_mark_dirty(&tree, label) { trap("Measured grandchild rejected", 0); }
-            YGNodeMarkDirty(refs[label]);
+            var count: usize = branches ? labels : 1;
+            for (var j: usize = 0; j < count; j++) {
+                var i = pass == 2 ? j : count - 1 - j;
+                var id = plan.labels[i];
+                actual[i].intrinsic = pass == 2 ? revised[i] : original[i];
+                native[i].intrinsic = actual[i].intrinsic;
+                if !flex_mark_dirty(&tree, id) { trap("Measured leaf rejected", 0); }
+                YGNodeMarkDirty(refs[id]);
+            }
         }
         if pass == 4 || pass == 14 {
             var value: f32 = pass == 4 ? width + 19.5 : width;
@@ -190,7 +246,7 @@ fn irregular_history(seed: u32, verbose: bool, totals: IrregularStats*): void {
         totals.events += blog.count;
         if report.errors != events_before { totals.stream_failures++; }
         calls.pass = pass;
-        for (var i: usize = 0; i < 2; i++) {
+        for (var i: usize = 0; i < labels; i++) {
             calls.node = plan.labels[i];
             compare_calls(&calls, &actual[i], &native[i]);
             if verbose {
@@ -214,14 +270,25 @@ fn irregular_history(seed: u32, verbose: bool, totals: IrregularStats*): void {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var shape = IrregularShape.Small;
+    if argc > 1 && strcmp(argv[1], "--large") == 0 { shape = IrregularShape.Large; }
+    if argc > 1 && strcmp(argv[1], "--wide") == 0 { shape = IrregularShape.Wide; }
+    var large = shape != IrregularShape.Small;
+    if large { argc--; argv++; }
+    var minimums = argc > 1 && strcmp(argv[1], "--minimums") == 0;
+    var branches = minimums || (argc > 1 && strcmp(argv[1], "--branches") == 0);
+    if branches { argc--; argv++; }
     if argc > 3 { return 2; }
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
     var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 512);
     if first > last { return 2; }
     var totals: IrregularStats = default;
     for (var seed = first; ; seed++) {
-        irregular_history(seed, first == last, &totals);
+        irregular_history(seed, first == last, large || branches, minimums, shape, &totals);
         if seed == last { break; }
+    }
+    if large {
+        printf("%s min-nodes=%zu max-nodes=%zu\n", "irregular", totals.smallest, totals.largest, 0, "", 0, 0);
     }
     report_measures("irregular", &totals.failures);
     printf("%s events=%zu streams=%zu order=%zu %s=%u\n", "irregular",

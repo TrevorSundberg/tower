@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// Two nodes. The second track is empty and receives the common fraction.
+// Seeds 1..8 vary demand across the threshold for minmax(7.5, 0.5fr).
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.sizing;
+
+fn single_fraction(seed: u32, detail: bool, problems: u32*): void {
+    var key = convert(usize, seed - 1);
+    var demands: f32[8] = {13.25, 0, 7.5, 11, 14.75, 15, 15.25, 35};
+    var demand = demands[key % 8];
+    key /= 8;
+    var vertical = (key & 1) == 0;
+    var measured = (key & 2) == 0;
+    var factors: f32[4] = {0.5, 1, 0.25, 0};
+    var tracks: FlexTrack[2] = default;
+    tracks[0] = { range: true, min: { unit: FlexTrackUnit.Points, value: 7.5 },
+        max: { unit: FlexTrackUnit.Fr, value: factors[(key / 4) % 4] } };
+    tracks[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    var grid: FlexGrid = default;
+    var axis = vertical ? &grid.rows : &grid.columns;
+    axis.tracks = { data: &tracks[0], count: 2 };
+    var records: FlexNode[2];
+    var tree = flex_tree(&records[0], 2);
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    if (key & 16) == 0 {
+        if vertical { root.row_gap = flex_points(0.75); }
+        else { root.column_gap = flex_points(0.75); }
+    }
+    var leaf = flex_add(&tree, 1);
+    var own: Trace = { intrinsic: flex_size(!vertical, demand, 8), response: Response.Fixed, ..default };
+    var native = own;
+    if measured { flex_set_measure(&tree, leaf, bits(usize, &own), trace_measure); }
+    else if vertical { flex_edit(&tree, leaf).height = flex_points(demand); }
+    else { flex_edit(&tree, leaf).width = flex_points(demand); }
+    var refs: ReferenceNode*[3];
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    if measured {
+        YGNodeSetContext(refs[leaf], &native);
+        YGNodeSetMeasureFunc(refs[leaf], reference_measure);
+    }
+    var local: Observed = default;
+    var remote: Observed = { refs: &refs[0], nodes: tree.count, ..default };
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing test observer", 0); }
+    tree.events = &events;
+    var c: Comparison = { name: "single-fr", seed: convert(usize, seed), verbose: detail, ..default };
+    compare_tree(&tree, &refs[0], &c, flex_size(!vertical, FlexUndefined, 30), FlexDirection.Ltr);
+    c.pass = 0;
+    c.node = leaf;
+    compare_calls(&c, &own, &native);
+    var metrics: VisitFailures = default;
+    inspect_events(&c, &local, &remote, &metrics, detail);
+    if detail {
+        var ref = vertical ? YGNodeLayoutGetRawHeight(refs[1]) : YGNodeLayoutGetRawWidth(refs[1]);
+        printf("CHECK %s seed=%zu nodes=%zu events=%zu %s got=%08x ref=%08x\n", c.name, c.seed, c.visits, remote.count,
+            "size", bits(u32, flex_along(records[0].layout.raw, !vertical)), bits(u32, ref));
+    }
+    if c.errors > 0 { *problems += 1; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 256);
+    if argc > 3 || first < 1 || first > last || last > 256 { return 2; }
+    var failed: u32 = 0;
+    for (var seed = first; seed <= last; seed++) { single_fraction(seed, first == last, &failed); }
+    printf("%s cases=%zu nodes=%zu failures=%zu\n", "single-fr", convert(usize, last - first + 1),
+        convert(usize, 2 * (last - first + 1)), convert(usize, failed), "", 0, 0);
+    return failed == 0 ? 0 : 1;
+}

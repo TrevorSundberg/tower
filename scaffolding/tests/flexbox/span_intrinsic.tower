@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+// Explicit line ranges [1,4), [2,5), [2,4) and [1,5) cross two
+// intrinsic middle tracks. Consecutive triples differ only in the boxes
+// between the grid and the first two measured leaves.
+// --pair nests a two-label grid in the longest range. Percentage minima
+// on both three-track items and the last label resolve after sizing.
+// --edges also adds percentage margins on both three-track items.
+// Prefix either mode or the default with --cross for overlapping ranges
+// on both axes, two changing minmax tracks and simultaneous resizes.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.sizing;
+
+enum SpanShape: u8 { Mixed, Flex, Direct }
+var SpanChoices: usize = 8;
+var SpanPlans: usize = 32;
+var SpanPasses: usize = 8;
+
+struct SpanCounts {
+    cases: usize; layouts: usize; nodes: usize; calls: usize; visits: usize;
+    states: usize; offers: usize; streams: usize; failed: usize; measures: VisitFailures;
+}
+
+fn span_history(seed: u32, verbose: bool, pair: bool, edges: bool, both: bool, total: SpanCounts*): void {
+    var shapes = convert(usize, SpanShape.Direct) + 1;
+    var key = convert(usize, seed - 1);
+    var shape = convert(SpanShape, key % shapes);
+    key /= shapes;
+    var columns = (key & 1) == 0;
+    var reverse = (key & 2) != 0;
+    var initial: f32 = (key & 4) == 0 ? 121.25 : FlexUndefined;
+    var bounded = (key & 8) != 0;
+    var alternate = (key & 16) != 0;
+    key /= SpanPlans;
+
+    var maximum: FlexTrackSize = { unit: FlexTrackUnit.MaxContent, ..default };
+    var fraction: FlexTrackSize = { unit: FlexTrackUnit.Fr, value: 1 };
+    var palette: FlexTrack[SpanChoices] = {
+        default, { min: maximum, ..default }, { min: fraction, ..default },
+        { min: { unit: FlexTrackUnit.Percent, value: 27 }, ..default },
+        { min: { unit: FlexTrackUnit.FitContent, value: 17 }, ..default },
+        { min: { unit: FlexTrackUnit.Points, value: 7 }, range: true, ..default },
+        { max: { unit: FlexTrackUnit.Points, value: 26 }, range: true, ..default },
+        { min: { unit: FlexTrackUnit.Points, value: 8 }, max: maximum, range: true }
+    };
+    var tracks: FlexTrack[4] = {palette[key % SpanChoices], palette[alternate ? 6 : 4],
+        palette[alternate ? 7 : 5], palette[key / SpanChoices]};
+    var transverse: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 24 }, ..default };
+    var grid: FlexGrid = default;
+    var primary = columns ? &grid.columns : &grid.rows;
+    var secondary = columns ? &grid.rows : &grid.columns;
+    primary.tracks = { data: &tracks[0], count: sizeof(decltype(tracks)) / sizeof(FlexTrack) };
+    secondary.automatic = { data: &transverse, count: 1 };
+    var other: FlexTrack[4] = {palette[key / SpanChoices], palette[alternate ? 5 : 7],
+        palette[6], palette[key % SpanChoices]};
+    if both { secondary.tracks = { data: &other[0], count: sizeof(decltype(other)) / sizeof(FlexTrack) }; }
+    var nodes: FlexNode[9];
+    var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.column_gap = flex_points(columns ? 2.25 : 1.5);
+    root.row_gap = flex_points(columns ? 1.5 : 2.25);
+
+    var starts: i32[4] = {1, 2, 2, 1};
+    var stops: i32[4] = {4, 5, 4, 5};
+    var original: f32[4] = {57.25, 82.75, 38.5, 116.25};
+    var revised: f32[2] = {91.5, 33.25};
+    var changed = sizeof(decltype(revised)) / sizeof(f32);
+    var count = sizeof(decltype(original)) / sizeof(f32);
+    var cells: FlexGrid[4] = default;
+    var leaf: usize[5];
+    var own: Trace[5] = default;
+    var native: Trace[5] = default;
+    var leaves = pair ? count + 1 : count;
+    var inside: FlexTrack[2] = default;
+    inside[0].min = { unit: FlexTrackUnit.Percent, value: 37.5 };
+    inside[1] = alternate ? palette[4] : palette[5];
+    var order: u32 = 0;
+    var ref_order: u32 = 0;
+    for (var index: usize = 0; index < count; index++) {
+        var i = reverse ? count - 1 - index : index;
+        var axis = columns ? &cells[i].columns : &cells[i].rows;
+        var cross = columns ? &cells[i].rows : &cells[i].columns;
+        axis.start = flex_grid_line(starts[i], false);
+        axis.end = flex_grid_line(stops[i], false);
+        cross.start = flex_grid_line(convert(i32, i + 1), false);
+        if both {
+            var j = (i + 1) % count;
+            cross.start = flex_grid_line(starts[j], false);
+            cross.end = flex_grid_line(stops[j], false);
+        }
+        var box = flex_add(&tree, 1);
+        var style = flex_edit(&tree, box);
+        style.grid = &cells[i];
+        if bounded && i == 0 { style.overflow = FlexOverflow.Hidden; }
+        if bounded && i == 3 {
+            if columns { style.min_width = flex_points(43); }
+            else { style.min_height = flex_points(43); }
+        }
+        leaf[i] = box;
+        if i < changed && shape != SpanShape.Direct {
+            style.display_grid = i == 1 && shape == SpanShape.Mixed;
+            style.axis = columns ? FlexAxis.Column : FlexAxis.Row;
+            leaf[i] = flex_add(&tree, box);
+        }
+        if pair && i + 1 == count {
+            style.display_grid = true;
+            cells[i].by_column = !columns;
+            axis.tracks = { data: &inside[0], count: sizeof(decltype(inside)) / sizeof(FlexTrack) };
+            leaf[i] = flex_add(&tree, box);
+            leaf[count] = flex_add(&tree, box);
+            var last = flex_edit(&tree, leaf[count]);
+            if columns { last.min_width = flex_percent(125); }
+            else { last.min_height = flex_percent(125); }
+            own[count].intrinsic = flex_size(columns, 27.5, 17);
+            own[count].response = columns ? Response.FromWidth : Response.FromHeight;
+        }
+        if pair && i < changed {
+            if edges { flex_set(&style.margin, FlexEdge.All, flex_percent(7.5)); }
+            if columns { style.min_width = flex_percent(i == 0 ? 75 : 45); }
+            else { style.min_height = flex_percent(i == 0 ? 75 : 45); }
+        }
+        own[i].intrinsic = flex_size(columns, original[i], 11);
+        own[i].response = i == 1 ? Response.Constrained : Response.Fixed;
+        if i == 2 { own[i].response = columns ? Response.FromHeight : Response.FromWidth; }
+    }
+    for (var i: usize = 0; i < leaves; i++) {
+        native[i] = own[i];
+        own[i].sequence = &order;
+        native[i].sequence = &ref_order;
+        flex_set_measure(&tree, leaf[i], bits(usize, &own[i]), trace_measure);
+    }
+    var refs: ReferenceNode*[10];
+    var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < leaves; i++) {
+        YGNodeSetContext(refs[leaf[i]], &native[i]);
+        YGNodeSetMeasureFunc(refs[leaf[i]], reference_measure);
+    }
+    var local: Observed = default;
+    var remote: Observed = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing span listener", 0); }
+    tree.events = &events;
+    YGNodeSetContext(refs[1], bits(Trace*, &remote));
+    var state: Comparison = { name: "span-layout", seed: convert(usize, seed), verbose: verbose, ..default };
+    var offers = state;
+    offers.name = "span-call";
+    var stream = state;
+    stream.name = "span-event";
+    for (var pass: usize = 0; pass < SpanPasses; pass++) {
+        if pass == 2 || pass == 6 {
+            if pair {
+                own[count].intrinsic = flex_size(columns, pass == 2 ? 48.75 : 27.5, 17);
+                native[count].intrinsic = own[count].intrinsic;
+                flex_mark_dirty(&tree, leaf[count]);
+                YGNodeMarkDirty(refs[leaf[count]]);
+            }
+            for (var j: usize = 0; j < changed; j++) {
+                var i = pass == 2 ? j : changed - 1 - j;
+                own[i].intrinsic = flex_size(columns, pass == 2 ? revised[i] : original[i], 11);
+                native[i].intrinsic = own[i].intrinsic;
+                flex_mark_dirty(&tree, leaf[i]);
+                YGNodeMarkDirty(refs[leaf[i]]);
+            }
+        } else if pass == 3 || pass == 5 {
+            var held = tracks[1];
+            tracks[1] = tracks[2];
+            tracks[2] = held;
+            if both {
+                held = other[1];
+                other[1] = other[2];
+                other[2] = held;
+            }
+            flex_edit(&tree, 1).grid = &grid;
+            oracle_grid(refs[1], &grid);
+        }
+        if pass == 2 || pass == 3 || pass == 5 || pass == 6 {
+            state.name = "span-edit";
+            state.pass = pass;
+            compare_nodes(&tree, &refs[0], &state, false);
+        }
+        var narrow = pass == 4 || pass == 5;
+        var owner = flex_size(columns, narrow ? 67.5 : initial, 107);
+        if both { owner = flex_size(columns, narrow ? 67.5 : initial, narrow ? 79.25 : (reverse ? FlexUndefined : 107)); }
+        local = default;
+        remote = { refs: &refs[0], nodes: tree.count, ..default };
+        state.name = "span-layout";
+        state.pass = pass;
+        compare_tree(&tree, &refs[0], &state, owner, narrow ? FlexDirection.Rtl : FlexDirection.Ltr);
+        offers.pass = pass;
+        for (var i: usize = 0; i < leaves; i++) {
+            offers.node = leaf[i];
+            compare_calls(&offers, &own[i], &native[i]);
+            total.calls += native[i].count;
+            own[i].count = 0;
+            native[i].count = 0;
+        }
+        order = 0;
+        ref_order = 0;
+        stream.pass = pass;
+        inspect_events(&stream, &local, &remote, &total.measures, verbose);
+        total.visits += remote.count;
+        total.layouts++;
+    }
+    total.cases++;
+    total.nodes += state.visits;
+    if state.errors != 0 { total.states++; }
+    if offers.errors != 0 { total.offers++; }
+    if stream.errors != 0 { total.streams++; }
+    if state.errors + offers.errors + stream.errors != 0 {
+        total.failed++;
+        printf("FAILED %s seed=%zu state=%zu offers=%zu %s=%u\n", "span", state.seed,
+            state.errors, offers.errors, "events", convert(u32, stream.errors), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var both = argc > 1 && strcmp(argv[1], "--cross") == 0;
+    if both { argc--; argv++; }
+    var edges = argc > 1 && strcmp(argv[1], "--edges") == 0;
+    var pair = edges || (argc > 1 && strcmp(argv[1], "--pair") == 0);
+    if pair { argc--; argv++; }
+    var shapes = convert(usize, SpanShape.Direct) + 1;
+    var limit = convert(u32, shapes * SpanPlans * SpanChoices * SpanChoices);
+    var low: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var high: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? low : limit);
+    if argc > 3 || low == 0 || low > high || high > limit { return 2; }
+    var total: SpanCounts = default;
+    for (var seed = low; seed <= high; seed++) { span_history(seed, argc == 2, pair, edges, both, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "span", total.cases, total.layouts,
+        total.nodes, "calls", convert(u32, total.calls), 0);
+    printf("%s states=%zu offers=%zu streams=%zu %s=%u visits=%u\n", "span", total.states, total.offers,
+        total.streams, "failures", convert(u32, total.failed), convert(u32, total.visits));
+    report_measures("span", &total.measures);
+    return total.failed == 0 ? 0 : 1;
+}

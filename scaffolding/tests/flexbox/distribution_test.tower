@@ -341,3 +341,278 @@ test() {
     assert(a.storage[2].layout.size.width == 0);
     assert(a.storage[3].layout.size.width == 10);
 }
+
+fn allocation_fill(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: x.mode == FlexMode.Undefined ? 100 : x.value, height: 10 };
+}
+
+fn allocation_row(a: Allocation*, wrap: FlexWrap, cap: f32): void {
+    allocation_begin(a, 100, 100, false, false);
+    a.storage[0].style.axis = FlexAxis.Column;
+    a.storage[0].style.wrap = FlexWrap.Reverse;
+    var row = allocation_child(a, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = wrap;
+    allocation_child(a, 2).width = flex_points(30);
+    allocation_child(a, 2).max_width = flex_percent(cap);
+    flex_set_measure(&a.tree, 4, 0, allocation_fill);
+}
+
+// The last line consumes 80 points. Its 80% cap resolves on that
+// line even though the first line occupies only 30 points.
+test() {
+    var a: Allocation = default;
+    allocation_row(&a, FlexWrap.Wrap, 80);
+    allocation_run(&a);
+    assert(a.storage[1].layout.raw.width == 64);
+    assert(a.storage[3].layout.raw.width == 64);
+}
+
+// A growing panel and label keep the 100-point offer. The label's
+// maximum stays at 50 even though the line occupies just 80 points.
+test() {
+    var a: Allocation = default;
+    allocation_row(&a, FlexWrap.NoWrap, 50);
+    a.storage[1].style.grow = 1;
+    a.storage[3].style.grow = 1;
+    allocation_run(&a);
+    assert(a.storage[1].layout.raw.width == 80);
+    assert(a.storage[3].layout.raw.width == 50);
+}
+
+// A finite fit-content offer still needs an intrinsic basis. The one
+// flexible box gets its width from its padded child (branch seed 245).
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 189, 139, false, false);
+    a.storage[0].style.axis = FlexAxis.Column;
+    a.storage[0].style.items = FlexAlign.Start;
+    var row = allocation_child(&a, 1);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var box = allocation_child(&a, 2);
+    box.grow = 1;
+    box.shrink = 1;
+    flex_set(&allocation_child(&a, 3).padding, FlexEdge.Start, flex_points(2));
+    allocation_run(&a);
+    assert(a.storage[1].layout.raw.width == 2);
+    assert(a.storage[2].layout.raw.width == 2);
+    assert(!a.storage[1].layout.overflow);
+}
+
+fn allocation_text(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 21.75, height: 29 };
+}
+
+// The measured basis supplies the shrink weight even when a legacy
+// outer bound reduces the starting width. Reduced from branch seed 374.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 189, 139, false, false);
+    a.tree.scale = 0;
+    a.options.scale = 0;
+    a.storage[0].style.axis = FlexAxis.Column;
+    a.storage[0].style.items = FlexAlign.Start;
+    var panel = allocation_child(&a, 1);
+    panel.width = flex_points(21);
+    panel.items = FlexAlign.Start;
+    var row = allocation_child(&a, 2);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var inner = allocation_child(&a, 3);
+    inner.axis = FlexAxis.Row;
+    inner.items = FlexAlign.Start;
+    flex_set(&inner.padding, FlexEdge.Start, flex_points(2));
+    allocation_child(&a, 4);
+    var right = allocation_child(&a, 4);
+    right.max_width = flex_percent(80);
+    right.shrink = 1;
+    flex_set_measure(&a.tree, 5, 0, allocation_text);
+    flex_set_measure(&a.tree, 6, 0, allocation_fill);
+    allocation_run(&a);
+    assert(a.storage[3].layout.overflow);
+    assert(bits(u32, a.storage[5].layout.raw.width) == 0x417e4028);
+}
+
+// The gap is part of the arriving line's contribution. Adding it to the
+// running total first rounds down by one step (branch seed 22786).
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, FlexUndefined, 5, false, false);
+    var root = &a.storage[0].style;
+    root.axis = FlexAxis.Column;
+    root.wrap = FlexWrap.Wrap;
+    root.column_gap = flex_points(3);
+    for (var i = 0; i < 2; i++) {
+        var cell = allocation_child(&a, 1);
+        cell.height = flex_points(5);
+        cell.width = flex_points(i == 0 ? 65.5 : bits(f32, 0x40a95ed7));
+    }
+    allocation_run(&a);
+    assert(bits(u32, a.storage[0].layout.raw.width) == 0x429395ee);
+}
+
+fn allocation_last_offer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    *bits(FlexConstraint*, context) = x;
+    return allocation_fill(0, x, y);
+}
+
+// A wrapped label receives 80% of the occupied line's 80 points.
+// Its 70% minimum then applies against the whole 100-point panel.
+test() {
+    var a: Allocation = default;
+    allocation_row(&a, FlexWrap.Wrap, 80);
+    a.storage[3].style.min_width = flex_percent(70);
+    var last: FlexConstraint = default;
+    flex_set_measure(&a.tree, 4, bits(usize, &last), allocation_last_offer);
+    allocation_run(&a);
+    assert(last.mode == FlexMode.Exactly && last.value == 64);
+    assert(a.storage[1].layout.raw.width == 70 && a.storage[3].layout.raw.width == 70);
+}
+
+struct AllocationOffers {
+    count: usize;
+    last: FlexConstraint;
+}
+
+fn allocation_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(AllocationOffers*, context);
+    log.count++;
+    log.last = x;
+    return allocation_text(0, x, y);
+}
+
+// A six-point row has two points after padding. The basis gets 1.6.
+// With the 32.5% minimum and margin the line now needs 2.2 points.
+// Its 80% offer (1.76) survives both a preview and a later height change.
+// Reduced from irregular --minimums seeds 3084 and 10860.
+test() {
+    for (var nested: usize = 0; nested < 2; nested++) {
+        var a: Allocation = default;
+        allocation_begin(&a, 189, 139, false, false);
+        a.tree.scale = 0;
+        a.options.scale = 0;
+        a.storage[0].style.axis = FlexAxis.Column;
+        var frame = allocation_child(&a, 1);
+        frame.width = flex_points(nested == 0 ? 6 : 7);
+        if nested != 0 {
+            frame.height = flex_points(21);
+            var panel = allocation_child(&a, 2);
+            panel.shrink = 1;
+            flex_set(&panel.padding, FlexEdge.Start, flex_points(1));
+        }
+        var row = allocation_child(&a, 2 + nested);
+        row.axis = nested == 0 ? FlexAxis.RowReverse : FlexAxis.Row;
+        flex_set(&row.padding, FlexEdge.Start, flex_points(4));
+        var label = allocation_child(&a, 3 + nested);
+        label.min_width = flex_percent(32.5);
+        label.max_width = flex_percent(80);
+        flex_set(&label.margin, FlexEdge.Start, flex_points(0.25));
+        for (var i: usize = 0; i < 4 + nested; i++) { a.storage[i].style.items = FlexAlign.Auto; }
+        var log: AllocationOffers = default;
+        flex_set_measure(&a.tree, 4 + nested, bits(usize, &log), allocation_label);
+        allocation_run(&a);
+        assert(log.count == 2 + nested * 2);
+        assert(log.last.mode == FlexMode.Exactly && bits(u32, log.last.value) == 0x3fe147ac);
+    }
+}
+
+// A growing padded box changes the label's width offer by one float step.
+// When the old measurement is reused, its row must count that exact width.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, FlexUndefined, FlexUndefined, false, false);
+    a.tree.scale = 0;
+    a.options.scale = 0;
+    a.storage[0].style.axis = FlexAxis.RowReverse;
+    a.storage[0].style.items = FlexAlign.Auto;
+    var outer = allocation_child(&a, 1);
+    outer.axis = FlexAxis.Row;
+    outer.items = FlexAlign.Auto;
+    flex_set(&outer.padding, FlexEdge.Start, flex_points(3));
+    var box = allocation_child(&a, 2);
+    box.grow = 1;
+    box.items = FlexAlign.Auto;
+    flex_set(&box.padding, FlexEdge.Start, flex_points(2));
+    allocation_child(&a, 3).axis = FlexAxis.RowReverse;
+    var label = allocation_child(&a, 4);
+    label.min_width = flex_percent(32.5);
+    label.max_width = flex_percent(80);
+    flex_set_measure(&a.tree, 5, 0, allocation_text);
+    flex_layout(&a.tree, 1, 189, 139, FlexDirection.Rtl);
+    assert(bits(u32, a.storage[4].layout.raw.width) == 0x419b7ae1);
+    assert(a.storage[3].layout.raw.width == a.storage[4].layout.raw.width);
+}
+
+fn allocation_short(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 11.75, height: 38 };
+}
+
+// Percentage limits are consistent on a common owner. The label's
+// minimum on the wider nested row must not cancel negative space.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 35.75, 217, false, false);
+    a.storage[0].style.items = FlexAlign.Start;
+    var row = allocation_child(&a, 1);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    allocation_child(&a, 2).width = flex_points(53);
+    var peer = allocation_child(&a, 2);
+    peer.width = flex_points(33);
+    peer.shrink = 1;
+    var text = allocation_child(&a, 2);
+    text.shrink = 1;
+    text.min_width = flex_percent(32.5);
+    text.max_width = flex_percent(80);
+    flex_set_measure(&a.tree, 5, 0, allocation_short);
+    allocation_run(&a);
+    assert(a.storage[1].layout.raw.width == 97.75);
+    assert(a.storage[1].layout.overflow);
+}
+
+// A stretched leaf can reuse its final layout after a new fit. Siblings
+// advance by the fitted width even when the published width stays cached.
+test() {
+    var wider = bits(f32, 0x41800001);
+    for (var pass = 0; pass < 2; pass++) {
+        var a: Allocation = default;
+        var warm = pass != 0;
+        allocation_begin(&a, warm ? 16 : wider, warm ? 20 : FlexUndefined, false, false);
+        a.tree.scale = 0;
+        a.options.scale = 0;
+        var leaf = allocation_child(&a, 1);
+        leaf.width = flex_points(4);
+        leaf.grow = 1;
+        var marker = allocation_child(&a, 1);
+        marker.width = flex_points(12);
+        marker.height = flex_points(20);
+        if warm {
+            allocation_run(&a);
+            assert(a.storage[2].layout.position.left == 4);
+            flex_set_dimension(&a.tree, 1, FlexDimension.Width, flex_points(wider));
+            flex_set_dimension(&a.tree, 1, FlexDimension.Height, default);
+        }
+        allocation_run(&a);
+        assert(bits(u32, a.storage[1].layout.raw.width) == (warm ? 0x40800000 : 0x40800004));
+        assert(bits(u32, a.storage[2].layout.position.left) == 0x40800004);
+    }
+}
+
+// Aspect history 2. The main allocation can shrink to zero. A ratio
+// transfer still leaves seven points of padding before the next child.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 60, 80, false, false);
+    flex_config_remove(&a.options, FlexBorderRatio | FlexOverrideCross);
+    var leaf = allocation_child(&a, 1);
+    leaf.width = flex_points(88);
+    leaf.shrink = 1;
+    leaf.grow = 1;
+    leaf.ratio = 2;
+    flex_set(&leaf.padding, FlexEdge.Left, flex_points(7));
+    allocation_child(&a, 1).width = flex_points(72);
+    allocation_run(&a);
+    assert(a.storage[1].layout.raw.width == 7);
+    assert(a.storage[2].layout.position.left == 7);
+}

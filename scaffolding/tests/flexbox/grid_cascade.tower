@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: MIT
+// Three nested grids. Each contains a measured sibling before its nested
+// panel, then the innermost grid moves three labels around a reserved cell.
+// Replay one seed for every visit, or a closed interval for a summary.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import trees;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct CascadeReport {
+    layouts: usize; nodes: usize; calls: usize; visits: usize;
+    states: usize; offers: usize; streams: usize; failed: usize;
+    measures: VisitFailures;
+}
+
+fn cascade_track(index: usize): FlexTrack {
+    if index == 1 { return { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default }; }
+    if index == 2 { return { min: { unit: FlexTrackUnit.Points, value: 32.25 }, ..default }; }
+    if index == 3 { return { range: true, min: {unit: FlexTrackUnit.Points, value: 7.5},
+        max: {unit: FlexTrackUnit.Fr, value: 0.5} }; }
+    return default;
+}
+
+fn cascade_history(seed: u32, verbose: bool, results: CascadeReport*): void {
+    var key = convert(usize, seed - 1);
+    var options = key / 64;
+    var vertical = (options & 1) != 0;
+    var dense = (options & 2) != 0;
+    var spanning = (options & 4) != 0;
+    var dependent = (options & 8) != 0;
+    var intrinsic = (options & 16) != 0;
+    var nodes: FlexNode[8];
+    var tree = flex_tree(&nodes[0], 8);
+    tree.scale = (options & 32) != 0 ? 2 : 0;
+    var grids: FlexGrid[3] = default;
+    var first: FlexTrack[6] = default;
+    var automatic: FlexTrack[2] = default;
+    automatic[1] = cascade_track(1);
+    var parent: usize = 0;
+    var leaves: usize[5];
+    for (var i: usize = 0; i < 3; i++) {
+        parent = flex_add(&tree, parent);
+        var panel = flex_edit(&tree, parent);
+        var grid = &grids[i];
+        panel.grid = grid;
+        panel.display_grid = true;
+        panel.column_gap = flex_points(1.25);
+        panel.row_gap = flex_points(0.75);
+        grid.by_column = vertical != (i == 1);
+        grid.dense = dense;
+        first[i * 2] = cascade_track(key % 4);
+        key /= 4;
+        first[i * 2 + 1] = cascade_track(3);
+        var main = grid.by_column ? &grid.rows : &grid.columns;
+        var cross = grid.by_column ? &grid.columns : &grid.rows;
+        main.tracks = { data: &first[i * 2], count: 1 };
+        main.automatic = { data: &automatic[1], count: 1 };
+        cross.automatic = { data: &automatic[0], count: 2 };
+        leaves[i] = flex_add(&tree, parent);
+    }
+    leaves[3] = flex_add(&tree, parent);
+    leaves[4] = flex_add(&tree, parent);
+    var anchor: FlexGrid = default;
+    anchor.columns.start = flex_grid_line(1, false);
+    anchor.rows.start = flex_grid_line(1, false);
+    flex_edit(&tree, leaves[4]).grid = &anchor;
+    var bridge: FlexGrid = default;
+    if spanning {
+        var along = vertical ? &bridge.rows : &bridge.columns;
+        along.end = flex_grid_line(2, true);
+        flex_edit(&tree, leaves[2]).grid = &bridge;
+    }
+    var own: Trace[5] = default;
+    var other: Trace[5] = default;
+    var order: u32 = 0;
+    var native_order: u32 = 0;
+    for (var i: usize = 0; i < 5; i++) {
+        var index = convert(f32, i);
+        own[i].intrinsic = { width: 17.5 + 3 * index, height: 9.25 + index };
+        own[i].response = i % 2 == 0 ? Response.Fixed : Response.Constrained;
+        if dependent { own[i].response = i % 2 == 0 ? Response.FromWidth : Response.FromHeight; }
+        other[i] = own[i];
+        own[i].sequence = &order;
+        other[i].sequence = &native_order;
+        flex_set_measure(&tree, leaves[i], bits(usize, &own[i]), trace_measure);
+    }
+    var refs: ReferenceNode*[9];
+    var config = oracle_open(&tree, &refs[0], 9);
+    defer oracle_close(config, &refs[0]);
+    for (var i: usize = 0; i < 5; i++) {
+        YGNodeSetContext(refs[leaves[i]], &other[i]);
+        YGNodeSetMeasureFunc(refs[leaves[i]], reference_measure);
+    }
+    var local: Observed = default;
+    var remote: Observed = default;
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Grid listener", 0); }
+    tree.events = &events;
+    var state: Comparison = { name: "cascade", seed: convert(usize, seed), verbose: verbose, ..default };
+    var offers = state;
+    offers.name = "cascade-call";
+    var stream = state;
+    stream.name = "cascade-event";
+    for (var pass: usize = 0; pass < 10; pass++) {
+        if pass == 3 || pass == 7 {
+            // A second explicit track changes the automatic placement.
+            var axis = vertical ? &grids[2].rows : &grids[2].columns;
+            axis.tracks.count = pass == 3 ? 2 : 1;
+            flex_edit(&tree, parent).grid = &grids[2];
+            oracle_grid(refs[parent], &grids[2]);
+        }
+        if pass == 4 || pass == 6 {
+            // Change a deep label and its ancestor's sibling, then undo.
+            for (var j: usize = 0; j < 2; j++) {
+                var i: usize = (j == 0) == (pass == 4) ? 4 : 0;
+                own[i].intrinsic.width += pass == 4 ? 6.75 : -6.75;
+                own[i].intrinsic.height += pass == 4 ? 3.5 : -3.5;
+                other[i].intrinsic = own[i].intrinsic;
+                flex_mark_dirty(&tree, leaves[i]);
+                YGNodeMarkDirty(refs[leaves[i]]);
+            }
+        }
+        if pass == 3 || pass == 4 || pass == 6 || pass == 7 {
+            state.pass = pass;
+            state.name = "cascade-edit";
+            compare_nodes(&tree, &refs[0], &state, false);
+        }
+        var small = pass >= 2 && pass < 8;
+        var owner: FlexSize = { width: small ? 46.25 : 120.5, height: small ? 35.75 : 83.25 };
+        if !small && intrinsic { owner.width = FlexUndefined; }
+        var direction = pass >= 5 && pass < 8 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        state.name = "cascade";
+        state.pass = pass;
+        local = default;
+        remote = { refs: &refs[0], nodes: tree.count, ..default };
+        compare_tree(&tree, &refs[0], &state, owner, direction);
+        offers.pass = pass;
+        for (var i: usize = 0; i < 5; i++) {
+            offers.node = leaves[i];
+            compare_calls(&offers, &own[i], &other[i]);
+            results.calls += other[i].count;
+            own[i].count = 0;
+            other[i].count = 0;
+        }
+        order = 0;
+        native_order = 0;
+        stream.pass = pass;
+        inspect_events(&stream, &local, &remote, &results.measures, verbose);
+        results.layouts++;
+        results.visits += remote.count;
+    }
+    results.nodes += state.visits;
+    if state.errors > 0 { results.states++; }
+    if offers.errors > 0 { results.offers++; }
+    if stream.errors > 0 { results.streams++; }
+    if state.errors + offers.errors + stream.errors > 0 {
+        results.failed++;
+        printf("FAILED %s seed=%zu states=%zu calls=%zu %s=%u\n", "cascade", state.seed,
+            state.errors, offers.errors, "events", convert(u32, stream.errors), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var start: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var stop: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? start : 4096);
+    if argc > 3 || start == 0 || stop < start || stop > 4096 { return 2; }
+    var total: CascadeReport = default;
+    for (var seed = start; seed <= stop; seed++) { cascade_history(seed, argc == 2, &total); }
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u\n", "cascade", convert(usize, stop - start + 1),
+        total.layouts, total.nodes, "calls", convert(u32, total.calls), 0);
+    printf("%s states=%zu offers=%zu streams=%zu %s=%u visits=%u\n", "cascade", total.states, total.offers,
+        total.streams, "failures", convert(u32, total.failed), convert(u32, total.visits));
+    report_measures("cascade", &total.measures);
+    return total.failed == 0 ? 0 : 1;
+}

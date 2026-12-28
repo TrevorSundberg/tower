@@ -6,7 +6,7 @@ import ..library.flexbox.pixels;
 
 struct Call { width: FlexConstraint; height: FlexConstraint; order: u32; }
 enum Response: u8 { Constrained, Fill, Fixed, FromHeight, FromWidth }
-struct Trace { calls: Call[32]; count: usize; intrinsic: FlexSize; response: Response; sequence: u32*; }
+struct Trace { calls: Call[256]; count: usize; intrinsic: FlexSize; response: Response; sequence: u32*; }
 
 extern fn YGNodeSetContext(node: ReferenceNode*, context: Trace*): void;
 extern fn YGNodeGetContext(node: ReferenceNode*): Trace*;
