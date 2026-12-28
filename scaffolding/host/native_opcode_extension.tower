@@ -1244,7 +1244,7 @@ fn native_store_jump(pc: usize): usize {
     var limit=convert(usize,tower_native_entry_count_v1());
     if pc>=limit || limit-pc<3 {return 0;}
     var steps=tower_native_entries_v1();
-    if steps[pc].tag!=convert(u32,NativeOpcode.Scalar)+1 || convert(usize,steps[pc].width)!=sizeof(usize)*8 ||
+    if steps[pc].tag!=convert(u32,NativeOpcode.Scalar)+1 || convert(usize,native_entry_width(steps[pc].width))!=sizeof(usize)*8 ||
         steps[pc+1].tag!=convert(u32,NativeOpcode.Store)+1 || convert(usize,steps[pc+1].inputs[1])!=pc ||
         native_jump_target(pc+2)!=pc+3 {return 0;}
     return pc+2;
@@ -3879,7 +3879,7 @@ fn native_shared_comparison(s:NativeOpcodeSession*,c:NativeCandidate*,run:Contin
                     steps[end-1].tag!=convert(u32,NativeOpcode.Scalar)+1 || steps[end-1].width!=1 ||
                     steps[end-1].inputs[0]!=convert(u32,end-2) || steps[end-1].inputs[1]!=steps[c.refused_to+1].inputs[1] ||
                     steps[end-2].tag!=convert(u32,NativeOpcode.Scalar)+1 || steps[end-2].inputs[0]!=steps[c.refused_to].inputs[0] ||
-                    steps[end-2].width!=steps[c.refused_to].width {return false;}
+                    native_entry_width(steps[end-2].width)!=native_entry_width(steps[c.refused_to].width) {return false;}
             }
             var test=bits(NativeConditionalTargets*,prior.address);
             if convert(usize,prior.value!=0 ? test.on_true : test.on_false)!=pc {return false;}

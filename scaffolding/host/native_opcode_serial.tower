@@ -3287,7 +3287,7 @@ fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
     // Share the site lookup and word dispatch with the first Wasm repair.
     // Recording can take a scalar's observed result with all three inputs.
     // Repair needs the general interpreter to check the third input.
-    if d.width <= 64 && (kind == NativeOpcode.Scalar ||
+    if (d.width <= 64 || (kind == NativeOpcode.Scalar && serial_masked(d.width))) && (kind == NativeOpcode.Scalar ||
         (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
         if s.accepted != 0 {
             if d.inputs[2] != 0 { return visit_general(s,kind,observed,b); }
@@ -4443,11 +4443,11 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         s.staged = true;
         return true;
     }
-    // A preview may have reserved outgoing edits before reaching a guard.
-    // Its input remains owned by the same unpublished revision.
+    if s.problem != null { return false; }
+    // No guest operation has run if the packet or its incoming edits
+    // require ordered repair. Keep the input in this same proposal.
     vector_dispose(&t.deltas);
     t.stats = default;
-    s.problem = null;
     defer release_work(s);
     if !begin(s) { return false; }
     // Align by the suffix only if it can anchor an observed read in
@@ -6338,7 +6338,8 @@ struct Item {
     id: u32;
     tag: u32;
     site: u32;
-    sources: u32[3];
+    guard_bits: u32;
+    arms: u32[2];
     arguments: u32[3];
     values: u64[3];
     value: u64;
@@ -6346,13 +6347,17 @@ struct Item {
     offset: u32;
     width: u32;
     extra: u32;
+    // For a scalar, its candidate in the preceding interval. For a
+    // packet load, the next load reaching a decision or address.
     peer: u32;
 }
 struct Publish { line: u32; item: u32; byte: u32; from: u32; }
 struct Inbox { line: u32; byte: u8; after: u8; pass: bool; }
 struct Plan {
     words: vector(Carried);
-    ready: bool; prefix: usize;
+    ready: bool;
+    first_guard_load: u32;
+    prefix: usize;
     edges: usize;
     guards: vector(u32);
     original_lines: usize;
@@ -6434,10 +6439,10 @@ fn note_incoming(s: Serial*, line: Line*, lane: usize, width: usize, size: usize
     }
 }
 
-// Limit extra dependencies to a few repeatedly loaded words written
-// back unchanged. Equality is only an admission hint. Track every load
-// and all its consumers, including the store that can now change.
-struct Carried { line: u32; lane: u32; next: u64; }
+// Select repeatedly loaded words by their readers and final writer.
+// Their old and new bits can become equal or different on the next edit.
+// That must not change which dependencies a fresh plan would retain.
+struct Carried { line: u32; lane: u8; guarded: bool; next: u64; }
 var CarriedLoad: u32 = 0xffffffff;
 
 fn carry_words(s: Serial*, roots: u32*): bool {
@@ -6453,18 +6458,73 @@ fn carry_words(s: Serial*, roots: u32*): bool {
         var id = line_producer(&t.pages,line,lane);
         if id == 0 || id > t.visits.length || id != line_producer(&t.pages,line,lane+7) { continue; }
         var d = &s.steps[read_visit(t,id).site];
-        if d.tag != convert(u32,NativeOpcode.Store)+1 || d.width != 64 ||
-            bytes_compare(&line.before[lane],8,&line.after[lane],8) != 0 { continue; }
+        if d.tag != convert(u32,NativeOpcode.Store)+1 || d.width != 64 { continue; }
         var at: usize = 0;
         while at < words.length && (words.data[at].line != index || words.data[at].lane != lane) { ++at; }
         if at == words.length {
             if at == 8 { continue; }
-            if !vector_push(words,init(Carried){index,lane,0}) { return false; }
+            if !vector_push(words,init(Carried){line:index,lane:convert(u8,lane),..default}) { return false; }
         }
         if r.id == 0 || r.id > t.visits.length { return false; }
         roots[r.id] = convert(u32,at+1);
     }
     return words.length != 0;
+}
+
+// During recording, trace every operand that can invalidate the plan
+// back to its packet or incoming loads. Producers precede consumers, including a
+// store that supplies a later load. Reuse the temporary visit map as
+// one bit mask per item. Only a byte load, a full value transfer or
+// an explicit mask can narrow a dependency. Other operations require
+// the entire source, including wide or displaced memory accesses.
+fn index_guard_loads(s: Serial*, needed: u32*): void {
+    var p = &s.plan;
+    var all = maxof(u32);
+    fill(needed,0,(p.items.length+1)*sizeof(u32));
+    foreach (var id in &p.guards) { needed[id] = all; }
+    for (var i = p.items.length; i != 0; --i) {
+        var item = &p.items.data[i-1];
+        var k = bits(NativeOpcode,convert(u64,item.tag-1));
+        var bits_used = needed[i];
+        if k == NativeOpcode.Load {
+            if bits_used != 0 && item.width != 0 {
+                if item.extra == CarriedLoad {
+                    // All reads of a word share one incoming value.
+                    p.words.data[item.offset].guarded = true;
+                } else if item.extra != 0 {
+                    needed[item.extra] |= item.width == 1 && item.offset == 0 ? bits_used : all;
+                } else {
+                    item.guard_bits = bits_used;
+                    item.peer = p.first_guard_load;
+                    p.first_guard_load = convert(u32,i);
+                }
+            }
+        } else if k == NativeOpcode.Store {
+            needed[item.arguments[0]] |= bits_used;
+            needed[item.arguments[1]] = all;
+            needed[item.arguments[2]] = all;
+            continue;
+        } else if k == NativeOpcode.Scalar {
+            if bits_used == 0 { continue; }
+            var width = s.steps[item.site].width;
+            if serial_masked(width) {
+                needed[item.arguments[0]] |= bits_used & ((width & (SerialMasked-1)) >> SerialWidthBits);
+                continue;
+            }
+        } else if k == NativeOpcode.IncomingPhi || k == NativeOpcode.Phi || k == NativeOpcode.JoinPhi {
+            needed[item.arguments[0]] |= bits_used;
+            continue;
+        } else if k == NativeOpcode.Select {
+            // Both arms can become live on later edits.
+            if bits_used != 0 {
+                needed[item.arguments[0]] = all;
+                needed[item.arguments[1]] |= bits_used;
+                needed[item.arguments[2]] |= bits_used;
+            }
+            continue;
+        }
+        foreach (var id in &item.arguments) { needed[id] = all; }
+    }
 }
 
 fn build_plan(s: Serial*, prior: Serial*): bool {
@@ -6549,10 +6609,15 @@ fn plan_slice(s: Serial*, prior: Serial*, taint: u32*): bool {
         var v = read_visit(t,convert(u32,j));
         if v.site == 0 { continue; }
         var d = &s.steps[v.site];
-        if d.tag == 0 {
+        var first_read = !seen && d.tag == convert(u32,NativeOpcode.Read)+1;
+        if d.tag == 0 || first_read {
             // Thread and signal operations are separate from the entry
             // directory. Their recorded operands must keep the same values.
             // An address root also has tag zero, but has no operands.
+            // The prefix bytes are immutable during preview. A carried
+            // count or destination must stay fixed too. Only the second
+            // read and its consumers use offsets relative to this prefix.
+            if first_read { p.prefix = convert(usize,v.value); seen = true; }
             foreach (var id in &v.inputs) {
                 if id >= j { return false; }
                 if taint[id] != 0 && !vector_push(&p.guards,taint[id]) { return false; }
@@ -6561,11 +6626,7 @@ fn plan_slice(s: Serial*, prior: Serial*, taint: u32*): bool {
         }
         var k = bits(NativeOpcode,convert(u64,d.tag-1));
         if k == NativeOpcode.Move || k == NativeOpcode.Write || k == NativeOpcode.Reallocate { return false; }
-        var active = loan != 0;
-        if k == NativeOpcode.Read {
-            active = seen;
-            if !seen { p.prefix = convert(usize,v.value); seen = true; }
-        }
+        var active = loan != 0 || k == NativeOpcode.Read;
         var alternate: u32 = 0;
         if k == NativeOpcode.Select {
             if selection >= p.other.length { return false; }
@@ -6595,7 +6656,7 @@ fn plan_slice(s: Serial*, prior: Serial*, taint: u32*): bool {
             var id = v.inputs[i];
             if k == NativeOpcode.Select && i != 0 && id == 0 { id = alternate; }
             if id >= j { return false; }
-            item.sources[i] = id;
+            if k == NativeOpcode.Select && i != 0 { item.arms[i-1] = id; }
             item.arguments[i] = taint[id];
             if id != 0 { item.values[i] = t.visits.data[id-1].value; }
         }
@@ -6655,6 +6716,17 @@ fn plan_slice(s: Serial*, prior: Serial*, taint: u32*): bool {
                 if !vector_push(targets,init(Publish){convert(u32,i),q,convert(u32,b),convert(u32,a-ptr)}) { return false; }
             }
         }
+    }
+    index_guard_loads(s,taint);
+    if carries {
+        // Changing a guarded word always requires ordered validation.
+        // If none can use the extra dependencies, keep only the packet
+        // slice. No callback has run during plan construction.
+        var useful = false;
+        foreach (var &word in &p.words) {
+            if !word.guarded { useful = true; break; }
+        }
+        if !useful { return false; }
     }
     p.ready = true;
     // Store a hint for each scalar. Scheduling can perturb the relative
@@ -6763,18 +6835,31 @@ fn try_preview(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     return false;
 }
 
+// Choose ordered repair before dispatching any callback. A changed
+// input to a guard may still converge in ordinary validation.
+fn packet_can_preview(p: Plan*, prior: u8*, input: u8*): bool {
+    if bytes_compare(input,p.prefix,prior,p.prefix) != 0 { return false; }
+    var id = p.first_guard_load;
+    while id != 0 {
+        var load = &p.items.data[id-1];
+        if load.width == 1 {
+            if (convert(u32,input[load.offset]^prior[load.offset]) & load.guard_bits) != 0 { return false; }
+        } else if bytes_compare(input+load.offset,load.width,prior+load.offset,load.width) != 0 { return false; }
+        id = load.peer;
+    }
+    return true;
+}
+
 fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     var p = &s.plan;
     var t = &s.draft;
     var old = &s.old;
-    if !s.forwarded && bytes_compare(input,p.prefix,old.input.data,p.prefix) != 0 { return false; }
+    if !s.forwarded && !packet_can_preview(p,old.input.data,input) { return false; }
     t.stats = old.stats;
     t.stats.inspected = 0;
     t.stats.executed = 0;
     var writes: usize = 0;
     if !s.forwarded {
-        t.stats.edges = p.edges;
-        t.stats.inspected = p.items.length;
         // Reset tentative values on every attempt, including a packet
         // edit after a rejected or discarded incoming change.
         foreach (var &word in &p.words) {
@@ -6812,6 +6897,7 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
             var found = false;
             foreach (var &word in &p.words) {
                 if word.line == index && convert(usize,word.lane) == lane-lane%8 {
+                    if word.guarded { return false; }
                     bits(u8*,&word.next)[lane%8] = e.after;
                     found = true;
                     break;
@@ -6823,7 +6909,14 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
         p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass};
         if pass { t.deltas.data[t.deltas.length++] = *e; }
     }
-    if !s.forwarded && !evaluate(s,input) { return false; }
+    if !s.forwarded {
+        t.stats.edges = p.edges;
+        t.stats.inspected = p.items.length;
+        if !evaluate(s,input) {
+            fail(s,"Inconsistent compiled preview dependencies");
+            return false;
+        }
+    }
     t.stats.validated = t.stats.occurrences-t.stats.executed;
     if s.forwarded { return true; }
     foreach (var &entry in &p.publishes) {
@@ -6847,11 +6940,11 @@ fn publish_items(s:Serial*):void {
         if item.tag == convert(u32,NativeOpcode.Select)+1 {
             if v.header == ExtendedVisit {
                 var tail = &old.tails.data[v.second];
-                tail.second = item.values[0] != 0 ? item.sources[1] : 0;
-                tail.third = item.values[0] != 0 ? 0 : item.sources[2];
+                tail.second = item.values[0] != 0 ? item.arms[0] : 0;
+                tail.third = item.values[0] != 0 ? 0 : item.arms[1];
             } else {
                 v.second = (v.second&SelectControlMask) | (item.values[0] != 0 ?
-                    item.sources[1] : (SelectFalse|item.sources[2]));
+                    item.arms[0] : (SelectFalse|item.arms[1]));
             }
         }
         item.value = item.next;

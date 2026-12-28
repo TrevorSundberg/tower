@@ -25,6 +25,30 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 27 · Compiled callbacks before a changed decision
+
+After integrating the incoming word index, the [two-read and
+linked-history checks](temporal-opcode-research-journal.md#december-27--preserve-the-first-read-across-linked-intervals)
+passed on x64 and Wasm. On the updated gameplay build the no-aim
+input took 2.43 ms through projection and skipped all guest work
+in the next 189 ticks. One aimed shot took 345 ms. Its 23,851
+executions still required inspecting 4,240,045 occurrences.
+These separate runs include intervening gameplay and recorder
+changes. The expensive case remains open.
+
+The [linked heap audit](temporal-opcode-research-journal.md#december-27--choose-the-repair-path-before-dispatch)
+found 120 repeated compiled callbacks across five 190-tick Intgine
+corrections. Checking packet dependencies before dispatch removed
+all 120 in those cases. A native and Wasm sweep each checked 3,072
+accepted edits against fresh histories with zero wrong results,
+refusals or full recordings during repair. There were no broad edits
+in that sweep. Sustained fire still took 432 ms through projection
+and a single fire input without aim inspected 4.38 million occurrences
+to execute 1,307. These measurements precede the repeated incoming
+word index in `6efc92909`. Both targets also passed the combined
+discard and retry check after integration. The correction deadline
+remains open.
+
 ### December 27 · Changes a linked interval never read
 
 On the [linked heap test](temporal-opcode-research-journal.md#december-27--unread-bytes-between-linked-intervals),

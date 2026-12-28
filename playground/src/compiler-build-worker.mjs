@@ -27,7 +27,9 @@ self.onmessage = async ({data}) => {
     });
     const recipe = JSON.parse(new TextDecoder().decode(recipeBytes));
     if (!recipe.units.length) throw new Error('Compiler build recipe has no units');
-    const requested = ['1','2','4'].includes(buildWorkers) ? Number(buildWorkers) : 2;
+    const producing = data.collectShipped === true;
+    const widths = producing ? ['1','2','4','8'] : ['1','2','4'];
+    const requested = widths.includes(buildWorkers) ? Number(buildWorkers) : 2;
     const available = navigator.hardwareConcurrency;
     const workers = Math.min(requested, recipe.units.length, Number.isSafeInteger(available) && available > 0 ? available : 1);
     const samePaths = files.length === recipe.files.length && files.every((file,i) => file.path === recipe.files[i].path);
@@ -90,7 +92,6 @@ self.onmessage = async ({data}) => {
       }
     }
     const shipped = !compiler?.llvm && objectHost && eligible && recipe.units.length <= maxObjectCount;
-    const producing = data.collectShipped === true;
     if (producing && !(shipped && packaged)) throw new Error('Publishing objects requires the shipped LLVM and exact packaged files');
     let assets, shippedCompiler, shippedKey, sparedInputs;
     if (shipped && (producing || changedPaths.length)) {
@@ -196,7 +197,7 @@ self.onmessage = async ({data}) => {
       if (objectsFitTransferBudget(objects, producing)) {
         if (producing) {
           const published = {key:shippedKey,objects,receipts};
-          postMessage({id,published,hashes:result.hashes}, compilerObjectTransfers(published));
+          postMessage({id,published,hashes:result.hashes,stats}, compilerObjectTransfers(published));
           return;
         }
         retained = {key,edits,objects,receipts};

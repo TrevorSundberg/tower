@@ -152,6 +152,24 @@ fn native_replay_decisions(ctx:void*, m:void*, entries:vector(void*)*):void {
     }
 }
 
+var EntryAnd: u32 = 23;
+var EntryZExt: u32 = 31;
+
+// A scalar with a single tracked operand can observe fewer bits than
+// its width suggests. Strip only the recorder's widening of the result.
+fn native_scalar_entry_width(observed: void*, width: u64): u64 {
+    if width < 2 || width > 64 || LLVMIsAInstruction(observed) == null { return width; }
+    var value = LLVMGetInstructionOpcode(observed) == EntryZExt ? LLVMGetOperand(observed,0) : observed;
+    if LLVMIsAInstruction(value) == null || LLVMGetInstructionOpcode(value) != EntryAnd ||
+        LLVMGetTypeKind(LLVMTypeOf(value)) != TemporalIntegerType ||
+        LLVMGetIntTypeWidth(LLVMTypeOf(value)) != width { return width; }
+    var rhs = LLVMGetOperand(value,1);
+    if LLVMIsAConstantInt(rhs) == null { return width; }
+    var mask = LLVMConstIntGetZExtValue(rhs);
+    if mask >= SerialMaskLimit { return width; }
+    return convert(u64,SerialMasked | (convert(u32,mask) << SerialWidthBits)) | width;
+}
+
 fn native_emit_entries(ctx:void*,m:void*):bool {
     var calls: vector(BackendAssociation) = default;
     return native_emit_call_entries(ctx,m,&calls);
@@ -276,6 +294,9 @@ fn native_emit_call_entries(ctx:void*,m:void*,calls:vector(BackendAssociation)*)
             }
             } }
             if !supported { continue; }
+            if kind == NativeOpcode.Scalar && args[2] != zero && args[3] == zero && args[4] == zero {
+                args[1] = LLVMConstInt(i32type,native_scalar_entry_width(LLVMGetOperand(i,5),width),0);
+            }
             if !native_entry_store(&entries,vacant,site,LLVMConstStructInContext(ctx,&args[0],6,0)) { return false; }
         }
         block = LLVMGetNextBasicBlock(block);

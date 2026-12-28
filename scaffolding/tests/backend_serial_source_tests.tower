@@ -238,9 +238,36 @@ fn check_serial_fields(stores: bool): bool {
         if i == 7 { sum = LLVMBuildAdd(b.builder, sum, LLVMBuildLoad2(b.builder, b.i64, address, ""), ""); }
         if i == 8 { sum = LLVMBuildAdd(b.builder, sum, pointer, ""); }
     }
+    // A byte widened for recording and a 64-bit mask both keep their
+    // original widths. A dynamic mask and a literal that would truncate
+    // must keep every input bit live.
+    var masks: u64[4] = {2,SerialMaskLimit-1,SerialMaskLimit,0};
+    var start = 2*count+3;
+    for (var i: usize = 0; i < countof(masks); ++i) {
+        var ty = i == 0 ? b.i8 : b.i64;
+        var source = LLVMBuildIntCast2(b.builder,variable,ty,0,"");
+        var other = LLVMGetParam(record,2);
+        var operand: void*[3] = {lane,second,variable};
+        var input = LLVMBuildCall2(b.builder,signature,hook,&operand[0],3,"");
+        var rhs = i == 3 ? other : LLVMConstInt(ty,masks[i],0);
+        var value = LLVMBuildAnd(b.builder,source,rhs,"");
+        var word = LLVMBuildIntCast2(b.builder,value,b.i64,0,"");
+        var fields: void*[9] = {lane,LLVMConstInt(b.i64,start+i,0),scalar,
+            LLVMConstInt(b.i64,i == 0 ? 8 : 64,0),hook,word,input,zero,zero};
+        LLVMBuildCall2(b.builder,full,step,&fields[0],9,"");
+    }
     LLVMBuildRet(b.builder, sum);
-    if !entries.native_emit_entries(b.context, b.module) || !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
+    if !entries.native_emit_entries(b.context, b.module) { return false; }
+    var original = LLVMGetInitializer(serial.serial_entries(b.module));
+    if !serial.lower_serial_calls(b.module) || !backend_verify(b) { return false; }
     var table = LLVMGetInitializer(serial.serial_entries(b.module));
+    for (var i: usize = 0; i < countof(masks); ++i) {
+        var row = LLVMGetAggregateElement(table,convert(u32,start+i));
+        if row != LLVMGetAggregateElement(original,convert(u32,start+i)) { return false; }
+        var width = convert(u32,LLVMConstIntGetZExtValue(LLVMGetAggregateElement(row,1)));
+        if native_entry_width(width) != (i == 0 ? 8 : 64) || serial_masked(width) != (i < 2) ||
+            (i < 2 && ((width & (SerialMasked-1)) >> SerialWidthBits) != masks[i]) { return false; }
+    }
     for (var i: u32 = 0; i < convert(u32,count); ++i) {
         var calc = LLVMGetAggregateElement(table, 2*i+3);
         var access = LLVMGetAggregateElement(table, 2*i+4);
@@ -267,7 +294,7 @@ fn check_serial_fields(stores: bool): bool {
         if site == LLVMConstInt(b.i64, 3, 0) || site == LLVMConstInt(b.i64, 21, 0) { return false; }
         ++calls;
     }
-    return calls == count;
+    return calls == count+countof(masks);
 }
 
 // Keep the conditional's original two targets. Only its compare may disappear.

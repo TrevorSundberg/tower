@@ -1,4 +1,5 @@
 import {test, expect} from './worker-lifecycle.mjs';
+import {expectMatchedOutput} from './project-helpers.mjs';
 
 for (const serviceWorkers of ['block', 'allow']) {
   test('project stdin reaches every selected backend with service workers ' + serviceWorkers, async ({browser, baseURL}) => {
@@ -18,9 +19,7 @@ for (const serviceWorkers of ['block', 'allow']) {
       const input = page.locator('#program-input');
       const run = async output => {
         await page.locator('#execute').click();
-        await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:45000});
-        for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-          await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
+        await expectMatchedOutput(page, output, 'Finished · backends match', 45000);
       };
       const seed = 'Hello, Tower!\n';
       await expect(input).toHaveValue(seed);

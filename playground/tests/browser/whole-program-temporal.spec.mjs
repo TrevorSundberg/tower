@@ -78,8 +78,9 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     await input.fill(stdin);
     const start = await page.evaluate(() => window.executionReplies.length);
     await page.locator('#execute').click();
-    await expect.poll(() => page.evaluate(start => window.executionReplies.length - start, start), {timeout:30000}).toBe(3);
+    await page.waitForFunction(start => window.executionReplies.length >= start + 3, start, {timeout:30000});
     const replies = await page.evaluate(start => window.executionReplies.slice(start), start);
+    expect(replies).toHaveLength(3);
     evidence.push({stdin, stdout, replies});
     expect(new Set(replies.map(reply => reply.backend))).toEqual(new Set(Object.keys(panes)));
     expect(new Set(replies.map(reply => reply.id)).size).toBe(1);
@@ -354,6 +355,10 @@ test('blank project attributes short and clipped Base64 removals to the previous
   const start = Buffer.from(source).indexOf(writeCall);
   expect(start).toBeGreaterThanOrEqual(0);
   const writeSite = {file:'main.tower',start,end:start+Buffer.byteLength(writeCall)};
+  function checkWriteSites(writes) {
+    expect(writes.filter(({site}) => site?.file !== writeSite.file ||
+      site.start !== writeSite.start || site.end !== writeSite.end)).toEqual([]);
+  }
   await openTemporalProject(page,'Quartets',source);
   await page.locator('#build-targets summary').click();
   await page.getByLabel('Trace execution',{exact:true}).check();
@@ -388,15 +393,17 @@ test('blank project attributes short and clipped Base64 removals to the previous
       const receipt = JSON.parse(await pane.getAttribute('data-stream'));
       (evidence[backend] ??= []).push(receipt);
       expect(receipt).toMatchObject({mode,executionMode});
-      for (const change of receipt.outputChanges) expect(change.site).toMatchObject(writeSite);
+      checkWriteSites(receipt.outputChanges);
       if (previous) expect(receipt.previousRevision).toBe(previous);
       await page.getByLabel('Trace backend').selectOption(backend);
-      const trace = await page.evaluate(key => window.quartetTraces[key],backend);
-      expect(trace.revision).toBe(receipt.revision);
-      const spans = new Set(trace.rows.filter(row => row.span?.file === 'main.tower' && row.span.start < row.span.end)
-        .map(({span}) => span.start+'-'+span.end));
-      expect(spans.size === 0).toBe(executionMode === 'noop');
-      const painted = await page.locator('#editor .cm-content').evaluate(element => {
+      // Read the worker trace and the visible editor in one turn. Only
+      // distinct source ranges need to cross the browser boundary.
+      const {revision,executed,painted} = await page.locator('#editor .cm-content').evaluate((element,key) => {
+        const trace = window.quartetTraces[key];
+        const executed = new Set();
+        for (const {span} of trace.rows) {
+          if (span?.file === 'main.tower' && span.start < span.end) executed.add(span.start+'-'+span.end);
+        }
         const view = element.cmView.rootView.view;
         const spans = [];
         for (const decorations of view.state.facet(view.constructor.decorations)) {
@@ -407,9 +414,11 @@ test('blank project attributes short and clipped Base64 removals to the previous
             spans.push(attrs['data-trace-start']+'-'+attrs['data-trace-end']);
           }
         }
-        return spans;
-      });
-      expect(new Set(painted)).toEqual(spans);
+        return {revision:trace.revision,executed:[...executed],painted:spans};
+      },backend);
+      expect(revision).toBe(receipt.revision);
+      expect(executed.length === 0).toBe(executionMode === 'noop');
+      expect(new Set(painted)).toEqual(new Set(executed));
       await expect(pane).toHaveJSProperty('textContent',output);
       const badges = pane.locator('..').locator('.stdout-removal');
       const removals = receipt.stdoutRemovals ?? [];
@@ -440,14 +449,14 @@ test('blank project attributes short and clipped Base64 removals to the previous
       const count = input === prefix ? 115 : 4;
       expect(oldWrites).toHaveLength(count);
       expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(count);
-      for (const write of oldWrites) expect(write.occurrence).toBeGreaterThan(0);
+      expect(oldWrites.filter(({occurrence}) => !Number.isSafeInteger(occurrence) || occurrence <= 0)).toEqual([]);
       const retired = removals[0].effects;
       expect(retired.map(effect => effect.ordinal)).toEqual(oldWrites.map(w => w.outputStart/4));
       if (input === prefix) {
         expect(removals[0]).toMatchObject({start:568,end:1028,displayStart:568,displayEnd:1028,
           preview:'ZXJpZW9ybm1vd2Vpcm5nbDthc2pudmRx',clipped:true});
       }
-      for (const effect of retired) expect(effect.site).toMatchObject(writeSite);
+      checkWriteSites(retired);
       expect(retired.map(({start,end,occurrence}) => [start,end,occurrence])).toEqual(
         oldWrites.map(({outputStart,outputEnd,occurrence}) => [outputStart,outputEnd,occurrence]));
       await expect(badges).toHaveAttribute('data-occurrences',oldWrites.map(write => write.occurrence).join(' '));

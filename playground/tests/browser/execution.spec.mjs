@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics, openManualEditor} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics, openManualEditor, waitForAnalysis, expectMatchedOutput} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const grammar = 'import foundation;'; // These fixtures exercise basic operations.
@@ -33,15 +33,12 @@ test.beforeEach(async ({ page, request }, info) => {
   // The permit fixture opens an executable project on a cold parser.
   // Wait for its first matching execution before inspecting the status.
   if (project) await expect(page.locator('#execution-status')).toContainText('backends match', {timeout:30000});
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
 });
 
 test('initializer inference shows explicit checked types and clear dependency errors', {tag:'@desktop-only'}, async ({page},info) => {
   await selectDocument(page, 'inference.tower');
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:30000});
-  for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '42\ntrue\n43\n42\n');
-  }
+  await expectMatchedOutput(page, '42\ntrue\n43\n42\n', 'Finished · backends match', 30000);
   await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('var answer = add_one(41);');
   // Shared-node lowering may name intermediate values. The UI contract is
   // explicit inferred types; matching execution above checks their values.
@@ -54,9 +51,8 @@ test('initializer inference shows explicit checked types and clear dependency er
   await expect(page.locator('.tw-inline-error-message')).toHaveText("Cannot infer the type of 'a': initializer dependency cycle a -> b -> a; add an explicit type annotation");
   await page.screenshot({path:`../build/inference-cycle-${info.project.name}.png`});
   await setSource(page,'import tower; var answer = 42; print(answer);');
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
+  await expectMatchedOutput(page, '42\n', 'Finished · backends match', 10000);
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '42\n');
 });
 
 test('grammar and semicolon diagnostics recover into a working increment program', async ({ page }, info) => {
@@ -86,9 +82,7 @@ test('grammar and semicolon diagnostics recover into a working increment program
   await expect(page.locator('.tw-error-point')).toHaveCount(1);
   await selectDocument(page, 'increment.tower');
   await expect(page.locator('#filename')).toHaveText('increment.tower');
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:30000});
-  await expect(page.locator('#execution-output')).toHaveText('5\n6\n7\n7\n9\n');
-  await expect(page.locator('#llvm-output')).toHaveText('5\n6\n7\n7\n9\n');
+  await expectMatchedOutput(page, '5\n6\n7\n7\n9\n', 'Finished · backends match', 30000);
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect.poll(()=>outputText(page,'core-instructions')).toContain(' + 1;');
   await expect.poll(()=>outputText(page,'llvm-after')).not.toContain('post_increment');
@@ -128,7 +122,7 @@ test('infinite execution stays responsive, cancels, and rejects results after ed
   await setSource(page, grammar + '\nprint(42);');
   await expect(page.locator('#execution-status')).toHaveText('Cancelled by edit');
   await expect(page.locator('#execution-output')).toContainText('7');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toContainText('Finished');
   await expect(page.locator('#execution-output')).toHaveText('42\n');
@@ -205,9 +199,10 @@ test('automatic execution waits for valid edits, cancels loops and recovers from
   await page.getByRole('tab', {name:'Parse tree'}).click();
   await page.locator('#tokens').check();
   await page.locator('.document-root').click();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#execution-status')).toHaveText('Cancelled');
   await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
+  await expect(page.locator('#execution-status')).toContainText('Failed', {timeout:30000});
   await expect(page.locator('.tw-inline-error-message')).toContainText('Division by zero');
   await setSource(page, grammar + '\nloop {}');
   await expect(page.locator('#execution-status')).toHaveText('Updating…');
@@ -222,13 +217,13 @@ test('automatic execution waits for valid edits, cancels loops and recovers from
 test('auto execution can be disabled, persisted and enabled again', {tag:'@mobile-only'}, async ({ page }) => {
   await page.locator('#auto-execute').uncheck();
   await setSource(page, grammar + '\nprint(12);');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#execution-output')).toHaveText('');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-output')).toHaveText('12\n');
   await page.reload();
   await expect(page.locator('#auto-execute')).not.toBeChecked();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#execution-output')).toHaveText('');
   await page.locator('#auto-execute').check();
   await expect(page.locator('#execution-output')).toHaveText('12\n');
@@ -304,10 +299,7 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
       };
     });
     await selectDocument(page, 'functions.tower');
-    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', { timeout: 30000 });
-    for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
-      await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '720\n721\n');
-    }
+    await expectMatchedOutput(page, '720\n721\n', 'Finished · backends match', 30000);
     await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn factorial(n: i32): i32');
     await expect.poll(()=>outputText(page,'llvm-before')).toContain('alloca');
     await expect.poll(()=>outputText(page,'llvm-after')).toContain('define void @tower_main');
@@ -489,9 +481,7 @@ test('LLVM loading can be cancelled without obsolete results replacing a new run
   }
   await setSource(page, grammar + '\nprint(34);');
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-output')).toHaveText('34\n');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
-  await expect(page.locator('#llvm-output')).toHaveText('34\n');
+  await expectMatchedOutput(page, '34\n', 'Finished · backends match', 10000);
   await expect(page.locator('#llvm-download')).toBeVisible();
 });
 
@@ -509,9 +499,7 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   // The active file is foundation.tower. Importing foundation here
   // would make this document import itself.
   await setSource(page, 'import tower; print(42);');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:25000});
-  for (const id of ['execution-output','fast-output','llvm-output'])
-    await expect(page.locator('#'+id)).toHaveJSProperty('textContent', '42\n');
+  await expectMatchedOutput(page, '42\n', 'Finished · backends match', 25000);
   expect(page.workers()).toContain(warmed);
   // Fast instantiates the warmed module in its own worker without a second download.
   expect(requests.filter(url=>url.includes('tower-llvm.wasm'))).toHaveLength(0);

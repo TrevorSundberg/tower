@@ -255,7 +255,7 @@ fn check_select_storage(): void {
         expect((s.draft.visits.data[id-1].header == ExtendedVisit) == (id == 65 || id == 66),
             "Wrong select encoding at boundary");
         expect(vector_push(&s.plan.items,init(Item){id:id,tag:convert(u32,NativeOpcode.Select)+1,
-            sources:{9,23,63},next:7,..default}),"Missing previewed select");
+            arms:{23,63},next:7,..default}),"Missing previewed select");
     }
     var extra: Visit = {site:VisitSiteMask-1,..default};
     record_select(&s,&extra,&chain);

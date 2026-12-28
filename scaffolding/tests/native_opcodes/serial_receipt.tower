@@ -1723,8 +1723,8 @@ fn check_plan_select(): void {
         var ok = build_plan(&s,null);
         if pass != 0 { require(!ok,"Accepted a cycle in an inactive select"); continue; }
         var items = &s.plan.items;
-        require(ok && items.length == 3 && items.data[1].id == 5 && items.data[1].sources[1] == 2 &&
-            items.data[1].arguments[0] == 1 && items.data[2].id == 6 && items.data[2].sources[1] == 1 &&
+        require(ok && items.length == 3 && items.data[1].id == 5 && items.data[1].arms[0] == 2 &&
+            items.data[1].arguments[0] == 1 && items.data[2].id == 6 && items.data[2].arms[0] == 1 &&
             items.data[2].arguments[2] == 1,"Lost a select condition, arm or alternate");
     }
 }

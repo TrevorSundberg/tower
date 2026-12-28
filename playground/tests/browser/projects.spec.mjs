@@ -6,7 +6,8 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts, observeTemporalGraph, openManualEditor} from './project-helpers.mjs';
+import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts,
+  observeTemporalGraph, openManualEditor, waitForAnalysis, expectMatchedOutput} from './project-helpers.mjs';
 
 // Each case owns its browser storage, project and downloads. Keep the
 // edits within each project together while other projects run independently.
@@ -43,15 +44,13 @@ function recordedWrites() {
 }
 async function executeProject(page, output) {
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
-  for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
+  await expectMatchedOutput(page, output, 'Finished · backends match', 30000);
 }
 async function selectStronghold(page, example) {
   await page.locator('#project-kind').selectOption('example:stronghold_' + example);
   await expect(page.locator('#filename')).toHaveText('stronghold_' + example + '.tower');
   // Rendering the new project's tree can move Execute on a phone.
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
 }
 async function editAndExecute(page, before, after, output) {
   const source = await outputText(page, 'editor');
@@ -61,10 +60,8 @@ async function editAndExecute(page, before, after, output) {
 }
 async function expectConversionFailure(page, output) {
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
+  await expectMatchedOutput(page, output, 'Failed · backends match', 10000);
   await expect(page.locator('#editor-error')).toHaveAttribute('title', /Numeric conversion out of range/);
-  for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
 // Use the project picker between examples on the same manual-execution page.
 // Each step checks the original program and runs an edit on all three backends.
@@ -557,7 +554,7 @@ test('switching projects cancels an infinite loop and discards stale output', {t
   await page.locator('#project-kind').selectOption('example:execution');
   await expect(page.locator('#filename')).toHaveText('execution.tower');
   await expect(page.locator('#execution-output')).toBeEmpty();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await executeProject(page, '15\n16\n');
 });
 test('errors in another project file are named without marking the active source', {tag:'@desktop-only'}, async({page}) => {
@@ -586,14 +583,14 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
 
   await prompt(page,'#rename-file',renamed.path);
   await expectSavedFiles(page, renamed.path, [renamed, main]);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await prompt(page,'#new-file','../escape.tower');
   await expect(page.locator('#error-message')).toContainText('relative file path');
   await expectSavedFiles(page, renamed.path, [renamed, main]);
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue(files.id);
   await expectSavedFiles(page, renamed.path, [renamed, main]);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await executeProject(page, '2\n');
 
   await page.locator('[data-path="main.tower"]').click();
@@ -616,7 +613,7 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue(files.id);
   await expectSavedFiles(page, main.path, [standalone]);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await executeProject(page, '1\n');
 });
 test('pending link-file reads cannot leak into a different project', {tag:'@desktop-only'}, async({page}) => {

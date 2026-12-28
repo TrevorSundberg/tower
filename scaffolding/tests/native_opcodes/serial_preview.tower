@@ -221,6 +221,31 @@ fn preview_then_ordinary(first:u8, most:usize):void {
     apply_delta(ptr,&edits[0],n,&wanted[0]);
     proof(s,ptr,&wanted[0]);
 }
+// Install a counter only in the preview directory. Ordered repair opens
+// the guest's own directory again. Do not charge the successful dispatch
+// there for speculative work abandoned by a preview.
+var preview_loads: usize;
+var preview_read: function(void,u32,void**,void*,usize,usize*);
+fn count_preview_read(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    ++preview_loads;
+    preview_read(site,slots,context,size,written);
+}
+fn watch_packet(s: Serial*, steps: CompiledEntryStep*): void {
+    copy(steps,s.steps,s.sites*sizeof(CompiledEntryStep));
+    foreach (var &item in &s.plan.items) {
+        if item.tag == convert(u32,NativeOpcode.Load)+1 && item.width == 1 &&
+            item.extra == 0 && item.offset == s.plan.prefix {
+            var step = &steps[item.site];
+            preview_read = bits(function(void,u32,void**,void*,usize,usize*),step.callback);
+            var watch: function(void,u32,void**,void*,usize,usize*) = count_preview_read;
+            step.callback = bits(void*,watch);
+            s.steps = steps;
+            preview_loads = 0;
+            return;
+        }
+    }
+    trap("No first packet load",1);
+}
 fn fallback(mode:u8):void {
     var block:u8[BlockSize];
     var ptr = &block[0];
@@ -247,8 +272,15 @@ fn fallback(mode:u8):void {
     require(!tw_native_heap_image(s,1,5,data,n,&edits[0],1),"Outside loan");
     require(s.plan.ready && s.accepted==1 && s.pending==0 && s.old.deltas.length==0,"Mutated failed revision");
     proof(s,ptr,&wanted[0]);
+    var directory = s.steps;
+    var steps = alloc(CompiledEntryStep,s.sites);
+    require(steps != null,"Missing preview directory");
+    defer { s.steps = directory; free(steps); }
+    watch_packet(s,steps);
     set_packet(data,ptr,18,14,0,0);
     require(tw_native_heap_image(s,1,6,data,n,null,0) && s.staged && tw_native_accept(s,6),"Lost fast path on refusal");
+    require(preview_loads == 1,"Expected one preview load");
+    preview_loads = 0;
     wanted = initial;
     model(&wanted[0],data);
     var changes = project(s,ptr,&edits[0]);
@@ -263,12 +295,15 @@ fn fallback(mode:u8):void {
     if mode == 4 { ++n; }
     var prior = s.old.use_count;
     require(tw_native_heap_image(s,6,7,data,n,&edits[0],count),tw_native_problem(s) ?? "replay");
+    require(preview_loads == 0,"Speculative packet load before ordered repair");
     var used = s.draft.uses.length;
     check_load_edges(&s.draft,used);
     require(!s.staged && tw_native_discard(s,7) && s.plan.ready,"Changed control, address, or consumed input used fast path");
     require(s.old.use_count == prior && s.draft.uses.data == null,"Discard changed the accepted use count");
     proof(s,ptr,&wanted[0]);
+    watch_packet(s,steps);
     require(tw_native_heap_image(s,6,8,data,n,&edits[0],count) && !s.staged && tw_native_accept(s,8) && !s.plan.ready,"Full fallback");
+    require(preview_loads == 0,"Speculative packet load after discard");
     check_load_edges(&s.old,s.old.use_count);
     require(s.old.use_count == used && s.old.uses.length == used && s.old.uses.data != null,
         "Fallback lost readers before projection");
@@ -1525,6 +1560,10 @@ fn check_link_history(l: Link*): void {
         s.old.use_count == fresh.old.use_count && digest(s) == digest(fresh),"Different linked history");
     var room = fresh.old.stats.history;
     require(s.old.stats.history <= room+room/8+4096,"Excess linked storage");
+    if s.plan.ready && s.plan.words.length != 0 {
+        require(s.plan.words.length == fresh.plan.words.length && s.plan.items.length == fresh.plan.items.length,
+            "Incoming word dependencies differ from a fresh recording");
+    }
     var owner = bits(usize,ptr);
     for (var i: usize = 0; i < BlockSize; ++i) {
         var address = owner+i;
@@ -1631,6 +1670,7 @@ fn carried_word(alias: bool): void {
         model(&wanted[0],&l.tail_packet[0]);
         require(stage_tail(&l,i*2+1,n) && l.tail.staged == !alias,"Retry word preview");
         settle_tail(&l,i*2+1,&wanted[0]);
+        check_link_history(&l);
     }
     // With no new predecessor edits, read the latest accepted word.
     set_packet(&l.tail_packet[0],ptr,8,65,1,flag);
@@ -1638,15 +1678,124 @@ fn carried_word(alias: bool): void {
     model(&next[0],&l.tail_packet[0]);
     require(stage_tail(&l,8,0) && l.tail.staged == !alias,"Lost word on packet change");
     settle_tail(&l,8,&next[0]);
+    check_link_history(&l);
     // Change the intervening store's address. Ordinary validation must
     // now see the corrected incoming bytes and the new reaching writer.
     set_packet(&l.tail_packet[0],ptr,8,65,0,flag);
     model(&l.head_bytes[0],&l.tail_packet[0]);
     require(stage_tail(&l,9,0) && !l.tail.staged,"Changed word destination was previewed");
     settle_tail(&l,9,&l.head_bytes[0]);
+    check_link_history(&l);
+}
+
+// Two separate tests of a byte after a select, a store and a load.
+// Include both select arms even when only one has been live so far.
+fn check_guard_bits(): void {
+    var steps: CompiledEntryStep[3] = default;
+    steps[1].width = SerialMasked | (2<<SerialWidthBits) | 8;
+    steps[2].width = SerialMasked | (4<<SerialWidthBits) | 8;
+    require(native_entry_width(steps[1].width) == native_entry_width(steps[2].width),
+        "Two constant masks on the same type changed the loop update width");
+    var s: Serial = {steps:&steps[0],sites:countof(steps),..default};
+    defer clear_plan(&s.plan);
+    var p = &s.plan;
+    for (var i: u32 = 0; i < 3; ++i) {
+        require(vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Load)+1,width:1,offset:i,..default}),
+            "Missing guard input");
+    }
+    require(vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Select)+1,arguments:{1,2,3},..default}) &&
+        vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Store)+1,arguments:{4,0,0},width:1,..default}) &&
+        vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Load)+1,extra:5,width:1,..default}) &&
+        vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Phi)+1,arguments:{6,0,0},..default}) &&
+        vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Scalar)+1,site:1,arguments:{7,0,0},..default}) &&
+        vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Scalar)+1,site:2,arguments:{7,0,0},..default}) &&
+        vector_push(&p.items,init(Item){tag:convert(u32,NativeOpcode.Conditional)+1,arguments:{8,0,0},..default}) &&
+        vector_push(&p.guards,9),"Missing guard dependencies");
+    var needed = alloc(u32,p.items.length+1);
+    require(needed != null,"Missing guard scratch");
+    defer free(needed);
+    index_guard_loads(&s,needed);
+    var original: u8[3] = {1,2,3};
+    for (var i: usize = 0; i < countof(original); ++i) {
+        for (var bit: u8 = 1; bit != 0; bit <<= 1) {
+            var next = original;
+            next[i] ^= bit;
+            require(packet_can_preview(p,&original[0],&next[0]) == (i != 0 && (bit&6) == 0),
+                "Incorrect decision mask on select or memory edge");
+        }
+    }
+    // A decision reached through either read protects the entire
+    // incoming word. Its offset is a word slot, outside the packet.
+    require(vector_push(&p.words,init(Carried){..default}),"Missing incoming word");
+    for (var i: usize = 1; i < countof(original); ++i) {
+        var load = &p.items.data[i];
+        load.extra = CarriedLoad;
+        load.width = 8;
+        load.offset = 0;
+    }
+    p.first_guard_load = 0;
+    index_guard_loads(&s,needed);
+    require(p.words.data[0].guarded && p.first_guard_load == 1 && p.items.data[0].peer == 0,
+        "Lost incoming word guard or treated its slot as a packet offset");
+}
+
+// An incoming count can make the first read part of the slice. Its
+// consumer still reads byte zero when only the second packet changes.
+fn check_prefix_reader(): void {
+    var steps: CompiledEntryStep[4] = default;
+    var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var load = convert(u32,NativeOpcode.Load)+1;
+    steps[1] = {tag:load,width:8,callback:bits(void*,read),..default};
+    steps[2] = {tag:load,width:64,..default};
+    steps[3] = {tag:convert(u32,NativeOpcode.Read)+1,..default};
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+    var lane = &s.coordinator;
+    s.lane = lane;
+    lane.owner = &s;
+    defer dispose(&s.draft);
+    defer clear_plan(&s.plan);
+    defer release_work(&s);
+    var packet: u8[2] = {65,66};
+    require(open_lane(&s,lane) && bytes_append(&s.draft.input,&packet[0],sizeof(packet)) &&
+        vector_push(&s.plan.words,init(Carried){next:1,..default}),"Missing incoming read count");
+    var first = append(&s,{value:100,..default},null);
+    var second = append(&s,{value:101,..default},null);
+    var count = append(&s,{site:2,value:1,..default},site_binding(lane,2));
+    var data = append(&s,{site:2,value:42,..default},site_binding(lane,2));
+    var stream = site_binding(lane,3);
+    var v: Visit = {site:3,value:1,inputs:{0,first,count},..default};
+    var prefix = record_visit(&s,&v,stream,true);
+    v.inputs[1] = second;
+    v.inputs[2] = 0;
+    var body = record_visit(&s,&v,stream,true);
+    var a = append(&s,{site:1,value:65,inputs:{first,0,0},..default},site_binding(lane,1));
+    var b = append(&s,{site:1,value:66,inputs:{second,0,0},..default},site_binding(lane,1));
+    var roots = alloc(u32,s.draft.visits.length+1);
+    require(roots != null,"Missing prefix dependencies");
+    defer free(roots);
+    fill(roots,0,(s.draft.visits.length+1)*sizeof(u32));
+    roots[count] = 1;
+    require(vector_push(&s.draft.uses,init(ByteUse){count,0}) &&
+        vector_push(&s.draft.uses,init(ByteUse){data,0}) &&
+        vector_push(&s.draft.uses,init(ByteUse){a,prefix}) && vector_push(&s.draft.uses,init(ByteUse){b,body}) &&
+        !plan_slice(&s,null,roots) && s.plan.words.data[0].guarded,"Kept a slice with only guarded words");
+    clear_plan(&s.plan);
+    fill(roots,0,(s.draft.visits.length+1)*sizeof(u32));
+    roots[count] = 1;
+    roots[data] = 2;
+    require(vector_push(&s.plan.words,init(Carried){next:1,..default}) &&
+        vector_push(&s.plan.words,init(Carried){next:42,..default}) && plan_slice(&s,null,roots) &&
+        s.plan.words.data[0].guarded && !s.plan.words.data[1].guarded,"Lost the incoming read count guard");
+    packet[1] = 67;
+    // Only the second read and its load are dispatched.
+    require(packet_can_preview(&s.plan,s.draft.input.data,&packet[0]) && evaluate(&s,&packet[0]) &&
+        s.draft.stats.executed == 2 && s.plan.items.data[s.plan.items.length-1].next == 67,
+        "Second read changed a consumer of the first");
 }
 
 fn check_serial_preview(): i32 {
+    check_prefix_reader();
+    check_guard_bits();
     carried_word(false);
     carried_word(true);
     held_packet(0,false);

@@ -5,6 +5,7 @@ import {spawn, execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {createHash} from 'node:crypto';
+import {availableParallelism, totalmem} from 'node:os';
 import {mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import path from 'node:path';
@@ -25,19 +26,23 @@ export async function collectFirstEdit() {
     browser = await chromium.launch({headless:true, executablePath:process.env.CHROME});
     const page = await browser.newPage();
     await page.goto(address + '/capabilities.json');
-    const result = await page.evaluate(async () => {
+    // Each lane owns a compiler instance. Only use the wider pool when the
+    // packaging job has the CPU grant and room beside the native builds.
+    const wide = Number(process.env.TOWER_BUILD_JOBS) >= 8 && availableParallelism() >= 8 &&
+      Math.min(totalmem(), process.constrainedMemory?.() || Infinity) >= 32 * 1024 ** 3;
+    const result = await page.evaluate(async buildWorkers => {
       const {files,units} = await fetch('./compiler/project.json').then(r => r.json());
       const worker = new Worker('./compiler-build-worker.js',{type:'module'});
       const timer = AbortSignal.timeout(600000);
       try {
-        const {published,hashes} = await new Promise((resolve,reject) => {
+        const {published,hashes,stats} = await new Promise((resolve,reject) => {
           timer.onabort = () => reject(timer.reason);
           worker.onmessage = ({data}) => {
             if (data.error) reject(new Error(data.error));
             else if (data.published) resolve(data);
           };
           worker.onerror = event => reject(new Error(event.message));
-          worker.postMessage({id:1,compiler:{revision:0},files,buildWorkers:'4',collectShipped:true});
+          worker.postMessage({id:1,compiler:{revision:0},files,buildWorkers,collectShipped:true});
         });
         if (published.objects.length !== units.length) throw new Error('Incomplete shipped object set');
         const encode = bytes => {
@@ -45,14 +50,14 @@ export async function collectFirstEdit() {
           for (const byte of bytes) s += String.fromCharCode(byte);
           return btoa(s);
         };
-        return {key:published.key,hashes,rows:units.map(({object:name},i) => {
+        return {key:published.key,hashes,stats,rows:units.map(({object:name},i) => {
           const {reads,readSize,lookupVersion} = published.receipts[i];
           if (lookupVersion !== 1 || !readSize || reads.length !== readSize || reads.at(-1) !== 0)
             throw new Error('Incomplete observed read list for ' + name);
           return {name, readSize, lookupVersion, reads:encode(reads), object:encode(published.objects[i])};
         })};
       } finally { timer.onabort = null; worker.terminate(); }
-    });
+    },wide ? '8' : '4');
     const rows = [];
     for (const {object,...row} of result.rows) {
       const bytes = Buffer.from(object,'base64');
@@ -64,7 +69,7 @@ export async function collectFirstEdit() {
     await rename(stage,path.join(root,'compiler/first-edit'));
     const objects = rows.map(({name,size,hash}) => ({name,size,hash}));
     const bytes = objects.reduce((sum, object) => sum + object.size, 0);
-    console.log(JSON.stringify({key:result.key,hashes:result.hashes,units:rows.length,bytes,objects}));
+    console.log(JSON.stringify({key:result.key,hashes:result.hashes,units:rows.length,bytes,objects,stats:result.stats}));
   } finally {
     try { await browser?.close(); }
     finally { server.kill(); await stopped; await rm(stage,{recursive:true,force:true}); }

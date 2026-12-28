@@ -1,6 +1,6 @@
 import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
-import {pasteEditorText,renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
+import {waitForAnalysis, pasteEditorText,renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
 
 // Each case owns its page and installs its own worker and editor fixtures.
 test.describe.configure({mode:'parallel'});
@@ -57,7 +57,7 @@ test.beforeEach(async({page})=>{
       return post.call(this,data,...rest);
     };
   });
-  await page.goto(process.env.TOWER_HOVER_TEST_URL || '/playground/');await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto(process.env.TOWER_HOVER_TEST_URL || '/playground/');await waitForAnalysis(page);
 });
 
 test('Foundation completion and declaration range follow the Bedrock keyword through undo', {tag:'@desktop-only'}, async({page,request})=>{
@@ -429,7 +429,7 @@ fn answer():i32 {
 test('saved foreach copies lose the retired explanation while preserving edits', {tag:'@mobile-only'}, async({page})=>{
   const text="// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n";
   await source(page,text);await expect.poll(()=>savedSource(page)).toBe(text);
-  await page.reload();await expect(page.locator('#status')).toContainText('Complete');
+  await page.reload();await waitForAnalysis(page);
   await expect.poll(()=>savedSource(page)).toBe("// My own explanation.\nparse Kept = 'custom';\n");
   await expect(page.getByRole('textbox',{name:'Tower source'})).not.toContainText('C++');
 });
@@ -457,7 +457,7 @@ test('late document replies cannot show a tooltip from the previous source', {ta
       return post.call(this,request,...rest);
     };
   },old);
-  await page.reload();await expect(page.locator('#status')).toContainText('Complete');
+  await page.reload();await waitForAnalysis(page);
   await source(page,old);
   await page.waitForFunction(()=>typeof window.deliverOldHover==='function');
   let position=await point(page,'previous');await page.mouse.move(position.x,position.y);
@@ -493,7 +493,7 @@ self.onmessage=event=>{
 };`;
     await route.fulfill({response,body:await response.text()+'\n'+delay});
   });
-  await page.reload();await expect(page.locator('#status')).toContainText('Complete');
+  await page.reload();await waitForAnalysis(page);
   await Promise.all([
     page.waitForEvent('console',message=>message.text()==='Delaying hover fixture document'),
     source(page,text),

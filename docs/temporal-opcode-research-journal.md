@@ -273829,3 +273829,407 @@ Retained both logs, the exact patch and the journal append under
 d4ae89f3ae2ab8a7220dc3419b5df864d0fc2eec, preserving the new
 journal entry. Verified all comparison, CMake and guide hashes.
 Repeat the entire gate on the reconciled tree.
+
+### December 27 · Choose the repair path before dispatch
+
+The linked heap preview used to call compiled operations, encounter a
+changed decision, drop the attempt and call some of those operations
+again during ordered repair. Published counters only described the
+second attempt. I traced calls across the two attempts by occurrence,
+site and all three operands in `native_opcode_serial.tower`. On a frozen
+Intgine guest the first corrected tick accounted for all 120 repeats
+in five 190-tick corrections.
+
+During initial plan construction, walk the already ordered producer
+links in reverse using the temporary visit map. Index packet loads
+that can affect a control choice, an address, a read or a thread
+operand. Include both arms of a select and follow memory links to
+stores. Preserve the required bits across byte transfers, phis and
+constant integer ANDs. Other computations conservatively require the
+whole operand. LLVM entry emission encodes a fitting constant mask in
+the scalar entry alongside its width. The aggregate and projection
+encodings stay separate. Reuse the previous source and peer storage
+in plan items. At edit time validate the packet and incoming heap
+witnesses before calling any guest operation. An affected guard goes
+directly to ordinary forward repair, where the value can still
+converge. A discrepancy inside the selected preview is an internal
+error. There is no second attempt after dispatch.
+
+A first version guarded whole bytes. On bit 7 of an input flag this
+raised first-tick inspections from 1,027 to 18,416. The guest tested
+bit 1 with an LLVM integer AND. Carrying the mask restored the short
+path without naming a game input. A regression watches the first
+packet load through a private preview directory. It failed on the
+old host on both x64 and Wasm. The new host calls it once on the
+stable path and zero times before ordered repair, including after
+discard. The test also flips each of 24 bits through a select,
+store, load and two independent masked consumers. LLVM source tests
+cover widened bytes, 64-bit masks and dynamic and oversized masks.
+
+I compared release builds on a Xeon Gold 6130 with LLVM 19.1.7 and
+Node 24.22.3. The evidence directory is
+`build/temporal-preview-routing/evidence`. Its `links` directory
+holds the native and Wasm checks, including a private Tower sweep of
+the same retained cells guest linked with the old and new serial
+lowering. I ran `serial_preview` directly and through
+`wasm_host.mjs` on CPU 26 under `/usr/bin/time -v`. Each target
+tested 256 packets in each of four modes with discard, reapply, undo
+and identical input. For each of the 3,072 accepted revisions per
+target the projected bytes matched ordinary execution, and the
+occurrences, memory producers, semantic digest and live byte bound
+matched a fresh instrumented run. Wrong results 0, refusals 0,
+whole recordings during repair 0, history failures 0. Each target
+also discarded 1,024 proposals. No edit crossed 90% execution.
+The unlowered fixture's assertion of 37 visits failed on both
+specialized guests. Both have 35 after lowering. Only the private
+specialized driver expects 35. The tracked fixture still checks 37.
+
+Eight alternating pairs per target gave these median totals in ms
+for 256 edits including acceptance and projection. Each cell gives
+old then new. Wasm address edits slowed in this sample. Total
+process times include oracle checks and startup.
+
+| Target | Data | Address | Branch | Unused bit | Eight runs wall s | User + system s | Maximum RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64 | 2.69 / 2.56 | 20.61 / 20.82 | 22.39 / 22.69 | 2.59 / 2.66 | 8.61 / 8.70 | 8.59 / 8.65 | 14336 / 14396 |
+| Wasm | 2.07 / 2.09 | 9.37 / 12.43 | 5.01 / 4.80 | 2.08 / 1.94 | 2.95 / 2.87 | 2.93 / 2.82 | 78124 / 75848 |
+
+For Intgine I kept the guest input bitcode from `670e21da6`, observer,
+runtime and ordinary simulation fixed. I changed the serial lowering
+and linked host together. Six alternating pairs on CPUs 20,22,24,26
+requested four forward workers with serial correction. The separate
+callback audit adds no timers to the paired builds. Times below are
+medians in ms through projection. CPU and peak RSS cover the entire
+process including 191 predicted ticks and the ordinary oracle.
+History sums the corrected intervals in bytes.
+
+| Edit | Repeats old / new | Executed | Inspected | Projection old / new | CPU s old / new | RSS KiB old / new | History old / new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unused flag | 0 / 0 | 12 | 1027 | 0.73 / 0.70 | 0.93 / 0.94 | 224864 / 225276 | 183835780 / 183830956 |
+| Fire once without aim | 6 / 0 | 1307 | 4380846 | 336.95 / 335.32 | 1.26 / 1.26 | 234464 / 234554 | 143292664 / 143287240 |
+| One aimed shot | 31 / 0 | 45483 | 4395601 | 370.17 / 360.63 | 1.30 / 1.30 | 237648 / 237632 | 149465672 / 149472808 |
+| Held fire | 31 / 0 | 696666 | 4448285 | 430.90 / 431.62 | 1.36 / 1.37 | 244062 / 244116 | 167428772 / 167432516 |
+| Move for one tick | 52 / 0 | 247263 | 4384151 | 369.21 / 372.00 | 1.30 / 1.31 | 237014 / 236340 | 150107592 / 150122552 |
+
+The observer checked frame and inputs during repair, then ordered
+gameplay events and four poses against ordinary Tower through
+continued play. The aimed shot changed 60 events to 64 with two more
+hit records and no extra death. Every pair agreed on the accepted
+occurrences and executed and inspected counts for every tick. A
+comparison of raw changed byte counts across processes failed at
+706 versus 707. Even repeats of one executable ranged from 704 to
+711. The gameplay checks establish neither equal raw addresses nor
+a full game history comparison. No C# or Unity rerun here.
+
+This removes duplicate dispatches without establishing a latency win.
+The dominant open question is why a single fire edit with 1,307
+executions still examines 4.38 million occurrences. Trace the first
+incoming byte that reaches a reader in each linked interval and
+measure how much ordered validation could be skipped using the
+existing dependency information. Keep history for later corrections.
+
+**Integration with repeated word reads.** These timings and the
+3,072-edit sweeps above predate the shared incoming word index in
+`6efc92909`. After merging it, both x64 and Wasm caught a lost fast
+path when a discarded word correction was retried with an additional
+packet edit. The edited flag went from 6 to 22, leaving the low bits
+read by control flow intact. Only the specialized serial pass had
+emitted masks. I moved that information into the common LLVM entry
+directory. Both targets now describe seven masked sites in this
+fixture. The backend test compares their representation before and
+after specialized lowering. Each incoming word records whether any of
+its loads can reach a decision. Such a word takes ordinary ordered
+repair when changed. Its slot is never treated as a packet offset.
+
+I ran the address-sanitized `tower-backend-tests` and relinked
+`serial_preview` with the new emitter on both targets. All three
+passed with the retry and alias checks intact. See `merge6` in the
+evidence directory for the initial failures and the two retests.
+The qualification logs retain six local deadline failures and
+four interruptions when the base changed. The closest run completed
+deployment validation at 896 s and archive verification at 902 s.
+It failed qualification. No tests were removed.
+
+**Further qualification.** The next run on `3736bb1d1` reached 188
+Playwright passes and timed out in Node and browser checks. The native
+and Wasm differential checks passed. The shader, desktop comment and
+mobile operation cases took 7.8, 7.1 and 3.6 minutes respectively, with
+substantial overlap. The independent shader control already runs in
+parallel with the later generations. Desktop exercises the missing
+manifest response, repeated generations and edits to an added root.
+Mobile removes the object index and changes the observed result. Keep
+those failure modes. The ECS matrix finished at second 851. See
+`qualification/4818550c59-191657.checkpoints` for per-test timings.
+No test count, platform or timeout changed. Fresh compiler inputs are
+needed after integrating the staged record work in `4a049bae8`.
+
+After merging `4a049bae8`, the full local gate on tree `75cc133c92`
+passed the 556 Node and 227 Playwright tests (two and one existing
+skips), with 1,005 accepted edits per target in the timed splice suite,
+130 broad edits, 287 cancellations and 163 no-ops. On each target wrong
+results, refusals, fallbacks, history failures, latency violations and
+peak violations were all zero. The full checkpoint log and splice totals
+are under `qualification/75cc133c92-194217.{checkpoints,splice}`. Local
+deployment started at 851 s. All 303 assets matched. The 900 s limit
+interrupted the cold target selection checks on both device profiles.
+No archive verification. Main also advanced to `fca283b31`, including
+the circle filter and a change to the Node test process priority. Keep
+the collision results separate from the measurements above. Reconcile
+the shared journal and retain the full recipe and all checks.
+
+On base `fca283b31`, tree `596337616e` hit the 900 s deadline twice
+during deployment verification. These two runs each had 556 Node and
+227 browser passes, the same existing skips, all 303 assets matched,
+and zero violations in the x64 and Wasm splice tests including the
+130 broad edits per target. Playwright took 746 s both times despite
+moving the build to quieter cores. The slowest cases rebuild the
+shader emitter and compiler using different object sources. Keep
+all assertions. Logs and timings are in
+`qualification/596337616e-{200446,202216}.checkpoints`. Reconcile
+the Stronghold proofs and driver update on `3a378f809`.
+
+The full local hook on base `3a378f809`, tree `f0fb57068e`, passed
+556 Node checks, 227 Playwright checks and all 1,005 edits per
+compiled target. The same two Node skips and one Playwright skip
+remain. Splice wrong results, refusals, fallbacks, history failures,
+latency violations and peak violations were each zero. Playwright
+took 740 s. Deployment began at 854 s. All 303 assets matched before
+the 900 s deadline interrupted verification of both profiles. A
+separate run against the unchanged manifest took 53.32 s and passed
+both profiles and Linux target selection. Separately creating the
+archive took 5.16 s and all 319 entries compared equal with the
+packaged site. These separate checks cannot qualify the tree. See
+`qualification/fifteenth-attempt.md` and
+`qualification/f0fb57068e-204322.checkpoints` with the evidence.
+The Flexbox change on `a3f3ee81d` only overlapped our shared journal.
+Reconciled both entries. The single-socket trial earlier in the day
+included cold compilation of both opcode matrices. Give Chromium
+cores on one socket with verified fixture inputs, and keep all
+profiles, timing limits and six Playwright workers.
+
+The hook on `714c5cc987` above `a3f3ee81d` reached the 900 s local
+limit in the browser stage. The five CTest groups, both compiled
+opcode differential suites and 556 Node checks passed with two
+existing Node skips. There were 226 numbered browser passes before
+timeout. Splice timings, SwiftShader, deployment and archiving did
+not run. See `qualification/sixteenth-attempt.md` with the evidence
+for commands, checkpoints, process placement and the longest tests.
+Single-socket placement slowed the compiler edits. Preserve both
+failure transports and the independent compiler controls. No
+coverage or deadlines changed. All owned processes drained. Merged
+the journal with `faf7d09dd` after the run and compared the code
+patch byte for byte. The next full gate needs the updated compiler.
+The offline `temporal-ticks.html` compares all five Intgine histories.
+The 950 per-tick rows matched across all six launches. At tick 190
+the changed cooldown ran four operations and inspected all 24,372.
+Measure the cost of finding incoming readers and publishing updated
+producer links separately from block execution on both the compiler
+and gameplay workloads.
+
+The same staged compiler and interpreter inputs were rebuilt against
+`faf7d09dd` before qualification. The preflight ran from 21:45:10 to
+21:50:31 UTC, including both linked opcode targets, all Intgine fixtures
+and five platform packages. It is separate from the full release gate.
+
+The full gate's slowest tests exercise distinct compiler edits. Keep
+all cases and their independent controls. The first-edit packaging
+job can use the existing eight-lane compiler pool with a grant of at
+least eight jobs, eight available CPUs and at least 32 GiB of memory.
+Leave the ordinary editor options unchanged. An isolated Chromium
+trial on the preceding frozen site compared `collectFirstEdit()`
+with four and eight lanes under Node 24.22.3. The 25 objects
+(4,446,514 bytes), index and three linked reactor hashes matched.
+Wall time was 47.15 and 39.14 s. The launcher recorded 2.14 and
+2.18 CPU s and peak RSS 143,848 and 144,992 KiB. Those process
+figures exclude the separate browser processes. Report worker
+timings in the build log only, outside the shipped assets.
+
+The two desktop whole-program tests now wait for the actual three
+backend replies and check their exact count. Base64 compares every
+retired write and source site in batches and extracts the distinct
+ranges directly from the browser's worker trace. On the same frozen
+site, I ran `bash scripts/check-release-browser.sh --reporter=list
+--project=desktop --workers=1 whole-program-temporal.spec.mjs` with
+the locked browser and Node 22.23.5. Before and after, the two checks
+passed in 35.52 and 27.55 s wall time, 24.49 and 19.31 s process CPU,
+283,480 and 237,500 KiB maximum reported RSS. These are single samples.
+In a private copy I offset the final retired LLVM write's source end by
+one. The new batch assertion failed at that write. No case, deadline,
+browser profile or removal range was dropped. Logs are in
+`qualification/first-edit-17` under the same evidence directory.
+
+### December 27 · Preserve the first read across linked intervals
+
+The linked x64 and Wasm tests caught two separate errors on the
+compiled preview path. With a carried count on the first read,
+editing AB to AC could feed C to a consumer of A. The prefix had
+become a second packet source. Keep its operands as guards, with
+only the next read indexing the edited packet. A scalar width
+comparison in the extension directory now decodes both widths
+before comparing them. A second regression came from selecting
+incoming words by equality with the last store. A changed store
+could leave a different set of dependencies from a fresh recording.
+Select by readers and final writer. When every word feeds a guard,
+discard that optional index at construction and keep the packet
+dependencies. Any change to a guarded word already requires the
+ordered path. No operation has been dispatched at that decision.
+
+Both targets failed the new checks before the fixes. Linked checks
+now compare bytes, occurrences, edges, reader count, digest, live
+storage bound and incoming word index size against fresh recordings
+after retries, address changes and undo. Both targets passed with
+the final rule. Evidence in the local temporal-preview-routing
+directory includes links/read-before, links/word-before and
+links/word-useful. In a separate build of the 190-tick Intgine
+guest, retaining every candidate word increased aggregate quiet
+history by 69 MB. All 1,208 extra words examined fed guards.
+
+The final comparison used the same compiled gameplay object from
+tree 2ec3a93324, with four alternating pairs per input, Xeon Gold
+6130, LLVM 19, Linux x64, four forward workers and serial repair.
+See interval18/paired3 and interval18/useful.txt. Compared with
+the prefix fix alone, the median no-aim correction went from
+2.33 to 2.43 ms through projection, history from 187,742,500 to
+160,438,356 bytes and peak process RSS from 230,486 to 208,994 KiB.
+Process CPU was 0.91 and 0.93 s, forward wall time 733 and 758 ms.
+Aimed fire went from 345 to 345 ms, sustained fire from 413 to
+429 ms. These are storage savings with some overhead. Aimed fire
+executed 23,851 operations but inspected all 4,240,045. The no-aim
+edit inspected only the first interval and ran 339 operations.
+Each case checked gameplay and continuation against ordinary Tower.
+This does not establish C# parity or full history equality in the
+game. A first comparison of changed physical bytes differed between
+launches of the same binary. Preserve those samples in paired and
+addresses and compare the logical effects and occurrence counts.
+Next, reduce reader discovery cost on the shared path without
+losing outgoing memory versions or ordered effects.
+
+The previous full gate (tree 2ec3a93324) timed out after 172 browser
+passes. To reduce polling overhead, the browser project checks now
+wait on the page's completion state and read all three output panes
+together. With the same frozen deployment, Node 22.23.5, locked
+Chromium, six workers and the projects, playground, hover and
+test-project specifications, all 54 checks passed before and after.
+Wall time was 82.34 and 69.60 s, process CPU 188.83 and 163.70 s,
+peak RSS 352,400 and 315,676 KiB. In a private copy I added one
+character to the LLVM result during observation. The project stdin
+check failed in the new assertion. No scenario or platform was
+removed. Logs are under qualification/browser18.
+
+The local qualification on b299df2238 above c2b7b8606 began at
+22:36:14 UTC. Both compiled differential suites passed. I stopped
+this run when main advanced to a8eba9289. The partial timings at
+qualification/b299df2238-223614.checkpoints count as an interruption.
+The owned jobs drained before the fast-forward. The only overlap was
+the journal. Both entries survived and the rest of the staged patch
+matched byte for byte. Qualify the integrated tree from the start.
+
+The updated interval18/190-ticks.html shows the five sets of 190
+ticks. Per-tick occurrence, inspection and execution counts agreed
+across the four launches of each case. At tick 134 the single aimed
+shot ran eight operations after inspecting 17,254. The no-aim edit
+inspected none. Four of the 20 measured first ticks exceeded 22.22 ms.
+All 3,800 subsequent forward ticks fit within 16.67 ms. These figures
+cover only the standalone Tower game and its job and observer costs.
+
+On a8eba9289 the gate for 81300d0d63 ran at 22:48:22 UTC with
+14 jobs and six Playwright workers. Its 227 browser passes, one
+existing browser skip, SwiftShader and all 303 asset comparisons
+completed. The 900 s local budget expired at real Linux detection,
+before archive verification. The splice check on each of x64 and
+Wasm counted 1,005 accepted, 287 cancelled, 163 identical and 130
+broad edits. Wrong results, refusals, fallbacks, history failures,
+time and peak excess were each zero. Timings and per-target totals
+are in qualification/81300d0d63-224822.checkpoints and .splice.
+
+For deployment checks, the two browser profiles can each exercise
+migration, examples and default detection independently of project
+reload, archive persistence, cached execution, native downloads,
+completion and compiler cancellation. Use separate browser stores,
+keep the latter sequence on one page and drain every profile even
+on failure. Real Linux detection has its own context. All checks
+still run serially for remote verification. No platform, assertion
+or limit was removed. On the frozen site with Node 24.22.3, locked
+Chromium and taskset -c 14-19,21-27,29-31, /usr/bin/time -v npm run
+test:deployment --prefix playground measured 53.19 s wall, 37.08 s
+CPU and 457,264 KiB peak RSS before, 41.43 s wall, 35.67 s CPU and
+469,816 KiB after. One sample each. The reports except for the local
+URL matched and both programs produced the same list of files.
+In a private negative test, advertising Linux on the emulated Windows
+profile failed the Windows selection assertion. See qualification/deploy20
+for the raw results. Reconciled e07e3870d, preserving both journal
+entries. The 190-tick measurements above predate that physics change.
+
+The next full run on e34af6ab50 and e07e3870d began with zero
+local queue wait. Both compiled targets, the platform handoffs and
+all five CTest runs passed. At 743 seconds the upstream Stronghold
+change invalidated the base during browser checks. Drained this
+run, retained qualification/e34af6ab50-231654.checkpoints and
+integrated 7dd79a08b. Only the journal overlapped. Kept both entries
+and verified all other staged content. This interruption leaves
+the complete local qualification outstanding.
+
+The 3cd39f625f run on 7dd79a08b started at 23:34:18 UTC, queue
+zero. New input files invalidated both compiled recorder object
+sets and the platform package inputs. The two differential suites
+passed in 310 and 332 s. Windows and Apple took 708 s concurrently.
+All five CTest runs passed, with 556 passes, two existing skips and
+zero failures in Node. At 900 s only 173 browser cases had finished.
+This failed run has no qualification receipt. The complete timings
+are under qualification/3cd39f625f-233417.checkpoints.
+
+Measured archive checks separately on this tree's frozen site with
+the same commands and browser settings as deploy20. The project
+import and download share a context across reloads. The timed
+memory example, repeated execution, native downloads, completion
+and cancellation use an independent store. All profile results are
+required before publication. One run each in qualification/deploy21
+took 38.65 and 33.88 s wall, 36.21 and 36.66 s CPU, with 422,920
+and 436,336 KiB peak RSS. The file inventories and reports except
+the local URL were identical. Both runs checked all 303 assets.
+In an isolated negative run, requiring an empty file list from the
+download raised both profile assertions in verifyArchive and failed
+the process. No assertions, tests or platforms were removed. Prepare
+the compiler and platform inputs for the complete recipe again.
+
+The qualification on c31a1935bf started at 23:56:13 UTC with no queue
+wait. The new compiler import diagnostic d4ae89f3a superseded the base
+during site packaging. Stopped this run, drained the owned core lanes,
+integrated main and checked all changes outside the shared journal
+against the saved patch. Keep the interrupted per-test timings in
+qualification/c31a1935bf-235613.checkpoints. Rebuild the changed
+compiler before another complete attempt.
+
+### December 28 · Check browser errors on the completed revision
+
+The full local hook on d4ae89f3a, tree 0b9267248b, began at 00:04:10 UTC
+with zero queue wait and exited 1 at 869 s. The two Temporal target
+differentials, five CTest invocations and 556 Node tests passed with
+two existing Node skips. Playwright had 225 passes, one existing skip
+and two failures. See qualification/0b9267248b-000410.checkpoints and
+its saved traces. The two assertions expired while the status was
+still Updating. In one case two backends already reported the missing
+WebGPU adapter. In the other, output from the cancelled loop remained
+visible during compilation of the new division trap. Both passed in
+isolation. Check the terminal failure status before the exact error
+message in each workflow, using the existing project and test deadlines.
+Use the shared analysis wait and check matched output across all three
+panes in the same browser evaluation. No tests or platforms removed.
+
+Ran scripts/check-release-browser.sh with six workers on the same frozen
+site for execution, graphics_refusal and interaction (shuffle 2412889,
+14 build jobs, same 16 CPU affinity). Each side passed all 28. One
+before/after pair took 68.94/66.41 s wall, 94.14/91.31 s CPU and
+273316/248032 KiB peak RSS. No runtime or history storage changed in
+this adjustment. Both desktop tests failed on intentionally incorrect
+expected messages in a private copy, reporting Division by zero and
+WebGPU adapter unavailable respectively. Evidence under
+qualification/browser24. Repeat the full recipe.
+
+Tree ffa1374c8d on d4ae89f3a started qualification at 00:24:19 UTC
+with zero queue wait. Flexbox advanced main to 61449c647 during the
+differential tests. Stopped and drained the obsolete run. Its local
+per-test timings remain in qualification/ffa1374c8d-002419.checkpoints.
+The journal was the only overlap. Preserved both entries and checked
+the other changes against the saved patch. Prepare the changed library
+and test inputs before repeating qualification.

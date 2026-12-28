@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {openExample, selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
+import {openExample, selectDocument, savedSource, revealDiagnostics, downloadedProject, waitForAnalysis} from './project-helpers.mjs';
 import {test,expect} from './failure-diagnostics.mjs';
 
 test.describe.configure({mode:'parallel'});
@@ -53,7 +53,7 @@ async function holdFrontendReplies(page, source) {
 
 async function openEditor(page) {
  await page.goto('/playground/');
- await expect(page.locator('#status')).toContainText('Complete');
+ await waitForAnalysis(page);
 }
 
 test('typing resets the quiet period and keeps errors until the replacement result',async({page},info)=>{
@@ -80,7 +80,7 @@ test('typing resets the quiet period and keeps errors until the replacement resu
   await holdFrontendReplies(page, corrected);
   await edit(page, corrected);
   await page.waitForFunction(() => !!window.releaseFrontend);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#execution-status')).toHaveText('Updating…');
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await page.evaluate(() => window.releaseFrontend());
@@ -97,7 +97,7 @@ test('old semantic errors clear after compilation while a new infinite loop is s
  await holdFrontendReplies(page, loop);
  await edit(page, loop);
  await page.waitForFunction(() => !!window.releaseFrontend);
- await expect(page.locator('#status')).toContainText('Complete');
+ await waitForAnalysis(page);
  await expect(page.locator('.tw-inline-error-message')).toContainText(typeDiagnostic);
  await page.evaluate(() => window.releaseFrontend());
  try {
@@ -145,7 +145,7 @@ test('reload restores the selected document and its text together',async({page,r
  expect(await outputText(page,'editor')).toBe(await (await request.get('/foundation.tower')).text());
  await selectDocument(page, 'execution.tower');
  expect(await outputText(page,'editor')).toBe(latest);
- await expect(page.locator('#status')).toContainText('Complete');
+ await waitForAnalysis(page);
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
  await page.screenshot({path:`../build/reload-execution-${info.project.name}.png`});
  await page.locator('#restore').click();
@@ -162,7 +162,7 @@ test('legacy saved example text recovers its filename without discarding edits',
  await page.goto('/playground/');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await savedSource(page)).toBe(source);
- await expect(page.locator('#status')).toContainText('Complete');
+ await waitForAnalysis(page);
  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
 });
@@ -172,7 +172,7 @@ test('timings follow pipeline order and label current-run cached loads; controls
  await test.step('compile functions.tower and check its Wasm download', async () => {
   await page.locator('#auto-execute').uncheck();
   await selectDocument(page, 'functions.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await page.getByRole('button', { name: 'Execute', exact: true }).click();
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
   await expect(page.locator('#llvm-output')).toHaveText('720\n721\n');

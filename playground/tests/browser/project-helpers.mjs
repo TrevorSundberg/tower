@@ -63,20 +63,37 @@ export async function revealDiagnostics(page) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
 }
+// The page resets execution status synchronously and publishes a match
+// after all three backends finish. Read their exact text at that
+// point, including the final newline. No per-pane polling backoff.
+export async function expectMatchedOutput(page, output, status, timeout) {
+  const result = await page.waitForFunction(status => {
+    if (document.getElementById('execution-status').textContent !== status) return false;
+    return ['execution-output','fast-output','llvm-output'].map(id => document.getElementById(id).textContent);
+  }, status, {timeout});
+  try { expect(await result.jsonValue()).toEqual([output,output,output]); }
+  finally { await result.dispose(); }
+}
+
+export async function waitForAnalysis(page, timeout = 10000) {
+  const ready = await page.waitForFunction(() => document.getElementById('status')?.textContent.includes('Complete'), null, {timeout});
+  await ready.dispose();
+}
+
 // Start a fresh project store in the requested example. Remove the
 // startup preference before any reload so the editor owns subsequent selection.
 export async function openExample(page, id, url = '/playground/') {
   const preference = await page.addInitScript(name => localStorage.setItem('tower-project-selected-v1', 'example:' + name), id);
   try { await page.goto(url); } finally { await preference.dispose(); }
   await expect(page.locator('#filename')).toHaveText(id + '.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
 }
 // Start analysis in the user's manual mode. These fixtures either exercise
 // the editor alone or supply their own program before requesting execution.
 export async function openManualEditor(page) {
   const preference = await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
   try { await page.goto('/playground/'); } finally { await preference.dispose(); }
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#auto-execute')).not.toBeChecked();
 }
 // Replace the selection through CodeMirror's paste path. Unlike insertText

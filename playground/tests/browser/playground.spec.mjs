@@ -1,4 +1,4 @@
-import {selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
+import {waitForAnalysis, selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const numberToken = "[number] token Number = /[0-9]+/;\n";
@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   // syntax lesson does not need a separate LLVM execution worker.
   await page.addInitScript(() => localStorage.setItem('tower-auto-execute-v1', 'false'));
   await page.goto('/playground/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
 });
 
 test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@desktop-only'}, async ({page}) => {
@@ -65,7 +65,7 @@ test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@d
   const slow = (value, kind = 'held') => `// slow-parser-fixture ${kind}\n${program(value)}`;
   await setSource(page, slow(1, 'deadline'));
   await expect(page.locator('#status')).toContainText('Tower is parsing');
-  await expect(page.locator('#status')).toContainText('Complete', {timeout:20000});
+  await waitForAnalysis(page, 20000);
 
   await setSource(page, slow(2));
   await expect(page.locator('#status')).toContainText('Tower is parsing');
@@ -75,7 +75,7 @@ test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@d
   await expect(page.locator('#status')).toHaveText('Parsing cancelled');
   await closed;
   await setSource(page, program(0));
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   const next = parser();
   await delayMarkedRequests(next);
   await setSource(page, slow(3));
@@ -84,7 +84,7 @@ test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@d
   await setSource(page, program(4));
   await next.evaluate(() => self.releaseSlowRequest());
   // The old reply is discarded, then the latest edit uses the same warm worker.
-  await expect(page.locator('#status')).toContainText('Complete', {timeout:20000});
+  await waitForAnalysis(page, 20000);
   await expect(page.locator('#tree .node-preview')).toHaveText('print(4);');
   expect(parser()).toBe(next);
   await expect.poll(() => savedSource(page)).toBe(program(4));
@@ -109,7 +109,7 @@ test('whole-document tree selects roots, nested nodes and replacements', async (
   await test.step('shared prefixes and inline conflicts in the edited lesson', async () => {
     const edited = lesson.replace('parse Statement |= ForEach;', "parse Statement |= ForEach | 'for';");
     await setSource(page, edited);
-    await expect(page.locator('#status')).toContainText('Complete');
+    await waitForAnalysis(page);
     await expect(page.locator('.document-children > li')).toHaveCount(10);
     await checkLessonNumber(page, 'foreach.tower', edited, '[number]\ntoken Number = /[0-9]+/;');
     await expect(page.locator('.tw-inline-error')).toHaveCount(0);
@@ -160,7 +160,7 @@ test('live edit installs new keywords; comments and quoted strings keep their cl
   const source = base + 'for;\n' + loop + 'for(item in items){}\n' +
     "parse ForEach = 'walk' '(' $Variable 'in' $Expression ')' '{' $Statement* '}';\n" + 'for;forest;walk(entry in entries){}';
   await setSource(page, source);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('.cm-content .tw-keyword').filter({ hasText: /^walk$/ })).toHaveCount(1);
   await expect(page.locator('.cm-content .tw-keyword').filter({ hasText: /^for$/ })).toHaveCount(1);
   await expect(page.locator('.cm-content .tw-identifier').filter({ hasText: /^for$/ })).toHaveCount(2);
@@ -169,7 +169,7 @@ test('live edit installs new keywords; comments and quoted strings keep their cl
   await expect(page.locator('#keywords code').filter({ hasText: /^walk$/ })).toHaveCount(1);
   await expect(page.locator('#keywords code').filter({ hasText: /^for$/ })).toHaveCount(0);
   await setSource(page, '// 🚀 café\nparse Statement = String \';\';\n"雪🚀 ; // }";');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('.tw-comment')).toHaveText('// 🚀 café');
   await expect(page.locator('.tw-string').filter({ hasText: '雪' })).toHaveText('"雪🚀 ; // }"');
 });
@@ -191,7 +191,7 @@ test('inline errors mark the source and preserve the saved document', async ({ p
     expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.locator('#editor').screenshot({ path: `../build/playground-error-conflict-${info.project.name}.png` });
     await setSource(page, base + '123;');
-    await expect(page.locator('#status')).toContainText('Complete');
+    await waitForAnalysis(page);
     await expect(page.getByRole('alert')).toBeHidden();
   });
   const source = base + loop + '\nfor (item in items) {\n    item)\n}\n';
@@ -227,7 +227,7 @@ test('inline errors mark the source and preserve the saved document', async ({ p
   expect(download.suggestedFilename()).toBe('ForEach.zip');
   expect((await downloadedProject(download)).files[0].text).toBe(source);
   await setSource(page, source.replace('item)', 'item;'));
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(marker).toHaveCount(0);
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect(page.locator('.tw-error-range')).toHaveCount(0);
@@ -258,7 +258,7 @@ test('inline Unicode and end-of-input locations stay visible until fresh diagnos
   await expect(page.locator('.tw-inline-error')).toHaveCount(1);
   await expect(page.locator('.tw-error-point')).toHaveCount(1);
   await expect(page.locator('#editor-error')).toBeVisible();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect(page.locator('.tw-error-point')).toHaveCount(0);
   await expect(page.locator('#editor-error')).toBeHidden();
@@ -288,7 +288,7 @@ test('continuous typing updates highlighting and reuses the WASM worker and gram
   const editor = page.getByRole('textbox', { name: 'Tower source' });
   await editor.click(); await editor.press('ControlOrMeta+End');
   await page.keyboard.insertText('\n// typing ');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await worker.evaluate(() => {
     const send = self.postMessage.bind(self);
     self.__grammarBuilds = [];
@@ -309,7 +309,7 @@ test('continuous typing updates highlighting and reuses the WASM worker and gram
     expected += keys;
     await expect(comment).toHaveText(expected);
   }
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   expect(workers).toHaveLength(0);
   expect(await worker.evaluate(() => self.__grammarBuilds)).toEqual([0, 0, 0]);
 });
@@ -331,7 +331,7 @@ test('edits during a slow response coalesce and cannot display an obsolete parse
   await expect(page.locator('#status')).toContainText('Tower is parsing');
   await page.keyboard.insertText(' second');
   await page.keyboard.insertText(' newest');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   expect(workers).toHaveLength(0);
   const replies = await worker.evaluate(() => self.__editReplies);
   expect(replies).toHaveLength(2);
@@ -351,18 +351,18 @@ test('editable token rules update parsing, highlighting and the grammar inspecto
   await expect(page.locator('#token-rules')).toContainText('skip HashComment');
   const example = await (await request.get('/tokens.tower')).text();
   await setSource(page, example.replaceAll('0x', '0y'));
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#token-rules')).toContainText('0y[0-9A-Fa-f]+');
   await setSource(page, 'token Identifier = /[a-z]*/;');
   await expect(page.getByRole('alert')).toContainText('must not match empty input');
   await expect(page.locator('#revision')).toHaveText('Revision 0');
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await page.screenshot({ path: `../build/playground-tokens-${info.project.name}.png`, fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await expect(page.locator('[data-path=".tower/foundation.tower"]')).toHaveCount(0);
   await selectDocument(page, 'bedrock.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForAnalysis(page);
   await expect(page.locator('#filename')).toHaveText('bedrock.tower');
   await expect(page.locator('#rules')).toContainText('GrammarSequence');
 });

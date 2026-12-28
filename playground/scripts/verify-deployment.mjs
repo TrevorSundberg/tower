@@ -8,7 +8,7 @@ import {gunzipSync} from 'node:zlib';
 import {requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
 import {verifyShaderPackage, shaderReceiptsPath, shaderTarget} from '../src/shader-package.mjs';
 import {targets} from '../src/targets.mjs';
-import {expectWorkspaceViewport, selectDocument, savedProject, downloadedProject, revealDiagnostics} from '../tests/browser/project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, savedProject, downloadedProject, revealDiagnostics, openExample} from '../tests/browser/project-helpers.mjs';
 import {outputText} from '../tests/browser/output-text.mjs';
 import {createHash} from 'node:crypto';
 import {chromium, devices, expect} from '@playwright/test';
@@ -107,7 +107,7 @@ try {
     ['desktop',{...devices['Desktop Chrome'],viewport:{width:1440,height:1000}}],
     ['mobile',{...devices['Pixel 7'],viewport:{width:393,height:851}}],
   ];
-  async function verifyProfile([name, options]) {
+  async function verifyMigration([name, options]) {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     const errors = [];
@@ -299,6 +299,31 @@ try {
     await expectBackendsMatch(page);
     await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct `buffer(i32, 4)`');
     await page.screenshot({path:new URL(name+'-templates.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // Default target detection also needs a fresh store. Keep its cold
+    // compiler startup away from the cached load measurement below.
+    const defaults = await verifyDefaults(name, options);
+    return {cSource:{optional:true,order:true,download:true,highlighting:true,optimization:true,commentStripping:true}, ...defaults};
+  }
+
+  async function openWorkspace(options, example) {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const preference = await page.addInitScript(() =>
+      localStorage.setItem('tower-build-targets-v3', JSON.stringify({wasm:true})));
+    try { await openExample(page, example, playground.href); }
+    finally { await preference.dispose(); }
+    await expectBackendsMatch(page);
+    return {page, context, errors};
+  }
+
+  async function verifyArchive([, options]) {
+    // Keep both reloads, import and export in the same browser store.
+    const {page, context, errors} = await openWorkspace(options, 'templates');
     await selectDocument(page, 'execution.tower');
     await expectBackendsMatch(page);
     await page.reload();
@@ -329,8 +354,13 @@ try {
     const projectDownload = page.waitForEvent('download');
     await page.locator('#save').click();
     assert.deepEqual((await downloadedProject(await projectDownload)).files, project.files);
-    await selectDocument(page,'memory.tower');
-    await expectBackendsMatch(page);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  async function verifyWorkspace([name, options]) {
+    // Warm both backends on the same example used for the timed execution.
+    const {page, context, errors} = await openWorkspace(options, 'memory');
     await page.locator('#execute').click();
     await expectBackendsMatch(page);
     for (const label of ['Tower load','LLVM load']) {
@@ -421,7 +451,6 @@ try {
     await page.screenshot({path:new URL(name+'-compiler-project.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     assert.deepEqual(errors, []);
     const result = {name,output:'42\n',incrementOutput:'5\n6\n7\n7\n9\n',extraSemicolonDiagnostic:true,forwardModuleBindings:true,multiFileProject:true,projectArchive:true,migration:true,uniformExecutionUI:true,incrementalBedrock:true,emptyLiteralDiagnostic:true,restore:true,reload:true,nativeTargets:Object.entries(targets).filter(([key])=>key!=='wasm').map(([,target])=>target.label),equalColumns:true,errors};
-    console.log(name + ': backends agree; forward module bindings, editable grammar, persistence, native builds/downloads and equal columns verified.');
     result.completion = true;
     result.contextualCompletion = true;
     result.typedCompletion = true;
@@ -430,9 +459,13 @@ try {
     result.preparedDotCompletion = true;
     result.compilerProject = true;
 
-    result.cSource = {optional:true,order:true,download:true,highlighting:true,optimization:true,commentStripping:true};
     console.log(name + ': Tower/Wasm parser/type completion, Tab acceptance, struct fields and compiler-based output highlighting verified.');
     await context.close();
+    return result;
+  }
+
+  async function verifyDefaults(name, options) {
+    const errors = [];
     const detectionContext = await browser.newContext(options);
     await detectionContext.addInitScript(({mobile})=>{
       localStorage.setItem('tower-build-targets-v1',JSON.stringify({wasm:true,x86:true}));
@@ -457,23 +490,13 @@ try {
     else await expect(detectionPage.locator('#target-label-windows')).toContainText('Windows x64 (detected)');
     await detectionPage.screenshot({path:new URL(name+'-target-default.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     assert.deepEqual(errors,[]);
-    result.defaultTargets=[...new Set(['interpreter','fast','wasm',detectedKey])];
-    result.legacySelectionsIgnored=true;
     await detectionContext.close();
     console.log(name+': legacy selections ignored; Wasm plus detected target defaults and detection marker verified.');
-    return result;
+    return {defaultTargets:[...new Set(['interpreter','fast','wasm',detectedKey])], legacySelectionsIgnored:true};
   }
 
-  if (process.argv[3] === '--parallel-profiles') {
-    const outcomes = await Promise.allSettled(profiles.map(verifyProfile));
-    const errors = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason);
-    if (errors.length === 1) throw errors[0];
-    if (errors.length > 1) throw new AggregateError(errors, 'Both deployment profiles failed');
-    report.browsers.push(...outcomes.map(outcome => outcome.value));
-  } else {
-    for (const profile of profiles) report.browsers.push(await verifyProfile(profile));
-  }
-  if (process.platform === 'linux' && ['x64','arm64'].includes(process.arch)) {
+  async function verifyHost() {
+    if (process.platform !== 'linux' || !['x64','arm64'].includes(process.arch)) return;
     // Use Chromium's real Linux signals as well as the emulated platform cases.
     const context = await browser.newContext();
     try {
@@ -488,6 +511,29 @@ try {
       console.log('Real Linux browser: Wasm and ' + targets[key].label + ' selected by default.');
     } finally { await context.close(); }
   }
+
+  async function runChecks(checks) {
+    if (process.argv[3] !== '--parallel-profiles') {
+      const results = [];
+      for (const check of checks) results.push(await check());
+      return results;
+    }
+    const outcomes = await Promise.allSettled(checks.map(check => check()));
+    const errors = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason);
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'Multiple deployment checks failed');
+    return outcomes.map(outcome => outcome.value);
+  }
+  async function verifyProfile(profile) {
+    const [migration, , workspace] = await runChecks([
+      () => verifyMigration(profile), () => verifyArchive(profile), () => verifyWorkspace(profile),
+    ]);
+    console.log(workspace.name + ': backends agree; forward module bindings, editable grammar, persistence, native builds/downloads and equal columns verified.');
+    return {...workspace, ...migration};
+  }
+  await runChecks([async () => {
+    report.browsers = await runChecks(profiles.map(profile => () => verifyProfile(profile)));
+  }, verifyHost]);
 } catch (error) {
   const failures=[];
   for (const context of browser.contexts()) for (const page of context.pages()) {
