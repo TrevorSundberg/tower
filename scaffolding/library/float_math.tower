@@ -40,3 +40,48 @@ fn f32_to_i32_small(value: f32): i32 {
     var whole = rounded - (convert(f32, rounded) > size ? 1 : 0);
     return value < 0.0 ? 0 - whole : whole;
 }
+
+// The f64 forms, the other roundings and the other saturating conversions of WebAssembly, named after its
+// instructions, for code that must give their results (C compiled by clang for wasm32 rounds and converts with
+// them). They lower to LLVM intrinsics as well: one instruction on wasm32 (roundss and cvttss2si sequences on
+// x86-64), and native code only.
+extern fn `llvm.sqrt.f64`(value: f64): f64;
+extern fn `llvm.floor.f64`(value: f64): f64;
+extern fn `llvm.ceil.f32`(value: f32): f32;
+extern fn `llvm.ceil.f64`(value: f64): f64;
+extern fn `llvm.trunc.f32`(value: f32): f32;
+extern fn `llvm.trunc.f64`(value: f64): f64;
+extern fn `llvm.roundeven.f32`(value: f32): f32;
+extern fn `llvm.roundeven.f64`(value: f64): f64;
+extern fn `llvm.fabs.f64`(value: f64): f64;
+extern fn `llvm.fptoui.sat.i32.f32`(value: f32): u32;
+extern fn `llvm.fptosi.sat.i32.f64`(value: f64): i32;
+extern fn `llvm.fptoui.sat.i32.f64`(value: f64): u32;
+extern fn `llvm.fptosi.sat.i64.f32`(value: f32): i64;
+extern fn `llvm.fptoui.sat.i64.f32`(value: f32): u64;
+extern fn `llvm.fptosi.sat.i64.f64`(value: f64): i64;
+extern fn `llvm.fptoui.sat.i64.f64`(value: f64): u64;
+
+fn f64_sqrt(value: f64): f64 { return `llvm.sqrt.f64`(value); }
+fn f64_floor(value: f64): f64 { return `llvm.floor.f64`(value); }
+fn f64_abs(value: f64): f64 { return `llvm.fabs.f64`(value); }
+
+// Up (ceilf), toward zero (truncf), and to the nearest integral value with halves going to the even one
+// (WebAssembly's f32.nearest, C's nearbyintf in the default rounding mode).
+fn f32_ceil(value: f32): f32 { return `llvm.ceil.f32`(value); }
+fn f64_ceil(value: f64): f64 { return `llvm.ceil.f64`(value); }
+fn f32_trunc(value: f32): f32 { return `llvm.trunc.f32`(value); }
+fn f64_trunc(value: f64): f64 { return `llvm.trunc.f64`(value); }
+fn f32_nearest(value: f32): f32 { return `llvm.roundeven.f32`(value); }
+fn f64_nearest(value: f64): f64 { return `llvm.roundeven.f64`(value); }
+
+// Toward zero, saturating: NaN gives 0, a value below the range the smallest integer and one above it the largest.
+// i32_trunc_sat_f32 is f32_to_i32.
+fn i32_trunc_sat_f32(value: f32): i32 { return `llvm.fptosi.sat.i32.f32`(value); }
+fn u32_trunc_sat_f32(value: f32): u32 { return `llvm.fptoui.sat.i32.f32`(value); }
+fn i32_trunc_sat_f64(value: f64): i32 { return `llvm.fptosi.sat.i32.f64`(value); }
+fn u32_trunc_sat_f64(value: f64): u32 { return `llvm.fptoui.sat.i32.f64`(value); }
+fn i64_trunc_sat_f32(value: f32): i64 { return `llvm.fptosi.sat.i64.f32`(value); }
+fn u64_trunc_sat_f32(value: f32): u64 { return `llvm.fptoui.sat.i64.f32`(value); }
+fn i64_trunc_sat_f64(value: f64): i64 { return `llvm.fptosi.sat.i64.f64`(value); }
+fn u64_trunc_sat_f64(value: f64): u64 { return `llvm.fptoui.sat.i64.f64`(value); }

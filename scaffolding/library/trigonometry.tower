@@ -61,3 +61,31 @@ fn sine_cosine(radians: f64): SineCosine {
 
 fn sine(radians: f64): f64 { return sine_cosine(radians).sine; }
 fn cosine(radians: f64): f64 { return sine_cosine(radians).cosine; }
+
+var Pi: f64 = 3.14159265358979323846; // C's M_PI
+
+// The largest integral f64 at or below x, exactly, without a C library or an intrinsic (an f64 of 2^52 or more,
+// an infinity and a NaN are their own floor).
+fn trigonometry_floor(x: f64): f64 {
+    if !(x > -4503599627370496.0 && x < 4503599627370496.0) { return x; }
+    var whole = convert(f64, convert(i64, x));
+    return whole > x ? whole - 1.0 : whole;
+}
+
+// The sine of an angle in full turns: sine_turns(0.25) is 1, and sine_turns(t + 0.25) is the cosine of t. The
+// angle is brought into half a turn exactly and the sine summed as a Taylor series, with an error below 1e-13;
+// this is the arithmetic of the h264-mp4-encoder's hme_sine, so code ported from it gets the same bits.
+fn sine_turns(turns: f64): f64 {
+    var t = turns - trigonometry_floor(turns + 0.5);
+    if t > 0.25 || t < -0.25 {
+        t = (t > 0.0 ? 0.5 : -0.5) - t;
+    }
+    var x = t * (2.0 * Pi);
+    var square = x * x;
+    var sum: f64 = 0.0;
+    // The Taylor series, from its last term.
+    for (var n: i32 = 18; n > 0; n -= 2) {
+        sum = (1.0 - sum) * square / convert(f64, n * (n + 1));
+    }
+    return x * (1.0 - sum);
+}

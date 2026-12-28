@@ -101,7 +101,7 @@ if(driver_tests)
   register_language_tests(gzip library/gzip 10 ${archive_links})
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
   register_language_tests(library-formats tests/library_suites/formats_suite 52 ${archive_links} --test-suffix _ci_test.tower)
-  register_language_tests(library-values tests/library_suites/values_suite 55 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-values tests/library_suites/values_suite 66 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-jobs tests/library_suites/jobs_suite 2 INTERPRETED --test-suffix _ci_test.tower)
   register_language_tests(library-json tests/library_suites/json_suite 37 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-scene tests/library_suites/scene_suite 58 ${compiler_memory_links} --test-suffix _ci_test.tower)

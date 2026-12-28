@@ -1,0 +1,46 @@
+import tower;
+import library.testing;
+import log2f;
+
+// Checks that the decimal numbers of log2f's tables are musl's doubles bit for bit, and some results
+// against musl's (wasi-libc 35) log2f. The h264-mp4-encoder port compared every f32
+// input with musl. Runs in the interpreter.
+test() {
+    // The bit patterns of musl's hex floats, in the order of Log2fTable: invc, logc, invc, logc, ...
+    var words: u64[32] = {
+        4608978936946815934, 13825768033967550489, 4608715057657776189, 13824656023301192868,
+        4608472394794799280, 13823589646663137147, 4608248488482308997, 13822565305826529147,
+        4608041244965758117, 13821579812049958449, 4607848870939692704, 13819713396015856368,
+        4607669821521933375, 13817881362556730527, 4607502758676456890, 13815179760142683484,
+        4607346517716041895, 13810973930443726798, 4607182418800017408, 0,
+        4606725627513030572, 4590074888125216061, 4606237608119528096, 4594927989459292602,
+        4605810461683416294, 4597757453625779410, 4605426298538535469, 4599308016914162972,
+        4605078941445145069, 4600583820765011960, 4604763342715963490, 4601799915565317068,
+    };
+    for (var i: u32 = 0; i < 16; i++) {
+        assert(bits(u64, Log2fTable[i].invc) == words[2 * i], "invc");
+        assert(bits(u64, Log2fTable[i].logc) == words[2 * i + 1], "logc");
+    }
+    var poly: u64[4] = {13823538158275034701, 4602338792138355424, 13828044578235278302, 4609176139921213624};
+    for (var i: u32 = 0; i < 4; i++) {
+        assert(bits(u64, Log2fPoly[i]) == poly[i], "poly");
+    }
+}
+
+test() {
+    // f32 words in and out, from musl's log2f.
+    var cases: u32[16] = {
+        1092616192, 1079286392, 1036831949, 3226770040, 1069547520, 1058390042, 1077936128, 1070260237,
+        71362, 3271876748, 1900671690, 1120358609, 1061158912, 3201597388, 1065353217, 876128826,
+    };
+    for (var i: u32 = 0; i < 16; i += 2) {
+        assert(bits(u32, log2f(bits(f32, cases[i]))) == cases[i + 1], "log2f");
+    }
+    assert(bits(u32, log2f(1.0)) == 0, "log2f(1) is +0");
+    assert(log2f(8.0) == 3.0 && log2f(0.25) == -2.0, "exact powers");
+    assert(bits(u32, log2f(0.0)) == 0xff800000, "log2f(0) is -inf");
+    assert(bits(u32, log2f(-0.0)) == 0xff800000, "log2f(-0) is -inf");
+    assert(bits(u32, log2f(bits(f32, 0x7f800000))) == 0x7f800000, "log2f(inf) is inf");
+    var negative = log2f(-1.0);
+    assert(negative != negative, "log2f of a negative number is NaN");
+}

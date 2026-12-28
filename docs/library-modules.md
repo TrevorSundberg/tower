@@ -86,8 +86,15 @@ error at its own place: `var text: syntax(JsonTree) = {"Power": 60};`.
 - `trigonometry` has sine and cosine in `f64` without a C library, for angles up to
   2^30 radians. A larger angle gives NaN. `exponential` has powers of two within one
   part in a million, and `easing` has sine curves for animation.
-- `float_math` has square root, floor, magnitude and conversions of `f32`. They need
+  `trigonometry` also has `sine_turns`, the sine of an angle in full turns with the
+  arithmetic of the h264-mp4-encoder's C code, and `Pi`.
+- `float_math` has square root, floor, magnitude and conversions of `f32`, and every
+  rounding, square root and saturating conversion of WebAssembly in `f32` and `f64`
+  under the names of its instructions (`f64_nearest`, `u32_trunc_sat_f64`). They need
   native code, so `towerc --test` without a native runtime cannot call them.
+- `exp2f`, `log2f`, `atan2f` (with `atanf`) and `fmod` are ports of musl's functions
+  that return the same bits for every input, for code that must agree with C. Their
+  notices are in the files.
 - `mdct` is the inverse transform of Vorbis for sizes from 64 to 65536. Threads may
   share a plan, each with its own scratch storage.
 - `random` has two generators whose state the caller owns. They are not for

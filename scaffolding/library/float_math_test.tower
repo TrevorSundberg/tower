@@ -26,3 +26,54 @@ test() {
         assert(f32_to_i32_small(value) == f32_to_i32(value), "both conversions agree");
     }
 }
+
+fn float_math_f32(word: u32): f32 { return bits(f32, word); }
+fn float_math_f64(word: u64): f64 { return bits(f64, word); }
+fn float_math_same32(a: f32, b: f32): bool { return bits(u32, a) == bits(u32, b); }
+fn float_math_same64(a: f64, b: f64): bool { return bits(u64, a) == bits(u64, b); }
+
+// The roundings, with the signs of zeros, integral values, infinities and NaN, as WebAssembly's instructions.
+test() {
+    var negative_zero = float_math_f32(2147483648);
+    assert(float_math_same32(f32_floor(2.5), 2.0) && float_math_same32(f32_floor(-2.5), -3.0), "floor");
+    assert(float_math_same32(f32_floor(negative_zero), negative_zero), "floor keeps -0");
+    assert(float_math_same32(f32_ceil(-0.25), negative_zero) && float_math_same32(f32_ceil(2.25), 3.0), "ceil");
+    assert(float_math_same32(f32_trunc(-2.75), -2.0) && float_math_same32(f32_trunc(2.75), 2.0), "trunc");
+    assert(float_math_same32(f32_nearest(2.5), 2.0) && float_math_same32(f32_nearest(3.5), 4.0), "ties to even");
+    assert(float_math_same32(f32_nearest(-0.5), negative_zero), "nearest keeps the sign");
+    assert(float_math_same32(f32_floor(8388609.0), 8388609.0), "an integral value stays");
+    var infinity = float_math_f32(2139095040);
+    var none = float_math_f32(2143289344);
+    assert(float_math_same32(f32_floor(infinity), infinity) && f32_ceil(none) != f32_ceil(none), "infinity and NaN");
+    assert(float_math_same64(f64_floor(-1.5), -2.0) && float_math_same64(f64_ceil(-1.5), -1.0), "f64 floor and ceil");
+    assert(float_math_same64(f64_trunc(-1.5), -1.0) && float_math_same64(f64_nearest(-2.5), -2.0), "f64 trunc and nearest");
+    assert(float_math_same64(f64_floor(4503599627370497.0), 4503599627370497.0), "a large integral f64 stays");
+}
+
+// Roots and magnitudes in f64, and the magnitude of a negative NaN.
+test() {
+    assert(float_math_same64(f64_sqrt(2.0), float_math_f64(4609047870845172685)), "a correctly rounded f64 root");
+    var none = f64_sqrt(-2.0);
+    assert(none != none, "a negative f64 has no root");
+    assert(float_math_same32(f32_sqrt(float_math_f32(1)), float_math_f32(439682291)), "the root of the smallest subnormal");
+    assert(bits(u32, f32_abs(float_math_f32(4290772993))) == 2143289345, "abs clears the sign of a NaN");
+    assert(float_math_same64(f64_abs(float_math_f64(9223372036854775808)), 0.0) && f64_abs(-7.25) == 7.25, "f64 abs");
+}
+
+// The saturating conversions at the ends of their ranges, for NaN and for infinities.
+test() {
+    var infinity32 = float_math_f32(2139095040);
+    var none32 = float_math_f32(2143289344);
+    var infinity64 = float_math_f64(9218868437227405312);
+    assert(i32_trunc_sat_f32(-2.9) == -2 && i32_trunc_sat_f32(none32) == 0, "toward zero; NaN gives 0");
+    assert(i32_trunc_sat_f32(infinity32) == 2147483647 && i32_trunc_sat_f32(-3.0e9) == -2147483647 - 1, "i32");
+    assert(i32_trunc_sat_f32(2147483520.0) == 2147483520, "the largest f32 below 2^31");
+    assert(u32_trunc_sat_f32(-5.0) == 0 && u32_trunc_sat_f32(4294967296.0) == 4294967295, "u32");
+    assert(u32_trunc_sat_f32(4294967040.0) == 4294967040, "the largest f32 below 2^32");
+    assert(i32_trunc_sat_f64(-2147483648.9) == -2147483647 - 1 && i32_trunc_sat_f64(2147483647.9) == 2147483647, "i32 of f64");
+    assert(u32_trunc_sat_f64(1.0e300) == 4294967295 && u32_trunc_sat_f64(-1.0e300) == 0, "u32 of f64");
+    assert(u64_trunc_sat_f64(infinity64) == 18446744073709551615, "u64 of infinity");
+    assert(u64_trunc_sat_f64(18446744073709549568.0) == 18446744073709549568, "the largest f64 below 2^64");
+    assert(i64_trunc_sat_f64(-9.3e18) == -9223372036854775807 - 1 && i64_trunc_sat_f32(infinity32) == 9223372036854775807, "i64");
+    assert(u64_trunc_sat_f32(none32) == 0 && u64_trunc_sat_f32(3.5) == 3, "u64 of f32");
+}

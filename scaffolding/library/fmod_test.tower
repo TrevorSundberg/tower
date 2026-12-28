@@ -1,0 +1,36 @@
+import tower;
+import library.testing;
+import fmod;
+
+// Checks fmod on edge cases, with the results of musl's fmod (and JavaScript's %). The h264-mp4-encoder port compared
+// 20 million random and edge inputs with JavaScript's %, which the specification defines as C's fmod. Runs in the
+// interpreter.
+fn same(a: f64, b: f64): bool { return bits(u64, a) == bits(u64, b); }
+fn is_nan(a: f64): bool { return !(a == a); }
+
+test() {
+    assert(same(fmod(5.5, 2.0), 1.5) && same(fmod(-5.5, 2.0), -1.5), "sign of x");
+    assert(same(fmod(5.5, -2.0), 1.5) && same(fmod(-5.5, -2.0), -1.5), "the sign of y does not matter");
+    assert(same(fmod(6.0, 3.0), 0.0) && same(fmod(-6.0, 3.0), -0.0), "an exact multiple gives zero with the sign of x");
+    assert(same(fmod(0.0, 3.0), 0.0) && same(fmod(-0.0, 3.0), -0.0), "zero stays");
+    assert(same(fmod(2.0, 3.0), 2.0) && same(fmod(-2.0, 3.0), -2.0), "smaller than y");
+    assert(same(fmod(3.0, 3.0), 0.0) && same(fmod(-3.0, -3.0), -0.0), "equal magnitudes");
+    assert(same(fmod(1000.0, 1920.5), 1000.0), "an integer modulo a fraction");
+    assert(same(fmod(30000.0, 1920.5), 1192.5), "15 times 1920.5 is 28807.5");
+    var infinity = 1.0 / 0.0;
+    assert(same(fmod(7.25, infinity), 7.25) && same(fmod(-7.25, -infinity), -7.25), "y infinite");
+    assert(is_nan(fmod(infinity, 2.0)) && is_nan(fmod(2.0, 0.0)) && is_nan(fmod(2.0, -0.0)), "invalid");
+    var nan = 0.0 / 0.0;
+    assert(is_nan(fmod(nan, 2.0)) && is_nan(fmod(2.0, nan)), "NaN");
+    // 0.1 is not exact: 1 % 0.1 is 0.09999999999999995, not 0.
+    assert(bits(u64, fmod(1.0, 0.1)) == 4591870180066957718, "1 % 0.1");
+    // Huge quotients: 1e300 % 7 is 1, and 1e300 % 1.7 is 1.0238490002867386.
+    assert(same(fmod(1e300, 7.0), 1.0) && same(fmod(1e300, 3.0), 0.0), "1e300 % 7 and % 3");
+    assert(bits(u64, fmod(1e300, 1.7)) == 4607289825148821923, "1e300 % 1.7");
+    assert(bits(u64, fmod(-1e300, 1.7)) == 13830661862003597731, "-1e300 % 1.7");
+    // Subnormals: the smallest subnormal times 7, modulo the smallest times 2, is the smallest.
+    var tiny = bits(f64, convert(u64, 1));
+    assert(same(fmod(tiny * 7.0, tiny * 2.0), tiny), "subnormal remainder");
+    assert(same(fmod(2.2250738585072014e-308, tiny * 3.0), tiny), "the smallest normal modulo a subnormal");
+    assert(bits(u64, fmod(1.5e-320, 1e-322)) == 16, "two subnormals");
+}

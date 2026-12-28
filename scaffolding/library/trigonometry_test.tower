@@ -33,3 +33,15 @@ test() {
     value = cosine(-1e300 * 1e300);
     assert(value != value);
 }
+
+// sine_turns: exact zeros at whole and half turns, whole turns taken away exactly, and agreement with sine.
+test() {
+    assert(sine_turns(0.0) == 0.0 && sine_turns(0.5) == 0.0 && sine_turns(1.0) == 0.0 && sine_turns(-3.0) == 0.0);
+    assert(sine_turns(1.25) == sine_turns(0.25) && sine_turns(-0.75) == sine_turns(0.25), "whole turns are taken away exactly");
+    assert(sine_turns(0.75) == -sine_turns(0.25) && sine_turns(0.25) > 0.9999999999999 && sine_turns(0.25) < 1.0000000000001);
+    for (var i = -50 .. 51) {
+        var turns = convert(f64, i) / 37.0;
+        var error = sine_turns(turns) - sine(turns * 2.0 * Pi);
+        assert(error < 1e-13 && error > -1e-13);
+    }
+}

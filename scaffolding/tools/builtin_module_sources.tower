@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[265]; }
+struct BuiltinModuleSources { paths: u8*[270]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -16,6 +16,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/ar_archive.tower",
         "library/arithmetic.tower",
         "library/assertions.tower",
+        "library/atan2f.tower",
         "library/atomics.tower",
         "library/audio_device.tower",
         "library/audio_mixer.tower",
@@ -51,6 +52,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/entity_stage.tower",
         "library/entity_stage_types.tower",
         "library/entity_types.tower",
+        "library/exp2f.tower",
         "library/exponential.tower",
         "library/file_posix.tower",
         "library/file_request_types.tower",
@@ -62,8 +64,10 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/float_bits.tower",
         "library/float_constructors.tower",
         "library/float_decimal.tower",
+        "library/float_errors.tower",
         "library/float_math.tower",
         "library/float_text.tower",
+        "library/fmod.tower",
         "library/inferred_arrays.tower",
         "library/inflate.tower",
         "library/input_events.tower",
@@ -92,6 +96,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/key_codes.tower",
         "library/libc.tower",
         "library/link_name.tower",
+        "library/log2f.tower",
         "library/lzx.tower",
         "library/match_value.tower",
         "library/mdct.tower",

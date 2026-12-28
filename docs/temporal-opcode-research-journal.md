@@ -277736,3 +277736,26 @@ signed shift by a constant through a biased division; the compiler should lower 
 What ran: `big_endian_test`, `unaligned_test` and `swar_test` (1 test each, `swar_test` against the byte-wise
 operations on 2,000 random pairs) with the compiler of tower main 63b3acd; `c_integers_test` as a native x86-64
 program, since the interpreter has no binding for the intrinsic. They join `values_suite`, now 55 tests.
+
+### 2026-12-28 · Library math from the h264 port: musl's exp2f, log2f, atan2f and fmod, WebAssembly roundings, sine_turns
+
+The h264-mp4-encoder port's Opus encoder, AAC encoder and benchmark page need results equal to C's, bit for bit.
+
+* `library.exp2f`, `library.log2f`, `library.atan2f` (`atanf`, `atan2f`), `library.fmod` and their helper
+  `library.float_errors` are ports of musl's functions (as wasi-libc 35 builds them for wasm32), with the
+  Arm, Sun and musl notices in the files. Each returns the same bits as musl for every input: the port compared
+  every f32 input of exp2f, log2f and atanf, special and random pairs of atan2f, and 20 million inputs of fmod
+  against JavaScript's `%`, which ECMAScript defines as C's fmod. The tests here check the constants bit for bit and
+  results at edge cases, in the interpreter.
+* `library.float_math` gains the f64 forms and the other roundings (`ceil`, `trunc`, `nearest`, ties to even) and
+  saturating conversions (`i32/u32/i64/u64_trunc_sat_f32/f64`) of WebAssembly, named after its instructions: C
+  compiled by clang for wasm32 converts with them. Like the existing functions they lower to LLVM intrinsics and
+  need native code. `f32_sqrt`, `f32_floor`, `f32_abs` already had the port's semantics.
+* `library.trigonometry` gains `sine_turns(turns)`, the sine of an angle in full turns with the Taylor series of
+  the port's `hme_sine` (error below 1e-13), and `Pi`. It brings the angle into half a turn with an exact floor
+  written in Tower, so it runs in the interpreter; over 2 million angles it gives the same bits as the port's
+  version, which uses `llvm.floor.f64`.
+
+What ran: the interpreter tests of exp2f, log2f, atan2f, fmod (2, 2, 2, 1) and trigonometry (4); float_math's
+test bodies, including three new ones on edge values, and the sine_turns comparison as native x86-64 programs;
+`values_suite`, now 66 tests, compiled as one native program (the suite needs a native runtime for float_math).

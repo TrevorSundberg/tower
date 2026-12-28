@@ -1,0 +1,45 @@
+import tower;
+import library.testing;
+import atan2f;
+
+// Checks the constants of atanf and atan2f, and results against musl's (wasi-libc 35) functions. The
+// h264-mp4-encoder port compared every f32 input of atanf, and special and random pairs of atan2f, with musl.
+// Runs in the interpreter.
+test() {
+    var high: u32[4] = {0x3eed6338, 0x3f490fda, 0x3f7b985e, 0x3fc90fda};
+    var low: u32[4] = {0x31ac3769, 0x33222168, 0x33140fb4, 0x33a22168};
+    for (var i: u32 = 0; i < 4; i++) {
+        assert(bits(u32, AtanHi[i]) == high[i], "atanhi");
+        assert(bits(u32, AtanLo[i]) == low[i], "atanlo");
+    }
+    assert(bits(u32, AtanPi) == 0x40490fdb, "pi");
+    assert(bits(u32, AtanPiLo) == 0xb3bbbd2e, "pi_lo");
+}
+
+test() {
+    // f32 words in and out, from musl's atanf.
+    var cases: u32[16] = {
+        1050253722, 1049967060, 1056964608, 1055744824, 1065353216, 1061752795, 1073741824, 1066252045,
+        1077936128, 1067442363, 3235905536, 3216434732, 925353388, 925353388, 1315859240, 1070141402,
+    };
+    for (var i: u32 = 0; i < 16; i += 2) {
+        assert(bits(u32, atanf(bits(f32, cases[i]))) == cases[i + 1], "atanf");
+    }
+    // y, x and the result, from musl's atan2f.
+    var pairs: u32[24] = {
+        1065353216, 1073741824, 1055744824, 1056964608, 1056964608, 1061752795,
+        1077936128, 3212836864, 1072840442, 3221225472, 3225419776, 3223547397,
+        0, 3212836864, 1078530011, 228737632, 1343554297, 71362,
+        1073741824, 1065353216, 1066252045, 1048576000, 1031798784, 1068086373,
+    };
+    for (var i: u32 = 0; i < 24; i += 3) {
+        assert(bits(u32, atan2f(bits(f32, pairs[i]), bits(f32, pairs[i + 1]))) == pairs[i + 2], "atan2f");
+    }
+    var infinity = bits(f32, 0x7f800000);
+    assert(atan2f(infinity, infinity) == AtanPi / 4.0, "atan2f(inf, inf)");
+    assert(atan2f(-infinity, -infinity) == -3.0 * AtanPi / 4.0, "atan2f(-inf, -inf)");
+    assert(bits(u32, atan2f(-1.0, infinity)) == 0x80000000, "atan2f(-1, inf) is -0");
+    assert(atan2f(-0.0, -1.0) == -AtanPi && atan2f(1.0, 0.0) == AtanPi / 2.0, "atan2f on the axes");
+    var nan = atan2f(bits(f32, 0x7fc00000), 1.0);
+    assert(nan != nan, "atan2f(NaN, 1) is NaN");
+}

@@ -1,0 +1,35 @@
+import tower;
+import library.testing;
+import exp2f;
+
+// Checks that the decimal numbers of exp2f's constants are musl's doubles bit for bit, and some results
+// against musl's (wasi-libc 35) exp2f. The h264-mp4-encoder port compared every f32
+// input with musl. Runs in the interpreter.
+test() {
+    assert(bits(u64, Exp2fShiftScaled) == 4821103401100115968, "shift_scaled is 0x1.8p+47");
+    var poly: u64[3] = {4588159735035929492, 4597823162434634995, 4604418534314627798};
+    for (var i: u32 = 0; i < 3; i++) {
+        assert(bits(u64, Exp2fPoly[i]) == poly[i], "poly");
+    }
+    // tab[0] is 1.0, and tab[16] is 2^(1/2) less 16 << 47.
+    assert(Exp2fTable[0] == bits(u64, 1.0), "tab[0]");
+    assert(bits(f64, Exp2fTable[16] + (16 << 47)) == 1.4142135623730951, "tab[16]");
+}
+
+test() {
+    // f32 words in and out, from musl's exp2f.
+    var cases: u32[16] = {
+        1036831949, 1065955295, 3184315597, 1064229696, 1080033280, 1093993715, 3272966144, 1,
+        1124060365, 2137971537, 3271334298, 6813653, 897988541, 1065353222, 1092878336, 1150826480,
+    };
+    for (var i: u32 = 0; i < 16; i += 2) {
+        assert(bits(u32, exp2f(bits(f32, cases[i]))) == cases[i + 1], "exp2f");
+    }
+    assert(exp2f(3.0) == 8.0 && exp2f(-1.0) == 0.5 && exp2f(0.0) == 1.0, "exact powers");
+    assert(bits(u32, exp2f(128.0)) == 0x7f800000, "overflow to inf");
+    assert(bits(u32, exp2f(-150.0)) == 0, "underflow to +0");
+    assert(bits(u32, exp2f(bits(f32, 0xff800000))) == 0, "exp2f(-inf) is +0");
+    assert(bits(u32, exp2f(bits(f32, 0x7f800000))) == 0x7f800000, "exp2f(inf) is inf");
+    var nan = exp2f(bits(f32, 0x7fc00000));
+    assert(nan != nan, "exp2f(NaN) is NaN");
+}

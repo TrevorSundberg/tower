@@ -1,11 +1,15 @@
 // Bytes, integers, math and containers.
 // One program for many short tests, so that the shared library compiles once.
+import ..library.atan2f_test;
 import ..library.big_endian_test;
 import ..library.c_integers_test;
 import ..library.easing_test;
+import ..library.exp2f_test;
 import ..library.exponential_test;
 import ..library.float_math_test;
+import ..library.fmod_test;
 import ..library.grid_line_test;
+import ..library.log2f_test;
 import ..library.mdct_test;
 import ..library.overlap_shapes_test;
 import ..library.overlap_world_test;
