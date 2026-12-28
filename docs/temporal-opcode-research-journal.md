@@ -274233,3 +274233,40 @@ per-test timings remain in qualification/ffa1374c8d-002419.checkpoints.
 The journal was the only overlap. Preserved both entries and checked
 the other changes against the saved patch. Prepare the changed library
 and test inputs before repeating qualification.
+
+### 2026-12-27 · Sharing checked programs in the worker tests
+
+Jenkins #1261 cancelled the compiler determinism test after 123.31 s
+against its 120 s limit. This happened during Node verification of
+`e07e3870d`. The same test took 86.45 s under the local full recipe.
+With Node 22.23.5 and the release reactors on an otherwise idle
+i7-12700KF, `TOWER_TEST_PHASES=1` showed repeated compilation of
+`body_continuation` alone taking about one second per worker count.
+
+The fixture now compiles a program once for Graph and Fast. The
+test export releases the completed Graph interpreter's storage and
+starts Fast on the same checked root with the same world budget.
+It rejects incomplete, failed, traced, stale and already Fast sessions.
+Both executions still check output and the complete Foundation text.
+The scheduling stress and module fixtures still compile twice at each
+capacity and width to exercise independent builds.
+
+This removes 80 duplicate compilations across the generic worker,
+declaration, type field, layout, header, aggregate, continuation,
+lazy body and computed type cases. No test or execution was removed.
+The original 280 and revised 200 compile requests have identical
+sets of fixture paths, pointer widths and worker counts. All 80
+diagnostic cases remain. The isolated test took 16.74 s before and
+12.37 s after. To reproduce, run the following with the portable,
+threaded and work test reactors from the release build.
+
+```sh
+TOWER_REQUIRE_THREADS=1 TOWER_TEST_PHASES=1 node --test --test-reporter=spec \
+  --test-name-pattern='declaration, body checking' playground/tests/compiler-threads.test.mjs
+```
+
+Separate faulty copies changed the expected Fast output, changed one
+byte of the saved Foundation text and tried to start Fast twice. All
+three failed at the intended assertions. Both pointer widths passed
+the IDE tests for clean execution state and rejection of invalid reuse.
+The 120 s limit is unchanged.

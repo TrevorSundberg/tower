@@ -217,6 +217,7 @@ fn ide_test_execution(): u32 {
         if bad {
             return 31;
         }
+        if tw_test_repeat_fast(graph) { return 53; }
         var result = tw_exec_step(graph, 100000);
         var saved = ide_copy(result, ide_length(result));
         result = tw_exec_step(fast, 100000);
@@ -269,8 +270,17 @@ fn ide_test_execution(): u32 {
         if !ide_test_contains(tw_exec_step(graph, 0), "\"status\":\"done\"") {
             return 40;
         }
+        var before = ide_execution(graph);
+        var root = before.program.root;
+        var budget = before.machine.budget;
+        if !tw_test_repeat_fast(graph) || before.program.root != root || before.fast == null ||
+            before.machine.budget != budget || before.machine.steps != 0 ||
+            tw_exec_output_count(graph) != 0 { return 54; }
+        if !ide_test_contains(tw_exec_step(graph, 100000), "\"outputBytes\":[52,50,10]") ||
+            tw_exec_output_count(graph) != 3 || tw_test_repeat_fast(graph) { return 55; }
         tw_exec_destroy(graph);
         tw_exec_destroy(graph);
+        if tw_test_repeat_fast(graph) { return 56; }
         if !ide_test_contains(tw_exec_step(graph, 1), "Invalid execution handle") {
             return 41;
         }
@@ -285,6 +295,7 @@ fn ide_test_execution(): u32 {
     if !ide_test_contains(tw_exec_step(errors, 1), "\"status\":\"error\"") {
         return 43;
     }
+    if tw_test_repeat_fast(errors) { return 57; }
     var bad = tw_exec_bytecode(errors) != 0;
     if bad {
         return 44;
@@ -367,6 +378,7 @@ fn ide_test_source_trace(width: u32): bool {
     while !a.machine.done { tw_exec_step(tiny, 1); }
     if a.machine.failed || !ide_test_contains(tw_exec_step(whole, 10000), "\"outputBytes\":[51,10]")
         || !ide_test_contains(tw_exec_step(capped, 10000), "\"outputBytes\":[51,10]") { return false; }
+    if tw_test_repeat_fast(whole) { return false; }
     var report = tw_exec_trace(whole);
     if !ide_test_contains(report, "\"origin\":\"expansion\"") || ide_test_contains(report, "\"storageBytes\":0,") { return false; }
     var t = a.machine.trace;

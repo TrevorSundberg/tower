@@ -49,13 +49,10 @@ fn same_foundation(left: u8*, right: u8*, size: usize): bool {
 struct Program {
     path: u8*;
     canonical: Text[2];
+    separate_builds: bool;
 }
 
-fn check_program(program: Program*, width_index: usize, fast: bool, budget: u32, wanted: u8*, forbidden: u8*): void {
-    var width: u32 = width_index == 0 ? 4 : 8;
-    var handle = compile_fixture(program.path, width);
-    defer destroy_fixture(handle);
-    if fast { select_fast(handle); }
+fn check_execution(program: Program*, width_index: usize, handle: u32, budget: u32, wanted: u8*, forbidden: u8*): void {
     execute_step(handle, budget);
     while executing() { execute_step(handle, budget); }
     check_status("done", program.path);
@@ -72,6 +69,24 @@ fn check_program(program: Program*, width_index: usize, fast: bool, budget: u32,
     }
 }
 
+fn check_program(program: Program*, width_index: usize, both: bool, budget: u32, wanted: u8*, forbidden: u8*): void {
+    var width: u32 = width_index == 0 ? 4 : 8;
+    var handle = compile_fixture(program.path, width);
+    defer destroy_fixture(handle);
+    check_execution(program, width_index, handle, budget, wanted, forbidden);
+    if !both { return; }
+    // Repeat the build itself for scheduling stress and module resolution.
+    // Other fixtures only need a fresh interpreter on this checked program.
+    if program.separate_builds {
+        destroy_fixture(handle);
+        handle = compile_fixture(program.path, width);
+        select_fast(handle);
+    } else {
+        assert(repeat_fast(handle), program.path);
+    }
+    check_execution(program, width_index, handle, budget, wanted, forbidden);
+}
+
 fn release_program(program: Program*): void {
     for (var i: usize = 0; i < sizeof(decltype(program.canonical)) / sizeof(Text); ++i) {
         free(program.canonical[i].data);
@@ -80,7 +95,6 @@ fn release_program(program: Program*): void {
 
 fn graph_and_fast(program: Program*, wanted: u8*, forbidden: u8*): void {
     for (var width: usize = 0; width < sizeof(decltype(program.canonical)) / sizeof(Text); ++width) {
-        check_program(program, width, false, 10000, wanted, forbidden);
         check_program(program, width, true, 10000, wanted, forbidden);
     }
 }
@@ -131,11 +145,11 @@ struct Continuation {
 }
 
 test() {
-    var workers: Program = {path: "stress/workers", ..default};
+    var workers: Program = {path: "stress/workers", separate_builds: true, ..default};
     var window: Program = {path: "stress/window", ..default};
     var iteration: Program = {path: "worker_iteration", ..default};
     var generic: Program = {path: "stress/generic_workers", ..default};
-    var modules: Program = {path: "worker_modules/main", ..default};
+    var modules: Program = {path: "worker_modules/main", separate_builds: true, ..default};
     var declarations: Program = {path: "worker_declaration_matrix", ..default};
     var dependencies: Program[8] = {
         {path: "decltype_layout", ..default},

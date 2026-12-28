@@ -211,6 +211,10 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
       return handle;
     },
     select_fast:(_, handle) => tower.useFast(handle),
+    repeat_fast(_, handle) {
+      result = undefined;
+      return tower.exports.tw_test_repeat_fast(handle);
+    },
     execute_step(_, handle, budget) {
       const step = tower.execute(handle, budget);
       step.output = (result?.output ?? '') + step.output;

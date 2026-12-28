@@ -13,6 +13,7 @@ extern fn waiting(): bool;
 extern fn lr_code(): i32;
 extern fn semantic_world(width: u32): i32;
 extern fn compile_fixture(path: u8*, width: u32): u32;
+extern fn repeat_fast(handle: u32): bool;
 extern fn select_fast(handle: u32): void;
 extern fn execute_step(handle: u32, budget: u32): void;
 extern fn executing(): bool;

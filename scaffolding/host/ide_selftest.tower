@@ -1,4 +1,10 @@
 import tower;
+import ide_state;
+import ide_execution;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .library.work_budget_types;
+
 extern fn tower_tests(): void;
 extern fn parser_tests(): void;
 extern fn syntax_tests(): void;
@@ -8,4 +14,27 @@ export fn tw_self_test(): i32 {
     parser_tests();
     syntax_tests();
     return 0;
+}
+
+// The worker matrix checks both interpreters on one checked program. Only
+// a completed Graph run with no observers can release its private storage.
+export fn tw_test_repeat_fast(handle: u32): bool {
+    var session = ide_execution(handle);
+    if session == null || !session.started || session.fast != null ||
+        session.graph_temporal != null || session.fixtures != null || session.used_foreign ||
+        session.error.length != 0 || session.program.resource.error != WorkBudgetError.None { return false; }
+    var machine = &session.machine;
+    if !machine.done || machine.failed || machine.output_truncated ||
+        machine.storage_error != WorkBudgetError.None || machine.trace != null ||
+        machine.temporal != null || machine.selective != null ||
+        machine.graph != null || machine.opcodes != null { return false; }
+
+    // Keep the program world's budget. Guest memory, steps, output counters
+    // and the execution caches all belong to the interpreter that just ran.
+    var budget = machine.budget;
+    interpreter_storage_dispose(machine);
+    *machine = {budget: budget, stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default};
+    session.output.length = 0;
+    session.started = false;
+    return execution_session_start(session) && tw_exec_fast(handle) == 1;
 }
