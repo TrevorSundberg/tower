@@ -31,7 +31,9 @@ test() {
     expect_error_offset("73");
     expect_rejection("operator_inputs/run_global", "Use '=> replace' to declare a module variable before statement checking");
     expect_rejection("operator_inputs/interval_upper", "Interval membership needs an upper bound");
+    expect_error_offset("177");
     expect_rejection("operator_inputs/interval_lower", "Interval membership needs a lower bound");
+    expect_error_offset("67");
     expect_rejection("operator_inputs/interval_bool", "Interval membership needs an ordered value, got bool");
     expect_rejection("operator_inputs/interval_width", "Conflicting inferred types for 'T' from u8 and u32");
     expect_error_offset("113");
@@ -143,12 +145,16 @@ test() {
     "Unknown type constructor 'vector'; 'vector' is declared in library/vector.tower; import that module");
     expect_rejection("operator_inputs/import_hint_loaded",
     "Unknown type constructor 'vector'; 'vector' is declared in a module this one does not import; add `import ..library.vector;`");
+    // A constructor can use its defining module. Calling the helper
+    // directly still needs a visible declaration.
     expect_rejection("operator_inputs/import_hint_constructor",
         "Unknown function 'f32_3_join'; 'f32_3_join' is declared in a module this one does not import; add `import library.float_constructors;`");
     expect_error_offset("76");
     expect_rejection("operator_inputs/import_hint_selection",
         "Unknown function 'f32_2_components'. Include `f32_2_components` in the import list from `library.float_constructors`");
     expect_error_offset("65");
+    expect_rejection("operator_inputs/rule_module", "Unknown function 'rule_module.vector_lane_count'");
+    expect_error_offset("173");
     expect_rejection("operator_inputs/import_hint_libc",
     "Unknown function 'strlen'; 'strlen' is declared in library/libc.tower; import that module");
     expect_rejection("operator_inputs/import_hint_range",

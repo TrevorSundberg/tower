@@ -127,21 +127,24 @@ fn float4_triple(A: type, B: type, C: type, a: A, b: B, c: C, first: usize): f32
 
 // Only the value arguments execute. decltype observes their types.
 parse CoreCall |= F32Pair '(' $value:TowerExpression ')'
-    => replace { f32_2_splat($value) };
+    => replace { rule_module.f32_2_splat($value) };
 parse CoreCall |= F32Pair '(' $x:TowerExpression ',' $y:TowerExpression ')'
-    => replace { f32_2_components($x, $y) };
+    => replace { rule_module.f32_2_components($x, $y) };
 parse CoreCall |= F32Triple '(' $value:TowerExpression ')'
-    => replace { f32_3_splat($value) };
+    => replace { rule_module.f32_3_splat($value) };
 parse CoreCall |= F32Triple '(' $a:TowerExpression ',' $b:TowerExpression ')'
-    => replace { f32_3_join(f32_3_head(decltype($a), decltype($b)), f32_3_input(decltype($b)), $a, $b) };
+    => replace { rule_module.f32_3_join(rule_module.f32_3_head(decltype($a), decltype($b)),
+        rule_module.f32_3_input(decltype($b)), $a, $b) };
 parse CoreCall |= F32Triple '(' $x:TowerExpression ',' $y:TowerExpression ',' $z:TowerExpression ')'
-    => replace { f32_3_components($x, $y, $z) };
+    => replace { rule_module.f32_3_components($x, $y, $z) };
 parse CoreCall |= F32QuadCall '(' $value:TowerExpression ')'
-    => replace { float4_splat($value) };
+    => replace { rule_module.float4_splat($value) };
 parse CoreCall |= F32QuadCall '(' $a:TowerExpression ',' $b:TowerExpression ')'
-    => replace { f32_4_join(f32_4_head(decltype($a), decltype($b), 0), float4_input(decltype($b)), $a, $b) };
+    => replace { rule_module.f32_4_join(rule_module.f32_4_head(decltype($a), decltype($b), 0),
+        rule_module.float4_input(decltype($b)), $a, $b) };
 parse CoreCall |= F32QuadCall '(' $a:TowerExpression ',' $b:TowerExpression ',' $c:TowerExpression ')'
-    => replace { f32_4_join_three(f32_4_head(decltype($a), decltype($b), float4_width(float4_input(decltype($c)))),
-        float4_input(decltype($b)), float4_input(decltype($c)), $a, $b, $c) };
+    => replace { rule_module.f32_4_join_three(rule_module.f32_4_head(decltype($a), decltype($b),
+        rule_module.float4_width(rule_module.float4_input(decltype($c)))),
+        rule_module.float4_input(decltype($b)), rule_module.float4_input(decltype($c)), $a, $b, $c) };
 parse CoreCall |= F32QuadCall '(' $r:TowerExpression ',' $g:TowerExpression ',' $b:TowerExpression ',' $a:TowerExpression ')'
-    => replace { float4_components($r, $g, $b, $a) };
+    => replace { rule_module.float4_components($r, $g, $b, $a) };

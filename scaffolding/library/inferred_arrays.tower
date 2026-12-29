@@ -27,7 +27,7 @@ fn inferred_array_length(list: syntax(InferredArraySource)): usize {
 }
 
 parse CoreDeclare |= 'var' $name:Identifier ':' $element:CoreType '[' '_' ']' '=' $items:CoreValue ';'
-    => replace { var $name: $element[comptime(inferred_array_length([$items]))] = $items; };
+    => replace { var $name: $element[comptime(rule_module.inferred_array_length([$items]))] = $items; };
 
 // Route missing and empty initializers through the same staged diagnostic.
 parse MissingInferredArraySource = ';' | '=' '{' '}' ';';

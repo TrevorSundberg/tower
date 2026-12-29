@@ -274,6 +274,8 @@ export fn semantic_compile(program: SemanticProgram*, roots: void**, bases: usiz
 }
 
 export fn semantic_program_dispose(program: SemanticProgram*): void {
+    foreach (var &rule in &program.rule_modules) { entity_release(rule.body); }
+    program.rule_modules.dispose();
     foreach (var revision in &program.syntax_revisions) { frontend_revision_release(revision); }
     program.syntax_revisions.dispose();
     program.functions.dispose();

@@ -13,3 +13,11 @@ parse Statement |= 'private_slot' '(' $value:CoreValue ')' ';'
 
 parse Statement |= 'jump_case' $name:Identifier '{' $middle:Statement* '}'
     => replace { fn $name(): i32 { jump(done); $middle label(done); return 9; } };
+
+var count: i32 = 100;
+fn transform(n: i32): i32 { return n * 2; }
+
+parse TowerExpression |= 'double_value' '(' $value:TowerExpression ')'
+    => replace { rule_module.transform($value) };
+parse TowerExpression |= 'transform_here' '(' $value:TowerExpression ')'
+    => replace { transform($value) };

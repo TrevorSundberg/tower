@@ -1,0 +1,7 @@
+import tower;
+import library.vector_lanes;
+
+parse TowerExpression |= 'width' '(' $input:TowerExpression ')'
+    => replace { rule_module.vector_lane_count($input) };
+
+print(width(f32));

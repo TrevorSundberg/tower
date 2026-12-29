@@ -2,5 +2,5 @@ import hint_helper;
 
 var uv: f32_2 = {1, 2};
 var z: f32 = 3;
-var position = f32_3(uv, z);
+var position = f32_3_join(f32_2, f32, uv, z);
 print(position.z);

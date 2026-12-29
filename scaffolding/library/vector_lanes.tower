@@ -27,7 +27,7 @@ fn vector_lane_count(V: type): usize {
 }
 
 parse TowerExpression |= 'lanesof' '(' $input:TowerExpression ')'
-    => replace { comptime(vector_lane_count(inspect_operand($input).resolved_type)) };
+    => replace { comptime(rule_module.vector_lane_count(inspect_operand($input).resolved_type)) };
 
 // A scalar is its own lane type. Keep the same nominal tests as lanesof.
 fn lane_type(V: type): type {
@@ -91,7 +91,8 @@ fn converted_lanes(To: type, From: type, value: From): lane_destination(To, From
 
 // Resolve the destination here so a shape error points at the call.
 parse CoreCall |= 'convert_lanes' '(' $target:TowerExpression ',' $value:TowerExpression ')'
-    => replace { converted_lanes(lane_destination($target, decltype($value)), decltype($value), $value) };
+    => replace { rule_module.converted_lanes(rule_module.lane_destination($target, decltype($value)),
+        decltype($value), $value) };
 
 fn mask_result(V: type): type {
     if matching_lanes(V, bool) == 0 {

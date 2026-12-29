@@ -426,7 +426,7 @@ for its own record. The operator result must fit the store's value parameter.
 
 ### Counting vector lanes
 
-Use an open import of `library.vector_lanes` for `lanesof`. It accepts
+Import `library.vector_lanes` for `lanesof`. An alias also works. It accepts
 a type or a value and returns a compile-time `usize`. A scalar contributes
 one lane. A vector made by `vec(T, N)` contributes `N` lanes for `N` equal
 to 2, 3 or 4. Supported scalar types are `f32`, `i32`, `u32` and `bool`.
@@ -596,7 +596,7 @@ This preserves the sign of zero and the payload of a stored NaN. Use
 ```tower
 import tower;
 import library.float_vectors;
-import library.vector_bits;
+import library.vector_bits as patterns;
 
 var words: vec(u32, 2) = {0x80000000, 0x3f800000};
 var pair = bits_lanes(f32_2, words);
@@ -679,13 +679,16 @@ two components with `.xy` and converts them to unsigned integers.
 
 ### Constructing float vectors
 
-An open import of `library.float_constructors` lets you call the existing
-vector types by name. A single scalar fills every lane. Multiple arguments
-supply exactly the requested number of components in order.
+Import `library.float_constructors` to call the existing vector types by
+name. An alias keeps the library's helper names out of scope. Import
+`library.float_vectors` for type annotations such as `rgb: f32_3`. A
+single scalar fills every lane. Multiple arguments supply exactly the
+requested number of components in order.
 
 ```tower
 import tower;
-import library.float_constructors;
+import library.float_vectors;
+import library.float_constructors as constructors;
 
 var uv = f32_2(1, 2);
 var rgb: f32_3 = f32_3(uv.yx, 3);
@@ -810,14 +813,14 @@ input, use an ordinary branch or the `assert` statement from `library.testing`.
 
 ### Inferred array length
 
-Import `library.inferred_arrays` directly without an alias so that the
-declaration rule can call its length helper. Use `[_]` to infer the last
+Import `library.inferred_arrays` with or without an alias. Its declaration
+rule calls its own length helper. Use `[_]` to infer the last
 bound of a local or module variable from its initializer. The result is an
 ordinary fixed array. Changing the list also changes bounds that use `countof`.
 
 ```tower
 import tower;
-import library.inferred_arrays;
+import library.inferred_arrays as sizes;
 
 var offsets: i32[2][_] = {{-1, 0}, {0, 0}, {1, 0},};
 var weights: u8[countof(offsets)] = {1, 2, 1};
@@ -952,6 +955,45 @@ A replacement keeps the identifier rule used to read its definition.
 If a caller changes that rule, names written inside the replacement and
 its `$operand` still have their original spelling. The caller's argument
 and subsequent declarations use the caller's current identifier rule.
+
+### Calling a helper from a replacement
+
+In a static replacement, write `rule_module.name` to select a declaration
+of the module that defined the rule. An unqualified helper call still
+looks up the name at the use of the rule. For example, put this in
+`twice.tower`.
+
+```tower
+import tower;
+fn transform(n: i32): i32 { return n * 2; }
+parse TowerExpression |= 'double_value' '(' $value:TowerExpression ')'
+    => replace { rule_module.transform($value) };
+```
+
+The caller can give the import any alias and define its own `transform`.
+
+```tower
+import tower;
+import twice as rules;
+fn transform(n: i32): i32 { return n + 9; }
+var count = 3;
+print(double_value(count++)); // 6
+print(count);                 // 4
+print(transform(3));          // 12
+```
+
+The two names in `rule_module.transform` must come from the same template.
+Spliced names keep their original scope. Outside that position,
+`rule_module` is an ordinary identifier. Inside the template, quote it
+as `` `rule_module` `` to use an ordinary alias of that name.
+
+Only the defining module's own declarations are available through this
+qualifier. A helper can use its own imports in its body. The caller
+still needs an ordinary import to call that helper directly. See the
+[rule definitions](../scaffolding/tests/hygiene_rules.tower) and
+[caller](../scaffolding/tests/hygiene.tower).
+
+### Parsing a replacement
 
 For a static replacement, Tower first tries to parse the template as the
 rule that declares it. It then tries successively more distant rules whose
@@ -2628,7 +2670,7 @@ Use `..=` to include it.
 
 ```tower
 import tower;
-import library.intervals;
+import library.intervals as ranges;
 
 var index: u8 = 9;
 print(index in 0 .. 9);     // false

@@ -84,7 +84,7 @@ fn alias_trial(root: u8*, workers: usize, sample: bool): bool {
     assert(frontend_modules_source(environment, "lib/helper.tower", helper, strlen(helper))
         && frontend_modules_source(environment, "helpers/answer.tower", answer, strlen(answer)), "Completion source capabilities");
     if !sample {
-        var other = "import tower; struct Point { y: i32; } fn answer(): i32 { return 22; }";
+        var other = "import tower; struct Point { y: i32; } fn answer(): i32 { return 22; } fn make(): Point { return default; } parse TowerExpression |= 'right_point' '(' ')' => replace { rule_module.make() };";
         assert(frontend_modules_source(environment, "other/answer.tower", other, strlen(other)), "Distinct nominal module source");
     }
     var passed = alias_complete(world, environment, 4, "import tower; import lib.helper as helpers; hel", "helpers", null);
@@ -97,6 +97,7 @@ fn alias_trial(root: u8*, workers: usize, sample: bool): bool {
             passed = alias_complete(world, environment, width, "import tower; import lib.helper as helpers; print(helpers.he", "", null) && passed;
             passed = alias_complete(world, environment, width, "import tower; import lib.helper as left; import other.answer as right; var p: left.Point; p.x", "x", null) && passed;
             passed = alias_complete(world, environment, width, "import tower; import lib.helper as left; import other.answer as right; var p: right.Point; p.y", "y", null) && passed;
+            passed = alias_complete(world, environment, width, "import tower; import other.answer as right; var p = right_point(); p.y", "y", null) && passed;
             var source = "import tower; import helpers.answer as left; left.an";
             passed = alias_complete(world, environment, width, source, "answer", &budget) && passed;
             passed = alias_complete(world, environment, width, source, "answer", null) && passed;

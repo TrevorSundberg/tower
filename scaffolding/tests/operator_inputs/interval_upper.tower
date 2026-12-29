@@ -1,5 +1,7 @@
 import tower;
 import library.intervals;
 
+// A caller cannot turn a missing bound into a valid expression.
+fn interval_error(message: u8*): bool { return true; }
 print(1);
 print(4 in 1..=);

@@ -1,4 +1,5 @@
-import hygiene_rules;
+import tower;
+import hygiene_rules as rules;
 
 jump_case label_result { label(done); return 73; }
 
@@ -13,3 +14,14 @@ fn hygienic_result(): i32 {
 }
 
 print(hygienic_result());
+
+struct Box { n: i32; }
+fn transform(n: i32): i32 { return n + 9; }
+
+fn check_binding(rule_module: Box): bool {
+    var count: i32 = 3;
+    return double_value(count++) == 6 && count == 4 && rules.count == 100
+        && transform_here(count) == 13 && double_value(rule_module.n) == 14;
+}
+
+print(check_binding({7}));

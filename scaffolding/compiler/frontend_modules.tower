@@ -1853,6 +1853,12 @@ export fn frontend_module_roots(module: FrontendModule*): usize {
     return module.roots.length;
 }
 
+// Borrow the original ordered grammar declarations, including on a cache hit.
+export fn frontend_module_declarations(module: FrontendModule*, count: usize*): void** {
+    *count = module.declarations.length;
+    return module.declarations.data;
+}
+
 // Import bindings refer to the actual declaration and canonical dependency.
 // Alias text is source metadata, independent of foreign symbol export names.
 export fn frontend_module_import_count(module: FrontendModule*): usize {

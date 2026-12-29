@@ -81,13 +81,15 @@ struct SyntaxNode {
 struct SyntaxExpansion {
     rule: work_vector(u8);
     computed: bool;
+    // Only a linear, input-preserving appendix can restore its source words.
+    source_vocabulary: bool;
     start: usize;
     end: usize;
     definition_start: usize;
     definition_end: usize;
     previous: SyntaxExpansion*;
-    // Only a linear, input-preserving appendix replacement has one. Own the
-    // immutable grammar alternative, never the invocation or its output tree.
+    // Static replacements own their exact immutable grammar alternative,
+    // never the invocation or its output tree.
     source_alternative: void*;
 }
 

@@ -40,4 +40,5 @@ fn reinterpreted_lanes(To: type, From: type, value: From): bit_lane_destination(
 }
 
 parse CoreCall |= 'bits_lanes' '(' $target:TowerExpression ',' $value:TowerExpression ')'
-    => replace { reinterpreted_lanes(bit_lane_destination($target, decltype($value)), decltype($value), $value) };
+    => replace { rule_module.reinterpreted_lanes(rule_module.bit_lane_destination($target, decltype($value)),
+        decltype($value), $value) };

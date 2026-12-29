@@ -71,6 +71,7 @@ fn sem_syntax_revision(c: SemanticContext*, node: void*): FrontendRevision* {
 
 extern fn frontend_module_name(module: void*): u8*;
 extern fn frontend_module_instance(module: void*): u8*;
+extern fn frontend_module_declarations(module: void*, count: usize*): void**;
 extern fn frontend_module_property(module: void*, index: usize): u8*;
 extern fn frontend_module_test_role(module: void*): ModuleTestRole;
 extern fn frontend_module_cyclic_result(module: void*, error: WorkBudgetError*): bool;
@@ -85,6 +86,7 @@ extern fn frontend_module_selection(module: void*, index: usize): u8*;
 extern fn frontend_module_alias(module: void*, index: usize): u8*;
 
 extern fn entity_child_name(node: void*, index: usize): u8*;
+extern fn entity_retain(node: void*): usize;
 
 fn sem_module_ok(program: SemanticProgram*): bool {
     return program.resource.error == WorkBudgetError.None && program.error.length == 0;
@@ -144,6 +146,15 @@ export fn sem_module_scope(program: SemanticProgram*, module: void*, base: usize
     var link = bits(SemanticModuleLink*, entity_component_data(entity_component_add_result(scope, registry.owner_kind, &error)));
     if link == null { sem_module_error(program, error, base); return null; }
     *link = { module: scope, base: base, cyclic: cyclic, test_role: frontend_module_test_role(module), ..default };
+    var count: usize;
+    var declarations = frontend_module_declarations(module, &count);
+    for (var i = 0 .. count) {
+        var rule = bits(SyntaxNode*, compiler_node_get(declarations[i], CompilerSyntax));
+        if rule.replacement == null { continue; }
+        var binding: SemanticRuleModule = { body: rule.replacement, module: scope };
+        if !program.rule_modules.push(binding) { sem_module_error(program, WorkBudgetError.Memory, base); return null; }
+        entity_retain(binding.body);
+    }
     error = entity_attach_result(scope, registry.scopes, path);
     if error != WorkBudgetError.None { sem_module_error(program, error, base); return null; }
     return scope;
@@ -936,12 +947,10 @@ fn sem_resolve_binding(c: SemanticContext*, table: SemanticTable*, node: void*, 
     var qualified = base != null;
     qualified &&= field != null;
     if qualified {
-        var edge = sem_namespace_edge(c, name, owner);
-        if edge == null { return null; }
-        var link = sem_import_link(c, edge);
-        if link == null { return null; }
-        var binding = sem_owned(table, link.module, sem_identifier(c, field));
-        if script_call != null { *script_call = link.script && binding != null && sem_owner(c, binding) == link.module; }
+        var module = sem_namespace_from(c, name, owner, script_call);
+        if module == null { return null; }
+        var binding = sem_owned(table, module, sem_identifier(c, field));
+        if script_call != null { *script_call &&= binding != null && sem_owner(c, binding) == module; }
         return binding;
     }
     var callable = table == c.functions;
@@ -954,15 +963,10 @@ fn sem_resolve_binding(c: SemanticContext*, table: SemanticTable*, node: void*, 
 }
 
 fn sem_namespace(c: SemanticContext*, node: void*): void* {
-    return sem_namespace_from(c, node, sem_owner(c, node));
+    return sem_namespace_from(c, node, sem_owner(c, node), null);
 }
 
-fn sem_namespace_from(c: SemanticContext*, node: void*, owner: void*): void* {
-    var edge = sem_namespace_edge(c, node, owner);
-    return edge == null ? null : sem_import_link(c, edge)?.module;
-}
-
-fn sem_namespace_edge(c: SemanticContext*, node: void*, owner: void*): void* {
+fn sem_namespace_from(c: SemanticContext*, node: void*, owner: void*, script_call: bool*): void* {
     node = sem_name_node(node);
     var base = sem_member(node, "base");
     var field = sem_member(node, "field");
@@ -975,8 +979,22 @@ fn sem_namespace_edge(c: SemanticContext*, node: void*, owner: void*): void* {
     if sem_member(base, "base") != null {
         return null;
     }
-    var name = sem_identifier(c, base);
+    var name = sem_tokens(c, base);
     if !sem_ok(c) { return default; }
+    // Only a literal pair written by one static template can select its
+    // defining module. Spliced operands keep their own lexical marks.
+    if sem_equal(name, "rule_module") {
+        var trace = bits(SyntaxExpansion*, sem_lexical_mark(base));
+        if trace != null && trace.source_alternative != null && sem_lexical_mark(field) == bits(void*, trace) {
+            var sequence = bits(SyntaxNode*, compiler_node_get(trace.source_alternative, CompilerSyntax));
+            foreach (var &rule in &c.program.rule_modules) {
+                if rule.body == sequence.replacement { return rule.module; }
+            }
+            sem_fail(c, base, "Cannot resolve the defining module of this replacement");
+            return null;
+        }
+    }
+    sem_decode_identifier(name);
     var shadowed = sem_local(c, base, name) != null;
     if c.generics != null {
         var parameter = generic_lookup(c.generics, base, base);
@@ -987,7 +1005,12 @@ fn sem_namespace_edge(c: SemanticContext*, node: void*, owner: void*): void* {
     if shadowed {
         return null;
     }
-    return sem_alias_edge(owner, name);
+    var edge = sem_alias_edge(owner, name);
+    if edge == null { return null; }
+    var link = sem_import_link(c, edge);
+    if link == null { return null; }
+    if script_call != null { *script_call = link.script; }
+    return link.module;
 }
 
 fn sem_editor_symbol(c: SemanticContext*, node: void*, kind: u32): bool {

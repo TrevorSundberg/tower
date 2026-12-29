@@ -17,11 +17,11 @@ fn in_half_open_interval(T: type, item: T, low: T, high: T): interval_result(T) 
 
 [precedence(90, left)]
 parse TowerExpression |= $item:TowerExpression 'in' $low:TowerExpression '..=' $high:TowerExpression
-    => replace { in_closed_interval($item, $low, $high) };
+    => replace { rule_module.in_closed_interval($item, $low, $high) };
 
 [precedence(90, left)]
 parse TowerExpression |= $item:TowerExpression 'in' $low:TowerExpression '..' $high:TowerExpression
-    => replace { in_half_open_interval($item, $low, $high) };
+    => replace { rule_module.in_half_open_interval($item, $low, $high) };
 
 fn interval_error(message: u8*): bool {
     trap(message, 0);
@@ -31,8 +31,8 @@ fn interval_error(message: u8*): bool {
 [precedence(90, left)]
 parse TowerExpression |= TowerExpression 'in' TowerExpression '..='
                       | TowerExpression 'in' TowerExpression '..'
-    => replace { comptime(interval_error("Interval membership needs an upper bound")) };
+    => replace { comptime(rule_module.interval_error("Interval membership needs an upper bound")) };
 [precedence(90, left)]
 parse TowerExpression |= TowerExpression 'in' '..=' TowerExpression
                       | TowerExpression 'in' '..' TowerExpression
-    => replace { comptime(interval_error("Interval membership needs a lower bound")) };
+    => replace { comptime(rule_module.interval_error("Interval membership needs a lower bound")) };

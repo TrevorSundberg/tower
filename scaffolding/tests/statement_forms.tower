@@ -2,13 +2,13 @@ import tower;
 import library.assertions as checks;
 import library.stride as layout;
 import library.float_vectors;
-import library.float_constructors;
+import library.float_constructors as constructors;
 import library.syntax_selectors;
 import library.match_value;
-import library.inferred_arrays;
-import library.intervals;
+import library.inferred_arrays as sizes;
+import library.intervals as ranges;
 import library.vector_lanes;
-import library.vector_bits;
+import library.vector_bits as patterns;
 
 // The same source is checked with four- and eight-byte pointers.
 struct Packet { tag: u8; payload: u8*; }
@@ -31,6 +31,10 @@ table.pixels[1].value = {4.0, 5.0, 6.0};
 var channels = bits(f32*, &table.pixels[0]);
 print(channels[2] == 3.0 && channels[3] == 0.0 && channels[4] == 4.0 && table.guard == 0
     && bits(usize, &table.pixels[1]) % 16 == 0);
+
+// A constructor selects its own helper even through an alias. Calls to
+// f32_3 below check the lane values and the number and order of effects.
+fn f32_3_join(A: type, B: type, a: A, b: B): f32_3 { return {9, 9, 9}; }
 
 // The type queries in a constructor must not execute its operands.
 fn next_lane(index: i32*): f32 {

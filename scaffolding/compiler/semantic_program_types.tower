@@ -13,6 +13,9 @@ struct SemanticModules {
     scopes: void*;
 }
 
+// Program-local ownership keeps cached grammar entities immutable.
+struct SemanticRuleModule { body: void*; module: void*; }
+
 struct FrontendSource {
     data: u8*;
     length: usize;
@@ -45,6 +48,7 @@ struct SemanticProgram {
     static_storage: bool;
     test_count: usize;
     syntax_revisions: vector(FrontendRevision*);
+    rule_modules: vector(SemanticRuleModule);
     // Whether this compilation lowers library.simd128 to vector instructions;
     // compile-time code reads it through tower_target_simd128_v1.
     target_simd128: bool;

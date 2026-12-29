@@ -1,5 +1,5 @@
 import tower;
-import library.intervals;
+import library.intervals as ranges;
 
 print(1);
 print(4 in ..7);

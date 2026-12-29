@@ -50,7 +50,7 @@ fn sem_control_source_words(c: SemanticContext*, trace: SyntaxExpansion*, seen: 
     var appendix = false;
     while trace != null {
         var alternative = trace.source_alternative;
-        if alternative != null {
+        if trace.source_vocabulary {
             appendix = true;
             if *seen == null { *seen = sem_table(c); }
             if !sem_ok(c) { return false; }

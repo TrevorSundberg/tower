@@ -109,6 +109,7 @@ export fn syntax_trace_create_result(world: CompilerWorld*, invocation: Entity*,
     trace.end = span.start + span.length;
     trace.definition_start = definition_start;
     trace.computed = false;
+    trace.source_vocabulary = false;
     trace.source_alternative = null;
     trace.definition_end = definition_end;
     var prior = syntax_origin_get(world, invocation);
