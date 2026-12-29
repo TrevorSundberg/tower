@@ -147,6 +147,9 @@ var ReaderStride: usize = 16;
 // At this many distant IDs, the table and codes cost as much as raw writers.
 var WriterLimit: usize = UseRows/2;
 struct UseGroup { owners: usize; first: u32; distant: u16; packed: bool; }
+// The page stores its original IDs. Each owner translates its own
+// references once, even after several insertions and deletions.
+struct UseShift { pivot: u32; delta: u32; }
 struct WriterCodes { codes: u16[UseRows]; ids: u32[WriterLimit]; }
 var LineSize: usize = 64;
 struct Line {
@@ -462,6 +465,11 @@ struct Trace {
     offsets: vector(BlockOffsets);
     groups: vector(UseGroup*);
     group_bytes: usize;
+    shifts: vector(UseShift);
+    // A splice can add one edge before millions of otherwise aligned
+    // pages. Keep at most one short private group between full pages.
+    seam: vector(ByteUse);
+    seam_start: usize;
     uses: vector(ByteUse);
     pages: PageMap;
     input: ByteBuffer;
@@ -598,6 +606,9 @@ fn drop_groups(groups: vector(UseGroup*)*): void {
 fn drop_uses(t: Trace*): void {
     drop_groups(&t.groups);
     t.group_bytes = 0;
+    vector_dispose(&t.shifts);
+    vector_dispose(&t.seam);
+    t.seam_start = 0;
     vector_dispose(&t.uses);
 }
 
@@ -910,7 +921,7 @@ fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*):
     return true;
 }
 
-fn stored_uses(t: Trace*): usize { return t.groups.length*UseRows+t.uses.length; }
+fn stored_uses(t: Trace*): usize { return t.groups.length*UseRows+t.seam.length+t.uses.length; }
 
 fn reader_bytes(p: UseGroup*): usize {
     if p.packed { return (UseRows/ReaderStride)*sizeof(u16)+UseRows; }
@@ -922,9 +933,19 @@ fn group_size(p: UseGroup*): usize {
 }
 
 fn use_at(t: Trace*, index: usize): ByteUse {
+    if t.seam.length != 0 && index >= t.seam_start {
+        if index-t.seam_start < t.seam.length { return t.seam.data[index-t.seam_start]; }
+        index -= t.seam.length;
+    }
     var slot = index/UseRows;
     if slot >= t.groups.length { return t.uses.data[index-t.groups.length*UseRows]; }
-    return group_pair(t.groups.data[slot],index%UseRows);
+    var edge = group_pair(t.groups.data[slot],index%UseRows);
+    if slot < t.shifts.length {
+        var shift = &t.shifts.data[slot];
+        edge.reader += shift.delta;
+        if edge.writer >= shift.pivot { edge.writer += shift.delta; }
+    }
+    return edge;
 }
 
 fn group_pair(p: UseGroup*, i: usize): ByteUse {
@@ -4152,6 +4173,8 @@ fn finish(s: Serial*): bool {
     trim_private(&t.links,threshold);
     trim_history(&t.uses,threshold);
     trim_history(&t.groups,threshold);
+    trim_history(&t.shifts,threshold);
+    trim_history(&t.seam,threshold);
     trim_history(&t.tails,threshold);
     trim_history(&t.offsets,threshold);
     trim_history(&t.ranges.writes.pages,threshold);
@@ -5088,6 +5111,8 @@ struct CallShift {
     gap: u32;
     bindings: u32*;
     fixed: u32;
+    // Nonzero only after matching all prefix stores in occurrence order.
+    writer_pivot: u32;
     edges: usize;
     uses: usize;
     transfers: usize;
@@ -5235,8 +5260,49 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     return true;
 }
 
+// Page lookup stays constant time. A second splice at a different cut
+// uses the ordinary edge translator for pages with incompatible offsets.
+fn borrow_uses(t: Trace*, old: Trace*, m: CallShift*, at: usize): bool {
+    var pos = at;
+    if old.seam.length != 0 && pos >= old.seam_start {
+        if pos-old.seam_start < old.seam.length { return false; }
+        pos -= old.seam.length;
+    }
+    var slot = pos/UseRows;
+    if pos%UseRows != 0 || slot >= old.groups.length { return false; }
+    var shift: UseShift = default;
+    if slot < old.shifts.length { shift = old.shifts.data[slot]; }
+    if m != null {
+        if m.writer_pivot == 0 || (shift.delta != 0 && shift.pivot != m.writer_pivot) { return false; }
+        shift.pivot = m.writer_pivot;
+        shift.delta += m.after-m.before;
+    }
+    var count = t.groups.length;
+    if t.uses.length != 0 && t.seam.length != 0 { return false; }
+    if !vector_reserve(&t.groups,count+1) ||
+        (shift.delta != 0 && !vector_reserve(&t.shifts,count+1)) { return false; }
+    if t.uses.length != 0 {
+        t.seam = t.uses;
+        t.seam_start = count*UseRows;
+        t.uses = default;
+    }
+    if shift.delta != 0 {
+        var shifts = &t.shifts;
+        if shifts.length < count { fill(shifts.data+shifts.length,0,(count-shifts.length)*sizeof(UseShift)); }
+        shifts.data[count] = shift;
+        shifts.length = count+1;
+    }
+    var p = old.groups.data[slot];
+    t.groups.data[t.groups.length++] = p;
+    ++p.owners;
+    var bytes = group_size(p);
+    t.group_bytes += bytes;
+    t.shared_bytes += bytes;
+    return true;
+}
+
 // A cancelled revision drops its references. On publication the old
-// revision does so instead. A shifted call needs freshly translated IDs.
+// revision does so instead. A partial group belongs to the draft.
 fn extend_uses(t: Trace*, old: Trace*, m: CallShift*, end: usize): bool {
     var at = stored_uses(t);
     if m != null { at -= m.uses; }
@@ -5246,13 +5312,7 @@ fn extend_uses(t: Trace*, old: Trace*, m: CallShift*, end: usize): bool {
     }
     while at < end {
         if t.uses.length == UseRows && !seal_uses(t) { return false; }
-        if m == null && t.uses.length == 0 && at/UseRows < old.groups.length && end-at >= UseRows {
-            var p = old.groups.data[at/UseRows];
-            if !vector_push(&t.groups,p) { return false; }
-            ++p.owners;
-            var bytes = group_size(p);
-            t.group_bytes += bytes;
-            t.shared_bytes += bytes;
+        if end-at >= UseRows && borrow_uses(t,old,m,at) {
             at += UseRows;
         } else {
             var edge = use_at(old,at++);
@@ -6043,6 +6103,10 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
     }
     var writes: usize = 0;
     var tails: usize = 0;
+    // An inserted or removed pure visit cannot be a writer. All writers
+    // before the pivot keep their IDs and later ones move with the call.
+    // Confirm the binding map agrees before using that compact translation.
+    m.writer_pivot = m.pivot;
     for (var id: u32 = 1; id <= first; ++id) {
         if old.visits.data[id-1].header == ExtendedVisit { ++tails; }
         if id >= m.pivot && id < m.pivot+m.gap { continue; }
@@ -6065,6 +6129,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
             var prior = writer_at(&old.ranges.writes,writes);
             var item = writer_at(&t.ranges.writes,writes++);
             if item.id != dest || item.birth != moved_id(m,prior.birth) { return false; }
+            if moved_id(m,id) != dest { m.writer_pivot = 0; }
             if kind == NativeOpcode.Read || kind == NativeOpcode.Reallocate { continue; }
             var changed = a.value != b.value;
             var different = false;
@@ -6516,6 +6581,7 @@ fn trace_storage(t: Trace*): usize {
         + (t.packed == null ? 0 : t.packed.storage)
         + t.tails.capacity*sizeof(VisitTail)+t.offsets.capacity*sizeof(BlockOffsets)+t.uses.capacity*sizeof(ByteUse)
         + t.groups.capacity*sizeof(UseGroup*)+t.group_bytes
+        + t.shifts.capacity*sizeof(UseShift)+t.seam.capacity*sizeof(ByteUse)
         + page_storage(&t.pages)
         + t.input.capacity+t.aggregates.capacity+t.output.capacity+t.effects.capacity*sizeof(Effect)
         + t.transfers.capacity+t.heap.capacity*sizeof(HeapEffect)+t.clocks.capacity*sizeof(ClockObservation)

@@ -246,11 +246,19 @@ initial bytes. The `writers` line counts links from writes to the
 allocations they modified. Each line reports complete immutable groups
 of 1,024 pairs and their storage in `bytes`, including headers, codes
 and any full IDs. Add `directory` and `tail` to include the reserved
-space for the index and the remaining pairs. The `rev` line already
-includes both lists in its history total. An unchanged call can keep
-complete groups alive across publication. A shifted call translates the occurrence IDs
-before storing its links. Compare decoded links with the fresh history
-even if the two recordings have different physical layouts.
+space for the index and the remaining pairs. The `rev` line includes
+both lists in its history total.
+
+When a matched call moves, the recorder can share complete groups of
+memory producer links with the previous revision. It first checks the
+mapping of every earlier writer. A group can then carry one displacement
+for its readers and for writers at or beyond the cut. Writers before the
+cut and initial bytes keep their IDs. The `directory` cost includes these
+translations. The `tail` cost includes one short private group where an
+insertion or deletion shifted the remaining links off a group boundary.
+For incompatible mappings the recorder translates the individual links.
+Compare decoded links with the fresh history even when the two recordings
+have different physical layouts.
 
 To exercise insertion, syntax error, recovery
 and undo in the same session, append groups with the producers

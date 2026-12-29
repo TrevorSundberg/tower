@@ -25,6 +25,20 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 28 · Shifting links in the compiler's history
+
+In the [Stronghold insertion and undo](temporal-opcode-research-journal.md#december-28--sharing-memory-dependencies-across-shifted-calls),
+sharing immutable memory links reduced peak private draft storage by
+443 MB on insertion and 444 MB on undo. The insertion kept an extra
+0.89 MB live. Both histories matched fresh recordings, and the clean
+and repaired native artifacts matched. Repair still took over 9 s
+versus about 1.6 s for ordinary compilation through Foundation.
+
+The extended sweeps passed 11,279 edits per target on native x64 and
+Wasm. In a separate timing series, Wasm import scan missed twice,
+including the 1,000-byte undo from Jenkins #1326. Both misses fail
+acceptance. The shared runtime and the full compiler sweeps remain open.
+
 ### December 27 · Compiled callbacks before a changed decision
 
 After integrating the incoming word index, the [two-read and

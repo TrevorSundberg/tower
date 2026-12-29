@@ -174,7 +174,8 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     printf("writers=%lu pages=%lu bytes=%lu directory=%lu tail=%lu\n",stored_writers(writers),writers.pages.length,
         writers.bytes,writers.pages.capacity*sizeof(UseGroup*),writers.tail.capacity*sizeof(ByteUse),0,0,0);
     printf("uses=%lu groups=%lu bytes=%lu directory=%lu tail=%lu\n",s.old.use_count,s.old.groups.length,
-        s.old.group_bytes,s.old.groups.capacity*sizeof(UseGroup*),s.old.uses.capacity*sizeof(ByteUse),0,0,0);
+        s.old.group_bytes,s.old.groups.capacity*sizeof(UseGroup*)+s.old.shifts.capacity*sizeof(UseShift),
+        (s.old.uses.capacity+s.old.seam.capacity)*sizeof(ByteUse),0,0,0);
     printf("rev=%lu recordings=%lu rows=%lu executed=%lu inspected=%lu bytes=%lu writes=%lu ns=%lu\n",
         convert(u64,s.accepted),s.recordings,stats.occurrences,stats.executed,stats.inspected,
         stats.history,stats.writes,elapsed);

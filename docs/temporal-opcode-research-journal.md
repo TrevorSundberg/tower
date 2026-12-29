@@ -280303,3 +280303,91 @@ explicit form and 308 ms with the module name. At four workers they
 were 335.5, 335 and 331.5 ms respectively. These include startup and
 imports. The Language audit under `roadmap-20261228-module-indices`
 retains the inputs, logs, elapsed times, CPU and memory figures.
+
+## December 28 · Sharing memory dependencies across shifted calls
+
+A one-digit insertion in an imported operand changed the compiler's
+prefix by twelve visits and one memory dependency. On fb6273d2d the
+unmodified recorder reused 595,877,219 operations but translated the
+reader and writer of each moved dependency separately. In a separate
+instrumented host I counted 111,217 full groups in the three matched
+intervals, occupying 444,186,768 bytes. The first interval alone accounted
+for 101,993 groups. The single extra dependency misaligned all of them.
+
+The shared serial recorder now checks the mapping of prefix stores while
+validating a call. On a match it can retain the immutable groups and keep
+one displacement per group in the owning trace. Translate every reader
+and each writer from the cut onward. Preserve writer zero and earlier
+writers. Each owner decodes its own IDs in constant time. An extra partial
+group can precede the borrowed pages. Combine compatible displacements
+and translate individual links at a different cut or a second partial
+boundary. This changes storage after the existing dependency checks.
+It grants no additional work reuse. Discard or retirement releases the
+owner's private tables and references. The last owner frees a group.
+
+### Compiler insertion and undo through Foundation
+
+Use the Stronghold guest, generated import pair 0007 with the pointers
+in the order `&n`, `&x`, and change `n + 23` to `n + 123` and back.
+Run `retained_frontend --check` pinned to CPU 25 on a Xeon Gold 6130,
+Linux x64, LLVM 19. The same compiler and control objects served both
+runs. The compiler IR uses O1 without loop load elimination or either
+vectorizer. The instrumented object uses llc O0, the ordinary one O1.
+Compare one process per layout. The repair timer excludes the oracles.
+
+| Edit | Old / new repair, s | Old / new private peak, bytes | Inspected | Executed |
+| --- | ---: | ---: | ---: | ---: |
+| Insert | 10.284 / 9.137 | 1,683,553,234 / 1,240,783,974 | 31,125,741 | 31,711 |
+| Undo | 10.580 / 9.431 | 1,781,168,818 / 1,336,981,882 | 31,125,762 | 31,732 |
+
+Both runs discarded a preview and rejected its late acknowledgement.
+All 627,003,942 and 627,003,963 rows including literals, semantic
+digests, memory links, writer births and aggregate bytes matched their
+respective cold recordings. Wrong results, refusals, fallbacks, history
+mismatches and storage violations were each zero. Both edits dispatched
+fewer than 90% of fresh operations, so the broad timing limit did not
+apply. The insertion increased live history from 4,661,413,354 to
+4,662,302,878 bytes. The saving is in private draft allocations.
+Initial recording took 87.17 / 85.27 s. Ordinary compilation took about
+1.6 s. Including both cold checks and verification, process wall, user
+and system seconds were 386.56 / 366.98 / 19.52 before and
+389.87 / 370.67 / 19.14 after. Peak RSS was 10,395,820 / 10,395,744 KiB.
+
+I repeated the experiment after including the displacement index and the
+short group in the `uses` line. These costs were already in the live
+history total. Insertion and undo took 9.110 / 9.358 s. The insertion's
+index and partial groups occupied 1,855,224 and 3,176 bytes.
+
+At one and four jobs the clean diagnostics, Foundation, native objects
+and executables matched byte for byte. Graph, Fast and both executables
+printed 96, then -4, then 96. Object emission ran separately on the
+retained Foundation. This gives no reuse claim inside LLVM. The current
+serial repair still inspects 31 million rows and loses to ordinary
+compilation. Next measure the intervening work and writer installation
+separately. The linked gameplay path needs its own measurements.
+
+### Differential checks and the open Wasm timing failure
+
+On each of x64 and Wasm the seven focused groups accepted 671 edits.
+The nine extended sweeps accepted 11,279 per target with 1,716 cancelled
+proposals, 1,639 identical edits and 1,111 broad edits each. Wrong results,
+refusals, fallbacks, history failures, slow edits and peak violations
+were each zero. In a private Wasm build shifting fixed writers too
+failed the new grouped dependency test at the first writer.
+
+I repeated import and source scans, recursion and callbacks in 32
+processes per guest and target on CPUs 16–31 for Wasm and 25 for x64. Native had zero slow edits in 14,976
+accepted. Wasm had two in 14,916 accepted. Both missed in import scan,
+ending those processes before their final growth sequence. At revision 6,
+undoing an initial NUL in 1,000 bytes took 2,343,560 ns versus 980,661 ns
+fresh for 12,002 of 12,023 operations. This reproduces the case from
+Jenkins #1326. At revision 24 it took 2,180,044 versus 1,116,389 ns.
+Wrong results, refusals, fallbacks, history failures and peak violations
+were each zero. Both timing misses fail acceptance.
+
+Keep those ordinary Node 24.22.3 runs separate from syscall tracing.
+With code logging enabled, a slow run slept in V8's code logging path.
+Without it, a failing run showed sleeps in a background compile worker.
+Neither trace establishes the cause on Jenkins. Keep the wall clock,
+limits and inputs unchanged. Logs, patches, hashes, command lines and
+gate checkpoints are under `build/temporal-crossings/evidence`.

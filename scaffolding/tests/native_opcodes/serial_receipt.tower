@@ -1555,26 +1555,47 @@ fn check_grouped_uses(): void {
         trace_storage(old) == size && old.groups.data[1].owners == 1,"Discard lost a reader group");
     // Writer 1 survives in place. Only the interior writers move by one.
     var bindings: u32[2] = {0,1};
-    var m: CallShift = {before:2,after:3,prefix:1,bindings:&bindings[0],uses:1,..default};
+    var m: CallShift = {before:2,after:3,prefix:1,bindings:&bindings[0],uses:1,writer_pivot:2,..default};
     require(vector_push(&draft.uses,init(ByteUse){3,2}) && extend_uses(draft,old,&m,count) &&
-        stored_uses(draft) == count+1,"Missing inserted dependency");
+        stored_uses(draft) == count+1 && use_at(draft,0).writer == 2 &&
+        draft.seam.length == 1 && draft.shifts.length == 2 && draft.shared_bytes == old.group_bytes &&
+        draft.groups.data[0] == old.groups.data[0] && draft.groups.data[1] == old.groups.data[1],
+        "Rebuilt full pages after inserting one dependency");
+    // A further edit with no displacement must carry both translations.
+    var same: Trace = default;
+    require(extend_uses(&same,draft,null,count+1) && same.shared_bytes == old.group_bytes &&
+        same.seam.length == 1 && use_at(&same,0).reader == 3,"Lost the private prefix");
+    // A change at a different cut needs the full mapping. The first
+    // reader now refers to a producer that is no longer at the same ID.
+    var other: Trace = default;
+    var alternate: u32[4] = {0,2,3,4};
+    var shifted: CallShift = {before:3,after:4,prefix:3,bindings:&alternate[0],writer_pivot:1,..default};
+    require(extend_uses(&other,draft,&shifted,count+1) && other.shared_bytes == 0 &&
+        use_at(&other,0).writer == 3,"Combined incompatible shifts");
     for (var i: usize = 0; i < count; ++i) {
         var a = use_at(old,i);
         var b = use_at(draft,i+1);
+        var c = use_at(&same,i+1);
+        var d = use_at(&other,i+1);
         require(b.reader == a.reader+1 && b.writer == (a.writer <= 1 ? a.writer : a.writer+1),
             "Shift changed a reader or writer");
+        require(c.reader == b.reader && c.writer == b.writer && d.reader == b.reader+1 &&
+            d.writer == (b.writer == 0 ? 0 : b.writer+1),"Second edit lost a producer");
     }
+    dispose(&same);
+    dispose(&other);
     var restored: Trace = default;
-    defer dispose(&restored);
     var reverse: u32[3] = {0,1,0};
-    var undo: CallShift = {before:3,after:2,prefix:2,bindings:&reverse[0],uses:maxof(usize),..default};
-    require(extend_uses(&restored,draft,&undo,count+1) && stored_uses(&restored) == count,
+    var undo: CallShift = {before:3,after:2,prefix:2,bindings:&reverse[0],uses:maxof(usize),writer_pivot:2,..default};
+    require(extend_uses(&restored,draft,&undo,count+1) && stored_uses(&restored) == count &&
+        restored.shared_bytes == old.group_bytes && restored.shifts.length == 0 && restored.seam.length == 0,
         "Cannot withdraw the inserted dependency");
     for (var i: usize = 0; i < count; ++i) {
         var a = use_at(old,i);
         var b = use_at(&restored,i);
         require(b.reader == a.reader && b.writer == a.writer,"Undo changed a reader or writer");
     }
+    dispose(&restored);
     dispose(draft);
     require(extend_uses(draft,old,null,UseRows-1) && extend_uses(draft,old,null,UseRows+1),
         "Cannot build private prefix");
