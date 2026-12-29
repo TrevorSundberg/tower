@@ -287251,3 +287251,32 @@ The install list now includes that provider beside work_ticket_portable.
 The relocated kit then passed all 44 selected registrations in
 36.20 s. The only added names were flexbox-style for jobs 1 and 4.
 Withholding the new style suite failed both checks and returned 8.
+
+## 29 December 2026. Protect the Flexbox registrations during release checks
+
+Jenkins 1382 built e3c9d19183. The Flexbox component checks for jobs
+1 and 4 and sizing for jobs 1 all reached 60.10 seconds in the first
+group. The same registrations passed locally in 22.74, 19.32 and 19.44
+seconds. Build 1381 had already timed out on components for jobs 1.
+
+The single-CPU comparison used taskset -c 18 with CTest -V and
+--parallel 3 or 2, unchanged optimization and the original 60-second
+deadlines on PID with LLVM 19. The original six registrations ran in
+52.06 vs 49.22 seconds. The longest fell from 29.72 to 18.73 seconds.
+The balanced eight registrations arrived on main in b47ac00b14.
+I rebuilt the tower-language-tests target with Ninja in release mode,
+installed SccTests to a separate directory and repeated the comparison
+on two copies of that kit, each starting with no recorded test costs.
+
+With eight registrations, the longest check took 23.12 seconds at
+three slots and 14.67 at two. Total time was 58.06 and 55.87 seconds.
+After normalizing only the relocated paths, all eight commands matched.
+The sorted file and line sets matched for each worker width, including
+the earlier six-registration kit, with 472 passing cases per width.
+Withholding style_suite.tower from a separate copy caused both style
+checks to fail and the language runner to exit 8 before the other group.
+
+Run at most two Flexbox checks concurrently in the four-slot language
+lane. Retain all four slots for the other 36 registrations, the original
+compiler job counts, native optimization, assertions and test deadlines.
+Single-CPU contention is a local comparison. Check Jenkins separately.
