@@ -986,9 +986,18 @@ The copies carry byte states, so a stored address survives `copy`. When a
 result reaches a copy, relocation names the original declaration and adds no
 storage. Writes, `free`, `realloc` and out-of-range access in a copy are
 diagnosed at the operation. Optional known-value inference never copies,
-because run-time code can change the storage first. Captures keep their
-lexical immutability proof: a binding with a statement that writes through
-it, such as `p[0] = 7`, cannot be captured even when `p` is a pointer.
+because run-time code can change the storage first.
+
+A capture requires a fixed binding. A [write through a staged pointer](tower.md#writes-through-a-staged-pointer)
+can change the relocated object while the pointer stays fixed. A store
+through a pointer returned by a call follows the same rule. For example,
+`forward(data)[1] = 42` preserves the binding of `data` when `forward`
+returns its pointer argument. The checker still tracks explicit addresses
+and writes inside the arguments and index. In `&slot(&original)[0]`, the
+inner `&original` exposes the captured variable. A method can also take
+the address of its receiver implicitly, so the source check keeps that
+receiver as a possible destination.
+
 Generated objects precede every generated store and pointer declaration, so
 a body's stage can address storage of a module stage declared after it. The
 [staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower)
@@ -1077,9 +1086,8 @@ var tree = comptime(syntax_snapshot(input));
 var second = comptime(input.items[1]);
 var saved = comptime(syntax_snapshot_find(tree, second));
 
-var items = syntax_snapshot_member(tree, "items");
 print(syntax_snapshot_find(tree, second) == saved);
-print(saved == &items.children[1]);
+print(saved == &syntax_snapshot_member(tree, "items").children[1]);
 ```
 
 The [executable check](../scaffolding/tests/syntax_snapshot_graph.tower)

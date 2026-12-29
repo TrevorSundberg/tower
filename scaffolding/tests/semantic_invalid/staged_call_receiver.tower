@@ -1,0 +1,17 @@
+import tower;
+
+struct Box { value: i32; }
+
+fn Box_slot(box: Box*): i32* {
+    return &box.value;
+}
+
+fn make(): Box {
+    return {value: 27};
+}
+
+var box = comptime(make());
+var initial = comptime(box.value);
+var alias = &box.slot()[0];
+*alias = 42;
+print(initial);

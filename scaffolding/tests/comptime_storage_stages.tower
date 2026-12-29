@@ -101,6 +101,15 @@ root.left.value = 5;
 if root.left != root || root.right != original || original.value != 5 { failures++; }
 *link = original;
 if table[0] != 7 || walk(root) != 9 || total != 1240 || walked != 35 { failures++; }
+// The call reads its callee, argument and index. The returned pointer
+// reaches the node shared by both links, even through a computed call.
+var choose = same;
+var kept = comptime(choose);
+var slot: usize = 0;
+var start = comptime(slot);
+var field = &choose(root.left)[slot].value;
+(same)(root.right).value += 3;
+if start != 0 || field != &original.value || *field != 8 || kept(root).left != original || walked != 35 { failures++; }
 // These two records share a field declaration. Only active.left points
 // into the allocation, and active.right sees changes to the same object.
 var pair = comptime(roots());

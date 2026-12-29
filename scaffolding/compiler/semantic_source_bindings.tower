@@ -10,6 +10,7 @@ import semantic_known_work;
 import semantic_support;
 import semantic_modules;
 import semantic_expressions;
+import semantic_values;
 import semantic_work_ids;
 import foundation_tags;
 import lr_types;
@@ -40,9 +41,17 @@ fn sem_source_projection(path: SemanticProjectionPath*, node: void*): void {
     path.first = node;
 }
 
-fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPath*): void* {
+fn sem_source_place(c: SemanticContext*, node: void*, path: SemanticProjectionPath*, returned: bool*): void* {
     node = sem_surface_unwrap(node);
     while node != null {
+        // The destination follows the returned value. Explicit addresses
+        // and writes in arguments and indices have their own scan. Keep
+        // possible method receivers, which can be passed by address.
+        if (sem_is(node, "CoreCall") || sem_is(node, "TowerInvoke"))
+            && sem_attached_run(node) == null && !sem_method_shape(c, node) {
+            if returned != null { *returned = true; }
+            return null;
+        }
         // A store through *p has the same destination as p[0]. Keep the
         // address operation in *(&p) visible to the ordinary source scan.
         if sem_is(node, "TowerExpression") && sem_member(node, "left") == null
@@ -92,7 +101,7 @@ fn sem_source_index(c: SemanticContext*, job: SemanticKnownWork*, path: Semantic
     // Use the same local and module resolution as a written place. A
     // projection into a record or array is not a declaration reference.
     var projection: SemanticProjectionPath = default;
-    var declaration = sem_source_place(c, number, &projection);
+    var declaration = sem_source_place(c, number, &projection, null);
     if projection.first != null || declaration == null || !sem_is(declaration, "CoreDeclare") { return; }
     var value = sem_member(declaration, "value");
     if value == null { return; }
@@ -125,7 +134,9 @@ fn sem_source_indices(c: SemanticContext*, job: SemanticKnownWork*, path: Semant
 
 fn sem_source_write(c: SemanticContext*, job: SemanticKnownWork*, place: void*, site: void*, address: bool): void {
     var path: SemanticProjectionPath = default;
-    var declaration = sem_source_place(c, place, &path);
+    var returned = false;
+    var declaration = sem_source_place(c, place, &path, &returned);
+    if returned { return; }
     if declaration != null {
         if path.first != null {
             var value = sem_member(declaration, "value");

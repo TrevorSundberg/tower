@@ -75,7 +75,8 @@ fn identity_checks(): bool {
     var root = comptime(*tree);
     var first = comptime(root.children[0].handle);
     root.children[0].handle = captured;
-    var shared = tree.children[0].handle == captured && first != captured;
+    var shared = &syntax_snapshot_find(tree, captured).children[0] == &root.children[0]
+        && tree.children[0].handle == captured && first != captured;
     root.children[0].handle = first;
     return shared && tree.handle == captured && tree.children[0].handle == first;
 }

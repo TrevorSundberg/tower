@@ -1,0 +1,10 @@
+import tower;
+
+fn cell(): i32* {
+    return alloc(i32, 1);
+}
+
+var index: usize = 0;
+var initial = comptime(index);
+var alias = &cell()[index++];
+print(initial);

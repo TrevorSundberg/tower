@@ -1,0 +1,12 @@
+import tower;
+
+fn slot(value: i32*): i32* {
+    return value;
+}
+
+var original = 27;
+var initial = comptime(original);
+var alias = &slot(&original)[0];
+*alias = 42;
+print(initial);
+print(original);

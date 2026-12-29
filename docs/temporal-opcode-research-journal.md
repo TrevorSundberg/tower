@@ -288365,3 +288365,38 @@ file requests continue to require seek.
 Native sanitizer passes can force scalar accumulation with
 `--define ResampleSimd=false`. A cancellation example checks that all four
 kernels use the requested summation order, even on a vector target.
+
+### 2026-12-29 · Language · Writes through the result of a call
+
+The [snapshot example](tower-language-plan.md#run-time-syntax-snapshots-as-materialized-graphs)
+used a local for the result of `syntax_snapshot_member`. On `30d6ca428`
+taking the same child address inline prevented another stage from
+capturing the tree. Even `&cell(original)[0]`, where `cell` allocates a
+new object from a copied integer, marked `original` as exposed.
+
+The [binding scan](../scaffolding/compiler/semantic_source_bindings.tower)
+followed the callee name as if it were part of the destination. If that
+name had no variable binding, the fallback visited the arguments and
+index as possible destinations. It now stops at an ordinary call or
+computed invocation. The normal scan still visits the expressions inside
+the call and index separately. An attached run retains the old analysis.
+The first experiment stopped at every call without a run and lost the
+diagnostic for [a receiver passed by address](../scaffolding/tests/semantic_invalid/staged_call_receiver.tower).
+The final check uses the existing method test to retain that receiver.
+
+The [staged graph](../scaffolding/tests/comptime_storage_stages.tower)
+captures a function value and an index. A computed call updates the node
+at the saved address. The [syntax graph](../scaffolding/tests/syntax_snapshot_graph.tower)
+checks the identity of a child reached through an imported function.
+[Explicit argument addresses](../scaffolding/tests/semantic_invalid/staged_call_address.tower)
+and [index writes](../scaffolding/tests/semantic_invalid/staged_call_index.tower)
+now report the inner operation at 9:19 and 9:21 respectively. The latter
+reports a write. The receiver diagnostic stays at 15:13.
+
+A Linux x64 Release build with LLVM 19 passed the direct and owner
+`module-loop-query-checks` and `comptime-aggregate` CTests with one and
+four workers and the execution suite's `core-static` group. Graph, Fast,
+native, Foundation replay and WASI agreed on eleven inputs. On the
+unchanged staged storage source, interleaved `--jobs 1 --emit foundation`
+runs pinned to one core had identical output and a 284 ms median for
+each compiler over eleven measured pairs. This measures the whole command.

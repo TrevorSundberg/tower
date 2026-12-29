@@ -7,7 +7,7 @@ import .library.work_budget;
 fn module_loop_query_checks(root: u8*): void {
     var write = "This write prevents compile-time capture";
     var address = "Taking this address prevents compile-time capture";
-    var cases: LoopQueryFailure[24];
+    var cases: LoopQueryFailure[27];
     cases[0] = {path: "/tests/semantic_invalid/while_type.tower", location: "value {",
         message: "Expected bool, got i32; use an explicit conversion"};
     cases[1] = {path: "/tests/semantic_invalid/module_for_condition_scalar.tower", location: "value;",
@@ -41,6 +41,9 @@ fn module_loop_query_checks(root: u8*): void {
     cases[22] = {path: "/tests/semantic_invalid/staged_array_module_choice.tower", location: "&table.slots[select", message: address};
     cases[23] = {path: "/tests/semantic_invalid/staged_array_initial_address.tower", location: "&table.slots[row]",
         message: "Taking this address prevents compile-time capture. Before initialization a module index is 0 and selects a null pointer here. Provide storage at index 0."};
+    cases[24] = {path: "/tests/semantic_invalid/staged_call_address.tower", location: "&original", message: address};
+    cases[25] = {path: "/tests/semantic_invalid/staged_call_index.tower", location: "index++", message: write};
+    cases[26] = {path: "/tests/semantic_invalid/staged_call_receiver.tower", location: "&box.slot()", message: address};
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     defer vector_dispose(&foundation); defer vector_dispose(&bedrock);
