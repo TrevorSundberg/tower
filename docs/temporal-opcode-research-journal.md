@@ -286956,3 +286956,37 @@ under Bash 3.2, with stand-ins for npm and Node.
 
 The owner placed all of Tower under the MIT License. `LICENSE` at the root and the
 editor package name the owner. Third-party notices are unchanged.
+
+## 2026-12-29 · Limit concurrent native Flexbox compiles
+
+In Jenkins #1378 the one-worker component check on ae5eeafcb7c9
+expired at 60.06 s. #1366 and #1367 hit the same limit. #1379
+passed with 0.22 s left. The first four language registrations in
+#1378 were all Flexbox builds. On the President host I rebuilt
+that revision with LLVM 19 and ran the six selected Flexbox CTests
+from the same starting cost file on one logical CPU. Going from
+four to three CTest slots shortened the one-worker components run
+from 39.54 to 26.88 s. With a competing process pinned to that CPU
+for the first 61 s and CTest at nice 5, four slots timed out on
+both component runs and one layout run. At three slots all passed,
+with the one-worker component check taking 57.50 s. These are
+controlled contention tests. Jenkins load varies.
+
+Apply the earlier President scheduling change only for a four-slot
+language lane. Run the six heavy registrations with three slots,
+then restore four for the remaining 36. Keep the original 60 s
+deadlines, optimized native code and both compiler worker counts.
+The sorted file and line lists matched all 472 tests at each width.
+In a relocated kit using the failed revision's sources and compiler,
+TOWER_BUILD_JOBS=4 tower-selected-test-count --language-ci selected
+the same 42 names as #1378. Withholding component_suite.tower failed
+both registrations and returned 8 before the second group. A Tower
+trace check rejected the four-way overlap in #1378 and accepted all
+six checks in the new trace. No test or assertion was removed.
+
+The first full local attempt on baeb10da5a ran all 296 CTests,
+including the six Flexbox checks in 27.63 s and the remaining 36
+in 27.96 s. Node passed 559 with two skips. The base advanced to
+e6411d3469 during Playwright. I stopped the obsolete attempt at
+789 s, verified process cleanup and retained its timing trace.
+The updated hook and browser suite require fresh qualification.

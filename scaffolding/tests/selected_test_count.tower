@@ -7,8 +7,16 @@ import .tools.tool_process_linux;
 
 extern fn runtime_write_all(stream: u32, data: u8*, length: usize): bool;
 
-// One CTest invocation shares discovery and timing logs. A nonempty
-// selection alone cannot tell us whether every required test exists.
+fn run_language_checks(build: u8*, pattern: u8*, parallel: u8*, exclude: u8*): i32 {
+    var exclude_flag: u8* = null;
+    if exclude != null { exclude_flag = "-E"; }
+    var run: u8*[13] = {"/usr/bin/env", "ctest", "--test-dir", build, "--no-tests=error",
+        "--output-on-failure", "--parallel", parallel, "-R", pattern, exclude_flag, exclude, null};
+    return tool_process_status(tool_process(run[0], &run[0]));
+}
+
+// Discover once. A nonempty selection alone cannot tell us whether
+// every required test exists.
 fn language_checks(build: u8*): i32 {
     var groups: u8*[21] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
         "decimal-text", "integer-bits", "float-text", "float-text-direct", "float-text-round-trips",
@@ -50,15 +58,19 @@ fn language_checks(build: u8*): i32 {
             }
         }
     }
-    // Each driver creates private native objects, executables and reports.
-    // The platform lane grants two or four slots. Keep each registration's
-    // compiler worker count and timeout independent of CTest concurrency.
+    // Four simultaneous Flexbox compiles can exhaust a registration's
+    // minute on a busy executor. Run the six in two waves of three, then
+    // return all four slots to the remaining tests. Keep --jobs unchanged.
     var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
+    if strcmp(jobs, "4") == 0 {
+        var flexbox = "^tower-selected-flexbox-(layout|components|sizing)-jobs-(1|4)$";
+        var status = run_language_checks(build, flexbox, "3", null);
+        if status != 0 { return status; }
+        return run_language_checks(build, pattern.data, jobs, flexbox);
+    }
     var parallel = "2";
-    if strcmp(jobs, "1") == 0 || strcmp(jobs, "3") == 0 || strcmp(jobs, "4") == 0 { parallel = jobs; }
-    var run: u8*[11] = {"/usr/bin/env", "ctest", "--test-dir", build, "--no-tests=error",
-        "--output-on-failure", "--parallel", parallel, "-R", pattern.data, null};
-    return tool_process_status(tool_process(run[0], &run[0]));
+    if strcmp(jobs, "1") == 0 || strcmp(jobs, "3") == 0 { parallel = jobs; }
+    return run_language_checks(build, pattern.data, parallel, null);
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
