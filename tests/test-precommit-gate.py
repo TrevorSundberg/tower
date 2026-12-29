@@ -9,6 +9,13 @@ import tempfile
 import unittest
 
 HOOK = Path(__file__).resolve().parents[1] / ".githooks/pre-commit"
+QUALIFY = HOOK.with_name("qualify.py")
+
+
+def signed_by(signer):
+    """The qualification with a disposable signer in place of Jenkins."""
+    return "".join("SIGNER = " + repr(signer) + "\n" if line.startswith("SIGNER = ") else line
+                   for line in QUALIFY.read_text().splitlines(True))
 
 
 class TowerCommit(unittest.TestCase):
@@ -19,7 +26,7 @@ class TowerCommit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             node = Path(work)/"node"
             marker = Path(work)/"browser-called"
-            node.write_text("#!/bin/bash\nset -eu\ntest \"$*\" = '--run test:browser -- --reporter=list'\ntouch \"$MARKER\"\nexit 71\n")
+            node.write_text("#!/bin/bash\nset -eu\ntest \"$*\" = 'scripts/check-browser.mjs --set full --reporter=list'\ntouch \"$MARKER\"\nexit 71\n")
             node.chmod(0o755)
             env = dict(os.environ, TOWER_RELEASE_BROWSER_HANDOFF="/bin/true", TOWER_PEER_DIR=work,
                        TOWER_EDITOR_NODE_BIN=work, MARKER=str(marker))
@@ -58,9 +65,8 @@ class TowerCommit(unittest.TestCase):
             run("ssh-keygen","-q","-t","ed25519","-N","","-f","fixture-key")
             test_signer = "jenkins-tower " + " ".join((root/"fixture-key.pub").read_text().split()[:2])
             pre = root/".git/hooks/pre-commit"
-            src = HOOK.read_text().splitlines()
-            pre.write_text("\n".join(("SIGNER = " + repr(test_signer)) if line.startswith("SIGNER = ") else line for line in src) + "\n")
-            pre.chmod(0o755)
+            shutil.copy2(HOOK,pre)
+            pre.with_name("qualify.py").write_text(signed_by(test_signer))
             # Check the real index even if the operator has shrunk the worktree file.
             for name, count, reason in (("capture.zip", 64, "release assets"),
                                         ("data.bin", 1048577, "1 MiB")):
@@ -102,7 +108,7 @@ class TowerCommit(unittest.TestCase):
             # Reproduce the platform packager's nested checkout of HEAD.
             with tempfile.TemporaryDirectory() as scratch:
                 scratch = Path(scratch)
-                checkout = runpy.run_path(str(HOOK))["checkout_candidate"]
+                checkout = runpy.run_path(str(QUALIFY))["checkout_candidate"]
                 revision = checkout(root, scratch/"source", str(root/"upstream.git"), base, tree, env)
                 git("clone","--quiet","--shared","--no-checkout",str(scratch/"source"),str(scratch/"package"))
                 git("-C",str(scratch/"package"),"checkout","-q","--detach",revision)
@@ -230,7 +236,7 @@ class TowerCommit(unittest.TestCase):
                     self.assertEqual(git("ls-remote","origin"),published_refs)
             hooks = pre.parent
             shutil.copy2(HOOK.with_name("prepare-commit-msg"),hooks/"prepare-commit-msg")
-            (hooks/"pre-applypatch").symlink_to("pre-commit")
+            shutil.copy2(HOOK.with_name("pre-applypatch"),hooks/"pre-applypatch")
             replay = {}
             for value in ("staged","partial"):
                 (work/"input").write_text(value)
@@ -256,6 +262,114 @@ class TowerCommit(unittest.TestCase):
                     self.assertEqual(git("rev-parse","HEAD~1^{tree}"),replay["staged"])
                     self.assertEqual(git("rev-parse","HEAD^{tree}"),replay["partial"])
                     git("checkout","-q","--detach",tip)
+
+    def test_other_computers_use_a_container_and_their_own_checks(self):
+        """A faked Windows and Mac: docker runs the container's command here, check.sh is a stub."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, tools, home = (Path(tmp)/name for name in ("clone","tools","container/tower"))
+            log = Path(tmp)/"direct.log"
+            for directory in (root, tools, home):
+                directory.mkdir(parents=True)
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", CONTAINER_HOME=str(home),
+                       XDG_CACHE_HOME=str(Path(tmp)/"cache"), PATH=str(tools)+":"+os.environ["PATH"], DIRECT_LOG=str(log),
+                       TOWER_LEAK="1", MACHINE="MINGW64_NT-10.0-26200 x86_64")
+            for key in ("GIT_INDEX_FILE","GIT_DIR","GIT_WORK_TREE"):
+                env.pop(key,None)
+            def run(*args, check=True, **more):
+                result = subprocess.run(args, cwd=root, env=dict(env,**more), text=True, capture_output=True)
+                if check:
+                    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                return result
+            def git(*args):
+                return run("git",*args).stdout.strip()
+            def tool(path, text):
+                path.write_text("#!/usr/bin/env bash\n"+text)
+                path.chmod(0o755)
+            tool(tools/"uname",'echo "$MACHINE"\n')
+            tool(tools/"docker",'''case $1 in
+  info) exit "${DOCKER_STOPPED:-0}" ;;
+  build) tar -tf - | grep -qx Dockerfile ;;
+  run) while [[ $1 != bash ]]; do shift; done
+       unset XDG_CACHE_HOME
+       HOME=$CONTAINER_HOME exec "$@" ;;
+esac
+''')
+            git("init","-q","-b","main")
+            git("config","user.name","Fixture")
+            git("config","user.email","fixture@example.invalid")
+            git("init","--bare","-q",str(root/"../upstream.git"))
+            git("remote","add","origin",str(Path(tmp)/"upstream.git"))
+            run("ssh-keygen","-q","-t","ed25519","-N","","-f","../fixture-key")
+            signer = "jenkins-tower " + " ".join((Path(tmp)/"fixture-key.pub").read_text().split()[:2])
+            for directory in (".githooks","docker"):
+                (root/directory).mkdir()
+            (root/".githooks/qualify.py").write_text(signed_by(signer))
+            for name in ("pre-commit","pre-push"):
+                shutil.copy2(HOOK.with_name(name),root/".githooks"/name)
+            (root/"docker/Dockerfile").write_text("FROM scratch\n")
+            (root/"check.sh").write_text('echo "$(cat input) ${TOWER_LEAK:-clean}" >> "$DIRECT_LOG"\ngrep -qv broken input\n')
+            (root/"input").write_text("old\n")
+            git("add",".")
+            git("commit","-qm","base")
+            git("push","-q","origin","main")
+            git("config","core.hooksPath",".githooks")
+            base = git("rev-parse","HEAD")
+            def stage(text, result="SUCCESS"):
+                (root/"input").write_text(text+"\n")
+                git("add","input")
+                tree = git("write-tree")
+                receipt = root/".git/tower-presubmit"/base/(tree+".json")
+                receipt.parent.mkdir(parents=True,exist_ok=True)
+                Path(str(receipt)+".sig").unlink(missing_ok=True)
+                receipt.write_text(json.dumps(dict(repository="TrevorSundberg/tower",base=base,tree=tree,result=result,
+                    job="tower-release-check-"+tree[:10],build=1,runtimeMs=555000,archiveSha256="1"*64)))
+                run("ssh-keygen","-Y","sign","-f","../fixture-key","-n","kinmen-tower-jenkins",str(receipt))
+                return tree
+            def refused(reason, *command, **more):
+                rejected = run(*(command or ("git","commit","-qm","rejected")),check=False,**more)
+                self.assertNotEqual(rejected.returncode,0)
+                self.assertIn(reason,rejected.stdout+rejected.stderr)
+                self.assertEqual(git("ls-remote","origin","refs/heads/main").split()[0],base)
+            # The container refuses. The computer's own checks cannot make up for it.
+            stage("refused","FAILURE")
+            refused("does not cover this exact Tower tree")
+            refused("Start Docker",DOCKER_STOPPED="1")
+            self.assertFalse(log.exists())
+            # The container accepts and the computer's own checks fail, on the index and not on the later edit.
+            stage("broken")
+            (root/"input").write_text("fixed later\n")
+            self.assertNotEqual(run("git","commit","-qm","rejected",check=False).returncode,0)
+            self.assertEqual(log.read_text(),"broken clean\n")
+            self.assertEqual(git("rev-parse","HEAD"),base)
+            tree = stage("good")
+            run("git","commit","-qm","good",MACHINE="Darwin arm64")
+            self.assertEqual(git("rev-parse","HEAD^{tree}"),tree)
+            # Without Docker the output says that the complete recipe has not run. The rules still hold.
+            (tools/"docker").unlink()
+            (root/".git/tower-presubmit").rename(root/".git/receipts")
+            (tools/"git").symlink_to(shutil.which("git"))
+            path = str(tools)
+            for name in ("bash","env","python3","dirname","grep","cut","cat","mkdir","rm","head","ssh-keygen","awk"):
+                (tools/name).symlink_to(shutil.which(name))
+            (root/"input").write_text("reduced\n")
+            git("add","input")
+            (tools/"platform.py").write_text("def system(): return 'Darwin'\ndef machine(): return 'arm64'\n")
+            mac = dict(MACHINE="Darwin arm64",PATH=path,PYTHONPATH=str(tools))
+            passed = run("git","commit","-m","reduced",**mac)
+            self.assertIn("NOT RUN: the complete Tower recipe",passed.stdout+passed.stderr)
+            (root/"input").write_text("broken\n")
+            git("add","input")
+            self.assertNotEqual(run("git","commit","-qm","rejected",check=False,**mac).returncode,0)
+            self.assertEqual(git("log","-1","--format=%s"),"reduced")
+            git("reset","-q","--hard")
+            # A push checks each outgoing commit.
+            log.unlink()
+            run("git","push","-q","origin","main",**mac)
+            self.assertEqual(sorted(log.read_text().splitlines()),["good clean","reduced clean"])
+            self.assertEqual(git("ls-remote","origin","refs/heads/main").split()[0],git("rev-parse","HEAD"))
+            rejected = run("git","push","origin","+"+base+":refs/heads/main",check=False,**mac)
+            self.assertIn("fast-forward",rejected.stderr)
+            self.assertNotEqual(rejected.returncode,0)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,13 @@ check_image() {
     grep -F 'FileType: Executable' "$headers"
   fi
 }
+# What an image means to macOS: its symbols, their sections and libraries, its
+# architecture and version. LLD adds its header symbol and its lazy binder.
+image_facts() {
+  "$bin/llvm-nm" -m --extern-only "$1" | sed -E 's/^ *[0-9a-f]* *//' | grep -Ev ' (__mh_execute_header|dyld_stub_binder)( |$)' | LC_ALL=C sort
+  "$bin/llvm-objdump" --macho --dylibs-used "$1" | tail -n +2
+  "$bin/llvm-readobj" --file-headers --macho-version-min "$1" | grep -E 'Magic|Cpu|FileType|Platform|Version|SDK'
+}
 archive() {
   cp "$out/inputs.sha256" "$images/inputs.sha256"
   (cd "$images" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
@@ -85,6 +92,12 @@ for cpu in x64 arm64; do
     "$bin/ld64.lld" -arch "$arch" -platform_version macos 11.0 11.0 -e _main "${inputs[@]}" -o "$dest/reference-$mode"
     check_image "$dest/tower-$mode" "$format"
     check_image "$dest/reference-$mode" "$format"
+    # Each LLD release lays out other bytes, so compare the meaning. The digests in
+    # tests/fixtures/linker_handoff pin the bytes of Tower's own images.
+    image_facts "$dest/tower-$mode" > "$case_dir/tower.facts"
+    image_facts "$dest/reference-$mode" > "$case_dir/reference.facts"
+    diff "$case_dir/tower.facts" "$case_dir/reference.facts" || { echo "Tower's $cpu $mode image differs from LLD's" >&2; exit 1; }
+    grep -Fx '(undefined) external _malloc (from libSystem)' "$case_dir/tower.facts"
     if [[ ${2:-} == --smoke ]]; then archive macho-smoke; exit 0; fi
   done
 done

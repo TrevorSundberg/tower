@@ -12,18 +12,11 @@ import {observeFrameReplies, traceFrameResources} from './frame-readback-trace.m
 import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {shaderSourceDigest, shaderTarget, moduleKey} from '../../src/shader-package.mjs';
 import {newProject} from '../../src/projects.mjs';
+import {pictureDifference, softwareAdapter} from './gpu-browser.mjs';
 import {revealDiagnostics, saveExamples, savedProject} from './project-helpers.mjs';
 
 // Each profile owns its device, queue, canvas and readbacks.
 registerPongTest();
-
-// Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
-// The offscreen compositor does not need an X display or a window surface.
-if (process.platform === 'linux') {
-  test.use({launchOptions: async ({launchOptions}, use) => {
-    await use({args:['--enable-webgpu-developer-features', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ...launchOptions});
-  }});
-}
 
 test.beforeEach(async ({page}) => {
   await installArchivedCatalog(page.context());
@@ -99,7 +92,7 @@ async function checkPresentedDevice(canvas) {
   const {output, configuredAdapter:adapter} = await page.evaluate(editorGraphicsState);
   expect(output).toMatch(/^\d+ vertices · /);
   test.info().annotations.push({type:'presented-adapter', description:JSON.stringify(adapter)});
-  expect(adapter, 'completed draw requires a configured nonfallback canvas device').toMatchObject({isFallbackAdapter:false});
+  expect(adapter, "completed draw requires a configured canvas device of the run's adapter").toMatchObject({isFallbackAdapter:softwareAdapter()});
 }
 
 async function checkPixels(canvas, points, colors, path) {
@@ -277,7 +270,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
       const bytes = Buffer.from(pixels[backend]);
       expect(bytes.equals(frame.data), backend + ' bitmap vs presented frame').toBe(true);
       await info.attach(label + '-' + backend + '.rgba', {body:bytes, contentType:'application/octet-stream'});
-      expect(trace.adapter.isFallbackAdapter).toBe(false);
+      expect(trace.adapter.isFallbackAdapter).toBe(softwareAdapter());
       expect(trace.selectors).toEqual([]);
       expect(trace.pipeline.map(s => s.entry)).toEqual(['vs','fs']);
       const codes = trace.pipeline.map(s => s.wgsl);
@@ -378,7 +371,7 @@ async function comparePerspectiveFrame(canvas, info, name, referenceFrame, edite
   const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
   await info.attach(name + '-editor.rgba', {body:shot.data, contentType:'application/octet-stream'});
   expect([shot.width, shot.height]).toEqual([64,32]);
-  expect(Buffer.compare(shot.data, reference), name + ' editor frame vs reference').toBe(0);
+  expect(pictureDifference(shot.data, reference), name + ' editor frame vs reference').toBe('');
   return shot;
 }
 
@@ -437,7 +430,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   const hash = data => createHash('sha256').update(data).digest('hex');
   async function checkImportFrame(label, reference, stages, shot) {
     const frame = shot ?? await captureFrame(canvas, info.outputPath(label + '.png'));
-    expect(frame.data.equals(reference), label + ' vs CPU').toBe(true);
+    expect(pictureDifference(frame.data, reference), label + ' vs CPU').toBe('');
     await info.attach(label + '.rgba', {body:frame.data, contentType:'application/octet-stream'});
     const traces = await page.evaluate(() => window.importTraces);
     await info.attach(label + '-device.json', {body:JSON.stringify(traces), contentType:'application/json'});
@@ -445,10 +438,10 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     const pixels = await page.evaluate(() => window.importPixels);
     for (const [backend,trace] of Object.entries(traces)) {
       const bytes = Buffer.from(pixels[backend]);
-      expect(bytes.equals(reference), backend + ' ' + label + ' vs CPU').toBe(true);
+      expect(pictureDifference(bytes, reference), backend + ' ' + label + ' vs CPU').toBe('');
       await info.attach(label + '-' + backend + '.rgba', {body:bytes, contentType:'application/octet-stream'});
       expect(trace.selectors).toEqual(stages);
-      expect(trace.adapter.isFallbackAdapter).toBe(false);
+      expect(trace.adapter.isFallbackAdapter).toBe(softwareAdapter());
       expect(trace.submits).toBe(1);
       expect(trace.pipeline).toEqual(traces.interpreter.pipeline);
       expect(trace.completed).toBeGreaterThan(0);
@@ -500,7 +493,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   expect(diagnostic).toContain('Expected f32');
   await expect(page.getByRole('button', {name:'Go to error at smooth_fragment.tower:5:12'})).toBeVisible();
   const heldEdit = await captureFrame(canvas, info.outputPath('invalid-edit.png'));
-  expect(heldEdit.data.equals(scaled)).toBe(true);
+  expect(pictureDifference(heldEdit.data, scaled)).toBe('');
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   await changeSource(page, 'return input;', 'return *input;');
   expect(await executeImport('recovered', stock, ['color'])).toEqual(originalHashes);
@@ -854,7 +847,7 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
     await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; window.presentedAdapter = null; });
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
-    await expect.poll(async () => (await captureFrame(canvas)).data.equals(reference),{timeout:45000}).toBe(true);
+    await expect.poll(async () => pictureDifference((await captureFrame(canvas)).data, reference),{timeout:45000}).toBe('');
     await expect.poll(() => page.evaluate(() => window.shaderCompiles)).toEqual(expected);
     receipts[label] = await page.evaluate(() => ({
       shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,
@@ -1004,7 +997,7 @@ test('Guarded word transform executes its checked import and reopens its saved p
       expect(result.stages[backend].selectors).toEqual(selectors);
       if (!packet) continue;
       const trace = result.stages[backend];
-      expect(trace.adapter.isFallbackAdapter).toBe(false);
+      expect(trace.adapter.isFallbackAdapter).toBe(softwareAdapter());
       expect(trace.completed).toBeGreaterThan(0);
       const frame = result.frames.find(f => f.backend === backend);
       expect(frame.summary).toBe('Compute submission complete');
@@ -1101,7 +1094,7 @@ test('a retired compute readback error leaves the current Bound results intact',
   expect(new Set(draws.map(r => r.id)).size).toBe(1);
   for (const draw of draws) {
     expect(draw.id).not.toBe(oldId);
-    expect(draw.adapter).toMatchObject({isFallbackAdapter:false});
+    expect(draw.adapter).toMatchObject({isFallbackAdapter:softwareAdapter()});
   }
   expect(await page.evaluate(() => window.frameReplies.some(r => r.heldWorker))).toBe(false);
   await page.evaluate(() => window.pendingDraw.release());
@@ -1110,7 +1103,7 @@ test('a retired compute readback error leaves the current Bound results intact',
   const late = await page.evaluate(id => window.frameReplies.find(r => r.heldWorker && r.id === id), oldId);
   await info.attach('transition.json', {body:JSON.stringify({oldId, late, drawId:draws[0].id, viewport:page.viewportSize(),
     events:await page.evaluate(() => window.pendingDraw.events)}), contentType:'application/json'});
-  expect(late).toMatchObject({backend:'interpreter', error:mismatch, readbackAdapter:{isFallbackAdapter:false}});
+  expect(late).toMatchObject({backend:'interpreter', error:mismatch, readbackAdapter:{isFallbackAdapter:softwareAdapter()}});
   expect(late.events.filter(e => e.op === 'capture')).toHaveLength(0);
   const packet = await readFile(new URL('webgpu/expected.bin', fixture));
   expect(late.events.filter(e => e.op === 'read').map(e => e.value)).toEqual([[...packet]]);
@@ -1203,7 +1196,7 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
         const reply = replies.find(r => r.backend === request.backend && r.worker === request.worker);
         const graph = request.backend === 'interpreter';
         expect(reply).toMatchObject({heldWorker:graph && id === oldId, status:'done', closes:1,
-          presents:Number(graph && id === newId), adapter:{isFallbackAdapter:false}, summary:'6 vertices · 64 × 32'});
+          presents:Number(graph && id === newId), adapter:{isFallbackAdapter:softwareAdapter()}, summary:'6 vertices · 64 × 32'});
         expect(reply.events.filter(e => e.op === 'submit')).toHaveLength(1);
         expect(reply.events.filter(e => e.op === 'queue done')).toHaveLength(1);
         expect(reply.image).toBeDefined();

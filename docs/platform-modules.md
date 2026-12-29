@@ -119,10 +119,10 @@ call answers that it is unavailable.
 | --- | --- |
 | The unit tests of these modules in one suite, as `tower-selected-library-platform` | yes |
 | `tests/platform/linux_programs.tower`: eleven programs built as one, each a test of its own, as `tower-platform-*` | yes |
-| The same programs for Windows, built one by one from `tests/`, and `tests/windows_messages` | on a Windows computer |
+| The same programs for Windows, built one by one from `tests/`, and `tests/windows_messages` | `check.sh`, on a Windows computer |
 | `tests/platform/windows_programs`: the programs for a GPU, a person or Windows, and all backends of Windows, as `tower-platform-compiles-windows` | compiled only |
 | The backends that a Mac gets until it has its own, as `tower-platform-compiles-mac` | compiled only |
-| `tests/gpu_device_conformance`, `tests/gpu_draw_conformance`, `tests/gpu_screen_conformance` and `tests/sprite_conformance` | by hand, where a Vulkan driver exists. They end with status 77 without one |
+| `tests/gpu_device_conformance`, `tests/gpu_draw_conformance`, `tests/gpu_screen_conformance` and `tests/sprite_conformance` | the first and third in `check.sh` on Windows, the others by hand, where a Vulkan driver exists. They end with status 77 without one |
 
 No check shows a window, takes focus, moves the pointer, plays sound or opens the user's
 clipboard. `tests/windows_messages` first moves into a window station of its own and

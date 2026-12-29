@@ -4,16 +4,10 @@ import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {test,expect} from './failure-diagnostics.mjs';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
+import {softwareAdapter} from './gpu-browser.mjs';
 import {outputText} from './output-text.mjs';
 
 // The release suite opens the ZIP emitted by packageShaders on this server.
-if (process.platform === 'linux') {
-  test.use({launchOptions:async ({launchOptions},use) => {
-    await use({...launchOptions,args:[...new Set([...(launchOptions.args ?? []),
-      '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--ignore-gpu-blocklist',
-      '--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface'])]});
-  }});
-}
 const hash = data => createHash('sha256').update(data).digest('hex');
 
 function observeCompute() {
@@ -180,7 +174,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
       compiler = ops(r,'tw_llvm_wgsl_indexed')[0].instance;
       environment = ops(r,'tw_llvm_wgsl_indexed')[0].environment;
       const opened = ops(r,'device')[0];
-      assert.equal(opened.info.isFallbackAdapter,false);
+      assert.equal(opened.info.isFallbackAdapter,softwareAdapter());
       assert.ok(opened.info.driver && opened.info.device);
       device = opened.id; queue = opened.queue;
     } else {

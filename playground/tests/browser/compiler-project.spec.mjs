@@ -91,8 +91,7 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   await expect(page.getByRole('textbox',{name:'Tower source'})).not.toContainText('saved browser edit');
 });
 
-test('browser rebuild activates edited compiler behavior and reset recovers the original',async({page},info) => {
-  test.skip(info.project.name !== 'desktop','Full successor builds also run through the portable host test; mobile checks UI/cancellation.');
+test('browser rebuild activates edited compiler behavior and reset recovers the original',{tag:'@desktop-only'},async({page},info) => {
   test.setTimeout(600000);
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
   await openCompilerProject(page);

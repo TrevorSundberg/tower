@@ -6,10 +6,6 @@ import {fileURLToPath} from 'node:url';
 import {test, expect} from './failure-diagnostics.mjs';
 
 const pages = fileURLToPath(new URL('../../../build/pages/', import.meta.url));
-test.use({launchOptions: async ({launchOptions}, use) => {
-  await use({...launchOptions, args: [...(launchOptions.args ?? []), '--autoplay-policy=no-user-gesture-required',
-    '--enable-unsafe-webgpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']});
-}});
 
 // An ordinary server for the folder. Each program's page is the same page.html.
 const server = http.createServer(async ({url, headers}, response) => {
@@ -62,15 +58,14 @@ test('keeps what a program saves while its page closes @desktop-only', async ({p
   }
 });
 
-test('says why nothing can be drawn @desktop-only', async ({page, launchOptions}) => {
+test('says why nothing can be drawn @desktop-only', async ({page, context}) => {
   await page.goto(site + 'screen_picture.html');
   await expect.poll(() => lines.length).toBeGreaterThan(0);   // the name of the GPU
   await expect(page.getByRole('alert')).toHaveCount(0);
-  const browser = await page.context().browser().browserType().launch({...launchOptions, args: ['--disable-blink-features=WebGPU']});
-  const other = await browser.newPage();
+  const other = await context.newPage();
+  await other.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:undefined}));
   await other.goto(site + 'screen_picture.html');
   await expect(other.getByRole('alert')).toContainText(/^Test picture.*WebGPU/s);
-  await browser.close();
 });
 
 test('shows why a program stopped @desktop-only', async ({page}) => {

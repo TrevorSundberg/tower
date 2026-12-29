@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# The checks that this computer can run itself, on the files of this checkout.
+# Linux x64: the complete recipe. Elsewhere: the set that docs/ci/platform-checks.md
+# lists, and at the end what was left out and why. On Windows start it from Git Bash.
+#
+# .githooks/pre-commit runs the complete recipe in Docker first and then this file. It
+# puts the site and the other outputs of that run here and sets TOWER_RECIPE_OUTPUT.
+# TOWER_LLVM_ROOT (Windows): an LLVM from install_windows_llvm.ps1. Installed if unset.
+set -euo pipefail
+cd "$(dirname "$0")"
+repo=$PWD
+case $(uname -sm) in
+  'Linux x86_64') exec bash internal.sh ;;
+  'Linux aarch64' | 'Linux arm64') platform=linux-arm64 browsers=smoke ;;
+  'Darwin arm64') platform=macos-arm64 browsers=smoke ;;
+  'Darwin x86_64') platform=macos-x64 browsers=smoke ;;
+  MINGW*' x86_64' | MSYS*' x86_64') platform=windows-x64 browsers=reduced ;;
+  *) echo "Tower has no checks for $(uname -sm)" >&2; exit 2 ;;
+esac
+node -e 'process.exit(process.versions.node.split(".")[0] < 22 ? 1 : 0)' || { echo "The checks need Node 22 or later, found $(node --version)" >&2; exit 1; }
+passed=0
+left=()
+check() {
+  local name=$1 start=$SECONDS
+  shift
+  echo "== $platform: $name"
+  "$@" || { echo "FAILED on $platform: $name" >&2; exit 1; }
+  passed=$((passed + 1))
+  echo "== passed in $((SECONDS - start))s: $name"
+}
+leave_out() { left+=("$1: $2"); }
+
+# Windows has a compiler of its own in bootstrap/windows-x64. It builds the compiler of
+# this checkout, and that one builds the programs and pages below.
+windows_compiler() {
+  local script
+  if [[ ! -d $TOWER_LLVM_ROOT ]]; then
+    script=$(cygpath -w playground/scripts/install_windows_llvm.ps1)
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$script" "$(cygpath -w "$TOWER_LLVM_ROOT")" || return
+  fi
+  rm -rf build/check
+  TOWER_LLVM_ROOT=$(cygpath -w "$TOWER_LLVM_ROOT") TOWER_BUILD_JOBS=8 powershell -NoProfile -ExecutionPolicy Bypass \
+    -File "$(cygpath -w playground/scripts/build_windows_x64.ps1)" "$(cygpath -w build/check/compiler)"
+}
+towerc() {
+  local source=$1
+  shift
+  "$repo/build/check/compiler/towerc.exe" "$repo/scaffolding/$source.tower" --jobs 2 \
+    --foundation "$repo/scaffolding/foundation.tower" "$@"
+}
+providers=(--providers "$repo/scaffolding/host/targets.tower")
+finish() { # Waits for the started compilers. One failure fails the check.
+  local pid result=0
+  for pid in $(jobs -p); do wait "$pid" || result=1; done
+  return "$result"
+}
+programs=(program files requests closing window audio gpu_device gpu_screen)
+build_programs() {
+  local sdk library name links=()
+  sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Lib"/*/um/x64 | sort -V | tail -n1) || return
+  for library in kernel32 user32 gdi32 ole32 shell32 dwmapi; do links+=(--link "$(cygpath -m "$sdk/$library.lib")"); done
+  links+=(--link "$(cygpath -m "$sdk/../../ucrt/x64/ucrt.lib")")
+  mkdir -p build/check/programs
+  for name in "${programs[@]/%/_conformance}" windows_messages; do
+    towerc "tests/$name" --cc "$(cygpath -m "$TOWER_LLVM_ROOT/bin/clang.exe")" "${links[@]}" \
+      "${providers[@]}" -o "build/check/programs/$name.exe" &
+  done
+  finish
+}
+# They open no visible window, play nothing and leave the user's clipboard alone.
+run_programs() (
+  cd build/check/programs
+  ./program_conformance.exe first 'two words' && ./files_conformance.exe &&
+    ./requests_conformance.exe first && ./requests_conformance.exe second &&
+    ./closing_conformance.exe && ./closing_conformance.exe && ./window_conformance.exe &&
+    ./audio_conformance.exe && ./windows_messages.exe &&
+    ./gpu_device_conformance.exe && ./gpu_screen_conformance.exe # Status 77, no GPU, is a failure here.
+)
+# The programs of build_pages.tower, which needs fork. Their files come from requests_conformance.
+build_pages() {
+  local name
+  rm -rf build/pages
+  mkdir -p build/pages
+  for name in tests/{window,audio,requests,closing,gpu_device}_conformance tools/window_report tools/screen_picture; do
+    towerc "$name" --no-optimize --target wasm32-unknown-unknown --webidl "${providers[@]}" \
+      -o "build/pages/${name#*/}.wasm" &
+  done
+  finish || return
+  towerc tools/program_page --interpret > build/pages/page.html &&
+    cp -R 'build/check/programs/request content' build/pages/
+}
+js_bridge() {
+  local name tests=scaffolding/tests/js_bridge out=build/check/js_bridge
+  mkdir -p "$out"
+  for name in bridge_checks fiber_checks; do
+    towerc "tests/js_bridge/$name" --target wasm32-unknown-unknown -o "$out/$name.wasm" || return
+  done
+  node "$tests/run.mjs" "$out/bridge_checks.wasm" && node "$tests/run.cjs" "$out/bridge_checks.wasm" &&
+    node "$tests/fiber_run.mjs" "$out/fiber_checks.wasm" && node "$tests/browsers.mjs" "$out/bridge_checks.wasm" chrome
+}
+packages() { npm ci --prefer-offline --no-audit --no-fund --prefix playground; }
+browser() {
+  if [[ $platform == linux-* ]]; then (cd playground && npx playwright install chromium) || return
+  else export TOWER_BROWSER_CHANNEL=chrome TOWER_REQUIRE_GPU=1; fi # Installed Chrome and a real graphics card.
+  node playground/scripts/check-browser.mjs "$@"
+}
+grammar() { npm ci --prefer-offline --no-audit --no-fund --prefix editors/tower && npm test --prefix editors/tower; }
+unpacked() ( # The outputs of the recipe for another processor or system.
+  archive=$(ls $1) && rm -rf build/check/unpacked && mkdir -p build/check/unpacked && tar -xzf "$archive" -C build/check/unpacked
+)
+mac_images() {
+  local archive
+  for archive in build/linux-linker/*/*.tar.gz; do
+    unpacked "$archive" && bash playground/scripts/check-apple-linkers.sh "$(<build/check/unpacked/source-revision)" build/check/unpacked || return
+  done
+}
+arm64_images() {
+  unpacked 'build/jenkins-checks/hosted-elf-*.tar.gz' &&
+    bash playground/scripts/check-hosted-elf.sh execute "$(git rev-parse HEAD)" build/check/unpacked
+}
+
+check 'editor grammar' grammar
+if [[ $platform == windows-x64 ]]; then
+  export TOWER_LLVM_ROOT=${TOWER_LLVM_ROOT:-$HOME/.cache/tower/llvm-19.1.1}
+  TOWER_LLVM_ROOT=$(cygpath -u "$TOWER_LLVM_ROOT")
+  export PATH="$TOWER_LLVM_ROOT/bin:$PATH"
+  check 'Playground packages' packages
+  check 'compiler, built natively by bootstrap/windows-x64' windows_compiler
+  check 'build of the platform programs' build_programs
+  check 'platform programs, with Vulkan on the real GPU' run_programs
+  check 'JavaScript bridge in Node and Chrome' js_bridge
+  check 'build of the program pages' build_pages
+  leave_out 'child processes, gpu_draw and sprite programs' 'Windows has no child-process backend, and the recipe has no step that builds the shaders of the other two'
+else
+  leave_out 'compiler, platform programs, JavaScript bridge' "bootstrap/ has no compiler for $platform"
+fi
+if [[ -f playground/dist/index.html ]]; then
+  [[ $platform == windows-x64 ]] || check 'Playground packages' packages
+  check "browser suite ($browsers), on the site of the complete recipe" browser --set "$browsers"
+elif [[ -n ${TOWER_RECIPE_OUTPUT:-} ]]; then
+  echo 'FAILED: the recipe left no site in playground/dist' >&2
+  exit 1
+else
+  leave_out 'browser suite on the site' 'playground/dist is missing. The recipe in Docker builds it, see .githooks/pre-commit'
+  if [[ $platform == windows-x64 ]]; then check 'program pages in installed Chrome' browser --set full program-pages; fi
+fi
+case $platform in
+  macos-*) if ls build/linux-linker/*/*.tar.gz >/dev/null 2>&1; then check 'Mach-O images linked on Linux' mac_images
+    else leave_out 'Mach-O images linked on Linux' 'the complete recipe makes them'; fi ;;
+  linux-arm64) if ls build/jenkins-checks/hosted-elf-*.tar.gz >/dev/null 2>&1; then check 'arm64 ELF images linked on x64' arm64_images
+    else leave_out 'arm64 ELF images linked on x64' 'the complete recipe makes them'; fi ;;
+esac
+leave_out 'ASan and TSan lanes, WASI, reactors, Node suite, opcode differentials, linker and package handoffs' 'the complete recipe runs them on Linux x64'
+printf '%s: %d checks passed, %d left out. This is not the complete recipe.\n' "$platform" "$passed" "${#left[@]}"
+printf '  left out: %s\n' "${left[@]}"

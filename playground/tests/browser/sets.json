@@ -1,0 +1,23 @@
+{
+  "full": {
+    "about": "every case"
+  },
+  "reduced": {
+    "about": "the cases that can differ between platforms: pages, graphics, input and native downloads",
+    "leaveOut": [
+      {"file": "compiler-first-edit.spec.mjs", "reason": "rebuilds the compiler with WebAssembly that is the same everywhere, for minutes"},
+      {"file": "compiler-project.spec.mjs", "title": "browser rebuild activates", "reason": "rebuilds the compiler with WebAssembly that is the same everywhere, for minutes"},
+      {"project": "mobile", "except": ["graphics", "script-compute"], "reason": "the phone layout runs the same page code; Linux x64 checks it"}
+    ]
+  },
+  "smoke": {
+    "about": "the site opens, programs run, a picture is drawn",
+    "only": [
+      {"file": "landing.spec.mjs"},
+      {"file": "program-pages.spec.mjs"},
+      {"file": "execution.spec.mjs", "title": "grammar and semicolon diagnostics"},
+      {"file": "graphics-projects.spec.mjs", "title": "edited Tower draws"}
+    ],
+    "reason": "not in the smoke set"
+  }
+}

@@ -8,12 +8,6 @@ import {installArchivedCatalog} from './archived-graphics.mjs';
 // Both device profiles measure on the same physical adapter.
 test.describe.configure({lock:'graphics-adapter'});
 
-if (process.platform === 'linux') {
-  test.use({launchOptions: async ({launchOptions}, use) => {
-    await use({args:['--enable-webgpu-developer-features', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ...launchOptions});
-  }});
-}
-
 const fixture = new URL('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', import.meta.url);
 
 test('the indirect example reports ordered GPU timestamps around its passes', {tag:'@desktop-only'}, async ({page, context}, info) => {

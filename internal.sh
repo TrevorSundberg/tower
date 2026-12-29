@@ -7,8 +7,12 @@ release_failure() {
 trap 'release_failure "$?" "${BASH_SOURCE[0]}" "$LINENO" "$BASH_COMMAND"' ERR
 repo="$(cd "$(dirname "$0")" && pwd)"
 cd "$repo"
+# An arm64 host runs this x64 recipe emulated, which is too slow for all of it.
+reduced=false
+if [[ "$*" == '--set reduced' ]]; then reduced=true; shift 2; fi
+if [[ "$*" == '--set full' ]]; then shift 2; fi
 if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
-  echo 'Usage: internal.sh [--core]' >&2
+  echo 'Usage: internal.sh [--core | --set full | --set reduced]' >&2
   exit 2
 fi
 started=$SECONDS
@@ -22,6 +26,21 @@ bootstrap="$(timeout --kill-after=5s "${core_budget}s" bash playground/scripts/b
 }
 export TOWER_BOOTSTRAP_COMPILER="$bootstrap"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
+if [[ $reduced == true ]]; then
+  cat <<'LEFT_OUT'
+Recipe set REDUCED, for hosts that emulate x64. Left out, 6 parts:
+  ASan and TSan lanes: the sanitizers do not run in the emulator
+  core language suite and bootstrap comparison: they compile the compiler again, too slow emulated
+  WebAssembly reactors, site, Node and browser suites: LLVM for WebAssembly is too slow to build emulated
+  WASI and opcode differentials: too slow emulated
+  linker, Windows and Apple handoffs: only the complete recipe publishes them
+  deployment check: there is no site
+LEFT_OUT
+  bash playground/scripts/check-core-lane.sh native-artifacts "${TOWER_BUILD_JOBS:-4}"
+  python3 tests/test-precommit-gate.py
+  printf 'Recipe set REDUCED passed in %ds. The complete recipe has NOT run on this tree.\n' "$((SECONDS - started))"
+  exit 0
+fi
 budget="${TOWER_BUILD_JOBS:-4}"
 if ! [[ $budget =~ ^[1-9][0-9]{0,8}$ ]]; then
   echo 'TOWER_BUILD_JOBS must be a positive integer' >&2

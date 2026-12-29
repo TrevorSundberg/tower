@@ -105,8 +105,6 @@ full Jenkins check each change must pass before it is committed.
 
 ## Licensing
 
-The new editor package has its own [MIT license](editors/tower/LICENSE), limited
-to that directory. This repository does not currently declare a project-wide
-license for the existing Tower sources. Third-party components retain their own
-licenses. Candidate Linguist samples need explicit redistribution permission
-before submission; the editor license does not grant that permission.
+Tower is under the [MIT License](LICENSE), Copyright (c) 2026 Trevor Sundberg:
+the compiler, the standard library, the editor package, the tools and the
+tests. Third-party components retain their own licenses and notices.

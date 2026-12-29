@@ -4,7 +4,7 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 cache="${TOWER_DOCKER_CACHE:-$HOME/.cache/tower-docker}"
 mkdir -p "$cache"
 docker build --platform linux/amd64 --progress=plain -t tower_build "$repo/docker"
-if (( $# == 0 )) || { (( $# == 1 )) && [[ $1 == --core ]]; }; then
+if (( $# == 0 )) || [[ $1 == --core || $1 == --set ]]; then
   set -- bash ./internal.sh "$@"
 fi
 # Keep CMake cache paths stable across container invocations.

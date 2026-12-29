@@ -1163,12 +1163,10 @@ For timing comparisons, pin the checkout and site artifacts, run one experiment
 at a time on the executor, and record the build caches used, worker counts and
 pass/fail/skip totals. Use completed stages for elapsed-time comparisons.
 
-The Linux release suite (`TOWER_REQUIRE_BACKENDS=1`) selects four Playwright
-workers with at least 12 CPUs in its affinity mask, 11.5 CPUs of quota and
-16 GiB of memory. The runner checks the visible CPU and memory cgroup limits,
-including parents. A smaller executor, an unresolved cgroup or an explicit
-`TOWER_BUILD_JOBS` below four keeps two workers. Development runs also default
-to two. Use `--workers` to reproduce a particular width. These settings control
+The release suite (`TOWER_REQUIRE_BACKENDS=1`) picks its Playwright workers
+from the CPUs and the memory limit that Node sees, in
+[playwright.config.mjs](playwright.config.mjs). Development runs default to two.
+Use `--workers` to reproduce a particular width. These settings control
 concurrent browser tests. The compiler worker counts inside each test come
 from the fixture.
 
@@ -1226,12 +1224,18 @@ npm run test:browser
 npm run test:deployment
 ```
 
-Run the shared-canvas hardware checks with `npm run test:browser -- graphics-projects.spec.mjs`
-from `playground/`. On Linux the pinned Chromium Headless Shell uses native Vulkan
-and offscreen presentation. The build account needs a Vulkan driver and GPU
-that Chromium accepts for WebGPU. The `presented-adapter` test annotations
-record the adapter of the configured canvas device on desktop and Pixel 7
-emulation. A software fallback fails the hardware check.
+`node playground/scripts/check-browser.mjs` runs every browser case of a packaged
+site and is what the release recipe calls. `--set reduced` and `--set smoke` run
+fewer. [sets.json](tests/browser/sets.json) lists what they leave out and why,
+and the run prints it with the count. A case that skips itself fails the run.
+
+[gpu-browser.mjs](tests/browser/gpu-browser.mjs) holds the browser's launch flags,
+the choice of the WebGPU adapter and the comparison of pictures for every spec.
+The run takes a hardware adapter if the browser offers one, else Chromium's
+SwiftShader, and prints which. `TOWER_REQUIRE_GPU=1` makes a software adapter an
+error. Set it on machines that have a GPU. A Linux build account then needs a
+Vulkan driver and GPU that Chromium accepts for WebGPU.
+`TOWER_BROWSER_CHANNEL=chrome` uses an installed browser.
 
 If the editor reports `WebGPU adapter unavailable` on a headless Linux runner,
 run `VK_LOADER_DEBUG=error,warn,driver vulkaninfo --summary` as the build
@@ -1711,14 +1715,15 @@ every unit. A Build worker request with `wholeProgramTemporal: true` returns
 an unsupported-dependency error. The compiler would need to identify the
 accepted source-read occurrences that justify each emitted object.
 
-From `playground/`, run `TOWER_REQUIRE_BACKENDS=1 npx playwright test compiler-first-edit.spec.mjs --workers=1`
-against the full dist to verify the first Rebuild on desktop and mobile.
-The test edits the interpreter, compares the three linked reactor hashes and
-sizes with a fresh full build, and executes a guest with the active compiler.
-The desktop comment edit uses a manifest HTTP 503 for its full build. The Pixel 7
-operation edit uses a valid manifest and an HTTP 404 for its object index. A separate
-worker receives a rejected manifest fetch and compiles far enough to diagnose
-an unknown function in the edited interpreter.
+Run `node playground/scripts/check-browser.mjs --set full compiler-first-edit`
+against the full dist to verify the first Rebuild. An interpreter edit with
+shipped objects gives the reactor hashes and sizes of a complete build, for
+which the manifest answers HTTP 503, and a guest executes with both compilers.
+A comment edit is rebuilt until the generator reproduces itself, linked against
+the packaged objects and then retained through further edits. A shader emitter
+edit compiles every unit, from retained and from shipped objects. Small builds
+receive a rejected manifest fetch and an HTTP 404 for the object index, and
+compile far enough to diagnose an unknown function.
 
 ### Editing a compute script on a running WebGPU device
 

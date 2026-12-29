@@ -188,7 +188,8 @@ The release and platform rows also cover external tool pins and reproduction rec
 
 | File | Choices and definition sites |
 | --- | --- |
-| [.githooks/pre-commit](../.githooks/pre-commit) | Selects the Linux release toolchain, pinned checkout, job count, local build directories, full recipe, archive verification and 15-minute limit. |
+| [.githooks/pre-commit](../.githooks/pre-commit) | Runs `qualify.py`: directly on Linux x64, elsewhere in a container, followed there by [check.sh](../check.sh) on the same tree. |
+| [.githooks/qualify.py](../.githooks/qualify.py) | Selects the Linux release toolchain, pinned checkout, job count, local build directories, full recipe, archive verification and 15-minute limit. |
 | [.githooks/pre-applypatch](../.githooks/pre-applypatch) and [.githooks/pre-merge-commit](../.githooks/pre-merge-commit) | Run the same pre-commit checks on applied patches and merges. |
 | [.githooks/pre-push](../.githooks/pre-push) | Delegates validation to the tracked pre-commit gate. |
 | [.githooks/prepare-commit-msg](../.githooks/prepare-commit-msg) | Runs the pre-commit gate for a merge-backend rebase. |
@@ -226,7 +227,8 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [playground/scripts/check-macho-linker.sh](../playground/scripts/check-macho-linker.sh) | Settings `LLVM_CONFIG`, `TOWER_BUILD_JOBS`, `TOWER_NATIVE_BUILD`. Arguments `--emit`, `--library`, `--target`, `--unit`, `-DCMAKE_CXX_COMPILER`, `-DCMAKE_C_COMPILER`, `-DTOWER_BOOTSTRAP_COMPILER`, `-DTOWER_RUNTIME_HOST_CC`, `-DTOWER_TOOLS_ONLY` |
 | [playground/scripts/check-platform-handoffs.sh](../playground/scripts/check-platform-handoffs.sh) | Selects Windows tooling, Metal, window, bound-vertex and display packages. Arguments select individual variants. The script defines shared compiler and build inputs, excludes benchmarks, adds the Windows workflow or pinned Metal and bound-vertex archives as applicable, and verifies producer revisions and archive members. `XDG_CACHE_HOME` locates the saved packages. |
 | [playground/scripts/check-published-linker.sh](../playground/scripts/check-published-linker.sh) | Settings `TOWER_CROSS_BUILD`, `TOWER_TEST_WASM`, `XDG_CACHE_HOME` |
-| [playground/scripts/check-release-browser.sh](../playground/scripts/check-release-browser.sh) | Settings `TOWER_EDITOR_NODE_BIN`, `TOWER_REQUIRE_BACKENDS` |
+| [playground/scripts/check-browser.mjs](../playground/scripts/check-browser.mjs) | Runs a set of the browser cases (`--set full`, `reduced`, `smoke`) with the lists in `tests/browser/sets.json`. Settings `TOWER_REQUIRE_BACKENDS`, `TOWER_REQUIRE_GPU`, `TOWER_BROWSER_CHANNEL`, `TOWER_TEST_URL`. |
+| [playground/scripts/check-release-browser.sh](../playground/scripts/check-release-browser.sh) | Runs the full set. |
 | [playground/scripts/package-macos.sh](../playground/scripts/package-macos.sh) | Settings `CROSS_LIBDIR`, `LLVM_CONFIG`, `TOWERC`, `TOWER_NATIVE_BUILD`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--target` |
 | [playground/scripts/package-windows-tooling.sh](../playground/scripts/package-windows-tooling.sh) | Settings `LLVM_CONFIG`, `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `TOWER_BUILD_JOBS`, `TOWER_NATIVE_BUILD`, `TOWER_SHADER_COMPILER`, `XDG_CACHE_HOME`. Arguments `--emit`, `--foundation`, `--library`, `--target` |
 | [playground/scripts/receive-windows-ci.sh](../playground/scripts/receive-windows-ci.sh) | Settings `ARCHIVE_SHA256`, `ASSET_ID`, `GITHUB_REPOSITORY`, `REVISION` |

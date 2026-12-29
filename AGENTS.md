@@ -47,6 +47,9 @@ Do NOT modify todo.txt.
   The pre-commit hook reads Git's effective index for partial commits.
   The merge and apply hooks cover automatic commits, and
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
+- On Windows, macOS and arm64 the hook runs the recipe in Docker and then
+  the computer's own checks (`bash check.sh`). [What each computer runs](docs/ci/platform-checks.md#what-each-computer-runs)
+  lists both and what a reduced set leaves out.
 - Run the full recipe on your own Linux x64 machine in an isolated checkout
   whose detached HEAD has the staged tree, so nested platform packaging
   sees the same sources. The hook also accepts Jenkins' signed success

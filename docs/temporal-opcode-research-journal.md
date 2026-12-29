@@ -286905,3 +286905,54 @@ receipt at 18:44 UTC still named `d9eec2ad`. Main advanced to
 `ae5eeafc`. Kept its 92 inserted journal lines and the local entry,
 verified the unchanged driver and checklist, and kept all timings
 and limits intact for the fresh qualification.
+### December 30, 2026 · The complete recipe without a GPU
+
+The recipe failed in a container without a GPU: 28 graphics cases and
+`gpu_device_conformance` in the browser. Chromium offers its software adapter
+only with `--enable-unsafe-webgpu`. With `--use-angle=vulkan` and no GPU its GPU
+process restarts, and the first adapter request sometimes answers null (3 to 7 of
+40 browsers). Without `--use-vulkan=swiftshader` the compositor cannot create the
+canvas image, and the page loses its device. With all three settings 12 of 12
+runs of the conformance page pass. The specs now share one helper for this.
+
+Stored pictures differ by one in 6 of 8192 bytes on SwiftShader and in 4 on
+Direct3D 12 with an AMD Radeon. The helper accepts that and no more.
+
+LLD 19.1.1 (Ubuntu) and 19.1.7 (Debian) lay out Mach-O reference images
+differently. The recipe now compares their symbols, sections, libraries,
+architecture and version with Tower's image. Tower's own images keep digests.
+
+The first-edit cases built the compiler in the browser about twelve times. Three
+cases now cover it on the desktop profile with about eight builds.
+A warm run of the complete recipe took 754 s in Docker on 32 threads, with 236
+of 236 browser cases on SwiftShader.
+
+### December 30, 2026 · The checks and the hook on every computer
+
+The hook needed Python, `fcntl` and Linux x64 and refused elsewhere. It is now a small
+shell file. On Linux x64 it starts `qualify.py`, the former hook, as before. On other
+computers it sends the staged tree as a Git pack into the container of `docker/Dockerfile`,
+where the same `qualify.py` runs the recipe with the same rules and time limit. Then
+`check.sh` runs the computer's own checks on the same tree, with the site that the
+container built. [What each computer runs](ci/platform-checks.md#what-each-computer-runs)
+has the table. Two hooks were symbolic links, which a Windows clone may write as text.
+
+Windows 11 x64, Ryzen with Radeon 8060S, Chrome 159, Node 26, on base `4b823a2f4`:
+`check.sh` with a site passed its 8 checks in 385 s. The native compiler build took 38 s,
+the platform programs 19 s, and 149 of 236 browser cases passed in 271 s on the D3D12
+adapter. Without a site it took 88 s.
+
+Faults put in on purpose: a source that does not compile, a wrong scan code in the Win32
+window and swapped clear colors in the page's GPU device each failed `check.sh`. Seven faults
+in the hook each failed `tests/test-precommit-gate.py`, which now also fakes a Windows and a
+Mac. On Windows, Git started the hook with stand-ins for the recipe and for `check.sh`: it
+passed when both passed and refused when either failed. The first run fetches the history
+into the container's volume, which took 7 minutes here.
+
+Not tried: macOS and arm64 on real machines. There `check.sh` ran only with a faked `uname`,
+under Bash 3.2, with stand-ins for npm and Node.
+
+### December 30, 2026 · License
+
+The owner placed all of Tower under the MIT License. `LICENSE` at the root and the
+editor package name the owner. Third-party notices are unchanged.
