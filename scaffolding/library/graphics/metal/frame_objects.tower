@@ -22,6 +22,14 @@ struct MTLDrawable {}
 struct CAMetalDrawable {}
 struct MTLOrigin { x: usize; y: usize; z: usize; }
 struct MTLRegion { origin: MTLOrigin; size: MTLSize; }
+struct MTLCounterSampleBuffer {}
+struct MTLCounterSet {}
+struct MTLCounterSampleBufferDescriptor {}
+struct MTLComputePassDescriptor {}
+struct MTLSampleBufferAttachmentDescriptor {}
+struct NSArray {}
+// Two NSUIntegers travel in registers on arm64, unlike the 24-byte MTLSize.
+struct NSRange { location: usize; length: usize; }
 
 extern fn objc_getClass(name: u8*): ObjcClass*;
 extern fn objc_autoreleasePoolPush(): void*;
@@ -86,6 +94,11 @@ var MetalUInt: usize = 36;
 var MetalFloat: usize = 28;
 var MetalVertexSlots: u32 = 16;
 var MetalBufferSlots: u32 = 31;
+// MTLCounterDontSample and MTLCounterSamplingPointAtStageBoundary.
+var MetalCounterDontSample: usize = ~convert(usize, 0);
+var MetalSamplingAtStageBoundary: usize = 0;
+// One counter sample buffer per set. written marks indices a pass of this frame reserved.
+struct MetalTimestamps { buffer: MTLCounterSampleBuffer*; count: u32; written: u8*; next: MetalTimestamps*; }
 
 struct MetalRenderScope {
     commands: MetalRenderCommands;
@@ -123,6 +136,7 @@ struct MetalReadCheck {
     size: usize;
     wanted: u8*;
     vertex_count: bool;
+    timestamps: u32;
     next: MetalReadCheck*;
 }
 struct MetalFrame {
@@ -132,6 +146,7 @@ struct MetalFrame {
     indexed: MetalIndexedPackage;
     indexed_library: GpuShader*;
     storage: vector(GpuBuffer*);
+    timestamp_destinations: vector(GpuBuffer*);
     queue: MTLCommandQueue*;
     command: MTLCommandBuffer*;
     target: MTLTexture*;
@@ -150,6 +165,11 @@ struct MetalFrame {
     finished: bool;
     completed: bool;
     indexed_memory_pin: u8*;
+    // armed describes the pass gpu_time_next_pass requested. The pass descriptor
+    // samples both boundaries, so nothing remains pending once a pass begins.
+    timestamps: MetalTimestamps*; armed: MetalTimestamps*; armed_begin: u32; armed_end: u32;
+    // CPU and GPU clocks sampled together when the first set is created.
+    cpu_start: u64; gpu_start: u64;
 }
 
 // Adopt a +1 reference. Callers can dispose a partially constructed frame.
@@ -198,8 +218,16 @@ fn metal_dispose(frame: MetalFrame*): void {
         free(check);
         check = next;
     }
+    var timing = frame.timestamps;
+    while timing != null {
+        var next = timing.next;
+        free(timing.written);
+        free(timing);
+        timing = next;
+    }
     for (var i = frame.objects.length; i > 0; i--) { objc_release(frame.objects.data[i - 1]); }
     vector_dispose(&frame.storage);
+    vector_dispose(&frame.timestamp_destinations);
     vector_dispose(&frame.objects);
     free(frame);
 }

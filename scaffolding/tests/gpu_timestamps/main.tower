@@ -1,0 +1,3 @@
+import timed_indirect;
+
+record_timed_indirect();

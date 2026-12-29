@@ -83,7 +83,7 @@ mkdir -p "$window"
 make -C "$window" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
 receipt="$out/window"
 mkdir -p "$receipt/three_quarter"
-cp "$window"/{indirect,vertex_color,perspective,pixels,runtime}.o "$window"/{indirect,runtime}.asan.ll "$receipt/"
+cp "$window"/{indirect,vertex_color,perspective,timed,pixels,runtime}.o "$window"/{indirect,runtime}.asan.ll "$receipt/"
 shaders="$out.shaders"
 cp "$shaders"/{draw,vertex,fragment}.metal "$receipt/"
 cp "$shaders"/three_quarter/{vertex,fragment}.metal "$receipt/three_quarter/"

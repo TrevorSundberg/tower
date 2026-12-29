@@ -1,0 +1,63 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+
+// The shared indirect frame with GPU timestamps around both of its passes.
+// The compute pass writes the vertex count that the render pass consumes.
+// The same source runs on every provider: the browser appends a call to
+// record_timed_indirect, and a native host calls it from its frame script.
+var canvas_width: u32 = 720;
+var canvas_height: u32 = 450;
+var clear_rgb: u32 = 3351057;
+var TimestampCount: u32 = 4;
+var ComputeBegin: u32 = 0;
+var ComputeEnd: u32 = 1;
+var RenderBegin: u32 = 2;
+var RenderEnd: u32 = 3;
+
+// Guard bytes surround the four indirect words. The shader may write only the count.
+struct GuardedDraw { before: u8[256]; args: DrawArguments; after: u8[12]; }
+
+fn record_timed_indirect(): void {
+    var packet: GuardedDraw = default;
+    packet.args = {vertices: 1, instances: 1, first_vertex: 0, first_instance: 0};
+    for (var i: usize = 0; i < sizeof(decltype(packet.before)); i += 1) { packet.before[i] = 165; }
+    for (var i: usize = 0; i < sizeof(decltype(packet.after)); i += 1) { packet.after[i] = 90; }
+    var offset = sizeof(decltype(packet.before));
+    var frame = gpu_begin_frame(canvas_width, canvas_height, GpuRgba8Unorm);
+    var shader = gpu_shader(frame, "draw");
+    var compute = gpu_compute_pipeline(frame, shader, "vertex_count");
+    var raster = gpu_render_pipeline(frame, shader, "flat_vertex", shader, "flat_fragment", GpuTriangleList, null, 0);
+    var command = gpu_buffer(frame, GpuStorage | GpuCopySource | GpuIndirect, sizeof(GuardedDraw), bits(void*, &packet));
+    var timing = gpu_timestamps(frame, TimestampCount);
+
+    gpu_time_next_pass(frame, timing, ComputeBegin, ComputeEnd);
+    var dispatch = gpu_begin_compute(frame);
+    gpu_set_compute_pipeline(dispatch, compute);
+    gpu_bind_compute_buffer(dispatch, compute, 0, 0, command, convert(u64, offset), convert(u64, sizeof(u32)));
+    gpu_dispatch(dispatch, 1, 1, 1);
+    gpu_end_compute(dispatch);
+    gpu_compute_to_indirect(frame, command);
+
+    gpu_time_next_pass(frame, timing, RenderBegin, RenderEnd);
+    var pass = gpu_begin_render(frame, clear_rgb);
+    gpu_set_render_pipeline(pass, raster);
+    gpu_draw_indirect(pass, command, convert(u64, offset));
+    gpu_end_render(pass);
+
+    var tick_bytes = convert(u64, TimestampCount) * GpuTimestampBytes;
+    var resolved = gpu_buffer(frame, GpuTimestampResolve | GpuCopySource, convert(usize, tick_bytes), null);
+    gpu_resolve_timestamps(frame, timing, 0, TimestampCount, resolved, 0);
+    var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(GuardedDraw), null);
+    gpu_copy_buffer(frame, command, 0, readback, 0, convert(u64, sizeof(GuardedDraw)));
+    var ticks = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, convert(usize, tick_bytes), null);
+    gpu_copy_buffer(frame, resolved, 0, ticks, 0, tick_bytes);
+    gpu_expect_bytes(frame, readback, 0, bits(void*, &packet.before[0]), offset);
+    gpu_expect_bytes(frame, readback, convert(u64, offset + sizeof(u32)), bits(void*, &packet.args.instances),
+        sizeof(GuardedDraw) - offset - sizeof(u32));
+    var three: u32 = 3;
+    gpu_expect_bytes(frame, readback, convert(u64, offset), bits(void*, &three), sizeof(u32));
+    gpu_report_vertex_count(frame, readback, convert(u64, offset));
+    gpu_report_timestamps(frame, ticks, 0, TimestampCount);
+    gpu_present(frame);
+}

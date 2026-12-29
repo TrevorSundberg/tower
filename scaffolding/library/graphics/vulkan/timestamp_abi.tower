@@ -1,0 +1,22 @@
+import tower;
+import readback_abi;
+
+// Vulkan 1.0 timestamp queries. A pool holds count 64-bit timestamp slots that
+// are reset on the device before their first write in a submission.
+struct VkQueryPoolHandle {}
+var VkQueryPoolTag: u32 = 11;
+var VkTimestampQuery: u32 = 2;
+var VkQueryResult64: u32 = 1;
+var VkQueryResultWait: u32 = 2;
+struct VkQueryPoolCreateInfo {
+    sType: u32; pNext: void*; flags: u32; queryType: u32; queryCount: u32; pipelineStatistics: u32;
+}
+extern fn vkCreateQueryPool(device: VkDeviceHandle*, pCreateInfo: VkQueryPoolCreateInfo*,
+    pAllocator: VkAllocationCallbacks*, pQueryPool: VkQueryPoolHandle**): i32;
+extern fn vkDestroyQueryPool(device: VkDeviceHandle*, queryPool: VkQueryPoolHandle*, pAllocator: VkAllocationCallbacks*): void;
+extern fn vkCmdResetQueryPool(commandBuffer: VkCommandBufferHandle*, queryPool: VkQueryPoolHandle*,
+    firstQuery: u32, queryCount: u32): void;
+extern fn vkCmdWriteTimestamp(commandBuffer: VkCommandBufferHandle*, pipelineStage: u32,
+    queryPool: VkQueryPoolHandle*, query: u32): void;
+extern fn vkCmdCopyQueryPoolResults(commandBuffer: VkCommandBufferHandle*, queryPool: VkQueryPoolHandle*,
+    firstQuery: u32, queryCount: u32, dstBuffer: VkBufferHandle*, dstOffset: u64, stride: u64, flags: u32): void;

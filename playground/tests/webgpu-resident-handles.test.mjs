@@ -4,6 +4,54 @@ import {setImmediate} from 'node:timers/promises';
 import {openBorrowedGraphics, openGraphics} from '../src/graphics-imports.mjs';
 import {foreignArgument} from '../src/foreign.mjs';
 
+test('timestamp query sets attach boundaries to the next pass and resolve in order', async t => {
+  const passes = [], resolves = [], destroyed = [];
+  const encoder = {
+    beginRenderPass(descriptor) { passes.push({kind:'render',descriptor}); return {end() {}}; },
+    beginComputePass(descriptor) { passes.push({kind:'compute',descriptor}); return {end() {}}; },
+    resolveQuerySet(...args) { resolves.push(args); },
+  };
+  const querySet = {destroy() { destroyed.push('query'); }};
+  const device = {
+    features:new Set(['timestamp-query']), lost:new Promise(() => {}), queue:{},
+    pushErrorScope() {}, popErrorScope:async () => null,
+    createCommandEncoder() { return encoder; },
+    createQuerySet(descriptor) { assert.deepEqual(descriptor,{type:'timestamp',count:4}); return querySet; },
+    createBuffer(descriptor) { return {size:descriptor.size,destroy() { destroyed.push('buffer'); }}; },
+    destroy() { destroyed.push('device'); },
+  };
+  const adapter = {features:new Set(['timestamp-query']), requestDevice:async () => device};
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{gpu:{requestAdapter:async () => adapter}}});
+  t.after(() => previous ? Object.defineProperty(globalThis, 'navigator', previous) : delete globalThis.navigator);
+  const graphics = await openGraphics([]), api = graphics.imports;
+  let finished = false;
+  t.after(async () => { if (!finished) { finished = true; await graphics.finish(false); } });
+  const dev = api.browser_device.wasm(), command = api.webgpu_device_encoder.wasm(dev);
+  api.browser_attach_frame.wasm(1,command);
+  const set = api.webgpu_device_timestamps.wasm(dev,4);
+  api.webgpu_time_next_pass.wasm(set,0,1);
+  const render = api.webgpu_encoder_render.wasm(command,dev,0,0,0);
+  api.webgpu_render_end.wasm(render);
+  api.webgpu_time_next_pass.wasm(set,2,3);
+  const compute = api.webgpu_encoder_compute.wasm(command);
+  api.webgpu_compute_end.wasm(compute);
+  const destination = api.webgpu_device_buffer.wasm(dev,512,32,false);
+  api.webgpu_encoder_resolve_timestamps.wasm(command,set,0,4,destination,0);
+  assert.equal(passes.length,2);
+  assert.deepEqual(passes[0].descriptor.timestampWrites,
+    {querySet,beginningOfPassWriteIndex:0,endOfPassWriteIndex:1});
+  assert.deepEqual(passes[1].descriptor.timestampWrites,
+    {querySet,beginningOfPassWriteIndex:2,endOfPassWriteIndex:3});
+  assert.equal(resolves.length,1);
+  assert.equal(resolves[0][0],querySet);
+  assert.deepEqual(resolves[0].slice(1,3),[0,4]);
+  assert.equal(resolves[0][3].size,32);
+  finished = true;
+  await graphics.finish(false);
+  assert.deepEqual(destroyed,['query','buffer','device']);
+});
+
 for (const width of [4, 8]) {
   test(`a resident pipeline supplies the bind group layout with ${width}-byte guest pointers`, async t => {
     const layout = {};

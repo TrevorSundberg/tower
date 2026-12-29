@@ -24,6 +24,8 @@ struct D3D12PlacedFootprint { offset: u64; footprint: D3D12Footprint; }
 struct D3D12IndirectArgument { kind: u32; arguments: u32[3]; }
 struct D3D12SignatureDesc { stride: u32; count: u32; arguments: D3D12IndirectArgument*; node_mask: u32; }
 struct ID3D12RootSignature {}
+struct ID3D12QueryHeap {}
+struct D3D12QueryHeapDesc { kind: u32; count: u32; node_mask: u32; }
 struct ID3D12PipelineState {}
 struct D3D12GpuDescriptor { ptr: u64; }
 struct D3D12BufferUav {

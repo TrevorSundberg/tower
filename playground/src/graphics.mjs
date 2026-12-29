@@ -6,16 +6,24 @@ import {linkInputsForTarget} from './targets.mjs';
 const owners = new WeakMap();
 const lastProducts = new WeakMap();
 
-export function presentGraphicsFrame(canvas, {bitmap, summary}) {
+function frameSummary({summary, timestamps, timestampPeriod}) {
+  if (!timestamps?.length) return summary;
+  const period = timestampPeriod ?? 1;
+  const values = timestamps.map(tick => period === 1 ? String(tick) : String(Number(tick) * period));
+  return `${summary} · ${timestamps.length} timestamps ${values.join(' ')} ns`;
+}
+
+export function presentGraphicsFrame(canvas, frame) {
+  const {bitmap} = frame;
   if (!bitmap) {
     canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(null);
-    return summary;
+    return frameSummary(frame);
   }
   try {
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
     canvas.getContext('bitmaprenderer').transferFromImageBitmap(bitmap);
-    return summary;
+    return frameSummary(frame);
   } finally { bitmap.close(); }
 }
 export function disposeGraphicsCanvas(canvas) {

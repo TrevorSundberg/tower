@@ -1,0 +1,82 @@
+import tower;
+import selected_provider as selected;
+import timed_indirect;
+import library.graphics.vulkan.gpu_frame as vk;
+import library.graphics.vulkan.gpu_commands;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.validation_instance;
+import host.driver_files;
+import library.graphics.shader_package;
+import library.bytes;
+
+// Headless Vulkan host for the timed indirect frame. The selected ICD comes
+// from the loader environment. Shader files are read from the working directory.
+extern fn exit(code: i32): void;
+var recording: vk.VkGpuFrame*;
+export fn vk_gpu_current_frame(): vk.VkGpuFrame* { return recording; }
+fn failed(): void { exit(1); }
+
+fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
+    if format != VkRgba8Unorm || extent.width != canvas_width || extent.height != canvas_height {
+        return vk_failure("unexpected timed frame capture format or extent");
+    }
+    var size = convert(usize, extent.width) * convert(usize, extent.height) * sizeof(u32);
+    readback_number("capture_bytes", convert(u32, size));
+    var hex: ShaderHex;
+    if !shader_digest(bytes, size, &hex) { return vk_failure("Cannot hash the completed capture"); }
+    puts(&hex[0]);
+    if strcmp(&hex[0], "e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d") != 0 {
+        return vk_failure("Timed indirect pixels differ from the CPU fixture");
+    }
+    return driver_write_file("surface.rgba", bytes, size);
+}
+
+fn draw(): void { record_timed_indirect(); }
+
+fn render(device: PresentDevice*): bool {
+    // The same pinned stages as the native indirect window example.
+    var entries: vk.VkGpuEntry[3] = {
+        {name: "vertex_count", stage: VkComputeShader, file: "count.spv", bytes: 516,
+            sha256: "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7", ..default},
+        {name: "flat_vertex", stage: VkVertexShader, file: "flat_vertex.spv", bytes: 956,
+            sha256: "5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9", varying: vk.VkGpuVarying.FlatWord, ..default},
+        {name: "flat_fragment", stage: VkFragmentShader, file: "flat_fragment.spv", bytes: 472,
+            sha256: "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", varying: vk.VkGpuVarying.FlatWord, ..default}};
+    var assets: vk.VkGpuAsset[1] = {{name: "draw", entries: &entries[0], count: sizeof(decltype(entries)) / sizeof(vk.VkGpuEntry)}};
+    var frame: vk.VkGpuFrame = {device: device, offscreen: true, assets: &assets[0],
+        asset_count: sizeof(decltype(assets)) / sizeof(vk.VkGpuAsset), script: draw, frame_failure: failed, pixels: save, ..default};
+    recording = &frame;
+    defer recording = null;
+    return vk.vk_gpu_run_commands(&frame);
+}
+
+// Like the color example's device, with a queue family that also dispatches compute.
+fn run(instance: VkInstanceHandle*, index: u32): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, index, &props, &physical) { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
+    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    if dynamic.dynamicRendering == 0 { return vk_failure("device requires dynamic rendering"); }
+    var required = VkGraphicsQueue | VkComputeQueue;
+    var memory: ReadbackDevice = default;
+    if !readback_create_device(physical, required, "no graphics and compute queue", &dynamic, &memory) { return false; }
+    var device: PresentDevice = {physical: physical, device: memory.device, graphics: memory.queue,
+        graphics_flags: required, graphics_family: memory.family, ..default};
+    defer present_close_device(&device);
+    var reset_command_buffer: u32 = 2;
+    if !vk_acquire_primary(device.device, memory.family, reset_command_buffer,
+        {create: "create timed frame pool", allocate: "allocate timed frame commands"}, &device.primary) { return false; }
+    return render(&device);
+}
+
+var messages: u32 = 0;
+var ok = with_validation_instance("Tower GPU timestamps", false, &messages, readback_validation_labels(), convert(u32, 0), run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);

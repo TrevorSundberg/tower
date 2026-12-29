@@ -207,6 +207,7 @@ struct ID3D12CommandQueueVtbl {
     markers: usize[3];
     Signal: function(i32, ID3D12CommandQueue*, ID3D12Fence*, u64);
     Wait: function(i32, ID3D12CommandQueue*, ID3D12Fence*, u64);
+    GetTimestampFrequency: function(i32, ID3D12CommandQueue*, u64*);
 }
 struct ID3D12Fence { lpVtbl: ID3D12FenceVtbl*; }
 struct ID3D12FenceVtbl {
@@ -234,7 +235,9 @@ struct ID3D12DeviceVtbl {
     heap_sharing_residency: usize[8];
     CreateFence: function(i32, ID3D12Device*, u64, u32, IID*, void**);
     GetDeviceRemovedReason: function(i32, ID3D12Device*);
-    footprints_queries_power: usize[3];
+    footprints: usize;
+    CreateQueryHeap: function(i32, ID3D12Device*, D3D12QueryHeapDesc*, IID*, void**);
+    power: usize;
     CreateCommandSignature: function(i32, ID3D12Device*, D3D12SignatureDesc*, ID3D12RootSignature*, IID*, void**);
 }
 

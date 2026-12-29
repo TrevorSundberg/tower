@@ -56,7 +56,11 @@ struct ID3D12GraphicsCommandListVtbl {
     clear_depth: usize;
     // MS x64 passes the single-field eight-byte descriptor handle in an integer argument slot.
     ClearRenderTargetView: function(void, ID3D12GraphicsCommandList*, usize, f32*, u32, D3D12Rect*);
-    remaining: usize[10];
+    clear_views_discard: usize[3];
+    begin_query: usize;
+    EndQuery: EndQueryMethod;
+    ResolveQueryData: ResolveQueryDataMethod;
+    predication_markers: usize[4];
     ExecuteIndirect: ExecuteIndirectMethod;
 }
 
@@ -75,8 +79,21 @@ var DispatchMethod: type = function(void, ID3D12GraphicsCommandList*, u32, u32, 
 var ExecuteIndirectMethod: type = function(void, ID3D12GraphicsCommandList*, ID3D12CommandSignature*,
     u32, ID3D12Resource*, u64, ID3D12Resource*, u64);
 
+var EndQueryMethod: type = function(void, ID3D12GraphicsCommandList*, ID3D12QueryHeap*, u32, u32);
+var ResolveQueryDataMethod: type = function(void, ID3D12GraphicsCommandList*, ID3D12QueryHeap*, u32, u32, u32, ID3D12Resource*, u64);
+fn d3d12_end_query(list: ID3D12GraphicsCommandList*, heap: ID3D12QueryHeap*, kind: u32, index: u32): void {
+    list.lpVtbl.EndQuery(list, heap, kind, index);
+}
+// The destination is in the copy destination state and offset is eight-byte aligned.
+fn d3d12_resolve_query_data(list: ID3D12GraphicsCommandList*, heap: ID3D12QueryHeap*, kind: u32, first: u32, count: u32,
+    destination: ID3D12Resource*, offset: u64): void {
+    list.lpVtbl.ResolveQueryData(list, heap, kind, first, count, destination, offset);
+}
+
 var D3D12DrawInstancedSlot: usize = 12;
 var D3D12DispatchSlot: usize = 14;
+var D3D12EndQuerySlot: usize = 53;
+var D3D12ResolveQueryDataSlot: usize = 54;
 var D3D12ExecuteIndirectSlot: usize = 59;
 fn d3d12_transition(list: ID3D12GraphicsCommandList*, resource: ID3D12Resource*, before: u32, after: u32): void {
     var barrier: D3D12ResourceBarrier = {transition: {resource: resource, subresource: D3D12AllSubresources,

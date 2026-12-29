@@ -114,6 +114,8 @@ export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*)
     var owned = metal_gpu_buffer(metal_own(frame, buffer));
     if owned != null && frame.indexed.asset != null && (usage & GpuStorage) != 0
         && !vector_push(&frame.storage, owned) { return null; }
+    if owned != null && (usage & GpuTimestampResolve) != 0
+        && !vector_push(&frame.timestamp_destinations, owned) { return null; }
     return owned;
 }
 
