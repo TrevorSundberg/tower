@@ -287280,3 +287280,53 @@ Run at most two Flexbox checks concurrently in the four-slot language
 lane. Retain all four slots for the other 36 registrations, the original
 compiler job counts, native optimization, assertions and test deadlines.
 Single-CPU contention is a local comparison. Check Jenkins separately.
+
+## 29 December 2026. Keep mixed undefined float vectors in the packed loop
+
+The generic Windows release on e3c9d19183 took 342.520 ns for a
+257-row perspective transform. The matching Burst run took 261.417 ns.
+The four-float broadcast starts from three poison elements and one
+undef element. LLVM represents that seed as a vector constant. The loop
+copier previously rejected it as an external vector. Check each lane
+when the whole seed fails LLVMIsUndef and keep the original constant in
+the copy. The generic target gets its existing CPU guard and the AVX2
+target inlines the loop. The input addresses, read widths, arithmetic
+and scalar fallback stay intact.
+
+On eb00098f58 the extended backend test failed with status 121 before
+the change. With the change, tower-backend-tests passed. The test
+checks both target modes and rejects a seed with a defined last lane.
+Build the release towerc and tower-backend-tests targets with Ninja and
+LLVM 19. Emit the same visible.tower library with --jobs 1 --cc clang-19
+--target x86_64-pc-windows-msvc --emit object --library and --cpu generic
+or --cpu skylake. The original and candidate raw IR matched per profile.
+Both boids DLLs were unchanged. The x86, ARMv7 and ARM64 cross-compiled
+transform objects matched. Only Windows x64 ran on hardware.
+
+Use the detached BreadthScreen.Run fixture on PID, Core Ultra 9 285K,
+CPU 0, Unity 6000.6.8f1 with safety enabled, Burst 2.0.0, Entities and
+Entities.Graphics 6.6.0. Two groups of 20 fresh Editors reverse library
+order. All 960 verification and 23,040 timed output pairs matched with
+zero managed bytes at the boundary. Each case includes 72 timed pairs.
+Count a joint win only when the medians and p95s of both wall time and
+thread cycles beat Burst. The release won 140/160 and the change won
+155/160. The change won all 160 wall medians, 156 wall p95s, 159 cycle
+medians and 159 cycle p95s. All 128 culling and combined cases won.
+
+At 257 perspective rows the candidate median and p95 in ns were
+234.646 and 243.307 vs Burst 260.630 and 265.354 on generic, and
+233.858 and 274.016 vs 260.630 and 286.614 on Skylake. Both targets
+won all four comparisons on each of eight single-Editor omissions.
+The output digest for this case was 6582346863773528807. The generic
+change saved a paired median 107.874 ns vs the release in 72/72 wins.
+Remaining misses were standalone wall p95 for generic perspective rows
+1, 17 and 1025 and Skylake box rows 37, cycle p95 on generic perspective
+row 1 and median cycles on Skylake perspective rows 65537. The last
+case needs replication with a large working set.
+
+PID evidence burst-transform-residual-20261229-192955/mixed retains the
+replay commands, compiler sources and hashes, paired samples, per-case
+checksums, generated code and launch records outside the repository.
+The generic and Skylake Breadth.dll SHA-256 values are
+02a9bc36915e10bedb2d1aa580fbaa150fc5f9ca86c1158db5b9ff5abec43ef5 and
+e92bb96986954f1d67b4fed7fbbe519a3db975bf94f3b0766bd0289a81798b58.

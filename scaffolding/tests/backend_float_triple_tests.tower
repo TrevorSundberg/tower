@@ -72,7 +72,7 @@ fn check_triple(kind: TripleCase): bool {
         && !backend_contains(after,"store <") && !pack_float_triples(c,m);
 }
 
-fn check_float_row(b: Backend*, scale: u8*, expect_wide: bool, baseline: bool, volatile_read: bool): bool {
+fn check_float_row(b: Backend*, scale: u8*, expect_wide: bool, baseline: bool, volatile_read: bool, seed: u8*, valid: bool): bool {
     var ir: vector(u8) = default;
     defer vector_dispose(&ir);
     if !backend_text(&ir,"target triple = \"x86_64-pc-windows-msvc\"\ndefine void @rows(ptr %src, ptr %dst, i64 %n) {\nentry:\nbr label %loop\nloop:\n%i = phi i64 [0,%entry],[%j,%loop]\n%offset = ")
@@ -82,7 +82,8 @@ fn check_float_row(b: Backend*, scale: u8*, expect_wide: bool, baseline: bool, v
     var inputs: u8*[3] = {"%x","%r0","%r1"};
     for (var i: usize = 0; i < 3; ++i) {
         if !backend_text(&ir,"%a") || !backend_decimal(&ir,i) || !backend_text(&ir," = load float, ptr %p, align 1\n%v")
-            || !backend_decimal(&ir,i) || !backend_text(&ir," = insertelement <4 x float> poison, float %a") || !backend_decimal(&ir,i)
+            || !backend_decimal(&ir,i) || !backend_text(&ir," = insertelement <4 x float> ") || !backend_text(&ir,seed)
+            || !backend_text(&ir,", float %a") || !backend_decimal(&ir,i)
             || !backend_text(&ir,", i32 0\n%s") || !backend_decimal(&ir,i) || !backend_text(&ir," = shufflevector <4 x float> %v")
             || !backend_decimal(&ir,i) || !backend_text(&ir,", <4 x float> poison, <4 x i32> zeroinitializer\n%r") || !backend_decimal(&ir,i)
             || !backend_text(&ir," = fmul <4 x float> ") || !backend_text(&ir,inputs[i]) || !backend_text(&ir,", %s")
@@ -100,7 +101,7 @@ fn check_float_row(b: Backend*, scale: u8*, expect_wide: bool, baseline: bool, v
     LLVMDisposeMessage(err);
     var after = LLVMPrintModuleToString(m);
     defer LLVMDisposeMessage(after);
-    var versioned = expect_wide && !volatile_read;
+    var versioned = expect_wide && !volatile_read && valid;
     return backend_contains(after,"call void @llvm.prefetch") == versioned
         && backend_contains(after,"@cached_avx2") == (versioned && !baseline)
         && backend_contains(after,"llvm.loop.vectorize.width") == !expect_wide;
@@ -187,9 +188,14 @@ fn backend_float_triple_tests(): bool {
     var b = backend_open("x86_64-pc-windows-msvc");
     defer backend_close(b);
     if b.machine == null || !backend_has_x86_asm_parser() { return true; }
-    return check_float_row(b,"shl i64 %i, 6",true,false,false)
-        && check_float_row(b,"mul i64 %i, 80",true,true,false)
-        && check_float_row(b,"mul i64 %i, 72",true,false,true)
-        && check_float_row(b,"mul i64 %i, 60",false,false,false)
-        && check_float_row(b,"shl i64 %i, 2",false,false,false);
+    var mixed = "<float poison, float poison, float poison, float undef>";
+    var literal = "<float poison, float poison, float poison, float 1.0>";
+    return check_float_row(b,"mul i64 %i, 96",true,false,false,mixed,true)
+        && check_float_row(b,"mul i64 %i, 96",true,true,false,mixed,true)
+        && check_float_row(b,"mul i64 %i, 96",true,false,false,literal,false)
+        && check_float_row(b,"shl i64 %i, 6",true,false,false,"poison",true)
+        && check_float_row(b,"mul i64 %i, 80",true,true,false,"poison",true)
+        && check_float_row(b,"mul i64 %i, 72",true,false,true,"poison",true)
+        && check_float_row(b,"mul i64 %i, 60",false,false,false,"poison",true)
+        && check_float_row(b,"shl i64 %i, 2",false,false,false,"poison",true);
 }

@@ -179,8 +179,27 @@ fn allowed_call(i: void*, saturating: bool): bool {
     return (saturating && signed_saturating_add(i)) || integer_minmax(i);
 }
 
+extern fn LLVMIsConstant(value: void*): i32;
+
+// A vector assembled from poison and undef can be a constant even when
+// LLVMIsUndef does not recognize the whole vector. Preserve it verbatim in
+// the clone. Reject any real value or reference to another module's data.
+fn undefined_float_seed(v: void*): bool {
+    if LLVMIsUndef(v) != 0 { return true; }
+    if LLVMIsConstant(v) == 0 { return false; }
+    var ty = LLVMTypeOf(v);
+    if LLVMGetTypeKind(ty) != 13 || LLVMGetTypeKind(LLVMGetElementType(ty)) != 2 { return false; }
+    var width = LLVMGetVectorSize(ty);
+    if width != 4 { return false; }
+    for (var i: u32 = 0; i < width; ++i) {
+        var lane = LLVMGetAggregateElement(v,i);
+        if lane == null || LLVMIsUndef(lane) == 0 { return false; }
+    }
+    return true;
+}
+
 fn capture(s: LoopCopy*, v: void*): bool {
-    if s.float_row != null && LLVMIsUndef(v) != 0 { return true; }
+    if s.float_row != null && undefined_float_seed(v) { return true; }
     if LLVMIsAConstantInt(v) != null || LLVMIsAConstantPointerNull(v) != null || (s.strided && integer_vector_constant(v)) { return true; }
     if LLVMIsAInstruction(v) != null && LLVMGetInstructionParent(v) == s.block { return true; }
     if LLVMIsAInstruction(v) == null && LLVMIsAArgument(v) == null { return false; }
