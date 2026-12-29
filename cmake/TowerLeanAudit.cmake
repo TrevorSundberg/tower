@@ -1326,15 +1326,18 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.together
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.original
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.Admitted.stride
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.empty
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.alignedCell
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.fit
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.unchanged
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.read
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.write
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.operationMaps
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.advanceMaps
-                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.simulate
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.Admitted.stride
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.empty
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.cleared
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.alignedCell
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.fit
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.unchanged
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.read
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.write
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.operationMaps
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.advanceMaps
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.WithCaller.simulate
+                          OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.fromEmpty
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.countSegment
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.countScalars
                           OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.AccessLog.ByteRun.realize
@@ -1513,6 +1516,24 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         foreach(name IN ITEMS preserved skipped sound entry origins backing complete
                             verified anyPrices all32 all64 rejectsNull witness witness32 witness64)
                           list(APPEND THEOREM ${physical}.Allocation.${name})
+                        endforeach()
+                        foreach(name IN ITEMS preserves finish sound compatibleRows ended
+                            observedRows)
+                          list(APPEND THEOREM ${physical}.WholeHeap.${name})
+                        endforeach()
+                        foreach(name IN ITEMS splitWrites declared suffix current ordered aligned
+                            apart affect writing)
+                          list(APPEND THEOREM ${physical}.WholeHeap.Synchronized.${name})
+                        endforeach()
+                        foreach(name IN ITEMS short increasing dense atRead checked closed offered
+                            collect countsExist assign inside releaseAll lend visit full ticketed
+                            classify opened extend surrounding arrives exactUse verified sound
+                            prices all32 all64)
+                          list(APPEND THEOREM ${physical}.WholeHeap.LiveReaders.${name})
+                        endforeach()
+                        foreach(name IN ITEMS entries pendingValid oldBytes clearsPadding bad
+                            exercise bothLayouts)
+                          list(APPEND THEOREM ${physical}.WholeHeap.Reuse.${name})
                         endforeach()
                       endif()
                       if(GUARDED_CHANGES)

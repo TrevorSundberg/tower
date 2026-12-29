@@ -22522,3 +22522,190 @@ for 70 projects. The hook refused the commit because main advanced
 to fb6273d2d. The only overlapping file was the shared journal.
 Both entries are preserved. See stronghold-live-results/qualify
 live595 and live596 for the commands, receipts and checkpoints.
+
+### 2026-12-28 · Keeping the caller's loans through storage reuse
+
+[The reader proof](../../scaffolding/tests/proof_lean_owner_readers.tower)
+now takes a valid idle caller heap and any list of admissible incoming
+loans. It follows the very same pointer instructions, byte reads and
+writes as the proof from an empty heap. The theorem applies to every
+nonempty word array initializer for which `Physical.Loans.check`
+succeeds and the allocation event meets the typed model's conditions.
+Each argument matters. An allocation can fail and the null branch
+still has the earlier separate proof. The check works on a projected
+initializer with forward control flow.
+
+**Bytes.** A dead block can still contain old bytes. Treating them
+as initialized data for a new object would give a bad proof of a
+read before the first write. `ByteRun.WithCaller.cleared` derives
+uninitialized storage from the allocator transition. The common
+simulation tracks agreement with the local evaluator at addresses
+that were uninitialized just after allocation. Separately it proves
+that all disjoint caller blocks retain their bytes, even padding.
+The empty-machine relation follows directly by `fromEmpty`. The
+simulation covers the array's full extent. The local word accesses
+are within the declared length. `WholeHeap.preserves` uses object
+identity to show the old live blocks survive allocation and release.
+
+**Reference identity.** Matching two numeric addresses would lose
+the distinction between references with different permissions.
+`Synchronized.current` reconstructs the permission book at the
+same instruction and stack writes that supplied the operand. At
+each read, `LiveReaders.classify` identifies the source slot.
+The proof counts every unexpired loan to that word and the base
+operand of an indexed read. This counts temporary slots and names
+still valid even if never used again. `ticketed` gives each counted
+slot its own grant position and covers every position. The permission
+schedule opens exactly this many local grants and closes them before
+the next heap operation. A store has zero local read grants. The
+all-path check retires competing names and protects other words.
+The caller's own loans stay open throughout the array execution.
+The schedule is evidence. The compiled program needs no counters.
+
+**Combined result.** `LiveReaders.verified` ties the starting stack,
+pointer definitions, supplying stores, actual heap actions, release
+of the same identity, final bytes, caller frame and permission schedule
+to one execution. `sound` includes the earlier zero-result theorem.
+`all32` and `all64` quantify over all fitting lists of replacement
+values at the original length. The next gap is the connection to
+normal compiler admission. The projection, the separate stack and
+heap model and the allocator interface remain trusted. A checked
+event only constrains its own step. The release counter is relative
+to the initial counter. Only the separate empty-heap certificate
+witnesses require the latter to be zero. No theorem here proves
+the allocator implementation, arbitrary function calls, concurrent
+interleavings, machine code or all programs accepted by the profile.
+
+**Regression checks.** `Reuse.bothLayouts` places the object between
+two live caller blocks with shared and exclusive loans respectively.
+The storage starts full of old data. `clearsPadding` covers every byte
+of the chosen capacity. The negative cases check a displaced address,
+insufficient capacity, duplicate identity, overlap, a conflicting
+request and a request for an object that does not exist yet. A fixed
+32-byte example gap would have constrained the exporter. A five-word
+control needs 48 bytes on the wide target after rounding. Size the gap
+from both layouts and check the actual placement on each. The first
+integrated audit also caught a missing list type in `compatibleRows`.
+An explicit list of heap scalar operations fixed it.
+
+**Prior release.** The first qualification on fb6273d2d hit 900 s
+after 208 browser passes and 100 of 127 Intgine steps. The three
+slowest browser tests exercised first compiler edits to the shader
+emitter, comments and operations. Preserve those distinct behaviors.
+The entire rerun with verified inputs passed in 820.316 s on tree
+83e49dfd0, pushed as 999c04342. Core and sanitizers took 310 s,
+bootstrap 456 s, Node 498 s (557 passes and two skips), browsers
+653 s (236 passes and one skip). The package checksum and all 84
+source files in 70 example projects matched. See live597 and live598
+in stronghold-live-results/qualify for checkpoints and the receipt.
+Jenkins job 1327 selected the revision from queue item 5442.
+
+**Reproduction and results.** Use the [same CMake build and test
+selection](#2026-12-28--the-last-reader-of-each-word). The native
+exports passed together in 4.52 s. For the optional checks, run each
+registered Lean audit in an isolated working directory, with
+`LEAN_NUM_THREADS=4`. Repeat the last-reader command with RECORD_ENTRY
+set first to the emitted Foundation and then to a five-word variant
+initialized with 32, 42, 22, 32 and 44. Each audit compared the named
+axiom reports and both Tower replays. All seven passed. The three
+last-reader variants had 1,790 axiom-free results and 8,445 declarations
+including dependencies each. The first integrated result had 1,789
+before the explicit padding control and dynamic size were added.
+
+The evidence directory `stronghold-resume-results/projection-599`
+beside the checkout records commands, inputs and hashes. Exporting
+the 62 affected theorem names from the last-reader module gives 2,998
+declarations. Tower with one and four workers and leanchecker accepted
+that export. Replacing each proof independently with Prop caused all
+three replays to report a declaration type mismatch 62 times apiece.
+
+The separate Tower projection experiment takes the selected initializer
+from `stronghold_admit` for each width before execution. The derived
+frames for source, re-read Foundation and five words matched their
+corresponding exports exactly. Eight valid inputs, including straight-line code,
+a single comparison and a copied reference, supplied 16 axiom-free
+concrete proofs of `LiveReaders.Safe`. Each of the eight exports had
+2,441 declarations and passed both kernels. Six invalid variants
+stopped before emission. The 660-declaration frame controls reject an
+unsafe store hidden in the untaken branch and seven further changes
+at both widths. This is evidence for the proposed compiler connection.
+Next register a direct check over the selected typed frame and cover
+all execution roots. Ordinary compilation still does not require a
+certificate.
+
+**Checking the identity of a proof.** A proof for source and a
+proof for re-read Foundation can have the same root names, the
+same count of declarations and different slot layouts. In the
+separate Tower experiment under projection-599/replay/binding,
+replay both files and compare their parsed declarations with a
+trusted, freshly projected reference. Require both expected
+statements, compare their frame definitions and compare all
+declaration types, definitions and inductive rules. Ignore the
+choice of checked proof of an identical statement. An extra unused
+name shifted internal identifiers and still passed. Seven other
+valid programs disagreed at both widths. Changing just the first
+price from 32 to 42 for one target produced a valid proof that
+disagreed at exactly that width in each direction. Renaming the
+execution relation and omitting a required claim also failed the
+comparison. This is a conservative prototype. It requires a
+trusted reference and still runs outside normal admission.
+
+The first local qualification on 999c04342 reached 900 s after
+228 browser passes and 124 of 127 Intgine steps. The timed-out run
+has no passing receipt. See stronghold-live-results/qualify/live599.log
+and live599-slowest.log. Retain the separate shader, comment and
+operation edit tests. Main advanced to f7ab6f151. Both entries
+in the shared journal were retained for the next full build.
+
+### 2026-12-29 · Proving array access for every fitting starting list
+
+The local projection experiment covers 20 of 38 packaged Stronghold
+examples whose entry source contains `alloc(usize,`. These 20 allocate
+directly in a plain initializer. Four more call private copy helpers,
+nine use imports and five allocate inside exports. Those 18 fall outside
+this proof. This inventory measures examples, not coverage of the language.
+
+For each of the 20, on 32-bit and 64-bit words, prove the projected
+program and then quantify over all replacement price lists of the
+original length whose entries fit. Keep the instructions after
+initialization fixed. The first attempt to derive the list in Lean
+introduced dependencies on propositional extensionality and choice.
+Have Tower propose the original list instead. Require definitional
+equality with the original instruction sequence, check the length and
+literal ranges, then apply `LiveReaders.prices`. All 80 named results
+passed the axiom audit. Tower replay at one and four workers and the
+independent Lean kernel accepted the 2,770 declarations. See the local
+`stronghold-live-results/qualify/coverage600/values` evidence. This
+experiment still trusts projection and runs separately from admission.
+
+Separately, the Graph and Fast interpreters matched expected output
+for ordinary and Stronghold builds of all 38 examples (152 runs).
+These observations do not prove the other 18 examples. Next connect
+the checked frame to admission and carry loans across helper calls.
+
+Jenkins 1327 on 999c04342 was aborted at the executor limit. The
+temporal splice timing for import_scan revision 28 exceeded its bound.
+The first combined build on f7ab6f151 timed out locally after 202
+browser passes. The repeat passed in 838.720 s including packaging
+and local deployment checks, but main moved during the run. The hook
+correctly withheld the commit. See live600-slowest.log and live601.log
+under stronghold-live-results/qualify. Integrate e7cfe8915 and rerun
+the complete recipe with the distinct browser cases preserved.
+
+To test the starting-list premise, replace the proposed 32 and 42
+with two 16s in the last-reader export, changing one target at a
+time. The length, type, program body and proof terms stay fixed.
+Both Tower configurations and Lean rejected each change at the
+corresponding prices32 or prices64 theorem. See the one-record
+changes and six reports in coverage600/values/changed.
+
+The first local run on e7cfe8915 failed a Wasm callback timing by
+24,301 ns on revision 2 after all 236 active browser cases passed.
+The full rerun on the identical tree passed in 817.968 s. The
+worst broad callback repair took 747,907 ns. Retain the first
+failure alongside the passing measurement. See live602.log and
+live603-site/receipt under stronghold-live-results/qualify.
+Jenkins 1329 passed on e7cfe8915 with the prior last-reader proof.
+That build predates caller preservation. Main advanced to 8971c4908
+before the commit. Reconcile the module-index diagnostic and
+repeat qualification on the resulting tree.

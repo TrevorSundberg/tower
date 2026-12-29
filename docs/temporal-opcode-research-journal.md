@@ -280415,3 +280415,21 @@ table with one empty cell the hint appeared only for row or column zero
 across 36 compilations. All nine locations failed at the original write.
 Evidence is in the Language audit under
 `roadmap-20261228-module-indices/initial-zero`.
+
+### 2026-12-28 · Stronghold preserves callers across allocation and release
+
+[The reader proof](research/stronghold-proofs-proposal.md#2026-12-28--keeping-the-callers-loans-through-storage-reuse)
+now checks each word-array access against the same stack instruction,
+supplying stores, heap identity and live caller loans. The simulation
+covers reuse between two borrowed objects and derives the empty-heap
+case from the same proof. A five-word control caught a fixed-size
+assumption in the new example. Size its free block from the projected
+target layouts. The change is confined to proof generation and audit.
+
+Five native cases passed in 4.52 s. Each registered optional proof,
+re-read Foundation and the five-word program passed with both Tower
+worker counts. Both kernels rejected all 62 independently altered proof
+terms. A separate driver reads the compiler frame before execution.
+It checked all 16 positive projections and stopped on all six invalid
+inputs. See the linked journal for reproduction and trust assumptions.
+Normal profile admission still covers more programs than this theorem.

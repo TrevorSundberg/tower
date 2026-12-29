@@ -1053,14 +1053,14 @@ export fn lean_initializer_allocation(): void {
     puts("");
     puts("-- A positive count makes room for the first word. The remaining bounds");
     puts("-- come from the allocation event, including the target word width.");
-    puts("theorem entry {f : Input} {e t} (admit : Admitted e t f.count f.width)");
+    puts("theorem entry {f : Input} {caller e t} (admit : WithCaller.Admitted caller e t f.count f.width)");
     puts("    (positive : 0 < f.count) : ValidEntry f e.start := by");
     puts("  obtain ⟨_,_,width,pos,aligned,length⟩ := admit.2.1");
     puts("  rw [admit.stride] at pos aligned length");
     puts("  have limit : e.start + e.capacity ≤ 268435456 ∧ e.length ≤ e.capacity := by");
     puts("    have step := admit.1");
     puts("    rw [eventStep] at step");
-    puts("    cases state : stateValid initialHeap with");
+    puts("    cases state : stateValid caller.heap with");
     puts("    | false => rw [state] at step; cases step");
     puts("    | true =>");
     puts("      rw [state,eventStepCore,admit.2.1.1] at step");
@@ -1140,7 +1140,7 @@ export fn lean_initializer_allocation(): void {
     puts("theorem complete {f : Input} {e t} (ok : Loans.check f = true)");
     puts("    (positive : 0 < f.count) (admit : Admitted e t f.count f.width) (st : Bytes) :");
     puts("    Complete f e st := by");
-    puts("  have valid := entry (f := f) admit positive");
+    puts("  have valid := entry (f := f) (caller := initialMachine) admit positive");
     puts("  obtain ⟨start,result,began,_,_,_,kept,_,ran,_,done,_,_,_,perm⟩ := (sound ok).2 e.start valid st");
     puts("  obtain ⟨log,linked,_⟩ := AccessLog.link done e.identity");
     puts("  have pos := valid.2.1.2.1");

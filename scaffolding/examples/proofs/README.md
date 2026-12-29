@@ -4255,10 +4255,12 @@ The [permission proof](../../tests/proof_lean_owner_permissions.tower)
 checks both sides of each comparison and every store through cleanup.
 It covers both layouts for every pair of prices fitting the target
 word size. If allocation returns null, the program skips the body.
-Otherwise the proof follows the array from its allocation in an empty
-heap to the final release. Each read gets the last price written to
-that word. The profile checks the program when you build it. Run the
-second command separately to generate and check this proof.
+Otherwise the [reader proof](../../tests/proof_lean_owner_readers.tower)
+tracks the array through its final release. Each read gets the last
+price written to that word. The caller can already own other storage
+and hold loans on it. Those bytes and loans survive the call. The
+profile checks the program when you build it. Run the second command
+separately to generate and check this proof.
 
 ### How long can I use a reference created inside a branch?
 
