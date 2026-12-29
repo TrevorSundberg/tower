@@ -786,10 +786,11 @@ these features do not imply a completely threaded compiler yet.
 Import `library.assertions` to check a condition at module scope or inside
 a function. The condition must be a `bool` that `comptime` can evaluate
 for the compilation target. An optional string literal explains the failure.
+You can import the module under an alias and still write `static_assert`.
 
 ```tower
 import tower;
-import library.assertions;
+import library.assertions as checks;
 
 struct Packet { tag: u8; payload: u8*; }
 static_assert(offsetof(Packet, payload) == sizeof(u8*), "aligned packet payload");
@@ -799,8 +800,11 @@ static_assert(sizeof(Packet) == 2 * sizeof(usize));
 This checks an eight-byte packet on a target with four-byte pointers and
 a sixteen-byte packet on a target with eight-byte pointers. A false condition
 stops compilation at the assertion, including in an imported module. The
-default diagnostic is `static assertion failed`. A condition that depends
-on a run-time parameter gets the usual `comptime` capture diagnostic.
+default diagnostic is `static assertion failed`. Names in the condition
+resolve in the caller's scope. Defining a function called
+`static_assert_holds` there cannot change how the rule checks the result.
+A condition that depends on a run-time parameter gets the usual
+`comptime` capture diagnostic.
 Successful assertions add no run-time check. For a condition that depends on
 input, use an ordinary branch or the `assert` statement from `library.testing`.
 

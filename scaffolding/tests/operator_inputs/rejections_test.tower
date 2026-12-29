@@ -80,7 +80,9 @@ test() {
     expect_rejection("operator_inputs/stride_misaligned", "Stride must be a multiple of the element alignment");
     expect_rejection("operator_inputs/stride_large", "Stride padding exceeds 1048576 array elements");
     expect_rejection("operator_inputs/assert_layout", "Header must be five bytes");
+    expect_error_offset("93");
     expect_rejection("operator_inputs/assert_default", "static assertion failed");
+    expect_error_offset("78");
     expect_rejection("operator_inputs/assert_runtime",
     "A runtime parameter cannot be captured at compile time");
     expect_rejection("operator_inputs/bool_postfix",

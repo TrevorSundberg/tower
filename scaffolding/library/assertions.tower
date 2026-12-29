@@ -8,6 +8,6 @@ fn static_assert_holds(condition: bool, message: u8*): bool {
 }
 
 parse Statement |= 'static_assert' '(' $condition:TowerExpression ')' ';'
-    => replace { comptime(static_assert_holds($condition, "static assertion failed")); };
+    => replace { comptime(($condition) || (trap("static assertion failed", 0), false)); };
 parse Statement |= 'static_assert' '(' $condition:TowerExpression ',' $message:String ')' ';'
-    => replace { comptime(static_assert_holds($condition, $message)); };
+    => replace { comptime(($condition) || (trap($message, 0), false)); };

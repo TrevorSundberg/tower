@@ -280647,3 +280647,31 @@ Peak RSS on the larger program was 403712 and 404048 KiB. No successful
 baseline time exists for the aborting input. The Language audit has
 commands, samples and controls in `roadmap-20261229-rule-helpers/inspection`
 and `roadmap-20261229-generic-inspection`.
+
+## 2026-12-29 · Language · Keep static assertions independent of caller helpers
+
+An aliased import installed the statement rule but left the unqualified
+call to `static_assert_holds` in the expansion unresolved. With an open
+import a caller function of that name could instead accept a false layout
+check. Both forms now evaluate the captured Boolean once in `comptime`.
+Short-circuiting `||` runs the trap only on failure. The comma expression
+gives the right operand type `bool`. The ordinary helper remains callable.
+This change is specific to the assertion module. Other rules which expand
+to helper calls still need a way to select the defining module deliberately.
+
+The three affected checks failed on the original module. All 20 operator
+tests passed after the change, including failure offsets 93 and 78. The
+guide, two layout and generic examples and three broken variants agreed in
+both interpreters. On 51 further programs the final source matched the
+tested prototype in output and status with both `--interpret --jobs 1`
+and `--target wasm32-wasi --interpret-fast --jobs 4`. Of 18 Foundation
+comparisons for nine valid programs and two targets, only statement_forms
+differed. Matching the two-byte change in module length on the original
+also matched both outputs, including offsets.
+
+Eight alternating warm pairs on one core using the same compiler path
+and `--interpret --jobs 1` gave median compile and run times of 342.5
+and 345.5 ms for a generic assertion, 3263.5 and 3269 ms for the statement
+suite. Ranges overlap. See the Language audit in
+`roadmap-20261229-generic-inspection/conditions/library` and
+`roadmap-20261229-assertion-scope` for controls and samples.
