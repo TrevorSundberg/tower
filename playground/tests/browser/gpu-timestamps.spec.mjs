@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {test, expect} from './failure-diagnostics.mjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
+import {installArchivedCatalog} from './archived-graphics.mjs';
 
 // The shared timed indirect fixture runs unchanged on native Vulkan and here.
 // Both device profiles measure on the same physical adapter.
@@ -15,18 +16,9 @@ if (process.platform === 'linux') {
 
 const fixture = new URL('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', import.meta.url);
 
-// The graphics examples live in the archived regression catalog, as in
-// archived-graphics.mjs. Importing that module would also register its Pong test.
-test.beforeEach(async ({context}) => {
-  await context.route('**/examples.json', async route => {
-    const current = await route.fetch(), archive = await route.fetch({url:new URL('./archived-examples.json', route.request().url()).href});
-    if (!current.ok() || !archive.ok()) throw Error('Missing published regression catalog');
-    await route.fulfill({json:[...await current.json(), ...(await archive.json()).map(({archived, ...project}) => project)]});
-  });
-});
-
-test('the indirect example reports ordered GPU timestamps around its passes', {tag:'@desktop-only'}, async ({page}, info) => {
+test('the indirect example reports ordered GPU timestamps around its passes', {tag:'@desktop-only'}, async ({page, context}, info) => {
   test.setTimeout(120000);
+  await installArchivedCatalog(context);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#project-kind').selectOption('example:gpu_indirect');

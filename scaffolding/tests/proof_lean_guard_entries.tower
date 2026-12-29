@@ -6,7 +6,7 @@ extern fn lean_guard_inputs(): void;
 // A scalar guard takes only immediate arguments. The selected declaration,
 // slot types and all returns must agree with the imported Foundation body.
 // The branch check uses the returned bit and checks both arms if unknown.
-fn guard_entry_rules(): void {
+export fn guard_entry_rules(): void {
     puts("section");
     puts("open OwnerLayout.Initializer Physical.Loans OwnerKinds GuardCopy");
     puts("open Cells (heapSplitBool)");
@@ -402,7 +402,7 @@ fn guarded_prices(): void {
     puts("#print axioms prices");
 }
 
-fn guard_entry_program(): void {
+export fn guard_entry_program(): void {
     puts("open GuardEntries");
     puts("theorem reviewBoth : Decisions.check typed32 (invoke startup32) = true ∧");
     puts("    Decisions.check typed64 (invoke startup64) = true := by decide +kernel");

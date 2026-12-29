@@ -1,0 +1,145 @@
+import tower;
+import utility_checks;
+import frontend_units;
+import proof_lean_heap;
+import proof_lean_nat;
+import proof_lean_array_bindings;
+import proof_lean_array_contract;
+import .compiler.foundation_types;
+import .compiler.format_types;
+import .compiler.semantic_program_types;
+import .library.bytes_types;
+import .library.vector;
+
+extern fn read_exported_frame(program: SemanticProgram*, f: FoundationNode*, w: u32, emit: bool): bool;
+
+fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
+    if h.batch == null || h.frame == null { return false; }
+    if emit { puts(w == 4 ? "namespace Narrow" : "namespace Wide"); }
+    if !read_exported_frame(frontend_units_program(h.batch, 1), h.frame, w, emit) { return false; }
+    if emit {
+        emit_array_projection(&h.owner, "program", false);
+        emit_owner_code(&h.code, "program");
+        puts(w == 4 ? "end Narrow" : "end Wide");
+    }
+    return true;
+}
+
+extern fn export_frame_rules(): void;
+
+fn matches_export(f: FoundationNode*, name: u8*): bool {
+    for (var i: usize = 0 .. f.name.length) {
+        if name[i] == 0 || name[i] != f.name.data[i] { return false; }
+    }
+    return name[f.name.length] == 0;
+}
+
+// Serialize the admitted tree for this target. Rebuild it through the
+// ordinary frontend so none of the original frame metadata is reused.
+fn printed_frame(root: u8*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*): bool {
+    var program = frontend_units_program(src.batch, 1);
+    var formatted: FormatResult = default;
+    defer format_dispose(&formatted);
+    format_entity(&formatted, program.root, null, null, null);
+    if formatted.failed { return false; }
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    defer bedrock.dispose();
+    defer foundation.dispose();
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    var text: ByteBuffer = {data:formatted.text.data, length:formatted.text.length, ..default};
+    return heap_source_check(dest, root, path, &text, bedrock.data, foundation.data, w, false,
+        HeapAudit.ExportedFrame, HeapExample.Valid) && selected_export(dest, w, false);
+}
+
+fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize): bool {
+    var a: HeapProof = default;
+    var b: HeapProof = default;
+    defer close_heap_proof(&a);
+    defer close_heap_proof(&b);
+    if !check_heap_pair(root, path, false, HeapAudit.ExportedFrame, HeapExample.Valid, &a, &b)
+        || !selected_export(&a, 4, false) || !selected_export(&b, 8, false) {
+        return heap_problem("Expected an exported array function with a checked guard and word parameters.");
+    }
+    if !matches_export(a.frame, name) || !matches_export(b.frame, name) {
+        return heap_problem("Both targets must export the requested function. Check the name after the source path.");
+    }
+    if a.frame.parameters.length != b.frame.parameters.length {
+        return heap_problem("The export must have the same number of arguments on both targets.");
+    }
+    var printed_a: HeapProof = default;
+    var printed_b: HeapProof = default;
+    defer close_heap_proof(&printed_a);
+    defer close_heap_proof(&printed_b);
+    if !printed_frame(root, path, &a, 4, &printed_a) || !printed_frame(root, path, &b, 8, &printed_b)
+        || !matches_export(printed_a.frame, name) || !matches_export(printed_b.frame, name)
+        || printed_a.frame.parameters.length != a.frame.parameters.length
+        || printed_b.frame.parameters.length != b.frame.parameters.length {
+        return heap_problem("Check that both emitted Foundation programs preserve the public function and its arguments.");
+    }
+    if index == 0 {
+        puts("import recorded_last_reader");
+        export_frame_rules();
+    }
+    // Generate only numeric namespace suffixes. The identifier bytes
+    // are proof data, never fragments of the proof language.
+    lean_text("namespace Function"); lean_index(index); puts("");
+    puts("open OwnerLayout.Initializer");
+    if !selected_export(&a, 4, true) || !selected_export(&b, 8, true) {
+        return heap_problem("The exported function changed while projecting the frame.");
+    }
+    lean_text("def api : List Nat := [");
+    for (var i: usize = 0; name[i] != 0; i++) { lean_index(convert(usize, name[i])); lean_text(","); }
+    puts("]");
+    lean_text("def arity : Nat := "); lean_index(a.frame.parameters.length); puts("");
+    export_frame_theorem("Narrow", 4);
+    export_frame_theorem("Wide", 8);
+    puts("namespace Printed");
+    if !selected_export(&printed_a, 4, true) || !selected_export(&printed_b, 8, true) {
+        return heap_problem("The recompiled export changed while projecting the frame.");
+    }
+    export_frame_theorem("Narrow", 4);
+    export_frame_theorem("Wide", 8);
+    puts("end Printed");
+    export_frame_agreement("Narrow", 4);
+    export_frame_agreement("Wide", 8);
+    lean_text("end Function"); lean_index(index); puts("");
+    return true;
+}
+
+fn export_frame_theorem(label: u8*, width: usize): void {
+    lean_text("namespace "); puts(label);
+    lean_text("theorem safe : Transfer.PublicCall "); lean_index(width);
+    puts(" api arity header guardCode program programBranch programSlots programIds programRows :=");
+    puts("  Transfer.verified (by decide +kernel)");
+    puts("#print axioms safe");
+    lean_text("theorem controls : Transfer.rejects "); lean_index(width);
+    puts(" api arity header guardCode program programBranch programSlots programIds programRows = true := by decide +kernel");
+    puts("#print axioms controls");
+    lean_text("end "); puts(label);
+}
+
+fn export_frame_agreement(label: u8*, width: usize): void {
+    lean_text("namespace "); puts(label);
+    lean_text("theorem same : Transfer.Equivalent "); lean_index(width);
+    lean_text(" arity program header Printed."); lean_text(label); puts(".header");
+    lean_text("    guardCode Printed."); lean_text(label); lean_text(".guardCode programBranch Printed.");
+    lean_text(label); puts(".programBranch");
+    lean_text("    programIds programRows Printed."); lean_text(label); lean_text(".programIds Printed.");
+    lean_text(label); puts(".programRows :=");
+    lean_text("  Transfer.agree safe Printed."); lean_text(label); puts(".safe");
+    puts("#print axioms same");
+    lean_text("end "); puts(label);
+}
+
+fn exported_frames(root: u8*, args: u8**, count: i32): bool {
+    if count <= 0 || count % 2 != 0 {
+        return heap_problem("Give a source path and the export name for each function.");
+    }
+    for (var i: i32 = 0; i < count; i += 2) {
+        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2)) { return false; }
+    }
+    puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
+    return true;
+}

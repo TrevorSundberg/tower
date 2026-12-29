@@ -2566,6 +2566,44 @@ Try changing the imported guard from `source >= length` to
 `source > length`. The edited guard would allow a read one element
 past the end. Stronghold rejects it before producing proof text.
 
+### What if someone calls the function with different indices?
+
+In [prices](stronghold_access/prices.tower), `first_price(0, 2)`
+copies from shelf 2 to shelf 0. In [forward](stronghold_access/forward.tower),
+`forward(1, 0)` takes the source first. The proof checks the parameter
+order in each compiled function. You can remove all calls after the
+function and still check the export.
+
+With Lean and replay enabled in your proof build, run both tests.
+
+```sh
+ctest --test-dir build/proofs --no-tests=error --output-on-failure \
+  -R '^tower-proof-(export-frames|lean-last-reader)$'
+```
+
+The first test generates the proof. The second checks the shared array
+rules and the exports. To check an edited file after that, keep the
+compiled rules in the Lean search path.
+
+```sh
+prices=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-proof-check scaffolding --export-frame \
+  "$prices/prices.tower" first_price "$prices/forward.tower" forward > Shelf.lean &&
+  LEAN_PATH=build/proofs lean Shelf.lean
+```
+
+The [export audit](../../tests/proof_lean_exported_frame.tower)
+compiles each example on both word widths, prints Foundation and
+compiles that text again. The [proof](../../tests/proof_lean_exported_execution.tower)
+follows the values and addresses through each stack layout for all
+indices that fit the target word. A failed guard skips both array
+accesses in the copy. A failed allocation returns zero. Given the
+same valid caller heap and allocation outcome, the two versions return
+the same value and produce the same heap and sequence of heap actions.
+Existing valid caller borrows survive. This checks the exported
+function under the model's allocator and stack contracts. Use the
+recorded entry check above to examine a particular startup sequence.
+
 ### Lend an array to a helper
 
 Open **Stronghold lend an array** or edit

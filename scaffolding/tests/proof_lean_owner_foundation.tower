@@ -503,3 +503,54 @@ fn read_guard(program: SemanticProgram*, name: u8*, emit: bool): bool {
     if emit { puts("]⟩"); }
     return true;
 }
+
+// Retain both typed functions until all obligations have been projected.
+// No source names or observed startup values are substituted for arguments.
+export fn read_exported_frame(program: SemanticProgram*, f: FoundationNode*, w: u32, emit: bool): bool {
+    if program == null || program.pointer_bytes != w || program.functions.length != 5
+        || program.root == null || program.root != program.functions.data[0] || f == null
+        || f != frame_node(program.functions.data[4]) || !guard_node(f, KFunction) || f.index != 4
+        || f.name.length == 0
+        || f.type.scalar != SUSize || f.type.pointers != 0 || f.type.pointer_bytes != w
+        || f.type.denied_arithmetic != 0 || f.type.record != null || f.parameters.length > f.locals.length { return false; }
+    var entry = frame_node(program.root);
+    if entry == null || entry.kind != KProgram || entry.index != 0 { return false; }
+    var next: usize = 1;
+    var startup = false;
+    foreach (var item in &entry.items) {
+        var n = frame_node(item);
+        if n == null { return false; }
+        if n.kind == KFunction {
+            if startup || next >= program.functions.length || program.functions.data[next] != item
+                || n.index != next || n.external || n.exported != (next >= 3) { return false; }
+            next++;
+        } else if n.kind == KType {
+            if startup || n.exported || n.external { return false; }
+        } else { startup = true; }
+    }
+    if next != 5 || !read_guard(program, "guardCode", emit) { return false; }
+    if emit {
+        lean_text("def header : Header := ⟨"); lean_index(f.index); lean_text(",[");
+        foreach (var byte in &f.name) { lean_index(convert(usize, byte)); lean_text(","); }
+        lean_text("],[");
+    }
+    for (var i: usize = 0 .. f.locals.length) {
+        var item = f.locals.data[i];
+        var slot = frame_node(item);
+        if slot == null || slot.index != i || slot.global || slot.type.pointer_bytes != w
+            || slot.type.record != null || slot.type.denied_arithmetic != 0
+            || !((slot.type.scalar == SUSize && slot.type.pointers <= 1)
+                || (slot.type.scalar == SBool && slot.type.pointers == 0)) { return false; }
+        if i < f.parameters.length {
+            if slot.kind != KParameter || f.parameters.data[i] != item
+                || slot.type.scalar != SUSize || slot.type.pointers != 0 { return false; }
+            if emit { lean_index(slot.index); lean_text(","); }
+        } else if slot.kind != KDeclare { return false; }
+    }
+    if emit {
+        lean_text("],"); lean_decimal(convert(u64, f.type.scalar)); lean_text(","); lean_index(f.frame_size); puts(",[");
+        foreach (var item in &f.locals) { frame_local(frame_node(item)); }
+        puts("]⟩");
+    }
+    return true;
+}

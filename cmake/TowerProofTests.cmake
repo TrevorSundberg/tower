@@ -8,8 +8,9 @@ tower_runtime_object(tower-proof-check "${proof_root}/tests/proof_check.tower" "
 # semantic memory budget. All objects use the same target.
 tower_runtime_object(tower-proof-decisions "${proof_root}/tests/proof_lean_decision_chain.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-copies "${proof_root}/tests/proof_lean_copy_expansion.tower" "${proof_triple}")
+tower_runtime_object(tower-proof-exports "${proof_root}/tests/proof_lean_exported_execution.tower" "${proof_triple}")
 add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}"
-  "${tower-proof-copies_OBJECT}")
+  "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(tower-proof-check PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
   tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-parser-fixtures)
@@ -136,6 +137,10 @@ endforeach()
 add_test(NAME tower-proof-admitted-arrays COMMAND tower-proof-check
   "${proof_root}" --admit-arrays ${copy_arrays} "${proof_examples}/stronghold_access/read_price.tower"
   "${proof_examples}/stronghold_access/guarded_changes.tower")
+set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
+  "${proof_examples}/stronghold_access/forward.tower" forward)
+add_test(NAME tower-proof-export-frames COMMAND tower-proof-check
+  "${proof_root}" --export-frame ${export_frames})
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -492,6 +497,7 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
+      "-DEXPORT_FRAMES=${export_frames}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

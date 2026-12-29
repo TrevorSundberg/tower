@@ -23117,3 +23117,203 @@ value and pointer origin to the actual executed instruction. The
 projection, modeled primitives, allocator contract and kernels remain
 trusted. Neither every accepted program nor concurrent execution is
 covered by these example results.
+
+### 2026-12-29 · Do exported array functions preserve the caller's heap?
+
+**Prior qualification.** Jenkins #1349 passed for `a232ee62f`.
+The pipeline waited 1,665.525 s in the queue and took 1,198.193 s
+including node acquisition. Jenkins listed both artifacts. Their
+download endpoints returned HTTP 404 and the public receipt still
+named `d9eec2ad2`. Publication remains unverified.
+
+For `06a2cbc64` the local hook passed in 844.825 s on tree
+`9a333ab62bc867af5c42d04cfa6eb46204a278b3` with base `a232ee62f`.
+It passed all 166 native language tests, core and sanitizer checks
+in 324 s, bootstrap in 466 s, Node in 518 s (557 passed, two skipped)
+and Playwright in 668 s (236 passed, one skipped). Local verification
+checked 423 assets. All 84 files in 70 Stronghold examples matched the
+archive. Its SHA-256 was
+`185722beb79983c797cbd9d3e1f3aff69d2089b1c531bf4e95218b74b271e3ce`.
+See `stronghold-live-results/qualify/live628-checkpoints.log`.
+Queue item 5497 waited 1,779.921 s for Jenkins #1351.
+
+**Question.** Can a caller supply different arguments, old stack bytes
+and live references to other allocations? The earlier prototype left
+intermediate writes unconstrained. The [new evaluator](../../scaffolding/tests/proof_lean_exported_execution.tower)
+uses the byte value read from each physical slot. It writes the argument
+words, executes the allocation test, initializes the elements, calls the
+imported guard and follows the actual branch. A taken copy computes and
+saves the destination, reads the source and reloads the destination
+before writing. A skipped copy touches neither element. The exit uses
+the executed result and owner slots. Allocation failure returns zero
+with no heap action. Success closes the new identity and preserves the
+caller's blocks, loaned bytes and permissions for any continuation.
+
+**What is checked?** The [projection](../../scaffolding/tests/proof_lean_exported_frame.tower)
+retains the typed program that passed admission on each target. The
+requested public name is data. The proof checks its bytes, the target,
+declaration, parameter order, return tag, imported guard, local types,
+offsets, instruction operands, effects and room for at least one aligned
+frame. `Transfer.verified` derives `PublicCall` from the executable check.
+It covers every argument list of the checked arity that fits the word
+width, arbitrary initial bytes in each fitting aligned frame, a valid
+caller heap with no pending retirement and any admissible caller loans.
+Success assumes an allocation event satisfying `Admitted`.
+
+**A useful disagreement.** Recompiling the printed Foundation exchanges
+slots 3 and 4 in these functions. Comparing projection bytes would reject
+this harmless change. The exporter now prints Foundation and compiles
+it again on each target. It verifies both physical programs separately.
+`Transfer.agree` requires the same logical program, name, arity and width.
+For the same caller, inputs and allocation event it proves identical
+results, final machine and ordered heap actions, even if the two stacks
+start at different addresses with different contents. This includes
+failure. It makes no claim that arbitrary formatting preserves semantics.
+
+**Reproduce.** With Lean 4.37 and replay configured, run the tests below.
+The second test checks the shared rules first and then checks the export
+module against that freshly compiled dependency.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --output-on-failure --no-tests=error \
+  -R '^tower-proof-(export-frames|lean-last-reader)$'
+```
+
+The initial combined run failed after 447.75 s because `fill` resolved
+to two operations. Qualifying the array operation and checking the
+exports as a separate module also lets the standalone command import
+the shared definitions without redeclaring them. An early proof of
+agreement depended on propositional extensionality through
+`List.length_range`. The executable check now checks arity directly.
+The focused export produced 61 named results with no axiom dependencies.
+Tower with one and four workers and the Lean kernel accepted its 3,850
+declarations in 1,082,144 records. See `stronghold-resume-results/projection-634`
+for the input digests, original proof, replay reports and timings.
+
+**Controls.** Fourteen changes per projection test identity, arity,
+layout, types, guard, comparison, zero initialization, cleanup and
+trailing operations. The source and printed forms on both widths for
+both exports give 112 negative decisions. Seven separate invalid inputs
+failed before any proof text. Removing startup calls from `forward`
+gave the same proof. A renamed export with a changed price and two
+opposite transfers also passed. All 16 combinations of the two
+examples, source or emitted Foundation, ordinary or Stronghold mode
+and graph or fast interpretation agreed per example.
+
+**Limit.** The existing caller heap result covers 33 surveyed array
+initializers. The new result covers the exported functions in
+[prices](../../scaffolding/examples/proofs/stronghold_access/prices.tower)
+and [forward](../../scaffolding/examples/proofs/stronghold_access/forward.tower)
+independently of startup. This is a count of examples with specific
+theorems, never a language coverage percentage. The next three exports
+in `lent`, `relay` and `restock` pass a pointer into a private helper.
+Connect the parameter slots of each helper invocation to the caller's
+live owner, then prove the helper returns that loan before the next
+access. The compiler projection, modeled primitives, allocator contract
+and checkers remain trusted. These optional checks do not imply safety
+of every accepted program, parallel execution or generated machine code.
+
+**Replay and qualification.** The registered audit took 757.39 s
+under concurrent load. It checked 2,319 named results. Both Tower
+worker counts accepted the shared module (10,324 declarations) and
+the export module (3,850 including dependencies). The independent
+kernel accepted the original files in 121.75 s and 15.52 s respectively.
+The focused module was called `Public`. Its raw records differed at 37
+module name references from `exported_frames`. Accounting for that
+name made all 1,082,144 records match. Each kernel received the original
+input. Replacing 36 proof bodies one at a time gave 108 rejections at
+the edited declaration, including each agreement theorem.
+
+Upstream advanced during the local recipe on tree `56e4f1f60` based on
+`06a2cbc64`. I stopped that run after 541 s with 167 native language
+tests passed, core and sanitizers passed in 530 s and 41 browser passes.
+No receipt or commit. See `live635-checkpoints.log` and
+`live635-slowest.log` in `stronghold-live-results/qualify`. The slow
+compiler edit and graphics work exercise distinct behavior. Keep both
+and review shared setup if the complete run exceeds the budget.
+After integrating the graphics and linker changes on `63297c007`,
+the rebuilt tools matched their hashes and regenerated identical
+export proof source. Qualify the complete new tree again.
+
+Jenkins #1351 on `06a2cbc64` timed out in deployment verification
+after 236 browser passes. It recorded 1,250.147 s overall after queue
+wait, including cancellation. No published artifact was verified.
+Inspect `jenkins1351/slowest.log` under the qualification directory,
+especially the shader edit and comment edit fixtures. Share setup where
+possible while retaining separate edit, reset and platform checks.
+
+On `63297c007`, qualification of tree `e3950ac97` stopped after 330 s
+with the native language tests passing but program pages and platform
+builds blocked by ambiguous `GpuTexture` in Vulkan device state. See
+`live637-checkpoints.log`. The graphics modules also give different
+values to `GpuTextureStorage` (2 for devices, 8 for recording). Select
+only the needed names from `gpu` in the eleven clients that require
+the device type or flag. Both public APIs keep their original names,
+types and bits. The staged compiler built the page programs and Linux
+platform test. The screen test took the no-driver path. Windows platform,
+device and draw conformance, recording texture, screen test and sprite
+painter emitted Foundation. Compiling the two standalone modules needs
+no selected platform providers. No rendering claim follows from emission.
+
+The next tree `b6bdba974` omitted the scratch test's removal of
+the unused `gpu` import in `screen_picture`. The same ambiguity broke
+Windows and program pages. Packaging independently lacked the new
+`compute_indirect` dependency of `gpu`. See `live639-checkpoints.log`.
+The isolated retest removed that import, built pages in 19.59 s,
+emitted Windows Foundation and built Linux in 11.97 s. The Linux
+screen test again used the no-driver path. Added the missing built-in
+to the Tower inventory and generated the ordered text with
+`list_builtin_modules.tower`. All 278 packaged sources matched their
+originals and the GPU module emitted `DispatchArguments` from this
+selection alone. Check all fourteen graphics and inventory file
+digests against the staged candidate before repeating qualification.
+
+On tree `f306809da` the page programs (25 s), Windows platform compile
+(18.18 s) and site package (88 s) passed. The Windows graphics handoff
+failed at `clear.tower:75` because its direct dispatch still passed a
+command list to the new `D3D12ComputeCommands*` interface. Stopped
+the failing recipe after 400 s, both sanitizer lanes and 33 browser
+passes. See `live641-checkpoints.log` and `live641-slowest.log` for
+the partial run. Retain both the archived game and live graphics edit
+checks. They exercise different behavior. A local compute scope now
+borrows the list for the call. Direct dispatch needs no indirect
+signature. The isolated Linux Windows-tooling producer passed and its
+archive and member digests verified. Only the full recipe qualifies
+the combined tree. No Windows driver run is implied.
+
+Tree `890ecf982` passed native, ASan and TSan checks in 509 s and
+verified the Windows tooling inputs. The timestamp browser test opened
+the landing page and timed out looking for the editor. Stopped at
+636.61 s with 71 browser passes. See `live643-checkpoints.log` and
+`live643-slowest.log`. The two compiler edit fixtures have distinct
+inputs. Keep both. Share archived catalog setup with the graphics
+tests and open `/playground/`. The isolated run initially lacked the
+source link for project helpers. With that link the route fix passed in
+13.5 s. The final shared setup passed on a physical RTX 3060 with four
+ordered timestamps. See `projection-644/shared.log`. The assertion for
+adapters without the feature remains. No behavior or test was removed.
+
+Upstream `f9b3733f7` changed generic checks and independently fixed
+the graphics callers, module inventory, D3D dispatch and timestamp
+route. Stopped qualification on `a23712bce` after 164.59 s and ten
+browser passes. See `live644-checkpoints.log` and
+`live644-slowest.log`. Kept the upstream graphics changes and shared
+archived catalog setup. Rebuilt the proof driver. It generated the same
+export theorems byte for byte on the updated compiler. The first
+selection of related tests truncated names with underscores, so repeat
+the complete selection using the registered test names. A separate
+helper experiment checked 4,030 declarations and rejected 12 changed
+proofs in three replays each. Its signature and visibility checks still
+need to move from the projection into the proof. Keep it separate from
+the exported body result above.
+
+On `f9b3733f7` all eleven selected checks passed in 135.23 s.
+Qualification of `5a5e7b652` stopped after 263 s with eight browser
+passes. The earlier interrupted run had finished the first file
+request test without running the second. The three retained test
+files made the next directory listing fail. Saved their hashes in
+`live646-fixture.log`, removed only those three verified files and
+ran both halves twice. Each pair read back its writes and left no
+stored files. See `live646-recovery.log` and `live646-checkpoints.log`.
+Keep the listing assertion and both processes for cross-run persistence.

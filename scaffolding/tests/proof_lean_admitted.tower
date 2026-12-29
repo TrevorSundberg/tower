@@ -6,7 +6,8 @@ import proof_lean_heap;
 import proof_lean_nat;
 import proof_lean_array_bindings;
 import proof_lean_array_contract;
-import proof_lean_guard_entries;
+extern fn guard_entry_rules(): void;
+extern fn guard_entry_program(): void;
 extern fn guard_heap_rules(): void;
 extern fn guard_heap_program(): void;
 

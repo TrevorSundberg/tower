@@ -829,7 +829,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime, AdmittedFrame }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime, AdmittedFrame, ExportedFrame }
 
 fn recorded_array_audit(audit: HeapAudit): bool {
     return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
@@ -1431,6 +1431,8 @@ fn admitted_initializer(program: SemanticProgram*, selected: FoundationNode*, wi
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+    var public_frame = audit == HeapAudit.ExportedFrame;
+    if public_frame { audit = HeapAudit.ArrayFunction; }
     var frame_only = audit == HeapAudit.AdmittedFrame;
     var interleaved = audit == HeapAudit.BindingTime || frame_only;
     var last_use = audit == HeapAudit.LastUse || interleaved;
@@ -1582,6 +1584,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         if recorded_array_audit(audit) && !concrete_entry(proof, program.root, width, audit == HeapAudit.ScoreEntry) { return false; }
         if !project_array_call(&proof.code, selected) { return heap_problem("Cannot recover the array function instructions."); }
         if audit == HeapAudit.RecordedEntry { proof.batch = batch; }
+        if public_frame { proof.batch = batch; proof.frame = selected; }
         return true;
     }
     var expected_reads: usize = 0;

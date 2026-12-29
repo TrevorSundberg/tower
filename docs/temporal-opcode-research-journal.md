@@ -281478,3 +281478,52 @@ waiting for the editor status element. Opening the same packaged site at
 `/playground/` reached the indirect example and exercised the unmodified
 compute and render timestamp checks. On the local RTX 4060 Ti, Chromium
 reported four increasing timestamps and a nonzero final value.
+
+## Stronghold checks the stack of an exported array function
+
+29 December 2026. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--do-exported-array-functions-preserve-the-callers-heap)
+records local qualification for `06a2cbc64`, Jenkins #1349 for its
+predecessor and the outstanding publication check. The optional audit
+now follows the two argument orders in `first_price` and `forward`.
+Printing Foundation and compiling it again exchanged two pointer slots.
+The proof checks each physical layout separately and establishes the
+same return, heap and heap actions for every permitted call on both
+widths. All 61 focused results were free of axiom dependencies.
+Tower with one and four workers and Lean's independent kernel checked
+3,850 declarations. Eleven related native and proof tests passed in
+122.52 s. Three surveyed exports with a borrowed private helper still
+need this result. The change affects the proof tools and examples'
+documentation. It leaves admission, temporal execution and code
+generation unchanged.
+
+Qualification on `63297c007` also required resolving a graphics import
+collision. Device clients select their frame operations from `gpu` and
+keep device textures and storage flags from `gpu_device`. Both APIs
+and the compiler's ambiguity diagnostic are unchanged. The page builds,
+Linux screen check without a driver and six Foundation emissions passed.
+See the Stronghold journal for the interrupted qualification timings.
+
+A second attempt caught an omitted import removal in the screen
+picture tool and an absent browser resource. Regenerating the text
+inventory from the Tower source adds the single missing dependency,
+`library/graphics/compute_indirect.tower`. Isolated page builds and
+Foundation emission from the packaged resources passed. Keep the
+complete packaging and browser gates.
+
+The Windows graphics handoff also needed a live `D3D12ComputeCommands`
+wrapper for the direct dispatch in the clear test. The isolated producer
+and checksum checks passed. The draw signature remains on the render
+scope. No platform check was removed.
+
+The timestamp check on `890ecf982` opened the landing page and failed
+before finding the editor. Use the packaged playground route and the
+same archived catalog helper as the other graphics tests. Verified the
+four ordered timestamps on the local RTX 3060. The test still requires
+the named refusal when the adapter lacks the feature.
+
+After `f9b3733f7` landed, retained its graphics fixes and reused the
+archived catalog helper in the timestamp case. Rebuilding the proof
+tools against the new generic checker produced identical exported
+proof text. See the Stronghold journal for the stopped run on the old
+base and the distinction between the export proof and the private
+helper experiment.

@@ -3200,42 +3200,79 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       math(EXPR index "${index} + 1")
     endforeach()
   endif()
-  set(expected "")
-  foreach(name IN LISTS THEOREM)
-    list(APPEND expected "'${name}' does not depend on any axioms")
-  endforeach()
-  list(JOIN expected "\n" expected)
 endif()
-set(output "${CMAKE_CURRENT_BINARY_DIR}/${module}.lean")
-execute_process(COMMAND "${CHECKER}" ${mutations} "${ROOT}" ${inputs}
-  OUTPUT_FILE "${output}" RESULT_VARIABLE status)
-if(NOT status STREQUAL "0")
-  file(READ "${output}" detail)
-  message(FATAL_ERROR "Proof export failed (${status})\n${detail}")
-endif()
-set(compile_args)
-if(REPLAY)
-  set(compile_args -o "${module}.olean")
-endif()
-execute_process(COMMAND "${LEAN}" ${compile_args} "${output}" RESULT_VARIABLE status
-  OUTPUT_VARIABLE report ERROR_VARIABLE diagnostics OUTPUT_STRIP_TRAILING_WHITESPACE)
-if(NOT status STREQUAL "0" OR NOT report STREQUAL expected)
-  message(FATAL_ERROR "Lean audit failed (${status})\n${report}\n${diagnostics}")
-endif()
-message(STATUS "${report}")
-if(REPLAY)
-  set(names "${THEOREM}")
-  if(THEOREM STREQUAL "four_parts")
-    list(APPEND names next_revision atomic_publication)
+
+function(audit_module)
+  if(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
+    set(expected "")
+    foreach(name IN LISTS THEOREM)
+      list(APPEND expected "'${name}' does not depend on any axioms")
+    endforeach()
+    list(JOIN expected "\n" expected)
+  endif()
+  set(output "${CMAKE_CURRENT_BINARY_DIR}/${module}.lean")
+  execute_process(COMMAND "${CHECKER}" ${mutations} "${ROOT}" ${inputs}
+    OUTPUT_FILE "${output}" RESULT_VARIABLE status)
+  if(NOT status STREQUAL "0")
+    file(READ "${output}" detail)
+    message(FATAL_ERROR "Proof export failed (${status})\n${detail}")
+  endif()
+  set(compile_args)
+  if(REPLAY OR EXPORT_FRAMES)
+    set(compile_args -o "${module}.olean")
   endif()
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LEAN_PATH=${CMAKE_CURRENT_BINARY_DIR}"
-    "${EXPORTER}" "${module}" -- ${names}
-    OUTPUT_FILE "${module}.ndjson" COMMAND_ERROR_IS_FATAL ANY)
-  foreach(jobs IN ITEMS 1 4)
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "IN=${module}.ndjson"
-      "TOWER_LEAN_JOBS=${jobs}" "${REPLAY}" --require-theorems ${names}
-      OUTPUT_FILE "${module}.${jobs}.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+    "${LEAN}" ${compile_args} "${output}" RESULT_VARIABLE status
+    OUTPUT_VARIABLE report ERROR_VARIABLE diagnostics OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT status STREQUAL "0" OR NOT report STREQUAL expected)
+    message(FATAL_ERROR "Lean audit failed (${status})\n${report}\n${diagnostics}")
+  endif()
+  message(STATUS "${report}")
+  if(REPLAY)
+    set(names "${THEOREM}")
+    if(THEOREM STREQUAL "four_parts")
+      list(APPEND names next_revision atomic_publication)
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LEAN_PATH=${CMAKE_CURRENT_BINARY_DIR}"
+      "${EXPORTER}" "${module}" -- ${names}
+      OUTPUT_FILE "${module}.ndjson" COMMAND_ERROR_IS_FATAL ANY)
+    foreach(jobs IN ITEMS 1 4)
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E env "IN=${module}.ndjson"
+        "TOWER_LEAN_JOBS=${jobs}" "${REPLAY}" --require-theorems ${names}
+        OUTPUT_FILE "${module}.${jobs}.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+    endforeach()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files
+      "${module}.1.tower.out" "${module}.4.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+  endif()
+endfunction()
+
+audit_module()
+# The export audit imports the just-checked definitions. Keep it in the
+# same test so a stale module or concurrently running test cannot supply them.
+if(LAST_READER AND EXPORT_FRAMES)
+  set(module exported_frames)
+  set(inputs --export-frame ${EXPORT_FRAMES})
+  set(THEOREM)
+  foreach(name IN ITEMS checked word installed preserved arguments connected)
+    list(APPEND THEOREM "${scope}.Parameters.${name}")
   endforeach()
-  execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files
-    "${module}.1.tower.out" "${module}.4.tower.out" COMMAND_ERROR_IS_FATAL ANY)
+  foreach(name IN ITEMS applied kept atUse fromHeader Exit.wordSlot Exit.stored
+      Exit.other Exit.placed Exit.assigned Exit.nullResult Exit.closes Exit.actualSlots
+      Exit.sound atEnd Start.across Start.flagSize Start.bind Start.owner Start.throughReturn
+      Filling.outside Filling.together Filling.part Filling.loaded Filling.branchKeeps
+      Filling.decoded Filling.initializeHeap Transfer.saved Transfer.keep Transfer.copied
+      Transfer.checkedCopy Transfer.allCopies Transfer.sound Transfer.borrowed Transfer.verified Transfer.agree)
+    list(APPEND THEOREM "${scope}.Exports.${name}")
+  endforeach()
+  set(index 0)
+  while(EXPORT_FRAMES)
+    list(POP_FRONT EXPORT_FRAMES source symbol)
+    set(fn "${scope}.Exports.Function${index}")
+    foreach(width IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+      list(APPEND THEOREM "${fn}.${width}.safe" "${fn}.${width}.controls")
+    endforeach()
+    list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same")
+    math(EXPR index "${index} + 1")
+  endwhile()
+  audit_module()
 endif()

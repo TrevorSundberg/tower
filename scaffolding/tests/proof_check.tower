@@ -1,4 +1,5 @@
 import tower;
+import proof_lean_exported_frame;
 import editor_world;
 import frontend_units;
 import .compiler.cornerstone;
@@ -901,6 +902,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 4 && !mutate && argv[2] == "--record-saved-element" {
         return record_array_entry(argv[1], argv[3], false, HeapAudit.SavedOwner, BindingCheck.Ordinary) ? 0 : 1;
     }
+    if argc >= 3 && !mutate && argv[2] == "--export-frame" {
+        return exported_frames(argv[1], &argv[3], argc-3) ? 0 : 1;
+    }
     if argc >= 4 && !mutate && argv[2] == "--admit-arrays" {
         return admitted_arrays(argv[1], &argv[3], argc-3, true) ? 0 : 1;
     }
@@ -985,6 +989,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check RESOURCE_ROOT --record-saved-element SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --record-last-use SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT [--record-bindings LAST_READER] --admit-arrays SOURCE...");
+        puts("       tower-proof-check RESOURCE_ROOT --export-frame SOURCE NAME [SOURCE NAME ...]");
         puts("       tower-proof-check RESOURCE_ROOT --record-bindings SOURCE [--guarded-example|--check-loans|--shared-example|--checkout-example]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");
