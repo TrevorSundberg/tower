@@ -287451,3 +287451,174 @@ rejected the old unlimited commands, a four-worker override, a
 duplicate worker option and a missing execution. These checks
 measure fixture work. They cannot predict transfer latency or
 guarantee a cold release fits the 20-minute executor budget.
+
+## 2026-12-29 · Flexbox retained measurements and changing directions
+
+The earlier public reproduction on worker 6 got 47 from Tower and
+30 from Yoga after unrelated roots consumed the rest of a generation
+cycle. At Yoga `d2023f775376c1e8bf7895983a0f2d34052d22c1` see
+`yoga/algorithm/Cache.h`, `CalculateLayout.cpp`, `MinContent.h` and
+`tests/YGAutoMinSizeTest.cpp`. A matching nonzero generation can
+permit a hit even on a dirty node. A layout, the two intrinsic axes
+and an untouched descendant can have different ages.
+
+Take one generation per public call after beginning the event stream,
+including hits. Retain measurement occupancy until the next visit.
+Preserve minima computed earlier in this pass. Use a local sequence
+by default and an optional caller-owned counter for several serial
+trees. Parallel workers use disjoint counters. A process-wide atomic
+sequence across concurrent arenas remains open. The pointer must
+stay live. Stronghold checks the storage example in both interpreters.
+Lifetime and exclusive-access proofs for this counter and the arena
+are still opportunities.
+
+Three small adversarial comparisons exposed separate problems.
+
+* `registered_minimum --cycle` first failed three of four nested
+  histories with 510 downstream differences. Retiring every probe
+  on a dirty write lost reusable widths. Preserve the generation
+  separately on each axis. The four histories now match through
+  18 layouts, 288 observations, 172 visits and ten measurements.
+* The first `public_cycle --limits` experiment included equal style
+  writes that left only Yoga clean. Explicitly invalidating both
+  sides left 207 failing histories of 4,096. At seed 257, removing
+  the 20-point cap left the request auto but changed the offer.
+  Recheck actual offers on dirty measured roots. Both engines now
+  return 47 and agree across 16,384 layouts and 12,197 measurements.
+* A wide RTL visit can bypass minimum sizing on a clean child.
+  Restoring LTR then reused the child's stale minimum. The first
+  64 direction histories missed 16 call traces. Adding callback
+  installation and removal exposed geometry differences too. The
+  old solver missed 32 of 128 histories. In case 113, expand the
+  20-point row to 200, drop its dedicated callback and shrink back.
+  Tower kept 45 where Yoga used 30. Invalidate older minima when
+  direction or configuration changes even if this visit uses none.
+  `registered_minimum --directions` now matches 512 layouts, 3,584
+  observations, 2,624 visits and 392 callbacks. Perturbing a call
+  fails all 128. Keep cases 113 and 257 in the fast suite.
+
+The default `public_cycle` advances both counters. The optimized x64
+`--full` run instead made 4,294,967,302 public layouts per engine.
+Seven measured roots and an unrelated fixed box gave 92 observations,
+13 measurements on each side and no differences. Only the unrelated
+stream is sampled. The negative control initially surprised the
+launcher. Detaching one arena changed two hits in opposite directions.
+The same totals concealed six differences on two roots.
+
+The companion for `YogaTest.default_config_is_constexpr` checks
+constant address and copy semantics, then clone identity and layouts
+at six scales. Changing the address or value rejected compilation
+on both targets. For `SmallValueBuffer.copy_assignment_with_overflow`
+use the pinned getter on a stale handle in a Linux child. Its
+libstdc++ terminate handler observes `std::out_of_range`, a subclass
+of the expected `std::logic_error`. Require the Tower logic error
+and unchanged output, then a successful read on both sides after an
+append. A normal return or a wrong type failed check 34. The original
+GTest separately checks catching. The 44 internal cases now have
+58,403 checks. This does not cover portable unwinding.
+
+Use `shared_grids [--row] --versions --chain` to clone an edited copy.
+Retire the source only when both survivors have detached from it.
+They still share the edited label. Across 4,096 histories per target
+and mode, compare both survivors through narrow and wide edits,
+restoration and remeasurement. All 67,584 layouts, 2,075,136 node
+observations, 207,776 measurements and 1,382,848 baselines matched.
+The flag and order controls failed all 64 seeds per shape.
+
+Replays and logs are under
+`../flexbox-evidence/swarm/generations-baeb10da` on worker 6.
+Use the [Linux commands and checklist](flexbox.md#reproduction-on-linux-x64)
+with GCC 12, LLVM 19, OpenJDK 17, Node 22.23.5 and QEMU user
+Arm64. The original debug baseline is `../yoga-baseline.4MsuRH`.
+`cyReference1.sh` reran 1,685 native, five fatal, five JNI,
+1,214 JVM, 1,135 Jest and three generator tests. The new inventory
+has the same 4,069 rows, SHA-256
+`15003d3d5fa3d6512404700d477943cdc590827733c406fe78a7af97f5241397`.
+Keep 3,370 generated matches, 673 companions and three upstream
+skips distinct from 22 benchmark entries and one fuzz entry.
+The ledger attributes 346 to public C++, 151 to internal methods
+or events, nine to checked failures, seven to other host checks,
+120 to JVM, 37 to Node and three to generator contracts.
+
+In `direction-final`, `txGen1.sh` also compared 1,048,576 histories
+and 140,960,494 node visits per x64 mode, 32,768 and 4,401,290 per
+emulated Arm64 mode. Each mode repeats the inputs. `txReplay1.sh`,
+`txValuesLast1.sh`, `txCompare1.sh`, `txHosts2.sh`, `txDebug1.sh`,
+`txMeasured1.sh` and `txAudit1.sh` record the commands, checksums
+and controls. The first host launch lacked its second input manifest.
+Verify and copy that manifest before retrying. Five three-worker
+runs matched scalar at 1,024 trees, 132,538 visits, 5,224 measures
+and 6,144 baselines each. `txNative1.sh` and `txAll1.sh` found
+the same 472 tests in both native job counts and the interpreter.
+
+After a fast-forward through `e3c9d191`, rebuild the native compiler
+with `txFresh1.sh` and `txFresh2.sh`. The first script expected
+service libraries the language target did not build. Build them
+explicitly and run all six selected groups. All passed in 37.43 s.
+`txLatestObjects1.sh` found 33 changed x64 objects out of 37 relative
+to the compiler verified at `baeb10da`. The 33 Arm64 objects matched.
+Under `backend-e3c9d191`, `uxGenLasta.sh`, `uxReplayLasta.sh`,
+`uxValuea.sh`, `uxGrida.sh`, `uxCompare1.sh`, `uxAudit1.sh` and
+`uxHosts1.sh` repeat the comparisons. The cross-build check matched
+585 deterministic outputs byte for byte. Exclude worker scheduling
+counts and timings from that comparison. The uninterrupted public
+cycle uses the earlier compiler. Both run the fast counter controls.
+
+`uxBench2a.sh` and `uxIdle1.sh` alternate the same two engines for
+seven pairs on CPU 12. Under lower contention the 1,057-node case
+gave 8,538 Tower and 13,980 Yoga width edits per second. Cached
+layouts took about 139 ns apiece. Tower setup requested 1,166,928
+bytes once and the edit loop made no counted allocations. Yoga
+setup requested 752,344 bytes in 1,289 calls and the edits another
+524,288 in 2,048 calls. The busier run gave 5,439 and 7,802 edits
+per second. The x64 Tower node grew by 16 bytes to 1,104.
+
+Keep the three skips, platform-specific behavior, interrupted native
+events, larger shared trees, performance, actual Temporal replay and
+GPU execution open. The 65,536 list histories per mode compare layout
+changes only. An edit can set 20 flags while moving three rectangles.
+Gate and publication receipts use `gate-<base>-<tree>` beside the
+run directories.
+
+Main advanced to `b47ac00b` while the first gate ran. Stop the
+obsolete `401ffc54754b` run at 496.98 s, drain its workers and
+fast-forward with both documentation updates preserved. In
+`cyBalance1.sh` all 238 non-suite Flexbox files still match the
+compared inputs. The eight new groups took 12.19 to 16.32 s each
+with three simultaneous compiles. The 113, 111, 159 and 89 tests
+at each job count produce the same 472 entries as the independent
+interpreter run. `cyBalanceLedger1.sh` remapped all 673 companions
+to the same locations. Qualify the new tree from the beginning.
+
+All eight groups and both sanitizers passed in the next gate. Main
+changed to `eb00098f` during browser tests. Stop the superseded run at
+679.71 s and fast-forward. The concurrent change adjusts scheduling
+only. The final 25 min 30 s uninterrupted public cycle also completed
+with the same 92 snapshots and zero differences. See
+`direction-final/evidence.sha256` and `rebalanced/confirmed.sha256`.
+
+The local gate on `04d006985a95` passed 236 browser tests and the
+eight Flexbox groups. At 900.76 s the hook timed out during platform
+checks. The retry retained verified inputs. After another backend
+change advanced main to `93a03c2f`, stop that retry at 125.89 s,
+drain the three remaining core lanes and reconcile the journal.
+No Flexbox inputs changed. Run the full gate on the new base.
+
+The local hook on `3ecbf57d07e3` passed all 236 browser cases and
+timed out at 900.72 s during platform build step 78 of 127. The
+next run retained verified inputs and passed native, ASan and TSan
+checks in 304 s. Main advanced to `040e014d` after all eight Flexbox
+groups had passed. Stop the obsolete run at 450.32 s and repeat from
+the new base. The package change excludes registration inputs and
+still includes the library. All 242 Flexbox files are unchanged.
+
+On `d08bafafcb49`, 298 CTests, all 236 browser cases and the
+package handoffs passed. The local hook timed out at 900.70 s with
+99 of 127 Intgine build steps complete. Fetch the simultaneous
+syntax snapshot change at `9986ef6f`. Recheck the same 242 inputs
+and remap the journal tail to the new base.
+
+The next gate on `705e25fa7170` passed 298 CTests and 236 browser
+tests. It timed out at 900.73 s during Intgine fixture step 72.
+The simultaneous change at `2b88e400` bounds the worker count of
+each Intgine compiler. Reconcile and run the complete gate again.

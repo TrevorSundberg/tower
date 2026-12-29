@@ -125,6 +125,9 @@ struct FlexHistory {
     // A measured leaf's latest probe can differ from its visible box.
     // Zero selects the box, 1 through 8 a sample and 9 the layout cache.
     probe: u8;
+    // During invalidation keep the previous slot count plus one until
+    // we know whether the next visit belongs to the same generation.
+    retained: u8;
     edge_width: f32;
 }
 struct FlexMeasurement {
@@ -134,9 +137,10 @@ struct FlexMeasurement {
 }
 
 // A measured leaf caches its content, a container its entire border box.
-// Validity is explicit so there is no reserved layout generation value.
+// Record the pass that resolved the minimum separately from full layout.
+// A child may contribute to an ancestor without being laid out itself.
 struct FlexIntrinsic {
-    value: f32; owner_width: f32; version: u32;
+    value: f32; owner_width: f32; version: u32; generation: u32;
     direction: FlexDirection; uses_width: bool; valid: bool;
 }
 
@@ -209,6 +213,7 @@ struct FlexNode {
     last_direction: FlexDirection; owner_direction: FlexDirection; last_web_basis: bool; last_lanes: bool;
     last_scale: f32; last_errata: u32; last_version: u32;
     last_offer: f32; origin: FlexSides;
+    last_generation: u32;
 }
 
 // Optional synchronous observations. One stream belongs to a single
@@ -257,6 +262,9 @@ struct FlexTree {
     // Keep completed child positions recoverable between alignment steps.
     retain_completed: bool;
     prior_contents: bool;
+    // Roots in the same arena share a layout sequence. Separate arenas
+    // can borrow a common counter for serial layout on the same owner.
+    generation: u32; generations: u32*;
     editing_display: usize;
     measuring: FlexNode*;
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
@@ -338,8 +346,34 @@ fn flex_forget_size(node: FlexNode*): void {
     node.measurement.valid = false;
     node.history.probe = 0;
     node.history.count = 0;
+    node.history.retained = 0;
     node.intrinsic_width.valid = false;
     node.intrinsic_height.valid = false;
+}
+
+// Dirty nodes invalidate on a different pass. The original layout can
+// be current again when a long-lived tree sits out a full counter cycle.
+fn flex_same_generation(tree: FlexTree*, node: FlexNode*): bool {
+    return tree.generation != 0 && node.last_generation == tree.generation;
+}
+
+fn flex_expire_minimums(tree: FlexTree*, node: FlexNode*): void {
+    // A probe earlier in this pass already observed the edit.
+    if node.intrinsic_width.generation != tree.generation { node.intrinsic_width.valid = false; }
+    if node.intrinsic_height.generation != tree.generation { node.intrinsic_height.valid = false; }
+}
+
+fn flex_revisit(tree: FlexTree*, node: FlexNode*): bool {
+    var same = flex_same_generation(tree, node);
+    if !same { flex_expire_minimums(tree, node); }
+    if node.history.retained != 0 {
+        if same {
+            node.history.count = node.history.retained - 1;
+            node.measurement.valid = true;
+        }
+        node.history.retained = 0;
+    }
+    return same;
 }
 
 fn flex_dirty(tree: FlexTree*, id: usize): void {
@@ -348,7 +382,11 @@ fn flex_dirty(tree: FlexTree*, id: usize): void {
         // While a dirty leaf is being measured, a callback may update
         // its direction. This pass still owns the earlier measurements.
         if tree.measuring == node && node.dirty { break; }
-        flex_forget_size(node);
+        node.has_basis = false;
+        if node.measurement.valid { node.history.retained = node.history.count + 1; }
+        node.measurement.valid = false;
+        node.history.probe = 0;
+        node.history.count = 0;
         if node.dirty { break; }
         node.dirty = true;
         if node.dirtied != null { node.dirtied(node.context, id); }

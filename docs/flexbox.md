@@ -18,6 +18,22 @@ until the last use of the tree. Use `flex_add` with parent 0 for a root,
 then add children by ID. IDs start at one. A tree is a non-owning view.
 Separate trees need separate writable storage.
 
+Every call to `flex_layout` takes the next nonzero 32-bit generation,
+including a cached layout. Roots in one tree share this sequence.
+To model Yoga's process-wide sequence across several trees on one
+thread, create a stationary `var counter: u32 = 0;` and assign
+`tree.generations = &counter;` on each tree before its first layout.
+Keep the counter live through the final call. Give concurrent workers
+separate counters. Leaving the pointer null keeps the sequence local
+to the tree, so calls on unrelated trees cannot change its cache hits.
+
+One consequence matters for long-lived interfaces. When two
+visits are exactly 4,294,967,295 layout calls apart, a dirty node
+can see its previous generation and reuse an old measurement.
+An incompatible request, changed direction or configuration revision
+can still require layout. Use the same sequence for all participating
+roots to reproduce this behavior across arenas.
+
 Call `flex_edit` for each edit session. This dirties the ancestor chain.
 Finish edits before calling `flex_layout` and reacquire the style pointer
 for the next edit. A style pointer exposes only the final display of a
@@ -456,8 +472,9 @@ matches, 673 companions and 3 preserved skips. All 4,043 enabled
 registrations map to a Tower check. Registration coverage alone
 does not establish behavioral parity. The native companions for throws
 test recoverable Tower errors, diagnostics and state after failure.
-C++ type identity, stack unwinding and implementation-specific container
-messages are outside their scope.
+The stale buffer handle also checks C++ type identity on Linux with
+libstdc++. Portable unwinding, catching and resuming in Tower, and
+implementation-specific container messages remain outside the comparison.
 
 For 603 of the 673 companions the ledger cites both a Tower unit test
 and a comparison driver. For the other 70 it cites the driver. Related
@@ -481,24 +498,23 @@ also calls the native move constructor and move assignment and reads
 both moved-from objects. Count the registration once.
 
 Classifying the 673 companions by their main comparison gives 346
-public C++ checks, 148 internal or event checks, three indirect checks,
-nine checked errors, seven other host checks, 120 JVM checks, 37 Node
-checks and three generator contracts. The indirect group covers
-automatic minimum cache validity across counter wrap, a stale handle
-after a buffer copy and compile-time config identity. A direct comparison can still miss
-an assertion. Review the evidence for each case before drawing
-conclusions about untested inputs or platforms.
+public C++ checks, 151 internal or event checks, nine checked
+errors, seven other host checks, 120 JVM checks, 37 Node checks
+and three generator contracts. Each registration now has an explicit
+comparison or a checked contract. A comparison can still miss an
+assertion or a side effect. Review the evidence for each case before
+drawing conclusions about untested inputs or platforms.
 
 The 120 Kotlin registrations have 114 checks with both a Tower unit
 test and a live host comparison, plus six driver cases for errors and
 logger lifetime. Two of the latter now exercise independent live Kotlin
 logger proxies, including removal and reachability after collection.
 See the [JVM checks](flexbox-bindings.md#tower-host-checks)
-for the methods and observable state covered. The Tower cache uses explicit validity
-and a configuration revision. Its counter-wrap check compares the
-same width and measurement count on fresh trees and retains a minimum
-across a revision change from the maximum value to zero. Yoga instead
-forces a global layout generation to roll over.
+for the methods and observable state covered. The automatic minimum
+test forces both layout counters to roll over, then compares the
+resulting generation, width, calls and observable tree state. A
+separate Tower test changes a configuration revision from the maximum
+value to zero.
 Repeated inputs in different suites count once per registration. The
 Linux binding results use OpenJDK 17 with JNI and Node 22 with WebAssembly.
 Jest also runs four benchmark entries. The `layout` rows cover those
@@ -576,7 +592,10 @@ in the owner suite. `open` has no credited equivalent.
   Switch fused sizing, move and dirty measured leaves and change baseline
   participation. Each run checks 132,538 node visits, 5,224 measurements
   and 6,144 baseline calls. Compare geometry, flags, order, links and
-  callback traces. Five runs confirmed work outside the caller thread.
+  callback traces. Seed half the trees with a private counter and
+  half with a borrowed one. Check for rollover when dirtying a label,
+  then compare layout and minimum generations on every node. Five
+  runs confirmed work outside the caller thread.
 - [x] Check 23 native cases for single-owner changes, dirty propagation,
   callbacks and reset. Check 10 JavaScript cases for notifications and
   new layouts, plus JVM construction and reset. The reset test separately
@@ -621,8 +640,8 @@ in the owner suite. `open` has no credited equivalent.
   [minimum_test.tower](../scaffolding/library/flexbox/minimum_test.tower).
   Include static sizes, dedicated and fallback probes, frame changes,
   width-dependent reuse, dirty propagation, directions and shallow copies.
-  Explicit validity replaces a reserved generation number. The counter
-  wrap regression exercises the config revision.
+  Exercise layout and configuration rollover independently. The
+  layout sequence skips zero. Configuration revisions can use it.
 - [x] Exercise all 5 first-child minimum-width cases and distinguish
   their running-total policy from the identically named automatic-minimum
   policy test. Cover the 7 all-frozen cases, 4 fractional-factor cases
@@ -777,6 +796,12 @@ in the owner suite. `open` has no credited equivalent.
   and [logging tests](../scaffolding/library/flexbox/logging_test.tower).
   [Host output](../scaffolding/tests/flexbox/logger_output.tower) checks
   ten records and 65,536 float renderings against glibc.
+- [x] Require a stable default configuration address and copy at
+  compile time in [ownership case 7](../scaffolding/tests/flexbox/registered_ownership.tower).
+  Compare the staged address with the runtime getter, both default
+  configurations with a fresh instance, then the node and clone over
+  six pixel scales. Changing the staged address or copy must prevent
+  compilation. The native constexpr assertion applies outside Windows.
 - [x] Compare invalid measurement warnings with an installed logger,
   including format, severity,
   node ID, order and rendered bytes in
@@ -1181,10 +1206,17 @@ in the owner suite. `open` has no credited equivalent.
   ordinals of the first available pair of baselines after the initial
   step. Require 64 failing histories and 128 differences for each of
   the six measured scenes. A cached step can have no baseline calls.
-- [ ] Compare longer chains that copy a previously edited version
-  and retire the original before its surviving copies. Include edits
-  to text shared by several versions and changes in which copy owns
-  a measured child.
+- [x] With `--versions --chain`, clone the edited copy while it
+  owns the measured label. Verify that neither survivor still borrows
+  from the original before freeing it. The two copies still share the
+  edited label in all 4,096 histories. Edit the younger copy, resize
+  both and restore the older text. Per target and mode, 67,584 layouts
+  matched at 2,075,136 node observations and 1,097,728 displayed
+  positions, with 207,776 measurements and 1,382,848 baseline calls.
+  After retirement, changing an acknowledgment on the older copy or
+  swapping two baseline ordinals must fail all 64 control histories
+  per shape. Releasing a source with outstanding borrows is outside
+  this test.
 - [x] Check [grid alignment at pixel midpoints](../scaffolding/tests/flexbox/grid_offsets.tower).
   With four equal columns and a 0.8-point gap, rounding the sum of
   track sizes leaves a small negative remainder. Applying it to the
@@ -1561,16 +1593,41 @@ in the owner suite. `open` has no credited equivalent.
   new widths with clean replays. Both engines agree on 10 layouts,
   160 node observations, 140 visits and 10 callbacks. The negative
   control `--wrong-call --retained` must report one difference.
-- [ ] Match a retained native generation after a full cycle. On an
-  earlier build with the same measured-leaf invalidation, a public
-  layout harness ran 4,294,967,302 calls per engine. At an interval of
-  4,294,967,295 calls, Yoga kept the old width of 30 on one dirty root.
-  Tower called the measurement function again and used 47. The raw
-  and published widths and callback count differed. Visits one call
-  earlier or later agreed, as did a direction change and a width change
-  at the same interval. Neither engine's counter was edited in this
-  run. Keep this separate from crossing zero on consecutive visits.
-  See the December 29 journal for the standalone Tower reproducer.
+- [x] Use [public_cycle](../scaffolding/tests/flexbox/public_cycle.tower)
+  to compare seven measured roots and an unrelated fixed box in
+  separate arenas on one sequence. At a distance of 4,294,967,295
+  calls, both engines reuse width 30 and skip a measurement that
+  would return 47. Visits one call earlier or later, a direction
+  change and an incompatible width all cause a fresh measurement.
+  The fast test advances both counters. `--short` uses 23 public
+  layouts per engine. `--wrong` detaches one tree and must report
+  six differences on two roots despite matching total call counts.
+  On Linux x64 the optimized `--full` run made 4,294,967,302
+  public layouts per engine with no counter edits. The 92 snapshots
+  and 13 measurements per engine matched. The fixed root accounts
+  for 64 snapshots. Its intervening layouts run without inspection.
+- [x] Cross the old and new caps of a measured root with
+  `public_cycle --limits`. Of 4,096 histories, 207 previously
+  accepted the wrong width or height. Removing a width cap of
+  20 at seed 257 must produce the new intrinsic width of 47.
+  Match 16,384 layouts, 32,768 node observations and 12,197
+  measurements. Include a clean repeat and a new invalidation.
+- [x] Run `registered_minimum --cycle` with four nested histories.
+  Vary whether a clean replay leaves the root and its descendants
+  on different generations, then dirty the measured leaf with and
+  without a simultaneous resize. Match 18 layouts, 288 node
+  observations, 172 visits and ten measurements. Changing one
+  callback per history must fail all four.
+- [x] Run `registered_minimum --directions`. Shrink, expand, shrink
+  again and repeat. Cross row and column, direct and nested text,
+  direction on each visit and a dedicated or fallback minimum callback.
+  Keep or change the minimum callback after expansion. Before the fix,
+  32 of 128 histories failed. In case 113, changing from LTR to RTL
+  when the row expanded from 20 to 200 points invalidated its previous
+  minimum. After removing the dedicated callback and restoring the
+  narrow LTR row, Yoga used 30 and Tower kept 45. Clear older minima
+  even when the expanded layout does not request them. Check 512
+  layouts, 3,584 node observations, 2,624 visits and 392 callbacks.
 - [x] Compare [37 measurement registrations](../scaffolding/tests/flexbox/measure_pairs.tower)
   with 36 layouts and a setter-only case. Check offers, reasons, result
   words, callback order, cache hits and visit order. Test a change to a
@@ -1621,14 +1678,20 @@ in the owner suite. `open` has no credited equivalent.
   axis and six pixel scales. Of 194,400 extra decisions, 44,627 allow
   reuse. Keep the original 1,296,000-decision sweep separate.
 - [x] Compare [44 internal value registrations](../scaffolding/tests/flexbox/internal_values.tower)
-  with 58,038 checks covering optional floats, edge iteration, word
+  with 58,403 checks covering optional floats, edge iteration, word
   storage and the style value pool. Detect four deliberate errors.
-  The original buffer test catches an exception on an out-of-range
-  handle after copying. Exercise it in the native runner and separately
-  check the Tower error and the untouched output.
-  Append a distinct word to each copy at the same ordinal. Replace
-  a different narrow word in each with a wide one and recheck every
-  value on the other side.
+  The original buffer test expects a `std::logic_error` on a handle
+  added after copying. The pinned Linux C++ build throws the derived
+  `std::out_of_range`. Call the native getter on the stale handle in
+  a child process and require that exact type in its terminate handler.
+  Compare with the Tower logic error and unchanged output. A signal or
+  a normal return fails the comparison. A second call in a child must
+  return normally once both copies have the ordinal.
+  Append a distinct word to each copy at the same ordinal and
+  verify the handle resolves to its own value in each store. Copy
+  a wide value and its narrow neighbor at six offsets spanning the
+  local storage boundary. Narrow and widen both copies independently,
+  checking all values and the reuse of the original slots.
 - [x] Compare [26 style and default registrations](../scaffolding/tests/flexbox/native_style.tower)
   through 71 snapshots, 143 node comparisons and 35 layouts. The
   [grid record reader](../scaffolding/tests/flexbox/grid_records.tower)
@@ -1948,10 +2011,10 @@ run used `../yoga-baseline.4MsuRH`, GCC 12.2, GTest 1.12.1, OpenJDK 17,
 LLVM 19 and a source-built Linux compiler. Use the source compiler
 for the hexadecimal binary32 literals in the library tests.
 
-Two hosted comparisons need extra linker inputs. Install libffi
+Some hosted comparisons need extra linker inputs. Install libffi
 development files for the Linux grid probe. Its calls use the pinned
 libstdc++ result layouts and the platform calling convention. The
-generation rollover test uses libatomic and a linker alias for the
+generation rollover tests use libatomic and a linker alias for the
 reference counter. These dependencies apply only to test executables.
 
 ```sh
@@ -2060,7 +2123,7 @@ done
 "$out/shared_grids" --row --original || exit 1
 "$out/shared_grids" --spans || exit 1
 for scene in "" --row; do
-  for labels in "--text" "--original --text" "--versions"; do
+  for labels in "--text" "--original --text" "--versions" "--versions --chain"; do
     "$out/shared_grids" $scene $labels || exit 1
     rc=0
     log="$out/shared$scene-${labels// /-}-order.log"
@@ -2068,6 +2131,10 @@ for scene in "" --row; do
     test "$rc" = 1 || exit 1
     grep -q 'failures=64 differences=128$' "$log" || exit 1
   done
+  rc=0
+  log="$out/shared$scene-chain-control.log"
+  "$out/shared_grids" $scene --versions --chain --wrong 1 64 > "$log" || rc=$?
+  test "$rc" = 1 && grep -q 'failures=64 differences=64$' "$log" || exit 1
 done
 for scene in "" --row --spans; do
   rc=0
@@ -2272,6 +2339,38 @@ clang-19 "$out"/{owner_access,work_linux,work_dispatch,memory,worker-host}.o \
 for trial in {1..10}; do timeout 45s "$out/access" || exit 1; done
 ```
 
+### Retained measurements across layout generations
+
+Use the x64 host object and debug archive built above. Each command
+starts its own process. The default test skips the unrelated calls by
+advancing both counters. `--limits` varies old and new width and
+height caps, direction, scale, owner width and reuse of the previous
+generation. `--short` exercises actual intervening calls.
+
+```bash
+"$tc" "$src/public_cycle.tower" --library --emit object --jobs 2 -o "$out/public_cycle.o" || exit 1
+clang++-19 -fuse-ld=lld "$out/public_cycle.o" "$out/host.o" \
+  "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" -latomic \
+  -Wl,--defsym=oracle_generation=_ZN8facebook4yoga23gCurrentGenerationCountE \
+  -Wl,--export-dynamic-symbol=oracle_generation "$base/yoga/libyogacore.a" \
+  -o "$out/public_cycle" || exit 1
+"$out/public_cycle" || exit 1
+"$out/public_cycle" --short || exit 1
+"$out/public_cycle" --limits || exit 1
+"$out/registered_minimum" --retained || exit 1
+"$out/registered_minimum" --cycle || exit 1
+"$out/registered_minimum" --directions || exit 1
+rc=0
+"$out/public_cycle" --wrong > "$out/cycle-control.log" || rc=$?
+test "$rc" = 1 && grep -q 'failed_roots=2 differences=6' "$out/cycle-control.log" || exit 1
+```
+
+For the much longer run use `"$out/public_cycle" --full`. It makes
+4,294,967,302 public layout calls per engine. It never reads or
+overwrites the native counter. Prefer the optimized C++ archive
+described below for this run. The test prints progress and compares
+the unrelated root every 67,108,864 calls and at the end.
+
 ## Wider corpus and single-thread measurements
 
 Build a separate Clang 19 Release archive. On Debian 12 the warning
@@ -2294,7 +2393,7 @@ clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{grid_cases,host}.o "$out/release/
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{bench,host}.o "$out/release/libyogacore.a" \
   -Wl,--wrap=tower_allocate,--wrap=_Znwm,--wrap=_ZnwmRKSt9nothrow_t -o "$out/benchmark"
 "$out/benchmark" check
-for n in 1 2 3 4 5; do
+for n in 1 2 3 4 5 6 7; do
   order='tower cpp'
   if ((n % 2 == 0)); then order='cpp tower'; fi
   for mode in $order; do
@@ -2314,21 +2413,22 @@ the first layout. The change loop alternates a cell width between 21 and
 16 points. Each process runs all sizes. Peak RSS includes the executable,
 libraries and the temporary input tree used to configure the C++ run.
 
-On worker 6, five alternating pairs on CPU 12 with 1,057 nodes gave
+On worker 6, seven alternating pairs on CPU 12 with 1,057 nodes gave
 the following median wall times in milliseconds. This run used LLVM 19
-and the compiler built from `59824b81`. Both loops used
+and the compiler built from `e3c9d191`. Both loops used
 1,024 iterations. Process peak RSS is the median across those runs.
 
 | Implementation | Setup | Cached | Width edits | Setup calls / bytes | Edit calls / bytes | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tower | 1.136 | 0.147 | 115.661 | 1 / 1,133,104 | 0 / 0 | 4,704 |
-| C++ | 0.832 | 0.137 | 68.823 | 1,289 / 752,344 | 2,048 / 524,288 | 5,520 |
+| Tower | 1.158 | 0.142 | 119.928 | 1 / 1,166,928 | 0 / 0 | 4,460 |
+| C++ | 0.867 | 0.142 | 73.248 | 1,289 / 752,344 | 2,048 / 524,288 | 5,688 |
 
-Both cached loops made zero counted allocations. The node grew from
-768 bytes at `ee38411b` to 1,072 bytes including the measurement history,
-intrinsic caches, line breaks and sharing state. The width edit loop processed
-8,853 edits per second in Tower and 14,879 in C++. Results cover this
-one tree shape on a shared host.
+Both cached loops made zero counted allocations. Tracking generations
+increased each Tower node from 1,088 to 1,104 bytes on Linux x64.
+The width edit loop processed 8,538 edits per second in Tower and
+13,980 in C++. Another seven pairs under heavier test load measured
+5,439 and 7,802 respectively. Results cover one tree shape on a shared
+host.
 
 ## Reproducing the two rounding modes
 
@@ -2435,7 +2535,7 @@ for mode in 0 1; do
     "$out/shared_grids-$mode" --row --original || exit 1
     "$out/shared_grids-$mode" --spans || exit 1
     for scene in "" --row; do
-      for labels in "--text" "--original --text" "--versions"; do
+      for labels in "--text" "--original --text" "--versions" "--versions --chain"; do
         "$out/shared_grids-$mode" $scene $labels || exit 1
       done
     done
@@ -2502,6 +2602,15 @@ for mode in 0 1; do
     rc=0
     "$out/registered_minimum-$mode" --wrong-owner 40 > "$out/minimum-owner-$mode.log" || rc=$?
     test "$rc" = 1 && grep -q 'failed=1 errors=1' "$out/minimum-owner-$mode.log" || exit 1
+    "$out/registered_minimum-$mode" --directions || exit 1
+    rc=0
+    log="$out/direction-bad-$mode.log"
+    "$out/registered_minimum-$mode" --wrong-call --directions > "$log" || rc=$?
+    test "$rc" = 1 && grep -q 'failed=128 errors=128' "$log" || exit 1
+    "$out/registered_minimum-$mode" --cycle || exit 1
+    rc=0
+    "$out/registered_minimum-$mode" --wrong-call --cycle > "$out/cycle-bad-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q 'failed=4 errors=4' "$out/cycle-bad-$mode.log" || exit 1
     "$out/registered_minimum-$mode" --retained || exit 1
     rc=0
     "$out/registered_minimum-$mode" --wrong-call --retained > "$out/retained-bad-$mode.log" || rc=$?
@@ -2691,6 +2800,9 @@ for method symbols, including inline functions that an optimized
 archive may omit. The Tower programs never invoke a GTest body.
 The native runner exercises the original tests separately. All
 native and libffi dependencies stay outside the library.
+The stale-handle comparison uses Linux `fork`, libstdc++ RTTI and
+the Itanium C++ ABI. Only the child changes its terminate handler.
+The independent GTest checks the exception with a C++ catch.
 For the config probe, retain the copy constructor, version getter,
 default getter and its constant from the pinned translation unit.
 Use weak linkage to share the default with the GCC debug archive.
@@ -2870,7 +2982,7 @@ for mode in 0 1; do
     -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
     "$lib" "$ffi" -o "$exe" || exit 1
   for scene in "" --row; do
-    for labels in "--text" "--original --text" "--versions"; do
+    for labels in "--text" "--original --text" "--versions" "--versions --chain"; do
       FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu \
         "$exe" $scene $labels || exit 1
     done
@@ -2891,6 +3003,11 @@ for mode in 0 1; do
       -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
       -Wl,--wrap="$event" "$lib" "$ffi" -o "$exe" || exit 1
     FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" || exit 1
+    if [ "$name" = registered_minimum ]; then
+      for option in --retained --cycle --directions; do
+        FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" "$option" || exit 1
+      done
+    fi
   done
 done
 ```

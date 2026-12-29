@@ -270,11 +270,15 @@ fn flex_record_sample(history: FlexHistory*, owner: FlexSize, limit: FlexSize,
 // Measurements belong to a leaf even when its callback is removed or
 // replaced. The current callback determines which offers are reusable.
 fn flex_leaf_cache(tree: FlexTree*, node: FlexNode*): void {
+    if node.history.retained != 0 { flex_revisit(tree, node); }
     var cache = &node.measurement;
     var version = flex_version(node);
     if cache.valid && !cache.container && cache.version == version && cache.fused == tree.fused_sizes &&
         cache.direction == node.owner_direction && cache.scale == flex_scale(tree, node) &&
         cache.errata == flex_errata(tree, node) { return; }
+    if cache.valid && (cache.direction != node.owner_direction || cache.version != version) {
+        flex_expire_minimums(tree, node);
+    }
     node.history.probe = 0;
     node.history.count = 0;
     *cache = { valid: true, version: version, fused: tree.fused_sizes, direction: node.owner_direction,

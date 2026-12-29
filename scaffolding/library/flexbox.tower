@@ -1832,6 +1832,10 @@ fn flex_preview_offer(tree: FlexTree*, id: usize, owner: FlexSize, offer: FlexSi
             limit.height = flex_empty_limit(node, false, owner.height, offer.height);
         }
     }
+    if history.retained != 0 { flex_revisit(tree, node); }
+    if cache.valid && (cache.direction != direction || cache.version != version) {
+        flex_expire_minimums(tree, node);
+    }
     if cache.valid && cache.preview && cache.version == version && cache.scale == scale &&
         cache.errata == policy && cache.direction == direction && cache.web == web &&
         cache.lanes == lanes && cache.fused == tree.fused_sizes {
@@ -2955,7 +2959,11 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
     // A callback can reuse a looser offer or a measurement slot. After
     // removal compare against the actual layout offer, not that hit.
     if node.measure == null && node.last_hit != FlexHit.None { reuse = false; }
-    if reuse && !node.dirty && node.cached && node.last_direction == direction && node.last_errata == policy
+    var fresh = !node.dirty || flex_revisit(tree, node);
+    // A dirty measured node may have new maximum dimensions even if
+    // its request is still auto. Check the actual offers below.
+    if node.dirty && node.measure != null { reuse = false; }
+    if reuse && fresh && node.cached && node.last_direction == direction && node.last_errata == policy
         && node.last_loose == node.item.loose && (!needs_offer || flex_near(node.last_offer, offered))
         && node.last_scale == scale && node.last_web_basis == web && node.last_version == version
         && node.last_lanes == lanes && node.last_fused_sizes == tree.fused_sizes
@@ -2963,9 +2971,16 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
         && node.last_definite == definite
         && flex_near(request.width, node.last_request.width)
         && flex_near(request.height, node.last_request.height) {
+        node.last_generation = tree.generation;
+        node.dirty = false;
         node.new_layout = true;
         if tree.events != null { flex_report_layout(tree, id, node, true); }
         return false;
+    }
+    // A wider offer can skip the minimum entirely. Retire an older
+    // result here even when a later resize restores its direction.
+    if node.last_direction != direction || node.last_version != version {
+        flex_expire_minimums(tree, node);
     }
     // A direct layout can be the first visit after a direction or
     // configuration change, with no preview to retire the old samples.
@@ -3031,6 +3046,7 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
     node.last_web_basis = flex_web_basis(tree, node);
     node.last_lanes = flex_uses_lanes(tree, node);
     node.cached = true;
+    node.last_generation = tree.generation;
     // A measurement can inspect its owner while layout is in progress.
     // Publish the flag only once this box is ready, before the visit.
     node.new_layout = true;
@@ -3085,6 +3101,11 @@ fn flex_layout(tree: FlexTree*, id: usize, width: f32, height: f32, direction: F
         events.current = default;
         flex_send(events, { kind: FlexEventKind.Begin, id: id, ..default });
     }
+    // Begin observers can lay out a different tree. Take the next
+    // nonzero generation after they return, including on a cache hit.
+    var last = tree.generations == null ? tree.generation : *tree.generations;
+    tree.generation = last == 0xffffffff ? 1 : last + 1;
+    if tree.generations != null { *tree.generations = tree.generation; }
     flex_layout_root(tree, id, width, height, direction);
     if events != null {
         flex_send(events, { kind: FlexEventKind.End, id: id, summary: events.current, ..default });

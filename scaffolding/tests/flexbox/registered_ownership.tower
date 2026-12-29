@@ -258,13 +258,26 @@ fn revisions(p: Pair*): void {
     }
 }
 
+// A failing comparison must stop evaluation of the compile-time copy.
+fn checked_default_copy(address: FlexConfig*, copy: FlexConfig): FlexConfig {
+    var shared = flex_default_config();
+    if address != shared { trap("Different default config addresses", 0); }
+    if &copy == shared || flex_config_differs(&copy, shared) ||
+        copy.version != shared.version || copy.context != shared.context {
+        trap("Different default config copy", 0);
+    }
+    return copy;
+}
+
 fn defaults(p: Pair*): void {
     var common = _ZN8facebook4yoga6Config10getDefaultEv();
     var canonical = YGConfigGetDefault();
     var duplicate = config_copy(common);
     defer YGConfigFree(duplicate);
     var shared = flex_default_config();
-    var copy = comptime(*flex_default_config());
+    var staged = comptime(flex_default_config());
+    var copy = comptime(checked_default_copy(staged, *staged));
+    compare_flag(&p.c, "staged-address", staged == shared);
     if p.wrong { copy.errata = 0; }
     compare_flag(&p.c, "singleton", common == canonical && canonical == YGConfigGetDefault() &&
         common != duplicate && shared == flex_default_config() && shared != &copy);

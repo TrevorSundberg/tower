@@ -102,6 +102,19 @@ test() {
         assert(min_result(&t).width == wanted);
         assert(t.nodes[2].layout.size.width == 10);
     }
+
+    // A wider RTL visit skips the minimum, but invalidates the old
+    // LTR result. On return the fallback must see the new constraint.
+    var turns: MinTrial = default;
+    min_row(&turns, true);
+    turns.word = 45;
+    assert(min_result(&turns).width == 45 && turns.calls == 1);
+    flex_edit(&turns.tree, 1).width = flex_points(200);
+    flex_layout(&turns.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
+    assert(turns.nodes[1].layout.size.width == 90 && turns.calls == 1);
+    flex_set_min_measure(&turns.tree, 2, null);
+    flex_edit(&turns.tree, 1).width = flex_points(20);
+    assert(min_result(&turns).width == 30 && turns.calls == 1);
 }
 
 // Block-axis padding, an explicit maximum, growth from zero and
@@ -497,14 +510,15 @@ test() {
     }
 }
 
-// The config revision is the only counter in our intrinsic cache.
-// Check that zero after wrap is as usable as an ordinary revision.
+// A fresh minimum at layout generation one after rollover. The config
+// revision can reach zero independently and still names a valid result.
 test() {
     var count: usize = 0;
-    for (var i = 0; i < 2; i++) {
+    for (var i = 0; i < 3; i++) {
         var t: MinTrial = default;
         min_start(&t, true, 100, 50, false);
-        if i == 1 {
+        if i == 1 { t.tree.generation = 0xffffffff; }
+        if i == 2 {
             t.config.version = ~convert(u32, 0);
             t.config.errata = FlexLegacyMinimum;
             flex_config_remove(&t.config, FlexLegacyMinimum);
@@ -516,9 +530,46 @@ test() {
         min_counted(&t, parent, &log);
         min_basis(&t, 300);
         assert(min_result(&t).width == 30);
+        assert(t.tree.generation == 1 && t.nodes[0].last_generation == 1);
         if i == 0 { count = log.own; }
         else { assert(count != 0 && log.own == count); }
     }
+
+    // Separate arenas on one serial stream. Advance past the unrelated
+    // layouts by setting the counter just before the next rollover.
+    var clock: u32 = 0;
+    var leaf: MinTrial = default;
+    leaf.tree = flex_tree(&leaf.nodes[0], 18);
+    leaf.tree.generations = &clock;
+    leaf.word = 30;
+    flex_set_measure(&leaf.tree, flex_add(&leaf.tree, 0), bits(usize, &leaf), min_watch);
+    flex_layout(&leaf.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(leaf.calls == 1 && leaf.nodes[0].layout.size.width == 30 && clock == 1);
+    var spare: FlexNode;
+    var other = flex_tree(&spare, 1);
+    other.generations = &clock;
+    clock = 0xfffffffe;
+    flex_layout(&other, flex_add(&other, 0), 20, 20, FlexDirection.Ltr);
+    assert(other.generation == 0xffffffff);
+    leaf.word = 47;
+    assert(flex_mark_dirty(&leaf.tree, 1));
+    flex_layout(&leaf.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(!leaf.nodes[0].dirty && leaf.nodes[0].new_layout && leaf.calls == 1);
+    assert(leaf.nodes[0].layout.size.width == 30 && clock == 1);
+    assert(flex_mark_dirty(&leaf.tree, 1));
+    flex_layout(&leaf.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(leaf.calls == 2 && leaf.nodes[0].layout.raw.width == 47 && clock == 2);
+
+    // public_cycle --limits, seed 257. Removing a cap changes the
+    // measurement mode even though both outer requests are undefined.
+    flex_edit(&leaf.tree, 1).max_width = flex_points(20);
+    flex_layout(&leaf.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(leaf.nodes[0].layout.raw.width == 20 && leaf.x.mode == FlexMode.AtMost);
+    clock = 2;
+    flex_edit(&leaf.tree, 1).max_width = default;
+    flex_layout(&leaf.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(leaf.nodes[0].layout.raw.width == 47 && leaf.x.mode == FlexMode.Undefined);
+    assert(leaf.calls == 4 && clock == 3);
 
     // Keep a live minimum across the wrap. Changing a feature outside
     // this row's sizing path advances the revision without a style edit.

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // YGAutoMinSizeTest.cpp in registration order. Run [--wrong-call | --wrong-owner] [case].
-// --retained adds a separate history on a single live tree across cache rollovers.
+// --retained crosses zero with a live tree. --cycle revisits the same
+// generation after skipping intervening layouts on unrelated nodes.
+// --directions changes direction while a wider offer bypasses the minimum.
 // Linux x64 and Arm64 with visit_trace, libatomic and the pinned generation symbol.
 import tower;
 import oracle;
@@ -106,7 +108,8 @@ fn reply(side: Side*, id: usize, x: FlexConstraint, y: FlexConstraint, source: S
     var n = side.key;
     var special = source == Source.Dedicated;
     var size: FlexSize = { width: 90, height: 16 };
-    if n >= 32 { size = { width: side.word, height: 10 }; }
+    if n >= 113 && special { size = { width: 45, height: 18 }; }
+    else if n >= 32 { size = { width: side.word, height: 10 }; }
     else if n == 29 { size = { width: 10, height: special ? x.value : 20 }; }
     else if n == 30 {
         if special {
@@ -206,19 +209,21 @@ fn verify(p: Trial*): void {
     compare_slots(&p.tree, refs, c, false, true);
 }
 
-fn layout(p: Trial*, id: usize): void {
+fn directed(p: Trial*, id: usize, direction: FlexDirection): void {
     verify(p);
     p.local.visits = default;
     p.native.visits = { refs: &p.refs[0], nodes: p.native.created, ..default };
     var start = p.native.count;
-    flex_layout(&p.tree, id, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
-    YGNodeCalculateLayout(p.refs[id], FlexUndefined, FlexUndefined, 1);
+    flex_layout(&p.tree, id, FlexUndefined, FlexUndefined, direction);
+    YGNodeCalculateLayout(p.refs[id], FlexUndefined, FlexUndefined, convert(u32, direction));
     inspect_events(&p.c, &p.local.visits, &p.native.visits, &p.payloads, p.detail);
     compare_calls(p, start);
     p.layouts++;
     p.visits += p.native.visits.count;
     verify(p);
 }
+
+fn layout(p: Trial*, id: usize): void { directed(p, id, FlexDirection.Ltr); }
 
 fn release(p: Trial*, id: usize): void {
     flex_release(&p.tree, id, true);
@@ -761,14 +766,38 @@ fn deep(p: Trial*, counter: u32*): usize {
     var leaf = text(p, parent);
     basis_item(p, root, 300);
     var previous: u32 = 0;
-    if counter != null { previous = __atomic_exchange_4(counter, 0xfffffffd, 5); }
+    var cycle = p.native.key >= 45;
+    if counter != null {
+        p.tree.generation = cycle ? 0 : 0xfffffffd;
+        previous = __atomic_exchange_4(counter, p.tree.generation, 5);
+    }
     var before = p.native.count;
     layout(p, root);
     check_w(p, item, 30);
     for (var i = before; i < p.native.count; i++) {
         compare_flag(&p.c, "deep-leaf", p.native.calls[i].id == leaf);
     }
-    if counter != null {
+    if cycle {
+        // The cached root and its descendants can have different ages.
+        // A clean replay visits only the root. The second bit changes its
+        // width, requiring a new layout even when the generation matches.
+        var mode = p.native.key - 45;
+        if (mode & 1) != 0 { layout(p, root); }
+        p.local.word = 47;
+        p.native.word = 47;
+        compare_flag(&p.c, "cycle-dirty", flex_mark_dirty(&p.tree, leaf));
+        YGNodeMarkDirty(p.refs[leaf]);
+        if (mode & 2) != 0 { width(p, root, 93); }
+        p.tree.generation = 0xffffffff;
+        __atomic_exchange_4(counter, 0xffffffff, 5);
+        layout(p, root);
+        count_difference(&p.c, "cycle-generation", p.tree.generation, __atomic_load_4(counter, 5));
+        layout(p, root);
+        // Revisit the dirty branch on an ordinary, distinct generation.
+        width(p, root, 87);
+        layout(p, root);
+        __atomic_exchange_4(counter, previous, 5);
+    } else if counter != null {
         // Reuse a clean result, then change the measured input at rollover.
         var first_count = p.native.count;
         layout(p, root);
@@ -785,6 +814,7 @@ fn deep(p: Trial*, counter: u32*): usize {
             compare_flag(&p.c, "retained-measure", p.native.count > start);
             var next = __atomic_load_4(counter, 5);
             count_difference(&p.c, "retained-rollover", next, convert(u32, step * 2 + 1));
+            count_difference(&p.c, "retained-generation", p.tree.generation, next);
             var measured = p.native.count;
             layout(p, root);
             check_w(p, item, widths[step]);
@@ -801,13 +831,15 @@ fn generation(p: Trial*): void {
     // Export just the four-byte generation counter for the wrap assertion.
     var symbol = bits(u32*, dlsym(null, "oracle_generation"));
     if symbol == null { trap("Missing pinned generation counter", 0); }
-    if p.native.key == 44 { deep(p, symbol); return; }
+    if p.native.key >= 44 { deep(p, symbol); return; }
     var before = deep(p, null);
+    p.tree.generation = 0xffffffff;
     var saved = __atomic_exchange_4(symbol, 0xffffffff, 5);
     var during = deep(p, null);
     var actual = __atomic_exchange_4(symbol, saved, 5);
     // Zero means unset in the pinned C++ cache. A wrap advances to one.
     count_difference(&p.c, "generation-wrap", actual, 1);
+    count_difference(&p.c, "generation-after", p.tree.generation, actual);
     compare_flag(&p.c, "generation-calls", before == during);
 }
 
@@ -815,6 +847,38 @@ struct Totals {
     cases: usize; stages: usize; nodes: usize; layouts: usize; visits: usize;
     releases: usize; dirty: usize; calls: usize; fallback: usize; dedicated: usize;
     direct: usize; replay: usize; failed: usize; errors: usize;
+}
+
+// Squeeze, expand and squeeze again. The expanded item does not
+// request its automatic minimum, but a different inherited direction
+// on that visit can still invalidate the memo.
+fn directions(p: Trial*, mask: usize): void {
+    var row = (mask & 1) == 0;
+    var root = frame(p, row, row ? 20 : 50, row ? 50 : 15);
+    var item = (mask & 2) != 0 ? add(p, root) : root;
+    var leaf = text(p, item);
+    if (mask & 4) == 0 { dedicated(p, leaf); }
+    var target = item == root ? leaf : item;
+    basis(p, target, 90);
+    shrink(p, target, 1);
+    spacer(p, root, 10);
+    var start = (mask & 8) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var middle = (mask & 16) == 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var finish = (mask & 32) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    directed(p, root, start);
+    if row { width(p, root, 200); } else { height(p, root, 200); }
+    directed(p, root, middle);
+    if (mask & 64) != 0 {
+        var install = (mask & 4) != 0;
+        if install { dedicated(p, leaf); }
+        else {
+            flex_set_min_measure(&p.tree, leaf, null);
+            YGNodeSetMinContentMeasureFunc(p.refs[leaf], null);
+        }
+    }
+    if row { width(p, root, 20); } else { height(p, root, 15); }
+    directed(p, root, finish);
+    directed(p, root, finish);
 }
 
 fn run(n: usize, wrong: bool, wrong_owner: bool, detail: bool, totals: Totals*): void {
@@ -872,7 +936,8 @@ fn run(n: usize, wrong: bool, wrong_owner: bool, detail: bool, totals: Totals*):
     else if n == 33 || n == 42 { changed_axis(&p, n == 42); }
     else if n <= 35 { edit_peer(&p, n == 35); }
     else if n <= 41 { resized(&p, n); }
-    else { generation(&p); }
+    else if n <= 48 { generation(&p); }
+    else { directions(&p, n - 49); }
 
     if p.refs[1] != null { release(&p, 1); }
     compare_flag(&p.c, "balanced", p.native.released == p.native.created && p.tree.released == p.tree.count);
@@ -899,11 +964,15 @@ export fn main(argc: i32, argv: u8**): i32 {
     var wrong_owner = argc > 1 && strcmp(argv[1], "--wrong-owner") == 0;
     if wrong || wrong_owner { argc--; argv++; }
     var retained = argc == 2 && strcmp(argv[1], "--retained") == 0;
-    var chosen: usize = argc == 2 && !retained ? convert(usize, seed_value(argv[1])) : 0;
-    if argc > 2 || chosen > 43 || (wrong_owner && (retained || (chosen != 0 && chosen != 40))) { return 2; }
+    var cycle = argc == 2 && strcmp(argv[1], "--cycle") == 0;
+    var turns = argc == 2 && strcmp(argv[1], "--directions") == 0;
+    var chosen: usize = argc == 2 && !retained && !cycle && !turns ? convert(usize, seed_value(argv[1])) : 0;
+    if argc > 2 || chosen > 43 || (wrong_owner && (retained || cycle || turns || (chosen != 0 && chosen != 40))) { return 2; }
     var total: Totals = default;
     if retained { run(44, wrong, false, true, &total); }
-    for (var i: usize = 1; i <= 43 && !retained; i++) {
+    if cycle { for (var n: usize = 45; n <= 48; n++) { run(n, wrong, false, true, &total); } }
+    if turns { for (var n: usize = 49; n <= 176; n++) { run(n, wrong, false, true, &total); } }
+    for (var i: usize = 1; i <= 43 && !retained && !cycle && !turns; i++) {
         if chosen == 0 || chosen == i { run(i, wrong, wrong_owner, chosen != 0, &total); }
     }
     printf("TOTAL %s cases=%zu stages=%zu nodes=%zu %s=%u errors=%u\n", "auto-min", total.cases,

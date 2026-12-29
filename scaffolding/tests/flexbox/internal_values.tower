@@ -183,32 +183,100 @@ fn store_word(r: Run*, b: Contents*, i: usize, value: u64, wide: bool): void {
     read_words(r, b);
 }
 
+fn copy_words(r: Run*, dst: Contents*, src: Contents*): void {
+    dst.pool = { extra: &dst.backing[0], capacity: 24, ..default };
+    _ZN8facebook4yoga16SmallValueBufferILm4EEC1ERKS2_(&dst.data, &src.data);
+    check(r, flex_copy_values(&dst.pool, &src.pool), "copy");
+    dst.count = src.count;
+    dst.refs = src.refs;
+}
+
+// The pinned libstdc++ implementation rejects the stale ordinal in
+// vector::at. Observe its exact exception type in a child so no C++
+// exception needs to unwind through a Tower frame. A signal, a missing
+// type symbol or a different exception must fail the comparison.
+extern fn fork(): i32;
+extern fn waitpid(child: i32, status: i32*, options: i32): i32;
+extern fn _exit(status: i32): void;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn _ZSt13set_terminatePFvvE(handler: function(void)): function(void);
+extern fn __cxa_current_exception_type(): void*;
+
+fn observe_exception(): void {
+    var range_type = dlsym(null, "_ZTISt12out_of_range");
+    _exit(range_type != null && __cxa_current_exception_type() == range_type ? 73 : 74);
+}
+
+fn native_read(data: Record*, index: u16, rejected: bool): bool {
+    var child = fork();
+    if child < 0 { return false; }
+    if child == 0 {
+        _ZSt13set_terminatePFvvE(observe_exception);
+        _ZNK8facebook4yoga16SmallValueBufferILm4EE5get32Et(data, index);
+        _exit(0);
+    }
+    var status: i32 = 0;
+    if waitpid(child, &status, 0) != child { return false; }
+    return status == (rejected ? 73 * 256 : 0);
+}
+
 fn copy_check(r: Run*, b: Contents*): void {
     var other: Contents = default;
-    other.pool.extra = &other.backing[0];
-    other.pool.capacity = 24;
-    _ZN8facebook4yoga16SmallValueBufferILm4EEC1ERKS2_(&other.data, &b.data);
+    copy_words(r, &other, b);
     defer _ZN8facebook4yoga16SmallValueBufferILm4EED1Ev(&other.data);
-    check(r, flex_copy_values(&other.pool, &b.pool), "copy");
-    other.count = b.count;
-    other.refs = b.refs;
     read_words(r, &other);
     store_word(r, b, b.count, 42, false);
-    // The original test catches a C++ exception. Check the Tower error
-    // separately to keep C++ unwinding out of this comparison.
+    // std::out_of_range is a std::logic_error. Check the same ordinal
+    // again below once it belongs to both buffers.
     var word = b.refs[r.fault == Fault.Stale ? 4 : 5].local;
     var box: u32 = 111;
     var err = flex_try_read32(&other.pool, word, &box);
-    check(r, err.kind == FlexErrorKind.Logic && box == 111, "later handle");
+    var rejected = native_read(&other.data, b.refs[5].remote, true);
+    check(r, rejected && err.kind == FlexErrorKind.Logic && box == 111, "later handle");
     read_words(r, &other);
     // Appending at the same ordinal must leave the original word intact.
     // Also grow only one copy to a wide word and recheck its peer.
     store_word(r, &other, other.count, 91, false);
+    // The copied buffer now has a live value at the same ordinal as
+    // the source's later handle. Its own storage determines the answer.
+    check(r, b.refs[5].remote == other.refs[5].remote, "native ordinal");
+    check(r, native_read(&other.data, b.refs[5].remote, false), "live handle");
+    check(r, flex_try_read32(&other.pool, b.refs[5].local, &box).kind == FlexErrorKind.None &&
+        box == 91, "copied ordinal");
     read_words(r, b);
     store_word(r, b, 2, 0x128aeffef0346534, true);
     read_words(r, &other);
     store_word(r, &other, 3, 0x234abcde01012345, true);
     read_words(r, b);
+}
+
+// A pair can be local, straddle the boundary, or lie entirely outside.
+// Copy with that pair live. Narrowing and widening each peer must leave
+// both the peer and the immediately following narrow word intact.
+fn copied_pairs(r: Run*): void {
+    for (var lead: usize = 0; lead <= 5; lead++) {
+        var a: Contents = default;
+        var b: Contents = default;
+        a.pool = { extra: &a.backing[0], capacity: 24, ..default };
+        _ZN8facebook4yoga16SmallValueBufferILm4EEC1Ev(&a.data);
+        defer _ZN8facebook4yoga16SmallValueBufferILm4EED1Ev(&a.data);
+        for (var i: usize = 0; i < lead; i++) { store_word(r, &a, i, convert(u64, 13 + i), false); }
+        store_word(r, &a, lead, 0x81234567abcdef01, true);
+        store_word(r, &a, lead + 1, 0x55667788, false);
+        var ordinal = a.refs[lead].remote;
+        copy_words(r, &b, &a);
+        defer _ZN8facebook4yoga16SmallValueBufferILm4EED1Ev(&b.data);
+        store_word(r, &a, lead, 0xff322110, false);
+        read_words(r, &b);
+        store_word(r, &b, lead, 0x70112233, false);
+        read_words(r, &a);
+        store_word(r, &b, lead, 0xaabbccdd02030405, true);
+        read_words(r, &a);
+        store_word(r, &a, lead, 0xfedcba9801020304, true);
+        read_words(r, &b);
+        check(r, a.refs[lead].remote == ordinal && b.refs[lead].remote == ordinal &&
+            a.pool.used == b.pool.used && a.pool.used == convert(u32, lead + 3), "pair reuse");
+    }
 }
 
 fn words(r: Run*): void {
@@ -224,6 +292,7 @@ fn words(r: Run*): void {
         if id == 1 {
             for (var i: usize = 0; i < 5; i++) { store_word(r, &b, i, convert(u64, i), false); }
             copy_check(r, &b);
+            copied_pairs(r);
         } else if id <= 5 || id == 10 {
             var pair = id == 4 || id == 5;
             var count: usize = id == 10 ? 4 : (id == 2 || id == 4 ? 1 : 5);

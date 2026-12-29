@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
-// shared_grids [--spans | --row] [--original] [--text | --versions] [--swap] [--wrong] [first [last]]
+// shared_grids [--spans | --row] [--original] [--text | --versions [--chain]] [--swap] [--wrong] [first [last]]
 // Grid > grid (or flex row) > grid. Each level aligns ordinary boxes
 // on their inferred baselines. The inner panel holds three unequal boxes.
 // Change priority, span, height and viewport, then visit both roots.
 // --spans selects a different scene with overlapping spans in all three
 // grids. --original runs the baseline scene without cloning. --wrong
-// flips one acknowledgment flag on the original while checking the copy.
+// flips one acknowledgment flag on the live older root while checking its copy.
 // --text measures five wrapping labels and edits label content instead
 // of setting a fixed height. --swap exchanges two callback ordinals.
 // --versions enables text and keeps the source and two copies alive.
 // The second copy can share its labels while the first changes size.
+// --versions --chain clones the first edited copy. Retire the source
+// only after neither survivor borrows a source node. Give the youngest
+// copy its own label and compare both live versions through restoration.
 import tower;
 import measure_trace;
 import oracle;
@@ -31,15 +34,22 @@ var SpanNodes: usize = 1 + 2 * SpanDepth;
 
 struct PanelOptions {
     spans: bool; row: bool; original: bool; text: bool;
-    versions: bool; swap: bool; wrong: bool; verbose: bool;
+    versions: bool; chain: bool; swap: bool; wrong: bool; verbose: bool;
+}
+struct PanelActivity {
+    layouts: usize; measures: usize; lines: usize;
+    label_measures: usize; label_lines: usize;
 }
 struct PanelTotals {
     layouts: usize; screens: usize; shared: usize; detached: usize;
     measures: usize; lines: usize;
+    retired: usize; borrowed_label: usize; older: PanelActivity; younger: PanelActivity;
+    kept_measures: usize; kept_lines: usize;
 }
 struct PanelPath { parent: usize; index: usize; active: usize; other: usize; }
 struct Panels {
     originals: usize;
+    derived: usize; retired: bool;
     tree: FlexTree;
     refs: ReferenceNode*[3 * PanelCapacity + 1];
     path: PanelPath[PanelCapacity + 1];
@@ -53,15 +63,23 @@ fn panel_add(p: Panels*, parent: usize): FlexStyle* {
     return flex_edit(&p.tree, id);
 }
 
+// Until a write or layout claims a slot, a second-generation copy
+// shares the edited version's child, which can differ from the source.
+fn panel_base(p: Panels*, source: usize): usize {
+    if p.derived != 0 && p.path[1].active == p.derived { return p.path[source].other; }
+    return p.retired ? 0 : source;
+}
+
 // Edit only the requested path. An earlier layout may already have
 // taken ownership of any prefix, including the entire path.
 fn panel_write(p: Panels*, source: usize): usize {
     var path = &p.path[source];
-    if p.path[1].active == 1 || path.active != source { return path.active; }
+    var base = panel_base(p, source);
+    if p.path[1].active == 1 || path.active != base { return path.active; }
     var parent = panel_write(p, path.parent);
-    var id = flex_clone(&p.tree, source);
+    var id = flex_clone(&p.tree, base);
     if !flex_swap_child(&p.tree, parent, id, path.index) { trap("Expected a borrowed panel slot", 0); }
-    p.refs[id] = YGNodeClone(p.refs[source]);
+    p.refs[id] = YGNodeClone(p.refs[base]);
     YGNodeSwapChild(p.refs[parent], p.refs[id], path.index);
     path.active = id;
     return id;
@@ -69,6 +87,7 @@ fn panel_write(p: Panels*, source: usize): usize {
 
 // Pair implicit clones by the public child slots. A native address can
 // correspond to just one Tower ID for the entire lifetime of the history.
+// IDs from the retired component have null references and are never paired.
 fn panel_pair(p: Panels*, total: PanelTotals*): bool {
     for (var source: usize = 2; source <= p.originals; source++) {
         var path = &p.path[source];
@@ -76,15 +95,16 @@ fn panel_pair(p: Panels*, total: PanelTotals*): bool {
         var id = flex_child_at(&p.tree, parent, path.index);
         var ref = YGNodeGetChild(p.refs[parent], path.index);
         p.check.node = source;
-        if id == 0 || ref == null {
+        if id == 0 || (p.retired && id <= p.originals) || ref == null {
             compare_flag(&p.check, "slot", false);
             return false;
         }
-        if (id == source) != (ref == p.refs[source]) {
+        var base = panel_base(p, source);
+        if (id == base) != (ref == p.refs[base]) {
             compare_flag(&p.check, "shares-source", false);
             return false;
         }
-        if path.active != source && id != path.active {
+        if path.active != base && id != path.active {
             compare_flag(&p.check, "replaced-copy", false);
             return false;
         }
@@ -102,9 +122,9 @@ fn panel_pair(p: Panels*, total: PanelTotals*): bool {
             return false;
         }
         path.active = id;
-        if id == source { total.shared++; } else { total.detached++; }
+        if id == base { total.shared++; } else { total.detached++; }
     }
-    for (var id: usize = 1; id <= p.tree.count; id++) {
+    for (var id: usize = p.retired ? p.originals + 1 : 1; id <= p.tree.count; id++) {
         if p.refs[id] == null {
             p.check.node = id;
             compare_flag(&p.check, "unpaired", false);
@@ -163,6 +183,45 @@ fn panel_switch(p: Panels*): void {
     }
 }
 
+// Detach the remaining paths before the next snapshot. The two
+// survivors may share nodes with each other and label contexts still
+// point to the history's storage, which outlives all three roots.
+fn panel_descend(p: Panels*): void {
+    for (var i: usize = 2; i <= p.originals; i++) { panel_write(p, i); }
+    for (var i: usize = 1; i <= p.originals; i++) { p.path[i].other = p.path[i].active; }
+    var prior = p.path[1].active;
+    p.derived = flex_clone(&p.tree, prior);
+    p.refs[p.derived] = YGNodeClone(p.refs[prior]);
+    p.path[1].active = p.derived;
+}
+
+// Prove the two components disjoint on both engines before freeing
+// anything. Every saved owner and every child slot must still agree.
+fn panel_retire(p: Panels*, total: PanelTotals*): void {
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        var node = flex_node(&p.tree, id);
+        var parent = node.parent;
+        var old = id <= p.originals;
+        var ref = p.refs[id];
+        if ref == null || (parent != 0 && old != (parent <= p.originals)) ||
+            p.refs[parent] != YGNodeGetOwner(ref) { trap("Invalid owner before retirement", 0); }
+        var count = flex_child_count(&p.tree, id);
+        if count != YGNodeGetChildCount(ref) { trap("Incomplete retirement check", 0); }
+        for (var i: usize = 0; i < count; i++) {
+            var child = flex_child_at(&p.tree, id, i);
+            if child == 0 || old != (child <= p.originals) || p.refs[child] != YGNodeGetChild(ref, i) {
+                trap("A survivor still uses the original tree", 0);
+            }
+        }
+    }
+    flex_release(&p.tree, 1, true);
+    YGNodeFreeRecursive(p.refs[1]);
+    for (var i: usize = 1; i <= p.originals; i++) { p.refs[i] = null; }
+    if p.tree.released != p.originals { trap("Unexpected retirement count", 0); }
+    p.retired = true;
+    total.retired++;
+}
+
 fn panel_observe(p: Panels*, total: PanelTotals*, step: usize, after: bool): bool {
     var copied = p.path[1].active != 1;
     p.check.name = after ? "after" : "before";
@@ -175,14 +234,21 @@ fn panel_observe(p: Panels*, total: PanelTotals*, step: usize, after: bool): boo
         panel_switch(p);
         if !paired { return false; }
     }
-    for (var id: usize = 1; id <= p.tree.count; id++) {
-        var grid = flex_node(&p.tree, id).style.grid;
+    for (var id: usize = p.retired ? p.originals + 1 : 1; id <= p.tree.count; id++) {
+        var node = flex_node(&p.tree, id);
+        var grid = node.style.grid;
         p.check.node = id;
+        // A dead owner ID maps to a null reference too. Only the two
+        // surviving roots are allowed to have no parent.
+        if p.retired {
+            var root = id == p.path[1].active || id == p.path[1].other;
+            compare_flag(&p.check, "live-owner", root ? node.parent == 0 : node.parent > p.originals);
+        }
         var end: i32 = grid == null ? 0 : flex_line_number(grid.columns.end);
         compare_flag(&p.check, "column-end", end == YGNodeStyleGetGridColumnEnd(p.refs[id]));
     }
     if after {
-        panel_screen(p, false, total);
+        if !p.retired { panel_screen(p, false, total); }
         if copied { panel_screen(p, true, total); }
         if third {
             panel_switch(p);
@@ -190,7 +256,7 @@ fn panel_observe(p: Panels*, total: PanelTotals*, step: usize, after: bool): boo
             panel_switch(p);
         }
     }
-    compare_nodes(&p.tree, &p.refs[0], &p.check, after);
+    compare_slots(&p.tree, &p.refs[0], &p.check, after, p.retired);
     return true;
 }
 
@@ -200,9 +266,9 @@ fn panel_draw(p: Panels*, total: PanelTotals*, step: usize, root: usize, width: 
     flex_layout(&p.tree, root, width, height, dir);
     YGNodeCalculateLayout(p.refs[root], width, height, convert(u32, dir));
     total.layouts++;
-    if wrong && step == 4 {
-        var original = flex_node(&p.tree, 1);
-        original.new_layout = !original.new_layout;
+    if wrong && step == (p.retired ? 6 : 4) {
+        var older = flex_node(&p.tree, p.retired ? p.path[1].other : 1);
+        older.new_layout = !older.new_layout;
     }
     return panel_observe(p, total, step, true);
 }
@@ -268,10 +334,17 @@ fn panel_label(p: Panels*, id: usize, index: usize, local: PanelTrace*, native: 
     }
 }
 
+// A context can outlive the node on which it was installed. In the
+// chain, report the currently displayed slot for an inherited label.
+fn panel_trace_id(p: Panels*, installed: usize): usize {
+    if p.retired && installed <= p.originals { return p.path[installed].active; }
+    return installed;
+}
+
 fn panel_reads(p: Panels*, a: PanelTrace*, b: PanelTrace*, total: PanelTotals*, swap: bool): void {
     var c = &p.check;
     c.name = "labels";
-    for (var id: usize = 4; id <= p.tree.count; id++) {
+    for (var id: usize = p.retired ? p.originals + 1 : 4; id <= p.tree.count; id++) {
         var node = flex_node(&p.tree, id);
         if node.measure == null { continue; }
         c.node = id;
@@ -284,7 +357,7 @@ fn panel_reads(p: Panels*, a: PanelTrace*, b: PanelTrace*, total: PanelTotals*, 
     for (var i: usize = 0; i < PanelTexts; i++) {
         // Name the node where the context was installed. A shallow
         // copy can call through the same context until its first edit.
-        c.node = b.label[i].installed;
+        c.node = panel_trace_id(p, b.label[i].installed);
         compare_calls(c, &x.offers[i], &y.offers[i]);
         total.measures += y.offers[i].count;
         x.offers[i].count = 0;
@@ -300,7 +373,7 @@ fn panel_reads(p: Panels*, a: PanelTrace*, b: PanelTrace*, total: PanelTotals*, 
     for (var i: usize = 0; i < x.count && i < y.count; i++) {
         var t = x.lines[i];
         var u = y.lines[i];
-        c.node = b.label[u.label].installed;
+        c.node = panel_trace_id(p, b.label[u.label].installed);
         compare_flag(c, "baseline-order", t.label == u.label && t.order == u.order);
         compare_number(c, "baseline-width", t.width, u.width);
         compare_number(c, "baseline-height", t.height, u.height);
@@ -311,6 +384,52 @@ fn panel_reads(p: Panels*, a: PanelTrace*, b: PanelTrace*, total: PanelTotals*, 
     y.count = 0;
     x.tick = 0;
     y.tick = 0;
+}
+
+// The original visit and edits through step 4 match --versions.
+// The edited label starts at index 6 on both paths. Version B changes
+// it to 7 while A keeps 6. Both versions see the same narrow window
+// before A restores 2 and is measured in that window a second time.
+fn panel_chain_step(p: Panels*, step: usize, local: PanelTrace*, native: PanelTrace*,
+        total: PanelTotals*, edited: FlexGrid*, second: FlexGrid*): bool {
+    if step == 5 { panel_descend(p); }
+    if step == 6 {
+        panel_retire(p, total);
+        if !panel_observe(p, total, step, false) { return false; }
+        var id = panel_write(p, 6);
+        panel_label(p, id, 7, local, native, true);
+    }
+    if step == 9 || step == 12 || step == 14 || step == 15 { panel_switch(p); }
+    if step == 7 || step == 11 {
+        var label = panel_write(p, 4);
+        flex_edit_track_axis(&p.tree, label, step == 7 ? second : edited, true).end = flex_grid_line(1, true);
+        YGNodeStyleSetGridColumnEndSpan(p.refs[label], 1);
+    }
+    // Detach the younger version before restoring the older peer at step 14.
+    if step == 8 { panel_write(p, 8); }
+    if step == 10 {
+        panel_order(p, 6, 0);
+        panel_label(p, p.path[6].active, 2, local, native, true);
+    }
+    if step == 14 { panel_order(p, 8, 0); }
+    if step == 13 { panel_order(p, 5, -4); }
+    return true;
+}
+
+fn panel_chain_labels(p: Panels*, step: usize, a: PanelTrace*, b: PanelTrace*): void {
+    var young = p.path[1].active == p.derived;
+    var path = p.path[6];
+    var older = young ? path.other : path.active;
+    var younger = young ? path.active : path.other;
+    p.check.node = younger;
+    if step >= 6 { compare_flag(&p.check, "private-label", older != younger); }
+    for (var i = 0; i < 2; i++) {
+        var id = i == 0 ? older : younger;
+        var text = i == 0 ? (step < 10 ? 6 : 2) : (step < 6 ? 6 : 7);
+        p.check.node = id;
+        compare_flag(&p.check, "version-text", flex_node(&p.tree, id).context == bits(usize, &a.label[text]) &&
+            YGNodeGetContext(p.refs[id]) == bits(Trace*, &b.label[text]));
+    }
 }
 
 fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Comparison {
@@ -357,7 +476,10 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
     }
     p.originals = p.tree.count;
     var config = oracle_open(&p.tree, &p.refs[0], countof(p.refs));
-    defer oracle_close(config, &p.refs[0]);
+    defer {
+        if p.retired { YGConfigFree(config); }
+        else { oracle_close(config, &p.refs[0]); }
+    }
     var local: PanelTrace = default;
     var native: PanelTrace = default;
     if options.text {
@@ -374,7 +496,7 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
     var last: usize = options.versions ? 17 : 11;
     for (var step: usize = cold ? 1 : 0; step < last; step++) {
         if step == 1 {
-            if options.versions {
+            if options.versions && !options.chain {
                 var other = panel_clone(&p);
                 for (var id: usize = 2; id <= p.originals; id++) { p.path[id].other = id; }
                 p.path[1].other = other;
@@ -385,8 +507,8 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
                 else { panel_height(&p, 5, 18.5); }
             }
         }
-        if step == 2 || step == 9 { panel_order(&p, 8, step == 2 ? -2 : 0); }
-        if step == 3 || step == 8 {
+        if step == 2 || (!options.chain && step == 9) { panel_order(&p, 8, step == 2 ? -2 : 0); }
+        if step == 3 || (!options.chain && step == 8) {
             var id = panel_write(&p, 4);
             // A copied style still borrows its grid declaration. Give
             // this item its own line storage before extending its span.
@@ -395,13 +517,15 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
             axis.end = flex_grid_line(span, true);
             YGNodeStyleSetGridColumnEndSpan(p.refs[id], span);
         }
-        if step == 4 || step == 9 {
+        if step == 4 || (!options.chain && step == 9) {
             panel_order(&p, 6, step == 4 ? -3 : 0);
             if options.text {
                 panel_label(&p, p.path[6].active, step == 4 ? 6 : 2, &local, &native, true);
             } else { panel_height(&p, p.path[6].active, step == 4 ? 19.25 : 11); }
         }
-        if options.versions {
+        if options.chain {
+            if step >= 5 && !panel_chain_step(&p, step, &local, &native, total, &edited_grid, &second_grid) { break; }
+        } else if options.versions {
             // At 5 the target changes for the first time. The other
             // root must keep the style and measured text from step 4.
             if step == 5 || step == 7 || step == 11 || step == 14 || step == 16 { panel_switch(&p); }
@@ -415,22 +539,45 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
             if step == 13 { panel_order(&p, 5, -4); }
         }
         var active = p.path[1].active;
-        var root: usize = (step == 6 || step == 12 || step == 15) ? 1 : active;
-        var rtl = ((key & 4) != 0) != (step == 5 || step == 7);
+        var root: usize = !options.chain && (step == 6 || step == 12 || step == 15) ? 1 : active;
+        var narrow = options.chain ? step >= 8 && step <= 10 : step == 5;
+        var wide = step == (options.chain ? 12 : 7);
+        var rtl = ((key & 4) != 0) != (narrow || wide);
         var dir = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
-        var width: f32 = step == 5 ? 107.75 : step == 7 ? 274.5 : 191.25;
-        var height: f32 = step == 5 ? 62 : step == 7 ? 137.75 : 83.25;
-        if !panel_draw(&p, total, step, root, width, height, dir, options.wrong) { break; }
+        var width: f32 = narrow ? 107.75 : wide ? 274.5 : 191.25;
+        var height: f32 = narrow ? 62 : wide ? 137.75 : 83.25;
+        var wrong = options.wrong && (!options.chain || step == 6);
+        if !panel_draw(&p, total, step, root, width, height, dir, wrong) { break; }
         if options.text {
             p.check.pass = step;
+            if p.derived != 0 { panel_chain_labels(&p, step, &local, &native); }
+            if options.chain && step == 5 && p.path[6].active == p.path[6].other { total.borrowed_label++; }
+            if p.retired {
+                var activity = root == p.derived ? &total.younger : &total.older;
+                var index: usize = root == p.derived ? 7 : step == 9 ? 6 : 2;
+                var data = &native.data;
+                activity.layouts++;
+                for (var i: usize = 0; i < PanelTexts; i++) { activity.measures += data.offers[i].count; }
+                activity.lines += data.count;
+                activity.label_measures += data.offers[index].count;
+                if step == 9 { total.kept_measures += data.offers[index].count; }
+                for (var i: usize = 0; i < data.count; i++) {
+                    if data.lines[i].label != index { continue; }
+                    activity.label_lines++;
+                    if step == 9 { total.kept_lines++; }
+                }
+            }
             // A cached step can have no baseline calls. Corrupt just
             // the first eligible pair after the copy could be made.
-            var swap = options.swap && !swapped && step >= 1 && local.data.count >= 2;
+            var swap = options.swap && !swapped && step >= (options.chain ? 6 : 1) && local.data.count >= 2;
             panel_reads(&p, &local, &native, total, swap);
             if swap { swapped = true; }
         }
     }
+    if options.chain && !p.retired && p.check.errors == 0 { trap("Expected to retire the source", 0); }
     if options.swap && !swapped && p.check.errors == 0 { trap("No baseline pair to exchange", 0); }
+    // Even on early failure the younger snapshot retires first.
+    if p.derived != 0 && p.path[1].active == p.derived { panel_switch(&p); }
     if p.path[1].other != 0 { YGNodeFreeRecursive(p.refs[p.path[1].other]); }
     if p.path[1].active != 1 { YGNodeFreeRecursive(p.refs[p.path[1].active]); }
     return p.check;
@@ -562,6 +709,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         options.text = true;
         argc--; argv++;
     }
+    if argc > 1 && strcmp(argv[1], "--chain") == 0 {
+        if !options.versions { return 2; }
+        options.chain = true;
+        argc--; argv++;
+    }
     if argc > 1 && strcmp(argv[1], "--swap") == 0 { options.swap = true; argc--; argv++; }
     if argc > 1 && strcmp(argv[1], "--wrong") == 0 { options.wrong = true; argc--; argv++; }
     if options.spans && (options.row || options.original || options.text) { return 2; }
@@ -586,6 +738,17 @@ export fn main(argc: i32, argv: u8**): i32 {
         total.shared, total.detached, "", 0, 0);
     if options.text {
         printf("%s measures=%zu baselines=%zu\n", "labels", total.measures, total.lines, 0, "", 0, 0);
+    }
+    if options.chain {
+        printf("%s retired=%zu borrowed-labels=%zu\n", "chain", total.retired, total.borrowed_label, 0, "", 0, 0);
+        printf("%s layouts=%zu measures=%zu baselines=%zu\n", "older", total.older.layouts,
+            total.older.measures, total.older.lines, "", 0, 0);
+        printf("%s layouts=%zu measures=%zu baselines=%zu\n", "younger", total.younger.layouts,
+            total.younger.measures, total.younger.lines, "", 0, 0);
+        printf("%s older-measures=%zu older-baselines=%zu younger-measures=%zu %s=%u\n", "edited-label",
+            total.older.label_measures, total.older.label_lines, total.younger.label_measures,
+            "younger-baselines", convert(u32, total.younger.label_lines), 0);
+        printf("%s measures=%zu baselines=%zu\n", "older-before-restore", total.kept_measures, total.kept_lines, 0, "", 0, 0);
     }
     printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
         options.spans ? "shared-spans" : options.row ? "panel-row" : "panel-grid",

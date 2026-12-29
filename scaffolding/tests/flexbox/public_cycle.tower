@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+// Seven independent measured roots plus one unrelated layout stream.
+// --full never reads or writes the private native counter. The fast
+// regression advances both clocks past the intervening unrelated calls.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn __atomic_exchange_4(address: u32*, value: u32, order: i32): u32;
+extern fn fflush(stream: void*): i32;
+
+struct Pair {
+    tree: FlexTree; node: FlexNode; refs: ReferenceNode*[2]; config: ReferenceConfig*;
+    tower_calls: Trace; yoga_calls: Trace; check: Comparison;
+}
+
+fn open_pair(p: Pair*, id: usize, shared: u32*): void {
+    p.tree = flex_tree(&p.node, 1);
+    p.tree.generations = shared;
+    var root = flex_add(&p.tree, 0);
+    p.check = { name: id == 8 ? "unrelated" : "measured", seed: id, verbose: true, ..default };
+    if id == 8 {
+        var style = flex_edit(&p.tree, root);
+        style.width = flex_points(20);
+        style.height = flex_points(20);
+    } else {
+        p.tower_calls = { intrinsic: { width: 30, height: 10 }, response: Response.Fixed, ..default };
+        p.yoga_calls = p.tower_calls;
+        flex_set_measure(&p.tree, root, bits(usize, &p.tower_calls), trace_measure);
+    }
+    p.config = oracle_open(&p.tree, &p.refs[0], 2);
+    if id != 8 {
+        YGNodeSetContext(p.refs[1], &p.yoga_calls);
+        YGNodeSetMeasureFunc(p.refs[1], reference_measure);
+    }
+}
+
+fn measured_layout(p: Pair*, distance: usize, width: f32, dir: FlexDirection): void {
+    var before = p.tower_calls.count;
+    var original = p.yoga_calls.count;
+    var c = &p.check;
+    compare_tree(&p.tree, &p.refs[0], c, { width: width, height: FlexUndefined }, dir);
+    compare_calls(c, &p.tower_calls, &p.yoga_calls);
+    compare_flag(c, "receiver", YGNodeGetContext(p.refs[1]) == &p.yoga_calls &&
+        p.node.context == bits(usize, &p.tower_calls));
+    if distance == 0 {
+        compare_flag(c, "initial", p.tower_calls.count == 1 && p.yoga_calls.count == 1 &&
+            p.node.layout.size.width == 30 && p.node.layout.size.height == 10);
+    }
+    if distance != 0 {
+        printf("RESULT %s root=%zu distance=%zu width=%zu %s Tower=%u Yoga=%u\n",
+            "measured", c.seed, distance, convert(usize, p.node.layout.size.width), "calls_added",
+            convert(u32, p.tower_calls.count - before), convert(u32, p.yoga_calls.count - original));
+    }
+}
+
+fn intervening(p: Pair*, repetitions: usize): void {
+    var completed: usize = 0;
+    while completed < repetitions {
+        var stop = completed + 67108864;
+        if stop > repetitions { stop = repetitions; }
+        while completed < stop {
+            flex_layout(&p.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+            YGNodeCalculateLayout(p.refs[1], FlexUndefined, FlexUndefined, convert(u32, FlexDirection.Ltr));
+            completed++;
+        }
+        compare_nodes(&p.tree, &p.refs[0], &p.check, true);
+        compare_flag(&p.check, "fixed", p.node.layout.size.width == 20 && p.node.layout.size.height == 20);
+        printf("PROGRESS %s completed=%zu of=%zu differences=%zu\n",
+            "unrelated", completed, repetitions, p.check.errors, "", 0, 0);
+        fflush(null);
+    }
+}
+
+fn set_limits(p: Pair*, w: f32, h: f32): void {
+    var style = flex_edit(&p.tree, 1);
+    style.max_width = w == w ? flex_points(w) : default;
+    style.max_height = h == h ? flex_points(h) : default;
+    YGNodeStyleSetMaxWidth(p.refs[1], w);
+    YGNodeStyleSetMaxHeight(p.refs[1], h);
+}
+
+// Cross pairs of old and new caps below, at and above the original
+// content size. Include an uncapped offer, a new owner width, changes
+// to the configuration and direction, and both repeated and fresh passes.
+fn limits(): i32 {
+    var counter = bits(u32*, dlsym(null, "oracle_generation"));
+    if counter == null { trap("Missing pinned generation counter", 0); }
+    var widths: f32[4] = { FlexUndefined, 20, 30, 60 };
+    var heights: f32[4] = { FlexUndefined, 6, 10, 22 };
+    var errors: usize = 0;
+    var failed: usize = 0;
+    var observations: usize = 0;
+    var calls: usize = 0;
+    for (var seed: usize = 0; seed < 4096; seed++) {
+        var shared: u32 = 0;
+        var p: Pair = default;
+        open_pair(&p, 1, &shared);
+        defer oracle_close(p.config, &p.refs[0]);
+        p.check.seed = seed;
+        p.check.verbose = false;
+        __atomic_exchange_4(counter, 0, 5);
+        var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+        var dir = FlexDirection.Ltr;
+        set_limits(&p, widths[seed & 3], heights[(seed >> 4) & 3]);
+        for (var step = 0; step < 4; step++) {
+            if step == 1 {
+                p.tower_calls.intrinsic = { width: 47, height: 19 };
+                p.yoga_calls.intrinsic = p.tower_calls.intrinsic;
+                compare_flag(&p.check, "resize", flex_mark_dirty(&p.tree, 1));
+                YGNodeMarkDirty(p.refs[1]);
+                set_limits(&p, widths[(seed >> 2) & 3], heights[(seed >> 6) & 3]);
+                if (seed & 256) != 0 {
+                    shared = 0xffffffff;
+                    __atomic_exchange_4(counter, shared, 5);
+                }
+                if (seed & 512) != 0 { dir = FlexDirection.Rtl; }
+                if (seed & 1024) != 0 { p.tree.scale = 2; YGConfigSetPointScaleFactor(p.config, 2); }
+                if (seed & 2048) != 0 { owner.width = 61; }
+            }
+            if step == 3 {
+                compare_flag(&p.check, "mark", flex_mark_dirty(&p.tree, 1));
+                YGNodeMarkDirty(p.refs[1]);
+            }
+            compare_nodes(&p.tree, &p.refs[0], &p.check, false);
+            compare_tree(&p.tree, &p.refs[0], &p.check, owner, dir);
+            compare_calls(&p.check, &p.tower_calls, &p.yoga_calls);
+        }
+        observations += p.check.visits;
+        calls += p.yoga_calls.count;
+        errors += p.check.errors;
+        if p.check.errors != 0 { failed++; }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u errors=%u\n",
+        "limits", 4096, 16384, observations, "failed", convert(u32, failed), convert(u32, errors));
+    printf("TOTAL %s calls=%zu\n", "limits", calls, 0, 0, "", 0, 0);
+    return failed == 0 ? 0 : 1;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1], "--limits") == 0 { return limits(); }
+    var full = argc == 2 && strcmp(argv[1], "--full") == 0;
+    var short_run = argc == 2 && strcmp(argv[1], "--short") == 0;
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc != 1 && !full && !short_run && !wrong { return 2; }
+    var period: usize = short_run ? 16 : 4294967295;
+    var shared: u32 = 0;
+    var pairs: Pair[8] = default;
+    for (var i: usize = 0; i < 8; i++) { open_pair(&pairs[i], i + 1, &shared); }
+    for (var i: usize = 0; i < 7; i++) {
+        measured_layout(&pairs[i], 0, FlexUndefined, FlexDirection.Ltr);
+    }
+    var layouts: usize = 14;
+    if full || short_run {
+        intervening(&pairs[7], period - 7);
+        layouts += period - 7;
+    } else {
+        // A fresh single-threaded executable, with its own pinned archive.
+        var counter = bits(u32*, dlsym(null, "oracle_generation"));
+        if counter == null { trap("Missing pinned generation counter", 0); }
+        var previous = __atomic_exchange_4(counter, 0xffffffff, 5);
+        if previous != 7 || shared != 7 { trap("Expected seven initial layouts", 0); }
+        shared = 0xffffffff;
+    }
+    // Detaching root 4 loses its hit and moves root 6 one call
+    // earlier in the sequence. Their opposite call-count errors cancel
+    // in the aggregate. Check both roots separately.
+    if wrong { pairs[3].tree.generations = null; }
+    for (var i: usize = 0; i < 7; i++) {
+        var p = &pairs[i];
+        compare_nodes(&p.tree, &p.refs[0], &p.check, false);
+        p.tower_calls.intrinsic.width = 47;
+        p.yoga_calls.intrinsic.width = 47;
+        compare_flag(&p.check, "mark", flex_mark_dirty(&p.tree, 1));
+        YGNodeMarkDirty(p.refs[1]);
+        compare_nodes(&p.tree, &p.refs[0], &p.check, false);
+        compare_flag(&p.check, "invalidated", p.node.dirty && YGNodeIsDirty(p.refs[1]));
+    }
+    var order: usize[7] = { 2, 1, 3, 4, 5, 7, 6 };
+    for (var i: usize = 0; i < 7; i++) {
+        var id = order[i];
+        measured_layout(&pairs[id - 1], period + i + 1 - id, id == 5 ? 61 : FlexUndefined,
+            id == 3 ? FlexDirection.Rtl : FlexDirection.Ltr);
+    }
+    var differences: usize = 0;
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var local: usize = 0;
+    var native: usize = 0;
+    foreach (var &p in &pairs) {
+        differences += p.check.errors;
+        if p.check.errors != 0 { failed++; }
+        visits += p.check.visits;
+        local += p.tower_calls.count;
+        native += p.yoga_calls.count;
+        oracle_close(p.config, &p.refs[0]);
+    }
+    printf("TOTAL %s period=%zu layouts_per_engine=%zu snapshots=%zu %s Tower=%u Yoga=%u\n",
+        "public-cycle", period, layouts, visits, "calls", convert(u32, local), convert(u32, native));
+    printf("TOTAL %s period=%zu failed_roots=%zu differences=%zu\n",
+        "public-cycle", period, failed, differences, "", 0, 0);
+    return differences == 0 ? 0 : 1;
+}

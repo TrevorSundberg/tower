@@ -16,7 +16,7 @@ struct Measures {
     calls: Constraints[16]; count: usize; intrinsic: f32;
     baselines: FlexSize[16]; samples: usize;
 }
-struct Sample { nodes: FlexNode[24]; tree: FlexTree; measured: Measures; }
+struct Sample { nodes: FlexNode[24]; tree: FlexTree; measured: Measures; sequence: u32; }
 
 fn batch_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var data = bits(Measures*, context);
@@ -53,6 +53,11 @@ fn same_measures(a: Measures*, b: Measures*): bool {
 
 fn populate(sample: Sample*, seed: usize): void {
     sample.tree = flex_tree(&sample.nodes[0], sizeof(decltype(sample.nodes)) / sizeof(FlexNode));
+    // Half use caller storage. Both sequences roll over on the pass
+    // that dirties measured content, without sharing a word across jobs.
+    sample.sequence = 0xfffffff7;
+    if seed % 2 == 0 { sample.tree.generations = &sample.sequence; }
+    else { sample.tree.generation = sample.sequence; }
     sample.measured.intrinsic = convert(f32, 11 + seed % 89);
     generate(&sample.tree, convert(u32, seed));
 }
@@ -106,6 +111,9 @@ fn same_result(a: FlexNode*, b: FlexNode*): bool {
         && x.direction == y.direction && x.overflow == y.overflow && a.dirty == b.dirty && a.new_layout == b.new_layout
         && a.parent == b.parent && a.first == b.first && a.last == b.last && a.sibling == b.sibling
         && a.style.order == b.style.order && a.baseline_child == b.baseline_child
+        && a.last_generation == b.last_generation && a.history.retained == b.history.retained
+        && a.intrinsic_width.generation == b.intrinsic_width.generation
+        && a.intrinsic_height.generation == b.intrinsic_height.generation
         && a.reference_baseline == b.reference_baseline && (a.baseline != null) == (b.baseline != null);
 }
 
@@ -168,6 +176,13 @@ export fn main(argc: i32, argv: u8**): i32 {
                     other++;
                     worker_calls += parallel[i].measured.count;
                     worker_samples += parallel[i].measured.samples;
+                }
+                var wanted = pass < 8 ? 0xfffffff8 + pass : pass - 7;
+                if scalar[i].tree.generation != convert(u32, wanted) ||
+                    parallel[i].tree.generation != convert(u32, wanted) {
+                    printf("GENERATION DIFF seed=%zu pass=%zu scalar=%zu parallel=%zu\n", first + i, pass,
+                        convert(usize, scalar[i].tree.generation), convert(usize, parallel[i].tree.generation));
+                    return 1;
                 }
                 if scalar[i].tree.count != parallel[i].tree.count { return 1; }
                 for (var id: usize = 1; id <= scalar[i].tree.count; id++) {

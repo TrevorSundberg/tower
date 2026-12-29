@@ -33,13 +33,14 @@ fn flex_min_transfer(tree: FlexTree*, view: FlexNode*, row: bool, source: f32, o
     return flex_ratio(tree, view, !row, source);
 }
 
-fn flex_read_min(node: FlexNode*, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
+fn flex_read_min(tree: FlexTree*, node: FlexNode*, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
     var value = flex_along(node.min_content, row);
     if value == value { return { value: value, valid: true, ..default }; }
     if node.measure == null && node.first == 0 { return { valid: true, ..default }; }
     var memo = row ? node.intrinsic_width : node.intrinsic_height;
-    if !memo.valid || memo.version != flex_version(node) || memo.direction != direction ||
-        (memo.uses_width && !flex_near(width, memo.owner_width)) { return default; }
+    if !memo.valid || (memo.uses_width && !flex_near(width, memo.owner_width)) { return default; }
+    if memo.generation != tree.generation && (memo.version != flex_version(node) ||
+        memo.direction != direction || (node.dirty && !flex_same_generation(tree, node))) { return default; }
     if node.measure != null {
         // The callback can change the direction. Resolve logical edges
         // after it returns and on each hit, leaving the layout untouched.
@@ -77,7 +78,7 @@ fn flex_min_children(tree: FlexTree*, parent: usize, walk: FlexMinWalk*): void {
         if size == size {
             if view.style.content_box { size += flex_frame(&view, row); }
         } else {
-            var result = flex_read_min(child, row, walk.width, walk.direction);
+            var result = flex_read_min(tree, child, row, walk.width, walk.direction);
             if !result.valid {
                 var id = flex_own_child(tree, parent, pos);
                 result = flex_probe_min(tree, id, row, walk.width, walk.direction);
@@ -146,14 +147,15 @@ fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: 
     result.owner_width = width;
     result.direction = direction;
     result.version = flex_version(node);
+    result.generation = tree.generation;
     result.valid = true;
     if row { node.intrinsic_width = result; }
     else { node.intrinsic_height = result; }
-    return node.measure == null ? result : flex_read_min(node, row, width, direction);
+    return node.measure == null ? result : flex_read_min(tree, node, row, width, direction);
 }
 
 fn flex_intrinsic_size(tree: FlexTree*, id: usize, row: bool, width: f32, direction: FlexDirection): f32 {
-    var result = flex_read_min(flex_node(tree, id), row, width, direction);
+    var result = flex_read_min(tree, flex_node(tree, id), row, width, direction);
     if result.valid { return result.value; }
     return flex_probe_min(tree, id, row, width, direction).value;
 }
