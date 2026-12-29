@@ -3,6 +3,7 @@ import library.float_vectors;
 import library.vector;
 import gpu;
 import gpu_device;
+import gpu_device as persistent;
 import matrix4;
 import sprite_list;
 import sprite_pages;
@@ -25,7 +26,7 @@ struct SpritePainter {
     pipelines: GpuRenderPipeline*[4];          // by blend. The first one lays sprites over what is there
     views: GpuBuffer*; view_room: usize;       // one PainterView every 256 bytes
     sprites: GpuBuffer*; sprite_room: usize;
-    bindings: GpuBindings*[4]; bound: GpuTexture*[4];    // by page
+    bindings: GpuBindings*[4]; bound: persistent.GpuTexture*[4];    // by page
 }
 
 // False when the shaders are refused at once or the device has failed.
@@ -115,7 +116,7 @@ fn painter_area(view: SpriteView*, width: i32, height: i32, matrix: Matrix4*): P
 // Draws the list into the target, whose size is given. clear holds r, g, b and a, or
 // is null to keep the contents. Call it at most once per frame, because the frame
 // sees the last list written. False when the device refuses something.
-fn SpritePainter_draw(painter: SpritePainter*, frame: GpuFrame*, target: GpuTexture*, width: u32, height: u32, clear: f32*, list: SpriteList*, pages: SpritePages*): bool {
+fn SpritePainter_draw(painter: SpritePainter*, frame: GpuFrame*, target: persistent.GpuTexture*, width: u32, height: u32, clear: f32*, list: SpriteList*, pages: SpritePages*): bool {
     if !painter.write(list) { return false; }
     var pass = gpu_frame_render_into(frame, target, clear);
     if pass == null { return false; }

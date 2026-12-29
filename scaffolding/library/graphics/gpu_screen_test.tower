@@ -4,6 +4,7 @@ import library.window;
 import ..host.clock_scripted;
 import gpu;
 import gpu_device;
+import gpu_device as persistent;
 import gpu_screen;
 
 // A screen whose device fails and works as the test says. tests/platform/screen_checks.tower
@@ -17,10 +18,10 @@ export fn gpu_device_close(device: GpuDevice*): void { script.closed++; script.p
 export fn gpu_device_status(device: GpuDevice*): GpuStatus { return script.status; }
 export fn gpu_device_detail(device: GpuDevice*): u8* { return "why"; }
 export fn gpu_device_resize(device: GpuDevice*, width: u32, height: u32): void {}
-export fn gpu_device_texture(device: GpuDevice*, options: GpuTextureOptions*): GpuTexture* { script.pictures++; return bits(GpuTexture*, &script); }
-export fn gpu_device_release_texture(device: GpuDevice*, texture: GpuTexture*): void { if texture != null { script.pictures--; } }
+export fn gpu_device_texture(device: GpuDevice*, options: GpuTextureOptions*): persistent.GpuTexture* { script.pictures++; return bits(persistent.GpuTexture*, &script); }
+export fn gpu_device_release_texture(device: GpuDevice*, texture: persistent.GpuTexture*): void { if texture != null { script.pictures--; } }
 export fn gpu_device_begin(device: GpuDevice*): GpuFrame* { return bits(GpuFrame*, &script); }
-export fn gpu_frame_end(frame: GpuFrame*, shown: GpuTexture*): GpuStatus { return script.status; }
+export fn gpu_frame_end(frame: GpuFrame*, shown: persistent.GpuTexture*): GpuStatus { return script.status; }
 export fn window_status(window: Window*): WindowStatus* { return &harbor; }
 export fn program_print(text: u8*): void {}
 export fn program_flush(): void {}

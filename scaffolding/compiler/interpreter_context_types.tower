@@ -116,6 +116,8 @@ struct IMContext {
     literal_states: work_vector(u8);
     // Checked-tree inspection and diagnostic reporting for grammar check hooks.
     checked_active: bool;
+    // The original function while checking syntax in an unused template.
+    checked_template: void*;
     checked_root: u64;
     checked_site: usize;
     checked_capture_kind: void*;

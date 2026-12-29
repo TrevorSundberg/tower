@@ -1,0 +1,14 @@
+import tower;
+import library.checked;
+
+fn is_word_size(size: usize): bool { return size == 4; }
+
+parse Statement |= 'require_word' '(' $size:TowerExpression ')' ';'
+    => replace { if comptime(rule_module.is_word_size($size)) {} }
+    check {
+        var stmt = checked_output();
+        if !checked_info(stmt).valid { report(size, "No typed statement"); }
+        var condition = checked_info(stmt).value;
+        if !checked_info(condition).constant { report(size, "No compile-time value"); }
+        if checked_info(condition).bits == 0 { report(size, "Word must be four bytes"); }
+    };

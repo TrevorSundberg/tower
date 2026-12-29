@@ -4,6 +4,7 @@ import library.program_types;
 import library.window;
 import gpu;
 import gpu_device;
+import gpu_device as persistent;
 
 // A device for one window, with a picture that follows the window's size. Draw each
 // frame into the picture, and the end of the frame shows it. The screen owns the
@@ -25,7 +26,7 @@ struct GpuScreen {
     failed: function(void, void*, u8*);
     context: void*;                        // for these three
     device: GpuDevice*;
-    picture: GpuTexture*;                  // a GpuTextureTarget. Its contents last until its size changes.
+    picture: persistent.GpuTexture*;                  // a GpuTextureTarget. Its contents last until its size changes.
     width: u32; height: u32;               // of the picture
     // The screen's own. tries counts since a device was lost, and next is when to try again.
     made: bool; told: bool; tries: u32; next: u64;

@@ -281392,3 +281392,89 @@ These timings cover reuse on one stable toolchain and checkout. CMake build
 trees remain tied to their configured source, SDK and host installation.
 The change affects build rules and shell orchestration. Compiler and runtime
 source instrumentation was outside this comparison.
+
+### 29 December 2026. Grammar checks on concrete generic functions
+
+A user rule imported from another module can emit a constant condition
+and inspect it using `checked_info(checked_output()).value`. In a generic
+function the checker walked the original parse tree, which lacks a typed
+condition. The compiler at 2ff263013 rejected a valid layout with
+`No typed statement`. A shader rule that skips an invalid handle accepted
+a recursive helper reached through a generic entry.
+
+The final check walk now indexes the published functions by their
+definition entities. It carries each concrete function through the
+declaration wrappers, then visits its checked body including the selected
+branch of a staged conditional. An unused template can still report a
+source error before requesting typed output. That request ends the check
+until the template has an instance. No new grammar or runtime operation
+is required.
+
+The reporting token and the generic call can belong to different files.
+An early version compared the caller with the template's owner. When the
+shader rule reported a recursive call in an imported helper, the trace
+left out the caller's filename. The semantics unit now consults the
+frontend's source map at the reported offset and at each use. The initial
+`verify_release --compare` failed its symbol inventory on all four targets.
+The inventory now names the existing `frontend_modules_location` export
+for that unit.
+
+On Linux x64 with LLVM 19, the native CTest selection for check hooks,
+declaration diagnostics, generics, completion aliases, run blocks, syntax
+holes and hygiene passed 42 checks at one and four workers in 93.10 s.
+Both declaration-call drivers and execution `core-static` passed.
+The 361-file differential against 2ff263013 had zero changes in
+acceptance, errors or Foundation. The new cases are separate. The graph
+and fast interpreters agreed across 15 examples with one, four and eight
+workers. Swapping two imports with the same call on line 5 selected the
+other file. In a direct call competing with an earlier nested request,
+the direct call was discovered first. A shared instance has one trace.
+The language makes no promise of the earliest textual call.
+
+After adding that single import, the rebuilt verifier passed object,
+IR, symbol and explicit grammar comparisons for Linux, Wasm, Windows
+and Apple. With the release settings, one worker and CPU 8, six
+alternating pairs after a warm-up gave median milliseconds of 686.5
+and 687 on the prior hook smoke program and 1175 and 1183.5 on
+`run_blocks`. Each compiler printed the expected bytes at the same
+executable path. Both timing ranges overlap. This compares complete
+invocations and gives no evidence of a speedup.
+
+The first complete local run on 63297c007 stopped at 197.54 s. Linux
+and Windows both rejected an ambiguous `GpuTexture` at
+`vulkan/device/state.tower` line 95. The pinned compiler and the
+candidate reproduced this on the upstream source. Frame and persistent
+device APIs each have their own texture type and their storage bits are
+8 and 2. Device consumers with both imports now select the device names
+through `persistent`. The screen example only needs the device import.
+The new frame dependency `compute_indirect.tower` was also missing from
+installed resources. I added it to the Tower inventory and regenerated
+`builtin_modules.txt` with `list_builtin_modules.tower`.
+
+The staged compiler built the Linux platform executable and Windows
+Foundation in 3.59 s and 3.70 s in a private copy. The three programs
+using these APIs compiled with the target providers. Standalone checks
+of the nine library files first requested a target provider, which those
+files do not import. They passed as individual modules without providers,
+including `webgpu/page_device.tower` for Wasm. No test was removed.
+
+The next full run passed all 253 native tests and the sanitizer lanes.
+The Windows package still passed a raw list to `d3d12_gpu_compute_pass`.
+Both compilers reproduced the type error in the untouched graphics
+fixture on 63297c007. The fixture now passes its compute command record.
+It dispatches directly, so the dispatch signature is null. The later
+indirect draw still uses its draw signature. The bootstrap and candidate
+emitted identical x86-64 COFF objects.
+
+Three Node assertions also expected cross-file instantiation traces
+without the caller path. I read the diagnostics from portable Wasm at
+both pointer widths, LLVM Wasm and the project client. They preserved
+the template node limit and error offsets 166 and 57. The two fixtures
+now require `input.tower` and `main.tower` in the corresponding frames.
+All three selected Node tests passed with these exact expectations.
+
+The merged GPU timestamp test opened the landing page. It timed out
+waiting for the editor status element. Opening the same packaged site at
+`/playground/` reached the indirect example and exercised the unmodified
+compute and render timestamp checks. On the local RTX 4060 Ti, Chromium
+reported four increasing timestamps and a nonzero final value.

@@ -27,7 +27,7 @@ test.beforeEach(async ({context}) => {
 
 test('the indirect example reports ordered GPU timestamps around its passes', {tag:'@desktop-only'}, async ({page}, info) => {
   test.setTimeout(120000);
-  await page.goto('/');
+  await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#project-kind').selectOption('example:gpu_indirect');
   await expect(page.locator('#filename')).toHaveText('main.tower');

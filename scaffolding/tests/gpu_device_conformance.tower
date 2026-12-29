@@ -8,6 +8,7 @@ import library.libc;
 import library.window;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
+import library.graphics.gpu_device as persistent;
 
 // What every backend of library/graphics/gpu_device.tower must do. It draws with the
 // GPU into textures and a hidden window, reads the pixels back, and shows nothing.
@@ -29,7 +30,7 @@ var stage: u32 = 0;
 var show: bool = false;
 var waited: u64 = 0;
 var nonsense: GpuRenderPipeline* = null;
-var shown: GpuTexture* = null;
+var shown: persistent.GpuTexture* = null;
 
 fn same(a: Color, b: Color): bool { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
 // A different color for every texel and seed.
@@ -39,7 +40,7 @@ fn pattern(x: u32, y: u32, seed: u32): Color {
 fn fill_pattern(pixels: Color*, width: u32, height: u32, seed: u32): void {
     for (var y: u32 = 0; y < height; y++) { for (var x: u32 = 0; x < width; x++) { pixels[convert(usize, y * width + x)] = pattern(x, y, seed); } }
 }
-fn write_pattern(texture: GpuTexture*, width: u32, height: u32, seed: u32): void {
+fn write_pattern(texture: persistent.GpuTexture*, width: u32, height: u32, seed: u32): void {
     var pixels = alloc(Color, convert(usize, width * height));
     assert(pixels != null, "memory");
     fill_pattern(pixels, width, height, seed);
@@ -47,7 +48,7 @@ fn write_pattern(texture: GpuTexture*, width: u32, height: u32, seed: u32): void
     free(pixels); // a write is copied during the call
 }
 var Red: Color = {r: 200, g: 1, b: 2, a: 3};
-fn look(frame: GpuFrame*, texture: GpuTexture*, x: u32, y: u32, width: u32, height: u32, color: function(Color, u32, u32), name: u8*): void {
+fn look(frame: GpuFrame*, texture: persistent.GpuTexture*, x: u32, y: u32, width: u32, height: u32, color: function(Color, u32, u32), name: u8*): void {
     assert(look_count < 32, "room for looks");
     looks[look_count] = {read: gpu_frame_read(frame, texture, x, y, width, height), name: name, width: width, height: height, color: color};
     assert(looks[look_count].read != null, name);
@@ -135,7 +136,7 @@ fn buffer_copy(): void {
 }
 // 48 MiB in one frame, more than an upload buffer holds.
 fn many_uploads(): void {
-    var textures: GpuTexture*[12];
+    var textures: persistent.GpuTexture*[12];
     for (var i: usize = 0; i < 12; i++) {
         textures[i] = gpu_device_texture_2d(device, 1024, 1024, 0);
         write_pattern(textures[i], 1024, 1024, 7);

@@ -1,0 +1,11 @@
+import tower;
+import word_rules as rules;
+
+fn width(T: type): usize {
+    require_word(sizeof(T));
+    return sizeof(T);
+}
+
+fn measure(U: type): usize { return width(U); }
+print(width(u32));
+print(measure(u16));

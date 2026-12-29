@@ -1,6 +1,7 @@
 import tower;
 import gpu;
 import gpu_device;
+import gpu_device as persistent;
 
 // What gpu_device describes and no backend does yet, in one place, so that every
 // backend refuses it with the same words. Each function returns the reason, or null to
@@ -9,7 +10,7 @@ import gpu_device;
 // largest is the backend's limit for width and height.
 fn gpu_texture_refusal(options: GpuTextureOptions*, largest: u32): u8* {
     if options.width == 0 || options.height == 0 || options.width > largest || options.height > largest { return "gpu_device_texture: width and height"; }
-    if (options.uses & ~(GpuTextureTarget | GpuTextureStorage)) != 0 { return "gpu_device_texture: uses"; }
+    if (options.uses & ~(GpuTextureTarget | persistent.GpuTextureStorage)) != 0 { return "gpu_device_texture: uses"; }
     if options.format != 0 && options.format != GpuRgba8Unorm { return "gpu_device_texture: format"; }
     if options.layers > 1 { return "gpu_device_texture: layers"; }
     if options.mips > 1 { return "gpu_device_texture: mips"; }

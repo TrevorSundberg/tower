@@ -5,3 +5,6 @@ shader_direct
 shader_mutual
 shader_alt_recursive
 suggest_property
+report_generic
+report_unused
+shader_generic

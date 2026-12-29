@@ -3,6 +3,7 @@ import library.clock;
 import library.vector;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
+import library.graphics.gpu_device as persistent;
 import library.graphics.gpu_refusals;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.counted_abi;
@@ -132,7 +133,7 @@ export fn gpu_device_begin(handle: GpuDevice*): GpuFrame* {
     return bits(GpuFrame*, slot);
 }
 
-export fn gpu_frame_end(frame: GpuFrame*, shown: GpuTexture*): GpuStatus {
+export fn gpu_frame_end(frame: GpuFrame*, shown: persistent.GpuTexture*): GpuStatus {
     var slot = bits(VulkanSlot*, frame);
     var device = slot.device;
     if device.status != GpuStatus.Ready { return device.status; }
@@ -300,7 +301,7 @@ export fn gpu_end_compute(pass: GpuComputePass*): void {
 
 // ---- Copies and readbacks --------------------------------------------------------
 
-export fn gpu_frame_buffer_to_texture(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, target: GpuTexture*,
+export fn gpu_frame_buffer_to_texture(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, target: persistent.GpuTexture*,
     x: u32, y: u32, width: u32, height: u32): void {
     var slot = bits(VulkanSlot*, frame);
     var device = slot.device;
@@ -311,7 +312,7 @@ export fn gpu_frame_buffer_to_texture(frame: GpuFrame*, buffer: GpuBuffer*, offs
     vulkan_layout(device, slot.draws, texture.image, LayoutTransferTarget, LayoutShaderRead);
 }
 
-export fn gpu_frame_read(frame: GpuFrame*, source: GpuTexture*, x: u32, y: u32, width: u32, height: u32): GpuReadback* {
+export fn gpu_frame_read(frame: GpuFrame*, source: persistent.GpuTexture*, x: u32, y: u32, width: u32, height: u32): GpuReadback* {
     var slot = bits(VulkanSlot*, frame);
     var device = slot.device;
     var texture = vulkan_texture(source);

@@ -34,25 +34,37 @@ fn sem_check_root_is_definition(root: void*): bool {
     return sem_check_is_definition(node);
 }
 
-fn sem_check_fail_at(c: SemanticContext*, offset: usize, text: u8*): void {
-    if !sem_ok(c) { return; }
-    c.program.error_offset = offset;
-    var count = sem_length(text);
-    if !c.program.error.reserve(count + 1) {
-        sem_resource_record(c.program, WorkBudgetError.Memory, offset);
-        return;
+// A definition has no Foundation node. Gather its checked instances in
+// publication order, leaving an empty entry for an unused function.
+fn sem_check_instances(c: SemanticContext*): SemanticTable* {
+    if c.templates == null || c.templates.count == 0 { return null; }
+    var index = sem_table(c);
+    if index == null { return null; }
+    for (var i = 0 .. c.templates.capacity) {
+        var entry = c.templates.entries[i];
+        if entry != null && entry.value != null && sem_state(c, index, entry.value) == null { return null; }
     }
-    copy(c.program.error.data, text, count + 1);
-    c.program.error.length = count;
+    foreach (var f in &c.program.functions) {
+        var definition = generic_definition(c.generics, f);
+        if definition == f { continue; }
+        var group = sem_find(index, null, definition);
+        if group == null { continue; }
+        group.value ??= sem_list(c);
+        if group.value == null || !sem_push_checked(c, bits(vector(void*)*, group.value), f) { return null; }
+    }
+    return index;
 }
 
-fn sem_check_resolve_output(node: void*): void* {
+struct CheckVisit { node: void*; instance: void*; unused_template: void*; }
+
+fn sem_check_resolve_output(node: void*, instances: SemanticTable*): void* {
     if node == null { return null; }
     if sem_get(node) != null { return node; }
     var cur = node;
     loop {
         if cur == null { return null; }
         if sem_get(cur) != null { return cur; }
+        if instances != null && sem_find(instances, null, cur) != null { return cur; }
         if sem_is(cur, "CoreAttributed") {
             var wrap = sem_member(cur, "declaration");
             if wrap != null && sem_child_count(wrap) != 0 {
@@ -108,8 +120,10 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
     // syntax components retain both the body and the grammar alternative.
     var defs: vector(void*) = default;
     defer defs.dispose();
+    var has_checks = false;
     foreach (var fn_entity in &c.program.functions) {
         if sem_check_is_definition(fn_entity) {
+            if !sem_run_definition(fn_entity) { has_checks = true; }
             if !defs.push(fn_entity) {
                 sem_resource_record(c.program, WorkBudgetError.Memory, 0);
                 return;
@@ -119,7 +133,9 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
     if defs.length == 0 { return; }
 
     var capture_seq: u64 = convert(u64, count) + 16;
-    var stack: vector(void*) = default;
+    var instances = has_checks ? sem_check_instances(c) : null;
+    if !sem_ok(c) { return; }
+    var stack: vector(CheckVisit) = default;
     defer stack.dispose();
     var args: vector(u64) = default;
     defer args.dispose();
@@ -131,20 +147,46 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
         var root_base = bases[i];
         if sem_check_root_is_definition(root) { continue; }
         stack.length = 0;
-        if !stack.push(root) {
+        if !stack.push({node: root, ..default}) {
             sem_resource_record(c.program, WorkBudgetError.Memory, root_base);
             return;
         }
         var revision = sem_syntax_revision(c, root);
         while stack.length != 0 && sem_ok(c) {
             stack.length--;
-            var node = stack.data[stack.length];
+            var visit = stack.data[stack.length];
+            var node = visit.node;
             if node == null { continue; }
+            if visit.instance != null && generic_definition(c.generics, visit.instance) == node {
+                node = visit.instance;
+                visit.instance = null;
+            }
             if sem_is(node, "CoreSyntaxOperand") && sem_member(node, "splice") == null { continue; }
             var emitted = sem_run_actual(c, node);
             var data = bits(SyntaxCheckData*, compiler_node_get(node, CompilerSyntaxCheck));
-            if data != null && data.entries.length != 0 {
-                var checked_entity = sem_check_resolve_output(emitted);
+            var hooks = data != null && data.entries.length != 0;
+            var checked_entity = hooks ? sem_check_resolve_output(emitted, instances) : emitted;
+            if instances != null && checked_entity != null && (hooks || sem_is(node, "CoreFunction")) {
+                var group = sem_find(instances, null, checked_entity);
+                if group != null {
+                    // Process any wrappers in the source tree with the concrete
+                    // output, then switch to the cloned function for its body.
+                    if visit.instance == null && group.value != null {
+                        var list = bits(vector(void*)*, group.value);
+                        var left = list.length;
+                        while left != 0 {
+                            if !stack.push({node: node, instance: list.data[--left], ..default}) {
+                                sem_resource_record(c.program, WorkBudgetError.Memory, root_base);
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    if visit.instance == null { visit.unused_template = checked_entity; }
+                    checked_entity = visit.instance;
+                }
+            }
+            if hooks {
                 foreach (var &entry in &data.entries) {
                     if !sem_ok(c) { break; }
                     if sem_run_body(entry.check_body) { continue; }
@@ -191,14 +233,18 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                     if ready {
                         interpreter_checked_begin(&invocation, checked_entity, site,
                             c.program.modules != null ? c.program.modules.capture_kind : null);
+                        // On unused templates, run source checks up to the
+                        // first operation that needs a concrete body.
+                        invocation.context.checked_template = visit.unused_template;
                         while !invocation.state.done {
                             interpreter_invocation_step(&invocation, convert(usize, EvaluationFuel));
+                            if visit.unused_template != null && invocation.context.waiting == visit.unused_template { break; }
                         }
                     }
                     foreach (var row in &registered) { row.projection = true; }
                     if invocation.context.check_reported {
                         var msg = invocation.context.check_report_text.data ?? "Check failed";
-                        sem_check_fail_at(c, invocation.context.check_report_offset, msg);
+                        sem_fail_at(c, visit.instance ?? node, invocation.context.check_report_offset, msg);
                         interpreter_invocation_dispose(&invocation);
                         return;
                     }
@@ -208,7 +254,7 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                         } else {
                             var msg = invocation.context.error.length != 0 ? invocation.context.error.data : "Check hook evaluation failed";
                             var off = invocation.state.error_offset != 0 ? invocation.state.error_offset : site;
-                            sem_check_fail_at(c, off, msg);
+                            sem_fail_at(c, visit.instance ?? node, off, msg);
                         }
                         interpreter_invocation_dispose(&invocation);
                         return;
@@ -224,7 +270,8 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                 // A conditional keeps the parser entity of its selected block
                 // instead of attaching a generated tree. Check that block.
                 var root = sem_member(node, "__run_expanded") ?? emitted;
-                if !stack.push(root) { sem_resource_record(c.program, WorkBudgetError.Memory, root_base); return; }
+                visit.node = root;
+                if !stack.push(visit) { sem_resource_record(c.program, WorkBudgetError.Memory, root_base); return; }
                 continue;
             }
             var child_count = entity_child_count(node);
@@ -234,7 +281,8 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                     return;
                 }
                 for (var j = child_count; j > 0; --j) {
-                    stack.data[stack.length++] = entity_child_at(node, j - 1);
+                    visit.node = entity_child_at(node, j - 1);
+                    stack.data[stack.length++] = visit;
                 }
             }
         }

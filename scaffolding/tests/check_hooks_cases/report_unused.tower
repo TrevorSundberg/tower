@@ -1,0 +1,14 @@
+import tower;
+import library.checked;
+
+parse Statement |= 'named' $id:Identifier '=' $rhs:TowerExpression ';'
+    => replace { var $id = $rhs; }
+    check {
+        if syntax_info(id).text[0] == b'x' { report(id, "Names cannot start with x"); }
+        if !checked_info(checked_output()).valid { report(id, "Expected a typed declaration"); }
+    };
+
+fn unused(T: type): usize {
+    named xbad = 1;
+    return sizeof(T);
+}

@@ -22,4 +22,8 @@ test() {
     check_fixture_rejection("tests/check_hooks_cases/shader_direct.tower", "shader_direct.expected", 397, 14, 12);
     check_fixture_rejection("tests/check_hooks_cases/shader_mutual.tower", "shader_mutual.expected", 200, 11, 12);
     check_fixture_rejection("tests/check_hooks_cases/shader_alt_recursive.tower", "shader_alt_recursive.expected", 95, 6, 12);
+    assert(word_width(i32, 7) == 4 && word_width(f32, 3.0) == 4, "each checked specialization selects its own body");
+    check_fixture_rejection("tests/check_hooks_cases/report_generic.tower", "report_generic.expected", 87, 5, 18);
+    check_fixture_rejection("tests/check_hooks_cases/report_unused.tower", "report_unused.expected", 388, 12, 11);
+    check_fixture_rejection("tests/check_hooks_cases/shader_generic.tower", "shader_generic.expected", 95, 6, 12);
 }

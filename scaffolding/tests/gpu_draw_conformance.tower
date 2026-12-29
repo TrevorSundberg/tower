@@ -10,6 +10,7 @@ import library.file_tree;
 import library.file_requests;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
+import library.graphics.gpu_device as persistent;
 
 // Draws and computes with the shaders in gpu_draw_shaders.tower on the target's
 // library/graphics/gpu_device.tower, and compares every pixel. It needs no window.
@@ -38,12 +39,12 @@ var Width: u32 = 64;
 var Height: u32 = 32;
 
 fn pattern(x: u32, y: u32): Color { return {r: convert(u8, x * 16 + 7), g: convert(u8, y * 16 + 3), b: convert(u8, x * y), a: convert(u8, 255 - x)}; }
-fn write_pattern(texture: GpuTexture*, width: u32, height: u32): void {
+fn write_pattern(texture: persistent.GpuTexture*, width: u32, height: u32): void {
     var pixels: Color[2048];
     for (var y: u32 = 0 .. height) { for (var x: u32 = 0 .. width) { pixels[convert(usize, y * width + x)] = pattern(x & 7, y & 7); } }
     gpu_device_write_texture(device, texture, 0, 0, width, height, bits(void*, &pixels[0]), convert(usize, width) * 4);
 }
-fn look(frame: GpuFrame*, texture: GpuTexture*, width: u32, height: u32, near: i32, color: function(Color, u32, u32), name: u8*): void {
+fn look(frame: GpuFrame*, texture: persistent.GpuTexture*, width: u32, height: u32, near: i32, color: function(Color, u32, u32), name: u8*): void {
     looks[look_count] = {read: gpu_frame_read(frame, texture, 0, 0, width, height), name: name, width: width, height: height, near: near, color: color};
     assert(looks[look_count].read != null, name);
     look_count++;
@@ -75,7 +76,7 @@ fn write_draw(uniforms: GpuBuffer*, slot: u64, where: f32_4, tint: f32_4): void 
     var draw: CheckDraw = {place: where, tint: tint};
     gpu_device_write_buffer(device, uniforms, slot * 256, bits(void*, &draw), sizeof(CheckDraw));
 }
-fn bind_draws(uniforms: GpuBuffer*, texture: GpuTexture*, state: GpuSampler*): GpuBindings* {
+fn bind_draws(uniforms: GpuBuffer*, texture: persistent.GpuTexture*, state: GpuSampler*): GpuBindings* {
     var values: GpuSlotValue[3] = {{binding: 0, buffer: uniforms, size: sizeof(CheckDraw), ..default}, {binding: 1, texture: texture, ..default}, {binding: 2, sampler: state, ..default}};
     var bindings = gpu_device_bindings(device, draws, &values[0], 3);
     assert(bindings != null, "bindings");
@@ -152,7 +153,7 @@ fn compute_all(): void {
     var texture = gpu_device_texture_2d(device, 64, 32, 0);
     var small = gpu_device_texture_2d(device, 8, 8, 0);
     write_pattern(small, 8, 8);
-    var image = gpu_device_texture_2d(device, 8, 8, GpuTextureStorage);
+    var image = gpu_device_texture_2d(device, 8, 8, persistent.GpuTextureStorage);
     var views: GpuSlotValue[2] = {{binding: 0, texture: small, ..default}, {binding: 1, texture: image, ..default}};
     var swapped = gpu_device_bindings(device, images, &views[0], 2);
 

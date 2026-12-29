@@ -5,7 +5,6 @@ import library.input_feed;
 import library.input_state;
 import library.program;
 import library.window;
-import library.graphics.gpu;
 import library.graphics.gpu_device;
 import library.graphics.gpu_screen;
 

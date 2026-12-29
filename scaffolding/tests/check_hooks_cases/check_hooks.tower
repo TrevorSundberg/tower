@@ -3,6 +3,7 @@ import library.checked;
 import library.graphics.indexed_compute;
 import library.graphics.compute_parameters;
 import alt_stage;
+import word_rules as words;
 
 // Verify replace + check with repeated, unused, and keyword-named captures.
 fn check_tagged_value(node: checked_node, label: syntax(Identifier), items: syntax(Identifier*)): void {
@@ -92,6 +93,21 @@ kernel_entry fn smooth_band(input: Band*, output: Band*): void {
 
 checked_fn fn doubled_param(x: i32): i32 {
     return x * 2;
+}
+
+// The second branch is deliberately invalid for the types we instantiate.
+checked_fn fn word_width(T: type, item: T): usize {
+    comptime if sizeof(T) == 4 {
+        require_word(sizeof(T));
+    } else {
+        require_word(1);
+    }
+    return sizeof(T);
+}
+
+fn unused_word(T: type): usize {
+    require_word(sizeof(T));
+    return sizeof(T);
 }
 
 fn run_check_hooks_smoke(): i32 {

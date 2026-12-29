@@ -989,6 +989,8 @@ fn ix_checked_property(m: IMExecution*, n: FoundationNode*, offset: usize): u64 
         return ix_checked_intern(m, m.context.run_result_type, offset);
     }
     if prop == CheckedProperty.Output {
+        // Typed output becomes available only for a concrete instance.
+        if m.context.checked_template != null { m.context.waiting = m.context.checked_template; }
         return m.context.checked_root;
     }
     if prop == CheckedProperty.ReportOffset || prop == CheckedProperty.ReportNode || prop == CheckedProperty.ReportSyntax {

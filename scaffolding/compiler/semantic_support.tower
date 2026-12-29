@@ -25,6 +25,7 @@ import .library.work_buffer;
 extern fn compiler_buffer_allocate(bytes: usize): void*;
 extern fn compiler_buffer_free(pointer: void*): void;
 extern fn compiler_buffer_alignment(): usize;
+extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 
 // Private declaration continuations often retain only a few table entries.
 // Keep their stable arena chunks small; larger slices still request their exact
@@ -864,6 +865,10 @@ export fn sem_position_text(c: SemanticContext*, n: void*): u8* {
         }
         i++;
     }
+    return sem_format_position(c, line, column);
+}
+
+fn sem_format_position(c: SemanticContext*, line: u64, column: u64): u8* {
     var text = sem_cat(c, "line ", sem_decimal(c, line));
     if !sem_ok(c) { return text; }
     text = sem_cat(c, text, ", column ");
@@ -944,11 +949,14 @@ fn sem_instantiation_use(c: SemanticContext*, n: void*, spelling: u8**): void* {
 }
 
 export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
-    if !sem_ok(c) {
-        return;
-    }
-    var step3 = sem_offset(c, n);
-    c.program.error_offset = step3;
+    if sem_ok(c) { sem_fail_at(c, n, sem_offset(c, n), text); }
+}
+
+// A grammar check can report a captured token or a callee in another
+// function. Use its chosen offset and trace the specialization being checked.
+fn sem_fail_at(c: SemanticContext*, n: void*, offset: usize, text: u8*): void {
+    if !sem_ok(c) { return; }
+    c.program.error_offset = offset;
     // Every allocation below constructs this diagnostic, including its trace.
     // Bind private scratch to its source, then restore the lexical owner even
     // on denial. Generated Foundation spans need not equal this source span.
@@ -957,16 +965,24 @@ export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
     defer {
         c.current = current;
         if c.program.resource.error != WorkBudgetError.None {
-            c.program.resource.offset = step3;
-            c.program.error_offset = step3;
+            c.program.resource.offset = offset;
+            c.program.error_offset = offset;
         }
     }
     var spelling: u8*;
     var use = sem_instantiation_use(c, n, &spelling);
     var seen: vector(void*)* = null;
+    var primary: u8* = null;
+    var line: usize;
+    var column: usize;
     if use != null {
         seen = sem_list(c);
         if seen == null { return; }
+        // A check can report a callee in a different file from its template.
+        // Compare each frame with the actual diagnostic in the source map.
+        if c.source_environment != null {
+            primary = frontend_modules_location(c.source_environment, offset, &line, &column);
+        }
     }
     loop {
         if !(sem_ok(c) && use != null && seen.length < 8 && !sem_has(seen, use)) {
@@ -975,8 +991,16 @@ export fn sem_fail(c: SemanticContext*, n: void*, text: u8*): void {
         sem_push_checked(c, seen, use);
         var step19 = sem_cat(c, "\nInstantiated by ", spelling ?? sem_tokens(c, use));
         text = sem_cat(c, text, step19);
+        var position: u8* = null;
+        if primary != null {
+            var path = frontend_modules_location(c.source_environment, sem_offset(c, use), &line, &column);
+            if path != null && path[0] != 0 {
+                if !sem_equal(path, primary) { text = sem_cat(c, text, sem_cat(c, " in ", path)); }
+                position = sem_format_position(c, convert(u64, line), convert(u64, column));
+            }
+        }
         text = sem_cat(c, text, " at ");
-        text = sem_cat(c, text, sem_position_text(c, use));
+        text = sem_cat(c, text, position ?? sem_position_text(c, use));
         text = sem_cat(c, text, ".");
         use = sem_instantiation_use(c, use, &spelling);
     }

@@ -4,6 +4,7 @@ import library.window;
 import library.window_surface;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
+import library.graphics.gpu_device as persistent;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.presentation_abi;
@@ -283,7 +284,7 @@ export fn gpu_device_set_vsync(handle: GpuDevice*, vsync: bool): void {
 export fn gpu_device_release_buffer(device: GpuDevice*, buffer: GpuBuffer*): void {
     vulkan_discard(vulkan_device(device), bits(VulkanOwned*, buffer));
 }
-export fn gpu_device_release_texture(device: GpuDevice*, texture: GpuTexture*): void {
+export fn gpu_device_release_texture(device: GpuDevice*, texture: persistent.GpuTexture*): void {
     vulkan_discard(vulkan_device(device), bits(VulkanOwned*, texture));
 }
 export fn gpu_device_release_sampler(device: GpuDevice*, sampler: GpuSampler*): void {

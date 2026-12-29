@@ -72,7 +72,8 @@ fn check_frame(device: ID3D12Device*, generated: bool): bool {
             convert(u64, sizeof(DrawArguments)), AllowUnorderedAccess, D3D12UnorderedAccess, &arguments));
 
         var cs: D3D12BoundPipeline = {root: root, state: compute};
-        var pass = d3d12_gpu_compute_pass(list);
+        var compute_commands: D3D12ComputeCommands = {list: list, dispatch_signature: null};
+        var pass = d3d12_gpu_compute_pass(&compute_commands);
         gpu_set_compute_pipeline(pass, d3d12_gpu_compute_pipeline(&cs));
         var native = d3d12_compute_command_list(pass);
         native.lpVtbl.SetComputeRootUnorderedAccessView(native, 0, arguments.lpVtbl.GetGPUVirtualAddress(arguments));

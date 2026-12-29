@@ -2,6 +2,7 @@ import tower;
 import library.vector;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
+import library.graphics.gpu_device as persistent;
 import library.graphics.upload_ring;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.counted_abi;
@@ -21,7 +22,7 @@ struct VulkanBuffer {                                                           
     owned: VulkanOwned;
     buffer: VkBufferHandle*; memory: VkDeviceMemoryHandle*; mapped: u8*; size: u64;
 }
-struct VulkanTexture {                                                                                // GpuTexture
+struct VulkanTexture {                                                                                // persistent.GpuTexture
     owned: VulkanOwned;
     image: VkImageHandle*; memory: VkDeviceMemoryHandle*; view: VkImageViewHandle*;
     framebuffer: VkFramebufferHandle*;     // null unless it is a target
@@ -92,7 +93,7 @@ struct VulkanDevice {                                                           
 
 fn vulkan_device(device: GpuDevice*): VulkanDevice* { return bits(VulkanDevice*, device); }
 fn vulkan_buffer(buffer: GpuBuffer*): VulkanBuffer* { return bits(VulkanBuffer*, buffer); }
-fn vulkan_texture(texture: GpuTexture*): VulkanTexture* { return bits(VulkanTexture*, texture); }
+fn vulkan_texture(texture: persistent.GpuTexture*): VulkanTexture* { return bits(VulkanTexture*, texture); }
 
 fn vulkan_text(device: VulkanDevice*, at: usize, text: u8*): usize {
     var end = at;

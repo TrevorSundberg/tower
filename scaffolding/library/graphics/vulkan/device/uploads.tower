@@ -3,6 +3,7 @@ import library.clock;
 import library.vector;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
+import library.graphics.gpu_device as persistent;
 import library.graphics.gpu_refusals;
 import library.graphics.upload_ring;
 import library.graphics.vulkan.readback_abi;
@@ -178,7 +179,7 @@ fn vulkan_texture_region(offset: u64, x: u32, y: u32, width: u32, height: u32): 
         imageOffset: {x: convert(i32, x), y: convert(i32, y), z: 0}, imageExtent: {width: width, height: height, depth: 1}, ..default};
 }
 
-export fn gpu_device_texture(handle: GpuDevice*, options: GpuTextureOptions*): GpuTexture* {
+export fn gpu_device_texture(handle: GpuDevice*, options: GpuTextureOptions*): persistent.GpuTexture* {
     var device = vulkan_device(handle);
     var slot = vulkan_recording(device);
     if slot == null || vulkan_refused(device, gpu_texture_refusal(options, device.properties.limits.maxImageDimension2D)) { return null; }
@@ -188,7 +189,7 @@ export fn gpu_device_texture(handle: GpuDevice*, options: GpuTextureOptions*): G
     *texture = {width: width, height: height, ..default};
     var usage: u32 = 1 | 2 | 4;            // transfer source, transfer target, sampled
     if (uses & GpuTextureTarget) != 0 { usage |= 16; }
-    if (uses & GpuTextureStorage) != 0 { usage |= 8; }
+    if (uses & persistent.GpuTextureStorage) != 0 { usage |= 8; }
     var info: VkImageCreateInfo = {sType: 14, imageType: 1, format: 37, extent: {width: width, height: height, depth: 1},
         mipLevels: 1, arrayLayers: 1, samples: 1, usage: usage, ..default};
     var good = vulkan_ok(device, device.vk.CreateImage(device.device, &info, null, &texture.image), "vkCreateImage");
@@ -217,10 +218,10 @@ export fn gpu_device_texture(handle: GpuDevice*, options: GpuTextureOptions*): G
     var range: VkImageSubresourceRange = {aspectMask: 1, levelCount: 1, layerCount: 1, ..default};
     vulkan_note_write(device, slot, {resource: bits(void*, texture), width: convert(u64, width), height: convert(u64, height), ..default});
     device.vk.CmdClearColorImage(slot.uploads, texture.image, LayoutTransferTarget, &clear, 1, &range);
-    return bits(GpuTexture*, texture);
+    return bits(persistent.GpuTexture*, texture);
 }
 
-export fn gpu_device_write_texture(handle: GpuDevice*, target: GpuTexture*, x: u32, y: u32, width: u32, height: u32,
+export fn gpu_device_write_texture(handle: GpuDevice*, target: persistent.GpuTexture*, x: u32, y: u32, width: u32, height: u32,
     data: void*, stride: usize): void {
     var device = vulkan_device(handle);
     var slot = vulkan_recording(device);

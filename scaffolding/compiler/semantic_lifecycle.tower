@@ -194,11 +194,11 @@ fn sem_lifecycle_queries(c: SemanticContext*): void {
 }
 
 export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, component_bytes: usize): void {
-    sem_compile_mapped(program, roots, bases, count, source, component_bytes, null);
+    sem_compile_mapped(program, roots, bases, count, source, component_bytes, null, null);
 }
 
 fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, component_bytes: usize,
-    appendices: vector(FrontendSourceAppendix)*): void {
+    appendices: vector(FrontendSourceAppendix)*, environment: void*): void {
     if program.resource.error != WorkBudgetError.None || program.error.length != 0 { return; }
     var context: SemanticContext;
     var c: SemanticContext* = &context;
@@ -211,6 +211,7 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
     if !sem_ok(c) { return; }
     c.node_limit = component_bytes / sizeof(FoundationNode);
     c.source = source;
+    c.source_environment = environment;
     c.source_appendices = appendices;
     var resource_error = WorkBudgetError.None;
     c.generics = generic_begin_result(program.root, &resource_error);

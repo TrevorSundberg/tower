@@ -1117,6 +1117,36 @@ The rule still prints `255`. With an argument of `255`, the rule reports
 that the successor would overflow. With `256`, checking the call itself
 rejects the argument because it does not fit in `u8`.
 
+A `check` on a generic function or a statement in its body sees the
+checked output of each specialization. For example, put
+[word_rules.tower](../scaffolding/tests/check_hooks_cases/word_rules.tower)
+beside this program. Its rule reads the constant condition of the
+`if` it emits.
+
+```tower
+import tower;
+import word_rules as rules;
+
+fn width(T: type): usize {
+    require_word(sizeof(T));
+    return sizeof(T);
+}
+
+print(width(u32));  // 4
+print(width(f32));  // 4
+```
+
+Change the second call to `width(u16)`. The rule reports
+`Word must be four bytes` at `sizeof(T)` and names the call that
+instantiated the failing body. The trace gives a filename for calls
+outside the file containing the error. Calls that share a specialization
+share its check and the trace shows one caller.
+
+Only the selected arm of a `comptime if` runs its checks in a concrete
+body. In an unused template a check can still reject a spelling in
+the source. The first request for `checked_output()` stops that check
+because there is no typed body to inspect.
+
 [checked_capacity.tower](../scaffolding/examples/checked_capacity.tower)
 uses a `run` rule to decrement a local counter. The program prints `1` for
 the counter and `2` for the outer array capacity. The two variables have
