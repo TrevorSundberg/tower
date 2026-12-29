@@ -1527,11 +1527,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                         endforeach()
                         foreach(name IN ITEMS short increasing dense atRead checked closed offered
                             collect countsExist assign inside releaseAll lend visit full ticketed
-                            classify opened extend surrounding arrives exactUse verified sound
+                            classify opened extend surrounding arrives
+                            currentGrant issuedHere contiguous thisRead exactUse verified sound
                             prices all32 all64)
                           list(APPEND THEOREM ${physical}.WholeHeap.LiveReaders.${name})
                         endforeach()
-                        foreach(name IN ITEMS entries pendingValid oldBytes clearsPadding bad
+                        foreach(name IN ITEMS clearedAt entries pendingValid oldBytes clearsPadding bad
                             exercise bothLayouts)
                           list(APPEND THEOREM ${physical}.WholeHeap.Reuse.${name})
                         endforeach()
@@ -3165,7 +3166,10 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
         GuardEntries.InitialPrices.guards GuardEntries.linked GuardEntries.skippedSource
         Decisions.fresh Decisions.inspect Decisions.skippedWrite Decisions.retires
         Decisions.remainsDead Decisions.addressOf Decisions.follow Decisions.sound Decisions.review.putLiteral
-        Decisions.review.address Decisions.review_writesFor Decisions.samePrices Decisions.prices)
+        Decisions.review.address Decisions.review_writesFor Decisions.samePrices Decisions.prices
+        Decisions.oneGuarded Decisions.scalarStep Decisions.alignedSteps
+        Decisions.staysDead Decisions.effect Decisions.writeSite Decisions.readSite
+        Decisions.tally Decisions.tickets Decisions.surrounds Decisions.safe Decisions.again)
       list(APPEND THEOREM "${scope}.${name}")
     endforeach()
     list(LENGTH COPY_ARRAYS helper_count)
@@ -3189,7 +3193,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       math(EXPR index "${index} + 1")
     endforeach()
     foreach(source IN LISTS GUARD_ARRAYS)
-      foreach(name IN ITEMS reviewBoth entry32 protected32 entry64 protected64)
+      foreach(name IN ITEMS reviewBoth entry32 protected32 entry64 protected64
+          caller32 storage32 caller64 storage64)
         list(APPEND THEOREM "${scope}.Program${index}.${name}")
       endforeach()
       math(EXPR index "${index} + 1")

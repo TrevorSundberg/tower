@@ -2,6 +2,7 @@ import tower;
 import utility_checks;
 import proof_lean_copy_execution;
 import proof_lean_copy_sites;
+import proof_lean_guard_heap;
 
 extern fn lean_startup_rules(): void;
 

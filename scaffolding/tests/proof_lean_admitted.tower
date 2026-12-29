@@ -7,6 +7,8 @@ import proof_lean_nat;
 import proof_lean_array_bindings;
 import proof_lean_array_contract;
 import proof_lean_guard_entries;
+extern fn guard_heap_rules(): void;
+extern fn guard_heap_program(): void;
 
 extern fn lean_copy_rules(): void;
 extern fn lean_copy_program(calls: bool): void;
@@ -58,6 +60,7 @@ fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
         puts("set_option backward.match.sparseCases false");
         lean_copy_rules();
         guard_entry_rules();
+        guard_heap_rules();
     }
     lean_text("namespace Program"); lean_index(number); puts("");
     if !admitted_input(&a, 4, true) || !admitted_input(&b, 8, true) {
@@ -71,8 +74,10 @@ fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
         admitted_helper(&a.helper, "callee32", "32");
         admitted_helper(&b.helper, "callee64", "64");
     }
-    if a.copy == null && left.functions.length == 4 { guard_entry_program(); }
-    else { lean_copy_program(a.copy != null); }
+    if a.copy == null && left.functions.length == 4 {
+        guard_entry_program();
+        guard_heap_program();
+    } else { lean_copy_program(a.copy != null); }
     // A separate concrete witness for the 32-byte gap between two live
     // loans. Larger arrays still get the universal theorem on both widths.
     if a.copy != null && a.owner.count <= 32/4 && b.owner.count <= 32/8 {

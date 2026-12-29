@@ -2895,8 +2895,15 @@ the outcome depends on a price. For each executed access it tracks
 the active references and checks the address read from the stack.
 With the Lean toolchain configured, run
 `ctest --test-dir build/proofs -R '^tower-proof-lean-last-reader$' --output-on-failure`.
-The guarded examples cover an isolated array, including allocation
-failure and release. The proof assumes a faithful compiler projection.
+The [heap proof](../../tests/proof_lean_guard_heap.tower) checks what
+happens when the caller already has live references into other arrays.
+Each read gets permission at that instruction, even if an earlier read
+used the same address. A successful allocation can reuse a gap between
+two borrowed blocks. The new array starts uninitialized, the caller's
+blocks and references survive, and the program releases the array once.
+If allocation fails, the program skips the body. The proof assumes a
+faithful compiler projection, the modeled operations and a conforming
+allocator. It covers these examples on both target widths.
 
 ### Copy a price without a helper
 

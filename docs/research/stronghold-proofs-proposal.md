@@ -23034,3 +23034,86 @@ The hook withheld the commit when main advanced to `2ff263013`.
 Keep the caller type argument fix and repeat the full recipe on the
 integrated tree. See `live622-checkpoints.log` and `live622.sums`
 in the same results directory. No checks were dropped.
+
+### 2026-12-29 · Can a borrowed block survive another array's lifetime?
+
+**Last qualification.** Commit `a232ee62f` used tree
+`113c445b98d252a8dc5b75052a37d5109380eb6a` on `2ff263013`.
+After the caller type argument change, the new compiler produced
+identical proof source for all 33 examples. The first run reached
+900 s after 180 browser passes. See `live623-checkpoints.log` and
+`live623-slowest.log` in `stronghold-live-results/qualify`. The
+shader and compiler edits use different shipped input conditions.
+Keep their separate assertions. The complete hook rerun used verified
+build inputs and passed in 820.918 s. Core and sanitizers took 312 s,
+language 338 s, bootstrap 452 s and browser checks 653 s. All 166
+native language tests passed. Node passed 557 and skipped two.
+Playwright passed 236 and skipped one. All 84 files in 70 Stronghold
+examples matched the verified archive with SHA-256
+`1f46b764586b96ebf6eeb546d640322b9cb3f4b438a6bcdeca86c49717f5ad7f`.
+Jenkins queued revision `a232ee62f` as item 5493 at 07:10:40.906 UTC.
+Remote verification and the public receipt were pending during this work.
+
+**Why check the current read?** Seeing a valid earlier permission at
+the same address does not identify the instruction that needs it now.
+The [reader proof](../../scaffolding/tests/proof_lean_owner_readers.tower)
+uses the remaining action and permission lists. At each read it derives
+the exact contiguous run of grants before that heap operation. Each
+live name gets a distinct position by rank. Every position has a name.
+No heap operation intervenes. The grants refer to the live block and,
+for shared reads, to initialized bytes in that execution.
+
+**What survives a write?** The [guarded proof](../../scaffolding/tests/proof_lean_guard_heap.tower)
+aligns the executed instructions, stack slots, references and heap
+accesses from the same run. A store uses the actual address in its
+destination slot. It retains disjoint loans and the immediate parent
+when present. A competing reference to the same element expires and
+cannot supply a later operand on the executed path. The proof applies
+on both target widths to every fitting initial list of the declared
+length and arbitrary starting stack bytes. The null branch skips the
+body. For a successful allocation, it assumes an idle caller in a valid
+state, admissible prior loans and an allocator step satisfying the
+contract. It derives the heap segment, preserves the caller's blocks
+and loans and releases the new identity once.
+
+Each of the eight guarded examples also has an explicit reuse case
+on both widths. The initial version assumed a fixed 32-byte gap
+between live loans. Five eight-byte prices need more room. Let the gap
+grow to the rounded allocation capacity. The proof checks the new
+allocation and proves every byte including padding starts uninitialized.
+The first audit failed on two possible meanings of `capacity`. Qualifying
+the allocator definition fixed it.
+
+**Evidence.** Use the build and test commands in the preceding entry.
+The combined optional audit required 2,258 results with no axiom
+dependencies. Both Tower configurations and Lean's default kernel
+accepted 10,324 declarations in 3,215,972 records. The trial took
+739.90 s for the audit and 281.68 s for independent replay under
+concurrent load. The reduced export with 4,600 declarations passed
+all three checks. Replacing each of 20 proof terms separately caused
+60 failures at the exact changed declaration. The current compiler
+regenerated the same 3,358,489 bytes of proof source, SHA-256
+`ee09a80e6fdf0bab98f604e219efa4856b6913c3cc6055333fe17dec097f4431`.
+All four native tests passed in 17.47 s. After the comparison, a
+checksum command named an absent metadata file. Rechecking with the
+base and source list passed. See `stronghold-resume-results/projection-621`
+for the audit and `projection-626` for reproduction and timing.
+
+For the proof exporter, alternate before and after with one warm-up
+and three timed runs per binary on the same idle host. Median wall
+time with `--admit-arrays` on `guarded_changes` was 1.61 s before and
+1.60 s after. For `offer_helper`, `read_price` and `guarded_changes`
+in one batch it was 4.69 s before and 4.80 s after. Each output grew
+by 27,375 bytes. The per-program text matched after removing the new
+caller and storage results. This measures proof generation alone.
+
+**Scope.** All 33 of the previously covered examples now include a
+caller heap result. The five exported entry points remain outside this
+combined theorem. A separate prototype in `projection-625` recovers
+the opposite argument orders in `first_price` and `forward` and checks
+entry, ownership and return on both widths. It still permits arbitrary
+values for intermediate stack writes. Next connect every intermediate
+value and pointer origin to the actual executed instruction. The
+projection, modeled primitives, allocator contract and kernels remain
+trusted. Neither every accepted program nor concurrent execution is
+covered by these example results.

@@ -281296,3 +281296,17 @@ after reconciling this journal with the concurrent Flexbox addition.
 The second run on c17c18cef rebuilt after the Flexbox changes.
 It timed out after 208 browser passes. Keep all assertions and
 repeat the full qualification on the updated base.
+
+## Stronghold follows each live reader through guarded heap accesses
+
+29 December 2026. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--can-a-borrowed-block-survive-another-arrays-lifetime)
+records qualification of `a232ee62f`, including the local timeout and
+successful rerun. The optional audit now places each read's permissions
+at the matching heap instruction. All eight guarded examples preserve
+the caller's storage and prior loans on both widths. Sixteen concrete
+cases reuse a gap between two borrowed blocks. Tower and Lean accepted
+10,324 declarations. All 60 altered checks failed at the edited proof.
+The five exported programs still need the link from each intermediate
+stack write to its value and address. The changes affect proof generation,
+audit expectations and documentation. Compiler admission, temporal
+execution and generated code are unchanged.
