@@ -288400,3 +288400,19 @@ native, Foundation replay and WASI agreed on eleven inputs. On the
 unchanged staged storage source, interleaved `--jobs 1 --emit foundation`
 runs pinned to one core had identical output and a 284 ms median for
 each compiler over eleven measured pairs. This measures the whole command.
+
+### 30 December 2026. Embedded text on Windows
+
+The Linux driver tests passed for embedded files. The native Windows
+compiler from 9da701602 rejected an existing worker script with a path
+case error. Relative and absolute spellings with either separator all
+failed. GetFullPathNameA returns backslashes. The module reader expects
+a normalized path and splits it on forward slashes to check each component.
+
+The driver now applies its lexical normalization before registering the
+file. The Windows check uses the freshly built compiler for all four
+spellings, reads the payload from LLVM IR, checks the dependency path
+and requires a genuine case mismatch to fail. The old compiler failed
+the positive case. The new compiler passed all five. The encoder built
+in 50.3 seconds with the installed SDK, passed 441 Node cases and matched
+all 996 reference files byte for byte.

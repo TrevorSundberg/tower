@@ -46,6 +46,27 @@ windows_compiler() {
   TOWER_LLVM_ROOT=$(cygpath -w "$TOWER_LLVM_ROOT") TOWER_BUILD_JOBS=8 powershell -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w playground/scripts/build_windows_x64.ps1)" "$(cygpath -w build/check/compiler)"
 }
+# Use the freshly built native compiler so this exercises GetFullPathNameA.
+windows_embedded_text() (
+  cd build/check || return
+  mkdir -p assets || return
+  printf '%s\n' 'tower-payload' > assets/worker.js || return
+  printf '%s\n' 'import tower;' 'import embedded.worker as worker;' \
+    'export fn read_text(): u8* { return worker.data(); }' > embed.tower || return
+  local file compile=(compiler/towerc.exe embed.tower --jobs 1 --library --target wasm32-unknown-unknown
+    --foundation "$repo/scaffolding/foundation.tower" --emit llvm --depfile embed.d -o embed.ll --embed-text)
+  # Keep Git Bash from rewriting the paths under test.
+  export MSYS2_ARG_CONV_EXCL='worker='
+  for file in assets/worker.js 'assets\worker.js' "$(cygpath -m "$PWD/assets/worker.js")" "$(cygpath -w "$PWD/assets/worker.js")"; do
+    "${compile[@]}" "worker=$file" || return
+    grep -Fq 'tower-payload' embed.ll && grep -Fq '/assets/worker.js' embed.d || return 1
+  done
+  if "${compile[@]}" worker=assets/WORKER.js 2>embed.err; then
+    echo 'Accepted a wrongly cased --embed-text input' >&2
+    return 1
+  fi
+  grep -Fq -- '--embed-text path case must match the filesystem' embed.err
+)
 towerc() {
   local source=$1
   shift
@@ -140,6 +161,7 @@ if [[ $part != --with-site ]]; then
   if [[ $platform == windows-x64 ]]; then
     check 'Playground packages' packages
     check 'compiler, built natively by bootstrap/windows-x64' windows_compiler
+    check 'embedded text paths and spelling' windows_embedded_text
     check 'build of the platform programs' build_programs
     check 'platform programs, with Vulkan on the real GPU' run_programs
     check 'JavaScript bridge in Node and Chrome' js_bridge
