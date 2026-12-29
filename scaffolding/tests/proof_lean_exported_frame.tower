@@ -2,6 +2,10 @@ import tower;
 import utility_checks;
 import frontend_units;
 import proof_lean_heap;
+import proof_lean_array_entry;
+import proof_lean_array_boundary;
+import proof_lean_array_origins;
+import proof_lean_array_concrete;
 import proof_lean_nat;
 import proof_lean_array_bindings;
 import proof_lean_array_contract;
@@ -15,13 +19,25 @@ extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helpe
 
 fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
     if h.batch == null || h.frame == null { return false; }
+    if h.copy != null && (h.instruction.source < 1 || h.instruction.source > 2
+        || h.instruction.destination < 1 || h.instruction.destination > 2) { return false; }
     if emit { puts(w == 4 ? "namespace Narrow" : "namespace Wide"); }
     if !read_linked_frame(frontend_units_program(h.batch, 1), h.frame, h.copy, w, emit) { return false; }
     if emit {
         if h.copy != null {
             emit_owner_code(&h.helper, "helper");
-            lean_text("def via : List Bool := [");
-            foreach (var &site in &h.owner.sites) { lean_text(site.via_call ? "true," : "false,"); }
+            // Both formals may select the same index. Even the unused
+            // argument must come from an initialized caller parameter.
+            lean_text("def binding : BorrowedHelper.Binding := ⟨");
+            lean_text(h.instruction.source == 2 ? "true," : "false,");
+            puts(h.instruction.destination == 2 ? "true⟩" : "false⟩");
+            lean_text("def via : List BorrowedHelper.Route := [");
+            foreach (var &site in &h.owner.sites) {
+                if site.via_call {
+                    lean_text("some ("); lean_decimal(site.first);
+                    lean_text(","); lean_decimal(site.second); lean_text("),");
+                } else { lean_text("none,"); }
+            }
             puts("]");
         }
         emit_array_projection(&h.owner, "program", false);
@@ -32,6 +48,15 @@ fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
 }
 
 extern fn export_frame_rules(): void;
+extern fn startup_rules(): void;
+extern fn startup_result(width: usize, borrowed: bool): void;
+extern fn startup_renaming(): void;
+extern fn startup_agreement(label: u8*): void;
+extern fn shared_frame_rules(): void;
+extern fn suspended_rules(): void;
+extern fn shared_frame_result(width: usize): void;
+extern fn startup_example_rules(): void;
+extern fn startup_example_answers(index: usize, width: usize): void;
 extern fn export_frame_theorem(label: u8*, width: usize, borrowed: bool): void;
 extern fn export_frame_agreement(label: u8*, width: usize, borrowed: bool): void;
 
@@ -61,7 +86,23 @@ fn printed_frame(root: u8*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*
         HeapAudit.ExportedFrame, HeapExample.Valid) && selected_export(dest, w, false);
 }
 
-fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize): bool {
+fn capture_start(h: HeapProof*, w: u32): bool {
+    var program = frontend_units_program(h.batch, 1);
+    return project_array_entry(&h.entry, program, h.frame, w, h.copy)
+        && concrete_entry(h, program.root, w, false);
+}
+
+fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, index: usize): void {
+    lean_text("namespace "); puts(label);
+    emit_array_entry(&h.entry, h.frame.parameters.length, "root", "actions");
+    emit_concrete_entry(h, "Recorded");
+    startup_result(width, h.copy != null);
+    if h.copy != null { shared_frame_result(width); }
+    if audit { startup_example_answers(index, width); }
+    lean_text("end "); puts(label);
+}
+
+fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, audit: bool): bool {
     var a: HeapProof = default;
     var b: HeapProof = default;
     defer close_heap_proof(&a);
@@ -87,12 +128,37 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize): bool {
         return heap_problem("Check that both emitted Foundation programs preserve the public function and its arguments.");
     }
     var borrowed = a.copy != null;
+    if audit && borrowed != (index >= 2) {
+        return heap_problem("Expected two inline exports followed by six private helper exports.");
+    }
     if borrowed != (b.copy != null) || borrowed != (printed_a.copy != null) || borrowed != (printed_b.copy != null) {
         return heap_problem("Expected the same private helper structure on both targets and after printing.");
     }
+    if start && (!capture_start(&a, 4) || !capture_start(&b, 8)
+        || !capture_start(&printed_a, 4) || !capture_start(&printed_b, 8)) {
+        return heap_problem("Expected checked startup operations in both projections.");
+    }
     if index == 0 {
         puts("import recorded_last_reader");
+        if start {
+            puts("namespace OwnerInput.Runtime");
+            emit_array_entry_header();
+            puts("end Initializer");
+            puts("end OwnerInput.Runtime");
+            lean_array_entry(false);
+            lean_array_boundary(false);
+            lean_array_unified(false, false);
+            lean_array_concrete(true, false, false);
+            lean_array_origins(true, false, false);
+            startup_renaming();
+        }
         export_frame_rules();
+        if start {
+            startup_rules();
+            shared_frame_rules();
+            suspended_rules();
+            if audit { startup_example_rules(); }
+        }
     }
     // Generate only numeric namespace suffixes. The identifier bytes
     // are proof data, never fragments of the proof language.
@@ -107,25 +173,64 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize): bool {
     lean_text("def arity : Nat := "); lean_index(a.frame.parameters.length); puts("");
     export_frame_theorem("Narrow", 4, borrowed);
     export_frame_theorem("Wide", 8, borrowed);
+    if start {
+        startup_projection(&a, "Narrow", 4, audit, index);
+        startup_projection(&b, "Wide", 8, audit, index);
+    }
     puts("namespace Printed");
     if !selected_export(&printed_a, 4, true) || !selected_export(&printed_b, 8, true) {
         return heap_problem("The recompiled export changed while projecting the frame.");
     }
     export_frame_theorem("Narrow", 4, borrowed);
     export_frame_theorem("Wide", 8, borrowed);
+    if start {
+        startup_projection(&printed_a, "Narrow", 4, audit, index);
+        startup_projection(&printed_b, "Wide", 8, audit, index);
+    }
     puts("end Printed");
     export_frame_agreement("Narrow", 4, borrowed);
     export_frame_agreement("Wide", 8, borrowed);
+    if start {
+        startup_agreement("Narrow");
+        startup_agreement("Wide");
+    }
     lean_text("end Function"); lean_index(index); puts("");
     return true;
 }
 
-fn exported_frames(root: u8*, args: u8**, count: i32): bool {
+// Keep the independent answers attached to their exact source paths.
+// A missing or repeated fixture must fail even if the expected theorem
+// names are generated from the same shortened list.
+fn entry_examples(root: u8*, args: u8**, count: i32): bool {
+    if count != 16 { return false; }
+    var paths: u8*[8] = {
+        "/examples/proofs/stronghold_access/prices.tower",
+        "/examples/proofs/stronghold_access/forward.tower",
+        "/examples/proofs/stronghold_access/lent.tower",
+        "/examples/proofs/stronghold_access/relay.tower",
+        "/examples/proofs/stronghold_access/restock.tower",
+        "/examples/proofs/stronghold_access/destination_first.tower",
+        "/tests/proof_calls/same_first.tower",
+        "/tests/proof_calls/same_second.tower"
+    };
+    var path: vector(u8) = default;
+    defer path.dispose();
+    for (var i: usize = 0 .. 8) {
+        units_path(root, paths[i], &path);
+        if strcmp(path.data, args[i*2]) != 0 { return false; }
+    }
+    return true;
+}
+
+fn exported_frames(root: u8*, args: u8**, count: i32, start: bool, audit: bool): bool {
+    if audit && !entry_examples(root, args, count) {
+        return heap_problem("Supply all eight startup examples once in the order of their expected outputs.");
+    }
     if count <= 0 || count % 2 != 0 {
         return heap_problem("Give a source path and the export name for each function.");
     }
     for (var i: i32 = 0; i < count; i += 2) {
-        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2)) { return false; }
+        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), start, audit) { return false; }
     }
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
     return true;

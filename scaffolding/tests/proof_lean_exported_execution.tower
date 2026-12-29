@@ -2,6 +2,12 @@ import tower;
 import utility_checks;
 import proof_lean_guard_entries;
 import proof_loan_rules;
+import proof_lean_startup;
+import proof_lean_startup_renaming;
+import proof_lean_shared_frame;
+import proof_lean_suspended;
+import proof_lean_startup_examples;
+import proof_lean_array_unified;
 
 // Execution of exported functions in byte-addressed frames. The proof
 // receives layouts and operations from the two admitted programs.

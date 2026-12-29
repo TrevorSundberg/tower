@@ -23463,3 +23463,578 @@ parallel access and native code remain outside these theorems.
 Connect each declaration and body through one indexed function table,
 then cover other admitted argument orders. Optional replay still
 leaves a gap between these results and all admitted programs.
+
+### 2026-12-29 · Does the checked function table select the proved bodies?
+
+**Prior qualification.** Jenkins #1356 selected `170dc5181` after
+912.865 s in queue. All 237 active browser cases passed. The 20 minute
+limit stopped deployment verification. The final duration including
+cancellation was 1,206.779 s. No artifact was certified. For the next
+tree, run 650 hit 900 s after 189 browser passes. The slowest checks
+covered the shader emitter using two object sources, a comment edit
+with a missing download and a mobile operation edit. Keep independent
+cache states, platforms and failure modes when sharing setup. No test
+was removed. The complete rerun with verified build inputs reduced
+platform handoffs from 627 s to 14 s and x86 differential tests from
+332 s to 40 s. See `stronghold-live-results/qualify` for the commands,
+checkpoints, timing, receipts and archived checksums.
+
+Run 652 passed in 841.324 s against `170dc5181` on
+`26448235d70a6e1bcabacb8a9c708ac5fd085a27`. Both sanitizer stages,
+167 language tests, 79 drivers and bootstrap passed. Node had 559
+passes and two skips. Playwright had 237 passes and one skip. All
+424 deployment assets and 84 packaged files in 70 examples matched.
+The normal hooks verified the same tree before pushing `c2c6b6ebf`.
+The separate registered proof replay took 937.02 s and reported 2,364
+names without axiom dependencies across two modules. Jenkins #1357
+selected this commit after 6.163 s in queue. Its result was pending
+at the start of this experiment.
+
+**Question.** The earlier proof checked the signature and then ran
+a supplied helper. Could a changed binding or a different body be
+paired with the same signature? Consider [relay](../../scaffolding/examples/proofs/stronghold_access/relay.tower).
+Changing only the second call can leave a particular result unchanged.
+Checking a sample return value cannot distinguish those programs.
+
+**Decision.** Walk the compiler's
+[typed function table](../../scaffolding/tests/proof_lean_owner_foundation.tower)
+separately from encoding the instructions. For each direct call record
+the caller and target indices, symbol bytes, result, destination and
+arguments in order. A literal and a slot are distinct even when they
+contain the same word. Check physical references and formal types
+against the actual declaration objects before emitting either module.
+[Link.matchCalls](../../scaffolding/tests/proof_loan_rules.tower)
+compares those bindings with the proposed sequence of inline and
+private transfers. It checks distinct symbols and exact directory
+entries, including the two built-in conversions. The guard and helper
+sites use their own slot maps. The source and printed Foundation
+projections may use different layouts.
+
+**Claim.** For any supplied image accepted by `Link.validate`,
+`Link.checked` finds the selected definitions by index and derives
+`BorrowedHelper.PublicCall` for those definitions. The conclusion
+includes the complete call lists. `Link.rebuilds` proves that loading
+and reconstructing the image preserves every entry and its order.
+A missing or extra row cannot disappear when the names and bodies
+are paired. Zero denotes startup and cannot select a function.
+The audit requires these results and the concrete `loaded` theorem
+for each helper example at both widths and in both forms.
+
+**Checks.** Run the [export audit](../../scaffolding/examples/proofs/README.md#lend-an-array-to-a-helper).
+A first attempt resolved two types from an enclosing namespace.
+Qualify the helper names. Library indexed lookup pulled in
+`Classical.choice` and `propext`. Use direct structural recursion.
+The reconstruction proof also needed an explicit Boolean length
+comparison to avoid an axiom dependency from eliminating a numeric
+equality. A trial comparison that filtered out all names ending in
+`loaded` accidentally excluded the earlier `Filling.loaded`. Comparing
+the fully qualified names retained all previous results.
+
+The clean export test passed in 9.82 s and reproduced all 4,736 lines
+of the focused export. The 157 named results reported no axiom
+dependencies. Lean and Tower with one and four workers accepted
+4,477 declarations including dependencies in 1,139,166 records.
+For each of 12 helper projections, 14 changes to the bindings and
+eight changes to the image fail validation. These include a swapped
+body, modified instructions and a changed last call. Separately, eight
+proof terms were substituted without changing their names or types.
+All 24 replays rejected at the changed declaration. See
+`stronghold-resume-results/projection-654` for `checked.sha256`,
+`build.sums` and `terms/locations.tsv`.
+
+**Limits.** The loaded bodies depend on faithful extraction of the
+function table, operands and instructions. The proofs still assume
+the primitive semantics, allocator contract, available aligned stack
+space and kernels. They cover a synchronous helper and a separately
+modeled guard. Startup, arbitrary pointer programs, foreign calls,
+race freedom and compiled machine code remain outside the claim.
+The next coverage check is the helper that takes destination before
+source. The profile already permits that order. This optional proof
+still expects the helper to take source first.
+
+**Independent replay and release status.** The registered
+`tower-proof-lean-last-reader` test passed separately in 954.35 s
+on December 29. The audit found 2,415 named results across both
+modules with no axiom dependencies. The export source, proof records
+and reports matched the focused replay byte for byte. The shared
+module had 10,324 declarations with dependencies. Its dependencies
+overlap the 4,477 in the export module.
+
+Jenkins #1357 on `c2c6b6ebf` waited 6.163 s in queue. Its reported
+duration was 1,201.666 s including cleanup. The export test passed
+in 12.44 s and Playwright passed 237 cases with one skip in 965 s.
+The executor timed out during deployment verification after 424
+assets matched. No Jenkins archive was verified. The first local
+recipe for the function table on that base timed out at 900 s with
+181 browser passes. Platform handoffs took 643 s and bootstrap
+comparison took 487 s. The shader edit, desktop comment edit and
+mobile operation edit are the longest browser cases. They cover
+distinct generation and platform behavior. The shader test already
+shares its packaged reference and checks later generations alongside
+fresh links. Retain these checks and reuse verified package inputs on
+the new base `9b5ea894c`. Partial timings are in
+`stronghold-live-results/qualify/live654-checkpoints.log` and
+`stronghold-live-results/qualify/jenkins1357/checkpoints.log`.
+
+### 2026-12-29 · Which caller argument supplies each index?
+
+The caller may pass the same input twice. A helper may use its second
+parameter as the source or use one parameter for both indices. In those
+cases the logical source and destination alone cannot tell us which
+arguments the machine evaluates before entering the guard. In particular,
+a helper that ignores an argument cannot make an invalid load in its
+caller safe.
+
+The emitter now keeps the two actual caller operands in argument order
+and the two choices made inside the helper separately. The binding check
+requires both caller slots to be present, even on a skipped transfer.
+The sequence proof relates the resulting read and write indices to the
+logical transfers, preserving call order. Swapping equal operands made
+one old negative control vacuous. The revised control swaps the distinct
+scalar temporaries in the call while preserving the pointer and arity.
+Additional controls put each input beyond the frame and rebuild the
+instruction rows consistently. These must fail even for an unused formal.
+
+Reproduce with the registered `tower-proof-export-frames` test and the
+`exported_frames` part of `tower-proof-lean-last-reader`. The former passed
+in 27.24 s. Lean 4.37 reported 236 named results without axioms over
+eight bodies. Its kernel and the Tower kernel with one and four workers
+accepted the export of 4,899 declarations including dependencies
+(1,146,586 records). All three configurations rejected each of 12
+substituted proof terms at the changed declaration. These include the
+binding, resolution and final call proofs. The new destination-first
+example prints 32 then 16. The two tests using only the first or only
+the second formal each print 16 twice. All 48 runs matched across Graph
+and Fast, ordinary Tower and Stronghold, source and reprinted Foundation,
+and 32- and 64-bit words. Local evidence and checksums are in
+`stronghold-resume-results/projection-659`, including `roundtrip/passes`
+and `terms/results`.
+
+The compiler's faithful projection, modeled primitives, allocator and
+separated frame placement remain assumptions. This optional replay
+covers sequential projected array calls. Next connect the checked
+function table to the caller's actual frame at initialization, then
+extend coverage beyond this fragment. A successful profile build alone
+still gives no universal type or memory safety theorem.
+
+Jenkins #1358 retried `c2c6b6ebf` and succeeded in 1,104.140 s. The
+queue item 5520 had expired when queried, so queue wait is unknown.
+The run passed 167 native tests, bootstrap comparison, 559 Node tests
+(two skips), 237 browser tests (one skip) and verification of 424 assets.
+Jenkins listed both site artifacts. Their download paths returned HTTP
+404 here, and the public receipt still named `d9eec2ad2`. Public
+publication remains unverified. The later local function table run on
+`9b5ea894c`, tree `34e0de7b2`, timed out at 900 s after 209 browser
+passes. Platform packaging took 603 s and bootstrap took 472 s. The
+retry reused all five verified packages in 14 s. Upstream changed
+`internal.sh` during that retry, so it was stopped after 323 s. Neither
+attempt produced a passing receipt or commit. See
+`stronghold-live-results/qualify/live655-checkpoints.log` and
+`live656-checkpoints.log`. The combined change retains every required
+stage and test on the revised recipe.
+
+### 2026-12-29 · Replaying the bindings and following startup
+
+The registered `tower-proof-lean-last-reader` audit passed in 822.12 s.
+The 2,494 named results across both modules had no axiom dependencies.
+The export and both worker reports matched the focused run byte for
+byte. This optional test ran outside the local release timer.
+
+In a separate, unpublished experiment in
+`stronghold-resume-results/projection-661`, the initializer proof takes
+a function index and an evaluator with a checked contract. The
+destination-first example projects the root and its two calls from
+the same retained batch as the export. The proof checks the loaded
+body, argument prefix, disjoint aligned positions for root, owner and
+helper, every initializer read's prior write and the actual Foundation
+execution. The root has 32 or 64 bytes, depending on target width.
+Reprinting changes the order of some slot numbers. Both projections
+were checked independently. Proving that structural admission is
+independent of scratch bytes avoided a slow conversion between entire
+evaluators. A first arithmetic derivation depended on propositional
+extensionality. The final proof uses arithmetic equalities directly.
+
+Lean and Tower with one and four workers replayed the 13 named
+startup results with 4,481 declarations including dependencies. All
+three rejected each of five replaced proof terms. A second export
+proved the four combinations of allocation outcomes with a preserved
+caller heap and live loans. It had five named results, 4,325 declarations
+including dependencies and no axiom dependencies. Outputs are 32 or
+zero for the first call and 16 or zero for the second, according to
+the actual allocation choices. The callee scratch bytes remain a
+separate map from the shared root and heap. The prototype is outside
+the production checker. Integrate it only after replaying the older
+entry proofs and the remaining private-call cases.
+
+Local run 657 on `09347c942`, tree `20c84da00`, reached the 900 s
+limit with 196 browser passes. The five target packages took 618 s,
+bootstrap took 468 s and the core checks took 505 s. The retry reused
+the five verified packages in 13 s and passed core checks in 317 s.
+Upstream changed generic syntax handling at `8f2943899`, so the retry
+was stopped after 89 browser passes and the new base integrated.
+No passing receipt was created. Inspect `live657-slowest.log` and
+`live657-checkpoints.log` and `live658-checkpoints.log` in
+`stronghold-live-results/qualify`. Retain the independent compiler
+edits, browser contexts and platforms when sharing setup.
+
+### 2026-12-29 · From startup through an exported array call
+
+**Decision.** The [exporter](../../scaffolding/tests/proof_lean_exported_frame.tower)
+now has two entry points. Keep `--export-frame` for a function that
+has no callers. With `--export-entry`, read the initializer, exports,
+and helper from the same retained compilation. Do that independently
+on source and on recompiled printed Foundation for both target widths.
+Reject an unsupported initializer before emitting a claim about it.
+The [example](../../scaffolding/examples/proofs/README.md#what-if-the-first-allocation-fails)
+gives the commands. The optional audit builds the common module first
+and checks the names and axiom reports of both modules in order.
+
+The [contract proof](../../scaffolding/tests/proof_lean_startup.tower)
+reads each actual argument from the initialized prefix of the callee
+frame. For a private helper it resolves the called body through the
+function table. The inline case uses the checked direct body. Both
+check room between the root, owner, optional child and stack limit.
+The structural test cannot depend on the arbitrary initial bytes in
+the callee. A failed lookup is distinct from an allocation that returns
+null. The latter is a valid execution with a zero result.
+
+Each of the eight programs gives four projections. The `result` proof
+quantifies over a valid initial heap with reserved stack space, valid
+live loans, scratch bytes and checked allocation outcomes. The root
+reads have supplying writes, the calls respect existing storage and
+loans, and the resulting heap is valid. The `replay` proof compares
+the root accesses, heap actions and outputs of one recorded execution
+per projection. Changing an earlier result can change which later
+writes are in bounds. In `forward` the first call returns 42 or zero.
+The fifth and seventh calls consume that value directly or through a
+copy. A separate exhaustive output proof checks all 128 combinations
+of seven allocation decisions for each projection.
+
+**Reprinting.** In `destination_first` the copy into local 2 becomes
+a copy into local 1. The [pairing check](../../scaffolding/tests/proof_lean_startup_renaming.tower)
+relates slots in declaration order. Each side separately validates
+its offsets. New pairs must preserve existing identities. The check
+compares the actual call operands and the scalar reached by an
+assignment through an address. Induction on the actions establishes
+the same printed values for every common sequence of allocation
+outcomes, without enumerating sequences or bounding the number of
+calls. Both sides preserve the caller even if their allocations fail
+differently. Physical layouts may differ.
+
+**Evidence.** The following local directories are under
+`stronghold-resume-results`. Use the README and checksums in each
+directory. The tests used Linux x64, LLVM 19, the pinned bootstrap,
+Lean 4.37.0 and Tower replay with one and four workers.
+
+- In `projection-662`, Lean reported no axiom dependencies for 402
+  startup results and 34 output results. Both kernels accepted the
+  exports with 6,074 and 5,318 declarations including overlapping
+  dependencies. Lean and both Tower configurations rejected all nine
+  individual proof substitutions at their original types.
+- In `projection-663`, four native tests passed in 15.61 s and the
+  registered `tower-proof-lean-last-reader` passed in 711.07 s on
+  tree `318bd67e5`. This run predates the joint comparison.
+- In `projection-664`, all three configurations checked 20 named
+  results including 16 program pairs and rejected six substituted
+  proofs each. Changing a read of the copied local to the original
+  local preserved structural admission and the printed numbers.
+  The pairing check caught the different origin on both widths.
+- Adding those comparisons exhausted the bootstrap Foundation memory
+  budget in `projection-665`. Emit the shared execution rules in
+  the separate export object. With the same limit, `projection-666`
+  built in 45.59 s and passed all eight focused tests in 18.80 s.
+  The registered replay passed in 725.15 s. Lean reported no axiom
+  dependencies for 2,258 common and 422 export results. Both Tower
+  worker counts agreed on 10,324 and 6,171 declarations respectively,
+  including dependencies. The two modules share definitions. See
+  `projection-666/axioms.log`, `audit.command` and `checked.sums`.
+
+**Qualification.** Runs 659 and 660 used base `8f2943899` and tree
+`d3a52360e` before the startup work. The first reached 900 s after
+184 browser passes. On retry the 237 browser passes and one skip
+took 679 s. Core and sanitizer checks passed in 322 s. The isolated
+Wasm callback test failed the first edit from empty input to `Laa`.
+It re-executed 36 of 37 operations in 641,039 ns against a 560,255 ns
+limit. No wrong result, refusal, fallback, history or peak violation
+was reported. Both runs failed qualification. See the checkpoints
+and slowest cases under `stronghold-live-results/qualify/live659-*`
+and `live660-*`. Inspect the shader, comment and operation edits for
+duplicate setup and simpler fixtures while keeping their distinct
+checks and platforms. No tests, cold edits or limits were removed.
+
+**Boundary.** The model trusts faithful projection of typed Foundation,
+the primitives, allocator, available separated frames and kernels.
+The callee stack still has a separate byte map. These sequential
+results cover the checked array fragment. General compiler admission,
+shared physical storage and concurrent executions remain open.
+Next relate callee frame effects to the root's byte store, preserving
+the live caller bytes across every successful or failed invocation.
+
+### 2026-12-29 · Can a private array helper overwrite its caller?
+
+**Decision.** Give the private helper and the array a single optional
+byte map. This matters even when a guard declines a copy. The callee
+has already received arguments and may have written local values.
+Requiring every byte of memory to be unchanged would incorrectly
+exclude that execution. Treating the entire stack as disposable would
+hide writes to the suspended caller.
+
+[The shared frame rules](../../scaffolding/tests/proof_lean_shared_frame.tower)
+use the checked image, the projected slot offsets and widths, and the
+loaded guard. `Incoming.enter` writes the actual pointer and both
+indices. Subsequent reads assemble little-endian values from present
+bytes. The helper reloads the pointer after writing its temporary.
+`Actual.execute` requires a certified image, sufficient stack space,
+an admitted live initialized allocation disjoint from the stack,
+fitting arguments and no outstanding loan on that allocation. It
+establishes `Actual.Delivered` for any such initial bytes and indices.
+
+- Outside the checked child frame every byte agrees with the specified
+  array move. Every byte through the end of the suspended owner frame
+  agrees with the original machine. Allocation metadata is preserved.
+- On a skipped copy there are no array operations. On a performed
+  copy the source and destination both contain the value read from
+  the source. The returned array is initialized, its loan has ended
+  and the pre-existing loans on other allocations remain in force.
+
+**Replay.** `tower-proof-check scaffolding --export-entry SOURCE NAME`
+emits `privateCall` for each borrowed helper. The independent
+[fixture checks](../../scaffolding/tests/proof_lean_startup_examples.tower)
+only run with `--audit-entry`. Require the exact eight source and
+entry pairs in order, then check the two inline and six borrowed
+shapes. This prevents the test list and the set of expected results
+from shrinking together. For both widths and both source and printed
+Foundation, check a separate expected output for every sequence of
+allocation outcomes, including all 128 for the seven-call example.
+For the 24 borrowed projections, run two invocations on the same
+stack bytes. The second skips. Check the guard byte, padding,
+sentinels, array contents and the old temporary.
+
+**Local evidence.** Under `stronghold-resume-results`, experiments
+667, 668 and 669 first checked replay with arbitrary stack changes,
+then argument bytes, then a private invocation on one byte map. Both
+kernels accepted 45, 89 and 49 named results respectively. Replacing
+one proof at a time failed in all three configurations for 8, 8 and 9
+terms respectively. See each directory's README for its assumptions.
+The integrated `projection-670` built in 45.32 s. Eight native tests
+passed in 19.54 s. Omitting, repeating or reordering a fixture failed
+before emitting the proof. The ordinary frame and entry commands
+still accepted a single named export. Lean 4.37.0 reported no axiom
+dependencies for 527 named results. Its independent checker and
+Tower with one and four workers accepted the same 1,332,058 records,
+including 6,434 declarations. See `focused.sums` and `names`.
+
+**Qualification.** On base `4180f0527`, before the shared byte map,
+tree `8f4404d97` timed out at 900 s after 223 browser passes. Inspect
+`stronghold-live-results/qualify/live662-slowest.log` for redundant
+setup and simpler fixtures. Keep the distinct platform and editor
+checks. The complete retry using verified inputs passed in 791.454 s
+with 237 browser passes and one skip. Run 663 verified the archive
+and compared 84 packaged files. GitHub rejected the update during
+the policy lock. The new base `60a9ff6c5` changes only AGENTS.md.
+All 20 original file hashes matched after integration. Both the new
+base and the added proofs require a fresh qualification.
+
+**Boundary.** This theorem covers one certified helper invocation.
+The startup proof still models its nested calls separately. We must
+connect the suspended owner's operand reads to this invocation and
+show that later calls cannot observe dead scratch bytes. An arbitrary
+allocation proposal can inspect scratch. A provider that consults only
+heap metadata avoids that extra channel. The proofs trust the typed
+Foundation projection, primitives, stack reservation, allocation
+contract and kernels. They give no general guarantee for other
+admitted functions, concurrent access or generated machine code.
+
+### 2026-12-29 · From suspended argument slots through a sequence of calls
+
+**Problem.** The callee guarantee starts after three argument
+assignments. An intervening store could overwrite a still-needed
+pointer or index. A checker that simply supplies the expected address
+would miss this error. Even a correct first transfer could leave
+unreadable slots for the second one.
+
+**Change.** [The caller evaluator](../../scaffolding/tests/proof_lean_suspended.tower)
+decodes each assignment and reloads each operand after the earlier
+writes. A pointer different from the allocation start fails the step.
+`Suspended.prepared` derives the exact loaded values from the available
+slots, even for repeated or reversed arguments. `Suspended.borrowed`
+uses the actual helper result as the machine at resumption. It proves
+preservation of every caller byte after the three spills, the exclusive
+loan interval and the exact heap actions. `Actual.checkedCopy` now
+also proves that a direct copy preserves the live pointer and inputs.
+
+Induct on the checked call sites, carrying the returned bytes and next
+instruction suffix. Compare every heap byte, heap metadata and bytes
+below the owner with the specified execution. Do not constrain dead
+temporaries to equal their previous contents. The final theorem
+`suspendedCalls` uses the loaded function table, the owner's recorded
+rows and the checked allocation. It derives the array initialization,
+the outstanding loan check, agreement with the expected heap trace,
+the exact remaining instructions, live owner slots and the predicted
+value at the queried array element. This covers any number of inline
+and private copy sites satisfying these checks.
+
+**Limits.** At the start of the copy sequence the shared machine must
+already agree with the filled heap, and the checked owner pointer and
+argument slots must hold the live values. Proving those premises for
+the actual entry, allocation branch and filling instructions comes
+next. The return, cleanup, startup and general compiler admission
+still need to be connected to this shared byte execution. This is a
+sequential Foundation result under the trust boundary above.
+
+**Evidence.** On the preceding helper export, replacing each of 11
+proofs at its original name and type failed under Lean and both Tower
+worker counts. The registered replay took 1,012.74 s while sharing
+the host with the release build. Lean reported 2,258 common and 527
+export results without axiom dependencies. See `projection-670` in
+`stronghold-resume-results`. The separate `projection-671` then checked
+14 general results, 24 sequence proofs and 36 first-call observations.
+Both kernels accepted 1,138,493 records with 4,639 declarations.
+Of the observations, 12 require rejection of the wrong first
+operands or a missing temporary even when the printed values match.
+The new audit checks those values directly. Equality between two
+absent temporaries would not detect a missing store. The integrated
+Tower driver in `projection-672` built in 45.43 s. Eight focused native
+tests passed in 18.63 s, including export generation. See the README
+and checksum files in those directories for exact replay commands.
+
+**Publication.** Run 664 on tree `3a0c8367b` hit 900 s after 206
+browser passes with platform packaging still active. Bootstrap, Node,
+native, sanitizers and both differential targets passed. Inspect
+`stronghold-live-results/qualify/live664-slowest.log` for simpler
+fixtures and redundant setup. The two transport tests share checks
+but need their distinct fresh contexts and desktop and mobile faults.
+The shader test checks separate object regeneration. No tests or
+limits changed. Integrated the upstream platform fix `2401e6668`
+and kept both journal entries. Requalify the new tree from scratch.
+
+**Combined replay and migration.** On the 23-file candidate,
+`projection-672` produced 575 axiom-free exported results. Lean and
+Tower with one and four workers accepted the same 1,358,875 records
+and 6,533 declarations. The complete local recipe on `dd3b8713b`
+stopped at 900 s with 200 browser passes. Native, ASan, TSan,
+bootstrap and both differential targets passed. Inspect
+`stronghold-live-results/qualify/live665-slowest.log`. The shader
+regeneration check took 462 s. It needs the fresh object assertions
+as well as both shipped and retained object inputs. Keep that coverage.
+Reconciled the package retirement and journal changes from `c8b8871ca`
+and rerun all stages on the combined tree. The separate entry and
+fill experiment in `projection-673` removes two premises from the
+caller proof for the six helper programs. It covers allocation failure
+and successful initialization up to the query, pending integration.
+The published proof scope remains the conditional caller theorem above.
+
+**Qualification after the size migration.** On base `c8b8871ca`,
+the first complete attempt reached the 900 s limit after 208 browser
+passes. Main moved during the retry. The next combined tree
+`766fc8ac7` on `38a5e1d56` passed all 167 language tests but
+hit an unexpected end of input in `backend/pipeline.tower` across
+native, both sanitizer builds and Wasm. Inspect
+`stronghold-live-results/qualify/live668-checkpoints.log`.
+The merge joined two independent conditionals. Restore the closing
+brace after `expand_small_copies` so ARM vectorization has its own
+guard. Compared the two blocks byte for byte with the respective
+merge parents. The native and wasm32 backend compilations now
+succeed in 17.11 s and 16.00 s on this host. These checks diagnose
+the build failure. The entire recipe must run again before release.
+
+On `ee1a95f1a` the backend builds, ASan, TSan, 167 language,
+79 driver and eight temporal tests passed. The package and offline
+Debian checks exposed a second merge issue. The exported built-in
+list includes `work_callback_types` and `work_independent` but the
+generator still listed 278 sources. Added the two in export order
+and confirmed byte equality with the 280-line list. Rebuilt the
+compiler project package with the corrected tool in 14.40 s
+and compared all 280 packaged sources to the checkout, including
+the new callbacks. See `stronghold-live-results/qualify/live669-checkpoints.log`
+and `live669-inventory/sources.sums` there. No package or compiler
+check removed. Repeat the complete run on the combined tree.
+
+On `de703e558` the core passed in 507 s and bootstrap comparison
+passed in 456 s. The linker and selected language checks exposed
+two further merge issues. The published linker prelude is the
+15,257,600-byte archive with SHA-256
+`1416240cb26d81ec55f284d8db6bc21ddcef52987dc31501c4bbc0faf1977e43`.
+Verified the release metadata and cached bytes independently.
+Restored the pinned check from `c8b8871ca` for the same URL.
+
+The merged Base64 suite contains all six original tests. Both
+registrations invoked that same suite expecting three passes at
+each of one and four jobs. Run it once per worker count and require
+six passes. Both counts of workers passed with six and rejected
+the stale expectation of three. The retained cases cover RFC vectors,
+all-byte and boundary lengths, malformed text, exact decode success
+and rejection, and round trips with a canary. All test bodies match
+their respective parents. Evidence in
+`stronghold-live-results/qualify/live670-fixes`.
+
+The complete run reached 900 s after 233 browser passes. See
+`stronghold-live-results/qualify/live670-checkpoints.log` and
+`live670-slowest.log`. The shader edit with and without retained
+reads and compiler edits without shipped objects exercise different
+failures. Kept those fixtures and the full browser matrix. Repeat on
+the corrected tree with verified build inputs.
+
+Tree `8bbacda93` passed the 42 selected tests, linker handoffs,
+bootstrap comparison, package handoffs, native tests and sanitizers.
+The standalone Windows worker fixture then failed to link
+`CreateThreadpoolWork`. Its private import list lacked all four
+thread pool work functions used by the merged Windows host.
+Compared those imports to the target pack and the resulting executable
+with `llvm-readobj-19 --coff-imports`. With those imports added,
+`TOWERC=$HOME/.cache/tower/precommit/builds/native/towerc bash scaffolding/benchmarks/intgine/standalone/check.sh NEW_DIRECTORY --platforms`
+passed in 65.35 s with the pinned WASI SDK. Verified the Linux x64 and
+ARM64, Windows x64 under Wine, WASI and browser outputs. Compared all
+seven Windows worker results byte for byte with serial and Linux output.
+Evidence under `stronghold-live-results/qualify/live671-windows`. The slowest browser checks cover distinct shader and compiler edit behavior.
+Playwright ran in 682 s with 237 passes and one skip. The full attempt failed in the standalone stage.
+See `live671-checkpoints.log` and `live671-slowest.log` in the
+same qualification directory. Retain the independent desktop and
+mobile edit scenarios and repeat the complete recipe.
+
+The next run passed the standalone tests, then failed while compiling
+`sweep_workers_check.tower` on the merged base. The sweep pool is now
+an `IndependentPool`. Its active flag covers the batch until join in
+both callback and dedicated modes. Restore the second join check from
+the pool change while retaining the newer repeated-frame and geometry
+checks. Use the same flag before releasing match workers. The test for
+a closed sweep pool must use `execute == null` because even an open
+pool can have zero peers. The motion workers still use `WorkPool`.
+On Linux x64 with Clang 19, the `check-intgine` target from
+`playground/scripts/check-language-ci.sh` passed all 126 native fixtures
+in 46.57 s with 14 jobs. The separate `match_interval_game`,
+`match_interval_tick` and `retained_match` entries compiled with
+`--target x86_64-pc-linux-gnu --cc clang-19 --emit object`. Those
+object builds only check compilation. See `live672-pool/build.log`
+in the qualification directory. Attempt 672 ended after 778.65 s,
+with 237 Playwright passes and one skip in 671 s. Its two longest
+checks exercise different compiler edits. No cases were removed.
+
+Main advanced to `ea6d75cdb` during attempt 673. Stopped the obsolete
+build after 181.97 s and verified its remaining test workers exited.
+See `live673-checkpoints.log`. The upstream tree contains the six
+identical build fixes and the active flag in match playback. Retain the
+check for an open pool with no peers. Verified the 237 proof inputs
+against the original hashes and restarted qualification on the new base.
+
+Attempt 674 on `e3245774c` ended at 804.95 s after 237 browser
+passes and one skip. The first Wasm callback edit took 657,196 ns
+for 36 of 37 operations against a 560,072 ns limit. The failure
+repeated on an idle machine in five of twelve fresh processes.
+See the [timing investigation](../temporal-opcode-research-journal.md#2026-12-29--cold-callback-publication)
+for the common publication check, the unchanged workloads and the
+new negative control. Base `104c548a4` now includes the remaining
+Intgine worker check. The proof inputs survived reconciliation.
+
+Review of `7cafeacda` found a second case before publication.
+An initial recording can change a borrowed byte before the terminal
+check. Stopped run 675 at 115.63 s. Its partial checkpoints are in
+`stronghold-live-results/qualify/live675-checkpoints.log`. On failure,
+discard the cold ticket, clear its plan and invalidate the predecessor
+chain. An edit preview retains the existing discard protocol.
+The new live-heap regression checks a previously untouched byte.
+The complete native opcode target suites passed in 143.34 s (x86)
+and 118.92 s (Wasm). The paired runner missed one Wasm import limit
+in run 2 and passed runs 1 and 3 through 6. Eleven of twelve separate
+import repetitions passed. The two misses were different workloads.
+Keep all cold cases and timing gates. Timing is still host-sensitive.

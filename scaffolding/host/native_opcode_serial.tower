@@ -498,7 +498,7 @@ struct Serial {
     // A positive threshold opts into indexing complete single-lane calls.
     // It bounds the contiguous prefix and the minimum call worth indexing.
     call_block_rows: usize;
-    share_calls: function(bool,Serial*,u32,ReturnRange*,CallScan*);
+    validate_calls: function(bool,Serial*);
     skipped: usize;
     relocated: usize;
     shared_blocks: usize;
@@ -613,44 +613,45 @@ fn drop_uses(t: Trace*): void {
 }
 
 fn dispose(t: Trace*): void {
-    vector_dispose(&t.ranges.readers);
-    vector_dispose(&t.ranges.heap_readers);
-    vector_dispose(&t.ranges.incoming);
-    vector_dispose(&t.ranges.literals);
+    // Each vector and byte buffer owns its data until the single reset below.
+    // Preserve the separate host allocator and reference counts.
+    free(t.ranges.readers.data);
+    free(t.ranges.heap_readers.data);
+    free(t.ranges.incoming.data);
+    free(t.ranges.literals.data);
     drop_groups(&t.ranges.writes.pages);
-    vector_dispose(&t.ranges.writes.tail);
-    t.ranges.writes.bytes = 0;
-    vector_dispose(&t.ranges.crossing);
-    vector_dispose(&t.ranges.returns);
-    vector_dispose(&t.ranges.outer);
+    free(t.ranges.writes.tail.data);
+    free(t.ranges.crossing.data);
+    free(t.ranges.returns.data);
+    free(t.ranges.outer.data);
     release_private(t.first.data);
     release_private(t.runs.data);
-    vector_dispose(&t.visits);
-    vector_dispose(&t.tests);
-    vector_dispose(&t.routes);
+    free(t.visits.data);
+    free(t.tests.data);
+    free(t.routes.data);
     release_private(t.repair.data);
     release_private(t.links.data);
     foreach (var index in &t.copies) { release_block(t.blocks.data[index]); }
-    vector_dispose(&t.copies);
+    free(t.copies.data);
     for (var i = t.borrowed; i < t.blocks.length; ++i) { release_block(t.blocks.data[i]); }
-    vector_dispose(&t.blocks);
+    free(t.blocks.data);
     free(t.packed);
-    vector_dispose(&t.tails);
-    vector_dispose(&t.offsets);
+    free(t.tails.data);
+    free(t.offsets.data);
     drop_uses(t);
     clear_map(&t.pages);
-    bytes_dispose(&t.input);
+    free(t.input.data);
     release_private(t.read_ids.data);
-    vector_dispose(&t.clocks);
-    bytes_dispose(&t.output);
-    bytes_dispose(&t.aggregates);
-    bytes_dispose(&t.transfers);
-    vector_dispose(&t.arguments);
-    vector_dispose(&t.heap);
+    free(t.clocks.data);
+    free(t.output.data);
+    free(t.aggregates.data);
+    free(t.transfers.data);
+    free(t.arguments.data);
+    free(t.heap.data);
     release_private(t.effects.data);
-    vector_dispose(&t.births);
-    vector_dispose(&t.live);
-    vector_dispose(&t.deltas);
+    free(t.births.data);
+    free(t.live.data);
+    free(t.deltas.data);
     *t = default;
 }
 
@@ -2767,16 +2768,27 @@ fn prepare_site(s: Serial*, site: u32, id: u32): bool {
 // The first recording keeps operations with unconditional planning rules
 // in extended form.
 fn record_visit(s: Serial*, v: Visit*, b: Binding*, extended: bool): u32 {
+    return record_row(s,v,b,extended,false);
+}
+
+// A select has a different short encoding, but uses the same site,
+// control predecessor and first-visit index as any other row.
+fn record_row(s: Serial*, v: Visit*, b: Binding*, extended: bool, selection: bool): u32 {
     var t = &s.draft;
     var n = draft_count(t);
     if n >= s.limit { fail(s,"Trace limit"); return 0; }
     var id = convert(u32,n+1);
-    if (s.isolated || s.lane.calls.length != 0) && v.site != 0 && !prepare_site(s,v.site,id) { return 0; }
+    if (selection || ((s.isolated || s.lane.calls.length != 0) && v.site != 0)) &&
+        !prepare_site(s,v.site,id) { return 0; }
     var distance = v.control == 0 ? 0 : id-v.control;
-    if extended || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
+    var header = v.site | (distance<<24);
+    if selection {
+        if !compact_selection(n,v.site,distance) { return append_saved(s,ExtendedVisit,v,b); }
+        v.inputs[1] = (distance<<24) | (v.inputs[2] == 0 ? v.inputs[1] : (SelectFalse|v.inputs[2]));
+        header = SelectHeader|v.site;
+    } else if extended || v.inputs[2] != 0 || v.site > VisitSiteMask || distance >= 255 {
         return append_saved(s,ExtendedVisit,v,b);
     }
-    var header = v.site | (distance<<24);
     if full_repeat(t,b,n) {
         return append_full(t,header,v,b,n,id);
     }
@@ -2842,22 +2854,7 @@ fn compact_selection(n: usize, site: u32, distance: u32): bool {
 }
 
 fn record_select(s: Serial*, v: Visit*, b: Binding*): void {
-    var n = draft_count(&s.draft);
-    if n >= s.limit { fail(s,"Trace limit"); return; }
-    var id = convert(u32,n+1);
-    if !prepare_site(s,v.site,id) { return; }
-    var distance = v.control == 0 ? 0 : id-v.control;
-    if !compact_selection(n,v.site,distance) {
-        append_saved(s,ExtendedVisit,v,b);
-        return;
-    }
-    v.inputs[1] = (distance<<24) | (v.inputs[2] == 0 ? v.inputs[1] : (SelectFalse|v.inputs[2]));
-    var t = &s.draft;
-    if full_repeat(t,b,n) {
-        append_full(t,SelectHeader|v.site,v,b,n,id);
-    } else {
-        append_other(s,SelectHeader|v.site,v,b,n,id);
-    }
+    record_row(s,v,b,false,true);
 }
 
 fn literal_id(s: Serial*, site: usize): u32 {
@@ -4296,10 +4293,20 @@ export fn tw_native_record_next(prior: Serial*, s: Serial*, input: u8*, length: 
     if !s.eligible || !build_plan(s,prior) { clear_plan(&s.plan); }
     else { trim_history(&s.plan.items,4096); }
     vector_dispose(&s.plan.other);
-    // Initial recording and repair publish the same private trace. Sharing
-    // this path also avoids compiling it lazily on the first Wasm edit.
+    return publish_recording(prior,s);
+}
+
+// Unlike an edit preview, a recording may already have written through
+// a loan. A failed publication leaves no safe route to those old bytes.
+fn publish_recording(prior: Serial*, s: Serial*): bool {
     s.pending = 1;
-    if !tw_native_accept(s,1) { return false; }
+    if !tw_native_accept(s,1) {
+        invalidate(prior);
+        tw_native_discard(s,1);
+        clear_plan(&s.plan);
+        s.incomplete = true;
+        return false;
+    }
     s.prior = prior;
     if prior != null { prior.follows = s; }
     return true;
@@ -4453,6 +4460,25 @@ fn retire_private_pages(s: Serial*): void {
 
 export fn tw_native_accept(s: Serial*, revision: u32): bool {
     if s == null || s.incomplete || revision == 0 || s.pending != revision { return false; }
+    // Every published schedule must describe its recorded terminal
+    // occurrence. Check the initial recording too. A changed return
+    // or trap stays private until its preview is accepted.
+    if !s.staged && !s.unchanged && s.order.length != 0 {
+        var last = &s.order.data[s.order.length-1];
+        if last.lane == &s.coordinator && terminal(last.kind) {
+            var id = s.coordinator.completion;
+            if id == 0 || id != visit_count(&s.draft) { fail(s,"Missing coordinator completion"); return false; }
+            var end = read_visit(&s.draft,id);
+            if end.site == 0 || end.site >= s.sites { fail(s,"Invalid coordinator site"); return false; }
+            var tag = s.steps[end.site].tag;
+            if tag != convert(u32,NativeOpcode.Return)+1 && tag != convert(u32,NativeOpcode.Trap)+1 {
+                fail(s,"Invalid coordinator terminal"); return false;
+            }
+            last.site = end.site;
+            last.kind = bits(NativeOpcode,convert(u64,tag-1));
+            last.result = end.value;
+        }
+    }
     s.recent = s.accepted;
     if s.accepted != 0 { s.coupled = s.later; }
     if s.staged {
@@ -4497,17 +4523,6 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
             dispose(&s.old);
         }
         s.old = s.draft;
-        // The final coordinator boundary belongs to this revision. Keep
-        // previews private until acceptance, including a recovered trap.
-        if s.accepted != 0 && s.order.length != 0 {
-            var last = &s.order.data[s.order.length-1];
-            if last.lane == &s.coordinator && terminal(last.kind) {
-                var end = read_visit(&s.old,s.coordinator.completion);
-                last.site = end.site;
-                last.kind = bits(NativeOpcode,convert(u64,s.steps[end.site].tag-1));
-                last.result = end.value;
-            }
-        }
         retire_private_pages(s);
         // The draft was measured while the previous preview plan was still live.
         s.old.stats.history = history_storage(s,&s.old);
@@ -5139,7 +5154,7 @@ fn index_calls(s: Serial*, minimum: usize): void {
     s.call_block_rows = minimum;
     // Keep the optional range walk out of the ordinary validation loop.
     // Wasm engines can then defer compiling it until an indexed call.
-    s.share_calls = share_matching_calls;
+    s.validate_calls = validate_indexed;
 }
 
 // The entry is located by the call site's forward occurrence chain. The
@@ -5462,7 +5477,7 @@ fn share_matching_calls(s: Serial*, first: u32, candidate: ReturnRange*, scan: C
 fn range_candidate(s: Serial*): ReturnRange* {
     var old = &s.old;
     var r = &old.ranges;
-    if s.share_calls == null || !s.isolated || s.order.length != 1 || !terminal(s.order.data[0].kind) ||
+    if !s.isolated || s.order.length != 1 || !terminal(s.order.data[0].kind) ||
         s.coordinator.next != null || s.coordinator.roots.length != 0 || s.loans.length != 0 ||
         !r.enabled || r.boundary == 0 || r.returns.length == 0 || old.read_ids.length != 1 ||
         old.block_rows == 0 || old.repair.length != 0 || old.packed != null ||
@@ -6276,6 +6291,9 @@ struct CallChanges {
 // Every successful return starts the next bounded search. A changed
 // writer can still feed a later sibling that an earlier one never read.
 struct CallScan {
+    candidate: ReturnRange*;
+    entry: u32;
+    site: u32;
     shift: CallShift;
     dirty: CallChanges;
 }
@@ -6517,17 +6535,30 @@ fn validate_order(s: Serial*): bool {
             }
         }
     }
+    if s.validate_calls != null && t.ranges.boundary != 0 { return s.validate_calls(s); }
+    return validate_steps(s,null);
+}
+
+// Only an indexed invocation needs the call scan, its scratch storage
+// and its decoder. All lanes use the same control and boundary checks.
+fn validate_indexed(s: Serial*): bool {
     var selected = range_candidate(s);
+    if selected == null { return validate_steps(s,null); }
     var scan: CallScan;
     scan.shift = default;
+    scan.candidate = selected;
+    scan.entry = s.old.ranges.boundary;
+    scan.site = read_visit(&s.old,s.old.ranges.call).site;
     defer {
         if scan.shift.bindings != null {
             s.scratch_bytes -= (convert(usize,scan.shift.prefix)+1)*sizeof(u32);
             free(scan.shift.bindings);
         }
     }
-    var entry: u32 = selected == null ? 0 : t.ranges.boundary;
-    var site: u32 = entry == 0 ? 0 : read_visit(t,t.ranges.call).site;
+    return validate_steps(s,&scan);
+}
+
+fn validate_steps(s: Serial*, scan: CallScan*): bool {
     foreach (var &step in &s.order) {
         var lane = step.lane;
         s.lane = lane;
@@ -6535,11 +6566,11 @@ fn validate_order(s: Serial*): bool {
         // control edges choose the terminal site, including on undo.
         var current = *step;
         while s.problem == null && lane.pc != step.site {
-            if entry != 0 && lane.pc == site && lane.calls.length == 0 &&
-                pending_visit(lane,site) == t.ranges.call {
-                var first = entry;
-                entry = 0;
-                if s.share_calls(s,first,selected,&scan) { continue; }
+            if scan != null && scan.entry != 0 && lane.pc == scan.site && lane.calls.length == 0 &&
+                pending_visit(lane,scan.site) == s.old.ranges.call {
+                var first = scan.entry;
+                scan.entry = 0;
+                if share_matching_calls(s,first,scan.candidate,scan) { continue; }
             }
             if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
             var d = &s.steps[lane.pc];
@@ -6565,8 +6596,8 @@ fn validate_order(s: Serial*): bool {
             } else {
                 var tag = bits(NativeOpcode,convert(u64,d.tag-1));
                 if tag == NativeOpcode.Call && lane.calls.length == 0 && s.shared_through != 0 &&
-                    selected != null &&
-                    s.share_calls(s,convert(u32,draft_count(&s.draft)),selected,&scan) { continue; }
+                    scan != null &&
+                    share_matching_calls(s,convert(u32,draft_count(&s.draft)),scan.candidate,scan) { continue; }
                 if terminal(tag) {
                     if !terminal(step.kind) { fail(s,"Return bypassed synchronization"); return false; }
                     // Only a different terminal site executes. The scheduled

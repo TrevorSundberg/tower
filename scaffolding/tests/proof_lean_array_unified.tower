@@ -4,7 +4,7 @@ import utility_checks;
 // Replacing any reserved prefix preserves the callee trace. The caller
 // then runs its loads, stores and calls on one shared byte map. Keep the
 // example's numerical specification separate from the general theorem.
-fn lean_array_unified(score: bool): void {
+export fn lean_array_unified(score: bool, examples: bool): void {
     puts("namespace Cells.Mounted");
     puts("open StackBoundary LifetimeOfArray OwnerInput.Runtime OwnerInput.Runtime.Initializer");
     puts("set_option maxRecDepth 16384");
@@ -132,8 +132,10 @@ fn lean_array_unified(score: bool): void {
     puts("    checked _ (supplies t proposal) initialMachine rfl rfl [] rfl");
     puts("  exact ⟨out,choices,results,replay initial history⟩");
     puts("");
-    puts("theorem entries : AtEntry t32 entry32 ∧ AtEntry t64 entry64 :=");
-    puts("  ⟨startFrom bothEntries.1,startFrom bothEntries.2⟩");
+    if examples {
+        puts("theorem entries : AtEntry t32 entry32 ∧ AtEntry t64 entry64 :=");
+        puts("  ⟨startFrom bothEntries.1,startFrom bothEntries.2⟩");
+    }
     puts("end Cells.Mounted");
     puts("#print axioms Cells.Mounted.installs");
     puts("#print axioms Cells.Mounted.reads");
@@ -144,7 +146,9 @@ fn lean_array_unified(score: bool): void {
     puts("#print axioms Cells.Mounted.follow");
     puts("#print axioms Cells.Mounted.replay");
     puts("#print axioms Cells.Mounted.startFrom");
-    puts("#print axioms Cells.Mounted.entries");
+    if examples {
+        puts("#print axioms Cells.Mounted.entries");
+    }
 
     puts("namespace OwnerInput.Runtime.Unified");
     puts("open Cells Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans Acquire _root_.OwnerInput.Runtime.Initializer");
@@ -175,8 +179,8 @@ fn lean_array_unified(score: bool): void {
     puts("    return (none,v,m,[])");
     puts("  | .call id args => do");
     puts("    let values ← many t base m args");
-    puts("    if id = Lent.ownerIndex t.helper then");
-    puts("      Lent.body t.helper t.image t.decls t.k t.program t.branch t.ids t.rows m e");
+    puts("    if id = t.index then");
+    puts("      t.evaluate m e");
     puts("        (enterFrame values seed)");
     puts("    else none");
     puts("");
@@ -510,17 +514,13 @@ fn lean_array_unified(score: bool): void {
     puts("      (run t frameBase (supply t proposal) seed m 0 cs)");
     puts("");
     puts("theorem sound {t : Target} {cs : List Initializer.Action}");
-    puts("    (law : ReadBack t.image t.decls t.k) (invokeOK : Calls (dispatch t.image t.decls t.k) t.k)");
-    puts("    (series : Series t.image t.decls t.k)");
+    puts("    (contract : Contract t)");
     puts("    (ok : accepted t cs = true) (span : room t frameBase) (space : frameBase + t.frame ≤ stackEnd) :");
     puts("    Checks t cs := by");
     puts("  intro m valid idle reserve rs loan proposal seed");
-    puts("  obtain ⟨connected,more⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨sizes,more⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨width,remaining⟩ := heapSplitBool _ _ more");
     puts("  obtain ⟨_,legalCode⟩ := heapSplitBool _ _ remaining");
-    puts("  have pair := Lent.safeCall law invokeOK series connected");
-    puts("  have contract : Contract t := pair.1");
-    puts("  have sizes := pair.2");
     puts("  have empty : represents t start frameBase (fun _ => 0) (fun _ => 0) (fun _ => 0) :=");
     puts("    by refine ⟨span,?_,fun _ _ _ => rfl,True.intro⟩; intro _ _ p; cases p");
     puts("  have unique : Distinct t.image.width start.words := by intro _ _ p; cases p");
@@ -528,9 +528,11 @@ fn lean_array_unified(score: bool): void {
     puts("  exact progress contract sizes (of_decide_eq_true width) unique empty held space reserve legalCode");
     puts("    (supplies t proposal) valid idle loan seed");
     puts("");
-    puts("theorem entries : Checks t32 entry32 ∧ Checks t64 entry64 :=");
-    puts("  ⟨sound always.1 guards.1 anyRequests.1 (by decide +kernel) StackBoundary.both.1.1 StackBoundary.both.1.2.1,");
-    puts("    sound always.2 guards.2 anyRequests.2 (by decide +kernel) StackBoundary.both.2.1 StackBoundary.both.2.2.1⟩");
+    if examples {
+        puts("theorem entries : Checks t32 entry32 ∧ Checks t64 entry64 :=");
+        puts("  ⟨sound contract32 (by decide +kernel) StackBoundary.both.1.1 StackBoundary.both.1.2.1,");
+        puts("    sound contract64 (by decide +kernel) StackBoundary.both.2.1 StackBoundary.both.2.2.1⟩");
+    }
     puts("");
     if score {
     puts("def Numbers (t : Target) (cs : List Initializer.Action) : Prop :=");
@@ -585,7 +587,9 @@ fn lean_array_unified(score: bool): void {
     puts("#print axioms OwnerInput.Runtime.Unified.addressRead");
     puts("#print axioms OwnerInput.Runtime.Unified.progress");
     puts("#print axioms OwnerInput.Runtime.Unified.sound");
-    puts("#print axioms OwnerInput.Runtime.Unified.entries");
+    if examples {
+        puts("#print axioms OwnerInput.Runtime.Unified.entries");
+    }
     if score {
     puts("#print axioms OwnerInput.Runtime.Unified.outcome");
         puts("#print axioms OwnerInput.Runtime.Unified.answers");

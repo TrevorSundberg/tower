@@ -137,13 +137,17 @@ endforeach()
 add_test(NAME tower-proof-admitted-arrays COMMAND tower-proof-check
   "${proof_root}" --admit-arrays ${copy_arrays} "${proof_examples}/stronghold_access/read_price.tower"
   "${proof_examples}/stronghold_access/guarded_changes.tower")
-set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
-  "${proof_examples}/stronghold_access/forward.tower" forward
+set(borrowed_frames
   "${proof_examples}/stronghold_access/lent.tower" first_price
   "${proof_examples}/stronghold_access/relay.tower" last_price
-  "${proof_examples}/stronghold_access/restock.tower" last_price)
+  "${proof_examples}/stronghold_access/restock.tower" last_price
+  "${proof_examples}/stronghold_access/destination_first.tower" first_price
+  "${proof_root}/tests/proof_calls/same_first.tower" first_price
+  "${proof_root}/tests/proof_calls/same_second.tower" first_price)
+set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
+  "${proof_examples}/stronghold_access/forward.tower" forward ${borrowed_frames})
 add_test(NAME tower-proof-export-frames COMMAND tower-proof-check
-  "${proof_root}" --export-frame ${export_frames})
+  "${proof_root}" --audit-entry ${export_frames})
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -500,7 +504,7 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
-      "-DEXPORT_FRAMES=${export_frames}"
+      "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

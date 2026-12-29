@@ -2299,6 +2299,39 @@ fn check_loan(s: Serial*): void {
     require(tw_native_heap_image(s,7,10,&packet[0],sizeof(packet),null,0) && tw_native_discard(s,10),"Lost state on rejection");
 }
 
+// A failed recording has physically changed a byte that the predecessor
+// never touched. Without a successor history that byte cannot be recovered.
+fn check_failed_recording(): void {
+    var block: u8[14] = {1,11,3,4,5,6,7,8,9,10,11,12,13,14};
+    var ptr = &block[0];
+    var loan: Region = {bits(usize,ptr),sizeof(block)};
+    var packet: u8[sizeof(ptr)+1];
+    copy(&packet[0],&ptr,sizeof(ptr));
+    packet[sizeof(ptr)] = 0;
+    var prior = tw_native_open();
+    var next = tw_native_open();
+    require(prior != null && next != null,"Cannot open interrupted loan");
+    defer tw_native_close(prior);
+    defer tw_native_close(next);
+    require(tw_native_record_next(null,prior,&packet[0],sizeof(packet),&loan,1),"Missing prior loan");
+    project(prior,&loan,0);
+    var value: u8 = 0;
+    require(tw_native_read_heap(prior,1,loan.start+13,&value,1) && value == 14,"Lost untouched loan byte");
+    next.latest = 1;
+    claim(next,loan.start,loan.size,Area.Loan,0);
+    next.lane = &next.coordinator;
+    next.lane.pc = 1;
+    value = 79;
+    transfer(next,loan.start+13,1,&value,1);
+    block[13] = value;
+    require(next.problem == null && vector_push(&next.order,
+        init(Boundary){lane:next.lane,site:2,kind:NativeOpcode.Return,..default}),"Missing recording boundary");
+    require(!publish_recording(prior,next) && next.incomplete && next.problem != null &&
+        next.pending == 0 && next.accepted == 0 && next.prior == null && prior.follows == null &&
+        next.draft.live.data == null && !tw_native_accept(next,1) &&
+        !tw_native_read_heap(prior,1,loan.start+13,&value,1),"Incomplete recording exposed overwritten bytes");
+}
+
 // The second interval covers the first interval's conditional byte.
 // A third interval writes another line. The physical loan always holds
 // the tail, including while a corrected byte is still in transit.
@@ -2430,6 +2463,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer tw_native_close(s);
     if strcmp(argv[1],"live_heap") == 0 {
         check_loan(s);
+        check_failed_recording();
         var chain = tw_native_open();
         defer tw_native_close(chain);
         check_history(chain);

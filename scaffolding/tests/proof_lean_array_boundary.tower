@@ -5,7 +5,7 @@ import .compiler.foundation_memory;
 
 // Keep the frame and heap on the same address scale. Read the two
 // constants from the evaluator and check them against both Lean models.
-fn lean_array_boundary(): void {
+fn lean_array_boundary(examples: bool): void {
     puts("namespace Cells.StackBoundary");
     puts("");
     lean_text("def stackEnd : Nat := "); lean_index(MeaningStack); puts("");
@@ -235,14 +235,16 @@ fn lean_array_boundary(): void {
     puts("-- Compare the padded end with the same upper bound as the call evaluator.");
     puts("def fits (t : Target) := frameBase + (t.frame + 15) / 16 * 16 ≤ stackEnd");
     puts("");
-    puts("theorem placed : fits t32 ∧ fits t64 := by");
-    puts("  unfold fits");
-    puts("  exact ⟨by decide +kernel,by decide +kernel⟩");
-    puts("");
-    puts("theorem both :");
-    puts("    Bound t32 entry32 frameBase stackEnd ∧ Bound t64 entry64 frameBase stackEnd :=");
-    puts("  ⟨protect bothEntries.1 (by decide +kernel) (by decide +kernel),");
-    puts("    protect bothEntries.2 (by decide +kernel) (by decide +kernel)⟩");
+    if examples {
+        puts("theorem placed : fits t32 ∧ fits t64 := by");
+        puts("  unfold fits");
+        puts("  exact ⟨by decide +kernel,by decide +kernel⟩");
+        puts("");
+        puts("theorem both :");
+        puts("    Bound t32 entry32 frameBase stackEnd ∧ Bound t64 entry64 frameBase stackEnd :=");
+        puts("  ⟨protect bothEntries.1 (by decide +kernel) (by decide +kernel),");
+        puts("    protect bothEntries.2 (by decide +kernel) (by decide +kernel)⟩");
+    }
     puts("");
     puts("def FromStart (t : Target) (cs : List Initializer.Action) :=");
     puts("  ∀ proposal, ∃ out choices,");
@@ -259,8 +261,10 @@ fn lean_array_boundary(): void {
     puts("  intro n ys h");
     puts("  exact prefixKept h segment.1 initial");
     puts("");
-    puts("theorem begins : FromStart t32 entry32 ∧ FromStart t64 entry64 :=");
-    puts("  ⟨beginEntry both.1,beginEntry both.2⟩");
+    if examples {
+        puts("theorem begins : FromStart t32 entry32 ∧ FromStart t64 entry64 :=");
+        puts("  ⟨beginEntry both.1,beginEntry both.2⟩");
+    }
     puts("");
     puts("-- A structurally valid free block can still lie inside the stack.");
     puts("-- Test the stronger placement hypothesis on that case and on the actual boundary.");
@@ -294,9 +298,13 @@ fn lean_array_boundary(): void {
     puts("#print axioms Cells.StackBoundary.prefixKept");
     puts("#print axioms Cells.StackBoundary.history");
     puts("#print axioms Cells.StackBoundary.protect");
-    puts("#print axioms Cells.StackBoundary.placed");
-    puts("#print axioms Cells.StackBoundary.both");
+    if examples {
+        puts("#print axioms Cells.StackBoundary.placed");
+        puts("#print axioms Cells.StackBoundary.both");
+    }
     puts("#print axioms Cells.StackBoundary.beginEntry");
-    puts("#print axioms Cells.StackBoundary.begins");
+    if examples {
+        puts("#print axioms Cells.StackBoundary.begins");
+    }
     puts("#print axioms Cells.StackBoundary.controls");
 }

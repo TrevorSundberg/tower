@@ -530,6 +530,7 @@ export fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helpe
         } else { startup = true; }
     }
     if next != index + 1 || !read_guard(program, "guardCode", emit) { return false; }
+    if helper != null && !binding_table(program, emit) { return false; }
     if helper != null {
         var copy = frame_node(helper);
         if helper != program.functions.data[4] || copy == null || copy.index != 4 || copy.external
@@ -587,6 +588,78 @@ export fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helpe
         lean_text("],"); lean_decimal(convert(u64, f.type.scalar)); lean_text(","); lean_index(f.frame_size); puts(",[");
         foreach (var item in &f.locals) { frame_local(frame_node(item)); }
         puts("]⟩");
+    }
+    return true;
+}
+
+// Read call bindings from each actual function table entry, independently
+// of the flat instruction encoder and the proposed list of transfers.
+fn binding_symbol(f: FoundationNode*): void {
+    lean_text("[");
+    foreach (var byte in &f.name) { lean_index(convert(usize, byte)); lean_text(","); }
+    lean_text("]");
+}
+
+fn binding_sites(r: FrameReader*, block: FoundationNode*, depth: usize): bool {
+    if depth > 3 || block == null || block.kind != KBlock { return false; }
+    foreach (var item in &block.items) {
+        var n = frame_node(item);
+        if n == null { return false; }
+        if n.kind == KIf {
+            if n.otherwise != null || !binding_sites(r, frame_node(n.body), depth + 1) { return false; }
+            continue;
+        }
+        var call = n.kind == KDeclare ? frame_node(n.value) : n;
+        if call == null || call.kind != KCall { continue; }
+        var target = frame_call(r, call, 3);
+        if target == null || !same_local_type(&target.type, &call.type) { return false; }
+        if r.emit {
+            lean_text("  ⟨"); lean_index(r.root.index); lean_text(","); lean_index(target.index);
+            lean_text(","); binding_symbol(target); lean_text(",");
+            lean_decimal(convert(u64, call.type.scalar)); lean_text(",");
+            if n == call { lean_text("none"); }
+            else { lean_text("some "); lean_index(n.index); }
+            lean_text(",[");
+        }
+        for (var i: usize = 0 .. call.items.length) {
+            var arg = frame_node(call.items.data[i]);
+            var formal = frame_node(target.parameters.data[i]);
+            if arg == null || arg.kind != KOperand || formal == null || formal.kind != KParameter
+                || !same_local_type(&arg.type, &formal.type) { return false; }
+            if arg.constant {
+                if !frame_literal(arg, r.program.pointer_bytes, 0) { return false; }
+                if r.emit { lean_text(".literal "); lean_decimal(arg.bits); }
+            } else {
+                var source = frame_reference(r, call.items.data[i]);
+                if source == null { return false; }
+                if r.emit { lean_text(".slot "); lean_index(source.index); }
+            }
+            if r.emit { lean_text(","); }
+        }
+        if r.emit { puts("]⟩,"); }
+    }
+    return true;
+}
+
+fn binding_table(program: SemanticProgram*, emit: bool): bool {
+    if program.functions.length != 6 { return false; }
+    if emit { puts("def directory : List Link.Name := ["); }
+    for (var i: usize = 1 .. program.functions.length) {
+        var f = frame_node(program.functions.data[i]);
+        if f == null || f.kind != KFunction || f.index != i { return false; }
+        if emit {
+            lean_text("  ⟨"); lean_index(f.index); lean_text(","); binding_symbol(f);
+            lean_text(f.exported ? ",true," : ",false,");
+            lean_index(f.parameters.length); lean_text(","); lean_decimal(convert(u64, f.type.scalar)); puts("⟩,");
+        }
+    }
+    if emit { puts("]"); }
+    for (var i: usize = 4 .. program.functions.length) {
+        var f = frame_node(program.functions.data[i]);
+        var read: FrameReader = {program:program, root:f, emit:emit, ..default};
+        if emit { puts(i == 4 ? "def childSites : List Link.Call := [" : "def ownerSites : List Link.Call := ["); }
+        if !binding_sites(&read, frame_node(f.body), 0) { return false; }
+        if emit { puts("]"); }
     }
     return true;
 }

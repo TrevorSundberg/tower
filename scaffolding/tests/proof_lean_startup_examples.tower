@@ -1,0 +1,175 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+
+// Only the registered examples have a fixed expected answer. Keep the
+// generic proof export independent of the test suite and its file names.
+export fn startup_example_rules(): void {
+    puts("namespace Output");
+    puts("open OwnerInput.Runtime Cells Cells.StackBoundary Runtime.Initializer Runtime.Unified Runtime.Concrete");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 22000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("-- A successful check quantifies over all lists of this length. No");
+    puts("-- assumptions about which choices the allocator can realize are needed.");
+    puts("def every : Nat → (List Bool → Bool) → Bool");
+    puts("  | 0, f => f []");
+    puts("  | n+1, f => every n (fun bs => f (false::bs)) && every n (fun bs => f (true::bs))");
+    puts("");
+    puts("theorem covers {n f} (proof : every n f = true) :");
+    puts("    ∀ bs, bs.length = n → f bs = true := by");
+    puts("  induction n generalizing f with");
+    puts("  | zero =>");
+    puts("    intro bs size");
+    puts("    cases bs with");
+    puts("    | nil => exact proof");
+    puts("    | cons a tail => exact False.elim (Nat.noConfusion size)");
+    puts("  | succ n ih =>");
+    puts("    obtain ⟨off,on⟩ := heapSplitBool _ _ proof");
+    puts("    intro bs size");
+    puts("    cases bs with");
+    puts("    | nil => exact False.elim (Nat.noConfusion size)");
+    puts("    | cons a tail =>");
+    puts("      cases a");
+    puts("      · exact ih off tail (Nat.succ.inj size)");
+    puts("      · exact ih on tail (Nat.succ.inj size)");
+    puts("#print axioms covers");
+    puts("");
+    puts("def verifies (p : OwnerInput.Program) (cs : List Runtime.Initializer.Action)");
+    puts("    (count : Nat) (spec : List Bool → List Nat) :=");
+    puts("  every count (fun bits => decide");
+    puts("    (Runtime.Initializer.observe p Runtime.Initializer.start (fun _ => 0) cs bits = spec bits))");
+    puts("");
+    puts("def guarantee (t : Runtime.Initializer.Target) (cs : List Runtime.Initializer.Action)");
+    puts("    (count : Nat) (spec : List Bool → List Nat) :=");
+    puts("  ∀ m : Machine, stateValid m.heap = true → m.retiring = 0 → Reserved stackEnd m.heap →");
+    puts("    ∀ rs, Acquire.admissible m rs = true → ∀ proposal seed,");
+    puts("    ∃ n steps bits rows,");
+    puts("      Unified.run t frameBase (supply t proposal) seed m 0 cs = some (n,steps,spec bits,bits) ∧");
+    puts("      bits.length = count ∧ Protected t frameBase stackEnd rs m steps n ∧");
+    puts("      Concrete.accesses t m 0 0 0 cs steps = some rows ∧ ReadOrigin.Origin t n m (fun _ => none) steps rows ∧");
+    puts("      stateValid n.heap = true ∧ n.retiring = 0 ∧ Reserved stackEnd n.heap ∧");
+    puts("      Acquire.admissible n rs = true ∧ Sequence.Framed m n");
+    puts("");
+    puts("theorem sound {t cs count spec} (pass : ReadOrigin.AllReads t cs) (enough : frameBase+t.frame ≤ stackEnd)");
+    puts("    (calls : Runtime.Initializer.requests cs = count)");
+    puts("    (proof : verifies t.program cs count spec = true) : guarantee t cs count spec := by");
+    puts("  intro m valid idle reserved rs loans proposal seed");
+    puts("  obtain ⟨n,steps,bits,rows,exec,len,safe,_,trace,origin⟩ := pass m valid idle reserved rs loans proposal seed");
+    puts("  have size := len.trans calls");
+    puts("  have same := of_decide_eq_true (covers proof bits size)");
+    puts("  refine ⟨n,steps,bits,rows,?_,size,safe,trace,origin,protectedEnd enough safe⟩");
+    puts("  exact exec.trans (congrArg (fun v => some (n,steps,v,bits)) same)");
+    puts("#print axioms sound");
+    puts("");
+    puts("def ifAllocated (b : Bool) (x : Nat) := if b then x else 0");
+    puts("");
+    puts("def prices : List Bool → List Nat");
+    puts("  | [a,b] => [ifAllocated a 32, ifAllocated b 16]");
+    puts("  | _ => []");
+    puts("");
+    puts("def sameIndex : List Bool → List Nat");
+    puts("  | [a,b] => [ifAllocated a 16, ifAllocated b 16]");
+    puts("  | _ => []");
+    puts("");
+    puts("def relay : List Bool → List Nat");
+    puts("  | [a,b,c,d] => [ifAllocated a 16, ifAllocated b 24, ifAllocated c 32, ifAllocated d 32]");
+    puts("  | _ => []");
+    puts("");
+    puts("def restock : List Bool → List Nat");
+    puts("  | [a,b,c,d] => [ifAllocated a 16, ifAllocated b 32, ifAllocated c 16, ifAllocated d 16]");
+    puts("  | _ => []");
+    puts("");
+    puts("-- The first result becomes the destination twice, once via a saved copy.");
+    puts("-- Zero on the first failure is a valid index. 42 on success is out of range.");
+    puts("def forward : List Bool → List Nat");
+    puts("  | [a,b,c,d,e,f,g] =>");
+    puts("    let fromSaved := if a then 7 else 42");
+    puts("    [ifAllocated a 42, ifAllocated b 7, ifAllocated c 7, ifAllocated d 7,");
+    puts("     ifAllocated e fromSaved, ifAllocated f 42, ifAllocated g fromSaved]");
+    puts("  | _ => []");
+    puts("");
+    puts("open OwnerLayout");
+    puts("-- Deliberately overwrite stale argument and flag bytes, leaving");
+    puts("-- a missing argument and some alignment padding uninitialized.");
+    puts("def exercise (root w : Nat) (image : Link.Image) (q : Link.Loaded) (e : HeapEvent)");
+    puts("    (i j x y copies left right : Nat) (tmp : Option Nat) : Bool :=");
+    puts("  let a := LifetimeOfArray.array e 3");
+    puts("  let b := Link.childAt root q");
+    puts("  let endOwner := Link.ownerAt root + q.h.size");
+    puts("  let slots := q.child.locals.map OwnerLayout.Initializer.Local.shape");
+    puts("  let atWord := fun m k => Actual.load slots b w k m");
+    puts("  let atIndex := fun (m : Machine) k => readHeap m.bytes (Cells.ElementCopy.place a k) w");
+    puts("  -- The two sentinels coincide when the owner needs no alignment padding.");
+    puts("  let sentinel := fun (m : Machine) => decide (m.bytes (b-1) = some (if endOwner = b then 49 else 173) ∧");
+    puts("      m.bytes (endOwner-1) = some 49 ∧ m.bytes (b+q.child.size) = some 87 ∧");
+    puts("      m.bytes (b+5*w+1) = none ∧ m.bytes (b+6*w-1) = some 201)");
+    puts("  match eventStep initialMachine.heap e with");
+    puts("  | none => false");
+    puts("  | some t =>");
+    puts("    let start := afterEvent initialMachine e t");
+    puts("    let m := (LifetimeOfArray.fill start a (fun k => 16+8*k) 3).1");
+    puts("    let m := Unified.put (Unified.put m (b-1) 1 173) (endOwner-1) 1 49");
+    puts("    let m := Unified.put (Unified.put m (b+q.child.size) 1 87) (b+6*w-1) 1 201");
+    puts("    let m := Unified.put m b w 555");
+    puts("    let m := Unified.put m (b+w) w 999");
+    puts("    let m := Unified.put m (b+5*w) 1 42");
+    puts("    sentinel m && (atWord m 2).isNone && (Actual.load slots b w 5 m).isNone &&");
+    puts("    (atWord m 11).isNone && (Actual.load slots b w 12 m).isNone &&");
+    puts("    (match Actual.invoke root w image a m i j with");
+    puts("    | none => false");
+    puts("    | some (u,xs) =>");
+    puts("      sentinel u && decide (xs.length = copies ∧ atWord u 0 = some e.start ∧");
+    puts("        atWord u 1 = some i ∧ atWord u 2 = some j ∧");
+    puts("        atWord u 3 = some left ∧ atWord u 4 = some right ∧ atWord u 11 = tmp ∧");
+    puts("        Actual.load slots b 1 5 u = some (copies/2) ∧");
+    puts("        atIndex u 0 = some x ∧ atIndex u 1 = some 24 ∧ atIndex u 2 = some y) &&");
+    puts("      (match Actual.invoke root w image a u 9 9 with");
+    puts("       | none => false");
+    puts("       | some (z,ys) =>");
+    puts("         sentinel z && decide (ys.length = 0 ∧ atWord z 1 = some 9 ∧ atWord z 2 = some 9 ∧");
+    puts("           atWord z 3 = some 9 ∧ atWord z 4 = some 9 ∧");
+    puts("           Actual.load slots b 1 5 z = some 0 ∧ atWord z 11 = tmp ∧");
+    puts("           atIndex z 0 = some x ∧ atIndex z 1 = some 24 ∧ atIndex z 2 = some y)))");
+    puts("");
+    puts("def casesAt (root w : Nat) (image : Link.Image) (q : Link.Loaded)");
+    puts("    (events : List HeapEvent) (i j x y copies left right : Nat) (tmp : Option Nat) : Bool :=");
+    puts("  match events with");
+    puts("  | [] => false");
+    puts("  | e::_ => exercise root w image q e i j x y copies left right tmp");
+    puts("end Output");
+}
+
+export fn startup_example_answers(index: usize, width: usize): void {
+    var specs: u8*[8] = {"2 Output.prices", "7 Output.forward", "2 Output.prices",
+        "4 Output.relay", "4 Output.restock", "2 Output.prices", "2 Output.sameIndex", "2 Output.sameIndex"};
+    puts("set_option maxHeartbeats 22000000");
+    lean_text("theorem allOutcomes (st : Bytes) : Output.guarantee (target st) actions ");
+    lean_text(specs[index]); puts(" :=");
+    puts("  Output.sound (result st).2.2.1 (by change Cells.StackBoundary.frameBase+rootFrame ≤ Cells.StackBoundary.stackEnd; decide +kernel)");
+    lean_text("    rfl (by change Output.verifies program actions "); lean_text(specs[index]); puts(" = true; decide +kernel)");
+    puts("#print axioms allOutcomes");
+    if index >= 2 {
+        // The second call to the same helper must skip. Its old item
+        // temporary must never be treated as a new transfer.
+        lean_text("theorem reuse : Output.casesAt rootFrame "); lean_index(width);
+        lean_text(" image code Recorded.actualEvents 2 0 ");
+        if index < 5 { lean_text("32 32 2 2 0 (some 32)"); }
+        else if index == 5 { lean_text("16 16 2 0 2 (some 16)"); }
+        else if index == 6 { lean_text("16 32 0 2 2 none"); }
+        else { lean_text("16 32 0 0 0 none"); }
+        puts(" = true := by decide +kernel");
+        puts("#print axioms reuse");
+        if index >= 5 {
+            // These changes to the first call leave the final array alone.
+            lean_text("theorem wrongOperands : Output.casesAt rootFrame "); lean_index(width);
+            lean_text(" image code Recorded.actualEvents 2 0 ");
+            if index == 5 { lean_text("16 16 2 0 2 none"); }
+            else if index == 6 { lean_text("16 32 0 0 0 none"); }
+            else { lean_text("16 32 0 2 2 none"); }
+            puts(" = false := by decide +kernel");
+            puts("#print axioms wrongOperands");
+        }
+    }
+}

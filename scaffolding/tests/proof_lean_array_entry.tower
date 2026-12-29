@@ -8,6 +8,10 @@ import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.vector;
 
+// Emit the common rules in the export proof object to keep the driver
+// within the bootstrap compiler's Foundation memory budget.
+extern fn lean_array_unified(score: bool, examples: bool): void;
+
 // The compiler can reserve a named slot before the temporary that
 // initializes it. Keep declaration order, slot numbers and offsets
 // separate. Retain only numeric data after closing the typed program.
@@ -140,7 +144,7 @@ fn emit_entry_operand(data: u64*, at: usize*): void {
 
 fn emit_array_entry(view: ArrayEntry*, arguments: usize, name: u8*, calls: u8*): void {
     lean_text("def "); lean_text(name); lean_text("Frame : Nat := "); lean_index(view.frame); puts("");
-    lean_text("def "); lean_text(calls); puts(" : List Action := [");
+    lean_text("def "); lean_text(calls); puts(" : List _root_.OwnerInput.Runtime.Initializer.Action := [");
     var data = view.rows.data;
     var at: usize = 0;
     while at < view.rows.length {
@@ -193,7 +197,7 @@ fn emit_array_entry_header(): void {
     puts("  | replace (slot addr : Nat) (src : Input)");
 }
 
-fn lean_array_entry(): void {
+fn lean_array_entry(examples: bool): void {
     puts("namespace OwnerInput.Runtime.Initializer");
     puts("open Cells Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans Acquire");
     puts("set_option maxRecDepth 32768");
@@ -202,16 +206,12 @@ fn lean_array_entry(): void {
     puts("");
     puts("structure Target where");
     puts("  image : Reconstruction");
-    puts("  decls : List PublicDecl");
     puts("  k : Nat");
     puts("  arity : Nat");
     puts("  frame : Nat");
     puts("  program : Program");
-    puts("  branch : Branch");
-    puts("  slots : Nat");
-    puts("  ids : List Nat");
-    puts("  rows : List Nat");
-    puts("  helper : Option Lent.Call");
+    puts("  index : Nat");
+    puts("  evaluate : Machine → Option HeapEvent → Local → Option Outcome");
     puts("");
     puts("-- Layout order need not follow declaration order. Both identities and");
     puts("-- addresses must agree with a live binding. An empty frame admits no reads.");
@@ -249,7 +249,7 @@ fn lean_array_entry(): void {
     puts("");
     puts("def checked (t : Target) (xs : LayoutMap) : Expression → Bool");
     puts("  | .copy x => validInput t xs x");
-    puts("  | .call id args => decide (id = Lent.ownerIndex t.helper ∧ args.length = t.arity) && operands t xs args");
+    puts("  | .call id args => decide (id = t.index ∧ args.length = t.arity) && operands t xs args");
     puts("");
     puts("def widthOK (t : Target) := wordTag t.k ∧ wordSize t.k = t.image.width ∧");
     puts("  (t.image.width = 4 ∨ t.image.width = 8)");
@@ -333,7 +333,7 @@ fn lean_array_entry(): void {
     puts("  ∃ ss, CallerLoans.Preserves m loans out ss");
     puts("");
     puts("def Contract (t : Target) :=");
-    puts("  SafeRun t.image t.k t.arity t.program (Lent.body t.helper t.image t.decls t.k t.program t.branch t.ids t.rows)");
+    puts("  SafeRun t.image t.k t.arity t.program t.evaluate");
     puts("");
     puts("theorem frames {m n p : Machine} (a : Framed m n) (b : Framed n p) : Framed m p := by");
     puts("  intro x mem alive");
@@ -378,8 +378,8 @@ fn lean_array_entry(): void {
     puts("    (e : Option HeapEvent) : Expression → Option Outcome");
     puts("  | .copy x => some (none,load t g x,m,[])");
     puts("  | .call id args =>");
-    puts("    if id = Lent.ownerIndex t.helper then");
-    puts("      Lent.body t.helper t.image t.decls t.k t.program t.branch t.ids t.rows m e");
+    puts("    if id = t.index then");
+    puts("      t.evaluate m e");
     puts("        (enterFrame (args.map (load t g)) seed)");
     puts("    else none");
     puts("");
@@ -979,7 +979,7 @@ fn lean_array_entry(): void {
     puts("  infer_instance");
     puts("");
     puts("def accepted (t : Target) (cs : List Action) :=");
-    puts("  Lent.accepts t.helper t.k t.image.width t.arity t.program t.branch t.slots t.ids t.rows &&");
+    puts("  literals t.image.width t.program.values &&");
     puts("    (decide (widthOK t) && (decide (room t t.image.width) && acceptsAll t start cs))");
     puts("");
     puts("def ResultsAt (t : Target) (cs : List Action) (ask : Provider) (m : Machine)");
@@ -997,17 +997,12 @@ fn lean_array_entry(): void {
     puts("    Segment t.image.width m out.2.2.2 out.2.2.1 ∧ Framed m out.2.2.1 ∧ Around m rs out ss");
     puts("");
     puts("theorem sound {t : Target} {cs : List Action}");
-    puts("    (law : ReadBack t.image t.decls t.k)");
-    puts("    (calls : Calls (dispatch t.image t.decls t.k) t.k)");
-    puts("    (series : Series t.image t.decls t.k)");
+    puts("    (contract : Contract t)");
     puts("    (ok : accepted t cs = true) : Covers t cs := by");
     puts("  intro ask provider m valid idle rs allowed");
-    puts("  obtain ⟨connected,more⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨sizes,more⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨width,remaining⟩ := heapSplitBool _ _ more");
     puts("  obtain ⟨space,legalCode⟩ := heapSplitBool _ _ remaining");
-    puts("  have pair := Lent.safeCall law calls series connected");
-    puts("  have contract : Contract t := pair.1");
-    puts("  have sizes := pair.2");
     puts("  have initial (address g) (span : room t address) :");
     puts("      represents t start address g (fun _ => 0) (fun _ => 0) :=");
     puts("    by");
@@ -1036,15 +1031,29 @@ fn lean_array_entry(): void {
     puts("  rw [← width] at segment");
     puts("  exact ⟨out,choices,ss,results,SliceCalls.resume live ok segment frame valid idle around⟩");
     puts("");
-    puts("def t32 : Target := ⟨narrow,flow32Decls,32,arity32,body32Frame,params32,params32Branch,params32Slots,params32Ids,params32Rows,Lent.use32⟩");
-    puts("def t64 : Target := ⟨wide,flow64Decls,64,arity64,body64Frame,params64,params64Branch,params64Slots,params64Ids,params64Rows,Lent.use64⟩");
-    puts("");
-    puts("theorem bothEntries : Covers t32 entry32 ∧ Covers t64 entry64 :=");
-    puts("  ⟨sound always.1 guards.1 anyRequests.1 (by decide +kernel),sound always.2 guards.2 anyRequests.2 (by decide +kernel)⟩");
-    puts("");
-    puts("theorem restored : WithViews t32 entry32 ∧ WithViews t64 entry64 :=");
-    puts("  ⟨across bothEntries.1,across bothEntries.2⟩");
-    puts("");
+    if examples {
+        puts("def t32 : Target := ⟨narrow,32,arity32,body32Frame,params32,Lent.ownerIndex Lent.use32,");
+        puts("  Lent.body Lent.use32 narrow flow32Decls 32 params32 params32Branch params32Ids params32Rows⟩");
+        puts("theorem contract32 : Contract t32 :=");
+        puts("  (Lent.safeCall (c := Lent.use32) (arity := arity32) (f := params32) (b := params32Branch)");
+        puts("    (slots := params32Slots) (ids := params32Ids) (rows := params32Rows)");
+        puts("    always.1 guards.1 anyRequests.1 (by decide +kernel)).1");
+        puts("#print axioms contract32");
+        puts("def t64 : Target := ⟨wide,64,arity64,body64Frame,params64,Lent.ownerIndex Lent.use64,");
+        puts("  Lent.body Lent.use64 wide flow64Decls 64 params64 params64Branch params64Ids params64Rows⟩");
+        puts("theorem contract64 : Contract t64 :=");
+        puts("  (Lent.safeCall (c := Lent.use64) (arity := arity64) (f := params64) (b := params64Branch)");
+        puts("    (slots := params64Slots) (ids := params64Ids) (rows := params64Rows)");
+        puts("    always.2 guards.2 anyRequests.2 (by decide +kernel)).1");
+        puts("#print axioms contract64");
+        puts("");
+        puts("theorem bothEntries : Covers t32 entry32 ∧ Covers t64 entry64 :=");
+        puts("  ⟨sound contract32 (by decide +kernel),sound contract64 (by decide +kernel)⟩");
+        puts("");
+        puts("theorem restored : WithViews t32 entry32 ∧ WithViews t64 entry64 :=");
+        puts("  ⟨across bothEntries.1,across bothEntries.2⟩");
+        puts("");
+    }
     puts("");
     puts("end OwnerInput.Runtime.Initializer");
     puts("#print axioms OwnerInput.Runtime.Initializer.separate");
@@ -1079,8 +1088,10 @@ fn lean_array_entry(): void {
     puts("#print axioms OwnerInput.Runtime.Initializer.ordered");
     puts("#print axioms OwnerInput.Runtime.Initializer.sound");
     puts("#print axioms OwnerInput.Runtime.Initializer.across");
-    puts("#print axioms OwnerInput.Runtime.Initializer.bothEntries");
-    puts("#print axioms OwnerInput.Runtime.Initializer.restored");
+    if examples {
+        puts("#print axioms OwnerInput.Runtime.Initializer.bothEntries");
+        puts("#print axioms OwnerInput.Runtime.Initializer.restored");
+    }
 }
 
 fn lean_array_entry_controls(): void {

@@ -5,7 +5,7 @@ import utility_checks;
 // that every actual read observes this invocation's latest write, even
 // for a temporarily saved address. Keep all trace construction in the
 // proof language. No write history is needed in the generated program.
-fn lean_array_origins(recorded: bool, score: bool): void {
+fn lean_array_origins(recorded: bool, score: bool, examples: bool): void {
     puts("namespace OwnerInput.Runtime.ReadOrigin");
     puts("open Cells Cells.StackBoundary ArrayReads _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Sequence _root_.OwnerInput.Runtime.Unified _root_.OwnerInput.Runtime.Concrete");
     puts("set_option maxRecDepth 65536");
@@ -319,16 +319,16 @@ fn lean_array_origins(recorded: bool, score: bool): void {
     puts("  obtain ⟨rows,trace,origin⟩ := record w roomOK space live ready empty (fun _ _ => rfl) good safe (shape exec) 0 0 0");
     puts("  exact ⟨n,steps,bits,rows,exec,len,safe,final,trace,origin⟩");
     puts("");
-    puts("theorem acceptedReads {t cs} (law : ReadBack t.image t.decls t.k)");
-    puts("    (invokeOK : Calls (dispatch t.image t.decls t.k) t.k)");
-    puts("    (series : GuardExecution.Series t.image t.decls t.k)");
+    puts("theorem acceptedReads {t cs} (contract : Contract t)");
     puts("    (accept : Initializer.accepted t cs = true) (span : room t frameBase)");
     puts("    (space : frameBase + t.frame ≤ stackEnd) : AllReads t cs :=");
-    puts("  allReads accept span space (Unified.sound law invokeOK series accept span space)");
+    puts("  allReads accept span space (Unified.sound contract accept span space)");
     puts("");
-    puts("theorem bothWidths : AllReads t32 entry32 ∧ AllReads t64 entry64 :=");
-    puts("  ⟨allReads (by decide +kernel) StackBoundary.both.1.1 StackBoundary.both.1.2.1 Unified.entries.1,");
-    puts("   allReads (by decide +kernel) StackBoundary.both.2.1 StackBoundary.both.2.2.1 Unified.entries.2⟩");
+    if examples {
+        puts("theorem bothWidths : AllReads t32 entry32 ∧ AllReads t64 entry64 :=");
+        puts("  ⟨allReads (by decide +kernel) StackBoundary.both.1.1 StackBoundary.both.1.2.1 Unified.entries.1,");
+        puts("   allReads (by decide +kernel) StackBoundary.both.2.1 StackBoundary.both.2.2.1 Unified.entries.2⟩");
+    }
     puts("");
     if score {
         // Even plausible bytes from a prior user of the frame cannot
@@ -380,11 +380,13 @@ fn lean_array_origins(recorded: bool, score: bool): void {
         puts("  cases same");
         puts("  exact ⟨_,_,_,run,trace,origin⟩");
         puts("");
-        puts("theorem actualEntries :");
-        puts("    Actual t32 entry32 Run32.certificate Run32.accesses Run32.prints ∧");
-        puts("    Actual t64 entry64 Run64.certificate Run64.accesses Run64.prints :=");
-        puts("  ⟨measured bothWidths.1 Concrete.narrow,measured bothWidths.2 Concrete.wide⟩");
-        puts("");
+    if examples {
+            puts("theorem actualEntries :");
+            puts("    Actual t32 entry32 Run32.certificate Run32.accesses Run32.prints ∧");
+            puts("    Actual t64 entry64 Run64.certificate Run64.accesses Run64.prints :=");
+            puts("  ⟨measured bothWidths.1 Concrete.narrow,measured bothWidths.2 Concrete.wide⟩");
+            puts("");
+    }
     }
     puts("end OwnerInput.Runtime.ReadOrigin");
     puts("#print axioms OwnerInput.Runtime.ReadOrigin.write");
@@ -400,13 +402,17 @@ fn lean_array_origins(recorded: bool, score: bool): void {
     puts("#print axioms OwnerInput.Runtime.ReadOrigin.record");
     puts("#print axioms OwnerInput.Runtime.ReadOrigin.allReads");
     puts("#print axioms OwnerInput.Runtime.ReadOrigin.acceptedReads");
-    puts("#print axioms OwnerInput.Runtime.ReadOrigin.bothWidths");
+    if examples {
+        puts("#print axioms OwnerInput.Runtime.ReadOrigin.bothWidths");
+    }
     if score {
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.stale");
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.controls");
     }
     if recorded {
         puts("#print axioms OwnerInput.Runtime.ReadOrigin.measured");
-        puts("#print axioms OwnerInput.Runtime.ReadOrigin.actualEntries");
+    if examples {
+            puts("#print axioms OwnerInput.Runtime.ReadOrigin.actualEntries");
+    }
     }
 }

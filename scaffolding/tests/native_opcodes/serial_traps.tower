@@ -105,6 +105,21 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         totals.recording += recording;
         project(r,null,0);
         check_pending(s,ticket,r);
+        // A damaged completion must fail before publication changes the
+        // accepted schedule or the coupling with either neighbor.
+        if !s.unchanged && !s.staged && s.coordinator.completion > 1 {
+            var recent = s.recent;
+            var coupled = s.coupled;
+            var last = &s.order.data[s.order.length-1];
+            var end = *last;
+            --s.coordinator.completion;
+            require(!tw_native_accept(s,ticket) && s.problem != null && s.pending == ticket &&
+                s.recent == recent && s.coupled == coupled && last.site == end.site &&
+                last.kind == end.kind && last.result == end.result && digest(s) == before,
+                "Damaged terminal occurrence changed accepted history");
+            ++s.coordinator.completion;
+            s.problem = null;
+        }
         require(s.old.observed == observed && s.old.short_read == short_read,"Preview changed accepted reads");
         require(tw_native_trap(s) == previous && tw_native_discard(s,ticket) &&
             !tw_native_accept(s,ticket) && digest(s) == before,"Preview changed accepted trap");

@@ -4,7 +4,7 @@ import utility_checks;
 // Compare the checked Foundation execution with the byte machine.
 // The universal entry theorem remains independent of the
 // concrete allocator, fuel limit, print trace and mutation controls.
-fn lean_array_concrete(recorded: bool, score: bool): void {
+fn lean_array_concrete(recorded: bool, score: bool, examples: bool): void {
     puts("namespace OwnerInput.Runtime.Concrete");
     puts("open Cells Cells.StackBoundary _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Unified");
     puts("set_option maxRecDepth 65536");
@@ -162,17 +162,19 @@ fn lean_array_concrete(recorded: bool, score: bool): void {
     puts("  exact ⟨w,a,(auditSafe a).1,n,steps,bits,by rw [← result]; exact exec,");
     puts("    count,result.symm,final,safe,tracks safe (fun _ _ => rfl),endState,heap,writes⟩");
     puts("");
-    // If kernel reduction fails, do not reduce the entire history again
-    // just to pretty-print the mismatch. Both decisions must succeed.
-    puts("theorem narrow : Agrees t32 entry32 Run32.certificate Run32.accesses Run32.prints :=");
-    puts("  paired Unified.entries.1 rfl");
-    puts("    (by first | decide +kernel | fail \"Stronghold 32-bit heap audit failed\")");
-    puts("    (by first | decide +kernel | fail \"Stronghold 32-bit caller replay failed\")");
-    puts("theorem wide : Agrees t64 entry64 Run64.certificate Run64.accesses Run64.prints :=");
-    puts("  paired Unified.entries.2 rfl");
-    puts("    (by first | decide +kernel | fail \"Stronghold 64-bit heap audit failed\")");
-    puts("    (by first | decide +kernel | fail \"Stronghold 64-bit caller replay failed\")");
-    puts("");
+    if examples {
+        // If kernel reduction fails, do not reduce the entire history again
+        // just to pretty-print the mismatch. Both decisions must succeed.
+        puts("theorem narrow : Agrees t32 entry32 Run32.certificate Run32.accesses Run32.prints :=");
+        puts("  paired Unified.entries.1 rfl");
+        puts("    (by first | decide +kernel | fail \"Stronghold 32-bit heap audit failed\")");
+        puts("    (by first | decide +kernel | fail \"Stronghold 32-bit caller replay failed\")");
+        puts("theorem wide : Agrees t64 entry64 Run64.certificate Run64.accesses Run64.prints :=");
+        puts("  paired Unified.entries.2 rfl");
+        puts("    (by first | decide +kernel | fail \"Stronghold 64-bit heap audit failed\")");
+        puts("    (by first | decide +kernel | fail \"Stronghold 64-bit caller replay failed\")");
+        puts("");
+    }
     if score {
         puts("-- Preserve every print. Mutate one aspect of the caller record at a time.");
         puts("def changeValue : List (List Nat) → List (List Nat)");
@@ -222,7 +224,9 @@ fn lean_array_concrete(recorded: bool, score: bool): void {
     puts("#print axioms OwnerInput.Runtime.Concrete.readTogether");
     puts("#print axioms OwnerInput.Runtime.Concrete.tracks");
     puts("#print axioms OwnerInput.Runtime.Concrete.paired");
-    puts("#print axioms OwnerInput.Runtime.Concrete.narrow");
-    puts("#print axioms OwnerInput.Runtime.Concrete.wide");
+    if examples {
+        puts("#print axioms OwnerInput.Runtime.Concrete.narrow");
+        puts("#print axioms OwnerInput.Runtime.Concrete.wide");
+    }
     if score { puts("#print axioms OwnerInput.Runtime.Concrete.controls"); }
 }

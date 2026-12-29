@@ -285956,3 +285956,124 @@ syntax handles, then compiled the invalid import to the same destination.
 All six binaries retained their SHA-256. The Linux x64 and QEMU AArch64
 programs both passed the five handle, span and alias checks. Evidence
 is in `tower-language-audit/roadmap-20261229-installed-modules`.
+
+## Stronghold checks which function receives the array
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--does-the-checked-function-table-select-the-proved-bodies)
+records the qualification of `c2c6b6ebf` and Jenkins #1356's timeout
+on the previous revision. The optional proof now checks the function
+directory and the call operands independently of the flat instruction
+rows. Resolution selects the guard, helper and caller by index.
+Rebuilding the table from those selected bodies preserves the complete
+input. The test changes the last call of a sequence as well as changing
+the available definitions. The claim concerns the projected sequential
+function bodies. It does not establish correctness of temporal repair.
+
+### 2026-12-29 · Stronghold array call operands
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--which-caller-argument-supplies-each-index)
+records the distinction between evaluating both arguments at a call
+and choosing indices inside a helper. Repeated arguments, destination
+first and either unused formal passed 48 differential runs. All three
+kernel configurations rejected 12 altered proofs each. These checks
+cover projected sequential calls. Temporal history reuse remains outside
+the theorem.
+
+### 2026-12-29 · Stronghold startup and recompiled Foundation
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--from-startup-through-an-exported-array-call)
+records the startup contract and a check that pairs locals even when
+printing and recompiling changes their slot numbers. The optional
+export audit checks eight programs at two widths from both inputs.
+Each execution preserves live caller storage and loans. Equal allocation
+choices give equal printed values. A changed source slot can leave
+the numbers unchanged and still fail the pairing check.
+
+Local qualification on the earlier tree `d3a52360e` timed out and
+then missed the Wasm callback timing limit on the first edit.
+Fresh processes on the same binary missed 24 of 30 times with Node
+24.22.3 and 25 of 30 with Node 22.23.5. A rebuild on `c7beea39d`
+missed 19 of 30 times. A scheduling hint alone still missed 23 of
+48. Retain the first edit, both platforms and the same limits.
+See `stronghold-live-results/qualify/live660-callback` for the
+standalone measurements and the proof journal for the release logs.
+
+### 2026-12-29 · Stronghold private calls on shared memory
+
+A guard can skip an array write after the callee has written its
+arguments. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--can-a-private-array-helper-overwrite-its-caller)
+records the byte-level preservation theorem, a second call reusing
+the same slots and separate expected outputs for all allocation
+outcomes. Lean and both Tower replay configurations accepted the
+integrated export. A remaining obligation is to connect every
+suspended owner to that call in the startup evaluator.
+
+Local run 663 passed on the preceding tree after run 662 timed out.
+The policy lock prevented publication. Reconciled the preserved work
+with the new main-only policy and included the shared memory proof
+in the next full run. See `stronghold-live-results/qualify/RESULTS.md`
+for the measured stages, archive verification and release status.
+
+### 2026-12-29 · Stronghold suspended callers
+
+[The design journal](research/stronghold-proofs-proposal.md#2026-12-29--from-suspended-argument-slots-through-a-sequence-of-calls)
+describes how the private helper now reads its caller's three
+argument stores and returns the actual bytes for the next site.
+The proof covers repeated and interleaved copies conditional on
+the waiting owner's live slots at the first site. Both kernels
+checked the sequence result, including all 24 borrowed projections.
+The additional slot checks distinguish identical final values.
+
+The previous release run timed out during browser and package tests.
+Retained checkpoint timings in `stronghold-live-results/qualify/live664-checkpoints.log`.
+The new full run includes the platform request fix and combined
+caller proof. No runtime, rendering or temporal repair changes.
+
+Stronghold qualification on the merged compiler exposed a missing
+backend brace, two missing built-in inventory entries, a stale
+linker prelude digest and duplicate Base64 suite registrations.
+See the [proof journal](research/stronghold-proofs-proposal.md)
+for reproductions, retained coverage and timing logs. These repairs
+leave temporal edit acceptance unchanged.
+
+### 2026-12-29 · Cold callback publication
+
+Run 674 failed on the first insertion from empty input to `Laa`.
+A separate V8 compilation trace showed that first repair compiled
+row decoding, select storage, indexed call setup and trace disposal.
+Keep that edit timed, including publication. Retain the same guest,
+Node runner, history tests, memory bounds and 1.5× plus 0.5 ms limit.
+
+Record and repair now publish the terminal site, kind and result
+from the same final occurrence. Check the completion before changing
+the schedule or the predecessor revision. The trap sweep substitutes
+an earlier occurrence in a pending trace and checks that the accepted
+history, schedule and coupling survive the failed publication.
+A valid edit still runs through the normal discard and accept checks.
+Share the row writer for selects and other visits while retaining the
+selected producer encoding. Only sessions with a call index need
+scan setup. Free owned buffers once and reset the trace as a whole.
+Host allocations and shared blocks keep their own release rules.
+
+Rebuilt both serial receipts and relinked all 13 guests per target
+with the commands in `scaffolding/tests/native_opcodes/run.sh`.
+Three runs of `configured/splice_checks.tower` passed with 52 timing
+reports each. Across 38 alternating pairs of fresh Node processes
+running `wasm_host.mjs callback.wasm callback`, the original missed
+35 times and the revised build missed zero. Mean worst edit times
+were 643,691 and 492,502 ns. The revised maximum was 529,833 ns.
+Both reported 688 executed operations, 1,532 inspected, 1,680 fresh
+and 5,758 peak history bytes. Wrong results, refusals, fallbacks and
+history failures were each zero. These are measurements on this host.
+An intermediate shared writer missed once in 20 trials, so keep the
+full cold check in qualification. See the local measurements under
+`stronghold-live-results/qualify/live674-timing/paired`.
+
+**Failed initial publication.** A recording may have mutated a loan
+before the host detects a missing terminal occurrence. Discard the
+ticket, release the candidate and disable reads from the predecessor
+chain. The live-heap test changes byte 13 after a successful earlier
+read, then attempts publication without a completion. It checks that
+no ticket or draft storage remains and the predecessor refuses that
+read. Edit previews keep their ordinary discard path because they have
+not changed the physical loan. Both native and Wasm suites passed.

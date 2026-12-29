@@ -2601,8 +2601,40 @@ accesses in the copy. A failed allocation returns zero. Given the
 same valid caller heap and allocation outcome, the two versions return
 the same value and produce the same heap and sequence of heap actions.
 Existing valid caller borrows survive. This checks the exported
-function under the model's allocator and stack contracts. Use the
-recorded entry check above to examine a particular startup sequence.
+function under the model's allocator and stack contracts.
+
+### What if the first allocation fails?
+
+In [forward](stronghold_access/forward.tower), the first call returns
+42 when it allocates the array. Later calls use 42 as an index. The
+guard skips those writes because the array has only two elements.
+If the first allocation fails, the index becomes zero. Those same
+writes now succeed whenever the later call can allocate its own array.
+You can check the calls in the program as well as the function itself.
+
+```sh
+prices=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-proof-check scaffolding --export-entry \
+  "$prices/forward.tower" forward "$prices/relay.tower" last_price > Calls.lean &&
+  LEAN_PATH=build/proofs lean Calls.lean
+```
+
+Look for three results in the report.
+
+- `result` covers every sequence of checked allocation outcomes. Each
+  startup read gets its value from a previous write. The program
+  preserves live caller storage and existing loans.
+- `replay` compares one recorded execution with the model, including
+  startup reads and writes, heap actions and printed numbers.
+- `both` pairs the variables in the two compilations even if Foundation
+  renumbers them. Equal allocation outcomes give equal printed numbers.
+  Both executions preserve the caller independently.
+
+Use `--export-frame` for a function without any callers. The optional
+[startup proof](../../tests/proof_lean_startup.tower) needs a call in
+the initializer. It assumes the compiler faithfully extracts the typed
+instructions, the modeled allocator and primitives, and enough space for
+the disjoint frames. The callee's stack uses a separate byte map.
 
 ### Lend an array to a helper
 
@@ -2637,14 +2669,15 @@ the helper takes source first. Returning a reference, retaining the
 pointer or passing it on to another function is outside this rule.
 
 To check the exported functions for **every index that fits a word**,
-run the export audit above first. Then try the three helper examples
+run the export audit above first. Then try the four helper examples
 together.
 
 ```sh
 prices=scaffolding/examples/proofs/stronghold_access
 build/proofs/tower-proof-check scaffolding --export-frame \
   "$prices/lent.tower" first_price "$prices/relay.tower" last_price \
-  "$prices/restock.tower" last_price > Shelves.lean &&
+  "$prices/restock.tower" last_price \
+  "$prices/destination_first.tower" first_price > Shelves.lean &&
   LEAN_PATH=build/proofs lean Shelves.lean
 ```
 
@@ -2656,8 +2689,46 @@ The [proof](../../tests/proof_loan_rules.tower) checks both stack
 frames, the range of each helper access and the return of exclusive
 access, including when the guard skips the copy. The caller keeps any
 valid loans on other allocations. The proof assumes room for both
-frames and a valid allocator. It covers the exported body. The
-recorded entry check above covers the startup calls.
+frames and a valid allocator. With `--export-entry`, the initializer
+uses that same proof for each call.
+
+In [destination_first](stronghold_access/destination_first.tower),
+`first_price(0, 2)` first asks to copy shelf 0 onto itself. The
+guard skips that request. The second request copies shelf 2 to shelf
+0 and returns 32. Change the second argument to 3 and the function
+returns 16 because shelf 3 is outside the array. These results assume
+allocation succeeds. The function returns zero if allocation fails.
+The proof follows the two argument slots through both calls, including
+the skipped one. Changing the order of the helper parameters is safe
+when the guard, read, write and call agree on their meaning.
+
+For each helper example, look for `loaded` in the proof report. This
+checks that the function table leads to the guard, private helper and
+public function whose bodies were proved. The check follows the
+argument slots even if two of them happen to contain the same value.
+The `bindings` and `malformed` checks reject altered calls and bodies,
+including a change to the last call in a sequence. These checks assume
+the compiler exports the typed Foundation records faithfully.
+
+With `--export-entry`, look for `privateCall` as well. It checks a
+single helper call with arguments, temporary values and the array
+in one memory. The helper can change its own slots even when it
+skips a copy. It must leave every byte of the waiting caller intact.
+The proof assumes an initialized array, room for both frames and no
+conflicting loan. The separate startup proof still models nested
+calls with their own local bytes.
+
+The `suspendedCalls` result follows the three caller assignments and
+the remaining copies in order. Each call receives the bytes returned
+by the previous call. The proof starts with the array filled and the
+owner pointer and incoming arguments already in their slots. It ends
+at the array query, before the return and cleanup instructions.
+
+The optional `tower-proof-lean-last-reader` test checks eight examples
+against their expected output for every combination of allocation
+successes and failures. For each private helper it also runs a second
+call on the same slots and checks that a skipped copy leaves the
+array alone.
 
 ### Copy between shelves
 

@@ -505,6 +505,18 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
               OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
               OwnerInput.Runtime.Concrete.controls OwnerInput.Runtime.ReadOrigin.stale
               OwnerInput.Runtime.ReadOrigin.controls)
+            if(LAST_READER AND EXPORT_FRAMES)
+              # Reuse the startup rules, omitting only the declarations
+              # specialized to the earlier recorded pair of examples.
+              list(FIND THEOREM OwnerInput.Runtime.Initializer.separate first_entry_rule)
+              list(SUBLIST THEOREM ${first_entry_rule} -1 entry_rules)
+              list(REMOVE_ITEM entry_rules
+                OwnerInput.Runtime.Initializer.bothEntries OwnerInput.Runtime.Initializer.restored
+                Cells.StackBoundary.placed Cells.StackBoundary.both Cells.StackBoundary.begins
+                Cells.Mounted.entries OwnerInput.Runtime.Unified.entries
+                OwnerInput.Runtime.Concrete.narrow OwnerInput.Runtime.Concrete.wide
+                OwnerInput.Runtime.ReadOrigin.bothWidths OwnerInput.Runtime.ReadOrigin.actualEntries)
+            endif()
             if(PRIVATE_COPY OR SAVED_ELEMENT OR LAST_USE OR BINDINGS)
               # Neither form supplies the direct parameterized caller.
               # Each form below proves its own bindings and accesses.
@@ -3251,8 +3263,11 @@ audit_module()
 # same test so a stale module or concurrently running test cannot supply them.
 if(LAST_READER AND EXPORT_FRAMES)
   set(module exported_frames)
-  set(inputs --export-frame ${EXPORT_FRAMES})
-  set(THEOREM)
+  set(inputs --audit-entry ${EXPORT_FRAMES})
+  set(THEOREM ${entry_rules})
+  foreach(name IN ITEMS equal allChoices together controls)
+    list(APPEND THEOREM "OwnerInput.Runtime.Initializer.Renaming.${name}")
+  endforeach()
   foreach(name IN ITEMS checked word installed preserved arguments connected)
     list(APPEND THEOREM "${scope}.Parameters.${name}")
   endforeach()
@@ -3262,21 +3277,53 @@ if(LAST_READER AND EXPORT_FRAMES)
       Filling.outside Filling.together Filling.part Filling.loaded Filling.branchKeeps
       Filling.decoded Filling.initializeHeap Transfer.confine Transfer.saved Transfer.keep Transfer.copied
       Transfer.checkedCopy Transfer.allCopies Transfer.sound Transfer.borrowed Transfer.verified Transfer.agree
-      BorrowedHelper.rootWord BorrowedHelper.supplied BorrowedHelper.window BorrowedHelper.verified
+      BorrowedHelper.selected BorrowedHelper.rootWord BorrowedHelper.supplied BorrowedHelper.window BorrowedHelper.verified
       BorrowedHelper.resume BorrowedHelper.borrowedStep
       BorrowedHelper.During.blocked BorrowedHelper.During.exchange
       BorrowedHelper.During.all BorrowedHelper.During.controls
-      BorrowedHelper.sequence BorrowedHelper.sound BorrowedHelper.linked BorrowedHelper.agree)
+      BorrowedHelper.sequence BorrowedHelper.sound BorrowedHelper.linked BorrowedHelper.agree
+      Link.resolve Link.rebuilds Link.checked Link.reads Link.unpack Link.contract
+      Link.Structural.independent Link.fromEntry Link.directContract Link.directEntry
+      Incoming.digits Incoming.sameByte Incoming.enter Incoming.offset Incoming.initialized
+      Actual.Frame.self Actual.Frame.trans Actual.Frame.word Actual.Frame.mounted
+      Actual.readBack Actual.separate Actual.permitted Actual.Frame.store Actual.initialized
+      Actual.scalar Actual.retain Actual.localRead Actual.copied Actual.checkedCopy Actual.unchanged Actual.finish
+      Actual.entry Actual.linked Actual.execute
+      Suspended.intact Suspended.prepared Suspended.resume Suspended.part Suspended.join
+      Suspended.replicate Suspended.move Suspended.transport Suspended.borrowed
+      Suspended.sequence Suspended.applies Output.covers Output.sound)
     list(APPEND THEOREM "${scope}.Exports.${name}")
   endforeach()
   set(index 0)
   while(EXPORT_FRAMES)
     list(POP_FRONT EXPORT_FRAMES source symbol)
+    list(FIND BORROWED_FRAMES "${source}" borrowed)
     set(fn "${scope}.Exports.Function${index}")
-    foreach(width IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
-      list(APPEND THEOREM "${fn}.${width}.safe" "${fn}.${width}.controls")
+    foreach(prefix IN ITEMS "" "Printed.")
+      foreach(width IN ITEMS Narrow Wide)
+        set(case "${fn}.${prefix}${width}")
+        list(APPEND THEOREM "${case}.safe")
+        if(NOT borrowed EQUAL -1)
+          list(APPEND THEOREM "${case}.resolved" "${case}.bindings" "${case}.loaded" "${case}.malformed")
+        endif()
+        list(APPEND THEOREM "${case}.controls")
+      endforeach()
+      foreach(width IN ITEMS Narrow Wide)
+        set(case "${fn}.${prefix}${width}")
+        list(APPEND THEOREM "${case}.result" "${case}.replay")
+        if(NOT borrowed EQUAL -1)
+          list(APPEND THEOREM "${case}.privateCall" "${case}.suspendedCalls")
+        endif()
+        list(APPEND THEOREM "${case}.allOutcomes")
+        if(NOT borrowed EQUAL -1)
+          list(APPEND THEOREM "${case}.reuse")
+          if(index GREATER_EQUAL 5)
+            list(APPEND THEOREM "${case}.wrongOperands")
+          endif()
+        endif()
+      endforeach()
     endforeach()
-    list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same")
+    list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same" "${fn}.Narrow.both" "${fn}.Wide.both")
     math(EXPR index "${index} + 1")
   endwhile()
   audit_module()
