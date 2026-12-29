@@ -50,6 +50,13 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_runtime_object(work-dispatch-transport
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/work_linux.tower" "${work_triple}"
       work_signal_open __real_work_signal_open)
+    # Observe shutdown only in the dispatch fixture. The semantic tests
+    # share the ordinary one-shot allocation fault, without these wrappers.
+    tower_runtime_object(work-close-transport
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/work_linux.tower" "${work_triple}"
+      work_signal_open __real_work_signal_open
+      work_signal_post __real_work_signal_post
+      work_thread_close __real_work_thread_close)
     # The public linker accepts objects. Apply GNU --wrap to the production
     # transport's undefined references before either test entry links it.
     set(affinity_transport "${CMAKE_CURRENT_BINARY_DIR}/work_linux_affinity_wrapped.o")
@@ -82,7 +89,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       elseif(unit STREQUAL "entity_create_result")
         list(APPEND fixture_objects "${entity-create-provider_OBJECT}" "${host_memory_OBJECT}")
       elseif(unit STREQUAL "work_dispatch_result")
-        list(APPEND fixture_objects "${work-dispatch-transport_OBJECT}" "${host_work_dispatch_OBJECT}")
+        list(APPEND fixture_objects "${work-close-transport_OBJECT}" "${host_work_dispatch_OBJECT}")
       elseif(unit STREQUAL "work_linux_affinity_faults")
         list(APPEND fixture_objects "${affinity_transport}")
       endif()
@@ -245,7 +252,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(work-linux-affinity-faults work_linux_affinity_faults "6 tests" "1 test"
       --test-oracle "${affinity_oracle}" ${work_guest_args} --link "${affinity_transport}")
     tower_work_native_selections(work-dispatch-result work_dispatch_result "8 tests" "3 tests"
-      ${work_guest_args} --link "${work-dispatch-transport_OBJECT}" --link "${host_work_dispatch_OBJECT}")
+      ${work_guest_args} --link "${work-close-transport_OBJECT}" --link "${host_work_dispatch_OBJECT}")
   endif()
 endif()
 

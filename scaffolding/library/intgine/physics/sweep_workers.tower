@@ -1,11 +1,13 @@
 import tower;
+import ..work_independent;
+import ..work_budget_types;
 import sweep_broadphase;
 import ..work_pool;
 
 // Each job exclusively owns one collider group's index column. The batch
 // joins before the coordinator publishes any group or writes a contact.
 struct SweepOrderWorkers {
-    pool: WorkPool; lanes: usize;
+    pool: IndependentPool; lanes: usize;
     observation: void*; observe: function(void, void*, void*, usize, usize, bool);
 }
 
@@ -23,7 +25,7 @@ fn order_sweep_groups(context: void*, groups: SweepGroupOwner**, count: usize): 
     var workers = bits(SweepOrderWorkers*, context);
     if workers == null || workers.lanes == 0 { return false; }
     if count == 0 { return true; }
-    if groups == null || workers.pool.running != 0 { return false; }
+    if groups == null || workers.pool.active { return false; }
     for (var i: usize = 0; i < count; ++i) {
         if groups[i] == null { return false; }
         for (var j: usize = 0; j < i; ++j) {
@@ -32,11 +34,11 @@ fn order_sweep_groups(context: void*, groups: SweepGroupOwner**, count: usize): 
     }
     // The coordinator opens workers only after a frame has enough disordered
     // groups. Small worlds allocate no transport slots or semaphores.
-    if workers.pool.count == 0 && !work_pool_open_kernel(&workers.pool, workers.lanes, order_sweep_job) { return false; }
+    if workers.pool.execute == null && independent_open(&workers.pool, workers.lanes, order_sweep_job, null) != WorkBudgetError.None { return false; }
     workers.pool.observation = workers.observation;
     workers.pool.observe = workers.observe;
-    var ok = work_pool_batch(&workers.pool, bits(void**, groups), count, 0, workers.pool.count - 1);
-    if !work_thread_retention() { work_pool_close(&workers.pool); }
+    var ok = independent_batch(&workers.pool, bits(void**, groups), count, 0, workers.pool.count) == WorkBudgetError.None;
+    if !work_thread_retention() { independent_close(&workers.pool); }
     return ok;
 }
 
@@ -45,6 +47,6 @@ fn sweep_worker_order(workers: SweepOrderWorkers*): SweepGroupOrder {
 }
 
 fn close_sweep_workers(workers: SweepOrderWorkers*): void {
-    if workers.pool.count != 0 { work_pool_close(&workers.pool); }
+    if workers.pool.execute != null { independent_close(&workers.pool); }
     *workers = default;
 }

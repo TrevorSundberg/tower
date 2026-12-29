@@ -1,8 +1,10 @@
 import tower;
 import packed_store;
 import periodic_distance;
+import paired_clamp;
 import vector_width;
 import strided_reads;
+import text;
 import x86_feature_query;
 import bindings;
 import import_bindings;
@@ -107,6 +109,8 @@ enum Op: u32 { Br=2, Add=8, Sub=10, Mul=12, Shl=20, Xor=25, Load=27, Store=28, G
 
 // Fixed limits bound speculative compile time. An ineligible loop stays in its original function.
 struct LoopCopy {
+    float_row: void*;
+    baseline_avx2: bool;
     saturating: bool;
     population: bool;
     distance: bool;
@@ -172,15 +176,11 @@ fn packed_count_stores(block: void*): bool {
 }
 
 fn allowed_call(i: void*, saturating: bool): bool {
-    if saturating && signed_saturating_add(i) { return true; }
-    var f = LLVMGetCalledValue(i);
-    if LLVMIsAFunction(f) == null { return false; }
-    var id = LLVMGetIntrinsicID(f);
-    return id == LLVMLookupIntrinsicID("llvm.smin",9) || id == LLVMLookupIntrinsicID("llvm.smax",9)
-        || id == LLVMLookupIntrinsicID("llvm.umin",9) || id == LLVMLookupIntrinsicID("llvm.umax",9);
+    return (saturating && signed_saturating_add(i)) || integer_minmax(i);
 }
 
 fn capture(s: LoopCopy*, v: void*): bool {
+    if s.float_row != null && LLVMIsUndef(v) != 0 { return true; }
     if LLVMIsAConstantInt(v) != null || LLVMIsAConstantPointerNull(v) != null || (s.strided && integer_vector_constant(v)) { return true; }
     if LLVMIsAInstruction(v) != null && LLVMGetInstructionParent(v) == s.block { return true; }
     if LLVMIsAInstruction(v) == null && LLVMIsAArgument(v) == null { return false; }
@@ -190,6 +190,41 @@ fn capture(s: LoopCopy*, v: void*): bool {
     if convert(usize,s.nlive) == countof(s.live) { return false; }
     s.live[s.nlive++] = v;
     return true;
+}
+
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMGetIntrinsicDeclaration(m: void*, id: u32, types: void**, count: usize): void*;
+
+// Packed arithmetic fed by many broadcasts is cheaper with AVX2. A
+// cache-line stride also makes the loop a candidate for early read hints.
+fn packed_float_row(c: void*, bb: void*): void* {
+    var packed = LLVMVectorType(LLVMFloatTypeInContext(c),4);
+    var products = 0;
+    var inserts = 0;
+    var row: void* = null;
+    for (var i = LLVMGetFirstInstruction(bb); i != null; i = LLVMGetNextInstruction(i)) {
+        var op = LLVMGetInstructionOpcode(i);
+        if LLVMTypeOf(i) != packed { continue; }
+        if op == 13 { ++products; }
+        if op == 51 { ++inserts; }
+        if op == 27 {
+            var a = LLVMGetOperand(i,0);
+            if LLVMIsAInstruction(a) != null && LLVMGetInstructionParent(a) == bb && wide_row_address(a,bb) { row = a; }
+        }
+    }
+    return products >= 3 && inserts >= 3 ? row : null;
+}
+
+fn hint_float_row(m: void*, c: void*, b: void*, row: void*): void {
+    var pointer = LLVMTypeOf(row);
+    var hint = LLVMGetIntrinsicDeclaration(m,LLVMLookupIntrinsicID("llvm.prefetch",13),&pointer,1);
+    var word = LLVMInt32TypeInContext(c);
+    // Stream the input without asking to retain a whole working set.
+    // The non-inbounds address is only passed to a non-faulting hint.
+    var delta = LLVMConstInt(word,640,0);
+    var ahead = LLVMBuildGEP2(b,LLVMIntTypeInContext(c,8),row,&delta,1,"");
+    var args: void*[4] = {ahead,LLVMConstInt(word,0,0),LLVMConstInt(word,0,0),LLVMConstInt(word,1,0)};
+    LLVMBuildCall2(b,LLVMGlobalGetValueType(hint),hint,&args[0],4,"");
 }
 
 fn eligible(s: LoopCopy*, c: void*): bool {
@@ -205,8 +240,11 @@ fn eligible(s: LoopCopy*, c: void*): bool {
         if !s.saturating && !stores_fields(bb) {
             s.population = packed_count_stores(bb);
             if !s.population {
-                if !distance_stores(bb) { return false; }
-                s.distance = true;
+                s.distance = distance_stores(bb);
+                if !s.distance {
+                    s.float_row = packed_float_row(c,bb);
+                    if s.float_row == null { return false; }
+                }
             }
         }
     } else {
@@ -218,7 +256,8 @@ fn eligible(s: LoopCopy*, c: void*): bool {
         var op = LLVMGetInstructionOpcode(i);
         if !transferable_metadata(i,c) || convert(usize,s.ninst) == countof(s.original) { return false; }
         var kind = LLVMGetTypeKind(LLVMTypeOf(i));
-        if kind != 8 && kind != 12 && op != convert(u32,Op.Store) && !((s.strided || s.population) && kind == 13 && LLVMGetTypeKind(LLVMGetElementType(LLVMTypeOf(i))) == 8) { return false; }
+        var float = s.float_row != null && (kind == 2 || (kind == 13 && LLVMGetTypeKind(LLVMGetElementType(LLVMTypeOf(i))) == 2));
+        if !float && kind != 8 && kind != 12 && op != convert(u32,Op.Store) && !((s.strided || s.population) && kind == 13 && LLVMGetTypeKind(LLVMGetElementType(LLVMTypeOf(i))) == 8) { return false; }
         var memory = op == convert(u32,Op.Load) || op == convert(u32,Op.Store);
         var phi = op == convert(u32,Op.Phi);
         var call = op == convert(u32,Op.Call);
@@ -234,11 +273,15 @@ fn eligible(s: LoopCopy*, c: void*): bool {
             var edge = LLVMGetBasicBlockTerminator(pred);
             if LLVMGetInstructionOpcode(edge) != convert(u32,Op.Br) || LLVMGetNumSuccessors(edge) != 1 || LLVMGetSuccessor(edge,0) != bb { return false; }
         } else if call {
-            if s.population {
+            if s.float_row != null {
+                var callee = LLVMGetCalledValue(i);
+                if LLVMIsAFunction(callee) == null || LLVMGetIntrinsicID(callee) != LLVMLookupIntrinsicID("llvm.fabs",9) || LLVMGetNumOperands(i) != 2 { return false; }
+            } else if s.population {
                 if !packed_count(i) { return false; }
             } else if LLVMGetNumOperands(i) != 3 || !allowed_call(i, s.saturating) { return false; }
         } else if !(op == convert(u32,Op.Add) || op == convert(u32,Op.Sub) || op == convert(u32,Op.Mul)
             || (op >= convert(u32,Op.Shl) && op <= convert(u32,Op.Xor)) || (op >= convert(u32,Op.Gep) && op <= convert(u32,Op.SExt))
+            || (float && (op == 9 || op == 11 || op == 13 || op == 51 || op == 52))
             || (s.strided && (op == 14 || op == 52)) || op == convert(u32,Op.Cmp) || op == convert(u32,Op.Select) || op == convert(u32,Op.Freeze)) { return false; }
         for (var use = LLVMGetFirstUse(i); use != null; use = LLVMGetNextUse(use)) {
             var user = LLVMGetUser(use);
@@ -268,7 +311,7 @@ fn make_candidate(m: void*, s: LoopCopy*): void* {
     var ty = LLVMFunctionType(LLVMVoidTypeInContext(c),&types[0],s.nlive,0);
     var f = LLVMAddFunction(m,"packed_vector_loop",ty);
 
-    if !s.distance {
+    if !s.distance && !s.baseline_avx2 {
         LLVMAddAttributeAtIndex(f,0xffffffff,LLVMCreateStringAttribute(c,"target-features",15,"+avx2",5));
     }
     var entry = LLVMAppendBasicBlockInContext(c,f,"entry");
@@ -308,7 +351,12 @@ fn make_candidate(m: void*, s: LoopCopy*): void* {
     }
     var repeats = LLVMGetSuccessor(s.term,0) == s.block;
     var latch = LLVMBuildCondBr(builder,remap(s,f,LLVMGetOperand(s.term,0)),repeats ? body : finish,repeats ? finish : body);
-    if s.strided {
+    if s.float_row != null {
+        LLVMSetMetadata(latch,LLVMGetMDKindIDInContext(c,"llvm.loop",9),loop_integer_option(c,"llvm.loop.unroll.count",2));
+        var row = remap(s,f,s.float_row);
+        LLVMPositionBuilderBefore(builder,LLVMGetNextInstruction(row));
+        hint_float_row(m,c,builder,row);
+    } else if s.strided {
         var id = LLVMGetMDKindIDInContext(c,"llvm.loop",9);
         LLVMSetMetadata(latch,id,LLVMGetMetadata(s.term,id));
     } else if s.saturating {
@@ -328,17 +376,34 @@ fn has_vector_store(f: void*): bool {
     return false;
 }
 
+// On Win64, XMM6 through XMM15 are callee-saved. Inlining a large gather
+// into a dispatch function can add spills to every path, even the ones
+// that never enter this loop. Count expanded loads as a pressure estimate.
+fn separate_gather(m: void*, f: void*): bool {
+    if !backend_contains(LLVMGetTarget(m),"-windows-") { return false; }
+    for (var bb = LLVMGetFirstBasicBlock(f); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+        var reads: u32 = 0;
+        for (var i = LLVMGetFirstInstruction(bb); i != null; i = LLVMGetNextInstruction(i)) {
+            if LLVMGetInstructionOpcode(i) == convert(u32,Op.Load) && ++reads > 16 { return true; }
+        }
+    }
+    return false;
+}
+
 fn try_version(m: void*, s: LoopCopy*, machine: void*, count: u32*, feature_query: void**): bool {
     var c = LLVMGetModuleContext(m);
     var local = LLVMModuleCreateWithNameInContext("packed-loop",c);
     LLVMSetDataLayout(local,LLVMGetDataLayoutStr(m));
     LLVMSetTarget(local,LLVMGetTarget(m));
     var candidate = make_candidate(local,s);
-    if s.strided { expand_strided_loop_reads(candidate,c); }
-    if s.distance { lower_distances(c,local,candidate); }
+    if s.strided && expand_strided_loop_reads(candidate,c,local) {
+        fold_paired_clamps(c,local);
+        lower_distances(c,local,candidate);
+    } else if s.distance { lower_distances(c,local,candidate); }
     var options = LLVMCreatePassBuilderOptions();
     var passes = (s.strided || s.population) ? "function(dce),verify" : "function(loop-simplify,loop-vectorize),verify";
     if s.saturating { passes = "function(loop-simplify,loop-vectorize,instcombine,simplifycfg),verify"; }
+    if s.float_row != null { passes = "function(loop-unroll,instcombine,simplifycfg),verify"; }
     if s.distance { passes = "function(dce,loop-simplify,loop-versioning,slp-vectorizer),verify"; }
     var error = LLVMRunPasses(local,passes,machine,options);
     LLVMDisposePassBuilderOptions(options);
@@ -366,18 +431,22 @@ fn try_version(m: void*, s: LoopCopy*, machine: void*, count: u32*, feature_quer
     var pred_edge = LLVMGetBasicBlockTerminator(s.preheader);
     var fast = LLVMAppendBasicBlockInContext(c,LLVMGetBasicBlockParent(s.block),"vector.entry");
     LLVMPositionBuilderBefore(builder,pred_edge);
-    if s.distance {
-        // LLVM inserted any necessary overlap checks and a scalar fallback
-        // inside the baseline-ISA candidate. Inline it after visiting the
-        // original blocks. No runtime CPU feature query is needed.
-        var attr = LLVMGetEnumAttributeKindForName("alwaysinline",12);
-        LLVMAddAttributeAtIndex(f,0xffffffff,LLVMCreateEnumAttribute(c,attr,0));
+    if s.distance || s.baseline_avx2 {
+        // Keep LLVM's overlap checks and scalar tails, but skip CPU dispatch.
+        if !s.strided || !separate_gather(m,f) {
+            var attr = LLVMGetEnumAttributeKindForName("alwaysinline",12);
+            LLVMAddAttributeAtIndex(f,0xffffffff,LLVMCreateEnumAttribute(c,attr,0));
+        }
         LLVMBuildCondBr(builder,LLVMConstInt(LLVMIntTypeInContext(c,1),1,0),fast,s.block);
     } else {
         var word = LLVMInt32TypeInContext(c);
         var query_type = LLVMFunctionType(word,null,0,0);
         if *feature_query == null { *feature_query = emit_x86_avx2_query(c,m); }
         var has = LLVMBuildCall2(builder,query_type,*feature_query,null,0,"");
+        if s.float_row != null {
+            var attr = LLVMGetEnumAttributeKindForName("alwaysinline",12);
+            LLVMAddCallSiteAttribute(has,0xffffffff,LLVMCreateEnumAttribute(c,attr,0));
+        }
         LLVMBuildCondBr(builder,LLVMBuildICmp(builder,33,has,LLVMConstInt(word,0,0),""),fast,s.block);
     }
     LLVMInstructionEraseFromParent(pred_edge);
@@ -400,11 +469,15 @@ extern fn backend_has_x86_asm_parser(): bool;
 extern fn LLVMGetStringAttributeAtIndex(f: void*, i: u32, key: u8*, n: u32): void*;
 
 fn version_packed_integer_loops(m: void*, machine: void*): bool {
+    return version_packed_loops_for_target(m, machine, false);
+}
+
+fn version_packed_loops_for_target(m: void*, machine: void*, baseline_avx2: bool): bool {
     if !backend_has_x86_asm_parser() || strncmp(LLVMGetTarget(m),"x86_64-",7) != 0 { return true; }
     var c = LLVMGetModuleContext(m);
     var feature_query: void* = null;
     var count: u32 = 0;
-    var inline_distance = false;
+    var needs_inlining = false;
     // Save the original end of the function list before appending helpers.
     var last: void* = null;
     for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) { last = f; }
@@ -413,10 +486,11 @@ fn version_packed_integer_loops(m: void*, machine: void*): bool {
         for (var bb = LLVMGetFirstBasicBlock(f); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
             var shape: LoopCopy = default;
             shape.block = bb;
+            shape.baseline_avx2 = baseline_avx2;
             if eligible(&shape,c) {
                 var old = count;
                 if !try_version(m,&shape,machine,&count,&feature_query) { return false; }
-                if shape.distance && count != old { inline_distance = true; }
+                if (shape.distance || shape.float_row != null || baseline_avx2) && count != old { needs_inlining = true; }
             }
         }
         if f == last { break; }
@@ -444,7 +518,7 @@ fn version_packed_integer_loops(m: void*, machine: void*): bool {
             }
         }
     }
-    if inline_distance {
+    if needs_inlining {
         var options = LLVMCreatePassBuilderOptions();
         var error = LLVMRunPasses(m,"always-inline,function(simplifycfg),verify",machine,options);
         LLVMDisposePassBuilderOptions(options);

@@ -1,0 +1,195 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.text;
+import .backend.vector_width;
+import .backend.float_triples;
+import .backend.packed_loop_version;
+import .backend.context;
+import .backend.target;
+import .backend.codegen_types;
+import .backend.pipeline;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(s: u8*): i32;
+
+enum TripleCase: u32 { Valid, Index32, EndOfObject, DifferentBase, Overwrite, Volatile, Atomic, Mixed, OtherCall, Reused, Gap, Metadata, VolatileStore, AtomicStore, Scattered }
+
+fn triple_fixture(ir: vector(u8)*, kind: TripleCase): bool {
+    var idx: u8* = kind == TripleCase.Index32 ? ", i32 " : ", i64 ";
+    return backend_text(ir,"declare float @llvm.fabs.f32(float)\ndeclare float @other(float)\n")
+        && backend_text(ir,"define void @scale(ptr %src, ptr %dst) {\nentry:\n%x = load float, ptr %src, align 1\n")
+        && backend_text(ir,"%b = getelementptr i8, ptr %src") && backend_text(ir,idx) && backend_text(ir,"4\n%y = load ")
+        && backend_text(ir,kind == TripleCase.Volatile ? "volatile " : kind == TripleCase.Atomic ? "atomic " : "")
+        && backend_text(ir,"float, ptr %b")
+        && backend_text(ir,kind == TripleCase.Atomic ? " monotonic, align 4\n" : ", align 1\n")
+        && (kind != TripleCase.Overwrite || backend_text(ir,"store i8 5, ptr %src\n"))
+        && backend_text(ir,"%c = getelementptr i8, ptr %src") && backend_text(ir,idx)
+        && backend_text(ir,kind == TripleCase.Gap ? "12" : "8")
+        && backend_text(ir,"\n%z = load float, ptr %c, align 1\n%d = getelementptr i8, ptr ")
+        && backend_text(ir,kind == TripleCase.DifferentBase ? "%dst" : "%src")
+        && backend_text(ir,idx) && backend_text(ir,kind == TripleCase.EndOfObject ? "8\n" : "16\n")
+        && backend_text(ir,"%f = load float, ptr %d, align 1")
+        && (kind != TripleCase.Metadata || backend_text(ir,", !probe !0"))
+        && backend_text(ir,"\n%u = call float @llvm.fabs.f32(float %x)\n%v = call float @llvm.fabs.f32(float %y)\n%w = call float @")
+        && backend_text(ir,kind == TripleCase.OtherCall ? "other" : "llvm.fabs.f32")
+        && backend_text(ir,"(float %z)\n%a1 = fmul float %u, %f\n%a2 = fmul float %v, %f\n%a3 = ")
+        && backend_text(ir,kind == TripleCase.Mixed ? "fsub" : "fmul")
+        && backend_text(ir," float %w, %f\nstore float %a1, ptr %dst, align 1\n%q = getelementptr i8, ptr %dst") && backend_text(ir,idx) && backend_text(ir,"4\nstore ")
+        && backend_text(ir,kind == TripleCase.VolatileStore ? "volatile " : kind == TripleCase.AtomicStore ? "atomic " : "")
+        && backend_text(ir,"float %a2, ptr %q")
+        && backend_text(ir,kind == TripleCase.AtomicStore ? " monotonic, align 4" : ", align 1")
+        && backend_text(ir,"\n%r = getelementptr i8, ptr %dst") && backend_text(ir,idx)
+        && backend_text(ir,kind == TripleCase.Scattered ? "12" : "8")
+        && backend_text(ir,"\nstore float %a3, ptr %r, align 1\n")
+        && (kind != TripleCase.Reused || backend_text(ir,"store float %w, ptr %dst\n"))
+        && backend_text(ir,"ret void\n}\n!0 = !{i32 1}\n");
+}
+
+fn check_triple(kind: TripleCase): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !triple_fixture(&ir,kind) { return false; }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var err: u8* = null;
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"scale");
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    var before = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(before);
+    var changed = pack_float_triples(c,m);
+    if LLVMVerifyModule(m,2,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    LLVMDisposeMessage(err);
+    var after = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(after);
+    if kind != TripleCase.Valid && kind != TripleCase.Index32 { return !changed && backend_equal(before,after); }
+    return changed && backend_contains(after,"load <4 x float>, ptr %src, align 1")
+        && backend_contains(after,"@llvm.fabs.v4f32") && backend_contains(after,"fmul <4 x float>")
+        && !backend_contains(after,"store <") && !pack_float_triples(c,m);
+}
+
+fn check_float_row(b: Backend*, scale: u8*, expect_wide: bool, baseline: bool, volatile_read: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"target triple = \"x86_64-pc-windows-msvc\"\ndefine void @rows(ptr %src, ptr %dst, i64 %n) {\nentry:\nbr label %loop\nloop:\n%i = phi i64 [0,%entry],[%j,%loop]\n%offset = ")
+        || !backend_text(&ir,scale) || !backend_text(&ir,"\n%p = getelementptr i8, ptr %src, i64 %offset\n%x = load ")
+        || (volatile_read && !backend_text(&ir,"volatile "))
+        || !backend_text(&ir,"<4 x float>, ptr %p, align 1\n%q = getelementptr <4 x float>, ptr %dst, i64 %i\n") { return false; }
+    var inputs: u8*[3] = {"%x","%r0","%r1"};
+    for (var i: usize = 0; i < 3; ++i) {
+        if !backend_text(&ir,"%a") || !backend_decimal(&ir,i) || !backend_text(&ir," = load float, ptr %p, align 1\n%v")
+            || !backend_decimal(&ir,i) || !backend_text(&ir," = insertelement <4 x float> poison, float %a") || !backend_decimal(&ir,i)
+            || !backend_text(&ir,", i32 0\n%s") || !backend_decimal(&ir,i) || !backend_text(&ir," = shufflevector <4 x float> %v")
+            || !backend_decimal(&ir,i) || !backend_text(&ir,", <4 x float> poison, <4 x i32> zeroinitializer\n%r") || !backend_decimal(&ir,i)
+            || !backend_text(&ir," = fmul <4 x float> ") || !backend_text(&ir,inputs[i]) || !backend_text(&ir,", %s")
+            || !backend_decimal(&ir,i) || !backend_text(&ir,"\n") { return false; }
+    }
+    if !backend_text(&ir,"store <4 x float> %r2, ptr %q, align 1\n%j = add nuw i64 %i, 1\n%done = icmp eq i64 %j, %n\nbr i1 %done, label %exit, label %loop\nexit:\nret void\n}\n") { return false; }
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"rows");
+    var m: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(b.context,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    if tune_float_loop_width(b.context,m) == expect_wide { return false; }
+    if !version_packed_loops_for_target(m,b.machine,baseline) { return false; }
+    if LLVMVerifyModule(m,2,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    LLVMDisposeMessage(err);
+    var after = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(after);
+    var versioned = expect_wide && !volatile_read;
+    return backend_contains(after,"call void @llvm.prefetch") == versioned
+        && backend_contains(after,"@cached_avx2") == (versioned && !baseline)
+        && backend_contains(after,"llvm.loop.vectorize.width") == !expect_wide;
+}
+
+fn check_row_helpers(target: u8*, sse2: bool, expect_wide: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"target triple = \"") || !backend_text(&ir,target)
+        || !backend_text(&ir,"\"\ndefine internal float @small(float %x) { %a = fmul float %x, %x\nret float %a }\n")
+        || !backend_text(&ir,"define internal float @pinned(float %x) noinline { ret float %x }\n")
+        || !backend_text(&ir,"define internal void @put(ptr %src, ptr %dst) {\n%x = load float, ptr %src\n")
+        || !backend_text(&ir,"%a = call float @small(float %x)\n%b = call float @small(float %x) noinline\n%c = call float @pinned(float %x)\n")
+        || !backend_text(&ir,"%q = getelementptr i8, ptr %dst, i64 4\n%r = getelementptr i8, ptr %dst, i64 8\n")
+        || !backend_text(&ir,"store float %a, ptr %dst\nstore float %b, ptr %q\nstore float %c, ptr %r\nret void }\n")
+        || !backend_text(&ir,"define void @outer(ptr %src, ptr %dst, i64 %n) {\nentry:\nbr label %loop\nloop:\n%i = phi i64 [0,%entry],[%j,%loop]\n")
+        || !backend_text(&ir,"%offset = mul i64 %i, 128\n%p = getelementptr i8, ptr %src, i64 %offset\ncall void @put(ptr %p, ptr %dst)\n")
+        || !backend_text(&ir,"%j = add i64 %i, 1\n%done = icmp eq i64 %j, %n\nbr i1 %done, label %exit, label %loop\nexit:\nret void }\n") { return false; }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var err: u8* = null;
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"helpers");
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    var wide = false;
+    var a = LLVMGetNextInstruction(LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(LLVMGetNamedFunction(m,"put"))));
+    var b = LLVMGetNextInstruction(a);
+    var d = LLVMGetNextInstruction(b);
+    var kind = LLVMGetEnumAttributeKindForName("alwaysinline",12);
+    if tune_float_loop_width(c,m) || LLVMGetCallSiteEnumAttribute(a,BackendFunctionAttributeIndex,kind) != null
+        || choose_float_loop_width(c,m,&wide,sse2) || wide != expect_wide { return false; }
+    if LLVMVerifyModule(m,2,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    LLVMDisposeMessage(err);
+    return (LLVMGetCallSiteEnumAttribute(a,BackendFunctionAttributeIndex,kind) != null) == expect_wide
+        && LLVMGetCallSiteEnumAttribute(b,BackendFunctionAttributeIndex,kind) == null
+        && LLVMGetCallSiteEnumAttribute(d,BackendFunctionAttributeIndex,kind) == null;
+}
+
+// The input to outer is an integer pointer. Only the inlined helper
+// reveals that the result depends on a scalar floating-point operation.
+fn check_neon_profile(): bool {
+    var triple: u8* = "armv7-unknown-linux-gnueabihf";
+    var b = backend_open_codegen_cpu(triple,BackendCodegen.Default,"armv7-neon");
+    defer backend_close(b);
+    if b == null || b.machine == null || b.pointer_bytes != 4 || !b.arm_neon || b.x86_sse2 { return false; }
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"define internal i32 @square(ptr %p) {\n%x = load float, ptr %p\n%y = fmul float %x, %x\n")
+        || !backend_text(&ir,"%bits = bitcast float %y to i32\nret i32 %bits\n}\n")
+        || !backend_text(&ir,"define i32 @outer(ptr %p) { %a = call i32 @square(ptr %p)\nret i32 %a }\n")
+        || !backend_text(&ir,"define void @increment(ptr %p) {\nentry:\nbr label %body\nbody:\n")
+        || !backend_text(&ir,"%i = phi i32 [0,%entry],[%j,%body]\n%q = getelementptr i32, ptr %p, i32 %i\n")
+        || !backend_text(&ir,"%x = load i32, ptr %q\n%y = add i32 %x, 1\nstore i32 %y, ptr %q\n")
+        || !backend_text(&ir,"%j = add nuw i32 %i, 1\n%end = icmp eq i32 %j, 1024\nbr i1 %end, label %exit, label %body\nexit:\nret void }\n") { return false; }
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"neon");
+    var err: u8* = null;
+    var m: void* = null;
+    if LLVMParseIRInContext(b.context,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    LLVMDisposeModule(b.module);
+    b.module = m;
+    LLVMSetTarget(m,triple);
+    LLVMSetModuleDataLayout(m,b.layout);
+    if !backend_set_numeric_semantics(b,NumericSemantics.Native) || !backend_optimize(b,true) { return false; }
+    var outer = LLVMGetNamedFunction(m,"outer");
+    var increment = LLVMGetNamedFunction(m,"increment");
+    var feature = LLVMCreateStringAttribute(b.context,"target-features",15,"-neon",5);
+    return outer != null && increment != null && LLVMGetNamedFunction(m,"square") == null
+        && LLVMGetStringAttributeAtIndex(outer,BackendFunctionAttributeIndex,"target-features",15) == feature
+        && LLVMGetStringAttributeAtIndex(increment,BackendFunctionAttributeIndex,"target-features",15) == null
+        && backend_contains(backend_optimized(b),"fmul float") && backend_contains(backend_optimized(b),"add <4 x i32>")
+        && backend_emit(b);
+}
+
+fn backend_float_triple_tests(): bool {
+    for (var i: u32 = 0; i <= convert(u32,TripleCase.Scattered); ++i) {
+        if !check_triple(convert(TripleCase,i)) { puts("Unexpected triple transformation"); return false; }
+    }
+    if !check_neon_profile() { puts("ARM integer SIMD policy failed"); return false; }
+    if !check_row_helpers("x86_64-pc-windows-msvc",false,true) || !check_row_helpers("aarch64-unknown-linux-gnu",false,true)
+        || !check_row_helpers("i686-pc-windows-msvc",true,true) || !check_row_helpers("i686-pc-windows-msvc",false,false)
+        || !check_row_helpers("armv7-unknown-linux-gnueabihf",false,false)
+        || !check_row_helpers("wasm32-unknown-unknown",false,false) { puts("Unexpected float helper attributes"); return false; }
+    var b = backend_open("x86_64-pc-windows-msvc");
+    defer backend_close(b);
+    if b.machine == null || !backend_has_x86_asm_parser() { return true; }
+    return check_float_row(b,"shl i64 %i, 6",true,false,false)
+        && check_float_row(b,"mul i64 %i, 80",true,true,false)
+        && check_float_row(b,"mul i64 %i, 72",true,false,true)
+        && check_float_row(b,"mul i64 %i, 60",false,false,false)
+        && check_float_row(b,"shl i64 %i, 2",false,false,false);
+}

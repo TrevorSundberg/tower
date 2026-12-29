@@ -48,6 +48,11 @@ fn foreign_profile(m: ForeignName*, profile: u32): void {
     if profile == foreign_linux_arm64 {
         m.arch = 3;
     }
+    if profile == foreign_linux_arm32 {
+        m.pointer_bytes = 4;
+        m.long_bytes = 4;
+        m.arch = 4;
+    }
     if profile == foreign_linux_x86 {
         m.pointer_bytes = 4;
         m.long_bytes = 4;
@@ -62,7 +67,7 @@ fn foreign_profile(m: ForeignName*, profile: u32): void {
     if profile == 0 {
         foreign_fail(m, "Unknown foreign ABI profile");
     }
-    if profile > foreign_windows_arm64ec {
+    if profile > foreign_linux_arm32 {
         foreign_fail(m, "Unknown foreign ABI profile");
     }
 }

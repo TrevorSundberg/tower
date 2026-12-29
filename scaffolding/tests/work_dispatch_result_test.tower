@@ -1,7 +1,10 @@
 import library.testing;
+import work_independent_checks;
+import .library.work_independent;
 import work_dispatch_result;
 import .compiler.compiler_kernel;
 import .library.work_pool;
+import .library.work_budget;
 import .library.work_budget_types;
 import .host.memory;
 
@@ -80,10 +83,10 @@ fn dispatch_failure(round: usize): void {
         jobs[i].kernel.payload = bits(void*, &jobs[i]);
         pointers[i] = &jobs[i];
     }
-    DispatchFailSignal = true;
+    DispatchFailSignal = 1;
     assert(compiler_kernel_dispatch_result(&pool, &pointers[0], count) == WorkBudgetError.Memory,
         "Failure to open the claim signal returns Memory");
-    assert(!DispatchFailSignal && pool.claim == null && pool.running == 0
+    assert(DispatchFailSignal == 0 && pool.claim == null && pool.running == 0
         && pool.peak == 0 && pool.resource_error == WorkBudgetError.Memory,
         "Consume the fault before acquiring a claim or running any job");
     for(var i: usize = 0; i < count; i++) {
@@ -107,7 +110,7 @@ fn dispatch_failure(round: usize): void {
     }
     // Closing a failed pool retains the fixed failure after freeing storage.
     work_signal_close(pool.claim); pool.claim = null;
-    DispatchFailSignal = true;
+    DispatchFailSignal = 1;
     assert(!compiler_kernel_dispatch(&pool, &pointers[0], count),
         "The boolean API rejects a second claim-signal failure");
     assert(observation.started == 4 && observation.joined == observation.started,
@@ -222,7 +225,89 @@ fn dispatch_unused_starts(): void {
     }
 }
 
+// Signal one belongs to the pool. The next two per slot are start and
+// finished. Exercise a complete pool and each allocation failure in turn.
+fn dispatch_shutdown_order(): void {
+    var lanes: usize = 4;
+    for (var failure: usize = 0; failure <= 1 + 2 * lanes; ++failure) {
+        var closing: DispatchShutdown = default;
+        var pool: WorkPool = default;
+        DispatchClosing = &closing;
+        DispatchFailSignal = failure;
+        var opened = work_pool_open(&pool, lanes);
+        assert(opened == (failure == 0) && DispatchFailSignal == 0,
+            "Consume the selected fault or construct every worker");
+        work_pool_close(&pool);
+        DispatchClosing = null;
+        var live = failure == 0 ? lanes : (failure <= 1 ? 0 : (failure - 2) / 2);
+        assert(closing.first_join_posts == live && closing.posts == live && closing.joins == live,
+            "Post every live worker exit before joining the first and skip unstarted slots");
+        assert(pool.slots == null && pool.count == 0 && pool.running == 0
+            && pool.resource_error == (opened ? WorkBudgetError.None : WorkBudgetError.Memory),
+            "Close resets ownership and preserves the allocation failure on repeated close");
+    }
+}
+
+fn dispatch_participants(): void {
+    var pool: WorkPool = default;
+    assert(!work_pool_open_batch(&pool, 0, work_kernel_execute) && pool.resource_error == WorkBudgetError.Invalid);
+    assert(!work_pool_open_batch(&pool, WorkPoolMaximumCapacity + 1, work_kernel_execute)
+        && pool.resource_error == WorkBudgetError.Invalid);
+    assert(!work_pool_open_batch(&pool, 2, null) && pool.resource_error == WorkBudgetError.Invalid);
+    var jobs: DispatchResultJob[5] = default;
+    var pointers: void*[5];
+    for (var i: usize = 0; i < countof(jobs); ++i) {
+        jobs[i].kernel.payload = bits(void*, &jobs[i]);
+        jobs[i].input = i;
+        pointers[i] = bits(void*, &jobs[i].kernel);
+    }
+    assert(work_pool_open_batch(&pool, 1, work_kernel_execute) && !pool.threaded && pool.count == 1);
+    assert(work_pool_batch(&pool, &pointers[0], 2, 0, pool.count) && pool.peak == 0);
+    work_pool_close(&pool);
+
+    // Each job waits for the other. A one-slot pool for two participants must
+    // have a real peer, even though an ordinary one-slot pool runs inline.
+    assert(work_pool_open_batch(&pool, 2, work_kernel_execute) && pool.threaded && pool.count == 1);
+    jobs[0].entered = work_signal_open(); jobs[1].entered = work_signal_open();
+    assert(jobs[0].entered != null && jobs[1].entered != null);
+    jobs[0].release = jobs[1].entered; jobs[1].release = jobs[0].entered;
+    assert(work_pool_batch(&pool, &pointers[0], 2, 0, pool.count) && pool.peak == 1 && pool.running == 0);
+    work_pool_close(&pool);
+    for (var i: usize = 0; i < 2; ++i) {
+        assert(jobs[i].calls == 2);
+        work_signal_close(jobs[i].entered);
+        jobs[i].entered = null; jobs[i].release = null;
+    }
+
+    var budget: WorkBudget = default;
+    var bytes = compiler_buffer_allocation_size(3 * sizeof(WorkSlot));
+    assert(work_budget_init(&budget, 4, bytes - 1, 1));
+    assert(!work_pool_open_batch_budget(&pool, 4, work_kernel_execute, &budget)
+        && pool.resource_error == WorkBudgetError.Capacity && budget.live == 0);
+    assert(work_budget_dispose(&budget) && work_budget_init(&budget, 4, bytes, 2));
+    DispatchFailSignal = 7;
+    assert(!work_pool_open_batch_budget(&pool, 4, work_kernel_execute, &budget)
+        && pool.resource_error == WorkBudgetError.Memory && pool.slots == null
+        && DispatchFailSignal == 0 && budget.used_bytes == 0 && budget.live == 0);
+    assert(work_pool_open_batch_budget(&pool, 4, work_kernel_execute, &budget)
+        && pool.count == 3 && pool.threaded && budget.used_bytes == bytes && budget.used_lanes == 0);
+    for (var count: usize = 0; count <= countof(jobs); ++count) {
+        assert(work_pool_batch(&pool, &pointers[0], count, 0, pool.count) && pool.running == 0);
+        var peers = count == 0 ? 0 : count - 1;
+        assert(pool.peak == (peers < pool.count ? peers : pool.count));
+    }
+    work_pool_close(&pool);
+    assert(budget.live == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget));
+    for (var i: usize = 0; i < countof(jobs); ++i) {
+        var prior: usize = i < 2 ? 2 : 0;
+        assert(jobs[i].calls == prior + countof(jobs) - i && jobs[i].result == i * i + 7);
+    }
+}
+
 fn dispatch_rounds(): void {
+    dispatch_independent();
+    dispatch_participants();
+    dispatch_shutdown_order();
     dispatch_unused_starts();
     for(var round: usize = 0; round < 16; round++) {
         dispatch_failure(round);
@@ -248,4 +333,22 @@ export fn work_kernel_execute(payload: void*): void {
     free(memory);
     job.calls++;
     job.result = job.input * job.input + 7;
+}
+
+fn dispatch_independent(): void {
+    independent_checks();
+    var pool: IndependentPool = default;
+    var budget: WorkBudget = default;
+    var bytes = compiler_buffer_allocation_size(3 * sizeof(WorkSlot));
+    assert(work_budget_init(&budget, 4, bytes - 1, 1));
+    assert(independent_open(&pool, 4, independent_increment, &budget) == WorkBudgetError.Capacity
+        && budget.live == 0 && pool.execute == null);
+    assert(work_budget_dispose(&budget) && work_budget_init(&budget, 4, bytes, 2));
+    DispatchFailSignal = 7;
+    assert(independent_open(&pool, 4, independent_increment, &budget) == WorkBudgetError.Memory
+        && DispatchFailSignal == 0 && budget.live == 0 && pool.execute == null);
+    assert(independent_open(&pool, 4, independent_increment, &budget) == WorkBudgetError.None
+        && budget.used_bytes == bytes && budget.used_lanes == 0 && pool.count == 3);
+    independent_close(&pool);
+    assert(budget.live == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget));
 }

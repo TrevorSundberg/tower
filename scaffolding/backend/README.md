@@ -24,7 +24,7 @@ The worker's entity component holds its transport session for the worker lifetim
 as the IDE does. This does not make concurrent mutation of a session safe. Callers
 serialize requests or use separate sessions/worlds. The source API is independent
 of the worker exports and CLI. A Tower build tool, `embed_runtime.tower`, emits the
-runtime object as hex in compilable Tower source included in the actual backend unit,
+runtime object as Base64 in compilable Tower source included in the actual backend unit,
 so browser successor builds reconstruct it without a native embedding wrapper.
 
 ## Interpreter program optimization
@@ -92,6 +92,11 @@ context/module still has one owner. Link services use separate request worlds.
    its default optimized pipeline. Check for null, then check `backend_error`;
    invalid policies and target errors still return disposable results.
    Legacy `backend_open(triple)` deliberately retains `Default`.
+   `backend_open_codegen_cpu(triple, codegen, cpu)` selects an explicit
+   [native profile](../../docs/compiler-services.md). A null CPU selects
+   `generic`. For a multi-unit build call `backend_units_set_cpu` before
+   dispatch. The batch retains a static profile name and rejects unknown
+   profiles or a mismatch with the target architecture.
 2. Query `backend_pointer_bytes` **before semantic compilation**. The explicit
    target must match the Foundation layout. Only little-endian layouts with
    4/8-byte pointers, natural pointer alignment, i32 alignment 4 and i64 alignment
@@ -114,6 +119,132 @@ context/module still has one owner. Link services use separate request worlds.
 5. `backend_emit(backend)` produces target object bytes in memory.
 6. Read `backend_raw`, `backend_optimized`, `backend_bytes`, `backend_size`,
    `backend_error` and `backend_error_offset`. Call `backend_close` once.
+
+For repeated read-only byte scans on i686 and x86-64, the native optimizer
+can accelerate a wrapping u32 recurrence of the form
+`(state ^ zero_extended_byte) * odd_constant`. XOR and multiplication by
+an odd number permute each low-bit prefix. Its first return to the seed
+takes a power of two passes. States with the same low byte keep their
+difference through XOR, then multiply that difference by the constant.
+This lets Tower compose whole blocks of passes by squaring an affine map.
+The transformation requires fixed input and bounds, ordinary loads, simple
+zero-based counters and no other effects or explicit loop directives.
+It leaves constant counts of at most one pass alone.
+
+The usual path tracks two states that differ in bit seven. On a return
+of the low seven bits, bit seven either stays in place or flips. Two
+blocks always restore the original low byte. On i686, for large odd
+multipliers whose low seven bits are cheap to multiply by, Tower can
+track all four choices of bits six and seven using the same byte load.
+This path can use a return of the low six bits. Two such blocks restore
+the low seven bits, so they can use the same two-state calculation.
+Both paths save the prefix for the leftover passes as they scan.
+
+The four-state path skips tracking for fewer than sixteen passes. After
+two tracked passes it estimates the return period by assuming each
+remaining low bit doubles it. For up to 80 passes, tracking stops if
+the pass count falls below five quarters of that estimate. At equality
+baseline i686 stops and the SSE2 profile keeps tracking. A jump still
+requires an observed return with all states active.
+
+When tracking is off, both i686 profiles finish the remaining passes
+without updating saved prefixes. If the length fits in an unsigned
+32-bit index, they use that index in a separate loop. Larger lengths
+keep the original 64-bit scan.
+
+Below sixteen bytes, the separate loop uses one accumulator. The
+baseline x86 target unrolls it twice, leaving at most one trailing
+byte. The SSE2 profile emits up to four updates with a shared exit for
+full and partial groups. Each load follows a byte count check, so the
+last group needs no separate remainder loop. At sixteen bytes and
+above, both profiles process pairs and handle a final byte only for
+odd lengths. The auxiliary state and the full state agree modulo 256.
+For a pair of bytes a and x, let y = (low XOR a) * k. Applying XOR by
+x to y changes it by the same amount as applying XOR by x to
+(full XOR a) * k. Tower multiplies (full XOR a) by the squared
+multiplier in parallel with computing the correction ((y XOR x) - y) * k.
+All arithmetic wraps at the width of the state.
+
+For ordinary optimized native floating-point code, x86-64 leaves the loop
+width to LLVM when a loop index selects records at least 64 bytes apart.
+On x86-64, AArch64 and 32-bit x86 with `--cpu x86-sse2`, a
+straight-line row helper may expose adjacent
+single-use expressions for three f32 outputs. The backend preserves the
+operation order and the three stores. A four-lane load requires three
+adjacent plain reads and evidence of a further field at byte offset 16 in
+the same uninterrupted read region. Only the first three lanes are used.
+Eligible x86-64 packed loops can use an unrolled AVX2 path with a read
+prefetch. The generic profile retains a runtime feature check and fallback.
+
+When two parts of an integer share a source and destination offset,
+the backend can combine their zero extensions and shifts under a
+bitwise OR. For a logical right shift by k, the surviving source bits
+start at bit k and their offset is the outer left shift minus k. The
+parts must cover the whole source, the result must fit, and one part
+must already carry the common shift constant. Fixed vectors require
+the same constant in every lane. The remaining OR operand is preserved.
+Arithmetic right shifts and out-of-range shifts are excluded.
+
+For ordinary optimized integer code, the backend recognizes saturation
+after rounding to the nearest multiple of a power of two with even ties.
+It checks the lower mask, halfway bit, retained parity, step and signed
+limit on the same source. For fixed vectors every constant must agree
+across the lanes. The replacement adds half a step minus one plus the
+retained bit, clears the low bits and corrects positive overflow.
+On AVX2 targets a simplified scalar remainder with only LLVM's automatic
+vectorization metadata can use a single vector per iteration.
+
+For ordinary x86-64 integer loops, the backend can reduce zero-extended
+values at the original width. It can also replace an OR of nonzero flags
+with an unsigned maximum when every flag compares against the same limit
+and only a zero test observes the accumulator. A zero seed preserves the
+empty result. Eligible private leaves behind a single forwarding entry
+can share an AVX2 variant from 32 elements onward. Short scans prefer
+128-bit vectors. The generic entry checks CPU and OS support before using
+the wide variant. Long consecutive word stores can start with up to seven
+scalar iterations in original order. They retain the original alias and
+alignment constraints.
+
+For ordinary x86-64 code, a multi-way merge can carry an index around
+a loop through two dependent integer minima or maxima. If that index
+addresses a plain load that participates in the next choice, two
+conditional moves can delay the next read. The backend exposes branches
+for this pair when both calls use the same signed or unsigned 32- or
+64-bit operation, the result controls a sentinel exit and the continuing
+edge carries it into the leading two-input phi. It follows at most two
+levels of small phis and selects. Each comparison and its result use
+the same frozen operands. The read stays in place. Initial selection,
+mixed operators, operand bundles and indirect incoming edges are excluded.
+
+For ordinary x86-64 code, the backend can pair signed 64-bit quotients
+that narrow to 32 bits. It recognizes adjacent input words widened for
+addition, subtraction or scaling by a positive constant. Common factors
+of two cancel only when the wide product fits. Each lane retains signed
+division toward zero. The pass reuses available loads and leaves memory
+access merging to LLVM. Exact division, volatile and atomic reads, and
+operands loaded too late for the pair retain their scalar paths.
+
+Before vectorization, ordinary x86-64 code that extracts bytes by a
+counted logical shift can expose the stores by fully unrolling a short
+loop. For a complete 16-, 32- or 64-bit word, the backend can then
+replace successive low-to-high byte stores with a single byte-aligned
+store of the original word. This requires consecutive byte addresses
+on the same base and no intervening memory operations or control flow.
+Volatile, atomic and metadata-bearing stores are excluded.
+Two byte stores can be cheaper than one halfword store if a loop
+reads the buffer a byte at a time. For 16-bit candidates the backend
+looks for indexed byte loads from that buffer in the function and
+its direct callers. It keeps the byte stores when it finds such a
+load. This cost check examines at most 64 uses and parameters in
+total per candidate. It does not affect the checks for safe merging.
+
+For small private arrays of 32-bit counters, a checked increment can use a
+register accumulator. The backend requires a full zero fill, a dominating
+unsigned index check, one ordinary increment and one full copy out. A
+read-only table with a single one supplies the increment vector. Reversing
+the live lanes before the copy preserves index order. Each ID is still
+checked before the update, including in unrolled iterations. A module
+uses at most two such constant tables, one per vector width.
 
 Policy belongs to the backend/job; no target machine or LLVM context is shared
 between workers. CPU/features, PIC relocation, code model, layout and strict

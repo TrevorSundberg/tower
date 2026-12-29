@@ -112,7 +112,7 @@ fn work_pool_open_named(pool: WorkPool*, capacity: usize, entry: u8*, windows_en
 }
 
 fn work_pool_open_named_budget(pool: WorkPool*, capacity: usize, entry: u8*, windows_entry: u8*, budget: WorkBudget*): bool {
-    return work_pool_open_impl(pool, capacity, entry, windows_entry, work_kernel_execute, budget, false);
+    return work_pool_open_impl(pool, capacity, entry, windows_entry, work_kernel_execute, budget, WorkPoolMode.Slots);
 }
 
 // Typed kernels share the ordinary platform entry and semaphore handoff. The
@@ -122,17 +122,33 @@ fn work_pool_open_kernel(pool: WorkPool*, capacity: usize, execute: function(voi
 }
 
 fn work_pool_open_kernel_budget(pool: WorkPool*, capacity: usize, execute: function(void, void*), budget: WorkBudget*): bool {
-    return work_pool_open_impl(pool, capacity, null, null, execute, budget, false);
+    return work_pool_open_impl(pool, capacity, null, null, execute, budget, WorkPoolMode.Slots);
 }
 
 // A coordinator can hand off one job and join it later. On a bounded host
 // the job can use the available workers for its own nested batches.
 fn work_pool_open_background(pool: WorkPool*, execute: function(void, void*)): bool {
-    return work_pool_open_impl(pool, 1, null, null, execute, null, work_thread_retention());
+    return work_pool_open_impl(pool, 1, null, null, execute, null,
+        work_thread_retention() ? WorkPoolMode.Background : WorkPoolMode.Slots);
 }
 
+// Finite batches always run the caller alongside any admitted peers. Size
+// a retained pool for the largest intended batch, independent of the first
+// job count. Pass pool.count as the extra lane limit to use every peer.
+// A single participant still has one inline slot and no worker thread.
+fn work_pool_open_batch(pool: WorkPool*, participants: usize, execute: function(void, void*)): bool {
+    return work_pool_open_batch_budget(pool, participants, execute, null);
+}
+
+fn work_pool_open_batch_budget(pool: WorkPool*, participants: usize, execute: function(void, void*),
+    budget: WorkBudget*): bool {
+    return work_pool_open_impl(pool, participants, null, null, execute, budget, WorkPoolMode.Batch);
+}
+
+enum WorkPoolMode: u8 { Slots, Background, Batch }
+
 fn work_pool_open_impl(pool: WorkPool*, capacity: usize, entry: u8*, windows_entry: u8*, execute: function(void, void*),
-    budget: WorkBudget*, background: bool): bool {
+    budget: WorkBudget*, mode: WorkPoolMode): bool {
     *pool = default;
     pool.execute = execute;
     pool.custom_entry = entry != null || windows_entry != null;
@@ -146,7 +162,10 @@ fn work_pool_open_impl(pool: WorkPool*, capacity: usize, entry: u8*, windows_ent
     var available = work_thread_pool_capacity();
     if available == 0 { pool.resource_error = WorkBudgetError.Capacity; return false; }
     if capacity > available { capacity = available; }
-    pool.threaded = work_thread_available() && (capacity > 1 || (background && available > 1));
+    pool.threaded = work_thread_available() && (capacity > 1 || (mode == WorkPoolMode.Background && available > 1));
+    // Clamp the participant ceiling first. Two participants need a real
+    // worker even when the host cannot retain idle threads between calls.
+    if pool.threaded && mode == WorkPoolMode.Batch { --capacity; }
     if !pool.threaded {
         capacity = 1;
     }
@@ -405,17 +424,22 @@ fn work_pool_close(pool: WorkPool*): void {
     while pool.running != 0 {
         work_pool_receive(pool, true);
     }
-    var index: usize = 0;
-    while index < pool.count {
-        var slot = &pool.slots[index];
+    // With admission stopped and all jobs drained, each live worker can
+    // consume its own exit signal. Let them all exit before blocking on a join.
+    for (var i: usize = 0; i < pool.count; ++i) {
+        var slot = &pool.slots[i];
         if slot.thread != null {
             slot.job = null;
             work_signal_post(slot.start);
-            work_thread_close(slot.thread);
         }
-        work_signal_close(slot.start);
-        work_signal_close(slot.finished);
-        index++;
+    }
+    for (var i: usize = 0; i < pool.count; ++i) {
+        var thread = pool.slots[i].thread;
+        if thread != null { work_thread_close(thread); }
+    }
+    for (var i: usize = 0; i < pool.count; ++i) {
+        work_signal_close(pool.slots[i].start);
+        work_signal_close(pool.slots[i].finished);
     }
     work_signal_close(pool.completion);
     work_signal_close(pool.claim);

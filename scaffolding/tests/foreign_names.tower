@@ -24,6 +24,22 @@ fn foreign_test(profile: u32, declaration: u8*, cpp: bool, object: bool, wanted:
 
 export fn foreign_tests(): i32 {
     var failures: i32 = 0;
+    var arm = foreign_profile_for_target("armv7-unknown-linux-gnueabihf");
+    if arm != foreign_linux_arm32 || foreign_profile_for_target("thumbv7-linux-gnueabi") != arm
+        || foreign_profile_for_target("armv7-none-eabi") != 0
+        || foreign_profile_for_target("armv7-linux-gnueabix") != 0
+        || foreign_profile_for_target("armv7-unknown-linux-android") != 0
+        || foreign_profile_for_target("aarch64-unknown-linux-gnu") != foreign_linux_arm64 {
+        failures++;
+    }
+    if !foreign_test(arm, "void* realloc(void*, size_t)", false, true, "realloc")
+        || !foreign_test(arm, "void free(void*)", false, false, "free")
+        || !foreign_test(arm, "void foo(unsigned int, long, void*)", true, true, "_Z3foojlPv") {
+        failures++;
+    }
+    var unknown = c_name(foreign_linux_arm32 + 1, "void free(void*)");
+    if !backend_equal(foreign_name_error(unknown), "Unknown foreign ABI profile") { failures++; }
+    foreign_name_close(unknown);
     var ok = foreign_test(1, "void foo(int value)", true, false, "_Z3fooi");
     if !ok {
         failures++;
@@ -88,6 +104,12 @@ export fn foreign_tests(): i32 {
     if !ok {
         failures++;
     }
+    ok = foreign_test(5, "void words(signed char, char, unsigned char, short, unsigned short, int, unsigned int, long, unsigned long, float, double, long double)",
+        true, false, "?words@@YAXCDEFGHIJKMNO@Z");
+    if !ok { failures++; }
+    ok = foreign_test(5, "void wide(long long, unsigned long long, __int128, unsigned __int128, bool, char8_t, char16_t, char32_t, wchar_t, nullptr_t)",
+        true, false, "?wide@@YAX_J_K_L_M_N_Q_S_U_W$$T@Z");
+    if !ok { failures++; }
     ok = foreign_test(5, "int a(char)", true, false, "?a@@YAHD@Z");
     if !ok {
         failures++;
@@ -196,6 +218,17 @@ export fn foreign_tests(): i32 {
     if !ok {
         failures++;
     }
+    if !foreign_test(1, "int operator-(int, int)", true, false, "_Zmiii") { failures++; }
+    if !foreign_test(1, "method int A::operator*()", true, false, "_ZN1AdeEv") { failures++; }
+    if !foreign_test(1, "method int A::operator<<=(int)", true, false, "_ZN1AlSEi") { failures++; }
+    if !foreign_test(1, "method int A::operator co_await()", true, false, "_ZN1AawEv") { failures++; }
+    if !foreign_test(1, "method int A::operator[](int)", true, false, "_ZN1AixEi") { failures++; }
+    if !foreign_test(1, "method int A::operator()(int)", true, false, "_ZN1AclEi") { failures++; }
+    if !foreign_test(1, "method int A::operator->*(int)", true, false, "_ZN1ApmEi") { failures++; }
+    if !foreign_test(1, "void* operator new[](unsigned long)", true, false, "_Znam") { failures++; }
+    if !foreign_test(1, "void operator delete[](void*)", true, false, "_ZdaPv") { failures++; }
+    if !foreign_test(5, "method int foo::operator-()", true, false, "??Gfoo@@QEAAHXZ") { failures++; }
+    if !foreign_test(5, "method int foo::operator<=> (int)", true, false, "??__Mfoo@@QEAAHH@Z") { failures++; }
     ok = foreign_test(1, "void foo<int>(param(0))", true, false, "_Z3fooIiEvT_");
     if !ok {
         failures++;
@@ -252,6 +285,9 @@ export fn foreign_tests(): i32 {
     if !ok {
         failures++;
     }
+    var unsupported = cpp_name(1, "method int A::operator?()");
+    if !backend_equal(foreign_name_error(unsupported), "Unsupported foreign operator") { failures++; }
+    foreign_name_close(unsupported);
     var invalid = foreign_symbol(1, "cpp_name(");
     var message = foreign_name_error(invalid);
     var empty = message[0] == 0;

@@ -1,0 +1,81 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.wide_quotients;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn LLVMPrintValueToString(v: void*): u8*;
+extern fn puts(text: u8*): i32;
+
+enum QuotientCase: u32 { Product, Sum, Difference, Equivalent, Reverse, Late, Stride, Mixed, Exact, Volatile, Atomic, Unsigned, Odd, Overflow, Shared, DifferentInput }
+
+fn quotient_fixture(ir: vector(u8)*, name: u8*, k: QuotientCase): bool {
+    var terms = k == QuotientCase.Sum || k == QuotientCase.Difference || k == QuotientCase.DifferentInput;
+    var left = k == QuotientCase.Sum ? "add i64 %x, %a" : "sub i64 %x, %a";
+    var right = k == QuotientCase.Sum ? "add i64 %y, %b" : "sub i64 %y, %b";
+    if !terms {
+        left = k == QuotientCase.Overflow ? "mul i64 %x, 21474836480" : "mul i64 %x, 640";
+        right = k == QuotientCase.Overflow ? "mul i64 %y, 21474836480" : "mul i64 %y, 640";
+        if k == QuotientCase.Equivalent { right = "mul i64 %y, 5"; }
+    }
+    var load = "%iy = load i32, ptr %q, align 1\n";
+    if k == QuotientCase.Volatile { load = "%iy = load volatile i32, ptr %q, align 1\n"; }
+    if k == QuotientCase.Atomic { load = "%iy = load atomic i32, ptr %q monotonic, align 4\n"; }
+    var divisor = k == QuotientCase.Odd ? "900" : "1024";
+    var other = k == QuotientCase.Equivalent ? "8" : (k == QuotientCase.Mixed ? "2048" : divisor);
+    return backend_text(ir,"define i32 @") && backend_text(ir,name)
+        && backend_text(ir,"(ptr %p, ptr %v) {\n%q = getelementptr i8, ptr %p, i64 ")
+        && backend_text(ir,k == QuotientCase.Stride ? "8" : "4")
+        && backend_text(ir,"\n%ix = load i32, ptr %p, align 1\n")
+        && (k == QuotientCase.Late || backend_text(ir,load))
+        && backend_text(ir,"%r = getelementptr i8, ptr %v, i64 ")
+        && backend_text(ir,k == QuotientCase.DifferentInput ? "12" : "4")
+        && backend_text(ir,"\n%ia = load i32, ptr %v, align 1\n%ib = load i32, ptr %r, align 1\n")
+        && backend_text(ir,"%a = sext i32 %ia to i64\n%b = sext i32 %ib to i64\n%x = sext i32 %ix to i64\n%nx = ")
+        && backend_text(ir,left) && backend_text(ir,"\n%dx = sdiv i64 %nx, ") && backend_text(ir,divisor)
+        && backend_text(ir,k == QuotientCase.Reverse ? "\n" : "\n%tx = trunc i64 %dx to i32\n")
+        && (k != QuotientCase.Late || backend_text(ir,load))
+        && backend_text(ir,k == QuotientCase.Unsigned ? "%y = zext" : "%y = sext")
+        && backend_text(ir," i32 %iy to i64\n%ny = ") && backend_text(ir,right)
+        && backend_text(ir,k == QuotientCase.Exact ? "\n%dy = sdiv exact" : "\n%dy = sdiv")
+        && backend_text(ir," i64 %ny, ") && backend_text(ir,other)
+        && (k != QuotientCase.Shared || backend_text(ir,"\nstore i64 %dy, ptr %v, align 1"))
+        && backend_text(ir,"\n%ty = trunc i64 %dy to i32\n")
+        && (k != QuotientCase.Reverse || backend_text(ir,"%tx = trunc i64 %dx to i32\n"))
+        && backend_text(ir,"%result = sub i32 %tx, %ty\nret i32 %result\n}\n");
+}
+
+fn backend_wide_quotient_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var names: u8*[16] = {"product","sum","difference","equivalent","reverse","late","stride","mixed","exact","volatile_read",
+        "atomic_read","unsigned_input","odd","overflow","shared","different_input"};
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !quotient_fixture(&ir,names[i],convert(QuotientCase,i)) { return false; }
+    }
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"wide-quotients");
+    var m: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    LLVMSetTarget(m,"aarch64-pc-windows-msvc");
+    if pack_wide_quotients(c,m) { return false; }
+    LLVMSetTarget(m,"x86_64-pc-windows-msvc");
+    if !pack_wide_quotients(c,m) || pack_wide_quotients(c,m) { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        var body = LLVMPrintValueToString(LLVMGetNamedFunction(m,names[i]));
+        var packed = backend_contains(body,"sdiv <2 x i64>");
+        var scaled = backend_contains(body,"<i64 5, i64 5>") && backend_contains(body,"<i64 8, i64 8>");
+        LLVMDisposeMessage(body);
+        if packed != (i < 5) || scaled != (i == 0 || convert(QuotientCase,i) == QuotientCase.Equivalent || convert(QuotientCase,i) == QuotientCase.Reverse) { puts(names[i]); return false; }
+    }
+    var invalid = LLVMVerifyModule(m,2,&err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    return !invalid;
+}

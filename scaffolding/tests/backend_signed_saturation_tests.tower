@@ -2,20 +2,37 @@ import tower;
 import .backend.bindings;
 import .backend.import_bindings;
 import .backend.signed_saturation;
+import .backend.vector_width;
 
 extern fn LLVMBuildTrunc(builder: void*, value: void*, type: void*, name: u8*): void*;
 extern fn LLVMBuildBinOp(builder: void*, opcode: u32, a: void*, b: void*, name: u8*): void*;
 
-enum SaturationCase: u32 { Direct, Shifted, DifferentSignBit, DifferentBase, WrongEndpoint, UnsignedWrapTest, NonzeroElse }
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+
+enum SaturationCase: u32 { Direct, Shifted, DifferentSignBit, DifferentBase, WrongEndpoint, UnsignedWrapTest, NonzeroElse, MixedShift, MixedEndpoint, MixedLimit }
+
+fn saturation_constant(element: void*, value: u64, vectorized: bool, mixed: bool): void* {
+    var first = LLVMConstInt(element, value, 0);
+    if !vectorized { return first; }
+    var last = mixed ? LLVMConstInt(element, value - 1, 0) : first;
+    var lanes: void*[4] = {first, first, first, last};
+    return LLVMConstVector(&lanes[0], 4);
+}
 
 fn check_saturation(width: u32, scenario: SaturationCase, reverse: bool): bool {
+    return check_saturation_shape(width, scenario, reverse, false);
+}
+
+fn check_saturation_shape(width: u32, scenario: SaturationCase, reverse: bool, vectorized: bool): bool {
     var c = LLVMContextCreate();
     defer LLVMContextDispose(c);
     var m = LLVMModuleCreateWithNameInContext("saturation", c);
     defer LLVMDisposeModule(m);
     var builder = LLVMCreateBuilderInContext(c);
     defer LLVMDisposeBuilder(builder);
-    var word = LLVMIntTypeInContext(c, width);
+    var element = LLVMIntTypeInContext(c, width);
+    var word = vectorized ? LLVMVectorType(element, 4) : element;
     var bit = LLVMIntTypeInContext(c, 1);
     var params: void*[3] = {word, word, word};
     var f = LLVMAddFunction(m, "limited_add", LLVMFunctionType(word, &params[0], 3, 0));
@@ -24,14 +41,12 @@ fn check_saturation(width: u32, scenario: SaturationCase, reverse: bool): bool {
     var x = LLVMGetParam(f, 0);
     var y = LLVMGetParam(f, 1);
     var sign_input = y;
-    if scenario == SaturationCase.Shifted || scenario == SaturationCase.DifferentSignBit {
-        var narrow = LLVMIntTypeInContext(c, 8);
-        sign_input = LLVMBuildTrunc(builder, y, narrow, "");
-        var high = LLVMBuildBinOp(builder, 20, y, LLVMConstInt(word, width - 8, 0), "");
-        y = LLVMBuildBinOp(builder, 22, high, LLVMConstInt(word, width - 10, 0), "");
-        if scenario == SaturationCase.DifferentSignBit {
-            sign_input = LLVMBuildTrunc(builder, LLVMGetParam(f, 1), LLVMIntTypeInContext(c, 7), "");
-        }
+    if scenario == SaturationCase.Shifted || scenario == SaturationCase.DifferentSignBit || scenario == SaturationCase.MixedShift {
+        var narrow = LLVMIntTypeInContext(c, scenario == SaturationCase.DifferentSignBit ? 7 : 8);
+        sign_input = LLVMBuildTrunc(builder, y, vectorized ? LLVMVectorType(narrow, 4) : narrow, "");
+        var shift = saturation_constant(element, width - 8, vectorized, scenario == SaturationCase.MixedShift);
+        var high = LLVMBuildBinOp(builder, 20, y, shift, "");
+        y = LLVMBuildBinOp(builder, 22, high, saturation_constant(element, width - 10, vectorized, false), "");
     }
     var sum = LLVMBuildBinOp(builder, 8, x, y, "");
     var base = scenario == SaturationCase.DifferentBase ? LLVMGetParam(f, 2) : x;
@@ -40,26 +55,30 @@ fn check_saturation(width: u32, scenario: SaturationCase, reverse: bool): bool {
     var zero = LLVMConstNull(LLVMTypeOf(sign_input));
     var negative = LLVMBuildICmp(builder, 40, sign_input, zero, "");
     var nonnegative = LLVMBuildICmp(builder, 39, sign_input, zero, "");
+    if scenario == SaturationCase.MixedLimit {
+        nonnegative = LLVMBuildICmp(builder, 38, sign_input, saturation_constant(element, ~convert(u64, 0), vectorized, true), "");
+    }
     var underflow = LLVMBuildBinOp(builder, 23, went_up, negative, "");
-    var overflow = LLVMBuildSelect(builder, nonnegative, went_down, LLVMConstInt(bit, scenario == SaturationCase.NonzeroElse ? 1 : 0, 0), "");
+    var overflow = LLVMBuildSelect(builder, nonnegative, went_down, saturation_constant(bit, scenario == SaturationCase.NonzeroElse ? 1 : 0, vectorized, false), "");
     var sign = convert(u64, 1) << (width - 1);
-    var low = LLVMConstInt(word, sign, 0);
-    var high = LLVMConstInt(word, sign - (scenario == SaturationCase.WrongEndpoint ? 2 : 1), 0);
+    var low = saturation_constant(element, sign, vectorized, false);
+    var high = saturation_constant(element, sign - (scenario == SaturationCase.WrongEndpoint ? 2 : 1), vectorized, scenario == SaturationCase.MixedEndpoint);
     var inner = LLVMBuildSelect(builder, reverse ? overflow : underflow, reverse ? high : low, sum, "");
     var result = LLVMBuildSelect(builder, reverse ? underflow : overflow, reverse ? low : high, inner, "");
     var ret = LLVMBuildRet(builder, result);
     var wanted = scenario == SaturationCase.Direct || scenario == SaturationCase.Shifted;
-    if fold_signed_saturating_adds(c, m) != wanted { return false; }
+    if fold_saturating_arithmetic(c, m, null) != wanted { return false; }
     var replacement = LLVMGetOperand(ret, 0);
     if !wanted { return replacement == result; }
-    var decl = LLVMGetNamedFunction(m, width == 8 ? "llvm.sadd.sat.i8" : width == 16 ? "llvm.sadd.sat.i16" : width == 32 ? "llvm.sadd.sat.i32" : "llvm.sadd.sat.i64");
+    var decl = LLVMGetNamedFunction(m, vectorized ? (width == 64 ? "llvm.sadd.sat.v4i64" : "llvm.sadd.sat.v4i32") : width == 8 ? "llvm.sadd.sat.i8" : width == 16 ? "llvm.sadd.sat.i16" : width == 32 ? "llvm.sadd.sat.i32" : "llvm.sadd.sat.i64");
     return decl != null && LLVMGetCalledValue(replacement) == decl
         && LLVMGetOperand(replacement, 0) == x && LLVMGetOperand(replacement, 1) == y
-        && !fold_signed_saturating_adds(c, m);
+        && !fold_saturating_arithmetic(c, m, null);
 }
 
 fn backend_signed_saturation_tests(): bool {
-    return check_saturation(8, SaturationCase.Direct, false)
+    return even_round_tests() && magnitude_tests()
+        && check_saturation(8, SaturationCase.Direct, false)
         && check_saturation(16, SaturationCase.Direct, true)
         && check_saturation(32, SaturationCase.Shifted, false)
         && check_saturation(64, SaturationCase.Shifted, true)
@@ -67,5 +86,158 @@ fn backend_signed_saturation_tests(): bool {
         && check_saturation(16, SaturationCase.DifferentBase, true)
         && check_saturation(32, SaturationCase.WrongEndpoint, false)
         && check_saturation(64, SaturationCase.UnsignedWrapTest, true)
-        && check_saturation(8, SaturationCase.NonzeroElse, false);
+        && check_saturation(8, SaturationCase.NonzeroElse, false)
+        && check_saturation_shape(32, SaturationCase.Direct, true, true)
+        && check_saturation_shape(64, SaturationCase.Shifted, false, true)
+        && check_saturation_shape(64, SaturationCase.MixedShift, false, true)
+        && check_saturation_shape(64, SaturationCase.DifferentSignBit, true, true)
+        && check_saturation_shape(32, SaturationCase.MixedEndpoint, true, true)
+        && check_saturation_shape(32, SaturationCase.MixedLimit, false, true);
+}
+
+enum RoundCase: u32 { Normal, Reversed, WrongSource, WrongHalf, OddTie, WrongMask, NoClamp, MixedUnit, MixedLimit, WrongTop, NonPower, SignStep, WrongPredicate }
+
+fn check_even_round(width: u32, step: u64, vectorized: bool, scenario: RoundCase): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m = LLVMModuleCreateWithNameInContext("even_round", c);
+    defer LLVMDisposeModule(m);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var lane = LLVMIntTypeInContext(c, width);
+    var word = vectorized ? LLVMVectorType(lane, 4) : lane;
+    var args: void*[2] = {word, word};
+    var f = LLVMAddFunction(m, "round", LLVMFunctionType(word, &args[0], 2, 0));
+    LLVMPositionBuilderAtEnd(b, LLVMAppendBasicBlockInContext(c, f, "entry"));
+    var x = LLVMGetParam(f, 0);
+    var y = scenario == RoundCase.WrongSource ? LLVMGetParam(f, 1) : x;
+    var sign = convert(u64, 1) << (width-1);
+    var half = saturation_constant(lane, step/2, vectorized, false);
+    var mask = saturation_constant(lane, 0-step, vectorized, false);
+    var both = saturation_constant(lane, 2*step-(scenario == RoundCase.WrongMask ? 2 : 1), vectorized, false);
+    var increment = saturation_constant(lane, step, vectorized, scenario == RoundCase.MixedUnit);
+    var limit = saturation_constant(lane, sign-1, vectorized, scenario == RoundCase.MixedLimit);
+    var top = saturation_constant(lane, sign-step-(scenario == RoundCase.WrongTop ? 1 : 0), vectorized, false);
+    var lower = LLVMBuildAnd(b, x, mask, "");
+    var low = LLVMBuildICmp(b, 32, LLVMBuildAnd(b, x, half, ""), scenario == RoundCase.WrongHalf ? half : LLVMConstNull(word), "");
+    var tie = LLVMBuildICmp(b, scenario == RoundCase.WrongPredicate ? 33 : 32, LLVMBuildAnd(b, y, both, ""),
+        scenario == RoundCase.OddTie ? saturation_constant(lane, step+step/2, vectorized, false) : half, "");
+    var keep = scenario == RoundCase.Reversed ? LLVMBuildOr(b, tie, low, "") : LLVMBuildOr(b, low, tie, "");
+    var sum = LLVMBuildAdd(b, lower, increment, "");
+    var next = scenario == RoundCase.NoClamp ? sum : LLVMBuildSelect(b, LLVMBuildICmp(b, 32, lower, top, ""), limit, sum, "");
+    var result = LLVMBuildSelect(b, keep, lower, next, "");
+    var ret = LLVMBuildRet(b, result);
+    var wanted = scenario == RoundCase.Normal || scenario == RoundCase.Reversed;
+    if fold_saturating_arithmetic(c, m, null) != wanted || fold_saturating_arithmetic(c, m, null) { return false; }
+    var replacement = LLVMGetOperand(ret, 0);
+    if wanted ? LLVMGetInstructionOpcode(replacement) != 10 : replacement != result { return false; }
+    var error: u8* = null;
+    var failed = LLVMVerifyModule(m, 2, &error) != 0;
+    LLVMDisposeMessage(error);
+    return !failed;
+}
+
+fn even_round_tests(): bool {
+    return round_tail_tests()
+        && check_even_round(8, 2, false, RoundCase.Normal)
+        && check_even_round(16, 256, true, RoundCase.Normal)
+        && check_even_round(32, 1024, false, RoundCase.Reversed)
+        && check_even_round(64, 4294967296, true, RoundCase.Reversed)
+        && check_even_round(64, 4611686018427387904, false, RoundCase.Normal)
+        && check_even_round(64, 4, false, RoundCase.WrongSource)
+        && check_even_round(32, 4, false, RoundCase.WrongHalf)
+        && check_even_round(16, 32, true, RoundCase.OddTie)
+        && check_even_round(16, 16, false, RoundCase.WrongMask)
+        && check_even_round(64, 8, true, RoundCase.NoClamp)
+        && check_even_round(32, 1024, true, RoundCase.MixedUnit)
+        && check_even_round(64, 256, true, RoundCase.MixedLimit)
+        && check_even_round(16, 256, true, RoundCase.WrongTop)
+        && check_even_round(32, 12, false, RoundCase.NonPower)
+        && check_even_round(8, 128, false, RoundCase.SignStep)
+        && check_even_round(64, 256, true, RoundCase.WrongPredicate);
+}
+
+fn round_tail_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m = LLVMModuleCreateWithNameInContext("round_tail", c);
+    defer LLVMDisposeModule(m);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var bit = LLVMIntTypeInContext(c, 1);
+    var f = LLVMAddFunction(m, "policy", LLVMFunctionType(bit, &bit, 1, 0));
+    var entry = LLVMAppendBasicBlockInContext(c, f, "entry");
+    var body = LLVMAppendBasicBlockInContext(c, f, "body");
+    var done = LLVMAppendBasicBlockInContext(c, f, "done");
+    LLVMPositionBuilderAtEnd(b, entry);
+    LLVMBuildBr(b, body);
+    LLVMPositionBuilderAtEnd(b, body);
+    var branch = LLVMBuildCondBr(b, LLVMGetParam(f, 0), body, done);
+    LLVMPositionBuilderAtEnd(b, done);
+    LLVMBuildRet(b, LLVMGetParam(f, 0));
+    if retry_rounding_tail(c, body) || retry_rounding_tail(c, done) { return false; }
+    var kind = LLVMGetMDKindIDInContext(c, "llvm.loop", 9);
+    var custom = loop_integer_option(c, "llvm.loop.vectorize.width", 2);
+    LLVMSetMetadata(branch, kind, custom);
+    if retry_rounding_tail(c, body) || LLVMGetMetadata(branch, kind) != custom { return false; }
+    LLVMSetMetadata(branch, kind, loop_integer_option(c, "llvm.loop.isvectorized", 1));
+    return retry_rounding_tail(c, body) && !retry_rounding_tail(c, body);
+}
+
+enum MagnitudeCase: u32 { Quotient, Negated, WrongSource, WrongShift, MixedShift, WrongZero, Shared, Variable, OtherCall }
+
+fn check_magnitude(width: u32, power: u64, packed: bool, scenario: MagnitudeCase): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m = LLVMModuleCreateWithNameInContext("magnitude", c);
+    defer LLVMDisposeModule(m);
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var element = LLVMIntTypeInContext(c, width);
+    var word = packed ? LLVMVectorType(element, 4) : element;
+    var params: void*[2] = {word, word};
+    var f = LLVMAddFunction(m, "restore", LLVMFunctionType(word, &params[0], 2, 0));
+    LLVMPositionBuilderAtEnd(builder, LLVMAppendBasicBlockInContext(c, f, "entry"));
+    var x = LLVMGetParam(f, 0);
+    var other = LLVMGetParam(f, 1);
+    var zero = LLVMConstNull(word);
+    var one = saturation_constant(element, 1, packed, false);
+    var intrinsic = scenario == MagnitudeCase.OtherCall ? LLVMLookupIntrinsicID("llvm.ctlz", 9) : LLVMLookupIntrinsicID("llvm.abs", 8);
+    var decl = LLVMGetIntrinsicDeclaration(m, intrinsic, &word, 1);
+    var args: void*[2] = {x, LLVMConstInt(LLVMIntTypeInContext(c, 1), 0, 0)};
+    var magnitude = LLVMBuildCall2(builder, LLVMGlobalGetValueType(decl), decl, &args[0], 2, "");
+    var amount = scenario == MagnitudeCase.Variable ? other : saturation_constant(element, power, packed, scenario == MagnitudeCase.MixedShift);
+    var shifted = LLVMBuildBinOp(builder, scenario == MagnitudeCase.WrongShift ? 22 : 21, magnitude, amount, "");
+    var minus = LLVMBuildSub(builder, scenario == MagnitudeCase.WrongZero ? one : zero, shifted, "");
+    var negative = LLVMBuildICmp(builder, 40, scenario == MagnitudeCase.WrongSource ? other : x, zero, "");
+    var reverse = scenario == MagnitudeCase.Negated;
+    var result = LLVMBuildSelect(builder, negative, reverse ? shifted : minus, reverse ? minus : shifted, "");
+    if scenario == MagnitudeCase.Shared { result = LLVMBuildBinOp(builder, 8, result, shifted, ""); }
+    var ret = LLVMBuildRet(builder, result);
+    var wanted = (scenario == MagnitudeCase.Quotient || reverse) && power > 0 && power < convert(u64, width - 1);
+    if fold_saturating_arithmetic(c, m, null) != wanted || fold_saturating_arithmetic(c, m, null) { return false; }
+    var q = LLVMGetOperand(ret, 0);
+    if !wanted { return q == result; }
+    if reverse {
+        if LLVMGetInstructionOpcode(q) != 10 || LLVMGetOperand(q, 0) != zero { return false; }
+        q = LLVMGetOperand(q, 1);
+    }
+    return LLVMGetInstructionOpcode(q) == 15 && LLVMGetOperand(q, 0) == x
+        && LLVMGetOperand(q, 1) == saturation_constant(element, convert(u64, 1) << power, packed, false);
+}
+
+fn magnitude_tests(): bool {
+    return check_magnitude(32, 1, false, MagnitudeCase.Quotient)
+        && check_magnitude(64, 62, false, MagnitudeCase.Negated)
+        && check_magnitude(32, 30, true, MagnitudeCase.Negated)
+        && check_magnitude(64, 5, true, MagnitudeCase.Quotient)
+        && check_magnitude(32, 0, false, MagnitudeCase.Quotient)
+        && check_magnitude(64, 63, true, MagnitudeCase.Quotient)
+        && check_magnitude(32, 8, false, MagnitudeCase.WrongSource)
+        && check_magnitude(64, 5, true, MagnitudeCase.WrongShift)
+        && check_magnitude(64, 5, true, MagnitudeCase.MixedShift)
+        && check_magnitude(32, 3, false, MagnitudeCase.WrongZero)
+        && check_magnitude(32, 3, true, MagnitudeCase.Shared)
+        && check_magnitude(64, 2, false, MagnitudeCase.Variable)
+        && check_magnitude(64, 2, false, MagnitudeCase.OtherCall);
 }

@@ -1,4 +1,5 @@
 import tower;
+import .library.base64;
 import .library.graphics.word_grid;
 import syntax_baseline_api;
 import .compiler.syntax_version_types;
@@ -41,7 +42,7 @@ extern fn abort(): void;
 
 // Supplied by a Tower build tool as compilable Tower source, including the exact
 // runtime object bytes. These are target artifacts, never a second program IR.
-extern fn backend_worker_runtime_hex(): u8*;
+extern fn backend_worker_runtime_base64(): u8*;
 
 extern fn backend_worker_runtime_size(): usize;
 
@@ -74,14 +75,7 @@ fn llvm_worker(): LlvmWorker* {
     var size = backend_worker_runtime_size();
     var runtime = alloc(u8, size);
     llvm_worker_require(runtime != null);
-    var hex = backend_worker_runtime_hex();
-    for(var i: usize = 0; i < size; i++) {
-        var high = hex[i *2];
-        var low = hex[i *2 + 1];
-        high -= high >= 97 ? 87: 48;
-        low -= low >= 97 ? 87: 48;
-        runtime[i] = high * 16 + low;
-    }
+    llvm_worker_require(base64_decode_exact(backend_worker_runtime_base64(),runtime,size));
     state.source = backend_source_create(runtime, size);
     llvm_worker_require(state.source != null);
     llvm_worker_require(entity_attach(type, owner, "llvm.transport"));

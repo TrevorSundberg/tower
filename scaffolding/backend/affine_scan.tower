@@ -1,0 +1,644 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+import vector_width;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetMetadata(i: void*, kind: u32): void*;
+extern fn LLVMSetMetadata(i: void*, kind: u32, value: void*): void;
+extern fn LLVMGetMDKindIDInContext(c: void*, name: u8*, length: u32): u32;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMGetNUW(i: void*): i32;
+extern fn LLVMGetNSW(i: void*): i32;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, count: u32): void;
+extern fn LLVMInstructionClone(i: void*): void*;
+extern fn LLVMSetOperand(i: void*, slot: u32, value: void*): void;
+extern fn LLVMInsertIntoBuilder(b: void*, i: void*): void;
+extern fn LLVMSetSuccessor(branch: void*, index: u32, block: void*): void;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMBuildLShr(b: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMBuildFreeze(b: void*, value: void*, name: u8*): void*;
+extern fn LLVMInt32TypeInContext(c: void*): void*;
+
+enum AffineOp: u32 {
+    Branch = 2, Add = 8, Sub = 10, Mul = 12, Xor = 25, Load = 27, Address = 29,
+    Trunc = 30, ZExt = 31, Compare = 42, Phi = 44
+}
+
+fn affine_op(i: void*, op: AffineOp): bool {
+    return LLVMIsAInstruction(i) != null && LLVMGetInstructionOpcode(i) == convert(u32,op);
+}
+
+fn affine_in(i: void*, op: AffineOp, block: void*): bool {
+    return affine_op(i,op) && LLVMGetInstructionParent(i) == block;
+}
+
+fn affine_invariant(i: void*, header: void*, body: void*): bool {
+    return LLVMIsAInstruction(i) == null || (LLVMGetInstructionParent(i) != header && LLVMGetInstructionParent(i) != body);
+}
+
+fn affine_clone(b: void*, i: void*, slot: u32, replacement: void*): void* {
+    var copy = LLVMInstructionClone(i);
+    LLVMSetOperand(copy,slot,replacement);
+    LLVMInsertIntoBuilder(b,copy);
+    return copy;
+}
+
+fn scan_phi(b: void*, value: void*, from: void*): void* {
+    var phi = LLVMBuildPhi(b,LLVMTypeOf(value),"");
+    LLVMAddIncoming(phi,&value,&from,1);
+    return phi;
+}
+
+fn scan_incoming(phi: void*, value: void*, from: void*): void {
+    LLVMAddIncoming(phi,&value,&from,1);
+}
+
+fn scan_pair_byte(b: void*, wide: void*, offset: void*): void* {
+    var load = LLVMGetOperand(wide,0);
+    var addr = LLVMGetOperand(load,0);
+    var at = LLVMBuildIntCast2(b,offset,LLVMTypeOf(LLVMGetOperand(addr,1)),0,"");
+    var ptr = affine_clone(b,addr,1,at);
+    return affine_clone(b,wide,0,affine_clone(b,load,0,ptr));
+}
+
+// At a pair boundary full and low agree modulo 256. For bytes a and x,
+// y = (low xor a) * k agrees with (full xor a) * k in its low byte.
+// XOR by x changes either product by exactly (y xor x) - y. The
+// full update is (full xor a) * k^2 + ((y xor x) - y) * k. This
+// keeps low off the path to the first full-state product.
+//
+// For odd k, replacing k with k mod 128 preserves bits 0..6. If bit
+// seven of k was set, it toggles product bit seven on odd inputs.
+// The two toggles cancel when the intervening x is also toggled by
+// its parity (x * 129 mod 256). Thus low matches full mod 256 at
+// every pair boundary. The upper bits of low are immaterial.
+fn scan_pair_body(c: void*, b: void*, head: void*, body: void*, wide: void*, factor: void*,
+    i: void*, full: void*, low: void*, step: void*, kind: u32): void {
+    var word = LLVMTypeOf(full);
+    var unnamed = "";
+    LLVMPositionBuilderAtEnd(b,body);
+    var a = scan_pair_byte(b,wide,i);
+    var j = LLVMBuildAdd(b,i,step,unnamed);
+    var x = scan_pair_byte(b,wide,j);
+    var k = LLVMConstIntGetZExtValue(factor);
+    var m = LLVMConstInt(word,k&127,0);
+    var v = LLVMBuildXor(b,low,a,unnamed);
+    var y = LLVMBuildMul(b,v,factor,unnamed);
+    var square = LLVMBuildMul(b,factor,factor,unnamed);
+    var q = LLVMBuildXor(b,LLVMBuildMul(b,v,m,unnamed),LLVMBuildMul(b,x,LLVMConstInt(word,(k&128)+1,0),unnamed),unnamed);
+    scan_incoming(low,LLVMBuildMul(b,q,m,"scan.low"),body);
+    var delta = LLVMBuildSub(b,LLVMBuildXor(b,y,x,"scan.second"),y,"scan.delta");
+    var scaled = LLVMBuildMul(b,LLVMBuildXor(b,full,a,"scan.first"),square,unnamed);
+    var after = LLVMBuildMul(b,delta,factor,unnamed);
+    var result = LLVMBuildAdd(b,scaled,after,"scan.carry");
+    scan_incoming(full,result,body);
+    scan_incoming(i,LLVMBuildAdd(b,j,step,unnamed),body);
+    LLVMSetMetadata(LLVMBuildBr(b,head),kind,loop_integer_option(c,"llvm.loop.unroll.count",1));
+}
+
+// On i686, avoid carrying the auxiliary states and saved prefixes
+// through every pass once tracking stops. A word index frees a register
+// for the two independent products in the pair loop.
+fn scan_direct_passes(c: void*, b: void*, f: void*, test: void*, iter: void*, state: void*, limit: void*,
+    wide: void*, factor: void*, check: void*, active: void*, rounds: void*, done: void**, kind: u32, sse2: bool): void* {
+    var header = LLVMGetInstructionParent(test);
+    var entry = LLVMGetInstructionParent(iter);
+    var word = LLVMTypeOf(state);
+    var ty = LLVMTypeOf(limit);
+    var zero = LLVMConstNull(word);
+    var step = LLVMConstInt(word,1,0);
+    var unnamed = "";
+    var dispatch = LLVMAppendBasicBlockInContext(c,f,"scan.dispatch");
+    var direct = LLVMAppendBasicBlockInContext(c,f,"scan.direct");
+    var head = LLVMAppendBasicBlockInContext(c,f,"scan.pairs");
+    var body = LLVMAppendBasicBlockInContext(c,f,"scan.two");
+    var tail = LLVMAppendBasicBlockInContext(c,f,"scan.tail");
+    var last = LLVMAppendBasicBlockInContext(c,f,"scan.last");
+    var repeat = LLVMAppendBasicBlockInContext(c,f,"scan.repeat");
+    LLVMPositionBuilderBefore(b,LLVMGetBasicBlockTerminator(entry));
+    // Once tracking stops the auxiliary states are stale. Finish the
+    // remaining passes in one loop, without saving any more prefixes.
+    // Retain the original wide scan for lengths outside the index range.
+    var large = LLVMBuildICmp(b,34,limit,LLVMConstInt(ty,4294967295,0),"scan.wide");
+    var track = LLVMBuildOr(b,active,large,unnamed);
+    var left = LLVMBuildSelect(b,track,limit,LLVMConstNull(ty),unnamed);
+    LLVMSetOperand(LLVMGetCondition(test),1,left);
+    LLVMSetSuccessor(test,1,dispatch);
+    LLVMPositionBuilderAtEnd(b,dispatch);
+    var single = LLVMBuildAdd(b,iter,step,unnamed);
+    var bytes = LLVMBuildIntCast2(b,limit,word,0,unnamed);
+    var even = LLVMBuildAnd(b,bytes,LLVMConstInt(word,4294967294,0),unnamed);
+    var odd = LLVMBuildICmp(b,33,even,bytes,unnamed);
+    // Avoid the parallel-pair setup for short inputs. Once tracking
+    // has stopped the auxiliary states cannot be used again.
+    var route = LLVMAppendBasicBlockInContext(c,f,"scan.route");
+    var begin = LLVMAppendBasicBlockInContext(c,f,"scan.short");
+    var inner = LLVMAppendBasicBlockInContext(c,f,"scan.byte");
+    var serialBody = LLVMAppendBasicBlockInContext(c,f,"scan.small");
+    var finish = LLVMAppendBasicBlockInContext(c,f,"scan.completed");
+    LLVMBuildCondBr(b,track,check,route);
+    LLVMPositionBuilderAtEnd(b,route);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,36,bytes,LLVMConstInt(word,16,0),unnamed),begin,direct);
+    LLVMPositionBuilderAtEnd(b,begin);
+    var trip = scan_phi(b,iter,route);
+    var base = scan_phi(b,state,route);
+    LLVMBuildBr(b,inner);
+    LLVMPositionBuilderAtEnd(b,inner);
+    var pos = scan_phi(b,zero,begin);
+    var acc = scan_phi(b,base,begin);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,36,pos,bytes,unnamed),serialBody,finish);
+    var updated = acc;
+    var at = pos;
+    var part = serialBody;
+    var completedState = acc;
+    if sse2 {
+        LLVMPositionBuilderAtEnd(b,finish);
+        completedState = scan_phi(b,acc,inner);
+    }
+    // Emit a short unrolled loop with a shared exit for a partial
+    // final group. Each load still has its own dominating range test.
+    var width = sse2 ? 4 : 1;
+    for (var n = 0; n < width; ++n) {
+        LLVMPositionBuilderAtEnd(b,part);
+        var value = scan_pair_byte(b,wide,at);
+        updated = LLVMBuildMul(b,LLVMBuildXor(b,updated,value,unnamed),factor,unnamed);
+        at = LLVMBuildAdd(b,at,step,unnamed);
+        if n + 1 < width {
+            scan_incoming(completedState,updated,part);
+            var more = LLVMAppendBasicBlockInContext(c,f,"scan.more.bytes");
+            LLVMBuildCondBr(b,LLVMBuildICmp(b,36,at,bytes,unnamed),more,finish);
+            part = more;
+        }
+    }
+    scan_incoming(acc,updated,part);
+    scan_incoming(pos,at,part);
+    LLVMSetMetadata(LLVMBuildBr(b,inner),kind,loop_integer_option(c,"llvm.loop.unroll.count",sse2 ? 1 : 2));
+    LLVMPositionBuilderAtEnd(b,finish);
+    var oneMore = LLVMBuildAdd(b,trip,step,unnamed);
+    scan_incoming(trip,oneMore,finish);
+    scan_incoming(base,completedState,finish);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,36,oneMore,rounds,unnamed),begin,check);
+
+    LLVMPositionBuilderAtEnd(b,direct);
+    var pass = scan_phi(b,iter,route);
+    var start = scan_phi(b,state,route);
+    LLVMBuildBr(b,head);
+    LLVMPositionBuilderAtEnd(b,head);
+    var i = scan_phi(b,zero,direct);
+    var full = scan_phi(b,start,direct);
+    var low = scan_phi(b,start,direct);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,36,i,even,unnamed),body,tail);
+
+    scan_pair_body(c,b,head,body,wide,factor,i,full,low,step,kind);
+
+    LLVMPositionBuilderAtEnd(b,tail);
+    LLVMBuildCondBr(b,odd,last,repeat);
+    LLVMPositionBuilderAtEnd(b,last);
+    var end = LLVMBuildMul(b,LLVMBuildXor(b,full,scan_pair_byte(b,wide,even),unnamed),factor,unnamed);
+    LLVMBuildBr(b,repeat);
+    LLVMPositionBuilderAtEnd(b,repeat);
+    var result = scan_phi(b,full,tail);
+    scan_incoming(result,end,last);
+    var next = LLVMBuildAdd(b,pass,step,"scan.direct.next");
+    scan_incoming(pass,next,repeat);
+    scan_incoming(start,result,repeat);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,36,next,rounds,unnamed),direct,check);
+
+    LLVMPositionBuilderAtEnd(b,check);
+    var count = scan_phi(b,single,dispatch);
+    scan_incoming(count,rounds,repeat);
+    scan_incoming(count,rounds,finish);
+    *done = count;
+    var output = scan_phi(b,state,dispatch);
+    scan_incoming(output,result,repeat);
+    scan_incoming(output,completedState,finish);
+    return output;
+}
+
+// For states equal modulo 256, xor with the same byte preserves their
+// difference. Multiplication then scales the difference by k. After p
+// passes return to the seed's low byte, another p passes therefore map
+// the displacement x from seed to x*k^(p*bytes) + (state-seed).
+// XOR and odd multiplication permute every low-bit prefix. A return
+// modulo 2^w can therefore take either one or two periods modulo
+// 2^(w-1) because the next bit is preserved or flipped. Thus the first
+// return p modulo 64 or 128 is a power of two.
+//
+// With six bits fixed, bits six and seven select one of four starting
+// bytes. Images are in seed XOR {0,128,64,192} order. Translate from the
+// selected start through a block or a prefix without rereading the input.
+fn scan_map(b: void*, value: void*, seed: void*, scale: void*, images: void**): void* {
+    var ty = LLVMTypeOf(value);
+    var unnamed = "";
+    var diff = LLVMBuildXor(b,value,seed,unnamed);
+    var flip6 = LLVMBuildICmp(b,33,LLVMBuildAnd(b,diff,LLVMConstInt(ty,64,0),unnamed),LLVMConstNull(ty),unnamed);
+    var flip7 = LLVMBuildICmp(b,33,LLVMBuildAnd(b,diff,LLVMConstInt(ty,128,0),unnamed),LLVMConstNull(ty),unnamed);
+    var start = LLVMBuildXor(b,seed,LLVMBuildAnd(b,diff,LLVMConstInt(ty,192,0),unnamed),unnamed);
+    var highSet = LLVMBuildSelect(b,flip6,images[3],images[1],unnamed);
+    var highClear = LLVMBuildSelect(b,flip6,images[2],images[0],unnamed);
+    var dest = LLVMBuildSelect(b,flip7,highSet,highClear,unnamed);
+    return LLVMBuildAdd(b,dest,LLVMBuildMul(b,LLVMBuildSub(b,value,start,unnamed),scale,unnamed),unnamed);
+}
+
+fn emit_scan_cycles(c: void*, test: void*, latch: void*, iter: void*, ix: u32, outer: void*, sx: u32,
+    state: void*, limit: void*, factor: void*, rounds: void*, wide: void*, kind: u32, paired: bool, sse2: bool): void {
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    // Share one empty name across the LLVM calls. Each literal otherwise
+    // adds a separate data symbol and relocations to the compiler object.
+    var unnamed = "";
+    var f = LLVMGetBasicBlockParent(latch);
+    var check = LLVMAppendBasicBlockInContext(c,f,"scan.check");
+    var power = LLVMAppendBasicBlockInContext(c,f,"scan.power");
+    var split = LLVMAppendBasicBlockInContext(c,f,"scan.blocks");
+    var jump = LLVMAppendBasicBlockInContext(c,f,"scan.advance");
+    var word = LLVMTypeOf(state);
+    var zero = LLVMConstNull(word);
+    var one = LLVMConstInt(word,1,0);
+    var seed = LLVMGetIncomingValue(outer,1-sx);
+    var entry = LLVMGetInstructionParent(iter);
+    var body = LLVMGetSuccessor(test,0);
+    // Keep the bound fixed even if an LLVM input can be undef. In
+    // particular, the divisor below must never wrap to zero.
+    LLVMPositionBuilderBefore(b,LLVMGetBasicBlockTerminator(LLVMGetIncomingBlock(iter,1-ix)));
+    seed = LLVMBuildFreeze(b,seed,unnamed);
+    LLVMSetOperand(outer,1-sx,seed);
+    var high = LLVMConstInt(word,128,0);
+    var alternate = LLVMBuildXor(b,seed,high,unnamed);
+    if paired { limit = LLVMBuildFreeze(b,limit,unnamed); }
+    rounds = LLVMBuildFreeze(b,rounds,unnamed);
+    var branch = LLVMGetBasicBlockTerminator(LLVMGetInstructionParent(iter));
+    LLVMSetOperand(LLVMGetCondition(branch),1,rounds);
+
+    var lanes: u32 = paired ? 4 : 2;
+    var initial: void*[4] = {seed,alternate,null,null};
+    var start: void* = null;
+    if paired {
+        initial[2] = LLVMBuildXor(b,seed,LLVMConstInt(word,64,0),unnamed);
+        initial[3] = LLVMBuildXor(b,seed,LLVMConstInt(word,192,0),unnamed);
+        // With few passes the extra states seldom repay their cost.
+        start = LLVMBuildICmp(b,35,rounds,LLVMConstInt(word,16,0),"scan.track");
+    }
+    LLVMPositionBuilderBefore(b,iter);
+    var pre = LLVMGetIncomingBlock(iter,1-ix);
+    var active = paired ? scan_phi(b,start,pre) : null;
+    var values: void*[4];
+    var saved: void*[4];
+    values[0] = state;
+    for (var i: u32 = 0; i < lanes; ++i) {
+        LLVMPositionBuilderBefore(b,iter);
+        saved[i] = scan_phi(b,initial[i],pre);
+        if i == 0 { continue; }
+        var shadow = scan_phi(b,initial[i],pre);
+        LLVMPositionBuilderBefore(b,state);
+        var other = scan_phi(b,shadow,entry);
+        values[i] = other;
+        LLVMPositionBuilderBefore(b,LLVMGetBasicBlockTerminator(body));
+        var update = LLVMBuildMul(b,LLVMBuildXor(b,other,wide,unnamed),factor,"scan.parallel");
+        scan_incoming(other,update,body);
+        scan_incoming(shadow,other,latch);
+    }
+    var done: void* = null;
+    if paired {
+        state = scan_direct_passes(c,b,f,test,iter,state,limit,wide,factor,check,active,rounds,&done,kind,sse2);
+        values[0] = state;
+    } else { LLVMSetSuccessor(test,1,check); }
+    LLVMPositionBuilderAtEnd(b,check);
+    if done == null { done = LLVMBuildAdd(b,iter,one,unnamed); }
+    // Record i when it equals rounds modulo some power of two > i.
+    // The lowest bit where i differs from rounds is then above i.
+    // The last such i before p is exactly rounds mod p (initially 0).
+    var diff = LLVMBuildXor(b,rounds,done,unnamed);
+    var bit = LLVMBuildAnd(b,diff,LLVMBuildSub(b,zero,diff,unnamed),unnamed);
+    var save = LLVMBuildICmp(b,36,done,bit,unnamed);
+    for (var i: u32 = 0; i < lanes; ++i) {
+        scan_incoming(saved[i],LLVMBuildSelect(b,save,values[i],saved[i],"scan.prefix"),latch);
+    }
+    // The original loop need not branch on its data.
+    var delta = LLVMBuildFreeze(b,LLVMBuildSub(b,state,seed,unnamed),unnamed);
+    var low = LLVMBuildAnd(b,delta,LLVMConstInt(word,paired ? 63 : 127,0),unnamed);
+    var returns = LLVMBuildICmp(b,32,low,zero,unnamed);
+    var more = LLVMBuildICmp(b,36,done,rounds,unnamed);
+    if paired {
+        // After two passes, estimate the period as 128 / lowbit(delta),
+        // assuming each remaining bit doubles it. The SSE2 profile
+        // keeps tracking at five quarters of the estimate. Baseline i686
+        // requires a strict saving at that boundary.
+        // Once inactive, the auxiliary lanes are stale and cannot be used
+        // for a jump. The bounded count also makes the product exact.
+        returns = LLVMBuildAnd(b,returns,active,unnamed);
+        var two = LLVMBuildICmp(b,32,done,LLVMConstInt(word,2,0),unnamed);
+        var small = LLVMBuildICmp(b,37,rounds,LLVMConstInt(word,80,0),unnamed);
+        var least = LLVMBuildAnd(b,low,LLVMBuildSub(b,zero,low,unnamed),unnamed);
+        var cost = LLVMBuildMul(b,least,rounds,unnamed);
+        var stop = LLVMBuildICmp(b,sse2 ? 36 : 37,cost,LLVMConstInt(word,160,0),"scan.stop");
+        var finishDirect = LLVMBuildAnd(b,LLVMBuildAnd(b,two,small,unnamed),stop,unnamed);
+        scan_incoming(active,LLVMBuildSelect(b,finishDirect,LLVMConstNull(LLVMTypeOf(active)),active,unnamed),latch);
+    }
+    // k is odd, so k^(2^32) = 1 modulo 2^32. The exponent can wrap.
+    var bytes = LLVMBuildIntCast2(b,limit,word,0,unnamed);
+    var rem = LLVMBuildAnd(b,rounds,LLVMBuildSub(b,done,one,unnamed),unnamed);
+    var exponent = LLVMBuildMul(b,done,bytes,unnamed);
+    var suffix = LLVMBuildMul(b,rem,bytes,unnamed);
+    LLVMBuildCondBr(b,LLVMBuildAnd(b,returns,more,unnamed),power,latch);
+
+    LLVMPositionBuilderAtEnd(b,power);
+    var left = scan_phi(b,exponent,check);
+    var base = scan_phi(b,factor,check);
+    var product = scan_phi(b,one,check);
+    // Share squared bases between the full-block ratio and the
+    // multiplier for the displacement through the saved prefix.
+    var extra = scan_phi(b,suffix,check);
+    var scaled = scan_phi(b,one,check);
+    var selected = LLVMBuildICmp(b,33,LLVMBuildAnd(b,extra,one,unnamed),zero,unnamed);
+    var term = LLVMBuildSelect(b,selected,LLVMBuildMul(b,scaled,base,unnamed),scaled,unnamed);
+    var shift = LLVMBuildLShr(b,extra,one,unnamed);
+    scan_incoming(extra,shift,power);
+    scan_incoming(scaled,term,power);
+    var odd = LLVMBuildICmp(b,33,LLVMBuildAnd(b,left,one,unnamed),zero,unnamed);
+    var scale = LLVMBuildSelect(b,odd,LLVMBuildMul(b,product,base,unnamed),product,unnamed);
+    var rest = LLVMBuildLShr(b,left,one,unnamed);
+    scan_incoming(left,rest,power);
+    scan_incoming(base,LLVMBuildMul(b,base,base,unnamed),power);
+    scan_incoming(product,scale,power);
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,33,LLVMBuildOr(b,rest,shift,unnamed),zero,unnamed),power,split);
+
+    // done is in [1,rounds). The saved prefix supplies the constant
+    // part of the result. Each block contributes a scaled displacement.
+    LLVMPositionBuilderAtEnd(b,split);
+    var blocks = LLVMBuildUDiv(b,rounds,done,unnamed);
+    var single = state;
+    var other = values[1];
+    var unit = scale;
+    var originalBlocks = blocks;
+    if paired {
+        // Two returns modulo 64 always restore bit six. Compose the
+        // images of seed and alternate to reuse the two-state power loop.
+        state = scan_map(b,state,seed,unit,&values[0]);
+        other = scan_map(b,other,seed,unit,&values[0]);
+        delta = LLVMBuildSub(b,state,seed,unnamed);
+        scale = LLVMBuildMul(b,scale,scale,unnamed);
+        blocks = LLVMBuildLShr(b,blocks,one,unnamed);
+    }
+    // On a return modulo 128 the two low bytes either stay
+    // in place or swap. The displacements from their destinations are
+    // multiples of 256. Two such blocks always end in the starting class.
+    var flip = LLVMBuildICmp(b,33,LLVMBuildAnd(b,delta,high,unnamed),zero,unnamed);
+    var first = LLVMBuildSub(b,state,LLVMBuildSelect(b,flip,alternate,seed,unnamed),unnamed);
+    var second = LLVMBuildSelect(b,flip,LLVMBuildSub(b,other,seed,unnamed),first,unnamed);
+    var pair = LLVMBuildAdd(b,LLVMBuildMul(b,first,scale,unnamed),second,unnamed);
+    var pairs = LLVMBuildLShr(b,blocks,one,unnamed);
+    var square = LLVMBuildMul(b,scale,scale,unnamed);
+    LLVMBuildBr(b,jump);
+    LLVMPositionBuilderAtEnd(b,jump);
+    var count = scan_phi(b,pairs,split);
+    var ratio = scan_phi(b,square,split);
+    var addend = scan_phi(b,pair,split);
+    var value = scan_phi(b,zero,split);
+    var take = LLVMBuildICmp(b,33,LLVMBuildAnd(b,count,one,unnamed),zero,unnamed);
+    var applied = LLVMBuildAdd(b,LLVMBuildMul(b,value,ratio,unnamed),addend,unnamed);
+    var result = LLVMBuildSelect(b,take,applied,value,unnamed);
+    var tail = LLVMBuildLShr(b,count,one,unnamed);
+    scan_incoming(count,tail,jump);
+    scan_incoming(ratio,LLVMBuildMul(b,ratio,ratio,unnamed),jump);
+    scan_incoming(addend,LLVMBuildAdd(b,LLVMBuildMul(b,addend,ratio,unnamed),addend,unnamed),jump);
+    scan_incoming(value,result,jump);
+    var extraBlock = LLVMBuildICmp(b,33,LLVMBuildAnd(b,blocks,one,unnamed),zero,unnamed);
+    var advanced: void* = null;
+    if paired {
+        // Apply the remaining double block, single block and prefix.
+        var plus = LLVMBuildAdd(b,LLVMBuildMul(b,result,scale,unnamed),state,unnamed);
+        var partial = LLVMBuildSelect(b,extraBlock,plus,LLVMBuildAdd(b,result,seed,unnamed),unnamed);
+        var finalBlock = LLVMBuildICmp(b,33,LLVMBuildAnd(b,originalBlocks,one,unnamed),zero,unnamed);
+        var plusOne = scan_map(b,partial,seed,unit,&values[0]);
+        var finish = LLVMBuildSelect(b,finalBlock,plusOne,partial,unnamed);
+        advanced = scan_map(b,finish,seed,term,&saved[0]);
+    } else {
+        var plus = LLVMBuildAdd(b,LLVMBuildMul(b,result,scale,unnamed),first,unnamed);
+        var total = LLVMBuildSelect(b,extraBlock,plus,result,unnamed);
+        var prefix = LLVMBuildSelect(b,LLVMBuildAnd(b,extraBlock,flip,unnamed),saved[1],saved[0],unnamed);
+        advanced = LLVMBuildAdd(b,prefix,LLVMBuildMul(b,total,term,unnamed),unnamed);
+    }
+    LLVMBuildCondBr(b,LLVMBuildICmp(b,33,tail,zero,unnamed),jump,latch);
+
+    LLVMPositionBuilderBefore(b,LLVMGetFirstInstruction(latch));
+    var passes = scan_phi(b,done,check);
+    var output = scan_phi(b,single,check);
+    scan_incoming(passes,rounds,jump);
+    scan_incoming(output,advanced,jump);
+    LLVMSetOperand(iter,ix,passes);
+    LLVMSetOperand(outer,sx,output);
+}
+
+// Avoid expanding small multipliers. On i686 keep the byte chain
+// cheap enough for at most two scaled address calculations, either
+// (1+s)*(1+t) or 1+t*(1+s) for address scales s,t in {2,4,8}.
+fn scan_pair_profitable(k: u64): bool {
+    if k <= 255 { return false; }
+    var m = k & 127;
+    if m == 1 { return true; }
+    for (var scale: u64 = 2; scale <= 8; scale *= 2) {
+        var v = scale+1;
+        if m == v || m == 3*v || m == 5*v || m == 9*v
+            || m == 1+2*v || m == 1+4*v || m == 1+8*v { return true; }
+    }
+    return false;
+}
+
+fn fold_scan_cycles(c: void*, entry: void*, test: void*, outer: void*, state: void*, limit: void*,
+    data: void*, factor: void*, kind: u32, wide: void*, x86: bool, x86_sse2: bool): bool {
+    var latch = LLVMGetSuccessor(test,1);
+    var branch = LLVMGetBasicBlockTerminator(entry);
+    var back = LLVMGetBasicBlockTerminator(latch);
+    var word = LLVMTypeOf(state);
+    if entry == latch || LLVMGetIntTypeWidth(word) != 32 || (LLVMConstIntGetZExtValue(factor)&1) == 0
+        || !affine_in(outer,AffineOp.Phi,entry) || LLVMCountIncoming(outer) != 2
+        || !affine_op(branch,AffineOp.Branch) || LLVMGetNumSuccessors(branch) != 2
+        || LLVMGetSuccessor(branch,0) != LLVMGetInstructionParent(test)
+        || !affine_op(back,AffineOp.Branch) || LLVMGetNumSuccessors(back) != 1
+        || LLVMGetSuccessor(back,0) != entry || LLVMGetMetadata(back,kind) != null
+        || LLVMGetMetadata(test,kind) != null || LLVMGetMetadata(branch,kind) != null
+        || !affine_invariant(data,entry,latch) || !affine_invariant(limit,entry,latch) { return false; }
+    // The only way out of the byte loop enters this latch. Splitting its
+    // incoming edge must not affect any other path.
+    for (var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(latch)); use != null; use = LLVMGetNextUse(use)) {
+        if LLVMGetUser(use) != test { return false; }
+    }
+    var cond = LLVMGetCondition(branch);
+    if !affine_in(cond,AffineOp.Compare,entry) || LLVMGetNextInstruction(cond) != branch
+        || (LLVMGetICmpPredicate(cond) != 36 && LLVMGetICmpPredicate(cond) != 40) { return false; }
+    var iter = LLVMGetOperand(cond,0);
+    var rounds = LLVMGetOperand(cond,1);
+    var second = LLVMGetNextInstruction(LLVMGetFirstInstruction(entry));
+    if iter == outer || !affine_in(iter,AffineOp.Phi,entry) || LLVMCountIncoming(iter) != 2
+        || LLVMTypeOf(iter) != word || LLVMGetNextInstruction(second) != cond
+        || !affine_invariant(rounds,entry,latch) { return false; }
+    // A single pass cannot use the shortcut. Avoid doubling its recurrence.
+    if LLVMIsAConstantInt(rounds) != null {
+        var n = LLVMConstIntGetZExtValue(rounds);
+        if n <= 1 || (LLVMGetICmpPredicate(cond) == 40 && (n >> 31) != 0) { return false; }
+    }
+    var ix: u32 = LLVMGetIncomingBlock(iter,0) == latch ? 0 : 1;
+    var sx: u32 = LLVMGetIncomingBlock(outer,0) == latch ? 0 : 1;
+    var pre = LLVMGetIncomingBlock(iter,1-ix);
+    var next = LLVMGetIncomingValue(iter,ix);
+    if pre == latch || pre == entry || !affine_op(LLVMGetBasicBlockTerminator(pre),AffineOp.Branch)
+        || LLVMGetIncomingBlock(outer,1-sx) != pre
+        || LLVMGetIncomingBlock(iter,ix) != latch || LLVMGetIncomingBlock(outer,sx) != latch
+        || LLVMGetIncomingValue(outer,sx) != state || LLVMIsNull(LLVMGetIncomingValue(iter,1-ix)) == 0
+        || !affine_in(next,AffineOp.Add,latch) || LLVMGetOperand(next,0) != iter
+        || LLVMGetOperand(next,1) != LLVMConstInt(word,1,0)
+        || LLVMGetFirstInstruction(latch) != next || LLVMGetNextInstruction(next) != back { return false; }
+    var paired = x86 && scan_pair_profitable(LLVMConstIntGetZExtValue(factor));
+    emit_scan_cycles(c,test,latch,iter,ix,outer,sx,state,limit,factor,rounds,wide,kind,paired,x86_sse2);
+    return true;
+}
+
+// Match the induction and byte recurrence before applying the
+// operation-specific bounds and cost checks.
+fn fold_affine_loop(c: void*, header: void*, body: void*, x86: bool, x86_sse2: bool, kind: u32): bool {
+    if header == body || !vector_width_loop(header,body) { return false; }
+    var test = LLVMGetBasicBlockTerminator(header);
+    if LLVMGetSuccessor(test,0) != body || LLVMGetSuccessor(test,1) == body || LLVMGetSuccessor(test,1) == header { return false; }
+    var cond = LLVMGetCondition(test);
+    if !affine_in(cond,AffineOp.Compare,header) || LLVMGetICmpPredicate(cond) != 36
+        || LLVMGetNextInstruction(cond) != test { return false; } // LLVMIntULT
+    var index = LLVMGetOperand(cond,0);
+    var limit = LLVMGetOperand(cond,1);
+    if !affine_in(index,AffineOp.Phi,header)
+        || LLVMGetTypeKind(LLVMTypeOf(index)) != 8 || LLVMGetIntTypeWidth(LLVMTypeOf(index)) != 64
+        || !affine_invariant(limit,header,body) { return false; }
+    var ty = LLVMInt32TypeInContext(c);
+
+    var first = LLVMGetFirstInstruction(header);
+    var second = LLVMGetNextInstruction(first);
+    if !affine_op(second,AffineOp.Phi) || LLVMGetNextInstruction(second) != cond
+        || (first != index && second != index) { return false; }
+    var state = first == index ? second : first;
+    var word = LLVMTypeOf(state);
+    if LLVMCountIncoming(index) != 2 || LLVMCountIncoming(state) != 2
+        || LLVMGetTypeKind(word) != 8 || LLVMGetIntTypeWidth(word) > 32 { return false; }
+    var ix: u32 = LLVMGetIncomingBlock(index,0) == body ? 0 : 1;
+    var sx: u32 = LLVMGetIncomingBlock(state,0) == body ? 0 : 1;
+    var entry = LLVMGetIncomingBlock(index,1-ix);
+    if LLVMGetIncomingBlock(index,ix) != body || LLVMGetIncomingBlock(state,sx) != body
+        || entry == body || LLVMGetIncomingBlock(state,1-sx) != entry
+        || LLVMIsNull(LLVMGetIncomingValue(index,1-ix)) == 0 { return false; }
+    var next = LLVMGetIncomingValue(index,ix);
+    if !affine_in(next,AffineOp.Add,body) || LLVMGetOperand(next,0) != index
+        || LLVMGetOperand(next,1) != LLVMConstInt(LLVMTypeOf(index),1,0) { return false; }
+
+    var step = LLVMGetIncomingValue(state,sx);
+    if !affine_in(step,AffineOp.Mul,body) || LLVMIsAConstantInt(LLVMGetOperand(step,1)) == null
+        || LLVMGetNSW(step) != 0 || LLVMGetNUW(step) != 0 { return false; }
+    var mix = LLVMGetOperand(step,0);
+    var minus = affine_in(mix,AffineOp.Sub,body);
+    var exclusive = affine_in(mix,AffineOp.Xor,body);
+    if !exclusive && ((!minus && !affine_in(mix,AffineOp.Add,body)) || LLVMGetNSW(mix) != 0 || LLVMGetNUW(mix) != 0) { return false; }
+    var wide = LLVMGetOperand(mix,1);
+    if LLVMGetOperand(mix,0) != state {
+        if minus || wide != state { return false; }
+        wide = LLVMGetOperand(mix,0);
+    }
+    if !affine_in(wide,AffineOp.ZExt,body) { return false; }
+    var load = LLVMGetOperand(wide,0);
+    if !affine_in(load,AffineOp.Load,body) || LLVMGetIntTypeWidth(LLVMTypeOf(load)) != 8
+        || LLVMGetVolatile(load) != 0 || LLVMGetOrdering(load) != 0 { return false; }
+    var addr = LLVMGetOperand(load,0);
+    if !affine_in(addr,AffineOp.Address,body) || LLVMGetNumOperands(addr) != 2
+        || LLVMGetGEPSourceElementType(addr) != LLVMTypeOf(load)
+        || !affine_invariant(LLVMGetOperand(addr,0),header,body) { return false; }
+    var offset = LLVMGetOperand(addr,1);
+    if offset != index && (!affine_in(offset,AffineOp.Trunc,body) || LLVMTypeOf(offset) != ty
+        || LLVMGetOperand(offset,0) != index) { return false; }
+    // Reject any other instructions, including effects or additional loads.
+    var remaining = offset == index ? 7 : 8;
+    for (var i = LLVMGetFirstInstruction(body); i != null; i = LLVMGetNextInstruction(i)) {
+        --remaining;
+        if remaining < 0 { return false; }
+    }
+    if remaining != 0 { return false; }
+    if exclusive {
+        return fold_scan_cycles(c,entry,test,LLVMGetIncomingValue(state,1-sx),state,limit,
+            LLVMGetOperand(addr,0),LLVMGetOperand(step,1),kind,wide,x86,x86_sse2);
+    }
+    var k = LLVMConstIntGetZExtValue(LLVMGetOperand(step,1));
+    if !affine_op(limit,AffineOp.Mul) { return false; }
+    var source = LLVMGetOperand(limit,0);
+    var scale = LLVMGetOperand(limit,1);
+    if !affine_op(source,AffineOp.ZExt) || !affine_invariant(source,header,body) || LLVMIsAConstantInt(scale) == null { return false; }
+    var trips = LLVMGetOperand(source,0);
+    if LLVMTypeOf(trips) != ty { return false; }
+    var m = LLVMConstIntGetZExtValue(scale);
+    if m < 2 || m > 6 { return false; }
+    var groups = convert(u32,m);
+
+    // zext(i32 n) * m fits i64. Starting at zero and advancing by one
+    // proves there are n complete groups, including when n is zero.
+    // In arithmetic modulo 2^w, m steps of s' = (s +/- byte) * k give
+    // s*k^m +/- sum(byte[j] * k^(m-j)). All byte terms are independent
+    // of the previous group. Preserve load order, width and address casts.
+    // Only 3 and its square can both be formed with one scaled LEA each.
+    // Keep the original recurrence on i686 where extra terms cost scarce registers.
+    if x86 && k == 3 { return false; }
+    var mask = (convert(u64,1) << LLVMGetIntTypeWidth(word)) - 1;
+    var powers: u64[7];
+    powers[0] = 1;
+    for (var j: u32 = 1; j <= groups; ++j) { powers[j] = (powers[j-1]*k) & mask; }
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    LLVMPositionBuilderBefore(b,LLVMGetBasicBlockTerminator(body));
+    var lead = LLVMConstInt(word,powers[groups],0);
+    var sum = LLVMBuildMul(b,wide,lead,"group.term");
+    var idx = next;
+    for (var j: u32 = 1; j < groups; ++j) {
+        var at = offset == index ? idx : affine_clone(b,offset,0,idx);
+        var ptr = affine_clone(b,addr,1,at);
+        var byte = affine_clone(b,load,0,ptr);
+        var x = affine_clone(b,wide,0,byte);
+        var term = LLVMBuildMul(b,x,LLVMConstInt(word,powers[groups-j],0),"group.term");
+        sum = LLVMBuildAdd(b,sum,term,"group.sum");
+        idx = affine_clone(b,next,0,idx);
+    }
+    var carry = LLVMBuildMul(b,state,lead,"group.carry");
+    var result = minus ? LLVMBuildSub(b,carry,sum,"group.minus") : LLVMBuildAdd(b,carry,sum,"group.plus");
+    LLVMSetOperand(index,ix,idx);
+    LLVMSetOperand(state,sx,result);
+
+    // Count groups in the source type. The original byte index can remain
+    // wide for live outs, without a wide comparison on 32-bit targets.
+    LLVMPositionBuilderBefore(b,cond);
+    var left = LLVMBuildPhi(b,ty,"scan.remaining");
+    LLVMAddIncoming(left,&trips,&entry,1);
+    LLVMPositionBuilderBefore(b,LLVMGetBasicBlockTerminator(body));
+    var dec = LLVMBuildSub(b,left,LLVMConstInt(ty,1,0),"scan.decrement");
+    LLVMAddIncoming(left,&dec,&body,1);
+    LLVMPositionBuilderBefore(b,cond);
+    LLVMSetOperand(test,0,LLVMBuildICmp(b,33,left,LLVMConstNull(ty),"scan.more")); // LLVMIntNE
+    // Two groups amortize the inner branch on 32-bit x86.
+    LLVMSetMetadata(LLVMGetBasicBlockTerminator(body),kind,loop_integer_option(c,"llvm.loop.unroll.count",x86 ? 2 : 1));
+    return true;
+}
+
+fn fold_affine_scans(c: void*, module: void*, x86_sse2: bool): bool {
+    var x86 = backend_prefix(LLVMGetTarget(module),"i686-");
+    if !x86 && !backend_prefix(LLVMGetTarget(module),"x86_64-") { return false; }
+    var kind = LLVMGetMDKindIDInContext(c,"llvm.loop",9);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var body = LLVMGetFirstBasicBlock(f); body != null; body = LLVMGetNextBasicBlock(body)) {
+            var branch = LLVMGetBasicBlockTerminator(body);
+            if branch == null || !affine_op(branch,AffineOp.Branch) || LLVMGetNumSuccessors(branch) != 1
+                || LLVMGetMetadata(branch,kind) != null { continue; }
+            if fold_affine_loop(c,LLVMGetSuccessor(branch,0),body,x86,x86_sse2,kind) {
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}

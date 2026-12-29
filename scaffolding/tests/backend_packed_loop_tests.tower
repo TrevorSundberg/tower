@@ -2,8 +2,10 @@ import tower;
 import .backend.bindings;
 import .backend.import_bindings;
 import .backend.context;
+import .backend.codegen_types;
 import .backend.target;
 import .backend.packed_loop_version;
+import .backend.strided_reads;
 import .backend.text;
 import .library.vector;
 
@@ -90,7 +92,169 @@ fn count_fixture(out: vector(u8)*, name: u8*, mode: CountCase): bool {
     return backend_text(out,"\nexit:\nret i64 ") && backend_text(out,mode == CountCase.Escape ? "%next" : "0") && backend_text(out,"\n}\n");
 }
 
+// Each shuffled column expands into eight scalar loads. The larger loop
+// crosses the Win64 inlining limit while the smaller one sits on it.
+fn gather_fixture(ir: vector(u8)*, name: u8*, large: bool): bool {
+    return backend_text(ir,"define void @") && backend_text(ir,name)
+        && backend_text(ir,"(ptr %src, ptr %dst, i64 %n) {\nentry:\nbr label %loop\nloop:\n%i = phi i64 [0,%entry],[%next,%loop]\n")
+        && backend_text(ir,"%p = getelementptr <32 x i64>, ptr %src, i64 %i\n%q = getelementptr <24 x i64>, ptr %dst, i64 %i\n")
+        && backend_text(ir,"%a = load <32 x i64>, ptr %p, align 1\n")
+        && backend_text(ir,"%u = shufflevector <32 x i64> %a, <32 x i64> poison, <8 x i32> <i32 0,i32 4,i32 8,i32 12,i32 16,i32 20,i32 24,i32 28>\n")
+        && backend_text(ir,"%v = shufflevector <32 x i64> %a, <32 x i64> poison, <8 x i32> <i32 1,i32 5,i32 9,i32 13,i32 17,i32 21,i32 25,i32 29>\n")
+        && backend_text(ir,"store <8 x i64> %u, ptr %q, align 1\n%r = getelementptr i64, ptr %q, i64 8\nstore <8 x i64> %v, ptr %r, align 1\n")
+        && (!large || (backend_text(ir,"%w = shufflevector <32 x i64> %a, <32 x i64> poison, <8 x i32> <i32 2,i32 6,i32 10,i32 14,i32 18,i32 22,i32 26,i32 30>\n")
+            && backend_text(ir,"%s = getelementptr i64, ptr %q, i64 16\nstore <8 x i64> %w, ptr %s, align 1\n")))
+        && backend_text(ir,"%next = add i64 %i,1\n%done = icmp eq i64 %next,%n\nbr i1 %done,label %exit,label %loop, !llvm.loop !0\nexit:\nret void\n}\n");
+}
+
+fn packed_baseline_test(): bool {
+    var b = backend_open_codegen_cpu("x86_64-pc-windows-msvc", BackendCodegen.Default, "x86-64-v3");
+    defer backend_close(b);
+    if b == null || b.machine == null || !b.baseline_avx2 { return false; }
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir, "target triple = \"x86_64-pc-windows-msvc\"\n")
+        || !packed_fixture(&ir, "baseline", PackedCase.Fields)
+        || !packed_fixture(&ir, "observable", PackedCase.VolatileStore)
+        || !gather_fixture(&ir,"small",false) || !gather_fixture(&ir,"large",true)
+        || !backend_text(&ir,"!0 = distinct !{!0,!1}\n!1 = !{!\"llvm.loop.isvectorized\",i32 1}\n") { return false; }
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "baseline-avx2");
+    var m: void* = null; var err: u8* = null;
+    if LLVMParseIRInContext(b.context, buffer, &m, &err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    LLVMSetModuleDataLayout(m, b.layout);
+    if !version_packed_loops_for_target(m, b.machine, b.baseline_avx2)
+        || LLVMGetNamedFunction(m, "tower_runtime_has_avx2") != null { return false; }
+    var small = LLVMPrintValueToString(LLVMGetNamedFunction(m,"small"));
+    var large = LLVMPrintValueToString(LLVMGetNamedFunction(m,"large"));
+    defer { LLVMDisposeMessage(small); LLVMDisposeMessage(large); }
+    if !backend_contains(small,"insertelement <8 x i64>") || backend_contains(small,"@packed_vector_loop")
+        || !backend_contains(large,"call void @packed_vector_loop") { return false; }
+    var body = LLVMPrintValueToString(LLVMGetNamedFunction(m, "baseline"));
+    var observable = LLVMPrintValueToString(LLVMGetNamedFunction(m, "observable"));
+    defer { LLVMDisposeMessage(body); LLVMDisposeMessage(observable); }
+    return backend_contains(body, "store <") && backend_contains(body, "store i32")
+        && !backend_contains(observable, "store <") && backend_contains(observable, "store volatile i32");
+}
+
+enum PairReadOp: u32 { Load = 27, Store = 28 }
+enum PairReadCase: u32 {
+    Zip, MixedMask, Reverse, Gap, Unknown, Volatile, Extra,
+    Conditional, Predicate, OperandOrder, OtherConstant, SharedUse, OtherOp, Freeze,
+    VolatileStore, StoreMetadata, SecondStore, Minimum, OtherIntrinsic, UnknownCall
+}
+
+// Both fields reuse a masked value three times. The comparison and offset
+// are independent of the mask, and both columns must agree on every operand.
+fn conditional_fields(ir: vector(u8)*, kind: PairReadCase): bool {
+    if kind == PairReadCase.Minimum || kind == PairReadCase.OtherIntrinsic || kind == PairReadCase.UnknownCall {
+        var first = kind == PairReadCase.UnknownCall ? "infer" : "llvm.smin.v4i64";
+        var second = kind == PairReadCase.OtherIntrinsic ? "llvm.umin.v4i64" : first;
+        return backend_text(ir,"%sx = call <4 x i64> @") && backend_text(ir,first)
+            && backend_text(ir,"(<4 x i64> %x, <4 x i64> zeroinitializer)\n%sy = call <4 x i64> @")
+            && backend_text(ir,second) && backend_text(ir,"(<4 x i64> %y, <4 x i64> zeroinitializer)\n")
+            && backend_text(ir,"%z = shufflevector <4 x i64> %sx, <4 x i64> %sy, ");
+    }
+    if !backend_text(ir,"%cx = icmp slt <4 x i64> %x, <i64 7, i64 7, i64 7, i64 7>\n")
+        || !backend_text(ir,kind == PairReadCase.Predicate ? "%cy = icmp ult " : "%cy = icmp slt ")
+        || !backend_text(ir,"<4 x i64> %y, <i64 7, i64 7, i64 7, i64 7>\n")
+        || !backend_text(ir,"%dx = sub <4 x i64> <i64 9, i64 9, i64 9, i64 9>, %x\n")
+        || !backend_text(ir,kind == PairReadCase.OtherOp ? "%dy = add " : "%dy = sub ")
+        || !backend_text(ir,kind == PairReadCase.OperandOrder ? "<4 x i64> %y, <i64 9, i64 9, i64 9, i64 9>\n"
+            : kind == PairReadCase.OtherConstant ? "<4 x i64> <i64 8, i64 8, i64 8, i64 8>, %y\n"
+            : "<4 x i64> <i64 9, i64 9, i64 9, i64 9>, %y\n")
+        || !backend_text(ir,"%sx = select <4 x i1> %cx, <4 x i64> %x, <4 x i64> %dx\n%sy = select <4 x i1> %cy, <4 x i64> %y, <4 x i64> %dy\n") { return false; }
+    if kind == PairReadCase.SharedUse && !backend_text(ir,"store <4 x i64> %y, ptr %out, align 1\n") { return false; }
+    if kind == PairReadCase.Freeze {
+        return backend_text(ir,"%fx = freeze <4 x i64> %sx\n%fy = freeze <4 x i64> %sy\n%z = shufflevector <4 x i64> %fx, <4 x i64> %fy, ");
+    }
+    return backend_text(ir,"%z = shufflevector <4 x i64> %sx, <4 x i64> %sy, ");
+}
+
+fn check_pair_read(kind: PairReadCase): bool {
+    var conditional = convert(u32,kind) >= convert(u32,PairReadCase.Conditional);
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"declare <4 x i64> @llvm.smin.v4i64(<4 x i64>,<4 x i64>)\n")
+        || !backend_text(&ir,"declare <4 x i64> @llvm.umin.v4i64(<4 x i64>,<4 x i64>)\n")
+        || !backend_text(&ir,"declare <4 x i64> @infer(<4 x i64>,<4 x i64>)\n")
+        || !backend_text(&ir,"define void @pairs(ptr %in, ptr %out) {\n%raw = load ")
+        || (kind == PairReadCase.Volatile && !backend_text(&ir,"volatile "))
+        || !backend_text(&ir,"<16 x i64>, ptr %in, align 1\nstore i8 9, ptr %in\n")
+        || !backend_text(&ir,"%a = shufflevector <16 x i64> %raw, <16 x i64> poison, <4 x i32> <i32 0, i32 4, i32 8, i32 12>\n")
+        || !backend_text(&ir,"%b = shufflevector <16 x i64> %raw, <16 x i64> poison, <4 x i32> ")
+        || !backend_text(&ir,kind == PairReadCase.Gap ? "<i32 2, i32 6, i32 10, i32 14>" : "<i32 1, i32 5, i32 9, i32 13>")
+        || !backend_text(&ir,"\n%x = and <4 x i64> %a, <i64 31, i64 31, i64 31, i64 31>\n")
+        || !backend_text(&ir,"%y = and <4 x i64> %b, <i64 31, i64 31, i64 31, i64 ")
+        || !backend_text(&ir,kind == PairReadCase.MixedMask ? "15" : "31")
+        || !backend_text(&ir,">\n")
+        || !(conditional ? conditional_fields(&ir,kind) : backend_text(&ir,"%z = shufflevector <4 x i64> %x, <4 x i64> %y, "))
+        || !backend_text(&ir,"<8 x i32> <i32 0, i32 4, i32 1, i32 5, i32 2, i32 6, ")
+        || !backend_text(&ir,kind == PairReadCase.Reverse ? "i32 7, i32 3" : kind == PairReadCase.Unknown ? "i32 3, i32 poison" : "i32 3, i32 7")
+        || !backend_text(&ir,">\nstore ")
+        || (kind == PairReadCase.VolatileStore && !backend_text(&ir,"volatile "))
+        || !backend_text(&ir,"<8 x i64> %z, ptr %out, align 1")
+        || (kind == PairReadCase.StoreMetadata && !backend_text(&ir,", !nontemporal !0"))
+        || !backend_text(&ir,"\n")
+        || (kind == PairReadCase.SecondStore && !backend_text(&ir,"store <8 x i64> %z, ptr %in, align 1\n"))
+        || (kind == PairReadCase.Extra && !backend_text(&ir,"store <4 x i64> %x, ptr %out, align 1\n"))
+        || !backend_text(&ir,"ret void\n}\n")
+        || (kind == PairReadCase.StoreMetadata && !backend_text(&ir,"!0 = !{i32 1}\n")) { return false; }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"strided-pairs");
+    var m: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    var f = LLVMGetNamedFunction(m,"pairs");
+    var changed = expand_strided_loop_reads(f,c,m);
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var result = LLVMRunPasses(m,"function(dce),verify",null,options);
+    if result != null {
+        var message = LLVMGetErrorMessage(result); puts(message); LLVMDisposeErrorMessage(message); return false;
+    }
+    var text = LLVMPrintValueToString(f);
+    defer LLVMDisposeMessage(text);
+    var paired = backend_contains(text,"load <2 x i64>");
+    if paired != changed || !backend_contains(text,"store i8 9") { return false; }
+    if paired != (kind == PairReadCase.Zip || kind == PairReadCase.Conditional || kind == PairReadCase.Minimum) { return false; }
+    if kind == PairReadCase.Volatile && !backend_contains(text,"load volatile <16 x i64>") { return false; }
+    if kind == PairReadCase.VolatileStore && !backend_contains(text,"store volatile <8 x i64>") { return false; }
+    if kind == PairReadCase.StoreMetadata && !backend_contains(text,"!nontemporal") { return false; }
+    if kind == PairReadCase.SecondStore && !backend_contains(text,"store <8 x i64> %z, ptr %in") { return false; }
+    if !paired { return !backend_contains(text,"and <2 x i64>") && !backend_contains(text,"and <8 x i64>"); }
+    if kind == PairReadCase.Minimum && !backend_contains(text,"@llvm.smin.v2i64") { return false; }
+    if kind == PairReadCase.Conditional && (!backend_contains(text,"icmp slt <2 x i64>") || !backend_contains(text,"sub <2 x i64>")
+        || !backend_contains(text,"select <2 x i1>") || backend_contains(text,"and <4 x i64>")) { return false; }
+    var reads: u32 = 0;
+    var stores: u32 = 0;
+    for (var i = LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(f)); i != null; i = LLVMGetNextInstruction(i)) {
+        if LLVMGetInstructionOpcode(i) == convert(u32,PairReadOp.Store) { ++stores; }
+        if LLVMGetInstructionOpcode(i) == convert(u32,PairReadOp.Load) {
+            if stores != 0 { return false; }
+            ++reads;
+        }
+    }
+    // Four pairs and the intervening byte write to the source.
+    return reads == 4 && stores == 5 && backend_contains(text,"and <2 x i64>") && backend_contains(text,"store <2 x i64>")
+        && !backend_contains(text,"shufflevector") && !backend_contains(text,"store <8 x i64>");
+}
+
 fn backend_packed_loop_tests(): bool {
+    if !check_pair_read(PairReadCase.Zip) || !check_pair_read(PairReadCase.MixedMask)
+        || !check_pair_read(PairReadCase.Reverse) || !check_pair_read(PairReadCase.Gap)
+        || !check_pair_read(PairReadCase.Unknown) || !check_pair_read(PairReadCase.Volatile)
+        || !check_pair_read(PairReadCase.Extra) { puts("Masked strided read checks failed"); return false; }
+    if !check_pair_read(PairReadCase.Conditional) || !check_pair_read(PairReadCase.Predicate)
+        || !check_pair_read(PairReadCase.OperandOrder) || !check_pair_read(PairReadCase.OtherConstant)
+        || !check_pair_read(PairReadCase.SharedUse) || !check_pair_read(PairReadCase.OtherOp)
+        || !check_pair_read(PairReadCase.Freeze) { puts("Conditional strided read checks failed"); return false; }
+    if !check_pair_read(PairReadCase.Minimum) || !check_pair_read(PairReadCase.OtherIntrinsic)
+        || !check_pair_read(PairReadCase.UnknownCall) { puts("Strided intrinsic checks failed"); return false; }
+    if !check_pair_read(PairReadCase.VolatileStore) || !check_pair_read(PairReadCase.StoreMetadata)
+        || !check_pair_read(PairReadCase.SecondStore) { puts("Strided store checks failed"); return false; }
     var b = backend_open("x86_64-pc-windows-msvc");
     defer backend_close(b);
     if b.machine == null || !backend_has_x86_asm_parser() { return true; }
@@ -154,5 +318,5 @@ fn backend_packed_loop_tests(): bool {
     var invalid = LLVMVerifyModule(m,2,&err) != 0;
     if invalid { puts(err); }
     LLVMDisposeMessage(err);
-    return !invalid;
+    return !invalid && packed_baseline_test();
 }

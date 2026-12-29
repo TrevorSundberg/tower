@@ -1,0 +1,89 @@
+import tower;
+import .library.work_independent;
+import .library.work_budget_types;
+import .library.work_pool;
+
+struct IndependentTestItem { guard: usize; calls: usize; observations: usize; }
+
+struct IndependentTrace {
+    pool: IndependentPool*;
+    items: IndependentTestItem*;
+    jobs: void**;
+    count: usize;
+    lanes: usize;
+    phase: usize;
+}
+
+fn independent_increment(payload: void*): void {
+    ++*bits(usize*, payload);
+}
+
+fn independent_observe(context: void*, payload: void*, index: usize, lanes: usize, begin: bool): void {
+    var trace = bits(IndependentTrace*, context);
+    if lanes != trace.lanes { trap("Unexpected independent grant", 1); }
+    if payload == null {
+        if index != trace.count || trace.phase != (begin ? 0 : 1)
+            || independent_batch(trace.pool, trace.jobs, index, 0, lanes) != WorkBudgetError.Busy {
+            trap("Invalid independent batch boundary", 1);
+        }
+        ++trace.phase;
+        return;
+    }
+    if trace.phase != 1 || index >= trace.count || payload != bits(void*, &trace.items[index].calls)
+        || trace.items[index].observations != (begin ? 0 : 1) {
+        trap("Invalid independent job observation", 1);
+    }
+    ++trace.items[index].observations;
+}
+
+// Run on both the dedicated transport and the Windows callback transport.
+fn independent_checks(): void {
+    var pool: IndependentPool = default;
+    var jobs: void*[7];
+    var items: IndependentTestItem[7] = default;
+    if independent_open(&pool, 0, independent_increment, null) != WorkBudgetError.Invalid
+        || independent_open(&pool, 1, null, null) != WorkBudgetError.Invalid
+        || independent_open(&pool, WorkPoolMaximumCapacity + 1, independent_increment, null) != WorkBudgetError.Invalid
+        || independent_batch(&pool, null, 0, 0, 0) != WorkBudgetError.None
+        || independent_batch(&pool, &jobs[0], 1, 0, 0) != WorkBudgetError.Invalid {
+        trap("Invalid independent admission", 1);
+    }
+    for (var width: usize = 1; width <= 4; width *= 2) {
+        if independent_open(&pool, width, independent_increment, null) != WorkBudgetError.None
+            || pool.count >= width
+            || independent_open(&pool, width, independent_increment, null) != WorkBudgetError.Invalid {
+            trap("Independent pool open or reuse", 1);
+        }
+        for (var step: usize = 0; step < 160; ++step) {
+            var count = step % (countof(items) + 1);
+            var grant = step % 5;
+            var lanes = 1 + (grant < pool.count ? grant : pool.count);
+            if lanes > count { lanes = count; }
+            for (var i: usize = 0; i < countof(items); ++i) {
+                items[i] = {guard: 12345, ..default};
+                jobs[i] = bits(void*, &items[i]);
+            }
+            var trace = init(IndependentTrace) {
+                pool: &pool, items: &items[0], jobs: &jobs[0], count: count, lanes: lanes, ..default
+            };
+            pool.observation = bits(void*, &trace);
+            pool.observe = independent_observe;
+            var offset = bits(usize, &items[0].calls) - bits(usize, &items[0]);
+            if independent_batch(&pool, &jobs[0], count, offset, grant) != WorkBudgetError.None
+                || pool.active || trace.phase != (count == 0 ? 0 : 2) {
+                trap("Independent batch did not join", 1);
+            }
+            pool.observation = null;
+            pool.observe = null;
+            for (var i: usize = 0; i < countof(items); ++i) {
+                if items[i].guard != 12345 || items[i].calls != (i < count ? 1 : 0)
+                    || items[i].observations != items[i].calls * 2 {
+                    trap("Independent batch lost, duplicated or misplaced a job", 1);
+                }
+            }
+        }
+        if pool.peak != pool.count { trap("Independent peak did not match the grant", 1); }
+        independent_close(&pool);
+        independent_close(&pool);
+    }
+}

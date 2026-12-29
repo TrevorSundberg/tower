@@ -1,0 +1,77 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.private_counters;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+enum CounterCase: u32 {
+    Three, Eight, Signed, Inclusive, WiderBound, SideEntry, Escape, ExtraRead, ExtraUse,
+    Volatile, Atomic, OtherStep, Scale, Nonzero, ShortCopy, VolatileCopy, LoopOption, OtherTarget
+}
+
+fn check_private_counter(kind: CounterCase): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var wide = kind == CounterCase.Eight;
+    var n = wide ? "32" : "12";
+    var parts: u8*[32] = {
+        "target triple = \"", kind == CounterCase.OtherTarget ? "aarch64" : "x86_64", "-pc-linux-gnu\"\n",
+        "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)\n",
+        "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)\n",
+        "define i32 @check(ptr %p, ptr %dst, i64 %n) {\nentry:\n%array = alloca [", n,
+        " x i8], align 4\ncall void @llvm.memset.p0.i64(ptr %array, i8 ",
+        kind == CounterCase.Nonzero ? "1" : "0", ", i64 ", n, ", i1 false)\n",
+        kind == CounterCase.Escape ? "store ptr %array, ptr %dst\n" : "",
+        "br label %head\nhead:\n%i = phi i64 [0,%entry],[%next,%body]\n",
+        "%at = getelementptr i32, ptr %p, i64 %i\n%id = load i32, ptr %at\n%ok = icmp ",
+        kind == CounterCase.Signed ? "slt" : kind == CounterCase.Inclusive ? "ule" : "ult",
+        " i32 %id, ", wide ? "8" : kind == CounterCase.WiderBound ? "4" : "3",
+        kind == CounterCase.SideEntry ? "\nbr i1 %ok, label %body, label %body\n" : "\nbr i1 %ok, label %body, label %bad\n",
+        "body:\n%bytes = shl i32 %id, ", kind == CounterCase.Scale ? "1" : "2",
+        "\n%offset = zext i32 %bytes to i64\n%ptr = getelementptr i8, ptr %array, i64 %offset\n",
+        kind == CounterCase.Volatile ? "%x = load volatile i32, ptr %ptr\n" : kind == CounterCase.Atomic ?
+            "%x = load atomic i32, ptr %ptr monotonic, align 4\n" : "%x = load i32, ptr %ptr\n",
+        kind == CounterCase.OtherStep ? "%v = add i32 %x, 2\n" : "%v = add i32 %x, 1\n",
+        "store i32 %v, ptr %ptr\n%next = add i64 %i, 1\n%done = icmp eq i64 %next, %n\n",
+        kind == CounterCase.LoopOption ? "br i1 %done, label %out, label %head, !llvm.loop !0\n" :
+            "br i1 %done, label %out, label %head\n",
+        "bad:\nret i32 0\nout:\n",
+        kind == CounterCase.ExtraRead ? "%read = load i32, ptr %ptr\n" : kind == CounterCase.ExtraUse ? "store i32 %x, ptr %dst\n" : "",
+        "call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %array, i64 ", kind == CounterCase.ShortCopy ? "4" : n,
+        kind == CounterCase.VolatileCopy ? ", i1 true)\n" : ", i1 false)\n", "ret i32 1\n}\n!0 = distinct !{!0}\n"
+    };
+    for (var i: usize = 0; i < countof(parts); ++i) { if !backend_text(&ir,parts[i]) { return false; } }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var message: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"counter");
+    if LLVMParseIRInContext(c,buffer,&m,&message) != 0 {
+        puts(message); LLVMDisposeMessage(message); return false;
+    }
+    defer LLVMDisposeModule(m);
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var positive = kind == CounterCase.Three || wide;
+    for (var step = 0; step < 2; ++step) {
+        var error = LLVMRunPasses(m,"verify",null,options);
+        if error != null { var report = LLVMGetErrorMessage(error); puts(report); LLVMDisposeErrorMessage(report); return false; }
+        if promote_counters(c,m) != (positive && step == 0) { return false; }
+    }
+    var output = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(output);
+    return backend_contains(output,"@tower.counter.windows") == positive
+        && (!positive || backend_contains(output,wide ? "add <8 x i32>" : "add <4 x i32>"));
+}
+
+fn backend_counter_tests(): bool {
+    for (var i: u32 = 0; i <= convert(u32,CounterCase.OtherTarget); ++i) {
+        if !check_private_counter(bits(CounterCase,i)) { return false; }
+    }
+    return true;
+}

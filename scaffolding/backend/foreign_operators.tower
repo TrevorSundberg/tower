@@ -5,86 +5,41 @@ import text;
 import .library.vector;
 
 fn foreign_operator(m: ForeignName*, part: ForeignType*): void {
-    var text: vector(u8);
-    vector_init(&text);
-    defer vector_dispose(&text);
     var first = foreign_peek(m);
-    m.at++;
-    foreign_text(m, &text, first);
+    if first[0] == 0 { foreign_fail(m, "Unsupported foreign operator"); return; }
+    var start = m.at++;
+    if backend_equal(first, "(") || backend_equal(first, "[") {
+        foreign_expect(m, backend_equal(first, "(") ? ")" : "]");
+    } else if backend_equal(first, "new") || backend_equal(first, "delete") {
+        if foreign_take(m, "[") { foreign_expect(m, "]"); }
+    } else {
+        var second = foreign_peek(m);
+        var repeated = backend_equal(first,second) && (backend_equal(first,"+") || backend_equal(first,"-")
+            || backend_equal(first,"<") || backend_equal(first,">") || backend_equal(first,"|"));
+        var arrow = backend_equal(first,"-") && backend_equal(second,">");
+        if repeated || arrow || backend_equal(second,"=") {
+            m.at++;
+            if arrow { foreign_take(m,"*"); }
+            else if repeated && (backend_equal(first,"<") || backend_equal(first,">")) { foreign_take(m,"="); }
+            else if backend_equal(first,"<") && backend_equal(second,"=") { foreign_take(m,">"); }
+        }
+    }
     if foreign_failed(m) { return; }
-    if backend_equal(first, "(") {
-        foreign_expect(m, ")");
-        foreign_text(m, &text, ")");
-    }
-    else {
-        if backend_equal(first, "[") {
-            foreign_expect(m, "]");
-            foreign_text(m, &text, "]");
-        }
-        else {
-            var allocate = backend_equal(first, "new");
-            if backend_equal(first, "delete") {
-                allocate = true;
-            }
-            if allocate {
-                if foreign_take(m, "[") {
-                    foreign_expect(m, "]");
-                    foreign_text(m, &text, "[]");
-                }
-            } else {
-                var second = foreign_peek(m);
-                var more = backend_equal(second, "=");
-                if backend_equal(first, second) {
-                    if backend_equal(first, "+") {
-                        more = true;
-                    }
-                    if backend_equal(first, "-") {
-                        more = true;
-                    }
-                    if backend_equal(first, "<") {
-                        more = true;
-                    }
-                    if backend_equal(first, ">") {
-                        more = true;
-                    }
-                    if backend_equal(first, "|") {
-                        more = true;
-                    }
-                }
-                if backend_equal(first, "-") {
-                    if backend_equal(second, ">") {
-                        more = true;
-                    }
-                }
-                if more {
-                    foreign_text(m, &text, second);
-                    m.at++;
-                }
-                if backend_equal(text.data, "<<") {
-                    if foreign_take(m, "=") {
-                        foreign_text(m, &text, "=");
-                    }
-                }
-                if backend_equal(text.data, ">>") {
-                    if foreign_take(m, "=") {
-                        foreign_text(m, &text, "=");
-                    }
-                }
-                if backend_equal(text.data, "<=") {
-                    if foreign_take(m, ">") {
-                        foreign_text(m, &text, ">");
-                    }
-                }
-                if backend_equal(text.data, "->") {
-                    if foreign_take(m, "*") {
-                        foreign_text(m, &text, "*");
-                    }
-                }
-            }
-        }
-    }
-    part.name = foreign_copy(m, text.data, text.length);
+    // The lexer already owns single-token spellings for the lifetime of m.
     part.operator_name = true;
+    part.name = first;
+    if m.at == start+1 { return; }
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    for (var i = start; i < m.at; ++i) { foreign_text(m,&text,m.tokens.data[i]); }
+    part.name = foreign_copy(m,text.data,text.length);
+}
+
+struct ForeignOperatorCode {
+    spelling: u8*;
+    itanium: u8*;
+    microsoft: u8*;
+    unary_itanium: u8*;
 }
 
 fn foreign_operator_code(m: ForeignName*, name: u8*, microsoft: bool): u8* {

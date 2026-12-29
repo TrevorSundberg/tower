@@ -1,0 +1,157 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(m: void*): u8*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMGetPreviousInstruction(i: void*): void*;
+extern fn LLVMGetExact(i: void*): i32;
+extern fn LLVMIsAConstantInt(i: void*): void*;
+extern fn LLVMIsAInstruction(i: void*): void*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, lane: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildExtractElement(b: void*, vec: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildBinOp(b: void*, op: u32, x: void*, y: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(i: void*, v: void*): void;
+
+enum QuotientOp: u32 { Add = 8, Subtract = 10, Multiply = 12, Divide = 15, Load = 27, Address = 29, Truncate = 30, Extend = 32 }
+
+struct Quotient {
+    x: void*;
+    y: void*;
+    op: u32;
+    factor: u64;
+    divisor: u64;
+}
+
+fn quotient_op(i: void*, op: QuotientOp): bool {
+    return LLVMIsAInstruction(i) != null && LLVMGetInstructionOpcode(i) == convert(u32,op);
+}
+
+fn quotient_load(value: void*, word: void*): void* {
+    if !quotient_op(value,QuotientOp.Extend) { return null; }
+    var load = LLVMGetOperand(value,0);
+    if !quotient_op(load,QuotientOp.Load) || LLVMTypeOf(load) != word || LLVMGetVolatile(load) != 0 || LLVMGetOrdering(load) != 0 { return null; }
+    return load;
+}
+
+fn read_quotient(c: void*, i: void*, q: Quotient*): bool {
+    if LLVMGetInstructionOpcode(i) != convert(u32,QuotientOp.Truncate) || LLVMGetFirstUse(i) == null { return false; }
+    var word = LLVMIntTypeInContext(c,32);
+    if LLVMTypeOf(i) != word { return false; }
+    var div = LLVMGetOperand(i,0);
+    if !quotient_op(div,QuotientOp.Divide) || LLVMTypeOf(div) != LLVMIntTypeInContext(c,64)
+        || LLVMGetExact(div) != 0 || LLVMGetNextUse(LLVMGetFirstUse(div)) != null { return false; }
+    var divisor = LLVMGetOperand(div,1);
+    if LLVMIsAConstantInt(divisor) == null { return false; }
+    q.divisor = LLVMConstIntGetZExtValue(divisor);
+    if q.divisor < 2 || q.divisor > 2147483648 || (q.divisor & (q.divisor - 1)) != 0 { return false; }
+    var numerator = LLVMGetOperand(div,0);
+    if LLVMIsAInstruction(numerator) == null || LLVMGetNextUse(LLVMGetFirstUse(numerator)) != null { return false; }
+    q.op = LLVMGetInstructionOpcode(numerator);
+    if q.op != convert(u32,QuotientOp.Add) && q.op != convert(u32,QuotientOp.Subtract) && q.op != convert(u32,QuotientOp.Multiply) { return false; }
+    q.x = quotient_load(LLVMGetOperand(numerator,0),word);
+    if q.x == null { return false; }
+    var rhs = LLVMGetOperand(numerator,1);
+    if q.op != convert(u32,QuotientOp.Multiply) {
+        q.y = quotient_load(rhs,word);
+        return q.y != null;
+    }
+    if LLVMIsAConstantInt(rhs) == null { return false; }
+    q.factor = LLVMConstIntGetZExtValue(rhs);
+    // The signed word times a positive signed word fits i64 even at INT_MIN.
+    // Cancelling common powers of two leaves the exact rational value unchanged.
+    if q.factor == 0 || q.factor > 2147483647 { return false; }
+    while q.divisor > 1 && (q.factor & 1) == 0 { q.factor >>= 1; q.divisor >>= 1; }
+    // Small factors can use shifts and adds on baseline SSE2.
+    return q.factor <= 9;
+}
+
+// Only combine existing SSA values. No loads are moved or widened here.
+fn quotient_available(first: void*, y: void*): bool {
+    // Each first-lane load dominates its use. Check the second lane is
+    // also available before the first truncation, even with interleaved uses.
+    var prev = first;
+    for (var k = 0; k < 96 && prev != null && prev != y; ++k) { prev = LLVMGetPreviousInstruction(prev); }
+    return prev == y;
+}
+
+fn quotient_neighbors(c: void*, x: void*, y: void*): bool {
+    var a = LLVMGetOperand(x,0);
+    var b = LLVMGetOperand(y,0);
+    if !quotient_op(b,QuotientOp.Address) || LLVMGetNumOperands(b) != 2 || LLVMGetGEPSourceElementType(b) != LLVMIntTypeInContext(c,8) { return false; }
+    var base = LLVMGetOperand(b,0);
+    var offset = LLVMGetOperand(b,1);
+    if LLVMIsAConstantInt(offset) == null || LLVMTypeOf(offset) != LLVMIntTypeInContext(c,64) { return false; }
+    if a == base { return LLVMConstIntGetZExtValue(offset) == 4; }
+    if !quotient_op(a,QuotientOp.Address) || LLVMGetNumOperands(a) != 2 || LLVMGetOperand(a,0) != base
+        || LLVMGetGEPSourceElementType(a) != LLVMGetGEPSourceElementType(b) { return false; }
+    var start = LLVMGetOperand(a,1);
+    return LLVMIsAConstantInt(start) != null && LLVMTypeOf(start) == LLVMTypeOf(offset)
+        && LLVMConstIntGetZExtValue(start) + 4 == LLVMConstIntGetZExtValue(offset);
+}
+
+fn quotient_pair(b: void*, word: void*, a: void*, x: void*): void* {
+    var result = LLVMGetUndef(LLVMVectorType(word,2));
+    result = LLVMBuildInsertElement(b,result,a,LLVMConstNull(word),"");
+    return LLVMBuildInsertElement(b,result,x,LLVMConstInt(word,1,0),"");
+}
+
+fn quotient_scale(type: void*, n: u64): void* {
+    var value = LLVMConstInt(type,n,0);
+    var both: void*[2] = {value,value};
+    return LLVMConstVector(&both[0],2);
+}
+
+fn pack_quotient(c: void*, b: void*, first: void*): bool {
+    var a: Quotient = default;
+    if !read_quotient(c,first,&a) || LLVMGetInstructionParent(a.x) != LLVMGetInstructionParent(first)
+        || (a.y != null && LLVMGetInstructionParent(a.y) != LLVMGetInstructionParent(first)) { return false; }
+    var second = first;
+    for (var k = 0; k < 48; ++k) {
+        second = LLVMGetNextInstruction(second);
+        if second == null { break; }
+        var d: Quotient = default;
+        if !read_quotient(c,second,&d) || d.op != a.op || a.factor != d.factor || a.divisor != d.divisor
+            || !quotient_available(first,d.x) || (d.y != null && !quotient_available(first,d.y)) { continue; }
+        // The scalar scheduler may have placed the high word first.
+        // Build lanes in address order regardless of instruction order.
+        var reverse = !quotient_neighbors(c,a.x,d.x);
+        if reverse {
+            if !quotient_neighbors(c,d.x,a.x) || (a.y != null && !quotient_neighbors(c,d.y,a.y)) { continue; }
+            var swap = a; a = d; d = swap;
+        } else if a.y != null && !quotient_neighbors(c,a.y,d.y) { continue; }
+        var word = LLVMTypeOf(first);
+        var wide = LLVMIntTypeInContext(c,64);
+        var lanes = LLVMVectorType(wide,2);
+        LLVMPositionBuilderBefore(b,first);
+        var x = LLVMBuildIntCast2(b,quotient_pair(b,word,a.x,d.x),lanes,1,"");
+        var y = a.y == null ? quotient_scale(wide,a.factor) : LLVMBuildIntCast2(b,quotient_pair(b,word,a.y,d.y),lanes,1,"");
+        var n = LLVMBuildBinOp(b,a.op,x,y,"");
+        // Keep truncation toward zero, including negative remainders. The
+        // final narrowing is modular and cannot inherit scalar no-wrap flags.
+        var q = LLVMBuildSDiv(b,n,quotient_scale(wide,a.divisor),"");
+        var result = LLVMBuildIntCast2(b,q,LLVMVectorType(word,2),0,"");
+        LLVMReplaceAllUsesWith(reverse ? second : first,LLVMBuildExtractElement(b,result,LLVMConstNull(word),""));
+        LLVMReplaceAllUsesWith(reverse ? first : second,LLVMBuildExtractElement(b,result,LLVMConstInt(word,1,0),""));
+        return true;
+    }
+    return false;
+}
+
+fn pack_wide_quotients(c: void*, m: void*): bool {
+    if !backend_prefix(LLVMGetTarget(m),"x86_64-") { return false; }
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMGetInstructionOpcode(i) == convert(u32,QuotientOp.Truncate) && pack_quotient(c,b,i) { changed = true; }
+            }
+        }
+    }
+    return changed;
+}

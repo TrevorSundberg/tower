@@ -10,9 +10,19 @@ extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, err
 extern fn LLVMPrintValueToString(v: void*): u8*;
 extern fn puts(text: u8*): i32;
 
-enum BoundCase: u32 { Unit, Mask, Unequal, Other, Separated, LateLoad, Negative, Volatile, Effect, Nonzero, DifferentInput }
+enum BoundCase: u32 { Unit, Mask, Unequal, Other, Separated, LateLoad, Negative, Volatile, Effect, Nonzero, DifferentInput, Packed, MixedLanes, PackedVolatile }
 
 fn bound_fixture(ir: vector(u8)*, name: u8*, kind: BoundCase): bool {
+    if kind == BoundCase.Packed || kind == BoundCase.MixedLanes || kind == BoundCase.PackedVolatile {
+        return backend_text(ir,"define void @") && backend_text(ir,name)
+            && backend_text(ir,"(ptr %in,ptr %out) {\n%a = load <2 x i64>, ptr %in, align 1\n")
+            && backend_text(ir,"%neg = icmp slt <2 x i64> %a, zeroinitializer\n")
+            && backend_text(ir,"%cap = call <2 x i64> @llvm.umin.v2i64(<2 x i64> %a, <2 x i64> <i64 4294967295,i64 ")
+            && backend_text(ir,kind == BoundCase.MixedLanes ? "4294967296" : "4294967295")
+            && backend_text(ir,">)\n%first = select <2 x i1> %neg, <2 x i64> zeroinitializer, <2 x i64> %cap\nstore ")
+            && (kind != BoundCase.PackedVolatile || backend_text(ir,"volatile "))
+            && backend_text(ir,"<2 x i64> %first, ptr %out, align 1\nret void\n}\n");
+    }
     var limit = kind == BoundCase.Mask ? "4294967295" : kind == BoundCase.Other ? "4294967297" : "4294967296";
     if !backend_text(ir,"define void @") || !backend_text(ir,name)
         || !backend_text(ir,"(ptr %in,ptr %out) {\n%a = load i64, ptr %in, align 1\n%q = getelementptr i8, ptr %in, i64 8\n")
@@ -37,8 +47,10 @@ fn backend_paired_clamp_tests(): bool {
     defer LLVMContextDispose(c);
     var ir: vector(u8) = default;
     defer vector_dispose(&ir);
-    var names: u8*[11] = {"unit_pair","mask_pair","mixed_pair","other_cap","spaced","after_store","wrong_sign","volatile_store","effect","different_floor","other_input"};
-    if !backend_text(&ir,"declare i64 @llvm.umin.i64(i64,i64)\ndeclare void @observe()\n") { return false; }
+    var names: u8*[14] = {"unit_pair","mask_pair","mixed_pair","other_cap","spaced","after_store","wrong_sign","volatile_store","effect","different_floor","other_input",
+        "packed","mixed_lanes","packed_volatile"};
+    if !backend_text(&ir,"declare <2 x i64> @llvm.umin.v2i64(<2 x i64>,<2 x i64>)\n")
+        || !backend_text(&ir,"declare i64 @llvm.umin.i64(i64,i64)\ndeclare void @observe()\n") { return false; }
     for (var i: usize = 0; i < countof(names); ++i) {
         if !bound_fixture(&ir,names[i],convert(BoundCase,i)) { return false; }
     }
@@ -55,7 +67,7 @@ fn backend_paired_clamp_tests(): bool {
         var body = LLVMPrintValueToString(LLVMGetNamedFunction(m,names[i]));
         var packed = backend_contains(body,"shufflevector <4 x i32>") && backend_contains(body,"freeze <2 x i64>");
         LLVMDisposeMessage(body);
-        if packed != (i < 2) { puts(names[i]); return false; }
+        if packed != (i < 2 || convert(BoundCase,i) == BoundCase.Packed) { puts(names[i]); return false; }
     }
     var invalid = LLVMVerifyModule(m,2,&err) != 0;
     if invalid { puts(err); }

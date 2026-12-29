@@ -1,0 +1,105 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.word_stores;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn LLVMPrintValueToString(v: void*): u8*;
+extern fn puts(text: u8*): i32;
+
+enum StoreCase: u32 { Half, Word, Full, Gap, WrongShift, Swapped, Partial, Read, OtherBase, OtherValue, Volatile, Atomic, Call, Metadata }
+
+fn word_store_fixture(ir: vector(u8)*, name: u8*, k: StoreCase): bool {
+    var bytes = k == StoreCase.Half ? 2 : (k == StoreCase.Full ? 8 : 4);
+    var word = bytes == 2 ? "i16" : (bytes == 4 ? "i32" : "i64");
+    var offsets: u8*[8] = {"0","1","2","3","4","5","6","7"};
+    var shifts: u8*[8] = {"0","8","16","24","32","40","48","56"};
+    if !backend_text(ir,"define void @") || !backend_text(ir,name) || !backend_text(ir,"(ptr %p, ptr %q, ")
+        || !backend_text(ir,word) || !backend_text(ir," %x, ") || !backend_text(ir,word) || !backend_text(ir," %y) {\n") { return false; }
+    for (var i = 0; i < bytes; ++i) {
+        if k == StoreCase.Partial && i == 3 { break; }
+        if i == 1 && k == StoreCase.Read && !backend_text(ir,"%read = load i8, ptr %q, align 1\n") { return false; }
+        if i == 1 && k == StoreCase.Call && !backend_text(ir,"call void @observe(ptr %p)\n") { return false; }
+        var base = k == StoreCase.OtherBase && i == 2 ? "%q" : "%p";
+        var offset = k == StoreCase.Gap && i == 3 ? "4" : offsets[i];
+        if k == StoreCase.Swapped && (i == 1 || i == 2) { offset = offsets[3-i]; }
+        var amount = k == StoreCase.WrongShift && i == 3 ? "23" : shifts[i];
+        if !backend_text(ir,"%p") || !backend_text(ir,offsets[i]) || !backend_text(ir," = getelementptr i8, ptr ")
+            || !backend_text(ir,base) || !backend_text(ir,", i64 ") || !backend_text(ir,offset) || !backend_text(ir,"\n") { return false; }
+        if i != 0 && (!backend_text(ir,"%s") || !backend_text(ir,offsets[i]) || !backend_text(ir," = lshr ")
+            || !backend_text(ir,word) || !backend_text(ir,k == StoreCase.OtherValue && i == 1 ? " %y, " : " %x, ")
+            || !backend_text(ir,amount) || !backend_text(ir,"\n")) { return false; }
+        if !backend_text(ir,"%b") || !backend_text(ir,offsets[i]) || !backend_text(ir," = trunc ") || !backend_text(ir,word)
+            || !backend_text(ir,i == 0 ? " %x" : " %s") || (i != 0 && !backend_text(ir,offsets[i]))
+            || !backend_text(ir," to i8\nstore ") { return false; }
+        if k == StoreCase.Atomic && i == 2 && !backend_text(ir,"atomic ") { return false; }
+        if k == StoreCase.Volatile && i == 0 && !backend_text(ir,"volatile ") { return false; }
+        if !backend_text(ir,"i8 %b") || !backend_text(ir,offsets[i]) || !backend_text(ir,", ptr %p")
+            || !backend_text(ir,offsets[i]) || (k == StoreCase.Atomic && i == 2 && !backend_text(ir," monotonic"))
+            || !backend_text(ir,", align 1") || (k == StoreCase.Metadata && i == 1 && !backend_text(ir,", !nontemporal !0"))
+            || !backend_text(ir,"\n") { return false; }
+    }
+    return backend_text(ir,"ret void\n}\n");
+}
+
+fn backend_word_store_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir,"declare void @observe(ptr)\n!0 = !{i32 1}\n") { return false; }
+    var names: u8*[14] = {"half_word","whole_word","full_word","gap","wrong_shift","swapped","partial","read",
+        "other_base","other_source","volatile_store","atomic_store","intervening_call","metadata"};
+    for (var i: usize = 0; i < countof(names); ++i) {
+        if !word_store_fixture(&ir,names[i],convert(StoreCase,i)) { return false; }
+    }
+    var writers: u8*[6] = {"indexed","direct","other","fixed","wide_load","wide_store"};
+    for (var i: usize = 0; i < countof(writers); ++i) {
+        if !readback_fixture(&ir,writers[i],i) { return false; }
+    }
+    var buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"word-stores");
+    var m: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(c,buf,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
+    defer LLVMDisposeModule(m);
+    LLVMSetTarget(m,"aarch64-pc-windows-msvc");
+    if word_store_pass(c,m,false) { return false; }
+    LLVMSetTarget(m,"x86_64-pc-windows-msvc");
+    if word_store_pass(c,m,true) || !word_store_pass(c,m,false) || word_store_pass(c,m,false) { return false; }
+    for (var i: usize = 0; i < countof(names); ++i) {
+        var body = LLVMPrintValueToString(LLVMGetNamedFunction(m,names[i]));
+        var merged = backend_contains(body,i == 0 ? "store i16 %x, ptr %p0, align 1" :
+            (i == 2 ? "store i64 %x, ptr %p0, align 1" : "store i32 %x, ptr %p0, align 1"));
+        var remaining = backend_contains(body,"store i8 ");
+        LLVMDisposeMessage(body);
+        if merged != (i < 3) || remaining == merged { puts(names[i]); return false; }
+    }
+    for (var i: usize = 0; i < countof(writers); ++i) {
+        var body = LLVMPrintValueToString(LLVMGetNamedFunction(m,writers[i]));
+        var merged = backend_contains(body,i == 5 ? "store i32 %x" : "store i16 %x");
+        var bytes = backend_contains(body,"store i8 ");
+        LLVMDisposeMessage(body);
+        if merged != (i >= 2) || merged == bytes { puts(writers[i]); return false; }
+    }
+    var invalid = LLVMVerifyModule(m,2,&err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    return !invalid;
+}
+
+// Keep the writer unchanged while varying which buffer a caller reads.
+fn readback_fixture(ir: vector(u8)*, name: u8*, k: usize): bool {
+    if !word_store_fixture(ir,name,k == 5 ? StoreCase.Word : StoreCase.Half)
+        || !backend_text(ir,"define i32 @caller_") || !backend_text(ir,name)
+        || !backend_text(ir,"(ptr %p, ptr %q, i64 %i) {\n%target = getelementptr i8, ptr %p, i64 %i\ncall void @")
+        || !backend_text(ir,name) || !backend_text(ir,k == 1 ? "(ptr %p, " : "(ptr %target, ")
+        || !backend_text(ir,k == 5 ? "ptr %q, i32 1, i32 2)\n" : "ptr %q, i16 1, i16 2)\n")
+        || !backend_text(ir,"%src = getelementptr i8, ptr ") || !backend_text(ir,k == 2 ? "%q" : "%p")
+        || !backend_text(ir,k == 3 ? ", i64 4\n" : ", i64 %i\n") { return false; }
+    var width = k == 4 ? "i16" : "i8";
+    return backend_text(ir,"%x = load ") && backend_text(ir,width) && backend_text(ir,", ptr %src, align 1\n%r = zext ")
+        && backend_text(ir,width) && backend_text(ir," %x to i32\nret i32 %r\n}\n");
+}

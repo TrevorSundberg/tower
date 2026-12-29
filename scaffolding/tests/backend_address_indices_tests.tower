@@ -1,0 +1,60 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.address_indices;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+enum OffsetCase: u32 { Uniform, MixedStart, ChangingBit, StepMismatch, ScaleMismatch, Dynamic, Payload, UnknownStart }
+
+fn check_offset_shape(kind: OffsetCase): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var step = kind == OffsetCase.StepMismatch || kind == OffsetCase.ChangingBit ? "7" : "6";
+    var scale = kind == OffsetCase.ScaleMismatch ? "23" : "24";
+    var second = kind == OffsetCase.UnknownStart ? "undef" : kind == OffsetCase.MixedStart ? "-19" : "2";
+    if !backend_text(&ir,"define void @stride(ptr %p, i64 %n) {\nentry:\nbr label %loop\nloop:\n")
+        || !backend_text(&ir,"%i = phi <2 x i64> [<i64 -1, i64 ") || !backend_text(&ir,second)
+        || !backend_text(&ir,">, %entry], [%next, %loop]\n%j = phi i64 [0,%entry],[%k,%loop]\n")
+        || !backend_text(&ir,"%odd = or <2 x i64> %i, <i64 1, i64 1>\n%x = mul <2 x i64> %odd, <i64 24, i64 ")
+        || !backend_text(&ir,scale) || !backend_text(&ir,">\n%a = extractelement <2 x i64> %x, i64 0\n")
+        || !backend_text(&ir,"%b = extractelement <2 x i64> %x, i64 ") || !backend_text(&ir,kind == OffsetCase.Dynamic ? "%j" : "1")
+        || !backend_text(&ir,"\n%pa = getelementptr i8, ptr %p, i64 %a\n%pb = getelementptr i8, ptr %p, i64 %b\n")
+        || !backend_text(&ir,"store volatile i64 17, ptr %pa, align 1\nstore volatile i64 ")
+        || !backend_text(&ir,kind == OffsetCase.Payload ? "%a" : "31")
+        || !backend_text(&ir,", ptr %pb, align 1\n%next = add <2 x i64> %i, <i64 ")
+        || !backend_text(&ir,kind == OffsetCase.ChangingBit ? "7" : "6") || !backend_text(&ir,", i64 ")
+        || !backend_text(&ir,step) || !backend_text(&ir,">\n%k = add i64 %j, 1\n%end = icmp eq i64 %k, %n\nbr i1 %end, label %exit, label %loop\nexit:\nret void\n}\n") { return false; }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var module: void* = null;
+    var error: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"offsets");
+    if LLVMParseIRInContext(c,buffer,&module,&error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var varying = kind == OffsetCase.ChangingBit;
+    var should_fold = kind == OffsetCase.Uniform || kind == OffsetCase.MixedStart || varying;
+    if scalarize_address_indices(c,module) != should_fold || scalarize_address_indices(c,module) { return false; }
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var result = LLVMRunPasses(module,"function(early-cse,adce),verify",null,options);
+    if result != null { var message = LLVMGetErrorMessage(result); puts(message); LLVMDisposeErrorMessage(message); return false; }
+    var text = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(text);
+    return backend_contains(text,"extractelement") != should_fold && backend_contains(text,"store volatile i64 17")
+        && (!should_fold || (backend_contains(text,"mul i64") && backend_contains(text,"or i64") == varying
+            && backend_contains(text,"store volatile i64 31") && !backend_contains(text,"<2 x i64>")));
+}
+
+fn backend_address_indices_tests(): bool {
+    return check_offset_shape(OffsetCase.Uniform) && check_offset_shape(OffsetCase.MixedStart)
+        && check_offset_shape(OffsetCase.ChangingBit) && check_offset_shape(OffsetCase.StepMismatch) && check_offset_shape(OffsetCase.ScaleMismatch)
+        && check_offset_shape(OffsetCase.Dynamic) && check_offset_shape(OffsetCase.Payload)
+        && check_offset_shape(OffsetCase.UnknownStart);
+}

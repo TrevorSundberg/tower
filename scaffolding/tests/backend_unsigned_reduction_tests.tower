@@ -1,0 +1,117 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.unsigned_reduction;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+enum ReductionCase: u32 { Above, Reversed, Bits, Signed, Equal, Changing, Seeded, ZeroFlag, OtherUse, OtherExit, Annotated, OtherTarget }
+
+fn check_unsigned_reduction(kind: ReductionCase): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var bits_only = kind == ReductionCase.Bits;
+    var reversed = kind == ReductionCase.Reversed;
+    var pieces: u8*[19] = {
+        "target triple = \"", kind == ReductionCase.OtherTarget ? "aarch64" : "x86_64",
+        "-pc-linux-gnu\"\ndefine i32 @check(ptr %src, i32 %n, i32 %limit) {\nentry:\n",
+        "%r = call i32 @body(ptr %src, i32 %n, i32 %limit)\nret i32 %r\n}\n",
+        "define internal i32 @body(ptr %p, i32 %size, i32 %bound) ",
+        kind == ReductionCase.Annotated ? "noinline " : "",
+        "{\nentry:\nbr label %head\nhead:\n%i = phi i32 [0,%entry],[%j,%body]\n%acc = phi i32 [",
+        kind == ReductionCase.Seeded ? "1" : "0",
+        ",%entry],[%next,%body]\n%more = icmp slt i32 %i, %size\nbr i1 %more, label %body, label %exit\nbody:\n",
+        "%at = getelementptr i8, ptr %p, i32 %i\n%x = load i8, ptr %at\n%v = zext i8 %x to i32\n",
+        reversed ? "%gt = icmp ult i32 %bound, %v\n" : kind == ReductionCase.Signed ? "%gt = icmp sgt i32 %v, %bound\n" :
+            kind == ReductionCase.Equal ? "%gt = icmp eq i32 %v, %bound\n" : kind == ReductionCase.Changing ?
+            "%gt = icmp ugt i32 %v, %i\n" : "%gt = icmp ugt i32 %v, %bound\n",
+        kind == ReductionCase.ZeroFlag ? "%flag = select i1 %gt, i32 0, i32 0\n" : "%flag = select i1 %gt, i32 16, i32 0\n",
+        bits_only ? "%next = or i32 %acc, %v\n" : "%next = or i32 %acc, %flag\n",
+        "%j = add i32 %i, 1\nbr label %head\nexit:\n",
+        kind == ReductionCase.OtherUse ? "store i32 %acc, ptr %p, align 1\n" : "",
+        reversed ? "%ok = icmp ne i32 %acc, 0\n" : kind == ReductionCase.OtherExit ?
+            "%ok = icmp eq i32 %acc, 1\n" : "%ok = icmp eq i32 %acc, 0\n",
+        "%out = zext i1 %ok to i32\n", bits_only ? "ret i32 %acc\n" : "ret i32 %out\n", "}\n"
+    };
+    for (var i: usize = 0; i < countof(pieces); ++i) { if !backend_text(&ir,pieces[i]) { return false; } }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var error: void* = null;
+    var message: u8* = null;
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"reduce");
+    if LLVMParseIRInContext(c,input,&m,&message) != 0 {
+        puts(message); LLVMDisposeMessage(message); return false;
+    }
+    defer LLVMDisposeModule(m);
+    var annotated = kind == ReductionCase.Annotated;
+    var should_fold = bits_only || reversed || annotated || kind == ReductionCase.Above;
+    var plan: ReductionPlan = default;
+    if reduce_unsigned_tests(c,m,false,&plan) != should_fold || reduce_unsigned_tests(c,m,false,&plan) { return false; }
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    error = LLVMRunPasses(m,"verify,always-inline,function(adce),verify",null,options);
+    if error != null { var report = LLVMGetErrorMessage(error); puts(report); LLVMDisposeErrorMessage(report); return false; }
+    tune_reductions(c,&plan);
+    error = LLVMRunPasses(m,"verify",null,options);
+    if error != null { var report = LLVMGetErrorMessage(error); puts(report); LLVMDisposeErrorMessage(report); return false; }
+    var ir_text = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(ir_text);
+    return backend_contains(ir_text,"phi i8") == should_fold &&
+        backend_contains(ir_text,"tower.reduction.avx2") == (should_fold && !annotated && backend_has_x86_asm_parser()) &&
+        (!should_fold || backend_contains(ir_text,bits_only ? "or i8" : "icmp ugt i8"));
+}
+
+enum PrefixCase: u32 { Plain, HeaderUse, Volatile, Stride, NonUnit, Entry, Small }
+
+fn check_store_prefix(kind: PrefixCase): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    var pieces: u8*[12] = {
+        "define void @copy(ptr %src, ptr %dst, i32 %n) {\nentry:\nbr label %head\nhead:\n",
+        kind == PrefixCase.Entry ? "%i = phi i32 [1,%entry],[%next,%body]\n" : "%i = phi i32 [0,%entry],[%next,%body]\n",
+        "%more = icmp slt i32 %i, %n\nbr i1 %more, label %body, label %exit\nbody:\n",
+        "%ix = sext i32 %i to i64\n",
+        kind == PrefixCase.Stride ? "%offset = shl i64 %ix, 3\n" : "%offset = shl i64 %ix, 2\n",
+        "%from = getelementptr i8, ptr %src, i64 %offset\n%val = load i32, ptr %from\n",
+        kind == PrefixCase.HeaderUse ? "%inc = sext i1 %more to i32\n" : "%inc = add i32 %i, 1\n",
+        "%sum = add i32 %val, %inc\n%to = getelementptr i8, ptr %dst, i64 %offset\n",
+        kind == PrefixCase.Volatile ? "store volatile " : "store ",
+        "i32 %sum, ptr %to\n",
+        kind == PrefixCase.NonUnit ? "%next = add i32 %i, 2\n" : "%next = add i32 %i, 1\n",
+        "br label %head\nexit:\nret void\n}\n"
+    };
+    for (var i: usize = 0; i < countof(pieces); ++i) { if !backend_text(&ir,pieces[i]) { return false; } }
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    var message: u8* = null;
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"prefix");
+    if LLVMParseIRInContext(c,input,&m,&message) != 0 {
+        puts(message); LLVMDisposeMessage(message); return false;
+    }
+    defer LLVMDisposeModule(m);
+    interleave_counted_loops(c,LLVMGetFirstFunction(m),kind != PrefixCase.Small);
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var error = LLVMRunPasses(m,"verify",null,options);
+    if error != null { var report = LLVMGetErrorMessage(error); puts(report); LLVMDisposeErrorMessage(report); return false; }
+    var output = LLVMPrintModuleToString(m);
+    defer LLVMDisposeMessage(output);
+    return backend_contains(output,"prefix:") == (kind == PrefixCase.Plain)
+        && backend_contains(output,"llvm.loop.interleave.count");
+}
+
+fn backend_unsigned_reduction_tests(): bool {
+    for (var i: u32 = 0; i <= convert(u32,PrefixCase.Small); ++i) {
+        if !check_store_prefix(bits(PrefixCase,i)) { return false; }
+    }
+    for (var i: u32 = 0; i <= convert(u32,ReductionCase.OtherTarget); ++i) {
+        if !check_unsigned_reduction(bits(ReductionCase,i)) { return false; }
+    }
+    return true;
+}

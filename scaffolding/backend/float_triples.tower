@@ -1,0 +1,173 @@
+import tower;
+import bindings;
+import import_bindings;
+
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, lane: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildExtractElement(b: void*, vector_value: void*, index: void*, name: u8*): void*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMIsAInstruction(i: void*): void*;
+extern fn LLVMSetOperand(i: void*, n: u32, value: void*): void;
+extern fn LLVMBuildBinOp(b: void*, op: u32, x: void*, y: void*, name: u8*): void*;
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMHasMetadata(i: void*): i32;
+extern fn LLVMIsAConstantInt(i: void*): void*;
+extern fn LLVMIsAArgument(v: void*): void*;
+
+enum TripleOp: u32 { Add = 9, Sub = 11, Mul = 13, Load = 27, Store = 28, Address = 29, Call = 45 }
+
+struct FloatTriple {
+    module: void*;
+    builder: void*;
+    byte: void*;
+    lanes: void*;
+    abs: void*;
+    first: void*;
+    indices: void*[3];
+}
+
+fn triple_op(v: void*): u32 {
+    return v == null || LLVMIsAInstruction(v) == null ? 0 : LLVMGetInstructionOpcode(v);
+}
+
+fn triple_field(t: FloatTriple*, address: void*, base: void*): u64 {
+    if address == base { return 0; }
+    if triple_op(address) != convert(u32,TripleOp.Address) || LLVMGetNumOperands(address) != 2
+        || LLVMGetOperand(address,0) != base || LLVMGetGEPSourceElementType(address) != t.byte { return 4096; }
+    var index = LLVMGetOperand(address,1);
+    if LLVMIsAConstantInt(index) == null { return 4096; }
+    var bits_used = LLVMGetIntTypeWidth(LLVMTypeOf(index));
+    if bits_used != 32 && bits_used != 64 { return 4096; }
+    return LLVMConstIntGetZExtValue(index);
+}
+
+fn triple_base(t: FloatTriple*, memory: void**, operand: u32): void* {
+    var address = LLVMGetOperand(memory[0],operand);
+    var base = triple_op(address) == convert(u32,TripleOp.Address) ? LLVMGetOperand(address,0) : address;
+    var start = triple_field(t,address,base);
+    if LLVMIsAArgument(base) == null || start > 4076 { return null; }
+    for (var i: usize = 1; i < 3; ++i) {
+        if triple_field(t,LLVMGetOperand(memory[i],operand),base) != start + i*4 { return null; }
+    }
+    return base;
+}
+
+fn triple_arithmetic(op: u32): bool {
+    return op == convert(u32,TripleOp.Add) || op == convert(u32,TripleOp.Sub) || op == convert(u32,TripleOp.Mul);
+}
+
+// A standalone three-field record does not justify a fourth read.
+// Require another plain field read at +16 in the same argument object,
+// in one uninterrupted read region. The fourth lane never reaches a store.
+fn triple_readable(t: FloatTriple*, values: void**): bool {
+    var base = triple_base(t,values,0);
+    if base == null { return false; }
+    var limit = triple_field(t,LLVMGetOperand(values[0],0),base) + 16;
+    var found = 0;
+    var beyond = false;
+    var block = LLVMGetInstructionParent(t.first);
+    var x = LLVMGetFirstInstruction(block);
+    for (var n = 0; n < 128 && x != t.first; ++n) {
+        var op = LLVMGetInstructionOpcode(x);
+        if op == convert(u32,TripleOp.Load) {
+            if LLVMGetVolatile(x) != 0 || LLVMGetOrdering(x) != 0 || LLVMHasMetadata(x) != 0 { return false; }
+            if x == values[0] || x == values[1] || x == values[2] { ++found; }
+            if LLVMTypeOf(x) == LLVMTypeOf(values[0]) && triple_field(t,LLVMGetOperand(x,0),base) == limit { beyond = true; }
+            if found == 3 && beyond { return true; }
+        } else if op != convert(u32,TripleOp.Address) && !triple_arithmetic(op)
+            && !(op == convert(u32,TripleOp.Call) && LLVMGetCalledValue(x) == t.abs && LLVMGetNumOperands(x) == 2) {
+            return false;
+        }
+        x = LLVMGetNextInstruction(x);
+    }
+    return false;
+}
+
+// Match first, then replay the same bounded tree with the builder.
+// No reassociation, contraction, speculative calls or wider writes.
+fn triple_value(t: FloatTriple*, values: void**, depth: i32, emit: bool): void* {
+    if depth == 0 { return null; }
+    if values[0] == values[1] && values[0] == values[2] {
+        if !emit { return values[0]; }
+        var result = LLVMGetUndef(t.lanes);
+        for (var i: usize = 0; i < 3; ++i) {
+            result = LLVMBuildInsertElement(t.builder,result,values[i],t.indices[i],"");
+        }
+        return result;
+    }
+    var op = triple_op(values[0]);
+    var load = op == convert(u32,TripleOp.Load);
+    var call = op == convert(u32,TripleOp.Call);
+    if !load && !call && !triple_arithmetic(op) { return null; }
+    for (var i: usize = 0; i < 3; ++i) {
+        var v = values[i];
+        if triple_op(v) != op || LLVMGetInstructionParent(v) != LLVMGetInstructionParent(t.first) { return null; }
+        if !load && LLVMGetNextUse(LLVMGetFirstUse(v)) != null { return null; }
+        if call && (t.abs == null || LLVMGetCalledValue(v) != t.abs || LLVMGetNumOperands(v) != 2) { return null; }
+    }
+    if load {
+        if !emit { return triple_readable(t,values) ? values[0] : null; }
+        LLVMPositionBuilderBefore(t.builder,values[0]);
+        var read = LLVMBuildLoad2(t.builder,t.lanes,LLVMGetOperand(values[0],0),"");
+        LLVMSetAlignment(read,1);
+        LLVMPositionBuilderBefore(t.builder,t.first);
+        return read;
+    }
+    var args: void*[2];
+    for (var j: u32 = 0; j < (call ? 1 : 2); ++j) {
+        var inputs: void*[3];
+        for (var i: usize = 0; i < 3; ++i) { inputs[i] = LLVMGetOperand(values[i],j); }
+        args[j] = triple_value(t,&inputs[0],depth-1,emit);
+        if args[j] == null { return null; }
+    }
+    if !emit { return values[0]; }
+    if call {
+        var f = LLVMGetIntrinsicDeclaration(t.module,LLVMLookupIntrinsicID("llvm.fabs",9),&t.lanes,1);
+        return LLVMBuildCall2(t.builder,LLVMGlobalGetValueType(f),f,&args[0],1,"");
+    }
+    return LLVMBuildBinOp(t.builder,op,args[0],args[1],"");
+}
+
+fn pack_three(c: void*, t: FloatTriple*, first: void*): bool {
+    var stores: void*[3];
+    var values: void*[3];
+    var s = first;
+    for (var i: usize = 0; i < 3; ++i) {
+        if triple_op(s) != convert(u32,TripleOp.Store) || LLVMGetVolatile(s) != 0 || LLVMGetOrdering(s) != 0 { return false; }
+        stores[i] = s;
+        values[i] = LLVMGetOperand(s,0);
+        if LLVMTypeOf(values[i]) != LLVMFloatTypeInContext(c) || !triple_arithmetic(triple_op(values[i])) { return false; }
+        s = LLVMGetNextInstruction(s);
+        if triple_op(s) == convert(u32,TripleOp.Address) { s = LLVMGetNextInstruction(s); }
+    }
+    t.first = first;
+    if triple_base(t,&stores[0],1) == null || triple_value(t,&values[0],8,false) == null { return false; }
+    LLVMPositionBuilderBefore(t.builder,first);
+    var packed = triple_value(t,&values[0],8,true);
+    for (var i: usize = 0; i < 3; ++i) {
+        LLVMSetOperand(stores[i],0,LLVMBuildExtractElement(t.builder,packed,t.indices[i],""));
+    }
+    return true;
+}
+
+fn pack_float_triples(c: void*, m: void*): bool {
+    var t: FloatTriple = default;
+    t.module = m;
+    t.byte = LLVMIntTypeInContext(c,8);
+    t.builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(t.builder);
+    t.lanes = LLVMVectorType(LLVMFloatTypeInContext(c),4);
+    t.abs = LLVMGetNamedFunction(m,"llvm.fabs.f32");
+    for (var i: usize = 0; i < 3; ++i) { t.indices[i] = LLVMConstInt(LLVMIntTypeInContext(c,32),i,0); }
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        var block = LLVMGetFirstBasicBlock(f);
+        if block == null || LLVMGetNextBasicBlock(block) != null { continue; }
+        for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+            if LLVMGetInstructionOpcode(i) == convert(u32,TripleOp.Store) && pack_three(c,&t,i) { changed = true; }
+        }
+    }
+    return changed;
+}

@@ -30,6 +30,7 @@ fn check_word_target(triple: u8*, x86: bool): bool {
         || !check_word_body(b, "tower_atomic_compare_exchange_acq_rel_u32", AtomicWord.CompareExchange, x86)
         || !check_word_body(b, "tower_atomic_relax", AtomicWord.Relax, x86)
         || !backend_verify(b) { return false; }
+    var arm32 = backend_prefix(triple, "armv7-") || backend_prefix(triple, "thumbv7-");
     var ir = LLVMPrintModuleToString(b.module);
     defer LLVMDisposeMessage(ir);
     return backend_contains(ir, "load atomic i32, ptr %0 acquire, align 4")
@@ -39,7 +40,7 @@ fn check_word_target(triple: u8*, x86: bool): bool {
         && backend_contains(ir, "atomicrmw xchg ptr %0, i32 %1 acq_rel, align 4")
         && backend_contains(ir, "cmpxchg ptr %0, i32 %1, i32 %2 acq_rel acquire, align 4")
         && backend_contains(ir, "extractvalue { i32, i1 }")
-        && backend_contains(ir, x86 ? "call void @llvm.x86.sse2.pause()" : "call void @llvm.aarch64.hint(i32 1)")
+        && backend_contains(ir, x86 ? "call void @llvm.x86.sse2.pause()" : (arm32 ? "call void @llvm.arm.hint(i32 1)" : "call void @llvm.aarch64.hint(i32 1)"))
         && backend_emit(b) && backend_size(b) != 0;
 }
 
@@ -48,5 +49,7 @@ fn backend_atomic_word_tests(): bool {
         && atomic_word_operation("tower_atomic_compare_exchange_acq_rel_u64") == AtomicWord.None
         && atomic_word_operation("tower_atomic_relaxed") == AtomicWord.None
         && check_word_target("x86_64-pc-windows-msvc", true)
+        && check_word_target("armv7-unknown-linux-gnueabihf", false)
+        && check_word_target("thumbv7-linux-gnueabi", false)
         && check_word_target("aarch64-pc-windows-msvc", false);
 }

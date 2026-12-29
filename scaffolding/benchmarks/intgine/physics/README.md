@@ -108,3 +108,41 @@ The signed-coordinate boundary fixture places six bodies near the minimum and ma
 A separate Linux experiment kept the next link in both arms and changed only the two cell shifts. On the i7-11700KF, the median paired wall time across eleven signed/logical/logical/signed blocks fell by 11.36% serial and 16.13% with four workers on the full input. Dense four-worker block changes ranged from −12.90% to +16.00%. Changing only the search shift shrank the x64 range-worker symbol from 1,157 to 917 bytes and the cross-compiled ARM64 symbol from 1,068 to 752 bytes. The code table counts signed divisions by two in optimized LLVM IR. [Linux paired timings and CPU](evidence/cell_extraction_linux.csv) · [Code size and IR counts by site](evidence/cell_extraction_codegen.csv) · [All Windows timings, CPU and allocations](evidence/ordered_contacts_windows.csv)
 
 The recovered native CSV contains 72 rows. Each Tower cell pools 24 samples and each Burst cell pools 48. The timer ran at 10 MHz. The reported p95 uses nearest rank. The next link improved every serial Tower median. At 17 bodies all four threaded medians increased, and dense 65-body latency increased from 25.214 to 28.921 µs. These data support keeping a serial path for small inputs.
+
+## Contact order, distance boundaries and bucket collisions
+
+The pattern generator writes 24 frames at 17, 257, 1,025 and 4,097 bodies.
+Each size has three layouts on each axis. Clusters contain at most 257
+bodies and include a pair exactly one unit apart. The next layout
+cycles through gaps of one unit minus one fixed-point step, one unit,
+and one unit plus one step. The last layout puts distant cells in the
+same hash bucket without producing contacts. The permutation preserves
+the number of bodies and separates position order from input order.
+
+The scatter generator starts with a 257-body control with 32,896
+contacts. It then writes 24 deterministic scenes spanning 3, 5, 16, 63,
+256 and 1,024 cells at each size. Both generators use the same binary
+format as the density fixture. Compare the entire ordered output with
+the independent all-pairs calculation. From the checkout root, set
+`tc` to the release compiler and run the following on Linux x64.
+
+```sh
+set -eu
+out=$(mktemp -d)
+kit=scaffolding/benchmarks/intgine/physics
+for entry in contact_patterns contact_scatter oracle check; do
+    "$tc" "$kit/$entry.tower" --jobs 1 --target x86_64-pc-linux-gnu \
+        --cc clang-19 --emit exe -o "$out/$entry"
+done
+for entry in contact_patterns contact_scatter; do
+    "$out/$entry" > "$out/$entry.input"
+    "$out/oracle" < "$out/$entry.input" > "$out/$entry.reference"
+    "$out/check" < "$out/$entry.input" > "$out/$entry.actual"
+    cmp "$out/$entry.reference" "$out/$entry.actual"
+done
+(cd "$out" && sha256sum -c - <<'CHECKS'
+4a9bbf11fb206a67b46105cddd21ff4a5e05aa860b693a8451325169bb286e0f  contact_patterns.actual
+4b5383add8536f18809c9ff510b751806b3ce8e896f72c2b49f6720f5cb2bac8  contact_scatter.actual
+CHECKS
+)
+```

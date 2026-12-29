@@ -39,6 +39,7 @@ extern fn backend_units_link_only(batch: void*): bool;
 extern fn backend_units_one_shot(batch: void*): bool;
 extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
 extern fn backend_units_library(batch: void*, ordinal: usize, library: bool): bool;
+extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
 extern fn frontend_units_observer(frontend: void*, context: void*,
     event: function(void, void*, CompilerQuery, usize, bool)): bool;
 extern fn frontend_units_peak(frontend: void*): usize;
@@ -448,11 +449,15 @@ fn backend_units_trial(frontend: void*, budget: usize, target: u8*, output: vect
     var batch = backend_units_create(frontend, BackendFixtureUnits, budget, target, true, true);
     units_check(batch != null, "backend batch create");
     defer { if batch != null { backend_units_close(batch); } }
+    var cpu: u8* = strcmp(target, "x86_64-unknown-linux-gnu") == 0 ? "skylake" : "generic";
+    units_check(backend_units_set_cpu(batch, cpu), "backend CPU profile configured before dispatch");
+    units_check(!backend_units_set_cpu(batch, "unknown-cpu"), "invalid CPU cannot replace configured profile");
     if streaming { units_check(backend_units_retain_ir(batch, false), "streaming object-only IR policy"); }
     units_check(backend_units_result(batch, 1) == null, "backend unpublished output");
     units_check(backend_units_create(frontend, BackendFixtureUnits, budget, target, true, true) == null,
         "backend rejects competing graph owner");
     while !backend_units_step(batch, true) {}
+    units_check(!backend_units_set_cpu(batch, "generic"), "backend CPU profile immutable after dispatch");
     if backend_units_failed(batch) != 0 { puts(backend_units_error(batch)); }
     units_check(!backend_units_cancelled(batch) && backend_units_failed(batch) == 0, "backend compilation succeeds");
     for(var ordinal: usize = 1; ordinal <= BackendFixtureUnits; ordinal++) {

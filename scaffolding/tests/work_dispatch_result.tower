@@ -5,11 +5,33 @@ import .library.work_pool;
 // The coordinator alone arms and consumes the one-shot signal fault. The
 // separately linked Linux transport exports its ordinary open under this name.
 extern fn __real_work_signal_open(): void*;
-var DispatchFailSignal: bool = false;
+var DispatchFailSignal: usize = 0;
 var DispatchScratchBytes: usize = 262144;
 export fn work_signal_open(): void* {
-    if DispatchFailSignal { DispatchFailSignal = false; return null; }
+    if DispatchFailSignal != 0 {
+        --DispatchFailSignal;
+        if DispatchFailSignal == 0 { return null; }
+    }
     return __real_work_signal_open();
+}
+
+// Only the coordinator posts during close of a pool without submissions.
+// Install the observation before creating any threads and clear it after
+// the final join. All other dispatch tests use the real primitives directly.
+extern fn __real_work_signal_post(signal: void*): void;
+extern fn __real_work_thread_close(thread: void*): void;
+struct DispatchShutdown { posts: usize; joins: usize; first_join_posts: usize; }
+var DispatchClosing: DispatchShutdown* = null;
+export fn work_signal_post(signal: void*): void {
+    if DispatchClosing != null { DispatchClosing.posts++; }
+    __real_work_signal_post(signal);
+}
+export fn work_thread_close(thread: void*): void {
+    if DispatchClosing != null {
+        if DispatchClosing.joins == 0 { DispatchClosing.first_join_posts = DispatchClosing.posts; }
+        DispatchClosing.joins++;
+    }
+    __real_work_thread_close(thread);
 }
 
 struct DispatchResultJob {

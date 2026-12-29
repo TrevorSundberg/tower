@@ -136,7 +136,7 @@ close_sweep_world(&serial);
 var workers: SweepOrderWorkers = default;
 if !open_sweep_workers(&workers, 4) { trap("cannot open sweep workers", 1); }
 var aliased: SweepGroupOwner*[2] = {&serial.groups[0].columns, &serial.groups[0].columns};
-if order_sweep_groups(bits(void*, &workers), &aliased[0], 2) || workers.pool.count != 0 {
+if order_sweep_groups(bits(void*, &workers), &aliased[0], 2) || workers.pool.execute != null {
     trap("overlapping jobs allocated a worker or accepted the same group twice", 1);
 }
 var seen: ObservedOrder = default;
@@ -147,7 +147,7 @@ var ordering = sweep_worker_order(&workers);
 if !prepare_sweep_world_with_order(&parallel, candidate.kinds, &candidate.scene.sim.entities, &candidate.scene.sim.world.transforms, &context, null, false, ordering) {
     trap("cannot open parallel collision world", 1);
 }
-if seen.groups != 4 || workers.pool.running != 0 { trap("sweep frame published before join", 1); }
+if seen.groups != 4 || workers.pool.active { trap("sweep frame published before join", 1); }
 for (var i: usize = 0; i < countof(serial.groups); ++i) {
     if seen.jobs[i] != 1 || parallel.views[i].count != convert(i32, size) { trap("missed sweep group", 1); }
     for (var j: usize = 0; j < size; ++j) {

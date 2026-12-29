@@ -1,4 +1,5 @@
 import tower;
+import work_callbacks_portable;
 import work_ticket_portable;
 export fn work_thread_retention(): bool { return true; }
 export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }

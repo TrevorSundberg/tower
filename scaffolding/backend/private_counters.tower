@@ -1,0 +1,171 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+import paired_clamp;
+import vector_width;
+
+extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
+extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+extern fn LLVMGetTarget(m: void*): u8*;
+extern fn LLVMGetIntrinsicID(f: void*): u32;
+extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMHasMetadata(i: void*): i32;
+extern fn LLVMIsAInstruction(value: void*): void*;
+
+fn counter_intrinsic(i: void*, key: u8*, bytes: void*): bool {
+    if !pair_op(i,PairOp.Call) || LLVMGetNumArgOperands(i) != 4 || LLVMGetNumOperandBundles(i) != 0 { return false; }
+    var f = LLVMGetCalledValue(i);
+    return LLVMIsAFunction(f) != null && LLVMGetIntrinsicID(f) == LLVMLookupIntrinsicID(key,backend_length(key))
+        && LLVMGetOperand(i,2) == bytes && LLVMIsNull(LLVMGetOperand(i,3)) != 0;
+}
+
+// An unescaped array, cleared in full and read out with a single copy.
+// Match only a contiguous load / add one / store through the same GEP.
+// No other instruction can observe or clobber the array between these.
+fn promote_counter_array(c: void*, m: void*, b: void*, array: void*, tables: void**): bool {
+    var type = LLVMGetAllocatedType(array);
+    var byte = LLVMIntTypeInContext(c,8);
+    if LLVMGetTypeKind(type) != 11 || LLVMGetElementType(type) != byte { return false; }
+    var size = LLVMGetArrayLength2(type);
+    if size < 8 || size > 32 || size%4 != 0 { return false; }
+    var word = LLVMIntTypeInContext(c,32);
+    var wide = LLVMIntTypeInContext(c,64);
+    if LLVMGetOperand(array,0) != LLVMConstInt(LLVMTypeOf(LLVMGetOperand(array,0)),1,0) { return false; }
+    var bytes = LLVMConstInt(wide,size,0);
+    var clear = LLVMGetNextInstruction(array);
+    if !counter_intrinsic(clear,"llvm.memset",bytes) || LLVMGetOperand(clear,0) != array
+        || LLVMGetOperand(clear,1) != LLVMConstNull(byte) { return false; }
+    var copy_out: void* = null;
+    var ptr: void* = null;
+    for (var use = LLVMGetFirstUse(array); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if user == clear { continue; }
+        if pair_op(user,PairOp.Address) && ptr == null { ptr = user; }
+        else if copy_out == null && counter_intrinsic(user,"llvm.memcpy",bytes)
+            && LLVMGetOperand(user,1) == array && LLVMGetOperand(user,0) != array { copy_out = user; }
+        else { return false; }
+    }
+    if ptr == null || copy_out == null || LLVMGetNumOperands(ptr) != 2 || LLVMGetGEPSourceElementType(ptr) != byte
+        || LLVMGetOperand(ptr,0) != array { return false; }
+    var offset = LLVMGetOperand(ptr,1);
+    if LLVMIsAInstruction(offset) == null || LLVMGetInstructionOpcode(offset) != 31 || LLVMTypeOf(offset) != wide { return false; }
+    var scaled = LLVMGetOperand(offset,0);
+    if LLVMTypeOf(scaled) != word || LLVMIsAInstruction(scaled) == null || LLVMGetInstructionOpcode(scaled) != 20
+        || LLVMGetOperand(scaled,1) != LLVMConstInt(word,2,0) { return false; }
+    var load = LLVMGetNextInstruction(ptr);
+    if !pair_op(load,PairOp.Load) || LLVMGetOperand(load,0) != ptr || LLVMTypeOf(load) != word
+        || LLVMGetVolatile(load) != 0 || LLVMGetOrdering(load) != 0 || LLVMHasMetadata(load) != 0 { return false; }
+    var add = LLVMGetNextInstruction(load);
+    if LLVMGetInstructionOpcode(add) != 8 || LLVMGetOperand(add,0) != load || LLVMGetOperand(add,1) != LLVMConstInt(word,1,0) { return false; }
+    var store = LLVMGetNextInstruction(add);
+    if !pair_op(store,PairOp.Store) || LLVMGetOperand(store,1) != ptr || LLVMGetOperand(store,0) != add
+        || LLVMGetVolatile(store) != 0 || LLVMGetOrdering(store) != 0 || LLVMHasMetadata(store) != 0 { return false; }
+    if LLVMGetNextUse(LLVMGetFirstUse(load)) != null || LLVMGetNextUse(LLVMGetFirstUse(add)) != null
+        || LLVMGetNextUse(LLVMGetNextUse(LLVMGetFirstUse(ptr))) != null { return false; }
+
+    var id = LLVMGetOperand(scaled,0);
+    if !pair_op(id,PairOp.Load) || LLVMGetVolatile(id) != 0 || LLVMGetOrdering(id) != 0 { return false; }
+    var header = LLVMGetInstructionParent(id);
+    var br = LLVMGetBasicBlockTerminator(header);
+    var latch = LLVMGetInstructionParent(ptr);
+    var end = LLVMGetBasicBlockTerminator(latch);
+    // The load must be dominated by the in-range edge, with no second
+    // entrance, no self-edge and no alternative way into the update.
+    if header == latch || LLVMGetInstructionOpcode(br) != 2 || LLVMGetNumSuccessors(br) != 2
+        || LLVMGetSuccessor(br,0) != latch || LLVMGetSuccessor(br,1) == latch
+        || LLVMGetInstructionOpcode(end) != 2 || LLVMGetNumSuccessors(end) != 2
+        || LLVMGetSuccessor(end,1) != header || LLVMGetSuccessor(end,0) == header
+        || LLVMGetInstructionParent(copy_out) != LLVMGetSuccessor(end,0)
+        || !vector_width_loop(header,latch) { return false; }
+    var test = LLVMGetCondition(br);
+    if !pair_op(test,PairOp.Compare) || LLVMGetICmpPredicate(test) != 36 || LLVMGetOperand(test,0) != id
+        || LLVMGetOperand(test,1) != LLVMConstInt(word,size/4,0) { return false; }
+    // Permit a single induction and its short address calculation.
+    // Avoid unrolling loops with calls or unrelated memory effects.
+    var induction = LLVMGetFirstInstruction(header);
+    var prior = LLVMGetNextInstruction(induction);
+    for (var i = 0; prior != id; ++i) {
+        if i == 4 || prior == null { return false; }
+        var op = LLVMGetInstructionOpcode(prior);
+        if op != 20 && op != 29 && op != 31 && op != 32 { return false; }
+        prior = LLVMGetNextInstruction(prior);
+    }
+    if LLVMGetNextInstruction(id) != test || LLVMGetNextInstruction(test) != br
+        || LLVMGetFirstInstruction(latch) != scaled || LLVMGetNextInstruction(scaled) != offset
+        || LLVMGetNextInstruction(offset) != ptr { return false; }
+    var step = LLVMGetNextInstruction(store);
+    if !pair_op(LLVMGetCondition(end),PairOp.Compare) || LLVMGetInstructionOpcode(step) != 8
+        || LLVMGetOperand(step,0) != induction || LLVMGetNextInstruction(step) != LLVMGetCondition(end)
+        || LLVMGetNextInstruction(LLVMGetCondition(end)) != end { return false; }
+    var kind = LLVMGetMDKindIDInContext(c,"llvm.loop",9);
+    if LLVMGetMetadata(end,kind) != null || LLVMGetMetadata(br,kind) != null { return false; }
+    // The branch still guards each individual load. Unrolling lets the
+    // target overlap independent windows without speculating a later ID.
+    LLVMSetMetadata(end,kind,loop_integer_option(c,"llvm.loop.unroll.count",4));
+    var count = convert(u32,size/4);
+    var lanes: u32 = count <= 4 ? 4 : 8;
+    var group = LLVMVectorType(word,lanes);
+    var zero = LLVMConstNull(group);
+    // A single one between two zero runs. A window indexed by the
+    // current value adds one to the matching lane in reverse order.
+    // One shared table per width. Even the last window ends within
+    // (2 * lanes - 1) words, at most one 64-byte cache line.
+    var slot: u32 = lanes == 4 ? 0 : 1;
+    var table = tables[slot];
+    if table == null {
+        var entries: void*[15];
+        var total = convert(u64,lanes*2-1);
+        for (var i: u32 = 0; i < lanes*2-1; ++i) {
+            entries[i] = LLVMConstInt(word,convert(u64,i == lanes-1 ? 1 : 0),0);
+        }
+        var contents = LLVMConstArray2(word,&entries[0],total);
+        table = LLVMAddGlobal(m,LLVMTypeOf(contents),"tower.counter.windows");
+        LLVMSetLinkage(table,9); // private
+        LLVMSetInitializer(table,contents);
+        LLVMSetGlobalConstant(table,1);
+        LLVMSetAlignment(table,64);
+        tables[slot] = table;
+    }
+    LLVMPositionBuilderBefore(b,clear);
+    // Keep the accumulator separate from the original storage so an odd
+    // count never requires a full vector of space at the destination.
+    var state = LLVMBuildAlloca(b,group,"");
+    LLVMBuildStore(b,zero,state);
+    LLVMPositionBuilderBefore(b,load);
+    var window = LLVMBuildGEP2(b,byte,table,&offset,1,"");
+    var delta = LLVMBuildLoad2(b,group,window,"");
+    LLVMSetAlignment(delta,4);
+    var old = LLVMBuildLoad2(b,group,state,"");
+    LLVMBuildStore(b,LLVMBuildAdd(b,old,delta,""),state);
+    LLVMPositionBuilderBefore(b,copy_out);
+    var result = LLVMBuildLoad2(b,group,state,"");
+    var offsets: void*[8];
+    for (var i: u32 = 0; i < count; ++i) { offsets[i] = LLVMConstInt(word,convert(u64,lanes-1-i),0); }
+    result = LLVMBuildShuffleVector(b,result,LLVMGetUndef(group),LLVMConstVector(&offsets[0],count),"");
+    LLVMSetAlignment(LLVMBuildStore(b,result,array),1);
+    LLVMInstructionEraseFromParent(store);
+    LLVMInstructionEraseFromParent(add);
+    LLVMInstructionEraseFromParent(load);
+    LLVMInstructionEraseFromParent(ptr);
+    LLVMInstructionEraseFromParent(clear);
+    return true;
+}
+
+fn promote_counters(c: void*, m: void*): bool {
+    if !backend_prefix(LLVMGetTarget(m),"x86_64-") { return false; }
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var changed = false;
+    var tables: void*[2] = default;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        var entry = LLVMGetFirstBasicBlock(f);
+        if entry == null { continue; }
+        for (var i = LLVMGetFirstInstruction(entry); i != null; i = LLVMGetNextInstruction(i)) {
+            if LLVMGetInstructionOpcode(i) == 26 && promote_counter_array(c,m,b,i,&tables[0]) { changed = true; break; }
+        }
+    }
+    return changed;
+}
