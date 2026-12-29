@@ -24,7 +24,9 @@ Other main commits may have the same VERSION file and have no release.
 Use the [complete Tower gates](../AGENTS.md#tower-jenkins-recipe). After
 site packaging, `internal.sh` builds [package.tower](package.tower), builds
 [driver.tower](driver.tower) as Wasm and runs it on the [example](example).
-The resulting Linux executable must print `42`. The Node bindings supply
+The [diagnostic check](checks) compiles an invalid import to the same output
+path and requires exit code 1 and the source position of `missing`. The
+original Linux executable must still print `42`. The Node bindings supply
 the command line, local files and subprocesses. The driver selects the
 target, validates options and names the output.
 

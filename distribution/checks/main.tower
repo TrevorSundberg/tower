@@ -1,0 +1,4 @@
+import tower;
+import point;
+
+print(xy());

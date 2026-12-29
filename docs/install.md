@@ -9,23 +9,23 @@ You don't need administrator access, a separate compiler or a system Node instal
 ## Choose a release
 
 The installer defaults to the latest release. Pass a tag to pin a version.
-To pin a commit, replace `v0.1.0` in either command with the full 40-character
+To pin a commit, replace `v0.2.0` in either command with the full 40-character
 lowercase commit ID from the release's `release.txt`. Only published commits
 have packages. An unpublished ID fails without switching to a different build.
 
 **macOS or Linux**
 
 ```sh
-curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- v0.1.0
+curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- v0.2.0
 ```
 
 With wget, use `wget -qO- https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh`.
-Use `sh -s -- v0.1.0` after the pipe to pin that version.
+Use `sh -s -- v0.2.0` after the pipe to pin that version.
 
 **Windows PowerShell**
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) v0.1.0
+& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) v0.2.0
 ```
 
 Run `tower --version` to see the installed version and commit. Rerun the
@@ -60,6 +60,9 @@ Only run code you trust. The resulting executable has your normal permissions.
 
 Start with one source file. Imports can read other Tower files in its
 directory and subdirectories. See the [two-file example](../distribution/example).
+If an imported file has an error, Tower reports its path, line and column.
+Lines and columns start at 1. Each Unicode code point counts as one column.
+
 Use `--target linux`, `linux-arm`, `windows`, `mac`, `mac-arm` or `wasm` to
 cross-compile, for example `tower hello.tower --target wasm`. The WebAssembly
 target uses the [playground host](../playground/README.md).

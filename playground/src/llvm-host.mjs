@@ -146,7 +146,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       if (executionProfile !== undefined && (executionProfile !== 'tower.temporal.opcodes.v1' || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
         throw new Error('Temporal opcodes require a top-level object or Foundation');
@@ -185,6 +185,13 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         if (executionProfile && result.status !== 'error' && result.executionProfile !== executionProfile)
           throw new Error('Selected compiler did not emit the requested temporal profile');
         if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
+        // The native CLI asks Tower for one-based Unicode columns before the
+        // joined byte offset is translated to a file-relative editor offset.
+        if (result.status === 'error' && diagnosticLocation) return withBytes(new Uint8Array(12), p => {
+          const file = string(e.frontend_modules_source_location(modules.environment, result.errorOffset, p, p+4, p+8));
+          const [offset, line, column] = new Uint32Array(e.memory.buffer, p, 3);
+          return {...result, errorFile:file, errorOffset:offset, errorLine:line, errorColumn:column};
+        });
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
         const receipt = collectObject ? objectReceipt(trace, collect !== 'reads') : undefined;

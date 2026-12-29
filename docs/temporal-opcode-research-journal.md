@@ -285929,3 +285929,30 @@ already contains all four. Include them in the fixture library and
 retain the worker versus serial comparisons under Wine. The first
 unresolved symbol and original command are in
 `qualification/ed59540c38-preflight-151413.language.log`.
+
+### December 29, 2026 · Unicode columns in the Tower command
+
+Using the Linux x64 v0.1.0 download, compile
+`distribution/checks/main.tower`. The unknown local in the imported
+`point.tower` begins at line 4, column 20. The command reported column
+21 because JavaScript counts a supplementary character as two UTF-16
+units. Two such characters shifted the reported position by two.
+
+The CLI now asks `frontend_modules_source_location` for the owning file,
+byte offset, line and column before the host translates the joined offset.
+The JS binding reads the three wasm32 outputs. Tower reads the compiler's
+original source and counts code points. Other callers keep the editor
+mapping. There is no change to language syntax or emitted code.
+
+I compared the packaged compiler with `towerc --interpret` on entry files,
+nested imports, CRLF input, parser errors including EOF, a staged division
+by zero, invalid vector lanes and a wrong constructor arity. The revised
+CLI agreed with the native source positions. The package smoke rejected
+the v0.1.0 host and passed with the new bindings. It checks the status,
+path, position and diagnostic, then executes the previous output.
+
+For each of the six CLI targets I compiled a two-file program retaining
+syntax handles, then compiled the invalid import to the same destination.
+All six binaries retained their SHA-256. The Linux x64 and QEMU AArch64
+programs both passed the five handle, span and alias checks. Evidence
+is in `tower-language-audit/roadmap-20261229-installed-modules`.

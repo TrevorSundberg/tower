@@ -75,12 +75,10 @@ async function compile({source, output, target, run}) {
     builtins.foundation, builtins.foundation, builtins.bedrock, {tower:builtins.tower, builtins, wasi});
   compiler.configureModules({entry});
   const inputs = await targetInputs(target, asset);
-  const result = compiler.compile(text, {target:target.triple, emit:'executable', inputs});
+  const result = compiler.compile(text, {target:target.triple, emit:'executable', inputs, diagnosticLocation:true});
   if (result.status === 'error') {
     const file = result.errorFile || entry;
-    const content = wasi.files.get(file)?.data ?? text;
-    const lines = Buffer.from(content).subarray(0, result.errorOffset || 0).toString().split('\n');
-    throw new Error(join(dirname(source), file) + ':' + lines.length + ':' + (lines.at(-1).length+1) + ': ' + result.error);
+    throw new Error(join(dirname(source), file) + ':' + (result.errorLine || 1) + ':' + (result.errorColumn || 1) + ': ' + result.error);
   }
   if (!run && (resolve(source) === resolve(output) || /\.tower$/i.test(output))) {
     throw new Error('Refusing to replace a Tower source file');

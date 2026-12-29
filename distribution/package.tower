@@ -13,6 +13,7 @@ extern fn open(path: u8*, flags: i32, mode: i32): i32;
 extern fn close(fd: i32): i32;
 extern fn read(fd: i32, buffer: u8*, length: usize): i64;
 extern fn strlen(text: u8*): usize;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
 
 fn check(ok: bool, subject: u8*): void {
     if !ok {
@@ -43,15 +44,31 @@ fn copy_member(source: u8*, target: u8*): void {
     command(&args[0]);
 }
 
+fn expect_text(path: u8*, wanted: u8*): void {
+    var fd = open(path, 0, 0);
+    check(fd >= 0, path);
+    var bytes: u8[256];
+    var length = read(fd, &bytes[0], countof(bytes));
+    check(close(fd) == 0 && length == convert(i64, strlen(wanted))
+        && memcmp(&bytes[0], wanted, strlen(wanted)) == 0, wanted);
+}
+
 fn smoke(): void {
     var run: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "example/hello.tower", "-o", "hello world", null};
     command(&run[0]);
+
+    // A supplementary character in an imported file occupies one source column.
+    // The failed compile must also leave the original executable usable.
+    run[3] = "checks/main.tower";
+    var fd = open("diagnostic", 577, 420);
+    check(fd >= 0, "diagnostic");
+    var result = tool_process_streams(run[0], &run[0], -1, fd);
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "expected a rejected import");
+    expect_text("diagnostic", "tower: checks/point.tower:4:20: Unknown local 'missing'\n");
+
     var execute: u8*[_] = {"./hello world", null};
     capture(&execute[0], "output", 420);
-    var fd = open("output", 0, 0);
-    var bytes: u8[4];
-    check(fd >= 0 && read(fd, &bytes[0], 4) == 3 && close(fd) == 0 && bytes[0] == b'4'
-        && bytes[1] == b'2' && bytes[2] == 10, "expected 42");
+    expect_text("output", "42\n");
     puts("Tower release driver compiled and ran the two-file example");
 }
 
@@ -157,6 +174,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         "playground/src/targets.mjs", "playground/src/foreign.mjs", "playground/src/platform.mjs", "playground/src/wasi-host.mjs", lib, null};
     command(&hosts[0]);
     copy_member("distribution/example", out);
+    copy_member("distribution/checks", out);
     if argc == 7 {
         var launcher = join(out, "launcher");
         defer free(launcher);

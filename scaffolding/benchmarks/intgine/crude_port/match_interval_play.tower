@@ -38,7 +38,7 @@ fn open_match_workers(sim: Simulation(GameplayWorld)*, interval: bool): bool {
     if sim == null || !sim.started { return false; }
     var w = &sim.world;
     var lanes = w.sweep_workers.lanes;
-    if lanes == 0 || w.motion.pool.count != 0 || w.sweep_workers.pool.count != 0 ||
+    if lanes == 0 || w.motion.pool.count != 0 || w.sweep_workers.pool.execute != null ||
         w.sweep_workers.observe != null || w.sweep_workers.observation != null { return false; }
     if lanes == 1 { return open_player_motion_workers(&w.motion, 1); }
     if interval && lanes > 2 {
