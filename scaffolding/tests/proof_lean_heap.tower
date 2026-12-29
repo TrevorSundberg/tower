@@ -829,7 +829,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime, AdmittedFrame }
 
 fn recorded_array_audit(audit: HeapAudit): bool {
     return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
@@ -1048,6 +1048,7 @@ struct HeapProof {
     batch: void*;
     // Borrow the checked initializer only for the lifetime of the saved batch.
     frame: FoundationNode*;
+    copy: void*;
     concrete: ConcreteEntry;
     entry: ArrayEntry;
     code: OwnerCode;
@@ -1088,6 +1089,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.observed.values.dispose();
     proof.search.uses.dispose();
     proof.frame = null;
+    proof.copy = null;
     if proof.batch != null { frontend_units_close(proof.batch); }
 }
 
@@ -1429,7 +1431,8 @@ fn admitted_initializer(program: SemanticProgram*, selected: FoundationNode*, wi
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
-    var interleaved = audit == HeapAudit.BindingTime;
+    var frame_only = audit == HeapAudit.AdmittedFrame;
+    var interleaved = audit == HeapAudit.BindingTime || frame_only;
     var last_use = audit == HeapAudit.LastUse || interleaved;
     var saved = audit == HeapAudit.SavedOwner || last_use;
     if saved { audit = HeapAudit.Owner; }
@@ -1439,8 +1442,8 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var inferred = audit == HeapAudit.Inferred;
     var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
     if batch == null { return false; }
-    // Only the standalone command needs the guard after this walk.
-    // All other modes can drop this frontend before opening the next.
+    // An audit that keeps a live Foundation node retains its batch
+    // through export. Other modes can drop it before the next width.
     defer { if proof.batch == null { frontend_units_close(batch); } }
     if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
     while !frontend_units_step(batch, true) {}
@@ -1479,10 +1482,12 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var profile: u8* = null;
     if exported || audit == HeapAudit.Owner {
         proof.owner.interleaved = interleaved;
-        capture.events.context = bits(void*, &proof.owner);
-        capture.events.record = record_array;
-        if last_use { capture.events.observe = record_reference; }
-        if interleaved {
+        if !frame_only {
+            capture.events.context = bits(void*, &proof.owner);
+            capture.events.record = record_array;
+        }
+        if last_use && !frame_only { capture.events.observe = record_reference; }
+        if interleaved && !frame_only {
             capture.events.observe_reborrow = record_reborrow;
             capture.events.observe_index = record_index_read;
             capture.events.observe_word = record_word_use;
@@ -1497,11 +1502,41 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         }
         profile = stronghold_admit(program, width, budget, &at, null, null, &capture);
         if profile != null { return heap_problem(profile); }
-        if capture.frame == null || capture.owner.count == 0 || capture.owner.count != convert(u64, proof.owner.values.length) {
+        if capture.frame == null || capture.owner.count == 0 || (!frame_only && capture.owner.count != convert(u64, proof.owner.values.length)) {
             return heap_problem("Expected every initializer from the checked array frame.");
         }
     } else {
         profile = stronghold_check(program, budget, &at);
+    }
+    // Keep the live declaration and frame together. No interpreter trace,
+    // observed branch outcome or expected result is needed for this audit.
+    if frame_only {
+        proof.batch = batch;
+        proof.frame = capture.frame;
+        proof.copy = capture.owner.element_helper;
+        proof.owner.count = capture.owner.count;
+        if !admitted_initializer(program, proof.frame, width) { return heap_problem("Expected the admitted array initializer."); }
+        if proof.copy != null {
+            var f = sem_get(proof.copy);
+            proof.helper.target = f.index;
+            proof.helper.arguments = f.parameters.length;
+            proof.helper.slots = f.locals.length;
+            if !owner_rows(&proof.helper, sem_get(f.body), 0) { return heap_problem("Cannot read the private copy instructions."); }
+        }
+        project_array_branch(&proof.owner, proof.frame);
+        if !project_owner_code(&proof.code, proof.frame) { return heap_problem("Cannot read the admitted array instructions."); }
+        // A proposal only. InitialPrices must reconstruct the complete
+        // declaration, address and store prefix for this list in the kernel.
+        var items = &sem_get(sem_get(proof.frame.items.data[proof.frame.items.length-1]).body).items;
+        foreach (var item in items) {
+            var op = sem_get(item);
+            if op.kind == KAssign && sem_get(op.value).constant && !proof.owner.values.push(sem_get(op.value).bits) {
+                return heap_problem("Cannot save the initial array values.");
+            }
+            if proof.owner.values.length == proof.owner.count { break; }
+        }
+        if proof.owner.values.length != proof.owner.count { return heap_problem("Expected an initial write for each element."); }
+        return true;
     }
     if exported {
         var selected = capture.frame;

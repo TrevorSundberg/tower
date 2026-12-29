@@ -15,6 +15,7 @@ struct FrameReader {
     program: SemanticProgram*;
     root: FoundationNode*;
     emit: bool;
+    copy: void*;
 }
 
 fn frame_node(item: void*): FoundationNode* {
@@ -38,6 +39,11 @@ fn frame_reference(r: FrameReader*, item: void*): FoundationNode* {
     var use = frame_node(item);
     if use == null || use.kind != KOperand || use.constant { return null; }
     var slot = frame_slot(r, use.binding);
+    if slot == null && r.copy != null && r.root == frame_node(r.copy) {
+        slot = frame_node(use.binding);
+        if slot == null || slot.kind != KParameter || slot.index >= r.root.parameters.length
+            || r.root.parameters.data[slot.index] != use.binding { return null; }
+    }
     if slot == null || !same_local_type(&slot.type, &use.type) { return null; }
     return slot;
 }
@@ -110,7 +116,7 @@ fn frame_line(r: FrameReader*, item: void*): bool {
         if r.emit { lean_text(node.kind == KFree ? ".free" : ".print"); space_index(source.index); }
     } else if node.kind == KCall {
         var target = frame_call(r, node, 2);
-        if target == null { return false; }
+        if target == null || (r.copy != null && (node.binding != r.copy || r.root == target)) { return false; }
         var dest = frame_reference(r, node.items.data[0]);
         var source = frame_reference(r, node.items.data[1]);
         if dest == null || source == null { return false; }
@@ -253,10 +259,12 @@ fn frame_prefix(r: FrameReader*, functions: usize, first: usize*): bool {
             if r.emit { puts("  .typeDecl,"); }
         } else if n.kind == KFunction {
             if next >= table.length || table.data[next] != item || n.index != next
-                || n.exported != (next == 3) { return false; }
+                || n.exported != (next == 3 && r.copy == null) { return false; }
             if next < 3 {
                 if n.type.scalar != SType { return false; }
                 if r.emit { lean_text("  .constructor"); space_index(n.index); puts(","); }
+            } else if next == 3 && r.copy != null {
+                if item != r.copy { return false; }
             } else if next == 3 {
                 if n.type.pointers != 0 || n.type.pointer_bytes != r.program.pointer_bytes { return false; }
                 if r.emit {
@@ -288,25 +296,71 @@ fn frame_prefix(r: FrameReader*, functions: usize, first: usize*): bool {
 }
 
 export fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool {
-    return read_frame(program, root, width, emit, direct ? 4 : 5);
+    return read_frame(program, root, width, emit, direct ? 4 : 5, null);
 }
 
 // The only functions in this form are the root and the two constructors.
 // It has neither an imported guard nor a private copy helper.
 export fn read_plain_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool {
-    return read_frame(program, root, width, emit, 3);
+    return read_frame(program, root, width, emit, 3, null);
 }
 
-fn read_frame(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, functions: usize): bool {
+// A private declaration can occupy the same table index as an imported
+// guard in a different program. Keep the entity selected by admission.
+// The kernel compares the structured body with the independent row walk.
+export fn read_copy_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, copy: void*, emit: bool): bool {
+    return copy != null && read_frame(program, root, width, emit, 4, copy);
+}
+
+fn copy_declaration(r: FrameReader*): bool {
+    var f = frame_node(r.copy);
+    var w = r.program.pointer_bytes;
+    if f == null || f.kind != KFunction || f.exported || f.external || f.staged_initializer
+        || f.parameters.length != 2 || f.type.scalar != SVoid || f.type.pointers != 0
+        || f.type.pointer_bytes != w || f.type.record != null || f.type.denied_arithmetic != 0 { return false; }
+    var body = frame_node(f.body);
+    if body == null || body.kind != KBlock || f.locals.length != 5 || body.locals.length != 3
+        || body.items.length != 4 { return false; }
+    if r.emit {
+        lean_text(w == 4 ? "def declared32" : "def declared64");
+        lean_text(" : Declaration := ⟨"); lean_index(f.index); lean_text(",");
+        lean_decimal(convert(u64,f.type.scalar)); lean_text(","); lean_index(f.frame_size); lean_text(",[");
+    }
+    for (var i: usize = 0 .. f.locals.length) {
+        var item = f.locals.data[i];
+        var slot = frame_node(item);
+        if slot == null || slot.index != i || slot.global || slot.type.pointer_bytes != w
+            || slot.type.record != null || slot.type.denied_arithmetic != 0 { return false; }
+        if i < f.parameters.length {
+            if slot.kind != KParameter || f.parameters.data[i] != item { return false; }
+            if r.emit { lean_index(slot.index); lean_text(","); }
+        } else if slot.kind != KDeclare || item != body.locals.data[i-2] || item != body.items.data[i-2] {
+            return false;
+        }
+    }
+    if r.emit {
+        puts("],[");
+        foreach (var item in &f.locals) { frame_local(frame_node(item)); }
+        lean_text("],");
+    }
+    var callee: FrameReader = {program:r.program, root:f, copy:r.copy, emit:r.emit};
+    if !frame_arm(&callee, f.body) { return false; }
+    if r.emit { puts("⟩"); }
+    return true;
+}
+
+fn read_frame(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, functions: usize, copy: void*): bool {
     if program == null || program.pointer_bytes != width || root == null || frame_node(program.root) != root
         || root.kind != KProgram || root.items.length < 5 { return false; }
     var r: FrameReader = default;
     r.program = program;
     r.root = root;
+    r.copy = copy;
     var first: usize = 0;
     if !frame_prefix(&r, functions, &first) { return false; }
-    var direct = functions == 4;
+    var direct = functions == 4 && copy == null;
     r.emit = emit;
+    if copy != null && !copy_declaration(&r) { return false; }
     if direct && !guard_declaration(program, width == 4 ? "declared32" : "declared64", emit) { return false; }
     if emit {
         lean_text(width == 4 ? "def typed32" : "def typed64");

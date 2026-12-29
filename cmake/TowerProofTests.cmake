@@ -4,10 +4,12 @@ get_property(proof_triple GLOBAL PROPERTY TOWER_COMPILER_TRIPLE)
 set(proof_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
 set(proof_examples "${proof_root}/examples/proofs")
 tower_runtime_object(tower-proof-check "${proof_root}/tests/proof_check.tower" "${proof_triple}")
-# Compile the decision proof text separately to stay within the bootstrap
-# compiler's semantic memory budget. Both objects use the same target.
+# Compile proof text separately to stay within the bootstrap compiler's
+# semantic memory budget. All objects use the same target.
 tower_runtime_object(tower-proof-decisions "${proof_root}/tests/proof_lean_decision_chain.tower" "${proof_triple}")
-add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}")
+tower_runtime_object(tower-proof-copies "${proof_root}/tests/proof_lean_copy_expansion.tower" "${proof_triple}")
+add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}"
+  "${tower-proof-copies_OBJECT}")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(tower-proof-check PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
   tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-parser-fixtures)
@@ -118,6 +120,19 @@ add_test(NAME tower-proof-checkout-price COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/checkout_price.tower" --checkout-example)
 add_test(NAME tower-proof-last-reader COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/last_reader.tower")
+# Exercise the two readers together in the native suite. The optional
+# proof audit below shares the last-reader module across all projections.
+set(copy_arrays set_price return_price branch_call price_changes)
+set(local_arrays read_price read_saved write_through shared_price checkout_price
+  last_reader sale_label trial_price capped_price branch_price local_price
+  update_prices swap_prices previous_price copy_reference restore_price
+  choose_price optional_offer local_offer copy_price)
+foreach(group IN ITEMS copy_arrays local_arrays)
+  list(TRANSFORM ${group} PREPEND "${proof_examples}/stronghold_access/")
+  list(TRANSFORM ${group} APPEND ".tower")
+endforeach()
+add_test(NAME tower-proof-admitted-arrays COMMAND tower-proof-check
+  "${proof_root}" --admit-arrays ${copy_arrays} "${proof_examples}/stronghold_access/read_price.tower")
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -473,6 +488,7 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
+      "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

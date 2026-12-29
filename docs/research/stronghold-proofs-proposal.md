@@ -22709,3 +22709,174 @@ Jenkins 1329 passed on e7cfe8915 with the prior last-reader proof.
 That build predates caller preservation. Main advanced to 8971c4908
 before the commit. Reconcile the module-index diagnostic and
 repeat qualification on the resulting tree.
+
+### 2026-12-29 · Private array calls and the next use of a reference
+
+The previous caller-storage change reached main at 133dbeaad. Local
+qualification took 816.751 s. Jenkins 1332 missed the Wasm import timing.
+Jenkins 1333 passed the same revision in approximately 1028–1050 s of
+executor time, excluding the wait. The publication receipt still named
+d9eec2ad2 and the archive gateway returned 404. Keep publication open.
+
+The [array audit](../../scaffolding/tests/proof_lean_admitted.tower)
+now reads the exact initializer and private declaration retained by
+`stronghold_admit` for each target. It needs no observed branch, output
+or trace. Compare a typed walk with an independent sequence of binding
+IDs and instructions. Check parameter order, local offsets, target,
+argument order, body and result type. Require the original list to
+reconstruct the initialization prefix. A private copy and an imported
+guard can have the same table index in different programs. Check
+declaration identity while the compiler still owns the nodes.
+
+The [call proof](../../scaffolding/tests/proof_lean_copy_expansion.tower)
+expands a copy into a load and store with one fresh scalar slot in the
+model. Recompute branch lengths. Check simultaneous permissions on
+*both* arms. Two references to one word can pass a sequential load
+and store check but must fail a simultaneous read and write grant.
+`sameWord` tests this distinction even on the unselected arm.
+
+For every fitting list of the same length, `resume` at each reached
+copy in the expanded program identifies the arguments in caller
+storage, proves distinct in-bounds elements, checks the read and
+exclusive write, and authorizes the continuation. The loaded value
+survives in the new slot without disturbing older slots. `withHeap`
+uses the actual preceding access log. The private helper has the same
+read and write on that heap prefix, preserves every other word and
+separate caller block, and agrees on object identity and byte ranges.
+
+This audit covers the 20 plain entries and four private call entries
+from the earlier 38-example survey, on both word widths. The nine
+importing cases and five exports are outside this particular theorem.
+Run `tower-proof-admitted-arrays` and `tower-proof-lean-last-reader`
+with CTest as described in the [proof guide](../../scaffolding/examples/proofs/README.md).
+The audit is optional. It trusts the compiler projection, the modeled
+allocation contract and the checking kernels. The call result is local
+to a reached expansion. Next prove correspondence for the whole
+original control flow, including skipped calls. A theorem from arbitrary
+Stronghold acceptance, backends and concurrent callers remain open.
+
+On Linux x64 the registered last-reader command took 376.49 s,
+including export and both Tower replays. Lean 4.37.0 printed no
+axiom dependencies for the 2,006 requested theorems. Tower accepted
+the same 9,367 declarations with one and four workers. These are
+proof checks. The source and Foundation execution comparisons in
+the project journal are separate tests.
+Lean’s independent default kernel accepted the exported records in
+63.83 s on the same machine.
+
+The separate follow-up proved `changeInputs`. Replacing the original
+initializer words and then expanding private calls gives exactly the same
+frame as expanding first and then replacing the words. The proof uses the
+two initialization witnesses and induction on the list, without assuming
+that the declaration lists are identical after expansion. For every
+comparison, either outcome routes to the encoded arm with the right
+continuation and adjusted jump distance. This holds for all fitting
+starting lists. The four callers on both widths instantiate these results.
+The first proof by simplification depended on propositional extensionality.
+Use congruence over the untouched prefix instead. The isolated follow-up
+passed the axiom audit and replayed 2,850 declarations under both Tower
+configurations and the independent kernel. Integrate it in the same
+module and omit its redundant false-only corollary. Proving equality
+of the complete executions still requires following the two machines
+through their corresponding control decisions and stores.
+
+On the first tree, substitute a term of the wrong type in each of the
+16 shared results and eight helper theorems, leaving every statement
+unchanged. All 24 cases failed on exactly that record with both Tower
+worker counts and by declaration name under Lean's default kernel.
+See the local projection-611/final/terms results. The first full recipe
+timed out at 900 seconds while main advanced to 20202c676. The three
+slowest browser checks covered an emitter change, a comment edit and
+a mobile operation edit. Keep these distinct. Reuse only verified
+inputs and repeat the complete recipe. See live611-checkpoints.log
+and live611-slowest.log in stronghold-live-results/qualify.
+
+### 2026-12-29 · Executing the original caller with no extra slots
+
+The missing link in the previous entry is now checked for the four
+private copy examples. The [second evaluator](../../scaffolding/tests/proof_lean_copy_execution.tower)
+operates on the original initializer. It reads actual pointer slots,
+checks the target and distinct addresses, loads and stores one word, and
+uses the caller's own branch and cleanup. Neither an expected log nor
+the expanded slot layout is an input to that execution. The evaluator
+uses the modeled copy contract. The proof relates it to the exact
+checked helper body, including its reads and writes.
+
+Start with the successful execution derived from the checked expansion.
+At each reached row, invert the run beginning with that same prefix.
+An ordinary step uses the original operand values. A helper call
+consumes precisely the load and the following store. The temporary
+write preserves every byte in every original slot. The next caller
+step sees the new heap. Prove both branch destinations, reconstruct
+only the arm selected by the actual flag and prove that its delimiter
+leaves the state unchanged. Induct over statements to the empty suffix.
+No successful run of the original caller is assumed.
+
+For each fitting list of the declared length, each initial stack,
+and each allocation admitted by the model, both evaluators return
+the same log including output, branch choices, accessed bytes and
+their values. They finish without a fault and with the array released.
+All declared caller slots agree. The theorem is conditional on a
+successful allocation. It does not prove compiler projection fidelity,
+all Stronghold programs, or arbitrary helper implementations.
+The interpreter reads the original frame as projected by the compiler.
+The two executions share the semantics of individual operations.
+Their control flow and slot handling differ.
+
+The first slot proof and a multiply-cancellation lemma depended on
+propositional extensionality. Induction on locals and strict order of
+distinct cell addresses removed these dependencies. The separate
+experiment in stronghold-resume-results/projection-612/paired replayed
+68 results with no reported axiom dependencies. Both Tower worker
+counts accepted 3,038 declarations and Lean's default kernel accepted
+the same export. Fold the earlier proof about a pair into the proof
+of the reached call. Remove the intermediate pair assertion and its
+eight instances. The combined proof also checks original slot bytes,
+the exact suffix and cleanup. Keep the one- and four-worker replay
+and require each new theorem by name in the existing audit.
+
+### 2026-12-29 · Which two actions belong to this private call?
+
+A valid schedule for the expanded program alone leaves a question.
+Can the original helper run on the very machine that schedule reaches
+at the call? The [proof for each call](../../scaffolding/tests/proof_lean_copy_sites.tower)
+keeps the signature, actual caller operands, structured execution,
+allocation outcome and caller loans together.
+
+- Derive the prefix machine from the earlier scalar observations.
+  Its bytes agree with the original execution on the allocated array.
+  Visiting that many operations in the permission schedule reaches
+  this machine. A trace index or evidence offset never changes bytes.
+- Split the checked scalar sequence at the caller's current position.
+  The next two actions have the source and destination from the
+  original frame. Both refer to the live allocation, with distinct
+  in-bounds cells and the same word value. The read leaves the
+  machine unchanged. End the local read loans and take the write
+  with the caller's prior loans still active. Execute the declared
+  helper on the prefix machine and prove agreement on the result.
+- Establish the relation by induction on original lines, the selected
+  arm and statements. Each call has both the prefix that produced
+  its arguments and the suffix of the same checked run. The proof
+  uses neither an observed run nor a successful source run as a premise.
+- A null allocation leaves the caller machine untouched and skips the
+  body. On success, include the release, permanent retirement of that
+  identity and preservation of the caller's other storage. Instantiate
+  the theorem on a freed block between two live loans and check that
+  reuse clears even the old padding before initialization.
+
+This is for the same four private callers and two widths, all initial
+stacks and fitting lists of the declared length. The successful case
+assumes a valid idle caller, admissible prior loans and the modeled
+allocation contract. Agreement covers each action's kind, allocation
+identity, address, size, scalar type, value and machine effect. Local
+evidence offsets and relative indices are representation details.
+The compiler projection, primitive semantics and kernels remain trusted.
+Concurrent execution and a theorem for arbitrary profile acceptance
+are still open.
+
+The preceding combined audit printed 2,080 results without axiom
+dependencies. Tower checked 9,588 declarations with one and four
+workers and Lean's default kernel accepted the same export. The next
+31 results including the call positions replayed separately on 3,110
+declarations. The new combined audit requires the two allocation
+outcomes, positions and concrete reuse results in the same invocation.

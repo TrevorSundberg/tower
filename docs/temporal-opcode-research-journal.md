@@ -280837,3 +280837,78 @@ agreed at 28 delays across six worker and dispatch settings and in 1,164
 live matches covering 2,322 press and release edits. The direct forward
 loop also matched all 194 observed ticks. Full game behavior and Unity
 Editor performance remain unverified.
+
+## Stronghold checks private array copies against the admitted caller
+
+29 December 2026. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--private-array-calls-and-the-next-use-of-a-reference)
+details the scope. A caller may pass two distinct pointer variables
+for the same word. Checking the load and store separately misses that
+conflict. Verify both loans at the call, then recover the caller's
+permissions after the store. Only the model needs an extra scalar slot.
+Compiler output, runtime layout and ordinary Tower are unchanged.
+
+The bootstrap compiler hit its semantic memory budget compiling the
+larger test driver. Build the proof text as a separate Tower object
+with the same budget. Share one Lean module across 24 programs.
+On Linux x64, nine focused CTests passed in 12.67 s. Five invalid
+programs failed admission. Fourteen changes to declarations, layout,
+branches, slots or operands failed elaboration after the clean control
+passed. The Graph and Fast interpreters matched the saved outputs for
+all 32 combinations of four private examples, source or reloaded
+Foundation, ordinary Tower or Stronghold. Reloading Foundation
+renumbered locals, so the initial byte comparison failed. The helper
+and initial list matched. Auditing the reloaded frames independently
+gave 56 results without axiom dependencies. Reproduction commands
+and logs are in stronghold-resume-results/projection-611.
+
+The additional route check quantifies over every split at a comparison
+in the original caller. Under either branch choice, expansion reaches
+the correct encoded arm and rejoins the suffix. The expanded run still
+needs an end-to-end simulation from the original caller. Both Tower
+worker counts and the independent kernel rejected 24 single proof-term
+substitutions. The local hook timed out on e7b48d090 after native,
+sanitizer, target packaging, bootstrap and Node checks passed. Keep
+the timing record in stronghold-live-results/qualify/live611.log.
+
+The [next proof](research/stronghold-proofs-proposal.md#2026-12-29--executing-the-original-caller-with-no-extra-slots)
+closes that simulation gap for the four private copy callers. It
+derives the original run from the checked expansion, then proves
+the two evaluators return the same log and finish with all original
+caller slots equal. Tested on both widths in the separate 68-result
+experiment. No compiler change. The optional audit now requires
+the original caller proof as well as the earlier expanded run.
+
+On a031fe900, Lean and both Tower replays passed the expanded
+2,022-result audit and the independent kernel accepted the records.
+The cold recipe timed out at 900 s with 191 browser passes. Inspect
+live612-checkpoints.log and live612-slowest.log, especially the
+emitter, comment and mobile operation checks. Their first-edit and
+transport isolation conditions require independent browser contexts.
+Share only verified build inputs. No test was removed. The complete
+rerun passed in 826.247 s, including 236 browser passes and one skip.
+The hook rejected the outdated base after Flexbox advanced main.
+Reconcile against 740346a9c and recheck the combined tree. Logs
+and timings are in stronghold-live-results/qualify/live61{2,3}*.
+
+### 2026-12-29 · Stronghold private call positions and allocation outcomes
+
+Both Tower replays and the independent kernel accepted the preceding
+2,080-result audit. The registered command took 732.17 s and independent
+replay 121.06 s while sharing the machine. Five invalid sources and 18
+altered records or evaluation rules were rejected. In particular, reversing
+an arm, loading the destination, discarding the store or restoring the
+old memory log broke the corresponding proof. For price_changes the
+four pairs (16,24), (16,25), (16,40) and (25,40) cover all outcomes of
+two comparisons. Graph and Fast agreed with model output on all 32
+source and Foundation runs under both profiles. These are execution
+tests. The formal scope and next proof are in the
+[Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-29--which-two-actions-belong-to-this-private-call).
+
+The first recipe on 740346a9c timed out with 183 browser passes. See
+stronghold-live-results/qualify/live614-checkpoints.log and
+live614-slowest.log. The longest cases exercise distinct shader,
+comment and mobile operation edits. Preserve those failure modes.
+Reusing verified inputs cut the core from 523 s to 307 s, platform
+handoffs from 624 s to 13 s and the x86 differential test from 335 s
+to 41 s. No test removed. Main advanced during that rerun. Keep both
+journal additions and repeat qualification on the new base.

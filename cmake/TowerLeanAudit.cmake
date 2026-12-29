@@ -3137,6 +3137,51 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.RenewedAccess.${name}")
     endforeach()
   endif()
+  if(LAST_READER AND (COPY_ARRAYS OR LOCAL_ARRAYS))
+    list(APPEND inputs --admit-arrays ${COPY_ARRAYS} ${LOCAL_ARRAYS})
+    set(scope "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies")
+    foreach(name IN ITEMS sameReview sameCalls inspectReview atPrefix disjoint
+        saved operands returns resume allCalls beforeCall included withHeap
+        callPrices sameWord wrongTarget replaceLists lowerPrices changeInputs
+        privateRoute checkStatements afterPrefix routesOf originalPrices
+        rightArg readAction writeAction suffix beforeTemps prefixShapes
+        expandsShapes originalOperands twoStores originalWrite temporary
+        originalStart originalFlag Witness.writesWithin Witness.takeStep
+        Witness.takeCall Witness.plainForm Witness.plainStep Witness.lineStep
+        Witness.mapped Witness.armLarger Witness.armStep distance skipEffect
+        Witness.passJump Witness.comparison Witness.simpleHead Witness.finish
+        Witness.run shapeCount corresponds okFill forValues ordinaryRun
+        loadAt transferRun lineRun armRun stmtRun bodyRun equalRuns allOutcomes
+        decline selected accepted Sites.applyView Sites.fromSteps Sites.atPrefix
+        Sites.visitPrefix Sites.splitAtPair Sites.checkedAt Sites.atPair
+        Sites.Context.noMore Sites.Context.stay Sites.Context.continueWith
+        Sites.Context.earlier Sites.Context.extendsLog Sites.Context.simple
+        Sites.Context.moved Sites.Context.sameChange Sites.Context.bind
+        Sites.Context.join Sites.Context.line Sites.Context.arm Sites.Context.statement
+        Sites.Context.body Sites.Context.allSites Sites.complete Sites.reuse)
+      list(APPEND THEOREM "${scope}.${name}")
+    endforeach()
+    list(LENGTH COPY_ARRAYS helper_count)
+    set(index 0)
+    foreach(source IN LISTS COPY_ARRAYS LOCAL_ARRAYS)
+      foreach(bits IN ITEMS 32 64)
+        foreach(name IN ITEMS projection checked program prices)
+          list(APPEND THEOREM "${scope}.Program${index}.${name}${bits}")
+        endforeach()
+        if(index LESS helper_count)
+          list(APPEND THEOREM "${scope}.Program${index}.helpers${bits}")
+          list(APPEND THEOREM "${scope}.Program${index}.changed${bits}")
+        endif()
+      endforeach()
+      if(index LESS helper_count)
+        foreach(name IN ITEMS direct32 direct64 execution32 execution64
+            total32 total64 reused32 reused64)
+          list(APPEND THEOREM "${scope}.Program${index}.${name}")
+        endforeach()
+      endif()
+      math(EXPR index "${index} + 1")
+    endforeach()
+  endif()
   set(expected "")
   foreach(name IN LISTS THEOREM)
     list(APPEND expected "'${name}' does not depend on any axioms")

@@ -27,6 +27,7 @@ import proof_lean_readers;
 import proof_lean_loan_tests;
 import proof_lean_flow;
 import proof_lean_heap;
+import proof_lean_admitted;
 import proof_lean_element_copy;
 import proof_lean_transfer;
 import proof_lean_array_identity;
@@ -900,6 +901,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 4 && !mutate && argv[2] == "--record-saved-element" {
         return record_array_entry(argv[1], argv[3], false, HeapAudit.SavedOwner, BindingCheck.Ordinary) ? 0 : 1;
     }
+    if argc >= 4 && !mutate && argv[2] == "--admit-arrays" {
+        return admitted_arrays(argv[1], &argv[3], argc-3, true) ? 0 : 1;
+    }
+    if argc >= 6 && !mutate && argv[2] == "--record-bindings" && argv[4] == "--admit-arrays" {
+        if !record_array_entry(argv[1], argv[3], false, HeapAudit.BindingTime, BindingCheck.Ordinary) { return 1; }
+        return admitted_arrays(argv[1], &argv[5], argc-5, false) ? 0 : 1;
+    }
     if (argc == 4 || argc == 5) && !mutate && argv[2] == "--record-bindings" {
         var check = BindingCheck.Ordinary;
         if argc == 5 {
@@ -976,6 +984,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check RESOURCE_ROOT --record-array-entry SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --record-saved-element SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --record-last-use SOURCE");
+        puts("       tower-proof-check RESOURCE_ROOT [--record-bindings LAST_READER] --admit-arrays SOURCE...");
         puts("       tower-proof-check RESOURCE_ROOT --record-bindings SOURCE [--guarded-example|--check-loans|--shared-example|--checkout-example]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");

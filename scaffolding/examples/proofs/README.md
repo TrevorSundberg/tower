@@ -2828,6 +2828,46 @@ accesses on both layouts. It also supports interleaved conditional
 copies using the checked guard. General pointer parameters, returned
 references and arbitrary helper bodies remain outside this rule.
 
+### Can a helper change a price and then return it to the caller?
+
+[Restore a price](stronghold_access/return_price.tower) saves the
+first price, copies the second into its place and then restores the
+saved number. It prints 31, 16 and 31. The second price stays readable.
+Change the second argument of `copy_price(first, second)` to `first`
+and Stronghold rejects the call. A second name for the first element
+would have the same problem.
+
+To check the proof for this example and a [conditional copy](stronghold_access/branch_call.tower),
+use the proof tools from the setup above. The first input supplies
+the shared rules for reading and releasing an array.
+
+```sh
+prices=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-proof-check scaffolding --record-bindings "$prices/last_reader.tower" \
+  --admit-arrays "$prices/return_price.tower" "$prices/branch_call.tower" > ArrayCalls.lean &&
+  lean ArrayCalls.lean
+```
+
+The [exporter](../../tests/proof_lean_admitted.tower) takes the
+initializer and private helper from the compiler after Stronghold
+accepts the program. The [proof](../../tests/proof_lean_copy_expansion.tower)
+checks both target widths and all starting prices that fit those words.
+It follows the actual pointer slots, requires different array elements
+and checks that the caller can continue after the store. A
+[second evaluator](../../tests/proof_lean_copy_execution.tower)
+uses the original caller slots and follows just the chosen branch.
+For these helpers, after a successful allocation, the proof shows
+that both evaluations produce the same output and memory accesses,
+preserve the same caller bytes and release the array. The
+[borrow schedule](../../tests/proof_lean_copy_sites.tower) identifies
+the exact read and write of every reached call. On allocation failure,
+the body is skipped and the caller's heap stays unchanged. One extra
+check runs the proof with two other allocations still borrowed and
+reuses a freed block between them. The proof assumes the compiler
+supplied a faithful typed projection. The example author
+writes no proof or lifetime annotation. This extra audit runs
+separately from an ordinary Stronghold build.
+
 ### Copy a price without a helper
 
 [Copy a price](stronghold_access/copy_price.tower) uses ordinary
