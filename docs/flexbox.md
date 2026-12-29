@@ -1165,8 +1165,26 @@ in the owner suite. `open` has no credited equivalent.
   Check screen positions by following each displayed path, including
   any still-shared child. A wrong layout flag on the untouched root
   failed all 64 controls in each copied shape with unchanged geometry.
-- [ ] Repeat with measured labels, explicit baseline callbacks and
-  more than two simultaneous versions of the same tree.
+- [x] Repeat those four [panel comparisons](../scaffolding/tests/flexbox/shared_grids.tower)
+  with `--text`. Five labels measure the offered space, wrap to
+  two lines and supply baseline positions. Preserve the context
+  of shared labels. Install a new context on the edited node and
+  explicitly mark it dirty. Each target and arithmetic mode matched
+  8,192 histories, 86,016 layouts, 1,958,400 node observations,
+  364,080 measurements and 2,109,536 baseline calls.
+- [x] Keep the original and two shallow copies alive together with
+  `--versions`. Edit the two copies independently, revisit the
+  original and check each displayed path at every step. Across a
+  grid or a row in the middle, 4,096 histories matched with 67,584
+  layouts, 2,851,328 node observations, 221,008 measurements and
+  1,348,096 baseline calls. The `--swap` control exchanges only the
+  ordinals of the first available pair of baselines after the initial
+  step. Require 64 failing histories and 128 differences for each of
+  the six measured scenes. A cached step can have no baseline calls.
+- [ ] Compare longer chains that copy a previously edited version
+  and retire the original before its surviving copies. Include edits
+  to text shared by several versions and changes in which copy owns
+  a measured child.
 - [x] Check [grid alignment at pixel midpoints](../scaffolding/tests/flexbox/grid_offsets.tower).
   With four equal columns and a 0.8-point gap, rounding the sum of
   track sizes leaves a small negative remainder. Applying it to the
@@ -2040,6 +2058,16 @@ done
 "$out/shared_grids" --original || exit 1
 "$out/shared_grids" --row --original || exit 1
 "$out/shared_grids" --spans || exit 1
+for scene in "" --row; do
+  for labels in "--text" "--original --text" "--versions"; do
+    "$out/shared_grids" $scene $labels || exit 1
+    rc=0
+    log="$out/shared$scene-${labels// /-}-order.log"
+    "$out/shared_grids" $scene $labels --swap 1 64 > "$log" || rc=$?
+    test "$rc" = 1 || exit 1
+    grep -q 'failures=64 differences=128$' "$log" || exit 1
+  done
+done
 for scene in "" --row --spans; do
   rc=0
   "$out/shared_grids" $scene --wrong 1 64 > "$out/shared$scene-control.log" || rc=$?
@@ -2405,6 +2433,11 @@ for mode in 0 1; do
     "$out/shared_grids-$mode" --original || exit 1
     "$out/shared_grids-$mode" --row --original || exit 1
     "$out/shared_grids-$mode" --spans || exit 1
+    for scene in "" --row; do
+      for labels in "--text" "--original --text" "--versions"; do
+        "$out/shared_grids-$mode" $scene $labels || exit 1
+      done
+    done
     "$out/finite_inputs-$mode" --negative || exit 1
     "$out/line_range-$mode" || exit 1
     "$out/repeat_precision-$mode" --wide || exit 1
@@ -2814,7 +2847,7 @@ if [ -n "${arm_headers:-}" ]; then
 fi
 clang++-19 --target="$target" "${includes[@]}" -std=c++20 -O0 -femit-all-decls -ffunction-sections -fdata-sections \
   -ffp-contract=off -I../yoga -c ../yoga/yoga/YGNode.cpp -o "$out/arm-YGNode.o" || exit 1
-for name in native_placement measure_arm64 track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
+for name in native_placement measure_arm64 shared_grids track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
   "$tc" "$src/$name.tower" --target "$target" --library --emit object --jobs 2 \
     -o "$out/arm-$name.o" || exit 1
 done
@@ -2829,6 +2862,17 @@ for mode in 0 1; do
     if [ "$option" != "" ]; then args+=("$option"); fi
     FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu \
       "$out/arm-$mode-native_placement" "${args[@]}" || exit 1
+  done
+  exe="$out/arm-$mode-shared_grids"
+  clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
+    "$out/arm-shared_grids.o" "$out/arm-measure_arm64.o" "$arm/host.o" "$arm/test-util.o" \
+    -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
+    "$lib" "$ffi" -o "$exe" || exit 1
+  for scene in "" --row; do
+    for labels in "--text" "--original --text" "--versions"; do
+      FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu \
+        "$exe" $scene $labels || exit 1
+    done
   done
   for name in track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
     exe="$out/arm-$mode-$name"

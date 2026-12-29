@@ -286834,3 +286834,74 @@ journal entry. The one- and four-job native groups passed 141,
 182 and 149 tests. All six discovery lists matched the same 472
 source locations. See `fast1/quick.sha256`. The 673 companion
 registrations still vary in depth. Qualify the staged tree separately.
+
+### 2026-12-29 · Flexbox measured labels in three versions of a panel
+
+The commit process for the preceding change exited with status 143
+during bootstrap. Its remaining build processes drained before retry.
+The full hook reran on tree `8941098ba11e6a451a627fe67e0e2e2c209c0cf9`
+against `700fb5ae`. It passed in 14m02.70s with zero local queue wait,
+237 browser passes and one skip. The local archive SHA-256 was
+`976c1a5a0753012ad4c61cc2f3fb95d50b7faa937f9f764ade07c8dfade72902`.
+The push hook verified the same result. Fetched main without tags
+and confirmed `a902956a` on the remote. Jenkins 1377 selected that
+revision. Check its terminal result and the public receipt separately.
+
+Worker 6 retained commands and logs under
+`../flexbox-evidence/swarm/shared-49244912`. After publication
+`shReference1.sh` reran the original Yoga suites at `d2023f77`.
+All 4,043 enabled registrations passed and the three skips remained.
+The four benchmarks reported by Jest are already counted as workloads.
+The 4,069 inventory rows matched in both modes. The 673 companions
+cover different subsets of their original assertions.
+
+In `shBenchmark1.sh` seven alternating pairs on CPU 12 matched all
+checksums using separate arithmetic. The 1,057-node median clean call
+took 131 ns for either engine. A width edit took 107,816 ns in Tower
+and 67,804 ns in C++. Setup requested 1,150,016 bytes in one arena
+versus 752,344 bytes in 1,289 C++ calls. The edit loop had no counted
+Tower allocations and two C++ allocations per edit. This measures
+regular trees and direct allocations only.
+
+Following Yoga's shallow copy and dirty measurement rules in
+`YGNode.cpp`, compare a measured label on the original, a child of
+a shallow copy and a child of a second copy. Replacing a label's
+context needs a separate dirty notification. Follow each root's
+child slots to pair implicit clones and reconstruct screen positions.
+Use one sequence per engine for both callbacks across all five labels.
+The first negative control in `shMeasured1.sh` assumed step 4 would
+always call two baselines. Copied seed 3 had fewer than two calls in both shapes.
+Move the control to the first eligible pair after the initial step
+and fail if no pair is available. Swapping the ordinals alone must
+now produce exactly two differences per history.
+
+`shMeasured2.sh` exercised the direct and copied versions and
+`shMeasured3.sh` added the third root. `shMeasured4.sh` compared
+the final driver on x64 and QEMU Arm64 under both arithmetic policies.
+Per configuration the six new runs matched on 12,288 histories,
+153,600 layouts, 4,809,728 node observations, 2,605,056 screen
+positions, 585,088 measurements and 3,457,632 baseline calls.
+All five earlier scenes matched. The nine controls per configuration
+lost exactly 64 histories each. `pvDebug1.sh` ran the six documented
+scenes and controls against the original C++ debug build as well.
+Its subsequent invalid argument check expected status 2 for
+`--versions --original`. The out-of-order flag reached the seed
+parser and returned 1. `pvArgs1.sh` verified that diagnostic and
+status 2 for five conflicts in the documented order. Only the
+Tower comparison driver and documentation changed. The callback
+contexts and grid declarations have stationary storage for the
+duration of one history. Proving their lifetimes through native
+calls and retaining a copy of an edited copy remain open.
+
+Full qualification on `4a0672d39b96` against `a902956a` timed out
+in Playwright after 232 passes. The retry passed 237 with one skip,
+then failed the Temporal splice timing at revision 31. Repair took
+2,314,628 ns and a fresh execution took 1,067,430 ns. No incorrect
+output or excess peak was reported. Both runs remained uncommitted.
+Jenkins 1377 on the preceding commit passed in 1,151,834 ms. The
+remote queue wait was unavailable. The archive list included both
+artifacts but the checksum endpoint returned HTTP 404. The public
+receipt at 18:44 UTC still named `d9eec2ad`. Main advanced to
+`ae5eeafc`. Kept its 92 inserted journal lines and the local entry,
+verified the unchanged driver and checklist, and kept all timings
+and limits intact for the fresh qualification.

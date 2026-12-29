@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MIT
-// shared_grids [--spans | --row] [--original] [--wrong] [first [last]]
+// shared_grids [--spans | --row] [--original] [--text | --versions] [--swap] [--wrong] [first [last]]
 // Grid > grid (or flex row) > grid. Each level aligns ordinary boxes
 // on their inferred baselines. The inner panel holds three unequal boxes.
 // Change priority, span, height and viewport, then visit both roots.
 // --spans selects a different scene with overlapping spans in all three
 // grids. --original runs the baseline scene without cloning. --wrong
 // flips one acknowledgment flag on the original while checking the copy.
+// --text measures five wrapping labels and edits label content instead
+// of setting a fixed height. --swap exchanges two callback ordinals.
+// --versions enables text and keeps the source and two copies alive.
+// The second copy can share its labels while the first changes size.
 import tower;
+import measure_trace;
 import oracle;
 import trees;
 import ..library.libc;
@@ -24,13 +29,19 @@ var PanelCapacity: usize = 8;
 var SpanDepth: usize = 3;
 var SpanNodes: usize = 1 + 2 * SpanDepth;
 
-struct PanelOptions { spans: bool; row: bool; original: bool; wrong: bool; verbose: bool; }
-struct PanelTotals { layouts: usize; screens: usize; shared: usize; detached: usize; }
-struct PanelPath { parent: usize; index: usize; active: usize; }
+struct PanelOptions {
+    spans: bool; row: bool; original: bool; text: bool;
+    versions: bool; swap: bool; wrong: bool; verbose: bool;
+}
+struct PanelTotals {
+    layouts: usize; screens: usize; shared: usize; detached: usize;
+    measures: usize; lines: usize;
+}
+struct PanelPath { parent: usize; index: usize; active: usize; other: usize; }
 struct Panels {
     originals: usize;
     tree: FlexTree;
-    refs: ReferenceNode*[2 * PanelCapacity + 1];
+    refs: ReferenceNode*[3 * PanelCapacity + 1];
     path: PanelPath[PanelCapacity + 1];
     check: Comparison;
 }
@@ -38,7 +49,7 @@ struct Panels {
 fn panel_add(p: Panels*, parent: usize): FlexStyle* {
     var index: usize = parent == 0 ? 0 : flex_child_count(&p.tree, parent);
     var id = flex_add(&p.tree, parent);
-    p.path[id] = {parent: parent, index: index, active: id};
+    p.path[id] = {parent: parent, index: index, active: id, other: 0};
     return flex_edit(&p.tree, id);
 }
 
@@ -143,11 +154,27 @@ fn panel_clone(p: Panels*): usize {
     return copy;
 }
 
+fn panel_switch(p: Panels*): void {
+    for (var i: usize = 1; i <= p.originals; i++) {
+        var path = &p.path[i];
+        var prior = path.active;
+        path.active = path.other;
+        path.other = prior;
+    }
+}
+
 fn panel_observe(p: Panels*, total: PanelTotals*, step: usize, after: bool): bool {
     var copied = p.path[1].active != 1;
     p.check.name = after ? "after" : "before";
     p.check.pass = step;
     if copied && !panel_pair(p, total) { return false; }
+    var third = p.path[1].other != 0;
+    if third {
+        panel_switch(p);
+        var paired = panel_pair(p, total);
+        panel_switch(p);
+        if !paired { return false; }
+    }
     for (var id: usize = 1; id <= p.tree.count; id++) {
         var grid = flex_node(&p.tree, id).style.grid;
         p.check.node = id;
@@ -157,6 +184,11 @@ fn panel_observe(p: Panels*, total: PanelTotals*, step: usize, after: bool): boo
     if after {
         panel_screen(p, false, total);
         if copied { panel_screen(p, true, total); }
+        if third {
+            panel_switch(p);
+            panel_screen(p, true, total);
+            panel_switch(p);
+        }
     }
     compare_nodes(&p.tree, &p.refs[0], &p.check, after);
     return true;
@@ -175,10 +207,116 @@ fn panel_draw(p: Panels*, total: PanelTotals*, step: usize, root: usize, width: 
     return panel_observe(p, total, step, true);
 }
 
+// The original and the copy may share a measured label. A text edit
+// gives the edited node its own context before marking it dirty.
+// Sequence numbers interleave offers and baselines across all labels.
+var PanelLabels: usize = 5;
+var PanelTexts: usize = PanelLabels + 3;
+struct PanelLine { label: usize; order: u32; width: f32; height: f32; result: f32; }
+struct PanelReads { offers: Trace[PanelTexts]; lines: PanelLine[256]; count: usize; tick: u32; }
+struct PanelContext { reads: PanelReads*; index: usize; installed: usize; }
+struct PanelTrace { data: PanelReads; label: PanelContext[PanelTexts]; }
+
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+
+fn panel_line(context: usize, w: f32, h: f32): f32 {
+    var label = bits(PanelContext*, context);
+    var log = label.reads;
+    if log.count == countof(log.lines) { trap("Too many panel baseline calls", 0); }
+    log.tick++;
+    var result = h * (label.index % 2 == 0 ? 0.75 : 0.5);
+    log.lines[log.count] = { label: label.index, order: log.tick, width: w, height: h, result: result };
+    log.count++;
+    return result;
+}
+
+fn panel_reference_line(node: ReferenceNode*, w: f32, h: f32): f32 {
+    return panel_line(bits(usize, YGNodeGetContext(node)), w, h);
+}
+
+fn panel_measure(context: usize, w: FlexConstraint, h: FlexConstraint): FlexSize {
+    var label = bits(PanelContext*, context);
+    var trace = &label.reads.offers[label.index];
+    var preferred: f32 = 41.5 + convert(f32, label.index) * 3.125;
+    var height: f32 = 7 + convert(f32, label.index) * 2;
+    var wrap = w.mode != FlexMode.Undefined && w.value < preferred;
+    trace.intrinsic = { width: preferred, height: wrap ? 2 * height : height };
+    return trace_measure(bits(usize, trace), w, h);
+}
+
+fn panel_reference_size(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var size = panel_measure(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn panel_label(p: Panels*, id: usize, index: usize, local: PanelTrace*, native: PanelTrace*, change: bool): void {
+    local.label[index] = { reads: &local.data, index: index, installed: id };
+    native.label[index] = { reads: &native.data, index: index, installed: id };
+    local.data.offers[index].sequence = &local.data.tick;
+    native.data.offers[index].sequence = &native.data.tick;
+    var ref = p.refs[id];
+    flex_set_measure(&p.tree, id, bits(usize, &local.label[index]), panel_measure);
+    YGNodeSetContext(ref, bits(Trace*, &native.label[index]));
+    if change {
+        if !flex_mark_dirty(&p.tree, id) { trap("Expected a measured label", 0); }
+        YGNodeMarkDirty(ref);
+    } else {
+        flex_node(&p.tree, id).baseline = panel_line;
+        YGNodeSetMeasureFunc(ref, panel_reference_size);
+        YGNodeSetBaselineFunc(ref, panel_reference_line);
+    }
+}
+
+fn panel_reads(p: Panels*, a: PanelTrace*, b: PanelTrace*, total: PanelTotals*, swap: bool): void {
+    var c = &p.check;
+    c.name = "labels";
+    for (var id: usize = 4; id <= p.tree.count; id++) {
+        var node = flex_node(&p.tree, id);
+        if node.measure == null { continue; }
+        c.node = id;
+        var index: usize = 0;
+        while index < PanelTexts && node.context != bits(usize, &a.label[index]) { index++; }
+        compare_flag(c, "context", index < PanelTexts && YGNodeGetContext(p.refs[id]) == bits(Trace*, &b.label[index]));
+    }
+    var x = &a.data;
+    var y = &b.data;
+    for (var i: usize = 0; i < PanelTexts; i++) {
+        // Name the node where the context was installed. A shallow
+        // copy can call through the same context until its first edit.
+        c.node = b.label[i].installed;
+        compare_calls(c, &x.offers[i], &y.offers[i]);
+        total.measures += y.offers[i].count;
+        x.offers[i].count = 0;
+        y.offers[i].count = 0;
+    }
+    if swap {
+        if x.count < 2 { trap("Need two calls to check order", 0); }
+        var saved = x.lines[0].order;
+        x.lines[0].order = x.lines[1].order;
+        x.lines[1].order = saved;
+    }
+    compare_flag(c, "baseline-count", x.count == y.count);
+    for (var i: usize = 0; i < x.count && i < y.count; i++) {
+        var t = x.lines[i];
+        var u = y.lines[i];
+        c.node = b.label[u.label].installed;
+        compare_flag(c, "baseline-order", t.label == u.label && t.order == u.order);
+        compare_number(c, "baseline-width", t.width, u.width);
+        compare_number(c, "baseline-height", t.height, u.height);
+        compare_number(c, "baseline-position", t.result, u.result);
+    }
+    total.lines += y.count;
+    x.count = 0;
+    y.count = 0;
+    x.tick = 0;
+    y.tick = 0;
+}
+
 fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Comparison {
     var key = seed - 1;
-    var nodes: FlexNode[2 * PanelCapacity];
-    var links: FlexLink[PanelCapacity];
+    var nodes: FlexNode[3 * PanelCapacity];
+    var links: FlexLink[2 * PanelCapacity];
     var p: Panels = default;
     p.tree = flex_tree(&nodes[0], countof(nodes));
     flex_share_storage(&p.tree, &links[0], countof(links));
@@ -210,22 +348,42 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
     grids[3].columns.end = flex_grid_line(1, true);
     for (var i: usize = 0; i < 5; i++) {
         var child = panel_add(&p, i < 3 ? 3 : i - 2);
-        child.width = flex_points(16.5 + convert(f32, i) * 3);
-        child.height = flex_points(7 + convert(f32, i) * 2);
+        if !options.text {
+            child.width = flex_points(16.5 + convert(f32, i) * 3);
+            child.height = flex_points(7 + convert(f32, i) * 2);
+        }
         if i == 0 { child.grid = &grids[3]; }
         if i == 1 && (key & 512) != 0 { flex_set(&child.margin, FlexEdge.Top, flex_points(3.5)); }
     }
     p.originals = p.tree.count;
     var config = oracle_open(&p.tree, &p.refs[0], countof(p.refs));
     defer oracle_close(config, &p.refs[0]);
+    var local: PanelTrace = default;
+    var native: PanelTrace = default;
+    if options.text {
+        for (var i: usize = 0; i < PanelLabels; i++) {
+            panel_label(&p, i + 4, i, &local, &native, false);
+        }
+    }
     var edited_grid: FlexGrid = default;
+    var second_grid: FlexGrid = default;
     // A warm snapshot can initially reuse every child. A cold one
     // encounters the same input before its first layout.
+    var swapped = false;
     var cold = (key & 1) != 0;
-    for (var step: usize = cold ? 1 : 0; step < 11; step++) {
+    var last: usize = options.versions ? 17 : 11;
+    for (var step: usize = cold ? 1 : 0; step < last; step++) {
         if step == 1 {
+            if options.versions {
+                var other = panel_clone(&p);
+                for (var id: usize = 2; id <= p.originals; id++) { p.path[id].other = id; }
+                p.path[1].other = other;
+            }
             if !options.original { panel_clone(&p); }
-            if (key & 2) != 0 { panel_height(&p, 5, 18.5); }
+            if (key & 2) != 0 {
+                if options.text { panel_label(&p, 5, 5, &local, &native, true); }
+                else { panel_height(&p, 5, 18.5); }
+            }
         }
         if step == 2 || step == 9 { panel_order(&p, 8, step == 2 ? -2 : 0); }
         if step == 3 || step == 8 {
@@ -239,16 +397,41 @@ fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Compa
         }
         if step == 4 || step == 9 {
             panel_order(&p, 6, step == 4 ? -3 : 0);
-            panel_height(&p, p.path[6].active, step == 4 ? 19.25 : 11);
+            if options.text {
+                panel_label(&p, p.path[6].active, step == 4 ? 6 : 2, &local, &native, true);
+            } else { panel_height(&p, p.path[6].active, step == 4 ? 19.25 : 11); }
+        }
+        if options.versions {
+            // At 5 the target changes for the first time. The other
+            // root must keep the style and measured text from step 4.
+            if step == 5 || step == 7 || step == 11 || step == 14 || step == 16 { panel_switch(&p); }
+            if step == 5 {
+                var label = panel_write(&p, 4);
+                panel_label(&p, label, 7, &local, &native, true);
+                flex_edit_track_axis(&p.tree, label, &second_grid, true).end = flex_grid_line(2, true);
+                YGNodeStyleSetGridColumnEndSpan(p.refs[label], 2);
+            }
+            if step == 12 { panel_height(&p, 8, 22.125); }
+            if step == 13 { panel_order(&p, 5, -4); }
         }
         var active = p.path[1].active;
-        var root: usize = step == 6 ? 1 : active;
+        var root: usize = (step == 6 || step == 12 || step == 15) ? 1 : active;
         var rtl = ((key & 4) != 0) != (step == 5 || step == 7);
         var dir = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
         var width: f32 = step == 5 ? 107.75 : step == 7 ? 274.5 : 191.25;
         var height: f32 = step == 5 ? 62 : step == 7 ? 137.75 : 83.25;
         if !panel_draw(&p, total, step, root, width, height, dir, options.wrong) { break; }
+        if options.text {
+            p.check.pass = step;
+            // A cached step can have no baseline calls. Corrupt just
+            // the first eligible pair after the copy could be made.
+            var swap = options.swap && !swapped && step >= 1 && local.data.count >= 2;
+            panel_reads(&p, &local, &native, total, swap);
+            if swap { swapped = true; }
+        }
     }
+    if options.swap && !swapped && p.check.errors == 0 { trap("No baseline pair to exchange", 0); }
+    if p.path[1].other != 0 { YGNodeFreeRecursive(p.refs[p.path[1].other]); }
     if p.path[1].active != 1 { YGNodeFreeRecursive(p.refs[p.path[1].active]); }
     return p.check;
 }
@@ -372,8 +555,17 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc > 1 && strcmp(argv[1], "--spans") == 0 { options.spans = true; argc--; argv++; }
     if argc > 1 && strcmp(argv[1], "--row") == 0 { options.row = true; argc--; argv++; }
     if argc > 1 && strcmp(argv[1], "--original") == 0 { options.original = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--text") == 0 { options.text = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--versions") == 0 {
+        if options.original || options.text { return 2; }
+        options.versions = true;
+        options.text = true;
+        argc--; argv++;
+    }
+    if argc > 1 && strcmp(argv[1], "--swap") == 0 { options.swap = true; argc--; argv++; }
     if argc > 1 && strcmp(argv[1], "--wrong") == 0 { options.wrong = true; argc--; argv++; }
-    if options.spans && (options.row || options.original) { return 2; }
+    if options.spans && (options.row || options.original || options.text) { return 2; }
+    if options.swap && (!options.text || options.wrong) { return 2; }
     var limit: u32 = options.spans ? 8192 : 2048;
     options.verbose = argc == 2;
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
@@ -392,6 +584,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     printf("%s screens=%zu shared=%zu detached=%zu\n", "panels", total.screens,
         total.shared, total.detached, "", 0, 0);
+    if options.text {
+        printf("%s measures=%zu baselines=%zu\n", "labels", total.measures, total.lines, 0, "", 0, 0);
+    }
     printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
         options.spans ? "shared-spans" : options.row ? "panel-row" : "panel-grid",
         convert(usize, last - first + 1),
