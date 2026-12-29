@@ -11,13 +11,19 @@ import .compiler.semantic_program_types;
 import .library.bytes_types;
 import .library.vector;
 
-extern fn read_exported_frame(program: SemanticProgram*, f: FoundationNode*, w: u32, emit: bool): bool;
+extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
 
 fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
     if h.batch == null || h.frame == null { return false; }
     if emit { puts(w == 4 ? "namespace Narrow" : "namespace Wide"); }
-    if !read_exported_frame(frontend_units_program(h.batch, 1), h.frame, w, emit) { return false; }
+    if !read_linked_frame(frontend_units_program(h.batch, 1), h.frame, h.copy, w, emit) { return false; }
     if emit {
+        if h.copy != null {
+            emit_owner_code(&h.helper, "helper");
+            lean_text("def via : List Bool := [");
+            foreach (var &site in &h.owner.sites) { lean_text(site.via_call ? "true," : "false,"); }
+            puts("]");
+        }
         emit_array_projection(&h.owner, "program", false);
         emit_owner_code(&h.code, "program");
         puts(w == 4 ? "end Narrow" : "end Wide");
@@ -26,6 +32,8 @@ fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
 }
 
 extern fn export_frame_rules(): void;
+extern fn export_frame_theorem(label: u8*, width: usize, borrowed: bool): void;
+extern fn export_frame_agreement(label: u8*, width: usize, borrowed: bool): void;
 
 fn matches_export(f: FoundationNode*, name: u8*): bool {
     for (var i: usize = 0 .. f.name.length) {
@@ -78,6 +86,10 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize): bool {
         || printed_b.frame.parameters.length != b.frame.parameters.length {
         return heap_problem("Check that both emitted Foundation programs preserve the public function and its arguments.");
     }
+    var borrowed = a.copy != null;
+    if borrowed != (b.copy != null) || borrowed != (printed_a.copy != null) || borrowed != (printed_b.copy != null) {
+        return heap_problem("Expected the same private helper structure on both targets and after printing.");
+    }
     if index == 0 {
         puts("import recorded_last_reader");
         export_frame_rules();
@@ -93,44 +105,19 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize): bool {
     for (var i: usize = 0; name[i] != 0; i++) { lean_index(convert(usize, name[i])); lean_text(","); }
     puts("]");
     lean_text("def arity : Nat := "); lean_index(a.frame.parameters.length); puts("");
-    export_frame_theorem("Narrow", 4);
-    export_frame_theorem("Wide", 8);
+    export_frame_theorem("Narrow", 4, borrowed);
+    export_frame_theorem("Wide", 8, borrowed);
     puts("namespace Printed");
     if !selected_export(&printed_a, 4, true) || !selected_export(&printed_b, 8, true) {
         return heap_problem("The recompiled export changed while projecting the frame.");
     }
-    export_frame_theorem("Narrow", 4);
-    export_frame_theorem("Wide", 8);
+    export_frame_theorem("Narrow", 4, borrowed);
+    export_frame_theorem("Wide", 8, borrowed);
     puts("end Printed");
-    export_frame_agreement("Narrow", 4);
-    export_frame_agreement("Wide", 8);
+    export_frame_agreement("Narrow", 4, borrowed);
+    export_frame_agreement("Wide", 8, borrowed);
     lean_text("end Function"); lean_index(index); puts("");
     return true;
-}
-
-fn export_frame_theorem(label: u8*, width: usize): void {
-    lean_text("namespace "); puts(label);
-    lean_text("theorem safe : Transfer.PublicCall "); lean_index(width);
-    puts(" api arity header guardCode program programBranch programSlots programIds programRows :=");
-    puts("  Transfer.verified (by decide +kernel)");
-    puts("#print axioms safe");
-    lean_text("theorem controls : Transfer.rejects "); lean_index(width);
-    puts(" api arity header guardCode program programBranch programSlots programIds programRows = true := by decide +kernel");
-    puts("#print axioms controls");
-    lean_text("end "); puts(label);
-}
-
-fn export_frame_agreement(label: u8*, width: usize): void {
-    lean_text("namespace "); puts(label);
-    lean_text("theorem same : Transfer.Equivalent "); lean_index(width);
-    lean_text(" arity program header Printed."); lean_text(label); puts(".header");
-    lean_text("    guardCode Printed."); lean_text(label); lean_text(".guardCode programBranch Printed.");
-    lean_text(label); puts(".programBranch");
-    lean_text("    programIds programRows Printed."); lean_text(label); lean_text(".programIds Printed.");
-    lean_text(label); puts(".programRows :=");
-    lean_text("  Transfer.agree safe Printed."); lean_text(label); puts(".safe");
-    puts("#print axioms same");
-    lean_text("end "); puts(label);
 }
 
 fn exported_frames(root: u8*, args: u8**, count: i32): bool {

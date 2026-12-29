@@ -23317,3 +23317,149 @@ files made the next directory listing fail. Saved their hashes in
 ran both halves twice. Each pair read back its writes and left no
 stored files. See `live646-recovery.log` and `live646-checkpoints.log`.
 Keep the listing assertion and both processes for cross-run persistence.
+
+### 2026-12-29 · Who may touch a borrowed array during a private call?
+
+**Prior qualification.** Run 647 reached the 900 s limit in deployment
+verification after matching 424 assets. No success receipt was issued.
+The longest Playwright tests exercised shader regeneration, a comment
+with a missing download and a mobile operation with a missing index.
+Independent contexts are required to detect stale objects. Retained all
+three and reused verified build inputs for the full rerun. See
+`stronghold-live-results/qualify/live647-slowest.log` and
+`live648-checkpoints.log`. Run 648 qualified
+`2ef2b22b24d6209795de5f1d392eb705a177b083` on `f9b3733f7` in
+846.923 s. Core and sanitizers took 321 s with 167 native language
+passes. Bootstrap took 467 s. Node passed 559 with two skips in 514 s.
+Playwright passed 237 with one skip in 673 s. Deployment verified all
+424 assets in 35 s. Verified 84 source files from 70 examples and
+the archive digest
+`1b6ff5b7d8449cd1ebc51f93a38b18ab95f64f365ef8a0a8e3a6774417fdd4f4`.
+The hook checked the same receipt before publishing `170dc5181`.
+Jenkins item 5516 tracks that revision. Jenkins #1354 retried the
+previous revision `06a2cbc64` and timed out in hosted ELF after 236
+browser passes. The elapsed interval including cancellation was
+1,200.958 s. See `jenkins1354/checkpoints.log` in the same directory.
+
+**Question.** In [lent](../../scaffolding/examples/proofs/stronghold_access/lent.tower)
+the caller takes destination first. The private helper takes the
+pointer, source and then destination. In [relay](../../scaffolding/examples/proofs/stronghold_access/relay.tower)
+a second call can read what the first wrote.
+[Restock](../../scaffolding/examples/proofs/stronghold_access/restock.tower)
+alternates direct transfers and a private call. Does the result hold
+for any fitting arguments, including a guard that skips a transfer?
+
+**Decision.** Reuse the exporter and the same heap, permission and
+instruction semantics as the inline cases. The compiler retains the
+admitted declaration and the actual binding of the invocation. It
+projects each body, parameter list, pointer depth, frame size and
+local offset. The [proof generator](../../scaffolding/tests/proof_loan_rules.tower)
+checks exact instructions and reconstructs the mixed sequence from
+the program and the call sites. Each call passes values read from
+the owner frame. It initializes the helper's parameter slots and
+enters the helper on the same byte-addressed stack. The proof uses
+the returned bytes for the rest of the caller. Each write in the
+helper stays inside its frame or follows the checked heap transfer.
+Unchanged caller slots follow from the frame boundaries. The next
+invocation can reuse the child's stack without assuming fresh bytes.
+
+**Claim.** `BorrowedHelper.linked` checks the requested export, arity,
+helper signature, formal bindings, visibility, target and imported
+guard. It derives the modeled return, final heap and ordered actions
+for every word input of the correct arity, arbitrary starting stack
+bytes in two aligned disjoint frames with room, and a valid idle
+caller heap with admissible incoming loans. Failure returns zero and
+preserves the caller. On success the owner initializes, transfers
+according to the guard, returns a value and releases the allocation.
+The schedule checks source and destination permissions and preserves
+existing caller loans through the call and subsequent use.
+`BorrowedHelper.agree` equates both executions for the same inputs
+and allocation outcome after printing and recompiling Foundation.
+Each of the three examples exchanges two pointer slots on recompile.
+Checking the symbol, layout and instructions separately in each
+representation keeps the proof independent of physical slot numbering.
+
+**Reproduction.** Use the two commands in the preceding entry.
+The proof driver and proof checker from the clean build matched
+the focused binaries byte for byte. Its registered export test took
+26.28 s and regenerated identical proof text. The first standalone
+checksum command named the old module after the kernels had finished.
+Correcting the basename verified the actual files. See
+`stronghold-resume-results/projection-645` for inputs, results and
+controls. The 102 requested results in the exported module reported
+no axiom dependencies. Lean and Tower with one and four workers
+accepted 4,170 declarations in 1,115,445 records. Each replay rejected
+14 individual proof substitutions at the edited declaration. Each of
+the 12 new projections checked 24 invalid variants. Together with 112
+previous controls the module has 400 negative decisions. Nine separate
+bad export requests, including early release, altered length,
+out-of-range source and missing cleanup, returned errors with no
+proof text. Both interpreters produced the expected output across
+48 combinations of examples, inputs in Tower or Foundation, profiles
+and widths. This execution comparison tests the implementations.
+
+**Combined replay.** The registered optional proof audit regenerated both
+modules in 965.05 s while the release recipe ran separately. Lean reported
+2,360 results without axiom dependencies. Tower replayed the first
+10,324 declarations and the second 4,170, including shared dependencies,
+at both worker counts. The second proof text, records and checker reports
+matched the focused files byte for byte. See `projection-645/audit.sums`.
+The compiler still supplies separate records for a function's signature
+and its rows. The private helper requires source before destination in
+its own formals even when the exporting caller takes the destination
+first. This leaves other legal helper orders outside the proof.
+
+**Strengthening the call interval.** The per-element permission schedule
+alone has no events when the guard skips both accesses. Retain the
+entire array as an exclusive reservation in the suspended caller's
+view. In the helper's view, temporarily exchange that reservation for
+the permissions of its checked copy. `During.blocked` excludes any
+overlapping scalar access on the reserved allocation and any attempt
+to retire it or move from it. `During.exchange` proves that each
+helper action is inside the allocation. At each prefix the suspended
+view rejects interference. Resumption restores the same reservation on
+the updated heap over the original list of loans, for any continuation
+including a rejected one. This also holds for an empty action list.
+`During.all` follows the exact sequence of inline and helper sites.
+`BorrowedHelper.sound` obtains fresh identity from the allocation event,
+instantiates the intervals on the initialized heap with the actual
+arguments and includes them in the export theorem.
+
+**Evidence.** See `stronghold-resume-results/projection-650`. An
+interpreter run of the standalone generator exited successfully with
+empty output. Reject empty exports. Compile its exported main as a
+library and link it once. This avoids the duplicate main of an ordinary
+executable. Qualify ambiguous names from imported definitions. The
+first clean build differed in eight bytes of the driver's ELF string
+table. Each difference was a digit of the source root. Substituting
+only that path made the files identical. The kernel binaries and the
+4,186 lines of generated proofs matched exactly. The registered export
+test passed in 9.64 s. The three-example command in the proof guide
+reported 86 results without axiom dependencies.
+
+The final five-function export reported 106 results without axiom
+dependencies. Lean and Tower with one and four workers replayed 4,200
+declarations in 1,123,137 records. The skipped-call controls require a
+legal read or release after return and reject a premature read, store
+or release, a mismatched identity, duplicate return and a second loan.
+A separate control changed only the second `relay` call. Both source
+and printed forms on both widths accepted the original and rejected
+a guard target, a recursive target and an incorrect argument. Both
+kernels checked these four results. See `calls.sums` and `checked.sha256`.
+Eighteen substitutions replaced individual proofs, including all four
+new interval results. All 54 replays rejected at the changed declaration.
+See `terms/locations.tsv` for names and record numbers.
+
+**Limits and next check.** The 33 surveyed initializers and five export
+bodies have different statements. The new results cover sequential
+functions in the projected fragment. The suspended view describes
+which operations the permission check rejects while the reservation
+is held. The proof does not establish a concurrent scheduler invariant
+or prevent an arbitrary foreign caller from breaking the contract.
+It assumes faithful compiler extraction, modeled primitives, the
+allocator contract and the kernels. The imported guard uses a separate
+dispatcher. A third physical frame, startup, arbitrary pointer code,
+parallel access and native code remain outside these theorems.
+Connect each declaration and body through one indexed function table,
+then cover other admitted argument orders. Optional replay still
+leaves a gap between these results and all admitted programs.

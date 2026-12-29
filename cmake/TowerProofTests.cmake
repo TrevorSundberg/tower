@@ -138,7 +138,10 @@ add_test(NAME tower-proof-admitted-arrays COMMAND tower-proof-check
   "${proof_root}" --admit-arrays ${copy_arrays} "${proof_examples}/stronghold_access/read_price.tower"
   "${proof_examples}/stronghold_access/guarded_changes.tower")
 set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
-  "${proof_examples}/stronghold_access/forward.tower" forward)
+  "${proof_examples}/stronghold_access/forward.tower" forward
+  "${proof_examples}/stronghold_access/lent.tower" first_price
+  "${proof_examples}/stronghold_access/relay.tower" last_price
+  "${proof_examples}/stronghold_access/restock.tower" last_price)
 add_test(NAME tower-proof-export-frames COMMAND tower-proof-check
   "${proof_root}" --export-frame ${export_frames})
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check

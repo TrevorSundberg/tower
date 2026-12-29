@@ -506,10 +506,11 @@ fn read_guard(program: SemanticProgram*, name: u8*, emit: bool): bool {
 
 // Retain both typed functions until all obligations have been projected.
 // No source names or observed startup values are substituted for arguments.
-export fn read_exported_frame(program: SemanticProgram*, f: FoundationNode*, w: u32, emit: bool): bool {
-    if program == null || program.pointer_bytes != w || program.functions.length != 5
+export fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool {
+    var index: usize = helper == null ? 4 : 5;
+    if program == null || program.pointer_bytes != w || program.functions.length != index + 1
         || program.root == null || program.root != program.functions.data[0] || f == null
-        || f != frame_node(program.functions.data[4]) || !guard_node(f, KFunction) || f.index != 4
+        || f != frame_node(program.functions.data[index]) || !guard_node(f, KFunction) || f.index != index
         || f.name.length == 0
         || f.type.scalar != SUSize || f.type.pointers != 0 || f.type.pointer_bytes != w
         || f.type.denied_arithmetic != 0 || f.type.record != null || f.parameters.length > f.locals.length { return false; }
@@ -522,13 +523,48 @@ export fn read_exported_frame(program: SemanticProgram*, f: FoundationNode*, w: 
         if n == null { return false; }
         if n.kind == KFunction {
             if startup || next >= program.functions.length || program.functions.data[next] != item
-                || n.index != next || n.external || n.exported != (next >= 3) { return false; }
+                || n.index != next || n.external || n.exported != (next == 3 || next == index) { return false; }
             next++;
         } else if n.kind == KType {
             if startup || n.exported || n.external { return false; }
         } else { startup = true; }
     }
-    if next != 5 || !read_guard(program, "guardCode", emit) { return false; }
+    if next != index + 1 || !read_guard(program, "guardCode", emit) { return false; }
+    if helper != null {
+        var copy = frame_node(helper);
+        if helper != program.functions.data[4] || copy == null || copy.index != 4 || copy.external
+            || copy.exported || copy.staged_initializer || copy.indirect || copy.script_call
+            || copy.kind != KFunction || copy.type.scalar != SVoid || copy.type.pointers != 0
+            || copy.type.record != null || copy.type.denied_arithmetic != 0 || copy.type.pointer_bytes != w
+            || copy.name.length == 0 || copy.parameters.length != 3 || copy.locals.length != 12 { return false; }
+        if emit {
+            lean_text("def declaration : BorrowedHelper.Declaration := ⟨");
+            lean_index(copy.index); lean_text(",[");
+            foreach (var byte in &copy.name) { lean_index(convert(usize, byte)); lean_text(","); }
+            lean_text("],"); lean_text(copy.exported ? "true," : "false,");
+            lean_text(copy.external ? "true," : "false,"); lean_text(f.exported ? "true," : "false,");
+            lean_decimal(convert(u64, copy.type.scalar)); lean_text(",");
+            lean_decimal(convert(u64, copy.type.pointers)); lean_text(",[");
+        }
+        for (var i: usize = 0 .. copy.locals.length) {
+            var item = copy.locals.data[i];
+            var slot = frame_node(item);
+            if slot == null || slot.index != i || slot.global || slot.type.pointer_bytes != w
+                || slot.type.record != null || slot.type.denied_arithmetic != 0 { return false; }
+            if i < 3 {
+                if slot.kind != KParameter || copy.parameters.data[i] != item || slot.type.scalar != SUSize
+                    || slot.type.pointers != (i == 0 ? 1 : 0) { return false; }
+                if emit { lean_index(slot.index); lean_text(","); }
+            } else if slot.kind != KDeclare { return false; }
+        }
+        if emit {
+            puts("]⟩");
+            lean_text("def helperSize : Nat := "); lean_index(copy.frame_size); puts("");
+            puts("def locals : List OwnerLayout.Initializer.Local := [");
+            foreach (var item in &copy.locals) { frame_local(frame_node(item)); }
+            puts("]");
+        }
+    }
     if emit {
         lean_text("def header : Header := ⟨"); lean_index(f.index); lean_text(",[");
         foreach (var byte in &f.name) { lean_index(convert(usize, byte)); lean_text(","); }

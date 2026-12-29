@@ -1555,10 +1555,11 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             return heap_problem("Expected a checked private array copy and rejection of every altered call.");
         }
         if target != null {
-            if audit != HeapAudit.RecordedEntry {
+            if audit != HeapAudit.RecordedEntry && !public_frame {
                 return heap_problem("Use --record-array-entry to check the private call and its guard together.");
             }
             var helper = sem_get(target);
+            if public_frame { proof.copy = target; proof.helper.target = helper.index; }
             proof.instruction = observed.loan;
             // The first guarded copy can be inline. The helper theorem
             // must refer to an actual call in the checked sequence.

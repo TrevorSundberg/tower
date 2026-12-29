@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_guard_entries;
+import proof_loan_rules;
 
 // Execution of exported functions in byte-addressed frames. The proof
 // receives layouts and operations from the two admitted programs.
@@ -11,6 +12,7 @@ export fn export_frame_rules(): void {
     frame_init();
     frame_transfers();
     frame_call();
+    helper_rules();
 }
 
 fn frame_parameters(): void {
@@ -25,20 +27,20 @@ fn frame_parameters(): void {
     puts("");
     puts("-- The first argument lives in slot zero, independently of where its");
     puts("-- declaration appears among the compiler's executable rows.");
-    puts("def checkArgs (k w : Nat) (ss : List SlotShape) : Nat → Bool");
+    puts("def checkArgs (depth : Nat → Nat) (k w : Nat) (ss : List SlotShape) : Nat → Bool");
     puts("  | 0 => true");
     puts("  | i+1 =>");
     puts("    match getItem ss i with");
     puts("    | none => false");
-    puts("    | some slot => decide (slot.scalar = k ∧ slot.pointers = 0 ∧ slot.size = w) && checkArgs k w ss i");
+    puts("    | some slot => decide (slot.scalar = k ∧ slot.pointers = depth i ∧ slot.size = w) && checkArgs depth k w ss i");
     puts("");
-    puts("structure Checked (k w bytes count : Nat) (ss : List SlotShape) : Prop where");
+    puts("structure Checked (depth : Nat → Nat) (k w bytes count : Nat) (ss : List SlotShape) : Prop where");
     puts("  memory : OwnerLayout.Safe k w bytes ss");
-    puts("  inputs : ∀ i, i < count → ∃ s, getItem ss i = some s ∧ s.scalar = k ∧ s.pointers = 0 ∧ s.size = w");
+    puts("  inputs : ∀ i, i < count → ∃ s, getItem ss i = some s ∧ s.scalar = k ∧ s.pointers = depth i ∧ s.size = w");
     puts("");
-    puts("theorem checked {k w bytes count ss}");
-    puts("    (layout : OwnerLayout.check k w bytes ss = true) (test : checkArgs k w ss count = true) :");
-    puts("    Checked k w bytes count ss := by");
+    puts("theorem checked {depth k w bytes count ss}");
+    puts("    (layout : OwnerLayout.check k w bytes ss = true) (test : checkArgs depth k w ss count = true) :");
+    puts("    Checked depth k w bytes count ss := by");
     puts("  refine ⟨OwnerLayout.safe layout,?_⟩");
     puts("  induction count with");
     puts("  | zero => intro i lt;cases lt");
@@ -67,7 +69,7 @@ fn frame_parameters(): void {
     puts("  ∀ i, i < count → ∃ s, getItem ss i = some s ∧");
     puts("    getLE st (base+s.offset) s.size = OwnerInput.get args i");
     puts("");
-    puts("theorem word {k w bytes ss count args i} (ok : Checked k w bytes count ss)");
+    puts("theorem word {depth k w bytes ss count args i} (ok : Checked depth k w bytes count ss)");
     puts("    (legal : Runtime.typed k count args) (lt : i < count) :");
     puts("    OwnerInput.get args i < byteCapacity w := by");
     puts("  have legalWord := Runtime.supplied legal lt");
@@ -80,7 +82,7 @@ fn frame_parameters(): void {
     puts("def Outside (ss : List SlotShape) (base count p : Nat) :=");
     puts("  ∀ i, i < count → ∀ s, getItem ss i = some s → p < base+s.offset ∨ base+s.offset+s.size ≤ p");
     puts("");
-    puts("theorem installed {k w bytes ss count args} (ok : Checked k w bytes count ss)");
+    puts("theorem installed {depth k w bytes ss count args} (ok : Checked depth k w bytes count ss)");
     puts("    (legal : Runtime.typed k count args) (base : Nat) (st : Bytes)");
     puts("    (n : Nat) (limit : n ≤ count) :");
     puts("    ∃ after, enter ss base st args n = some after ∧ Loaded ss base after args n ∧");
@@ -110,7 +112,7 @@ fn frame_parameters(): void {
     puts("      rw [_root_.untouched _ _ _ _ _ (outside n (Nat.lt_succ_self n) s hit)]");
     puts("      exact away p (fun i lt => outside i (Nat.lt_succ_of_lt lt))");
     puts("");
-    puts("theorem preserved {k w bytes ss count args} (ok : Checked k w bytes count ss)");
+    puts("theorem preserved {k w bytes ss count args} (ok : Checked (fun _ => 0) k w bytes count ss)");
     puts("    {base st writes after owner}");
     puts("    (prior : Loaded ss base st args count)");
     puts("    (apart : ∀ i x, (i,x) ∈ writes → count ≤ i)");
@@ -159,7 +161,7 @@ fn frame_parameters(): void {
     puts("            ∀ seed, readArguments ss base after ids = some (ids.map (Runtime.enterFrame args seed))");
     puts("");
     puts("theorem connected {k w bytes ss count}");
-    puts("    (layout : OwnerLayout.check k w bytes ss = true) (test : checkArgs k w ss count = true) :");
+    puts("    (layout : OwnerLayout.check k w bytes ss = true) (test : checkArgs (fun _ => 0) k w ss count = true) :");
     puts("    FrameSound k w bytes count ss := by");
     puts("  have ok := checked layout test");
     puts("  refine ⟨ok.memory,?_⟩");
@@ -203,7 +205,7 @@ fn frame_parameters(): void {
     puts("    let s ← getItem ss (get ids j)");
     puts("    stores ss ids base (putLE st (base+s.offset) v s.size) rest");
     puts("");
-    puts("theorem kept {k w bytes ss arity args ids xs base} (ok : Parameters.Checked k w bytes arity ss)");
+    puts("theorem kept {k w bytes ss arity args ids xs base} (ok : Parameters.Checked (fun _ => 0) k w bytes arity ss)");
     puts("    (targets : Effects.limits arity ss.length xs = true)");
     puts("    {items} (valid : ∀ pair ∈ items, Effects.Allowed ids ss.length xs pair)");
     puts("    {st} (ready : Loaded ss base st args arity) :");
@@ -239,7 +241,7 @@ fn frame_parameters(): void {
     puts("              ∀ seed, readArguments ss base after operands =");
     puts("                some (operands.map (Runtime.storeAll ids trace.items (Runtime.enterFrame args seed)))");
     puts("");
-    puts("theorem atUse {k w arity bytes ss program b ids rows} (ok : Parameters.Checked k w bytes arity ss)");
+    puts("theorem atUse {k w arity bytes ss program b ids rows} (ok : Parameters.Checked (fun _ => 0) k w bytes arity ss)");
     puts("    (prog : Runtime.Certified r hs k arity program b ss.length ids rows)");
     puts("    (validated : Effects.validate b program.sites.length arity ss.length rows = true) :");
     puts("    ReadAtUse k arity ss program b ids rows := by");
@@ -310,7 +312,7 @@ fn frame_parameters(): void {
     puts("          slots = h.shapes.length) &&");
     puts("  (OwnerLayout.check (8*w) w h.size h.shapes &&");
     puts("   (kinds h.shapes ids (expectedTags (8*w) p) &&");
-    puts("   (checkArgs (8*w) w h.shapes h.params.length &&");
+    puts("   (checkArgs (fun _ => 0) (8*w) w h.shapes h.params.length &&");
     puts("    (Runtime.connected (8*w) w h.params.length p b slots ids rows &&");
     puts("     Effects.validate b p.sites.length h.params.length slots rows))))");
     puts("");
@@ -1176,8 +1178,8 @@ fn frame_transfers(): void {
     puts("  image ss base w (s 1) st = some a.block.start ∧");
     puts("  ∀ i, i < arity → image ss base w i st = some (get args i)");
     puts("");
-    puts("theorem saved {w bytes ss base s arity args} {a : ArrayRef} {st}");
-    puts("    (ok : Parameters.Checked (8*w) w bytes arity ss)");
+    puts("theorem saved {depth w bytes ss base s arity args} {a : ArrayRef} {st}");
+    puts("    (ok : Parameters.Checked depth (8*w) w bytes arity ss)");
     puts("    (owner : image ss base w (s 1) st = some a.block.start)");
     puts("    (params : Loaded ss base st args arity) :");
     puts("    Live ss base w s arity args a st := by");
@@ -1190,8 +1192,8 @@ fn frame_transfers(): void {
     puts("  rw [image,hit,←size]");
     puts("  exact congrArg some val");
     puts("");
-    puts("theorem keep {w bytes ss base s arity args a st d size}");
-    puts("    (ok : Parameters.Checked (8*w) w bytes arity ss)");
+    puts("theorem keep {depth w bytes ss base s arity args a st d size}");
+    puts("    (ok : Parameters.Checked depth (8*w) w bytes arity ss)");
     puts("    (original : Word ss w (s 1)) (slots : Sequence.Window s arity d)");
     puts("    (live : Live ss base w s arity args a st) (i) (hi : i < 9)");
     puts("    (slot : Word ss size (s (d+i))) (v) :");
@@ -1201,8 +1203,33 @@ fn frame_transfers(): void {
     puts("  obtain ⟨shape,hit,_,_,sz⟩ := ok.inputs j hj");
     puts("  exact (Start.across ok.memory slot ⟨shape,hit,sz⟩ (slots.params i hi j hj) base st v).trans (live.2 j hj)");
     puts("");
-    puts("theorem copied {w bytes ss base s arity args st d caller e t n m i j}");
-    puts("    (ok : Parameters.Checked (8*w) w bytes arity ss)");
+    puts("def Beyond (base bytes p : Nat) := p < base ∨ base+bytes ≤ p");
+    puts("");
+    puts("def Confined (base bytes : Nat) (initial final : Bytes) :=");
+    puts("  ∀ p, Beyond base bytes p → final p = initial p");
+    puts("");
+    puts("theorem withinSlot {k w bytes ss i s base p}");
+    puts("    (layout : OwnerLayout.Safe k w bytes ss) (hit : getItem ss i = some s)");
+    puts("    (far : Beyond base bytes p) : p < base+s.offset ∨ base+s.offset+s.size ≤ p := by");
+    puts("  cases far with");
+    puts("  | inl lo => exact .inl (Nat.lt_of_lt_of_le lo (Nat.le_add_right _ _))");
+    puts("  | inr hi =>");
+    puts("    have bound := (layout.fits hit).2.2.2.2.2.2.2");
+    puts("    rw [Nat.add_assoc]");
+    puts("    exact .inr (Nat.le_trans (Nat.add_le_add_left bound base) hi)");
+    puts("");
+    puts("theorem confine {k w bytes ss size i base start st}");
+    puts("    (layout : OwnerLayout.Safe k w bytes ss) (slot : Word ss size i)");
+    puts("    (prior : Confined base bytes start st) (x) :");
+    puts("    Confined base bytes start (writeAt ss base size st i x) := by");
+    puts("  intro p far");
+    puts("  obtain ⟨s,hit,sz⟩ := slot");
+    puts("  rw [writeAt,hit,←sz]");
+    puts("  exact (_root_.untouched _ _ _ _ _ (withinSlot layout hit far)).trans (prior p far)");
+    puts("#print axioms confine");
+    puts("");
+    puts("theorem copied {depth w bytes ss base s arity args st d caller e t n m i j}");
+    puts("    (ok : Parameters.Checked depth (8*w) w bytes arity ss)");
     puts("    (typed : Runtime.typed (8*w) arity args)");
     puts("    (admit : Admitted caller e t n w)");
     puts("    (kinds : types ss w s d = true)");
@@ -1215,7 +1242,7 @@ fn frame_transfers(): void {
     puts("    ∃ z, arm ss base w a st m ([5,s (d+3),s 1, 5,s (d+4),j, 7,s (d+5),s (d+3),5,s (d+4),");
     puts("      5,s (d+6),s 1, 5,s (d+7),i, 22,s (d+8),s (d+6),5,s (d+7),");
     puts("      4,s (d+5),0,s (d+8)] ++ tail) = some (z,(moveValue m a (get args i) (get args j)).2) ∧");
-    puts("      Live ss base w s arity args a z := by");
+    puts("      Live ss base w s arity args a z ∧ Confined base bytes st z := by");
     puts("  obtain ⟨owner,_,_,_,dest,off,addr,src,idx,val⟩ := of_decide_eq_true kinds");
     puts("  have root := wordSlot ok.memory owner");
     puts("  have dst := wordSlot ok.memory dest");
@@ -1242,7 +1269,13 @@ fn frame_transfers(): void {
     puts("  have kh := keep ok root slots kg 5 (by decide) ptr (place a (get args j))");
     puts("  have ku := keep ok root slots kh 6 (by decide) orig a.block.start");
     puts("  have kv := keep ok root slots ku 7 (by decide) si (get args i)");
-    puts("  refine ⟨z,?_,keep ok root slots kv 8 (by decide) item x⟩");
+    puts("  have start : Confined base bytes st st := fun _ _ => rfl");
+    puts("  have cf := confine ok.memory dst start a.block.start");
+    puts("  have cg := confine ok.memory di cf (get args j)");
+    puts("  have ch := confine ok.memory ptr cg (place a (get args j))");
+    puts("  have cu := confine ok.memory orig ch a.block.start");
+    puts("  have cv := confine ok.memory si cu (get args i)");
+    puts("  refine ⟨z,?_,keep ok root slots kv 8 (by decide) item x,confine ok.memory item cv x⟩");
     puts("  have source : readHeap m.bytes (a.block.start + get args i * a.stride) a.stride = some x := read");
     puts("  have pointing : image ss base w (s (d+5)) z = some (place a (get args j)) := by");
     puts("    unfold z v u h");
@@ -1274,8 +1307,8 @@ fn frame_transfers(): void {
     puts("#print axioms keep");
     puts("#print axioms copied");
     puts("");
-    puts("theorem checkedCopy {w bytes ss base s arity args st d caller e t n m i j call}");
-    puts("    (ok : Parameters.Checked (8*w) w bytes arity ss)");
+    puts("theorem checkedCopy {depth w bytes ss base s arity args st d caller e t n m i j call}");
+    puts("    (ok : Parameters.Checked depth (8*w) w bytes arity ss)");
     puts("    (typed : Runtime.typed (8*w) arity args)");
     puts("    (admit : Admitted caller e t n w)");
     puts("    (kinds : types ss w s d = true)");
@@ -1287,7 +1320,8 @@ fn frame_transfers(): void {
     puts("    (fit : GuardExecution.Fits (8*w) n (get args i) (get args j)) (tail : List Nat) :");
     puts("    let a := array e n");
     puts("    ∃ z, step ss base w call a st m (Runtime.copies s d [⟨n,i,j,i,j⟩] ++ tail) =");
-    puts("       some (z,(moveValue m a (get args i) (get args j)).2) ∧ Live ss base w s arity args a z := by");
+    puts("       some (z,(moveValue m a (get args i) (get args j)).2) ∧ Live ss base w s arity args a z ∧");
+    puts("         Confined base bytes st z := by");
     puts("  obtain ⟨owner,left,right,bit,_⟩ := of_decide_eq_true kinds");
     puts("  have root := wordSlot ok.memory owner");
     puts("  have src := wordSlot ok.memory left");
@@ -1311,6 +1345,10 @@ fn frame_transfers(): void {
     puts("    5,s (d+6),s 1, 5,s (d+7),i, 22,s (d+8),s (d+6),5,s (d+7),");
     puts("    4,s (d+5),0,s (d+8)] ++ tail");
     puts("  let last := writeAt ss base 1 second (s (d+2)) choice");
+    puts("  have start : Confined base bytes st st := fun _ _ => rfl");
+    puts("  have saved1 := confine ok.memory src start (get args i)");
+    puts("  have saved2 := confine ok.memory dest saved1 (get args j)");
+    puts("  have before : Confined base bytes st last := confine ok.memory flag saved2 choice");
     puts("  dsimp only [Runtime.copies,List.cons_append,List.nil_append]");
     puts("  rw [step,live.2 i hi,Option.bind_eq_bind,Option.bind_some]");
     puts("  dsimp only");
@@ -1322,16 +1360,17 @@ fn frame_transfers(): void {
     puts("  rw [stored dest (Parameters.word ok typed hj),Option.bind_some,same,Option.bind_some]");
     puts("  rw [stored flag small,Option.bind_some]");
     puts("  change ∃ z, (if choice = 1 then arm ss base w a last m body else some (last,m,[])) =");
-    puts("    some (z,(moveValue m a (get args i) (get args j)).2) ∧ Live ss base w s arity args a z");
+    puts("    some (z,(moveValue m a (get args i) (get args j)).2) ∧ Live ss base w s arity args a z ∧ Confined base bytes st z");
     puts("  cases go : Cells.ElementCopy.allowed a (get args i) (get args j) with");
     puts("  | false =>");
     puts("    have no : choice ≠ 1 := by unfold choice;rw [go];decide");
     puts("    rw [ite_eq_right no,Cells.ElementCopy.failure m a _ _ go]");
-    puts("    exact ⟨_,rfl,keepFlag⟩");
+    puts("    exact ⟨_,rfl,keepFlag,before⟩");
     puts("  | true =>");
     puts("    have yes : choice = 1 := by unfold choice;rw [go];rfl");
     puts("    rw [ite_eq_left yes]");
-    puts("    exact copied ok typed admit kinds slots keepFlag hi hj init go tail");
+    puts("    obtain ⟨z,ran,live',after⟩ := copied ok typed admit kinds slots keepFlag hi hj init go tail");
+    puts("    exact ⟨z,ran,live',fun p far => (after p far).trans (before p far)⟩");
     puts("");
     puts("#print axioms checkedCopy");
 }
@@ -1355,7 +1394,7 @@ fn frame_call(): void {
     puts("    (run ss base w call a n (rows.drop 41) g u).map (prepend xs)");
     puts("");
     puts("theorem allCopies {w bytes ss base s arity args caller e t n call bound}");
-    puts("    (ok : Parameters.Checked (8*w) w bytes arity ss)");
+    puts("    (ok : Parameters.Checked (fun _ => 0) (8*w) w bytes arity ss)");
     puts("    (typed : Runtime.typed (8*w) arity args)");
     puts("    (admit : Admitted caller e t n w)");
     puts("    (space : Sequence.Space s arity bound)");
@@ -1387,7 +1426,7 @@ fn frame_call(): void {
     puts("    rw [List.length_cons,Nat.mul_succ,← Nat.add_assoc,Nat.add_right_comm] at room");
     puts("    have now := Nat.le_trans (Nat.le_add_right _ _) room");
     puts("    let more := Runtime.copies s (d+9) cs ++ tail");
-    puts("    obtain ⟨g,one,lg⟩ := checkedCopy ok typed admit head (Sequence.localBase space start now)");
+    puts("    obtain ⟨g,one,lg,_⟩ := checkedCopy ok typed admit head (Sequence.localBase space start now)");
     puts("      live hi hj init calls fit more");
     puts("    have safe := Cells.ElementCopy.total ready init (get args i) (get args j)");
     puts("    let a := array e n");

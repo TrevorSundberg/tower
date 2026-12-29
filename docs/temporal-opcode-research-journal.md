@@ -281527,3 +281527,20 @@ tools against the new generic checker produced identical exported
 proof text. See the Stronghold journal for the stopped run on the old
 base and the distinction between the export proof and the private
 helper experiment.
+
+## Stronghold follows the array across a private call
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--who-may-touch-a-borrowed-array-during-a-private-call)
+records the qualification of `170dc5181`, the previous Jenkins
+timeout, and the next export check. Run `tower-proof-export-frames`
+and `tower-proof-lean-last-reader` with Lean and replay enabled.
+The first check now projects the caller and private helper for
+`lent`, `relay` and `restock` on both word widths, including a
+fresh compilation of printed Foundation. A suspended caller keeps
+an exclusive reservation even when a failed guard leaves no heap
+operations. The helper returns the updated stack and permission to
+the caller. All 18 changed proof terms failed at their changed
+declarations on three replays each. These are sequential function
+proofs, conditional on the projection and the allocation and stack
+contracts. They establish no guarantee about a temporal repair,
+concurrent callers, program startup or code generation.

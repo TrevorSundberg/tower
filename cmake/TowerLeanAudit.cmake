@@ -3260,8 +3260,13 @@ if(LAST_READER AND EXPORT_FRAMES)
       Exit.other Exit.placed Exit.assigned Exit.nullResult Exit.closes Exit.actualSlots
       Exit.sound atEnd Start.across Start.flagSize Start.bind Start.owner Start.throughReturn
       Filling.outside Filling.together Filling.part Filling.loaded Filling.branchKeeps
-      Filling.decoded Filling.initializeHeap Transfer.saved Transfer.keep Transfer.copied
-      Transfer.checkedCopy Transfer.allCopies Transfer.sound Transfer.borrowed Transfer.verified Transfer.agree)
+      Filling.decoded Filling.initializeHeap Transfer.confine Transfer.saved Transfer.keep Transfer.copied
+      Transfer.checkedCopy Transfer.allCopies Transfer.sound Transfer.borrowed Transfer.verified Transfer.agree
+      BorrowedHelper.rootWord BorrowedHelper.supplied BorrowedHelper.window BorrowedHelper.verified
+      BorrowedHelper.resume BorrowedHelper.borrowedStep
+      BorrowedHelper.During.blocked BorrowedHelper.During.exchange
+      BorrowedHelper.During.all BorrowedHelper.During.controls
+      BorrowedHelper.sequence BorrowedHelper.sound BorrowedHelper.linked BorrowedHelper.agree)
     list(APPEND THEOREM "${scope}.Exports.${name}")
   endforeach()
   set(index 0)

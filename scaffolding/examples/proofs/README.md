@@ -2636,6 +2636,29 @@ into the helper even though the caller takes destination first and
 the helper takes source first. Returning a reference, retaining the
 pointer or passing it on to another function is outside this rule.
 
+To check the exported functions for **every index that fits a word**,
+run the export audit above first. Then try the three helper examples
+together.
+
+```sh
+prices=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-proof-check scaffolding --export-frame \
+  "$prices/lent.tower" first_price "$prices/relay.tower" last_price \
+  "$prices/restock.tower" last_price > Shelves.lean &&
+  LEAN_PATH=build/proofs lean Shelves.lean
+```
+
+In [relay](stronghold_access/relay.tower), try changing the first index
+from 0 to 3. The first call now skips its copy. It still gives the
+array back before the next call. In [restock](stronghold_access/restock.tower)
+the owner uses the same array directly before and after the loan.
+The [proof](../../tests/proof_loan_rules.tower) checks both stack
+frames, the range of each helper access and the return of exclusive
+access, including when the guard skips the copy. The caller keeps any
+valid loans on other allocations. The proof assumes room for both
+frames and a valid allocator. It covers the exported body. The
+recorded entry check above covers the startup calls.
+
 ### Copy between shelves
 
 Open **Stronghold copy between shelves** or edit
