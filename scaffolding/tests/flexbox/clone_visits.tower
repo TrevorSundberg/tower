@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Linux x64 hosted comparison. Link with the Event::publish wrapper
+// Linux x64 and Arm64 hosted comparison. Link with the Event::publish wrapper
 // used by absolute_events. IDs follow observed allocation order.
 // Use [--live|--wrong-clone|--absolute-contents|--keep-box] [--late|--silent] [first [last]]. A single seed
 // reports every visit and interleaved event for that history.
+// --grid [--misorder] [--late|--silent] [first [last]] compares a
+// transparent clone with the equivalent attached display edit.
+// Odd grid seeds use the attached edit. Their even neighbors change
+// the detached clone. The second half adds a minimum on one copied leaf.
 // Blocks of 1,024 combine the primary or split config with and
 // without edits to the source branches after a shallow copy.
 import tower;
@@ -17,6 +21,12 @@ import ..library.flexbox.model;
 import ..library.flexbox.config;
 import ..library.flexbox.events;
 import ..library.flexbox.children;
+import ..library.flexbox.grid;
+
+extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridRowStartAuto(node: ReferenceNode*): void;
+// The pinned Linux archives expose the same count queried by native_children.
+extern fn _ZNK8facebook4yoga4Node19getLayoutChildCountEv(node: ReferenceNode*): usize;
 
 extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
 extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
@@ -41,6 +51,7 @@ struct Branch {
 }
 
 struct Totals {
+    counts: usize; shorter: usize;
     histories: usize; passes: usize; nodes: usize; visits: usize; failed: usize;
     callbacks: usize; clones: usize; measured: usize; released: usize;
     state: usize; trace: usize; lifecycle: usize; observed: usize; events: VisitFailures;
@@ -239,7 +250,7 @@ fn check_layout(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*): bool {
             var ref = b.visits.refs[id];
             if a.live {
                 check_value(c, "width-style", node.style.width, YGNodeStyleGetWidth(ref));
-                var display: u32 = node.style.hidden ? 1 : (node.style.contents ? 2 : 0);
+                var display = convert(u32, flex_display(tree, id));
                 compare_flag(c, "display", display == YGNodeStyleGetDisplay(ref));
             }
             compare_flag(c, "secondary-config", (bits(usize, node.config) == a.secondary) ==
@@ -283,18 +294,123 @@ fn check_layout(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*): bool {
     return ok;
 }
 
+// Compare the recorded child count separately from placement. A callback
+// changes a detached panel to Contents before its owner can recount it.
+fn grid_passes(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*, late: FlexEvents*, misorder: bool): usize {
+    var tree = a.tree;
+    var refs = b.visits.refs;
+    var copy: usize = 0;
+    var panel: usize = 0;
+    var key = c.seed - 1;
+    var initial = (key & 8) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var flip = initial == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    for (var pass: usize = 0; pass < 9; pass++) {
+        c.pass = pass;
+        if pass == 1 {
+            copy = flex_clone(tree, 1);
+            var root = YGNodeClone(refs[1]);
+            if refs[copy] != root { trap("Clone identity lost", 0); }
+        }
+        var id: usize = pass == 0 || pass == 8 ? 1 : copy;
+        if pass == 2 {
+            panel = flex_child_at(tree, copy, 0);
+            if panel == 2 || refs[panel] != YGNodeGetChild(refs[copy], 0) ||
+                YGNodeGetOwner(refs[panel]) != refs[copy] || flex_node(tree, panel).parent != copy {
+                trap("Expected a private panel", 0);
+            }
+            if !a.transparent {
+                flex_set_display(tree, panel, FlexDisplay.Contents);
+                YGNodeStyleSetDisplay(refs[panel], 2);
+            }
+        }
+        if pass == 3 && late != null { tree.events = late; b.silent = false; }
+        if pass == 3 || pass == 5 {
+            // Edit only private descendants. Their peers in the original
+            // tree keep their own constraints and measurement cache.
+            for (var i: usize = 0; i < 3; i++) {
+                var parent = i == 2 ? copy : panel;
+                var slot: usize = i == 2 ? 1 : i;
+                var leaf = flex_child_at(tree, parent, slot);
+                var ref = YGNodeGetChild(refs[parent], slot);
+                if refs[leaf] != ref || leaf <= 5 || YGNodeGetOwner(ref) != refs[parent] ||
+                    flex_node(tree, leaf).parent != parent { trap("Expected private measured items", 0); }
+                if pass == 5 && i != 0 {
+                    flex_edit(tree, leaf).grid = null;
+                    YGNodeStyleSetGridColumnStartAuto(ref);
+                    YGNodeStyleSetGridRowStartAuto(ref);
+                }
+                if !flex_mark_dirty(tree, leaf) { trap("Missing grid measurement", 0); }
+                YGNodeMarkDirty(ref);
+            }
+        }
+        // A private edit can reach a still-dirty wrapper. The control
+        // repeats the request without invalidating any of the three items.
+        if pass == 4 && (key & 64) != 0 {
+            var leaf = flex_child_at(tree, panel, 0);
+            flex_set_dimension(tree, leaf, FlexDimension.MinWidth, flex_points(46));
+            YGNodeStyleSetMinWidth(refs[leaf], 46);
+            c.node = leaf;
+            check_value(c, "private-min", flex_node(tree, leaf).style.min_width, YGNodeStyleGetMinWidth(refs[leaf]));
+        }
+        if pass == 6 {
+            // Attached transitions restore the owner's count even when
+            // the final display is unchanged.
+            flex_set_display(tree, panel, FlexDisplay.Flex);
+            YGNodeStyleSetDisplay(refs[panel], 0);
+            flex_set_display(tree, panel, FlexDisplay.Contents);
+            YGNodeStyleSetDisplay(refs[panel], 2);
+        }
+        compare_nodes(tree, refs, c, false);
+        c.pass = pass;
+        var width: f32 = id == 1 ? 150 : (pass == 7 ? 93.5 : 112);
+        var dir = pass >= 5 && pass < 8 ? flip : initial;
+        flex_layout(tree, id, width, 72, dir);
+        YGNodeCalculateLayout(refs[id], width, 72, convert(u32, dir));
+        var pending: FlexCursor[4];
+        var local: usize = 0;
+        if !flex_count_layout_children(tree, id, &pending[0], 4, &local) { trap("Count scratch too short", 0); }
+        var native = _ZNK8facebook4yoga4Node19getLayoutChildCountEv(refs[id]);
+        c.node = id;
+        compare_number(c, "grid-count", convert(f32, local), convert(f32, native));
+        totals.counts++;
+        if id == copy && YGNodeStyleGetDisplay(YGNodeGetChild(refs[id], 0)) == 2 && native == 2 { totals.shorter++; }
+        if c.verbose {
+            var wrapper = YGNodeGetChild(refs[id], 0);
+            printf("COUNT %s seed=%zu pass=%zu count=%zu %s dirty=%u width=%08x\n", c.name,
+                c.seed, pass, native, "panel", convert(u32, YGNodeIsDirty(wrapper)), bits(u32, YGNodeLayoutGetRawWidth(wrapper)));
+            for (var i: usize = 0; i < 3; i++) {
+                var trace = &b.trace[i];
+                if trace.count != 0 {
+                    printf("TRACE %s seed=%zu pass=%zu item=%zu %s first=%u count=%u\n",
+                        c.name, c.seed, pass, i, "native", trace.calls[0].order, convert(u32, trace.count));
+                }
+            }
+        }
+        // Perturb the recording only. Keep geometry, callback counts,
+        // layout visits and the live graphs unchanged.
+        if misorder && pass == 3 {
+            if a.trace[0].count == 0 || a.trace[2].count == 0 { trap("Expected two callbacks", 0); }
+            var first = a.trace[0].calls[0].order;
+            a.trace[0].calls[0].order = a.trace[2].calls[0].order;
+            a.trace[2].calls[0].order = first;
+        }
+        if !check_layout(c, a, b, totals) { break; }
+    }
+    return copy;
+}
+
 fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool, keep_box: bool,
-    verbose: bool, totals: Totals*): void {
+    grid: bool, misorder: bool, verbose: bool, totals: Totals*): void {
     var key = seed - 1;
-    var shape = (key / 8) % 8;
-    var flags = key / 64;
-    var c: Comparison = { name: "clone", seed: convert(usize, seed), verbose: verbose, ..default };
+    var shape = grid ? 0 : (key / 8) % 8;
+    var flags = grid ? 0 : key / 64;
+    var c: Comparison = { name: grid ? "clone-grid" : "clone", seed: convert(usize, seed), verbose: verbose, ..default };
     var nodes: FlexNode[32];
     var refs: ReferenceNode*[33] = default;
     var links: FlexLink[32];
     var tree = flex_tree(&nodes[0], 32);
     flex_share_storage(&tree, &links[0], 32);
-    var a: Branch = { choice: convert(Choice, key % 8), tree: &tree, ..default };
+    var a: Branch = { choice: grid ? Choice.Default : convert(Choice, key % 8), tree: &tree, ..default };
     var b: Branch = { choice: a.choice, silent: listen != Listen.Always, ..default };
     a.live = live;
     b.live = live;
@@ -309,7 +425,7 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool
     row.axis = (flags & 1) == 0 ? FlexAxis.Row : FlexAxis.Column;
     row.items = (flags & 2) == 0 ? FlexAlign.Start : FlexAlign.Stretch;
     var parent = root;
-    if shape != 0 {
+    if grid || shape != 0 {
         parent = flex_add_configured(&tree, root, &settings);
         var group = flex_edit(&tree, parent);
         group.items = FlexAlign.Start;
@@ -319,7 +435,7 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool
         if shape == 4 { group.hidden = true; }
         if shape == 5 { group.position = FlexPosition.Absolute; }
         if shape == 6 { group.width = flex_points(55); }
-        if shape == 6 || (live && shape != 3) {
+        if shape == 6 || (!grid && live && shape != 3) {
             parent = flex_add_configured(&tree, parent, &settings);
             flex_edit(&tree, parent).contents = true;
         }
@@ -336,6 +452,34 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool
         if shape == 7 && i == 0 { flex_edit(&tree, id).hidden = true; }
         if (flags & 4) != 0 && i == 2 { flex_set_order(&tree, id, -1); }
         flex_set_measure(&tree, id, bits(usize, &a.trace[i]), trace_measure);
+    }
+    var tracks: FlexTrack[2] = default;
+    var plan: FlexGrid = default;
+    var locked: FlexGrid = default;
+    var definite: FlexGrid = default;
+    var span: FlexGrid = default;
+    if grid {
+        // A copied panel holds the auto and partially positioned leaves.
+        // The third measured item is its sibling. Clearing the lines
+        // distinguishes placement order from document and flex order.
+        row.display_grid = true;
+        row.grid = &plan;
+        plan.by_column = (key & 2) != 0;
+        plan.dense = (key & 4) != 0;
+        plan.columns.tracks = { data: &tracks[0], count: 2 };
+        plan.rows.tracks = plan.columns.tracks;
+        if (key & 16) != 0 { tracks[1].min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+        if (key & 32) != 0 {
+            span.columns.end = flex_grid_line(2, true);
+            flex_edit(&tree, leaves[0]).grid = &span;
+        }
+        if plan.by_column { locked.columns.start = flex_grid_line(1, false); }
+        else { locked.rows.start = flex_grid_line(1, false); }
+        definite.columns.start = flex_grid_line(1, false);
+        definite.rows.start = flex_grid_line(2, false);
+        flex_edit(&tree, leaves[1]).grid = &locked;
+        flex_edit(&tree, leaves[2]).grid = &definite;
+        flex_set_order(&tree, leaves[2], -1);
     }
     var config = oracle_open(&tree, &refs[0], 33);
     var hook: VisitHook = { context: bits(usize, &b), publish: watch, ..default };
@@ -380,7 +524,11 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool
     var fork: usize = 0;
     var first: ReferenceNode* = null;
     var second: ReferenceNode* = null;
-    for (var pass: usize = 0; pass < 9; pass++) {
+    if grid {
+        copy = grid_passes(&c, &a, &b, totals, listen == Listen.Late ? &events : null, misorder);
+        first = refs[copy];
+    }
+    for (var pass: usize = 0; !grid && pass < 9; pass++) {
         c.pass = pass;
         if pass == 2 {
             copy = flex_clone(&tree, root);
@@ -468,17 +616,22 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var grid = argc > 1 && strcmp(argv[1], "--grid") == 0;
+    if grid { argc--; argv++; }
+    var misorder = grid && argc > 1 && strcmp(argv[1], "--misorder") == 0;
+    if misorder { argc--; argv++; }
     var wrong = argc > 1 && strcmp(argv[1], "--wrong-clone") == 0;
     var keep_box = argc > 1 && strcmp(argv[1], "--keep-box") == 0;
     var transparent = keep_box || (argc > 1 && strcmp(argv[1], "--absolute-contents") == 0);
     var live = wrong || transparent || (argc > 1 && strcmp(argv[1], "--live") == 0);
     if live { argc--; argv++; }
+    if grid && live { return 2; }
     var listen = Listen.Always;
     if argc > 1 && strcmp(argv[1], "--silent") == 0 { listen = Listen.Silent; }
     if argc > 1 && strcmp(argv[1], "--late") == 0 { listen = Listen.Late; }
     if listen != Listen.Always { argc--; argv++; }
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
-    var limit: u32 = transparent ? 512 : 4096;
+    var limit: u32 = grid ? 128 : (transparent ? 512 : 4096);
     var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
     if first == 0 || first > last || last > limit || argc > 3 { return 2; }
     var totals: Totals = default;
@@ -487,21 +640,27 @@ export fn main(argc: i32, argv: u8**): i32 {
         // the original seed numbers in diagnostics and event traces.
         var key = seed - 1;
         var source = transparent ? 41 + (key / 8) * 64 + key % 8 : seed;
-        history(source, listen, live, wrong, transparent, keep_box, argc == 2, &totals);
+        history(source, listen, live || grid, wrong, transparent || (grid && (key & 1) != 0),
+            keep_box, grid, misorder, argc == 2, &totals);
     }
-    if transparent { printf("PANEL %s replacements=%zu\n", "clone", totals.replacements, 0, 0, "", 0, 0); }
-    if live {
-        printf("LIVE %s alternate=%zu fallback=%zu custom=%zu %s dirty=%u\n", "clone", totals.alternate,
+    var name = grid ? "clone-grid" : "clone";
+    if transparent { printf("PANEL %s replacements=%zu\n", name, totals.replacements, 0, 0, "", 0, 0); }
+    if grid {
+        printf("COUNT %s checked=%zu shorter=%zu replacements=%zu\n", name,
+            totals.counts, totals.shorter, totals.replacements, "", 0, 0);
+    }
+    if live || grid {
+        printf("LIVE %s alternate=%zu fallback=%zu custom=%zu %s dirty=%u\n", name, totals.alternate,
             totals.fallback, totals.custom, "containers", convert(u32, totals.dirty), 0);
     }
     printf("TOTAL %s histories=%zu passes=%zu nodes=%zu %s visits=%u failures=%u\n",
-        "clone", totals.histories, totals.passes, totals.nodes, "reference", convert(u32, totals.visits), convert(u32, totals.failed));
+        name, totals.histories, totals.passes, totals.nodes, "reference", convert(u32, totals.visits), convert(u32, totals.failed));
     printf("CALLS %s callbacks=%zu allocated=%zu measures=%zu %s released=%u\n",
-        "clone", totals.callbacks, totals.clones, totals.measured, "nodes", convert(u32, totals.released), 0);
-    printf("OBSERVED %s passes=%zu\n", "clone", totals.observed, 0, 0, "", 0, 0);
+        name, totals.callbacks, totals.clones, totals.measured, "nodes", convert(u32, totals.released), 0);
+    printf("OBSERVED %s passes=%zu\n", name, totals.observed, 0, 0, "", 0, 0);
     printf("FAILURES %s state=%zu trace=%zu lifecycle=%zu %s order=%u stats=%u\n",
         "passes", totals.state, totals.trace, totals.lifecycle, "events",
         convert(u32, totals.events.order), convert(u32, totals.events.stats));
-    report_measures("clone", &totals.events);
+    report_measures(name, &totals.events);
     return totals.failed == 0 ? 0 : 1;
 }

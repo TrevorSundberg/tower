@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import library.testing;
 import ..library.flexbox;
+import ..library.flexbox.baseline;
 import ..library.flexbox.grid;
 import ..library.flexbox.sizing;
 import ..library.flexbox.model;
@@ -1496,4 +1497,92 @@ test() {
     flex_dirty(&tree, 2);
     flex_layout(&tree, 1, 16777218, 16777218, FlexDirection.Ltr);
     assert(bits(u32, nodes[1].layout.raw.width) == 0x3f2aaaab);
+}
+
+// Reduced grid_baseline_edits histories. The outer row requests the
+// inner grid's baseline after moving without resizing. With a fixed or
+// capped height the three labels can move without a new layout.
+struct BaselineLabel { width: f32; height: f32; half: bool; measures: usize; lines: usize; last: f32; }
+
+fn baseline_text(context: usize, w: FlexConstraint, h: FlexConstraint): FlexSize {
+    var label = bits(BaselineLabel*, context);
+    label.measures++;
+    var width = label.width;
+    var height = label.height;
+    if w.mode != FlexMode.Undefined && w.value < width { height *= 2; }
+    if w.mode == FlexMode.Exactly || w.value < width { width = w.value; }
+    if h.mode == FlexMode.Exactly || h.value < height { height = h.value; }
+    return { width: width, height: height };
+}
+
+fn baseline_mark(context: usize, w: f32, h: f32): f32 {
+    var label = bits(BaselineLabel*, context);
+    label.lines++;
+    label.last = w;
+    return label.half ? h * 0.5 : h * 0.75;
+}
+
+test() {
+    var selected: usize[10] = {3, 5, 3, 5, 4, 5, 5, 5, 4, 5};
+    for (var kind: usize = 0; kind < 10; kind++) {
+        var nodes: FlexNode[7];
+        var tree = flex_tree(&nodes[0], 7);
+        tree.grid_lanes = kind == 9;
+        tree.scale = 0;
+        var tracks: FlexTrack[5] = default;
+        var grids: FlexGrid[2] = default;
+        var panel: usize = 0;
+        for (var i: usize = 0; i < 2; i++) {
+            if i == 1 && kind == 8 {
+                panel = flex_add(&tree, panel);
+                flex_set_display(&tree, panel, FlexDisplay.Contents);
+            }
+            panel = flex_add(&tree, panel);
+            var box = flex_edit(&tree, panel);
+            box.display_lanes = i == 1 && tree.grid_lanes;
+            box.display_grid = !box.display_lanes;
+            box.grid = &grids[i];
+            box.grid.columns.tracks = { data: &tracks[2 * i], count: 2 + i };
+            box.column_gap = flex_points(2.5);
+            box.items = i == 1 && kind == 5 ? FlexAlign.Start : FlexAlign.Baseline;
+        }
+        if kind == 6 { nodes[1].style.height = flex_points(44); }
+        if kind == 7 {
+            nodes[1].style.max_height = flex_points(12);
+            tracks[3].min = { unit: FlexTrackUnit.Points, value: 37.25 };
+        }
+        var labels: BaselineLabel[4] = default;
+        for (var i: usize = 0; i < 4; i++) {
+            var id = flex_add(&tree, i == 3 ? 1 : panel);
+            labels[i].width = 41.5 + 3 * convert(f32, i);
+            labels[i].height = 7 + 2 * convert(f32, i);
+            labels[i].half = i % 2 == 1;
+            flex_set_measure(&tree, id, bits(usize, &labels[i]), baseline_text);
+            flex_node(&tree, id).baseline = baseline_mark;
+        }
+        if kind != 0 && kind != 8 { flex_set_order(&tree, 5, -1); }
+        if kind == 2 || kind == 3 { flex_edit(&tree, 5).align = FlexAlign.Start; }
+        if kind == 3 { flex_reference(&tree, 5, true); }
+        if kind == 4 { flex_set_order(&tree, 4, -1); }
+        flex_layout(&tree, 1, 191.25, FlexUndefined, FlexDirection.Ltr);
+        if kind == 9 { assert(nodes[0].layout.raw.height == 14.75 && nodes[5].layout.position.top == 1.75); }
+        for (var pass = 0; pass < 2; pass++) {
+            foreach (var &label in &labels) { label.lines = 0; label.measures = 0; }
+            foreach (var &node in &nodes) { node.new_layout = false; }
+            if pass == 1 { flex_set(&flex_edit(&tree, 1).inset, FlexEdge.Top, flex_points(9.25)); }
+            flex_layout(&tree, 1, 191.25, FlexUndefined, FlexDirection.Ltr);
+            assert(nodes[0].new_layout && flex_node(&tree, panel).baseline_child == selected[kind]);
+            assert(nodes[0].layout.position.top == (pass == 0 ? 0 : 9.25));
+            for (var i: usize = 0; i < 4; i++) {
+                var aligned = kind == 8 || (kind < 5 && (i != 2 || (kind != 2 && kind != 3)));
+                var visits: usize = i < 3 && aligned ? 2 : 0;
+                if i == 3 || i + panel + 1 == selected[kind] { visits++; }
+                assert(labels[i].measures == 0 && labels[i].lines == (pass == 0 ? 0 : visits));
+                assert(nodes[i + panel].new_layout == (pass == 1 && (kind < 6 || kind >= 8 || i == 3)));
+            }
+            if pass == 1 && kind == 7 {
+                assert(nodes[4].layout.raw.width == 49.25 && labels[2].last == 47.5);
+            }
+        }
+    }
 }

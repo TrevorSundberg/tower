@@ -119,8 +119,12 @@ enum FlexHit: u8 { None, Layout, Measurement }
 struct FlexSample {
     owner: FlexSize; limit: FlexSize; result: FlexSize;
 }
+var FlexLayoutProbe: u8 = 9;
 struct FlexHistory {
     entries: FlexSample[8]; modes: u32; count: u8; basis_slots: u8;
+    // A measured leaf's latest probe can differ from its visible box.
+    // Zero selects the box, 1 through 8 a sample and 9 the layout cache.
+    probe: u8;
     edge_width: f32;
 }
 struct FlexMeasurement {
@@ -330,6 +334,7 @@ fn flex_link(tree: FlexTree*, child: usize, next: FlexLink*): FlexLink* {
 fn flex_forget_size(node: FlexNode*): void {
     node.has_basis = false;
     node.measurement.valid = false;
+    node.history.probe = 0;
     node.history.count = 0;
     node.intrinsic_width.valid = false;
     node.intrinsic_height.valid = false;

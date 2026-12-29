@@ -189,8 +189,16 @@ fn flex_sample_owner(node: FlexNode*, old: FlexSize, owner: FlexSize): bool {
 
 fn flex_cached_result(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConstraint,
     margin: FlexSize, result: FlexSize*): FlexHit {
+    return flex_cached_probe(node, owner, x, y, margin, result, null);
+}
+
+// The caller inspecting cache compatibility leaves the probe unchanged.
+// A measurement records its source for later recursive baseline queries.
+fn flex_cached_probe(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: FlexConstraint,
+    margin: FlexSize, result: FlexSize*, probe: u8*): FlexHit {
     var cache = &node.measurement;
     if cache.layout && flex_sample_owner(node, cache.frame, owner) && flex_cache_fits(cache, x, y, margin) {
+        if probe != null { *probe = FlexLayoutProbe; }
         *result = cache.size;
         return FlexHit.Layout;
     }
@@ -203,6 +211,7 @@ fn flex_cached_result(node: FlexNode*, owner: FlexSize, x: FlexConstraint, y: Fl
         var b: FlexConstraint = { mode: convert(FlexMode, (bits4 >> 2) & 3), value: entry.limit.height };
         if flex_reusable(a, x, entry.result.width, margin.width, cache.scale) &&
             flex_reusable(b, y, entry.result.height, margin.height, cache.scale) {
+            if probe != null { *probe = convert(u8, i + 1); }
             *result = entry.result;
             return FlexHit.Measurement;
         }
@@ -254,6 +263,7 @@ fn flex_leaf_cache(tree: FlexTree*, node: FlexNode*): void {
     if cache.valid && !cache.container && cache.version == version && cache.fused == tree.fused_sizes &&
         cache.direction == node.owner_direction && cache.scale == flex_scale(tree, node) &&
         cache.errata == flex_errata(tree, node) { return; }
+    node.history.probe = 0;
     node.history.count = 0;
     *cache = { valid: true, version: version, fused: tree.fused_sizes, direction: node.owner_direction,
         scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
@@ -373,7 +383,7 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
     // a callback later permits reuse under a compatible offer.
     if measured && (cache.layout || history.count != 0) {
         var hit: FlexSize = default;
-        var source = flex_cached_result(node, owner, limit_x, limit_y, margin, &hit);
+        var source = flex_cached_probe(node, owner, limit_x, limit_y, margin, &hit, layout ? null : &history.probe);
         if source != FlexHit.None {
             if layout { node.last_hit = source; }
             if layout && !flex_same(history.edge_width, owner.width) {
@@ -419,6 +429,7 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
     } else {
         var modes = convert(u32, x.mode) | (convert(u32, y.mode) << 2);
         flex_record_sample(history, owner, { width: limit_x.value, height: limit_y.value }, result, modes);
+        history.probe = history.count;
         if tree.events != null {
             flex_observe(tree, flex_event_id(tree, node), FlexVisit.Measure, convert(u32, history.count));
         }

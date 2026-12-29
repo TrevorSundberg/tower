@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MIT
+// A grid inside a grid. Both align to text baselines. Edit a span
+// and hide a peer together, then change text, reverse and restore.
+// The two last layouts move the outer grid and restore it.
+// Each block of 1,024 seeds changes baseline selection. In order these
+// use normal labels, a lower order on the last label, excluding it from
+// alignment, marking it as a reference, tying the last two, and no aligned
+// labels. The last two blocks add fixed height and maximum height.
+// --wrapper inserts a transparent ancestor. --lanes switches the inner
+// grid to lane layout. Follow these flags with --swap to exchange the
+// first observed inner and outer baseline ordinals on the first pass.
+// Use the native archive and event wrapper used by baseline_pairs.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.baseline;
+import ..library.flexbox.events;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Reading { sequence: u32; width: f32; height: f32; position: f32; }
+struct Label {
+    offers: Trace; lines: Reading[128]; count: usize;
+    width: f32; tall: f32; ratio: f32;
+}
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+
+fn read_line(key: usize, w: f32, h: f32): f32 {
+    var leaf = bits(Label*, key);
+    if leaf.count == 128 { trap("Baseline list full", 0); }
+    *leaf.offers.sequence += 1;
+    var pos = leaf.ratio * h;
+    leaf.lines[leaf.count] = { sequence: *leaf.offers.sequence, width: w, height: h, position: pos };
+    leaf.count++;
+    return pos;
+}
+
+fn native_line(node: ReferenceNode*, w: f32, h: f32): f32 {
+    return read_line(bits(usize, YGNodeGetContext(node)), w, h);
+}
+
+fn text_size(key: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var leaf = bits(Label*, key);
+    var wraps = x.mode != FlexMode.Undefined && x.value < leaf.width;
+    leaf.offers.intrinsic = { width: leaf.width, height: wraps ? leaf.tall * 2 : leaf.tall };
+    return trace_measure(bits(usize, &leaf.offers), x, y);
+}
+
+fn native_text(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var box = text_size(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, box.width)) | (convert(u64, bits(u32, box.height)) << 32));
+}
+
+fn check_label(c: Comparison*, a: Label*, b: Label*): void {
+    compare_calls(c, &a.offers, &b.offers);
+    compare_flag(c, "baseline-count", a.count == b.count);
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var x = a.lines[i];
+        var y = b.lines[i];
+        count_difference(c, "ordinal", x.sequence, y.sequence);
+        compare_number(c, "width", x.width, y.width);
+        compare_number(c, "height", x.height, y.height);
+        compare_number(c, "position", x.position, y.position);
+    }
+    if c.verbose {
+        printf("%s n=%zu calls=%zu lines=%zu %s=%u\n", "native", c.node, b.offers.count, b.count, "pass", convert(u32, c.pass), 0);
+    }
+    a.offers.count = 0;
+    b.offers.count = 0;
+    a.count = 0;
+    b.count = 0;
+}
+
+// Screen coordinates include ancestor offsets. Neither a transparent
+// wrapper nor a hidden label contributes a rectangle.
+struct Frame { visible: bool; x: f32; y: f32; width: f32; height: f32; }
+struct Step { changed: usize; notified: usize; missed: u32; same: u32; }
+extern fn YGNodeStyleGetDisplay(n: ReferenceNode*): u32;
+
+fn moved(a: Frame, b: Frame): bool {
+    if a.visible != b.visible { return true; }
+    if !a.visible { return false; }
+    return a.x != b.x || a.y != b.y || a.width != b.width || a.height != b.height;
+}
+
+fn screen(tree: FlexTree*, id: usize): Frame {
+    var n = flex_node(tree, id);
+    var answer: Frame = { visible: !n.style.hidden && !n.style.contents,
+        width: n.layout.size.width, height: n.layout.size.height, ..default };
+    while true {
+        if !n.style.contents {
+            answer.x += n.layout.position.left;
+            answer.y += n.layout.position.top;
+        }
+        if n.parent == 0 { return answer; }
+        n = flex_node(tree, n.parent);
+    }
+}
+
+fn original_screen(n: ReferenceNode*): Frame {
+    var display = YGNodeStyleGetDisplay(n);
+    var box: Frame = { visible: display != 1 && display != 2, width: YGNodeLayoutGetWidth(n),
+        height: YGNodeLayoutGetHeight(n), ..default };
+    while n != null {
+        if YGNodeStyleGetDisplay(n) != 2 {
+            box.x += YGNodeLayoutGetLeft(n);
+            box.y += YGNodeLayoutGetTop(n);
+        }
+        n = YGNodeGetOwner(n);
+    }
+    return box;
+}
+
+struct Counts {
+    steps: Step[10];
+    histories: usize; failed: usize; nodes: usize; marks: usize; offers: usize; visits: usize;
+    before: usize; after: usize; callbacks: usize; events: usize; observed: usize;
+}
+struct Settings { late: bool; silent: bool; swap: bool; verbose: bool; wrapper: bool; lanes: bool; }
+
+fn check_grid(seed: usize, options: Settings, total: Counts*): void {
+    var plan = (seed - 1) % 1024;
+    var group = (seed - 1) / 1024;
+    var nodes: FlexNode[7];
+    var tree = flex_tree(&nodes[0], 7);
+    tree.grid_lanes = options.lanes;
+    tree.scale = (plan & 1) != 0 ? 2 : 0;
+    var styles: FlexGrid[3] = default;
+    var tracks: FlexTrack[5] = default;
+    if (plan & 2) != 0 { tracks[0].min = { unit: FlexTrackUnit.Points, value: 108.5 }; }
+    if (plan & 4) != 0 { tracks[1].min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+    if (plan & 8) != 0 { tracks[2].min = { unit: FlexTrackUnit.Percent, value: 35 }; }
+    if (plan & 16) != 0 { tracks[3].min = { unit: FlexTrackUnit.Points, value: 37.25 }; }
+    if (plan & 32) != 0 { tracks[4].min = { unit: FlexTrackUnit.Fr, value: 1 }; }
+    var panel: usize = 0;
+    for (var i: usize = 0; i < 2; i++) {
+        var owner = i;
+        if i == 1 && options.wrapper {
+            owner = flex_add(&tree, 1);
+            flex_set_display(&tree, owner, FlexDisplay.Contents);
+        }
+        panel = flex_add(&tree, owner);
+        var parent = flex_edit(&tree, panel);
+        parent.display_lanes = i == 1 && options.lanes;
+        parent.display_grid = !parent.display_lanes;
+        parent.grid = &styles[i];
+        parent.grid.columns.tracks = { data: &tracks[2 * i], count: 2 + i };
+        parent.column_gap = flex_points(2.5);
+        parent.items = i == 1 && group == 5 ? FlexAlign.Start : FlexAlign.Baseline;
+        if i == 1 && group == 6 { parent.height = flex_points(44); }
+        if i == 1 && group == 7 { parent.max_height = flex_points(12); }
+    }
+    var first = panel + 1;
+    styles[2].columns.end = flex_grid_line(1, true);
+    for (var i: usize = 0; i < 4; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, i == 3 ? 1 : panel));
+        if i == 0 { child.grid = &styles[2]; }
+        if i == 2 && group != 0 { child.order = -1; }
+        if i == 2 && (group == 2 || group == 3) { child.align = FlexAlign.Start; }
+        if i == 2 && group == 3 { flex_reference(&tree, first + 2, true); }
+        if i == 1 && group == 4 { child.order = -1; }
+        if i == 1 && (plan & 64) != 0 { flex_set(&child.margin, FlexEdge.Top, flex_points(3.5)); }
+    }
+    var refs: ReferenceNode*[8];
+    var cfg = oracle_open(&tree, &refs[0], 8);
+    defer oracle_close(cfg, &refs[0]);
+    var local: Label[4] = default;
+    var native: Label[4] = default;
+    var tick: u32 = 0;
+    var step: u32 = 0;
+    for (var i: usize = 0; i < 4; i++) {
+        var id = first + i;
+        local[i].width = 41.5 + convert(f32, i) * 3;
+        local[i].tall = 7 + convert(f32, i) * 2;
+        local[i].ratio = i % 2 == 0 ? 0.75 : 0.5;
+        native[i] = local[i];
+        local[i].offers.sequence = &tick;
+        native[i].offers.sequence = &step;
+        flex_set_measure(&tree, id, bits(usize, &local[i]), text_size);
+        flex_node(&tree, id).baseline = read_line;
+        YGNodeSetContext(refs[id], bits(Trace*, &native[i]));
+        YGNodeSetMeasureFunc(refs[id], native_text);
+        YGNodeSetBaselineFunc(refs[id], native_line);
+    }
+    var own: Observed = default;
+    var other: Observed = default;
+    var hook: VisitHook = { log: &other, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var store: FlexListener = default;
+    var events = flex_events(&store, 1);
+    if !options.silent && !flex_listen(&events, bits(usize, &own), capture) { trap("Listener rejected", 0); }
+    var before: Comparison = { name: "before", seed: seed, verbose: options.verbose, ..default };
+    var after = before;
+    after.name = "after";
+    var signals = before;
+    signals.name = "callback";
+    var order = before;
+    order.name = "events";
+    var prior: Frame[8] = default;
+    var previous: Frame[8] = default;
+    var diffs: VisitFailures = default;
+    for (var pass: usize = 0; pass < 10; pass++) {
+        if pass == 2 || pass == 5 {
+            var hidden: usize = (plan & 128) != 0 ? first + 3 : first + 1;
+            var span: i32 = pass == 2 ? 2 : 1;
+            flex_edit(&tree, first).grid.columns.end = flex_grid_line(span, true);
+            YGNodeStyleSetGridColumnEndSpan(refs[first], span);
+            var display = pass == 2 ? FlexDisplay.None : FlexDisplay.Flex;
+            flex_set_display(&tree, hidden, display);
+            YGNodeStyleSetDisplay(refs[hidden], convert(u32, display));
+        }
+        if pass == 3 || pass == 6 {
+            local[2].tall = pass == 3 ? 19.25 : 11;
+            native[2].tall = local[2].tall;
+            flex_mark_dirty(&tree, first + 2);
+            YGNodeMarkDirty(refs[first + 2]);
+        }
+        if pass == 8 || pass == 9 {
+            var y: f32 = pass == 8 ? 9.25 : 0;
+            flex_set(&flex_edit(&tree, 1).inset, FlexEdge.Top, flex_points(y));
+            YGNodeStyleSetPosition(refs[1], convert(u32, FlexEdge.Top), y);
+        }
+        var rtl = ((plan & 256) != 0) != (pass == 4 || pass == 5);
+        var offer: FlexSize = { width: (plan & 512) == 0 ? 191.25 : FlexUndefined, height: FlexUndefined };
+        if pass == 4 { offer.width = 121; }
+        own = default;
+        other = { nodes: tree.count, refs: &refs[0], ..default };
+        if !options.silent && pass == (options.late ? 2 : 0) { tree.events = &events; }
+        compare_nodes(&tree, &refs[0], &before, false);
+        var direction = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
+        flex_layout(&tree, 1, offer.width, offer.height, direction);
+        YGNodeCalculateLayout(refs[1], offer.width, offer.height, convert(u32, direction));
+        var changes = &total.steps[pass];
+        for (var id: usize = 1; id <= tree.count; id++) {
+            after.node = id;
+            var box = screen(&tree, id);
+            var ref_box = original_screen(refs[id]);
+            var delta = moved(prior[id], box);
+            var notified = flex_node(&tree, id).new_layout;
+            compare_flag(&after, "visible", box.visible == ref_box.visible);
+            compare_flag(&after, "moved", delta == moved(previous[id], ref_box));
+            if box.visible {
+                compare_number(&after, "screen-x", box.x, ref_box.x);
+                compare_number(&after, "screen-y", box.y, ref_box.y);
+            }
+            if options.verbose && delta != notified {
+                printf("BOX %s seed=%zu pass=%zu node=%zu %s changed=%u flagged=%u\n",
+                    "grid", seed, pass, id, "result", convert(u32, delta), convert(u32, notified));
+            }
+            if delta { changes.changed++; }
+            if notified { changes.notified++; }
+            if delta && !notified { changes.missed++; }
+            if !delta && notified { changes.same++; }
+            prior[id] = box;
+            previous[id] = ref_box;
+        }
+        compare_nodes(&tree, &refs[0], &after, true);
+        if options.swap && pass == 0 {
+            var mark: usize = 0;
+            while mark < 3 && local[mark].count == 0 { mark++; }
+            if mark == 3 || local[3].count == 0 { trap("Expected two visible labels", 0); }
+            var old = local[mark].lines[0].sequence;
+            local[mark].lines[0].sequence = local[3].lines[0].sequence;
+            local[3].lines[0].sequence = old;
+        }
+        signals.pass = pass;
+        for (var i: usize = 0; i < 4; i++) {
+            signals.node = i + first;
+            total.offers += native[i].offers.count;
+            total.marks += native[i].count;
+            check_label(&signals, &local[i], &native[i]);
+        }
+        if tree.events != null {
+            order.pass = pass;
+            inspect_events(&order, &own, &other, &diffs, options.verbose);
+            total.visits += other.count;
+            total.observed++;
+        }
+        tick = 0;
+        step = 0;
+    }
+    total.histories++;
+    total.nodes += before.visits + after.visits;
+    total.before += before.errors;
+    total.after += after.errors;
+    total.callbacks += signals.errors;
+    total.events += order.errors;
+    if before.errors + after.errors + signals.errors + order.errors != 0 { total.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var options: Settings = default;
+    if argc > 1 && strcmp(argv[1], "--wrapper") == 0 { options.wrapper = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--lanes") == 0 { options.lanes = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--swap") == 0 { options.swap = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--late") == 0 { options.late = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--silent") == 0 { options.silent = true; argc--; argv++; }
+    if options.late && options.silent { return 2; }
+    options.verbose = argc == 2;
+    var first = argc > 1 ? seed_value(argv[1]) : 1;
+    var last = argc > 2 ? seed_value(argv[2]) : options.verbose ? first : 8192;
+    if first < 1 || first > last || last > 8192 || argc > 3 { return 2; }
+    var totals: Counts = default;
+    for (var id = first; id <= last; id++) { check_grid(convert(usize, id), options, &totals); }
+    for (var pass: usize = 0; pass < 10; pass++) {
+        var s = totals.steps[pass];
+        printf("%s pass=%zu changed=%zu flagged=%zu %s changed-only=%u flagged-only=%u\n",
+            "boxes", pass, s.changed, s.notified, "delta", s.missed, s.same);
+    }
+    printf("%s layouts=%zu before=%zu after=%zu\n", "grid", totals.histories * 10, totals.nodes / 2, totals.nodes / 2, "", 0, 0);
+    printf("%s histories=%zu failed=%zu nodes=%zu %s=%u\n", "grid", totals.histories,
+        totals.failed, totals.nodes, "observed", convert(u32, totals.observed), 0);
+    printf("%s measures=%zu baselines=%zu visits=%zu\n", "signals", totals.offers, totals.marks, totals.visits, "", 0, 0);
+    printf("%s pre=%zu post=%zu callbacks=%zu %s=%u\n", "errors", totals.before, totals.after,
+        totals.callbacks, "events", convert(u32, totals.events), 0);
+    return totals.failed == 0 ? 0 : 1;
+}

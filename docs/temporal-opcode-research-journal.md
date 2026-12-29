@@ -280977,3 +280977,163 @@ building script_pair_checks cannot read that qualifier yet. Keep the
 existing script rule and native fixtures intact until bootstrap adoption.
 The separate trial also showed that a colliding type name can change
 the Foundation name the packager sees.
+
+## Flexbox baseline selection after nested grid edits, December 29, 2026
+
+The shared display and wrapping changes landed at `740346a9`.
+The first precommit run timed out in browser testing after 15 minutes.
+An unchanged retry on tree `118c58839ebbd1550709b457a54e94f64bb442db`
+passed in 13m36.45s. Jenkins 1339 ran all six Flexbox groups successfully.
+Its subsequent Temporal splice timing check recorded a slow repair at
+revision 31. It took 2,128,605 ns against 809,642 ns fresh. It reported
+zero wrong results and zero history failures. Sent those numbers to
+the Temporal role. Jenkins 1340 passed the next main commit `c09b7b71`
+in 19m27.285s with all 228 Flexbox input checksums unchanged. The Jenkins
+gateway returned HTTP 404 for site.sha256. The public receipt at
+04:56 UTC still named `d9eec2ad`. The two builds retain separate outcomes.
+
+The reference remains `d2023f775376c1e8bf7895983a0f2d34052d22c1`.
+Use Yoga's `Baseline.cpp`, `Align.h`, `grid/TrackSizing.cpp`,
+`grid/GridLayout.cpp` and the matching layout checks in
+`CalculateLayout.cpp` for the reference behavior. Follow the
+[Flexbox ledger](flexbox.md) to build the Tower programs with the
+original native library. The worker 6 evidence directory is
+`~/projects/flexbox-evidence/swarm/display-7831`. See
+`nested-baselines` for experiments and `nested-verified` for the
+revised inputs. Use the external archives for replay. The new
+comparisons and the fast regression are all Tower.
+
+The first 1,024 nested grid histories matched on eight consecutive
+layouts. A peer review suggested ordering the last label before its
+siblings. That changed the source of the outer baseline. Moving the
+outer grid without resizing it exposed another mismatch, even without
+an order declaration. In the extended ten-step comparison all 8,192
+histories had at least one discrepancy on Linux x64 before the fix.
+This set targets the discrepancy. Its failure rate says nothing
+about prevalence in applications.
+
+Keep placement in document order. Select the first baseline-aligned
+or reference child in CSS order, with the first eligible child in
+that order as the fallback. Strict comparisons keep ties stable.
+An auto-height panel previously reused its last placement when the
+baseline pass supplied an indefinite row. Compare the effective
+height limits. A fixed maximum can give both passes the same limit.
+Use that maximum for intrinsic row measurement and cache lookup.
+
+The first change still failed the 1,024 histories with a maximum.
+Honoring the cap left 32 histories with matching rectangles but
+different baseline arguments. In seed 7185 the last intrinsic query
+used width 47.5 while the visible label stayed 49.25 wide. Record the
+source of the last measured dimensions in a spare byte in the existing
+history. A fresh placement supersedes that source. The x64 FlexNode
+still occupies 1,072 bytes. No Stronghold proof covers these mutable
+references. The existing slot checks only cover disjoint tree storage.
+
+An early draft failed to compile because the local for the selected
+child belonged to the wrong function. Another trial passed the
+8,192 histories but failed the existing
+`grid_align_baseline_nested_child` comparison. Marking the baseline
+query as bounded changed the inner flex algorithm, adding a cached
+visit. Keep the distinction local to the cache decision. The final
+version restored 13 visits on that case and 2,791 visits over all
+110 histories in `native_grid`.
+
+Run `grid_baseline_edits 1 8192`, then repeat with `--late` or
+`--silent` before the seed range. Prepend `--swap` to check the
+negative control. The [fast test](../scaffolding/tests/flexbox/grid_test.tower)
+covers ten variants with six or seven nodes, a no-op and a
+9.25-point shift. With fixed height the screen positions of all six
+nodes change. Only three report a new layout. On the no-op the root
+still reports one. This is a constraint on future Temporal replay.
+No renderer, Temporal integration or shader was exercised.
+
+Adding a transparent wrapper in seed 1 reduced the visit count
+from 70 to 19 on the first move. The row belongs to the nearest
+ancestor with a box. Share that lookup between baseline sizing and
+lane orientation. With `--lanes 1025` the ordered label had no
+baseline call. The panel supplied its entire height, increasing the
+root from 14.75 to 17.5 and the sibling offset from 1.75 to 4.5.
+Keep the chosen child before entering the lane algorithm. Both
+problems reproduced on the previous main library and the first
+corrected ordinary grid. See `baseline-followup/handoff.md`.
+
+Run the same range unmodified, with `--wrapper`, with `--lanes`
+and with both. The transparent wrapper participates in state
+checks but has no visible rectangle. The four shapes give 32,768
+histories and 327,680 layouts per configuration. With a listener
+throughout, that means 4,259,840 before and after node checks,
+775,136 measurements, 1,326,080 baseline calls and 18,651,648 visits.
+The x64 negative control swaps two callback ordinals in every
+history for each shape. The Arm64 comparison also challenges
+each of the eight blocks with individual swaps.
+
+The separate `clone_visits --grid` test checks the order of three
+measured leaves on a shared branch. In 320 of 1,152 layouts the
+parent reported two children while three participated. Reversing
+two measurement ordinals with `--misorder` broke all 128 histories.
+An earlier comparison of in-flow shared transparent panels found
+other differences. A shallow copy made before changing the display
+can retain previous dimensions in Yoga. With 42-point maxima a cold
+child gets 42 by 42 while Tower leaves the dimensions undefined.
+In a focused 1,024-case set, 64 differed after both returned, 928
+had native exceptions and 32 agreed. An isolated trial matched four
+additional bounded sets but did not close the exception gap. Those
+trial changes are outside this update. See `relative-next/verification.md`.
+
+On worker 6 the four shapes matched on Linux x64 and emulated
+Linux Arm64 under QEMU, with separate and fused arithmetic,
+in all three listener modes. Each x64 swap produced 16,384
+callback errors with zero node or event errors. All 24 expected
+full-sweep failures were detected. The eight single-seed swaps
+per shape also worked on Arm64. Extracted and executed the 13
+new shell lines after finding that two malformed grep expressions
+in the draft had passed shell syntax checking.
+
+The original test reports and the fresh Tower outputs reproduced
+the same 4,069 inventory entries. All 3,370 enabled fixture checks
+matched. The other 673 enabled registrations have named checks
+of varying depth. Thirteen use indirect observations. Nine cover
+errors via checked paths. Three bindings skip the same percentage
+grid case. The 22 benchmarks and one fuzz target are separate.
+There are 458 Tower declarations. The one-job and four-job suites
+and independent discoveries matched their file and line lists.
+The paired driver set had 334 passes and 80 expected failures.
+The five scalar versus three-worker runs agreed.
+
+One supplemental process stopped with status 143 after 339 of
+630 batches. Verified each completed exit and result again,
+then ran the remaining 291 separately. All 886 planned windows
+across 22 families matched. Each arithmetic mode covered
+28,377,088 histories on x64 and 149,504 on emulated Arm64.
+The x64 observation totals were 2,233,156,001 and 2,233,156,311.
+Arm64 had 12,402,138 per mode. See `nested-verified/commands.md`,
+`reports.sha256`, `out/broad/totals.txt` and `panels/matrix.sha256`.
+
+Seven alternating runs pinned to CPU 12 on the 1,057-node trace
+gave medians of 112.053 ms before and 103.679 ms after for 1,024
+edits. C++ took 62.768 ms. Cached reads took 0.127, 0.139 and
+0.115 ms respectively. Tower made one 1,133,104-byte allocation
+at setup and none during the edits. C++ allocated 752,344 bytes
+at setup and 524,288 more during edits. Check `bench/medians.txt`.
+These measurements cover one trace and the wrapped allocation
+functions only. Full performance and platform parity remain open.
+
+Fast-forwarded to `572d4a46` for the Stronghold changes and
+verified the 229 Flexbox input digests. The next tests should
+combine multiple shared grid levels with baseline notifications
+interleaved among visits. Keep the screen-change comparison as a
+reference when Temporal can compare selective replay with full
+recomputation for a small edit and for a window resize.
+
+The first full precommit attempt on
+`a2ff6ce96adeb7531b01c883cfc5f2a0c703dcb6` against
+`572d4a46427040efe3eccea5f4a38cb6903bf295` timed out.
+All six Flexbox groups passed in 26.06–34.97 seconds. The address
+and thread sanitizer runs passed. Browser and package work was
+still in progress when the local hook reached its 15-minute limit,
+exit 124 at 05:30:49 UTC. See `gate-a2ff6ce96ade-051548.log` in
+the evidence root. Main advanced to `039297d35` during this run.
+The incoming compiler change and journal entry are retained.
+The 229 Flexbox source checksums stayed identical. Keep the
+standalone comparisons tied to their recorded compiler. Repeat
+the full recipe on the new base with the current compiler.
