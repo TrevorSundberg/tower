@@ -98362,7 +98362,7 @@ At frozen e57e13dd1 with production c49, the two positive registrations passed u
 
 ### B2 cloud handoff — c49 native multi-unit CLI checkpoint
 
-The public Linux x64 c49 compiler at pin `7388dcd3` and the locally rebuilt ordinary baseline had identical SHA256 `77f23db6124377e49dd677714aaca147d507a80f05928a71c3cc18faa0040a0c`. The [90,620-byte evidence archive](evidence/cli_units_c49_checkpoint.tar.gz) has SHA256 `0e9765985ed3adffbe3539f100443cec8dcd4ee3ab0564f51fc8862e5215d188`. It contains fixture sources, commands, profiles, exports, depfiles, stdout, first failures and both draft patches. Full local binaries remain under `/cache/cli_units_c49_b2` in `tower-b2-work`.
+The public Linux x64 c49 compiler at pin `7388dcd3` and the locally rebuilt ordinary baseline had identical SHA256 `77f23db6124377e49dd677714aaca147d507a80f05928a71c3cc18faa0040a0c`. The [90,620-byte evidence archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/cli_units_c49_checkpoint.tar.gz) has SHA256 `0e9765985ed3adffbe3539f100443cec8dcd4ee3ab0564f51fc8862e5215d188`. It contains fixture sources, commands, profiles, exports, depfiles, stdout, first failures and both draft patches. Full local binaries remain under `/cache/cli_units_c49_b2` in `tower-b2-work`.
 
 - At jobs 1 the 13-unit invoice programs produced the expected two lines (small 1666 and 1685, uneven 50745 and 1685), all 12 invoice exports and the checked source/import prerequisites. The second line checks the linked C effect. The depfile omitted the explicit link input `ledger.o`. All eight corresponding Clang 19.1.1 builds passed. In the first small Tower sample, unit compilation took 2206.839 ms, runtime compilation 228.988 ms and final linking 1.880 ms. Process wall/CPU were 2.563/2.558 s and peak RSS was 309436 KiB. These are single baseline samples.
 - Both ordinary Tower workloads exited 1 at jobs 4, 8 and 12 under the unchanged 268435456-byte default. To reproduce the small jobs-12 case in the retained cache, run `env -u COHORT_LIMIT bash /cache/cli_units_c49_b2/run_one.sh public small 12 repro`. The first error was `foundation_syntax.tower:61:1: Imported module failed to acquire compiler resources`. The archive preserves each expanded command, diagnostic and status. The initial Foundation-only input had an invalid nested expression (`Unexpected '+'`). Corrected Foundation inputs passed at 1/4/8 and were denied at 12. No larger-budget cohort ran.
@@ -98817,7 +98817,7 @@ Checked outputs and the executable and resource hashes verified after join.
 CPUs 0–11, quota 11.52, 32,282,509,312 B memory and zero swap applied to
 both runs. The peak sampled whole-slot memory.current was 10,085,580,800 B.
 The kernel supplied no exact cgroup peak. Throttling and OOM counters stayed
-zero. The [raw replay receipt](evidence/d1_original_tsan_slot6.tar.gz)
+zero. The [raw replay receipt](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/d1_original_tsan_slot6.tar.gz)
 includes both commands, outputs, exits, timings, earlier startup errors and
 the producer's link/input manifests. Its 68 entries verified after extraction.
 SHA-256 is `1e9a8fad8f03b05a5a48c6aecbb519af46f80410d5c987c0d7091d90aefa67fe`.
@@ -99057,7 +99057,7 @@ The default emitted depfile omits the runtime IR. Private reuse preserves that e
 
 On `aeba5225`, the packaged Linux x64 driver completed the 13-unit uneven invoice at four jobs. Changing only the entry to use Foundation made the same invocation fail at the default 268,435,456-byte cap. All 13 units fit individually at both one and four jobs. The modified batch at one and two jobs produced identical executables and printed 50745 and 1685 on separate lines. Both ordinary four-job failures diagnosed semantic memory exhaustion and left no executable or depfile. The 1 MiB denial on the entry also remained observable. Slot 8 had 24 eligible logical CPUs and a 23.04-CPU quota.
 
-To reproduce the input, extract `fixtures/uneven` from the [invoice checkpoint](evidence/cli_units_c49_checkpoint.tar.gz). In its `main.tower`, replace the first `import tower;` with `import foundation;` and replace all twelve occurrences of `total+=` with `total=total+`. The resulting file hashes to `df3a07ffd3d9c2088882be918dc17a89dca5fd295c9a32b70689989aed46fb4c`. The following Bash commands use the tested packaged compiler on PATH and run from the extracted directory.
+To reproduce the input, extract `fixtures/uneven` from the [invoice checkpoint](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/cli_units_c49_checkpoint.tar.gz). In its `main.tower`, replace the first `import tower;` with `import foundation;` and replace all twelve occurrences of `total+=` with `total=total+`. The resulting file hashes to `df3a07ffd3d9c2088882be918dc17a89dca5fd295c9a32b70689989aed46fb4c`. The following Bash commands use the tested packaged compiler on PATH and run from the extracted directory.
 
 ```bash
 clang-19 -std=c11 -m64 -O2 -fwrapv -c ledger.c -o ledger.o
@@ -99153,7 +99153,7 @@ The follow-up [dense parser trace](within_unit_scaling_vast_5b47fc94.md#parser-t
 
 The private `46be1e2a` trial grew admission from completed frontend samples. It built the original light-entry invoice, small invoice and uneven invoice at jobs 1, 2, 4 and 8. The manager checked all 24 successful candidate guests across both run orders against their serial ELFs, exports and expected output. The successful invoices had 13 depfile rules.
 
-A holdout kept the Foundation entry and replaced just the first three library arguments with the `core_uneven` versions of `unit1.tower`, `unit2.tower` and `unit3.tower` alongside their own `rates.tower` from the [public checkpoint](evidence/cli_units_c49_checkpoint.tar.gz). The other nine library arguments stayed in their original order. With the default 256 MiB cap, jobs 1 and 4 produced the same ELF and printed 50745 and 1685. At jobs 8, the candidate exited 1 with semantic memory exhaustion and left no executable or depfile. The early units had established a 28,465,181-byte estimate. The manager replayed the four-later-frontend overlap witness of 214,557,126 ns and verified peak charge of 268,407,206 bytes and zero outstanding charges, grants and lanes at close.
+A holdout kept the Foundation entry and replaced just the first three library arguments with the `core_uneven` versions of `unit1.tower`, `unit2.tower` and `unit3.tower` alongside their own `rates.tower` from the [public checkpoint](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/cli_units_c49_checkpoint.tar.gz). The other nine library arguments stayed in their original order. With the default 256 MiB cap, jobs 1 and 4 produced the same ELF and printed 50745 and 1685. At jobs 8, the candidate exited 1 with semantic memory exhaustion and left no executable or depfile. The early units had established a 28,465,181-byte estimate. The manager replayed the four-later-frontend overlap witness of 214,557,126 ns and verified peak charge of 268,407,206 bytes and zero outstanding charges, grants and lanes at close.
 
 The manager withheld the candidate from main. A further required distinction is whether admission can defer a new producer based on an enforceable reservation, or propagate an actual recoverable capacity denial across an unpublished boundary without replaying effects. Malformed input, physical allocation failures and a genuinely insufficient single-unit budget retain their own failure paths. The candidate stopped at the holdout, before its full clean build, cancellation suite and sanitizer checks. Job `3292a9eb-3c10-42c2-882c-28f484f22b32`, 2,538 verified entries, SHA-256 `d85bf0ae57b8112c9a1acbc67d4e165010e95af2908aec7ce2f3153af2ecbccf`.
 
@@ -170591,7 +170591,7 @@ unrun tests from that attempt. Exposing the extracted glibc startup objects
 under their ordinary system paths allowed the unchanged tests to run.
 The raw packet includes compiler and archive provenance, all post-poll
 fdinfo, input trees, both refusal streams and per-run resource measurements.
-The package candidates are staged for manager publication. [Linux x64 SDK](../distributions/tower-linux-x64-a4969039.tar.gz) · [Paired watcher](../distributions/tower-paired-watch-a4969039.tar.gz)
+The package candidates are staged for manager publication. [Linux x64 SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-a4969039.tar.gz) · [Paired watcher](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-paired-watch-a4969039.tar.gz)
 
 ### Future direction for platform libraries, shader targets and temporal compilation
 
@@ -170816,7 +170816,7 @@ Debian 12, Linux 6.8.0-151 x86-64, Ryzen 5 9600X (6 cores, 12 threads,
 took 20.45 s wall, 45.60 s user, 1.57 s system and 793684 KiB peak RSS.
 Two clean generations of that same Tower builder, the first from the pin,
 used the normal system LLVM runpath with the unpacked SDK. Every file
-compared equal at the same lexical checkout path. The [SDK archive](../distributions/tower-linux-x64-7156c92e.tar.gz)
+compared equal at the same lexical checkout path. The [SDK archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-7156c92e.tar.gz)
 has SHA-256 17b1353b94970208bdf9d78a02ab156197a572d92f7abc2d17946e6d57d9441d.
 The extracted compiler has SHA-256 c0cbff2495d0671f73418223e4d9ea65cf0dd1cf6f0ab0291a6f3a763f55ff48.
 All 101 member checksums passed. The development-package verifier passed
@@ -173605,7 +173605,7 @@ The runtime comparison showed changed conditional trap locations. The next two
 native generations matched. The published conditional-arm repair at e5a337e7
 was present on the 7214b2a8 source used for the paired distribution.
 
-**Installed native result.** The [Linux x64 development SDK](../distributions/tower-linux-x64-7214b2a8.tar.gz)
+**Installed native result.** The [Linux x64 development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-7214b2a8.tar.gz)
 is built from public 7214b2a8d3e93aa699ad796117bc2c643387fbcf. Archive SHA-256
 is `2e6aeb9e3e2ef0adcfa9792a7ffd3fe0a7b2adde7803b1d9e6487d77d08ddb5f`.
 Two clean invocations of `playground/scripts/build_linux_x64.sh` used the
@@ -175944,7 +175944,7 @@ manager for publication.
 
 ### December 1 review of Graph repair, native script calls and the installed SDK
 
-The published Linux x64 development [SDK](../distributions/tower-linux-x64-356557e2.tar.gz) was built from source 356557e2754f86ebd572964e405f7ed45864f7f1. Its SHA-256 is 192e0805bd5fa8e11f3536d964fb3328b7fde3cac8ce3a382f8c466b9ed676e6. In the 482582d7 packet the manager checked all 409 indexed evidence files, all 102 installed files and the Git blob identities and executable modes of 3,307 archived build inputs. The worker qualified literal inference and evaluation order in Graph, Fast and linked execution and exercised the installed Linux watcher across a symlink retarget. This SDK predates the separately compiled native scalar import below.
+The published Linux x64 development [SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-356557e2.tar.gz) was built from source 356557e2754f86ebd572964e405f7ed45864f7f1. Its SHA-256 is 192e0805bd5fa8e11f3536d964fb3328b7fde3cac8ce3a382f8c466b9ed676e6. In the 482582d7 packet the manager checked all 409 indexed evidence files, all 102 installed files and the Git blob identities and executable modes of 3,307 archived build inputs. The worker qualified literal inference and evaluation order in Graph, Fast and linked execution and exercised the installed Linux watcher across a symlink retarget. This SDK predates the separately compiled native scalar import below.
 
 For ed0a390d the manager verified all 673 evidence entries and integrated the two-pointer-width Tower regression. The rebuilt fixed compiler matched the pinned interpreter IR and object while preserving the source span of each selected conditional arm for debugging. The worker completed ASan at one and four workers. TSan failed during startup on this qualification.
 
@@ -177005,7 +177005,7 @@ An earlier invocation omitted its explicit path and failed when CMake
 sought /usr/lib/llvm-19/bin/clang. The packet preserves both invocations.
 The local manager-facing handoff includes the two published SDKs from
 `356557e2` and `7156c92e` with 102 and 101 verified payloads. The
-[matched Linux x64 development SDK](../distributions/tower-linux-x64-c89fe0e0.tar.gz)
+[matched Linux x64 development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-c89fe0e0.tar.gz)
 has SHA-256 `1fb9a763629b8ba29fee42b0e2c0d794c854bf736e1ab4efa6bbfeadbea71ac4`.
 The normal build_linux_x64.sh entry used the verified public pin, eight outer
 jobs and one compiler worker per unit. It took 25.10 seconds wall, 61.08
@@ -177527,7 +177527,7 @@ and sanitizer records, exact digests, commands and baseline failures.
 
 #### Publisher verification of single-import native stdout
 
-The [Linux x64 development SDK](../distributions/tower-linux-x64-47303d72.tar.gz) was built from implementation 47303d72. SDK SHA-256 is `c6d919e8823926998a0379767dfdaa449478d8078cb70e1f7dfdd43f759e7500`. All 102 SDK payload checksums and all 620 entries in evidence archive `360b25eb9b7a295c18bf8ad5c78f77d633ad9fbd75418cdcd2a14caad9d30774` verified. The publisher reran nine fresh native controls at each build width with their original stdin and obtained the expected stdout in all 18 executions. The two retained-watch transcripts and actual entry traces agree across widths. Both refusal markers reached the print hook before the failed load and neither appears in accepted stdout. All eight caller, import and linked-image triples matched across widths, as did the address-, thread- and bounds-instrumented output snapshots. Retained execution used the worker's LLVM 19.1 installation. The control host lacks that shared library and replayed the standalone cold executables.
+The [Linux x64 development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-47303d72.tar.gz) was built from implementation 47303d72. SDK SHA-256 is `c6d919e8823926998a0379767dfdaa449478d8078cb70e1f7dfdd43f759e7500`. All 102 SDK payload checksums and all 620 entries in evidence archive `360b25eb9b7a295c18bf8ad5c78f77d633ad9fbd75418cdcd2a14caad9d30774` verified. The publisher reran nine fresh native controls at each build width with their original stdin and obtained the expected stdout in all 18 executions. The two retained-watch transcripts and actual entry traces agree across widths. Both refusal markers reached the print hook before the failed load and neither appears in accepted stdout. All eight caller, import and linked-image triples matched across widths, as did the address-, thread- and bounds-instrumented output snapshots. Retained execution used the worker's LLVM 19.1 installation. The control host lacks that shared library and replayed the standalone cold executables.
 
 The combined source preserves the concurrent graphics work. The candidate SDK retains its tested source identity. Existing browser deployment assets carry their original build provenance. Ordered publication across two independently compiled native imports remains a separate qualification.
 ### Same-tab compiler units after an edited generator converges, host 2
@@ -179708,7 +179708,7 @@ and runpath `/usr/lib/llvm-19/lib`. Tower's `package_bootstrap` included the
 LLVM license from gitlink `1e57ee22`, source hashes, build command and dependency
 record. All 104 checksums passed after extraction to a new location. The
 ordinary `--emit shader` CLI used the extracted compiler and extracted catalog,
-with both one and four workers. [Reader archive, 3,405,312 bytes, SHA-256 54f726bffc709c0eada5ba315f7ea62acdfdefadba39df3557c1dc3a092065da](../distributions/bc743d83-linux-x64.tar.gz)
+with both one and four workers. [Reader archive, 3,405,312 bytes, SHA-256 54f726bffc709c0eada5ba315f7ea62acdfdefadba39df3557c1dc3a092065da](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/bc743d83-linux-x64.tar.gz)
 
 The accepted source file has SHA-256 `53767b6fd6a151e04a09bee445e692e00b4bf84ab00d76483f33b2f024e10c84`.
 SPIRV-Tools validated the 1,164-byte SPIR-V 1.3 module for Vulkan 1.1.
@@ -179800,7 +179800,7 @@ indexed files (archive SHA-256
 the bundle prerequisites, the distribution archive against its Git blob,
 and all 104 installed checksums. The Linux development compiler at
 `bc743d83` accepts division by a nonzero u32 literal and lazy conditional
-word assignments. [Compiler archive](../distributions/bc743d83-linux-x64.tar.gz) ·
+word assignments. [Compiler archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/bc743d83-linux-x64.tar.gz) ·
 [Source, reproduction commands and module hashes](../scaffolding/examples/shader_compute/dispatch_header/README.md)
 
 With the extracted Linux compiler and its adjacent resources, one worker
@@ -180442,7 +180442,7 @@ and four concurrent callers each recovered their exact incoming MXCSR,
 including sticky flags. Nine invalid integer conversions trapped on Wasm.
 Multiplication still calls the strict helper for both targets.
 
-The [downloadable Linux x64 compiler](../distributions/tower-linux-x64-08668176.tar.gz)
+The [downloadable Linux x64 compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-08668176.tar.gz)
 contains the reviewed executable, its adjacent resources, two operation
 fixtures, the build revision and per-file hashes. It is 3,168,027 bytes,
 SHA-256 `6d8efcaed3cca7c36da236fb21643800110f06fd88ed17402c685556af79adbe`.
@@ -182874,7 +182874,7 @@ It includes 117 checksummed members. The inventory SHA-256 is
 The assembly/link support for the paired rebuild is pinned to Pages
 `014d037a77fde057e580b0182f11334864c0e1ce`. A second build from the
 packaged recipe reproduced both modules byte for byte.
-[Linux SDK, paired reactors and rebuild instructions](../distributions/tower-clip-3faa5343.tar.gz)
+[Linux SDK, paired reactors and rebuild instructions](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-clip-3faa5343.tar.gz)
 
 | Distributed input | SHA-256 |
 | --- | --- |
@@ -186695,7 +186695,7 @@ difference increases the Intel red channel by one. Exact RTX reference
 acceptance therefore fails on this Intel driver. The reported nearest-red
 CPU reference hash matches stock and restored. The manager subsequently verified the edited CPU reference as recorded below. The prior embedded captures were reused.
 
-The [raw evidence ZIP](evidence/d3d12-intel-input-control-a683430a.zip)
+The [raw evidence ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/d3d12-intel-input-control-a683430a.zip)
 contains the four runs, reference captures, executable and DXIL inputs,
 logs, zero-based mismatch offsets and byte values in comparison.json,
 and SHA256SUMS. The archive SHA-256 is
@@ -191194,7 +191194,7 @@ Vulkan selected discrete NVIDIA GeForce RTX 4070 Ti, 10de:2782, driver 595.99.02
 
 The implementation commit is `7f7b46b3`. Reconciliation at `0fc04d686e68c67f10a2ffbcefd1b059f754808b` includes main `636e6ff4`. Its clean canonical build reproduced both edited and original modules and all four manifests byte-for-byte. The existing 64-word SPIR-V still hashes to `4d1882577abe1a7381b95b82062ddb26fccd8810809f8e2eba1350b27a0b15ee`. The two PR 108 mip artifacts matched their published hashes. An initial direct SPIR-V invocation incorrectly supplied the package-only shader-tools flag. The documented direct command with the SDK on PATH passed Vulkan 1.1 validation.
 
-The [Linux x86-64 development kit](../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the exact integrated compiler, its resources, selector and editable shader. The archive is 3,268,593 bytes, SHA-256 `a53801c28a5b2a266ce8d2e99233a4904319dedb8a4fb9fc2db5b2a95393fd4e`. The compiler hashes to `9b0ac242dfaa4f009c3831cb0b650713aa3b4a90eaee37a08b89ad4ab0127528`. All 116 checksums passed after extraction to another directory. Executing the kit's README commands there reproduced both stock modules and manifests. The distribution requires external LLVM 19.1 and Vulkan SDK tools. The selected Linux and WebGPU entries share one typed symbol. DX12, Metal and full temporal rendering remain outside this qualification.
+The [Linux x86-64 development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the exact integrated compiler, its resources, selector and editable shader. The archive is 3,268,593 bytes, SHA-256 `a53801c28a5b2a266ce8d2e99233a4904319dedb8a4fb9fc2db5b2a95393fd4e`. The compiler hashes to `9b0ac242dfaa4f009c3831cb0b650713aa3b4a90eaee37a08b89ad4ab0127528`. All 116 checksums passed after extraction to another directory. Executing the kit's README commands there reproduced both stock modules and manifests. The distribution requires external LLVM 19.1 and Vulkan SDK tools. The selected Linux and WebGPU entries share one typed symbol. DX12, Metal and full temporal rendering remain outside this qualification.
 
 Host 12 used a Ryzen 5 5600X (6 cores, 12 logical CPUs), no competing build and the host timing lock. Five interleaved fresh processes per compiler/input and worker count emitted equivalent checked WGSL. Discarding the first sample, the table gives median wall seconds, median user+system seconds and maximum RSS KiB. These timings compare the previous combined mip compiler and implementation before incorporating concurrent main changes. The new halo input has no accepting predecessor.
 
@@ -191522,7 +191522,7 @@ The Linux release script now prints elapsed seconds for each phase after the cor
 
 Rendering owns the old PR reconciliation with the compiler manager. Assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` tested the temporal change at `d12f14864c9013797da04e392949bc3c59cb424b`, a direct child of the reviewed PR #108/#113 emitter `d35ca2af50bc68485ffaab74f77dc3fe27539f0d`. The two sides of the overlapping graphics-interface declaration required both `flat_rgb` and `plane_compute`. Main `a820abde7cbb272923c156ccaeddbfea449495f5` has SPIR-V emitter blob `e4e08f01557741a6d3250ecf5ec799c6f32e91a9`; the tested base has `e02660ec13df660373e200f9fe3f912a70bb4ed2`. Main still awaits the shared workgroup and array-image modules. Review of the #100/#102 prerequisites belongs to `df59fce3`; #108/#122/#125 belong to `a7c95aa1`.
 
-The [emitter review bundle](../distributions/tower-halo-d12f1486-emitter.bundle) carries both the reviewed base and its tested temporal child. Its 54,179 bytes hash to `3e69fabb6675d46783bd5ddd906c9b452483d69121cb58985bb6f1bae6655d8a`. In a fresh repository, the worker fetched only the two prerequisite heads, checked the base and candidate were absent, verified the bundle, fetched both advertised refs and ran `git fsck --connectivity-only`. Both ref identities and the parent relationship matched. From a Tower clone with the registered repository at `origin`:
+The [emitter review bundle](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-d12f1486-emitter.bundle) carries both the reviewed base and its tested temporal child. Its 54,179 bytes hash to `3e69fabb6675d46783bd5ddd906c9b452483d69121cb58985bb6f1bae6655d8a`. In a fresh repository, the worker fetched only the two prerequisite heads, checked the base and candidate were absent, verified the bundle, fetched both advertised refs and ran `git fsck --connectivity-only`. Both ref identities and the parent relationship matched. From a Tower clone with the registered repository at `origin`:
 
 ```bash
 set -eu
@@ -193991,7 +193991,7 @@ The final baseline `24b848a38d3bf52262a37349ec9fcaec6aed5cfe` added PR 108's fla
 
 The core caller guest's six direct, guest and wrong-offset control traces at bases 0 and 126641344 matched PR 92, including the receivers, pixels, signed command words and cancellation. The separate active-pass run matched all eight direct/guest observations for counts one and zero, with cached bundles at zero and native MDI at compact base 126641344. One abandoned recording revoked its grant without submitting. The resident-handle tests used both four- and eight-byte pointers, checked a bounded UTF-8 copy and guards, refused a short span and rejected the captured function immediately on cancellation. Named-shader linking and the fresh native address/leak/bounds and thread/bounds runs passed. The standalone and caller checks used their own ordinary applications. Draw's island and Windows results have their own qualification.
 
-**Reproduction and package identity.** The [raw evidence and runnable commands](evidence/webgpu_originals_470c476f.tar.gz) have SHA-256 `835ddf795b7c0a9f0a0a4232c9d816e9345aa3cfd438384bb072a5ae8595f9fc`. The original combined qualification packet remains available under SHA-256 `a8ad43b75c08b35d59f6b0d0550d98274cdf50c5d1cf6980f44cb6619b893b1b`. The final compiler SHA-256 was `620744c0ee37c375ecd2bb01249c6945abc825f05688ab5350401d70c2a5576c`. The locally normalized site archive was `c5a7da6598a4d9570da3a7b67bea9d50e5b2d7d53fdff1665d00dce8f4ce7804`, with manifest `d318ca2406062c7b32c119bbb2be460cd8bfa060fdc0eb39d94dffb2659ae5b4`. The loopback verifier checked all 201 assets. Bootstrap tools initially selected a relocated compiler outside the SDK mount. Running the packaging regression with the installed packager and rebuilding the task's tools cache under the correct SDK mount resolved the environment failure.
+**Reproduction and package identity.** The [raw evidence and runnable commands](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/webgpu_originals_470c476f.tar.gz) have SHA-256 `835ddf795b7c0a9f0a0a4232c9d816e9345aa3cfd438384bb072a5ae8595f9fc`. The original combined qualification packet remains available under SHA-256 `a8ad43b75c08b35d59f6b0d0550d98274cdf50c5d1cf6980f44cb6619b893b1b`. The final compiler SHA-256 was `620744c0ee37c375ecd2bb01249c6945abc825f05688ab5350401d70c2a5576c`. The locally normalized site archive was `c5a7da6598a4d9570da3a7b67bea9d50e5b2d7d53fdff1665d00dce8f4ce7804`, with manifest `d318ca2406062c7b32c119bbb2be460cd8bfa060fdc0eb39d94dffb2659ae5b4`. The loopback verifier checked all 201 assets. Bootstrap tools initially selected a relocated compiler outside the SDK mount. Running the packaging regression with the installed packager and rebuilding the task's tools cache under the correct SDK mount resolved the environment failure.
 
 The packet's `commands/rebuild-release` runs `build-native.sh`, `build-wasm.sh --with-llvm`, `build-threads.sh`, `build-llvm.sh` with cross enabled, target packaging and the normal required-backends Playground build. `final-validate` verifies the guarded manifest and runs 20 Node tests. `final-stock` selects four scenarios in `graphics-projects.spec.mjs` with one desktop worker, then runs `webgpu_check.mjs` with `--pinned-compute-symbol` and `--indexed`. Run `fresh-device`, `core` and `final-vulkan` from the same checkout for the three device checks. The archive includes the input refs, full frame and readback data, completion sequences, adapter identities, compiler log and checksum lists.
 
@@ -194003,7 +194003,7 @@ Rendering rebuilt the normal Linux compiler and Playground package on `b002706d2
 
 On the physical RTX 5060 Ti, driver 590.48.01, the 28 full bound-color frames, four indexed WebGPU packets and four fenced Vulkan packets matched their original references. Both standalone applications and the post-commands guest compiled to identical Wasm bytes. The original PR 92 caller and focused PR 112 caller produced identical full device traces, including submission completion, pixels and cancellation. Seven packaging and handle tests passed. The final recipe and both packed workers matched their checked-in sources. All 201 asset hashes verified. The installed native compiler SHA-256 was `77c72688825df8d83429e62f1e1ea79b8ff91c64e16c4c3afd5e67dbee1c40ed`. The normalized local site archive was `ae42429fdf4c5fd6820fb306e1215d91dde99e53625caf32fbcc4ae8b3a9b166`. The deployment manifest SHA-256 was `26472a18f0e70fcf0939da4f9134df92da3a9e8a6df7c1f2f4942b273623a9a3`.
 
-One isolated browser at a time on the same host, CPU set and GPU produced eight checked warm clicks per package. Median Execute was 481.11 ms for the previous combined package and 466.78 ms for the reconciled package. The two block medians per arm were 494.40/471.75 ms and 508.22/452.21 ms. The raw packet includes wall time, CPU and maximum RSS for each block. The worker's pre-publication Jenkins job request returned HTTP 401. The last verified public receipt identified revision `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. The [final raw checks](evidence/webgpu_originals_main_470c476f.tar.gz) have SHA-256 `d459b0a7cf07102ff2eccbcc751d90f0335f0a6122fdaa865b3c34cfe5e34d5a`. [Live Jenkins publication receipt](https://tower-lang.org/kinmen-build.json)
+One isolated browser at a time on the same host, CPU set and GPU produced eight checked warm clicks per package. Median Execute was 481.11 ms for the previous combined package and 466.78 ms for the reconciled package. The two block medians per arm were 494.40/471.75 ms and 508.22/452.21 ms. The raw packet includes wall time, CPU and maximum RSS for each block. The worker's pre-publication Jenkins job request returned HTTP 401. The last verified public receipt identified revision `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. The [final raw checks](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/webgpu_originals_main_470c476f.tar.gz) have SHA-256 `d459b0a7cf07102ff2eccbcc751d90f0335f0a6122fdaa865b3c34cfe5e34d5a`. [Live Jenkins publication receipt](https://tower-lang.org/kinmen-build.json)
 ## Auto execute during manual Linux browser setup
 
 Assignment `f1f372fd-c82b-41f2-9f40-3ef4aedb51a3` uses host 10 and PR 117 at
@@ -194801,9 +194801,9 @@ The five programs per API yielded 480 complete three-pixel readbacks each. The n
 | Complete native production float stream | `12624c708aaccbefac7bc48a8aa147aca07deffe83ad17d179440d9b4015cec4` |
 | Complete native production sRGB stream | `07be6a1aca214587118c05363a25905714f8173bbbd58ff13bb862ce34ce7f68` |
 
-The published predecessor reproduced all four original camera products outside the source tree. The clean documented successor build uses the checked-in bootstrap, Debian LLVM 19.1.7 and the packaged builtin inventory, which now includes the exact uniform_block.tower. A fresh extraction of the [successor SDK](../distributions/tower-raw-history-f41032e8-linux-x64.tar.gz) (SHA-256 `873f27632fc4323ac064489ec1474894fe269fd751030ab7d21572187a892d24`) checked 138 members. From the extracted root, `bash check.sh "$PWD/results"` rebuilt the 18 probes against its own resources and reproduced the reference modules and manifests. Eleven positive probes passed both writers and Vulkan 1.1 validation. Seven negative probes failed on each writer. Reparsing canonical Foundation at four workers reproduced the one-worker output pair and manifests. Ten shader-package unit tests passed. The unchanged vertex and ALLOCATE fixtures each matched main `067b3f78` in both output formats and both manifests.
+The published predecessor reproduced all four original camera products outside the source tree. The clean documented successor build uses the checked-in bootstrap, Debian LLVM 19.1.7 and the packaged builtin inventory, which now includes the exact uniform_block.tower. A fresh extraction of the [successor SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-raw-history-f41032e8-linux-x64.tar.gz) (SHA-256 `873f27632fc4323ac064489ec1474894fe269fd751030ab7d21572187a892d24`) checked 138 members. From the extracted root, `bash check.sh "$PWD/results"` rebuilt the 18 probes against its own resources and reproduced the reference modules and manifests. Eleven positive probes passed both writers and Vulkan 1.1 validation. Seven negative probes failed on each writer. Reparsing canonical Foundation at four workers reproduced the one-worker output pair and manifests. Ten shader-package unit tests passed. The unchanged vertex and ALLOCATE fixtures each matched main `067b3f78` in both output formats and both manifests.
 
-The [replay packet](../distributions/tower-raw-history-f41032e8-evidence.tar.gz) has SHA-256 `467ee5ecc8c9e6dcea7244dcaadf0746456dd9566d226faaddba108a00fe8e16`. After extraction, run `sha256sum -c --quiet SHA256SUMS` and `(cd site && node compare_camera.mjs ../proof/webgpu.json) | cmp - proof/comparison.jsonl` with pipefail enabled. The [fixture instructions](../scaffolding/examples/shader_package/history_lut/README.md#camera-frame-word) cover source build, native submission and browser capture. The predecessor packet retains the original probe inputs, reference pixels and both Git bundles. Its replay produced the original camera and bounded-bias logs verbatim.
+The [replay packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-raw-history-f41032e8-evidence.tar.gz) has SHA-256 `467ee5ecc8c9e6dcea7244dcaadf0746456dd9566d226faaddba108a00fe8e16`. After extraction, run `sha256sum -c --quiet SHA256SUMS` and `(cd site && node compare_camera.mjs ../proof/webgpu.json) | cmp - proof/comparison.jsonl` with pipefail enabled. The [fixture instructions](../scaffolding/examples/shader_package/history_lut/README.md#camera-frame-word) cover source build, native submission and browser capture. The predecessor packet retains the original probe inputs, reference pixels and both Git bundles. Its replay produced the original camera and bounded-bias logs verbatim.
 
 Both host timing locks were held on the idle Ryzen 5 9600X, six cores/twelve threads. Two one-second intervals reported 100% idle immediately before measurement. One warm-up preceded four timed fresh-process compilations per arm at each worker count. Alternating the order covered the same checked threshold with clean before/after compilers, and the production mask with the successor. Every sample checked module and manifest bytes. Values below are median wall/user/system seconds and largest RSS in KiB. The command performs one compile per process and exposes peak process memory. Per-allocation counters were unavailable on this driver path.
 
@@ -194857,7 +194857,7 @@ standalone shader command retain their explicit coordinate mismatch checks.
 
 ### Draw raw-history compiler handoff and remaining FPS glyph operations
 
-Draw report `6364c961-d699-447a-986b-0e871575028d` confirms the PR 119 compiler accepts the camera word read on both targets and rejects the complete presentation fragment. Rendering verified the successor [Linux SDK](../distributions/tower-raw-history-f41032e8-linux-x64.tar.gz) at Tower `035bf2e5da6bae4367eef96caaed8b4a4e6bcf0f`, SHA-256 `873f27632fc4323ac064489ec1474894fe269fd751030ab7d21572187a892d24`. All 138 SDK entries and all 323 entries in the [evidence archive](../distributions/tower-raw-history-f41032e8-evidence.tar.gz) passed their SHA-256 manifests. With the extracted SDK, one compiler job and the arguments in `example/camera_probes.sh`, Rendering reproduced the raw-mask WGSL `ea8234380c815ac80c2aa3338b8e9ea072651e391a931bbf1bcff5666ac601fe` and SPIR-V `a6ab03ce6cb86b237bd1c19327edcd3483efa4460cde5da9346a251d8dc44cbd`. Both equality probe outputs also matched. Both SPIR-V modules passed `spirv-val --target-env vulkan1.1`.
+Draw report `6364c961-d699-447a-986b-0e871575028d` confirms the PR 119 compiler accepts the camera word read on both targets and rejects the complete presentation fragment. Rendering verified the successor [Linux SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-raw-history-f41032e8-linux-x64.tar.gz) at Tower `035bf2e5da6bae4367eef96caaed8b4a4e6bcf0f`, SHA-256 `873f27632fc4323ac064489ec1474894fe269fd751030ab7d21572187a892d24`. All 138 SDK entries and all 323 entries in the [evidence archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-raw-history-f41032e8-evidence.tar.gz) passed their SHA-256 manifests. With the extracted SDK, one compiler job and the arguments in `example/camera_probes.sh`, Rendering reproduced the raw-mask WGSL `ea8234380c815ac80c2aa3338b8e9ea072651e391a931bbf1bcff5666ac601fe` and SPIR-V `a6ab03ce6cb86b237bd1c19327edcd3483efa4460cde5da9346a251d8dc44cbd`. Both equality probe outputs also matched. Both SPIR-V modules passed `spirv-val --target-env vulkan1.1`.
 
 On both targets, the unsigned divide-by-ten, remainder, variable shift and indexed glyph probes still exited 1 without an output module or manifest. The retained mask capture comparison reproduced `proof/comparison.jsonl` byte for byte using `(cd site && node compare_camera.mjs ../proof/webgpu.json)` from the extracted evidence. It covers 480 three-pixel readbacks per API on the worker's RTX 4060 Ti, driver 595.91.07, with the HUD bypassed for the grading control. The separate native GPU harness TSan run remains unverified.
 
@@ -194867,7 +194867,7 @@ At Draw revision `033ddb7c63a419ef6fde45567bf3dc4e62603034`, HTTPS fetches betwe
 
 Rendering froze the source inputs for assignment `a7c95aa1-aeea-4cf3-aaea-d5543b0bc586` at `120a20e1d9a462e14cec5b6764ad059757fe00a2`. Both original heads (`17c3ed55` and `7df30bba`) pass `git merge-base --is-ancestor` against this revision. The clean build of this exact revision and the resident executable check remain with the existing assignment. If a fixture fails, record its source, target, compiler digest, command and first diagnostic. Previous on-device readbacks retain the revisions in the [allocation](../scaffolding/examples/shader_compute/allocation/README.md) and [water mip](../scaffolding/examples/shader_compute/array_mip/README.md) receipts.
 
-Rendering separately compiled the [allocation entry](../scaffolding/examples/shader_compute/allocation/allocate.tower) and [water-mip selector](../scaffolding/examples/shader_compute/array_mip/select.tower) from the frozen revision with the [published successor SDK](../distributions/tower-raw-history-f41032e8-linux-x64.tar.gz). The Linux x64 executable SHA-256 was `1600d712ee27a50ea21c7b5d9bee7dc9d4203faf144e14ef9a2fd9389c6d8d7b`. Use the ordinary-layout command in the allocation README and the two target invocations in array_mip/build.sh with one job and the SDK's own foundation and provider catalog. Both Vulkan modules passed `spirv-val --target-env vulkan1.1`. Each output matched the previously qualified bytes.
+Rendering separately compiled the [allocation entry](../scaffolding/examples/shader_compute/allocation/allocate.tower) and [water-mip selector](../scaffolding/examples/shader_compute/array_mip/select.tower) from the frozen revision with the [published successor SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-raw-history-f41032e8-linux-x64.tar.gz). The Linux x64 executable SHA-256 was `1600d712ee27a50ea21c7b5d9bee7dc9d4203faf144e14ef9a2fd9389c6d8d7b`. Use the ordinary-layout command in the allocation README and the two target invocations in array_mip/build.sh with one job and the SDK's own foundation and provider catalog. Both Vulkan modules passed `spirv-val --target-env vulkan1.1`. Each output matched the previously qualified bytes.
 
 | Source entry | Vulkan SPIR-V SHA-256 | Direct WebGPU WGSL SHA-256 |
 | --- | --- | --- |
@@ -194889,7 +194889,7 @@ fresh driver was `0436b6aa37b8bbeb6b8ef46681834583f9eb8dc87471bbd8e88ef33033b812
 Setting the Debian LLVM runpath gave `62ea949a248d5474907be0cc5cbcf4a63da74b8d964eabdfba458d523d75111b`.
 The 121-entry development kit hashes to `ed810b3e41f1bfaaa69195b3d3566d9226018e666a97bfb872bc242887a0efa8`.
 An isolated source directory with the kit's provider catalog and packaged
-resources reproduced the ordinary Wasm guest. [Development kit](../distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz)
+resources reproduced the ordinary Wasm guest. [Development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz)
 
 **Device results.** The input SHA-256 is `250cdd7a878cecb9eca65225288eac8eec503e087ba5e24de5c4240d661915c1`.
 The hardware was an RTX 4060 Ti, NVIDIA 595.91.07, PCI ID 10de:2803.
@@ -194985,7 +194985,7 @@ The packet retains the raw timing rows and separate jemalloc JSON snapshots
 for the serial builds, including tool subprocesses. These samples do not
 resolve a GPU speed difference. The 198-entry evidence archive has SHA-256
 `24697f051c4342b570335f06e4680b750a91cbe23fdb3ccc9d4443dfd1a880f0`.
-[Full captures, reference streams, commands and sanitizer reports](evidence/parameter_compute_bf381984.tar.gz)
+[Full captures, reference streams, commands and sanitizer reports](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/parameter_compute_bf381984.tar.gz)
 
 The assignment publisher confirmed main at
 `9bc501d968a1bde054fa3d3e66c05f5b27bb00ae`. Fetching main back reproduced
@@ -195031,7 +195031,7 @@ For the next SDK, Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` re
 
 Draw peer receipt `26c9e3f1-2e1b-4f00-ad36-bd194066931a` reports 130 frame records on an RTX 4060 Ti, NVIDIA 595.91.07, for the raw-mask compiler described above (`f41032e8`, distributed at Tower `035bf2e5`). Draw compared both shader layouts and both indexed modes, checked the u32 at byte 124 and covered both history parities, first effect, odd resize and stored alpha. All 60 raw pairs and all 63 graded pairs with the HUD disabled matched stock byte for byte, covering 52,129,900 pixels. The remaining seven controls had a visible HUD; their differences were confined to the FPS overlay.
 
-Draw's full HUD source still failed both emitters at that raw-mask pin. Tower published the [successor development SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) at `e2624f63` and qualified its three-pixel fixture under `3f131cca`. Rendering accepted the SDK and relayed its pin for Draw's existing full-scene test. This receipt adds the earlier raw-mask island results. The complete Draw HUD on the successor still awaits a downstream result.
+Draw's full HUD source still failed both emitters at that raw-mask pin. Tower published the [successor development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) at `e2624f63` and qualified its three-pixel fixture under `3f131cca`. Rendering accepted the SDK and relayed its pin for Draw's existing full-scene test. This receipt adds the earlier raw-mask island results. The complete Draw HUD on the successor still awaits a downstream result.
 
 ### Full Draw HUD fragment input for the two-target compiler check
 
@@ -195087,7 +195087,7 @@ the Playground's packaged timing data. The compiler, bootstrap, libraries and
 build recipe compared identical at the pushed source revision. The assigned
 publisher rechecked the combined tree before the fast-forward push.
 
-The [Linux x86-64 SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz)
+The [Linux x86-64 SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz)
 has SHA-256 `53304c583403177a15ac88aa4a16f9ae909716ce5733857a0f5b6bf8972a50bb`.
 The executable is `a87786f53b914a700a55db5acda8b56e3c5f2ecf086629e7a009cd705e72cb04`.
 After extraction, `bash check.sh "$PWD/results"` verified all 149 hashes.
@@ -195158,7 +195158,7 @@ UBSan remain outside these passes. Initial CLI link setup needed system
 LLVM dependencies on the linker's search path. Device setup needed the
 Debian WSI libraries to load the NVIDIA ICD.
 
-The [replay evidence](../distributions/tower-presentation-hud-d2741e03-evidence.tar.gz)
+The [replay evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-evidence.tar.gz)
 has SHA-256 `bfcc7536970e351ab7a0edf8747a507d48c7fb774df6bf5049367787d3a1a837`.
 Extraction verified all 502 checksums. With Bash pipefail enabled,
 `(cd site && node compare_hud.mjs ../proof/webgpu.json) | cmp - proof/pixels-final.json`
@@ -195444,7 +195444,7 @@ This is the desktop receipt for rendering assignment `6f73e91d-4f92-52e4-be03-84
 
 ### Embedded allocation dispatch and the remaining Vulkan leak check
 
-Rendering reviewed `b0eaaa4c-794f-58cf-a984-5a826d9234f4` at main revision `48ea0991cea697dcf509c3b984407f2c90b706e2`. The sealed worker archive had SHA-256 `5733d6245d85de2ca045b3e5bfd2fd493f8a385a9c9d032ee886bdf0b093c478`; the [published replay archive](evidence/parameter_compute_bf381984.tar.gz) had SHA-256 `24697f051c4342b570335f06e4680b750a91cbe23fdb3ccc9d4443dfd1a880f0`. The two internal 198-entry checksum manifests were identical and passed. The [compiler kit](../distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz) passed all 121 manifest entries.
+Rendering reviewed `b0eaaa4c-794f-58cf-a984-5a826d9234f4` at main revision `48ea0991cea697dcf509c3b984407f2c90b706e2`. The sealed worker archive had SHA-256 `5733d6245d85de2ca045b3e5bfd2fd493f8a385a9c9d032ee886bdf0b093c478`; the [published replay archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/parameter_compute_bf381984.tar.gz) had SHA-256 `24697f051c4342b570335f06e4680b750a91cbe23fdb3ccc9d4443dfd1a880f0`. The two internal 198-entry checksum manifests were identical and passed. The [compiler kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz) passed all 121 manifest entries.
 
 For ordinary binding 1, compact binding 951, an arithmetic edit and restoration, Rendering compared the archived native and browser readbacks byte for byte with their respective CPU expectations. The input held 96 records and each completed readback covered 1,096,704 guarded bytes. Each ELF's allocated, read-only `.tower.spirv` section matched the shader-module bytes from the Vulkan API capture. Each Wasm image contained the captured WGSL and its length matched the submitted guest span. Restoring the producer reproduced the ordinary ELF and Wasm. The captures record an RTX 4060 Ti with NVIDIA 595.91.07, a signaled Vulkan fence and a completed WebGPU queue and mapping. [Application import and replay commands](../scaffolding/examples/shader_compute/allocation/README.md#import-into-an-application)
 
@@ -195517,7 +195517,7 @@ DXC archive passed their recipe checksums. Warm reentry completed in
 0.03 s with the same archive, sidecar and revision-marker inodes, sizes
 and modification times.
 
-The [Windows input archive](evidence/windows-tooling-inputs-22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9.tar.gz)
+The [Windows input archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows-tooling-inputs-22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9.tar.gz)
 is 626,092 bytes, SHA-256
 `f0f3ee2d5706125bc2aa297f5207369f2aaea639fa4c77f468f77791f17302e3`.
 An independent inventory captured 791 files at manifest close. Applying
@@ -196278,7 +196278,7 @@ the empty working directory and retain device identity, command-buffer
 completion and all 304 guarded bytes per release/ASan run.
 ### Offline outputs for Draw's paired-storage particle shader
 
-Draw requested a source-pinned shader pair for Windows checkouts in receipt `bbc07797-7db4-4e26-91d8-f8e139aec155`. The published `fed9d073` compiler kit runs on Linux x86-64. Rendering found no qualified Windows-host or portable compiler for both `WordStoragePair` outputs in the reviewed distributions at Tower `d0f9068166c3cb4052d58d263b2ac34989c8615a`. The [offline ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) carries the ordinary WGSL and SPIR-V and their compiler manifests from the retained structured-source replay. It is 9,025 bytes with SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
+Draw requested a source-pinned shader pair for Windows checkouts in receipt `bbc07797-7db4-4e26-91d8-f8e139aec155`. The published `fed9d073` compiler kit runs on Linux x86-64. Rendering found no qualified Windows-host or portable compiler for both `WordStoragePair` outputs in the reviewed distributions at Tower `d0f9068166c3cb4052d58d263b2ac34989c8615a`. The [offline ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-particle-final-fed9d073-shaders.zip) carries the ordinary WGSL and SPIR-V and their compiler manifests from the retained structured-source replay. It is 9,025 bytes with SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
 
 | File | SHA-256 |
 | --- | --- |
@@ -196405,7 +196405,7 @@ ordinary editor have the same Git blobs as the previously qualified
 bounded guest shader decoder. The fresh byte-copy and device checks cover
 that path.
 
-The [replay packet](evidence/editable_compute_e31158a2.tar.gz) has SHA-256
+The [replay packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/editable_compute_e31158a2.tar.gz) has SHA-256
 `5f890f2f03362dfeafa75a8f40f0da28a33bc7cf43a7a0a905d1e2bed1c8cf5f`.
 It includes the commands, source changes, ZIPs, native and device outputs,
 per-run observations, timing samples and checksum lists. The additional
@@ -196744,7 +196744,7 @@ The earlier publication recheck on `2ced3c61` could not produce a complete curre
 
 ### Instruction counts for Draw's paired-storage particle shader
 
-Draw report `4d08b1cb-a7c6-47e7-a0ca-7d0f4341adc8` confirms the ordinary SPIR-V and WGSL in the [source-pinned ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) match Draw's own `fed9d073` compilation. Draw verified all five checksum entries, both compiler manifests and the annotated source digest `0ae0db35`. Its Windows Vulkan island replay is assigned to use the packaged SPIR-V. The earlier Windows Intel D3D12 result covers WebGPU presentations in both layouts, with all 691,200 final RGB bytes matching per restored-state arm. Draw slot 9 owns the production selector change.
+Draw report `4d08b1cb-a7c6-47e7-a0ca-7d0f4341adc8` confirms the ordinary SPIR-V and WGSL in the [source-pinned ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-particle-final-fed9d073-shaders.zip) match Draw's own `fed9d073` compilation. Draw verified all five checksum entries, both compiler manifests and the annotated source digest `0ae0db35`. Its Windows Vulkan island replay is assigned to use the packaged SPIR-V. The earlier Windows Intel D3D12 result covers WebGPU presentations in both layouts, with all 691,200 final RGB bytes matching per restored-state arm. Draw slot 9 owns the production selector change.
 
 | Compute entry | Instructions | Function-local loads | Function-local stores |
 | --- | ---: | ---: | ---: |
@@ -196758,7 +196758,7 @@ Rendering re-extracted the ZIP at Tower `c6711ad1dcd21cde124a58be83fe35469100837
 
 Draw job `e958badb` needs one checked compute entry with a `2x1x1` workgroup. The two invocations use local indices 0 and 1. Workgroup Z selects the effect. The entry reads the first u32 of a 128-byte frame, passed as Vulkan push constants or a WebGPU uniform at group 0 binding 30. The ordinary layout binds control at group 0 binding 1, commands at group 1 binding 2 and a read-only storage array of four-component asset values at group 1 binding 3. Indexing and bit reinterpretation must preserve the 16-byte asset stride and component bits. Each effect occupies 40 command words. Draw's compact layout adds eight padding bytes after 906 logical command words.
 
-On Tower `9c574691c`, the driver accepts only `1x1x1` and `8x8x1`. The existing pair requires two storage pointer parameters and the package writer rejects a pair combined with a parameter record. Rendering repeated Draw's two independent probes using the [published Linux SDK](../distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz), source `2f8b8450`, archive SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`. The SDK member manifest passed. Use the target commands from the [storage pair build recipe](../scaffolding/examples/shader_compute/storage_pair/README.md#build-and-inspect) with this source, `--entry copy_word --shader-asset setup --indexed-storage 0:1 --workgroup-size 1x1x1`:
+On Tower `9c574691c`, the driver accepts only `1x1x1` and `8x8x1`. The existing pair requires two storage pointer parameters and the package writer rejects a pair combined with a parameter record. Rendering repeated Draw's two independent probes using the [published Linux SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz), source `2f8b8450`, archive SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`. The SDK member manifest passed. Use the target commands from the [storage pair build recipe](../scaffolding/examples/shader_compute/storage_pair/README.md#build-and-inspect) with this source, `--entry copy_word --shader-asset setup --indexed-storage 0:1 --workgroup-size 1x1x1`:
 
 ```tower
 import tower;
@@ -196798,7 +196798,7 @@ WGSL whose digest is recorded above. A small Tower host replay on Linux x86-64
 reproduced the frame, control, asset and initial command hash prefixes and the
 full concatenated output SHA-256 `db886f7256f317407ef78a62fbe291fa4aaaaf788044d40ef780c6aa4545713f`.
 
-The [Tower fixture packet](evidence/particle_setup_d219f3b7.tar.gz) holds both frames,
+The [Tower fixture packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/particle_setup_d219f3b7.tar.gz) holds both frames,
 the three other inputs, each expected 906-word output, the ordered stream and
 their checksums for assignment `d2f979cf`. Extract it to a fresh directory,
 run `sha256sum -c SHA256SUMS` there and follow its README. The package
@@ -196847,14 +196847,14 @@ source revision used the repository's checksum-verified Linux x86-64
 bootstrap and Debian LLVM 19.1.7. Its executable matched the qualified
 build byte for byte before setting the distribution RUNPATH.
 
-The [Linux development SDK](../distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
+The [Linux development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
 has SHA-256 `9459772a914ca0e4a9a2f36d9da251b67521116dd1e2047300517de20f7a37ba`.
 After extraction, all 149 member hashes passed, including the executable
 `736575ab0fcf7ac7be23b393965f8d13988d72a395e6f041ff545372c4796aac`.
 Use `bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY` to build it.
 Run `bash scaffolding/examples/shader_compute/indexed_frame/check.sh NEW_DIRECTORY`
 with that compiler or the installed pin and the environment described in
-the fixture README. The [qualification packet](evidence/indexed_frame_1dfde64d.tar.gz)
+the fixture README. The [qualification packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/indexed_frame_1dfde64d.tar.gz)
 has SHA-256 `bd797b599820e4d5b3505ead8884c716152ec67cd78da7be2fe6eb6749b545be`.
 It contains the exact command scripts, source, both compiler manifests,
 reflection, device readbacks, negative diagnostics and measurements.
@@ -197059,7 +197059,7 @@ hashes `3a739538cdec15087ae476305f814b756dc52c7ba6c0c18b94ed9569a752c17f` and
 
 ### Draw's native Windows Vulkan comparison for PARTICLE_FINAL
 
-Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
+Draw report `82f9b43c-d9d1-4d5b-a212-cd5f87600dcb` tested the packaged Tower SPIR-V `17660dec` on Intel `8086:7d67`, Windows Vulkan driver `32.0.101.9175`. The compiler was `fed9d073` from Tower `793acf28`. Rendering rehashed the [portable shader package](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1` and verified SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
 
 | Temporal AA | Draw's stock and Tower comparison |
 | --- | --- |
@@ -197125,13 +197125,13 @@ Windows commands and report steps matched their pre-cutover text byte for
 byte. This journal entry records the Linux producer result. Native MSVC
 and WARP execution and the Jenkins site receipt require their own runs.
 
-The external Windows worker can retrieve the [exact producer archive](evidence/windows_tooling_ed94b020.tar.gz) from Git. Its previous assignment `a7c445b2` could not receive files through the managed Linux worker transfer. The manager independently matched the 201 payload names against the old workflow selection, verified the 202 checksums and embedded source revision, and read the AMD64 machine field in all 54 COFF objects. Use the archived inputs with the native checks from `ed94b020`. For comparison, Jenkins #257 completed Windows package production on the later revision `0aa889b5`.
+The external Windows worker can retrieve the [exact producer archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows_tooling_ed94b020.tar.gz) from Git. Its previous assignment `a7c445b2` could not receive files through the managed Linux worker transfer. The manager independently matched the 201 payload names against the old workflow selection, verified the 202 checksums and embedded source revision, and read the AMD64 machine field in all 54 COFF objects. Use the archived inputs with the native checks from `ed94b020`. For comparison, Jenkins #257 completed Windows package production on the later revision `0aa889b5`.
 
 #### Native MSVC and WARP consumption of the archived Windows package
 
 The compiler manager reported Windows assignment `74bca281` against `ed94b020` (receipt `9d1d28ee-8925-48f4-907e-37a2b47823ba`). On Windows 11 with MSVC 19.44 and the WARP software adapter, all 224 MSVC cases passed. The D3D12 clear, indirect, direct, vertex, words and count groups passed. The standard perspective command exited 1. Supplemental native checks passed five visible phases and 25 link-input checks.
 
-Rendering rehashed the [archived inputs](evidence/windows_tooling_ed94b020.tar.gz) at `fd91d5cf` and matched SHA-256 `60bff0c2d4a70c0db583e2afa285b4be116811916711d839f952361c0dd04ea3`. Source inspection at `ed94b020` confirms that `Link-Samples` rewrites `samples.ninja` for each target. The perspective script writes the memory target's manifest, then queries both the memory and ordinary perspective executables against that manifest. Windows assignment `087c4603` owns the correction and verification through the standard command. Linux assignment `208407b3` owns a separate standalone no-argument access violation.
+Rendering rehashed the [archived inputs](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows_tooling_ed94b020.tar.gz) at `fd91d5cf` and matched SHA-256 `60bff0c2d4a70c0db583e2afa285b4be116811916711d839f952361c0dd04ea3`. Source inspection at `ed94b020` confirms that `Link-Samples` rewrites `samples.ninja` for each target. The perspective script writes the memory target's manifest, then queries both the memory and ordinary perspective executables against that manifest. Windows assignment `087c4603` owns the correction and verification through the standard command. Linux assignment `208407b3` owns a separate standalone no-argument access violation.
 
 The five-package cache landed at `f794632e` with same-host restores of the Windows and Metal packages. Native Apple execution remains open.
 
@@ -198359,7 +198359,7 @@ instructions. After the cross-lane edit its triple addition became scalar.
 Naga's secondary SPIR-V passed universal validation. Vulkan 1.1 validation
 of that secondary translation rejected an explicit stride on its workgroup
 array (VUID 10684). The Tower-emitted SPIR-V passed Vulkan 1.1 validation
-and ran on device. The [compact evidence](evidence/checked_image_vectors_c7608c97.tar.gz)
+and ran on device. The [compact evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/checked_image_vectors_c7608c97.tar.gz)
 contains both shader outputs, source hashes and the host and adapter receipts.
 
 The assignment publisher rebased onto the compiler layout receipt and pushed
@@ -198466,7 +198466,7 @@ in fetched `b7fda12f`. The evidence archive SHA-256 is
 `0b3d9c2efb439847d71338627095095a2875d4ccdb169f646998ef90d9c98f54`.
 It includes the intentional regrouping source and replay, shader modules,
 checksums and device receipts.
-[Identity and numerical controls](evidence/image_vector_identity_c7608c97.tar.gz)
+[Identity and numerical controls](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/image_vector_identity_c7608c97.tar.gz)
 
 The assignment publisher verified main at
 `3d15929e8c95225a8328800342cdf12ae922be83`, based on `a8508324`.
@@ -198646,7 +198646,7 @@ for an inlined function and stopped before running tests. The corrected audit
 inspected its compiled loop-step helper. LLVM bounds instrumentation covers
 statically sized accesses. Full source UBSan and GPU driver instrumentation
 remain outside this qualification.
-[Reproduction commands, modules, timings and device receipts](evidence/public_float_vectors_81e346e6.tar.gz)
+[Reproduction commands, modules, timings and device receipts](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/public_float_vectors_81e346e6.tar.gz)
 
 #### Published source and development kit
 
@@ -198682,7 +198682,7 @@ artifact identity. The runtime measurements above apply to the code change.
 
 Rendering downloaded the sealed assignment return at SHA-256
 `01b7fd6e4a54ee1e13342edf12dd1cd70bb5c0c6e34d571c45caa6e9a3349241`
-and verified all 1,369 manifest entries. The [relocated Linux x64 kit](../distributions/tower-float-vectors-8e5ef5d4-linux-x64.tar.gz)
+and verified all 1,369 manifest entries. The [relocated Linux x64 kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-float-vectors-8e5ef5d4-linux-x64.tar.gz)
 is the original archive from that return. Its 125 member hashes pass. For all
 seven inputs, the returned SPIR-V and WGSL match the corresponding device-tested
 files in the 169-entry Git packet at `da5414fb`. This archive publication
@@ -199025,7 +199025,7 @@ receipts. Its SHA-256 is
 This evidence update exercises the published compiler and changes no
 backend implementation. No performance comparison or new instrumentation
 was needed.
-[Frozen oracle comparison and replay](evidence/cpu_vector_oracle_gpu_baseline.tar.gz)
+[Frozen oracle comparison and replay](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/cpu_vector_oracle_gpu_baseline.tar.gz)
 
 ### Retaining the indexed graphics selectors on Linux
 
@@ -199130,7 +199130,7 @@ The browser array-mip fixture fetches `reduce.wgsl`. The one-eighth module `5dc0
 
 ## Windows-host Vulkan compilation of edited compute sources
 
-Draw request `0f6f9476` asks for host-side compilation of ALLOCATE and PARTICLE_FINAL after an authored source edit. At Tower `2ced3c61`, Rendering inspected the Win64 compiler, fire, and fire-eb7ef074 ZIP inventories. Their PE compiler SHAs start with `686ae7c4`, `0e50057c` and `212df697`; none carries `library/graphics/compute_parameters.tower`. The [Windows driver](../scaffolding/compiler/units/shader_windows_x64.tower) accepts the direct SPIR-V route, which calls `emit_word_shader_grid` without an indexed resource layout. The common CLI requires package mode for `--indexed-storage`. The existing portable Playground resource compiler selects WebGPU WGSL. The [source-pinned shader ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) contains the stock modules and manifests. Rendering has no qualified Win64 edit-to-Vulkan command for these two profiles at this revision.
+Draw request `0f6f9476` asks for host-side compilation of ALLOCATE and PARTICLE_FINAL after an authored source edit. At Tower `2ced3c61`, Rendering inspected the Win64 compiler, fire, and fire-eb7ef074 ZIP inventories. Their PE compiler SHAs start with `686ae7c4`, `0e50057c` and `212df697`; none carries `library/graphics/compute_parameters.tower`. The [Windows driver](../scaffolding/compiler/units/shader_windows_x64.tower) accepts the direct SPIR-V route, which calls `emit_word_shader_grid` without an indexed resource layout. The common CLI requires package mode for `--indexed-storage`. The existing portable Playground resource compiler selects WebGPU WGSL. The [source-pinned shader ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-particle-final-fed9d073-shaders.zip) contains the stock modules and manifests. Rendering has no qualified Win64 edit-to-Vulkan command for these two profiles at this revision.
 
 For the Linux reference, use the published `2f8b8450` SDK (archive SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`). Use `--emit shader --shader-stage compute --shader-asset words --indexed-storage 0:1 --workgroup-size 1x1x1 --jobs 1 --target x86_64-pc-linux-gnu --api vulkan`, supplying the kit provider catalog, the SDK tool directory and `--entry` from the table. Check the output with `spirv-val --target-env vulkan1.1`. At each step overwrite the same source and output path. After each edit, restoring the original source reproduced the complete original module.
 
@@ -199145,7 +199145,7 @@ The annotated Draw particle source (SHA-256 `0ae0db3597f6e25289c0529ceef84a940b6
 
 Draw receipt `3c06b657-e661-4884-916e-0297bbc7ea1a` covers the offline helper in Draw `86e742597375dd2c565ac852190743f48cdff71a` on Windows 11 x64 build 26200.9168, NTFS, CPython 3.13.18. Both target invocations and the package fixture exited 0. The helper restored the 3,864-byte SPIR-V and 3,031-byte WGSL to paths containing spaces and accepted a CRLF checkout of the source. In separate controls it rejected a modified archive and an edited source. Both existing shader outputs survived each rejection. Building edited source still requires the Linux compiler.
 
-Rendering independently read the [shader ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1dcd21cde124a58be83fe354691008379` and from `14fc82def4f1e4b4d9a84d7424bc34150474c92a`. The bytes matched, with SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`. All five `SHA256SUMS` entries verified, including SPIR-V `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` and WGSL `a37abdc9ffbb2788f0e51708d6f9219f0b319b979083b3fcc1f298fbb34cdc38`. These are the ordinary modules used in the earlier Intel tests. This receipt covers package reuse and output preservation. Draw owns the compact projection and the NVIDIA island integration.
+Rendering independently read the [shader ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-particle-final-fed9d073-shaders.zip) from Tower `c6711ad1dcd21cde124a58be83fe354691008379` and from `14fc82def4f1e4b4d9a84d7424bc34150474c92a`. The bytes matched, with SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`. All five `SHA256SUMS` entries verified, including SPIR-V `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` and WGSL `a37abdc9ffbb2788f0e51708d6f9219f0b319b979083b3fcc1f298fbb34cdc38`. These are the ordinary modules used in the earlier Intel tests. This receipt covers package reuse and output preservation. Draw owns the compact projection and the NVIDIA island integration.
 
 ## Four captured texels for the halo working-color transform
 
@@ -199176,7 +199176,7 @@ In parallel, the compiler team landed single-name import resolution in `96704768
 
 ## Receiving the Linux HUD compiler and replaying the two device captures
 
-Rendering fetched the [Linux HUD SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) and [RTX 3070 evidence](../distributions/tower-presentation-hud-d2741e03-evidence.tar.gz) from Tower `e2624f63f1821ad8f406183538756f39e97b33d5`. Fresh extraction verified 149 SDK manifest entries (archive SHA-256 `53304c583403177a15ac88aa4a16f9ae909716ce5733857a0f5b6bf8972a50bb`) and 502 evidence entries (`bfcc7536970e351ab7a0edf8747a507d48c7fb774df6bf5049367787d3a1a837`). On Linux x86-64 with libLLVM 19.1, using one job and the stock fragment command from the SDK's `example/hud_products.sh`, the receiving checkout reproduced direct WGSL `3618d671`, Vulkan SPIR-V `c302136a` and both manifests byte for byte. The SPIR-V passed Vulkan 1.1 validation.
+Rendering fetched the [Linux HUD SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) and [RTX 3070 evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-evidence.tar.gz) from Tower `e2624f63f1821ad8f406183538756f39e97b33d5`. Fresh extraction verified 149 SDK manifest entries (archive SHA-256 `53304c583403177a15ac88aa4a16f9ae909716ce5733857a0f5b6bf8972a50bb`) and 502 evidence entries (`bfcc7536970e351ab7a0edf8747a507d48c7fb774df6bf5049367787d3a1a837`). On Linux x86-64 with libLLVM 19.1, using one job and the stock fragment command from the SDK's `example/hud_products.sh`, the receiving checkout reproduced direct WGSL `3618d671`, Vulkan SPIR-V `c302136a` and both manifests byte for byte. The SPIR-V passed Vulkan 1.1 validation.
 
 From the extracted evidence root, `(cd site && node compare_hud.mjs ../proof/webgpu.json) | cmp - proof/pixels-final.json` reproduced the saved comparison using the independent Tower/Wasm oracle. The RTX 3070, driver 615.71.09, had returned 440 attachments on each API. The glyph edit affected x=2 on steps 1, 6, 8, 9 and 10. This was a receiving-side replay of the saved device outputs. Draw received the pin through handoff `fa816c69-7543-4307-9a7b-56e7e39308c4` for its full presentation entry at Draw `86e74259`. The SDK's tested example covers three pixels. Jenkins item 1070 (request `92632ff4-47e7-4fa7-8eb7-36ee7c027a0d`) was queued for exact package commit `e2624f63`. The hosted revision at handoff was `24a3dd97` from #259.
 
@@ -199184,7 +199184,7 @@ Jenkins item 1070 ran as Tower #264 on the exact HUD SDK commit. It passed the T
 
 ### Passing the fragment output to a Tower helper
 
-Draw report `f68b616b-ad93-480b-8920-ec9c3cb0bd4f` tested the complete `web_present_fragment` (source SHA-256 prefix `af4ea598` at Draw `19c461dd`). Draw reports that both GPU targets rejected it with `unsupported Foundation statement`. Rendering reproduced that diagnostic with two independent changes to the [public HUD fragment](../scaffolding/examples/shader_package/history_lut/hud_present.tower), using the [published compiler](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) at `e2624f63`. Its executable SHA-256 is `a87786f53b914a700a55db5acda8b56e3c5f2ecf086629e7a009cd705e72cb04`. The shared fragment emitter source was unchanged between that package commit and main `37bcfc79`.
+Draw report `f68b616b-ad93-480b-8920-ec9c3cb0bd4f` tested the complete `web_present_fragment` (source SHA-256 prefix `af4ea598` at Draw `19c461dd`). Draw reports that both GPU targets rejected it with `unsupported Foundation statement`. Rendering reproduced that diagnostic with two independent changes to the [public HUD fragment](../scaffolding/examples/shader_package/history_lut/hud_present.tower), using the [published compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) at `e2624f63`. Its executable SHA-256 is `a87786f53b914a700a55db5acda8b56e3c5f2ecf086629e7a009cd705e72cb04`. The shared fragment emitter source was unchanged between that package commit and main `37bcfc79`.
 
 Use the compilation commands in `example/hud_products.sh` from the extracted kit, with `--entry present --shader-stage fragment --shader-asset camera --jobs 1`. Preserve the adjacent `camera_frame.tower` and `logc.tower` and the same output paths between runs.
 
@@ -199308,10 +199308,10 @@ compiler process time. Allocation counters were not instrumented.
 **Published source and receiver.** The assigned publisher reconciled the change
 with `b45d349c5adef1f5fd2eb6a51de021d63f396ddf`, repeated the clean Linux
 build and received main `2f8b8450a3c29b349cddae1dfbe57b48e89ecf01`.
-The [Linux compiler and resources](../distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz)
+The [Linux compiler and resources](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz)
 have archive SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`
 and executable SHA-256 `1a79ce78613c1e494d2c575f22cb2b10ad36f1ad95fe1f476f3d6f1e56d22167`.
-The [device and compiler evidence](../distributions/tower-fragment-output-2f8b8450-evidence.tar.gz)
+The [device and compiler evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-fragment-output-2f8b8450-evidence.tar.gz)
 has SHA-256 `bf9f305d2dadd47938573db485eb800f0734854c94c8d6022941f919bc76a1ea`.
 Clean extraction verified 171 kit entries and regenerated all 40 reference
 products and manifests. A second extraction verified all 587 evidence entries
@@ -199476,7 +199476,7 @@ nonzero binding within a single inspection.
   live `4cd25e6f` distribution; its recipe SHA-256 was
   `7f12c7e256c654c05a508d1ddd8b63fafd3568b80471a777e4d93105c9cbf3b2`.
   These new reactor digests describe worker artifacts.
-* The [versioned Linux development pin](../distributions/tower-selected-import-822adaaf-linux-x64.tar.gz)
+* The [versioned Linux development pin](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-selected-import-822adaaf-linux-x64.tar.gz)
   has archive SHA-256 `b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57`.
   Extracting it verified 121 members, including executable
   `3350b5b42caf4762c10c1a38ad6956da0748ff2412fef21d6804ea65a451d589`.
@@ -199556,8 +199556,8 @@ extraction root, including internal manifests and native provenance.
 
 | Package | Compressed bytes | Archive SHA-256 | Member manifest SHA-256 |
 | --- | ---: | --- | --- |
-| [Linux x64](../distributions/tower-selected-import-822adaaf-linux-x64.tar.gz) | 3,495,087 | `b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57` | [`c8c47a82168af901728be751887cae0e667cf38b74d8b0a997d9b9111be484c1`](../distributions/tower-selected-import-822adaaf-linux-x64.members.sha256) |
-| [Playground](../distributions/tower-selected-import-822adaaf-playground.tar.gz) | 28,738,551 | `7bca99b89cb3daad64be512e0919718e820a3b44b4cac9a49abbd0e509e58b83` | [`cca3b4a00adbd0101a1fe9459c250bbdabb002cd1180091a4629924ab4cdb500`](../distributions/tower-selected-import-822adaaf-playground.members.sha256) |
+| [Linux x64](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-selected-import-822adaaf-linux-x64.tar.gz) | 3,495,087 | `b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57` | [`c8c47a82168af901728be751887cae0e667cf38b74d8b0a997d9b9111be484c1`](../distributions/tower-selected-import-822adaaf-linux-x64.members.sha256) |
+| [Playground](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-selected-import-822adaaf-playground.tar.gz) | 28,738,551 | `7bca99b89cb3daad64be512e0919718e820a3b44b4cac9a49abbd0e509e58b83` | [`cca3b4a00adbd0101a1fe9459c250bbdabb002cd1180091a4629924ab4cdb500`](../distributions/tower-selected-import-822adaaf-playground.members.sha256) |
 
 All 108 catalogued builtin files matched the frozen Playground project and the
 unpacked Linux resources byte for byte. The Playground archive contains the
@@ -199823,9 +199823,9 @@ bounds-checking build each passed the no-argument entry. Instrumentation
 covered the driver translation unit. TSan instrumented driver_test_process
 but failed at startup when personality(ADDR_NO_RANDOMIZE) was denied.
 
-The [Windows replay overlay](evidence/windows_driver_replay_ed94b020.tar.gz)
+The [Windows replay overlay](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows_driver_replay_ed94b020.tar.gz)
 has SHA-256 `953ca7f34a574ac316728aa7e8103fb81de0b19e051e657ddc02925bb6e25a6b`.
-Apply it to the [original archive](evidence/windows_tooling_ed94b020.tar.gz)
+Apply it to the [original archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows_tooling_ed94b020.tar.gz)
 from `ed94b020e0eb5488ff4c0500ae7ece881bcef102` after verifying the original
 202 checksums. Recompiling that source reproduced the original driver.obj.
 Applying the included driver.patch and recompiling only driver_windows_unit
@@ -199855,7 +199855,7 @@ The saved Vulkan packet compared equal to the expected packet and hashed to the 
 
 #### Receiving the working-color compiler and checking a second sampled plane
 
-Rendering verified all 168 manifest entries in the [Linux development kit](../distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz) and 182 in assignment `f39039e8`'s evidence archive (SHA-256 `0da6f89e7082c971082361e3772eff7f1238864aed7b8f59d4698f5e5ea431c2`). Using the kit's `example/build.sh` on Linux x86-64 with LLVM 19 and one job reproduced the working-color WGSL `7ad27498` and SPIR-V `f70dc7d1` plus both manifests. The separate [first-load helper recipe](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-imported-halo-address-call) reproduced WGSL `ccf1416c`, SPIR-V `82afc873` and both manifests from the original `2714d9ee` source. Both binaries passed Vulkan 1.1 validation. All three saved 256-byte Vulkan software readbacks matched the expected packets and the hashes from completed WebGPU software submissions. The four-row comparison matched all depth words. The only color difference from the captured GPU inputs' expected outputs was one ULP in slot 99 Cg. Rendering supplied this pin to Draw for its existing physical and full-scene checks.
+Rendering verified all 168 manifest entries in the [Linux development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz) and 182 in assignment `f39039e8`'s evidence archive (SHA-256 `0da6f89e7082c971082361e3772eff7f1238864aed7b8f59d4698f5e5ea431c2`). Using the kit's `example/build.sh` on Linux x86-64 with LLVM 19 and one job reproduced the working-color WGSL `7ad27498` and SPIR-V `f70dc7d1` plus both manifests. The separate [first-load helper recipe](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-imported-halo-address-call) reproduced WGSL `ccf1416c`, SPIR-V `82afc873` and both manifests from the original `2714d9ee` source. Both binaries passed Vulkan 1.1 validation. All three saved 256-byte Vulkan software readbacks matched the expected packets and the hashes from completed WebGPU software submissions. The four-row comparison matched all depth words. The only color difference from the captured GPU inputs' expected outputs was one ULP in slot 99 Cg. Rendering supplied this pin to Draw for its existing physical and full-scene checks.
 
 For the next resource check, add `depth: SampledFloat2D*` after `source` in the kit's working-color entry, retaining its existing binding annotations. Immediately before the tile store, call `plane_load_zero(depth, pixel % width, pixel / width, &depth_texel)` with a local `Texel4` and assign `src.a = depth_texel.r`. With `--library --emit llvm-optimized --target wasm32-unknown-unknown`, the source compiled. With the existing imported selector, both GPU targets exited 1 with `expected compute (x, y, layer: u32, sampled array, writable array): void`. The prior modules and manifests remained byte-identical.
 
@@ -199882,7 +199882,7 @@ from `666bbf95` (144 bytes, SHA-256
 `5adfc53ba88c3cca243146aa0e0c84eaf22d3278825055108611f82fcb4c2c38`).
 Its fourth nine-word record stores `bf00de89` at byte 136, raw depth
 `00000000` and effective and stored depth `3c1aba87`. Rendering also verified
-the [compiler archive](../distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz)
+the [compiler archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz)
 SHA-256 `e895cfaeb58ed31bb1e0bf07dda315d9bf89a05eb99bc8dcb9a206a1f2548bf0`.
 The hardware counts and readback comparison come from Draw.
 
@@ -200466,7 +200466,7 @@ nine journal lines. The tree `d512067fda15fdfc580279d3d8c87176efd3d7f1`
 matches the preceding checkpoint `db701da5` exactly. The worker reported
 untracked probes in its checkout. Neither checkpoint contains them.
 
-Rendering checked all 198 entries in the [original application packet](evidence/parameter_compute_bf381984.tar.gz)
+Rendering checked all 198 entries in the [original application packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/parameter_compute_bf381984.tar.gz)
 and reread the application and SDK event logs. The smaller event control
 reproduced the 3,040-byte allocation at layer offset `+0xb4a289`.
 Attribution of the application's 12,288-byte allocation at `+0xb7cff8`
@@ -200508,7 +200508,7 @@ preceding Draw #64 integration. [Ordinary fragment](https://kinmenkill.com/game/
 
 Draw report `3277338c-f759-4c6c-9618-ca2b575e5468` describes its native
 presentation at `d19afe96` (stock SPIR-V `feaeb75c`). To reproduce the
-first entry-signature failure, extract the [HUD SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz)
+first entry-signature failure, extract the [HUD SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz)
 and prepend `import library.graphics.plane_image;` to
 `example/hud_present.tower`. Add `bloom: SampledFloat2D*, ` immediately
 before `history:` in the entry. Rendering independently reconstructed the
@@ -200869,7 +200869,7 @@ The assigned publisher reconciled concurrent main and repeated the native
 object, reflection, negative and on-device checks. Its source receipt
 identified main `7368a056730125031fbaa621f837ee7350780148`, including
 implementation `739a4b9345059cd1f52303e38c676e134e5f932d`. The
-[Linux SDK](../distributions/tower-native-combined-739a4b93-linux-x64.tar.gz)
+[Linux SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-native-combined-739a4b93-linux-x64.tar.gz)
 has archive SHA-256 `a1b1dee18293709a42a5bbd773c0e8dff346699758ef91f07a48042d94dd5ddb`
 and compiler SHA-256 `377cbaa8d10dc9680305fd3c0991a52c51fd26961111e3d007937c9ec729b892`.
 Its replay also moved and renamed the entry, reordered two resources,
@@ -200988,7 +200988,7 @@ reproduced the compiler and all resources byte for byte. Packaging removed
 the builder's absolute ELF RUNPATH with `patchelf --remove-rpath`; the kit
 uses the host's LLVM 19.1 shared library. Its compiler SHA-256 is
 `db5e5367a49e2e2a96a68bfe8b6640c4a136fc2b6b1b21b378cf70a573cce2bc`.
-The [148-member checked Linux kit](../distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz)
+The [148-member checked Linux kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz)
 has archive SHA-256 `c154fd0eee021ec0d1a81e61168f11c27252ef35231504cb8f07e2060c0e803e`.
 The authored source SHA-256 is `b2f2ee90b99808564343d0fc3d1bb9ca41b8cf5aca22c51d0c6d220cd8605933`.
 The integrated pre-HUD SPIR-V is `fb4cbc7211f21e21482da46dfc8f7b49644325f0fdb85958644cca5ef5014d17`
@@ -201052,7 +201052,7 @@ median user+system CPU 0.18/0.17 s and maximum RSS 105,960/106,104 KiB.
 Elapsed time includes startup, pipeline creation, submission, readback and
 file output. This experiment collected no shader-only GPU timestamps.
 
-The [replay packet](evidence/native_lut_w2_8d6b0535.tar.gz)
+The [replay packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/native_lut_w2_8d6b0535.tar.gz)
 contains exact commands, submitted modules, readbacks, timings and build
 logs. Its SHA-256 is `99ca97bd17be9a2bf7115c10b3f2c87e90f7ec9ae4452e6faf3dbb3db0aeeaab`.
 This receipt adds evidence for the existing extent SDK, delivered at
@@ -201083,7 +201083,7 @@ The asymmetric-LUT device results above cover Tower’s own fixture.
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
 `d219f3b7`](https://github.com/TrevorSundberg/draw/commit/d219f3b7ea7198804683bb0af478e249858312f2).
-Rendering rehashed the published [fragment SDK](../distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz)
+Rendering rehashed the published [fragment SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz)
 and [two-plane SDK](../distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz).
 Their SHA-256 prefixes matched `6d18a28d` and `af927c8e`, respectively.
 
@@ -201245,7 +201245,7 @@ Host 11 ran LLVM bounds checks, AddressSanitizer and ThreadSanitizer on the shad
 
 The kit publisher returned main receipt `526bc4e49f3497c2621632eb2bc1614516fd4c48`. Rendering received the usable source in `8e89a361-4d45-48e1-b869-a16ee33cb938` and the immutable kit in `3acaa2ff-7575-4ffd-9909-f5ba8517c08f`. Draw's downstream stock fixture is identified by SHA-256 `1fbb14b02b7cb10a6890a4cf2d937f60a0473a1b57ef3bc90762eeeb796dd8cc`. The manager previously verified its 32,320 bytes. This worker did not receive the private three-group input and did not run the island comparison.
 
-Draw confirmed in receipt `e667a292-e243-40b0-ac2d-1c57dd78a6b0` that it reproduced the Vulkan SPIR-V module and manifest and the WebGPU WGSL module and manifest from the [published surface-depth kit](../distributions/tower-surface-depth-61e37c6f-linux-x64.tar.gz) at `526bc4e4`. This is downstream compiler-product reproduction. Draw assignment `c7ae1c50` owns the application fixtures and island comparison. This receipt adds documentation only. The device and performance measurements above retain their original provenance.
+Draw confirmed in receipt `e667a292-e243-40b0-ac2d-1c57dd78a6b0` that it reproduced the Vulkan SPIR-V module and manifest and the WebGPU WGSL module and manifest from the [published surface-depth kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-surface-depth-61e37c6f-linux-x64.tar.gz) at `526bc4e4`. This is downstream compiler-product reproduction. Draw assignment `c7ae1c50` owns the application fixtures and island comparison. This receipt adds documentation only. The device and performance measurements above retain their original provenance.
 
 Draw reports in `82c78905` that assignment `e00b7f73` on Draw slot 10
 owns the surface-depth device replay using the verified `c7ae1c50` archive.
@@ -201292,7 +201292,7 @@ Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317` started from fetched
 
 The [application and reproduction commands](../scaffolding/examples/playground_vertex_color/README.md) use the ordinary import `import {vs} from my_vertex_shader;`. The real application checks the returned color and XYZW before issuing `gpu_shader(frame, vs)`. On both targets the dual-use consumer retained the ordinary CPU function. The GPU-only variant removed just that CPU call and local, reproduced the stock image and omitted the CPU definition even from pre-optimization guest LLVM. A separate interpreted call returned `73` and wrote `(-3, 2, 0, 4)`. The qualified fragment `colors_stage.pixel` has its own function type. An immutable alias of the vertex produced the same image. Passing a function parameter failed at the use with `A direct shader requires a statically bound stage declaration`. Marking the fragment as a vertex failed at the imported source with `expected vertex index and position output`. The legacy string call through the new module rendered the stock frame with the original host-supplied `draw.wgsl` (SHA-256 `1e260bbf281e84486521345ddeed9d30ad96eec4cf371e3b54f03adfbaebf3fc`).
 
-The [development pin](../distributions/tower-direct-shader-65a173e2-linux-x64.tar.gz) contains the executable, grammar, libraries, target runtimes, license, source revision and member hashes. Archive SHA-256 `6511638f68e696579a3d1f0fcd3f0b4353b58574de43e18e1baf80242401162f`, executable `c5e9d8d67854e5b381317bf204bb38b7e78d5d418830691c378dbcebf3d24a69`. All 123 checks passed after extraction. The clean build used the repository bootstrap with its default resource selection, four build lanes and Debian LLVM 19.1.7. The packaged ELF uses the distribution LLVM runpath `/usr/lib/llvm-19/lib`. The extracted pin repeated all seven compiler/device variants.
+The [development pin](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-direct-shader-65a173e2-linux-x64.tar.gz) contains the executable, grammar, libraries, target runtimes, license, source revision and member hashes. Archive SHA-256 `6511638f68e696579a3d1f0fcd3f0b4353b58574de43e18e1baf80242401162f`, executable `c5e9d8d67854e5b381317bf204bb38b7e78d5d418830691c378dbcebf3d24a69`. All 123 checks passed after extraction. The clean build used the repository bootstrap with its default resource selection, four build lanes and Debian LLVM 19.1.7. The packaged ELF uses the distribution LLVM runpath `/usr/lib/llvm-19/lib`. The extracted pin repeated all seven compiler/device variants.
 
 Host 12 selected the discrete NVIDIA GeForce RTX 4070 Ti, PCI `10de:2782`, NVIDIA driver 595.99.02. Vulkan selected device 0, queue family/index 0/0. Both fences signaled with zero validation warnings or errors. Chromium 159.0.8154.6 selected the nonfallback NVIDIA Lovelace WebGPU adapter on Vulkan, created each device module from the embedded WGSL, submitted six vertices once and completed readback. The CPU oracle SHA-256 is `6a021e56540b73bb8cce04610bbc56a080ca8d65c125de38cda91aa2fa55676f`. The annotated vertex and fragment sources have SHA-256 `abb08e0d6b3612fe46f6972796ae4e4cf441050cfb0b0c8ff50ed0f85a01c450` and `a2511ca0684f5d8979abdc9a04e1559bef27bba13a1b1d1dc68b70562a860cd9`.
 
@@ -201318,7 +201318,7 @@ After qualifying the device pixels for each guest, four further WebGPU guest-ent
 
 **Instrumentation.** LLVM 19 instrumented the changed semantic unit, driver, native worker transport, host, linked application and guest runtime. Link maps identify the production allocator and worker archive members. ASan with `detect_leaks=1:halt_on_error=1` compiled the application at four workers, and the instrumented guest produced the stock image. An unfiltered loader trace confirmed that Vulkan inserted and unloaded `VK_LAYER_KHRONOS_validation`. Host 12 produced no leak report. The earlier 3,711-byte report remains attached to its original layer/toolchain. LLVM bounds checking and module verification passed compilation and device readback. Source-level Tower UBSan remains unavailable. The four-worker TSan compiler completed on launch 19 and produced the identical checked Wasm. Preceding launches reported address-layout failures or exited before diagnostics. The instrumented Vulkan guest repeatedly failed TSan startup and a later attempt terminated in TSan with a nested read fault before any checked pixels. Device race coverage remains open. Sanitizer, hardware and editor observations are scoped to their respective executables.
 
-The [checksummed qualification packet](../distributions/tower-direct-shader-65a173e2-evidence.tar.gz) includes raw frames, SPIR-V, device WGSL, editor traces, the CPU result and replay commands. At the source push the [hosted receipt](https://tower-lang.org/kinmen-build.json) still identified `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. The Jenkins job endpoint required authentication (HTTP 401). The public commit status had no checks attached.
+The [checksummed qualification packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-direct-shader-65a173e2-evidence.tar.gz) includes raw frames, SPIR-V, device WGSL, editor traces, the CPU result and replay commands. At the source push the [hosted receipt](https://tower-lang.org/kinmen-build.json) still identified `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. The Jenkins job endpoint required authentication (HTTP 401). The public commit status had no checks attached.
 
 The assigned publisher read back application and pin commit `f9c19d5e80c5bc75ba6a399c26e29f50f560af36` on main after rebasing onto `b95c6910`. Its publication check built the integrated compiler with the checked-in bootstrap, repeated the seven variants on the real devices and passed the packaging and module path tests. The external pin retains its original compiler source identity. The focused archive SHA-256 is `84ff10903c8357c0d1e613dc95c8fe0ad6f477580d9f5a2dbe86eb0af683830b` with 125 hashed files. The ordinary native `tower-lr-work-tests scaffolding type-smoke` runner passed the 32/64-bit, one/four-worker cases and canonical/alias controls on the frozen checker revision. A second unfiltered instrumented Vulkan run reached device setup. Its loader map and `addr2line -Cfe libtsan.so.2 0x84866` localized the faulting instruction to the TSan allocator's local cache at `sanitizer_allocator_local_cache.h:38`. That run produced no completed readback. The underlying cause remains unresolved.
 
@@ -201397,7 +201397,7 @@ entry diagnosed it and adding the declaring module fixed it.
 
 The [application check and public reproduction recipe](../scaffolding/examples/shader_compute/storage_pair/README.md#run-the-linked-particle-application)
 use the checked-in 5c166149 development kit with executable `8b51fcc1`.
-The [replay archive](../distributions/tower-storage-pair-b176663d-replay.tar.xz)
+The [replay archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-storage-pair-b176663d-replay.tar.xz)
 contains just the seven verified members from b176663d. Its SHA-256 is
 `c7c19b0ce029cecf666e0cb2b043e4cc052bcc0aa4c745b89fbc9d14b64b9f79`.
 The [receipt](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256)
@@ -202243,7 +202243,7 @@ Windows packaging changes and the compiler's bound-type floating policy at
 repository bootstrap and Debian LLVM 19.1.7 produced towerc SHA-256
 `bec522d1470256cf0cbc79d4be9c9402b56a64405323e9ba16f8a3047e28e26e`.
 With that compiler, run `bash scaffolding/examples/shader_compute/indexed_frame/check.sh NEW_DIRECTORY`.
-The [qualification archive](evidence/indexed_frame_webgpu_14f51bf3.tar.gz)
+The [qualification archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/indexed_frame_webgpu_14f51bf3.tar.gz)
 contains exact commands, tool hashes, depfiles, apps, comparisons and
 complete mapped bytes. The independent inputs and expectations also matched
 the archived `1dfde64d` fixture byte for byte.
@@ -202416,7 +202416,7 @@ then failed on both the old stock control and the fixed edit with identical
 4,056-byte, 11-allocation validation-layer reports. Both TSan runs failed
 inside the runtime on a driver thread. GDB traced the fault to the calloc
 interceptor called from NVIDIA EGLCore. Thread sanitization on this device
-remains unverified. The [qualification packet](evidence/indexed_frame_binding_4a97241e.tar.gz)
+remains unverified. The [qualification packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/indexed_frame_binding_4a97241e.tar.gz)
 contains the commands, old failure, corrected descriptor records, modules,
 packets, timings and sanitizer reports. Its SHA-256 is
 `a4643fc65380abc87f10d5dc581009b003feb4b7ab13aeb64ed1415f0b14f3b0`.
@@ -202474,7 +202474,7 @@ The executable keeps the original descriptor writes, resource owners, memory
 barriers, primary command buffer and fenced completion. A caller can request
 the intermediate device snapshot by passing a third path to the executable.
 
-The [native qualification packet](evidence/indexed_frame_vulkan_recorder_361ccdef.tar.gz)
+The [native qualification packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/indexed_frame_vulkan_recorder_361ccdef.tar.gz)
 has SHA-256 `7e370fa6d6fe506bfde0f74031e460d126b01128eea988f87bcc1c533b584f0f`.
 From the source root, run `bash playground/scripts/build_linux_x64.sh NEW_COMPILER`,
 then `TC=NEW_COMPILER/towerc bash EXTRACTED/check-native.sh NEW_OUTPUT` with
@@ -202622,7 +202622,7 @@ handoff. Host 2 independently checked the URL and pin in both producer
 revisions and reverified the subsequent clean package at `139a547b` against
 its recorded outer digest and all 202 inner checksums. A verified cache hit
 avoids this request on later fresh packages. First acquisition still depends
-on the network. [Clean handoff archive](evidence/windows-tooling-inputs-139a547b.tar.gz)
+on the network. [Clean handoff archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows-tooling-inputs-139a547b.tar.gz)
 
 All nine successful packages returned 448 host comparisons and the supplied
 56 ordered MSVC rows and 16 indirect fixtures. Their 448 host executable
@@ -202725,7 +202725,7 @@ The final integrated local manifest is `87228194d7612dc8a0f70fe11ceaaad5418e0d97
 
 The coordinator's Linux producer receipt `a603864e-13be-4ad9-ad2d-09d21bee9164` retains two independent packages for Tower `139a547b0366a7d041dfda70006f546e90b9a0cb`. I verified the evidence archive (SHA-256 `b7bf1432ab67c32502e9a071288261df66c8454eaeabb9ce1a2d77f3ddadf189`) and all 206 entries in its manifest, compared the two compressed packages byte for byte, and recomputed all 202 inner checksums in each. Both archives are 626,740 bytes, SHA-256 `c56b9d2ade013f2399fb1398f5071c17568a8fcfa271775d2c12b8f62e7187f5`. For both runtime objects, bytes outside the four-byte COFF timestamp agree with both stock builds. The repaired timestamp is zero.
 
-The Wine run recorded the expected CPU buffers and then stopped at `CreateDXGIFactory2` with HRESULT `0x887a0004`. Native Windows assignment `39b5a2c1-485d-4cc8-9a8d-969822783f84` owns the WARP readback on this package. The coordinator's upload endpoint returned `Unknown assignment` for the external worker, so the [original Linux producer archive](evidence/windows-tooling-inputs-139a547b.tar.gz) is available through Git. Its internal `source-revision` remains the tested producer commit. This handoff copies verified bytes and changes no executable or build rule.
+The Wine run recorded the expected CPU buffers and then stopped at `CreateDXGIFactory2` with HRESULT `0x887a0004`. Native Windows assignment `39b5a2c1-485d-4cc8-9a8d-969822783f84` owns the WARP readback on this package. The coordinator's upload endpoint returned `Unknown assignment` for the external worker, so the [original Linux producer archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/windows-tooling-inputs-139a547b.tar.gz) is available through Git. Its internal `source-revision` remains the tested producer commit. This handoff copies verified bytes and changes no executable or build rule.
 
 ### Jenkins #293 linker references after the floating policy bootstrap pin
 
@@ -202882,7 +202882,7 @@ size conversions and a byte comparison for the replay count parser.
 #### Published prefix recorders and device evidence
 
 The assigned publisher reran the example suite and verified Tower main at
-`f1e218ae40bc22a62d488aa2373126c646e224a8`. The [qualification packet](evidence/indexed_frame_prefix_f1e218ae.tar.gz)
+`f1e218ae40bc22a62d488aa2373126c646e224a8`. The [qualification packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/indexed_frame_prefix_f1e218ae.tar.gz)
 has SHA-256 `09f480f12b6605b1cb7ff58284e1b67e26ae9bf27c277bc6eeb13486d5c2bcf8`. It contains the source receipt,
 pinned device applications, complete guarded readbacks, driver traces,
 sanitizer link maps and individual timing samples.
@@ -203250,7 +203250,7 @@ on that source. The rebuilt compiler SHA-256 was
 `f68d54817a68bf3dd7f01ab4ec1414e217bcdf9417f8c2e7f507eaa2d122e150`.
 Quarter/eighth canonical ordinary and control ELFs and the high-level
 restored application matched the pre-rebase executables byte for byte.
-The [198-file qualification packet](evidence/array_mip_vulkan_recorder_c29b775b.tar.gz)
+The [198-file qualification packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/array_mip_vulkan_recorder_c29b775b.tar.gz)
 has SHA-256 `23a7e255870f0bdca4ba67d3a7d4401d28344e97da312c54b46c227c6c435b17`.
 Its README gives the compiler/SDK environment and reproduction commands
 for the two reference packets, on-device ownership test and loader trace.
@@ -203669,7 +203669,7 @@ Clang refused Wasm ASan and TSan. Linux TSan lacked the bulk-memory hooks
 required by the LLVM 19 pass. A scalar-instrumented retry using libc bulk
 interceptors linked and stopped at TSan startup with an unexpected memory
 mapping. Tower source-level UBSan and instrumented browser/driver coverage
-remain open. The [checksummed device, build and instrumentation evidence](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
+remain open. The [checksummed device, build and instrumentation evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/array_mip_installed_bindings_9146c85d.tar.gz)
 has SHA-256 `4006d11001fc0e03681900c21cb51dae1740fd51f29d19adec5b504d745e0b4b`.
 
 **Publication.** The assignment publisher ran both device checks against
@@ -203717,7 +203717,7 @@ Both `/reduce.wgsl` and `/reduce.wgsl.manifest` had zero requests. The
 five canonical captures, three editable captures and instrumented capture
 all reported completion and zero validation errors. This receipt adds
 documentation and reuses the recorded device and performance measurements.
-[Original device captures](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
+[Original device captures](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/array_mip_installed_bindings_9146c85d.tar.gz)
 
 ### Single-pass WebGPU array mip installation
 
@@ -203844,7 +203844,7 @@ through the physical receiver with all three chains matching. Clang rejected
 ASan and TSan for wasm32. Source-level Tower UBSan, instrumentation of the
 other compiler units and browser/driver instrumentation remain open.
 
-The [raw build and device packet](evidence/array_mip_single_pass_0e838136.tar.gz) has SHA-256 `49135d6413b6284425d4d9234494dfd566b0166ecd908bdfbed85f929de70381`. Its README gives the commands and source revisions.
+The [raw build and device packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/array_mip_single_pass_0e838136.tar.gz) has SHA-256 `49135d6413b6284425d4d9234494dfd566b0166ecd908bdfbed85f929de70381`. Its README gives the commands and source revisions.
 
 **Publication receipt.** The assignment publisher fast-forwarded main to
 `3c6419f1405783e5dcd6de1c31ec4be31a2ef221` after rebuilding the compiler
@@ -204089,7 +204089,7 @@ rebuilt the guest once and left the next query clean. Selecting an older
 relocated source tree rebuilt to the edited guest, and switching back
 restored stock. Both owned module-path checks passed.
 
-The [compact replay evidence](evidence/scene_planes_webgpu_95012e88.tar.gz)
+The [compact replay evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/scene_planes_webgpu_95012e88.tar.gz)
 is 141,752 bytes, SHA-256 `65f2ceab7b345652b7733dce80443489e33feb0f8547692e6f495410a968d841`.
 The assigned handoff copy matched. It includes the source receipt, commands,
 checked inputs, submitted modules, caller view traces, guarded mapped
@@ -204215,7 +204215,7 @@ and peaked at 139,272 KiB. One resident build took 1.98 s, 1.97 s and
 qualified products for its arm. The ordinary build saved a compiler
 invocation at increased peak RSS on this input.
 
-The [sealed replay archive](evidence/scene_planes_vulkan_cc24fe0b.tar.gz)
+The [sealed replay archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/scene_planes_vulkan_cc24fe0b.tar.gz)
 has SHA-256 `7be2b06a468db5ae61dfbc69e63f5baf78fdb85998f779ec3a3509946d89c4bb`.
 A fresh extraction verified 578 files, including the integrated Linux kit,
 source receipt, complete guarded captures, shader modules and disassembly,
@@ -204380,7 +204380,7 @@ the eighth ELF to `001ed2e14331aadacf82986816b744048dd669e922791da97b003f657d027
 The rendering manager received the source report under
 `7734ee1f-de74-438f-9239-060d06ba48b5`.
 
-The [raw device and build evidence](evidence/scene_mip_vulkan_bfac9d46.tar.gz)
+The [raw device and build evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/scene_mip_vulkan_bfac9d46.tar.gz)
 contains 340 checksummed files in 2,136,008 archive bytes, SHA-256
 `d172dff64dc2fb8fcf302258dcb6bb16ffce6434b5055390bd4752815447014a`.
 A fresh extraction passed every member check. The assignment handoff
@@ -204516,7 +204516,7 @@ and the set-2 ELF
 All six installed WebGPU files matched the newer 3dcc3205 receiver,
 including Wasm `0ca90d50aa3ae348eb23198971805fb86c5ccdcbced7ef8d1ef7a2b249d2c68a`.
 
-The [sealed device and build evidence](evidence/vulkan_array_bindings_db2cb83a.tar.gz)
+The [sealed device and build evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/vulkan_array_bindings_db2cb83a.tar.gz)
 contains 536 checksummed files in 10,103,309 archive bytes, SHA-256
 `9232be41afc8c29471d3758a02bb7b61f0184a6c30ae8c783f76bd3d03b64686`.
 A fresh extraction passed every member check. The assigned handoff archive
@@ -204599,7 +204599,7 @@ jq -r '.[][]' docs/evidence/tree_finish/trig-words.json | xargs printf '%08X\n' 
 
 #### FINISH prewarm capture 31
 
-Draw supplied the [capture fields and expected write](evidence/tree_finish/capture-31.json) in receipt `4b4e8ae1-0746-4944-a649-b0e296ea799b`. Rendering verified all 2,581 bytes including the final LF, SHA-256 `fbdaa13517aa72fac8a1d3e829b128a86cdb5564c1d1c5d843791fed9ad89260`. The [receiver archive](evidence/tree_finish/capture-31.tar.gz) for assignment `ed4453b1` contains the frame, both guarded caches, the packed trigonometric table and a checksum manifest. It is 21,341 bytes, SHA-256 `0260db7e96f03e28e4ffb8f8ada806035a9b5970afecee1a423150845e052fef`.
+Draw supplied the [capture fields and expected write](evidence/tree_finish/capture-31.json) in receipt `4b4e8ae1-0746-4944-a649-b0e296ea799b`. Rendering verified all 2,581 bytes including the final LF, SHA-256 `fbdaa13517aa72fac8a1d3e829b128a86cdb5564c1d1c5d843791fed9ad89260`. The [receiver archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/tree_finish/capture-31.tar.gz) for assignment `ed4453b1` contains the frame, both guarded caches, the packed trigonometric table and a checksum manifest. It is 21,341 bytes, SHA-256 `0260db7e96f03e28e4ffb8f8ada806035a9b5970afecee1a423150845e052fef`.
 
 Rendering reconstructed the packet on Linux x64 with a host Tower program. Store the 32 frame words little-endian. Fill the cache with byte `0xa5`, put the cooldown word at byte 24 and the four control words at 8448. For each of the 32 entries, write four direction words at `8640 + 256*i` and three words for variant, kind and layer at `8824 + 256*i`. Starting at 57792, write each run’s four-word value as many times as its count specifies. The eight runs produce 1,156 rows. Copy the cache and apply the listed write to form the expected output.
 
@@ -205682,7 +205682,7 @@ The second vmstat intervals reported 100% and 99% CPU idle respectively.
 All four replacements again retired exactly five IDs and preserved every
 submitted pixel and guard. Releasing the last survivor gave live counts
 `[0,0,0,0,0,5]` across the original recorder, four replacements and the
-new control. The [evidence packet](evidence/scene_mip_recorder_2678108b.tar.gz)
+new control. The [evidence packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/scene_mip_recorder_2678108b.tar.gz)
 contains the initial observation, both qualification arms, publication
 runs, controls, commands, actual shaders and mappings, source receipt and
 input hashes. The assigned return copy and Git copy each contain 723,672
@@ -205802,7 +205802,7 @@ pre-rebase bytes. The publisher checked and read back main
 `822e96cf2e8d080c7676baec8323a7221788f1c1`. The rendering lead received
 the source report.
 
-The [evidence packet](evidence/scene_mip_sequence_f653dbb1.tar.gz) and
+The [evidence packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/scene_mip_sequence_f653dbb1.tar.gz) and
 the assigned return copy have 710 verified member digests, 1,997,567
 archive bytes and SHA-256
 `a7f6e9e9e2ff9b7fcec4f48b9496f20160ebf1c8520d8727152eb84311a09ca2`.
@@ -205963,7 +205963,7 @@ read back source `8f16abe557c8da3f16dd14fac8ba249ccf21d192`. Its first
 check passed standalone emission but the native receiver tried to import
 `counted_record` from the standard compiler-only resources. The publisher
 used the checkout's libraries for the source receiver. The consumable
-[SDK](../distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz) adds the
+[SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz) adds the
 receiver's actual Tower depfile inputs to the entire clean installation.
 A fresh extraction verified all 160 members, reproduced the two modules
 and passed all four cases on both physical backends using its own installed
@@ -205972,7 +205972,7 @@ resources and the documented external LLVM, Vulkan and browser tools.
 Archive SHA-256 `2bafc70bcbcd12c4038d047d4dfc4740197d464f07ee0447b0b989ab2165dc38`.
 SPIR-V `b8a0cb6cb2db3293e5e6a266cf65f0e61e55c740cae82b0bfdfe3fd711d2ea7b`.
 WGSL `dbdf25b1018f01f29d291438307c112d5fff419a3d387897198a413e547b7645`.
-The [evidence archive](evidence/atlas_mip_92937f00.tar.gz) verified all 185
+The [evidence archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/atlas_mip_92937f00.tar.gz) verified all 185
 member hashes and matched the assigned return file at SHA-256
 `aafc8a187b3f6f562785af024808c503b265cb80ed3d5a4bd0e569b12ef4c4bc`.
 A second TSan receiver run mapped the failing PC into
@@ -206040,7 +206040,7 @@ LC_ALL=C rg -ao '@(vertex|fragment) fn [[:alnum:]_]+' bound.wasm
 In the failing Wasm above, the 504-byte vertex WGSL starts at file offset 6600 (SHA-256 `23e82151abd9d759e25c205f3815ac751ed8ef0b37b1f502059ca7a872fd6b75`). The 204-byte fragment starts at 7112 (`7b515d0643b7f06b4595e1ad7cd036e1ec4820e2dd1a821f535f775a8c52d347`). Rendering extracted both spans and verified both entry declarations. Compiler receipt `e3b9fcd2-6235-41df-ad7a-3153590b6ff8` reports the same lengths and names on host 11 and a pipeline request for vertex entry `vs`. Host 11 sealed its pre-fix traces as `7068e139-65d3-426f-8778-f3a2e810f08c-draw-before-f09fa022.tar.gz`, SHA-256 `739dbafa8839e1f6be5966971be6b49b2e44ed20277e9acfaad58c3580fda6c3`. Rendering has requested that archive for a byte comparison with the independently extracted spans.
 
 Host 11 pickup `29ffcb95-ab82-4bac-b615-8442ae75728b` supplied the
-[original pre-fix archive](evidence/7068e139-65d3-426f-8778-f3a2e810f08c-draw-before-f09fa022.tar.gz)
+[original pre-fix archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/7068e139-65d3-426f-8778-f3a2e810f08c-draw-before-f09fa022.tar.gz)
 for Rendering assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e`.
 `cmp` matched the staged file against the preserved original. It measured
 49,863,415 bytes, passed `gzip -t` and matched the SHA-256 above. All 36
@@ -206053,11 +206053,11 @@ and independently verified its size, digest and 36 member checksums. In each
 of the three trace ZIPs, the original Foundation and LLVM shader strings
 matched both files under `shaders/`, including their final newlines.
 `cmp` also matched the files against the pre-fix CLI `before/bound.wasm` in
-[the CLI packet](evidence/flat_entry_fdc8bea5.tar.gz), at offsets 6600 and
+[the CLI packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/flat_entry_fdc8bea5.tar.gz), at offsets 6600 and
 7112 for the 504-byte vertex and 204-byte fragment shaders, respectively.
 
 Rendering compared those same bytes with the module payloads and pipeline
-descriptors in `perf/{1,2,3}-r314.json` from [the device packet](evidence/bound_webgpu_1e4dd0b2.tar.gz).
+descriptors in `perf/{1,2,3}-r314.json` from [the device packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/bound_webgpu_1e4dd0b2.tar.gz).
 All 18 pipeline requests (Graph, Fast and LLVM, three cold/repeat pairs each)
 selected `vs` and `fs` while the shaders exported `main`. In the matching
 `abfix` captures, all 18 requests selected the entry names exported by the
@@ -206135,7 +206135,7 @@ unmeasured. The Linux check reuses the public product drivers and includes
 a comparison of both complete linked WGSL packages. The independent
 browser and hardware qualification belongs to slot 12.
 
-The [185-file evidence bundle](evidence/flat_entry_fdc8bea5.tar.gz)
+The [185-file evidence bundle](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/flat_entry_fdc8bea5.tar.gz)
 has SHA-256 `541fce86eda8bbd00aee483d7ee6529bb4612afad1a772b15b5a67d982e5704c`.
 Its README gives the Git extraction, Linux bootstrap, product and timing
 commands. It includes the SDK and tool digests, depfiles, complete Wasm,
@@ -206453,7 +206453,7 @@ integrated build after the fix. #327 supplied the verified release used
 here. The historical failing builds supplied console evidence. The controlled
 comparison rebuilt their frontend sources and held the other inputs fixed.
 [Host 12 commands, browser reports, complete submitted shaders, descriptors,
-timing samples and atlas readbacks](evidence/bound_webgpu_1e4dd0b2.tar.gz)
+timing samples and atlas readbacks](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/bound_webgpu_1e4dd0b2.tar.gz)
 (SHA-256 `efba865aabaeb9565fda2c58be11526d7b3e457f3686aee138b3365715a7122b`).
 
 
@@ -206726,11 +206726,11 @@ with 713 dispatched and 1,396 reused. Ten worker requests separately exercised
 an ignored candidate, source and project replacement, disabling the option
 and recovery after an unsupported foreign effect.
 
-A clean extraction of the [Linux development compiler](../distributions/tower-temporal-input-7bec3a71-linux-x64.tar.gz)
+A clean extraction of the [Linux development compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-temporal-input-7bec3a71-linux-x64.tar.gz)
 verified 131 member digests. Its adjacent resources include every builtin and
 generated runtime. Its `--test scaffolding/library/temporal_stdin.tower
 --test-details --jobs 1` run passed all ten discovered tests. The
-[execution worker package](../distributions/tower-temporal-input-7bec3a71-playground.tar.gz)
+[execution worker package](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-temporal-input-7bec3a71-playground.tar.gz)
 verified 132 member digests. The extracted worker and its own complete builtin
 inventory produced 48 matching serial-frontend outputs across Graph, Fast
 and Wasm, plus three shared-frontend Graph outputs. The shared receiver used
@@ -207529,7 +207529,7 @@ confirmed all 103 tickets per arm as v1 and v2, respectively. Every
 originally recorded field except time matched both old repetitions.
 This restores the comparison below for that host and reactor. The later
 direct-export measurements have their own acknowledgment boundaries.
-[Heap harness provenance and loop receipts](evidence/graph_loop_effect_sequences.tar.gz).
+[Heap harness provenance and loop receipts](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/graph_loop_effect_sequences.tar.gz).
 
 Two serial processes per arm, pinned to logical CPU 8 on the i7-11700KF,
 ran 103 inputs apiece with the same serial WASI reactor and source. After
@@ -207772,7 +207772,7 @@ original publisher log (SHA-256
 `e72d10a9e705e2b3c0c1aecbbea91256ccec197434c2bfde7dc35577950b9a47`),
 its main receipt, and the initial source patch. Applying the patch to
 `87824731` reproduces the initial Git tree above.
-[Checked-arm reactor provenance](evidence/graph_checked_arm_reactor_provenance.tar.gz).
+[Checked-arm reactor provenance](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/graph_checked_arm_reactor_provenance.tar.gz).
 
 Jenkins #345 ran the exact checked-arm revision `5079b94b`.
 `tower-temporal-opcodes` passed in 6.88 s and
@@ -207874,7 +207874,7 @@ byte for byte. It supplies a suffix-replay control independent of these
 timings. The sealed packet contains the original harnesses, withdrawn raw
 arms, per-fixture direct samples, common reactor, source and stdin bytes,
 raw preview and accepted receipts, timings, and reproduction commands.
-[Download the timing evidence](evidence/graph_checkpoint_timing_correction.tar.gz).
+[Download the timing evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/graph_checkpoint_timing_correction.tar.gz).
 
 ### Inserting the heap fixture's first conditional stderr write
 
@@ -207970,7 +207970,7 @@ predecessor 20. The repeat that acknowledged undo dispatched zero.
 The first-visit `5079b94b` reactor fails the fresh ordinal comparison
 at both widths. The original `Bxy` to `axz` receipt showing 1, 1, 2 is
 preserved alongside the isolated insertion failure and passing receipts.
-[Loop effect sequences and original negative control](evidence/graph_loop_effect_sequences.tar.gz).
+[Loop effect sequences and original negative control](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/graph_loop_effect_sequences.tar.gz).
 
 Jenkins #346 ran the exact ordinal repair `330f8037`.
 `tower-temporal-opcodes` passed in 6.94 s and
@@ -210242,7 +210242,7 @@ The expanded Git packet includes the separate trace and cost runs. Its 44
 manifest entries verified and its SHA-256 is
 `0e071605ec97e2c0bc53a4ee139a79feceaa812bcc9df0ca2c2194d700738c84`.
 [Build and run commands](../scaffolding/examples/shader_compute/allocation/sdk_control/README.md)
-· [Raw comparison](evidence/allocate_sdk_pair_9ba04e28.tar.gz)
+· [Raw comparison](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/allocate_sdk_pair_9ba04e28.tar.gz)
 
 Rendering verified the 30 checksums in the initial worker transfer, 44 in the expanded Git packet and 198 in the original ALLOCATE packet from `48ea0991`. In both transfers the application and SDK readbacks matched the 1,096,704-byte CPU reference byte for byte (SHA-256 `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a`). To reproduce the comparison, extract the original tar before reading `reference/expected.bin`: that member is a hard link to `application/compact/native`. Both exit files record 1, and both logs report 16,144 leaked bytes in 11 allocations. Rendering accepted the matched comparison and assigned `0d2fe708-d5fb-4bec-afe9-b1a6fd8bc621` to map the recorded addresses with build-ID-matched Debian debug symbols and trace the retaining lifetime. The retaining owner remains unresolved.
 
@@ -212159,7 +212159,7 @@ installed a fresh owner. The new paddle started at row 67. Releasing the
 old result left the stopped replacement on frame 6 with identical pixels
 and 103 total bitmap presentations. Switching out of Pong with a third
 notification held kept the subsequent presentation count at 108. The
-readbacks and Tower pixel verifier are in the [focused-canvas evidence](evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-focused-pong.tar.gz),
+readbacks and Tower pixel verifier are in the [focused-canvas evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-focused-pong.tar.gz),
 SHA-256 `940304c4783d337d9a15f46a1484ced78d7dcf7ce9008b57c9e8013def39ba66`.
 The release site still served #327. This replay used the single-worker
 editor and measured event ordering. It changed no runtime code and did
@@ -212208,7 +212208,7 @@ and `shading.tower` reported the missing language import and retained the
 previously accepted modules, bindings and image. Restoring each producer
 returned the stock digest. Exact captures, diagnostics, decoded RGBA,
 source fixtures, adapter and replay commands are in the
-[submitted-payload evidence](evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-pong-shader-payloads.tar.gz),
+[submitted-payload evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-pong-shader-payloads.tar.gz),
 SHA-256 `b5aad5579274d297615567b8b66bba9dd4e17d7f1118f1f4a0df23b59e9cb15e`.
 This verification changed no runtime sources. Correctness captures include
 browser observation overhead and provide no performance measurement.
@@ -212293,7 +212293,7 @@ earlier demos at review time. Its SHA-256,
 `85894a9192d7678060c7ba5e1aed89eb749c615e0ab993d197e95c65ebb970a3`,
 matched the served deployment manifest for #327.
 
-The manager verified all 23 files in the [focused canvas capture](evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-focused-pong.tar.gz)
+The manager verified all 23 files in the [focused canvas capture](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/c31a689d-c1d6-4b3d-b536-21ec5c99aad8-focused-pong.tar.gz)
 at `9c2412c35` (archive SHA-256 `940304c4783d337d9a15f46a1484ced78d7dcf7ce9008b57c9e8013def39ba66`).
 On the RTX 4070 Ti the focused window received W, ArrowDown and pointer
 movement. Blur released the held key. The two PNGs taken before and after
@@ -212731,7 +212731,7 @@ startup failures separately. An earlier binary also had a silent SIGSEGV on
 one launch. The CPU oracle compared all 22 readbacks under address and LLVM
 local-bounds instrumentation. These runs cover the CPU code and writer;
 device validation and guarded readbacks cover the shader on this driver.
-The [evidence packet](evidence/temporal_halo_reconstruction_06b8778a.tar.gz)
+The [evidence packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/temporal_halo_reconstruction_06b8778a.tar.gz)
 includes complete per-case channel counts, inputs, outputs, disassemblies,
 timings, commands, sanitizer logs and maps. The full source was admitted to
 Jenkins as #373. The prior live receipt identified `83438234bb7a3776a1fc6d4345eea2ab684fda67`,
@@ -213084,7 +213084,7 @@ receipts and dispatch IDs, byte for byte (SHA-256
 Both package hashes agree with the independent Windows run. The guest Wasm
 oracles came directly from the Linux producer.
 
-Extract [the Fast ABI kit](../distributions/tower-fast-abi-8d97bd93.tar.gz)
+Extract [the Fast ABI kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-fast-abi-8d97bd93.tar.gz)
 and run `node fast-abi/replay.mjs` from the extraction directory. Archive
 SHA-256 is `485e63d1fbdf2e02ad9fa19b3ff5c9b2a1d3c17bfa4103af8d5f428449ab5d51`.
 The SHA-256 of the 27-entry member manifest is
@@ -282681,3 +282681,25 @@ compiler and the tower-platform-compile arguments. All three runs passed
 in the same directory. A foreign file still failed the exact listing
 and remained untouched. Deleting each saved text file in turn still failed
 its own reload assertion. A final first and second left no files.
+
+### 29 December 2026: remove generated deployment history from clones
+
+A fresh GitHub mirror at 60a9ff6c5 contained an 8.46 GiB pack. The
+`gh-pages` chain had 419 commits. The old rendering recovery tags in
+slots 10 and 11 also reached this chain. Counting the union of objects
+reachable from main and the other tags gave 713,960,636 packed bytes.
+These counts use `git rev-list --objects --disk-usage` on the original
+mirror. A fresh single-branch main clone used 724,170 KiB. The current
+bootstrap files are 29,089,577 bytes. Draw and platform tests still
+require historical source commits. Keep main ancestry and v0.1.0 intact.
+
+Before the coordinated cutover, a separate mirror and a verified
+`git bundle create ... --all` captured the original refs. Rebuilt the
+published linker prelude from f7545d65 and compared its SHA-256 and bytes
+to the existing Linux test input. Checked the 7248db2d site against the
+browser replay manifest and every asset hash. Verified the public downloads.
+The source changes replace both dependencies on the generated site chain,
+retain the live fixtures and move 129 historical packages (485,292,272
+bytes) out of the checkout. See [recovery](archived-inputs.md).
+Measure a new clone again after retiring the three old refs. Local packs
+and reflogs can retain unreachable data after the ref update.

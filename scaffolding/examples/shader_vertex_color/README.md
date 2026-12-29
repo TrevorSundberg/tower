@@ -127,7 +127,7 @@ To use the tested Linux x86-64 compiler, extract the development package
 and point `TOWERC` at its `towerc` executable. Keep `share/tower` beside
 the executable and use the LLVM 19 and Vulkan tools listed above. The
 archive SHA-256 is `0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
-[Download the compiler](../../../distributions/f623ce4d-linux-x64.tar.gz)
+[Download the compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/f623ce4d-linux-x64.tar.gz)
 
 The check uses the same Vulkan device for the flat regression and the smooth
 pair. The smooth draw uses the first three XY vertices, one sample per pixel,

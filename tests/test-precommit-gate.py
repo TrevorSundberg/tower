@@ -61,6 +61,27 @@ class TowerCommit(unittest.TestCase):
             src = HOOK.read_text().splitlines()
             pre.write_text("\n".join(("SIGNER = " + repr(test_signer)) if line.startswith("SIGNER = ") else line for line in src) + "\n")
             pre.chmod(0o755)
+            # Check the real index even if the operator has shrunk the worktree file.
+            for name, count, reason in (("capture.zip", 64, "release assets"),
+                                        ("data.bin", 1048577, "1 MiB")):
+                (root/name).write_bytes(b"x"*count)
+                git("add", name)
+                (root/name).write_bytes(b"")
+                rejected = run("git","commit","-qm","reject package",check=False)
+                self.assertNotEqual(rejected.returncode,0)
+                self.assertIn(reason,rejected.stderr)
+                git("restore","--staged","--",name)
+                (root/name).unlink()
+            # Deduplicating blob ids does not reduce checkout space.
+            blob = subprocess.check_output(["git","hash-object","-w","--stdin"], input=b"z"*1048576,
+                                           cwd=root,env=env).decode().strip()
+            repeated = "".join(f"100644 {blob}\tdata/{i}\n" for i in range(181))
+            subprocess.run(["git","update-index","--index-info"],input=repeated,
+                           text=True,cwd=root,env=env,check=True)
+            rejected = run("git","commit","-qm","reject oversized checkout",check=False)
+            self.assertIn("180 MiB",rejected.stderr)
+            self.assertNotEqual(rejected.returncode,0)
+            git("restore","--staged","--","data")
             (root/"input").write_text("staged")
             git("add","input")
             tree = git("write-tree")

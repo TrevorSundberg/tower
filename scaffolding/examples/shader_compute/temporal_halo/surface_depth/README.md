@@ -18,7 +18,7 @@ A resource wrapper binds one nominal image view. A checked pointer to the wrappe
 
 ## Pinned compiler and replay
 
-The [Linux x86-64 kit](../../../../../distributions/tower-surface-depth-61e37c6f-linux-x64.tar.gz) includes the compiler from [Tower 61e37c6f](https://github.com/TrevorSundberg/tower/commit/61e37c6f7b87a5a63faecbee3374002c56d7964c), Tower resources, LLVM 19.1.7, SPIRV-Tools, both modules and manifests, SPIR-V disassembly, optimized native LLVM, and the five sets of CPU and device readbacks. Verify the [archive checksum](distribution.sha256) from the repository root. Its README gives the per-target invocation and the additional native/browser dependencies for physical replay.
+The [Linux x86-64 kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-surface-depth-61e37c6f-linux-x64.tar.gz) includes the compiler from [Tower 61e37c6f](https://github.com/TrevorSundberg/tower/commit/61e37c6f7b87a5a63faecbee3374002c56d7964c), Tower resources, LLVM 19.1.7, SPIRV-Tools, both modules and manifests, SPIR-V disassembly, optimized native LLVM, and the five sets of CPU and device readbacks. Verify the [archive checksum](distribution.sha256) from the repository root. Its README gives the per-target invocation and the additional native/browser dependencies for physical replay.
 
 ```bash
 sha256sum -c scaffolding/examples/shader_compute/temporal_halo/surface_depth/distribution.sha256

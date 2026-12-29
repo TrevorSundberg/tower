@@ -20,7 +20,7 @@ The compiler embeds the selected provider's shader bytes and eight-byte header i
 
 ## Run the application
 
-The [Linux x64 development compiler](../../../distributions/tower-direct-shader-65a173e2-linux-x64.tar.gz) was built from `65a173e21e7d28a8bb30e142db1193f3a84c015c` with Debian LLVM 19.1.7 and the checked-in bootstrap. Its archive SHA-256 is `6511638f68e696579a3d1f0fcd3f0b4353b58574de43e18e1baf80242401162f`. Install the external LLVM 19 shared library on the host. Vulkan execution also needs a Vulkan device, loader, Khronos validation layer and SPIR-V tools. Run the following in Bash from the repository root using a fresh output directory.
+The [Linux x64 development compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-direct-shader-65a173e2-linux-x64.tar.gz) was built from `65a173e21e7d28a8bb30e142db1193f3a84c015c` with Debian LLVM 19.1.7 and the checked-in bootstrap. Its archive SHA-256 is `6511638f68e696579a3d1f0fcd3f0b4353b58574de43e18e1baf80242401162f`. Install the external LLVM 19 shared library on the host. Vulkan execution also needs a Vulkan device, loader, Khronos validation layer and SPIR-V tools. Run the following in Bash from the repository root using a fresh output directory.
 
 ```bash
 set -eu

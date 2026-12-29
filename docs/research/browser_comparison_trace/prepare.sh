@@ -11,7 +11,9 @@ tar -xzf "$root/docs/evidence/browser_checked_body_3bb9a793.tar.gz" -C prior
 tar -xzf "$root/docs/evidence/browser_unit_frontend_987377c8.tar.gz" -C evidence
 tar -xzf "$packet" --strip-components=3 -C checked-source ./frozen/checked-source
 tar -xOzf "$packet" ./generators/local.wasm.gz | gzip -dc >gen/local/llvm.wasm
-curl -fLsS --retry 2 https://codeload.github.com/TrevorSundberg/tower/tar.gz/7248db2deddd416c837bc88922ec5b1aafa8665a -o pages.tgz
+curl --proto '=https' --proto-redir '=https' -fLsS --retry 2 --max-time 300 \
+    https://github.com/TrevorSundberg/tower/releases/download/linker_tower_production_8c51600f/7248db2deddd416c837bc88922ec5b1aafa8665a-site.tar.gz -o pages.tgz
+echo "7e923c4b1076747357a49e01dfd4b3d02e27a66a1815ed34d694ccbbdc99b36e  pages.tgz" | sha256sum -c -
 tar -xzf pages.tgz --strip-components=1 -C site
 cmp evidence/pages-manifest.json site/deployment-manifest.json
 (cd site && jq -r '.assets|to_entries[]|.value+"  "+.key' deployment-manifest.json | sha256sum -c)

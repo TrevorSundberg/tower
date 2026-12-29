@@ -117,7 +117,7 @@ Compare word 8 to word 3 bit for bit. Word 4 is zero in the last three records, 
 
 ## Compile the checked example from this checkout
 
-The [Linux x86-64 compiler kit](../../../../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the compiler and resource tree built from `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. From the repository root, set `SDK` to a Vulkan SDK containing SPIRV-Tools. These commands check the stock shader, comparison edit, resized workgroup storage, barrier diagnostics and preservation of the last successful output.
+The [Linux x86-64 compiler kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the compiler and resource tree built from `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. From the repository root, set `SDK` to a Vulkan SDK containing SPIRV-Tools. These commands check the stock shader, comparison edit, resized workgroup storage, barrier diagnostics and preservation of the last successful output.
 
 ```bash
 set -euo pipefail
@@ -134,7 +134,7 @@ TOWERC="$kit/towerc" TOWER_SHADER_RESOURCES="$kit/share/tower" \
 
 ## Rebuild the pinned compiler and reproduce device checks
 
-The [source bundle](../../../../distributions/tower-halo-0fc04d68-source.bundle) supplies the exact Git objects for the kit. Its three prerequisite commits are in Tower main. In a full clone of main, the following commands open the compiler and its matching device harness.
+The [source bundle](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-0fc04d68-source.bundle) supplies the exact Git objects for the kit. Its three prerequisite commits are in Tower main. In a full clone of main, the following commands open the compiler and its matching device harness.
 
 ```bash
 set -euo pipefail

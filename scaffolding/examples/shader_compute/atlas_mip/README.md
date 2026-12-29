@@ -70,9 +70,9 @@ Draw's first enabled WebGPU prewarm at `7793c395` supplied a signed sample at mi
 
 Draw reported stored binary16 `bfd5` (−1.9580078125) on all four stock RTX 5070 Ti routes with driver 595.91.07. The difference at this pixel is exactly 1/1024. Draw retains the full chains for application scoring. The [CPU regression](reduction_test.tower) calls the same `reduce_taps` that both shader entries import. Run it with `bootstrap/linux-x64/towerc --test scaffolding/examples/shader_compute/atlas_mip/reduction_test.tower --foundation scaffolding/foundation.tower --test-details`.
 
-The [Linux x64 SDK](../../../../distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz)
+The [Linux x64 SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-atlas-mip-8f16abe5-linux-x64.tar.gz)
 pins compiler source `8f16abe557c8da3f16dd14fac8ba249ccf21d192`. The archive
 SHA-256 is `2bafc70bcbcd12c4038d047d4dfc4740197d464f07ee0447b0b989ab2165dc38`.
 The installed SDK includes the compiler, runtime and grammar resources, editable shader,
-scalar oracle and native receiver import dependencies. The [device evidence](../../../../docs/evidence/atlas_mip_92937f00.tar.gz)
+scalar oracle and native receiver import dependencies. The [device evidence](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/atlas_mip_92937f00.tar.gz)
 contains the modules, manifests, device checks, controls and measurements.

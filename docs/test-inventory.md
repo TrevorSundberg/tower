@@ -7,7 +7,7 @@ failure behavior. Some files supply data to several tests. Some selectors
 exercise hundreds of cases through one executable.
 
 [Browse all 682 paths under scaffolding/tests](evidence/native_test_paths_91b3e1f8.tsv)
-or [download the case and registration tables](evidence/test_inventory_91b3e1f8.tar.gz).
+or [download the case and registration tables](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/test_inventory_91b3e1f8.tar.gz).
 The path index gives the Git blob, the file's role and the proposed home for its
 tests. Proposed companions can group checks that currently live in several files.
 
@@ -251,7 +251,7 @@ Foundation rereads and execution through independent backends.
 
 ### Published source at `4b2685e5`
 
-The [published inventory tables](evidence/test_inventory_4b2685e5.tar.gz) map each tracked path, native selector and registration to its source and runner.
+The [published inventory tables](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/test_inventory_4b2685e5.tar.gz) map each tracked path, native selector and registration to its source and runner.
 
 The tree contains 2,066 tracked paths, including two submodule pins.
 `scaffolding/tests` grew from 682 to 697 paths. Its 15 additions comprise six
@@ -447,4 +447,4 @@ the earlier registration list after its inputs and lockfile matched.
 Desktop/mobile and one/four-worker repetitions count once when tracking a
 migration. After this snapshot, `622d2cba` moved two more Bedrock cases
 and `dc3bcdc7` moved the Playground comparison case.
-[Download the registration and source tables](evidence/test_inventory_fdd32148.tar.gz).
+[Download the registration and source tables](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/test_inventory_fdd32148.tar.gz).

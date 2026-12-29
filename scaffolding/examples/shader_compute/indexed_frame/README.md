@@ -106,10 +106,10 @@ Run the [driver regression](../README.md) with a current source build.
 
 ### Earlier binary and device evidence
 
-The [Linux x86-64 compiler and fixture](../../../../distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
+The [Linux x86-64 compiler and fixture](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-indexed-frame-1dfde64d-linux-x64.tar.gz)
 were built from Tower main `1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`.
 Archive SHA-256 is `9459772a914ca0e4a9a2f36d9da251b67521116dd1e2047300517de20f7a37ba`.
-The [device evidence packet](../../../../docs/evidence/indexed_frame_1dfde64d.tar.gz)
+The [device evidence packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/indexed_frame_1dfde64d.tar.gz)
 includes the complete shader reflection, command packets and mapped bytes.
 
 ## Build and replay
@@ -220,7 +220,7 @@ packet. WebGPU returns all 3,884 bytes including the bound uniform.
 
 Draw completed stock capture in `e958badb`. Application integration, NVIDIA
 full-island qualification and publication belong to Draw job
-`4e3d21a9-2c4d-58a3-89d7-eb54c3d060b6` on reserved slot 9. The [stock fixture packet](../../../../docs/evidence/particle_setup_d219f3b7.tar.gz)
+`4e3d21a9-2c4d-58a3-89d7-eb54c3d060b6` on reserved slot 9. The [stock fixture packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/particle_setup_d219f3b7.tar.gz)
 pins independent Draw inputs and expectations. This fixture qualifies the
 Tower ordinary resource combination and selected compiler output on the
 RTX 5060 Ti. It uses a small control window and dedicated ordinary buffers.

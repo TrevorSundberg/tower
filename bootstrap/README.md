@@ -621,7 +621,7 @@ source through the default clean build before publishing.
 ## Development pin for single-name imports
 
 Rendering and other consumers using `import {vs} from my_vertex_shader;`
-can use the [Linux x64 package](../distributions/tower-selected-import-822adaaf-linux-x64.tar.gz)
+can use the [Linux x64 package](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-selected-import-822adaaf-linux-x64.tar.gz)
 built from published source `822adaaf25ab5a1510e52c8a108ed9854cf27c53`.
 The package uses Debian LLVM 19.1.7 and includes the executable, its adjacent
 resources and the source and member hashes in `development.json`. From the

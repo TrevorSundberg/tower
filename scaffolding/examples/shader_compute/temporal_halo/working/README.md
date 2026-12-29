@@ -40,7 +40,7 @@ Vulkan selected SwiftShader Device (Subzero), CPU, vendor 6880, device 49374, dr
 
 ## Use the published development pin
 
-The [Linux x86-64 development kit](../../../../../distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz) contains the compiler built from Tower main `c3327e2c947ad52ad0aec8014fe188e7ce4ef36a`, its installed resources, both target modules and manifests for all three variants, disassemblies, input and expected packets, source checksums and the software execution receipts. Its SHA-256 is `e895cfaeb58ed31bb1e0bf07dda315d9bf89a05eb99bc8dcb9a206a1f2548bf0`. From the repository root in the LLVM environment described above:
+The [Linux x86-64 development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-working-c3327e2c-linux-x64.tar.gz) contains the compiler built from Tower main `c3327e2c947ad52ad0aec8014fe188e7ce4ef36a`, its installed resources, both target modules and manifests for all three variants, disassemblies, input and expected packets, source checksums and the software execution receipts. Its SHA-256 is `e895cfaeb58ed31bb1e0bf07dda315d9bf89a05eb99bc8dcb9a206a1f2548bf0`. From the repository root in the LLVM environment described above:
 
 ```bash
 set -euo pipefail

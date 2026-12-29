@@ -114,7 +114,40 @@ def main():
         raise SystemExit("The index or remote main changed. Reconcile and rerun.")
 
 
+def check_repository_size(base, tree):
+    """Bound checkout growth and prevent new packages from accumulating in history."""
+    mib = 1024 * 1024
+
+    def files(revision):
+        data = subprocess.check_output(["git", "ls-tree", "-rlz", revision])
+        for entry in data.split(b"\0"):
+            if not entry:
+                continue
+            meta, name = entry.split(b"\t", 1)
+            _, kind, oid, size = meta.split()
+            if kind == b"blob":
+                yield os.fsdecode(name), (oid, int(size))
+
+    before = dict(files(base))
+    total = 0
+    for path, (oid, size) in files(tree):
+        total += size
+        previous = before.get(path)
+        if previous and previous[0] == oid:
+            continue
+        if path.lower().endswith((".zip", ".7z", ".gz", ".tar", ".xz", ".bz2", ".zst",
+                                  ".bundle", ".pack", ".wasm", ".exe", ".dll", ".so", ".a")):
+            raise SystemExit(f"{path}: publish binary outputs as release assets, outside Git.")
+        if size > mib:
+            # Existing large text journals can grow within the aggregate budget.
+            if not (previous and previous[1] > mib and path.endswith(".md") and size <= 24 * mib):
+                raise SystemExit(f"{path}: new or changed files over 1 MiB must be split or published separately.")
+    if total > 180 * mib:
+        raise SystemExit(f"Tower checkout is {total:,} bytes. The tracked file limit is 180 MiB.")
+
+
 def qualify(root, remote, common, base, tree, pushing=False):
+    check_repository_size(base, tree)
     receipts = common / "tower-presubmit"
     receipt = receipts / base / (tree + ".json")
     if receipt.is_file():

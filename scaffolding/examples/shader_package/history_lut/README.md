@@ -380,7 +380,7 @@ var blue = grade_channel(b, color.b, commands.tint[2], gain, strength, combined_
 sample_combined_volume_zero(volume, 6, red, green, blue, color);
 ```
 
-The [Linux x86-64 development kit](../../../../distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz)
+The [Linux x86-64 development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-native-extent-8cf6fd82-linux-x64.tar.gz)
 contains the compiler, its resources, example sources, and five reference
 modules and manifests. Its source pin is
 `8cf6fd82aee3b3bb00004075465eaa406e61cd1d`. Install libLLVM.so.19.1,

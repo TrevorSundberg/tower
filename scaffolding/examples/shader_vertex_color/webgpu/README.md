@@ -58,7 +58,7 @@ The RTX 3090 returned both expected GPU images at 1×, after moving to a
 screenshot and Sway's output showed white at all four stages. A separate
 1× check also recovered both correct images from the canvas bitmap.
 
-Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
+Download the [tested browser sample](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/shader_vertex_color/webgpu.zip)
 and run these commands in the download directory.
 
 ```sh
@@ -194,7 +194,7 @@ modules is available with its 72-file installation manifest. Extract the
 archive and keep `share/tower` beside `towerc`. Use LLVM 19 and the
 SPIRV-Tools listed above. The archive SHA-256 is
 `138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895`.
-[Download the checked compiler](../../../../distributions/e21eb196-linux-x64.tar.gz)
+[Download the checked compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/e21eb196-linux-x64.tar.gz)
 
 Use the X11 browser dependencies above, the verified f61b8701 evidence
 directory as `E`, and the pinned tarball as `NAGA_TGZ`. From the repo root

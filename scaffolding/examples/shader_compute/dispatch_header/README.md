@@ -104,7 +104,7 @@ readback. Each comparison covers 46,080 bytes. This fixture has no render target
 
 ## Use the qualified compiler
 
-The [Linux x64 development archive](../../../../distributions/bc743d83-linux-x64.tar.gz)
+The [Linux x64 development archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/bc743d83-linux-x64.tar.gz)
 contains the compiler, the provider catalog, runtime resources and
 `development.json` with the build inputs. It uses Debian LLVM 19.1.7.
 From the checkout root, extract it into a new directory and check every member.

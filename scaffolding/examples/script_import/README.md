@@ -61,7 +61,7 @@ The three replies each report score 42 and one compilation.
 
 ## Importing the guest image library
 
-The [Linux resource supplement](../../../distributions/50863cd6-temporal-resources.tar.gz)
+The [Linux resource supplement](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/50863cd6-temporal-resources.tar.gz)
 contains the public Tower sources used to count entries on a particular
 `TemporalGuestImage`. Extract it into a fresh copy of the development
 compiler installation, alongside its `towerc` and `share` directory.

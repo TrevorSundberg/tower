@@ -16,7 +16,7 @@ The [word entry](words.tower) reads three control counts, compacts up to 32 comm
 
 ## Use the precompiled Draw particle shader
 
-The [offline shader ZIP](../../../../distributions/tower-particle-final-fed9d073-shaders.zip) contains the two ordinary outputs for Draw's `PARTICLE_FINAL` from compiler `fed9d073`. Use `structured.wgsl` for WebGPU or `structured.spv` for Vulkan 1.1. Both expose compute entry `main` with control at group 0 binding 1 and commands at group 1 binding 2. Each output has its original compiler manifest. Draw generates its compact layout separately.
+The [offline shader ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-particle-final-fed9d073-shaders.zip) contains the two ordinary outputs for Draw's `PARTICLE_FINAL` from compiler `fed9d073`. Use `structured.wgsl` for WebGPU or `structured.spv` for Vulkan 1.1. Both expose compute entry `main` with control at group 0 binding 1 and commands at group 1 binding 2. Each output has its original compiler manifest. Draw generates its compact layout separately.
 
 For offline reuse, match the exact source bytes against `INPUTS.sha256`. The first hash identifies Draw's authored `tower/shaders/particle_draw_list.tower` at `1af01d1635a23edc1ee268f2c86a701e63ff51d9`. The second identifies `structured.tower` after [check.sh](check.sh) adds the import and binding attribute. Both source digests use LF line endings. Recompile when the source or binding contract changes.
 
@@ -52,7 +52,7 @@ stage=("$d/words.tower" --emit shader --shader-stage compute --entry finalize_pa
 cat "$kit/words.wgsl.manifest"
 ```
 
-The development kit was built from `fed9d073d80e060c250adaaa8a3b84a4ad938d17` with the checked-in bootstrap. Its compiler SHA-256 is `579e0034be7c1e6ed88c97da1d72e2168f194be2ac78ac1e7982958435c109ed`. The following commands recover the exact source from a full checkout of this main revision. The [halo source bundle](../../../../distributions/tower-halo-0fc04d68-source.bundle) supplies the shared water-mip ancestor. The [storage pair source bundle](../../../../distributions/tower-storage-pair-fed9d073-source.bundle) then supplies the remaining compiler changes.
+The development kit was built from `fed9d073d80e060c250adaaa8a3b84a4ad938d17` with the checked-in bootstrap. Its compiler SHA-256 is `579e0034be7c1e6ed88c97da1d72e2168f194be2ac78ac1e7982958435c109ed`. The following commands recover the exact source from a full checkout of this main revision. The [halo source bundle](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-0fc04d68-source.bundle) supplies the shared water-mip ancestor. The [storage pair source bundle](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-storage-pair-fed9d073-source.bundle) then supplies the remaining compiler changes.
 
 ```bash
 set -euo pipefail
@@ -70,7 +70,7 @@ git worktree add --detach "$src" FETCH_HEAD
 (cd "$src" && bash playground/scripts/build_linux_x64.sh "$src/build/paired-sdk")
 ```
 
-[Pinned development kit](../../../../distributions/tower-storage-pair-fed9d073-linux-x64.tar.gz)
+[Pinned development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-storage-pair-fed9d073-linux-x64.tar.gz)
 
 ## Reproduce the 196-case comparison
 

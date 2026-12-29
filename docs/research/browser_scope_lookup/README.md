@@ -17,7 +17,7 @@ consisted of `world.patch`, `lookup.patch`, `stale.patch`, `prepare.sh` and
 `lookup.patch`. The f994fc9f and efac4ed8 checkpoint commits contained only the
 19-line journal delta. The working directory also held the build and run records.
 
-The [pickup archive](../../evidence/browser_scope_lookup_f994fc9f.tar.gz)
+The [pickup archive](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/browser_scope_lookup_f994fc9f.tar.gz)
 contains the original files at their trial-relative paths. Its SHA-256 is
 `1c21a2cf272e6c50d4c5a7525a77df5c79410dbc6513521bb29f63f462662d0d`.
 From the root of the checkout containing this receipt, inspect it without

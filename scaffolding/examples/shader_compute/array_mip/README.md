@@ -22,7 +22,7 @@ tl = lanes.vec_add(tl, br);
 tl = lanes.vec_scale(tl, 0.25);
 ```
 
-The [Linux x64 vector shader kit](../../../../distributions/tower-float-vectors-8e5ef5d4-linux-x64.tar.gz)
+The [Linux x64 vector shader kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-float-vectors-8e5ef5d4-linux-x64.tar.gz)
 contains the compiler and resources used for this example. Its SHA-256 is
 `c5cb35a8076a12140c6ec47461ac4eda7b2b43ca195d000369538667f814d5c7`.
 After extraction, run `(cd tower-linux-x64 && sha256sum -c SHA256SUMS)`
@@ -205,7 +205,7 @@ source with `git archive REV scaffolding/examples/shader_compute/array_mip`.
 Set `--foundation` and `--providers` to the files beneath the installed
 `share/tower` directory. The previous array SDK archive SHA-256 is
 `3e052d052ad7939990500dd2fd3d1ff8ce5451c089afc304fa1b167700029ca7`.
-[Linux WebGPU development kit](../../../../distributions/tower-array-mip-webgpu-5c166149-linux-x64.tar.gz)
+[Linux WebGPU development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-array-mip-webgpu-5c166149-linux-x64.tar.gz)
 
 ```bash
 f="$PWD/scaffolding/examples/shader_compute/array_mip"

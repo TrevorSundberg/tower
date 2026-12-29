@@ -43,13 +43,14 @@ stage_public_inputs() (
     return
   fi
 
-  git init -q --bare "$release"
-  git -C "$release" fetch --depth=1 --filter=blob:none https://github.com/TrevorSundberg/tower.git "$pin"
-  git -C "$release" archive "$pin" "${members[@]}" | tar -xC "$TOWER_CROSS_BUILD"
+  # The old site branch stored a fresh copy of the compiler at every deploy.
+  # The release holds only the normalized, previously pinned input set.
   pending=$(mktemp "$cache_dir/.inputs.XXXXXXXX")
-  LC_ALL=C tar --format=ustar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 \
-    --mode=u=rwX,go=rX -cf "$pending" -C "$TOWER_CROSS_BUILD" "${members[@]}"
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --retry 2 --max-time 120 -o "$pending" \
+    "https://github.com/TrevorSundberg/tower/releases/download/linker_tower_production_8c51600f/$pin-prelude.tar"
   verify_snapshot "$pending" || { echo "Pinned public linker inputs differ at $pin" >&2; return 1; }
+  tar -xf "$pending" -C "$TOWER_CROSS_BUILD"
   mv -fT -- "$pending" "$cached"
 )
 if [[ $# == 1 ]]; then

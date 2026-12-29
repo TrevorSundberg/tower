@@ -93,7 +93,7 @@ disassembly, manifest, input, reference, readback and channel comparison.
 
 ## Producer with constant workgroup bounds checks
 
-The [reconstruction SDK](../../../../../distributions/tower-halo-reconstruction-0bdcc832-linux-x64.tar.gz)
+The [reconstruction SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-halo-reconstruction-0bdcc832-linux-x64.tar.gz)
 was built from main `0bdcc83223d4df2364148fdb3885f98cd788f38a`.
 The original scalar kit above remains reproducible. Use this successor for
 constant tile-index refusal and the full qualification.
@@ -113,7 +113,7 @@ bash "$f/check_tile.sh" "$out/tile"
 bash "$f/check_device.sh" "$out/device"
 ```
 
-[Checked modules, disassembly, measurements and readbacks](../../../../../docs/evidence/temporal_halo_reconstruction_06b8778a.tar.gz)
+[Checked modules, disassembly, measurements and readbacks](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/temporal_halo_reconstruction_06b8778a.tar.gz)
 have archive SHA-256 `d21532a5f073c5e8981a83ab3f5bd4a224190ca096756965e0ee72e786ea1f9a`.
 The first out-of-bounds index (100) is rejected on reads and writes while
 retaining the previous module and manifest. Index 99 and a reassigned

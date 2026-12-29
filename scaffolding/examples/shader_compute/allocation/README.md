@@ -41,7 +41,7 @@ containing SPIRV-Tools. The example uses GNU Make, Clang 19, GNU binutils,
 Vulkan with Khronos validation and the repository's Playwright installation.
 Set `CHROMIUM` to a hardware-capable Chromium binary. Set `CC`,
 `VULKAN_LOADER`, `VK_LAYER_PATH` and `ATOMIC_LIBRARY` for a relocated SDK.
-[Development compiler](../../../../distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz) · [96-case replay packet](../../../../docs/evidence/parameter_compute_bf381984.tar.gz)
+[Development compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz) · [96-case replay packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/parameter_compute_bf381984.tar.gz)
 
 ```bash
 set -euo pipefail
@@ -93,7 +93,7 @@ stage=(--emit shader --entry allocate_effect_slot --shader-stage compute --shade
 sha256sum allocate.spv allocate.wgsl
 ```
 
-The compiler SHA-256 is `796a080e36c3c980b12b80119e93a7f64376a692af2dcf4dddc763bb5bb64b7a`. The development archive includes all 108 checksummed members, the provider catalog, and the build provenance. The ELF uses the standard LLVM 19 library search path. The normal source build uses `bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY`. [Linux x64 development compiler](../../../../distributions/26f7769f-linux-x64.tar.gz)
+The compiler SHA-256 is `796a080e36c3c980b12b80119e93a7f64376a692af2dcf4dddc763bb5bb64b7a`. The development archive includes all 108 checksummed members, the provider catalog, and the build provenance. The ELF uses the standard LLVM 19 library search path. The normal source build uses `bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY`. [Linux x64 development compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/26f7769f-linux-x64.tar.gz)
 
 | Layout or edit | Vulkan 1.1 SPIR-V SHA-256 | Direct WGSL SHA-256 |
 | --- | --- | --- |

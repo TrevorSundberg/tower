@@ -1,5 +1,24 @@
 Do NOT modify todo.txt.
 
+## Keep clones small
+
+- Keep tracked files below 180 MiB in total. The commit and push hooks
+  check staged trees. New or changed blobs may be at most 1 MiB. Existing
+  large Markdown journals may grow up to 24 MiB each. Split new journals
+  before they reach 1 MiB. Keep published sites, packages, compiled output,
+  archives, Git bundles and run captures out of Git, including tags.
+- Upload generated files as versioned release assets or Jenkins artifacts.
+  Record the source revision, download URL and SHA-256. Verify the digest
+  before extracting any archive. Never publish to `gh-pages` or point a tag
+  back into old site history. Preserve source ancestry and release tags.
+- Preserve the required checksum-pinned bootstraps and active test fixtures.
+  A replacement needs an explicit owner decision, a measured size review,
+  an empty-cache build and a rollback path. Keep the size checks enabled.
+- For a large migration, measure a fresh clone and the checked-out bytes
+  separately. Audit all refs, referenced commits, submodule pins, tools
+  and cold caches. Verify backups before changing any published ref.
+  [Archived inputs](docs/archived-inputs.md) describes recovery.
+
 ## Workflow and evidence
 
 - **No branches. No patches.** This applies to every contributor, agent,
@@ -12,8 +31,6 @@ Do NOT modify todo.txt.
   commit on `main`, and push normally. If `main` advances, reconcile with it
   and repeat the checks. Resolve failures before publishing. Verify the
   remote `main` contains the commit before reporting completion.
-- Only the site deployment process may update the existing `gh-pages` branch.
-  It holds published output only.
 - Work directly on `main`. Start with `git pull --rebase` and preserve
   unpublished work. Before **every commit**, including documentation, fetch
   the target and reconcile concurrent changes in your own checkout. Stage the

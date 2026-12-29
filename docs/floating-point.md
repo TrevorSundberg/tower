@@ -136,7 +136,7 @@ The archived compilers retain the command-line interface of their own revision.
 The Linux x64 SDK at `87ea23e1` includes probes for ordinary scalar add,
 subtract, multiply, divide and unsigned conversion. Its archive SHA-256 is
 `3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
-[Download the development SDK](../distributions/tower-linux-x64-87ea23e1.tar.gz).
+[Download the development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-87ea23e1.tar.gz).
 
 Extract the archive, enter `tower-linux-x64` and run `sha256sum -c SHA256SUMS`.
 Use the operations probe to inspect both float widths.
@@ -147,7 +147,7 @@ Use the operations probe to inspect both float widths.
 
 Use `--target x86_64-unknown-linux-gnu` for native output. The driver requires
 LLVM 19.1 on the Linux host. The earlier add/divide compiler remains available
-for reproducing the baseline. [Baseline SDK at 08668176](../distributions/tower-linux-x64-08668176.tar.gz).
+for reproducing the baseline. [Baseline SDK at 08668176](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-linux-x64-08668176.tar.gz).
 
 ### Qualified scalar instructions
 
