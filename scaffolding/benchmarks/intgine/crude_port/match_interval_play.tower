@@ -17,7 +17,7 @@ fn release_interval_workers(sim: Simulation(GameplayWorld)*): bool {
     if sim == null || !sim.started { return false; }
     var w = &sim.world;
     var lanes = w.sweep_workers.lanes;
-    if lanes == 0 || w.motion.pool.running != 0 || w.sweep_workers.pool.running != 0 ||
+    if lanes == 0 || w.motion.pool.running != 0 || w.sweep_workers.pool.active ||
         w.sweep_workers.observe != null || w.sweep_workers.observation != null { return false; }
     close_player_motion_workers(&w.motion);
     close_sweep_workers(&w.sweep_workers);

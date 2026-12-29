@@ -25,6 +25,21 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 29 · Following an incoming value through arithmetic
+
+In a [linked interval](temporal-opcode-research-journal.md#december-29--following-an-incoming-value-through-arithmetic)
+with an unchanged input packet, the host inspected only the affected
+load, add and store on each of 2,048 edits. Previously it inspected 71
+visits on x64 and 72 on Wasm. Each version executed three operations.
+Every accepted result matched a fresh history. The extra reader index
+and packet cache increased retained bytes on this example. None of the
+four measured Intgine corrections inspected fewer visits. The compiler
+and game still need cheaper handling of changes that reach control flow.
+
+The callback, recursive, source and import splice checks passed 468 edits
+per target in a focused run. A separate baseline Wasm import scan missed
+the deadline on revision 9. Treat that as an open timing failure.
+
 ### December 29 · Consecutive loads and scalars
 
 The [shared validator](temporal-opcode-research-journal.md#december-29--validating-consecutive-loads-and-scalars-in-the-same-lane)

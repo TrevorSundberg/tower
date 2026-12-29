@@ -226,6 +226,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         // the instructions. The default keeps LLVM's own expansion.
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && b.simd == BackendSimd.Scalar && b.object_addressing {
             expand_small_copies(b.context, b.module);
+        }
         if error == null && b.execution_profile == BackendExecutionProfile.Ordinary && scalar_arm != null && enable_integer_neon(b.module,scalar_arm) {
             error = LLVMRunPasses(b.module, "function(loop-simplify,loop-vectorize,slp-vectorizer,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
         }

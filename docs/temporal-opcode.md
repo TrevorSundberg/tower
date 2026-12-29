@@ -126,6 +126,28 @@ is reusable when its consumed values are unchanged,
 including when an equal-valued producer was replaced. `tw_native_metrics`
 reports the number of inspected and executed visits for a preview.
 
+When only an earlier interval changes, a short recording can follow
+incoming bytes through scalar operations, phi transfers, fixed-address
+stores and loads supplied by one matching writer. The recorder saves
+the two occurrence IDs of each dependency in one 32-bit word before
+projection releases the byte-use list. The two 16-bit IDs restrict this
+index to recordings of up to 65,535 visits. Longer traces still accept
+edits through ordered validation.
+
+The host merges changed operands before calling a scalar once. For
+example, changing `3 + 5` to `4 + 4` still runs the addition. Its result
+stays 8, so a later multiply that only depends on the sum stays reusable.
+A separate change to the multiply's other input still reaches it. The
+host counts every inspected visit separately from executed operations.
+It updates the cached operands and publishes the final writer's bytes
+only when the proposal is accepted.
+
+Before dispatch the host checks that all affected readers are covered
+and reserves space for the writes. A changing address, a decision that
+depends on new arithmetic, or an untracked reader sends the edit through
+ordered validation. This choice happens before the first guest callback.
+See the [incoming edits and cancellation checks](../scaffolding/tests/native_opcodes/serial_preview.tower).
+
 For a stdin-only edit, call `tw_native_splice(session, base, revision,
 offset, removed, inserted, size)` after projecting the accepted revision.
 Offsets and lengths count bytes. The host validates the ticket and range

@@ -209,7 +209,7 @@ for (var frame: usize = 0; frame < 16; ++frame) {
         actual.overlap.raw != ball_hit.overlap.raw { trap("persistent threaded separation differs from serial physics", 1); }
     // Row zero moves between groups of tied minima on every tick.
     if !valid_sweep_order(&parallel.groups[3].columns.view) { trap("moving box broke dense tie order", 1); }
-    if seen.jobs[0] != frame + 2 || workers.pool.running != 0 || candidate.receiver.hits.count != serial_hits.count ||
+    if seen.jobs[0] != frame + 2 || workers.pool.active || candidate.receiver.hits.count != serial_hits.count ||
         parallel_totals.pairs[1].hits != serial_totals.pairs[1].hits { trap("collision tick changed the hit count", 1); }
     if parallel_totals.swept.hits != 1 || candidate.point.hit.count != 1 || candidate.point.hit.contact.other != impact.contact.other ||
         candidate.point.hit.contact.shape != impact.contact.shape || candidate.point.hit.contact.normal.x.raw != impact.contact.normal.x.raw ||

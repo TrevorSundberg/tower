@@ -1175,6 +1175,8 @@ fn check_loan_routes(): void {
                 continue;
             }
             require(tw_native_accept(&s,ticket),"Publish multi-reader test");
+            require(s.plan.changes.capacity == 0 && s.plan.inbox.capacity == 0,
+                "Retained temporary transfer data after publication");
             var line = find_line(&s.old.pages,base+2-(base+2)%LineSize,base,0);
             require(line != null && line.before[(base+2)%LineSize] == 42 && line.after[(base+2)%LineSize] == edits[0].after &&
                 saved_word(&s.old,ids[2]) == convert(u64,edits[0].after),"Wrong last writer or input");
@@ -1183,6 +1185,116 @@ fn check_loan_routes(): void {
         }
         require(digest(&s) == initial,"Multi-reader undo changed history");
     }
+}
+
+var loan_sums: u32;
+fn loan_sum(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    require(site == 2 && size == sizeof(u64),"Wrong incoming arithmetic entry");
+    ++loan_sums;
+    *bits(u8*,slots[0]) = *bits(u8*,slots[1]) + *bits(u8*,slots[2]) + *bits(u8*,slots[3]);
+    *written = 1;
+}
+
+// The first two bytes can change in opposite directions. The second
+// addition consumes the sum twice and independently observes byte three.
+// An address use after the store must exclude every contributing root.
+fn check_loan_sum(address_use: bool): void {
+    var steps: CompiledEntryStep[6] = default;
+    var load: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var add: function(void,u32,void**,void*,usize,usize*) = loan_sum;
+    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:8,inputs:{5,0,0},callback:bits(void*,load)};
+    steps[2] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:8,callback:bits(void*,add),..default};
+    steps[3] = {tag:convert(u32,NativeOpcode.JoinPhi)+1,..default};
+    steps[4] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,..default};
+    var incoming: Incoming = default;
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:24,incoming:&incoming,eligible:true,..default};
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    s.lane = lane;
+    defer clear_plan(&s.plan);
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    defer release_work(&s);
+    require(open_lane(&s,lane),"Missing incoming sum lane");
+    var bytes: u8[4] = {3,5,0,42};
+    var base = bits(usize,&bytes[0]);
+    claim(&s,base,sizeof(bytes),Area.Loan,0);
+    var ids: u32[3];
+    var value: u8;
+    for (var i: usize = 0; i < countof(ids); ++i) {
+        var ptr = append(&s,{site:5,value:convert(u64,base+i),..default},site_binding(lane,5));
+        lane.pc = 1;
+        transfer(&s,base+i,1,&value,0);
+        ids[i] = append(&s,{site:1,value:convert(u64,value),inputs:{ptr,0,0},..default},site_binding(lane,1));
+    }
+    var sum = append(&s,{site:2,value:8,inputs:{ids[0],ids[1],0},..default},site_binding(lane,2));
+    var twice = append(&s,{site:2,value:16,inputs:{sum,sum,ids[2]},..default},site_binding(lane,2));
+    var phi = append(&s,{site:3,value:16,inputs:{twice,0,0},..default},site_binding(lane,3));
+    var dest = base+3;
+    var ptr = append(&s,{site:5,value:convert(u64,dest),..default},site_binding(lane,5));
+    lane.pc = 4;
+    value = 16;
+    transfer(&s,dest,1,&value,ptr+1);
+    var store = append(&s,{site:4,value:16,inputs:{phi,ptr,0},..default},site_binding(lane,4));
+    lane.pc = 1;
+    transfer(&s,dest,1,&value,0);
+    var reload = append(&s,{site:1,value:16,inputs:{ptr,0,0},..default},site_binding(lane,1));
+    if address_use {
+        append(&s,{site:1,inputs:{reload,0,0},..default},site_binding(lane,1));
+    }
+    s.draft.stats.occurrences = draft_count(&s.draft);
+    lane.returned = true;
+    require(finish(&s) && s.draft.routed,"Missing incoming arithmetic dependencies");
+    s.incoming = null;
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    s.latest = 1;
+    s.forwarded = true;
+    drop_uses(&s.old);
+    var initial = digest(&s);
+    var edits: Edit[3] = {{base+1,5,4},{base,3,4},{base+2,0,1}};
+    loan_sums = 0;
+    if address_use {
+        require(s.old.tests.length == 0 && s.old.routes.length == 0 &&
+            !try_preview(&s,null,&edits[0],3) && loan_sums == 0 && digest(&s) == initial,
+            "A computed address entered sparse repair");
+        return;
+    }
+    require(s.old.tests.length == 3 && s.old.routes.length == 7,"Wrong arithmetic reader index");
+    for (var ticket: u32 = 2; ticket <= 7; ++ticket) {
+        var start: usize = ticket == 4 ? 2 : 0;
+        var count: usize = ticket <= 3 ? 2 : (ticket == 6 ? 3 : 1);
+        var changes = ticket >= 4;
+        loan_sums = 0;
+        require(try_preview(&s,null,&edits[start],count),s.problem ?? "Incoming sum needs ordered validation");
+        require(loan_sums == (ticket >= 5 ? 2 : 1) && s.draft.stats.executed == count+loan_sums+(changes ? 3 : 0),
+            "Missed convergence or duplicate arithmetic dispatch");
+        require(s.draft.deltas.length == count+(changes ? 1 : 0),"Wrong stored byte count");
+        s.staged = true;
+        s.pending = ticket;
+        if ticket == 2 {
+            require(tw_native_discard(&s,ticket) && !tw_native_accept(&s,ticket) && digest(&s) == initial,
+                "Cancelled arithmetic escaped");
+            continue;
+        }
+        require(tw_native_accept(&s,ticket),"Publish arithmetic");
+        var line = find_line(&s.old.pages,dest-dest%LineSize,base,0);
+        var want: u8 = ticket == 4 ? 17 : (ticket == 5 ? 19 : (ticket == 6 ? 18 : 16));
+        require(line != null && line_producer(&s.old.pages,line,dest%LineSize) == store &&
+            line.after[dest%LineSize] == want && saved_word(&s.old,reload) == want &&
+            saved_word(&s.old,twice) == want,"Wrong arithmetic store or reload");
+        if ticket == 4 {
+            edits[0] = {base,4,5};
+        } else if ticket == 5 {
+            edits[0] = {base,5,3};
+            edits[1] = {base+1,4,6};
+            edits[2] = {base+2,1,0};
+        } else if ticket == 6 {
+            edits[0] = {base+1,6,5};
+        }
+    }
+    require(digest(&s) == initial,"Arithmetic undo changed history");
 }
 
 // Exercise multiple occurrences of the same load and an independent
@@ -2060,7 +2172,10 @@ fn held_packet(far: usize, hide: bool): void {
         var m: Receipt;
         require(tw_native_metrics(l.tail,&m) && m.executed+m.validated == m.occurrences,"Missing linked metrics");
         if far == 1 {
-            require(m.inspected != 0 && m.executed != 0,"Read of an incoming byte was skipped");
+            // block[5] now reads the head's store at offset six. Its
+            // only consumers here are the addition and block[4] store.
+            require(l.tail.forwarded && m.inspected == 3 && m.executed == 3 &&
+                l.tail.draft.input.data == null,"Incoming load, sum and store were not isolated");
         } else {
             require(m.inspected == 0 && m.executed == 0 && l.tail.draft.input.data == null,
                 "Unobserved loan scanned guest items or copied the packet");
@@ -2068,7 +2183,21 @@ fn held_packet(far: usize, hide: bool): void {
                 "Charged retained preview buffers again after discard");
         }
         settle_tail(&l,revision,&next[0]);
-        if far != 1 { require(l.tail.old.input.data == previous,"Replaced an unchanged packet"); }
+        require(l.tail.old.input.data == previous,"Replaced an unchanged packet");
+        if far == 1 {
+            require(l.tail.plan.ready && l.tail.plan.changes.capacity == 0 && l.tail.plan.inbox.capacity == 0,
+                "Lost shared arithmetic or retained temporary incoming data");
+        }
+        check_link_history(&l);
+    }
+    if far == 1 {
+        // The packet plan cached block[5] as a fixed operand of the
+        // addition. It must see the last accepted value on this edit.
+        ++l.tail_packet[sizeof(ptr)];
+        expect_tail(&l,&l.head_bytes[0],&next[0]);
+        require(stage_tail(&l,++revision,0) && l.tail.staged && !l.tail.forwarded,
+            "Lost the packet plan after an incoming scalar");
+        settle_tail(&l,revision,&next[0]);
         check_link_history(&l);
     }
     if hide {
@@ -2105,8 +2234,17 @@ fn carried_word(alias: bool): void {
         require(tw_native_heap_image(l.head,i-1,i,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
             tw_native_accept(l.head,i),"Word source");
         var n = project(l.head,ptr,&l.edits[0]);
-        require(n > 2 && stage_tail(&l,i*2,n) && l.tail.staged == !alias && !l.tail.forwarded,
+        // A narrow alias has its own incoming load even when no whole
+        // word qualifies for the packet plan. The mixed edit below uses
+        // ordered repair for that alias and retires the original index.
+        var direct = !alias || i == 2;
+        require(n > 2 && stage_tail(&l,i*2,n) && l.tail.staged == direct && l.tail.forwarded == direct,
             "Wrong incoming preview");
+        if direct {
+            var count: usize = alias ? 10 : 8;
+            require(l.tail.draft.stats.executed == count && l.tail.draft.stats.inspected == count,
+                "Missing word or narrow reader");
+        }
         proof(l.tail,ptr,&l.tail_bytes[0]);
         require(tw_native_discard(l.tail,i*2),"Discard word preview");
         proof(l.tail,ptr,&l.tail_bytes[0]);
@@ -2114,7 +2252,8 @@ fn carried_word(alias: bool): void {
         set_packet(&l.tail_packet[0],ptr,23,30,1,flag+16);
         var wanted: u8[BlockSize] = l.head_bytes;
         model(&wanted[0],&l.tail_packet[0]);
-        require(stage_tail(&l,i*2+1,n) && l.tail.staged == !alias,"Retry word preview");
+        require(stage_tail(&l,i*2+1,n) && l.tail.staged == !alias &&
+            l.tail.forwarded == (!alias && i == 3),"Retry word preview");
         settle_tail(&l,i*2+1,&wanted[0]);
         check_link_history(&l);
     }
@@ -2264,6 +2403,8 @@ fn check_serial_preview(): i32 {
     check_branch_operand();
     check_loan_tests();
     check_loan_routes();
+    check_loan_sum(false);
+    check_loan_sum(true);
     span_lookups();
     scalar_peers();
     line_growth();

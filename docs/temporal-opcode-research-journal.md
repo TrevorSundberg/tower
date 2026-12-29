@@ -285667,3 +285667,265 @@ The candidate therefore did not establish a broad improvement and was rejected. 
 A detached candidate changed only the generic scan.track activation compare in scaffolding/backend/affine_scan.tower from rounds greater than 15 to rounds greater than 16. Candidate and current i686 text sizes were equal, 1406 bytes for x86-sse2 and 1491 bytes for generic, and optimized IR differed only in that compare. Both candidates passed eight fresh Unity Win32 launches each on the boundary fixture across both profiles, both variants and both launch orders. All sixteen runs passed the protocol and wrote 616560-byte outputs.
 
 In the 608-row paired file, candidate versus current counts were 180/254/174 for t50, 234/251/123 for t90, 297/235/76 for t99, 182/290/136 for cycle50 and 278/278/52 for cycle99. The candidate still beat Burst on all t50 and t90 rows and 606 of 608 t99 rows, but it regressed the 16-pass boundary cases from current medians of 232 to 236 ticks to 356 to 358 ticks. At 17 passes it returned to the tracked path and matched current near 233 to 236 ticks. The threshold-17 candidate is rejected. The current 16-pass activation is retained. Full boundary CSVs, optimized IR and disassembly are preserved in C:/Users/Trevo/AppData/Local/KinmenWorker/evidence/burst-threshold-17-probe-20261217.
+
+## December 29 · Following an incoming value through arithmetic
+
+### Which work the linked host can skip
+
+A correction to a prior interval can reach a load while the next
+interval's input packet stays identical. The old index stopped at the
+first arithmetic reader. Ordered validation then visited the whole
+interval to find the same three changed operations. The host now saves
+immediate reader edges for scalar callbacks in the existing linked
+index. The session owns each packed pair of occurrence IDs. A temporary
+four-byte record per occurrence replaces the old four-byte root number
+during recording. Exclusions from control, addresses, alternate arms or
+incomplete memory dependencies reach all contributing loads before the
+recorder releases the byte-use list. Larger traces and unsupported
+dependencies use ordinary ordered repair from the outset. Neither path
+records the program again.
+
+The preview merges edited bytes, collects the reachable rows in order
+and reserves room for each final writer before the first callback.
+It gathers all changed operands at the consumer. An unchanged sum
+cuts off its contribution to later arithmetic, even across a phi,
+a store and a reload. Other changed operands still count. The short
+index still scans its edge list and can inspect downstream rows whose
+inputs converge. Inspected guest visits exclude those index probes.
+Acceptance refreshes any reached packet operands after their producers.
+Discard leaves the accepted data alone. Transfer-only publication
+releases the packet cache. A scalar shared with the packet keeps it
+usable for the next packet edit. Each accepted incoming arithmetic
+update releases its temporary changed values and inbox.
+
+In `scaffolding/tests/native_opcodes/serial_preview.tower` change
+`3+5` to `4+4`, cancel and retry. The first addition runs once. The
+next addition uses that sum twice and a third byte. It runs zero times
+until a real input changes. An early assertion missed the independently
+changing third byte on undo. The corrected check requires both calls
+there, and checks store identity, reload and the restored digest. An
+address consumer blocks every contributing root before dispatch. The
+linked guest also exercises an overlapping narrow load and a later
+packet edit which uses the new value of a previously fixed operand.
+
+### Cost of the linked edit
+
+Linux x64, Xeon Gold 6130, Clang/LLD 19.1.7, Node 24.22.3. The compiler
+SHA-256 begins with `2d7ffa2b6e29`. Both hosts used the same frozen guest
+objects and the same ordinary and instrumented oracles. The baseline
+host at c7beea39d is unchanged at 4ac4f53b7. Run the Tower observer
+`loan_edits.tower` in `build/temporal-sparse/evidence` with
+`configured-serial-preview` retained and fresh objects on each target.
+Use CPU 25 for native and CPUs 16–31 for Node, ten pairs of new
+processes in alternating order per target. No other builds ran during
+the timed pairs. See `commands.md`, `study/*/lean-pairs`, and
+`study/*/{before,lean}.sources` under that evidence directory.
+
+Each run applied 2,048 predecessor edits, discarded 256 additional
+proposals and compared the accepted bytes, digest, occurrences, edge
+counts, producers, observed lanes and storage bound with fresh history
+at every revision. The observer cycles through byte values using
+`(revision*97)%256`. A first attempt narrowed an unbounded revision.
+The timed interval covers the second session's proposal, acceptance and
+projection. It excludes the predecessor and both oracles.
+
+| Per 2,048 edits | Native before | Native now | Wasm before | Wasm now |
+| --- | ---: | ---: | ---: | ---: |
+| Median total repair and projection ms | 141.80 | 35.08 | 40.11 | 3.46 |
+| Inspected visits | 145,408 | 6,144 | 147,456 | 6,144 |
+| Executed visits | 6,144 | 6,144 | 6,144 | 6,144 |
+| Maximum draft bytes | 14,424 | 320 | 14,412 | 256 |
+| Maximum live history bytes | 12,636 | 17,348 | 10,432 | 14,392 |
+| Median process wall seconds including checks | 0.90 | 0.785 | 0.22 | 0.18 |
+| Process CPU seconds, range | 0.88–0.94 | 0.76–0.80 | 0.39–0.43 | 0.30–0.36 |
+| Largest process peak RSS KiB | 1,956 | 1,960 | 62,128 | 63,600 |
+
+Wrong results 0, refusals 0, full recordings during repair 0,
+history mismatches 0 and retained-size violations 0 in those runs.
+The previous ordered repair discarded the optional plan. Keeping the
+shared packet calculation makes accepted history larger even as the
+draft shrinks. This is a serial measurement. There is no evidence of
+parallel repair here.
+
+### Effect on 190-tick corrections
+
+The private observer `game/shot_game.tower` tracks a pair of humans and
+two bots. Its loan layout was updated for c7beea39d before linking.
+Four alternating pairs per scenario used the same compiled game and a
+four-worker pool on CPUs 20, 22, 24 and 26. Compare corrected poses
+and ordered events to ordinary Tower and check continuation into live
+play. The comparison between the two builds also checks every tick's
+occurrences and executed counts. See `game/lean-pairs`. These checks
+cover selected standalone game state. They do not establish parity
+with Unity, C# or the full per-tick history digest.
+
+| Correction | Visits inspected | Executed | Median through next tick before / now ms | Median summed history bytes before / now |
+| --- | ---: | ---: | ---: | ---: |
+| Flag for one tick | 279 | 12 | 4.61 / 4.69 | 132,588,872 / 132,720,764 |
+| Horizontal for one tick | 3,997,146 | 223,617 | 295.38 / 297.81 | 132,669,098 / 132,683,882 |
+| Aimed fire for one tick | 501,585 | 23,685 | 54.77 / 54.50 | 135,249,184 / 135,286,068 |
+| Held aimed fire | 4,098,692 | 705,744 | 353.07 / 370.73 | 149,948,726 / 149,950,640 |
+
+Both hosts inspected the same numbers of visits. Retaining all packet
+plans in a pilot cost another 8.33 MB for the single shot. The separate
+`game/audit.log` observer found zero scalar rows in 175 incoming
+previews. Releasing unrelated plans and reserving just the final lanes
+reduced the measured gap to 36,884 bytes. Summed history is a sum of
+per-tick reports, distinct from simultaneous process memory. Maximum
+RSS across the 16 runs per build was 217,176 and 214,840 KiB. The held
+fire processes used 1.25–1.29 and 1.30–1.34 CPU seconds including
+forward play and checks. Held fire was 5% slower through the next tick
+in this sample. No gameplay speedup demonstrated. The flag fits in
+22.22 ms. The three other medians exceed that entire tick budget.
+
+### Splice checks and remaining work
+
+The focused `serial_receipt.tower` binaries ran the linked tests plus
+callback, recursive and three histories each of source and import
+scans. On each target 468 accepted, 59 cancelled, 118 no-ops and 52
+broad edits. Wrong 0, refused 0, fallback 0, history failure 0,
+over-time 0, excess peak 0. See `lean/*/*.log`. A separate baseline
+Wasm import scan on 34 bytes failed at revision 9. It ran 429 of 456
+operations in 3,322,024 ns against a 79,483 ns fresh recording. This
+miss remains a failure even though the candidate run passed. The
+scanner has no linked predecessor. No change to the timing limits.
+
+The first prerequisite build stopped before compilation because the
+detached workspace referenced another clone's Git objects. Added the
+local common object directory to that disposable checkout and retried.
+The complete exact-tree qualification uses the tracked hooks, 14 build
+jobs and six browser workers. See `qualification` for upstream, staged
+tree, tools, command, full output and elapsed checkpoints. Input builds
+are separate from that qualification.
+
+Next measure which address, control or memory edge first prevents
+sparse reuse in the shared host. The movement correction still
+inspected every occurrence in 82 ticks with less than 1% dispatched.
+The Stronghold compiler recording exceeds the capacity of this
+short index. Compiler edits and dense game corrections still require
+a cheaper general traversal. A scheduling heuristic must preserve the
+producer, effect and history checks needed by the next edit.
+
+### Why movement still visits complete ticks
+
+On a separate diagnostic host, record the first changed incoming
+byte missing from the reader index and trace exclusions from its load.
+In all 189 later movement ticks that first exclusion named an inactive
+select operand. A first pass labelled 83 ticks with only that cause.
+It stored just one reason per producer and masked other uses.
+Preferring an active reader showed a select for each of 8,551
+uncovered byte observations. Two private variants limited the
+exclusion to selects that could switch during a packet preview, then
+also allowed a transfer through a fixed select. Both still inspected
+3,997,146 visits in movement. Neither experiment is in the change.
+
+Following the condition of each select through its active readers led
+to conditional branches on all 8,551 observations. The same input byte
+can reach more than one consumer. To separate changed operands from
+changed control, count re-evaluated conditionals and selects in ordered
+validation. Of 190 movement ticks, 127 had no changed or unmatched
+conditional target. In 79 of these the re-evaluated selects matched to
+old occurrences also kept the same arm. The held-fire correction had a
+changed target in every tick. These counts cannot prove that every
+other dependency stayed reusable. They suggest a specific next test.
+Carry a changed condition through its compiled comparison, rebind the
+active operand at equal output, and continue at the decision in
+ordinary repair if it flips. Do not execute earlier callbacks again.
+
+See `game/{routes,all_roots,used_roots,which_arm,select_fanout,choices}-M.log`
+and the corresponding scenario logs under the evidence directory.
+Two early observers failed to compile until the borrowed inputs were
+dereferenced. The four-run timing tool rejected a single exploratory
+log. Only the full paired runs above are used for timing. The separate
+diagnostic runs checked occurrence and dispatch counts per tick, final
+poses, ordered events and resumed play.
+
+### First release attempt after the build schedule changed
+
+On main `4180f0527` the verified inputs from `4ac4f53b7` differed in
+`internal.sh`. The hook rebuilt the native inputs in 103 s. Playwright
+started at 214 s and Node at 329 s. Native, address sanitizer and thread
+sanitizer passed in 509 s including builds. Both opcode targets, hosted
+ELF, WASI and the package handoffs passed. The tracked hook stopped tree
+`d23ce7ce36` at 900 s with 167 browser passes and 63 of the 127 Intgine
+build steps complete. The shader emitter test took 8.2 minutes with
+concurrent checks. The release did not get to the isolated compiler
+splice checks or deployment verification. See the partial timings in
+`qualification/d23ce7ce36-131905.checkpoints` under the evidence above.
+
+The remaining fixtures built and ran in isolation in 40.57 s. Run the
+complete hook again with the same 14 jobs and six browser workers.
+Use the tracked input checks for reuse between runs and give early site
+packaging priority over the native test processes. Keep the distinct
+first-edit comparisons and both platforms. No tests or limits changed.
+
+### Policy change during qualification
+
+On tree `947357dd5d` the input check succeeded and native preparation
+took 7 s. Playwright began at 119 s. Core checks passed in 360 s.
+Both opcode differential suites passed. Main advanced to `60a9ff6c5`
+during the browser suite. Stopped that obsolete run at 438 s, drained
+its processes and verified that all five staged files survived the
+fast-forward byte for byte. The new base changed only `AGENTS.md`.
+See `qualification/947357dd5d-133600.checkpoints` for partial timings.
+
+The prerequisite build after merging upstream 38a5e1d56 stopped in
+`backend/pipeline.tower` at EOF. The merge dropped the closing brace of
+the ordinary Wasm small-copy pass immediately before the ARM NEON pass.
+Restore the brace from the first parent so the two target predicates
+remain independent. The failing native build and subsequent qualification
+timings are retained under `build/temporal-sparse/evidence/qualification`.
+
+The next prerequisite run passed both opcode targets but stopped in
+Intgine's sweep worker fixture at line 212. The same merge converted
+`SweepOrderWorkers.pool` to `IndependentPool`. Both that fixture and
+`release_interval_workers` still read its former `running` count. Check
+`active` for that pool, as the fixture does at initial publication.
+`independent_batch` sets it before dispatch and clears it on return
+after joining. Preserve the separate motion pool's running count.
+This restores the join check at the boundary of a recorded game tick.
+
+On tree `85223c4ea4`, the 126 Intgine cases passed and the match
+and tick objects built. Both targets passed isolated splice timing.
+The full release stopped after 39 s at compiler project packaging.
+The first missing builtin from the portable worker unit was
+`library/work_callback_types.tower`. The upstream merge added that
+module and `library/work_independent.tower` to the 280-line text export
+but left the Tower source of that list at 278 modules. Add the two
+declarations in export order and compare the regenerated list byte for
+byte. Keep the dependency and packaging checks intact. See
+`qualification/85223c4ea4-144923.checkpoints`.
+
+The full hook on tree `215276c4f1` passed the native, ASan and TSan
+lanes, the x64 and Wasm differential tests and the five platform
+handoffs. The Linux linker check failed at 488 s. The merge changed
+the expected checksum of the published input while keeping the same
+release URL. The API digest, a separate 15,257,600-byte download and
+the verified local input all match the first parent c8b8871ca.
+Restore its SHA-256 pin
+`1416240cb26d81ec55f284d8db6bc21ddcef52987dc31501c4bbc0faf1977e43`
+for `f7545d65b019fdbb1e42d28da5b013f1abaceae8-prelude.tar`.
+Preserve the output digests and all target checks. The partial timings
+and public release metadata are in
+`qualification/215276c4f1-145909.{checkpoints,release}`.
+
+In the same run, CTest reported six passing Base64 tests at both
+one and four workers but expected three. Both registrations have
+the same owner, driver, job counts, arguments and test names. Restore
+one registration per width and require all six results. This retains
+the length, alphabet and bounded-decoder tests and the new exact
+decoder success, rejection and binary round-trip cases. In an isolated
+copy, removing only that final test made the Tower count verifier exit
+1 at both widths with five actual and six expected. The full copy
+passed at both widths. See `c17d940a1c-preflight-150911` in the same
+directory for those controls and the passing Linux linker handoff,
+including the seven public compiler tests and the output hash checks.
+
+The language preflight on ed59540c38 passed all 42 selected tests,
+then failed linking the standalone Windows Intgine worker. Its small
+KERNEL32 import library omitted the four thread pool functions now
+called by the shared Windows worker host. The full target export list
+already contains all four. Include them in the fixture library and
+retain the worker versus serial comparisons under Wine. The first
+unresolved symbol and original command are in
+`qualification/ed59540c38-preflight-151413.language.log`.
