@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 and Arm64 with the pinned Yoga objects, libstdc++ and libffi.
+// Compare document order before any measurement, sorting or placement.
+import tower;
+import oracle;
+import grid_records;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeRemoveAllChildren(owner: ReferenceNode*): void;
+extern fn _ZN8facebook4yoga4Node11insertChildEPS1_m(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn _ZNK8facebook4yoga4Node17getLayoutChildrenEv(node: ReferenceNode*): ReferenceNode*;
+extern fn _ZNK8facebook4yoga4Node19getLayoutChildCountEv(node: ReferenceNode*): usize;
+extern fn _ZNK8facebook4yoga18LayoutableChildrenINS0_4NodeEE5beginEv(): void;
+extern fn _ZNK8facebook4yoga18LayoutableChildrenINS0_4NodeEE3endEv(): void;
+extern fn _ZN8facebook4yoganeERKNS0_18LayoutableChildrenINS0_4NodeEE8IteratorES6_(a: Iterator*, b: Iterator*): bool;
+extern fn _ZNK8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratordeEv(it: Iterator*): ReferenceNode*;
+extern fn _ZN8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratorppEv(it: Iterator*): Iterator*;
+extern fn _ZN8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratorD2Ev(it: Iterator*): void;
+
+// A range is one pointer. Its two nontrivial iterator results each use
+// three words on these targets. Construct and destroy them in place.
+struct Iterator { opaque: usize[3]; }
+
+fn open_iterator(range: ReferenceNode**, end: bool, it: Iterator*): void {
+    var t = kinds();
+    var fields: Kind*[4] = {&t.ptr, &t.length, &t.ptr, null};
+    var args: Kind*[1] = {&t.ptr};
+    var values: void*[1] = {bits(void*, &range)};
+    var method = end ? _ZNK8facebook4yoga18LayoutableChildrenINS0_4NodeEE3endEv :
+        _ZNK8facebook4yoga18LayoutableChildrenINS0_4NodeEE5beginEv;
+    dispatch(method, bits(void*, it), sizeof(Iterator), &fields[0], 1, &args[0], &values[0]);
+}
+
+struct Audit {
+    trees: usize; lists: usize; items: usize; mismatches: usize;
+    wrong: bool; reorder: bool; seed: usize;
+}
+
+fn compare_list(a: Audit*, tree: FlexTree*, refs: ReferenceNode**, owner: usize): void {
+    var range = _ZNK8facebook4yoga4Node17getLayoutChildrenEv(refs[owner]);
+    var count = _ZNK8facebook4yoga4Node19getLayoutChildCountEv(refs[owner]);
+    var first: Iterator;
+    var last: Iterator;
+    open_iterator(&range, false, &first);
+    defer _ZN8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratorD2Ev(&first);
+    open_iterator(&range, true, &last);
+    defer _ZN8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratorD2Ev(&last);
+    var pending: FlexCursor[32];
+    var total: usize = 0;
+    if !flex_count_layout_children(tree, owner, &pending[0], 32, &total) { trap("Count scratch too short", 0); }
+    var reader = flex_layout_children(tree, owner, &pending[0], 32);
+    var id: usize = 0;
+    if !flex_read_layout_child(&reader, &id) { trap("Iterator scratch too short", 0); }
+    var index: usize = 0;
+    var matches = true;
+    while _ZN8facebook4yoganeERKNS0_18LayoutableChildrenINS0_4NodeEE8IteratorES6_(&first, &last) {
+        var reference_id = _ZNK8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratordeEv(&first);
+        if index >= 6 * tree.count || reference_id == null { trap("Invalid reference sequence", 0); }
+        if matches && (id == 0 || refs[id] != reference_id) {
+            if a.mismatches < 5 {
+                var wanted: usize = 1;
+                while wanted <= tree.count && refs[wanted] != reference_id { wanted++; }
+                printf("DIFF %s seed=%zu parent=%zu index=%zu %s tower=%u yoga=%u\n",
+                    "children", a.seed, owner, index, "id", convert(u32, id), convert(u32, wanted));
+            }
+            matches = false;
+        }
+        if !flex_read_layout_child(&reader, &id) { trap("Iterator scratch too short", 0); }
+        if _ZN8facebook4yoga18LayoutableChildrenINS0_4NodeEE8IteratorppEv(&first) != &first {
+            trap("Unexpected prefix increment result", 0);
+        }
+        index++;
+    }
+    if index != count || total != count || id != 0 { matches = false; }
+    if !matches {
+        if a.mismatches < 5 {
+            printf("DIFF %s seed=%zu parent=%zu remaining=%zu %s tower=%u yoga=%u\n",
+                "children", a.seed, owner, id, "count", convert(u32, total), convert(u32, count));
+        }
+        a.mismatches++;
+    }
+    a.items += index;
+    a.lists++;
+}
+
+fn display(tree: FlexTree*, refs: ReferenceNode**, id: usize, value: u32): void {
+    var style = flex_edit(tree, id);
+    style.contents = value == 2;
+    style.hidden = value == 1;
+    YGNodeStyleSetDisplay(refs[id], value);
+}
+
+fn history(a: Audit*, seed: usize): void {
+    var nodes: FlexNode[33];
+    var refs: ReferenceNode*[34] = default;
+    var tree = flex_tree(&nodes[0], 33);
+    var random = convert(u32, seed);
+    var known: usize[5] = {6, 10, 8, 4, 4};
+    var size = seed <= 5 ? known[seed - 1] : 1 + convert(usize, next_number(&random, 32));
+    for (var i: usize = 1; i <= size; i++) {
+        var parent: usize = 0;
+        if i > 1 {
+            if seed > 5 { parent = 1 + convert(usize, next_number(&random, convert(u32, i - 1))); }
+            else if i <= 4 { parent = 1; }
+            else if seed == 2 { parent = 2 + (i - 5) / 2; }
+            else { parent = i < 7 ? 3 : 6; }
+        }
+        var id = flex_add(&tree, parent);
+        refs[id] = YGNodeNew();
+        if parent != 0 { YGNodeInsertChild(refs[parent], refs[id], YGNodeGetChildCount(refs[parent])); }
+    }
+    defer YGNodeFreeRecursive(refs[1]);
+    a.seed = seed;
+    a.trees++;
+    if seed <= 5 {
+        for (var i: usize = 1; i <= size; i++) {
+            var transparent = seed == 5 ? i == 1 : seed == 2 ? (i >= 2 && i <= 4) : i == 3 || (seed == 3 && i == 6);
+            if transparent { display(&tree, &refs[0], i, 2); }
+        }
+        if a.wrong { flex_edit(&tree, seed == 2 ? 5 : 2).contents = true; }
+        if a.reorder {
+            // Preserve the count but move the final branch to the front.
+            if !flex_remove_child(&tree, 1, 4) || !flex_insert_child(&tree, 1, 4, 0) { trap("Reorder failed", 0); }
+        }
+        compare_list(a, &tree, &refs[0], 1);
+        return;
+    }
+    var links: FlexLink[5];
+    flex_share_storage(&tree, &links[0], 5);
+    var group = flex_add(&tree, 0);
+    refs[group] = YGNodeNew();
+    defer YGNodeFreeRecursive(refs[group]);
+    for (var round = 0; round < 4; round++) {
+        for (var i: usize = 1; i <= size; i++) {
+            var value = next_number(&random, 5);
+            display(&tree, &refs[0], i, value < 2 ? value : 2);
+            var order = convert(i32, next_number(&random, 11)) - 5;
+            flex_set_order(&tree, i, order);
+            YGNodeStyleSetOrder(refs[i], order);
+        }
+        for (var i: usize = 1; i <= size; i++) { compare_list(a, &tree, &refs[0], i); }
+        // A separate list borrows up to five branches in reverse order.
+        // Include repeated paths to the same box through transparent ancestors.
+        for (var i: usize = 2; i <= size && i <= 6; i++) {
+            if !flex_insert_shared(&tree, group, i, 0) { trap("Shared insertion failed", 0); }
+            _ZN8facebook4yoga4Node11insertChildEPS1_m(refs[group], refs[i], 0);
+        }
+        compare_list(a, &tree, &refs[0], group);
+        flex_remove_children(&tree, group);
+        YGNodeRemoveAllChildren(refs[group]);
+        for (var i: usize = 1; i <= size; i++) {
+            if refs[flex_node(&tree, i).parent] != YGNodeGetOwner(refs[i]) { trap("Owner changed", 0); }
+        }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var a: Audit = default;
+    a.wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    a.reorder = argc == 2 && strcmp(argv[1], "--reorder") == 0;
+    if argc > 1 && !a.wrong && !a.reorder { return 2; }
+    for (var seed: usize = 1; seed <= 5; seed++) { history(&a, seed); }
+    printf("CASES %s trees=%zu lists=%zu items=%zu %s failures=%u\n",
+        "children", a.trees, a.lists, a.items, "original", convert(u32, a.mismatches), 0);
+    if !a.wrong && !a.reorder {
+        for (var seed: usize = 6; seed <= 4101; seed++) { history(&a, seed); }
+    }
+    printf("TOTAL %s trees=%zu lists=%zu items=%zu %s failures=%u\n",
+        "children", a.trees, a.lists, a.items, "comparison", convert(u32, a.mismatches), 0);
+    return a.mismatches == 0 ? 0 : 1;
+}

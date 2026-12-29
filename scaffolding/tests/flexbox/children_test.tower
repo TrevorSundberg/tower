@@ -7,6 +7,8 @@ import ..library.flexbox.model;
 import ..library.flexbox.children;
 import ..library.flexbox.pixels;
 import ..library.flexbox.relocate;
+import ..library.flexbox.grid;
+import ..library.flexbox.sizing;
 
 struct ReleaseOrder { tree: FlexTree*; changes: usize; drops: usize; }
 
@@ -1463,4 +1465,116 @@ test() {
     assert(flex_always_forms_containing_block(tree, copy) && flex_reset(tree, copy));
     assert(!flex_always_forms_containing_block(tree, copy));
     assert(flex_always_forms_containing_block(tree, child));
+}
+
+// A layout requested inside a transparent branch must end at that
+// branch even when the next outer sibling has a definite size.
+test() {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], 6);
+    var root = flex_add(&tree, 0);
+    var group = flex_add(&tree, root);
+    flex_edit(&tree, group).contents = true;
+    var peer = flex_add(&tree, root);
+    var style = flex_edit(&tree, peer);
+    style.width = flex_points(17);
+    style.height = flex_points(13);
+    var child = flex_add(&tree, group);
+    var leaf = flex_edit(&tree, child);
+    leaf.width = flex_points(11);
+    leaf.height = flex_points(7);
+    var other = flex_node(&tree, peer);
+    for (var step = 0; step < 4; step++) {
+        if step == 2 { flex_edit(&tree, flex_add(&tree, group)).contents = true; }
+        other.new_layout = false;
+        flex_layout(&tree, group, step < 2 ? 84 : 67, 63, step < 3 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        assert(other.dirty && !other.new_layout && !other.visited);
+        assert(other.layout.raw.width != other.layout.raw.width && other.layout.raw.height != other.layout.raw.height);
+        assert(flex_node(&tree, child).layout.size.width == 11);
+    }
+    flex_layout(&tree, root, 67, 63, FlexDirection.Rtl);
+    assert(!other.dirty && other.new_layout && other.layout.size.width == 17 && other.layout.size.height == 13);
+}
+
+// A borrowed group has different successors in two independent lists.
+test() {
+    var nodes: FlexNode[8];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], 8);
+    flex_share_storage(&tree, &links[0], 2);
+    var root = flex_add(&tree, 0);
+    var outer = flex_add(&tree, root);
+    flex_edit(&tree, outer).contents = true;
+    var tail = flex_add(&tree, root);
+    var inner = flex_add(&tree, outer);
+    flex_edit(&tree, inner).contents = true;
+    var end = flex_add(&tree, outer);
+    var leaf = flex_add(&tree, inner);
+    var group = flex_add(&tree, 0);
+    var last = flex_add(&tree, group);
+    assert(flex_insert_shared(&tree, group, outer, 0));
+
+    var pending: FlexCursor[2];
+    var separate: FlexCursor[2];
+    var result: usize = 42;
+    assert(!flex_count_layout_children(&tree, root, &pending[0], 1, &result) && result == 42);
+    var limited = flex_layout_children(&tree, root, null, 0);
+    assert(!flex_read_layout_child(&limited, &result) && result == 42);
+    assert(flex_count_layout_children(&tree, outer, &pending[0], 1, &result) && result == 2);
+    var a = flex_layout_children(&tree, group, &pending[0], 2);
+    var b = flex_layout_children(&tree, root, &separate[0], 2);
+    assert(flex_read_layout_child(&a, &result) && result == leaf);
+    assert(flex_read_layout_child(&b, &result) && result == leaf);
+    assert(flex_read_layout_child(&a, &result) && result == end);
+    assert(flex_read_layout_child(&b, &result) && result == end);
+    assert(flex_read_layout_child(&a, &result) && result == last);
+    assert(flex_read_layout_child(&b, &result) && result == tail);
+    assert(flex_read_layout_child(&a, &result) && result == 0);
+    assert(flex_read_layout_child(&a, &result) && result == 0);
+    assert(flex_read_layout_child(&b, &result) && result == 0);
+    assert(flex_node(&tree, outer).parent == root && flex_node(&tree, outer).sibling == tail);
+    assert(tree.count == 8 && tree.link_count == 2);
+}
+
+// A shared empty contents group can have a different next sibling in
+// its original list. Read each list before layout takes ownership.
+test() {
+    var nodes: FlexNode[6];
+    var links: FlexLink[3];
+    var tree = flex_tree(&nodes[0], 6);
+    flex_share_storage(&tree, &links[0], 3);
+    tree.grid_lanes = true;
+    var source = flex_add(&tree, 0);
+    var group = flex_add(&tree, source);
+    flex_edit(&tree, group).contents = true;
+    var present = flex_add(&tree, 0);
+    var sibling = flex_add(&tree, present);
+    var style = flex_edit(&tree, sibling);
+    style.width = flex_percent(50);
+    style.shrink = 1;
+    assert(flex_insert_shared(&tree, present, group, 0));
+    var parent = flex_node(&tree, present);
+    var it = flex_layout_children(&tree, present, null, 0);
+    var id: usize = 0;
+    assert(flex_read_layout_child(&it, &id) && id == sibling);
+    assert(flex_read_layout_child(&it, &id) && id == 0);
+    assert(flex_child_uses_width(&tree, parent));
+    assert(flex_row_can_shrink(&tree, parent));
+    assert(!flex_empty_columns(&tree, parent));
+    flex_edit(&tree, present).display_lanes = true;
+    assert(flex_grid_enabled(&tree, parent));
+
+    var peer = flex_add(&tree, source);
+    var outside = flex_edit(&tree, peer);
+    outside.width = flex_percent(70);
+    outside.shrink = 2;
+    var absent = flex_add(&tree, 0);
+    assert(flex_insert_shared(&tree, absent, group, 0));
+    parent = flex_node(&tree, absent);
+    assert(!flex_child_uses_width(&tree, parent));
+    assert(!flex_row_can_shrink(&tree, parent));
+    assert(flex_empty_columns(&tree, parent));
+    flex_edit(&tree, absent).display_lanes = true;
+    assert(!flex_grid_enabled(&tree, parent));
+    assert(flex_node(&tree, group).parent == source && tree.count == 6 && tree.link_count == 3);
 }

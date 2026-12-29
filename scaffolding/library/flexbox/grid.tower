@@ -397,7 +397,7 @@ fn flex_grid_visit_order(tree: FlexTree*, flow: FlexFlow*, by_column: bool): boo
 // ancestors and children outside the grid, never change their order.
 fn flex_grid_restore_order(tree: FlexTree*, node: FlexNode*): void {
     var last: usize = 0;
-    for (var id = flex_box(tree, node.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+    for (var id = flex_first_box(tree, node); id != 0; id = flex_after_box(tree, node, id)) {
         var item = flex_node(tree, id);
         if item.style.hidden || item.style.position == FlexPosition.Absolute { continue; }
         if last != 0 { flex_node(tree, last).item.next = id; }
@@ -1238,7 +1238,7 @@ fn flex_track_grid(node: FlexNode*): bool {
 
 fn flex_grid_enabled(tree: FlexTree*, node: FlexNode*): bool {
     return flex_track_grid(node) || (node.style.display_lanes && node.measure == null &&
-        flex_uses_lanes(tree, node) && flex_box(tree, node.first) != 0);
+        flex_uses_lanes(tree, node) && flex_has_layout_box(tree, node));
 }
 
 fn flex_init_lanes(tree: FlexTree*, head: usize, strip: FlexStrip*): void {

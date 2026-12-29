@@ -375,23 +375,51 @@ fn flex_mark_dirty(tree: FlexTree*, id: usize): bool {
     return true;
 }
 
-fn flex_next_box(tree: FlexTree*, id: usize): usize {
+// Before taking ownership, follow the list we are inspecting. A borrowed
+// child's physical sibling still belongs to its original owner.
+fn flex_has_layout_box(tree: FlexTree*, parent: FlexNode*): bool {
+    for (var pos = flex_front(parent); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        if !child.style.contents || child.style.hidden || flex_has_layout_box(tree, child) { return true; }
+    }
+    return false;
+}
+
+// During layout the child links are owned. Stop at the requested parent
+// even if it is itself transparent and has a following sibling.
+fn flex_box_successor(tree: FlexTree*, parent: FlexNode*, id: usize): usize {
     var current = flex_node(tree, id);
     while current.sibling == 0 && current.parent != 0 {
         current = flex_node(tree, current.parent);
-        if !current.style.contents { return 0; }
+        if current == parent || !current.style.contents { return 0; }
     }
     return current.sibling;
 }
 
-// Descend through transparent nodes without reparenting their children.
-fn flex_box(tree: FlexTree*, id: usize): usize {
+fn flex_box_from(tree: FlexTree*, parent: FlexNode*, id: usize): usize {
     while id != 0 {
         var node = flex_node(tree, id);
         if !node.style.contents || node.style.hidden { break; }
-        id = node.first != 0 ? node.first : flex_next_box(tree, id);
+        id = node.first != 0 ? node.first : flex_box_successor(tree, parent, id);
     }
     return id;
+}
+
+fn flex_first_box(tree: FlexTree*, parent: FlexNode*): usize {
+    return flex_box_from(tree, parent, parent.first);
+}
+
+fn flex_after_box(tree: FlexTree*, parent: FlexNode*, id: usize): usize {
+    return flex_box_from(tree, parent, flex_box_successor(tree, parent, id));
+}
+
+// The two original helpers walk up to the nearest ordinary container.
+fn flex_next_box(tree: FlexTree*, id: usize): usize {
+    return flex_box_successor(tree, null, id);
+}
+
+fn flex_box(tree: FlexTree*, id: usize): usize {
+    return flex_box_from(tree, null, id);
 }
 
 fn flex_empty_layout(): FlexLayout {

@@ -66,14 +66,8 @@ fn flex_sized_baseline(tree: FlexTree*, node: FlexNode*, size: FlexSize): f32 {
     return top + flex_baseline(tree, child);
 }
 
-// A borrowed child still has its original owner's sibling links. Follow
-// the snapshot's edges to ask whether any box participates in its layout.
 fn flex_has_box(tree: FlexTree*, parent: FlexNode*): bool {
-    for (var pos = flex_front(parent); pos.id != 0; pos = flex_next(tree, pos)) {
-        var child = flex_node(tree, pos.id);
-        if !child.style.contents || child.style.hidden || flex_has_box(tree, child) { return true; }
-    }
-    return false;
+    return flex_has_layout_box(tree, parent);
 }
 
 fn flex_clear_contents(tree: FlexTree*, parent: FlexNode*, publish: bool): void {
@@ -289,10 +283,10 @@ fn flex_empty_columns(tree: FlexTree*, node: FlexNode*): bool {
     // nested columns needs no additional storage.
     var pending: usize[64];
     var count: usize = 0;
-    while flex_empty_column(node) {
-        for (var id = flex_box(tree, node.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+    while (node.style.contents && !node.style.hidden) || flex_empty_column(node) {
+        for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
             if count == 64 { return false; }
-            pending[count] = id;
+            pending[count] = pos.id;
             count++;
         }
         if count == 0 { return true; }
@@ -310,7 +304,7 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
     // remainder. Its intrinsic size must not force a premature line break.
     var flexible: usize = 0;
     if exact_main {
-        for (var id = flex_box(tree, parent.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+        for (var id = flex_first_box(tree, parent); id != 0; id = flex_after_box(tree, parent, id)) {
             var candidate = flex_node(tree, id);
             var grow = flex_growth(&candidate.style);
             var shrink = flex_shrinkage(candidate);
@@ -329,7 +323,7 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
     }
     var total: f32 = 0;
     var boxes: usize = 0;
-    for (var id = flex_box(tree, parent.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+    for (var id = flex_first_box(tree, parent); id != 0; id = flex_after_box(tree, parent, id)) {
         var node = flex_node(tree, id);
         boxes++;
         if node.style.hidden {
@@ -1130,7 +1124,7 @@ fn flex_forms_block(node: FlexNode*): bool {
 // A nested containing block owns its own absolute descendants.
 fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: FlexFlow*, x0: f32, y0: f32): bool {
     var published = false;
-    for (var id = flex_box(tree, parent.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+    for (var id = flex_first_box(tree, parent); id != 0; id = flex_after_box(tree, parent, id)) {
         var node = flex_node(tree, id);
         if node.style.hidden { continue; }
         if node.first != 0 && !flex_forms_block(node) {
@@ -1599,7 +1593,7 @@ fn flex_preview_contents(tree: FlexTree*, id: usize, owner: FlexSize, offer: Fle
     var result = node.layout.raw;
     // Scratch edge resolution during measurement does not publish a
     // different containing width for descendants skipped by layout.
-    for (var sub = flex_box(tree, node.first); sub != 0; sub = flex_box(tree, flex_next_box(tree, sub))) {
+    for (var sub = flex_first_box(tree, node); sub != 0; sub = flex_after_box(tree, node, sub)) {
         var child = flex_node(tree, sub);
         if child.item.align == FlexAlign.Baseline && !node.dirty { continue; }
         if child.cached && child.style.position != FlexPosition.Absolute && !child.style.hidden {
@@ -1713,9 +1707,15 @@ fn flex_available_inner(node: FlexNode*, box: FlexSize, request: FlexSize): Flex
 // Only children participating in this flow can require an initial
 // pass with percentages unresolved on a content-sized root.
 fn flex_child_uses_width(tree: FlexTree*, root: FlexNode*): bool {
-    for (var id = flex_box(tree, root.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
-        var s = &flex_node(tree, id).style;
-        if s.hidden || s.position == FlexPosition.Absolute { continue; }
+    for (var pos = flex_front(root); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        var s = &child.style;
+        if s.hidden { continue; }
+        if s.contents {
+            if flex_child_uses_width(tree, child) { return true; }
+            continue;
+        }
+        if s.position == FlexPosition.Absolute { continue; }
         if flex_uses_owner_width(s) { return true; }
         for (var i: usize = 0; i <= convert(usize, FlexEdge.All); i++) {
             var edge = convert(FlexEdge, i);
@@ -2473,7 +2473,7 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
     var lanes = node.style.display_lanes && flex_uses_lanes(tree, node);
     node.baseline_child = 0;
     flex_clear_contents(tree, node, !preview);
-    for (var id = flex_box(tree, node.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
+    for (var id = flex_first_box(tree, node); id != 0; id = flex_after_box(tree, node, id)) {
         var child = flex_node(tree, id);
         if child.style.hidden {
             if !preview { flex_clear(tree, id); child.dirty = false; }
@@ -2732,7 +2732,7 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
     if flex_grid_enabled(tree, node) {
         node.layout.overflow = false;
         flex_grid_container(tree, node, owner, request, false);
-    } else if empty_snapshot || node.first == 0 || flex_box(tree, node.first) == 0 {
+    } else if empty_snapshot || node.first == 0 || flex_first_box(tree, node) == 0 {
         // The fit-content feature clears stale overflow before
         // committing a layout even when the final child was removed.
         if node.config != null && node.config.fit_content { node.layout.overflow = false; }

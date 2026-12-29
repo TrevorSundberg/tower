@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Linux with the pinned Yoga archive, TestUtil, libffi and the visit_trace wrapper.
+// Linux with the pinned Yoga archive, TestUtil, libffi, the visit_trace
+// wrapper and the inline Config methods emitted from YGConfigTest.cpp.
 // [--wrong] [case]. Cases follow the remaining rows in alphabetical name order
 // per file. 1-7 YGConfigTest, 8-12 YGLayoutableChildrenTest, 13-14 YGNodeOwnerTest,
 // 15 generated/YGDisplayContentsTest. Single cases print visits.
@@ -42,6 +43,21 @@ extern fn _ZNK8facebook4yoga6Config9cloneNodeEPK6YGNodeS4_m(c: ReferenceConfig*,
     source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode*;
 extern fn _ZN8facebook4yoga4NodeD2Ev(node: ReferenceNode*): void;
 extern fn _ZN8facebook4yoga4NodeC1EOS1_(destination: ReferenceNode*, source: ReferenceNode*): void;
+
+// C++20, GCC 12, Linux x64 and Arm64. The original constexpr assertions
+// run at compile time. Compare these actual C++ operations at runtime.
+extern fn _ZN8facebook4yoga6Config10getDefaultEv(): ReferenceConfig*;
+extern fn _ZNK8facebook4yoga6Config10getVersionEv(c: ReferenceConfig*): u32;
+extern fn _ZN8facebook4yoga6ConfigC1ERKS1_(target: ReferenceConfig*, source: ReferenceConfig*): void;
+
+fn config_copy(source: ReferenceConfig*): ReferenceConfig* {
+    // Reuse fresh, unshared storage of precisely the same complete type.
+    // Config in this pin is trivially destructible. No member offsets,
+    // sizes or ownership rules are inferred from the object bytes.
+    var target = YGConfigNew();
+    _ZN8facebook4yoga6ConfigC1ERKS1_(target, source);
+    return target;
+}
 
 struct Pair {
     c: Comparison; settings: FlexConfig; config: ReferenceConfig*;
@@ -147,7 +163,14 @@ fn clone_policy(p: Pair*): void {
     observe(p);
 }
 
-fn config_state(c: Comparison*, local: FlexConfig*, native: ReferenceConfig*): void {
+fn config_state(p: Pair*, local: FlexConfig*, native: ReferenceConfig*): void {
+    var c = &p.c;
+    var version = _ZNK8facebook4yoga6Config10getVersionEv(native);
+    count_difference(c, "native-version", local.version, version);
+    if p.detail {
+        printf("CONFIG %s seed=%zu pass=%zu node=%zu %s Tower=%u Yoga=%u\n",
+            c.name, c.seed, c.pass, c.node, "version", local.version, version);
+    }
     compare_number(c, "scale", local.scale, YGConfigGetPointScaleFactor(native));
     count_difference(c, "errata", local.errata, YGConfigGetErrata(native));
     compare_flag(c, "web", local.web_defaults == YGConfigGetUseWebDefaults(native));
@@ -172,7 +195,7 @@ fn masks(p: Pair*): void {
         }
         var bits_set = YGConfigGetErrata(p.config);
         count_difference(&p.c, "native-mask", bits_set, states[i]);
-        config_state(&p.c, &p.settings, p.config);
+        config_state(p, &p.settings, p.config);
         compare_flag(&p.c, "stretch", flex_config_has(&p.settings, FlexStretchBasis) == ((bits_set & 1) != 0));
         compare_flag(&p.c, "absolute", flex_config_has(&p.settings, FlexAbsoluteWithoutPadding) == ((bits_set & 2) != 0));
     }
@@ -199,18 +222,18 @@ fn invalidation(p: Pair*): void {
             flex_config_web_basis(a, true);
             YGConfigSetExperimentalFeatureEnabled(b, 0, true);
         }
-        config_state(&p.c, a, b);
+        config_state(p, a, b);
         var changed = _ZN8facebook4yoga29configUpdateInvalidatesLayoutERKNS0_6ConfigES3_(prior, p.config);
         compare_flag(&p.c, "invalidate", changed == (i % 2 == 1) && flex_config_differs(&left, &p.settings) == changed);
     }
 }
 
-// getVersion is inline-only. Check the scalar in Tower and observe each
-// native change or no-op through retained-tree cache hits.
+// Check both version getters and the resulting retained-tree cache hits.
 fn revisions(p: Pair*): void {
     add(p, 0);
     for (var i: usize = 0; i <= 6; i++) {
         p.c.pass = i;
+        p.c.node = 1;
         if i == 1 || i == 2 {
             flex_config_scale(&p.settings, p.wrong && i == 2 ? 3 : 2);
             YGConfigSetPointScaleFactor(p.config, 2);
@@ -221,7 +244,7 @@ fn revisions(p: Pair*): void {
             flex_config_web_basis(&p.settings, true);
             YGConfigSetExperimentalFeatureEnabled(p.config, 0, true);
         }
-        config_state(&p.c, &p.settings, p.config);
+        config_state(p, &p.settings, p.config);
         count_difference(&p.c, "version", p.settings.version, convert(u32, (i + 1) / 2));
         observe(p);
         layout(p, 1, FlexDirection.Ltr);
@@ -231,11 +254,15 @@ fn revisions(p: Pair*): void {
 }
 
 fn defaults(p: Pair*): void {
-    var common = YGConfigGetDefault();
+    var common = _ZN8facebook4yoga6Config10getDefaultEv();
+    var canonical = YGConfigGetDefault();
+    var duplicate = config_copy(common);
+    defer YGConfigFree(duplicate);
     var shared = flex_default_config();
     var copy = comptime(*flex_default_config());
     if p.wrong { copy.errata = 0; }
-    compare_flag(&p.c, "singleton", common == YGConfigGetDefault() && shared == flex_default_config());
+    compare_flag(&p.c, "singleton", common == canonical && canonical == YGConfigGetDefault() &&
+        common != duplicate && shared == flex_default_config() && shared != &copy);
     var node = flex_add(&p.tree, 0);
     p.refs[node] = YGNodeNew();
     var clone = flex_clone(&p.tree, node);
@@ -248,10 +275,13 @@ fn defaults(p: Pair*): void {
         var a = i == 1 ? shared : &copy;
         compare_flag(&p.c, "default-node", flex_node_config(flex_node(&p.tree, i)) == shared &&
             YGNodeGetConfig(p.refs[i]) == common);
-        config_state(&p.c, a, common);
-        config_state(&p.c, a, fresh);
+        var b = i == 1 ? common : duplicate;
+        p.c.pass = 0;
+        config_state(p, a, b);
+        p.c.pass = 1;
+        config_state(p, a, fresh);
         compare_flag(&p.c, "initial-context", a.context == 0 && a.version == 0 &&
-            YGConfigGetContext(common) == null && YGConfigGetContext(fresh) == null);
+            YGConfigGetContext(b) == null && YGConfigGetContext(fresh) == null);
     }
 }
 
@@ -291,6 +321,7 @@ fn emit_error(config: ReferenceConfig*): void {
 fn log_call(config: FlexConfig*, id: usize, level: FlexLogLevel, msg: FlexLogMessage): i32 {
     var p = bits(Pair*, config.context);
     p.local_calls++;
+    compare_flag(&p.c, "local-receiver", (config == &p.settings) == (p.local_calls == 1));
     compare_flag(&p.c, "logger", id == 0 && level == FlexLogLevel.Error && msg.count == 2 &&
         strcmp(msg.format, "%s %d") == 0 && strcmp(msg.args[0].text, "custom") == 0 &&
         msg.args[1].text == null && msg.args[1].number == 42);
@@ -300,33 +331,47 @@ fn log_call(config: FlexConfig*, id: usize, level: FlexLogLevel, msg: FlexLogMes
 fn reference_log(config: ReferenceConfig*, node: ReferenceNode*, level: u32, pattern: u8*, args: void*): i32 {
     var p = bits(Pair*, YGConfigGetContext(config).context);
     p.native_calls++;
-    var text: u8[32];
+    compare_flag(&p.c, "native-receiver", (config == p.config) == (p.native_calls == 1));
+    // Consume the real va_list once. POSIX positional conversions also
+    // isolate the text and promoted signed integer from their rendering.
+    var text: u8[32] = default;
+    var length = vsnprintf(&text[0], 32, "%1$s|%2$+d|%1$s %2$d", args);
     compare_flag(&p.c, "native-logger", node == null && level == 0 && strcmp(pattern, "%s %d") == 0 &&
-        vsnprintf(&text[0], 32, pattern, args) == 9 && strcmp(&text[0], "custom 42") == 0);
+        length == 20 && strcmp(&text[0], "custom|+42|custom 42") == 0);
+    if p.detail {
+        printf("LOG %s seed=%zu pass=%zu call=%zu args=%s level=%u\n", p.c.name, p.c.seed,
+            p.c.pass, p.native_calls, &text[0], level, 0);
+    }
     return 0;
 }
 
 fn logger(p: Pair*): void {
-    // There is no C config clone. Use two independently registered native
-    // loggers with shared context. Warm a layout cache per config first.
-    var other = YGConfigNew();
-    defer YGConfigFree(other);
-    YGConfigSetContext(other, YGConfigGetContext(p.config));
     add(p, 0);
-    var copy = flex_config();
-    var alternate = flex_add_configured(&p.tree, 0, &copy);
-    p.refs[alternate] = YGNodeNewWithConfig(other);
     layout(p, 1, FlexDirection.Ltr);
-    layout(p, alternate, FlexDirection.Ltr);
     p.settings.context = bits(usize, p);
     flex_set_logger(&p.settings, log_call);
-    copy = p.settings;
     YGConfigSetLogger(p.config, reference_log);
-    YGConfigSetLogger(other, reference_log);
+    // Register only on the original. Both calls must share the counter.
+    var copy = p.settings;
+    var other = config_copy(p.config);
+    defer YGConfigFree(other);
+    compare_flag(&p.c, "copied-context", other != p.config && YGConfigGetContext(other) == &p.hook);
+    if YGConfigGetContext(other) != &p.hook { return; }
+    var alternate = flex_add_configured(&p.tree, 0, &copy);
+    p.refs[alternate] = YGNodeNewWithConfig(other);
+    // The native deallocation event still reads its configuration.
+    // Release both nodes while the corresponding copies remain alive.
+    defer {
+        YGNodeFree(p.refs[alternate]);
+        p.refs[alternate] = null;
+        flex_release(&p.tree, alternate, false);
+    }
+    layout(p, alternate, FlexDirection.Ltr);
     var args: FlexLogArg[2] = default;
     args[0].text = "custom";
     for (var i: usize = 0; i < 2; i++) {
         p.c.pass = i + 1;
+        p.c.node = i + 1;
         args[1].number = p.wrong && i == 1 ? 41 : 42;
         var a = i == 0 ? &p.settings : &copy;
         var b = i == 0 ? p.config : other;
@@ -334,7 +379,7 @@ fn logger(p: Pair*): void {
         emit_error(b);
         compare_flag(&p.c, "dispatch", status == 0 && p.local_calls == p.native_calls && p.native_calls == i + 1);
         compare_flag(&p.c, "logger-version", a.version == 0 && copy.context == p.settings.context);
-        config_state(&p.c, a, b);
+        config_state(p, a, b);
         layout(p, i + 1, FlexDirection.Ltr);
         compare_flag(&p.c, "cached-after-logger", p.native.summary.cached_layouts == 1);
     }

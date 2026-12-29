@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: MIT
+// Hosted Linux x64 and AArch64. Compile the original YGNodeStyle.cpp
+// with -femit-all-decls and link that object before libyogacore.a.
+// [--wrong] [8..13] uses the StyleTest case numbers in native_style.
+// --edits [seed] probes the same methods during mixed declarations.
+import tower;
+import oracle;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.sizing;
+import ..library.flexbox.pixels;
+
+// The owning Node supplies the live Style. These targets pass a StyleLength
+// by value in one integer register. Only Yoga constructs and reads it.
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn _ZN8facebook4yoga10resolveRefEP6YGNode(ref: ReferenceNode*): void*;
+extern fn _ZN8facebook4yoga4Node5styleEv(node: void*): void*;
+extern fn _ZN8facebook4yoga11StyleLength6pointsEf(x: f32): u64;
+extern fn _ZN8facebook4yoga11StyleLength7percentEf(x: f32): u64;
+extern fn _ZN8facebook4yoga11StyleLength9undefinedEv(): u64;
+extern fn _ZN8facebook4yoga11StyleLength6ofAutoEv(): u64;
+extern fn _ZN8facebook4yoga5Style10setPaddingENS0_4EdgeENS0_11StyleLengthE(s: void*, edge: u8, x: u64): void;
+extern fn _ZN8facebook4yoga5Style9setBorderENS0_4EdgeENS0_11StyleLengthE(s: void*, edge: u8, x: u64): void;
+extern fn _ZN8facebook4yoga5Style9setMarginENS0_4EdgeENS0_11StyleLengthE(s: void*, edge: u8, x: u64): void;
+extern fn _ZN8facebook4yoga5Style11setPositionENS0_4EdgeENS0_11StyleLengthE(s: void*, edge: u8, x: u64): void;
+extern fn _ZN8facebook4yoga5Style6setGapENS0_6GutterENS0_11StyleLengthE(s: void*, gutter: u8, x: u64): void;
+
+extern fn _ZNK8facebook4yoga5Style25computeInlineStartPaddingENS0_13FlexDirectionENS0_9DirectionEf(s: void*, a: u8, d: u8, w: f32): f32;
+extern fn _ZNK8facebook4yoga5Style24computeInlineStartBorderENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): f32;
+extern fn _ZNK8facebook4yoga5Style17computeGapForAxisENS0_13FlexDirectionEf(s: void*, a: u8, w: f32): f32;
+extern fn _ZNK8facebook4yoga5Style24computeInlineStartMarginENS0_13FlexDirectionENS0_9DirectionEf(s: void*, a: u8, d: u8, w: f32): f32;
+extern fn _ZNK8facebook4yoga5Style23computeFlexStartPaddingENS0_13FlexDirectionENS0_9DirectionEf(s: void*, a: u8, d: u8, w: f32): f32;
+extern fn _ZNK8facebook4yoga5Style22computeFlexStartBorderENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): f32;
+extern fn _ZNK8facebook4yoga5Style24computeFlexStartPositionENS0_13FlexDirectionENS0_9DirectionEf(s: void*, a: u8, d: u8, w: f32): f32;
+extern fn _ZNK8facebook4yoga5Style23horizontalInsetsDefinedEv(s: void*): bool;
+extern fn _ZNK8facebook4yoga5Style21verticalInsetsDefinedEv(s: void*): bool;
+extern fn _ZNK8facebook4yoga5Style32computeFlexStartPaddingAndBorderENS0_13FlexDirectionENS0_9DirectionEf(s: void*, a: u8, d: u8, w: f32): f32;
+extern fn _ZNK8facebook4yoga5Style18hasPaddingOrBorderEv(s: void*): bool;
+extern fn _ZNK8facebook4yoga5Style20computeBorderForAxisENS0_13FlexDirectionE(s: void*, a: u8): f32;
+extern fn _ZNK8facebook4yoga5Style25isInlineStartPositionAutoENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): bool;
+extern fn _ZNK8facebook4yoga5Style28isInlineStartPositionDefinedENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): bool;
+extern fn _ZNK8facebook4yoga5Style23inlineStartMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): bool;
+extern fn _ZNK8facebook4yoga5Style21inlineEndMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): bool;
+extern fn _ZNK8facebook4yoga5Style21flexStartMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): bool;
+extern fn _ZNK8facebook4yoga5Style19flexEndMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s: void*, a: u8, d: u8): bool;
+extern fn _ZNK8facebook4yoga5Style16hasPercentMarginEv(s: void*): bool;
+extern fn _ZNK8facebook4yoga5Style25resolvesAgainstOwnerWidthEv(s: void*): bool;
+
+struct Pair {
+    c: Comparison; tree: FlexTree; node: FlexNode; style: void*;
+    wrong: bool; checks: usize;
+}
+
+fn length(x: FlexLength): u64 {
+    if x.unit == FlexUnit.Points { return _ZN8facebook4yoga11StyleLength6pointsEf(x.value); }
+    if x.unit == FlexUnit.Percent { return _ZN8facebook4yoga11StyleLength7percentEf(x.value); }
+    if x.unit == FlexUnit.Auto { return _ZN8facebook4yoga11StyleLength6ofAutoEv(); }
+    return _ZN8facebook4yoga11StyleLength9undefinedEv();
+}
+
+fn write(p: Pair*, group: FlexEdgeProperty, edge: FlexEdge, x: FlexLength): void {
+    var k = convert(u8, edge);
+    var n = length(x);
+    if group == FlexEdgeProperty.Margin { _ZN8facebook4yoga5Style9setMarginENS0_4EdgeENS0_11StyleLengthE(p.style, k, n); }
+    if group == FlexEdgeProperty.Inset { _ZN8facebook4yoga5Style11setPositionENS0_4EdgeENS0_11StyleLengthE(p.style, k, n); }
+    if group == FlexEdgeProperty.Padding { _ZN8facebook4yoga5Style10setPaddingENS0_4EdgeENS0_11StyleLengthE(p.style, k, n); }
+    if group == FlexEdgeProperty.Border { _ZN8facebook4yoga5Style9setBorderENS0_4EdgeENS0_11StyleLengthE(p.style, k, n); }
+    if p.wrong {
+        if edge == FlexEdge.All { x = flex_points(1); }
+        if group == FlexEdgeProperty.Margin && edge == FlexEdge.Start { x = default; }
+        if group == FlexEdgeProperty.Inset && edge == FlexEdge.Left && x.unit == FlexUnit.Unset { return; }
+    }
+    flex_set_edge(&p.tree, 1, group, edge, x);
+}
+
+fn gap(p: Pair*, gutter: FlexGutter, x: FlexLength): void {
+    _ZN8facebook4yoga5Style6setGapENS0_6GutterENS0_11StyleLengthE(p.style, convert(u8, gutter), length(x));
+    flex_set_gap(&p.tree, 1, gutter, p.wrong ? flex_points(1) : x);
+}
+
+struct Reading {
+    padding: f32; border: f32; gap: f32; margin: f32;
+    side_padding: f32; side_border: f32; offset: f32; frame: f32; total: f32;
+    x: bool; y: bool; framed: bool; auto_inset: bool; defined: bool;
+    start: bool; end: bool; leading: bool; trailing: bool; percent: bool; relative: bool;
+}
+
+fn amount(p: Pair*, field: u8*, got: f32, ref: f32): f32 {
+    p.c.visits++;
+    compare_number(&p.c, field, got, ref);
+    return got;
+}
+
+fn flag(p: Pair*, field: u8*, got: bool, ref: bool): bool {
+    p.c.visits++;
+    compare_flag(&p.c, field, got == ref);
+    return got;
+}
+
+// Ask for physical flex-start and logical inline-start independently.
+// The border total has no direction argument in Yoga.
+fn inspect(p: Pair*, axis: FlexAxis, dir: FlexDirection, w: f32): Reading {
+    p.c.pass++;
+    var n = &p.node;
+    n.style.axis = axis;
+    flex_prepare(n, w, dir);
+    var flow = flex_flow(n, { width: w, height: w });
+    var row = flow.row;
+    var rtl = dir == FlexDirection.Rtl;
+    var reverse = axis == FlexAxis.RowReverse || axis == FlexAxis.ColumnReverse;
+    var lead = flex_lead(row, reverse);
+    var first = flex_lead(row, row && rtl);
+    var pos = flex_edge(&n.style.inset, first, rtl).unit;
+    var s = p.style;
+    var a = convert(u8, axis);
+    var d = convert(u8, dir);
+    var v: Reading;
+    v.padding = amount(p, "inline-padding", flex_side(n.layout.padding, first, rtl),
+        _ZNK8facebook4yoga5Style25computeInlineStartPaddingENS0_13FlexDirectionENS0_9DirectionEf(s, a, d, w));
+    v.border = amount(p, "inline-border", flex_side(n.layout.border, first, rtl),
+        _ZNK8facebook4yoga5Style24computeInlineStartBorderENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.gap = amount(p, "gap", flow.gap, _ZNK8facebook4yoga5Style17computeGapForAxisENS0_13FlexDirectionEf(s, a, w));
+    v.margin = amount(p, "inline-margin", flex_side(n.layout.margin, first, rtl),
+        _ZNK8facebook4yoga5Style24computeInlineStartMarginENS0_13FlexDirectionENS0_9DirectionEf(s, a, d, w));
+    v.side_padding = amount(p, "flex-padding", flex_side(n.layout.padding, lead, rtl),
+        _ZNK8facebook4yoga5Style23computeFlexStartPaddingENS0_13FlexDirectionENS0_9DirectionEf(s, a, d, w));
+    v.side_border = amount(p, "flex-border", flex_side(n.layout.border, lead, rtl),
+        _ZNK8facebook4yoga5Style22computeFlexStartBorderENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.offset = amount(p, "flex-offset", flex_or(flex_resolve(flex_edge(&n.style.inset, lead, rtl), w), 0),
+        _ZNK8facebook4yoga5Style24computeFlexStartPositionENS0_13FlexDirectionENS0_9DirectionEf(s, a, d, w));
+    v.x = flag(p, "horizontal", flex_has_inset(&n.style, true), _ZNK8facebook4yoga5Style23horizontalInsetsDefinedEv(s));
+    v.y = flag(p, "vertical", flex_has_inset(&n.style, false), _ZNK8facebook4yoga5Style21verticalInsetsDefinedEv(s));
+    v.frame = amount(p, "combined", v.side_padding + v.side_border,
+        _ZNK8facebook4yoga5Style32computeFlexStartPaddingAndBorderENS0_13FlexDirectionENS0_9DirectionEf(s, a, d, w));
+    v.framed = flag(p, "frame", flex_has_frame(&n.style), _ZNK8facebook4yoga5Style18hasPaddingOrBorderEv(s));
+    v.total = amount(p, "border-total", flex_span(flex_sides(&n.style.border, 0, false, false), row),
+        _ZNK8facebook4yoga5Style20computeBorderForAxisENS0_13FlexDirectionE(s, a));
+    v.auto_inset = flag(p, "auto-position", pos == FlexUnit.Auto,
+        _ZNK8facebook4yoga5Style25isInlineStartPositionAutoENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.defined = flag(p, "defined-position", pos != FlexUnit.Unset,
+        _ZNK8facebook4yoga5Style28isInlineStartPositionDefinedENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.start = flag(p, "inline-start", flex_auto_margin(n, row, row && rtl),
+        _ZNK8facebook4yoga5Style23inlineStartMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.end = flag(p, "inline-end", flex_auto_margin(n, row, !(row && rtl)),
+        _ZNK8facebook4yoga5Style21inlineEndMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.leading = flag(p, "flex-start", flex_auto_margin(n, row, reverse),
+        _ZNK8facebook4yoga5Style21flexStartMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.trailing = flag(p, "flex-end", flex_auto_margin(n, row, !reverse),
+        _ZNK8facebook4yoga5Style19flexEndMarginIsAutoENS0_13FlexDirectionENS0_9DirectionE(s, a, d));
+    v.percent = flag(p, "percent-margin", flex_depends_on_width(&n.style.margin),
+        _ZNK8facebook4yoga5Style16hasPercentMarginEv(s));
+    v.relative = flag(p, "owner-width", flex_uses_owner_width(&n.style),
+        _ZNK8facebook4yoga5Style25resolvesAgainstOwnerWidthEv(s));
+    return v;
+}
+
+fn expect(p: Pair*, field: u8*, ok: bool): void {
+    p.checks++;
+    compare_flag(&p.c, field, ok);
+}
+
+fn named(p: Pair*, item: usize): void {
+    var n = p.c.seed;
+    if n == 11 {
+        var groups: FlexEdgeProperty[3] = { FlexEdgeProperty.Padding, FlexEdgeProperty.Border, FlexEdgeProperty.Inset };
+        var left: f32[3] = { 5, 2, 4 };
+        var top: f32[3] = { 3, 1, 6 };
+        for (var i = 0; i < 3; i++) {
+            write(p, groups[i], FlexEdge.Left, flex_points(left[i]));
+            write(p, groups[i], FlexEdge.Top, flex_points(top[i]));
+        }
+        foreach (var group in &groups) { write(p, group, FlexEdge.Left, default); }
+        var column = inspect(p, FlexAxis.Column, FlexDirection.Ltr, 0);
+        expect(p, "keep-top-padding", column.side_padding == 3);
+        expect(p, "keep-top-border", column.side_border == 1);
+        expect(p, "keep-top-offset", column.offset == 6);
+        expect(p, "no-horizontal", !column.x);
+        expect(p, "has-vertical", column.y);
+        var row = inspect(p, FlexAxis.Row, FlexDirection.Ltr, 0);
+        expect(p, "no-left-frame", row.frame == 0);
+        foreach (var group in &groups) { write(p, group, FlexEdge.Top, default); }
+        var empty = inspect(p, FlexAxis.Column, FlexDirection.Ltr, 0);
+        expect(p, "no-frame", !empty.framed);
+        expect(p, "no-vertical", !empty.y);
+        expect(p, "no-top-frame", empty.frame == 0);
+        return;
+    }
+    if n == 12 {
+        if item == 1 { write(p, FlexEdgeProperty.Padding, FlexEdge.Left, flex_points(5)); }
+        if item == 2 { write(p, FlexEdgeProperty.Border, FlexEdge.Left, flex_points(2)); }
+        if item == 3 { write(p, FlexEdgeProperty.Inset, FlexEdge.Start, flex_auto()); }
+        if item == 4 { write(p, FlexEdgeProperty.Margin, FlexEdge.Start, flex_auto()); }
+        if item == 5 { write(p, FlexEdgeProperty.Margin, FlexEdge.Top, flex_percent(10)); }
+        var v = inspect(p, FlexAxis.Row, FlexDirection.Ltr, 0);
+        if item <= 2 {
+            expect(p, "frame", v.framed);
+            expect(p, "thickness", v.frame == (item == 1 ? 5 : 2));
+            if item == 2 { expect(p, "border-total", v.total == 2); }
+        } else if item == 3 {
+            expect(p, "position-auto", v.auto_inset);
+            expect(p, "position-defined", v.defined);
+        } else if item == 4 {
+            expect(p, "inline-start", v.start);
+            expect(p, "flex-start", v.leading);
+            expect(p, "inline-end", !v.end);
+            expect(p, "flex-end", !v.trailing);
+        } else {
+            expect(p, "margin-percent", v.percent);
+            expect(p, "uses-width", v.relative);
+        }
+        return;
+    }
+    if n == 10 { gap(p, FlexGutter.Column, flex_points(-1)); }
+    else {
+        var group = n == 8 ? FlexEdgeProperty.Padding : (n == 9 ? FlexEdgeProperty.Border : FlexEdgeProperty.Margin);
+        write(p, group, FlexEdge.All, flex_points(-1));
+    }
+    var v = inspect(p, FlexAxis.Row, FlexDirection.Ltr, 0);
+    if n == 8 { expect(p, "padding-floor", v.padding == 0); }
+    if n == 9 { expect(p, "border-floor", v.border == 0); }
+    if n == 10 { expect(p, "gap-floor", v.gap == 0); }
+    if n == 13 { expect(p, "negative-margin", v.margin == -1); }
+}
+
+fn pick(state: u32*, percent: bool, auto: bool): FlexLength {
+    var choices: f32[12] = { -7.5, -1, 0, 0.125, 1, 2.75, 29.4, 33.333, 99.9, 115.25, 4096, 65537.5 };
+    var x = choices[next_number(state, 12)];
+    var unit = next_number(state, 8);
+    if unit == 0 { return default; }
+    if auto && unit <= 2 { return flex_auto(); }
+    if percent && unit >= 5 { return flex_percent(x); }
+    return flex_points(x);
+}
+
+// Override the shorthands, then clear the layers in reverse order. Try
+// every axis and direction before each edit, changing the owner size too.
+fn edits(p: Pair*): void {
+    var order: FlexEdge[9] = { FlexEdge.All, FlexEdge.Horizontal, FlexEdge.Vertical, FlexEdge.Left, FlexEdge.Top,
+        FlexEdge.Right, FlexEdge.Bottom, FlexEdge.Start, FlexEdge.End };
+    var widths: f32[6] = { 0, 17, 33.75, 108.1, 4097.25, FlexUndefined };
+    var state = convert(u32, p.c.seed);
+    for (var step = 0; step < 18; step++) {
+        var i = step < 9 ? step : 17 - step;
+        for (var k = 0; k < 4; k++) {
+            var kind = convert(FlexEdgeProperty, k);
+            var x: FlexLength = default;
+            if step < 9 { x = pick(&state, kind != FlexEdgeProperty.Border,
+                kind == FlexEdgeProperty.Margin || kind == FlexEdgeProperty.Inset); }
+            write(p, kind, order[i], x);
+        }
+        if i < 3 {
+            var x: FlexLength = default;
+            if step < 9 { x = pick(&state, true, false); }
+            gap(p, convert(FlexGutter, 2 - i), x);
+        }
+        var owner = widths[next_number(&state, 6)];
+        for (var axis = 0; axis < 4; axis++) {
+            inspect(p, convert(FlexAxis, axis), FlexDirection.Ltr, owner);
+            inspect(p, convert(FlexAxis, axis), FlexDirection.Rtl, owner);
+        }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    var varied = argc > 1 && strcmp(argv[1], "--edits") == 0;
+    if wrong || varied { argc--; argv++; }
+    var low: usize = varied ? 1 : 8;
+    var high: usize = varied ? 2048 : 13;
+    if argc == 2 {
+        var key = convert(usize, seed_value(argv[1]));
+        if !varied && (key < low || key > high) { return 2; }
+        low = key;
+        high = key;
+    } else if argc != 1 { return 2; }
+    var names: u8*[6] = { "computed_padding_is_floored", "computed_border_is_floored", "computed_gap_is_floored",
+        "clearing_one_edge_keeps_the_others", "each_kind_of_edge_applies_alone", "computed_margin_is_not_floored" };
+    var visits: usize = 0;
+    var assertions: usize = 0;
+    var failures: usize = 0;
+    var misses: usize = 0;
+    for (var seed = low; seed <= high; seed++) {
+        var p: Pair = { wrong: wrong, ..default };
+        p.c.name = varied ? "edge-edits" : names[seed - 8];
+        p.c.seed = seed;
+        p.c.verbose = low == high;
+        var count: usize = !varied && seed == 12 ? 5 : 1;
+        for (var item: usize = 1; item <= count; item++) {
+            p.c.node = item;
+            p.tree = flex_tree(&p.node, 1);
+            flex_add(&p.tree, 0);
+            var node = YGNodeNew();
+            defer YGNodeFreeRecursive(node);
+            p.style = _ZN8facebook4yoga4Node5styleEv(_ZN8facebook4yoga10resolveRefEP6YGNode(node));
+            if varied { edits(&p); }
+            else { named(&p, item); }
+        }
+        if !varied || p.c.errors != 0 {
+            printf("CASE %s seed=%zu queries=%zu assertions=%zu %s=%u\n",
+                p.c.name, seed, p.c.visits, p.checks, "errors", convert(u32, p.c.errors), 0);
+        }
+        if p.c.errors != 0 { failures++; }
+        misses += p.c.errors;
+        visits += p.c.visits;
+        assertions += p.checks;
+    }
+    printf("TOTAL %s cases=%zu queries=%zu assertions=%zu %s=%u errors=%u\n", varied ? "edge-edits" : "native_edges",
+        high - low + 1, visits, assertions, "failed", convert(u32, failures), convert(u32, misses));
+    return failures == 0 ? 0 : 1;
+}

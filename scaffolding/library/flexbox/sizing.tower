@@ -497,10 +497,12 @@ fn flex_margin_span_at(node: FlexNode*, margin: FlexSides, row: bool, width: f32
 }
 
 fn flex_row_can_shrink(tree: FlexTree*, row: FlexNode*): bool {
-    for (var id = flex_box(tree, row.first); id != 0; id = flex_box(tree, flex_next_box(tree, id))) {
-        var item = flex_node(tree, id);
-        if !item.style.hidden && item.style.position != FlexPosition.Absolute &&
-            flex_shrinkage(item) > 0 { return true; }
+    for (var pos = flex_front(row); pos.id != 0; pos = flex_next(tree, pos)) {
+        var item = flex_node(tree, pos.id);
+        if item.style.hidden { continue; }
+        if item.style.contents {
+            if flex_row_can_shrink(tree, item) { return true; }
+        } else if item.style.position != FlexPosition.Absolute && flex_shrinkage(item) > 0 { return true; }
     }
     return false;
 }

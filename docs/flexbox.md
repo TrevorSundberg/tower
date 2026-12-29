@@ -269,6 +269,22 @@ identical nonempty replacement does this. A rejected insertion or
 replacement returns false without changing the tree. As with layout,
 use valid IDs from the same arena.
 
+To inspect the layout children, use
+`flex_layout_children(tree, parent, pending, capacity)` from the same
+module. Pass a pointer to a separate array of `FlexCursor` for each
+reader. Keep the tree and scratch storage stable while reading.
+`flex_read_layout_child(&reader, &id)` writes the next ID or zero at the
+end. It follows document order through transparent groups, including
+shared lists. Hidden children are returned. The style's `order` does
+not change this sequence. To get just the count, call
+`flex_count_layout_children(tree, parent, pending, capacity, &count)`.
+
+Each suspended sibling list needs one slot. Empty groups and a chain
+of only children need none. `tree.count` slots suffice for a valid tree.
+With too little scratch either operation returns false and leaves its
+output untouched. Restart with more space. Neither operation allocates
+nodes, changes ownership or computes layout.
+
 A plain value copy of a leaf preserves the parent ID. It does not add a
 child to the tree. To move a node and its children between arena slots
 before sharing any lists, import `flexbox.relocate`. Call
@@ -453,6 +469,16 @@ checks the values after a transfer. The [style comparison](../scaffolding/tests/
 uses native copy and reset for the reference. Only the original C++ test
 invokes the native move constructor and move assignment. Count each
 registration once even when several probes exercise it.
+
+Classifying the 673 companions by their main comparison gives 346
+public C++ checks, 138 internal or event checks, 13 indirect checks,
+nine checked errors, seven other host checks, 120 JVM checks, 37 Node
+checks and three generator contracts. The indirect group comprises
+six grid style cases, two automatic minimum cases and one each for
+buffer copying, compile-time config identity, owner copying, value
+equality and grid line certainty. A direct comparison can still miss
+an assertion. Review the evidence for each case before drawing
+conclusions about untested inputs or platforms.
 
 The 120 Kotlin registrations have 114 checks with both a Tower unit
 test and a live host comparison, plus six driver cases for errors and
@@ -1347,17 +1373,33 @@ in the owner suite. `open` has no credited equivalent.
   [grid record reader](../scaffolding/tests/flexbox/grid_records.tower)
   is shared with the placement probe. It reads C++ results in tests only.
   Perturbing one input in each history must fail all 26.
+  For six of these cases compare [20 native edge queries](../scaffolding/tests/flexbox/native_edges.tower)
+  in 12 contexts against Tower and check all 26 fixed expectations.
+  Another 2,048 histories apply and clear edge declarations, including
+  automatic margins and positions, percentages and negative gaps.
+  Check four axes and both directions for 5,898,240 paired results.
 - [x] Compare [25 event and callback registrations](../scaffolding/tests/flexbox/event_contracts.tower).
   Check 123 subscriber deliveries, 13 layouts, 29 node states and six
   callback invocations. Verify removal and reset as well as delivery.
   Test ten independent faults. This exercises a single calling thread.
 - [x] Compare [15 configuration, child and ownership registrations](../scaffolding/tests/flexbox/registered_ownership.tower)
-  with 19 layouts, 132 node samples and 93 ordered visits. Include the
+  with 19 layouts, 131 node samples and 93 ordered visits. Include the
   generated display-contents case without a matching HTML file.
-  Changing one input must fail all 15 histories. Eight cases use
-  observable effects for some private state, including native version
-  counters and the layoutable-child iterator. Keep the original native
-  assertions and direct Tower checks alongside these comparisons.
+  Changing one input must fail all 15 histories. Inspect native versions
+  after changes and repeated writes. Check the default config at runtime
+  and dispatch through a copy with its original logger and arguments.
+  The C++ compile-time assertion stays in the reference suite.
+- [x] Check the five [layout child sequences](../scaffolding/tests/flexbox/native_children.tower)
+  directly against the C++ iterator and count before layout. Include
+  4,096 generated trees with shared branches for 286,725 lists and
+  256,272 child IDs in total. Check a missing child and a permutation
+  with no count change. Read the correct list when sizing a borrowed
+  empty group with a different successor under each parent.
+- [x] Bound [attached subtree layout](../scaffolding/tests/flexbox/attached_layout.tower)
+  at the requested parent, including a transparent parent with an
+  outer sibling. In seed 1 the 11 by 7 child participates. The 17 by 13
+  sibling keeps its dirty bit and undefined raw size until root layout.
+  Compare 4,096 histories across 26,624 layouts and 153,088 node checks.
 - [x] Distinguish a [missing track size from auto](../scaffolding/tests/flexbox/model_test.tower).
   In a 100 by 40 grid with a nested 13 by 7 leaf the grid child
   must be zero wide when its column has no sizing functions.
@@ -1628,19 +1670,19 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 227 library tests, the 175 checks in the
+Run the 227 library tests, the 178 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 39 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-39 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
+42 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 451 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 454 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 135 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 167 and
+[components](../scaffolding/tests/flexbox/component_suite.tower) 170 and
 [sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 149.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2237,18 +2279,28 @@ for method symbols, including inline functions that an optimized
 archive may omit. The Tower programs never invoke a GTest body.
 The native runner exercises the original tests separately. All
 native and libffi dependencies stay outside the library.
+For the config probe, retain the copy constructor, version getter,
+default getter and its constant from the pinned translation unit.
+Use weak linkage to share the default with the GCC debug archive.
 
 ```bash
 g="$base/CMakeFiles/yogatests.dir"
 yoga="$base/yoga/libyogacore.a"
 event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
+y=../yoga
+g++ -std=c++20 -O0 -I"$y" -fno-inline -fno-elide-constructors -fkeep-inline-functions \
+  -ffunction-sections -fdata-sections -fno-gnu-unique -c "$y/tests/YGConfigTest.cpp" -o "$out/config-all.o" || exit 1
+llvm-objcopy-19 -j .text._ZN8facebook4yoga6ConfigC2ERKS1_ -j .text._ZNK8facebook4yoga6Config10getVersionEv \
+  -j .text._ZN8facebook4yoga6Config10getDefaultEv -j .rodata._ZN8facebook4yoga6Config14defaultConfig_E \
+  -j .rela.text._ZN8facebook4yoga6Config10getDefaultEv "$out/config-all.o" "$out/config-api.o" || exit 1
+test -z "$(llvm-nm-19 -u "$out/config-api.o")" || exit 1
 for name in native_style registered_ownership internal_values event_contracts; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 2 -o "$out/$name.o" || exit 1
 done
 for name in native_style registered_ownership; do
   extra=()
   if [ "$name" = registered_ownership ]; then
-    extra+=("$out/guest-writer.o" -Wl,--wrap="$event")
+    extra+=("$out/config-api.o" "$out/guest-writer.o" -Wl,--wrap="$event")
   fi
   clang++-19 -fuse-ld=lld "$out/$name.o" "$out/host.o" "${extra[@]}" \
     "$g/util/TestUtil.cpp.o" "$yoga" /usr/lib/x86_64-linux-gnu/libffi.a \
@@ -2280,6 +2332,38 @@ The argument to the event driver is a signed case number. A negative
 argument selects a deliberate fault. Other drivers compare the full
 set by default. The x64 value driver uses the same debug input in
 both precision runs. It has no layout arithmetic.
+
+Use the Clang 19 Release archive above for the direct iterator, edge
+and subtree probes. The unoptimized objects make inline methods
+available. The iterator probe uses the pinned libstdc++ layout and
+the Linux calling convention. Recheck the three-word iterator and
+eight-byte style length if changing the toolchain.
+
+```bash
+flags=(-std=c++20 -I"$y" -O0 -ffunction-sections -fdata-sections -ffp-contract=off)
+clang++-19 "${flags[@]}" -c "$y/yoga/algorithm/CalculateLayout.cpp" -o "$out/iterator.o" || exit 1
+clang++-19 "${flags[@]}" -femit-all-decls -c "$y/yoga/YGNodeStyle.cpp" -o "$out/edges.o" || exit 1
+for name in native_children native_edges attached_layout; do
+  "$tc" "$src/$name.tower" --library --emit object --jobs 2 -o "$out/$name.o" || exit 1
+  extra=()
+  case "$name" in
+    native_children) extra=("$out/iterator.o" /usr/lib/x86_64-linux-gnu/libffi.a) ;;
+    native_edges) extra=("$out/edges.o") ;;
+  esac
+  clang++-19 -fuse-ld=lld -Wl,--gc-sections "$out/$name.o" "$out/host.o" "${extra[@]}" \
+    "$out/release/libyogacore.a" -o "$out/$name" || exit 1
+  FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
+done
+"$out/native_edges" --edits || exit 1
+for control in 'native_children --wrong 5' 'native_children --reorder 5' \
+  'native_edges --wrong 6' 'attached_layout --wrong 4096'; do
+  read -r name arg count <<< "$control"
+  log="$out/$name-$arg.log"
+  rc=0
+  FLEXBOX_FUSED_SIZES=0 "$out/$name" "$arg" > "$log" || rc=$?
+  test "$rc" = 1 && grep -Eq "^TOTAL .* (failed|failures)=$count( |$)" "$log" || exit 1
+done
+```
 
 On Linux Arm64 the [additional event adapter](../scaffolding/tests/flexbox/event_measure_arm64.tower)
 imports the measurement adapter below. Use its object in place of

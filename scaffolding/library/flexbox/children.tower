@@ -177,6 +177,58 @@ fn flex_child_count(tree: FlexTree*, parent: usize): usize {
     return pos.index;
 }
 
+// Read the layout children of one parent in document order. A borrowed
+// child's siblings can belong to a different list, so save the next
+// cursor on each descent. Each reader needs separate scratch.
+struct FlexLayoutChildren {
+    tree: FlexTree*; current: FlexCursor;
+    pending: FlexCursor*; capacity: usize; depth: usize;
+}
+
+fn flex_layout_children(tree: FlexTree*, parent: usize, pending: FlexCursor*, capacity: usize): FlexLayoutChildren {
+    return { tree: tree, current: flex_front(flex_node(tree, parent)), pending: pending,
+        capacity: pending == null ? 0 : capacity, ..default };
+}
+
+// Zero marks the end. On insufficient scratch leave the output alone.
+// A transparent last child needs no space because there is no suffix.
+fn flex_read_layout_child(it: FlexLayoutChildren*, result: usize*): bool {
+    while true {
+        var id = it.current.id;
+        if id == 0 {
+            if it.depth == 0 { *result = 0; return true; }
+            it.depth--;
+            it.current = it.pending[it.depth];
+            continue;
+        }
+        var child = flex_node(it.tree, id);
+        var next = flex_next(it.tree, it.current);
+        if !child.style.contents || child.style.hidden {
+            it.current = next;
+            *result = id;
+            return true;
+        }
+        if child.first == 0 { it.current = next; continue; }
+        if next.id != 0 {
+            if it.depth == it.capacity { return false; }
+            it.pending[it.depth] = next;
+            it.depth++;
+        }
+        it.current = flex_front(child);
+    }
+}
+
+fn flex_count_layout_children(tree: FlexTree*, parent: usize, pending: FlexCursor*, capacity: usize, result: usize*): bool {
+    var it = flex_layout_children(tree, parent, pending, capacity);
+    var id: usize = 0;
+    var count: usize = 0;
+    while flex_read_layout_child(&it, &id) {
+        if id == 0 { *result = count; return true; }
+        count++;
+    }
+    return false;
+}
+
 fn flex_recycle_link(tree: FlexTree*, link: FlexLink*): void {
     link.next = tree.spare;
     tree.spare = link;

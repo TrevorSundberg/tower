@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+// Lay out an attached subtree. Check the other branches after every call.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn sample(seed: usize, wrong: bool): Comparison {
+    var nodes: FlexNode[16];
+    var refs: ReferenceNode*[17] = default;
+    var tree = flex_tree(&nodes[0], 16);
+    var code = seed - 1;
+    var root = flex_add(&tree, 0);
+    var owner = root;
+    if (code & 2048) != 0 {
+        owner = flex_add(&tree, root);
+        flex_edit(&tree, owner).contents = true;
+    }
+    var scope = flex_add(&tree, owner);
+    var panel = flex_edit(&tree, scope);
+    panel.contents = (code & 1) == 0;
+    panel.axis = convert(FlexAxis, (code >> 1) % 4);
+    tree.scale = (code & 8) == 0 ? 1 : 0;
+    var outer = flex_add(&tree, root);
+    var peer = flex_edit(&tree, outer);
+    peer.width = flex_points(17);
+    peer.height = flex_points(13);
+    peer.hidden = (code & 16) != 0;
+    if (code & 32) != 0 { peer.position = FlexPosition.Absolute; }
+    var leaf = flex_add(&tree, scope);
+    var item = flex_edit(&tree, leaf);
+    item.width = flex_points(11);
+    item.height = flex_points(7);
+    item.contents = (code & 1024) != 0;
+    var kind = (code >> 6) % 4;
+    if kind != 0 {
+        var tail = flex_add(&tree, scope);
+        flex_edit(&tree, tail).contents = true;
+        if kind != 1 {
+            var nested = flex_edit(&tree, flex_add(&tree, tail));
+            nested.width = flex_points(19);
+            nested.height = flex_points(6);
+            nested.hidden = kind == 3;
+        }
+    }
+    if (code & 256) != 0 { flex_edit(&tree, root).contents = true; }
+    var config = oracle_open(&tree, &refs[0], 17);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "subtree", seed: seed, verbose: seed == 1, ..default };
+    if (code & 512) != 0 {
+        compare_tree(&tree, &refs[0], &c, { width: 107, height: 63 }, FlexDirection.Ltr);
+    }
+    for (var step = 0; step < 6; step++) {
+        var id = step < 4 ? scope : root;
+        var w: f32 = step < 2 ? 84 : 67;
+        var dir = step < 3 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        flex_layout(&tree, id, w, 63, dir);
+        YGNodeCalculateLayout(refs[id], w, 63, convert(u32, dir));
+        if wrong && step == 0 { var sibling = flex_node(&tree, outer); sibling.dirty = !sibling.dirty; }
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc > 1 && !wrong { return 2; }
+    var failed: usize = 0;
+    var checks: usize = 0;
+    var layouts: usize = 0;
+    for (var seed: usize = 1; seed <= 4096; seed++) {
+        var c = sample(seed, wrong);
+        if c.errors != 0 { failed++; }
+        layouts += c.pass;
+        checks += c.visits;
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u\n",
+        "subtree", 4096, layouts, checks, "comparison", convert(u32, failed), 0);
+    return failed == 0 ? 0 : 1;
+}

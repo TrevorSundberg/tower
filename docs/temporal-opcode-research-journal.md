@@ -280433,3 +280433,111 @@ terms. A separate driver reads the compiler frame before execution.
 It checked all 16 positive projections and stopped on all six invalid
 inputs. See the linked journal for reproduction and trust assumptions.
 Normal profile admission still covers more programs than this theorem.
+
+## Flexbox child traversal and native comparisons, December 29, 2026
+
+The previous Flexbox change reached main as `fb6273d2`. The local
+recipe passed tree `eb1a84eea9ca32400b39d8edce5574ce584b3d90`.
+Jenkins 1326 passed the six Flexbox groups and 236 browser checks,
+then failed the Temporal import scanner's WebAssembly timing check.
+Repair took 3.022 ms against 1.029 ms for a rerun with zero incorrect
+results. Build 1327 on the next revision timed out. The last checked
+site receipt at 23:57 UTC on December 28 still pointed to `d9eec2ad`.
+
+On Flexbox see `~/projects/flexbox-evidence/swarm/native-audit-999c/`.
+Yoga is unchanged at `d2023f775376c1e8bf7895983a0f2d34052d22c1`.
+The source references are `LayoutableChildren.h`, `CalculateLayout.cpp`,
+`Style.h`, `Config.h` and their tests. The combined run started on
+`999c0434`. Fast-forwarding through `f7ab6f15` preserved all 226
+reviewed Flexbox source hashes.
+
+A direct layout of an attached transparent group wrongly laid out its
+outer sibling. In `attached_layout` seed 1, the 11 by 7 child belongs
+inside the group. The 17 by 13 peer should retain its dirty flag and
+undefined raw size. The sibling walk climbed past the selected root.
+Pass the parent as a boundary in owned flex and grid walks. Recompiling
+the same test on `999c0434` failed 2,048 of 4,096 histories on x64 and
+QEMU Arm64 under each arithmetic policy. The revised version passed
+all 26,624 layouts and 153,088 node checks in each run. Deliberately
+flipping the peer's dirty bit failed every history.
+
+The original internal walk assumes an ordinary enclosing parent.
+It passed the five named examples but disagreed on 44,624 of 270,341
+lists when applied to arbitrary nodes. The new read-only child reader
+saves the next cursor for each suspended list in caller storage.
+It agrees with the native iterator on 286,725 lists and 256,272 IDs
+including shared branches. Review found a separate problem before
+ownership. An empty shared group could hide a 50% sibling or expose a
+different owner's sibling. The width, row shrinkage and grid lane
+probes all failed individually. Use the actual list links in these
+queries and the empty-column optimization. The regression checks both
+directions without taking ownership. The reader allocates no nodes.
+Its raw tree, scratch and result pointers still need caller-managed
+lifetimes. Keep the existing Stronghold slot proof and rejection test.
+
+The new Style comparison directly checks 26 expectations, 240 native
+queries and 5,898,240 results from 2,048 edit histories per target and
+mode. The ownership driver now reads native config versions, compares
+default identity and calls the logger on a real config copy. Release
+the alternate node before its config. A duplicate singleton at the
+debug link required `-fno-gnu-unique` on the separate GCC input.
+The ABI probes depend on these Linux targets. Clang 19 confirmed
+8-byte style lengths and ranges and a 24-byte iterator. No reference
+object enters the library. The original compile-time identity assertion
+stays in C++.
+
+`combined/paOriginal.log` records 4,043 enabled registrations passing.
+The three skips are one grid case. Separate forced runs got 39 for
+an expectation of 38. The 22 benchmarks and one fuzz entry are counted
+separately. `reviewed/locations.tsv` tracks the 673 companions. Thirteen
+of the former 26 indirect checks now have direct comparisons. The
+other 13 and the nine checked-error comparisons still need review.
+The earlier custom replacement discrepancy remains open. See
+`after-26c3/fb6273d2-corpus/clone-audit/verification.md` under the
+same swarm directory. Do not infer parity from named coverage.
+
+Reproduce with the command blocks in `reviewed/commands.md` and
+`docs/flexbox.md`. The independent Linux replay used Tower built from
+`59824b81`, LLVM 19, GCC 12, Node 22 and OpenJDK 17. Running a getter
+check before its JNI object existed, looking for an already removed
+inline Style object and starting a placement link before compilation
+all failed during setup. Building the inputs in order fixed these
+runs. See the retained logs. Two broad jobs on the intermediate
+snapshot exited 143. Their incomplete counts are excluded. Its
+separate 4,456,448-history deep matrix passed per mode.
+
+On the final sources the 454 unique declarations agreed in six
+configurations. The three CI groups contain 135, 170 and 149 tests.
+The direct checks include all 3,370 enabled generated matches,
+1,296,000 cache decisions and 5,292 numeric inputs on each target
+in each mode. `pbPaired.log` accounts for 340 x64 runs including
+48 deliberate failures and 74 Arm repeats including 32 deliberate
+failures. All had the expected results.
+
+The reviewed 22-family replay used 886 disjoint batches within
+their respective target, mode and family. Per mode the x64 runs
+checked 28,377,088 trees or histories with 2,233,156,001 seeded
+node visits for separate arithmetic and 2,233,156,311 for fused.
+QEMU Arm64 checked 149,504 histories and 12,402,138 visits per mode.
+All agreed. The previous counting convention included 666 fixed
+visits on x64. The new report separates all fixed visits, including
+the additional 5,184 minimum checks, from the seeded totals. See
+`reviewed/qualified/broad/families.tsv` and `other-visits.txt`.
+
+Five three-worker runs matched scalar results on 1,024 trees with
+132,538 visits per run. Owner access passed five runs under each
+of ASan and TSan. On CPU 12, the median of five alternating
+1,057-node trials for 1,024 edits was 102.907 ms for Tower and
+62.429 ms for C++. The measured allocation counts in that phase
+were zero and 2,048. Initial requested storage was 1,133,104 and
+752,344 bytes respectively. Extend measurement to irregular trees
+and callback interruptions. Temporal replay and GPU work stay
+behind correctness.
+
+The first local gate on `f7ab6f15`, tree
+`709b67b6c95125a00a69bf9cd4348699d76fda9c`, timed out at the
+hook's 15-minute limit with browser and platform checks unfinished.
+All six Flexbox jobs passed in 27.37 to 33.50 seconds. The native
+language, address and thread lanes passed. No commit was made.
+Fast-forwarded to `e7cfe891`, preserved both journal entries and
+verified all 226 Flexbox input hashes before repeating the recipe.
