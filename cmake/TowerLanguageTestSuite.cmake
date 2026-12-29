@@ -112,7 +112,7 @@ install(FILES
   scaffolding/library/graphics/sprite_shader_test.tower
   DESTINATION scc-suite/share/tower/library/graphics ${scc_install})
 install(FILES scaffolding/host/jobs_portable.tower scaffolding/host/jobs_memory.tower scaffolding/host/work_portable.tower
-  scaffolding/host/work_ticket_portable.tower
+  scaffolding/host/work_callbacks_portable.tower scaffolding/host/work_ticket_portable.tower
   DESTINATION scc-suite/share/tower/host ${scc_install})
 install(DIRECTORY scaffolding/library/flexbox DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES scaffolding/library/graphics/gpu_screen_test.tower scaffolding/library/graphics/upload_ring_test.tower
@@ -122,7 +122,8 @@ install(FILES scaffolding/library/program_page.tower scaffolding/library/program
 install(FILES scaffolding/host/clock_scripted.tower scaffolding/host/page_bindings.tower DESTINATION scc-suite/share/tower/host ${scc_install})
 install(FILES scaffolding/tests/library_suites/platform_suite.tower DESTINATION scc-suite/share/tower/tests/library_suites ${scc_install})
 install(FILES scaffolding/tests/flexbox/layout_suite.tower scaffolding/tests/flexbox/component_suite.tower
-  scaffolding/tests/flexbox/sizing_suite.tower scaffolding/tests/flexbox/children_test.tower
+  scaffolding/tests/flexbox/sizing_suite.tower scaffolding/tests/flexbox/style_suite.tower
+  scaffolding/tests/flexbox/children_test.tower
   scaffolding/tests/flexbox/grid_test.tower scaffolding/tests/flexbox/grid_witness_test.tower
   scaffolding/tests/flexbox/lane_test.tower
   scaffolding/tests/flexbox/distribution_test.tower scaffolding/tests/flexbox/events_test.tower

@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: MIT
-// The observer suite also runs the style checks from sizing_suite.
-import ..library.flexbox.baseline_test;
+// Share one component tree implementation across lifecycle and event checks.
 import children_test;
-import ..library.flexbox.config_test;
-import distribution_test;
-import ..library.flexbox.errors_test;
 import events_test;
-import jvm_getters_test;
-import ..library.flexbox.logging_test;
-import ..library.flexbox.pixels_test;
-import ..library.flexbox.values_test;

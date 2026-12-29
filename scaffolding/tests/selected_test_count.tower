@@ -18,9 +18,9 @@ fn run_language_checks(build: u8*, pattern: u8*, parallel: u8*, exclude: u8*): i
 // Discover once. A nonempty selection alone cannot tell us whether
 // every required test exists.
 fn language_checks(build: u8*): i32 {
-    var groups: u8*[21] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
+    var groups: u8*[22] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
         "decimal-text", "integer-bits", "float-text", "float-text-direct", "float-text-round-trips",
-        "float-text-round-trips-direct", "flexbox-layout", "flexbox-components", "flexbox-sizing",
+        "float-text-round-trips-direct", "flexbox-layout", "flexbox-components", "flexbox-sizing", "flexbox-style",
         "library-formats", "library-values", "library-jobs", "library-json",
         "library-scene", "library-platform"};
     var widths: u8*[2] = {"1", "4"};
@@ -59,11 +59,11 @@ fn language_checks(build: u8*): i32 {
         }
     }
     // Four simultaneous Flexbox compiles can exhaust a registration's
-    // minute on a busy executor. Run the six in two waves of three, then
+    // minute on a busy executor. Run up to three at a time, then
     // return all four slots to the remaining tests. Keep --jobs unchanged.
     var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
     if strcmp(jobs, "4") == 0 {
-        var flexbox = "^tower-selected-flexbox-(layout|components|sizing)-jobs-(1|4)$";
+        var flexbox = "^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$";
         var status = run_language_checks(build, flexbox, "3", null);
         if status != 0 { return status; }
         return run_language_checks(build, pattern.data, jobs, flexbox);

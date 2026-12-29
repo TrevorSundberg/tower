@@ -287219,3 +287219,35 @@ scan experiments out as well. For those, check two distinct NaN payloads,
 overlap, and loads against a protected page before considering a speedup.
 The paired runs cover serial CPU kernels. They make no claim about worker
 overlap, end-to-end ECS scheduling or native ARM64 performance.
+
+## 2026-12-29 · Reduce the longest Flexbox compilation
+
+The three-slot scheduling change in 15d623a98 passed its local gate
+in 824.79 s. Jenkins #1381 started exactly three Flexbox checks,
+but the one-worker component check still hit 60.02 s. Under load
+the 182-test component input alone had too little margin.
+
+On e3c9d1918 I built tower-language-tests with LLVM 19 and compared
+three groupings at three CTest slots, holding --jobs 1 and 4,
+native providers, optimization and the 60 s limit fixed. For
+141/182/149 cases the longest check took 9.50 s. A first split
+of 113/116/131/112 reduced it to 7.82 s. Moving the JVM getters
+to style and distribution to sizing brought the longest to 7.34 s.
+This costs another compilation per worker count. The group took
+19.43 s locally versus 15.85 s before. No assertion was removed.
+The sorted file and line lists match all 472 original test sites at
+each width in the installed SccTests kit.
+
+To replay contention, I started CTest from the same cost data at
+nice 6 on one CPU with a normal-priority competitor for 61 s.
+Both old component checks expired at 60.04 and 60.06 s. The new
+ones passed at 54.97 and 55.03 s. These timings describe this
+local experiment. Compare the next Jenkins build independently.
+
+Installing the kit with cmake --install --component SccTests also
+exposed a missing import. The untouched kit failed both library-jobs
+registrations when work_portable imported work_callbacks_portable.
+The install list now includes that provider beside work_ticket_portable.
+The relocated kit then passed all 44 selected registrations in
+36.20 s. The only added names were flexbox-style for jobs 1 and 4.
+Withholding the new style suite failed both checks and returned 8.

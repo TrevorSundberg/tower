@@ -1986,9 +1986,10 @@ and five JVM tests. Separate grid discovery keeps the inputs within the
 compiler's semantic memory budget. CI runs the same 472 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 141 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 182 and
-[sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 149.
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 113 tests,
+[components](../scaffolding/tests/flexbox/component_suite.tower) 111,
+[sizing and distribution](../scaffolding/tests/flexbox/sizing_suite.tower) 159 and
+[style and configuration](../scaffolding/tests/flexbox/style_suite.tower) 89.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.
@@ -2002,7 +2003,7 @@ cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang \
   -DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++ -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
 cmake --build "$b" --target tower-language-tests --parallel 7
-ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout|components|sizing)-jobs-(1|4)$'
+ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$'
 tc="$b/towerc"
 src=scaffolding/tests/flexbox
 for unit in scaffolding/library/flexbox.tower "$src"/{observer_suite,grid_test,grid_witness_test,lane_test}.tower; do
