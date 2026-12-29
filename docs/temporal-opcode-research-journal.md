@@ -287330,3 +287330,53 @@ checksums, generated code and launch records outside the repository.
 The generic and Skylake Breadth.dll SHA-256 values are
 02a9bc36915e10bedb2d1aa580fbaa150fc5f9ca86c1158db5b9ff5abec43ef5 and
 e92bb96986954f1d67b4fed7fbbe519a3db975bf94f3b0766bd0289a81798b58.
+
+## 2026-12-29 · Reuse platform packages across native test registration edits
+
+Jenkins [#1383](https://kinmenkill.com/agents/jenkins/job/tower/1383/console)
+on b47ac00b1 waited 236.407 s for the Pipeline and 55 ms for its
+executor. The shell used 1,190.408 s. All 298 CTests, 236 Playwright
+cases and local verification of 428 assets passed. Node reported 559
+passes and two skips in the main suite. Archiving began with 9.518 s
+left. The seven preceding successes needed 13.123–13.697 s there.
+Jenkins aborted at the 20-minute limit. The archived gzip stream
+ended early at 29,958,144 bytes and the checksum was absent.
+
+Language checks ended last at 694 s, including a rebuild of all 126
+Intgine fixtures. In parallel the Windows and Apple packages took
+891 s, Playwright 876 s, Node 809 s and bootstrap comparison 724 s.
+All five packages rebuilt after a change confined to registration,
+the selected test runner, four Flexbox suite entries and documentation.
+The two CMake files register native tests and install the separate
+SccTests kit. Neither that kit nor its runner or Flexbox suite entries
+feed the Windows or Apple producers. Exclude these seven exact paths
+from their shared digest. Preserve the checks on the original producer,
+archive and extracted files. The package script change itself forces one
+rebuild. No test, platform, compiler input or deadline was removed.
+
+I compared each variant's original and revised path list using the
+packager's git diff-tree from the empty tree and sha256sum. All five
+original digests changed between e3c9d1918, b47ac00b1 and eb00098f5.
+For each variant the revised digest stayed identical across those three
+trees and separately across e6411d346 and 15d623a98. All five changed
+for the compiler work between 15d623a98 and e3c9d1918. This verifies
+eligibility for reuse. Overlapping stage times cannot predict the
+reduction in total runtime.
+
+I compiled both handoff_objects programs with the pinned Linux x64
+bootstrap, --jobs 1 --library --emit object and clang-19. The extended
+partial clone test failed with the old list and passed with the new
+one in 0.14 s. Excluding all of cmake, scaffolding/tests or
+scaffolding/library in separate controls failed the driver build,
+Windows driver and Flexbox library checks respectively.
+
+The concurrent local qualification of eb00098f5 spent 263 s producing
+and checking all five variants. I took the handoff lock and copied its
+verified caches into a private directory. The stored producer matched
+the synthetic qualification commit and the five input digests matched
+the original list for eb00098f5. With XDG_CACHE_HOME pointing to this
+copy, bash playground/scripts/check-platform-handoffs.sh in a clean
+eb00098f5 checkout restored and verified all five in 2.91 s. A truncated
+copy of the restored Windows archive then failed checksum verification
+with exit 1. These timings compare local generation under load with
+a focused restore. They do not measure a whole Jenkins build.
