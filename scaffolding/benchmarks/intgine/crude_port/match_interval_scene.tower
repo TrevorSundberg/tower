@@ -56,11 +56,9 @@ fn check_window(): void {
     if !intgine_input_open_recovery(&stream,&start) { trap("Cannot open interval input",1); }
     defer intgine_input_close(&stream);
     var loan: MatchRegion = {bits(u8*,&sim),sizeof(sim)};
-    var left: MatchByteEdit[8];
-    var right: MatchByteEdit[8];
     var rows: Observations = default;
     var window: MatchIntervals = {sim:&sim,input:&stream,lanes:2,context:&rows,observe:check_interval,
-        heap:{&loan,1,1,{&left[0],&right[0]},countof(left)},..default};
+        heap:{&loan,1,1},..default};
     defer close_match_intervals(&window);
     var worker: MatchIntervalWorker = default;
     defer { if !close_match_interval_worker(&worker) { trap("Cannot close worker",1); } }

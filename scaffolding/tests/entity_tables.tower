@@ -824,7 +824,11 @@ fn reserve_pooled_storage(): void {
     check(entity_store_reserve_descriptors(store, 64) == WorkBudgetError.Busy);
     check(entity_table_reserve_addition(source, b, 16, &destination) == WorkBudgetError.Busy);
     entity_view_close(view);
-    check(entity_table_reserve_addition(source, b, 16, &destination) == WorkBudgetError.None);
+    // The source already occupies one slot of a 64-slot page for a.
+    // Reserving b alone would leave one clone without room for a.
+    var nodes: Entity*[64];
+    check(entity_table_reserve_addition(source, b, countof(nodes), &destination) == WorkBudgetError.None);
+    var payloads = store.storage.owned;
     check(destination != null && destination.length == 0 && destination.pending == 1);
     var rows = destination.rows;
     check(entity_table_reserve_addition(source, b, 1, &destination) == WorkBudgetError.Invalid);
@@ -834,19 +838,19 @@ fn reserve_pooled_storage(): void {
     var pages = store.buffers.owned;
     check(entity_store_reserve_descriptors(store, 64) == WorkBudgetError.None);
     check(store.next_id == next && store.entity_count == count && pages == store.buffers.owned);
-    var nodes: Entity*[64];
     for (var i: usize = 0; i < countof(nodes); ++i) {
         nodes[i] = entity_create(store);
         check(nodes[i] != null && nodes[i].id == next + i);
     }
     check(store.buffers.owned == pages);
     for (var pass: usize = 0; pass < 2; ++pass) {
-        for (var i: usize = 0; i < 16; ++i) {
+        for (var i: usize = 0; i < countof(nodes); ++i) {
             check(entity_component_add(nodes[i], a) != null);
             check(entity_component_add(nodes[i], b) != null && nodes[i].table == destination);
         }
-        check(destination.rows == rows && destination.length == 16);
-        for (var i: usize = 0; i < 16; ++i) {
+        check(store.storage.owned == payloads);
+        check(destination.rows == rows && destination.length == countof(nodes));
+        for (var i: usize = 0; i < countof(nodes); ++i) {
             check(entity_component_remove_result(nodes[i], b) == WorkBudgetError.None);
             check(entity_component_remove_result(nodes[i], a) == WorkBudgetError.None);
         }
@@ -862,7 +866,46 @@ fn reserve_pooled_storage(): void {
     check(entity_store_dispose(store));
 }
 
+// Adding a column can spill the row's own index even when the table
+// already has enough space. Cross both index and payload page boundaries.
+fn reserve_pooled_indexes(): void {
+    var store = entity_store_create_pooled();
+    var nodes: Entity*[69];
+    var kinds: Entity*[9];
+    for (var i: usize = 0; i < countof(nodes); ++i) { nodes[i] = entity_create(store); }
+    for (var k: usize = 0; k < countof(kinds); ++k) {
+        var kind = entity_create(store);
+        kinds[k] = kind;
+        check(entity_register(kind, 8, 8, 0));
+        var table: EntityTable* = null;
+        var spill = k == 3 || k == 4 || k == 8;
+        if spill {
+            check(entity_table_reserve_addition(nodes[0], kind, countof(nodes), &table) == WorkBudgetError.None);
+        }
+        var pages = store.buffers.owned;
+        var payloads = store.storage.owned;
+        for (var i: usize = 0; i < countof(nodes); ++i) {
+            var node = nodes[i];
+            check(entity_component_add(node, kind) != null);
+            if !spill { continue; }
+            check(node.pooled_components && node.table == table && node.component_capacity > k);
+            var page = entity_owned_page(bits(u8*, node.components));
+            var prior = pages;
+            while prior != null && prior != page { prior = prior.owned_next; }
+            check(page != null && prior == page);
+        }
+        if spill {
+            check(store.storage.owned == payloads);
+            entity_table_release_addition(&table);
+        }
+    }
+    for (var i: usize = 0; i < countof(nodes); ++i) { entity_release(nodes[i]); }
+    for (var k: usize = 0; k < countof(kinds); ++k) { entity_release(kinds[k]); }
+    check(entity_store_dispose(store));
+}
+
 var initial_lifecycle_failures = lifecycle.failures;
+reserve_pooled_indexes();
 reserve_pooled_storage();
 reserve_query_index();
 pooled_component_indexes(false);

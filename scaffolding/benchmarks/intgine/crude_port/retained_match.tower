@@ -60,8 +60,6 @@ fn dispose_retained(owner: RetainedMatch*): void {
     close_match_intervals(&owner.window);
     if sim != null { intgine_world_close(sim); free(sim); }
     free(heap.regions);
-    free(heap.edits[0]);
-    free(heap.edits[1]);
     intgine_input_close(&owner.stream);
     free(owner);
 }
@@ -103,11 +101,8 @@ export fn intgine_retained_open_v1(data: u8*, size: u32, workers: u32, delay: i3
     w.observe = observe_retained;
     w.context = owner;
     w.heap.capacity = 16384;
-    w.heap.maximum = 65536;
     w.heap.regions = alloc(MatchRegion, w.heap.capacity);
-    w.heap.edits[0] = alloc(MatchByteEdit, w.heap.maximum);
-    w.heap.edits[1] = alloc(MatchByteEdit, w.heap.maximum);
-    if w.heap.edits[0] == null || w.heap.edits[1] == null || !begin_match_loans(&w.heap) { return 0; }
+    if !begin_match_loans(&w.heap) { return 0; }
     var loaded = load_retained(w, &start, header, input.data, convert(usize, workers));
     if !try_finish_match_loans() || !loaded { return 0; }
     active = owner;

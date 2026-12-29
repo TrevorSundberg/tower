@@ -134,11 +134,9 @@ fn check_match(): void {
     defer intgine_input_close(&stream);
 
     var loans: MatchRegion[8192];
-    var left: MatchByteEdit[65536];
-    var right: MatchByteEdit[65536];
     var visits: Visits = default;
     var window: MatchIntervals = {input:&stream,lanes:CrudeMaxPlayers,context:&visits,observe:observe_frame,
-        heap:{&loans[0],0,countof(loans),{&left[0],&right[0]},countof(left)},..default};
+        heap:{&loans[0],0,countof(loans)},..default};
     if !begin_match_loans(&window.heap) { trap("Cannot track level storage",1); }
     var sim = alloc(Simulation(GameplayWorld), 1);
     if sim == null { trap("Missing simulation",1); }

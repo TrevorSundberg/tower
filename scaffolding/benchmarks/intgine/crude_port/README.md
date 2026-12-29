@@ -1252,6 +1252,13 @@ to the next tick.
 Use the same interval and revision for every pointer and payload in the
 query. A direct pointer read can see a later tick in the live world.
 
+The serial coordinator uses `tw_native_project_heap_view` to borrow the
+accepted recording's edit list. Pass the view directly to the next
+`tw_native_heap_image` call. Discarding that proposal permits a retry.
+Accepting the next revision can free the previous list. Consume the tail
+before changing or closing its session. Callers that need their own
+copy can still use `tw_native_project_heap` with a destination buffer.
+
 On Linux this host records the guest's native workers. The coordinator
 owns the streams and starts and joins the workers inside the tick. Jobs
 must be data-race free. A correction scans the active trace serially in
@@ -1567,9 +1574,13 @@ borrowed buffer or thread handle passes back to the client.
 
 The host owns at most 195 editable recordings. It compacts the input
 wire every full rotation after the first. Recording memory depends on
-the executed work. This build budgets 16,384 live regions during setup
-and 65,536 changed bytes per repair projection. An exhausted setup
-budget fails open without lending a partial region list.
+the executed work. This build budgets 16,384 live regions during setup.
+The open call fails if the region list does not fit. Projected byte edits
+use the recorder's own storage and have no separate transfer limit.
+The ECS reserves pooled component pointer indexes along with destination
+tables for projectile clones. New surviving allocations outside the
+registered regions can still cause an edit to fail. Close a failed
+window before releasing the world.
 
 Reuse the instrumented `tick.o`, `interval-host.o`, `libintgine.a` and
 `game-runtime.o` built above. The library has its own worker entry and

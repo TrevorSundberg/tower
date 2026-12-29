@@ -4708,9 +4708,21 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
 
 export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, maximum: usize,
     count: usize*, dst: Edit*, max: usize, written: usize*): bool {
+    if s == null || (max != 0 && dst == null) || s.old.deltas.length > max { return false; }
+    var edits: Edit*;
+    if !tw_native_project_heap_view(s,revision,regions,maximum,count,&edits,written) { return false; }
+    if *written != 0 { copy(dst,edits,*written*sizeof(Edit)); }
+    return true;
+}
+
+// Read-only until the next mutation or close of this session or its successor.
+// The successor may consume these edits directly in tw_native_heap_image.
+// Accepting the successor can release the predecessor's list.
+export fn tw_native_project_heap_view(s: Serial*, revision: u32, regions: Region*, maximum: usize,
+    count: usize*, edits: Edit**, written: usize*): bool {
     if s == null || s.incomplete || s.accepted != revision || s.pending != 0 || s.projected == revision
         || count == null || written == null || count == written || (maximum != 0 && regions == null)
-        || (max != 0 && dst == null) || s.old.deltas.length > max { return false; }
+        || edits == null || bits(usize*,edits) == count || bits(usize*,edits) == written { return false; }
     var at: usize = 0;
     for (var i = next_heap(&s.old,0); !s.isolated && i < s.old.live.length; i = next_heap(&s.old,i+1)) {
         if at == maximum { return false; }
@@ -4719,7 +4731,7 @@ export fn tw_native_project_heap(s: Serial*, revision: u32, regions: Region*, ma
     }
     *count = at;
     *written = s.old.deltas.length;
-    if *written != 0 { copy(dst,s.old.deltas.data,*written*sizeof(Edit)); }
+    *edits = *written == 0 ? null : s.old.deltas.data;
     // Standalone traces expose the reader and writer pairs for history
     // comparisons. A projected interval in a chain needs only its plan
     // and byte versions. Validation rebuilds the pairs from current loads.

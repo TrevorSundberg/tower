@@ -20,7 +20,7 @@ import ...library.intgine.simulation_entities;
 // Link one guest and one interval host. The guest reads the live simulation
 // pointer followed by the selected contiguous lanes, advances one tick and
 // emits its observations. Keep the simulation and input stream exclusively
-// borrowed until close. The caller owns the region and change buffers.
+// borrowed until close. The caller owns the region buffer.
 struct MatchRegion { address: u8*; size: usize; }
 struct MatchByteEdit { address: u8*; before: u8; after: u8; }
 struct MatchInterval { frame: i32; session: void*; revision: u32; }
@@ -28,8 +28,6 @@ struct MatchIntervalHeap {
     regions: MatchRegion*;
     count: usize;
     capacity: usize;
-    edits: MatchByteEdit*[2];
-    maximum: usize;
 }
 struct MatchIntervals {
     sim: Simulation(GameplayWorld)*;
@@ -49,8 +47,8 @@ struct MatchIntervals {
 extern fn tw_native_record_next(prior: void*, session: void*, input: u8*, length: usize, regions: MatchRegion*, n: usize): bool;
 extern fn tw_native_heap_image(session: void*, base: u32, revision: u32, input: u8*, length: usize,
     incoming: MatchByteEdit*, count: usize): bool;
-extern fn tw_native_project_heap(session: void*, revision: u32, regions: MatchRegion*, maximum: usize, count: usize*,
-    dst: MatchByteEdit*, max: usize, written: usize*): bool;
+extern fn tw_native_project_heap_view(session: void*, revision: u32, regions: MatchRegion*, maximum: usize, count: usize*,
+    edits: MatchByteEdit**, written: usize*): bool;
 
 // Linked intervals can change how many events a frame emits. Give the ring
 // its final address before lending the heap to the first recording. Keep
@@ -136,10 +134,9 @@ fn match_interval_bytes(w: MatchIntervals*, frame: i32, data: u8*): usize {
     return sizeof(w.sim)+width;
 }
 
-fn match_interval_project(w: MatchIntervals*, part: MatchInterval, dst: MatchByteEdit*, changed: usize*): bool {
+fn match_interval_project(w: MatchIntervals*, part: MatchInterval, edits: MatchByteEdit**, changed: usize*): bool {
     var h = &w.heap;
-    if !tw_native_project_heap(part.session,part.revision,h.regions,h.capacity,&h.count,
-        dst,dst == null ? 0 : h.maximum,changed) { return false; }
+    if !tw_native_project_heap_view(part.session,part.revision,h.regions,h.capacity,&h.count,edits,changed) { return false; }
     return w.observe == null || w.observe(w.context,part,*changed);
 }
 
@@ -149,20 +146,19 @@ fn correct_match_intervals(context: void*, first: i32): bool {
     if first < end-w.count || first >= end || end != w.sim.frame { return false; }
     var packet: u8[sizeof(w.sim)+sizeof(PlayerSlots(SimulationInputs))];
     var n: usize = 0;
-    var side: usize = 0;
+    var tail: MatchByteEdit* = null;
     for (var frame = first; frame < end; ++frame) {
         var part = &w.frames[frame%RuntimeRetainedInputFrames];
         var length = match_interval_bytes(w,frame,&packet[0]);
         if length == 0 || part.frame != frame || part.session == null ||
-            !tw_native_heap_image(part.session,part.revision,part.revision+1,&packet[0],length,w.heap.edits[side],n) ||
+            !tw_native_heap_image(part.session,part.revision,part.revision+1,&packet[0],length,tail,n) ||
             !tw_native_accept(part.session,part.revision+1) { return false; }
         ++part.revision;
-        side = 1-side;
-        if !match_interval_project(w,*part,w.heap.edits[side],&n) { return false; }
+        // Acceptance can release the previous view. Only use the current one.
+        if !match_interval_project(w,*part,&tail,&n) { return false; }
     }
     // Earlier heap versions are owned by their recordings. Only the tail
     // describes the bytes that belong to the physical world right now.
-    var tail = w.heap.edits[side];
     for (var i: usize = 0; i < n; ++i) {
         if *tail[i].address != tail[i].before { return false; }
     }
@@ -188,9 +184,7 @@ fn advance_match_intervals(w: MatchIntervals*): bool {
     if w == null || w.failed || w.sim == null || !w.sim.started || w.input == null || w.input.commands
         || w.sim.frame != w.input.next_frame || w.sim.frame < 0 || w.first_lane < 0 || w.lanes <= 0
         || w.lanes > CrudeMaxPlayers || w.first_lane > CrudeMaxPlayers-w.lanes
-        || w.heap.regions == null || w.heap.count == 0 || w.heap.count > w.heap.capacity
-        || w.heap.maximum == 0 || w.heap.edits[0] == null || w.heap.edits[1] == null
-        || w.heap.edits[0] == w.heap.edits[1] { return false; }
+        || w.heap.regions == null || w.heap.count == 0 || w.heap.count > w.heap.capacity { return false; }
     var mask = ((1 << w.lanes)-1) << w.first_lane;
     if (w.input.humans & ~mask) != 0 { return false; }
     w.failed = true;
@@ -218,8 +212,9 @@ fn advance_match_intervals(w: MatchIntervals*): bool {
     if part.session == null { return false; }
     ++w.count;
     var n: usize = 0;
+    var edits: MatchByteEdit*;
     if !tw_native_record_next(prior,part.session,&packet[0],length,w.heap.regions,w.heap.count)
-        || w.sim.frame != frame+1 || !match_interval_project(w,*part,null,&n) || n != 0 { return false; }
+        || w.sim.frame != frame+1 || !match_interval_project(w,*part,&edits,&n) || n != 0 { return false; }
     w.input.first_changed_frame = 2147483647;
     w.input.edited_offset = ~convert(usize,0);
     w.failed = false;

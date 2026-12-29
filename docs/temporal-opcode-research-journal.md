@@ -282562,3 +282562,71 @@ same executable path and resources. Median milliseconds for the parent
 and candidate were 277 and 275.5 on a staged aliased syntax graph,
 693.5 and 690 on check hooks, and 1186.5 and 1184 on run blocks.
 The ranges overlapped for all three programs.
+
+### 29 December 2026. Intgine projectile storage and delayed fire
+
+The generated two-player combat test on Linux x64 now runs through
+30 rounds of 45 seconds, with one second of pregame and between rounds.
+At 45 Hz the final result appears on tick 62,101. With inputs on time,
+the direct and live paths in 8ae31a226 matched the standalone C# global
+record and ordered visible event ring at every tick. On an i7-12700KF
+the warm direct medians were 704.18 ms in Tower and 3,782.22 ms in C#.
+With the live bridges, recording and unchanged acknowledgements, Tower's
+median tick took 2.095 ms and p99 took 15.945 ms. Across two matches,
+34 calls exceeded 22.22 ms, 29 at round starts. C# took 0.094 ms and
+0.388 ms respectively with zero calls over 22.22 ms. Both paths used
+one worker. The direct clock excludes setup and observation. The live
+clock includes input submission. Neither includes rendering.
+
+Delayed input found three separate limits. Release the remote trigger
+on the last countdown tick. Predict no shot for the first 190 ticks of
+each round, then submit the missing first packet with fire held. The
+prediction propagates until the next known input. Test against both an
+on-time oracle and the original client's late confirmation.
+
+* The first correction worked at age 87 and failed at 88. A cloned
+  projectile needed another page of per-owner component pointers.
+  Reserving the destination table alone left that page unaccounted for.
+* After reserving the indexes, the fifteenth correction reached frame
+  29,205 and exhausted the fixed projection buffer. Serial recordings
+  already retain each list of changed bytes. Borrow it for the next
+  preview, including a retry after discard. A successor's acceptance
+  may free the list. Only the tail verifies and publishes live bytes.
+  The copying API remains available. This removes two 1 MiB buffers
+  from the x64 match bridge without raising a fixed edit limit.
+* The twenty-fifth correction then needed two new typed component
+  pages of 7,395 and 9,443 bytes. Reserve unused payload slots for the
+  prefab's kinds and its creation pose before collecting world loans.
+  A registered kind can have ID zero. A null kind selects raw storage.
+  No change relaxes the check on surviving allocations during repair.
+
+The entry points are in the Intgine crude port README. Build the project
+with INTGINE_EMIT_BITCODE=1, instrument intgine-interval.bc with --serial,
+verify with opt-19 and compile with llc-19 -O1. Use the Linux x64 scene,
+game and retained client commands. In entity_tables, removing pointer
+reservations, reserving only the added kind, omitting typed reservations
+and stopping after one page reported 120, 2, 5 and 33 failed assertions.
+The clean run printed zero. The serial_preview fixture rejected a shifted
+view, missing length, duplicate projection and stale empty pointer.
+The local full-length diagnostic uses generated packets through the DLL
+import on Mono. A successful comparison covers those public observations.
+On the rebuilt plugin, 30 pre-edit observations matched delayed C# and
+61 post-edit, resumed and final observations matched on-time C#. These
+checks included every exposed slot, pose and event, and 5,700 repaired
+ticks. At the first boundary the 190-tick correction also matched with
+one, two and four workers under both dispatch modes. The single-worker
+timing run reached the last round with a 2,148.01 ms input correction
+in Tower against 38.69 ms in C#. The next Tower tick took 3.60 ms.
+This is a correctness improvement. Inspect the volume of propagated
+writes and remaining per-tick work before relying on dense corrections
+within a frame budget.
+
+The cold qualification on f9b3733f7 hit the native stage limit while
+checking opcodes. Playwright's mobile reload test also lost its second
+fixture request. The two GETs started 6.004 s apart. A direct probe of
+the release server saw its idle connection close at 6.001 s. Let the
+test server close idle sockets at teardown instead. Both HEADs on a
+single connection then succeeded over a seven-second pause. Running
+interaction.spec.mjs:118 twice on desktop and mobile passed all four
+cases and the port closed. This setting applies only to the local
+Playwright server. No assertions, test timeouts or cases changed.

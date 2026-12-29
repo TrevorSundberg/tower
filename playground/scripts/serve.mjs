@@ -29,7 +29,9 @@ async function serve(request, response) {
 // the same process lifetime as the release checks, including an abrupt exit.
 export default async function startReleaseServer(config) {
   const { hostname, port } = new URL(config.projects[0].use.baseURL);
-  const server = http.createServer(serve);
+  // A reload can take longer than an idle socket's lifetime. Let teardown
+  // close these connections so a fixture request cannot race that timer.
+  const server = http.createServer({keepAliveTimeout: 0}, serve);
   const ready = once(server, 'listening');
   server.listen(Number(port), hostname);
   await ready;

@@ -429,6 +429,40 @@ fn settle_tail(l:Link*, r:u32, want:u8*):void {
     require(slots_consistent(l.tail),"Slots after accept");
 }
 
+// Borrow the head's changes through a discarded preview and its retry.
+// Accepting the successor may reclaim the list immediately.
+fn check_projected_view(): void {
+    var l: Link = default;
+    open_link(&l, 0);
+    defer close_link(&l);
+    var ptr = &l.block[0];
+    set_head(&l,2);
+    require(tw_native_heap_image(l.head,1,2,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
+        tw_native_accept(l.head,2),"View head");
+    var region: Region;
+    var count: usize = 0;
+    var n: usize = 0;
+    var edits: Edit* = null;
+    require(!tw_native_project_heap(l.head,2,&region,1,&count,null,0,&n) &&
+        !tw_native_project_heap_view(l.head,2,&region,1,&count,null,&n) &&
+        !tw_native_project_heap_view(l.head,2,&region,1,&count,&edits,&count),"Invalid view accepted");
+    require(tw_native_project_heap_view(l.head,2,&region,1,&count,&edits,&n) &&
+        n != 0 && n == l.head.old.deltas.length && edits == l.head.old.deltas.data &&
+        count == 1 && region.start == bits(usize,ptr) && region.size == BlockSize,"Wrong borrowed changes");
+    require(!tw_native_project_heap_view(l.head,2,&region,1,&count,&edits,&n),"Duplicate view");
+    l.head_bytes = l.initial;
+    model(&l.head_bytes[0],&l.head_packet[0]);
+    var want: u8[BlockSize];
+    expect_tail(&l,&l.head_bytes[0],&want[0]);
+    require(tw_native_heap_image(l.tail,1,2,&l.tail_packet[0],sizeof(l.tail_packet),edits,n) &&
+        tw_native_discard(l.tail,2) && l.head.old.deltas.data == edits,"Discard lost view");
+    require(tw_native_heap_image(l.tail,1,3,&l.tail_packet[0],sizeof(l.tail_packet),edits,n),"Retry lost view");
+    settle_tail(&l,3,&want[0]);
+    require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
+        tw_native_accept(l.head,3) && tw_native_project_heap_view(l.head,3,&region,1,&count,&edits,&n) &&
+        n == 0 && edits == null,"Empty view");
+}
+
 // A retained allocation can change rows when unrelated allocations come
 // and go. The row alone must never authorize a read from physical memory.
 fn moving_loan(): void {
@@ -2206,6 +2240,7 @@ fn check_prefix_reader(): void {
 }
 
 fn check_serial_preview(): i32 {
+    check_projected_view();
     check_prefix_reader();
     check_guard_bits();
     carried_word(false);
