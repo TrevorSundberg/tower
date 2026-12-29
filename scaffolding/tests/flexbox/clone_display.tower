@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: MIT
+// Compare the same absolute panel across an attached edit and a
+// detached replacement. Observe every tree, including the source.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.children;
+import ..library.flexbox.style;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeCopyStyle(node: ReferenceNode*, source: ReferenceNode*): void;
+extern fn YGNodeRemoveChild(owner: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeRemoveAllChildren(owner: ReferenceNode*): void;
+extern fn YGNodeSetChildren(owner: ReferenceNode*, children: ReferenceNode**, count: usize): void;
+extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
+    callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
+
+fn local_panel(context: usize, source: usize, owner: usize, index: usize): usize {
+    var tree = bits(FlexTree*, context);
+    if flex_node(tree, owner).parent != 0 { return 0; }
+    var panel = flex_clone(tree, source);
+    flex_edit(tree, panel).contents = true;
+    return panel;
+}
+
+fn native_panel(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
+    if YGNodeGetOwner(owner) != null { return null; }
+    var panel = YGNodeClone(source);
+    YGNodeStyleSetDisplay(panel, 2);
+    return panel;
+}
+
+fn copy_style(tree: FlexTree*, refs: ReferenceNode**, id: usize, from: usize): void {
+    if !flex_copy_style(tree, id, &flex_node(tree, from).style, null) { trap("Style rejected", 0); }
+    YGNodeCopyStyle(refs[id], refs[from]);
+}
+
+fn add_child(tree: FlexTree*, refs: ReferenceNode**, parent: usize, id: usize): void {
+    if !flex_insert_child(tree, parent, id, 0) { trap("Child rejected", 0); }
+    YGNodeInsertChild(refs[parent], refs[id], 0);
+}
+
+fn compare_leaf(c: Comparison*, tree: FlexTree*, refs: ReferenceNode**, panel: usize): void {
+    var leaf = flex_child_at(tree, panel, 0);
+    var actual = YGNodeGetChild(refs[panel], 0);
+    if refs[leaf] == null { refs[leaf] = actual; }
+    c.node = leaf;
+    compare_flag(c, "leaf-identity", refs[leaf] == actual && (leaf == 3) == (actual == refs[3]));
+}
+
+fn display_history(seed: usize, wrong: bool): Comparison {
+    var key = seed - 1;
+    var change = key % 4;
+    var nested = (key & 4) != 0;
+    var action = (key >> 3) % 16;
+    var nodes: FlexNode[16];
+    var links: FlexLink[16];
+    var refs: ReferenceNode*[17] = default;
+    var tree = flex_tree(&nodes[0], 16);
+    flex_share_storage(&tree, &links[0], 16);
+    var cfg = flex_config();
+    cfg.context = bits(usize, &tree);
+    if change == 0 { cfg.clone = local_panel; }
+    var root = flex_add_configured(&tree, 0, &cfg);
+    flex_edit(&tree, root).axis = convert(FlexAxis, (key >> 7) % 4);
+    var item = flex_add_configured(&tree, root, &cfg);
+    var style = flex_edit(&tree, item);
+    style.position = FlexPosition.Absolute;
+    style.width = flex_points(26);
+    style.height = flex_points(38);
+    if nested {
+        var child = flex_edit(&tree, flex_add_configured(&tree, item, &cfg));
+        child.width = flex_points(11);
+        child.height = flex_points(9);
+    }
+    var config = oracle_open(&tree, &refs[0], 17);
+    if change == 0 { YGConfigSetCloneNodeFunc(config, native_panel); }
+    var c: Comparison = { name: "panel", seed: seed, ..default };
+    var dir = key < 512 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    compare_tree(&tree, &refs[0], &c, { width: 150, height: 72 }, dir);
+    var copy = flex_clone(&tree, root);
+    refs[copy] = YGNodeClone(refs[root]);
+    var donor = flex_add_configured(&tree, 0, &cfg);
+    refs[donor] = YGNodeNewWithConfig(config);
+    copy_style(&tree, &refs[0], donor, item);
+    flex_edit(&tree, donor).contents = true;
+    YGNodeStyleSetDisplay(refs[donor], 2);
+    // The original child is still shared here. The fourth variant
+    // leaves its display unchanged and uses the default clone.
+    if change == 1 {
+        flex_edit(&tree, item).contents = true;
+        YGNodeStyleSetDisplay(refs[item], 2);
+    }
+    if change == 2 { copy_style(&tree, &refs[0], item, donor); }
+    compare_nodes(&tree, &refs[0], &c, false);
+    flex_layout(&tree, copy, 112, 72, dir);
+    YGNodeCalculateLayout(refs[copy], 112, 72, convert(u32, dir));
+    var panel = flex_child_at(&tree, copy, 0);
+    if panel == item { trap("Expected a copied panel", 0); }
+    refs[panel] = YGNodeGetChild(refs[copy], 0);
+    if nested { compare_leaf(&c, &tree, &refs[0], panel); }
+    if wrong { flex_node(&tree, panel).layout.raw.width = 0; }
+    compare_nodes(&tree, &refs[0], &c, true);
+    var active = copy;
+    var other = flex_add_configured(&tree, 0, &cfg);
+    refs[other] = YGNodeNewWithConfig(config);
+    if action == 1 || action == 2 || action == 3 || action == 4 {
+        if action <= 2 {
+            if !flex_remove_child(&tree, copy, panel) { trap("Remove rejected", 0); }
+            YGNodeRemoveChild(refs[copy], refs[panel]);
+            if action == 2 { active = other; }
+        } else if action == 3 {
+            flex_remove_children(&tree, copy);
+            YGNodeRemoveAllChildren(refs[copy]);
+        } else {
+            if !flex_set_children(&tree, copy, null, 0) { trap("Clear rejected", 0); }
+            YGNodeSetChildren(refs[copy], null, 0);
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        add_child(&tree, &refs[0], active, panel);
+    } else if action == 5 {
+        if !flex_set_children(&tree, copy, &panel, 1) { trap("Set rejected", 0); }
+        YGNodeSetChildren(refs[copy], &refs[panel], 1);
+    } else if action == 6 || action == 7 {
+        flex_edit(&tree, panel).contents = change == 3;
+        YGNodeStyleSetDisplay(refs[panel], change == 3 ? 2 : 0);
+        if action == 7 {
+            flex_edit(&tree, panel).contents = change != 3;
+            YGNodeStyleSetDisplay(refs[panel], change != 3 ? 2 : 0);
+        }
+    } else if action == 8 || action == 9 {
+        if action == 9 {
+            flex_edit(&tree, donor).width = flex_points(17);
+            YGNodeStyleSetWidth(refs[donor], 17);
+        }
+        copy_style(&tree, &refs[0], panel, donor);
+    } else if action > 9 {
+        if action == 10 || action == 11 {
+            flex_edit(&tree, other).contents = true;
+            YGNodeStyleSetDisplay(refs[other], 2);
+        }
+        add_child(&tree, &refs[0], copy, other);
+        if action == 12 || action == 13 {
+            copy_style(&tree, &refs[0], other, donor);
+            if action == 13 {
+                flex_edit(&tree, donor).contents = false;
+                YGNodeStyleSetDisplay(refs[donor], 0);
+                copy_style(&tree, &refs[0], other, donor);
+            }
+        }
+        if action == 14 {
+            var ids: usize[2] = { panel, other };
+            var children: ReferenceNode*[2] = {refs[panel], refs[other]};
+            if !flex_set_children(&tree, copy, &ids[0], 2) { trap("Reorder rejected", 0); }
+            YGNodeSetChildren(refs[copy], &children[0], 2);
+        }
+        if action == 15 {
+            flex_remove_children(&tree, copy);
+            YGNodeRemoveAllChildren(refs[copy]);
+            compare_nodes(&tree, &refs[0], &c, false);
+            add_child(&tree, &refs[0], copy, panel);
+        }
+    }
+    for (var step = 0; step < 4; step++) {
+        if action == 11 && step == 2 {
+            if !flex_remove_child(&tree, copy, other) { trap("Sibling missing", 0); }
+            YGNodeRemoveChild(refs[copy], refs[other]);
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        if step == 3 { dir = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr; }
+        var width: f32 = step < 2 ? 97 : 85;
+        flex_layout(&tree, active, width, 72, dir);
+        YGNodeCalculateLayout(refs[active], width, 72, convert(u32, dir));
+        if nested { compare_leaf(&c, &tree, &refs[0], panel); }
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    if flex_node(&tree, other).parent == 0 { YGNodeFreeRecursive(refs[other]); }
+    YGNodeFreeRecursive(refs[donor]);
+    YGNodeFreeRecursive(refs[copy]);
+    oracle_close(config, &refs[0]);
+    return c;
+}
+
+// A width limit exposes two uses of the parent's display count.
+// The row can size a grower from its content, or wrap at a gap.
+fn row_history(seed: usize, wrong: bool): Comparison {
+    var key = seed - 1;
+    var web = (key & 1) != 0;
+    var early = (key & 2) != 0;
+    var wrap = (key & 4) != 0;
+    var reverse = (key & 8) != 0;
+    var nodes: FlexNode[6];
+    var links: FlexLink[2];
+    var refs: ReferenceNode*[7] = default;
+    var tree = flex_tree(&nodes[0], 6);
+    flex_share_storage(&tree, &links[0], 2);
+    tree.web_basis = web;
+    tree.errata = 0;
+    var row = flex_add(&tree, 0);
+    var root = flex_edit(&tree, row);
+    root.axis = FlexAxis.Row;
+    root.max_width = flex_points(100);
+    if wrap {
+        root.wrap = FlexWrap.Wrap;
+        root.gap = flex_points(20);
+    }
+    var growing = flex_edit(&tree, flex_add(&tree, row));
+    growing.width = flex_points(wrap ? 90 : 40);
+    growing.height = flex_points(10);
+    growing.min_width = flex_points(0);
+    if !wrap {
+        growing.grow = 1;
+        growing.basis = flex_points(0);
+    }
+    var panel = flex_add(&tree, row);
+    flex_edit(&tree, panel).position = FlexPosition.Absolute;
+    if early { flex_set_display(&tree, panel, FlexDisplay.Contents); }
+    var config = oracle_open(&tree, &refs[0], 7);
+    var copy = flex_clone(&tree, row);
+    refs[copy] = YGNodeClone(refs[row]);
+    if !early {
+        flex_set_display(&tree, panel, FlexDisplay.Contents);
+        YGNodeStyleSetDisplay(refs[panel], 2);
+    }
+    var c: Comparison = { name: "snapshot-row", seed: seed, verbose: true, ..default };
+    compare_nodes(&tree, &refs[0], &c, false);
+    var dir = reverse ? FlexDirection.Rtl : FlexDirection.Ltr;
+    flex_layout(&tree, copy, FlexUndefined, FlexUndefined, dir);
+    YGNodeCalculateLayout(refs[copy], FlexUndefined, FlexUndefined, convert(u32, dir));
+    for (var i: usize = 0; i < 2; i++) {
+        var id = flex_child_at(&tree, copy, i);
+        if id <= copy { trap("Expected snapshot to own the child", 0); }
+        refs[id] = YGNodeGetChild(refs[copy], i);
+    }
+    if wrong { flex_node(&tree, copy).layout.raw.width = 7; }
+    compare_nodes(&tree, &refs[0], &c, true);
+    YGNodeFreeRecursive(refs[copy]);
+    oracle_close(config, &refs[0]);
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var row = argc >= 2 && strcmp(argv[1], "--row") == 0;
+    var option = row ? 2 : 1;
+    var wrong = argc == option + 1 && strcmp(argv[option], "--wrong") == 0;
+    if argc != option && !wrong { return 2; }
+    var count: usize = row ? 16 : 1024;
+    var bad: usize = 0;
+    var visits: usize = 0;
+    for (var seed: usize = 1; seed <= count; seed++) {
+        var check = row ? row_history(seed, wrong) : display_history(seed, wrong);
+        if check.errors != 0 { bad++; }
+        visits += check.visits;
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u\n",
+        row ? "snapshot-row" : "panel", count, row ? count : count * 6, visits, "comparison", convert(u32, bad), 0);
+    return bad == 0 ? 0 : 1;
+}

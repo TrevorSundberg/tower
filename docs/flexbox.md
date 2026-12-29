@@ -20,7 +20,12 @@ Separate trees need separate writable storage.
 
 Call `flex_edit` for each edit session. This dirties the ancestor chain.
 Finish edits before calling `flex_layout` and reacquire the style pointer
-for the next edit. The edge, order, dimension, flex, grow, shrink and aspect
+for the next edit. A style pointer exposes only the final display of a
+session. Use `flex_set_display` for each transition through
+`FlexDisplay.Contents` when a shared list must observe both changes,
+even if the final display is unchanged. Read it with `flex_display`.
+Both functions belong to `flexbox.model`.
+The edge, order, dimension, flex, grow, shrink and aspect
 ratio setters compare the old and new values before invalidating layout.
 Use `flex_set_flex` for Yoga's numeric shorthand. With default settings,
 a positive value supplies growth and a zero basis, while a negative value
@@ -276,8 +281,14 @@ reader. Keep the tree and scratch storage stable while reading.
 `flex_read_layout_child(&reader, &id)` writes the next ID or zero at the
 end. It follows document order through transparent groups, including
 shared lists. Hidden children are returned. The style's `order` does
-not change this sequence. To get just the count, call
+not change this sequence. For Yoga's layout child count, call
 `flex_count_layout_children(tree, parent, pending, capacity, &count)`.
+The count and the number of IDs returned by the reader can differ.
+For example, a copy made with no transparent children remembers that
+fact. If a borrowed child becomes transparent, the copy can still report
+one direct child while the reader visits its descendants. An empty
+transparent child then yields zero IDs. Read to the end to enumerate
+the current sequence. Do not size an output array from the count alone.
 
 Each suspended sibling list needs one slot. Empty groups and a chain
 of only children need none. `tree.count` slots suffice for a valid tree.
@@ -1164,6 +1175,30 @@ in the owner suite. `open` has no credited equivalent.
   observations, 24,064 clone callbacks, 39,010 measurements and
   192,702 ordered visits. Late attachment compared 73,454 visits.
   Check both branches and the original without a listener too.
+- [x] Change an absolute child's display during cloning or while it is
+  shared. In [the small regression](../scaffolding/tests/flexbox/children_test.tower)
+  the borrowed panel keeps its 26 by 38 box and stays dirty without a
+  new layout. [The display comparison](../scaffolding/tests/flexbox/clone_display.tower)
+  checks 1,024 histories, 6,144 layouts and 72,264 node observations.
+  It covers style copies, direct edits, clone callbacks, removal and
+  reattachment. Run `clone_visits --absolute-contents` too. Each mode
+  matched 512 histories, 4,608 layouts and 99,840 node observations
+  with 21,184 visits, 7,424 with late attachment and zero with no
+  listener. Leaving the Tower clone opaque must fail all 512 histories.
+- [x] Use `clone_display --row` to check the same panel beside a
+  growing or wrapping item. Six of 16 histories failed before the
+  row fixes. With web flex basis the item contributes 40 points when
+  the copy predates the display change and zero otherwise. With a
+  90-point item and a 20-point gap, wrapping promotes the 100-point
+  cap to a definite width only in the first case. Check both directions.
+- [x] Check [wrapped roots](../scaffolding/tests/flexbox/root_caps.tower)
+  without cloning. Combine four axes, reverse wrapping, a resize,
+  fractional frames and gaps, percentage and point limits, and
+  absolute, hidden, transparent or ordinary siblings. The cap can
+  decide a column's wrap without resolving a child's percentage height.
+  The initial build failed 3,712 of 8,192 histories. Separating the
+  remaining column limit from the percentage basis fixed the last 928.
+  Check 24,576 layouts and 73,728 nodes per run.
 - [x] Exercise [shared child order](../scaffolding/tests/flexbox/shared_order.tower)
   in 576 histories and vary the clone callback during layout with
   `clone_visits --live`. The latter checks 782,848 nodes through 36,864
@@ -1395,11 +1430,19 @@ in the owner suite. `open` has no credited equivalent.
   256,272 child IDs in total. Check a missing child and a permutation
   with no count change. Read the correct list when sizing a borrowed
   empty group with a different successor under each parent.
+  With `--snapshots`, compare 92 additional lists and 198 IDs in
+  22 trees, including edits under two owners with no read between
+  them. The native count differed from the iterator length 36 times.
 - [x] Bound [attached subtree layout](../scaffolding/tests/flexbox/attached_layout.tower)
   at the requested parent, including a transparent parent with an
   outer sibling. In seed 1 the 11 by 7 child participates. The 17 by 13
   sibling keeps its dirty bit and undefined raw size until root layout.
   Compare 4,096 histories across 26,624 layouts and 153,088 node checks.
+  With `--grid`, switch between inner and outer grids while resizing,
+  reversing direction and editing both sides of the subtree boundary.
+  The 8,192 histories cover 69,632 layouts, 16,384 checks before
+  layout and 688,128 node observations. Changing the outer sibling's
+  notification must fail every history.
 - [x] Distinguish a [missing track size from auto](../scaffolding/tests/flexbox/model_test.tower).
   In a 100 by 40 grid with a nested 13 by 7 leaf the grid child
   must be zero wide when its column has no sizing functions.
@@ -1670,19 +1713,19 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 227 library tests, the 178 checks in the
+Run the 227 library tests, the 181 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 39 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-42 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
+45 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 454 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 457 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 135 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 170 and
+[components](../scaffolding/tests/flexbox/component_suite.tower) 173 and
 [sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 149.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -1815,6 +1858,7 @@ done
 "$out/clone_visits" --live || exit 1
 "$out/clone_visits" --live --late || exit 1
 "$out/clone_visits" --live --silent || exit 1
+"$out/clone_visits" --absolute-contents || exit 1
 "$out/default_warnings" || exit 1
 for edits in "" --edits; do
   "$out/grid_direction" $edits || exit 1
@@ -2180,6 +2224,12 @@ for mode in 0 1; do
     "$out/clone_visits-$mode" --live || exit 1
     "$out/clone_visits-$mode" --live --late || exit 1
     "$out/clone_visits-$mode" --live --silent || exit 1
+    for delay in "" --late --silent; do
+      "$out/clone_visits-$mode" --absolute-contents $delay || exit 1
+      rc=0
+      "$out/clone_visits-$mode" --keep-box $delay > "$out/keep-box-$mode$delay.log" || rc=$?
+      test "$rc" = 1 && grep -q 'failures=512$' "$out/keep-box-$mode$delay.log" || exit 1
+    done
     rc=0
     "$out/clone_visits-$mode" --wrong-clone > "$out/clone-bad-$mode.log" || rc=$?
     test "$rc" = 1 || exit 1
@@ -2343,7 +2393,7 @@ eight-byte style length if changing the toolchain.
 flags=(-std=c++20 -I"$y" -O0 -ffunction-sections -fdata-sections -ffp-contract=off)
 clang++-19 "${flags[@]}" -c "$y/yoga/algorithm/CalculateLayout.cpp" -o "$out/iterator.o" || exit 1
 clang++-19 "${flags[@]}" -femit-all-decls -c "$y/yoga/YGNodeStyle.cpp" -o "$out/edges.o" || exit 1
-for name in native_children native_edges attached_layout; do
+for name in native_children native_edges attached_layout clone_display root_caps; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 2 -o "$out/$name.o" || exit 1
   extra=()
   case "$name" in
@@ -2355,8 +2405,18 @@ for name in native_children native_edges attached_layout; do
   FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
 done
 "$out/native_edges" --edits || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/native_children" --snapshots || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/clone_display" --row || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/attached_layout" --grid || exit 1
+rc=0
+FLEXBOX_FUSED_SIZES=0 "$out/clone_display" --row --wrong > "$out/row-bad.log" || rc=$?
+test "$rc" = 1 && grep -q 'failures=16$' "$out/row-bad.log" || exit 1
+rc=0
+FLEXBOX_FUSED_SIZES=0 "$out/attached_layout" --grid --wrong > "$out/attached-grid-bad.log" || rc=$?
+test "$rc" = 1 && grep -q 'failures=8192$' "$out/attached-grid-bad.log" || exit 1
 for control in 'native_children --wrong 5' 'native_children --reorder 5' \
-  'native_edges --wrong 6' 'attached_layout --wrong 4096'; do
+  'native_edges --wrong 6' 'attached_layout --wrong 4096' 'clone_display --wrong 1024' \
+  'root_caps --wrong 8192'; do
   read -r name arg count <<< "$control"
   log="$out/$name-$arg.log"
   rc=0

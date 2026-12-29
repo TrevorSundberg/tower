@@ -524,10 +524,20 @@ fn flex_content_row(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*): bool {
         (policy & FlexPreserveRowWidth) != 0 { return false; }
     var limit = flow.measure_limit.width;
     if flex_width_conflict(&parent.style, limit) { return false; }
+    // A snapshot decides whether to take contributions from its stored
+    // count. Conflicting bounds still come from the live layout children.
+    var flatten = flex_unflattened(tree, parent);
+    if !flatten && parent.contents_mode == FlexContentsMode.Snapshot { return false; }
+    return flex_row_bounds_agree(tree, parent, limit, flatten);
+}
+
+fn flex_row_bounds_agree(tree: FlexTree*, parent: FlexNode*, limit: f32, flatten: bool): bool {
     for (var cursor = flex_front(parent); cursor.id != 0; cursor = flex_next(tree, cursor)) {
-        var style = &flex_node(tree, cursor.id).style;
-        if style.contents { return false; }
-        if !style.hidden && style.position != FlexPosition.Absolute &&
+        var child = flex_node(tree, cursor.id);
+        var style = &child.style;
+        if style.contents {
+            if !flatten || !flex_row_bounds_agree(tree, child, limit, true) { return false; }
+        } else if !style.hidden && style.position != FlexPosition.Absolute &&
             flex_width_conflict(style, limit) { return false; }
     }
     return true;

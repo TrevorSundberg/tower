@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// A maximum can become a definite size on overflow even when the
+// gap comes from an absolute or hidden sibling. Check both axes.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn capped(seed: usize, wrong: bool): Comparison {
+    var key = seed - 1;
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], 4);
+    if (key & 4) != 0 { tree.errata = 0; }
+    tree.web_basis = (key & 8) != 0;
+    var row = (key & 2) != 0;
+    var style = flex_edit(&tree, flex_add(&tree, 0));
+    style.axis = convert(FlexAxis, key & 3);
+    style.wrap = (key & 16) != 0 ? FlexWrap.Reverse : FlexWrap.Wrap;
+    style.gap = flex_points((key & 32) != 0 ? 20.25 : 2.75);
+    var cap = (key & 64) != 0 ? flex_percent(50) : flex_points(100);
+    if row { style.max_width = cap; }
+    else { style.max_height = cap; }
+    if (key & 128) != 0 { flex_set(&style.padding, FlexEdge.All, flex_points(2.125)); }
+    if (key & 256) != 0 { flex_set(&style.margin, FlexEdge.All, flex_points(1.25)); }
+    style.content_box = (key & 512) != 0;
+    var a = flex_edit(&tree, flex_add(&tree, 1));
+    a.width = flex_points(row ? 90 : 10);
+    a.height = flex_points(row ? 10 : 90);
+    if (key & 1024) != 0 { a.grow = 1; }
+    var b = flex_edit(&tree, flex_add(&tree, 1));
+    b.width = flex_points(7.25);
+    b.height = flex_points(7.25);
+    var kind = (key >> 11) & 3;
+    if kind == 0 { b.position = FlexPosition.Absolute; }
+    if kind == 1 { b.hidden = true; }
+    if kind == 2 { b.contents = true; }
+    var config = oracle_open(&tree, &refs[0], 5);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "root-caps", seed: seed, ..default };
+    for (var pass = 0; pass < 3; pass++) {
+        var dir = pass == 2 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var main: f32 = pass == 1 ? 230 : 200;
+        var owner: FlexSize = { width: row ? main : 50, height: row ? 50 : main };
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+    }
+    if wrong {
+        flex_node(&tree, 1).layout.raw.width = 7;
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc > 1 && !wrong { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    for (var seed: usize = 1; seed <= 8192; seed++) {
+        var c = capped(seed, wrong);
+        visits += c.visits;
+        if c.errors != 0 {
+            failed++;
+            printf("BAD %s seed=%zu errors=%zu\n", c.name, seed, convert(usize, c.errors), 0, "", 0, 0);
+        }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failed=%u\n",
+        "root-caps", 8192, 24576, visits, "comparison", convert(u32, failed), 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -9,6 +9,7 @@ enum FlexWrap: u8 { NoWrap, Wrap, Reverse }
 // logical keywords have distinct style values and placement rules.
 enum FlexAlign: u8 { Auto, Start, Center, End, Stretch, Baseline, Between, Around, Evenly, LogicalStart, LogicalEnd }
 enum FlexPosition: u8 { Relative, Absolute, Static }
+enum FlexDisplay: u8 { Flex, None, Contents, Grid, GridLanes }
 enum FlexOverflow: u8 { Visible, Hidden, Scroll, Clip }
 enum FlexEdge: u8 { Left, Top, Right, Bottom, Start, End, Horizontal, Vertical, All }
 enum FlexGutter: u8 { Column, Row, All }
@@ -146,8 +147,9 @@ struct FlexStyle {
     direction: FlexDirection; axis: FlexAxis; wrap: FlexWrap;
     justify: FlexAlign; items: FlexAlign; content: FlexAlign; align: FlexAlign;
     position: FlexPosition; hidden: bool; contents: bool; content_box: bool; overflow: FlexOverflow;
-    grid: FlexGrid*; display_grid: bool; display_lanes: bool;
+    display_grid: bool; display_lanes: bool;
     grow_set: bool; shrink_set: bool; web_shrink: bool;
+    grid: FlexGrid*;
 }
 
 struct FlexLayout {
@@ -171,11 +173,17 @@ struct FlexItem {
 // needs its own list until the layout takes ownership of each child.
 struct FlexLink { id: usize; next: FlexLink*; }
 struct FlexCursor { id: usize; index: usize; link: FlexLink*; }
+enum FlexContentsMode: u8 { Live, Snapshot }
 
 struct FlexNode {
     parent: usize; first: usize; last: usize; sibling: usize;
     links: FlexLink*;
-    style: FlexStyle; layout: FlexLayout; item: FlexItem;
+    // A snapshot keeps the direct display count even if the borrowed
+    // children later change. Ordinary lists can read the styles directly.
+    contents_count: i64;
+    style: FlexStyle; layout: FlexLayout;
+    last_fused_sizes: bool; last_loose: bool; last_definite: bool; last_hit: FlexHit;
+    item: FlexItem;
     measure: function(FlexSize, usize, FlexConstraint, FlexConstraint);
     measurement: FlexMeasurement;
     history: FlexHistory;
@@ -190,9 +198,10 @@ struct FlexNode {
     context: usize; config: FlexConfig*;
     reference_baseline: bool; selected: bool; zeroed: bool; released: bool; text: bool;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
-    last_owner: FlexSize; last_request: FlexSize; last_direction: FlexDirection; owner_direction: FlexDirection;
-    last_scale: f32; last_errata: u32; last_version: u32; last_web_basis: bool; last_lanes: bool;
-    last_fused_sizes: bool; last_loose: bool; last_definite: bool; last_hit: FlexHit;
+    contents_mode: FlexContentsMode;
+    last_owner: FlexSize; last_request: FlexSize;
+    last_direction: FlexDirection; owner_direction: FlexDirection; last_web_basis: bool; last_lanes: bool;
+    last_scale: f32; last_errata: u32; last_version: u32;
     last_offer: f32; origin: FlexSides;
 }
 
@@ -241,6 +250,8 @@ struct FlexTree {
     measuring_minimum: bool;
     // Keep completed child positions recoverable between alignment steps.
     retain_completed: bool;
+    prior_contents: bool;
+    editing_display: usize;
     measuring: FlexNode*;
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;
     released: usize;
@@ -485,14 +496,79 @@ fn flex_make_node(tree: FlexTree*, parent: usize, config: FlexConfig*, publish: 
         else if owner.first == 0 { owner.first = id; }
         else { flex_node(tree, owner.last).sibling = id; }
         owner.last = id;
+        flex_note_insertion(owner, node);
         flex_dirty(tree, parent);
     }
     return id;
 }
 
-fn flex_edit(tree: FlexTree*, id: usize): FlexStyle* {
+fn flex_note_insertion(owner: FlexNode*, child: FlexNode*): void {
+    if owner.contents_mode == FlexContentsMode.Snapshot && child.style.contents { owner.contents_count++; }
+}
+
+// An attached display transition refreshes the entire list. Once the
+// children are all owned there is no longer a separate count to maintain.
+fn flex_recount_contents(tree: FlexTree*, owner: FlexNode*): void {
+    owner.contents_count = 0;
+    owner.contents_mode = owner.links == null ? FlexContentsMode.Live : FlexContentsMode.Snapshot;
+    if owner.links == null { return; }
+    for (var pos = flex_front(owner); pos.id != 0; pos = flex_next(tree, pos)) {
+        if flex_node(tree, pos.id).style.contents { owner.contents_count++; }
+    }
+}
+
+// A mutable style exposes the result of one edit session. Finish it
+// before changing any other display, even under a different owner.
+// The next edit might change one of the children borrowed by this list.
+fn flex_finish_display_edit(tree: FlexTree*): void {
+    if tree.editing_display == 0 { return; }
+    var child = flex_node(tree, tree.editing_display);
+    tree.editing_display = 0;
+    if child.style.contents != tree.prior_contents && child.parent != 0 {
+        flex_recount_contents(tree, flex_node(tree, child.parent));
+    }
+}
+
+fn flex_unflattened(tree: FlexTree*, owner: FlexNode*): bool {
+    flex_finish_display_edit(tree);
+    return owner.contents_mode == FlexContentsMode.Snapshot && owner.contents_count == 0;
+}
+
+fn flex_display(tree: FlexTree*, id: usize): FlexDisplay {
+    var style = &flex_node(tree, id).style;
+    if style.display_lanes { return FlexDisplay.GridLanes; }
+    if style.display_grid { return FlexDisplay.Grid; }
+    if style.contents { return FlexDisplay.Contents; }
+    return style.hidden ? FlexDisplay.None : FlexDisplay.Flex;
+}
+
+// Use a setter for separate transitions that must be visible even
+// when the final display is the same as at the start of the edits.
+fn flex_set_display(tree: FlexTree*, id: usize, value: FlexDisplay): void {
+    flex_finish_display_edit(tree);
+    var node = flex_node(tree, id);
+    var before = flex_display(tree, id);
+    if before == value { return; }
+    node.style.hidden = value == FlexDisplay.None;
+    node.style.contents = value == FlexDisplay.Contents;
+    node.style.display_grid = value == FlexDisplay.Grid;
+    node.style.display_lanes = value == FlexDisplay.GridLanes;
     flex_dirty(tree, id);
-    return &flex_node(tree, id).style;
+    if (before == FlexDisplay.Contents) != node.style.contents && node.parent != 0 {
+        var owner = flex_node(tree, node.parent);
+        if owner.contents_mode != FlexContentsMode.Live { flex_recount_contents(tree, owner); }
+    }
+}
+
+fn flex_edit(tree: FlexTree*, id: usize): FlexStyle* {
+    flex_finish_display_edit(tree);
+    var node = flex_node(tree, id);
+    if node.parent != 0 && flex_node(tree, node.parent).contents_mode == FlexContentsMode.Snapshot {
+        tree.editing_display = id;
+        tree.prior_contents = node.style.contents;
+    }
+    flex_dirty(tree, id);
+    return &node.style;
 }
 
 fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {

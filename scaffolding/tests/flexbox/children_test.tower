@@ -1578,3 +1578,134 @@ test() {
     assert(!flex_grid_enabled(&tree, parent));
     assert(flex_node(&tree, group).parent == source && tree.count == 6 && tree.link_count == 3);
 }
+
+fn transparent_panel(context: usize, source: usize, parent: usize, index: usize): usize {
+    var tree = bits(FlexTree*, context);
+    var copy = flex_clone(tree, source);
+    flex_set_display(tree, copy, FlexDisplay.Contents);
+    return copy;
+}
+
+// The list records an ordinary absolute panel. The callback edits a
+// detached copy, or the original parent edits its still-shared panel.
+test() {
+    for (var variant = 0; variant < 2; variant++) {
+        var nodes: FlexNode[4];
+        var links: FlexLink[1];
+        var tree = flex_tree(&nodes[0], 4);
+        flex_share_storage(&tree, &links[0], 1);
+        var cfg = flex_config();
+        cfg.context = bits(usize, &tree);
+        if variant == 0 { cfg.clone = transparent_panel; }
+        var root = flex_add_configured(&tree, 0, &cfg);
+        var item = flex_add_configured(&tree, root, &cfg);
+        var style = flex_edit(&tree, item);
+        style.position = FlexPosition.Absolute;
+        style.width = flex_points(26);
+        style.height = flex_points(38);
+        flex_layout(&tree, root, 150, 72, FlexDirection.Ltr);
+        flex_node(&tree, item).new_layout = false;
+        var copy = flex_clone(&tree, root);
+        if variant != 0 { flex_edit(&tree, item).contents = true; }
+        flex_layout(&tree, copy, 112, 72, FlexDirection.Ltr);
+        var id = flex_child_at(&tree, copy, 0);
+        var child = flex_node(&tree, id);
+        assert(id != item && child.parent == copy && flex_node(&tree, item).parent == root);
+        assert(flex_display(&tree, id) == FlexDisplay.Contents);
+        assert(child.layout.raw.width == 26 && child.layout.raw.height == 38);
+        assert(child.layout.size.width == 26 && child.layout.size.height == 38);
+        assert(child.dirty && !child.new_layout);
+        var count: usize = 0;
+        var reader = flex_layout_children(&tree, copy, null, 0);
+        assert(flex_count_layout_children(&tree, copy, null, 0, &count) && count == 1);
+        assert(flex_read_layout_child(&reader, &count) && count == 0);
+        assert(flex_remove_child(&tree, copy, id));
+        assert(flex_insert_child(&tree, copy, id, 0));
+        assert(flex_count_layout_children(&tree, copy, null, 0, &count) && count == 1);
+        if variant == 0 {
+            flex_remove_children(&tree, copy);
+            assert(flex_insert_child(&tree, copy, id, 0));
+        } else {
+            flex_set_display(&tree, id, FlexDisplay.Flex);
+            flex_set_display(&tree, id, FlexDisplay.Contents);
+        }
+        assert(flex_count_layout_children(&tree, copy, null, 0, &count) && count == 0);
+        flex_layout(&tree, copy, 112, 72, FlexDirection.Ltr);
+        assert(!child.dirty && child.new_layout && child.layout.size.width == 0);
+    }
+}
+
+// The absolute sibling ends up transparent in both trees. A copy made
+// before the edit still charges the gap or takes a row contribution.
+test() {
+    for (var variant = 0; variant < 6; variant++) {
+        var early = variant % 2 == 0;
+        var wrap = variant >= 2;
+        var column = variant >= 4;
+        var nodes: FlexNode[6];
+        var links: FlexLink[2];
+        var tree = flex_tree(&nodes[0], 6);
+        flex_share_storage(&tree, &links[0], 2);
+        tree.web_basis = true;
+        tree.errata = 0;
+        var row = flex_add(&tree, 0);
+        var style = flex_edit(&tree, row);
+        style.axis = column ? FlexAxis.Column : FlexAxis.Row;
+        if column { style.max_height = flex_points(100); }
+        else { style.max_width = flex_points(100); }
+        if wrap {
+            style.wrap = FlexWrap.Wrap;
+            style.gap = flex_points(20);
+        }
+        var item = flex_edit(&tree, flex_add(&tree, row));
+        item.width = flex_points(column ? 10 : (wrap ? 90 : 40));
+        item.height = flex_points(column ? 90 : 10);
+        item.min_width = flex_points(0);
+        if !wrap {
+            item.grow = 1;
+            item.basis = flex_points(0);
+        }
+        var panel = flex_add(&tree, row);
+        flex_edit(&tree, panel).position = FlexPosition.Absolute;
+        if early { flex_set_display(&tree, panel, FlexDisplay.Contents); }
+        var copy = flex_clone(&tree, row);
+        if !early { flex_set_display(&tree, panel, FlexDisplay.Contents); }
+        flex_layout(&tree, copy, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var extent: f32 = wrap ? (early ? 90 : 100) : (early ? 0 : 40);
+        assert(flex_along(flex_node(&tree, copy).layout.raw, !column) == extent);
+        var first = flex_child_at(&tree, copy, 0);
+        assert(flex_along(flex_node(&tree, first).layout.raw, !column) == (wrap ? 90 : extent));
+    }
+}
+
+// Borrowed lists can suspend more sibling sequences than the small
+// inline reader holds. Check both traversal and a second fresh start.
+test() {
+    var nodes: FlexNode[13];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], 13);
+    flex_share_storage(&tree, &links[0], 2);
+    var root = flex_add(&tree, 0);
+    var top = flex_add(&tree, root);
+    var after = flex_add(&tree, root);
+    var copy = flex_clone(&tree, root);
+    flex_set_display(&tree, top, FlexDisplay.Contents);
+    var group = top;
+    var ends: usize[4];
+    for (var i = 0; i < 4; i++) {
+        var nested = flex_add(&tree, group);
+        ends[i] = flex_add(&tree, group);
+        flex_set_display(&tree, nested, FlexDisplay.Contents);
+        group = nested;
+    }
+    var first = flex_add(&tree, group);
+    var order: usize[7] = { first, ends[3], ends[2], ends[1], ends[0], after, 0 };
+    var reader: FlexBoxReader;
+    for (var pass = 0; pass < 2; pass++) {
+        var id: usize = 0;
+        for (var i: usize = 0; i < 7; i++) {
+            id = flex_read_box(&tree, flex_node(&tree, copy), &reader, id);
+            assert(id == order[i]);
+        }
+    }
+}

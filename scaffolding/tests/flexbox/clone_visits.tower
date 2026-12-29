@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Linux x64 hosted comparison. Link with the Event::publish wrapper
 // used by absolute_events. IDs follow observed allocation order.
-// Arguments are [--live|--wrong-clone] [--late|--silent] [first [last]]. A single seed
+// Use [--live|--wrong-clone|--absolute-contents|--keep-box] [--late|--silent] [first [last]]. A single seed
 // reports every visit and interleaved event for that history.
 // Blocks of 1,024 combine the primary or split config with and
 // without edits to the source branches after a shallow copy.
@@ -25,7 +25,7 @@ extern fn YGNodeSwapChild(parent: ReferenceNode*, node: ReferenceNode*, index: u
 extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
     callback: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
 
-enum Choice: u8 { Default, Copy, Mixed, Width, Content, Toggle, Fresh, Alternate, Box, Hide }
+enum Choice: u8 { Default, Copy, Mixed, Width, Content, Toggle, Fresh, Alternate, Box, Hide, Transparent }
 enum Listen: u8 { Always, Late, Silent }
 
 struct Branch {
@@ -37,6 +37,7 @@ struct Branch {
     trace: Trace[4]; order: u32;
     switched: bool; silent: bool; secondary: usize;
     live: bool; fallback: usize; custom: usize; dirty: usize; alternate: usize;
+    transparent: bool; keep_box: bool; replacements: usize;
 }
 
 struct Totals {
@@ -44,6 +45,7 @@ struct Totals {
     callbacks: usize; clones: usize; measured: usize; released: usize;
     state: usize; trace: usize; lifecycle: usize; observed: usize; events: VisitFailures;
     fallback: usize; custom: usize; dirty: usize; alternate: usize;
+    replacements: usize;
 }
 
 // Kind in the low two decimal digits, node in the next two. The clone
@@ -81,12 +83,16 @@ fn watch(context: usize, node: ReferenceNode*, kind: u32): void {
     stamp(log, kind, identity(log, node), 0, 0);
 }
 
-fn request(log: Branch*, source: usize, owner: usize, index: usize, contents: bool): Choice {
+fn request(log: Branch*, source: usize, owner: usize, index: usize, contents: bool, panel: bool): Choice {
     log.callbacks++;
     var choice = log.choice;
     if choice == Choice.Mixed { choice = index == 0 ? Choice.Default : Choice.Copy; }
     if choice == Choice.Alternate { choice = log.callbacks % 2 == 0 ? Choice.Content : Choice.Width; }
     if log.live {
+        if log.transparent && panel && !contents {
+            choice = Choice.Transparent;
+            log.replacements++;
+        }
         if choice == Choice.Default || choice == Choice.Toggle { log.fallback++; }
         else {
             if contents { choice = choice == Choice.Width ? Choice.Hide : Choice.Box; }
@@ -102,7 +108,8 @@ fn copy_local(context: usize, source: usize, owner: usize, index: usize): usize 
     var tree = log.tree;
     var config = flex_node(tree, owner).config;
     if flex_child_at(tree, owner, index) != source { trap("Wrong Tower clone source", 0); }
-    var choice = request(log, source, owner, index, flex_node(tree, source).style.contents);
+    var original = flex_node(tree, source);
+    var choice = request(log, source, owner, index, original.style.contents, original.first != 0);
     if choice == Choice.Default { return 0; }
     if choice == Choice.Toggle {
         log.switched = !log.switched;
@@ -116,6 +123,11 @@ fn copy_local(context: usize, source: usize, owner: usize, index: usize): usize 
         return leaf;
     }
     var result = flex_clone(tree, source);
+    if choice == Choice.Transparent && !log.keep_box {
+        var replacement = flex_edit(tree, result);
+        replacement.hidden = false;
+        replacement.contents = true;
+    }
     if choice == Choice.Box || choice == Choice.Hide {
         var style = flex_edit(tree, result);
         style.contents = false;
@@ -134,7 +146,7 @@ fn copy_native(source: ReferenceNode*, owner: ReferenceNode*, index: usize): Ref
     var log = bits(Branch*, YGConfigGetContext(config).context);
     if YGNodeGetChild(owner, index) != source { trap("Wrong native clone source", 0); }
     var choice = request(log, identity(log, source), identity(log, owner), index,
-        log.live && YGNodeStyleGetDisplay(source) == 2);
+        log.live && YGNodeStyleGetDisplay(source) == 2, YGNodeGetChildCount(source) != 0);
     if choice == Choice.Default { return null; }
     if choice == Choice.Toggle {
         log.switched = !log.switched;
@@ -148,6 +160,7 @@ fn copy_native(source: ReferenceNode*, owner: ReferenceNode*, index: usize): Ref
         return leaf;
     }
     var result = YGNodeClone(source);
+    if choice == Choice.Transparent { YGNodeStyleSetDisplay(result, 2); }
     if choice == Choice.Box || choice == Choice.Hide {
         YGNodeStyleSetDisplay(result, choice == Choice.Hide ? 1 : 0);
     }
@@ -270,7 +283,8 @@ fn check_layout(c: Comparison*, a: Branch*, b: Branch*, totals: Totals*): bool {
     return ok;
 }
 
-fn history(seed: u32, listen: Listen, live: bool, wrong: bool, verbose: bool, totals: Totals*): void {
+fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool, keep_box: bool,
+    verbose: bool, totals: Totals*): void {
     var key = seed - 1;
     var shape = (key / 8) % 8;
     var flags = key / 64;
@@ -284,6 +298,9 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, verbose: bool, to
     var b: Branch = { choice: a.choice, silent: listen != Listen.Always, ..default };
     a.live = live;
     b.live = live;
+    a.transparent = transparent;
+    b.transparent = transparent;
+    a.keep_box = keep_box;
     var settings = flex_config();
     settings.clone = copy_local;
     settings.context = bits(usize, &a);
@@ -444,6 +461,7 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, verbose: bool, to
     totals.released += b.released;
     totals.fallback += b.fallback;
     totals.custom += b.custom;
+    totals.replacements += b.replacements;
     totals.dirty += b.dirty;
     totals.alternate += b.alternate;
     if c.errors != 0 { totals.failed++; }
@@ -451,17 +469,27 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, verbose: bool, to
 
 export fn main(argc: i32, argv: u8**): i32 {
     var wrong = argc > 1 && strcmp(argv[1], "--wrong-clone") == 0;
-    var live = wrong || (argc > 1 && strcmp(argv[1], "--live") == 0);
+    var keep_box = argc > 1 && strcmp(argv[1], "--keep-box") == 0;
+    var transparent = keep_box || (argc > 1 && strcmp(argv[1], "--absolute-contents") == 0);
+    var live = wrong || transparent || (argc > 1 && strcmp(argv[1], "--live") == 0);
     if live { argc--; argv++; }
     var listen = Listen.Always;
     if argc > 1 && strcmp(argv[1], "--silent") == 0 { listen = Listen.Silent; }
     if argc > 1 && strcmp(argv[1], "--late") == 0 { listen = Listen.Late; }
     if listen != Listen.Always { argc--; argv++; }
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
-    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 4096);
-    if first > last || last > 4096 || argc > 3 { return 2; }
+    var limit: u32 = transparent ? 512 : 4096;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : limit);
+    if first == 0 || first > last || last > limit || argc > 3 { return 2; }
     var totals: Totals = default;
-    for (var seed = first; seed <= last; seed++) { history(seed, listen, live, wrong, argc == 2, &totals); }
+    for (var seed = first; seed <= last; seed++) {
+        // The absolute panel is shape five in each block of 64. Keep
+        // the original seed numbers in diagnostics and event traces.
+        var key = seed - 1;
+        var source = transparent ? 41 + (key / 8) * 64 + key % 8 : seed;
+        history(source, listen, live, wrong, transparent, keep_box, argc == 2, &totals);
+    }
+    if transparent { printf("PANEL %s replacements=%zu\n", "clone", totals.replacements, 0, 0, "", 0, 0); }
     if live {
         printf("LIVE %s alternate=%zu fallback=%zu custom=%zu %s dirty=%u\n", "clone", totals.alternate,
             totals.fallback, totals.custom, "containers", convert(u32, totals.dirty), 0);

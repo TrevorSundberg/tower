@@ -8,8 +8,11 @@ import trees;
 import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.children;
+import ..library.flexbox.style;
 
 extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeCopyStyle(node: ReferenceNode*, source: ReferenceNode*): void;
 extern fn YGNodeRemoveAllChildren(owner: ReferenceNode*): void;
 extern fn _ZN8facebook4yoga4Node11insertChildEPS1_m(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
 extern fn _ZNK8facebook4yoga4Node17getLayoutChildrenEv(node: ReferenceNode*): ReferenceNode*;
@@ -37,6 +40,7 @@ fn open_iterator(range: ReferenceNode**, end: bool, it: Iterator*): void {
 
 struct Audit {
     trees: usize; lists: usize; items: usize; mismatches: usize;
+    distinct_counts: usize;
     wrong: bool; reorder: bool; seed: usize;
 }
 
@@ -75,7 +79,10 @@ fn compare_list(a: Audit*, tree: FlexTree*, refs: ReferenceNode**, owner: usize)
         }
         index++;
     }
-    if index != count || total != count || id != 0 { matches = false; }
+    // The native count can still describe the direct list when a child
+    // became transparent in its other owner after a snapshot was taken.
+    if index != count { a.distinct_counts++; }
+    if total != count || id != 0 { matches = false; }
     if !matches {
         if a.mismatches < 5 {
             printf("DIFF %s seed=%zu parent=%zu remaining=%zu %s tower=%u yoga=%u\n",
@@ -158,8 +165,97 @@ fn history(a: Audit*, seed: usize): void {
     }
 }
 
+fn snapshots(a: Audit*): void {
+    for (var seed: usize = 1; seed <= 16; seed++) {
+        var nodes: FlexNode[9];
+        var links: FlexLink[5];
+        var refs: ReferenceNode*[10] = default;
+        var tree = flex_tree(&nodes[0], 9);
+        flex_share_storage(&tree, &links[0], 5);
+        var root = flex_add(&tree, 0);
+        refs[root] = YGNodeNew();
+        defer YGNodeFreeRecursive(refs[root]);
+        a.seed = seed;
+        a.trees++;
+        for (var i: usize = 0; i < 4; i++) {
+            var id = flex_add(&tree, root);
+            refs[id] = YGNodeNew();
+            YGNodeInsertChild(refs[root], refs[id], i);
+        }
+        var copy = flex_clone(&tree, root);
+        refs[copy] = YGNodeClone(refs[root]);
+        defer YGNodeFreeRecursive(refs[copy]);
+        for (var i: usize = 0; i < 4; i++) {
+            if ((seed - 1) >> i) % 2 == 0 { continue; }
+            flex_set_display(&tree, i + 2, FlexDisplay.Contents);
+            YGNodeStyleSetDisplay(refs[i + 2], 2);
+        }
+        compare_list(a, &tree, &refs[0], root);
+        compare_list(a, &tree, &refs[0], copy);
+        var peer = flex_add(&tree, copy);
+        refs[peer] = YGNodeNew();
+        YGNodeInsertChild(refs[copy], refs[peer], 4);
+        compare_list(a, &tree, &refs[0], copy);
+        display(&tree, &refs[0], peer, 2);
+        compare_list(a, &tree, &refs[0], copy);
+        display(&tree, &refs[0], peer, 0);
+        compare_list(a, &tree, &refs[0], copy);
+    }
+    // The edit to the owned peer recounts the copy before the other
+    // owner changes the borrowed child. No read separates the two edits.
+    for (var variant = 0; variant < 6; variant++) {
+        var nodes: FlexNode[4];
+        var links: FlexLink[2];
+        var refs: ReferenceNode*[5] = default;
+        var tree = flex_tree(&nodes[0], 4);
+        flex_share_storage(&tree, &links[0], 2);
+        var root = flex_add(&tree, 0);
+        var item = flex_add(&tree, root);
+        refs[root] = YGNodeNew();
+        defer YGNodeFreeRecursive(refs[root]);
+        refs[item] = YGNodeNew();
+        YGNodeInsertChild(refs[root], refs[item], 0);
+        var copy = flex_clone(&tree, root);
+        refs[copy] = YGNodeClone(refs[root]);
+        defer YGNodeFreeRecursive(refs[copy]);
+        var peer = flex_add(&tree, 0);
+        refs[peer] = YGNodeNew();
+        display(&tree, &refs[0], peer, 2);
+        if !flex_insert_child(&tree, copy, peer, 1) { trap("Peer rejected", 0); }
+        YGNodeInsertChild(refs[copy], refs[peer], 1);
+        if variant < 3 { display(&tree, &refs[0], peer, 0); }
+        else {
+            flex_set_display(&tree, peer, FlexDisplay.Flex);
+            YGNodeStyleSetDisplay(refs[peer], 0);
+        }
+        if variant % 3 == 0 { display(&tree, &refs[0], item, 2); }
+        else if variant % 3 == 1 {
+            flex_set_display(&tree, item, FlexDisplay.Contents);
+            YGNodeStyleSetDisplay(refs[item], 2);
+        } else {
+            var donor = YGNodeNew();
+            defer YGNodeFreeRecursive(donor);
+            YGNodeStyleSetDisplay(donor, 2);
+            var style = flex_default_style();
+            style.contents = true;
+            if !flex_copy_style(&tree, item, &style, null) { trap("Style rejected", 0); }
+            YGNodeCopyStyle(refs[item], donor);
+        }
+        a.seed = convert(usize, 17 + variant);
+        a.trees++;
+        compare_list(a, &tree, &refs[0], copy);
+        compare_list(a, &tree, &refs[0], root);
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var a: Audit = default;
+    if argc == 2 && strcmp(argv[1], "--snapshots") == 0 {
+        snapshots(&a);
+        printf("TOTAL %s trees=%zu lists=%zu items=%zu %s separate=%u failures=%u\n",
+            "snapshots", a.trees, a.lists, a.items, "comparison", convert(u32, a.distinct_counts), convert(u32, a.mismatches));
+        return a.mismatches == 0 && a.distinct_counts == 36 ? 0 : 1;
+    }
     a.wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
     a.reorder = argc == 2 && strcmp(argv[1], "--reorder") == 0;
     if argc > 1 && !a.wrong && !a.reorder { return 2; }

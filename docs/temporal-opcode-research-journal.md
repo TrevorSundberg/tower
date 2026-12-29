@@ -280675,3 +280675,116 @@ and 345.5 ms for a generic assertion, 3263.5 and 3269 ms for the statement
 suite. Ranges overlap. See the Language audit in
 `roadmap-20261229-generic-inspection/conditions/library` and
 `roadmap-20261229-assertion-scope` for controls and samples.
+
+## Flexbox shared display changes and wrap limits, December 29, 2026
+
+The previous Flexbox change reached main as `ff40f609` after the local
+recipe passed tree `c0f8ed77c8c150715ff82aa6d34a62f55d14149b`.
+Jenkins 1334 passed all six Flexbox groups in 37.09 to 57.51 seconds.
+It later failed the Temporal timing comparison for `recursive.wasm`
+at revision 100. Repair took 3,242,589 ns against 112,915 ns fresh.
+The wrong-result counter was zero. That build published no site.
+
+Continuing on Linux worker 6 after the move recorded above, the base
+for this investigation was `78316150`. Yoga stayed read-only at
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. See `Node.h`, `Node.cpp`,
+`YGNodeStyle.cpp`, `YGNode.cpp`, `OrderedChildren.h` and
+`CalculateLayout.cpp` in that checkout. The machine-local evidence
+directory is `~/projects/flexbox-evidence/swarm/display-7831`.
+The exact commands are in `commands.md`. The reproduction section of
+[the ledger](flexbox.md) uses a separate output directory.
+
+A clone callback changed a detached absolute panel to display contents.
+Seed 41 of the earlier listener study lost the 26 by 38 box at pass 3.
+The same loss happens without a callback when the source owner edits a
+still-shared child or copies a style onto it. The native parent remembers
+the number of direct transparent children at the time of the copy.
+An attached transition recounts the list. Substitution during cloning
+keeps its previous count. Removing just one child can leave a negative
+adjustment until reinsertion. Clearing a nonempty list resets the count.
+A layout reader still enumerates current descendants. In 36 of 92 lists
+the native count differed from the number of IDs in that sequence.
+
+Keep the separate count on snapshots. Use the actual list for basis
+measurement and absolute descendants. Keep ordered placement and
+cleanup consistent with the recorded count. The shared reader holds
+two suspended cursors inline. Deeper branches can repeat part of the
+walk to recover the next position without allocating. Finishing mutable
+edits only at the next read of the parent failed three interleavings.
+Finish the previous display edit before changing another owner. Use
+`flex_set_display` for multiple observable changes within a session.
+The layout of the records changed. Rebuild clients. Reordering fields
+kept the Linux x64 node at 1,072 bytes.
+
+Replaying `clone_display` failed 768 of 1,024 histories before the fix.
+`clone_visits --absolute-contents` failed all 512. Both now agree on
+Linux x64 and QEMU Arm64 with `FLEXBOX_FUSED_SIZES=0` and `1`.
+The latter observes 99,840 nodes in 4,608 layouts per run. An early
+test assertion used the always-on count of 21,184 reference visits for
+late and silent listeners too. Verify those modes separately against
+7,424 and zero. The linked original and revised runs retain their logs.
+There were also 43 removal and style sequences per configuration.
+Two other variants that switch a transparent panel from absolute to
+relative ended in C++ exceptions in the earlier study. They remain
+outside the passing totals.
+
+The first shared-list fix still missed six of 16 constrained rows.
+With web flex basis an item could contribute zero instead of 40.
+With a 20-point gap and a 90-point item, a wrapping root could stop at
+90 instead of its 100-point limit. Count gaps from the recorded list
+and promote an overflowing fit-content offer before distribution.
+`root_caps` failed 3,712 of 8,192 histories on the original revision.
+The remaining 928 after the first change were columns without the
+legacy percentage-height behavior. The column can use its maximum to
+wrap without supplying it as a percentage basis. The final comparison
+covers 24,576 layouts and 73,728 node observations per configuration.
+Flipping the root width fails every history. `attached_layout --grid`
+also checks 8,192 histories including 16,384 reads before layout and
+69,632 layouts. Flipping just the outer sibling notification fails all
+8,192. These are custom comparisons outside the registration count.
+
+The fresh upstream run in `full/cwOriginal.log` passed all 4,043
+enabled registrations. The JavaScript runner also reports four
+benchmarks. The two additional native executables each ran five tests.
+All three registrations of the disabled nested percentage case remain
+skipped. The by-name ledger in `qualified/out/rebuilt-inventory.tsv`
+matches the earlier one. The companion map in `qualified/locations.tsv`
+still has 13 indirect and nine checked-error comparisons among 673.
+The remaining 3,370 enabled registrations are generated matches.
+This accounting does not establish full parity.
+
+Independent checks used Tower built from `ff40f609`, Clang 19,
+GCC 12, OpenJDK 17, Node 22 and 228 frozen Flexbox source files.
+The first row test needed the pixels import. The first evidence page
+attempt ran before the second Arm64 log existed. Waiting for both
+modes fixed that check. All 457 tests agreed by source location across
+native groups and independent discovery using one and four jobs,
+including interpreter runs. Five three-worker runs agreed with scalar
+results. The owner access test passed five runs each under TSan and
+ASan. Both Stronghold interpreters accepted the existing slot proof
+and rejected the overlapping write. Broader ownership proofs remain
+open for the caller-managed tree, edit pointer and cursor storage.
+
+The first seed-range job exited 143 with 116 completed batches. A
+complete rerun of its 256 batches matched those 116 captured logs.
+Combined with 630 disjoint batches, each mode matched 28,377,088
+histories or trees on x64 and 149,504 on emulated Arm64. See
+`qualified/out/broad/families.tsv` for the 22 families and node counts.
+The additional 414 program runs include 80 deliberate failures.
+The 104 focused runs include both positive and negative controls.
+
+Seven alternating runs pinned to CPU 12 used 1,057 nodes and 1,024
+edits. Median times in `bench4/medians.txt` were 107.653 ms on the
+original source, 106.653 ms after the changes and 62.733 ms for C++.
+The new Tower trace used one 1,133,104-byte setup allocation and zero
+during edits. The C++ trace used 752,344 bytes in 1,289 calls at setup
+and 524,288 in 2,048 calls during edits. This single workload does not
+represent general throughput. Fast-forwarding to `20202c67` preserved
+all 228 Flexbox hashes. The report manifest covers 101 files after
+checking the manual recipe's relative paths from its own directory.
+
+Next compare clone callbacks inside a grid with automatic placement,
+edited line starts and reordered siblings. Keep interruption, host
+errors and platform-specific checks open. Temporal replay versus a
+fresh UI layout and GPU work still follow correctness. The exact-tree
+gate runs via the repository hooks after staging the scoped change.

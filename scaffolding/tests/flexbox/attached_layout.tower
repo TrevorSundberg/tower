@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Lay out an attached subtree. Check the other branches after every call.
+// --grid selects nested grids with edits. --wrong perturbs the outer peer.
 import tower;
 import oracle;
 import ..library.libc;
@@ -7,11 +8,25 @@ import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
-fn sample(seed: usize, wrong: bool): Comparison {
+enum Fault: u8 { None, Dirty, Notification }
+
+fn observe(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, id: usize,
+    size: FlexSize, dir: FlexDirection, outside: usize, fault: Fault): void {
+    flex_layout(tree, id, size.width, size.height, dir);
+    YGNodeCalculateLayout(refs[id], size.width, size.height, convert(u32, dir));
+    if fault != Fault.None {
+        var peer = flex_node(tree, outside);
+        if fault == Fault.Dirty { peer.dirty = !peer.dirty; }
+        else { peer.new_layout = !peer.new_layout; }
+    }
+    compare_nodes(tree, refs, c, true);
+}
+
+fn sample(c: Comparison*, wrong: bool): void {
     var nodes: FlexNode[16];
     var refs: ReferenceNode*[17] = default;
     var tree = flex_tree(&nodes[0], 16);
-    var code = seed - 1;
+    var code = c.seed - 1;
     var root = flex_add(&tree, 0);
     var owner = root;
     if (code & 2048) != 0 {
@@ -48,35 +63,117 @@ fn sample(seed: usize, wrong: bool): Comparison {
     if (code & 256) != 0 { flex_edit(&tree, root).contents = true; }
     var config = oracle_open(&tree, &refs[0], 17);
     defer oracle_close(config, &refs[0]);
-    var c: Comparison = { name: "subtree", seed: seed, verbose: seed == 1, ..default };
     if (code & 512) != 0 {
-        compare_tree(&tree, &refs[0], &c, { width: 107, height: 63 }, FlexDirection.Ltr);
+        compare_tree(&tree, &refs[0], c, { width: 107, height: 63 }, FlexDirection.Ltr);
     }
     for (var step = 0; step < 6; step++) {
         var id = step < 4 ? scope : root;
         var w: f32 = step < 2 ? 84 : 67;
         var dir = step < 3 ? FlexDirection.Ltr : FlexDirection.Rtl;
-        flex_layout(&tree, id, w, 63, dir);
-        YGNodeCalculateLayout(refs[id], w, 63, convert(u32, dir));
-        if wrong && step == 0 { var sibling = flex_node(&tree, outer); sibling.dirty = !sibling.dirty; }
-        compare_nodes(&tree, &refs[0], &c, true);
+        observe(&tree, &refs[0], c, id, { width: w, height: 63 }, dir, outer,
+            wrong && step == 0 ? Fault.Dirty : Fault.None);
     }
-    return c;
+}
+
+// The selected subtree can start at the inner grid or at a transparent
+// wrapper around it. Its layout must leave both outer siblings alone.
+fn grid_sample(c: Comparison*, wrong: bool): void {
+    var code = c.seed - 1;
+    var nodes: FlexNode[12];
+    var refs: ReferenceNode*[13] = default;
+    var tree = flex_tree(&nodes[0], 12);
+    tree.scale = (code & 1) == 0 ? 0 : 2;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Points, value: 37.25 };
+    columns[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    var outer: FlexGrid = { by_column: (code & 2) != 0, dense: (code & 8) != 0, ..default };
+    var inner: FlexGrid = { by_column: (code & 4) != 0, dense: (code & 16) != 0, ..default };
+    outer.columns.tracks = { data: &columns[0], count: 2 };
+    inner.columns.tracks = outer.columns.tracks;
+
+    var root = flex_add(&tree, 0);
+    var parent = flex_edit(&tree, root);
+    parent.display_grid = true;
+    parent.grid = &outer;
+    parent.column_gap = flex_points(1.25);
+    var leading = flex_edit(&tree, flex_add(&tree, root));
+    leading.width = flex_points(13);
+    leading.height = flex_points(4.5);
+    if (code & 32) != 0 { leading.order = 1; }
+    var scope = flex_add(&tree, root);
+    var board = scope;
+    if (code & 64) != 0 {
+        flex_edit(&tree, scope).contents = true;
+        board = flex_add(&tree, scope);
+    }
+    var panel = flex_edit(&tree, board);
+    panel.display_grid = true;
+    panel.grid = &inner;
+    panel.column_gap = flex_points(2.5);
+    var group = flex_add(&tree, board);
+    flex_edit(&tree, group).contents = true;
+    var item = flex_add(&tree, group);
+    var card = flex_edit(&tree, item);
+    card.width = flex_points(14.75);
+    card.height = flex_points(11);
+    var next = flex_edit(&tree, flex_add(&tree, board));
+    next.width = (code & 128) != 0 ? flex_percent(50) : flex_points(12.5);
+    next.height = flex_points(16.25);
+    if (code & 256) != 0 { flex_edit(&tree, flex_add(&tree, board)).contents = true; }
+    var outside = flex_add(&tree, root);
+    var peer = flex_edit(&tree, outside);
+    peer.width = flex_points(17.25);
+    peer.height = flex_points(5);
+    if (code & 512) != 0 { peer.position = FlexPosition.Absolute; }
+    peer.hidden = (code & 1024) != 0;
+
+    var config = oracle_open(&tree, &refs[0], 13);
+    defer oracle_close(config, &refs[0]);
+    var initial = (code & 2048) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var flip = initial == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    if (code & 4096) != 0 {
+        compare_tree(&tree, &refs[0], c, { width: 152.5, height: 91.25 }, initial);
+    }
+    for (var step = 0; step < 8; step++) {
+        // Check dirty state before either edit can trigger a layout.
+        if step == 2 || step == 5 {
+            var target = step == 2 ? outside : item;
+            var change: f32 = step == 2 ? 28.5 : 26.25;
+            flex_set_dimension(&tree, target, FlexDimension.Width, flex_points(change));
+            YGNodeStyleSetWidth(refs[target], change);
+            compare_nodes(&tree, &refs[0], c, false);
+        }
+        var id = step < 3 ? scope : (step == 5 ? board : root);
+        var w: f32 = id == root ? (step < 6 ? 152.5 : 123.75) : 83.5;
+        var dir = step < 4 ? initial : flip;
+        observe(&tree, &refs[0], c, id, { width: w, height: 91.25 }, dir, outside,
+            wrong && step == 2 ? Fault.Notification : Fault.None);
+    }
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
-    if argc > 1 && !wrong { return 2; }
+    var grid = false;
+    var wrong = false;
+    for (var i = 1; i < argc; i++) {
+        if !grid && strcmp(argv[i], "--grid") == 0 { grid = true; }
+        else if !wrong && strcmp(argv[i], "--wrong") == 0 { wrong = true; }
+        else { return 2; }
+    }
+    var name = grid ? "attached-grid" : "subtree";
+    var count: usize = grid ? 8192 : 4096;
     var failed: usize = 0;
     var checks: usize = 0;
-    var layouts: usize = 0;
-    for (var seed: usize = 1; seed <= 4096; seed++) {
-        var c = sample(seed, wrong);
+    var observations: usize = 0;
+    for (var seed: usize = 1; seed <= count; seed++) {
+        var c: Comparison = { name: name, seed: seed, verbose: !grid && seed == 1, ..default };
+        if grid { grid_sample(&c, wrong); }
+        else { sample(&c, wrong); }
         if c.errors != 0 { failed++; }
-        layouts += c.pass;
+        observations += c.pass;
         checks += c.visits;
     }
-    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u\n",
-        "subtree", 4096, layouts, checks, "comparison", convert(u32, failed), 0);
+    var format = grid ? "TOTAL %s histories=%zu observations=%zu nodes=%zu %s failures=%u\n" :
+        "TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u\n";
+    printf(format, name, count, observations, checks, "comparison", convert(u32, failed), 0);
     return failed == 0 ? 0 : 1;
 }

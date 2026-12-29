@@ -134,6 +134,7 @@ fn flex_store_grid(storage: FlexStyleStorage*, source: FlexGrid*): bool {
 // Return false if the destination cannot hold the grid. A rejected copy
 // and a copy of an equal style both preserve the current layout cache.
 fn flex_copy_style(tree: FlexTree*, id: usize, source: FlexStyle*, storage: FlexStyleStorage*): bool {
+    flex_finish_display_edit(tree);
     var target = &flex_node(tree, id).style;
     if flex_same_style(target, source) { return true; }
     var copy = *source;
@@ -146,8 +147,14 @@ fn flex_copy_style(tree: FlexTree*, id: usize, source: FlexStyle*, storage: Flex
         if !flex_store_grid(storage, source.grid) { return false; }
         copy.grid = &storage.grid;
     }
+    var changed = target.contents != copy.contents;
     *target = copy;
     flex_dirty(tree, id);
+    var parent = flex_node(tree, id).parent;
+    if changed && parent != 0 {
+        var owner = flex_node(tree, parent);
+        if owner.contents_mode != FlexContentsMode.Live { flex_recount_contents(tree, owner); }
+    }
     return true;
 }
 
