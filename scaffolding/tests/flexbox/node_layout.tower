@@ -594,8 +594,19 @@ fn seen(env: void*, yoga: void*): void {
             assert(flex_node(&pair.tree, id).new_layout && boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
         }
         for (var id: usize = 1; id <= pair.tree.count; id++) {
-            flex_node(&pair.tree, id).new_layout = false;
-            no_args(env, pair.refs[id], "markLayoutSeen");
+            // Acknowledge the older child twice while its sibling is still unseen.
+            var times = mode == 5 && id == 2 ? 2 : 1;
+            for (var step = 0; step < times; step++) {
+                flex_node(&pair.tree, id).new_layout = false;
+                no_args(env, pair.refs[id], "markLayoutSeen");
+                if mode != 5 { continue; }
+                for (var i: usize = 1; i <= pair.tree.count; i++) {
+                    var node = flex_node(&pair.tree, i);
+                    assert(node.new_layout == (i > id));
+                    assert(node.new_layout == boolean(env, no_args(env, pair.refs[i], "hasNewLayout")));
+                    assert(node.dirty && boolean(env, no_args(env, pair.refs[i], "isDirty")));
+                }
+            }
         }
         for (var id: usize = 1; id <= pair.tree.count; id++) {
             assert(!flex_node(&pair.tree, id).new_layout && !boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));

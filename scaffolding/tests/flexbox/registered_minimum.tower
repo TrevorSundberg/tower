@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// YGAutoMinSizeTest.cpp in registration order. Run [--wrong-call] [case].
+// YGAutoMinSizeTest.cpp in registration order. Run [--wrong-call | --wrong-owner] [case].
+// --retained adds a separate history on a single live tree across cache rollovers.
 // Linux x64 and Arm64 with visit_trace, libatomic and the pinned generation symbol.
 import tower;
 import oracle;
@@ -29,6 +30,16 @@ extern fn YGNodeSetMinContentMeasureFunc(node: ReferenceNode*,
 extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
 extern fn dlsym(handle: void*, name: u8*): void*;
 extern fn __atomic_exchange_4(address: u32*, value: u32, order: i32): u32;
+extern fn __atomic_load_4(address: u32*, order: i32): u32;
+
+// Borrow only the public prefix through minContentOwnerWidth. Recheck
+// LayoutResults and the two one-float optionals on each pin or ABI change.
+struct LayoutPrefix {
+    basis_epoch: u32; basis: f32; floor: f32;
+    minimum_epoch: u32[2]; owner_width: f32[2];
+}
+extern fn _ZN8facebook4yoga10resolveRefEPK6YGNode(node: ReferenceNode*): void*;
+extern fn _ZNK8facebook4yoga4Node9getLayoutEv(node: void*): LayoutPrefix*;
 
 enum Source: u8 { Normal, Fallback, Dedicated }
 struct Reading {
@@ -43,7 +54,7 @@ struct Trial {
     c: Comparison; tree: FlexTree; settings: FlexConfig; config: ReferenceConfig*;
     refs: ReferenceNode*[41]; hook: VisitHook; local: Side; native: Side;
     layouts: usize; visits: usize; payloads: VisitFailures; consumed: usize;
-    wrong: bool; detail: bool;
+    wrong: bool; wrong_owner: bool; detail: bool;
 }
 
 fn mark(side: Side*, kind: u32, id: usize): void {
@@ -95,7 +106,7 @@ fn reply(side: Side*, id: usize, x: FlexConstraint, y: FlexConstraint, source: S
     var n = side.key;
     var special = source == Source.Dedicated;
     var size: FlexSize = { width: 90, height: 16 };
-    if n >= 32 { size = { width: 30, height: 10 }; }
+    if n >= 32 { size = { width: side.word, height: 10 }; }
     else if n == 29 { size = { width: 10, height: special ? x.value : 20 }; }
     else if n == 30 {
         if special {
@@ -678,6 +689,15 @@ fn varied(p: Trial*, item: usize): void {
     add(p, item);
 }
 
+fn compare_owner_width(p: Trial*, id: usize, want: f32, change: bool): void {
+    var original = _ZN8facebook4yoga10resolveRefEPK6YGNode(p.refs[id]);
+    var memo = _ZNK8facebook4yoga4Node9getLayoutEv(original).owner_width[0];
+    var local = flex_node(&p.tree, id).intrinsic_width.owner_width;
+    p.c.node = id;
+    compare_number(&p.c, "native-owner-width", memo, want);
+    compare_number(&p.c, "owner-width", change ? local + 1 : local, memo);
+}
+
 // The same percentage can affect the item itself or a child's memo.
 // Verify the identities of all branches, including the unmeasured ones.
 fn resized(p: Trial*, n: usize): void {
@@ -711,6 +731,7 @@ fn resized(p: Trial*, n: usize): void {
         check_w(p, item, 45);
         return;
     }
+    if n == 40 { compare_owner_width(p, item, 300, false); }
     var copy = copied(p, root);
     width(p, copy, 290);
     layout(p, copy);
@@ -720,8 +741,8 @@ fn resized(p: Trial*, n: usize): void {
     compare_flag(&p.c, "content-identity", (inner != content) == (n == 41));
     compare_flag(&p.c, "retained-leaf", first(p, inner) == leaf);
     if n == 40 {
-        // C++ checks this private memo in its own test. No offset reads.
-        compare_number(&p.c, "owner-width", flex_node(&p.tree, branch).intrinsic_width.owner_width, 290);
+        compare_owner_width(p, branch, 290, p.wrong_owner);
+        compare_owner_width(p, item, 300, false);
     }
     if n == 41 {
         for (var slot: usize = 1; slot <= 5; slot++) {
@@ -732,18 +753,44 @@ fn resized(p: Trial*, n: usize): void {
     release(p, copy);
 }
 
-fn deep(p: Trial*): usize {
+fn deep(p: Trial*, counter: u32*): usize {
     var root = frame(p, true, 100, 50);
     var item = basis_item(p, root, 100);
     var parent = item;
     for (var i = 0; i < 4; i++) { parent = add(p, parent); }
     var leaf = text(p, parent);
     basis_item(p, root, 300);
+    var previous: u32 = 0;
+    if counter != null { previous = __atomic_exchange_4(counter, 0xfffffffd, 5); }
     var before = p.native.count;
     layout(p, root);
     check_w(p, item, 30);
     for (var i = before; i < p.native.count; i++) {
         compare_flag(&p.c, "deep-leaf", p.native.calls[i].id == leaf);
+    }
+    if counter != null {
+        // Reuse a clean result, then change the measured input at rollover.
+        var first_count = p.native.count;
+        layout(p, root);
+        compare_flag(&p.c, "retained-reuse", p.native.count == first_count);
+        var widths: f32[4] = { 47, 32, 61, 30 };
+        for (var step: usize = 0; step < 4; step++) {
+            var start = p.native.count;
+            p.local.word = widths[step];
+            p.native.word = widths[step];
+            compare_flag(&p.c, "retained-dirty", flex_mark_dirty(&p.tree, leaf));
+            YGNodeMarkDirty(p.refs[leaf]);
+            layout(p, root);
+            check_w(p, item, widths[step]);
+            compare_flag(&p.c, "retained-measure", p.native.count > start);
+            var next = __atomic_load_4(counter, 5);
+            count_difference(&p.c, "retained-rollover", next, convert(u32, step * 2 + 1));
+            var measured = p.native.count;
+            layout(p, root);
+            check_w(p, item, widths[step]);
+            compare_flag(&p.c, "retained-replay", p.native.count == measured);
+        }
+        __atomic_exchange_4(counter, previous, 5);
     }
     release(p, root);
     return p.native.count - before;
@@ -754,9 +801,10 @@ fn generation(p: Trial*): void {
     // Export just the four-byte generation counter for the wrap assertion.
     var symbol = bits(u32*, dlsym(null, "oracle_generation"));
     if symbol == null { trap("Missing pinned generation counter", 0); }
-    var before = deep(p);
+    if p.native.key == 44 { deep(p, symbol); return; }
+    var before = deep(p, null);
     var saved = __atomic_exchange_4(symbol, 0xffffffff, 5);
-    var during = deep(p);
+    var during = deep(p, null);
     var actual = __atomic_exchange_4(symbol, saved, 5);
     // Zero means unset in the pinned C++ cache. A wrap advances to one.
     count_difference(&p.c, "generation-wrap", actual, 1);
@@ -769,7 +817,7 @@ struct Totals {
     direct: usize; replay: usize; failed: usize; errors: usize;
 }
 
-fn run(n: usize, wrong: bool, detail: bool, totals: Totals*): void {
+fn run(n: usize, wrong: bool, wrong_owner: bool, detail: bool, totals: Totals*): void {
     var nodes: FlexNode[40];
     var links: FlexLink[80];
     var listener: FlexListener;
@@ -777,6 +825,7 @@ fn run(n: usize, wrong: bool, detail: bool, totals: Totals*): void {
     var p: Trial = default;
     p.c = { name: "auto-min", seed: n, verbose: true, ..default };
     p.wrong = wrong;
+    p.wrong_owner = wrong_owner;
     p.detail = detail;
     p.tree = flex_tree(&nodes[0], 40);
     p.tree.fused_sizes = oracle_fused_sizes();
@@ -847,12 +896,15 @@ fn run(n: usize, wrong: bool, detail: bool, totals: Totals*): void {
 
 export fn main(argc: i32, argv: u8**): i32 {
     var wrong = argc > 1 && strcmp(argv[1], "--wrong-call") == 0;
-    if wrong { argc--; argv++; }
-    var chosen: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 0;
-    if argc > 2 || chosen > 43 { return 2; }
+    var wrong_owner = argc > 1 && strcmp(argv[1], "--wrong-owner") == 0;
+    if wrong || wrong_owner { argc--; argv++; }
+    var retained = argc == 2 && strcmp(argv[1], "--retained") == 0;
+    var chosen: usize = argc == 2 && !retained ? convert(usize, seed_value(argv[1])) : 0;
+    if argc > 2 || chosen > 43 || (wrong_owner && (retained || (chosen != 0 && chosen != 40))) { return 2; }
     var total: Totals = default;
-    for (var i: usize = 1; i <= 43; i++) {
-        if chosen == 0 || chosen == i { run(i, wrong, chosen != 0, &total); }
+    if retained { run(44, wrong, false, true, &total); }
+    for (var i: usize = 1; i <= 43 && !retained; i++) {
+        if chosen == 0 || chosen == i { run(i, wrong, wrong_owner, chosen != 0, &total); }
     }
     printf("TOTAL %s cases=%zu stages=%zu nodes=%zu %s=%u errors=%u\n", "auto-min", total.cases,
         total.stages, total.nodes, "failed", convert(u32, total.failed), convert(u32, total.errors));

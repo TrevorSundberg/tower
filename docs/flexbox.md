@@ -475,19 +475,17 @@ The final 110 include 44 value and storage registrations, 26 style
 and default registrations, 25 event and callback registrations and
 15 configuration and ownership registrations.
 A companion can verify an assertion while missing an observable side
-effect. For example, `GridStyle.moving_a_style_hands_over_the_grid_style`
-checks the values after a transfer. The [style comparison](../scaffolding/tests/flexbox/native_style.tower)
-uses native copy and reset for the reference. Only the original C++ test
-invokes the native move constructor and move assignment. Count each
-registration once even when several probes exercise it.
+effect. For example, the [public style comparison](../scaffolding/tests/flexbox/native_style.tower)
+uses copy and reset to model a transfer. The [grid style comparison](../scaffolding/tests/flexbox/native_grid_style.tower)
+also calls the native move constructor and move assignment and reads
+both moved-from objects. Count the registration once.
 
 Classifying the 673 companions by their main comparison gives 346
-public C++ checks, 138 internal or event checks, 13 indirect checks,
+public C++ checks, 148 internal or event checks, three indirect checks,
 nine checked errors, seven other host checks, 120 JVM checks, 37 Node
-checks and three generator contracts. The indirect group comprises
-six grid style cases, two automatic minimum cases and one each for
-buffer copying, compile-time config identity, owner copying, value
-equality and grid line certainty. A direct comparison can still miss
+checks and three generator contracts. The indirect group covers
+automatic minimum cache validity across counter wrap, a stale handle
+after a buffer copy and compile-time config identity. A direct comparison can still miss
 an assertion. Review the evidence for each case before drawing
 conclusions about untested inputs or platforms.
 
@@ -590,6 +588,11 @@ in the owner suite. `open` has no credited equivalent.
   publication, direction during measure, minimum and baseline callbacks,
   and six rejected callbacks with retries. All 1,848 snapshots and
   49,896 edge queries matched, including 4,416 rejected shorthands.
+  In `resetAlsoResetsLayoutSeen`, acknowledge a fresh node and check
+  that reset restores its new-layout flag before the first layout.
+  For `testMeasure`, invoke the integer overload of `YogaMeasureOutput.make`
+  through JNI. Compare the packed bits, supply the returned dimensions
+  to the original callback and check the 100 by 100 result.
 - [x] Compare 1,179,648 ten-node histories per rounding mode over
   the three ranges below. Each mode checked 37,204,076 edits,
   54,004,240 dirty notifications and 666,952,760 node visits without
@@ -958,6 +961,15 @@ in the owner suite. `open` has no credited equivalent.
   last are too far apart to tie. Select in cursor order relative to
   the global minimum. Both x64 modes matched 768 histories, 3,840
   layouts and 28,800 node checks on rows and columns.
+- [x] Compare [signed lane positions](../scaffolding/tests/flexbox/lane_margins.tower)
+  across two to five tracks with gaps, leading and trailing margins,
+  automatic and fixed items, spans, edits, replays and RTL. A ten-point
+  child with a −15 trailing margin can place the next item at −5.
+  Changing the margin to −10 makes the cursor decide a tie at zero.
+  In each arithmetic mode on Linux x64 and QEMU Arm64, 2,864 of 4,096
+  histories failed before the fix. All 24,576 layouts and 129,024 node
+  comparisons per configuration now match. Run `lane_margins 129` for
+  the automatic-placement regression.
 - [x] Clear a [named area](../scaffolding/tests/flexbox/grid_area.tower)
   with and without an explicit line beneath it. Check both directions,
   empty and null names, the previous rectangle and dirtied callbacks.
@@ -1105,10 +1117,63 @@ in the owner suite. `open` has no credited equivalent.
   participants. Moving the display change from the clone callback to
   the attached child changes the count and callback order. Seed `2`
   restores the count before the stale 90.5-point box is finally cleared.
-- [ ] Compare baseline event boundaries relative to nested grid visits,
-  and more than two grid levels with shared and reordered descendants.
-- [ ] Extend grid coverage to more mixtures of subpixel constraints,
-  overlapping flexible spans and edits to deeper shared subtrees.
+- [x] Repeat each of the four shapes with `--levels` for three panels
+  and `--row` for a flex row between the grids. Edit sibling order,
+  span, text height and the middle panel's maximum height. In each
+  plain three-grid run, check 1,310,720 node states and 1,234,304
+  baseline calls. The row variant has 1,525,184 baseline calls.
+  In `--row 137` the old result on pass 2 was 26.75 instead of 37.75.
+  The [five-node regression](../scaffolding/tests/flexbox/grid_test.tower)
+  isolates the cause. In an 84-point grid, the 35% track makes the
+  first label wrap. Resolve the width before fixing the row height.
+  Both the row and its parent must grow from the old 15 to 20.
+- [x] Resize the viewport alone with `--window` after the shape flags.
+  Include fractional changes, a narrow width, a wide width, a height
+  change and two returns to the original size. Compare each original
+  and restored rectangle, including its visibility, against the same
+  C++ history. The old solver differed in 112 of 8,192 histories in
+  each of `--row` and `--row --wrapper`. In `--row --window 6162`,
+  pass 4 inherits a label top of 0.5 from the previous publication.
+  Using 0.75 produced a raw height of 46.25 instead of 46.5.
+  A [four-node regression](../scaffolding/tests/flexbox/grid_test.tower)
+  covers both a grid and a column at scale one. A wider window takes
+  the displayed row height from 46 to 47. The column must also keep
+  its leaf's consumed layout flag clear.
+- [x] Check the [baseline event stream](../scaffolding/tests/flexbox/visit_trace.tower)
+  for synchronous, nonrecursive callbacks. Match each pair's node,
+  preceding visits and completed measurements, order among ties and
+  count at layout end. The grid driver checks the active node from
+  inside each observed callback. A late listener sees passes 2–9.
+  With no Tower listener, compare boxes, state and calls only.
+  In `event_minimum --markers` detect a displaced visit in case 1,
+  an incorrect end node in case 3 and a displaced measurement in
+  case 4. All eight cases retain identical geometry.
+- [ ] Repeat the three-panel edits with shared descendants and clones.
+- [x] Check [grid alignment at pixel midpoints](../scaffolding/tests/flexbox/grid_offsets.tower).
+  With four equal columns and a 0.8-point gap, rounding the sum of
+  track sizes leaves a small negative remainder. Applying it to the
+  quarter-point inset in `grid_offsets 1` loses a pixel at scale two.
+  Ignore remainders within the grid alignment tolerance, add the
+  inset before the track offset and apply the margin before aligning
+  the item. Cases 15309 and 67599 distinguish the last two additions
+  without snapping. In each x64 arithmetic mode the number of failing
+  trees fell from 15,219 to zero out of 262,144.
+- [x] Distinguish a [stretch length in a nested grid](../scaffolding/tests/flexbox/nested_tracks.tower)
+  from stretch alignment. In `nested_tracks 1`, a start-aligned panel
+  in a 100-point cell fits its 20-point and 10-point tracks. The dot
+  starts at 20. Stretch alignment moves the dot to 90 unless an auto
+  margin absorbs the space. Test both axes, growth limits, percentages,
+  ratios and equal minimum and maximum sizes. Both x64 modes went from
+  2,664 failing trees to zero out of 16,384.
+- [x] Size [overlapping fractional tracks](../scaffolding/tests/flexbox/crossing_tracks.tower)
+  with three crossing items and four empty cells exposing the track
+  boundaries. Change the offer, direction and gap, then return to the
+  original constraints. Check every node after seven layouts and
+  immediately after each gap edit. Per x64 mode, 131,072 histories,
+  917,504 layouts and 8,388,608 node comparisons matched. For all
+  three programs pass one seed for details or two for an inclusive range.
+- [ ] Extend overlapping spans to deeper shared subtrees with edits
+  across multiple grid levels.
 - [x] Run [numeric_layout.tower](../scaffolding/tests/flexbox/numeric_layout.tower)
   on the pinned numerical entry point. Compare authored inputs, the
   tree and every node before the C++ tree is released. The default
@@ -1215,14 +1280,53 @@ in the owner suite. `open` has no credited equivalent.
   matched 512 histories, 4,608 layouts and 99,840 node observations
   with 21,184 visits, 7,424 with late attachment and zero with no
   listener. Leaving the Tower clone opaque must fail all 512 histories.
-- [ ] Close the separate in-flow case. Shallow-copy a default parent,
-  make its shared child transparent through the original parent and
-  lay out the copy. With both maximum dimensions set to 42, the cold
-  child can retain a 42 by 42 box in Yoga while Tower reports undefined
-  dimensions. Without those limits some variants return in Tower when
-  native Yoga rejects the layout. The focused comparison on `740346a9`
-  had 32 matches, 64 completed differences and 928 native rejections.
-  Preserve the difference between a successful layout and a rejection.
+- [x] Fit [direct children of shallow copies](../scaffolding/tests/flexbox/shared_boxes.tower)
+  with point and percentage limits. When a shared child becomes
+  transparent, the original skips it during basis measurement. A copy
+  made before this edit can still place it as a direct child. Keep
+  both previously processed lengths. Resolve the cross dimension
+  against the new owner even after a change of axis. The current
+  style and the last clipped request can both give the wrong answer.
+  Apply reverse trailing offsets to the flattened descendants.
+  Exercise 4,096 histories across four axes, both directions,
+  initial and retained layouts, three resizes, repeats, restoration,
+  axis changes, overlapping physical and logical margins and edits
+  through the original. Each arithmetic policy on Linux x64 and
+  emulated Arm64 matched 51,200 layouts and 265,216 node observations.
+- [x] Repeat with `shared_boxes --ordinary` to keep the panel visible.
+  The same 4,096 histories matched 51,200 layouts and 264,736 node
+  observations in each configuration. A panel capped at 42 by 42 can
+  keep its leaf shared across a resize from 80 by 76 to 100 by 100.
+  The copy acquires its own leaf when narrowed to 27. A change of
+  owner size can still invalidate a percentage maximum.
+- [x] Check the [three-node RTL panel](../scaffolding/tests/flexbox/resize_axes.tower).
+  The low 11 bits select which earlier steps precede a final resize.
+  Bit 11 selects a point or percentage maximum. Mask 533 keeps five
+  layouts. Changing the narrow column to a row must preserve the
+  ten-point measurement. The last wide layout clears the panel's
+  overflow but retains the root's. Across 4,096 histories per target
+  and arithmetic mode, 26,624 layouts, 79,872 node observations and
+  128,680 native visits agreed. Each node check includes raw and
+  rounded geometry, overflow, direction and publication state.
+- [x] In [mixed siblings](../scaffolding/tests/flexbox/mixed_siblings.tower)
+  place a capped panel next to two boxes. Change its order and axis,
+  grow the trailing box, wrap and center the line, switch direction,
+  mix logical and physical margins, and repeat narrower offers. Check a
+  shallow copy with and without an initial layout, then the same
+  edits directly on the original. Every configuration on x64 and
+  emulated Arm64 matched 8,192 histories, 77,824 layouts and 617,344
+  node observations. Masks 0 through 4,095 operate on a copy. Add
+  4,096 to operate directly on the root. Pass one mask to see the
+  differences for that history. The first 4,096 had 2,176 differing
+  histories before the fix. The direct half was added afterward.
+  Six small examples in the children tests check the sibling's
+  position, both wrapping directions, overflow, sharing and reuse.
+- [ ] Extend the shallow copy comparison to more sibling groups,
+  one-sided constraints and arbitrary callbacks. Keep successful
+  layouts separate from rejections. At `740346a9` the older
+  1,024-input sample contained 32 matches, 64 differences and 928
+  reference rejections. The bounded histories above cover only part
+  of that behavior.
 - [x] Use `clone_display --row` to check the same panel beside a
   growing or wrapping item. Six of 16 histories failed before the
   row fixes. With web flex basis the item contributes 40 points when
@@ -1299,6 +1403,10 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Repeat all 37 handwritten cases against the live JavaScript
   and WebAssembly wrapper with Node 22. Include the original website
   helper, computed edges, conversions, insert order and collection.
+  In [the layout comparison](../scaffolding/tests/flexbox/node_layout.tower),
+  acknowledge a parent, the older child twice and its sibling.
+  After each call, compare the new-layout and dirty flags of all three
+  nodes. Acknowledging one node leaves the other flags unchanged.
   The additional 24 throwing getter cases check 72 layouts, including
   partial updates after resize and retries. See the
   [host checks](flexbox-bindings.md#tower-host-checks).
@@ -1383,9 +1491,27 @@ in the owner suite. `open` has no credited equivalent.
   against C++ at 183 checkpoints, including 58 layouts, 595 node
   observations and 75 callbacks. Distinguish ordinary measurements,
   fallback minimums and dedicated minimum callbacks. Force the native
-  generation counter to wrap. A private C++ memo width in case 40 has
-  no getter. Its original assertion and the direct Tower check run
-  separately. Changing a callback must fail all 30 cases that call one.
+  generation counter to wrap. In case 40 compare the cached width on
+  the original item before and after the resize (300) and on the copy
+  (290). Check that the child and leaf stay shared. Changing the width
+  observation must fail once. Changing a callback must fail all 30
+  cases that call one.
+- [x] Run `registered_minimum --retained`. Start a live eight-node tree
+  at generation 4,294,967,293. After two layouts mark its measured
+  leaf dirty and let the native counter roll over. Alternate four
+  new widths with clean replays. Both engines agree on 10 layouts,
+  160 node observations, 140 visits and 10 callbacks. The negative
+  control `--wrong-call --retained` must report one difference.
+- [ ] Match a retained native generation after a full cycle. On an
+  earlier build with the same measured-leaf invalidation, a public
+  layout harness ran 4,294,967,302 calls per engine. At an interval of
+  4,294,967,295 calls, Yoga kept the old width of 30 on one dirty root.
+  Tower called the measurement function again and used 47. The raw
+  and published widths and callback count differed. Visits one call
+  earlier or later agreed, as did a direction change and a width change
+  at the same interval. Neither engine's counter was edited in this
+  run. Keep this separate from crossing zero on consecutive visits.
+  See the December 29 journal for the standalone Tower reproducer.
 - [x] Compare [37 measurement registrations](../scaffolding/tests/flexbox/measure_pairs.tower)
   with 36 layouts and a setter-only case. Check offers, reasons, result
   words, callback order, cache hits and visit order. Test a change to a
@@ -1436,16 +1562,32 @@ in the owner suite. `open` has no credited equivalent.
   axis and six pixel scales. Of 194,400 extra decisions, 44,627 allow
   reuse. Keep the original 1,296,000-decision sweep separate.
 - [x] Compare [44 internal value registrations](../scaffolding/tests/flexbox/internal_values.tower)
-  with 57,999 checks covering optional floats, edge iteration, word
+  with 58,038 checks covering optional floats, edge iteration, word
   storage and the style value pool. Detect four deliberate errors.
   The original buffer test catches an exception on an out-of-range
   handle after copying. Exercise it in the native runner and separately
   check the Tower error and the untouched output.
+  Append a distinct word to each copy at the same ordinal. Replace
+  a different narrow word in each with a wide one and recheck every
+  value on the other side.
 - [x] Compare [26 style and default registrations](../scaffolding/tests/flexbox/native_style.tower)
   through 71 snapshots, 143 node comparisons and 35 layouts. The
   [grid record reader](../scaffolding/tests/flexbox/grid_records.tower)
   is shared with the placement probe. It reads C++ results in tests only.
   Perturbing one input in each history must fail all 26.
+  Set line 2 before returning to auto. Clone each detached leaf to
+  preserve the difference between allocated and untouched defaults.
+  Independently compare [19 grid assertions](../scaffolding/tests/flexbox/native_grid_style.tower)
+  in the first six registrations, including borrowed line tags, empty
+  implicit rows, equality in both orders, copies, transfers and clearing.
+  Exercise 8,192 additional variations with 26,624 checks. Verify that
+  a deliberate change breaks every history. The seventh registration
+  already compares the two track records.
+  Compare the [native predicates](../scaffolding/tests/flexbox/native_predicates.tower)
+  before layout. The 4,900 value pairs cover all seven units and ten
+  payloads in each position. The 30,002 grid lines cover integers
+  −10,000 through 10,000, spans 1 through 10,000 and auto. Detect one
+  altered unit and one altered line.
   For six of these cases compare [20 native edge queries](../scaffolding/tests/flexbox/native_edges.tower)
   in 12 contexts against Tower and check all 26 fixed expectations.
   Another 2,048 histories apply and clear edge declarations, including
@@ -1456,12 +1598,18 @@ in the owner suite. `open` has no credited equivalent.
   callback invocations. Verify removal and reset as well as delivery.
   Test ten independent faults. This exercises a single calling thread.
 - [x] Compare [15 configuration, child and ownership registrations](../scaffolding/tests/flexbox/registered_ownership.tower)
-  with 19 layouts, 131 node samples and 93 ordered visits. Include the
+  with 31 layouts, 157 node samples and 105 ordered visits. Include the
   generated display-contents case without a matching HTML file.
   Changing one input must fail all 15 histories. Inspect native versions
   after changes and repeated writes. Check the default config at runtime
   and dispatch through a copy with its original logger and arguments.
+  Compare a component copy directly with the native node copy constructor.
+  Clearing its owner must leave the source attached. Separately observe
+  the copied owner during public clone notification and the detached result.
   The C++ compile-time assertion stays in the reference suite.
+  Attach the copied config to a clone. Change its pixel scale through
+  1, 2, 2, 0, 4 and 1. Compare both nodes after each fractional layout,
+  including the unchanged original, versions and ordered visits.
 - [x] Check the five [layout child sequences](../scaffolding/tests/flexbox/native_children.tower)
   directly against the C++ iterator and count before layout. Include
   4,096 generated trees with shared branches for 286,725 lists and
@@ -1673,6 +1821,14 @@ and on the change to each screen rectangle. A renderer that moves a
 whole cached layer can apply that shift once. These observations
 measure layout outputs and do not count renderer writes.
 
+With `--row --window`, narrowing by a quarter point on pass 2
+changed 32,168 of 65,536 boxes on x64. Of those, 2,016 had no new
+layout flag. Another 30,008 flags belonged to unchanged boxes.
+Across the two returns to the original viewport, 1,120 of 131,072
+node observations differed from the first layout in both engines.
+Compare selective and full replay with the same retained layout
+history, and track fresh construction as a separate control.
+
 - [ ] Give each UI element stable identity across insertion, removal,
   reordering, cloning and slot reuse. Record authored inputs, text and
   font revisions, external constraints, direction and pixel scale.
@@ -1760,19 +1916,19 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 227 library tests, the 181 checks in the
+Run the 227 library tests, the 186 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 39 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 45 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-45 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
+50 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 458 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 468 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 136 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 173 and
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 141 tests,
+[components](../scaffolding/tests/flexbox/component_suite.tower) 178 and
 [sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 149.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -1814,13 +1970,13 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits track_responses callback_changes shared_order lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs grid_baseline_edits event_minimum span_intrinsic width_minimums finite_inputs repeat_precision lane_ties grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels default_warnings absolute_events nested_visits grid_visits clone_visits measurement_payloads logger_warnings rollback workloads ui_changes baselines properties column_ceiling registered_children registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers native_placement release_state inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits track_responses callback_changes shared_order lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs grid_baseline_edits resize_axes event_minimum span_intrinsic width_minimums finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels default_warnings absolute_events nested_visits grid_visits clone_visits measurement_payloads logger_warnings rollback workloads ui_changes baselines properties column_ceiling registered_children registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers native_placement release_state inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
 for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes baselines column_ceiling properties; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
-for name in fixtures bindings alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
+for name in fixtures bindings alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" \
     "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
@@ -1864,6 +2020,17 @@ clang++-19 -fuse-ld=lld "$out/native_placement.o" "$out/host.o" \
   /usr/lib/x86_64-linux-gnu/libffi.a -o "$out/native_placement" || exit 1
 "$out/native_placement" || exit 1
 "$out/native_placement" --variants || exit 1
+"$tc" "$src/shared_boxes.tower" --library --emit object --jobs 2 -o "$out/shared_boxes.o" || exit 1
+clang++-19 -fuse-ld=lld "$out/shared_boxes.o" "$out/host.o" \
+  "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" "$base/yoga/libyogacore.a" \
+  -o "$out/shared_boxes" || exit 1
+"$out/shared_boxes" || exit 1
+"$tc" "$src/mixed_siblings.tower" --library --emit object --jobs 2 -o "$out/mixed_siblings.o" || exit 1
+clang++-19 -fuse-ld=lld "$out/mixed_siblings.o" "$out/host.o" \
+  "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" "$base/yoga/libyogacore.a" \
+  -o "$out/mixed_siblings" || exit 1
+"$out/mixed_siblings" || exit 1
+"$out/shared_boxes" --ordinary || exit 1
 "$out/cache_cases" --replay || exit 1
 for name in registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
   extra=()
@@ -1879,12 +2046,12 @@ for name in registered_minimum native_baselines measure_pairs measure_controls r
     -Wl,--wrap="$event" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
   "$out/$name" || exit 1
 done
-for name in absolute_events nested_visits grid_visits grid_baseline_edits track_responses callback_changes shared_order lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
+for name in absolute_events nested_visits grid_visits grid_baseline_edits resize_axes track_responses callback_changes shared_order lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
   clang++-19 -fuse-ld=lld "$out/$name.o" "$out/host.o" -Wl,--wrap="$event" \
     "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
   if [ "$name" != deep_visits ]; then "$out/$name" || exit 1; fi
 done
-for name in alignment_values containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
+for name in alignment_values containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
   "$out/$name" || exit 1
 done
 "$out/finite_inputs" --negative || exit 1
@@ -1910,6 +2077,8 @@ done
 "$out/grid_baseline_edits" --wrapper || exit 1
 "$out/grid_baseline_edits" --lanes || exit 1
 "$out/grid_baseline_edits" --wrapper --lanes || exit 1
+"$out/grid_baseline_edits" --levels || exit 1
+"$out/grid_baseline_edits" --row || exit 1
 "$out/default_warnings" || exit 1
 for edits in "" --edits; do
   "$out/grid_direction" $edits || exit 1
@@ -2103,6 +2272,13 @@ From Tower, use the same `out`, `src` and compiler as above. The separate
 arithmetic check links libm as a test oracle. The library has no libm
 dependency.
 
+The hosted minimum test calls the pinned C++ layout getter. The debug
+archive already exports it. For release runs, emit the inline methods
+from the original node translation unit. Before changing the pin, ABI
+or toolchain, check the layout with Clang's `-Xclang -fdump-record-layouts`.
+On both Linux targets the two float optionals occupy four bytes each
+and the owner width array begins at byte 20 of `LayoutResults`.
+
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
@@ -2116,11 +2292,13 @@ cmake -S ../yoga/yoga -B "$out/fma" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_CXX_FLAGS="-Wno-error=deprecated-declarations -mfma"
 cmake --build "$out/fma" --target yogacore --parallel 6
 clang++-19 -std=gnu++20 -O2 -DNDEBUG -I../yoga -mfma -c ../yoga/tests/util/TestUtil.cpp -o "$out/text-util.o"
+clang++-19 -std=c++20 -O0 -femit-all-decls -ffunction-sections -fdata-sections -ffp-contract=off \
+  -I../yoga -c ../yoga/yoga/YGNode.cpp -o "$out/YGNode.o" || exit 1
 for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
+  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{default_warnings,guest-writer,precision-host}.o \
@@ -2135,7 +2313,7 @@ for mode in 0 1; do
   for name in registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
     extra=()
     if [ "$name" = registered_minimum ]; then
-      extra+=("$out/text-util.o" -latomic
+      extra+=("$out/text-util.o" "$out/YGNode.o" -Wl,--gc-sections -latomic
         -Wl,--defsym=oracle_generation=_ZN8facebook4yoga23gCurrentGenerationCountE
         -Wl,--export-dynamic-symbol=oracle_generation)
     fi
@@ -2145,7 +2323,7 @@ for mode in 0 1; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" \
       "${extra[@]}" -Wl,--wrap="$event" "$lib" -o "$out/$name-$mode" || exit 1
   done
-  for name in absolute_events nested_visits grid_visits grid_baseline_edits track_responses callback_changes shared_order lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
+  for name in absolute_events nested_visits grid_visits grid_baseline_edits resize_axes track_responses callback_changes shared_order lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" \
       -Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE "$lib" -o "$out/$name-$mode" || exit 1
   done
@@ -2163,7 +2341,7 @@ for mode in 0 1; do
     done
     "$out/wrap_width-$mode" --columns || exit 1
     "$out/absolute_deep-$mode" || exit 1
-    for name in alignment_values containing_blocks grid_copy copy_release finite_inputs repeat_precision lane_ties grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
+    for name in alignment_values containing_blocks grid_copy copy_release finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
       "$out/$name-$mode" || exit 1
     done
     "$out/finite_inputs-$mode" --negative || exit 1
@@ -2226,6 +2404,13 @@ for mode in 0 1; do
     rc=0
     "$out/registered_minimum-$mode" --wrong-call > "$out/minimum-bad-$mode.log" || rc=$?
     test "$rc" = 1 && grep -q 'failed=30 errors=30' "$out/minimum-bad-$mode.log" || exit 1
+    rc=0
+    "$out/registered_minimum-$mode" --wrong-owner 40 > "$out/minimum-owner-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q 'failed=1 errors=1' "$out/minimum-owner-$mode.log" || exit 1
+    "$out/registered_minimum-$mode" --retained || exit 1
+    rc=0
+    "$out/registered_minimum-$mode" --wrong-call --retained > "$out/retained-bad-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q 'failed=1 errors=1' "$out/retained-bad-$mode.log" || exit 1
     for control in basis word height; do
       rc=0
       log="$out/measure-bad-$control-$mode.log"
@@ -2272,21 +2457,39 @@ for mode in 0 1; do
     done
     grep -F "failed=576" "$out/shared_order-bad-$mode.log" || exit 1
     grep -F "failed=16384" "$out/lifetime-bad-$mode.log" || exit 1
+    "$out/resize_axes-$mode" || exit 1
     "$out/clone_visits-$mode" --live || exit 1
     "$out/clone_visits-$mode" --live --late || exit 1
     "$out/clone_visits-$mode" --live --silent || exit 1
-    "$out/grid_baseline_edits-$mode" --wrapper || exit 1
-    "$out/grid_baseline_edits-$mode" --lanes || exit 1
-    "$out/grid_baseline_edits-$mode" --wrapper --lanes || exit 1
+    rc=0
+    log="$out/markers-$mode.log"
+    "$out/event_minimum-$mode" --markers > "$log" || rc=$?
+    test "$rc" = 1 || exit 1
+    test "$(grep -c 'states=0 stream=0' "$log")" = 5 || exit 1
+    for key in 1 3 4; do
+      grep -Eq "^SUMMARY .* seed=$key .* states=0 stream=[1-9]" "$log" || exit 1
+    done
+    for depth in "" --levels --row; do
+      for shape in "" --wrapper --lanes "--wrapper --lanes"; do
+        "$out/grid_baseline_edits-$mode" $depth $shape --window || exit 1
+        rc=0
+        log="$out/grid-window-$mode$depth${shape// /}.log"
+        "$out/grid_baseline_edits-$mode" $depth $shape --window --swap 1 128 > "$log" || rc=$?
+        test "$rc" = 1 && grep -q 'callbacks=256 events=0$' "$log" || exit 1
+        for delay in "" --late --silent; do
+          "$out/grid_baseline_edits-$mode" $depth $shape $delay || exit 1
+          log="$out/grid-mark-$mode$depth${shape// /}$delay.log"
+          rc=0
+          "$out/grid_baseline_edits-$mode" $depth $shape --swap $delay > "$log" || rc=$?
+          test "$rc" = 1 && grep -q 'callbacks=16384 events=0$' "$log" || exit 1
+        done
+      done
+    done
     for delay in "" --late --silent; do
       "$out/clone_visits-$mode" --grid $delay || exit 1
-      "$out/grid_baseline_edits-$mode" $delay || exit 1
       rc=0
       "$out/clone_visits-$mode" --grid --misorder $delay > "$out/grid-order-$mode$delay.log" || rc=$?
       test "$rc" = 1 && grep -q 'visits=.* failures=128$' "$out/grid-order-$mode$delay.log" || exit 1
-      rc=0
-      "$out/grid_baseline_edits-$mode" --swap $delay > "$out/grid-mark-$mode$delay.log" || rc=$?
-      test "$rc" = 1 && grep -q 'callbacks=16384 events=0$' "$out/grid-mark-$mode$delay.log" || exit 1
     done
     for delay in "" --late --silent; do
       "$out/clone_visits-$mode" --absolute-contents $delay || exit 1
@@ -2447,28 +2650,40 @@ argument selects a deliberate fault. Other drivers compare the full
 set by default. The x64 value driver uses the same debug input in
 both precision runs. It has no layout arithmetic.
 
-Use the Clang 19 Release archive above for the direct iterator, edge
-and subtree probes. The unoptimized objects make inline methods
+Use the Clang 19 Release archive above for the direct iterator, edge,
+style and subtree probes. The unoptimized objects make inline methods
 available. The iterator probe uses the pinned libstdc++ layout and
 the Linux calling convention. Recheck the three-word iterator and
-eight-byte style length if changing the toolchain.
+eight-byte style length if changing the toolchain. The move test
+reserves the LP64 upper bound of 160 bytes from Yoga's StyleTest.
+Check that bound and the libstdc++ vector representation when
+changing the pin. Getter references belong to the original object.
 
 ```bash
 flags=(-std=c++20 -I"$y" -O0 -ffunction-sections -fdata-sections -ffp-contract=off)
 clang++-19 "${flags[@]}" -c "$y/yoga/algorithm/CalculateLayout.cpp" -o "$out/iterator.o" || exit 1
 clang++-19 "${flags[@]}" -femit-all-decls -c "$y/yoga/YGNodeStyle.cpp" -o "$out/edges.o" || exit 1
-for name in native_children native_edges attached_layout clone_display root_caps; do
+for unit in node/Node YGNode algorithm/grid/LinePlacement; do
+  clang++-19 "${flags[@]}" -femit-all-decls -c "$y/yoga/$unit.cpp" -o "$out/${unit##*/}.o" || exit 1
+done
+for name in native_children native_edges native_grid_style native_predicates attached_layout clone_display root_caps; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 2 -o "$out/$name.o" || exit 1
   extra=()
   case "$name" in
     native_children) extra=("$out/iterator.o" /usr/lib/x86_64-linux-gnu/libffi.a) ;;
     native_edges) extra=("$out/edges.o") ;;
+    native_grid_style) extra=("$out/Node.o" "$out/YGNode.o" "$out/edges.o") ;;
+    native_predicates) extra=("$out/LinePlacement.o" "$out/edges.o") ;;
   esac
   clang++-19 -fuse-ld=lld -Wl,--gc-sections "$out/$name.o" "$out/host.o" "${extra[@]}" \
     "$out/release/libyogacore.a" -o "$out/$name" || exit 1
   FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
 done
 "$out/native_edges" --edits || exit 1
+"$out/native_grid_style" --variants || exit 1
+rc=0
+"$out/native_grid_style" --variants --wrong > "$out/grid-style-bad.log" || rc=$?
+test "$rc" = 1 && grep -Fxq 'TOTAL grid-style histories=8192 checks=26624 failed=8192' "$out/grid-style-bad.log" || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/native_children" --snapshots || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/clone_display" --row || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/attached_layout" --grid || exit 1
@@ -2479,6 +2694,7 @@ rc=0
 FLEXBOX_FUSED_SIZES=0 "$out/attached_layout" --grid --wrong > "$out/attached-grid-bad.log" || rc=$?
 test "$rc" = 1 && grep -q 'failures=8192$' "$out/attached-grid-bad.log" || exit 1
 for control in 'native_children --wrong 5' 'native_children --reorder 5' \
+  'native_grid_style --wrong 6' 'native_predicates --wrong 2' \
   'native_edges --wrong 6' 'attached_layout --wrong 4096' 'clone_display --wrong 1024' \
   'root_caps --wrong 8192'; do
   read -r name arg count <<< "$control"
@@ -2522,14 +2738,22 @@ their directory, with `host.o`, `test-util.o`, `no-contract/libyogacore.a` and
 3.4.4-1. The tested cross toolchain has Arm64 C++ and libc development
 files, libatomic and QEMU user mode. Build `test-util.o` from the pinned
 `tests/util/TestUtil.cpp` with the Arm64 C++ toolchain and Yoga includes.
-Use the standard C++ library for that target.
+Use the standard C++ library for that target. If the Arm64 GCC 12
+headers are unpacked locally, set `arm_headers` to their
+`usr/aarch64-linux-gnu/include/c++/12` directory.
 
 ```bash
 target=aarch64-unknown-linux-gnu
 event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
 "$tc" scaffolding/host/guest_posix.tower --target "$target" --library --emit object \
   --jobs 2 -o "$out/arm-writer.o" || exit 1
-for name in native_placement measure_arm64 track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
+includes=()
+if [ -n "${arm_headers:-}" ]; then
+  includes=(-nostdinc++ -isystem "$arm_headers" -isystem "$arm_headers/aarch64-linux-gnu" -isystem "$arm_headers/backward")
+fi
+clang++-19 --target="$target" "${includes[@]}" -std=c++20 -O0 -femit-all-decls -ffunction-sections -fdata-sections \
+  -ffp-contract=off -I../yoga -c ../yoga/yoga/YGNode.cpp -o "$out/arm-YGNode.o" || exit 1
+for name in native_placement measure_arm64 track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
   "$tc" "$src/$name.tower" --target "$target" --library --emit object --jobs 2 \
     -o "$out/arm-$name.o" || exit 1
 done
@@ -2545,11 +2769,13 @@ for mode in 0 1; do
     FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu \
       "$out/arm-$mode-native_placement" "${args[@]}" || exit 1
   done
-  for name in track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
+  for name in track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
     exe="$out/arm-$mode-$name"
     options=()
     if [ "$name" = registered_minimum ]; then
-      options+=("$arm/test-util.o" -Wl,--defsym=oracle_generation=_ZN8facebook4yoga23gCurrentGenerationCountE -Wl,--export-dynamic-symbol=oracle_generation "$(aarch64-linux-gnu-gcc -print-file-name=libatomic.so)")
+      options+=("$arm/test-util.o" "$out/arm-YGNode.o" -Wl,--gc-sections
+        -Wl,--defsym=oracle_generation=_ZN8facebook4yoga23gCurrentGenerationCountE
+        -Wl,--export-dynamic-symbol=oracle_generation "$(aarch64-linux-gnu-gcc -print-file-name=libatomic.so)")
     fi
     if [ "$name" = measure_pairs ] || [ "$name" = measure_controls ] || [ "$name" = registered_basis ]; then
       options+=("$out/arm-writer.o")

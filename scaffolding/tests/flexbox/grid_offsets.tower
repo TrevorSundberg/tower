@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+// A small item at a pixel midpoint makes any track alignment drift visible.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn grid_offsets(seed: u32, verbose: bool): Comparison {
+    var code = seed - 1;
+    var vertical = (code & 1) != 0;
+    var cell = convert(i32, (code >> 1) % 4 + 1);
+    var gaps: f32[8] = {0.8, 0.1, 0.2, 0.3, 0.7, 1.1, 2.125, 11.625};
+    var widths: f32[16] = {800, 20, 40, 70, 101.25, 247.875, 385.5, 924,
+        1024, 1234.5, 1600, 1919.75, 2440.25, 3840, 4096, 8191.5};
+    var scales: f32[4] = {2, 1, 0, 4};
+    var modes: FlexAlign[8] = {FlexAlign.End, FlexAlign.Center, FlexAlign.Between,
+        FlexAlign.Around, FlexAlign.Evenly, FlexAlign.Start, FlexAlign.LogicalEnd, FlexAlign.LogicalStart};
+    var gap = flex_points(gaps[(code >> 3) % 8]);
+    var extent = widths[(code >> 6) % 16];
+    var mode = modes[(code >> 12) % 8];
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = scales[(code >> 10) % 4];
+    var inset: f32 = tree.scale == 1 ? 0.5 : tree.scale == 4 ? 0.125 : 0.25;
+    var grid: FlexGrid = default;
+    var item: FlexGrid = default;
+    var tracks: FlexTrack[4] = default;
+    var fixed: FlexTrack = default;
+    fixed.min = {unit: FlexTrackUnit.Points, value: 20};
+    for (var j = 0; j < 4; j++) {
+        tracks[j].min = {unit: FlexTrackUnit.Fr, value: 1};
+    }
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    flex_set(&root.padding, vertical ? FlexEdge.Top : FlexEdge.Left, flex_points(inset));
+    root.width = flex_points(vertical ? 20 : extent + inset);
+    root.height = flex_points(vertical ? extent + inset : 20);
+    if vertical {
+        grid.rows.tracks = {data: &tracks[0], count: 4};
+        grid.columns.tracks = {data: &fixed, count: 1};
+        root.row_gap = gap;
+        root.content = mode;
+        item.rows.start = flex_grid_line(cell, false);
+    } else {
+        grid.columns.tracks = {data: &tracks[0], count: 4};
+        grid.rows.tracks = {data: &fixed, count: 1};
+        root.column_gap = gap;
+        root.justify = mode;
+        item.columns.start = flex_grid_line(cell, false);
+    }
+    var child = flex_edit(&tree, flex_add(&tree, 1));
+    child.grid = &item;
+    child.width = flex_points(10);
+    child.height = flex_points(10);
+    var placement = code >> 16;
+    if placement != 0 {
+        var align = placement == 1 ? FlexAlign.End : FlexAlign.Center;
+        if vertical { child.align = align; } else { item.justify_self = align; }
+        var before = vertical ? FlexEdge.Top : FlexEdge.Start;
+        var after = vertical ? FlexEdge.Bottom : FlexEdge.End;
+        flex_set(&child.margin, before, placement == 3 ? flex_auto() : flex_points(0.9));
+        flex_set(&child.margin, after, flex_points(1.15));
+    }
+    var refs: ReferenceNode*[3];
+    var config = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = {name: "grid-offsets", seed: convert(usize, seed), verbose: verbose, ..default};
+    var owner: FlexSize = {width: FlexUndefined, height: FlexUndefined};
+    compare_tree(&tree, &refs[0], &c, owner, (code & 32768) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr);
+    if verbose {
+        var edge = nodes[1].layout.position;
+        var want = vertical ? YGNodeLayoutGetTop(refs[2]) : YGNodeLayoutGetLeft(refs[2]);
+        printf("EDGE %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n", c.name, c.seed,
+            0, 2, vertical ? "top" : "left", bits(u32, vertical ? edge.top : edge.left), bits(u32, want));
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : argc == 2 ? first : 262144;
+    if argc > 3 || first == 0 || last < first || last > 262144 { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    var differences: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = grid_offsets(seed, argc == 2);
+        visits += c.visits;
+        layouts += c.pass;
+        differences += c.errors;
+        if c.errors != 0 { failed++; }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
+        "grid-offsets", convert(usize, last - first + 1), layouts, visits, "comparison",
+        convert(u32, failed), convert(u32, differences));
+    return failed == 0 ? 0 : 1;
+}

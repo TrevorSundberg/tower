@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+// No sharing, no display changes. Resize a panel in RTL and change axes.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+fn probe(key: usize, trace: bool, streams: u32*, visits: usize*): Comparison {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4] = default;
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var box = flex_add(&tree, root);
+    var panel = flex_edit(&tree, box);
+    panel.max_width = (key & 2048) == 0 ? flex_points(42) : flex_percent(42);
+    panel.max_height = flex_percent(42);
+    flex_set(&panel.margin, FlexEdge.Right, flex_points(1));
+    flex_set(&panel.margin, FlexEdge.End, flex_points(2));
+    var leaf = flex_edit(&tree, flex_add(&tree, box));
+    leaf.width = flex_points(11);
+    leaf.height = flex_points(9);
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var actual: Observed = default;
+    var native_log: Observed = { refs: &refs[0], nodes: 3, ..default };
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &actual), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &native_log, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+    var c: Comparison = { name: "rtl", seed: key, verbose: trace, ..default };
+    var dir = FlexDirection.Rtl;
+    var totals: VisitFailures = default;
+    var report = c;
+    var count: usize = 0;
+    var widths: f32[12] = { 100, 100, 89, 27, 13, 100, 100, 100, 100, 13, 13, 100 };
+    var heights: f32[12] = { 100, 100, 81, 25, 15, 100, 100, 100, 100, 15, 15, 100 };
+    for (var step: usize = 0; step < 12; step++) {
+        if step != 11 && (key & (convert(usize, 1) << convert(u32, step))) == 0 { continue; }
+        count++;
+        dir = step == 6 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        var axis = (step == 8 || step == 9) ? FlexAxis.Row : FlexAxis.Column;
+        if flex_node(&tree, root).style.axis != axis {
+            flex_edit(&tree, root).axis = axis;
+            YGNodeStyleSetFlexDirection(refs[root], convert(u32, axis));
+        }
+        actual = default;
+        native_log = { refs: &refs[0], nodes: 3, ..default };
+        report.pass = c.pass;
+        compare_tree(&tree, &refs[0], &c, { width: widths[step], height: heights[step] }, dir);
+        inspect_events(&report, &actual, &native_log, &totals, trace);
+        *visits += native_log.count;
+    }
+    if report.errors != 0 { *streams += 1; }
+    if c.errors != 0 {
+        printf("FAIL %s seed=%zu steps=%zu nodes=%zu %s differences=%u\n", c.name, key, count, c.visits,
+            "fields", convert(u32, c.errors), 0);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc == 2 ? convert(usize, atoi(argv[1])) : 0;
+    if argc > 2 || first > 4095 { return 2; }
+    var last: usize = argc == 2 ? first : 4095;
+    var streams: u32 = 0;
+    var native_visits: usize = 0;
+    var failures: u32 = 0;
+    var layouts: usize = 0;
+    var visits: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = probe(seed, argc == 2, &streams, &native_visits);
+        if c.errors != 0 { failures++; }
+        layouts += c.pass;
+        visits += c.visits;
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u\n", "rtl",last-first+1, layouts, visits, "state", failures, 0);
+    printf("REFERENCE %s visits=%zu histories=%zu checks=%zu %s failures=%u\n", "rtl", native_visits, last-first+1,
+        layouts, "events", streams, 0);
+    return failures == 0 && streams == 0 ? 0 : 1;
+}

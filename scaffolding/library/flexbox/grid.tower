@@ -973,7 +973,10 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
 fn flex_position_bands(strip: FlexStrip*, active: i32, gap: f32, space: f32): void {
     var count = strip.limit - strip.first;
     var mode = strip.content == FlexAlign.LogicalEnd ? FlexAlign.End : strip.content;
-    var spacing = flex_spacing(mode, convert(usize, active), flex_or(space, 0));
+    // Rounding the track sum can leave a tiny remainder. Distributing
+    // it would move items off a pixel midpoint before snapping.
+    var remaining = flex_near(space, 0) ? 0 : flex_or(space, 0);
+    var spacing = flex_spacing(mode, convert(usize, active), remaining);
     strip.leading = spacing.start;
     strip.gutter = gap + spacing.between;
     var cursor: f32 = 0;
@@ -1146,6 +1149,14 @@ fn flex_grid_justify(child: FlexNode*, grid: FlexGrid*): FlexAlign {
     return align == FlexAlign.Auto ? flex_grid_items(grid) : align;
 }
 
+// Stretch on a grid item describes how it fills the area. Only the
+// alignment step can assign that space, after checking auto margins.
+fn flex_grid_specified(node: FlexNode*, horizontal: bool, span: f32): f32 {
+    var length = flex_preferred_length(node, horizontal);
+    if length.unit == FlexUnit.Stretch { return FlexUndefined; }
+    return flex_bound(node, horizontal, flex_resolved_length(node, horizontal, span, length), span);
+}
+
 // A known grid area in one dimension can give an intrinsic contribution
 // in the other. Use the span after gap distribution, before stretching.
 fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexStrip*,
@@ -1156,7 +1167,7 @@ fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexS
         if !(child.style.ratio > 0) { continue; }
         var axis = source.horizontal;
         var span = flex_area_length(source, *flex_lane(&child.item, axis));
-        var stated = flex_specified(child, axis, span);
+        var stated = flex_grid_specified(child, axis, span);
         if stated != stated {
             if flex_grid_auto_margin(child, axis, true) || flex_grid_auto_margin(child, axis, false) { continue; }
             if axis && flex_grid_justify(child, grid) != FlexAlign.Stretch { continue; }
@@ -1188,7 +1199,7 @@ fn flex_grid_inner_width(node: FlexNode*, span: f32, width: f32): f32 {
 }
 
 fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAlign): f32 {
-    var specified = flex_specified(node, horizontal, span);
+    var specified = flex_grid_specified(node, horizontal, span);
     if specified == specified {
         if horizontal { return flex_grid_inner_width(node, span, specified); }
         var margin = flex_span(node.layout.margin, false);
@@ -1221,13 +1232,15 @@ fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f
     var start = flex_side(margins, flex_lead(axis, reverse), false);
     var end = flex_side(margins, flex_lead(axis, !reverse), false);
     var remaining = span - flex_along(node.layout.raw, axis) - start - end;
+    // Locate the margin box before applying any self-alignment.
+    var position = strip.leading + strip.bands[lane.first - strip.first].offset + start;
     var before = flex_grid_auto_margin(node, axis, reverse);
     var after = flex_grid_auto_margin(node, axis, !reverse);
     if remaining > 0 && (before || after) {
-        if before { start += after ? remaining / 2 : remaining; }
-    } else if align == FlexAlign.Center { start += remaining / 2; }
-    else if align == FlexAlign.End || align == FlexAlign.LogicalEnd { start += remaining; }
-    return strip.leading + strip.bands[lane.first - strip.first].offset + start;
+        if before { position += after ? remaining / 2 : remaining; }
+    } else if align == FlexAlign.Center { position += remaining / 2; }
+    else if align == FlexAlign.End || align == FlexAlign.LogicalEnd { position += remaining; }
+    return position;
 }
 
 // A measured box gets its intrinsic size from its callback, regardless
@@ -1258,8 +1271,8 @@ fn flex_init_lanes(tree: FlexTree*, head: usize, strip: FlexStrip*): void {
 }
 
 fn flex_lane_height(strip: FlexStrip*, start: i32, span: i32): f32 {
-    var height: f32 = 0;
-    for (var j = start; j < start + span; j++) {
+    var height = strip.bands[start].occupied;
+    for (var j = start + 1; j < start + span; j++) {
         height = flex_max(height, strip.bands[j].occupied);
     }
     return height;
@@ -1267,7 +1280,7 @@ fn flex_lane_height(strip: FlexStrip*, start: i32, span: i32): f32 {
 
 // Near ties are not transitive. Track the true minimum while keeping
 // the earliest candidate close enough to it in cyclic cursor order.
-fn flex_stack(strip: FlexStrip*, lane: FlexRange*, cursor: i32*): f32 {
+fn flex_stack(strip: FlexStrip*, lane: FlexRange*, cursor: i32*, lower_bound: f32): f32 {
     var count = strip.limit - strip.first;
     var attempts = lane.locked ? 1 : count - lane.span + 1;
     var start = lane.locked ? lane.first - strip.first : *cursor;
@@ -1275,7 +1288,7 @@ fn flex_stack(strip: FlexStrip*, lane: FlexRange*, cursor: i32*): f32 {
     var chosen = start;
     var best = flex_lane_height(strip, start, lane.span);
     var lowest = best;
-    for (var i = 1; i < attempts && lowest > 0; i++) {
+    for (var i = 1; i < attempts && lowest > lower_bound; i++) {
         start++;
         if start == attempts { start = 0; }
         var height = flex_lane_height(strip, start, lane.span);

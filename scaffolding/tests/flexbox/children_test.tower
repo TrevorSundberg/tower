@@ -1709,3 +1709,190 @@ test() {
         }
     }
 }
+
+// The shallow copy captured a direct item. Later making the shared
+// child transparent leaves it out of basis measurement for this copy.
+fn shared_cap(logical: bool): void {
+    var nodes: FlexNode[4];
+    var links: FlexLink[1];
+    var tree = flex_tree(&nodes[0], 4);
+    flex_share_storage(&tree, &links[0], 1);
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, root);
+    var style = flex_edit(&tree, child);
+    style.max_width = flex_points(42);
+    style.max_height = flex_points(42);
+    if logical {
+        flex_set(&style.margin, FlexEdge.Right, flex_points(1));
+        flex_set(&style.margin, FlexEdge.End, flex_points(2));
+    }
+    var dir = logical ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var copy = flex_clone(&tree, root);
+    flex_set_display(&tree, child, FlexDisplay.Contents);
+    flex_node(&tree, child).new_layout = false;
+    flex_layout(&tree, copy, 100, 100, dir);
+    var box = flex_node(&tree, flex_child_at(&tree, copy, 0));
+    assert(box.parent == copy && box.style.contents && !box.dirty && box.new_layout);
+    assert(box.layout.raw.width == (logical ? 41 : 42) && box.layout.raw.height == 42);
+    assert(box.layout.size.width == (logical ? 41 : 42) && box.layout.size.height == 42);
+    var source = flex_node(&tree, child);
+    assert(source.parent == root && source.dirty && !source.new_layout);
+    if logical {
+        // The line counts two points but the child sees three. In a
+        // row the main size crosses this boundary twice during stretch.
+        flex_edit(&tree, copy).axis = FlexAxis.Row;
+        flex_layout(&tree, copy, 100, 100, dir);
+        assert(box.layout.raw.width == 40 && box.layout.size.width == 40);
+        return;
+    }
+    flex_layout(&tree, copy, 27, 25, FlexDirection.Ltr);
+    assert(box.layout.size.width == 27 && box.layout.size.height == 42);
+    assert(!flex_node(&tree, copy).layout.overflow);
+}
+
+test() {
+    shared_cap(false);
+    shared_cap(true);
+}
+
+// The narrow owner's percentage cap must not replace the width that
+// was processed before the original made the borrowed item transparent.
+test() {
+    var nodes: FlexNode[4];
+    var links: FlexLink[1];
+    var tree = flex_tree(&nodes[0], 4);
+    flex_share_storage(&tree, &links[0], 1);
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, root);
+    var style = flex_edit(&tree, child);
+    style.width = flex_points(19);
+    style.height = flex_points(17);
+    style.max_width = flex_percent(42);
+    style.max_height = flex_percent(42);
+    flex_layout(&tree, root, 80, 76, FlexDirection.Ltr);
+    var copy = flex_clone(&tree, root);
+    flex_set_display(&tree, child, FlexDisplay.Contents);
+    var changed = flex_edit(&tree, child);
+    changed.width = flex_points(23);
+    changed.height = flex_points(21);
+    flex_layout(&tree, copy, 13, 15, FlexDirection.Ltr);
+    var box = flex_node(&tree, flex_child_at(&tree, copy, 0));
+    assert(box.layout.size.width == 5 && box.layout.size.height == 6);
+    flex_layout(&tree, copy, 100, 100, FlexDirection.Ltr);
+    assert(box.layout.raw.width == 19 && box.layout.raw.height == 42);
+    flex_edit(&tree, copy).axis = FlexAxis.Row;
+    flex_layout(&tree, copy, 100, 100, FlexDirection.Ltr);
+    assert(box.layout.raw.width == 42 && box.layout.raw.height == 17);
+    flex_edit(&tree, copy).axis = FlexAxis.Column;
+    flex_layout(&tree, copy, 100, 100, FlexDirection.Ltr);
+    assert(box.layout.raw.width == 19 && box.layout.raw.height == 42);
+}
+
+// The first resize only changes the owner's offer. Once the panel's
+// actual width changes, the copy must acquire its own leaf.
+test() {
+    for (var horizontal = 0; horizontal < 2; horizontal++) {
+        var nodes: FlexNode[6];
+        var links: FlexLink[2];
+        var tree = flex_tree(&nodes[0], 6);
+        flex_share_storage(&tree, &links[0], 2);
+        var root = flex_add(&tree, 0);
+        if horizontal != 0 { flex_edit(&tree, root).axis = FlexAxis.Row; }
+        var child = flex_add(&tree, root);
+        var style = flex_edit(&tree, child);
+        style.max_width = flex_points(42);
+        style.max_height = flex_points(42);
+        var leaf = flex_add(&tree, child);
+        var text = flex_edit(&tree, leaf);
+        text.width = flex_points(11);
+        text.height = flex_points(9);
+        flex_layout(&tree, root, 80, 76, FlexDirection.Ltr);
+        var copy = flex_clone(&tree, root);
+        flex_layout(&tree, copy, 100, 100, FlexDirection.Ltr);
+        var panel = flex_child_at(&tree, copy, 0);
+        assert(panel != child && flex_child_at(&tree, panel, 0) == leaf);
+        flex_layout(&tree, copy, 27, 27, FlexDirection.Ltr);
+        var own = flex_child_at(&tree, panel, 0);
+        assert(own != leaf && flex_node(&tree, own).parent == panel);
+        assert(flex_node(&tree, leaf).parent == child);
+    }
+}
+
+// A narrow row and column use the same fit. The row has two points of
+// margin in its budget but its child resolves three in RTL. Reusing the
+// ten-point fit keeps the wide measurement available on the last resize.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var panel = flex_add(&tree, root);
+    var box = flex_edit(&tree, panel);
+    box.max_width = flex_points(42);
+    box.max_height = flex_percent(42);
+    flex_set(&box.margin, FlexEdge.Right, flex_points(1));
+    flex_set(&box.margin, FlexEdge.End, flex_points(2));
+    var text = flex_edit(&tree, flex_add(&tree, panel));
+    text.width = flex_points(11);
+    text.height = flex_points(9);
+    flex_layout(&tree, root, 100, 100, FlexDirection.Rtl);
+    assert(!nodes[0].layout.overflow && !nodes[1].layout.overflow);
+    flex_layout(&tree, root, 89, 81, FlexDirection.Rtl);
+    flex_layout(&tree, root, 13, 15, FlexDirection.Rtl);
+    assert(nodes[0].layout.overflow && nodes[1].layout.overflow);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    flex_layout(&tree, root, 13, 15, FlexDirection.Rtl);
+    assert(nodes[0].layout.overflow && nodes[1].layout.overflow);
+    flex_edit(&tree, root).axis = FlexAxis.Column;
+    flex_layout(&tree, root, 100, 100, FlexDirection.Rtl);
+    assert(nodes[0].layout.overflow && !nodes[1].layout.overflow);
+}
+
+// Only a wrapping line needs the extra natural-size pass. The panel
+// can finish at a different width while its neighbor keeps its position.
+test() {
+    for (var k: usize = 0; k < 6; k++) {
+        var nodes: FlexNode[8];
+        var links: FlexLink[4];
+        var tree = flex_tree(&nodes[0], 8);
+        flex_share_storage(&tree, &links[0], 4);
+        var root = flex_add(&tree, 0);
+        var panel = flex_add(&tree, root);
+        var leaf = flex_add(&tree, panel);
+        var peer = flex_add(&tree, root);
+        var line = flex_edit(&tree, root);
+        line.axis = k == 2 ? FlexAxis.Column : FlexAxis.Row;
+        if k != 0 { line.wrap = FlexWrap.Wrap; }
+        var box = flex_edit(&tree, panel);
+        box.max_width = flex_points(42);
+        box.max_height = k == 3 ? flex_percent(42) : flex_points(42);
+        flex_edit(&tree, leaf).width = flex_points(14);
+        flex_edit(&tree, leaf).height = flex_points(12);
+        flex_edit(&tree, peer).width = flex_points(k == 3 ? 16 : 11);
+        flex_edit(&tree, peer).height = flex_points(9);
+        if k < 3 {
+            flex_set(&box.margin, FlexEdge.Right, flex_points(1));
+            flex_set(&box.margin, FlexEdge.End, flex_points(2));
+            flex_layout(&tree, root, 100, 100, FlexDirection.Rtl);
+            var size = nodes[panel - 1].layout.size;
+            assert(size.width == (k == 0 ? 12 : k == 1 ? 11 : 13));
+            assert(size.height == (k == 0 ? 42 : k == 1 ? 12 : 14));
+            assert(nodes[peer - 1].layout.position.left == (k == 2 ? 89 : 74));
+        } else if k == 3 {
+            flex_layout(&tree, root, 27, 25, FlexDirection.Ltr);
+            assert(nodes[panel - 1].layout.overflow);
+            assert(nodes[panel - 1].layout.raw.height == 10.5);
+        } else {
+            // With a warm panel, the cap leaves the same offer on
+            // resize and the copied panel keeps borrowing the leaf.
+            if k == 5 { flex_layout(&tree, root, 80, 76, FlexDirection.Ltr); }
+            var copy = flex_clone(&tree, root);
+            for (var i = 0; i < 3; i++) {
+                for (var id: usize = 0; id < tree.count; id++) { nodes[id].new_layout = false; }
+                flex_layout(&tree, copy, i == 2 ? 51 : 100, i == 2 ? 45 : 100, FlexDirection.Ltr);
+                var child = flex_child_at(&tree, flex_child_at(&tree, copy, 0), 0);
+                assert((child == leaf) == (k == 5));
+                assert(nodes[child - 1].new_layout == (k == 4 && i == 0));
+            }
+        }
+    }
+}

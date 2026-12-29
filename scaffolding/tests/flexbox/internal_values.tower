@@ -201,6 +201,14 @@ fn copy_check(r: Run*, b: Contents*): void {
     var err = flex_try_read32(&other.pool, word, &box);
     check(r, err.kind == FlexErrorKind.Logic && box == 111, "later handle");
     read_words(r, &other);
+    // Appending at the same ordinal must leave the original word intact.
+    // Also grow only one copy to a wide word and recheck its peer.
+    store_word(r, &other, other.count, 91, false);
+    read_words(r, b);
+    store_word(r, b, 2, 0x128aeffef0346534, true);
+    read_words(r, &other);
+    store_word(r, &other, 3, 0x234abcde01012345, true);
+    read_words(r, b);
 }
 
 fn words(r: Run*): void {

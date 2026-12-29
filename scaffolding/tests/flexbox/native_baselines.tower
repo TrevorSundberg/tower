@@ -94,8 +94,8 @@ fn hook_up(s: Sample*, key: usize, a: Track*, b: Track*): void {
     YGNodeSetBaselineFunc(s.refs[s.target], native_respond);
 }
 
-fn reset(log: Track*, s: Sample*): void {
-    log.events = { refs: &s.refs[0], nodes: s.tree.count, ..default };
+fn reset(log: Track*): void {
+    log.events = default;
     log.started = 0;
     log.count = 0;
     log.ended = 0;
@@ -397,8 +397,12 @@ fn replay(key: usize, name: u8*, vary: bool, detail: bool, out: Results*, column
             if pass == pinned { width = s.nodes[0].style.width.value; }
             dir = extra(&s, key, pass - pinned, width);
         }
-        reset(&own, &s);
-        reset(&remote, &s);
+        reset(&own);
+        reset(&remote);
+        // Only the native stream needs pointer-to-ID lookup. Leave the
+        // live Tower listener untagged to count its direct comparisons.
+        remote.events.refs = &s.refs[0];
+        remote.events.nodes = s.tree.count;
         flex_layout(&s.tree, 1, FlexUndefined, FlexUndefined, dir);
         YGNodeCalculateLayout(s.refs[1], FlexUndefined, FlexUndefined, convert(u32, dir));
         check.pass = pass;

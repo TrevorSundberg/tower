@@ -1586,3 +1586,177 @@ test() {
         }
     }
 }
+
+// In a baseline row the grid's assigned width resolves its percentage
+// column. The first label now wraps to two lines, increasing the row.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var grids: FlexGrid[2] = default;
+    var tracks: FlexTrack[4] = default;
+    tracks[1].min = { unit: FlexTrackUnit.Percent, value: 35 };
+    for (var i: usize = 0; i < 3; i++) {
+        var parent = flex_edit(&tree, flex_add(&tree, i));
+        parent.items = FlexAlign.Baseline;
+        if i == 1 { parent.axis = FlexAxis.Row; }
+        else {
+            parent.display_grid = true;
+            parent.grid = &grids[i / 2];
+            parent.grid.columns.tracks = { data: &tracks[i / 2], count: i + 1 };
+        }
+    }
+    var labels: BaselineLabel[2] = default;
+    for (var i: usize = 0; i < 2; i++) {
+        var id = flex_add(&tree, 3);
+        labels[i].width = 42;
+        labels[i].height = 10;
+        flex_set_measure(&tree, id, bits(usize, &labels[i]), baseline_text);
+        flex_node(&tree, id).baseline = baseline_mark;
+    }
+    flex_layout(&tree, 1, 191.25, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.raw.height == 20 && nodes[1].layout.raw.height == 20);
+    assert(nodes[2].layout.raw.width == 84 && nodes[2].layout.raw.height == 20);
+    assert(nodes[3].layout.raw.height == 20 && nodes[4].layout.raw.height == 10);
+    assert(labels[0].lines == 18 && labels[1].lines == 8);
+}
+
+// A cache hit inherits the top published at the end of the previous
+// layout. Only the available width changes. The panel stays 44 tall.
+fn baseline_after_resize(as_grid: bool): void {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Baseline;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.height = flex_points(44);
+    var grid: FlexGrid = default;
+    if as_grid {
+        panel.grid = &grid;
+        panel.display_grid = true;
+        panel.items = FlexAlign.Baseline;
+    }
+    var label = flex_edit(&tree, flex_add(&tree, 2));
+    label.height = flex_points(8.5);
+    flex_set(&label.margin, FlexEdge.Top, flex_points(0.25));
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(11);
+    flex_layout(&tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.raw.height == 46.25 && nodes[0].layout.size.height == 46);
+    assert(nodes[2].layout.position.top == 0);
+    nodes[2].new_layout = false;
+    flex_layout(&tree, 1, 200, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.raw.height == 46.5 && nodes[0].layout.size.height == 47);
+    if !as_grid { assert(!nodes[2].new_layout); }
+}
+
+test() {
+    baseline_after_resize(false);
+    baseline_after_resize(true);
+}
+
+// lane_margins 129. The first child pulls its lane behind an empty
+// one. At exactly zero the cursor breaks the tie in the other lane.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.grid_lanes = true;
+    var tracks: FlexTrack[2] = {flex_test_track(20), flex_test_track(20)};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_lanes = true;
+    root.grid = &grid;
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(10);
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(3);
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(3);
+    for (var pass = 0; pass < 3; pass++) {
+        var tied = pass == 1;
+        flex_set(&flex_edit(&tree, 2).margin, FlexEdge.Bottom, flex_points(tied ? -10 : -15));
+        flex_layout(&tree, 1, 40, 40, FlexDirection.Ltr);
+        var next = nodes[2].layout.position;
+        assert(next.left == (tied ? 20 : 0) && next.top == (tied ? 0 : -5));
+        assert(nodes[3].layout.position.left == 0 && nodes[3].layout.position.top == (tied ? 0 : -2));
+    }
+}
+
+// grid_offsets 1, 15309 and 67599. A subpixel remainder can change
+// the snapped edge. Unsnap two wider examples to check addition order.
+test() {
+    for (var i = 0; i < 3; i++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = i == 0 ? 2 : 0;
+        var grid: FlexGrid = default;
+        var item: FlexGrid = default;
+        var tracks: FlexTrack[4];
+        for (var j = 0; j < 4; j++) { tracks[j] = flex_test_track(-1); }
+        var row = flex_test_track(20);
+        grid.columns.tracks = { data: &tracks[0], count: 4 };
+        grid.rows.tracks = { data: &row, count: 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.width = flex_points(i == 1 ? 8191.75 : 800.25);
+        root.height = flex_points(20);
+        root.column_gap = flex_points(i == 0 ? 0.8 : 0.1);
+        root.justify = i == 1 ? FlexAlign.Around : FlexAlign.End;
+        flex_set(&root.padding, FlexEdge.Left, flex_points(0.25));
+        var child = flex_edit(&tree, flex_add(&tree, 1));
+        child.grid = &item;
+        item.columns.start = flex_grid_line(i == 0 ? 1 : i + 2, false);
+        child.width = flex_points(10);
+        child.height = flex_points(10);
+        if i == 2 {
+            item.justify_self = FlexAlign.End;
+            flex_set(&child.margin, FlexEdge.Start, flex_points(0.9));
+            flex_set(&child.margin, FlexEdge.End, flex_points(1.15));
+        }
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var x = nodes[1].layout.position.left;
+        if i == 0 { assert(x == 0.5); }
+        else if i == 1 { assert(bits(u32, x) == 0x45800067); }
+        else { assert(bits(u32, x) == 0x44454667); }
+    }
+}
+
+// nested_tracks 1, 13, 781, 4097, 8205 and 12289. A stretch length
+// on its own cannot force this panel to fill a 100-point grid area.
+test() {
+    var widths: f32[6] = {30, 100, 30, 40, 56, 45};
+    for (var i = 0; i < 6; i++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var outer: FlexGrid = default;
+        var inner: FlexGrid = default;
+        var marker: FlexGrid = default;
+        var tracks: FlexTrack[3] = {flex_test_track(100), flex_test_track(20), flex_test_track(10)};
+        outer.columns.tracks = { data: &tracks[0], count: 1 };
+        outer.rows.tracks = { data: &tracks[1], count: 1 };
+        inner.columns.tracks = { data: &tracks[1], count: 2 };
+        inner.rows.tracks = outer.rows.tracks;
+        marker.columns.start = flex_grid_line(2, false);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &outer;
+        root.width = flex_points(100);
+        root.height = flex_points(20);
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.display_grid = true;
+        panel.grid = &inner;
+        panel.width = { unit: FlexUnit.Stretch, value: 0 };
+        panel.justify = FlexAlign.End;
+        inner.justify_self = i == 1 || i == 2 || i == 4 ? FlexAlign.Stretch : FlexAlign.Start;
+        if i == 2 { flex_set(&panel.margin, FlexEdge.Start, flex_auto()); }
+        if i == 3 { panel.ratio = 2; }
+        if i == 4 { panel.max_width = flex_points(56); }
+        if i == 5 { panel.min_width = flex_points(45); panel.max_width = panel.min_width; }
+        var dot = flex_edit(&tree, flex_add(&tree, 2));
+        dot.grid = &marker;
+        dot.width = flex_points(10);
+        dot.height = flex_points(10);
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == widths[i]);
+        assert(nodes[2].layout.position.left == widths[i] - 10);
+    }
+}

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Two siblings compete for space with a capped panel in a shallow copy.
+// Check every original and copied node, including where the leaf is shared.
+// Masks 0 to 4095 exercise the copy. Bit 12 replays the same operations
+// on the original without a clone. Pass one mask for a detailed comparison.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+
+fn pair_child(tree: FlexTree*, refs: ReferenceNode**, parent: usize, index: usize, original: usize,
+        c: Comparison*): usize {
+    var child = flex_child_at(tree, parent, index);
+    var counterpart = YGNodeGetChild(refs[parent], index);
+    c.node = child;
+    if child == 0 || counterpart == null || (child == original) != (refs[original] == counterpart) {
+        compare_flag(c, "shares-source", false);
+        return 0;
+    }
+    if refs[child] == null { refs[child] = counterpart; }
+    if refs[child] != counterpart {
+        compare_flag(c, "identity", false);
+        return 0;
+    }
+    return child;
+}
+
+fn release_copy(active: ReferenceNode*, original: ReferenceNode*): void {
+    if active != original { YGNodeFreeRecursive(active); }
+}
+
+fn mixed(mask: usize, trace: bool, layouts: usize*): Comparison {
+    var arena: FlexNode[10];
+    var links: FlexLink[8];
+    var refs: ReferenceNode*[11] = default;
+    var tree = flex_tree(&arena[0], 10);
+    flex_share_storage(&tree, &links[0], 8);
+    var root = flex_add(&tree, 0);
+    var mode = convert(u32, (mask >> 2) % 4);
+    var dir = (mask & 2) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var style = flex_edit(&tree, root);
+    style.axis = convert(FlexAxis, mode);
+    if (mask & 16) != 0 { style.wrap = FlexWrap.Wrap; }
+    if (mask & 32) != 0 { style.gap = flex_points(3); }
+    if (mask & 64) != 0 { style.justify = FlexAlign.Center; }
+    var first = flex_add(&tree, root);
+    var second = flex_add(&tree, root);
+    var last = flex_add(&tree, root);
+    var item = (mask & 128) == 0 ? first : second;
+    var panel = flex_edit(&tree, item);
+    panel.max_width = (mask & 256) == 0 ? flex_points(42) : flex_percent(42);
+    panel.max_height = (mask & 512) == 0 ? flex_points(42) : flex_percent(42);
+    if (mask & 1024) != 0 {
+        flex_set(&panel.margin, FlexEdge.Right, flex_points(1));
+        flex_set(&panel.margin, FlexEdge.End, flex_points(2));
+    }
+    var small = flex_edit(&tree, first == item ? second : first);
+    small.width = flex_points(11);
+    small.height = flex_points(9);
+    var spacer = flex_edit(&tree, last);
+    spacer.width = flex_points(7);
+    spacer.height = flex_points(8);
+    if (mask & 2048) != 0 { spacer.grow = 1; }
+    var leaf = flex_add(&tree, item);
+    var child = flex_edit(&tree, leaf);
+    child.width = flex_points(14);
+    child.height = flex_points(12);
+    var config = oracle_open(&tree, &refs[0], 11);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = {name: "siblings", seed: mask, verbose: trace, ..default};
+    if (mask & 1) != 0 {
+        compare_tree(&tree, &refs[0], &c, {width: 80, height: 76}, dir);
+        *layouts += 1;
+    }
+    var active = root;
+    if (mask & 4096) == 0 {
+        active = flex_clone(&tree, root);
+        refs[active] = YGNodeClone(refs[root]);
+    }
+    defer release_copy(refs[active], refs[root]);
+    compare_nodes(&tree, &refs[0], &c, false);
+    var widths: f32[9] = {100, 100, 51, 27, 27, 33, 80, 80, 100};
+    var heights: f32[9] = {100, 100, 45, 25, 25, 31, 76, 76, 100};
+    for (var step: usize = 0; step < 9; step++) {
+        if step == 4 || step == 7 {
+            mode ^= 2;
+            flex_edit(&tree, active).axis = convert(FlexAxis, mode);
+            YGNodeStyleSetFlexDirection(refs[active], mode);
+        }
+        if step == 5 || step == 8 { dir = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr; }
+        flex_layout(&tree, active, widths[step], heights[step], dir);
+        YGNodeCalculateLayout(refs[active], widths[step], heights[step], convert(u32, dir));
+        *layouts += 1;
+        for (var i: usize = 0; i < 3; i++) {
+            var id = pair_child(&tree, &refs[0], active, i, first + i, &c);
+            if id == 0 { return c; }
+            if first + i == item && pair_child(&tree, &refs[0], id, 0, leaf, &c) == 0 { return c; }
+        }
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: usize = argc == 2 ? convert(usize, atoi(argv[1])) : 0;
+    if argc > 2 || first > 8191 { return 2; }
+    var last: usize = argc == 2 ? first : 8191;
+    var layouts: usize = 0;
+    var visits: usize = 0;
+    var failed: u32 = 0;
+    var differences: u32 = 0;
+    for (var mask = first; mask <= last; mask++) {
+        var c = mixed(mask, argc == 2, &layouts);
+        visits += c.visits;
+        if c.errors != 0 {
+            failed++;
+            differences += convert(u32, c.errors);
+            printf("FAIL %s mask=%zu passes=%zu nodes=%zu %s differences=%u\n", c.name, mask, c.pass,
+                c.visits, "fields", convert(u32, c.errors), 0);
+        }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
+        "siblings", last - first + 1, layouts, visits, "comparison", failed, differences);
+    return failed == 0 ? 0 : 1;
+}

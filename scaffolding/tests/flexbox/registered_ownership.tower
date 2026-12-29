@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Linux with the pinned Yoga archive, TestUtil, libffi, the visit_trace
-// wrapper and the inline Config methods emitted from YGConfigTest.cpp.
+// wrapper and inline methods from YGConfigTest.cpp and YGNode.cpp.
 // [--wrong] [case]. Cases follow the remaining rows in alphabetical name order
 // per file. 1-7 YGConfigTest, 8-12 YGLayoutableChildrenTest, 13-14 YGNodeOwnerTest,
 // 15 generated/YGDisplayContentsTest. Single cases print visits.
@@ -8,6 +8,7 @@ import tower;
 import oracle;
 import style_checks;
 import visit_trace;
+import measure_trace;
 import trees;
 import ..library.libc;
 import ..library.flexbox;
@@ -20,6 +21,7 @@ import ..library.flexbox.logging;
 import ..library.flexbox.relocate;
 
 extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
 extern fn YGNodeFree(node: ReferenceNode*): void;
 extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
 extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
@@ -43,6 +45,9 @@ extern fn _ZNK8facebook4yoga6Config9cloneNodeEPK6YGNodeS4_m(c: ReferenceConfig*,
     source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode*;
 extern fn _ZN8facebook4yoga4NodeD2Ev(node: ReferenceNode*): void;
 extern fn _ZN8facebook4yoga4NodeC1EOS1_(destination: ReferenceNode*, source: ReferenceNode*): void;
+extern fn _ZN8facebook4yoga4NodeC2ERKS1_(destination: ReferenceNode*, source: ReferenceNode*): void;
+extern fn _ZNK8facebook4yoga4Node8getOwnerEv(node: ReferenceNode*): ReferenceNode*;
+extern fn _ZN8facebook4yoga4Node8setOwnerEPS1_(node: ReferenceNode*, owner: ReferenceNode*): void;
 
 // C++20, GCC 12, Linux x64 and Arm64. The original constexpr assertions
 // run at compile time. Compare these actual C++ operations at runtime.
@@ -283,6 +288,35 @@ fn defaults(p: Pair*): void {
         compare_flag(&p.c, "initial-context", a.context == 0 && a.version == 0 &&
             YGConfigGetContext(b) == null && YGConfigGetContext(fresh) == null);
     }
+    // Use the copied config only on the clone. Change its pixel grid
+    // without touching either style after their initial publication.
+    compare_flag(&p.c, "attach-copy", flex_set_config(&p.tree, clone, &copy));
+    YGNodeSetConfig(p.refs[clone], duplicate);
+    YGNodeSetContext(p.refs[node], bits(Trace*, &p.native));
+    YGNodeSetContext(p.refs[clone], bits(Trace*, &p.native));
+    var scales: f32[6] = { 1, 2, 2, 0, 4, 1 };
+    for (var step: usize = 0; step < 6; step++) {
+        p.c.pass = step + 2;
+        compare_flag(&p.c, "update-copy", flex_config_scale(&copy, scales[step]));
+        YGConfigSetPointScaleFactor(duplicate, scales[step]);
+        config_state(p, shared, common);
+        config_state(p, &copy, duplicate);
+        for (var id = node; id <= clone; id++) {
+            if step == 0 {
+                var style = flex_edit(&p.tree, id);
+                style.width = flex_points(13.375);
+                style.height = flex_points(9.625);
+                YGNodeStyleSetWidth(p.refs[id], 13.375);
+                YGNodeStyleSetHeight(p.refs[id], 9.625);
+            }
+            layout(p, id, FlexDirection.Ltr);
+        }
+    }
+    compare_flag(&p.c, "restore-copy", flex_set_config(&p.tree, clone, shared));
+    YGNodeSetConfig(p.refs[clone], common);
+    YGNodeSetContext(p.refs[node], null);
+    YGNodeSetContext(p.refs[clone], null);
+    observe(p);
 }
 
 // The pinned log overload is variadic. Marshal its fixed prefix and two
@@ -437,6 +471,20 @@ fn copied(p: Pair*): void {
     add(p, 1);
     observe(p);
     if p.wrong && !flex_remove_child(&p.tree, 1, 2) { trap("Cannot detach child", 0); }
+    // Copy the leaf into fresh storage of the same type. Node has no
+    // virtual bases, so the emitted C2 constructor initializes the whole
+    // object. Neither copy is installed in its parent's child list.
+    var local = *flex_node(&p.tree, 2);
+    var copy = YGNodeNewWithConfig(p.config);
+    _ZN8facebook4yoga4NodeD2Ev(copy);
+    _ZN8facebook4yoga4NodeC2ERKS1_(copy, p.refs[2]);
+    compare_flag(&p.c, "copy-owner", local.parent == 1 && _ZNK8facebook4yoga4Node8getOwnerEv(copy) == p.refs[1]);
+    local.parent = 0;
+    _ZN8facebook4yoga4Node8setOwnerEPS1_(copy, null);
+    compare_flag(&p.c, "detached-copy", local.parent == 0 && YGNodeGetOwner(copy) == null);
+    compare_flag(&p.c, "source-owner", flex_node(&p.tree, 2).parent == 1 && YGNodeGetOwner(p.refs[2]) == p.refs[1]);
+    YGNodeFree(copy);
+
     // YGNodeClone synchronously publishes the copy before clearing its
     // owner. Compare the callback state and the detached result separately.
     p.watching = true;

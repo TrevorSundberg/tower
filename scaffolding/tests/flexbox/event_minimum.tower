@@ -6,6 +6,7 @@ import oracle;
 import trees;
 import measure_trace;
 import visit_trace;
+import ..library.libc;
 import ..library.flexbox.events;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
@@ -14,7 +15,14 @@ extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, Re
 fn middle(context: usize, w: f32, h: f32): f32 { return h / 2; }
 fn native_middle(node: ReferenceNode*, w: f32, h: f32): f32 { return h / 2; }
 
-fn replay(key: usize): bool {
+// --markers disturbs only the event stream. The callback arguments,
+// geometry and the original visit sequence remain available as controls.
+fn wrong_end(context: usize, event: FlexEvent): void {
+    if event.kind == FlexEventKind.BaselineEnd { event.id = 2; }
+    capture(context, event);
+}
+
+fn replay(key: usize, disturb: bool): bool {
     var nodes: FlexNode[3];
     var tree = flex_tree(&nodes[0], 3);
     var root = flex_edit(&tree, flex_add(&tree, 0));
@@ -62,7 +70,8 @@ fn replay(key: usize): bool {
     defer YGConfigSetContext(cfg, null);
     var listener: FlexListener = default;
     var events = flex_events(&listener, 1);
-    if !flex_listen(&events, bits(usize, &local), capture) { trap("Missing listener", 0); }
+    var observe = disturb && key == 3 ? wrong_end : capture;
+    if !flex_listen(&events, bits(usize, &local), observe) { trap("Missing listener", 0); }
     tree.events = &events;
     var c: Comparison = { name: "event-minimum", seed: key, verbose: true, ..default };
     var stream = c;
@@ -70,6 +79,12 @@ fn replay(key: usize): bool {
     compare_tree(&tree, &refs[0], &c, { width: FlexUndefined, height: FlexUndefined }, FlexDirection.Ltr);
     c.pass = 0;
     compare_calls(&c, &own, &native);
+    compare_flag(&c, "has-baseline", (remote.baselines != 0) == (key <= 4 && key != 2));
+    if disturb && local.baselines != 0 {
+        var point = &local.points[0];
+        if key == 1 { point.visits_before++; }
+        if key == 4 && point.measures_before != 0 { point.measures_before--; }
+    }
     inspect_events(&stream, &local, &remote, &totals, true);
     printf("SUMMARY %s seed=%zu nodes=%zu states=%zu %s=%u callbacks=%u\n",
         c.name, key, c.visits, c.errors, "stream", convert(u32, stream.errors), convert(u32, own.count));
@@ -77,10 +92,12 @@ fn replay(key: usize): bool {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var first: usize = argc == 2 ? convert(usize, seed_value(argv[1])) : 1;
-    var last: usize = argc == 2 ? first : 8;
-    if argc > 2 || first > 8 { return 2; }
+    var disturb = argc == 2 && strcmp(argv[1], "--markers") == 0;
+    var single = argc == 2 && !disturb;
+    var first: usize = single ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = single ? first : 8;
+    if argc > 2 || first < 1 || first > 8 { return 2; }
     var failed = 0;
-    for (var key = first; key <= last; key++) { if !replay(key) { failed++; } }
+    for (var key = first; key <= last; key++) { if !replay(key, disturb) { failed++; } }
     return failed == 0 ? 0 : 1;
 }

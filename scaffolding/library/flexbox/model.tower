@@ -186,6 +186,8 @@ struct FlexNode {
     // children later change. Ordinary lists can read the styles directly.
     contents_count: i64;
     style: FlexStyle; layout: FlexLayout;
+    // A copy can still fit a child skipped by the current basis walk.
+    processed_width: FlexLength; processed_height: FlexLength;
     last_fused_sizes: bool; last_loose: bool; last_definite: bool; last_hit: FlexHit;
     item: FlexItem;
     measure: function(FlexSize, usize, FlexConstraint, FlexConstraint);

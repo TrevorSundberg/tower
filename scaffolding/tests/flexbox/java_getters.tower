@@ -202,6 +202,17 @@ fn compare_case(p: Probe*, mask: u32, rtl: bool, clear: bool): void {
     send(p, ref, "markLayoutSeen", "()V", null);
     flex_java_mark_seen(view);
     check_view(p, ref, view);
+    if mask == 0 && !rtl && !clear {
+        // A fresh node has no published layout array to reset.
+        require_result(p, !view.ready && !flex_java_has_new_layout(view), "fresh acknowledgment");
+        send(p, ref, "reset", "()V", null);
+        require_result(p, flex_java_reset(view, &tree, root), "fresh reset");
+        var flag = bits(function(u8, FlexJavaEnv*, void*, void*, void*), p.env.slots[39]);
+        var fresh = flag(p.env, ref, member(p, p.klass, "hasNewLayout", "()Z"), null);
+        require_result(p, !flex_java_pending(p.env) && fresh != 0 && !view.ready &&
+            flex_java_has_new_layout(view), "fresh reset publication");
+        set_seen(p, ref, view);
+    }
     var names: u8*[3] = {"setMargin", "setPadding", "setBorder"};
     var sides: FlexEdge[4] = { FlexEdge.Start, FlexEdge.End, FlexEdge.Top, FlexEdge.Bottom };
     var size = convert(u64, bits(u32, convert(f32, 100)));
@@ -1648,7 +1659,21 @@ fn panel_callbacks(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
         panel_begin(c, p, 1);
         var sides: f32[4] = { 100, 100.5, bits(f32, 1), 1000000 };
         c.result = sides[i];
-        recorder = direction_recorder(p, array, false, c.result, c.result, null);
+        var answer: FlexSize = { width: c.result, height: c.result };
+        if i == 0 {
+            // testMeasure uses the integer overload on the original JVM.
+            var output = find_class(p, "com/facebook/yoga/YogaMeasureOutput");
+            var lookup = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[113]);
+            var make = lookup(p.env, output, "make", "(II)J");
+            require_result(p, !flex_java_pending(p.env) && make != null, "integer measure constructor");
+            var invoke = bits(function(u64, FlexJavaEnv*, void*, void*, void*), p.env.slots[134]);
+            var args: u64[2] = { 100, 100 };
+            var packed = invoke(p.env, output, make, &args[0]);
+            require_result(p, !flex_java_pending(p.env) && packed == flex_java_measure_output(c.result, c.result),
+                "integer measure output");
+            answer = flex_java_measure_size(packed);
+        }
+        recorder = direction_recorder(p, array, false, answer.width, answer.height, null);
         send(p, c.refs[0], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &recorder.callback);
         flex_set_measure(&c.tree, 1, bits(usize, c), panel_measure);
     } else {
@@ -1679,6 +1704,7 @@ fn panel_callbacks(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
     }
     panel_publish(c, FlexUndefined, FlexUndefined);
     require_result(p, check_trace(p, array, recorder, &c.seen, "layout callback") > 0, "unused callback");
+    if i == 0 { require_result(p, c.views[0].width == 100 && c.views[0].height == 100, "integer measurement"); }
 }
 
 fn property_layouts(p: Probe*, keys: MethodKeys*): void {

@@ -46,7 +46,7 @@ fn flex_bound(node: FlexNode*, row: bool, size: f32, owner: f32): f32 {
     return bounded < frame ? frame : bounded;
 }
 
-fn flex_preferred(node: FlexNode*, row: bool, owner: f32): f32 {
+fn flex_preferred_length(node: FlexNode*, row: bool): FlexLength {
     var length = row ? node.style.width : node.style.height;
     var low = row ? node.style.min_width : node.style.min_height;
     var high = row ? node.style.max_width : node.style.max_height;
@@ -54,6 +54,10 @@ fn flex_preferred(node: FlexNode*, row: bool, owner: f32): f32 {
     // different units can coincide for a single owner size.
     if low.unit == high.unit && (high.unit == FlexUnit.Percent || high.unit == FlexUnit.Points)
         && flex_near(low.value, high.value) { length = high; }
+    return length;
+}
+
+fn flex_resolved_length(node: FlexNode*, row: bool, owner: f32, length: FlexLength): f32 {
     var value = flex_resolve(length, owner);
     if length.unit == FlexUnit.Stretch {
         return owner - flex_span(node.layout.margin, row);
@@ -63,11 +67,19 @@ fn flex_preferred(node: FlexNode*, row: bool, owner: f32): f32 {
     return value;
 }
 
+fn flex_preferred(node: FlexNode*, row: bool, owner: f32): f32 {
+    return flex_resolved_length(node, row, owner, flex_preferred_length(node, row));
+}
+
 fn flex_specified(node: FlexNode*, row: bool, owner: f32): f32 {
     return flex_bound(node, row, flex_preferred(node, row, owner), owner);
 }
 
 fn flex_prepare(node: FlexNode*, width: f32, direction: FlexDirection): void {
+    if !node.style.contents {
+        node.processed_width = flex_preferred_length(node, true);
+        node.processed_height = flex_preferred_length(node, false);
+    }
     // Cache validity follows the caller's direction even if the
     // child's own declaration keeps its resolved direction unchanged.
     node.owner_direction = direction;

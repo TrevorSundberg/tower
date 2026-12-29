@@ -286077,3 +286077,580 @@ read, then attempts publication without a completion. It checks that
 no ticket or draft storage remains and the predecessor refuses that
 read. Edit previews keep their ordinary discard path because they have
 not changed the physical loan. Both native and Wasm suites passed.
+
+## Flexbox grid widths in baseline rows, December 29, 2026
+
+The previous change landed at `c17c18cef`. The local retry qualified
+tree `ae2579aa04f770476777c909e2d6952ac65814a6` in 13m36.17s.
+Jenkins 1345 passed in 19m20.326s. Its archive checksum was unavailable
+through the gateway. Worker 6 continues to use read-only Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. Local evidence is under
+`~/projects/flexbox-evidence/swarm/baselines-2ff2`. See `commands.md`,
+`levels/handoff.md`, `styles/locations.tsv` and `styles/reports.sha256`.
+The [ledger](flexbox.md) documents the builds and replay flags.
+
+Starting at `2ff263013`, a third grid passed all 8,192 x64 histories.
+Replacing the middle grid with a baseline row produced differences
+in all 8,192. Half still agreed on node state after layout. In
+`grid_baseline_edits --row 137` the seventh baseline followed 50
+visits instead of 53. On pass 2 the root measured 26.75 instead of
+37.75. A separate cold reduction found 56 geometry differences in 256
+layouts. The [five-node regression](../scaffolding/tests/flexbox/grid_test.tower)
+uses plan 238. The inner grid gets 84 points and a 35% column.
+Wrapping one label raises the row from 15 to 20. The labels have
+18 and eight baseline calls. All 256 now agree on state, callback
+counts and final baseline width in both arithmetic modes on Linux x64
+and emulated Arm64.
+
+Fit siblings in order. Keep an automatic grid height open until its
+assigned width has resolved. Honor the middle panel's height cap
+during intrinsic queries and placement. Revisit the cached grid when
+the effective offer changes. This uses ordinary Tower. The Stronghold
+slot checks still detect overlap but do not prove these recursive edits.
+
+Compare the callback node, the numbers of completed visits and measures
+at its markers, the callback arguments and the layout end boundary.
+The grid callback verifies its own enclosure. Run `event_minimum --markers`
+to disturb each of three fields separately. Cases 1, 3 and 4 must report
+stream differences with unchanged node state.
+
+Across 12 shapes the immediate listener matched 983,040 layouts,
+15,400,960 node observations, 2,648,592 measures, 9,810,560 baseline
+pairs and 86,909,632 visits per target and arithmetic mode. Starting
+at pass 2 compared 8,218,240 pairs. With no listener the count is
+zero. The 72 x64 runs with swapped ordinals failed as expected, with 16,384 callback
+differences per run. Eight mixed-row nodes across 8,192 histories
+produced 65,536 moved rectangles but only 59,392 flags on pass 8.
+Keep this for Temporal replay and full rerun comparisons. No renderer,
+Temporal or compute shader ran here.
+
+The original runner receipts cover 4,043 enabled registrations.
+Rebuilding the index preserved 3,370 generated matches, 673 named
+companions, three skips and 23 workloads. Eight previously indirect
+companions now query C++ directly. Six grid cases check 19 outcomes,
+including actual moves and the allocated default that a public auto
+setter could skip. Two raw predicates cover 4,900 value pairs and
+30,002 grid lines. Five indirect companions remain. This is partial
+coverage. Direct assertions still have differing scopes.
+
+The six discovery lists agreed on 459 tests. All 414 paired runs
+returned their expected status including 80 deliberate failures.
+The same 1,342 batches in 22 families matched the previous logs.
+Per mode these cover 37,163,008 x64 and 284,672 QEMU Arm64 histories.
+Five scalar and three-worker comparisons agreed on 1,024 trees each.
+On the 1,057-node benchmark, seven alternating runs on CPU 12 gave
+median times of 102.713 ms for 1,024 edits in Tower and 62.566 ms in
+Yoga. The previous Tower median in this run was 110.659 ms. The
+candidate made one tracked setup allocation of 1,133,104 bytes and
+none during edits. Yoga made 1,289 setup allocations of 752,344 bytes
+and 2,048 edit allocations of 524,288 bytes. Median process peaks were
+4,448 and 5,680 KiB respectively. These results describe one workload.
+
+The first local attempt on tree `f127c3293721c58e21f777cdc2e955fce94a80fd`
+at `a232ee62f` timed out after 15 minutes with 216 browser passes.
+The second passed the browser suite but failed Temporal's Wasm
+import scan timing at revision 6. Repair took 2,073,702 ns against
+1,018,645 ns fresh, with zero wrong results and history failures.
+Sent those counts to the Temporal role. The third passed the full
+recipe in 13m42.44s. Main had advanced to `06a2cbc64`, so the
+hook rejected the stale base. Preserved the incoming journal and
+rechecked all 231 inputs before repeating the full gate. A fresh
+run of the six original runners reproduced all four inventory files.
+
+The gate on `06a2cbc64` reached 234 browser passes before its
+15-minute timeout. The retry passed tree
+`bf4d0de2135fb056d0c617ad99311d5d3e4772b8` in 13m33.22s. Main advanced
+before the commit again. After checking the main-only rule, I
+fast-forwarded to `63297c007` and verified the 231 files. The next
+gate on tree `bee1aa04b9303a86f4a62a41698fc5371d444375` failed in
+program pages and tower-platform-compile. The same compiler failed on
+a clean `git archive HEAD scaffolding` with no Flexbox edits.
+`graphics/vulkan/device/state.tower` line 95 saw two declarations of
+`GpuTexture`. I sent the standalone reproduction to Graphics.
+The log is `../flexbox-evidence/gate-bee1aa04b930-082745.log`.
+Both passing receipts apply only to their original base and tree.
+
+Two more hosted checks now compare the original operations directly.
+Case 13 in `registered_ownership` compares the C++ copy constructor and
+a component copy, including the source owner after detachment. Case
+40 in `registered_minimum` uses the C++ layout getter. Both targets
+report byte 20 for the owner width array in Clang's record layout.
+The original cached width stayed 300 before and after the resize.
+The copy held 290, with both descendants shared. Changing just one
+reported width by a point gave exactly one failure. The first build
+used a reserved identifier. The first abbreviated replay missed
+the fused arithmetic export and counted 36 failures in the second
+callback control. Restoring the documented export returned the
+expected 30. All 15 ownership and 43 automatic minimum cases passed
+in both policies on Linux x64 and QEMU Arm64, against the x64 debug
+archive and with the x64 YGNode translation unit instrumented for
+address and undefined behavior checks. See `owners/locations.tsv`,
+`owners/layout`, `owners/reports.sha256` and `owners/cases.html` in
+the evidence directory. Three indirect cases remain for buffer copy,
+compile-time default config identity and generation wrap. The next
+gate needs the exact combined tree after the graphics repair.
+
+## Flexbox baseline layout after a resize, December 29, 2026
+
+The 14-path gate on tree `447d5e5e9605ecbbafc379033a7474b9a7efabc0`
+stopped after 5m25.66s on the same graphics ambiguity. The native
+language checks and both sanitizer stages passed. See
+`../flexbox-evidence/gate-447d5e5e9605-084717.log`. Main advanced to
+`f9b3733f75dde9eb0cac9f7c9d2d6de2fd800aae` with the import repair.
+The fast-forward kept both journal entries and all 231 Flexbox files.
+
+Run `grid_baseline_edits --row --window 6162`. Only the available
+space changes. A child retained a published offset of 0.5 points.
+A height probe marked it visited before placement, exposing the
+unrounded 0.75 instead. The row reported 46.25 instead of 46.5.
+Preserve the published origin until the next position is assigned.
+A four-node reduction with no callbacks also failed in plain flex.
+After doubling the width from 100 to 200, the row stayed 46 pixels
+tall instead of growing to 47 and a leaf gained a layout flag. Keep
+the baseline item's width measurement separate from its cached final
+layout. The new grid test covers both containers.
+
+Before the repair, 112 of 8,192 histories differed in each of the row
+and wrapped row samples. After both fixes the 12 shapes agreed on
+98,304 histories of ten layouts per architecture and arithmetic mode.
+All 24 x64 controls with swapped callback positions detected 256
+differences in 128 histories each. Returning to the original window
+gave 5,440 changed rectangles in 1,540,096 checks in both engines.
+For Temporal, test retained layout state separately from a fresh tree.
+Narrowing the row by a quarter point moved 32,168 of 65,536 boxes.
+There were 2,016 changed boxes with no new-layout flag and 30,008
+unchanged boxes with a flag. End-to-end UI writes remain unverified.
+
+Strengthened three existing host companions. `java_getters` now calls
+`YogaMeasureOutput.make(II)J`, checks the bits and uses the result
+for the 100 by 100 measurement. It also checks acknowledgment and
+reset before the first layout. The default run and ten options on
+OpenJDK 17 reproduced the previous output. `node_layout` compares all
+three nodes' new-layout and dirty flags after each of four calls to
+`markLayoutSeen`, including a duplicate. All 37 Node 22 cases passed.
+The refreshed map covers the same 673 named companions in 33 drivers.
+
+Six discovery lists agree on 460 tests. The original runner reports
+and four Tower inventories agree on 3,370 generated matches, 673
+companions, three skips and 23 workload entries. The 414 paired runs
+include 80 deliberate controls. The updated owner check first exceeded
+a stale diagnostic count by two. Both additional checks detected the
+detached source. Three shell jobs ended with status 143. Rechecked
+the 40 native runs and resumed 562 of 1,342 stress batches and 122 of
+216 grid runs. Compared all outputs with the earlier logs. All 144
+ordinary grid runs agreed and all 72 callback controls caught the
+change. The 22 stress families matched on x64 and emulated Arm64.
+Five three-worker runs agreed with scalar execution.
+For 1,024 edits to the same 1,057-node workload the new median was
+112.309 ms in Tower and 68.274 ms in C++. The previous Tower solver
+took 108.688 ms in this run. Median process peaks were 4,700 KiB for
+the new Tower solver and 5,492 KiB for C++. The tracked allocation
+counts stayed the same as in the previous measurement.
+
+See `~/projects/flexbox-evidence/swarm/baselines-2ff2/verification.md`,
+`resize-commands.md`, `restore/reports.sha256`, `hosts/locations.tsv`
+and `hosts/reports.sha256` for commands, source snapshots and results.
+Shared descendants, device-specific behavior and end-to-end Temporal
+and GPU comparisons remain open. Qualify the combined tree on main.
+
+## Flexbox layout of children shared by shallow copies, December 29, 2026
+
+A direct child capped at 42 by 42 lost its size when the original
+parent made it transparent. The basis walk skips this child. A copy
+that still reports no transparent items fits the direct child in
+sibling order. The placement must also preserve its prior leading
+offsets and apply the outer reverse edges to the flattened descendants.
+
+The first correction matched 128 point-limit histories on Linux x64
+and QEMU Arm64. Adding percentage limits exposed 384 failures out of
+512. Resolving the new limits fixed all but 32. A child that was 19
+points wide had been clipped to 5.46 and kept the clipped width after
+a resize. Reading the current style restored it, but switching axes
+then exposed 128 failures in 512 histories. The original can also
+change both declarations after the copy. The copy needs its previous
+width and height declarations while it resolves the new constraints.
+Retain those two lengths with the node. The added storage trades
+space for correctness. Recheck memory and throughput on this solver.
+
+[Shared children](../scaffolding/tests/flexbox/shared_boxes.tower)
+now matches Yoga at `d2023f775376c1e8bf7895983a0f2d34052d22c1` in
+2,048 histories, 25,600 layouts and 132,608 node observations per
+arithmetic policy on x64 and emulated Arm64. Seed 1570 exercises the
+19 by 17 declarations and a change to 23 by 21. Both fast regressions
+are in `children_test.tower`. The three CI groups now contain 138, 175
+and 149 tests. Mixed siblings and partially constrained items still
+need broader coverage.
+
+`registered_minimum --retained` keeps the same tree alive across
+sequential native generation rollover. All ten layouts, ten callbacks
+and 140 visits matched in each configuration. The original 43 checks
+and controls still give the same logs. Forcing a jump to the generation
+of a cached descendant left Yoga at width 30 on a dirty update to 47.
+Tower used 47. That forced jump remains outside the matched sequence.
+
+See `~/projects/flexbox-evidence/swarm/baselines-2ff2/shared-final/`
+for the source snapshot, comparison logs and verification record.
+
+The earlier 16-file tree `4dda92a6cbe3de7d12fa3375233c24a400a01aa7`
+on main `8f29438994afff94da2596d15f6269a671011a97` first timed out.
+The next full run passed all six Flexbox groups and 237 browser tests.
+The Temporal wasm32 callback timing check reported one slow revision
+(639,377 ns to repair and 39,988 ns fresh) and the hook stopped the
+commit. Preserve both logs (`gate-4dda92a6cbe3-114036.log` and
+`gate-4dda92a6cbe3-115540.log`). Include the copy fixes and rerun
+the full unchanged recipe. The combined six native group runs passed
+with one and four compiler jobs.
+
+## Flexbox validation after copying, December 29, 2026
+
+The same solver passed 462 distinct tests in six runs. Each arithmetic
+mode matched the 3,370 enabled generated cases on Linux x64 and QEMU
+Arm64, 5,292 numeric inputs, 1,296,000 cache decisions, 1,048,576 x64
+stress histories and 32,768 Arm64 histories. For the command details
+see `resize-commands.md` and `shared-final/out/broad/summary` in the
+same evidence folder. The mixed-edit and window drivers reproduced
+the previous x64 observations. All five three-worker trials agreed
+with scalar execution. The new x64 node record occupies 1,088 bytes
+(previously 1,072).
+
+The two remaining copy checks now exercise the values after the
+original assertions. The buffer driver appends at the same ordinal
+in both copies, widens distinct earlier words and reads both again.
+Its 44 cases made 58,038 checks. The config driver attaches a copy
+to a clone and visits both nodes at six scales. Its first trial did
+not route visits for a default config. A second declared the setter
+twice. Use the existing measure trace declaration and node-local
+traces, leaving shared configuration alone. The 15 ownership and
+configuration cases now cover 31 layouts, 157 samples and 105
+visits. All four configurations matched and detected each deliberate
+error. These checks still leave compile-time identity and native
+exception delivery to their respective original suites.
+
+The 20-file qualification on `8f294389` was superseded by `c7beea39`.
+Stopping that first attempt between the two file request tests left
+three scratch files. On the next run both request tests failed.
+The same program reproduced the first failure using copies of the
+retained files and passed both phases in an empty directory. Preserve
+those outputs separately before restarting the complete gate.
+See `gate-c7beea39-f48265fe4ec3/platform-first/` and
+`isolated-copies/copy-checks.sha256` for the fixture and comparison
+evidence. No changes to the platform program or the hook.
+
+After the failed run stopped at the 15-minute limit, I moved just
+its two remaining test files to the evidence folder. Seven rotating
+trials on CPU 12 with 1,057 nodes and 1,024 edits gave 104.436 ms
+for this solver, 114.504 ms for the previous build and 66.577 ms
+for Yoga. The Tower benchmark tracked one setup allocation of
+1,150,016 bytes and no per-edit allocation. C++ made 2,048 tracked
+allocations during edits. See `shared-final/bench/medians.txt`.
+Extra comparisons matched 64 sibling histories and 704 padding,
+margin and border histories per x64 mode, plus 2,048 percentage
+dimension histories with fractional viewports per configuration.
+The siblings and edge tests use small fixed values. Broader
+coverage of arbitrary mixtures and callback behavior remains open.
+
+## Flexbox right-to-left margins and shared panel measurements, December 29, 2026
+
+The [case ledger](flexbox.md) uses the same C++ pin and Linux worker
+as the preceding entry. The hook on tree `560c7dd6604e` at
+`4ac4f53b7` passed all six Flexbox runs and native, ASan and TSan
+checks but timed out at 15 minutes with 201 browser passes. The
+earlier request fixture failure cleared on both subsequent trees
+after preserving the three files left in its scratch directory.
+
+A new [shared-box comparison](../scaffolding/tests/flexbox/shared_boxes.tower)
+found a width error in 512 of 8,192 x64 histories per arithmetic mode.
+A column budgets two points for logical end. The child also sees
+one point on its physical right in RTL. With a 42-point maximum,
+stretch yields 41, then 40 after switching to a row. Capping after
+removing the margins yielded 42. Capping before removing the margins
+fixed the small example but left 384 histories. Apply the margin
+budget to the first fit as well as to placement.
+
+Keeping the child visible exposed 240 failures in 4,096 histories.
+In 64 of them a changed offer above the same fixed cap missed a
+basis measurement and copied a leaf too early. Compare the capped
+offer in the cache. End the comparison on an identity disagreement
+so later checks cannot attribute state to the wrong child. Apply a
+column's height maximum even when an exact cross measurement skips
+child layout. This reduced the remaining overflow failures from
+176 to 16.
+
+The [independent replay](../scaffolding/tests/flexbox/resize_axes.tower)
+reproduces the last issue without cloning. The same fit had keys
+of 11 in the row and 10 in the column. The extra measurement evicted
+a still reusable wide result. That changed the root's overflow flag.
+Use the same margin calculation when recording and reusing a fit.
+The checks in `children_test.tower` cover the copy, sharing and
+five-layout overflow cases. No node fields or allocations were added.
+These are ordinary Tower measurements. The slot proofs do not
+establish cache or tree equivalence.
+
+Run `shared_boxes` with and without `--ordinary` and run `resize_axes`
+with no arguments, then with `533` for a trace. The ledger gives
+builds and counts. Both x64 policies and both QEMU Arm64 policies
+agreed on all three sets, the separate 8,192 framing cases and all
+3,370 enabled generated registrations. Each x64 policy also matched
+1,048,576 histories across eight families, with 32,768 per emulated
+Arm64 policy. The CI split is now 138, 177 and 149. In
+`~/projects/flexbox-evidence/swarm/baselines-2ff2` see
+`positive-framing/handoff.md`, `ordinary-owner/handoff.md`,
+`ordinary-final/handoff.md`, `capped-offers/out/broad/combined.tsv`,
+`rtl-final/inputs.sha256` and `resize-commands.md`. The three
+indirect comparisons and three upstream skips are unchanged.
+More combinations of nested grids, measurement callbacks and
+clone policies remain open.
+
+## Flexbox sizing on wrapped lines, December 29, 2026
+
+Worker 6 uses the same Yoga pin and evidence directory as the grid
+entry. The [comparison](../scaffolding/tests/flexbox/mixed_siblings.tower)
+places a capped panel with one leaf beside a fixed box and a box
+that can grow. The panel can be first or second. The original RTL
+fix reduced differences from 2,496 to 2,176 of 4,096 histories per
+x64 policy. All 2,048 histories with overlapping logical and physical
+margins differed. Without those margins, a wrapping row copied the
+leaf too early in 64 histories and published an unchanged leaf in
+64 more.
+
+In the four-node reduction, the panel starts from a 14-point leaf.
+Its RTL margins occupy three points but the row budgets two. The
+first fit gives 13 points. The next sibling starts at 74 on a
+100-point row, even if the panel ultimately occupies 12 points
+without wrapping or 11 with wrapping. Advancing by the fitted width
+fixed the 1,024 unwrapped margin histories. Measure the capped column
+before choosing a break, resolve the margin budget again on each
+stretch and use the largest occupied cross size to place the line.
+This also keeps a warmed column from claiming its shared leaf again.
+
+The first combined trial left 1,280 differing histories. Retaining
+the fit on an overflowing line reduced that to 512. All remaining
+differences were missed overflow flags under a percentage height cap.
+A 12-point child overflows a panel limited to 42% of 25. Apply the
+ceiling to the natural wrapped layout as well as to the basis query.
+The six examples in the children test cover five original differences
+and the extra overflow control.
+
+See [reproduction and counts](flexbox.md) and local
+`resize-commands.md`, `mixed-mini/mini.tower` and
+`wrapped-siblings/paired.sha256`. Run `mixed_siblings` with no
+arguments, or with 24, 25, 528 and 1034 to isolate a history.
+Bits 0 through 11 select the edits and bit 12 selects the original
+tree. All four configurations passed 8,192 histories each. One
+configuration is one arithmetic mode on Linux x64 or QEMU Arm64.
+These are ordinary Tower branches over existing storage. A proof of
+the relationship between the natural and final offers remains open.
+Try measured descendants and more clone callbacks next.
+In the same four configurations the generated and binding replay
+matched the 3,370 enabled cases, 5,292 numeric inputs and 1,296,000
+cache decisions in each. The eight stress families repeated
+1,048,576 histories per x64 mode and 32,768 per QEMU Arm64 mode.
+The panel comparisons matched 196,608 x64 resizes, 589,824 mixed
+edits and 12,288 Arm64 resizes across both modes. All 3,072 controls
+detected the deliberate callback change. The scalar and three-worker
+results agreed in five runs. Monitor the 465 tests in groups of 138,
+178 and 149. Independent discovery uses 227, 186, 42, four and six.
+
+Seven rotating Linux x64 trials on CPU 12 of 1,024 edits at 1,057
+nodes took a median 113.658 ms in Tower and 71.187 ms in C++. Tower
+made one setup allocation of 1,150,016 bytes and none during edits.
+C++ allocated 752,344 bytes in 1,289 calls at setup and 524,288 bytes
+in 2,048 calls during edits. See `wrapped-final/bench/medians.txt`.
+Tree storage is still 1,088 bytes per node here. These timings cover
+a regular tree on a shared worker. Neither elapsed time nor memory
+is a bound on other shapes.
+
+A retained measurement can differ without modifying a counter. See
+`public-cycle/protocol.md`, the standalone Tower source under
+`public-cycle/scaffolding/tests/flexbox/public_cycle.tower` and
+`public-cycle/logs/4294967295.log` in the evidence directory.
+The experiment used the earlier solver starting with digest
+`c392f776a2b3` on x64, separate arithmetic. The RTL work left
+single-node invalidation unchanged. The 16 and 16,777,216 controls
+passed. A shell interruption stopped a first long run after 48 samples.
+The repeat took 1,967.21 seconds and completed 4,294,967,302 public
+layouts per engine. All 64 unrelated samples agreed. One of seven
+measured roots retained its old generation after 4,294,967,295 calls.
+Yoga reused 30 and skipped the callback. Tower reported 47. The other
+six matched, including the adjacent intervals and changes of direction
+or owner width. The native counter is process-wide. A per-tree counter
+would miss this case. Study explicit sharing of generation state across
+independent roots before changing cache invalidation.
+
+The first hook on `51653f5a3bbf` at `4180f052` lost its parent.
+Its remaining checks stopped at the local limit after 208 browser
+passes. The second ran 12m56.51s. All six Flexbox groups passed and
+Playwright reported 237 passes and one skip. Revision 2 of the
+Temporal wasm32 callback timing check measured 560,389 ns repair
+against 31,616 ns fresh. The hook rejected the commit. The logs in
+`~/projects/flexbox-evidence` are `gate-51653f5a3bbf-130219.log`
+and `gate-51653f5a3bbf-131903.log`. Repeat the complete recipe for
+the new tree. No gate settings changed.
+
+## Flexbox signed grid lanes, December 29, 2026
+
+Yoga's `GridLanesLayout.cpp` includes margins in each track end.
+`lane_margins 129` puts a ten-point child in the first of two
+20-point columns, with a bottom margin of −15. The next three-point
+child went to (20, 0) in Tower and (0, −5) in C++. Two assumptions
+hid the negative end. The maximum started at zero, and the search
+stopped at the first empty lane. Start with the first occupied value
+in each span. Track a lower bound over all positions written in this
+pass. It can remain below the current minimum after a lane is reused,
+which only extends the search. Ordinary nonnegative lanes still stop
+at zero. The container extent keeps its own zero floor. No allocation
+or persistent field was added. A proof that the bound covers every
+live position would strengthen this ordinary Tower loop.
+
+Run the [lane comparison](flexbox.md#coverage-ledger) with no arguments
+and the prior `lane_ties` comparison. In the local evidence directory
+`~/projects/flexbox-evidence/swarm/baselines-2ff2/signed-lanes`,
+`before-matrix.sh` and `AfterMatrix.sh` use the pinned libraries on
+Linux x64 and QEMU Arm64 with separate and fused arithmetic. All four
+configurations had the same 2,864 failures in 4,096 histories before
+the change and zero after. Each repeat covered 24,576 layouts and
+129,024 node comparisons plus 768 earlier near-tie histories. The new
+automatic-placement regression changes the margin to −10 and back.
+`Native.sh` ran the same 466 declarations with one and four jobs,
+split 139, 178 and 149. `generated-2.sh` repeated the 3,370 enabled
+generated cases, 5,292 numeric runs and 1,296,000 cache decisions
+in each configuration. The 4,069-row inventory matched the prior
+ledger. Three disabled registrations remain skipped. The first
+launcher stopped before compilation because of a shell argument.
+Keep retained generations, nested callbacks and real hardware runs
+open.
+
+After the publishing hold, main advanced to `60a9ff6c5`. The hook on
+`7979eecf8d6d` took 12m36.98s. Both platform request checks failed.
+The address and thread sanitizer lanes passed. Playwright reported
+237 passes and one skip. See `gate-7979eecf8d6d-134428.log` in
+`~/projects/flexbox-evidence`. No commit resulted. Main then advanced
+to `2401e666` with an upstream change to those checks. Preserved that
+journal entry and all Flexbox inputs. Run the tracked hooks again on
+the combined tree with Node 22.23.5 and LLVM 19 on worker 6.
+
+### Flexbox verification after the repository size migration
+
+The signed lane solver repeated eight stress families without a
+difference across 1,048,576 histories on each Linux x64 mode and
+32,768 on each QEMU Arm64 mode. See `signed-lanes/after` under the
+same evidence directory. All six 466-test lists matched. Five further
+lane drivers passed, including measured descendants and wrappers.
+Omitting visits failed 480 cases in each mode and target.
+
+The independent `cycle-confirm` repeat on solver `dba543e51b78`
+before the signed lane edit finished in 1,868.96 seconds. The same
+one of seven measured roots differed after 4,294,967,295 intervening
+steps between visits. Yoga reported width 30 without calling again.
+Tower reported 47. The other six roots and all 64 unrelated samples
+agreed. The separate and fused `cycle-matrix` tests on the signed
+lane solver use a private reference counter like the existing
+automatic minimum test. On both x64 and QEMU Arm64, 18 of 288
+histories differed. An exact offer on just one axis can reuse the
+previous result on the other. The next ordinary dirty edit recovered.
+For nested trees, `cycle-branches` found 72 differences in 192
+histories, including callback differences at an ordinary next
+generation with an exact width of 30. Check these separately from
+rollover. These are supplemental experiments outside the passing
+upstream inventory.
+
+The hook on `9c6e8563cca4` with base `2401e666` passed all six
+Flexbox groups, native and sanitizer checks. The local 15-minute
+limit stopped the run at 212 browser passes. The repeat became
+obsolete at `c8b8871caa2e` and was stopped before reconciliation.
+See `gate-9c6e8563cca4-140106.log` and
+`gate-9c6e8563cca4-141624.log`. Fetched main without tags and
+fast-forwarded. Kept both journal contributions and verified the
+other 24 files against their prior hashes. Repeat the full gate
+with the new size checks enabled.
+
+### 2026-12-29 · Flexbox grid offsets, overlapping spans and nested stretch
+
+Fetched `origin main` without tags after the size migration. Reconciled
+`c8b8871caa2e` and then `38a5e1d56b49` including the shared CMake
+registration and both journal additions. At the latter base the hook
+on tree `96b768949594` failed in 4m35.71s. The four backend builds
+reported unexpected end of input at `scaffolding/backend/pipeline.tower:275`.
+That file matches the incoming blob `ff0b19c32de9`. Jenkins 1371 on
+unmodified main reproduced it. Reported to the compiler team. Kept
+the Flexbox work on main and the full gate mandatory.
+
+Compared the public grid layout against Yoga `d2023f775376` on worker
+6. Consulted `algorithm/grid/GridLayout.cpp` for line offsets and
+item placement and `TrackSizing.cpp` for content distribution and
+definite lengths. An 800-point inner width split four ways with a
+0.8-point gutter leaves a tiny negative remainder after summation.
+In `grid_offsets 1`, applying it before snapping turns 0.5 into 0.
+Keep a near-zero remainder out of alignment. Establish the origin
+before adding track offsets, then add the margin before moving the
+item within the free space. Cases 15309 and 67599 distinguish these
+steps by one binary32 interval. Extending the sweep to wide boxes
+caught nine differences after the tolerance fix. With self-alignment
+and margins the original had 15,219 failing trees out of 262,144.
+The origin fix alone with the tolerance change left 5,741. All now
+match in both x64 arithmetic modes.
+
+In `nested_tracks 1`, a stretch length made a start-aligned panel fill
+a 100-point cell. The reference fits its 20- and 10-point columns.
+Resolve stretch with alignment and auto margins, including during
+aspect ratio transfer. Keep equal minimum and maximum constraints
+definite. Both x64 modes went from 2,664 differences by tree to none
+in 16,384. Two fast tests preserve the small cases in `grid_test`.
+
+The `crossing_tracks` sweep varied three overlapping items, fractional
+weights, explicit and automatic minimums, percentage tracks, gaps and
+direction. Four more children exposed the track boundaries. An early
+shell total omitted one of two observations per gap-changing history.
+The comparison passed and the corrected count includes both. In
+each x64 mode 131,072 histories matched across 917,504 layouts and
+8,388,608 node observations. These three new programs and their
+generators are Tower. The static arrays have lexical lifetimes.
+Proving the borrowed spans through the grid style remains future work.
+
+Focused verification used the retained Linux x64 Tower compiler
+(SHA-256 `12f950ba4746d7bf31da9bd30f72cae2e91015e2eb8310829e76a18bb265f5d2`).
+Run the commands in `docs/flexbox.md` with the three drivers above.
+The native groups matched all 468 declarations at one and four jobs.
+Replayed the 3,370 enabled generated cases, three skips and 5,292
+numeric entries in both modes on x64 and QEMU Arm64. The 4,069-row
+inventory matched the earlier digest. The 673 companion checks still
+vary in depth. These comparisons do not establish full parity.
+Exact commands, frozen inputs and logs are under
+`../flexbox-evidence/swarm/baselines-2ff2/overlap/final` in `eqNative.sh`,
+`eqReplay.sh`, `eqMatrix.sh` and their logs. Qualify the complete
+staged tree separately. Deeper shared grids remain open.
+
+The eight-family stress replay on the same source matched 1,048,576
+histories per x64 mode and 32,768 per emulated Arm64 mode. See
+`eqStress.sh` and `out/broad/summary`. Main `ea6d75cd` contains a
+correction to the backend file. Reconcile the shared files and run
+the complete hook on that base.
+
+### 2026-12-29 · Flexbox verification after the Tower release
+
+Replayed the pinned upstream programs from their verified binaries
+and sources. The C++ tests passed 1,685 plus five each for JNI and
+assertions. JUnit passed 1,214, the fixture generator three and Jest
+1,135 including four benchmark registrations. Excluding those four
+leaves 4,043 passing tests and three skips across suites. The fresh
+reports kept the 4,069-row inventory unchanged. See `eqReference.sh`
+and `original/match.sha256` under the preceding evidence directory.
+The new grid sweeps matched 409,600 histories, 1,196,032 layouts and
+8,962,048 node observations per mode on x64 and QEMU Arm64. The
+script logs and inputs are covered by `agreement.sha256`. All six
+discovery lists matched after the last interpreter group completed.
+
+The full hook at `ea6d75cd` hit 15 minutes after 207 browser passes.
+The release at `104c548a` superseded the next attempt. Reconciled
+the journal, verified the other 27 file digests, and ran the hook on
+tree `4f95ffaa1dde`. All three attempts passed the native, address and
+thread sanitizer checks, six Flexbox groups and Playwright with 237
+passes and one skip. Each stopped at the Temporal compiler splice
+timing for the second edit of the WebAssembly callback example.
+Repair took 646704, 640646 and 652845 ns against limits of 558776,
+558051 and 562881 ns. The check reported no wrong results. The base
+passed Jenkins 1373. Sent the first two reports to Temporal and
+left the gate unchanged. See `gate-4f95ffaa1dde-155735.log`,
+`gate-4f95ffaa1dde-161050.log` and `gate-4f95ffaa1dde-162459.log`
+in `../flexbox-evidence`. The incoming `4b823a2f` advances native
+opcode work. Recheck the full gate on the new tree.

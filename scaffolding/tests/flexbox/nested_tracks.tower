@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+// nested_tracks [first [last]] runs one fresh three-node tree per seed.
+// Seed 1 puts a stretch-width grid at the start of a 100-point cell.
+// Its own end-aligned 20 + 10 tracks expose the width via the marker
+// on line 2. Add 1024, 2048 or 3072 to substitute auto, 60pt or 75%.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+var NestedTrackCases: u32 = 16384;
+
+fn nested_tracks(seed: u32, verbose: bool): Comparison {
+    var code = seed - 1;
+    var vertical = (code & 1) != 0;
+    var direction = (code & 2) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var alignments: FlexAlign[4] = {FlexAlign.Start, FlexAlign.Center, FlexAlign.End, FlexAlign.Stretch};
+    var distributions: FlexAlign[4] = {FlexAlign.End, FlexAlign.Start, FlexAlign.Center, FlexAlign.Between};
+    var lengths: FlexLength[4] = {{unit: FlexUnit.Stretch, value: 0}, flex_auto(), flex_points(60), flex_percent(75)};
+    var alignment = alignments[(code >> 2) % 4];
+    var distribution = distributions[(code >> 4) % 4];
+    var growth = (code >> 6) % 4;
+    var frame = (code >> 8) % 4;
+    var length = lengths[(code >> 10) % 4];
+
+    var outer: FlexGrid = default;
+    var inner: FlexGrid = default;
+    var marker: FlexGrid = default;
+    var cell: FlexTrack = {min: {unit: FlexTrackUnit.Points, value: 100}, ..default};
+    var cross: FlexTrack = {min: {unit: FlexTrackUnit.Points, value: 20}, ..default};
+    var pair: FlexTrack[2] = default;
+    pair[0] = cross;
+    pair[1].min = {unit: FlexTrackUnit.Points, value: 10};
+    // The first track can stay fixed, grow up to 45, take all remaining
+    // space, or require a percentage basis from the inner grid.
+    if growth == 1 || growth == 2 {
+        pair[0].range = true;
+        pair[0].max = {unit: FlexTrackUnit.Points, value: 45};
+        if growth == 2 { pair[0].max = {unit: FlexTrackUnit.Fr, value: 1}; }
+    }
+    if growth == 3 { pair[0].min = {unit: FlexTrackUnit.Percent, value: 50}; }
+
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &outer;
+    root.width = flex_points(vertical ? 20 : 100);
+    root.height = flex_points(vertical ? 100 : 20);
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &inner;
+    var dot = flex_edit(&tree, flex_add(&tree, 2));
+    dot.grid = &marker;
+    dot.width = flex_points(10);
+    dot.height = flex_points(10);
+
+    var gap = flex_points(frame == 1 ? 6 : 0);
+    if frame == 2 {
+        flex_set(&panel.margin, vertical ? FlexEdge.Vertical : FlexEdge.Horizontal, flex_points(4));
+    }
+    if frame == 3 {
+        flex_set(&panel.margin, vertical ? FlexEdge.Top : FlexEdge.Start, flex_auto());
+    }
+    if vertical {
+        outer.rows.tracks = {data: &cell, count: 1};
+        outer.columns.tracks = {data: &cross, count: 1};
+        inner.rows.tracks = {data: &pair[0], count: countof(pair)};
+        inner.columns.tracks = outer.columns.tracks;
+        panel.height = length;
+        panel.align = alignment;
+        panel.content = distribution;
+        panel.row_gap = gap;
+        marker.rows.start = flex_grid_line(2, false);
+    } else {
+        outer.columns.tracks = {data: &cell, count: 1};
+        outer.rows.tracks = {data: &cross, count: 1};
+        inner.columns.tracks = {data: &pair[0], count: countof(pair)};
+        inner.rows.tracks = outer.rows.tracks;
+        panel.width = length;
+        inner.justify_self = alignment;
+        panel.justify = distribution;
+        panel.column_gap = gap;
+        marker.columns.start = flex_grid_line(2, false);
+    }
+
+    var constraint = code >> 12;
+    if constraint == 1 { panel.ratio = vertical ? 0.5 : 2; }
+    if constraint == 2 || constraint == 3 {
+        var cap = flex_points(constraint == 2 ? 56 : 45);
+        if vertical { panel.max_height = cap; }
+        else { panel.max_width = cap; }
+        if constraint == 3 {
+            if vertical { panel.min_height = cap; }
+            else { panel.min_width = cap; }
+        }
+    }
+
+    var refs: ReferenceNode*[4];
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = {name: "nested-tracks", seed: convert(usize, seed), verbose: verbose, ..default};
+    var owner: FlexSize = {width: FlexUndefined, height: FlexUndefined};
+    compare_tree(&tree, &refs[0], &c, owner, direction);
+    if verbose {
+        var size = nodes[1].layout.size;
+        var edge = nodes[2].layout.position;
+        var extent = vertical ? YGNodeLayoutGetHeight(refs[2]) : YGNodeLayoutGetWidth(refs[2]);
+        var offset = vertical ? YGNodeLayoutGetTop(refs[3]) : YGNodeLayoutGetLeft(refs[3]);
+        printf("PANEL %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n", c.name, c.seed,
+            0, 2, vertical ? "height" : "width", bits(u32, vertical ? size.height : size.width), bits(u32, extent));
+        printf("MARKER %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n", c.name, c.seed,
+            0, 3, vertical ? "top" : "left", bits(u32, vertical ? edge.top : edge.left), bits(u32, offset));
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : argc == 2 ? first : NestedTrackCases;
+    if argc > 3 || first == 0 || first > last || last > NestedTrackCases { return 2; }
+    var failed: u32 = 0;
+    var differences: usize = 0;
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = nested_tracks(seed, argc == 2);
+        visits += c.visits;
+        layouts += c.pass;
+        differences += c.errors;
+        if c.errors != 0 { failed++; }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
+        "nested-tracks", convert(usize, last - first + 1), layouts, visits, "comparison",
+        failed, convert(u32, differences));
+    return failed == 0 ? 0 : 1;
+}

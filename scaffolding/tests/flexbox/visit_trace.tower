@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Linux x64 test instrumentation. Link the original Yoga static archive with
+// Linux x64 and Arm64 test instrumentation. Link the original Yoga static archive with
 // --wrap on the Event::publish overload taking Type and Data const&.
 import tower;
 import oracle;
@@ -22,6 +22,10 @@ struct NativeMeasure {
 
 struct Measurement { node: u32; visits_before: u32; data: NativeMeasure; }
 
+// For synchronous callbacks the two prefix lengths determine a baseline's
+// exact place among visits and measurements. Store ties in callback order.
+struct BaselinePoint { node: u32; visits_before: u16; measures_before: u16; }
+
 struct Observed {
     summary: FlexStatistics;
     visits: u32[8192]; refs: ReferenceNode**; nodes: usize;
@@ -29,6 +33,32 @@ struct Observed {
     ends: usize;
     measurements: Measurement[512]; samples: usize;
     active: u32; malformed: bool;
+    points: BaselinePoint[512]; baselines: usize; at_end: usize;
+    active_baseline: u32; invalid_baseline: bool;
+}
+
+fn baseline_started(log: Observed*, id: usize): void {
+    if log.baselines == sizeof(decltype(log.points)) / sizeof(BaselinePoint) { trap("Baseline event capacity exceeded", 0); }
+    if log.active != 0 || log.active_baseline != 0 || id == 0 { log.invalid_baseline = true; }
+    log.active_baseline = convert(u32, id);
+}
+
+fn baseline_finished(log: Observed*, id: usize): void {
+    if log.baselines == sizeof(decltype(log.points)) / sizeof(BaselinePoint) { trap("Baseline event capacity exceeded", 0); }
+    if log.active_baseline == 0 || log.active_baseline != convert(u32, id) { log.invalid_baseline = true; }
+    // Both counters fit because the visit and measurement arrays are bounded.
+    log.points[log.baselines] = { node: convert(u32, id), visits_before: convert(u16, log.count),
+        measures_before: convert(u16, log.samples) };
+    log.baselines++;
+    log.active_baseline = 0;
+}
+
+fn layout_finished(log: Observed*): void {
+    if log.active != 0 { log.malformed = true; }
+    if log.active_baseline != 0 { log.invalid_baseline = true; }
+    // Direct calls to a baseline helper can also take place after layout.
+    log.at_end = log.baselines;
+    log.ends++;
 }
 
 // These callbacks do not recurse. Require a start and end on the
@@ -36,6 +66,7 @@ struct Observed {
 fn measure_started(log: Observed*, id: usize): void {
     if log.samples == sizeof(decltype(log.measurements)) / sizeof(Measurement) { trap("Measurement event capacity exceeded", 0); }
     if log.active != 0 { log.malformed = true; }
+    if log.active_baseline != 0 { log.invalid_baseline = true; }
     log.active = convert(u32, id);
     log.measurements[log.samples].visits_before = convert(u32, log.count);
 }
@@ -52,6 +83,7 @@ fn measure_finished(log: Observed*, id: usize, data: NativeMeasure): void {
 
 fn note_visit(log: Observed*, id: usize, visit: u32): void {
     if log.count == sizeof(decltype(log.visits)) / sizeof(u32) { trap("Trace overflow", 0); }
+    if log.active_baseline != 0 { log.invalid_baseline = true; }
     // Tens give the node id. Units give Layout, Measure, CachedLayout
     // or CachedMeasure (0 through 3), matching the pinned native ABI.
     log.visits[log.count] = convert(u32, id) * 10 + visit;
@@ -60,6 +92,8 @@ fn note_visit(log: Observed*, id: usize, visit: u32): void {
 
 fn capture(context: usize, event: FlexEvent): void {
     var log = bits(Observed*, context);
+    if event.kind == FlexEventKind.BaselineBegin { baseline_started(log, event.id); }
+    if event.kind == FlexEventKind.BaselineEnd { baseline_finished(log, event.id); }
     if event.kind == FlexEventKind.MeasureBegin { measure_started(log, event.id); }
     if event.kind == FlexEventKind.MeasureEnd {
         measure_finished(log, event.id, {
@@ -69,7 +103,7 @@ fn capture(context: usize, event: FlexEvent): void {
             reason: convert(u32, event.reason) });
     }
     if event.kind == FlexEventKind.Visit { note_visit(log, event.id, convert(u32, event.visit)); }
-    if event.kind == FlexEventKind.End { log.summary = event.summary; log.ends++; }
+    if event.kind == FlexEventKind.End { log.summary = event.summary; layout_finished(log); }
 }
 
 // A clone can register an identity before its first visit. A measured
@@ -89,7 +123,7 @@ export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
     __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node, kind, data);
     var hook = YGConfigGetContext(YGNodeGetConfig(node));
     if hook != null && hook.publish != null { hook.publish(hook.context, node, kind); }
-    if kind != 2 && kind != 4 && kind != 5 && kind != 6 { return; }
+    if kind != 2 && (kind < 4 || kind > 8) { return; }
     var log: Observed* = hook != null ? hook.log : null;
     if log == null {
         var root = node;
@@ -104,6 +138,9 @@ export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
         if kind == 2 { note_visit(log, id, *bits(u32*, *data)); }
         if kind == 5 { measure_started(log, id); }
         if kind == 6 { measure_finished(log, id, *bits(NativeMeasure*, *data)); }
+        // NodeBaselineStart and NodeBaselineEnd have no data fields.
+        if kind == 7 { baseline_started(log, id); }
+        if kind == 8 { baseline_finished(log, id); }
         return;
     }
     var marker = *bits(NativeEnd**, *data);
@@ -111,7 +148,7 @@ export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
         max_cache: marker.maximum, cached_layouts: marker.cached_layouts,
         cached_measures: marker.cached_measures, callbacks: marker.callbacks,
         reasons: marker.reasons };
-    log.ends++;
+    layout_finished(log);
 }
 
 fn count_difference(c: Comparison*, name: u8*, got: u32, want: u32): void {
@@ -183,6 +220,19 @@ fn inspect_events(c: Comparison*, a: Observed*, b: Observed*, totals: VisitFailu
     c.node = 0;
     count_difference(c, "ends", convert(u32, a.ends), 1);
     count_difference(c, "reference-ends", convert(u32, b.ends), 1);
+    compare_flag(c, "baseline-markers", a.active_baseline == 0 && !a.invalid_baseline);
+    compare_flag(c, "reference-baseline-markers", b.active_baseline == 0 && !b.invalid_baseline);
+    count_difference(c, "baseline-pairs", convert(u32, a.baselines), convert(u32, b.baselines));
+    count_difference(c, "baselines-at-end", convert(u32, a.at_end), convert(u32, b.at_end));
+    for (var i: usize = 0; i < a.baselines && i < b.baselines; i++) {
+        c.node = i;
+        var x = a.points[i];
+        var y = b.points[i];
+        count_difference(c, "baseline-node", x.node, y.node);
+        count_difference(c, "baseline-visits", convert(u32, x.visits_before), convert(u32, y.visits_before));
+        count_difference(c, "baseline-measures", convert(u32, x.measures_before), convert(u32, y.measures_before));
+    }
+    c.node = 0;
     count_difference(c, "visits", convert(u32, a.count), convert(u32, b.count));
     for (var i: usize = 0; i < a.count || i < b.count; i++) {
         c.node = i;

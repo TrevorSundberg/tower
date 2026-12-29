@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+// Hosted Linux x64 and AArch64 with libstdc++. Link the pinned YGNode,
+// YGNodeStyle and node/Node objects built with -femit-all-decls.
+// Cases 1..6 use the registration order in GridStyleTest. The seventh
+// case already compares the two track records in native_style.
+import tower;
+import oracle;
+import grid_records;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.grid;
+import ..library.flexbox.style;
+import ..library.flexbox.sizing;
+
+// Getters borrow their results from the Style. Inspect them before
+// another mutation. The original owner releases all track storage.
+struct NativeLine { tag: u8; value: i32; }
+struct Column { low: Sizing; high: Sizing; }
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn _ZN8facebook4yoga10resolveRefEP6YGNode(ref: ReferenceNode*): void*;
+extern fn _ZN8facebook4yoga4Node5styleEv(node: void*): void*;
+extern fn _ZNK8facebook4yoga5StyleeqERKS1_(a: void*, b: void*): bool;
+extern fn _ZNK8facebook4yoga5Style19gridTemplateColumnsEv(s: void*): Buffer*;
+extern fn _ZNK8facebook4yoga5Style12gridAutoRowsEv(s: void*): Buffer*;
+extern fn _ZNK8facebook4yoga5Style15gridColumnStartEv(s: void*): NativeLine*;
+extern fn _ZNK8facebook4yoga5Style12gridRowStartEv(s: void*): NativeLine*;
+extern fn _ZNK8facebook4yoga5Style10gridRowEndEv(s: void*): NativeLine*;
+extern fn _ZN8facebook4yoga5Style18setGridColumnStartENS0_8GridLineE(s: void*, line: u64): void;
+extern fn _ZN8facebook4yoga5StyleC2EOS1_(target: void*, source: void*): void;
+extern fn _ZN8facebook4yoga5StyleaSEOS1_(target: void*, source: void*): void*;
+extern fn _ZN8facebook4yoga5StyleD2Ev(s: void*): void;
+
+fn native(node: ReferenceNode*): void* {
+    return _ZN8facebook4yoga4Node5styleEv(_ZN8facebook4yoga10resolveRefEP6YGNode(node));
+}
+
+fn columns(s: void*): Buffer { return *_ZNK8facebook4yoga5Style19gridTemplateColumnsEv(s); }
+
+fn row_end(s: void*): NativeLine { return *_ZNK8facebook4yoga5Style10gridRowEndEv(s); }
+
+fn end(style: FlexStyle*): FlexLineIndex {
+    if style.grid == null { return default; }
+    return style.grid.rows.end;
+}
+
+fn check(c: Comparison*, label: u8*, ok: bool): void {
+    c.visits++;
+    compare_flag(c, label, ok);
+}
+
+fn line(c: Comparison*, actual: FlexLineIndex, ref: NativeLine, span: i32): void {
+    var kind: u8 = span == 0 ? 0 : 2;
+    check(c, "line", ref.tag == kind && ref.value == span && actual.value == span &&
+        actual.span == (span != 0) && !actual.explicit_zero);
+}
+
+fn points(c: Comparison*, style: FlexStyle*, ref: void*, value: f32): void {
+    var tracks = columns(ref);
+    var ok = entries(tracks, sizeof(Column)) == 1 && style.grid != null && style.grid.columns.tracks.count == 1;
+    if ok {
+        var pair = bits(Column*, tracks.begin);
+        var slot = style.grid.columns.tracks.data;
+        var low = flex_track_minimum(slot);
+        var high = flex_track_maximum(slot);
+        ok = low.unit == FlexTrackUnit.Points && high.unit == FlexTrackUnit.Points &&
+            pair.low.kind == 1 && pair.high.kind == 1 && low.value == value && high.value == value &&
+            pair.low.value == value && pair.high.value == value;
+    }
+    check(c, "column", ok);
+}
+
+fn equal(c: Comparison*, a: FlexStyle*, b: FlexStyle*, x: void*, y: void*, want: bool): void {
+    var local = flex_same_style(a, b);
+    var remote = _ZNK8facebook4yoga5StyleeqERKS1_(x, y);
+    check(c, "equality", local == remote && remote == want);
+}
+
+fn compare_styles(c: Comparison*, key: usize, seed: usize, wrong: bool): void {
+    var first = YGNodeNew();
+    defer YGNodeFreeRecursive(first);
+    var x = native(first);
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    flex_add(&tree, 0);
+    flex_add(&tree, 0);
+    var a = &nodes[0].style;
+    var b = &nodes[1].style;
+    var grid: FlexGrid = default;
+    if key == 1 {
+        if wrong { a.grid = &grid; grid.rows.end = flex_grid_line(0, false); }
+        var blank: FlexGrid = default;
+        var g = a.grid == null ? &blank : a.grid;
+        check(c, "columns", g.columns.tracks.count == 0 && entries(columns(x), sizeof(Column)) == 0);
+        var rows = *_ZNK8facebook4yoga5Style12gridAutoRowsEv(x);
+        check(c, "rows", g.rows.automatic.count == 0 && entries(rows, sizeof(Column)) == 0);
+        line(c, g.columns.start, *_ZNK8facebook4yoga5Style15gridColumnStartEv(x), 0);
+        line(c, g.rows.end, row_end(x), 0);
+        return;
+    }
+    a.grid = &grid;
+    var span: i32 = seed == 0 ? 3 : 1 + convert(i32, (seed * 31) % 127);
+    var width: f32 = seed == 0 ? 10 : convert(f32, seed * 5) / 8;
+    var index: i32 = seed == 0 ? 2 : convert(i32, seed) * (seed % 2 == 0 ? 1 : -1);
+    var slot: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: width }, ..default };
+    if key == 4 || key == 6 {
+        grid.columns.tracks = { data: &slot, count: 1 };
+        YGNodeStyleSetGridTemplateColumnsCount(first, 1);
+        YGNodeStyleSetGridTemplateColumn(first, 0, 1, width);
+    }
+    if key == 4 || key == 5 {
+        grid.rows.end = flex_grid_line(span, true);
+        YGNodeStyleSetGridRowEndSpan(first, span);
+    }
+    // Cloning a childless native node copy-constructs its Style, including
+    // the track vector. Other cases need an independently empty Style.
+    var second = key == 4 ? YGNodeClone(first) : YGNodeNew();
+    defer YGNodeFreeRecursive(second);
+    var y = native(second);
+    if key == 2 || key == 3 {
+        if key == 2 {
+            // The direct setter allocates even for auto. This eight-byte
+            // GridLine is passed in one integer register on both targets.
+            _ZN8facebook4yoga5Style18setGridColumnStartENS0_8GridLineE(x, 0);
+            compare_flag(c, "explicit-default", _ZNK8facebook4yoga5Style15gridColumnStartEv(x) !=
+                _ZNK8facebook4yoga5Style15gridColumnStartEv(y));
+            if wrong { grid.columns.start = flex_grid_line(0, false); }
+        } else {
+            YGNodeStyleSetGridColumnStart(first, index);
+            if !wrong { grid.columns.start = flex_grid_line(index, false); }
+        }
+        equal(c, a, b, x, y, key == 2);
+        equal(c, b, a, y, x, key == 2);
+    } else if key == 4 {
+        var buffer: FlexTrack;
+        var storage: FlexStyleStorage = { tracks: &buffer, track_capacity: 1, ..default };
+        if !flex_copy_style(&tree, 2, a, &storage) { compare_flag(c, "copy", false); return; }
+        equal(c, b, a, y, x, true);
+        points(c, b, y, width);
+        line(c, end(b), row_end(y), span);
+        var edited = wrong ? &slot : &buffer;
+        edited.min.value = width * 2;
+        YGNodeStyleSetGridTemplateColumn(second, 0, 1, width * 2);
+        points(c, a, x, width);
+        equal(c, b, a, y, x, false);
+    } else if key == 5 {
+        // StyleTest bounds Style at 160 bytes on LP64. Its move constructor
+        // and destructor own the lifetime of this aligned temporary.
+        var room: u64[20];
+        var temp = bits(void*, &room[0]);
+        _ZN8facebook4yoga5StyleC2EOS1_(temp, x);
+        defer _ZN8facebook4yoga5StyleD2Ev(temp);
+        var held = flex_take_style(a);
+        line(c, end(&held), row_end(temp), span);
+        line(c, end(a), row_end(x), 0);
+        _ZN8facebook4yoga5StyleaSEOS1_(y, temp);
+        *b = flex_take_style(&held);
+        if wrong { held = *b; }
+        line(c, end(b), row_end(y), span);
+        line(c, end(&held), row_end(temp), 0);
+    } else {
+        var start: i32 = seed == 0 ? 2 : span;
+        grid.rows.start = flex_grid_line(start, true);
+        YGNodeStyleSetGridRowStartSpan(first, start);
+        _ZN8facebook4yoga5StyleaSEOS1_(x, y);
+        if !wrong { *a = flex_take_style(b); }
+        var blank: FlexGrid = default;
+        var g = a.grid == null ? &blank : a.grid;
+        check(c, "cleared", g.columns.tracks.count == 0 && entries(columns(x), sizeof(Column)) == 0);
+        line(c, g.rows.start, *_ZNK8facebook4yoga5Style12gridRowStartEv(x), 0);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var variants = argc > 1 && strcmp(argv[1], "--variants") == 0;
+    if variants { argv++; argc--; }
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc > 1 && !wrong { return 2; }
+    var first: usize = variants ? 3 : 1;
+    var count: usize = variants ? 2048 : 1;
+    var checks: usize = 0;
+    var failures: usize = 0;
+    for (var key = first; key <= 6; key++) {
+        var c: Comparison = { name: "grid-style", seed: key, ..default };
+        for (var i: usize = 0; i < count; i++) {
+            c.pass = variants ? i + 1 : 0;
+            var prior = c.errors;
+            compare_styles(&c, key, c.pass, wrong);
+            if c.errors != prior { failures++; }
+        }
+        printf("CASE %s seed=%zu histories=%zu checks=%zu %s=%u\n", c.name, key, count, c.visits,
+            "errors", convert(u32, c.errors), 0);
+        checks += c.visits;
+    }
+    printf("TOTAL %s histories=%zu checks=%zu failed=%zu\n", "grid-style", (7 - first) * count, checks, failures, "", 0, 0);
+    return failures == 0 ? 0 : 1;
+}

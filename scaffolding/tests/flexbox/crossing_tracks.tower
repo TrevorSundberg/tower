@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+// Three overlapping boxes size four grid tracks. A final row of empty
+// cells makes each individual track boundary visible in the result.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.grid;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn crossing_tracks(seed: u32, verbose: bool, layouts: usize*): Comparison {
+    var code = seed - 1;
+    var vertical = (code & 1) != 0;
+    var reverse = (code & 2) != 0;
+    var widths: f32[16] = {1, 1, 1, 1, 0.2, 1.5, 0.7, 1, 0, 0.75, 0.5, 2, 0.125, 0.25, 0.375, 0.5};
+    var weights = (code >> 2) % 4;
+    var variant = (code >> 4) % 8;
+    var shape = (code >> 7) % 4;
+    var sizes: f32[6] = {31.375, 53.2, 21.1, 10.625, 15.35, 48.125};
+    var gaps: f32[4] = {0, 0.125, 0.7, 2.25};
+    var scales: f32[4] = {0, 1, 1.5, 2};
+    var nodes: FlexNode[8];
+    var tree = flex_tree(&nodes[0], 8);
+    tree.scale = scales[(code >> 11) % 4];
+    var grid: FlexGrid = default;
+    var along = vertical ? &grid.rows : &grid.columns;
+    var across = vertical ? &grid.columns : &grid.rows;
+    var tracks: FlexTrack[4] = default;
+    var rows: FlexTrack[4] = default;
+    for (var j: u32 = 0; j < 4; j++) {
+        rows[j].min = {unit: FlexTrackUnit.Points, value: 7.5};
+        tracks[j].min = {unit: FlexTrackUnit.Fr, value: widths[4 * weights + j]};
+    }
+    if (variant & 1) != 0 { tracks[0].min = {unit: FlexTrackUnit.Points, value: 5.125}; }
+    if (variant & 2) != 0 { tracks[2].min = {unit: FlexTrackUnit.Auto, value: 0}; }
+    if (variant & 4) != 0 {
+        tracks[1].range = true;
+        tracks[1].max = tracks[1].min;
+        tracks[1].min = {unit: FlexTrackUnit.Points, value: 9.75};
+    }
+    if (code & 16384) != 0 {
+        tracks[3].min = {unit: FlexTrackUnit.Percent, value: 17.625};
+    }
+    along.tracks = { data: &tracks[0], count: 4 };
+    across.tracks = { data: &rows[0], count: 4 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var gap = flex_points(gaps[(code >> 9) % 4]);
+    if vertical { root.row_gap = gap; } else { root.column_gap = gap; }
+    var starts: i32[12] = {1,2,3, 1,2,1, 1,1,2, 1,2,2};
+    var ends: i32[12] = {3,4,5, 4,5,5, 5,3,5, 4,4,5};
+    var cells: FlexGrid[7] = default;
+    for (var i: u32 = 0; i < 7; i++) {
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.grid = &cells[i];
+        var main = vertical ? &cells[i].rows : &cells[i].columns;
+        var other = vertical ? &cells[i].columns : &cells[i].rows;
+        if i < 3 {
+            var k = reverse ? 2 - i : i;
+            main.start = flex_grid_line(starts[3 * shape + k], false);
+            main.end = flex_grid_line(ends[3 * shape + k], false);
+            other.start = flex_grid_line(convert(i32, k + 1), false);
+            var demand = flex_points(sizes[k + ((code >> 13) % 2) * 3]);
+            if (code & 32768) != 0 && k == 1 {
+                if vertical { style.min_height = demand; } else { style.min_width = demand; }
+            } else if vertical { style.height = demand; }
+            else { style.width = demand; }
+        } else {
+            main.start = flex_grid_line(convert(i32, i - 2), false);
+            other.start = flex_grid_line(4, false);
+        }
+    }
+    var refs: ReferenceNode*[9];
+    var config = oracle_open(&tree, &refs[0], 9);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = {name: "crossing-tracks", seed: convert(usize, seed), verbose: verbose, ..default};
+    var lengths: f32[7] = {FlexUndefined, FlexUndefined, 41.125, 73.7, 110.625, 41.125, FlexUndefined};
+    for (var pass: usize = 0; pass < 7; pass++) {
+        if (code & 65536) != 0 && (pass == 3 || pass == 5) {
+            var key = vertical ? FlexGutter.Row : FlexGutter.Column;
+            var amount = pass == 3 ? flex_percent(1.75) : gap;
+            flex_set_gap(&tree, 1, key, amount);
+            oracle_gap(refs[1], convert(u32, key), amount);
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
+        var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+        if vertical { owner.height = lengths[pass]; } else { owner.width = lengths[pass]; }
+        var dir = pass == 3 || pass == 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+        (*layouts)++;
+        if verbose {
+            for (var id: usize = 5; id <= 8; id++) {
+                var raw = nodes[id - 1].layout.raw;
+                var want = vertical ? YGNodeLayoutGetRawHeight(refs[id]) : YGNodeLayoutGetRawWidth(refs[id]);
+                printf("TRACK %s seed=%zu pass=%zu index=%zu %s got=%08x ref=%08x\n", c.name, c.seed,
+                    pass, id - 5, vertical ? "row" : "column", bits(u32, vertical ? raw.height : raw.width), bits(u32, want));
+            }
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : argc == 2 ? first : 131072;
+    if argc > 3 || first == 0 || last < first || last > 131072 { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    var differences: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = crossing_tracks(seed, argc == 2, &layouts);
+        visits += c.visits;
+        differences += c.errors;
+        if c.errors != 0 { failed++; }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
+        "crossing-tracks", convert(usize, last - first + 1), layouts, visits, "comparison",
+        convert(u32, failed), convert(u32, differences));
+    return failed == 0 ? 0 : 1;
+}

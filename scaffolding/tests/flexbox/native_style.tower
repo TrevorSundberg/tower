@@ -20,6 +20,7 @@ import ..library.flexbox.values;
 
 extern fn YGConfigSetUseWebDefaults(config: ReferenceConfig*, web: bool): void;
 extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
 extern fn YGNodeReset(node: ReferenceNode*): void;
 extern fn YGNodeCopyStyle(target: ReferenceNode*, source: ReferenceNode*): void;
 extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
@@ -181,9 +182,10 @@ fn equality(p: Trial*, equal: bool): void {
     for (var i: usize = 1; i <= 2; i++) {
         var j = 3 - i;
         p.c.node = i;
-        var clone = YGNodeNew();
+        // Copying into an empty style can skip explicitly set defaults.
+        // Cloning these detached leaves preserves the original storage.
+        var clone = YGNodeClone(p.refs[i]);
         defer YGNodeFreeRecursive(clone);
-        YGNodeCopyStyle(clone, p.refs[i]);
         YGNodeCalculateLayout(clone, FlexUndefined, FlexUndefined, 1);
         p.layouts++;
         compare_flag(&p.c, "clean", !YGNodeIsDirty(clone));
@@ -223,9 +225,14 @@ fn grids(p: Trial*): void {
     if n != 7 { add(p, 0); }
     if n == 2 || n == 3 {
         style(p, 2).grid = &grid;
-        if (n == 3) != p.wrong { grid.columns.start = flex_grid_line(2, false); }
-        if n == 2 { YGNodeStyleSetGridColumnStartAuto(p.refs[2]); }
-        else { YGNodeStyleSetGridColumnStart(p.refs[2], 2); }
+        grid.columns.start = flex_grid_line(2, false);
+        YGNodeStyleSetGridColumnStart(p.refs[2], 2);
+        if n == 2 {
+            // Auto on an untouched node would skip the native setter.
+            check_grid(p, 2);
+            YGNodeStyleSetGridColumnStartAuto(p.refs[2]);
+            if !p.wrong { grid.columns.start = default; }
+        } else if p.wrong { grid.columns.start = default; }
         check_grid(p, 1); check_grid(p, 2);
         equality(p, n == 2);
         read_all(p);
