@@ -280606,3 +280606,44 @@ The preview test mixes two unordered edits, earlier stores, a new local
 writer, the last lane and a byte available only from the live loan.
 Eight deliberate faults failed the focused native suite, including a
 clobbered edit, a missing high lane and exposure of a written byte.
+
+## 2026-12-29 · Language · Resume generic calls in module grammar rules
+
+At `8971c4908` a module-level `run` rule calling `checked_operand` on
+the first use of a generic function could abort in `sem_prepare_signature`.
+The [inspection request](../scaffolding/compiler/semantic_run_quotes.tower)
+schedules an expression, then restores the declaration list it borrowed.
+When specialization resumed, the module statement had roots to service
+but no active list for the instance and its parameters.
+
+[The module coordinator](../scaffolding/compiler/semantic_run_rules.tower)
+keeps its own list active until the request finishes. It restores the
+previous context and releases the list on return. The
+[imported byte test](../scaffolding/tests/run_blocks.tower) keeps the original
+literal expression and adds the first generic call in that same rule.
+Both interpreter modes aborted on this input with the parent. The new
+compiler prints the expected second 67. The successor example and an
+aliased import also round-trip through source and Foundation.
+
+A separate assertion library experiment exposed the abort. The reduced
+case uses only Tower. A caller can still shadow an unqualified helper
+introduced by an imported grammar. The experimental assertion rules
+also had problems with a type parameter used inside a generic definition.
+Neither library experiment is part of this change.
+
+On Linux x64 I built the parent and candidate with the pinned bootstrap,
+Clang 19, Release and Ninja. With `--jobs 1 --interpret` and
+`--jobs 4 --target wasm32-wasi --interpret-fast`, all 332 comparisons
+matched stored results on 166 preflighted inputs. There were 15 successful
+programs and seven expected errors per engine in the focused comparison.
+Five programs agreed on Linux x64 and WASI. The 29 staging and ownership
+checks and 14 grammar and generic checks passed with CTest.
+
+Eight warm pairs on a Ryzen 5 9600X, alternating at one executable path,
+gave whole-compile and interpretation medians on the original run_blocks
+of 1175.5 to 1183 ms with one worker and 1331.5 to 1342 ms with four.
+The larger statement_forms took 3659.5 to 3684 ms with four workers.
+Peak RSS on the larger program was 403712 and 404048 KiB. No successful
+baseline time exists for the aborting input. The Language audit has
+commands, samples and controls in `roadmap-20261229-rule-helpers/inspection`
+and `roadmap-20261229-generic-inspection`.

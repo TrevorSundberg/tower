@@ -222,6 +222,17 @@ fn sem_run_module_statement(c: SemanticContext*, site: void*, action: SyntaxChec
     var id = work_find(&c.queries, stage, EvaluationQuery, 0);
     if !sem_ok(c) || !sem_work_query(c, site, id != 0 && work_demand(&c.queries, id)) { return null; }
     var roots: vector(void*) = default;
+    // Inspection can suspend before it prepares a generic call. Keep a
+    // declaration list for the producers that resume after the request.
+    var previous = c.declaration_subjects;
+    var isolated = c.declaration_isolated;
+    c.declaration_subjects = &roots;
+    c.declaration_isolated = true;
+    defer {
+        c.declaration_subjects = previous;
+        c.declaration_isolated = isolated;
+        roots.dispose();
+    }
     sem_declarations_execute(c, &roots);
     if !sem_ok(c) { return null; }
     if work_task(&c.queries, id).state != WorkState.Succeeded {

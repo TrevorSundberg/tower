@@ -35,6 +35,9 @@ print(guarded(false));
 project_block witness { print(53); }
 print_branch 59 { refuse_body { print(never); } }
 expect_byte comptime(250 + 5);
+// A module rule can inspect the first use of a generic function.
+fn supplied(T: type, n: T): T { return n; }
+expect_byte comptime(250 + supplied(u8, 5));
 ignore_expression not_in_scope;
 // A discarded operand and an uninstantiated body need no expression result.
 parse CoreCall |= 'deferred_call' '[' $name:CoreLocation ':' $args:CoreArguments ']' => run {

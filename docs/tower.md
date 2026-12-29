@@ -1038,6 +1038,19 @@ prints `2` and `255`. Change the last input to `255` and the rule rejects
 the increment at the input's source location. This checks one known byte.
 It cannot establish a bound on arbitrary runtime inputs.
 
+A statement rule at module scope can inspect the first call to a generic
+function. For example, in the successor program replace `print_successor 254;`
+with these lines.
+
+```tower
+fn supplied(T: type, n: T): T { return n; }
+print_successor comptime(supplied(u8, 254));
+```
+
+The rule still prints `255`. With an argument of `255`, the rule reports
+that the successor would overflow. With `256`, checking the call itself
+rejects the argument because it does not fit in `u8`.
+
 [checked_capacity.tower](../scaffolding/examples/checked_capacity.tower)
 uses a `run` rule to decrement a local counter. The program prints `1` for
 the counter and `2` for the outer array capacity. The two variables have
