@@ -188,8 +188,8 @@ export fn startup_rules(): void {
     puts("  exact ⟨(run (some e)).trans ran,safe⟩");
     puts("#print axioms directContract");
     puts("");
-    puts("theorem directEntry {root w api arity h g p b slots ids rows cs}");
-    puts("    (cert : Transfer.PublicCall w api arity h g p b slots ids rows)");
+    puts("theorem directEntry {root w api arity h g p b slots ids rows ns outer cs}");
+    puts("    (cert : LocalResolved w api arity h g p b slots ids rows ns outer)");
     puts("    (space : roomFor root h = true)");
     puts("    (ok : ready (direct root w arity h g p b ids rows (fun _ => 0)) cs = true) :");
     puts("    0 < Runtime.Initializer.requests cs ∧");
@@ -199,7 +199,7 @@ export fn startup_rules(): void {
     puts("  obtain ⟨calls,span,bound⟩ := of_decide_eq_true layout");
     puts("  refine ⟨calls,?_⟩");
     puts("  intro st");
-    puts("  have body := directContract cert space st");
+    puts("  have body := directContract cert.2.2.2.2.2 space st");
     puts("  have changed : ready (direct root w arity h g p b ids rows st) cs = true :=");
     puts("    (Structural.independent (direct root w arity h g p b ids rows (fun _ => 0))");
     puts("      (direct root w arity h g p b ids rows st).evaluate cs).trans ok");
@@ -229,7 +229,7 @@ export fn startup_result(width: usize, borrowed: bool): void {
     if borrowed {
         puts("  let ok := Link.fromEntry (q := code) (root := rootFrame) (cs := actions) loaded rfl");
     } else {
-        puts("  let ok := Link.directEntry (root := rootFrame) (cs := actions) safe");
+        puts("  let ok := Link.directEntry (root := rootFrame) (cs := actions) resolved");
     }
     puts("    (by decide +kernel) (by decide +kernel)");
     puts("  ⟨ok.1,ok.2 st⟩");

@@ -54,6 +54,9 @@ extern fn startup_renaming(): void;
 extern fn startup_agreement(label: u8*): void;
 extern fn shared_frame_rules(): void;
 extern fn suspended_rules(): void;
+extern fn owner_entry_rules(): void;
+extern fn owner_return_rules(): void;
+extern fn resumed_rules(): void;
 extern fn shared_frame_result(width: usize): void;
 extern fn startup_example_rules(): void;
 extern fn startup_example_answers(index: usize, width: usize): void;
@@ -157,7 +160,12 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
             startup_rules();
             shared_frame_rules();
             suspended_rules();
-            if audit { startup_example_rules(); }
+            if audit {
+                startup_example_rules();
+                owner_entry_rules();
+                owner_return_rules();
+                resumed_rules();
+            }
         }
     }
     // Generate only numeric namespace suffixes. The identifier bytes

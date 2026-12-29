@@ -468,6 +468,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Unified.inside OwnerInput.Runtime.Unified.preserve
             OwnerInput.Runtime.Unified.protectedEnd OwnerInput.Runtime.Unified.finish
             OwnerInput.Runtime.Unified.observed OwnerInput.Runtime.Unified.addressRead
+            OwnerInput.Runtime.Unified.continueWith
             OwnerInput.Runtime.Unified.progress OwnerInput.Runtime.Unified.sound
             OwnerInput.Runtime.Unified.entries OwnerInput.Runtime.Unified.outcome
             OwnerInput.Runtime.Unified.answers OwnerInput.Runtime.Unified.controls
@@ -477,9 +478,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Concrete.wide OwnerInput.Runtime.Concrete.controls
             OwnerInput.Runtime.ReadOrigin.write OwnerInput.Runtime.ReadOrigin.kept
             OwnerInput.Runtime.ReadOrigin.supplied OwnerInput.Runtime.ReadOrigin.grows
-            OwnerInput.Runtime.ReadOrigin.pointer OwnerInput.Runtime.ReadOrigin.shape
+            OwnerInput.Runtime.ReadOrigin.pointer OwnerInput.Runtime.ReadOrigin.path
+            OwnerInput.Runtime.ReadOrigin.headHeap OwnerInput.Runtime.ReadOrigin.headStore
+            OwnerInput.Runtime.ReadOrigin.shape
             OwnerInput.Runtime.ReadOrigin.remains OwnerInput.Runtime.ReadOrigin.added
             OwnerInput.Runtime.ReadOrigin.loadSlot OwnerInput.Runtime.ReadOrigin.argumentsRead
+            OwnerInput.Runtime.ReadOrigin.followPath
             OwnerInput.Runtime.ReadOrigin.record OwnerInput.Runtime.ReadOrigin.allReads
             OwnerInput.Runtime.ReadOrigin.acceptedReads OwnerInput.Runtime.ReadOrigin.bothWidths
             OwnerInput.Runtime.ReadOrigin.stale OwnerInput.Runtime.ReadOrigin.controls
@@ -3282,7 +3286,7 @@ if(LAST_READER AND EXPORT_FRAMES)
       BorrowedHelper.During.blocked BorrowedHelper.During.exchange
       BorrowedHelper.During.all BorrowedHelper.During.controls
       BorrowedHelper.sequence BorrowedHelper.sound BorrowedHelper.linked BorrowedHelper.agree
-      Link.resolve Link.rebuilds Link.checked Link.reads Link.unpack Link.contract
+      Link.resolve Link.tagged Link.resolveLocal Link.rebuilds Link.checked Link.reads Link.unpack Link.contract
       Link.Structural.independent Link.fromEntry Link.directContract Link.directEntry
       Incoming.digits Incoming.sameByte Incoming.enter Incoming.offset Incoming.initialized
       Actual.Frame.self Actual.Frame.trans Actual.Frame.word Actual.Frame.mounted
@@ -3291,7 +3295,17 @@ if(LAST_READER AND EXPORT_FRAMES)
       Actual.entry Actual.linked Actual.execute
       Suspended.intact Suspended.prepared Suspended.resume Suspended.part Suspended.join
       Suspended.replicate Suspended.move Suspended.transport Suspended.borrowed
-      Suspended.sequence Suspended.applies Output.covers Output.sound)
+      Suspended.sequence Suspended.applies Output.covers Output.sound
+      BeginOwner.receive BeginOwner.inputsWrite BeginOwner.inputsEvent BeginOwner.advance
+      BeginOwner.perform BeginOwner.tested BeginOwner.part BeginOwner.verified EndOwner.stored
+      EndOwner.freed EndOwner.closes EndOwner.heapFill EndOwner.heapMoves EndOwner.transfer
+      EndOwner.protectedCall EndOwner.retired EndOwner.verified Resumed.cleaned
+      Resumed.returnedOnly Resumed.shrink Resumed.lower Resumed.checkedBody Resumed.single
+      Resumed.joined Resumed.onlyWrites Resumed.onlyMoves Resumed.pair Resumed.balanced
+      Resumed.finalState Resumed.progress Resumed.projectPast Resumed.allCalls Resumed.noResize
+      Resumed.unusable Resumed.finishTail Resumed.noRevival Resumed.memorySafe
+      Resumed.exactEvents Resumed.exactBlocks Resumed.exactState Resumed.callerPath
+      Resumed.noStaleSlots Resumed.verifiedOutput Resumed.allAccess Resumed.measuredReads)
     list(APPEND THEOREM "${scope}.Exports.${name}")
   endforeach()
   set(index 0)
@@ -3302,9 +3316,9 @@ if(LAST_READER AND EXPORT_FRAMES)
     foreach(prefix IN ITEMS "" "Printed.")
       foreach(width IN ITEMS Narrow Wide)
         set(case "${fn}.${prefix}${width}")
-        list(APPEND THEOREM "${case}.safe")
+        list(APPEND THEOREM "${case}.safe" "${case}.resolved" "${case}.bindings")
         if(NOT borrowed EQUAL -1)
-          list(APPEND THEOREM "${case}.resolved" "${case}.bindings" "${case}.loaded" "${case}.malformed")
+          list(APPEND THEOREM "${case}.loaded" "${case}.malformed")
         endif()
         list(APPEND THEOREM "${case}.controls")
       endforeach()
@@ -3316,7 +3330,7 @@ if(LAST_READER AND EXPORT_FRAMES)
         endif()
         list(APPEND THEOREM "${case}.allOutcomes")
         if(NOT borrowed EQUAL -1)
-          list(APPEND THEOREM "${case}.reuse")
+          list(APPEND THEOREM "${case}.throughStartup" "${case}.observedRun" "${case}.reuse")
           if(index GREATER_EQUAL 5)
             list(APPEND THEOREM "${case}.wrongOperands")
           endif()

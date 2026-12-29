@@ -2715,8 +2715,7 @@ single helper call with arguments, temporary values and the array
 in one memory. The helper can change its own slots even when it
 skips a copy. It must leave every byte of the waiting caller intact.
 The proof assumes an initialized array, room for both frames and no
-conflicting loan. The separate startup proof still models nested
-calls with their own local bytes.
+conflicting loan. In this check the proof starts at the helper boundary.
 
 The `suspendedCalls` result follows the three caller assignments and
 the remaining copies in order. Each call receives the bytes returned
@@ -2729,6 +2728,23 @@ against their expected output for every combination of allocation
 successes and failures. For each private helper it also runs a second
 call on the same slots and checks that a skipped copy leaves the
 array alone.
+
+When you run `--audit-entry`, look for `throughStartup` on the six
+examples with private helpers. This proof starts before the first
+allocation. It checks the owner’s initial stores, calls, final read and
+release, then continues startup using the returned bytes. A reused
+slot needs a write in this invocation before its first read. The
+caller keeps its existing live objects. Every successful request has
+one matching release. A failed request adds no allocation or release.
+
+The same examples have an `observedRun` result. This checks the
+recorded output, startup reads and writes, ordered allocation and
+release events, and final heap against the model. It also checks that
+a later allocation at the same address cannot revive a retired identity.
+The model still relies on the compiler to identify the allocation
+associated with a raw pointer. The two examples with inline copies only
+use the separate frame proof. On both paths the function table checks
+distinguish a literal from a slot with the same number.
 
 ### Copy between shelves
 

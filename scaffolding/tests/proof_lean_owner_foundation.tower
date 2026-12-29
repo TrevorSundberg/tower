@@ -530,7 +530,7 @@ export fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helpe
         } else { startup = true; }
     }
     if next != index + 1 || !read_guard(program, "guardCode", emit) { return false; }
-    if helper != null && !binding_table(program, emit) { return false; }
+    if !binding_table(program, emit) { return false; }
     if helper != null {
         var copy = frame_node(helper);
         if helper != program.functions.data[4] || copy == null || copy.index != 4 || copy.external
@@ -642,7 +642,7 @@ fn binding_sites(r: FrameReader*, block: FoundationNode*, depth: usize): bool {
 }
 
 fn binding_table(program: SemanticProgram*, emit: bool): bool {
-    if program.functions.length != 6 { return false; }
+    if program.functions.length != 5 && program.functions.length != 6 { return false; }
     if emit { puts("def directory : List Link.Name := ["); }
     for (var i: usize = 1 .. program.functions.length) {
         var f = frame_node(program.functions.data[i]);
@@ -657,7 +657,7 @@ fn binding_table(program: SemanticProgram*, emit: bool): bool {
     for (var i: usize = 4 .. program.functions.length) {
         var f = frame_node(program.functions.data[i]);
         var read: FrameReader = {program:program, root:f, emit:emit, ..default};
-        if emit { puts(i == 4 ? "def childSites : List Link.Call := [" : "def ownerSites : List Link.Call := ["); }
+        if emit { puts(i + 1 < program.functions.length ? "def childSites : List Link.Call := [" : "def ownerSites : List Link.Call := ["); }
         if !binding_sites(&read, frame_node(f.body), 0) { return false; }
         if emit { puts("]"); }
     }

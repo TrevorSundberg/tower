@@ -151,6 +151,17 @@ export fn startup_example_answers(index: usize, width: usize): void {
     lean_text("    rfl (by change Output.verifies program actions "); lean_text(specs[index]); puts(" = true; decide +kernel)");
     puts("#print axioms allOutcomes");
     if index >= 2 {
+        puts("theorem throughStartup :");
+        lean_text("    Resumed.EveryRead (Resumed.startup rootFrame "); lean_index(width);
+        lean_text(" arity program programBranch via image code) via actions "); lean_text(specs[index]); puts(" :=");
+        puts("  Resumed.allAccess (q := code) loaded rfl (by decide +kernel) (by decide +kernel) rfl (by decide +kernel)");
+        puts("#print axioms throughStartup");
+        puts("theorem observedRun :");
+        lean_text("    Resumed.VerifiedReplay (Resumed.startup rootFrame "); lean_index(width);
+        lean_text(" arity program programBranch via image code) via actions "); lean_text(specs[index]); puts("");
+        puts("      Recorded.certificate Recorded.accesses Recorded.prints :=");
+        puts("  Resumed.measuredReads throughStartup rfl (by decide +kernel) (by decide +kernel)");
+        puts("#print axioms observedRun");
         // The second call to the same helper must skip. Its old item
         // temporary must never be treated as a new transfer.
         lean_text("theorem reuse : Output.casesAt rootFrame "); lean_index(width);

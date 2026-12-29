@@ -24038,3 +24038,104 @@ and 118.92 s (Wasm). The paired runner missed one Wasm import limit
 in run 2 and passed runs 1 and 3 through 6. Eleven of twelve separate
 import repetitions passed. The two misses were different workloads.
 Keep all cold cases and timing gates. Timing is still host-sensitive.
+
+### 2026-12-29 · Does startup continue safely on the actual returned bytes?
+
+**Prior release.** The normal hooks published `4b823a2f4` from base
+`104c548a405f622a79b32bb5a1e61f6b1efd42b3` on tree
+`5e56d5fd370d33f77c43b8ea6458e725cd2dd500`. Local qualification
+took 871.836 s including the unchanged splice thresholds, 237 browser
+passes and one skip. Matched 84 packaged sources across 70 examples.
+The archive SHA-256 was
+`04be5e7bd85c176154bbd40a8712a8bf30f50743dc4e45b75f5198a7d768f844`.
+Jenkins 1374 selected that revision after a 6 ms job queue wait
+(item 5567). It succeeded in 1164.735 s including archive collection.
+The gateway listed both artifacts and returned HTTP 404 on both
+download paths. The public receipt at 16:58 UTC still named
+`d9eec2ad2`. Publication and independent remote archive verification
+remain open. Run logs, commands and browser timings are in
+`stronghold-live-results/qualify/live676*` and `jenkins1374` there.
+
+**Decision.** A proof for an isolated call could not account for the
+scratch bytes a later invocation actually reads. Use the machine
+returned by the modeled callee in the next operation. Share the
+induction on accepted initializer instructions in
+[Unified.continueWith](../../scaffolding/tests/proof_lean_array_unified.tower).
+The previous proof supplies a heap segment as the relation across
+a call. [Resumed](../../scaffolding/tests/proof_lean_resumed.tower)
+supplies a transition that also writes a private frame and hands
+the caller's permissions back. Both must preserve the caller's prefix.
+[ReadOrigin](../../scaffolding/tests/proof_lean_array_origins.tower)
+starts each activation with no written words. A stored word supplies
+a later read only as long as it is still the last write there.
+Unchanged bytes from an earlier invocation have no such witness.
+
+[BeginOwner](../../scaffolding/tests/proof_lean_owner_begin.tower)
+enters the arguments, performs the checked allocation branch and fills
+the array through the projected slots. The null case skips those stores.
+[EndOwner](../../scaffolding/tests/proof_lean_owner_return.tower)
+performs the indexed read and release, preserving live caller storage.
+The proof carries the existing loan check across the private call.
+Each successful request contributes one matching allocation and release
+in order. Failed requests contribute neither. The final heap has no new
+live blocks. A successfully retired identity cannot be accessed, resized
+or freed again at any later prefix of a valid continuation, including
+after the address is reused.
+
+**Compiler evidence.** For the six private-helper examples,
+`throughStartup` covers every checked supply and initial seed with
+a valid idle heap, reserved stack, room for the decoded frames and
+admissible caller loans. `observedRun` relates the particular audited
+record to that execution, including output, startup access rows, event
+order and exact final heap. The action comparison normalizes scalar
+numbering. The certificate has its own numbering check. Requiring
+both theorems for source and reprinted Foundation, at both widths,
+adds 48 applications. The two inline-only examples retain the
+separate frame argument. Their direct guard calls now require the
+[typed operands and resolved function table](../../scaffolding/tests/proof_loan_rules.tower).
+A slot and the same numeral as a literal previously had identical
+flat operands. Changing either of the two slots in either inline
+guard to its number passed ordinary Tower, failed all eight Stronghold
+target builds without artifacts, and failed all four exports.
+
+**Replay.** The first integration reused an existing module filename.
+Restored it intact and gave the new generator its own name. A first
+Lean check then failed both table lookups until the shared name
+prefix was unfolded before rewriting the guard index. A clean
+LLVM 19 release build with Lean 4.37.0 took 44.74 s. The eight
+array and entry tests passed in 19.37 s. Omitting, repeating and
+reordering the required examples failed. Reproduce with the
+[proof setup](../../scaffolding/examples/proofs/README.md) and
+`ctest --test-dir build -R '^tower-proof-lean-last-reader$' --no-tests=error --output-on-failure`.
+The focused compiler export reported no axioms for all 691 required
+names. Lean's kernel and Tower at one and four workers accepted
+1,434,768 records, 6,888 declarations. Replacing each of 15 proof
+terms separately with expression 125 (Sort 0) failed all 45 replays
+at the expected declarations. Local evidence and commands are in
+`stronghold-resume-results/projection-682`, including `inputs.sums`,
+`focused.sums` and `terms/invalid.sums`. The registered test regenerated
+the same Lean source and imported base module byte for byte.
+
+**Boundary and next check.** These are theorems of the extracted
+Foundation model. They assume faithful extraction, the correspondence
+between modeled operations and execution, the checked supply interface
+and correct proof kernels. A raw pointer's numeric equality with an
+allocation start does not establish which allocation wrote it. In
+the separate `projection-684` experiment a route starts with a
+successful allocation and tracks stores and copies into a helper
+argument. No intervening allocation is allowed. Both kernels accepted
+the ten lemmas, including uniqueness at a fixed machine, on 184,419
+records and 2,261 declarations. Connect the route to the actual
+invocation and return, including mixed inline and private copies.
+Also tie each recorded indirect store directly to its preceding
+pointer load. The present evaluator uses that load, while the
+separate read-origin relation covers initialization. Neither result
+establishes safety of the entire admitted profile, general concurrency,
+machine code or the bootstrap.
+
+The separate registered last-reader test passed in 884.65 s. The
+shared module checked 3,215,972 records and 10,324 declarations. The
+second export matched the focused records after normalizing just
+the module name, and the one- and four-worker reports were identical.
+Verify the local evidence with `sha256sum -c checked.sums` in
+`stronghold-resume-results/projection-682`.

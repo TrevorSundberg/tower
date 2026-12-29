@@ -6,6 +6,9 @@ import proof_lean_startup;
 import proof_lean_startup_renaming;
 import proof_lean_shared_frame;
 import proof_lean_suspended;
+import proof_lean_owner_begin;
+import proof_lean_owner_return;
+import proof_lean_resumed;
 import proof_lean_startup_examples;
 import proof_lean_array_unified;
 

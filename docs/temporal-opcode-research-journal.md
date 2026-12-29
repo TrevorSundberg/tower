@@ -286654,3 +286654,21 @@ left the gate unchanged. See `gate-4f95ffaa1dde-155735.log`,
 `gate-4f95ffaa1dde-161050.log` and `gate-4f95ffaa1dde-162459.log`
 in `../flexbox-evidence`. The incoming `4b823a2f` advances native
 opcode work. Recheck the full gate on the new tree.
+
+### 2026-12-29 · Returning from Stronghold array calls
+
+The [Stronghold journal](research/stronghold-proofs-proposal.md#2026-12-29--does-startup-continue-safely-on-the-actual-returned-bytes)
+records the shared startup proof. The modeled caller now continues
+with the returned machine, including scratch changes. Six examples
+exercise this result on source and printed Foundation at both widths.
+The focused replay checked 691 names and rejected 15 independent
+proof changes with each of three checker configurations. The proof
+still depends on faithful compiler projection and the checked supply
+model. Tracking an allocation through every occurrence of a raw
+pointer remains open.
+
+The prior publication check on `4b823a2f4` passed the full local
+recipe in 871.836 s. Jenkins 1374 passed in 1164.735 s after a 6 ms
+job queue wait, including the timing and both serial publication
+controls. Its artifact download paths returned HTTP 404. The site
+receipt still named an older revision.
