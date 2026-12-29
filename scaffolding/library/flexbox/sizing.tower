@@ -450,7 +450,7 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
 }
 
 struct FlexFlow {
-    direction: FlexDirection;
+    direction: FlexDirection; owner_direction: FlexDirection;
     measure_limit: FlexSize;
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
     content_main: bool; preview: bool; intrinsic_main: bool; refit: bool; unbounded_lane: bool;
@@ -465,7 +465,8 @@ fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
     var rtl = node.layout.direction == FlexDirection.Rtl;
     var x = flex_max(flex_resolve(flex_layout_gap(&node.style, true), inner.width), 0);
     var y = flex_max(flex_resolve(flex_layout_gap(&node.style, false), inner.height), 0);
-    return { row: row, direction: node.layout.direction, reverse: flipped != (row && rtl), cross_reverse: !row && rtl,
+    return { row: row, direction: node.layout.direction, owner_direction: node.owner_direction,
+        reverse: flipped != (row && rtl), cross_reverse: !row && rtl,
         wrap: node.style.wrap, inner: inner, main: flex_along(inner, row), cross: flex_along(inner, !row),
         gap: row ? x : y, line_gap: row ? y : x, exact_cross: (row ? inner.height : inner.width) >= 0, ..default };
 }
@@ -497,9 +498,11 @@ struct FlexLine {
     used: f32; cross: f32; reserved_cross: f32; autos: usize; baseline: bool;
 }
 
+// The containing row, column or grid distributes free space. The
+// physical margins reported by the child still use its own direction.
 fn flex_auto_margin(node: FlexNode*, row: bool, reverse: bool): bool {
     return flex_edge(&node.style.margin, flex_lead(row, reverse),
-        node.layout.direction == FlexDirection.Rtl).unit == FlexUnit.Auto;
+        node.owner_direction == FlexDirection.Rtl).unit == FlexUnit.Auto;
 }
 
 // The line budget counts horizontal margins in the default direction.
@@ -570,6 +573,13 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
     while line.end != 0 {
         var child = flex_node(tree, line.end);
+        // A candidate contributes its automatic margins even when it
+        // starts the next line. Count in the incoming direction, before
+        // the container resolves its own direction for placement.
+        var rtl = flow.owner_direction == FlexDirection.Rtl;
+        var margins = &child.style.margin;
+        if flex_edge(margins, flex_lead(flow.row, false), rtl).unit == FlexUnit.Auto { line.autos++; }
+        if flex_edge(margins, flex_lead(flow.row, true), rtl).unit == FlexUnit.Auto { line.autos++; }
         var total = child.item.hypothetical + flex_margin_span(child, flow.row, flow.inner.width);
         if line.count > 0 {
             total += flow.gap;
@@ -585,8 +595,6 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         line.used += total;
         line.cross = flex_max(line.cross, child.item.cross + flex_margin_span(child, !flow.row, flow.inner.width));
         if child.item.align == FlexAlign.Baseline { line.baseline = true; }
-        if flex_auto_margin(child, flow.row, false) { line.autos++; }
-        if flex_auto_margin(child, flow.row, true) { line.autos++; }
         line.count++;
         line.end = child.item.next;
     }

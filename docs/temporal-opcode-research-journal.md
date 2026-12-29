@@ -286672,3 +286672,73 @@ recipe in 871.836 s. Jenkins 1374 passed in 1164.735 s after a 6 ms
 job queue wait, including the timing and both serial publication
 controls. Its artifact download paths returned HTTP 404. The site
 receipt still named an older revision.
+
+### 2026-12-29 · Flexbox shared grids and automatic margins
+
+The previous tree `c022b3bbd0ea` passed on `4b823a2f` in 13m07.85s.
+Published `49244912` on main. Jenkins 1375 passed in 19m22.742s with
+all six Flexbox groups, 237 browser passes and one skip. The gateway
+listed the site and checksum but returned 404 on the checksum path.
+At 17:30 UTC the site still identified `d9eec2ad`. The local digest
+only identifies the precommit package. See `swarm/baselines-2ff2`
+under `../flexbox-evidence` for the logs and public receipt.
+
+Read the Yoga incremental layout guide and the pinned
+`d2023f775376c1e8bf7895983a0f2d34052d22c1` C++ grid layout, flex
+line, node and layout calculation code. Reproduced two missing
+edges in `shared_grids --spans 1281` using a shallow copy. Grid and
+lane placement move the item without replacing its last right and
+bottom coordinates. The flexbox pass before a display switch also
+exposed the use of child direction when the containing flexbox
+distributes automatic space. In `grid_bidi --from-flex 2` x should
+be 90. Preserving trailing edges removed 3,072 failures in 8,192
+histories with nested spans and left 960 of 12,288 direction cases.
+Using the containing direction for placement cleared those 960.
+
+The initial 16,384 toolbar cases then exposed 10,912 differences.
+In `auto_lines 1` the second button wraps but claims 10 of the first
+line's spare 20 points. Count each candidate using the direction
+offered to the container, including the first item that does not fit.
+This left 2,400 failing histories. A wrapped line aligns ordinary items
+from the container's edges. An aspect ratio that preserves the cross
+size can still defer to automatic margins. In seed 8721 the container
+resolves RTL and exposes a previously masked auto margin. With zero
+claims, the next button's x is negative infinity at scale zero in Yoga.
+Preserve the result without dividing by zero. The 16,384 cases matched
+after these changes. Added small regressions in `children_test` and
+`distribution_test`.
+
+Worker 6 used Clang 19 and Linux x64 Tower compiler
+`23b8ccfff1a80debd616b082771a96b68604344b59f7691fbedb8b678c4107a0`.
+Reproduce with the commands in `docs/flexbox.md`. Logs, invocations
+and frozen sources are under `../flexbox-evidence/swarm/shared-49244912`.
+Ran `shBefore1.sh` and `shAfter1.sh` with identical Tower drivers.
+Of 159,744 histories per x64 mode, the previous solver failed 77,312.
+Both modes now match on x64 and QEMU Arm64 with 1,310,720 layouts
+and 9,542,464 node observations per run. This excludes the original
+3,072 bidirectional grid histories, which also passed. For each
+of the three copied scenes `shVectors1.sh` deliberately flipped one
+original layout flag. Each lost exactly 64 of 64 histories.
+The screen comparison follows child slots through both roots. Measured
+baseline callbacks in shared panels, longer retained histories and
+Temporal renderer updates need their own evidence.
+
+`shRegression1.sh` replayed 3,370 generated cases and 5,292 numeric
+entries per mode and target. Three upstream skips stayed visible.
+The inventory matched all 4,069 rows. The combined script could not
+raise its process priority after replay. Ran the independent stress
+stage at its usual priority as `shStress1.sh`.
+All eight families matched, 1,048,576 histories per x64 mode and
+32,768 per emulated Arm64 mode. `shAudits1.sh` passed 63 focused
+x64 runs. Five scalar and three-worker comparisons matched, each
+with 132,538 node visits. The two Stronghold slot profiles passed
+in `shParallel1.sh`. The grid declarations and shallow-copy link
+arrays use stationary caller storage. Proving these lifetimes and
+the C++ identity map through the hosted calls remains open.
+
+Fast-forwarded main without tags to `700fb5ae`, verified the nine
+implementation and test file digests, and retained the incoming
+journal entry. The one- and four-job native groups passed 141,
+182 and 149 tests. All six discovery lists matched the same 472
+source locations. See `fast1/quick.sha256`. The 673 companion
+registrations still vary in depth. Qualify the staged tree separately.

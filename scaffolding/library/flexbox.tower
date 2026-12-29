@@ -889,6 +889,10 @@ fn flex_main_cursor(parent: FlexNode*, flow: FlexFlow*, line: FlexLine*, remaini
     if line.autos != 0 {
         if remaining > 0 { automatic = remaining / convert(f32, line.autos); }
         remaining = 0;
+    } else if remaining > 0 && flow.direction != flow.owner_direction {
+        // Direction resolution can expose an automatic edge that the
+        // incoming direction masked. Its positive share has no divisor.
+        automatic = bits(f32, 0x7f800000);
     }
     var spacing = flex_spacing(parent.style.justify, line.count, remaining);
     return { position: flex_start(parent, flow.row, flow.reverse) + spacing.start,
@@ -1088,10 +1092,24 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         else if align == FlexAlign.End { offset = room; }
         var before = flex_auto_margin(node, !row, flow.cross_reverse);
         var after = flex_auto_margin(node, !row, !flow.cross_reverse);
-        if before || after { offset = before ? flex_max(0, room) / (after ? 2.0 : 1.0) : 0; }
+        // Wrapped and baseline lines realign items from the container's
+        // edges. An aspect ratio that preserves the cross size keeps
+        // automatic margins in charge of that alignment.
+        var realign = flow.wrap != FlexWrap.NoWrap || line.baseline || (row && parent.style.items == FlexAlign.Baseline);
+        var automatic = (before || after) && (!realign ||
+            (node.style.ratio > 0 && (flex_errata(tree, node) & FlexOverrideCross) == 0));
+        if automatic { offset = before ? flex_max(0, room) / (after ? 2.0 : 1.0) : 0; }
         var shift = flex_offset(node, !row, flow.cross);
-        var lead = flex_side(margin, cross_leading, false);
-        var trail = flex_side(margin, flex_lead(!row, !flow.cross_reverse), false);
+        var edges = margin;
+        if realign && !row && node.layout.direction != flow.direction {
+            edges = flex_sides(&node.style.margin, flow.inner.width, flow.cross_reverse, true);
+            shift = flex_offset_in(node, true, flow.cross, flow.cross_reverse);
+        }
+        var lead = flex_side(edges, cross_leading, false);
+        var trail = flex_side(edges, flex_lead(!row, !flow.cross_reverse), false);
+        if realign && !automatic && align == FlexAlign.Center {
+            offset = (line.cross - (lead + trail + cross)) / 2;
+        }
         var cross_pos = line_start + shift + lead + offset;
         // Some authored values retain the position assigned before
         // wrapped lines get redistributed across the container.
@@ -1104,7 +1122,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         if node.item.align == FlexAlign.Baseline {
             cross_pos = line_start + shift + flex_node(tree, line.first).item.ascent - flex_baseline(tree, node);
         }
-        if !before && !after && node.item.align == FlexAlign.End && flow.wrap != FlexWrap.NoWrap {
+        if realign && !automatic && align == FlexAlign.End {
             cross_pos = line_start + shift + line.cross - trail - cross;
         }
         var unreflected = cross_pos;
@@ -2647,8 +2665,9 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
         var margins = horizontal ? child.layout.margin : flex_sides(&child.style.margin, area.width, rtl, true);
         var start = flex_side(margins, flex_lead(!horizontal, !horizontal && rtl), false);
         var pos = flex_size(horizontal, cross, at + start);
-        child.origin = { left: flex_start(node, true, rtl) + pos.width + flex_offset_in(child, true, area.width, rtl),
-            top: flex_start(node, false, false) + pos.height + flex_offset(child, false, area.height), ..default };
+        // Like regular grid items, lanes set only the physical leading edges.
+        child.origin.left = flex_start(node, true, rtl) + pos.width + flex_offset_in(child, true, area.width, rtl);
+        child.origin.top = flex_start(node, false, false) + pos.height + flex_offset(child, false, area.height);
     }
     if rtl {
         for (var id = flow.first; id != 0; id = flex_node(tree, id).item.next) {
@@ -2848,8 +2867,10 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         var shift = flex_offset_in(child, true, area.width, rtl);
         y += flex_offset(child, false, area.height);
         y += child.item.ascent;
-        child.origin = { left: rtl ? node.layout.raw.width - child.layout.raw.width - x - shift : x + shift,
-            top: y, ..default };
+        // The right and bottom edges can still describe an earlier flex
+        // layout, including one inherited from a shallow copy.
+        child.origin.left = rtl ? node.layout.raw.width - child.layout.raw.width - x - shift : x + shift;
+        child.origin.top = y;
         // The position uses the current area. A cached layout still
         // publishes the margins resolved when the child was laid out.
         if !computed && !flex_same(child.last_owner.width, area.width) && flex_depends_on_width(&child.style.margin) {

@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+// A toolbar has three buttons, two of which can claim automatic space.
+// Vary the offer through two line breaks, edit a margin, reverse the
+// inherited direction and restore the original offer and margin.
+import tower;
+import trees;
+import ..library.libc;
+import oracle;
+import ..library.flexbox.model;
+
+fn toolbar(seed: usize, trace: bool, single: bool): Comparison {
+    var mask = seed - 1;
+    // In the single-line set, the unused wrap direction selects
+    // a negative logical end margin on the first item.
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = (mask & 1) == 0 ? 0 : 2;
+    var first = (mask & 2) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var other = first == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    var row = (mask & 4) == 0;
+    var reverse = (mask & 8) != 0;
+    root.axis = row ? (reverse ? FlexAxis.RowReverse : FlexAxis.Row) :
+        (reverse ? FlexAxis.ColumnReverse : FlexAxis.Column);
+    if (mask & 16) != 0 { root.direction = other; }
+    root.wrap = (mask & 32) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    if single { root.wrap = FlexWrap.NoWrap; }
+    var align: FlexAlign[4] = {FlexAlign.Stretch, FlexAlign.Center, FlexAlign.End, FlexAlign.Start};
+    root.items = align[mask >> 14];
+    if (mask & 64) != 0 { root.justify = FlexAlign.Center; }
+    if (mask & 128) != 0 { root.gap = flex_points(1.25); }
+    var edges: FlexEdge[4] = {FlexEdge.Start, FlexEdge.End, FlexEdge.Left, FlexEdge.Right};
+    var selected = edges[(mask >> 8) % countof(edges)];
+    var claimant: usize = (mask & 1024) == 0 ? 3 : 4;
+    var lengths: f32[3] = {30, 27.75, 19.125};
+    for (var i: usize = 0; i < countof(lengths); i++) {
+        var id = flex_add(&tree, 1);
+        var button = flex_edit(&tree, id);
+        button.width = flex_points(row ? lengths[i] : 14.75);
+        button.height = flex_points(row ? 14.75 : lengths[i]);
+        if (mask & 2048) != 0 && id != 2 { button.direction = other; }
+        if single && (mask & 32) != 0 && id == 2 {
+            flex_set(&button.margin, FlexEdge.End, flex_points(-1.25));
+        }
+        if id == 2 && (mask & 4096) == 0 {
+            flex_set(&button.margin, row ? FlexEdge.Start : FlexEdge.Top, flex_auto());
+        }
+        if id == claimant {
+            flex_set(&button.margin, selected, flex_auto());
+            if !row { flex_set(&button.margin, FlexEdge.Bottom, flex_auto()); }
+            if (mask & 8192) != 0 {
+                var tied = selected == FlexEdge.Left || selected == FlexEdge.Right ? FlexEdge.Start : FlexEdge.Left;
+                flex_set(&button.margin, tied, flex_points(2.5));
+            }
+        }
+    }
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = {name: "toolbar", seed: seed, verbose: trace, ..default};
+    var sizes: f32[8] = {110, 68.25, 50, 50, 68.25, 110, 110, 110};
+    for (var i: usize = 0; i < countof(sizes); i++) {
+        if i == 3 || i == 5 {
+            var restore = i == 5;
+            flex_set_edge(&tree, claimant, FlexEdgeProperty.Margin, selected, restore ? flex_auto() : flex_points(1.5));
+            if restore { YGNodeStyleSetMarginAuto(refs[claimant], convert(u32, selected)); }
+            else { YGNodeStyleSetMargin(refs[claimant], convert(u32, selected), 1.5); }
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
+        var frame: FlexSize = {width: row ? sizes[i] : 80, height: row ? 80 : sizes[i]};
+        compare_tree(&tree, &refs[0], &c, frame, i >= 4 && i <= 5 ? other : first);
+        if trace {
+            for (var id: usize = 2; id <= tree.count; id++) {
+                var pos = nodes[id - 1].layout.position;
+                printf("%s step=%zu node=%zu edge=%zu %s=%08x ref=%08x\n", c.name, i, id,
+                    convert(usize, selected), "left", bits(u32, pos.left), bits(u32, YGNodeLayoutGetLeft(refs[id])));
+                printf("%s step=%zu node=%zu edge=%zu %s=%08x ref=%08x\n", c.name, i, id,
+                    convert(usize, selected), "top", bits(u32, pos.top), bits(u32, YGNodeLayoutGetTop(refs[id])));
+            }
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var single = argc > 1 && strcmp(argv[1], "--nowrap") == 0;
+    if single { argc--; argv++; }
+    var total: u32 = 65536;
+    var first = argc > 1 ? seed_value(argv[1]) : 1;
+    var last = argc > 2 ? seed_value(argv[2]) : argc == 2 ? first : total;
+    if argc > 3 || first == 0 || last < first || last > total { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var differences: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = toolbar(convert(usize, seed), argc == 2, single);
+        visits += c.visits;
+        differences += c.errors;
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu visits=%zu failures=%zu %s=%u\n", single ? "single-line" : "toolbar",
+        convert(usize, last - first + 1), visits, failed, "errors", convert(u32, differences), 0);
+    return failed == 0 ? 0 : 1;
+}

@@ -1169,7 +1169,7 @@ fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexS
         var span = flex_area_length(source, *flex_lane(&child.item, axis));
         var stated = flex_grid_specified(child, axis, span);
         if stated != stated {
-            if flex_grid_auto_margin(child, axis, true) || flex_grid_auto_margin(child, axis, false) { continue; }
+            if flex_auto_margin(child, axis, true) || flex_auto_margin(child, axis, false) { continue; }
             if axis && flex_grid_justify(child, grid) != FlexAlign.Stretch { continue; }
         }
         var length = flex_bound(child, axis, flex_or(stated, span - flex_margin_span(child, axis, span)), span);
@@ -1185,13 +1185,6 @@ fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexS
     if changed { flex_grid_size(tree, head, target, available); }
 }
 
-// Placement uses the owning grid's direction. Published physical
-// margins still follow the item's own direction.
-fn flex_grid_auto_margin(node: FlexNode*, axis: bool, reverse: bool): bool {
-    return flex_edge(&node.style.margin, flex_lead(axis, reverse),
-        node.owner_direction == FlexDirection.Rtl).unit == FlexUnit.Auto;
-}
-
 // A logical edge can mask a different physical margin when sizing
 // an item. Round the outer constraint before removing the margins.
 fn flex_grid_inner_width(node: FlexNode*, span: f32, width: f32): f32 {
@@ -1205,8 +1198,8 @@ fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAl
         var margin = flex_span(node.layout.margin, false);
         return specified + margin - margin;
     }
-    if align != FlexAlign.Stretch || flex_grid_auto_margin(node, horizontal, true)
-        || flex_grid_auto_margin(node, horizontal, false) { return specified; }
+    if align != FlexAlign.Stretch || flex_auto_margin(node, horizontal, true)
+        || flex_auto_margin(node, horizontal, false) { return specified; }
     var offer = span - flex_span(node.layout.margin, horizontal);
     if horizontal {
         var limit = flex_maximum(node, true, span);
@@ -1234,8 +1227,8 @@ fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f
     var remaining = span - flex_along(node.layout.raw, axis) - start - end;
     // Locate the margin box before applying any self-alignment.
     var position = strip.leading + strip.bands[lane.first - strip.first].offset + start;
-    var before = flex_grid_auto_margin(node, axis, reverse);
-    var after = flex_grid_auto_margin(node, axis, !reverse);
+    var before = flex_auto_margin(node, axis, reverse);
+    var after = flex_auto_margin(node, axis, !reverse);
     if remaining > 0 && (before || after) {
         if before { position += after ? remaining / 2 : remaining; }
     } else if align == FlexAlign.Center { position += remaining / 2; }

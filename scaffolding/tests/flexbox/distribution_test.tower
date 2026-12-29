@@ -616,3 +616,73 @@ test() {
     assert(a.storage[1].layout.raw.width == 7);
     assert(a.storage[2].layout.position.left == 7);
 }
+
+// A button wrapping to the next line still claims half the free space
+// on the first line. Removing its automatic margin frees the other half.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var parent = flex_edit(&tree, flex_add(&tree, 0));
+    parent.axis = FlexAxis.Row;
+    parent.wrap = FlexWrap.Wrap;
+    for (var i = 0; i < 2; i++) {
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.width = flex_points(30);
+        item.height = flex_points(10);
+        flex_set(&item.margin, FlexEdge.Start, flex_auto());
+    }
+    flex_layout(&tree, 1, 50, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 10);
+    assert(nodes[2].layout.position.left == 20 && nodes[2].layout.position.top == 10);
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Margin, FlexEdge.Start, flex_points(0));
+    flex_layout(&tree, 1, 50, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 20 && nodes[2].layout.position.left == 0);
+}
+
+// The parent places automatic margins. Redistributing a wrapped line
+// also resolves the leading margin in the parent's direction.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    var button = flex_edit(&tree, flex_add(&tree, root));
+    button.direction = FlexDirection.Rtl;
+    button.width = flex_points(10);
+    button.height = flex_points(4);
+    flex_set(&button.margin, FlexEdge.Start, flex_auto());
+    flex_layout(&tree, root, 100, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 90);
+    flex_edit(&tree, root).wrap = FlexWrap.Wrap;
+    flex_set_edge(&tree, 2, FlexEdgeProperty.Margin, FlexEdge.Start, flex_points(1.5));
+    flex_layout(&tree, root, 100, 40, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 1.5 && nodes[1].layout.margin.right == 1.5);
+}
+
+// The caller counts two claims in RTL. The LTR row only pays one.
+// In the other direction the next line can expose an uncounted
+// automatic margin, leaving an infinite coordinate before snapping.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    root.direction = FlexDirection.Ltr;
+    var widths: f32[3] = {30, 27.75, 19.125};
+    foreach (var width in &widths) {
+        var button = flex_edit(&tree, flex_add(&tree, 1));
+        button.width = flex_points(width);
+        button.height = flex_points(14.75);
+    }
+    flex_set_edge(&tree, 2, FlexEdgeProperty.Margin, FlexEdge.Start, flex_auto());
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Margin, FlexEdge.Left, flex_auto());
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Margin, FlexEdge.Start, flex_points(2.5));
+    flex_layout(&tree, 1, 110, 80, FlexDirection.Rtl);
+    assert(nodes[1].layout.position.left == 15.3125);
+    flex_edit(&tree, 1).direction = FlexDirection.Rtl;
+    flex_layout(&tree, 1, 50, 80, FlexDirection.Ltr);
+    assert(bits(u32, nodes[3].layout.position.left) == 0xff800000);
+    assert(bits(u32, nodes[3].layout.position.right) == 0x7f800000);
+}

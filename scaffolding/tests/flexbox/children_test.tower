@@ -1896,3 +1896,45 @@ test() {
         }
     }
 }
+
+// grid_bidi --from-flex 1 and 769, with a shallow copy separating
+// the two layouts. Switching to a grid moves the box but only updates
+// left and top. A hidden item, on the other hand, loses all four edges.
+test() {
+    for (var k = 0; k < 2; k++) {
+        var nodes: FlexNode[4];
+        var links: FlexLink[1];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        tree.scale = 0;
+        tree.grid_lanes = k == 1;
+        flex_share_storage(&tree, &links[0], countof(links));
+        var track: FlexTrack = {min: {unit: FlexTrackUnit.Percent, value: 100}, ..default};
+        var grid: FlexGrid = default;
+        grid.columns.tracks = {data: &track, count: 1};
+        var root = flex_add(&tree, 0);
+        flex_edit(&tree, root).grid = &grid;
+        var item = flex_add(&tree, root);
+        var box = flex_edit(&tree, item);
+        box.direction = FlexDirection.Rtl;
+        box.width = flex_points(10);
+        box.height = flex_points(4);
+        flex_set(&box.margin, FlexEdge.Start, flex_points(7));
+        flex_set(&box.margin, FlexEdge.End, flex_points(2));
+        flex_set(&box.margin, FlexEdge.Bottom, flex_points(3.25));
+        flex_layout(&tree, root, 100, 40, FlexDirection.Ltr);
+        var copy = flex_clone(&tree, root);
+        assert(flex_child_at(&tree, copy, 0) == item);
+        flex_set_display(&tree, copy, k == 1 ? FlexDisplay.GridLanes : FlexDisplay.Grid);
+        flex_layout(&tree, copy, 100, 40, FlexDirection.Ltr);
+        var detached = flex_child_at(&tree, copy, 0);
+        assert(detached != item && flex_node(&tree, detached).parent == copy);
+        var pos = flex_node(&tree, detached).layout.position;
+        assert(pos.left == 7 && pos.right == 7 && pos.bottom == 3.25);
+        assert(flex_node(&tree, item).layout.position.left == 2);
+        flex_set_display(&tree, detached, FlexDisplay.None);
+        flex_layout(&tree, copy, 100, 40, FlexDirection.Ltr);
+        pos = flex_node(&tree, detached).layout.position;
+        assert(pos.left == 0 && pos.top == 0 && pos.right == 0 && pos.bottom == 0);
+        assert(flex_node(&tree, item).layout.position.right == 7);
+    }
+}

@@ -1042,6 +1042,13 @@ in the owner suite. `open` has no credited equivalent.
   histories with direction changes in grids and lanes, plus 92,160
   [alignment and bound histories](../scaffolding/tests/flexbox/grid_limits.tower).
   These compare 53,760 and 1,612,800 node states per arithmetic mode.
+- [x] Run `grid_bidi --from-flex` with each initial flex axis. A grid
+  or lane sets left and top while the item retains the other two
+  edges. In seeds 1 and 769 the item keeps right 7 and bottom 3.25.
+  In seed 2 the LTR column puts a 10-point RTL child at x=90
+  before switching to grid. The old placement put it at zero.
+  Matched 12,288 histories, 98,304 layouts and 276,480 observations
+  per mode. Each history exposed a difference on `49244912`.
 - [x] Compare [fractional grid tracks](../scaffolding/tests/flexbox/grid_fractional.tower)
   across 1,536 histories per mode, including 5,536 callbacks and
   40,160 visits. Keep the initial offer and the later track size
@@ -1148,7 +1155,18 @@ in the owner suite. `open` has no credited equivalent.
   In `event_minimum --markers` detect a displaced visit in case 1,
   an incorrect end node in case 3 and a displaced measurement in
   case 4. All eight cases retain identical geometry.
-- [ ] Repeat the three-panel edits with shared descendants and clones.
+- [x] Compare the [shared three-panel scene](../scaffolding/tests/flexbox/shared_grids.tower)
+  in a shallow copy and directly with `--original`. Repeat both
+  with `--row` for a flex row between two grids. Edit an original
+  height, then change the copy's order, span and height. Visit both
+  roots through direction changes, resize and restoration. Infer
+  baselines from fixed boxes. Across the four runs, 8,192 histories
+  matched in 86,016 layouts and 1,958,720 node observations per mode.
+  Check screen positions by following each displayed path, including
+  any still-shared child. A wrong layout flag on the untouched root
+  failed all 64 controls in each copied shape with unchanged geometry.
+- [ ] Repeat with measured labels, explicit baseline callbacks and
+  more than two simultaneous versions of the same tree.
 - [x] Check [grid alignment at pixel midpoints](../scaffolding/tests/flexbox/grid_offsets.tower).
   With four equal columns and a 0.8-point gap, rounding the sum of
   track sizes leaves a small negative remainder. Applying it to the
@@ -1172,8 +1190,15 @@ in the owner suite. `open` has no credited equivalent.
   immediately after each gap edit. Per x64 mode, 131,072 histories,
   917,504 layouts and 8,388,608 node comparisons matched. For all
   three programs pass one seed for details or two for an inclusive range.
-- [ ] Extend overlapping spans to deeper shared subtrees with edits
-  across multiple grid levels.
+- [x] Extend overlapping spans to three levels with `shared_grids --spans`.
+  Copy zero through three descendants before editing the original.
+  Vary direction, scale, track weights, percentage caps, absolute
+  siblings, gaps, span and visibility. Check both trees before and
+  after every layout, including the one-to-one mapping between Tower
+  IDs and live C++ nodes. Across 8,192 histories the old solver had
+  3,072 differences by history. All 77,824 layouts, 2,064,384 node
+  states and 1,060,864 screen positions matched after preserving the
+  trailing edges. Seed 1281 keeps right 2.75 and bottom 1.25.
 - [x] Run [numeric_layout.tower](../scaffolding/tests/flexbox/numeric_layout.tower)
   on the pinned numerical entry point. Compare authored inputs, the
   tree and every node before the C++ tree is released. The default
@@ -1308,6 +1333,22 @@ in the owner suite. `open` has no credited equivalent.
   and arithmetic mode, 26,624 layouts, 79,872 node observations and
   128,680 native visits agreed. Each node check includes raw and
   rounded geometry, overflow, direction and publication state.
+- [x] Compare [automatic margins on three buttons](../scaffolding/tests/flexbox/auto_lines.tower)
+  across wrap, reverse wrap and `--nowrap`. Change alignment,
+  direction, which margin is automatic and the offered size. Each
+  of the two runs covers 65,536 histories, 524,288 layouts and
+  2,621,440 node states per mode. The old solver failed 47,232
+  wrapped and 14,720 single-line histories. All now match.
+  In seed 1 the next button wraps but still claims half of the
+  first line's 20 free points. Count claims using the incoming
+  direction and distribute space using the resolved container
+  direction. Seed 8787 distinguishes those directions. Seed 8721
+  even exposes an automatic edge with zero claims. At scale zero
+  the last item's left and right positions are negative and positive
+  infinity in both engines. The four small tests in
+  [distribution](../scaffolding/tests/flexbox/distribution_test.tower)
+  and [children](../scaffolding/tests/flexbox/children_test.tower)
+  cover these rules and the switch to grids and lanes.
 - [x] In [mixed siblings](../scaffolding/tests/flexbox/mixed_siblings.tower)
   place a capped panel next to two boxes. Change its order and axis,
   grow the trailing box, wrap and center the line, switch direction,
@@ -1916,19 +1957,19 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 227 library tests, the 186 checks in the
+Run the 227 library tests, the 190 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 45 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-50 lifecycle tests, 25 distribution tests, 60 event tests, 46 style tests
+51 lifecycle tests, 28 distribution tests, 60 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 468 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 472 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 141 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 178 and
+[components](../scaffolding/tests/flexbox/component_suite.tower) 182 and
 [sizing and style](../scaffolding/tests/flexbox/sizing_suite.tower) 149.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -1985,13 +2026,25 @@ clang++-19 "$out/default_warnings.o" "$out/guest-writer.o" "$out/host.o" \
   "$base/yoga/libyogacore.a" -o "$out/default_warnings" || exit 1
 clang-19 "$out/inventory.o" "$out/host.o" -o "$out/inventory"
 event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
-for name in grid_bidi grid_limits grid_fractional lane_queries lane_spans lane_descendants lane_grid lane_wrappers; do
+for name in grid_bidi shared_grids auto_lines grid_limits grid_fractional lane_queries lane_spans lane_descendants lane_grid lane_wrappers; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
   wrap=()
   case "$name" in grid_fractional|lane_spans|lane_descendants|lane_grid) wrap=(-Wl,--wrap="$event") ;; esac
   clang++-19 -fuse-ld=lld "$out/$name.o" "$out/host.o" "${wrap[@]}" \
     "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
   "$out/$name" || exit 1
+done
+"$out/grid_bidi" --from-flex || exit 1
+"$out/auto_lines" --nowrap || exit 1
+"$out/shared_grids" --row || exit 1
+"$out/shared_grids" --original || exit 1
+"$out/shared_grids" --row --original || exit 1
+"$out/shared_grids" --spans || exit 1
+for scene in "" --row --spans; do
+  rc=0
+  "$out/shared_grids" $scene --wrong 1 64 > "$out/shared$scene-control.log" || rc=$?
+  test "$rc" = 1 || exit 1
+  grep -q 'failures=64 differences=64$' "$out/shared$scene-control.log" || exit 1
 done
 "$out/lane_queries" 1921 3840 || exit 1
 "$out/lane_spans" --one || exit 1
@@ -2298,7 +2351,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
+  for name in grid_bidi shared_grids auto_lines differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{default_warnings,guest-writer,precision-host}.o \
@@ -2344,6 +2397,14 @@ for mode in 0 1; do
     for name in alignment_values containing_blocks grid_copy copy_release finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
       "$out/$name-$mode" || exit 1
     done
+    "$out/grid_bidi-$mode" --from-flex || exit 1
+    "$out/auto_lines-$mode" || exit 1
+    "$out/auto_lines-$mode" --nowrap || exit 1
+    "$out/shared_grids-$mode" || exit 1
+    "$out/shared_grids-$mode" --row || exit 1
+    "$out/shared_grids-$mode" --original || exit 1
+    "$out/shared_grids-$mode" --row --original || exit 1
+    "$out/shared_grids-$mode" --spans || exit 1
     "$out/finite_inputs-$mode" --negative || exit 1
     "$out/line_range-$mode" || exit 1
     "$out/repeat_precision-$mode" --wide || exit 1

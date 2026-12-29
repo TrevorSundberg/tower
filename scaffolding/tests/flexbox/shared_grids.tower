@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: MIT
+// shared_grids [--spans | --row] [--original] [--wrong] [first [last]]
+// Grid > grid (or flex row) > grid. Each level aligns ordinary boxes
+// on their inferred baselines. The inner panel holds three unequal boxes.
+// Change priority, span, height and viewport, then visit both roots.
+// --spans selects a different scene with overlapping spans in all three
+// grids. --original runs the baseline scene without cloning. --wrong
+// flips one acknowledgment flag on the original while checking the copy.
+import tower;
+import oracle;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.grid;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGNodeStyleGetGridColumnEnd(node: ReferenceNode*): i32;
+
+var PanelCapacity: usize = 8;
+var SpanDepth: usize = 3;
+var SpanNodes: usize = 1 + 2 * SpanDepth;
+
+struct PanelOptions { spans: bool; row: bool; original: bool; wrong: bool; verbose: bool; }
+struct PanelTotals { layouts: usize; screens: usize; shared: usize; detached: usize; }
+struct PanelPath { parent: usize; index: usize; active: usize; }
+struct Panels {
+    originals: usize;
+    tree: FlexTree;
+    refs: ReferenceNode*[2 * PanelCapacity + 1];
+    path: PanelPath[PanelCapacity + 1];
+    check: Comparison;
+}
+
+fn panel_add(p: Panels*, parent: usize): FlexStyle* {
+    var index: usize = parent == 0 ? 0 : flex_child_count(&p.tree, parent);
+    var id = flex_add(&p.tree, parent);
+    p.path[id] = {parent: parent, index: index, active: id};
+    return flex_edit(&p.tree, id);
+}
+
+// Edit only the requested path. An earlier layout may already have
+// taken ownership of any prefix, including the entire path.
+fn panel_write(p: Panels*, source: usize): usize {
+    var path = &p.path[source];
+    if p.path[1].active == 1 || path.active != source { return path.active; }
+    var parent = panel_write(p, path.parent);
+    var id = flex_clone(&p.tree, source);
+    if !flex_swap_child(&p.tree, parent, id, path.index) { trap("Expected a borrowed panel slot", 0); }
+    p.refs[id] = YGNodeClone(p.refs[source]);
+    YGNodeSwapChild(p.refs[parent], p.refs[id], path.index);
+    path.active = id;
+    return id;
+}
+
+// Pair implicit clones by the public child slots. A native address can
+// correspond to just one Tower ID for the entire lifetime of the history.
+fn panel_pair(p: Panels*, total: PanelTotals*): bool {
+    for (var source: usize = 2; source <= p.originals; source++) {
+        var path = &p.path[source];
+        var parent = p.path[path.parent].active;
+        var id = flex_child_at(&p.tree, parent, path.index);
+        var ref = YGNodeGetChild(p.refs[parent], path.index);
+        p.check.node = source;
+        if id == 0 || ref == null {
+            compare_flag(&p.check, "slot", false);
+            return false;
+        }
+        if (id == source) != (ref == p.refs[source]) {
+            compare_flag(&p.check, "shares-source", false);
+            return false;
+        }
+        if path.active != source && id != path.active {
+            compare_flag(&p.check, "replaced-copy", false);
+            return false;
+        }
+        if p.refs[id] == null {
+            for (var i: usize = 1; i <= p.tree.count; i++) {
+                if p.refs[i] == ref {
+                    compare_flag(&p.check, "alias", false);
+                    return false;
+                }
+            }
+            p.refs[id] = ref;
+        }
+        if p.refs[id] != ref || (id <= PanelCapacity && id != source) {
+            compare_flag(&p.check, "identity", false);
+            return false;
+        }
+        path.active = id;
+        if id == source { total.shared++; } else { total.detached++; }
+    }
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        if p.refs[id] == null {
+            p.check.node = id;
+            compare_flag(&p.check, "unpaired", false);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Screen positions follow the displayed path. Following the child owner
+// instead would jump back into the source at a still-shared descendant.
+struct PanelOrigin { x: f32; y: f32; left: f32; top: f32; }
+fn panel_screen(p: Panels*, copy: bool, total: PanelTotals*): void {
+    var points: PanelOrigin[PanelCapacity + 1] = default;
+    for (var source: usize = 1; source <= p.originals; source++) {
+        var path = p.path[source];
+        var id = copy ? path.active : source;
+        var box = flex_node(&p.tree, id).layout.position;
+        var parent = points[path.parent];
+        var here = &points[source];
+        here.x = parent.x + box.left;
+        here.y = parent.y + box.top;
+        here.left = parent.left + YGNodeLayoutGetLeft(p.refs[id]);
+        here.top = parent.top + YGNodeLayoutGetTop(p.refs[id]);
+        p.check.node = id;
+        compare_number(&p.check, copy ? "copy-x" : "source-x", here.x, here.left);
+        compare_number(&p.check, copy ? "copy-y" : "source-y", here.y, here.top);
+        total.screens++;
+    }
+}
+
+fn panel_height(p: Panels*, id: usize, height: f32): void {
+    flex_set_dimension(&p.tree, id, FlexDimension.Height, flex_points(height));
+    YGNodeStyleSetHeight(p.refs[id], height);
+}
+
+fn panel_order(p: Panels*, source: usize, priority: i32): void {
+    var id = panel_write(p, source);
+    flex_set_order(&p.tree, id, priority);
+    YGNodeStyleSetOrder(p.refs[id], priority);
+}
+
+fn panel_clone(p: Panels*): usize {
+    var copy = flex_clone(&p.tree, 1);
+    p.refs[copy] = YGNodeClone(p.refs[1]);
+    p.path[1].active = copy;
+    return copy;
+}
+
+fn panel_observe(p: Panels*, total: PanelTotals*, step: usize, after: bool): bool {
+    var copied = p.path[1].active != 1;
+    p.check.name = after ? "after" : "before";
+    p.check.pass = step;
+    if copied && !panel_pair(p, total) { return false; }
+    for (var id: usize = 1; id <= p.tree.count; id++) {
+        var grid = flex_node(&p.tree, id).style.grid;
+        p.check.node = id;
+        var end: i32 = grid == null ? 0 : flex_line_number(grid.columns.end);
+        compare_flag(&p.check, "column-end", end == YGNodeStyleGetGridColumnEnd(p.refs[id]));
+    }
+    if after {
+        panel_screen(p, false, total);
+        if copied { panel_screen(p, true, total); }
+    }
+    compare_nodes(&p.tree, &p.refs[0], &p.check, after);
+    return true;
+}
+
+fn panel_draw(p: Panels*, total: PanelTotals*, step: usize, root: usize, width: f32, height: f32,
+        dir: FlexDirection, wrong: bool): bool {
+    if !panel_observe(p, total, step, false) { return false; }
+    flex_layout(&p.tree, root, width, height, dir);
+    YGNodeCalculateLayout(p.refs[root], width, height, convert(u32, dir));
+    total.layouts++;
+    if wrong && step == 4 {
+        var original = flex_node(&p.tree, 1);
+        original.new_layout = !original.new_layout;
+    }
+    return panel_observe(p, total, step, true);
+}
+
+fn panel_history(seed: usize, options: PanelOptions, total: PanelTotals*): Comparison {
+    var key = seed - 1;
+    var nodes: FlexNode[2 * PanelCapacity];
+    var links: FlexLink[PanelCapacity];
+    var p: Panels = default;
+    p.tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&p.tree, &links[0], countof(links));
+    p.tree.scale = (key & 8) == 0 ? 0 : 2;
+    p.check = {name: "panels", seed: seed, verbose: options.verbose, ..default};
+
+    var tracks: FlexTrack[7] = default;
+    if (key & 16) != 0 { tracks[0].min = {unit: FlexTrackUnit.Points, value: 108.5}; }
+    if (key & 32) != 0 { tracks[1].min = {unit: FlexTrackUnit.Fr, value: 1}; }
+    if (key & 64) != 0 { tracks[4].min = {unit: FlexTrackUnit.Percent, value: 35}; }
+    if (key & 128) != 0 { tracks[5].min = {unit: FlexTrackUnit.Points, value: 37.25}; }
+    if (key & 256) != 0 { tracks[6].min = {unit: FlexTrackUnit.Fr, value: 1}; }
+    var grids: FlexGrid[4] = default;
+    for (var level: usize = 0; level < 3; level++) {
+        var style = panel_add(&p, level);
+        style.items = FlexAlign.Baseline;
+        style.column_gap = flex_points(level == 1 ? 1.25 : 2.5);
+        if level == 1 && options.row { style.axis = FlexAxis.Row; }
+        else {
+            style.display_grid = true;
+            style.grid = &grids[level];
+            style.grid.columns.tracks = {data: &tracks[2 * level], count: level == 2 ? 3 : 2};
+        }
+        if level == 2 && (key & 1024) != 0 { style.max_height = flex_points(12); }
+    }
+    // Slots 4..6 belong to the inner panel. The peers of the middle
+    // and inner panels are 7 and 8. Public sibling slots do not move
+    // when CSS order changes.
+    grids[3].columns.end = flex_grid_line(1, true);
+    for (var i: usize = 0; i < 5; i++) {
+        var child = panel_add(&p, i < 3 ? 3 : i - 2);
+        child.width = flex_points(16.5 + convert(f32, i) * 3);
+        child.height = flex_points(7 + convert(f32, i) * 2);
+        if i == 0 { child.grid = &grids[3]; }
+        if i == 1 && (key & 512) != 0 { flex_set(&child.margin, FlexEdge.Top, flex_points(3.5)); }
+    }
+    p.originals = p.tree.count;
+    var config = oracle_open(&p.tree, &p.refs[0], countof(p.refs));
+    defer oracle_close(config, &p.refs[0]);
+    var edited_grid: FlexGrid = default;
+    // A warm snapshot can initially reuse every child. A cold one
+    // encounters the same input before its first layout.
+    var cold = (key & 1) != 0;
+    for (var step: usize = cold ? 1 : 0; step < 11; step++) {
+        if step == 1 {
+            if !options.original { panel_clone(&p); }
+            if (key & 2) != 0 { panel_height(&p, 5, 18.5); }
+        }
+        if step == 2 || step == 9 { panel_order(&p, 8, step == 2 ? -2 : 0); }
+        if step == 3 || step == 8 {
+            var id = panel_write(&p, 4);
+            // A copied style still borrows its grid declaration. Give
+            // this item its own line storage before extending its span.
+            var axis = flex_edit_track_axis(&p.tree, id, &edited_grid, true);
+            var span: i32 = step == 3 ? 2 : 1;
+            axis.end = flex_grid_line(span, true);
+            YGNodeStyleSetGridColumnEndSpan(p.refs[id], span);
+        }
+        if step == 4 || step == 9 {
+            panel_order(&p, 6, step == 4 ? -3 : 0);
+            panel_height(&p, p.path[6].active, step == 4 ? 19.25 : 11);
+        }
+        var active = p.path[1].active;
+        var root: usize = step == 6 ? 1 : active;
+        var rtl = ((key & 4) != 0) != (step == 5 || step == 7);
+        var dir = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var width: f32 = step == 5 ? 107.75 : step == 7 ? 274.5 : 191.25;
+        var height: f32 = step == 5 ? 62 : step == 7 ? 137.75 : 83.25;
+        if !panel_draw(&p, total, step, root, width, height, dir, options.wrong) { break; }
+    }
+    if p.path[1].active != 1 { YGNodeFreeRecursive(p.refs[p.path[1].active]); }
+    return p.check;
+}
+
+// Each level has two overlapping items. Copy a prefix of the path
+// through the leading items before editing the original label.
+fn span_history(seed: usize, options: PanelOptions, total: PanelTotals*): Comparison {
+    var code = seed - 1;
+    var nodes: FlexNode[2 * SpanNodes];
+    var links: FlexLink[SpanNodes - 1];
+    var grids: FlexGrid[SpanNodes] = default;
+    var tracks: FlexTrack[3] = default;
+    var scales: f32[4] = {0, 1, 1.5, 2};
+    var p: Panels = default;
+    p.check = {name: "spans", seed: seed, verbose: options.verbose, ..default};
+    var tree = &p.tree;
+    *tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = scales[(code >> 4) % countof(scales)];
+    flex_share_storage(tree, &links[0], countof(links));
+    tracks[0].min = {unit: FlexTrackUnit.Fr, value: 1};
+    tracks[1].min = {unit: FlexTrackUnit.Fr, value: 0.75};
+    tracks[2].min = {unit: FlexTrackUnit.Fr, value: 1.5};
+    if (code & 64) != 0 { tracks[0].min = {unit: FlexTrackUnit.Auto, value: 0}; }
+    if (code & 128) != 0 { tracks[2].min = {unit: FlexTrackUnit.Percent, value: 32.75}; }
+    panel_add(&p, 0);
+    var root: usize = 1;
+    var active = root;
+    var branch: usize[SpanDepth];
+    var start_flex = (code & 256) != 0;
+    var labels: f32[SpanDepth] = {37.125, 18.25, 12.375};
+    for (var level: usize = 0; level < countof(labels); level++) {
+        var panel = flex_edit(tree, active);
+        panel.display_grid = active != root || !start_flex;
+        panel.axis = FlexAxis.Row;
+        panel.column_gap = flex_points(0.625);
+        panel.grid = &grids[active - 1];
+        panel.grid.columns.tracks = {data: &tracks[0], count: countof(tracks)};
+        var item = panel_add(&p, active);
+        var inner = tree.count;
+        branch[level] = inner;
+        item.grid = &grids[inner - 1];
+        item.grid.columns.start = flex_grid_line(1, false);
+        item.grid.columns.end = flex_grid_line(3, false);
+        item.grid.rows.start = flex_grid_line(1, false);
+        var badge = panel_add(&p, active);
+        var side = tree.count;
+        badge.grid = &grids[side - 1];
+        badge.grid.columns.start = flex_grid_line(2, false);
+        badge.grid.columns.end = flex_grid_line(4, false);
+        badge.grid.rows.start = flex_grid_line((code & 512) != 0 ? 1 : 2, false);
+        badge.width = flex_points(labels[level]);
+        badge.height = flex_points(6.25);
+        if (code & 1024) != 0 {
+            flex_set(&badge.margin, FlexEdge.Right, flex_points(2.75));
+            flex_set(&badge.margin, FlexEdge.Bottom, flex_points(1.25));
+        }
+        if (code & 2048) != 0 && level == 1 { badge.position = FlexPosition.Absolute; }
+        if (code & 4096) != 0 { item.max_width = flex_percent(81.25); }
+        active = inner;
+    }
+    var label = flex_edit(tree, active);
+    label.width = flex_points(18.75);
+    label.height = flex_points(11.5);
+    p.originals = tree.count;
+    var refs = &p.refs[0];
+    var config = oracle_open(tree, refs, countof(p.refs));
+    defer oracle_close(config, refs);
+    var dir = (code & 4) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var flipped = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var frame: f32 = 136.25;
+    var saved: FlexGrid = default;
+    var cold = (code & 8) == 0;
+    for (var step: usize = cold ? 1 : 0; step < 10; step++) {
+        if step == 1 {
+            var copy = panel_clone(&p);
+            var prefix = code % (countof(branch) + 1);
+            if prefix != 0 { panel_write(&p, branch[prefix - 1]); }
+            if !panel_observe(&p, total, step, false) { break; }
+            flex_set_dimension(tree, active, FlexDimension.Width, flex_points(31.375));
+            YGNodeStyleSetWidth(refs[active], 31.375);
+            if start_flex {
+                flex_set_display(tree, copy, FlexDisplay.Grid);
+                YGNodeStyleSetDisplay(refs[copy], convert(u32, FlexDisplay.Grid));
+            }
+        }
+        var copy = p.path[root].active;
+        if step == 3 {
+            flex_set_gap(tree, copy, FlexGutter.Column, flex_percent(1.75));
+            oracle_gap(refs[copy], convert(u32, FlexGutter.Column), flex_percent(1.75));
+        }
+        if step == 4 || step == 8 {
+            var leaf = panel_write(&p, active);
+            var inner = p.path[branch[1]].active;
+            var end: i32 = step == 4 ? 4 : 3;
+            flex_edit_track_axis(tree, inner, &saved, true).end = flex_grid_line(end, false);
+            YGNodeStyleSetGridColumnEnd(refs[inner], end);
+            if step == 4 {
+                var outer = p.path[branch[0]].active;
+                flex_set_gap(tree, outer, FlexGutter.Column, flex_points(1.875));
+                oracle_gap(refs[outer], convert(u32, FlexGutter.Column), flex_points(1.875));
+                panel_height(&p, leaf, 13.125);
+            }
+        }
+        if step == 7 || step == 8 {
+            var text = p.path[active].active;
+            var display = step == 7 ? FlexDisplay.None : FlexDisplay.Flex;
+            flex_set_display(tree, text, display);
+            YGNodeStyleSetDisplay(refs[text], convert(u32, display));
+        }
+        var target = step < 2 || step == 6 || step == 9 ? root : copy;
+        var width: f32 = step == 7 ? 41.875 : (step >= 3 && step <= 5 ? 73.625 : frame);
+        var direction = step == 5 || step == 7 ? flipped : dir;
+        if !panel_draw(&p, total, step, target, width, FlexUndefined, direction, options.wrong) { break; }
+    }
+    if p.path[root].active != root { YGNodeFreeRecursive(refs[p.path[root].active]); }
+    return p.check;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var options: PanelOptions = default;
+    if argc > 1 && strcmp(argv[1], "--spans") == 0 { options.spans = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--row") == 0 { options.row = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--original") == 0 { options.original = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--wrong") == 0 { options.wrong = true; argc--; argv++; }
+    if options.spans && (options.row || options.original) { return 2; }
+    var limit: u32 = options.spans ? 8192 : 2048;
+    options.verbose = argc == 2;
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : options.verbose ? first : limit;
+    if argc > 3 || first == 0 || last < first || last > limit { return 2; }
+    var total: PanelTotals = default;
+    var visits: usize = 0;
+    var failed: u32 = 0;
+    var errors: u32 = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = options.spans ? span_history(convert(usize, seed), options, &total) :
+            panel_history(convert(usize, seed), options, &total);
+        visits += c.visits;
+        errors += convert(u32, c.errors);
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s screens=%zu shared=%zu detached=%zu\n", "panels", total.screens,
+        total.shared, total.detached, "", 0, 0);
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
+        options.spans ? "shared-spans" : options.row ? "panel-row" : "panel-grid",
+        convert(usize, last - first + 1),
+        total.layouts, visits, "comparison", failed, errors);
+    return failed == 0 ? 0 : 1;
+}
