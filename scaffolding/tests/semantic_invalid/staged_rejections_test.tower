@@ -227,6 +227,11 @@ test() {
 }
 
 test() {
+    check_fixture_rejection("tests/semantic_invalid/run_generic_operand.tower", "run_generic_operand.expected", 167, 6, 22);
+    check_fixture_rejection("tests/semantic_invalid/run_generic_literal.tower", "run_generic_literal.expected", 132, 6, 5);
+}
+
+test() {
     check_fixture_rejection("tests/semantic_invalid/run_hole_shape.tower", "run_hole_shape.expected", 144, 4, 35);
 }
 

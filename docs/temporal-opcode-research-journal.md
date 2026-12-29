@@ -281198,3 +281198,77 @@ The existing player motion test now checks a stationary shot at coordinate
 limits and each nonzero byte in isolation. It caught all eight deliberate
 errors, dropping any one byte, keeping a stale rotation or returning a
 zero target. No fixture or platform removed.
+
+## 2026-12-29 · Language · Preserve the caller's type parameters in copied operands
+
+On 039297d35 a computed grammar rule that printed its operand could
+print `sizeof(u32)` but rejected `show(sizeof(T))` in a specialization
+of `show_width(T: type)`. Both interpreters reported an unknown local
+at the T. Inspecting `syntax(TowerExpression, convert(T, i++) in 1 ..= 8)`
+rejected T as an unknown type. An ordinary call outside the copy worked.
+
+The generic clone records a definition and use on each specialized node.
+A later syntax copy kept parser spans and expansion history but omitted
+this generic origin. An experiment that removed the lookup guard made
+a T written literally by the rule read its caller's type. The negative
+control printed 4. Keep the guard and propagate existing origin components
+only on copied operands. The two callers supply their program's registry
+while producing run output and while preparing a private expression tree.
+Neither caller rewrites the original parser tree.
+
+The nested `run_blocks` example uses three existing rules. The old compiler
+failed at 58:47. The two new outputs are 4 and 2. Staged rejections check
+that an unbound T in generated code fails at the invocation and that a
+missing name after a valid operand retains the original byte, line, column
+and instantiation frame. The snapshot fixture checks both target widths,
+the ordered and named child, its span and reflected type, and an untouched
+postfix increment. No new tokens or editor grammar changes are needed.
+
+I used the pinned Linux x64 bootstrap, LLVM 19 and a Release Ninja build.
+The graph interpreter at one worker and the fast interpreter targeting
+wasm32-wasi at four workers agreed across seven examples, including two
+deliberate rejections. For nested and repeated run operands I also compared
+Foundation at one and four workers, reparsed it, and ran Linux and WASI
+executables. All outputs agreed. The 361 existing inputs in the
+differential comparison were readable and unchanged during the run.
+Compiler acceptance, diagnostics and Foundation output matched.
+
+Six warm alternating pairs of `taskset -c 8 ./towerc FILE --jobs 1 --interpret`
+used the same executable path, same resource directory and original
+inputs. Median elapsed milliseconds were 1188 and 1185.5 for `run_blocks`,
+3273.5 and 3262.5 for `statement_forms`. The ranges overlap.
+
+The first standalone bootstrap check used the optional parser_modules_work
+test entry. Its additional dependencies failed the release inventory.
+I repeated `verify_release --compare` with the native release configuration
+and confirmed its parser and host imports matched those of the gate.
+Objects, IR, symbols and explicit grammar controls passed on Linux, Wasm,
+Windows and Apple. No inventory entry changed.
+
+The optional generic and completion suites discovered two additional
+temporal region tests from their owners. The pinned compiler also found
+both on the unchanged source. The three owner expectations now include
+these tests. Direct selections retain their existing counts. No tests
+were dropped.
+
+Checking `checked_output()` on each concrete generic body remains separate.
+This change carries existing bindings during a copy. It does not change
+when a grammar check runs.
+
+One and four workers printed different Foundation integer constants
+for syntax handles created in a generic function. A control with a
+literal operand type reproduced this on 039297d35 and on the candidate.
+At a fixed worker count their output was byte-identical. Across worker
+counts a one-to-one translation of 60 entity IDs reproduced every byte
+of the control and of the conversion example. Replaying both worked.
+The non-generic control was identical without translation. Do not rely
+on a numeric ID to identify an entity in a different snapshot.
+
+After integrating the Flexbox update on c17c18cef I configured a fresh
+Release build with the backend, work and module suites enabled. All 34
+selected CTests for generic inspection, completion, syntax holes,
+hygiene, run blocks, staged diagnostics and check hooks passed at
+one and four workers. The core-static execution suite also passed.
+Seven programs agreed under graph and fast interpretation, Foundation
+replay, Linux x64 and WASI. The full release recipe uses both Git hooks.
+Local evidence is in tower-language-audit/roadmap-20261229-run-origin.

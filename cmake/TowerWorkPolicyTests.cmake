@@ -263,10 +263,10 @@ function(tower_lr_work_policy_test)
       foreach(target IN ITEMS tower-completion-alias-tests tower-generic-inspection-types-tests)
         add_dependencies("${target}" tower-lr-row-services tower-selected-test-count tower-guest-native-test)
       endforeach()
-      # The owners also discover five budget, eight graph and two stack tests.
-      tower_inspection_selections(completion-alias completion_alias_checks 20 "4 tests")
-      tower_inspection_selections(generic-inspection-types generic_inspection_types_checks 20 "4 tests")
-      tower_inspection_selections(generic-inspection-budget generic_inspection_budget 16 "1 test")
+      # The owners also discover five budget, eight graph, two temporal region and two stack tests.
+      tower_inspection_selections(completion-alias completion_alias_checks 22 "4 tests")
+      tower_inspection_selections(generic-inspection-types generic_inspection_types_checks 22 "4 tests")
+      tower_inspection_selections(generic-inspection-budget generic_inspection_budget 18 "1 test")
     endif()
 
     foreach(workers IN ITEMS 1 4)

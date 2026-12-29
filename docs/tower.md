@@ -1031,6 +1031,26 @@ A rule that declares a module variable must use `=> replace` so that
 the compiler sees the variable when it collects module storage. A
 computed `=> run` rule can still declare a local inside a function.
 
+A copied operand retains the type parameters of the function that supplied
+it. This applies when a rule builds another statement and when the checker
+needs a private copy of a captured expression to expand a replacement.
+
+```tower
+import tower;
+parse Statement |= 'show' '(' $value:TowerExpression ')' ';'
+    => run { replace { print($value); }; };
+
+fn show_width(T: type): void {
+    show(sizeof(T));
+}
+show_width(u32); // 4
+show_width(u16); // 2
+```
+
+Here `T` comes from the argument to `show`. Writing `sizeof(T)` directly
+inside the rule's computed output would leave `T` unbound. A diagnostic
+inside the supplied expression keeps the caller's source location.
+
 For an expression rule, use a direct replacement. For example, the
 argument below appears once in the replacement, even when it has a side
 effect.

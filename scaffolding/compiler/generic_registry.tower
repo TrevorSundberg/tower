@@ -124,6 +124,15 @@ export fn generic_error_clear(context: GenericContext*): void {
     context.instance_limit_denied = false;
 }
 
+fn generic_copy_origin_result(context: GenericContext*, source: Entity*, destination: Entity*): WorkBudgetError {
+    var origin = bits(GenericOrigin*, compiler_component_get(source, context.origin_type));
+    if origin == null { return WorkBudgetError.None; }
+    var error = WorkBudgetError.None;
+    var result = bits(GenericOrigin*, generic_component_add_result(destination, context.origin_type, &error));
+    if result != null { *result = *origin; }
+    return error;
+}
+
 export fn generic_origin(context: GenericContext*, node: Entity*): Entity* {
     var data = compiler_component_get(node, context.origin_type);
     if data != null {

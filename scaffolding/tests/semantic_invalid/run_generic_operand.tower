@@ -1,0 +1,9 @@
+import tower;
+parse Statement |= 'show' '(' $value:TowerExpression ')' ';'
+    => run { replace { print($value); }; };
+
+fn probe(T: type): void {
+    show(sizeof(T) + missing);
+}
+
+probe(u32);

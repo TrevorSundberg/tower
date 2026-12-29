@@ -99,7 +99,7 @@ fn sem_check_capture_copy(c: SemanticContext*, site: void*): void* {
     if version == null { return null; }
     var links: vector(SyntaxUseLink) = default;
     defer links.dispose();
-    var result: SyntaxExpansionResult = {links: &links, ..default};
+    var result: SyntaxExpansionResult = {generics: c.generics, links: &links, ..default};
     defer syntax_expansion_result_dispose(&result);
     defer { if result.root != null { entity_release(result.root); } }
     var copied = syntax_run_output(compiler_world_type_existing(world, CompilerParserMatch), site, tree, null, true, &result);

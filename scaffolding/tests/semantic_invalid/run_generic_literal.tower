@@ -1,0 +1,9 @@
+import tower;
+parse Statement |= 'generated_name' ';'
+    => run { replace { print(sizeof(T)); }; };
+
+fn probe(T: type): void {
+    generated_name;
+}
+
+probe(u32);

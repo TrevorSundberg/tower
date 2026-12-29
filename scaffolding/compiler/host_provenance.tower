@@ -1,5 +1,6 @@
 import tower;
 import host_world;
+import generic_registry as generic_data;
 import world;
 import syntax_provenance;
 import entity_require;
@@ -20,8 +21,10 @@ export fn syntax_expansion_copy_origin(source: Entity*, destination: Entity*): b
     return syntax_origin_copy(compiler_node_world(source), source, destination);
 }
 
-export fn syntax_expansion_copy_origin_result(source: Entity*, destination: Entity*): WorkBudgetError {
-    return syntax_origin_copy_result(compiler_node_world(source), source, destination);
+export fn syntax_expansion_copy_origin_result(source: Entity*, destination: Entity*, generics: generic_data.GenericContext*): WorkBudgetError {
+    var error = syntax_origin_copy_result(compiler_node_world(source), source, destination);
+    if error != WorkBudgetError.None || generics == null { return error; }
+    return generic_data.generic_copy_origin_result(generics, source, destination);
 }
 
 export fn syntax_expansion_history(node: Entity*): SyntaxExpansion* {

@@ -50,3 +50,13 @@ print(syntax_info(syntax(CoreCall, deferred_call[selected:5]).name).text[0] == b
 var item = 50;
 two_names item;
 print(item);
+
+// A computed replacement may copy an operand through several helpers before
+// the checker sees a use of the caller's type parameter.
+fn show_layout(T: type): void {
+    project_block layout {
+        when_guard true { print_branch sizeof(T) {} }
+    }
+}
+show_layout(u32);
+show_layout(u16);

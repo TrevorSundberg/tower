@@ -39,7 +39,7 @@ extern fn syntax_expansion_origin(trace: void*, node: void*, template: void*, ge
 extern fn syntax_trace_release(trace: void*): void;
 
 extern fn syntax_expansion_copy_origin(source: void*, destination: void*): bool;
-extern fn syntax_expansion_copy_origin_result(source: void*, destination: void*): WorkBudgetError;
+extern fn syntax_expansion_copy_origin_result(source: void*, destination: void*, generics: void*): WorkBudgetError;
 extern fn syntax_expansion_trace_result(rule: u8*, start: usize, end: usize, invocation: void*, error: WorkBudgetError*): void*;
 extern fn syntax_expansion_origin_result(trace: void*, node: void*, template: void*, generated: bool): WorkBudgetError;
 extern fn syntax_check_attach(node: void*, check_body: void*, alternative: void*, captures: void**, count: usize, site: usize, replaced: bool): WorkBudgetError;
@@ -231,7 +231,7 @@ export fn expansion_copy_node(state: ExpansionState*, source: void*, copied: boo
             data.start = from.start;
             data.length = from.length;
             ok = node_match_set_label(data, node_text_get(&from.label));
-            ok &&= expansion_resource(state, syntax_expansion_copy_origin_result(source, node));
+            ok &&= expansion_resource(state, syntax_expansion_copy_origin_result(source, node, copied ? state.result.generics : null));
             if copied {
                 ok &&= expansion_resource(state, syntax_check_transfer(source, node));
             }

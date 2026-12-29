@@ -348,7 +348,7 @@ fn sem_run_code(c: SemanticContext*, job: SemanticEvaluation*, location: SyntaxC
     var actual = syntax_original_piece(location);
     var v = sem_run_value(work, &actual);
     var site = job.run_site;
-    var rendered: SyntaxExpansionResult = default;
+    var rendered: SyntaxExpansionResult = {generics: c.generics, ..default};
     defer syntax_expansion_result_dispose(&rendered);
     var ok = false;
     if v == null {

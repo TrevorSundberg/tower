@@ -32,6 +32,8 @@ struct SyntaxExpansionInput {
 struct SyntaxUseLink { source: usize; destination: usize; }
 
 struct SyntaxExpansionResult {
+    // Borrowed for copies of operands from an already specialized body.
+    generics: void*;
     links: vector(SyntaxUseLink)*;
     resource_error: WorkBudgetError;
     root: void*;
