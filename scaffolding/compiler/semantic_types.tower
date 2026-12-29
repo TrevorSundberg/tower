@@ -400,6 +400,7 @@ fn sem_instance_name(c: SemanticContext*, definition: void*, arguments: vector(v
 // Functions and scheduled constructors defer body copies. Direct type
 // applications need the body now. Both paths share the program's registry.
 fn sem_instantiate(c: SemanticContext*, definition: void*, use: void*, arguments: vector(void*)*, defer_body: bool): void* {
+    var before = bits(registry.GenericContext*, c.generics).count;
     var resource_error = WorkBudgetError.None;
     var instance = defer_body
         ? generic_instantiate_deferred_result(c.generics, definition, use, arguments.data, arguments.length, &resource_error)
@@ -423,6 +424,16 @@ fn sem_instantiate(c: SemanticContext*, definition: void*, use: void*, arguments
     var base = sem_state(c, c.source_bases, instance);
     if base == null { return null; }
     base.number = sem_source_base(c, definition);
+    // Publish each clone after the source trees, before body work can read it.
+    // A repeated request shares its original tree and ordinal.
+    if bits(registry.GenericContext*, c.generics).count != before {
+        var ordinal = c.syntax_source_count + before;
+        if ordinal >= SyntaxPrivateRoots - 1 { sem_fail(c, use, "Too many source syntax roots"); return null; }
+        var anchor = sem_state(c, c.syntax_anchors, instance);
+        if anchor == null { return null; }
+        anchor.value = instance;
+        anchor.number = ordinal;
+    }
     return instance;
 }
 

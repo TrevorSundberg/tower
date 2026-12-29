@@ -132,7 +132,7 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
     }
     if defs.length == 0 { return; }
 
-    var capture_seq: u64 = convert(u64, count) + 16;
+    var capture_seq: u64 = convert(u64, c.syntax_anchors.count) + 16;
     var instances = has_checks ? sem_check_instances(c) : null;
     if !sem_ok(c) { return; }
     var stack: vector(CheckVisit) = default;

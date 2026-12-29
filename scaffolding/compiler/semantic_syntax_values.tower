@@ -245,6 +245,7 @@ fn sem_captured_expression(c: SemanticContext*, revision: FrontendRevision*, tre
 }
 
 var SyntaxIdentityTreeSpan: u64 = 4294967296;
+var SyntaxPrivateRoots: usize = 1073741824;
 
 // A handle's word is its tree's ordinal in the high half and the entity's
 // offset from the tree root in the low half, so worker scheduling cannot change

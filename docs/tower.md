@@ -1581,6 +1581,30 @@ The two handle types must be related by widening. To compare a
 as `syntax()`. Assignments, arguments and returns still check a requested
 narrower type.
 
+Calls to the same specialization share the parser entity for a capture
+in its body. Different specializations have distinct entities at the
+same source location. The type of each operand belongs to its own body.
+
+```tower
+import tower;
+
+fn left_operand(T: type): syntax() {
+    var value: T = 1;
+    var expression = syntax(TowerExpression, value++ == 1);
+    return expression.left;
+}
+
+var narrow = comptime(left_operand(u16));
+var wide = left_operand(u32);
+print(narrow == left_operand(u16));  // true
+print(narrow != wide);  // true
+print(syntax_info(narrow).size);  // 2
+print(syntax_info(wide).size);  // 4
+```
+
+These comparisons are local to the program's snapshot. Recompiling the
+same text creates a new snapshot with its own parser entities.
+
 For a directly written capture the parser has already selected the production.
 An imported module can declare a rule and read its named child.
 

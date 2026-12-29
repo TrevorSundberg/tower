@@ -148,10 +148,18 @@ fn check_two_snapshots(modules: void*): void {
     var item = check_retained_use(&second, &first, "interval_item", "item", 0, 7, 8);
     var vector = check_retained_use(&second, &first, "triple", "left", 0, 12, 12);
     var factor = check_retained_use(&second, &first, "scalar", "right", 2, 6, 4);
+    var narrow = captured_member_result(&second, &first, "narrow_left", 0, 0);
+    var wide = captured_member_result(&second, &first, "wide_left", 0, 0);
+    execution_check(narrow != null && wide != null && narrow != wide
+        && sem_match(narrow).start == sem_match(wide).start && sem_match(narrow).length == 7
+        && entity_child_at(entity_parent(narrow), 0) == narrow && entity_child_at(entity_parent(wide), 0) == wide,
+        "A shared source range has distinct parser entities in different specializations");
     execution_check(item != check_retained_use(&first, &second, "interval_item", "item", 0, 7, 4), "No cross-session alias");
     execution_run(&first, 1000, 100000);
     execution_check(execution_text(&first.output, "true\ntrue\n"), "Graph on a 32-bit target");
     execution_session_close(&first);
+    execution_check(captured_member_result(&second, &first, "narrow_left", 0, 0) == narrow,
+        "The caller can recover the same specialized operand after closing the other snapshot");
     execution_check(check_retained_use(&second, &first, "interval_item", "item", 0, 7, 8) == item
         && check_retained_use(&second, &first, "triple", "left", 0, 12, 12) == vector
         && check_retained_use(&second, &first, "scalar", "right", 2, 6, 4) == factor,

@@ -282524,3 +282524,41 @@ separate two-width ECS round trips. On this two-socket Xeon the release
 recipe restricts the Node matrix to the six lowest CPUs of the job. Try
 keeping these six on the same NUMA node, retaining the full 16-core
 affinity for the rest and recording actual elapsed times separately.
+
+### 29 December 2026. Syntax handles in generic instances
+
+The same captured expression in a generic body gave different Foundation
+constants with one, four and eight workers. On f9b3733f7 a comparison in
+a function specialized for u16 and u32 produced the right sizes and kept
+its aliases. Its first expression ID changed from 245582 to 246811 between
+one and four workers. The non-generic control was byte-identical.
+
+The parsed declarations had syntax anchors. The additional trees created
+by specialization fell through to the entity store's allocation order.
+The coordinator now registers an anchor on first publication, before
+workers inspect the body. Count instances after the public source roots
+and keep private run handlers in their existing range. Start temporary
+grammar-check captures after the registered roots. The offset still
+selects the actual entity in its owning snapshot.
+
+I tested a private version that assigned ordinals on first capture.
+Both examples passed, but this made the numbering depend on the order of
+queries. Publishing one anchor per instance also keeps reads immutable.
+The new compiler-client checks fail the existing tree-relative identity
+assertion on the parent. With the change they recover the same operand
+after closing another snapshot, and distinct operands in two concrete
+functions at one source position.
+
+Four programs matched through both interpreters, Foundation replay,
+Linux x64 and WASI. Their Foundation output matched with one, four and
+eight workers. The ordinary capture also matched the parent compiler.
+All 361 existing differential inputs agreed. Running that comparison
+alongside the focused tests caused two completion timeouts. All 48
+focused tests passed in 92.36 seconds when run separately. The complete
+build uses its normal job limits.
+
+On the local Linux host, six alternating pairs on one CPU used the
+same executable path and resources. Median milliseconds for the parent
+and candidate were 277 and 275.5 on a staged aliased syntax graph,
+693.5 and 690 on check hooks, and 1186.5 and 1184 on run blocks.
+The ranges overlapped for all three programs.

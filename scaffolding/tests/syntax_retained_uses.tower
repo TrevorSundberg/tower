@@ -19,6 +19,15 @@ fn product(): syntax(TowerExpression) {
 fn triple(): syntax(TowerExpression) { return product().left; }
 fn scalar(): syntax(TowerExpression) { return product().right; }
 
+fn comparison_left(T: type): syntax() {
+    var value: T = 1;
+    var expression = syntax(TowerExpression, value++ == 1);
+    return expression.left;
+}
+
+fn narrow_left(): syntax() { return comparison_left(u16); }
+fn wide_left(): syntax() { return comparison_left(u32); }
+
 fn converted_item(T: type): bool {
     var i = 1;
     var parsed = syntax(TowerExpression, convert(T, i++) in 1 ..= 8);
@@ -30,6 +39,9 @@ fn converted_item(T: type): bool {
 }
 
 fn original_children(): bool {
+    var narrow = comptime(narrow_left());
+    if narrow != comparison_left(u16) || narrow == wide_left()
+        || syntax_info(narrow).size != 2 || syntax_info(wide_left()).size != 4 { return false; }
     var item = comptime(interval_item());
     var vector = comptime(triple());
     var factor = comptime(scalar());
