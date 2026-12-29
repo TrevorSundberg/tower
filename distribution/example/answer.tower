@@ -1,0 +1,8 @@
+import tower;
+
+fn answer(): i32 {
+    var values: i32[3] = {10, 12, 20};
+    var sum = 0;
+    for (var i = 0..countof(values)) { sum += values[i]; }
+    return sum;
+}

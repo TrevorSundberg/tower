@@ -1,10 +1,104 @@
-# Installing Tower compilers
+# Installing Tower
 
-These are the published Linux x64 development compilers, newest first. Each
-installer is pinned to an immutable package commit and verifies every file
-it installs. Running an installer again verifies an existing installation.
-The [README](../README.md#install) shows the newest one. To build a compiler
-from source instead, see the [development bootstrap](../bootstrap/README.md).
+[Try Tower in your browser](https://tower-lang.org/playground/) on desktop or
+mobile. To compile locally, use the [one-line installer](../README.md#install)
+or a [GitHub release](https://github.com/TrevorSundberg/tower/releases).
+Each archive includes a private runtime, LLVM compiler, linkers and target files.
+You don't need administrator access, a separate compiler or a system Node install.
+
+## Choose a release
+
+The installer defaults to the latest release. Pass a tag to pin a version.
+To pin a commit, replace `v0.1.0` in either command with the full 40-character
+lowercase commit ID from the release's `release.txt`. Only published commits
+have packages. An unpublished ID fails without switching to a different build.
+
+**macOS or Linux**
+
+```sh
+curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- v0.1.0
+```
+
+With wget, use `wget -qO- https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh`.
+Use `sh -s -- v0.1.0` after the pipe to pin that version.
+
+**Windows PowerShell**
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) v0.1.0
+```
+
+Run `tower --version` to see the installed version and commit. Rerun the
+installer to upgrade, verify an installation or switch between releases.
+
+## Manual download
+
+Choose the archive that matches the **computer running the compiler**.
+
+| Host | Download from the latest release |
+| --- | --- |
+| macOS on Apple silicon | [tower-macos-arm64.tar.gz](https://github.com/TrevorSundberg/tower/releases/latest/download/tower-macos-arm64.tar.gz) |
+| macOS on Intel | [tower-macos-x64.tar.gz](https://github.com/TrevorSundberg/tower/releases/latest/download/tower-macos-x64.tar.gz) |
+| Linux x64 with glibc | [tower-linux-x64.tar.gz](https://github.com/TrevorSundberg/tower/releases/latest/download/tower-linux-x64.tar.gz) |
+| Linux Arm64 with glibc | [tower-linux-arm64.tar.gz](https://github.com/TrevorSundberg/tower/releases/latest/download/tower-linux-arm64.tar.gz) |
+| Windows x64 | [tower-windows-x64.zip](https://github.com/TrevorSundberg/tower/releases/latest/download/tower-windows-x64.zip) |
+
+The installers check the archive against the release's `SHA256SUMS` and
+check the compiler version before switching. For a manual install, compare
+`shasum -a 256 FILE`, `sha256sum FILE` or `Get-FileHash FILE` with the same
+release's sums. Extract the whole archive. Add the extracted `tower` directory
+to your PATH, or run `./tower/tower` or `.\tower\tower.cmd` directly. Keep the
+`lib` directory next to the launcher. You can review the installers for
+[Unix](../distribution/install.sh) and [Windows](../distribution/install.ps1).
+
+## Use the compiler
+
+Save `import tower; print(42);` as `hello.tower`. Run `tower hello.tower` to
+write `hello` or `hello.exe` in the current directory. Use `-o NAME` to name the
+output, or `tower --run hello.tower` to run it and remove the temporary program.
+Only run code you trust. The resulting executable has your normal permissions.
+
+Start with one source file. Imports can read other Tower files in its
+directory and subdirectories. See the [two-file example](../distribution/example).
+Use `--target linux`, `linux-arm`, `windows`, `mac`, `mac-arm` or `wasm` to
+cross-compile, for example `tower hello.tower --target wasm`. The WebAssembly
+target uses the [playground host](../playground/README.md).
+The release CLI covers standalone programs using the playground's target
+profiles. For compiler development, custom native libraries and lower-level
+options, use the development tools below.
+
+## PATH and removal
+
+On macOS and Linux, the installer keeps releases in `~/.tower/versions` and
+points `~/.tower/bin` at the chosen version. Open a new terminal or run
+`export PATH="$HOME/.tower/bin:$PATH"` in your current shell. The installer
+adds that line once to your Bash, Zsh or login profile if needed.
+To uninstall, remove that line, the `bin` link and the version directories you installed.
+
+On Windows, the installer selects a version under `%LOCALAPPDATA%\Tower` in
+your current and user PATH. To uninstall, remove the version's user PATH
+entry and its installation directory.
+
+## Build from source
+
+On Debian Linux x64 with LLVM and Clang 19, run these commands from the
+repository root. The output directory must be new.
+
+```sh
+./playground/scripts/build_linux_x64.sh
+./build/linux_x64/towerc --version
+```
+
+The checked-in compiler builds a Tower driver that compiles and links its
+successor. This needs Bash, GNU coreutils and the native GNU SDK.
+The [development bootstrap](../bootstrap/README.md#linux-x64-self-build)
+covers toolchain layout, worker settings and the second-generation build.
+See [packaging Tower](../distribution/README.md) for the release procedure.
+
+## Older development installers
+
+These Linux x64 packages use the internal `towerc` command. Each installer
+pins an immutable package commit and verifies every file it installs.
 
 ## Development compiler for grammar diagnostics
 

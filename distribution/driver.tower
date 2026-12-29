@@ -1,0 +1,93 @@
+// Command line for the standalone release. The host passes UTF-8 arguments
+// and translates the resulting request to the same Wasm bindings as the editor.
+import tower;
+
+extern fn message(text: u8*): void;
+extern fn request(source: u8*, output: u8*, target: u8*, run: bool): void;
+
+fn same(a: u8*, b: u8*): bool {
+    while *a != 0 && *a == *b { a++; b++; }
+    return *a == *b;
+}
+
+fn fail(reason: u8*): i32 {
+    message(reason);
+    return 1;
+}
+
+fn executable_target(os: u8*, arch: u8*): u8* {
+    if same(os, "win32") && same(arch, "x64") { return "windows"; }
+    if same(os, "linux") {
+        if same(arch, "arm64") { return "linux-arm"; }
+        if same(arch, "x64") { return "linux"; }
+    }
+    if same(os, "darwin") {
+        if same(arch, "arm64") { return "mac-arm"; }
+        if same(arch, "x64") { return "mac"; }
+    }
+    return null;
+}
+
+fn valid_target(name: u8*): bool {
+    return same(name, "linux") || same(name, "linux-arm") || same(name, "mac")
+        || same(name, "mac-arm") || same(name, "windows") || same(name, "wasm");
+}
+
+// Use a copy so the source path in diagnostics is never shortened.
+fn default_output(path: u8*, target: u8*, out: u8*): bool {
+    var start: usize = 0;
+    var end: usize = 0;
+    while path[end] != 0 {
+        var c = path[end++];
+        if c == b'/' || c == b'\\' { start = end; }
+    }
+    if end - start <= 6 || !same(&path[end - 6], ".tower") { return false; }
+    var length = end - start - 6;
+    var suffix = same(target, "windows") ? ".exe" : (same(target, "wasm") ? ".wasm" : "");
+    for (var i = 0..length) { out[i] = path[start + i]; }
+    while *suffix != 0 { out[length++] = *suffix; suffix++; }
+    out[length] = 0;
+    return !same(out, ".") && !same(out, "..");
+}
+
+export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, scratch: u8*): i32 {
+    var source: u8* = null;
+    var output: u8* = null;
+    var target: u8* = null;
+    var run = false;
+    var options = true;
+    for (var i = 0; i < argc; i++) {
+        var arg = argv[i];
+        if options && same(arg, "--") { options = false; continue; }
+        if options && (same(arg, "--help") || same(arg, "-h")) {
+            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
+            return 0;
+        }
+        if options && same(arg, "--version") { message(version); return 0; }
+        if options && same(arg, "--run") { run = true; continue; }
+        if options && same(arg, "-o") {
+            i++;
+            if i >= argc || *argv[i] == 0 || output != null { return fail("Expected one output path after -o"); }
+            output = argv[i];
+            continue;
+        }
+        if options && same(arg, "--target") {
+            i++;
+            if i >= argc || target != null || !valid_target(argv[i]) {
+                return fail("Expected one --target from linux, linux-arm, windows, mac, mac-arm, wasm");
+            }
+            target = argv[i];
+            continue;
+        }
+        if options && arg[0] == b'-' { return fail("Unknown option. See tower --help"); }
+        if source != null { return fail("Specify one .tower file and import other modules from it"); }
+        source = arg;
+    }
+    if source == null { return fail("Usage: tower FILE.tower [-o OUTPUT]. See tower --help"); }
+    if run && (target != null || output != null) { return fail("--run uses the host target and a temporary output"); }
+    if target == null { target = executable_target(os, arch); }
+    if target == null { return fail("Unsupported host architecture. Specify a --target"); }
+    if !default_output(source, target, scratch) { return fail("Expected a file named like hello.tower"); }
+    request(source, output ?? scratch, target, run);
+    return 0;
+}

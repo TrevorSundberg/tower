@@ -1,0 +1,66 @@
+# Install in the current user's profile. The default selects the latest release.
+& {
+    param([string]$Version = 'latest')
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    if (-not [Environment]::Is64BitOperatingSystem -or $env:OS -ne 'Windows_NT') {
+        throw 'Tower needs Windows x64. Other platforms can use https://tower-lang.org/playground/'
+    }
+    $repo = 'TrevorSundberg/tower'
+    $releases = "https://github.com/$repo/releases"
+    $root = Join-Path $env:LOCALAPPDATA 'Tower'
+    $tmp = Join-Path $root ('.install-' + [guid]::NewGuid())
+    $null = New-Item -ItemType Directory -Path $tmp -Force
+    try {
+        $commit = ''
+        if ($Version -cmatch '^[0-9a-f]{40}$') {
+            $commit = $Version
+            $Version = (Invoke-RestMethod "https://raw.githubusercontent.com/$repo/$commit/distribution/VERSION").Trim()
+        }
+        if ($Version -ceq 'latest') {
+            $url = "$releases/latest/download"
+        } elseif ($Version -cmatch '^v0\.\d+\.\d+$') {
+            $url = "$releases/download/$Version"
+        } else { throw 'Expected latest, v0.x.y or a full released commit' }
+        $info = (Invoke-RestMethod "$url/release.txt").Trim()
+        if ($info -cnotmatch '^(v0\.\d+\.\d+) ([0-9a-f]{40})$') { throw 'Invalid release metadata' }
+        $tag, $revision = $Matches[1], $Matches[2]
+        if ($Version -cne 'latest' -and $Version -cne $tag) { throw 'Release tag mismatch' }
+        if ($commit -and $commit -cne $revision) { throw "Commit $commit has no published release" }
+        $url = "$releases/download/$tag"
+        $name = 'tower-windows-x64.zip'
+        $zip = Join-Path $tmp $name
+        Invoke-WebRequest -UseBasicParsing "$url/SHA256SUMS" -OutFile (Join-Path $tmp 'sums')
+        $hash = Select-String -LiteralPath (Join-Path $tmp 'sums') -Pattern '^([a-f0-9]{64})  tower-windows-x64\.zip$'
+        if (@($hash).Count -ne 1) { throw "Missing checksum for $name" }
+        Invoke-WebRequest -UseBasicParsing "$url/$name" -OutFile $zip
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $hash.Matches[0].Groups[1].Value) {
+            throw "Checksum mismatch for $name"
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $tmp
+        $app = Join-Path $tmp 'tower'
+        $expected = "Tower $tag ($revision)"
+        if ((Get-Content -Raw -LiteralPath (Join-Path $app 'lib/version.txt')).Trim() -cne $expected) {
+            throw 'Compiler revision mismatch'
+        }
+        $destination = Join-Path $root $tag
+        if (Test-Path -LiteralPath $destination) {
+            foreach ($file in Get-ChildItem -LiteralPath $app -File -Recurse) {
+                $existing = Join-Path $destination $file.FullName.Substring($app.Length + 1)
+                if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $existing).Hash) {
+                    throw "Existing installation differs at $existing"
+                }
+            }
+        } else { Move-Item -LiteralPath $app -Destination $destination }
+        $launcher = Join-Path $destination 'tower.cmd'
+        & $launcher --version
+        if ($LASTEXITCODE -ne 0) { throw 'Tower failed to start' }
+        $pattern = '^' + [regex]::Escape($root) + '\\v0\.\d+\.\d+$'
+        $userPath = [Environment]::GetEnvironmentVariable('Path','User')
+        $keep = @($userPath -split ';' | Where-Object { $_ -and $_ -notmatch $pattern })
+        [Environment]::SetEnvironmentVariable('Path', (@($destination) + $keep -join ';'), 'User')
+        $env:Path = (@($destination) + @($env:Path -split ';' | Where-Object { $_ -notmatch $pattern }) -join ';')
+    } finally {
+        Remove-Item -LiteralPath $tmp -Recurse -Force
+    }
+} @args

@@ -34,6 +34,7 @@ await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost))
 // the root and loads them through its document base URL.
 await mkdir(path.join(dist, 'playground'));
 for (const [file, destination] of [['landing.css', 'landing.css'],
+  ['../distribution/install.sh', 'install.sh'], ['../distribution/install.ps1', 'install.ps1'],
   ['index.html', 'playground/index.html'], ['style.css', 'style.css'], ['CNAME', 'CNAME']])
   await copyFile(path.join(root, file), path.join(dist, destination));
 for (const file of ['frame-math.o','native_opcode_host.o','script_watch.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])

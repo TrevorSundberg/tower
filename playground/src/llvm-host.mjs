@@ -6,8 +6,8 @@ import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
 // LLVM and LLD run in their own WASM instance, with only an in-memory filesystem.
-export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bedrock, {tower, builtins = {}} = {}) {
-  const wasi = new TowerWASI({ log });
+export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bedrock,
+    {tower, builtins = {}, wasi = new TowerWASI({log})} = {}) {
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
   wasi.initialize(instance);

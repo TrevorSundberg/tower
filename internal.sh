@@ -198,6 +198,10 @@ package_site() {
   IFS= read -r packager < "$core_state/asset-packager"
   release_phase_boundary 'site packaging'
   TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
+  release_phase_boundary 'Tower release CLI'
+  "$native/towerc" distribution/package.tower --library --emit object -o "$core_state/package.o"
+  "$native/towerc" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
+  "$core_state/tower-package" "$native/towerc" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
   release_phase_boundary
 }
 # Tower programs built as web pages, for program-pages.spec.mjs in the browser suite.

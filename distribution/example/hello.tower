@@ -1,0 +1,6 @@
+import tower;
+import answer;
+
+var value = comptime(answer());
+if value != 42 { trap("Bad compile-time answer", 1); }
+print(value);

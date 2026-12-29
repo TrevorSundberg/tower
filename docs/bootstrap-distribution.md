@@ -1,5 +1,10 @@
 # Compiler hosts and bootstrap distribution
 
+For the end-user `tower` command, see [Installing Tower](install.md).
+The [release packages](../distribution/README.md) bundle the cross compiler,
+its host and target files. The development bootstrap below builds the compiler
+from source and retains the internal `towerc` command.
+
 All project-owned compiler/runtime implementation and functional fixtures are
 Tower. The last 469 C/C++ lines were retired in c53a077; there is no owned native
 seed or callback adapter left. A hash-pinned, Tower-built Linux x64 development

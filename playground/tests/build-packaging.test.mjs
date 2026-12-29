@@ -20,6 +20,7 @@ test('deployment bundles remove stale backends, require complete packs and check
   try {
     for (const name of ['playground/scripts/build.mjs', 'playground/scripts/landing-page.mjs', 'playground/scripts/linux-tool.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
       'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html', 'playground/landing.html', 'playground/landing.css',
+      'distribution/install.sh', 'distribution/install.ps1',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
       'scaffolding/tower.tower', 'scaffolding/library', 'scaffolding/stronghold', 'scaffolding/backend/foreign_grammar.tower']) {
@@ -117,7 +118,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.equal(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), await readFile(path.join(fixture, 'playground/index.html'), 'utf8'));
     assert.match(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), /<base href="\.\.\/">/);
     assert.equal(await readFile(path.join(dist, 'landing-demos.json'), 'utf8'), landingDemos);
-    for (const name of ['landing.js', 'landing-worker.js', 'landing-compiler-worker.js', 'landing.css'])
+    for (const name of ['landing.js', 'landing-worker.js', 'landing-compiler-worker.js', 'landing.css', 'install.sh', 'install.ps1'])
       assert.ok(JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json'))).assets[name], 'missing landing asset ' + name);
     const catalog = JSON.parse(await readFile(path.join(dist, 'examples.json')));
     const archived = JSON.parse(await readFile(path.join(dist, 'archived-examples.json')));

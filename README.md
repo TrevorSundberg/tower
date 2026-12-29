@@ -33,7 +33,7 @@ print(total);   // 42
   in layers: Bedrock declares grammar, Foundation adds typed operations, and
   Tower adds the rest. Add your own syntax with a `parse` rule.
 - **Raw pointers, native speed.** Foundation gives you C-level control, and
-  `towerc` compiles through LLVM for Linux, Windows, macOS and WebAssembly.
+  `tower` compiles through LLVM for Linux, Windows, macOS and WebAssembly.
 - **GPU shaders in plain Tower.** Tower functions compile to SPIR-V for
   Vulkan and WGSL for WebGPU. The graphics library drives Vulkan, WebGPU,
   Direct3D 12 and Metal.
@@ -44,52 +44,38 @@ print(total);   // 42
 - **Tower compiles Tower.** The compiler is written in Tower and builds its
   own successor.
 
-## Try it
-
-The [playground](https://tower-lang.org/playground/) compiles and runs Tower
-in your browser, with no install. Its [documentation](playground/README.md)
-covers targets, limitations and how to build the site.
-
 ## Install
 
-On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
-GNU coreutils, run this installer. It is pinned to package
-`6c0d137c7e6c049eac7fb976238f0d7f9306daa8` and verifies all 165 files it
-installs. Running it again verifies the installation. Use a fresh prefix
-to keep an older compiler alongside this one.
+**[Run Tower in your browser](https://tower-lang.org/playground/)** on a phone,
+tablet or computer. No installation required.
+
+For a local compiler, run one command or [download an archive](https://github.com/TrevorSundberg/tower/releases/latest).
+The compiler includes its runtime and linker.
+
+**macOS or Linux** (Apple silicon, Arm64 or x64)
 
 ```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/907b37945c2172b3e460ac05bbd49c71147b5956) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 6c0d137c"
+curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh
 ```
 
-Save the [sample program](scaffolding/tests/distribution_program.tower) as
-`example.tower`. Both commands print `42`.
+**Windows x64** (PowerShell)
+
+```powershell
+irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1 | iex
+```
+
+Open a new terminal. Save the program above as `hello.tower`, then compile it.
 
 ```sh
-towerc="$HOME/.local/Tower Dev 6c0d137c/linux-x64/towerc"
-"$towerc" example.tower --interpret
-"$towerc" example.tower --cc clang-19 -o example && ./example
+tower hello.tower
 ```
 
-Earlier compilers and their checksums are listed in [Installing Tower compilers](docs/install.md).
+Run `./hello` on macOS or Linux, or `.\hello.exe` on Windows. It prints `42`.
+To compile and run in one step, use `tower --run hello.tower`.
 
-## Build from source
-
-On Debian Linux x64 with LLVM and Clang 19, run these commands from the
-repository root. The output directory must be new.
-
-```sh
-./playground/scripts/build_linux_x64.sh
-./build/linux_x64/towerc --version
-```
-
-The verified, checked-in compiler builds a Tower driver, which compiles and
-links its successor. This needs Bash, GNU coreutils and the native GNU SDK,
-but not CMake or Ninja. The [development bootstrap](bootstrap/README.md#linux-x64-self-build)
-covers the toolchain layout, worker settings and the second-generation build.
-Portable, pure-Tower releases are still a goal.
+[Install a specific version or commit](docs/install.md) ·
+[Build from source](docs/install.md#build-from-source) ·
+[Playground guide](playground/README.md)
 
 ## Learn Tower
 
