@@ -287622,3 +287622,89 @@ The next gate on `705e25fa7170` passed 298 CTests and 236 browser
 tests. It timed out at 900.73 s during Intgine fixture step 72.
 The simultaneous change at `2b88e400` bounds the worker count of
 each Intgine compiler. Reconcile and run the complete gate again.
+
+## 2026-12-29 · Steering on static AVX2 targets
+
+In the serial flocking fixture the published Skylake build lost the
+4,097-row adversarial steering p95 on both clocks in each omission of
+a balanced group of eight Editors. The pooled wall median was 30.250
+vs Burst 30.2125 µs and p95 was 32.425 vs 31.750 µs. Its loop still
+calculated the obstacle distance by square root on every row. Of
+4,097 squared distances, 3,072 were outside the cutoff and 1,025 were
+zero. Neither group needs the obstacle root. The original ordered
+comparison remains in the nonzero near path.
+
+Allow a single entry and one conditional back edge to a guarded
+single-block loop when the target baseline includes AVX2. Repoint the
+two predecessors together. Prefix instructions and induction phis
+move to the range block, keeping the original latch and incoming
+values paired. Preserve the exclusions for strict FP, side effects
+and escaping uses. The repeated pass must make no further change.
+
+The guard alone slowed uniform steering at 1,025 rows in all eight
+matched rounds. Here 1,010 rows select the ordinary heading. When
+deferring its arithmetic, keep the adjacent shift, address and plain
+load in the original block to overlap the dependent index read. Keep
+the full effect and use checks before changing the insertion point.
+On the generic target the old schedule already guarded the AVX2 clone.
+Moving the read earlier there cost 159 ns per 1,025 uniform rows.
+The compiler uses its existing baseline_avx2 decision for both changes.
+It makes no runtime choice based on sizes or input distributions.
+
+Built on PID from 2b88e40005 with LLVM 19.1.7, Release, compiler jobs 1.
+The old implementation failed the added backend loop check with status
+130. The new tower-backend-tests passed, including generic and ARM
+refusals, a strict function and a call with a side effect. Ran the
+commands in scaffolding/benchmarks/boids/README.md. Both optimization
+settings matched all 54 expected digests and passed 17,139 column copy
+checks over 809,298 rows. A separate native driver tested 33 limits at
+eight lengths with aliasing, separate outputs and guards. Raw position
+and heading bits matched the unoptimized driver on all 2,937 output
+rows for both x64 targets. This included ties and adjacent distances,
+signed zeros, subnormals, infinities and a quiet NaN.
+
+Used towerc driver.tower --jobs 1 --cc clang-19 --target
+x86_64-pc-windows-msvc --emit object --cpu generic or skylake with the
+ordinary bedrock and foundation, verified raw and optimized IR with
+opt-19, disassembled with llvm-objdump-19 -dr and linked with lld-link-19
+/brepro. Generic emitted the same Windows driver as 93a03c2fef and
+Skylake reproduced the earlier scheduling experiment. Skylake driver
+text grew from 13,384 to 14,024 bytes. The four-float read in the
+resumed AVX2 loop now precedes the cutoff test. Division stays below it.
+Both graphics DLLs and ARM64 Windows cross objects matched the previous
+release. ARM64 was inspected only.
+
+On the Core Ultra 9 285K, Editor 6000.3.10f1 -batchmode -nographics
+-quit -executeMethod BoidsPair.Run used the external locked fixture,
+Burst 1.8.25 with safety enabled and Entities 1.4.3. In eight matched
+rounds on Skylake the candidate saved a median 5.313 µs at 4,097
+adversarial rows and 0.347 µs at 1,025 uniform rows against the previous
+compiler, winning all eight on both clocks. The adversarial result had
+digest e770e8ea43e3f6fc. The independent measured calls use two warm-up
+pairs followed by 11 timed pairs per Editor, alternating engine order.
+The Windows DLL hashes for generic and Skylake respectively were
+b91fdbbda57d9275b96a3141a09baa2b932d04afc118f7cb1b9d8ea50127036a and
+4539eadb53082637cc6113b75416153afca436a0447e247bcea565d00d2bc390.
+
+One compiler generated both schedules. In 32 fresh Editors, 16 per
+target, all 19,008 measured output pairs matched. All 108 cases beat
+Burst on wall and thread-cycle medians and nearest-rank p95s, with
+176 pairs per case. The same held over 264 pairs per case with eight
+earlier byte-identical launches added per target and when omitting any
+one of the three groups. Single eight-launch groups can still miss at
+p95. Generic three-row uniform steering took 21.094 vs 24.414 ns, and
+Skylake took 21.484 vs 24.414 ns in the fresh runs. Skylake median and
+p95 for 4,097 adversarial rows were 24.925 and 26.313 vs Burst 30.406
+and 32.275 µs. At 1,025 uniform rows these were 8.228 and 8.906 vs
+8.641 and 9.034 µs. All 32 reported zero managed bytes at the boundary.
+The launches took 258.619 s summed elapsed time and 282.031 s sampled
+process CPU with peak sampled working set 1,090,969,600 bytes including
+startup. The timed kernels run serially and reuse preallocated buffers.
+This does not measure retained memory, scheduler overlap, ARM speed or
+other suites. The 65,537-row perspective transform remains unresolved.
+
+PID evidence burst-transform-residual-20261229-192955 contains the
+commands, locked fixture hashes, assembly, IR, raw checksums and
+timings in early/ and static/. The generic and Skylake schedules are
+independent defaults for their targets. No engine or input dispatch
+was added. Full build evidence belongs to this exact reconciled tree.

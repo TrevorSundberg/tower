@@ -49,7 +49,7 @@ fn inside_root(s: RootSlice*, inst: void*): bool {
 // Only a closed region of pure arithmetic may be made conditional.
 // Its result must be a strict comparison selecting a value from that
 // region or a fallback already available before the square root.
-fn match_distance(root: void*, s: RootSlice*): bool {
+fn match_distance(root: void*, s: RootSlice*, baseline_avx2: bool): bool {
     if LLVMGetNumOperandBundles(root) != 0 || LLVMGetTailCallKind(root) > 1 || LLVMGetFastMathFlags(root) != 0 { return false; }
     if LLVMGetCalledFunctionType(root) != LLVMGlobalGetValueType(LLVMGetCalledValue(root)) { return false; }
     var block = LLVMGetInstructionParent(root);
@@ -60,12 +60,20 @@ fn match_distance(root: void*, s: RootSlice*): bool {
        LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, LLVMGetEnumAttributeKindForName("optnone", 7)) != null { return false; }
     var refs = LLVMBasicBlockAsValue(block);
     var edges: u32 = 0;
+    var back_edges: u32 = 0;
     for (var u = LLVMGetFirstUse(refs); u != null; u = LLVMGetNextUse(u)) {
         var br = LLVMGetUser(u);
         ++edges;
-        if !distance_op(br, 2) || LLVMGetInstructionParent(br) == block || edges > 8 { return false; }
+        if !distance_op(br, 2) || edges > 8 { return false; }
+        if LLVMGetInstructionParent(br) == block {
+            if !baseline_avx2 || LLVMGetNumSuccessors(br) != 2 { return false; }
+            ++back_edges;
+        }
     }
-    if edges == 0 { return false; }
+    // For a single-block loop, redirect the entry and back edge together.
+    // The induction phis move to the new header. The latch stays in the
+    // original block, so its incoming values and predecessor stay paired.
+    if edges == 0 || (back_edges != 0 && (back_edges != 1 || edges != 2)) { return false; }
     s.work[0] = root;
     s.size = 1;
     s.base = LLVMGetOperand(root, 0);
@@ -166,7 +174,7 @@ fn guard_distance(c: void*, b: void*, s: RootSlice*, zero: void*): void {
     LLVMAddIncoming(phi, &vals[0], &blocks[0], 3);
 }
 
-fn guard_root_selections(c: void*, module: void*): i32 {
+fn guard_root_selections(c: void*, module: void*, baseline_avx2: bool): i32 {
     if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return 0; }
     var f = LLVMGetNamedFunction(module, "llvm.sqrt.f32");
     if f == null || LLVMIsDeclaration(f) == 0 { return 0; }
@@ -177,7 +185,7 @@ fn guard_root_selections(c: void*, module: void*): i32 {
         var root = LLVMGetUser(u);
         if LLVMIsACallInst(root) == null || LLVMGetCalledValue(root) != f { continue; }
         var s: RootSlice = default;
-        if !match_distance(root, &s) { continue; }
+        if !match_distance(root, &s, baseline_avx2) { continue; }
         var zero = zero_fallback(&s);
         if zero == null { continue; }
         guard_distance(c, b, &s, zero);

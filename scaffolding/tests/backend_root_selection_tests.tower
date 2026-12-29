@@ -11,18 +11,20 @@ extern fn puts(text: u8*): i32;
 
 // Keep the threshold independent from the divisor. An incorrect comparison
 // at the boundary changes which of the three distinct values is returned.
-fn root_fixture(c: void*, threshold: u8*, extra: u8*, attr: u8*, select: u8*, want: i32): bool {
+fn root_fixture(c: void*, threshold: u8*, extra: u8*, attr: u8*, select: u8*, want: i32, looping: bool): bool {
     var text: vector(u8) = default;
     defer vector_dispose(&text);
-    var parts: u8*[13] = {
+    var parts: u8*[14] = {
         "declare float @llvm.sqrt.f32(float)\ndeclare void @effect(float)\n",
         "define float @distance(float %x, ptr %p) ", attr,
         " {\nentry:\n%lim = load float, ptr %p, align 1\nbr label %body\nbody:\n",
+        looping ? "%index = phi i32 [ 0, %entry ], [ %next, %body ]\n" : "",
         "%r = call float @llvm.sqrt.f32(float %x)\n%valid = fcmp ogt float %x, ", threshold,
         "\n%k = fdiv float 1.0, %r\n%prod = fmul float %k, 2.0\n",
         extra, "%v = select i1 %valid, float %prod, float -7.0\n",
         "%near = fcmp olt float %r, %lim\n%result = select i1 %near, float %v, float ", select,
-        "\nret float %result\n", "}\n"
+        looping ? "\n%next = add i32 %index, 1\n%again = icmp ult i32 %next, 4\nbr i1 %again, label %body, label %exit\nexit:\n" : "\n",
+        "ret float %result\n}\n"
     };
     for (var i: usize = 0; i < countof(parts); ++i) {
         if !backend_text(&text, parts[i]) { return false; }
@@ -35,9 +37,10 @@ fn root_fixture(c: void*, threshold: u8*, extra: u8*, attr: u8*, select: u8*, wa
     }
     defer LLVMDisposeModule(module);
     LLVMSetTarget(module, "aarch64-pc-windows-msvc");
-    if guard_root_selections(c, module) != 0 { return false; }
+    if guard_root_selections(c, module, true) != 0 { return false; }
     LLVMSetTarget(module, "x86_64-pc-windows-msvc");
-    if guard_root_selections(c, module) != want || guard_root_selections(c, module) != 0 { return false; }
+    if looping && guard_root_selections(c, module, false) != 0 { return false; }
+    if guard_root_selections(c, module, looping) != want || guard_root_selections(c, module, true) != 0 { return false; }
     var invalid = LLVMVerifyModule(module, 2, &err) != 0;
     if invalid { puts(err); }
     LLVMDisposeMessage(err);
@@ -45,6 +48,7 @@ fn root_fixture(c: void*, threshold: u8*, extra: u8*, attr: u8*, select: u8*, wa
     var ir = LLVMPrintModuleToString(module);
     defer LLVMDisposeMessage(ir);
     if want == 0 { return !backend_contains(ir, "range:"); }
+    if looping && !backend_contains(ir, "br i1 %again, label %range, label %exit") { return false; }
     return backend_contains(ir, "fmul float %lim, %lim")
         && backend_contains(ir, "float 0x3810000000000000")
         && backend_contains(ir, "fcmp ole float %x,")
@@ -57,11 +61,14 @@ fn root_fixture(c: void*, threshold: u8*, extra: u8*, attr: u8*, select: u8*, wa
 fn backend_root_selection_tests(): bool {
     var c = LLVMContextCreate();
     defer LLVMContextDispose(c);
-    return root_fixture(c, "0.0", "", "", "3.0", 1)
-        && root_fixture(c, "0x3810000000000000", "", "", "3.0", 1)
-        && root_fixture(c, "-1.0", "", "", "3.0", 0)
-        && root_fixture(c, "0.0", "call void @effect(float %k)\n", "", "3.0", 0)
-        && root_fixture(c, "0.0", "", "strictfp", "3.0", 0)
-        && root_fixture(c, "0.0", "", "noinline optnone", "3.0", 0)
-        && root_fixture(c, "0.0", "", "", "%prod", 0);
+    return root_fixture(c, "0.0", "", "", "3.0", 1, true)
+        && root_fixture(c, "0.0", "call void @effect(float %k)\n", "", "3.0", 0, true)
+        && root_fixture(c, "0.0", "", "strictfp", "3.0", 0, true)
+        && root_fixture(c, "0.0", "", "", "3.0", 1, false)
+        && root_fixture(c, "0x3810000000000000", "", "", "3.0", 1, false)
+        && root_fixture(c, "-1.0", "", "", "3.0", 0, false)
+        && root_fixture(c, "0.0", "call void @effect(float %k)\n", "", "3.0", 0, false)
+        && root_fixture(c, "0.0", "", "strictfp", "3.0", 0, false)
+        && root_fixture(c, "0.0", "", "noinline optnone", "3.0", 0, false)
+        && root_fixture(c, "0.0", "", "", "%prod", 0, false);
 }

@@ -251,7 +251,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             error = LLVMRunPasses(b.module, "function(loop-simplify,loop-vectorize,slp-vectorizer,instcombine<no-verify-fixpoint>,simplifycfg)", b.machine, options);
         }
         if error == null && sizeof(usize) == 8 && b.execution_profile == BackendExecutionProfile.Ordinary && b.float_lowering == FloatLowering.Native {
-            guard_root_selections(b.context, b.module);
+            guard_root_selections(b.context, b.module, b.baseline_avx2);
             version_column_loops(b.module);
             if version_float_vector_functions(b.context, b.module) {
                 error = LLVMRunPasses(b.module, "always-inline,function(simplifycfg,dce)", b.machine, options);
@@ -272,7 +272,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                 combine_tagged_reads(b.context, b.module);
                 schedule_indexed_scales(b.context, b.module);
                 version_zero_prefix(b.context, b.module);
-                defer_vector_selection(b.context, b.module);
+                defer_vector_selection(b.context, b.module, b.baseline_avx2);
             }
         }
         LLVMDisposePassBuilderOptions(options);

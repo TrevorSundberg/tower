@@ -953,7 +953,7 @@ fn independent_index(start:void*,offset:void*,cut:void*):bool {
     }
     return true;
 }
-fn defer_selected_norm(c:void*,scalar:void*,b:void*,a:Reduction*,d:Reduction*,g:Reduction*):bool {
+fn defer_selected_norm(c:void*,scalar:void*,b:void*,a:Reduction*,d:Reduction*,g:Reduction*,baseline_avx2:bool):bool {
     var head=LLVMGetInstructionParent(a.sq);
     var edge=LLVMGetBasicBlockTerminator(head);
     if !record_op(edge,2)||LLVMGetNumSuccessors(edge)!=2 {return false;}
@@ -1041,6 +1041,12 @@ fn defer_selected_norm(c:void*,scalar:void*,b:void*,a:Reduction*,d:Reduction*,g:
     var yeszero=LLVMInsertBasicBlockInContext(c,after_small,"ifzero");
     LLVMPositionBuilderAtEnd(b,normal);
     var v=start;
+    // On a static AVX2 target, overlap the first plain vector read
+    // with the dependent index chain. Keep the original schedule for
+    // generic targets. The entire window passed the checks above.
+    if baseline_avx2 && indexed && LLVMGetNextInstruction(address)==load {
+        v=LLVMGetNextInstruction(load);
+    }
     while v!=cut {
         var next=LLVMGetNextInstruction(v);
         if v!=offset && !(indexed&&(v==first||v==index_value)) {
@@ -1068,7 +1074,7 @@ fn defer_selected_norm(c:void*,scalar:void*,b:void*,a:Reduction*,d:Reduction*,g:
     LLVMInstructionEraseFromParent(other);
     return true;
 }
-fn defer_vector_selection(c:void*,m:void*):i32 {
+fn defer_vector_selection(c:void*,m:void*,baseline_avx2:bool):i32 {
     var scalar=LLVMGetNamedFunction(m,"llvm.sqrt.f32");
     if scalar==null || LLVMIsDeclaration(scalar)==0 || LLVMGetIntrinsicID(scalar)==0 || !backend_prefix(LLVMGetTarget(m),"x86_64-") {return 0;}
     var b=LLVMCreateBuilderInContext(c);
@@ -1084,7 +1090,7 @@ fn defer_vector_selection(c:void*,m:void*):i32 {
                 var d:Reduction=default;
                 var g:Reduction=default;
                 if !find_pair(c,scalar,v,&a,&d) || !third_reduction(c,scalar,&d,&g) {continue;}
-                if !defer_selected_norm(c,scalar,b,&a,&d,&g){continue;}
+                if !defer_selected_norm(c,scalar,b,&a,&d,&g,baseline_avx2){continue;}
                 ++n;
                 break;
             }
