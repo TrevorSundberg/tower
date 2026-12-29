@@ -280788,3 +280788,52 @@ edited line starts and reordered siblings. Keep interruption, host
 errors and platform-specific checks open. Temporal replay versus a
 fresh UI layout and GPU work still follow correctness. The exact-tree
 gate runs via the repository hooks after staging the scoped change.
+
+## 2026-12-29 · Keep reserved ECS descriptors out of other raw buffer searches
+
+On Tower `62735de72`, the generated Intgine two-player held-fire correction
+at 24 ticks late executed 65,087 operations. Of those, 15,476 were in the
+lowered storage reservation function, including inlined code. A search
+for 112-byte slots repeatedly walked pages with a different stride.
+The replay setup reserves entity descriptors up front. On Linux x64
+their 208-byte stride shared a bucket with 112-byte slots.
+
+Use one of the eight existing buckets for descriptor-sized ID-zero pages.
+Distribute other ID-zero sizes by pointer units over the other seven.
+Keep checking the exact ID, stride and presence of component metadata.
+The common descriptor stride calculation now also supplies reservation.
+No extra storage or change to gameplay, contact order or repair policy.
+
+Extended the page reuse test alongside its deliberately colliding raw
+classes. It failed with the old search index. With the new index,
+`towerc --test scaffolding/tests/entity_page_reuse.tower --jobs 4`
+passed all 11 tests. The property suite passed eight. The native
+entity_pages and entity_tables programs both printed zero.
+
+Linux x64 i7-12700KF, CPUs 0,2,4,6. Four alternating quiet pairs per
+row, nine windows per launch. Median of process medians from windows
+four through eight. Both columns are Tower in milliseconds.
+
+| Work | Original | Changed | Calls above 16.67 ms |
+| --- | ---: | ---: | ---: |
+| Correct 24 ticks late | 16.462 | 15.429 | 12/36 to 0/36 |
+| Correct 190 ticks late | 219.596 | 201.097 | 36/36 to 36/36 |
+| Record all 194 known ticks | 126.524 | 123.641 | Whole window |
+| 1,080,000 raw allocation and release pairs | 8.963 | 8.390 | Whole loop |
+| 144,000 pairs after reserving 2,048 descriptors | 18.180 | 1.162 | Whole loop |
+
+The two synthetic loops repeat strides 112, 80, 32, 112, 16, 64, 48,
+208, 112, 144, 32 and 80, holding one of each across setup. Physical
+buffer allocations stayed at 21,160 bytes and 469,597 bytes respectively.
+The 190-tick repair executed 1,671,975 operations instead of 1,810,786.
+Its median process peak went from 181,118 to 179,996 KiB. It still
+exceeds a 45 or 60 Hz frame. The slowest 24-tick call took 16.10 ms.
+
+Used the same Linux bootstrap, `CC=clang-19 INTGINE_EMIT_BITCODE=1`,
+`instrument-recovery --serial`, LLVM 19 verification and `llc-19 -O1`.
+The standalone C# reference at `5dee413fc366e7fd30d2958c08d57198a05d19e8`
+ran under Unity 6000.3.10f1 Mono. Public global state and ordered events
+agreed at 28 delays across six worker and dispatch settings and in 1,164
+live matches covering 2,322 press and release edits. The direct forward
+loop also matched all 194 observed ticks. Full game behavior and Unity
+Editor performance remain unverified.

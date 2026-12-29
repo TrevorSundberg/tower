@@ -521,11 +521,18 @@ fn entity_grow_instances(kind: Entity*): WorkBudgetError {
     return entity_reserve_components(store.budget, &kind.layout.instances, &kind.layout.instance_capacity, count);
 }
 
-// Strides are pointer-aligned. Mix their slot units with the stable local kind
-// ID, then check both exact keys in the bucket; collisions never select a class.
+fn entity_descriptor_stride(): usize {
+    return align_up_power_of_two(sizeof(Entity) + sizeof(EntityComponentPage*), compiler_buffer_alignment());
+}
+
+// Raw owners share ID zero. Keep reserved descriptor pages out of the
+// search for other buffer sizes, even when a store reserves its full capacity.
+// Component pages have their own pool and still use every bucket.
 fn entity_component_pool_bucket(pool: EntityComponentPool*, id: usize, stride: usize): usize {
     var mask = sizeof(decltype(pool.available)) / sizeof(EntityComponentPage*) - 1;
-    return entity_table_hash(id ^ (stride / sizeof(EntityComponent*))) & mask;
+    var units = stride / sizeof(EntityComponent*);
+    if id == 0 { return stride == entity_descriptor_stride() ? mask : units % mask; }
+    return entity_table_hash(id ^ units) & mask;
 }
 
 fn entity_component_page_detach(page: EntityComponentPage*): void {
@@ -847,7 +854,7 @@ export fn entity_store_reserve_descriptors(store: EntityStore*, available: usize
     if store == null || !store.buffers.retain_empty || store.budget != null { return WorkBudgetError.Invalid; }
     if store.views != 0 { return WorkBudgetError.Busy; }
     if available == 0 { return WorkBudgetError.None; }
-    var stride = align_up_power_of_two(sizeof(Entity) + sizeof(EntityComponentPage*), compiler_buffer_alignment());
+    var stride = entity_descriptor_stride();
     if available > ~convert(usize, 0) / stride { return WorkBudgetError.Invalid; }
     var bucket = entity_component_pool_bucket(&store.buffers, 0, stride);
     for (var page = store.buffers.available[bucket]; page != null; page = page.next) {

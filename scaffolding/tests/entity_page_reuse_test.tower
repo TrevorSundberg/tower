@@ -230,6 +230,13 @@ fn reuse_index_trial(): void {
     }
     reuse_check(collided);
     reuse_index_links(&target);
+    // Even a long reserve of descriptors must leave unrelated raw lookup
+    // chains alone. Use the actual page stride on this target.
+    var descriptor = entity_owned_allocate_result(Entity, &target, &budget, 1, &error);
+    reuse_check(descriptor != null && error == WorkBudgetError.None);
+    var reserved = entity_owned_page(bits(u8*, descriptor));
+    reuse_check(reserved != null && reserved.next == null && reserved.previous == null);
+    entity_owned_free(Entity, descriptor);
     for(var i: usize = 0; i < sizeof(decltype(raw)) / sizeof(u64*); i++) { entity_owned_free(u64, raw[i]); }
     reuse_index_links(&target);
     reuse_check(target.owned == null && budget.used_bytes == 0 && budget.live == 0
