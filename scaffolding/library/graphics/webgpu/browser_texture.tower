@@ -15,3 +15,8 @@ extern fn webgpu_copy_buffer_to_texture(encoder: browser.BrowserEncoder*, source
     destination: browser.BrowserTexture*, x: u32, y: u32, width: u32, height: u32): void;
 extern fn webgpu_copy_texture_to_buffer(encoder: browser.BrowserEncoder*, source: browser.BrowserTexture*,
     x: u32, y: u32, destination: GpuBuffer*, bytes_per_row: u32, width: u32, height: u32): void;
+extern fn webgpu_copy_buffer_to_texture_offset(encoder: browser.BrowserEncoder*, source: GpuBuffer*, source_offset: u64,
+    bytes_per_row: u32, destination: browser.BrowserTexture*, x: u32, y: u32, width: u32, height: u32): void;
+extern fn webgpu_copy_texture_to_buffer_offset(encoder: browser.BrowserEncoder*, source: browser.BrowserTexture*,
+    x: u32, y: u32, destination: GpuBuffer*, destination_offset: u64, bytes_per_row: u32,
+    width: u32, height: u32): void;

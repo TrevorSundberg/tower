@@ -13,6 +13,24 @@ Resource ownership, transitions and queue completion stay with the caller
 that owns the recording scope. The command layer does not allocate an
 encoder, inspect GPU data or submit a second command buffer.
 
+The shared texture contract currently covers a single-layer, single-mip 2D
+`GpuTexture` with `GpuTextureRgba8Unorm`. `gpu_texture` records the requested
+usage bits and retains the image through submission completion. The
+`gpu_copy_buffer_to_texture` and `gpu_copy_texture_to_buffer` operations take
+explicit byte offsets and `bytes_per_row`, copy only the requested active
+rectangle, and require copy-compatible buffer and texture usage. WebGPU keeps
+the API's pitch and offsets in its `GPUImageDataLayout`. Vulkan transitions the
+image between transfer layouts and retains it until the fence and mapped
+readback complete. The contract fixture uses a 2×2 image, 256-byte rows and
+non-zero source and destination offsets with guard bytes.
+
+| Provider | Texture contract evidence |
+| --- | --- |
+| Vulkan | Hardware RTX 4060 Ti run with validation, fence completion, active-pixel and guard-byte checks. |
+| WebGPU browser | Hardware RTX 4060 Ti run in Chromium with adapter identity, queue completion and readback checks. |
+| D3D12 | Common texture-shape fixture compiles for `x86_64-pc-windows-msvc`; no Windows device is available on this host. |
+| Metal | Common texture-shape fixture compiles for `aarch64-apple-darwin`; no Apple device is available on this host. |
+
 | Provider | Recording call | Native interop |
 | --- | --- | --- |
 | Vulkan | `vkCmdDraw`, `vkCmdDrawIndirect`, `vkCmdDispatch` | Borrow the recording command buffer and indirect buffer using the typed helpers in [gpu_commands.tower](vulkan/gpu_commands.tower). Native commands can continue on the same command buffer. |
