@@ -258,20 +258,29 @@ fn sem_capture_index(c: SemanticContext*, operand: void*, binding: SemanticIndex
     return text != null && text[0] >= b'0' && text[0] <= b'9' && semantic_decimal_magnitude(text, element);
 }
 
+enum CaptureTarget: u32 { Unproven, Storage, NullPointer, InitialNull }
+
 // Visit distinct indices in order so every branch can share one forward
 // cursor through the frozen children. The condition still runs at the store.
 fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluation*,
-    path: SemanticProjectionPath, parent: usize, cursor: usize*, pending: bool*): bool {
+    path: SemanticProjectionPath, parent: usize, cursor: usize*, pending: bool*): CaptureTarget {
     loop {
         var container = &evaluation.aggregate_type;
         if parent != EvaluationRootProjection {
             var selected = &evaluation.leaves.data[parent];
-            if selected.subject != null { return sem_capture_relocated_pointer(c, selected.subject); }
+            if selected.subject != null {
+                if sem_capture_relocated_pointer(c, selected.subject) { return CaptureTarget.Storage; }
+                var value = sem_get(selected.subject);
+                if value.type.pointers != 0 && value.binding == null && value.constant && value.bits == 0 {
+                    return CaptureTarget.NullPointer;
+                }
+                return CaptureTarget.Unproven;
+            }
             container = &selected.type;
         }
         // The last projection writes the slot itself. A pointer must precede it.
         var node = path.first;
-        if node == null || node == path.last || !sem_is(node, "CoreLocation") { return false; }
+        if node == null || node == path.last || !sem_is(node, "CoreLocation") { return CaptureTarget.Unproven; }
         path.first = sem_parent(node);
         while path.first != null && path.first != path.last && !sem_is(path.first, "CoreLocation") {
             path.first = sem_parent(path.first);
@@ -282,28 +291,28 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
         var include_zero = false;
         if container.scalar == SStruct {
             var name = sem_member(node, "field");
-            if name == null { return false; }
+            if name == null { return CaptureTarget.Unproven; }
             var text = sem_identifier(c, name);
-            if text == null { return false; }
+            if text == null { return CaptureTarget.Unproven; }
             field = sem_record_field(container.record, text);
-            if field == null { return false; }
+            if field == null { return CaptureTarget.Unproven; }
         } else if container.scalar == SArray {
             var operand = sem_member(node, "index");
-            if operand == null { return false; }
+            if operand == null { return CaptureTarget.Unproven; }
             var choice = sem_surface_unwrap(operand);
             if sem_projection_choice(choice) {
                 if !sem_capture_index(c, sem_member(choice, "body"), path.indices, &first, &include_zero, pending)
-                    || !sem_capture_index(c, sem_member(choice, "otherwise"), path.indices, &last, &include_zero, pending) { return false; }
+                    || !sem_capture_index(c, sem_member(choice, "otherwise"), path.indices, &last, &include_zero, pending) { return CaptureTarget.Unproven; }
                 if last < first {
                     var swap = first;
                     first = last;
                     last = swap;
                 }
             } else {
-                if !sem_capture_index(c, choice, path.indices, &first, &include_zero, pending) { return false; }
+                if !sem_capture_index(c, choice, path.indices, &first, &include_zero, pending) { return CaptureTarget.Unproven; }
                 last = first;
             }
-        } else { return false; }
+        } else { return CaptureTarget.Unproven; }
         var element: u64 = include_zero ? 0 : first;
         loop {
             var index = *cursor;
@@ -312,10 +321,13 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
                 if leaf.parent == parent && leaf.field == field && (field != null || convert(u64, leaf.index) == element) { break; }
                 index++;
             }
-            if index == evaluation.leaves.length { return false; }
+            if index == evaluation.leaves.length { return CaptureTarget.Unproven; }
             *cursor = index + 1;
             if element == last { parent = index; break; }
-            if !sem_capture_relocated_path(c, evaluation, path, index, cursor, pending) { return false; }
+            var target = sem_capture_relocated_path(c, evaluation, path, index, cursor, pending);
+            // Only the extra pre-initialization destination precedes both explicit choices.
+            if target == CaptureTarget.NullPointer && element < first { return CaptureTarget.InitialNull; }
+            if target != CaptureTarget.Storage { return target; }
             element = element < first ? first : last;
         }
     }
@@ -324,6 +336,7 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
 fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*, pending: bool*): void {
     var site = proof.site;
     var address = proof.address;
+    var initial_null = false;
     if !evaluation.aggregate {
         if !sem_capture_relocated_pointer(c, evaluation.literal) {
             sem_capture_mutation(c, proof.projected.site, proof.projected.address);
@@ -333,16 +346,22 @@ fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, 
         var use = proof.projected;
         while use != null {
             var cursor: usize = 0;
-            if (site == null || sem_offset(c, use.site) < sem_offset(c, site))
-                && !sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor, pending) {
+            if site == null || sem_offset(c, use.site) < sem_offset(c, site) {
+                var target = sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor, pending);
                 if !sem_ok(c) || pending != null && *pending { return; }
-                site = use.site;
-                address = use.address;
+                if target != CaptureTarget.Storage {
+                    site = use.site;
+                    address = use.address;
+                    initial_null = target == CaptureTarget.InitialNull;
+                }
             }
             use = use.next;
         }
     }
-    if site != null { sem_capture_mutation(c, site, address); }
+    if initial_null {
+        var action = address ? "Taking this address" : "This write";
+        sem_fail(c, site, sem_cat(c, action, " prevents compile-time capture. Before initialization a module index is 0 and selects a null pointer here. Provide storage at index 0."));
+    } else if site != null { sem_capture_mutation(c, site, address); }
 }
 
 // Only the immutable initializer is available to stage evaluation. Check

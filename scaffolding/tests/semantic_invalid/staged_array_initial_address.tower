@@ -1,0 +1,11 @@
+import tower;
+
+struct Table { slots: i32*[2]; }
+var table = comptime(init(Table) { slots: { null, alloc(i32, 1) } });
+var saved = comptime(table.slots[1]);
+fn cell(): i32* {
+    return &table.slots[row][0];
+}
+var pointer = cell();
+var row: usize = comptime(1);
+print(pointer == saved);

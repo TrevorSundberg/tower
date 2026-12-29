@@ -1905,6 +1905,12 @@ staged value, write `branches.slots[comptime(branch)]` or use a fixed
 local. A conditional must cover [both arms](../scaffolding/tests/semantic_invalid/staged_array_module_choice.tower)
 as well as any initial zero.
 
+If the extra check reaches a null pointer, the diagnostic
+explains why element zero needs storage. It points to the write or the
+[address expression](../scaffolding/tests/semantic_invalid/staged_array_initial_address.tower).
+Give element zero storage to keep the live choice. Use a staged index
+only when every call should select the same element.
+
 Every possible path must cross a relocated pointer before the write or
 address operation. A [null field](../scaffolding/tests/semantic_invalid/staged_record_null.tower)
 or [null element](../scaffolding/tests/semantic_invalid/staged_array_null.tower)

@@ -280391,3 +280391,27 @@ Without it, a failing run showed sleeps in a background compile worker.
 Neither trace establishes the cause on Jenkins. Keep the wall clock,
 limits and inputs unchanged. Logs, patches, hashes, command lines and
 gate checkpoints are under `build/temporal-crossings/evidence`.
+
+## 2026-12-29 · Language · Explain an empty slot before a module initializer
+
+A module index used in a function can read zero before its initializer.
+The capture check already tests that path, even when all visible calls
+are later. With a null pointer in element zero, the previous message
+identified the write but gave no reason to look at element zero.
+
+The ordered walk now distinguishes a proven storage target, a constant
+null pointer and an unproven path. A null pointer found through the extra
+zero preceding the initialized choices explains both write and address
+errors. The first failing source location owns the explanation. Explicit
+zero, replacement of a pointer slot, an unknown index and a null on an
+initialized arm retain their earlier diagnostics.
+
+On f7ab6f151, the isolated compiler and test change passed 29
+focused tests. The loop fixture checks exact errors for the write at 7:5
+and address at 7:12 with both pointer widths and one and four workers.
+Both interpreters agreed on all 166 sources. The same 94 compiled and
+72 failed. Two messages per engine gained the explanation. On a 3 by 3
+table with one empty cell the hint appeared only for row or column zero
+across 36 compilations. All nine locations failed at the original write.
+Evidence is in the Language audit under
+`roadmap-20261228-module-indices/initial-zero`.
