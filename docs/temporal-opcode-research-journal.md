@@ -282631,6 +282631,98 @@ interaction.spec.mjs:118 twice on desktop and mobile passed all four
 cases and the port closed. This setting applies only to the local
 Playwright server. No assertions, test timeouts or cases changed.
 
+### 29 December 2026. Reuse inside a corrected Intgine tick
+
+In the Linux x64 retained match at c7beea39d, give the remote player
+a shot on tick 46, deliver it 190 ticks late, then revoke it by authority
+and advance once. Compare a miss, a hit, a lethal hit and continued fire.
+For the first three, supply a neutral input for tick 47. Use one worker,
+eight-second rounds and the serial interval build above. Both observations
+in every case matched the original on-time global state and event ring
+under standalone Mono at 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+
+In a separate diagnostic host count visits retained by validate_words,
+visit_branch, visit_phi and visit_general. Break a run at an execution,
+a gap in either trace or any operation outside scalar words, selections,
+phis, branches, loads and stores. After validation compare both traces
+for every run of at least 64 visits. Check sites, values, operand words
+and relative producer and control positions inside the run. An outside
+edge must still come from outside. One initial counter included the next
+operation. Saving the previous endpoints before advancing removed that
+error. Counted runs matched across the two diagnostic builds.
+
+| Shot | Ordered ticks per edit | Visits in long runs per edit | Inspected on correction | Inspected on undo |
+| --- | ---: | ---: | ---: | ---: |
+| Miss | 122 | 481,334 | 667,942 | 580,832 |
+| Survives | 114 | 449,704 | 646,606 | 542,744 |
+| Lethal | 190 | 746,431 | 1,022,330 | 904,580 |
+| Held | 190 | 700,231 | 4,584,143 | 904,580 |
+
+For held fire the first such run started at visit 325 in all 190 ticks
+in each direction. With loads and stores excluded the longest run had
+33 visits. In the 3,550 long runs per direction, only 5,375 of 209,309
+loads read bytes all written earlier inside that run. These counts are
+retrospective. They cannot establish ahead of time that a region is
+safe to skip. Test live-in value and byte checks, writer ownership and
+effect ordering before reusing any region. Measure the cost on both
+edits. No gameplay changes or bypass of validation were used.
+
+The build on 38a5e1d56 exposed an unclosed Wasm guard, two missing
+worker modules in the compiler package and a duplicate, stale Base64
+test count. All three local corrections matched the incoming files on
+ea6d75cdb. Repeated the Intgine build on that base.
+
+The sweep now opens an IndependentPool. Both Linux bitcode entries
+still called an external work_host_callbacks. The normal executable
+resolved it at final link, but instrument_recovery rejected the call in
+the interval guest. Import the same work_callbacks_portable policy
+used by work_linux in both recording roots. This selects the dedicated
+pool before instrumentation and leaves work_signal_try and
+work_signal_wait visible to the recorder. The native libintgine.a
+checksum stayed identical. See the crude_port README for the build,
+symbol inspection and recorded-scene commands.
+
+Run that fixed interval guest with both the c7beea39d and ea6d75cdb
+serial hosts. For all four scenarios, all 1,520 interval decisions
+were checked for each host. The two hosts gave identical run and
+span counters. Held fire now has 706,638 visits in 3,619 long runs
+per direction. The ordered validator inspected 4,588,133 visits
+and executed 3,695,158 on delivery. It inspected 908,570 and
+executed 15,595 on undo. Counts for this guest differ from the
+earlier guest above. The new host also matched the C# global and
+event observations with one, two and four requested workers using
+direct and scheduled dispatch. This checks two points per scenario.
+The motion stage may use fewer lanes. Projected byte edit counts
+varied across launches of the same binary. In all four launches per
+case and host, each revision carried the proper count to the next
+tick and the routes and execution counts agreed.
+
+For time, use the unmodified hosts and a single direct worker.
+Alternate host order over four pairs of launches. Drop the first
+of four windows per process. Median milliseconds over the remaining
+12 samples on the i7-12700KF include the next tick on undo.
+
+| Shot | Earlier delivery | Current delivery | Earlier undo | Current undo |
+| --- | ---: | ---: | ---: | ---: |
+| Miss | 50.42 | 50.05 | 39.57 | 39.25 |
+| Survives | 49.78 | 49.49 | 38.00 | 37.89 |
+| Lethal | 72.08 | 71.42 | 60.46 | 59.78 |
+| Held | 350.87 | 350.09 | 108.11 | 107.38 |
+
+Held delivery ranged from 346.57 to 357.27 ms on the earlier host
+and 348.04 to 353.72 ms on the current host. Both edits remain over
+budget. The scalar change showed no reduction in execution count for
+these corrections. Test grouped read validation on the undo path
+before assuming it can help a substantially changed forward path.
+
+On 4b823a2f4 the pool check and serial call validation had changed.
+I rebuilt the game, verified that tick.o matched the 104c548a4
+candidate and repeated all 24 worker and dispatch cases. Both public
+observations still agreed with the original. Alternating the unmodified
+ea6d75cdb and 4b823a2f4 recorders with this same guest gave 346.84
+and 346.37 ms for held fire and 107.73 and 107.62 ms on undo. All
+32 launches passed the load checks. The timing ranges still overlap.
+
 ### December 29, 2026 · Leave time to archive the verified site
 
 Tower #1362 on c7beea39d took 1,189.418 seconds in the shell. Jenkins

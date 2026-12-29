@@ -5,6 +5,7 @@ import standalone_lifecycle;
 import ...host.memory;
 import ...host.work_linux_thread_policy;
 import ...host.work_linked_thread;
+import ...host.work_callbacks_portable;
 import ...host.work_ticket_portable;
 
 // One simulation pointer followed by one complete player input record.

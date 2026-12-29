@@ -1193,12 +1193,17 @@ The default command below generates the general recording interface used
 by `native_opcode_entry.tower`. Only use `--serial` with
 `native_opcode_serial.tower`, as in the complete tick example below.
 
-The recorded entry imports `work_ticket_portable` alongside the linked
-worker. This keeps batch ticket claims in the guest and lets the recorder
-handle the underlying semaphore calls. When inspecting undefined symbols
-with `llvm-nm-19 --undefined-only --just-symbol-name "$out/intgine-recovery.bc"`,
-expect `work_signal_try` and `work_signal_wait`. An unresolved
-`work_signal_ticket` prevents instrumentation.
+Both Linux recording entries import `work_ticket_portable` and
+`work_callbacks_portable` alongside the linked worker. The former keeps
+batch ticket claims in the guest so the recorder handles the underlying
+semaphore calls. The latter selects the dedicated pool for independent
+work, just as the ordinary Linux host does. Both decisions must be visible
+when instrumenting the guest, before linking the final host.
+
+Inspect both bitcode files with `llvm-nm-19 --undefined-only
+"$out/intgine-recovery.bc" "$out/intgine-interval.bc"`. Expect
+`work_signal_try` and `work_signal_wait`. An unresolved
+`work_signal_ticket` or `work_host_callbacks` prevents instrumentation.
 
 From the repository root, set `kit` to that resource directory and
 `out` to the directory containing `intgine-recovery.bc` and
