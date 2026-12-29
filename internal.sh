@@ -218,9 +218,14 @@ check_browser_release() {
   bash playground/scripts/check-release-browser.sh --reporter=list
   release_phase_boundary
 }
-# The native receiver uses the installed Chromium driver and private outputs.
-# It has no browser server and must finish before the isolated splice timings.
-check_atlas() (
+# These checks need the native compiler and installed Chromium. Give WebGPU
+# its own outputs so Node can consume the native link fixtures independently.
+check_devices() (
+  release_phase_boundary 'linked WebGPU entries'
+  mkdir -p build/webgpu-entries build/js-bridge
+  make -C build/webgpu-entries -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
+  release_phase_boundary 'JavaScript bridge'
+  make -C build/js-bridge -f "$repo/scaffolding/tests/js_bridge/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'atlas receiver on SwiftShader'
   atlas="$repo/scaffolding/examples/shader_compute/atlas_mip"
   chromium=$(cd "$repo/playground" && node -p 'require("node:path").dirname(require("playwright").chromium.executablePath())')
@@ -296,10 +301,6 @@ check_node_exports() {
   (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
   (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
     "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
-  make -C build/linking -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
-  release_phase_boundary 'JavaScript bridge'
-  mkdir -p build/js-bridge
-  make -C build/js-bridge -f "$repo/scaffolding/tests/js_bridge/Makefile" TOWERC="$native/towerc" check
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 1 taskset -c "$verification_cpus" npm run test:node --prefix playground
@@ -367,8 +368,8 @@ if (( budget >= 12 )); then
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
-  release_goals+=(atlas)
-  export -f run_core_lane check_atlas check_hosted_elf
+  release_goals+=(devices)
+  export -f run_core_lane check_devices check_hosted_elf
   export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
@@ -451,9 +452,9 @@ node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
 linkers: site core
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" linkers "$$LINENO" "$$BASH_COMMAND"' ERR; check_linkers
-.PHONY: atlas
-atlas: site
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" atlas "$$LINENO" "$$BASH_COMMAND"' ERR; check_atlas
+.PHONY: devices
+devices: site
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" devices "$$LINENO" "$$BASH_COMMAND"' ERR; check_devices
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -469,7 +470,7 @@ else
   check_node_exports
   build_program_pages
   check_browser_release
-  check_atlas
+  check_devices
 fi
 # Both the per-edit and cached-load limits need the parallel build to drain.
 release_phase_boundary 'temporal compiler splice timings'

@@ -282630,3 +282630,32 @@ single connection then succeeded over a seven-second pause. Running
 interaction.spec.mjs:118 twice on desktop and mobile passed all four
 cases and the port closed. This setting applies only to the local
 Playwright server. No assertions, test timeouts or cases changed.
+
+### December 29, 2026 · Leave time to archive the verified site
+
+Tower #1362 on c7beea39d took 1,189.418 seconds in the shell. Jenkins
+cancelled the archive step after another 10.507 seconds. The controller
+had the first 97,878,016 bytes of the 103,589,505-byte gzip file and no
+checksum. The executor copy matched its digest and passed the original
+loopback deployment verifier for all 424 assets and both profiles. The
+three preceding successful archives took 11.090 to 11.174 seconds.
+
+The last parallel job on #1362 was Node. It started after 108 seconds of
+link and WebGPU checks and another 18 seconds for the JavaScript bridge.
+Its entity matrix used 742 of 778 seconds. The native link driver supplies
+native-compiled.wasm for raw-memory.test.mjs, so keep that dependency.
+The WebGPU entry selection and bridge checks consume the native compiler,
+source tree and installed browser independently. Run them in the existing
+device job before setting the atlas Vulkan environment. Keep all three
+checks, the same job count and the join before timing splices or cached loads.
+
+On the President Linux x64 host with Node 24.22.3 and Chromium 159,
+the original WebGPU and bridge Make targets took 5.75 and 3.53 seconds
+in isolation. With a regular file blocking build/linking, the original
+WebGPU invocation exited 2. The new device job passed in 12.69 seconds
+including atlas with 11.75 user seconds and 328,420 KiB peak RSS.
+All three Wasm digests matched the originals. Removing the WebGPU
+entry from a private copy made the device job exit 2 before the bridge.
+These checks used the same warm native compiler on both sides. They
+test independent outputs and error propagation. Measure the actual
+overlap in the complete recipe. No cases or platforms were removed.
