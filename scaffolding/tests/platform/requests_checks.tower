@@ -27,7 +27,7 @@ struct Conformance {
     large: FileTicket; dropped: FileTicket; part: FileTicket; end: FileTicket; past: FileTicket; short: FileTicket;
     missing: FileTicket; empty: FileTicket; named: FileTicket; all: FileTicket; folder: FileTicket;
     small: FileTicket[200];
-    save: FileTicket[14];
+    save: FileTicket[17];
     second: bool; full: bool;
 }
 var state: Conformance = default;
@@ -113,18 +113,24 @@ fn check_content(): void {
     }
 }
 
+fn remove_kept(r: FileRequests*, tickets: FileTicket*): void {
+    tickets[0] = storage_request_remove(r, "kept/reload.txt");
+    tickets[1] = storage_request_remove(r, "kept/late.txt");
+    tickets[2] = storage_request_remove(r, "guard");
+}
 fn begin_storage(): void {
     var r = &state.requests; var s = &state.save[0];
     if state.second {
         s[0] = storage_request_read(r, "kept/reload.txt", 1000);
         s[1] = storage_request_read(r, "kept/late.txt", 1000);
-        s[2] = storage_request_remove(r, "kept/reload.txt");
-        s[3] = storage_request_remove(r, "kept/late.txt");
-        s[4] = storage_request_remove(r, "guard");
+        remove_kept(r, &s[2]);
         s[5] = storage_request_list(r, null);
         state.step = Step.Rest;
         return;
     }
+    // A previous run can stop between first and second. Queue removal of
+    // just its saved files before the writes and the exact listing below.
+    remove_kept(r, &s[14]);
     s[0] = storage_request_write(r, "a/one.txt", "old", 3);
     s[1] = storage_request_write(r, "a/one.txt", "newest", 6);
     s[2] = storage_request_read(r, "a/one.txt", 1000);
@@ -145,6 +151,7 @@ fn begin_storage(): void {
 fn check_storage(): void {
     var s = &state.save[0]; var data: ByteBuffer = default;
     defer bytes_dispose(&data);
+    for (var i: usize = 14 .. 17) { assert(take(s[i], null) == 0, "removes earlier saves"); }
     assert(take(s[1], null) == 0 && take(s[2], &data) == 0 && same(&data, "newest", 6), "a read sees the newest earlier write");
     assert(take(s[3], null) == 0 && take(s[4], null) == 0, "stores in folders");
     assert(names(s[5], "a/deep/two.txt|a/one.txt|"), "lists a folder");
@@ -168,7 +175,7 @@ fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
     match state.step {
         0 => { if content_done() { check_content(); begin_storage(); } }
         1 => {
-            for (var i: usize = 1 .. 14) { if !done(s[i]) { return true; } }
+            for (var i: usize = 1 .. 17) { if !done(s[i]) { return true; } }
             check_storage();
             s[0] = storage_request_remove(&state.requests, "a/deep/two.txt");
             s[1] = storage_request_remove(&state.requests, "ab.txt");

@@ -282659,3 +282659,25 @@ entry from a private copy made the device job exit 2 before the bridge.
 These checks used the same warm native compiler on both sides. They
 test independent outputs and error propagation. Measure the actual
 overlap in the complete recipe. No cases or platforms were removed.
+
+## File request checks across an interrupted release, 2026-12-29
+
+Jenkins 1364 at 4ac4f53b7 reported "lists everything" and then "leaves
+nothing behind" after the preceding job was interrupted. The native
+platform fixture lives in the reused build directory. Running the same
+linux_programs with requests first, first, second reproduced both errors.
+The first run leaves guard, kept/reload.txt and kept/late.txt for the next
+process. On restart the list contains those files too. The failed run then
+leaves ab.txt and a/deep/two.txt in the way of the final empty list.
+
+Queue removal of only the three saved names before starting a new write
+sequence. A missing name already counts as success. The storage queue
+keeps the list after these requests. The reload run still reads both files
+before removing them, and the quota check still needs guard. No change
+to the file backend or list expectations.
+
+Built scaffolding/tests/platform/linux_programs.tower with the native
+compiler and the tower-platform-compile arguments. All three runs passed
+in the same directory. A foreign file still failed the exact listing
+and remained untouched. Deleting each saved text file in turn still failed
+its own reload assertion. A final first and second left no files.
