@@ -2,6 +2,7 @@ Do NOT modify todo.txt.
 
 ## Workflow and evidence
 
+- **No branches.** Never create or push any branch other than `main`; GitHub rejects them. Commit directly onto `main` and publish with a normal fast-forward push. Do not park unfinished work on remote branches or tags: finish it on `main`, or keep it in your local checkout and record a handoff in the journal. `gh-pages` exists only for site deployment.
 - Work directly on `main`. Start with `git pull --rebase` and preserve
   unpublished work. Before **every commit**, including documentation, fetch
   the target and reconcile concurrent changes in your own checkout. Stage the
