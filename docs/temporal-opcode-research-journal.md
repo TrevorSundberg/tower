@@ -288416,3 +288416,65 @@ and requires a genuine case mismatch to fail. The old compiler failed
 the positive case. The new compiler passed all five. The encoder built
 in 50.3 seconds with the installed SDK, passed 441 Node cases and matched
 all 996 reference files byte for byte.
+
+## 29 December 2026. Revisit the language checks when native work finishes
+
+Tower #1390 on 9da701602d68 reached the 20-minute executor limit
+during the Intgine fixture build. Jenkins cancelled the shell after
+step 63 of 127. All five CTest selections had passed. The 23.350 s
+wait for the node preceded the timeout. The site was never archived.
+
+The native artifact lane took 465 s after 108 s of input preparation.
+The Make goal that reports the core join ran at 832 s. A long WASI
+build occupied a slot for 266 s. When it finished, GNU Make started the
+independent device checks before revisiting the platform goal. Linked
+WebGPU, the JavaScript bridge and SwiftShader took another 77 s. The
+language checks started at 852 s, after the commit hook tests.
+
+When the parallel core goals are present, order the device checks after
+their join. This lets Make revisit the ready platform checks before
+dispatching the shorter device work. Keep the existing site dependency,
+six and eight slot limits, compiler budgets, individual tests and
+failure handling. The path that already ran core checks separately has
+no new prerequisite.
+
+On Linux x64, replayed the embedded Make rules using GNU Make 4.3 and a
+Tower stand-in for the recipe shell at 3 ms per measured second. The
+President retained lane.tower, check_schedule.tower and the traces with
+incident f5f4bd0b. With #1390 timings the platform goal moved from
+836 to 758 simulated seconds. With #1389 timings it moved from 458
+to 374. The checker rejected the original device ordering. All 26
+goals ran once under the new ordering in both replays, the eight-slot
+case and the low-memory case where the browser waited for Node. A
+device failure still made Make fail after draining active work.
+
+These comparisons measure dispatch order only. The interrupted
+platform duration was estimated at 470 s. They do not model CPU
+contention or establish that a cold release fits the executor budget.
+The complete hook and a numbered Jenkins run remain the release checks.
+
+### Balance the format and JSON checks after the exact retry
+
+Jenkins #1391 ran 9da701602d68 again. Language checks now started
+318 s after WASI setup. Both library-formats registrations timed out
+at 60.09 and 60.10 s. In #1390 they had passed in 20.68 and 20.66 s
+later in the release. This is a separate deadline from the executor
+limit. I stopped the scheduling-only qualification to address both.
+
+The 82 format cases built a larger program than the 37 JSON cases.
+They use the same runtime, archive inputs and suffix. Share the JSON
+program with the byte span, base85, color text, fixed decimal, number
+scan, text builder and UTF-8 checks. Keep codecs together. A trial
+grouping Ogg and Vorbis with platform sound checks failed on conflicting
+bytes_init declarations and was discarded.
+
+On the President's Linux x64 machine I copied the native tools from
+the c9b02bb0d build and ran towerc --test --test-details with the CTest
+arguments on four separate CPUs using taskset. At jobs 1 and 4 the
+format checks went from 7.58 and 7.53 s to 6.05 and 6.01 s. JSON went
+from 3.26 and 3.29 s to 4.29 and 4.31 s. These are single samples.
+The maximum resident size of the larger program fell from 719480 to
+604688 KiB. Both widths produced identical sorted lists of 119 passing
+file and line entries before and after. Removing the text builder
+import from a private copy yielded 57 instead of 65 cases and the
+count checker exited 1. Keep both widths and the 60-second limits.

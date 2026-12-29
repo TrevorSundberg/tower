@@ -240,7 +240,7 @@ Use `text_starts_with(text, prefix)` from the same module for two borrowed NUL-t
 
 `library/text_builder_test.tower` covers `text_builder`: every appender at the limits of its type, padding, `{}` patterns with missing values, a sticky failure through a length that no buffer can have, text taken from the builder itself, and `bytes_replace_all` with overlapping matches, an empty text and texts inside the buffer. Both files run in the `library-formats` suite.
 
-The same suite checks `bit_writer` on partial and full bytes, zero padding, a short output buffer, 31-, 33- and 65-bit Exp-Golomb codes, and a bit position wider than 32 bits.
+The formats suite checks `bit_writer` on partial and full bytes, zero padding, a short output buffer, 31-, 33- and 65-bit Exp-Golomb codes, and a bit position wider than 32 bits.
 
 ### Aggregate initialization
 

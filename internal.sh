@@ -472,7 +472,9 @@ node-exports: $(node_deps)
 linkers: site core
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" linkers "$$LINENO" "$$BASH_COMMAND"' ERR; check_linkers
 .PHONY: devices
-devices: site
+# Let Make revisit platforms after native-check finishes. Otherwise devices
+# can take the available slot before Make reaches the core join.
+devices: site | $(if $(core_dep),core)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" devices "$$LINENO" "$$BASH_COMMAND"' ERR; check_devices
 MAKE
   release_pid=$!
