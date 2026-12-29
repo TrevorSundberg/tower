@@ -3,6 +3,8 @@ import utility_checks;
 import proof_lean_copy_execution;
 import proof_lean_copy_sites;
 
+extern fn lean_startup_rules(): void;
+
 // Validate the original declarations and both typed projections before
 // checking the expanded data flow. No trace or expected output is input.
 export fn lean_copy_rules(): void {
@@ -21,8 +23,11 @@ export fn lean_copy_rules(): void {
 
 fn copy_frame(): void {
     puts("section");
+    puts("open Reentrant");
+    lean_startup_rules();
     puts("open Physical.Loans Cells Cells.ElementCopy Cells.Indexed LifetimeOfArray OwnerKinds");
     puts("structure Declaration where");
+    puts("  imported : Option Imported.Guard");
     puts("  target : Nat");
     puts("  result : Nat");
     puts("  bytes : Nat");
@@ -43,14 +48,20 @@ fn copy_frame(): void {
     puts("    ys.flatMap sourceLine ++ (delimiter zs).encode ++ (zs.getD []).flatMap sourceLine");
     puts("  | .guarded .. => []");
     puts("");
+    puts("abbrev CopyBody (h : Helper) := h.arity = 2 ∧ h.slots = 5 ∧");
+    puts("  h.ids = [2,3,4] ∧ h.rows = ElementCall.body");
+    puts("");
     puts("def signature (w : Nat) (a : Declaration) (h : Helper) :=");
     puts("  OwnerLayout.check (8*w) w a.bytes (a.locals.map Local.shape) &&");
     puts("  a.locals.all (Local.valid w) &&");
     puts("  decide (a.locals.map (fun l => (l.tag,l.depth)) = [(8,1),(8,1),(8,1),(8,1),(8,0)] ∧");
-    puts("    a.parameters = [0,1] ∧ a.result = 3 ∧ a.target = h.target ∧");
+    puts("    a.parameters = [0,1] ∧ a.result = 3 ∧");
+    puts("    (a.target = h.target ∧ ((a.imported = none ∧ a.target = 3) ∨");
+    puts("      (a.imported = some (Imported.expected w) ∧ a.target = 4))) ∧");
     puts("    a.parameters.length = h.arity ∧ a.locals.length = h.slots ∧");
     puts("    a.body.flatMap (fun l => l.row.targets) = h.ids ∧ a.body.flatMap sourceLine = h.rows ∧");
-    puts("    MatchesBody h)");
+    puts("    CopyBody h)");
+    checked_import();
     puts("");
     puts("-- Reject references to any proof-only temporary in the original frame.");
     puts("def bound (n : Nat) (t : Option Nat) (l : Line) :=");
@@ -289,6 +300,51 @@ fn copy_slots(): void {
     puts("#print axioms operands");
 }
 
+// Recover the imported entry in its own declaration order. Selecting
+// the private helper does not remove the public function from the image.
+fn checked_import(): void {
+    puts("namespace Imported");
+    puts("open GuardExecution");
+    puts("def Public (g : Guard) (w : Nat) : Prop :=");
+    puts("  Recover.Verified w (g.source w) g.shapes (g.headers w) ∧");
+    puts("  SafeDispatch (g.image w) (g.headers w) ∧");
+    puts("  Sequence.Calls (Sequence.dispatch (g.image w) (g.headers w) (8*w)) (8*w)");
+    puts("");
+    puts("theorem resolved (w : Nat) (width : OwnerLayout.Target (8*w) w) : Public (expected w) w := by");
+    puts("  cases width with");
+    puts("  | inl small => rw [small.2]; exact ⟨program_links.1.1,onBoth.1,Sequence.guards.1⟩");
+    puts("  | inr large => rw [large.2]; exact ⟨program_links.2.1,onBoth.2,Sequence.guards.2⟩");
+    puts("");
+    puts("theorem returns {g w} (ok : Public g w) (a : ArrayRef) (i j : Nat)");
+    puts("    (fits : GuardExecution.Fits (8*w) a.count i j) :");
+    puts("    GuardExecution.Returned (g.image w) (g.headers w) (GuardExecution.args (8*w) a.count i j)");
+    puts("      (stepsFor a.count i j) (truth (Cells.ElementCopy.allowed a i j)) :=");
+    puts("  GuardExecution.delivered ok.2.1 ((ok.2.2 _ _ _ fits).trans (TransferGuard.agrees a i j))");
+    puts("");
+    puts("def Selected (w : Nat) (a : Declaration) (h : Helper) : Prop :=");
+    puts("  a.target = h.target ∧ CopyBody h ∧");
+    puts("  match a.imported with");
+    puts("  | none => h.target = 3");
+    puts("  | some g => Public g w ∧ g.index = 3 ∧ h.target = 4 ∧ g.index ≠ h.target");
+    puts("");
+    puts("theorem selected {w a h} (sig : signature w a h = true) : Selected w a h := by");
+    puts("  obtain ⟨prev,fields⟩ := heapSplitBool _ _ sig");
+    puts("  have checked := (heapSplitBool _ _ prev).1");
+    puts("  have width := of_decide_eq_true (heapSplitBool _ _ checked).1");
+    puts("  obtain ⟨_,_,_,⟨same,route⟩,_,_,_,_,body⟩ := of_decide_eq_true fields");
+    puts("  refine ⟨same,body,?_⟩");
+    puts("  cases route with");
+    puts("  | inl simple => rw [simple.1,← same,simple.2]");
+    puts("  | inr linked =>");
+    puts("    rw [linked.1,← same,linked.2]");
+    puts("    exact ⟨resolved w width,rfl,rfl,show 3 ≠ 4 by decide⟩");
+    puts("#print axioms resolved");
+    puts("#print axioms returns");
+    puts("#print axioms selected");
+    puts("end Imported");
+    puts("");
+}
+
 fn copy_heap(): void {
     puts("-- Only the array must agree. The caller may already hold other objects.");
     puts("def Agrees (u : Machine) (a : ArrayRef) (m : PriceState) :=");
@@ -308,7 +364,7 @@ fn copy_heap(): void {
     puts("    ∀ k, j ≠ k → Cells.Indexed.Kept u.bytes done.bytes (place a k) a.stride");
     puts("");
     puts("theorem returns {h m out i j x first n w}");
-    puts("    (body : MatchesBody h) (range : i < n ∧ j < n ∧ i ≠ j)");
+    puts("    (body : CopyBody h) (range : i < n ∧ j < n ∧ i ≠ j)");
     puts("    (read : CheckedLoad w first n (first+i*w) m x m)");
     puts("    (store : CheckedStore w first n (first+j*w) m x out) :");
     puts("    SameCopy h m out i j x first n w := by");
@@ -328,7 +384,7 @@ fn copy_heap(): void {
     puts("    LifetimeOfArray.pair (ys := []) ready (decide_eq_true range) source rfl");
     puts("  refine ⟨?_,segment,checkedSchedule segment.1 perm,next,?_,");
     puts("    fun k apart => Cells.ElementCopy.other u a j x k apart⟩");
-    puts("  · rw [body.2.2.2.2]");
+    puts("  · rw [body.2.2.2]");
     puts("    exact ElementCall.evaluate source j");
     puts("  · intro p lo hi");
     puts("    obtain ⟨_,_,_,digits,_,away⟩ := store");
@@ -373,7 +429,7 @@ fn copy_return(): void {
     puts("    Authorized f first (takeBack b d) rest mid out result");
     puts("");
     puts("theorem resume {h f first b rows written st m result k s tail slots fuel}");
-    puts("    (body : MatchesBody h) (ok : Bindings f)");
+    puts("    (body : CopyBody h) (ok : Bindings f)");
     puts("    (path : RowPath f.words.tail rows written)");
     puts("    (auth : Authorized f first b rows st m result)");
     puts("    (check : review slots f.count fuel b rows = true)");
@@ -444,7 +500,7 @@ fn copy_path(): void {
     puts("      Resumes h f first state m result rows k s tail");
     puts("");
     puts("theorem allCalls {f h slots} (ok : Loans.check f = true) (pass : calls slots f = true)");
-    puts("    (decl : MatchesBody h) : EveryCall h slots f := by");
+    puts("    (decl : CopyBody h) : EveryCall h slots f := by");
     puts("  obtain ⟨physical,_⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨good,_⟩ := heapSplitBool _ _ (heapSplitBool _ _ (heapSplitBool _ _ physical).1).1");
     puts("  have bind := (Physical.slots good).1");
@@ -697,10 +753,8 @@ fn copy_inputs(): void {
     puts("    exact compareRoute (d := d) (x := x) (v := v) (s := s) (ys := (arm k yes).2)");
     puts("      (zs := some (arm (arm k yes).1 zs).2) (more := (statements (arm (arm k yes).1 zs).1 rest).2) choice ok");
     puts("#print axioms privateRoute");
-    puts("theorem checkStatements {f : Input} (ok : Loans.check f = true) :");
+    puts("theorem validStatements {f : Input} (layout : Physical.layout f = true) :");
     puts("    f.body.all Statement.valid = true := by");
-    puts("  have physical := (heapSplitBool _ _ ok).1");
-    puts("  have layout := (heapSplitBool _ _ (heapSplitBool _ _ (heapSplitBool _ _ physical).1).1).1");
     puts("  obtain ⟨one,_⟩ := heapSplitBool _ _ layout");
     puts("  obtain ⟨two,_⟩ := heapSplitBool _ _ one");
     puts("  obtain ⟨three,_⟩ := heapSplitBool _ _ two");
@@ -709,6 +763,10 @@ fn copy_inputs(): void {
     puts("  obtain ⟨six,_⟩ := heapSplitBool _ _ five");
     puts("  obtain ⟨seven,_⟩ := heapSplitBool _ _ six");
     puts("  exact (heapSplitBool _ _ seven).1");
+    puts("theorem checkStatements {f : Input} (ok : Loans.check f = true) :");
+    puts("    f.body.all Statement.valid = true := by");
+    puts("  have physical := (heapSplitBool _ _ ok).1");
+    puts("  exact validStatements (heapSplitBool _ _ (heapSplitBool _ _ (heapSplitBool _ _ physical).1).1).1");
     puts("theorem afterPrefix {before rest : List Statement} {k : Nat}");
     puts("    (good : (statements k (before ++ rest)).2.all Statement.valid = true) :");
     puts("    (statements (statements k before).1 rest).2.all Statement.valid = true := by");

@@ -192,12 +192,14 @@ fn checked_frame(): void {
     puts("def accepts (f : Input) : Bool :=");
     puts("  layout f && checkBranch f.entry && checkLifetime f && checkCells f noCalls");
     puts("");
-    puts("def SafeFrame (f : Input) :=");
+    puts("def SafeFrame (f : Input) (call : Sequence.Invoke) :=");
     puts("  ∀ first, ValidEntry f first → ∀ st : Bytes, ∃ xs,");
-    puts("    Finishes f first noCalls st xs ∧");
-    puts("    SafeObservation noCalls (8*f.width) f.width first f.shapes f.entry f.words st xs");
+    puts("    Finishes f first call st xs ∧");
+    puts("    SafeObservation call (8*f.width) f.width first f.shapes f.entry f.words st xs");
     puts("");
-    puts("theorem sound {f : Input} (ok : accepts f = true) : SafeFrame f := by");
+    puts("theorem sound {f : Input} {call : Sequence.Invoke}");
+    puts("    (ok : (layout f && checkBranch f.entry && checkLifetime f && checkCells f call) = true) :");
+    puts("    SafeFrame f call := by");
     puts("  obtain ⟨a,cells⟩ := heapSplitBool _ _ ok");
     puts("  obtain ⟨a,last⟩ := heapSplitBool _ _ a");
     puts("  obtain ⟨good,branch⟩ := heapSplitBool _ _ a");
@@ -205,7 +207,7 @@ fn checked_frame(): void {
     puts("  intro first valid st");
     puts("  obtain ⟨own,start,begin,taken,alloc,header⟩ := installed bind sites branch valid st");
     puts("  have initial := entryValues bind sites valid.2.1 alloc header");
-    puts("  have all : EveryState f first noCalls start := by");
+    puts("  have all : EveryState f first call start := by");
     puts("    intro rows written current m here");
     puts("    obtain ⟨nonempty,ends⟩ := heapSplitBool _ _ last");
     puts("    have invariant := OwnerLayout.Initializer.Reached.invariant bind ⟨f.words.length,ends⟩ (of_decide_eq_true nonempty) initial here");
@@ -220,7 +222,7 @@ fn checked_frame(): void {
     puts("  change 1 = 0 + n at num");
     puts("  rw [Nat.zero_add] at num");
     puts("  subst n");
-    puts("  have done : Finishes f first noCalls st result.output :=");
+    puts("  have done : Finishes f first call st result.output :=");
     puts("    ⟨start,result,begin,taken,all,ran,path,bytes,clean,dead,rfl⟩");
     puts("  exact ⟨_,done,done.history⟩");
     puts("");
@@ -465,10 +467,10 @@ fn permission_slots(): void {
     puts("    · exact ready.2 j eq");
     puts("    · dsimp only at h; split at h <;> cases h");
     puts("");
-    puts("theorem backedNext {f first b st op args m c v out updated}");
+    puts("theorem backedNext {f first b st op args m c v out updated call}");
     puts("    (ok : Bindings f) (ready : Backed f first b st)");
     puts("    (got : readArguments f.shapes 0 st op.sources = some args)");
-    puts("    (act : priceStep noCalls (8*f.width) f.width first f.count op args m = .advance c v out)");
+    puts("    (act : priceStep call (8*f.width) f.width first f.count op args m = .advance c v out)");
     puts("    (rule : AccessRule f.width first f.count op args m c v out)");
     puts("    (value : ∀ d, op.destination = some d → ValueIn f first d v)");
     puts("    (put : storeAway f.shapes 0 f.entry.owner st (op.slotWrites v) = some updated) :");
@@ -756,7 +758,7 @@ fn permission_path(): void {
     puts("  obtain ⟨good,branch⟩ := heapSplitBool _ _ (heapSplitBool _ _ (heapSplitBool _ _ physical).1).1");
     puts("  obtain ⟨bind,sites⟩ := slots good");
     puts("  intro first valid st");
-    puts("  obtain ⟨xs,done,obs⟩ := Physical.sound physical first valid st");
+    puts("  obtain ⟨xs,done,obs⟩ := Physical.sound (f := f) (call := noCalls) physical first valid st");
     puts("  have path := done");
     puts("  obtain ⟨start,result,begin,_,every,ran,trace,_,clean,closed,output⟩ := path");
     puts("  obtain ⟨_,_,ranHead,_,alloc,header⟩ := installed bind sites branch valid st");

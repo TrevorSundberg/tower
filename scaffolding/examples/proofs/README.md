@@ -2868,6 +2868,36 @@ supplied a faithful typed projection. The example author
 writes no proof or lifetime annotation. This extra audit runs
 separately from an ordinary Stronghold build.
 
+### Does a skipped copy invalidate a reference?
+
+In [guarded changes](stronghold_access/guarded_changes.tower), `current`
+points to the second price. The array has three elements, numbered
+0 through 2. The guard returns false for source 3, so the assignment
+never writes to that second price. The next line can use `current`.
+
+```tower
+var current = &prices[1];
+if access.can_transfer(3, 3, 1) { prices[1] = prices[3]; }
+if *current < 20 { *current = previous; }
+```
+
+Change both occurrences of the source index from 3 to 0, keeping
+the length at 3. Now the assignment would write through another
+reference before the last use of `current`. Stronghold rejects it.
+Move the assignment after the last use or take the reference after
+the assignment. Changing just the subscript also fails because the
+guard must describe the exact copy, even when the guard is false.
+
+The [optional proof](../../tests/proof_lean_guard_entries.tower)
+checks the imported function and its arguments on both target widths.
+It follows the actual decision when known and checks both arms when
+the outcome depends on a price. For each executed access it tracks
+the active references and checks the address read from the stack.
+With the Lean toolchain configured, run
+`ctest --test-dir build/proofs -R '^tower-proof-lean-last-reader$' --output-on-failure`.
+The guarded examples cover an isolated array, including allocation
+failure and release. The proof assumes a faithful compiler projection.
+
 ### Copy a price without a helper
 
 [Copy a price](stronghold_access/copy_price.tower) uses ordinary

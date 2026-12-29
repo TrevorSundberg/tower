@@ -122,17 +122,20 @@ add_test(NAME tower-proof-last-reader COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/last_reader.tower")
 # Exercise the two readers together in the native suite. The optional
 # proof audit below shares the last-reader module across all projections.
-set(copy_arrays set_price return_price branch_call price_changes)
+set(copy_arrays set_price return_price branch_call price_changes offer_helper)
 set(local_arrays read_price read_saved write_through shared_price checkout_price
   last_reader sale_label trial_price capped_price branch_price local_price
   update_prices swap_prices previous_price copy_reference restore_price
   choose_price optional_offer local_offer copy_price)
-foreach(group IN ITEMS copy_arrays local_arrays)
+set(guard_arrays fresh_price guarded_changes guarded_offer guarded_restore
+  guarded_sequence last_use owned saved_price)
+foreach(group IN ITEMS copy_arrays local_arrays guard_arrays)
   list(TRANSFORM ${group} PREPEND "${proof_examples}/stronghold_access/")
   list(TRANSFORM ${group} APPEND ".tower")
 endforeach()
 add_test(NAME tower-proof-admitted-arrays COMMAND tower-proof-check
-  "${proof_root}" --admit-arrays ${copy_arrays} "${proof_examples}/stronghold_access/read_price.tower")
+  "${proof_root}" --admit-arrays ${copy_arrays} "${proof_examples}/stronghold_access/read_price.tower"
+  "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -488,7 +491,7 @@ if(TOWER_LEAN_EXECUTABLE)
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
-      "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}"
+      "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

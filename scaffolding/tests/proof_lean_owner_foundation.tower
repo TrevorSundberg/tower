@@ -259,11 +259,11 @@ fn frame_prefix(r: FrameReader*, functions: usize, first: usize*): bool {
             if r.emit { puts("  .typeDecl,"); }
         } else if n.kind == KFunction {
             if next >= table.length || table.data[next] != item || n.index != next
-                || n.exported != (next == 3 && r.copy == null) { return false; }
+                || n.exported != (next == 3 && (r.copy == null || functions == 5)) { return false; }
             if next < 3 {
                 if n.type.scalar != SType { return false; }
                 if r.emit { lean_text("  .constructor"); space_index(n.index); puts(","); }
-            } else if next == 3 && r.copy != null {
+            } else if r.copy != null && next + 1 == functions {
                 if item != r.copy { return false; }
             } else if next == 3 {
                 if n.type.pointers != 0 || n.type.pointer_bytes != r.program.pointer_bytes { return false; }
@@ -309,7 +309,9 @@ export fn read_plain_initializer(program: SemanticProgram*, root: FoundationNode
 // guard in a different program. Keep the entity selected by admission.
 // The kernel compares the structured body with the independent row walk.
 export fn read_copy_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, copy: void*, emit: bool): bool {
-    return copy != null && read_frame(program, root, width, emit, 4, copy);
+    if copy == null || program == null { return false; }
+    var length = program.functions.length;
+    return (length == 4 || length == 5) && read_frame(program, root, width, emit, length, copy);
 }
 
 fn copy_declaration(r: FrameReader*): bool {
@@ -321,9 +323,14 @@ fn copy_declaration(r: FrameReader*): bool {
     var body = frame_node(f.body);
     if body == null || body.kind != KBlock || f.locals.length != 5 || body.locals.length != 3
         || body.items.length != 4 { return false; }
+    var imported = r.program.functions.length == 5;
+    if imported && !read_guard(r.program, w == 4 ? "guard32" : "guard64", r.emit) { return false; }
     if r.emit {
         lean_text(w == 4 ? "def declared32" : "def declared64");
-        lean_text(" : Declaration := ⟨"); lean_index(f.index); lean_text(",");
+        lean_text(" : Declaration := ⟨");
+        if imported { lean_text(w == 4 ? "some guard32," : "some guard64,"); }
+        else { lean_text("none,"); }
+        lean_index(f.index); lean_text(",");
         lean_decimal(convert(u64,f.type.scalar)); lean_text(","); lean_index(f.frame_size); lean_text(",[");
     }
     for (var i: usize = 0 .. f.locals.length) {
@@ -461,9 +468,13 @@ fn guard_action(f: FoundationNode*, item: void*, emit: bool): bool {
 }
 
 export fn guard_declaration(program: SemanticProgram*, name: u8*, emit: bool): bool {
-    if program.functions.length != 4 { return false; }
+    return program.functions.length == 4 && read_guard(program, name, emit);
+}
+
+fn read_guard(program: SemanticProgram*, name: u8*, emit: bool): bool {
     var f = frame_node(program.functions.data[3]);
     if !guard_node(f, KFunction) || f.index != 3
+        || f.type.pointers != 0 || f.type.pointer_bytes != program.pointer_bytes
         || f.type.record != null || f.type.denied_arithmetic != 0 { return false; }
     var body = frame_node(f.body);
     if !guard_node(body, KBlock) { return false; }
@@ -475,7 +486,7 @@ export fn guard_declaration(program: SemanticProgram*, name: u8*, emit: bool): b
     }
     foreach (var item in &f.parameters) {
         var p = guard_binding(f, item, KParameter);
-        if p == null { return false; }
+        if p == null || p.type.pointers != 0 || p.type.pointer_bytes != program.pointer_bytes { return false; }
         if emit { lean_index(p.index); lean_text(","); }
     }
     if emit {

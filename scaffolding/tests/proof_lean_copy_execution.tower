@@ -228,7 +228,7 @@ fn original_steps(): void {
     puts("  final : Log");
     puts("  layout : OwnerLayout.Safe (8*f.width) f.width (expand f).bytes (expand f).shapes");
     puts("  runs : Remaining (expand f) first id (expand f).words.tail start AccessLog.initial final");
-    puts("  body : MatchesBody h");
+    puts("  body : CopyBody h");
     puts("  checks : ∀ rows b m k s tail, Seen (expand f) first id start rows b m →");
     puts("    nextRow rows = some (.load k s,tail) → f.shapes.length ≤ k →");
     puts("    Resumes h (expand f) first b m.state final.state rows k s tail");

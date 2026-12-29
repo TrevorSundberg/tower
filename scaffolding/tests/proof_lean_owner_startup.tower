@@ -4,7 +4,7 @@ import proof_lean_owner_import;
 
 // Read the executable entry from the projected program. Check the sole
 // initializer and its imported guard against the call evidence.
-fn lean_startup_rules(): void {
+export fn lean_startup_rules(): void {
     lean_import_declaration();
     puts("inductive StartItem where");
     puts("  | typeDecl");

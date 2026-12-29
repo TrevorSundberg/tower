@@ -6,6 +6,7 @@ import proof_lean_heap;
 import proof_lean_nat;
 import proof_lean_array_bindings;
 import proof_lean_array_contract;
+import proof_lean_guard_entries;
 
 extern fn lean_copy_rules(): void;
 extern fn lean_copy_program(calls: bool): void;
@@ -13,11 +14,16 @@ extern fn lean_copy_reuse_examples(): void;
 
 extern fn read_copy_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, copy: void*, emit: bool): bool;
 extern fn read_plain_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool): bool;
+extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, width: u32, emit: bool, direct: bool): bool;
 
 // Read the two views while the exact compiler instance that admitted the
 // array is still live. No call target is reconstructed from a source name.
 fn admitted_input(p: HeapProof*, w: u32, emit: bool): bool {
     var program = frontend_units_program(p.batch, 1);
+    if program == null { return false; }
+    if p.copy == null && program.functions.length == 4 {
+        return read_initializer(program, p.frame, w, emit, true);
+    }
     if p.copy == null { return read_plain_initializer(program, p.frame, w, emit); }
     return read_copy_initializer(program, p.frame, w, p.copy, emit);
 }
@@ -36,9 +42,12 @@ fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
     defer close_heap_proof(&a);
     defer close_heap_proof(&b);
     if !check_heap_pair(root, path, false, HeapAudit.AdmittedFrame, HeapExample.Valid, &a, &b) { return false; }
-    if (a.copy == null) != (b.copy == null)
+    var left = frontend_units_program(a.batch, 1);
+    var right = frontend_units_program(b.batch, 1);
+    if left == null || right == null || (a.copy == null) != (b.copy == null)
+        || left.functions.length != right.functions.length
         || !admitted_input(&a, 4, false) || !admitted_input(&b, 8, false) {
-        return heap_problem("Use one word array in the initializer with an optional private two-pointer copy. Check the declaration, calls and layout on both targets.");
+        return heap_problem("Use one word array in the initializer. Check the optional can_transfer guard, private two-pointer copy and slot layout on both targets.");
     }
     if number == 0 {
         if separate { puts("import recorded_last_reader"); }
@@ -48,6 +57,7 @@ fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
         puts("set_option maxHeartbeats 18000000");
         puts("set_option backward.match.sparseCases false");
         lean_copy_rules();
+        guard_entry_rules();
     }
     lean_text("namespace Program"); lean_index(number); puts("");
     if !admitted_input(&a, 4, true) || !admitted_input(&b, 8, true) {
@@ -61,7 +71,8 @@ fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
         admitted_helper(&a.helper, "callee32", "32");
         admitted_helper(&b.helper, "callee64", "64");
     }
-    lean_copy_program(a.copy != null);
+    if a.copy == null && left.functions.length == 4 { guard_entry_program(); }
+    else { lean_copy_program(a.copy != null); }
     // A separate concrete witness for the 32-byte gap between two live
     // loans. Larger arrays still get the universal theorem on both widths.
     if a.copy != null && a.owner.count <= 32/4 && b.owner.count <= 32/8 {

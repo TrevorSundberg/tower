@@ -22880,3 +22880,157 @@ workers and Lean's default kernel accepted the same export. The next
 31 results including the call positions replayed separately on 3,110
 declarations. The new combined audit requires the two allocation
 outcomes, positions and concrete reuse results in the same invocation.
+
+### 2026-12-29 · Can a skipped copy leave a reference usable?
+
+Commit 572d4a464 on tree 80862c015252f3eb75c6e4fe391965bf83141c9a
+passed the complete local recipe in 829.592 s on c09b7b714. The first
+attempt hit 900 s after 183 browser passes. Retain the whole suite and
+reuse validated build inputs. Jenkins 1341 failed the Wasm recursive
+timing check by 69,821 ns. Three local runs of that stage passed.
+Jenkins 1342 ran the entire recipe for the same commit with the same
+limits and passed in 1,032.725 s including node wait. The pipeline queue
+took 5.241 s and the first release step bounds the additional wait at
+26 s. Both archive requests returned 404 at the gateway. The live
+receipt still named d9eec2ad2. Publication remains unverified.
+
+That revision's optional audit required 2,123 results without axiom
+dependencies. Tower checked 9,686 declarations with one and four
+workers and Lean's default kernel accepted the same export. Five bad
+programs failed to export, 27 altered projections or evaluation rules
+failed proof checking and 16 individual proof replacements failed in
+all three configurations.
+
+**Which function runs?** The [array exporter](../../scaffolding/tests/proof_lean_admitted.tower)
+now reads nine more programs from the survey. Eight call the imported
+`can_transfer`. The ninth, `offer_helper`, imports it but calls a private
+helper. Check the table and the actual declaration, including unused
+imports. The [proof](../../scaffolding/tests/proof_lean_copy_expansion.tower)
+requires the private function at index 4 with the import and at 3 without
+it. The import's typed parameters, layout, body and result establish
+the returned flag. Retargeting even the matching raw call, typed call,
+declaration and helper to slot 3 in `offer_helper` fails the signature
+check on both widths. Changes to the import body, layout or table
+position also fail.
+
+**Which references survive?** In [guarded_changes](../../scaffolding/examples/proofs/stronghold_access/guarded_changes.tower)
+the saved pointer to cell 1 survives a skipped write. Changing the
+source of that final attempted copy into cell 1 from 3 to 0 makes the
+copy in bounds. Ordinary execution prints 12, 55, 55 either way.
+Stronghold rejects the changed write before the later use. The
+[proof](../../scaffolding/tests/proof_lean_guard_entries.tower)
+checks both continuations of an unknown comparison. A known Boolean
+from the reconstructed call selects the actual continuation.
+`Decisions.follow` links each reached instruction to its operands,
+permission state, control decision, stack writes and successor. Borrowed
+loads and stores use the address of the granted element. A write retires
+competing loans on that element, the immediate parent can survive and
+a retired slot cannot become usable again. Release retires every loan.
+The same checks apply to all representable starting prices of the
+declared length on both targets, for any starting stack bytes. A null
+allocation skips the body. A valid successful entry finishes and
+releases the allocation once.
+
+**Why also check the skipped arm?** The first replay passed 2,199
+results on 10,197 declarations but lacked the source check on a skipped
+copy. In [owned](../../scaffolding/examples/proofs/stronghold_access/owned.tower),
+leave source 5 in the first guard while changing the subscript to 2 in
+both typed and raw rows. The permission and layout checks still pass.
+Reusing [the guard check](../../scaffolding/tests/proof_lean_owner_guard_sites.tower)
+on every copy now rejects this change on both widths. The compiler
+also rejects it. In contrast, for the live write above, layout,
+initialization and bounds pass, and the permission result is false.
+A first diagnostic for that negative case used 18 GiB and was stopped.
+Checking the false result directly proved both widths along with
+the positive entry checks in 8.32 s and under 1 GiB.
+
+**Reproduction and limits.** In a build with Lean 4.37 and independent
+replay enabled, run the registered tests from the repository root.
+
+```sh
+cmake --build build/proofs --target tower-proof-check tower-check-lean
+ctest --test-dir build/proofs --no-tests=error --output-on-failure \
+  -R '^tower-proof-(admitted-arrays|guarded-changes|last-reader|offer-helper|lean-last-reader)$'
+```
+
+Four native tests passed. The combined optional audit took 514.24 s
+and required 2,209 named results without axiom dependencies. Tower
+accepted 10,249 declarations in 3,168,292 records with both worker
+counts. The independent kernel accepted that export in 99.92 s.
+This covers 33 of 38 surveyed initializers at different strengths.
+Twenty local examples and five private callers have the caller heap
+theorem. Eight guarded examples have the isolated allocation and
+path-specific permission result. Extend the caller heap result to these
+eight next. Five exported entry points are outside this combined audit.
+The source projection, primitive semantics, allocation contract and
+kernels remain trusted. The general implication from profile acceptance
+to safety, concurrent execution and backend correctness remain open.
+
+I also replaced the proof of each of 19 declarations separately,
+retaining its statement, name and dependencies. Both Tower checks and
+the independent kernel accepted the original 5,135 declarations. All
+57 altered checks failed at the replaced declaration with a type
+mismatch.
+
+**Cost of exporting the proof.** I rebuilt the three proof objects
+from 039297d35 and the candidate with the same release compiler
+objects, pinned Linux x64 bootstrap, `--jobs 1 --library --target
+x86_64-pc-linux-gnu`, serial transport and resources. On a Xeon
+E5-2697A v4 with 32 logical CPUs I used GNU time on fresh processes,
+alternating the order after one warmup per executable. Each row gives
+the median of three warm samples and maximum resident KiB.
+
+| Frozen proof input | Wall s before / after | CPU s before / after | Peak KiB before / after |
+| --- | --- | --- | --- |
+| `--record-bindings guarded_changes` | 1.62 / 1.61 | 1.62 / 1.61 | 88,452 / 88,524 |
+| `--admit-arrays return_price` | 1.56 / 1.58 | 1.56 / 1.57 | 69,812 / 70,836 |
+| Four private copies and `read_price` together | 7.62 / 7.69 | 7.62 / 7.68 | 71,056 / 72,644 |
+
+Each input is a `.tower` file under the Stronghold access examples.
+Use `set_price`, `return_price`, `branch_call`, `price_changes` in that
+order for the copies. Guarded output matched all 3,050,040 bytes.
+Comparing the private program sections first detected the new explicit
+`none` in each declaration for an absent import. Accounting for just
+that field, all program sections matched. The shared proof definitions
+increase the five-program output from 156,892 to 191,116 bytes.
+The extra 1,588 KiB in the batch is the peak difference for separate
+proof processes. No persistent cache or runtime instrumentation was added.
+This measures the serial proof exporter only. The parallel replay check
+compares acceptance. No scaling or allocation-count claim follows.
+
+The first local pre-commit run on tree
+`8d2ea957f4ad405d04ed6feff1735342bb5624f9` over `039297d35` hit
+the 900-second deadline with 208 browser passes. Native language
+checks passed in 452 s, the sanitizer and core group in 499 s,
+the x86 differential stage in 319 s and bootstrap in 461 s. The
+longest completed browser checks include recompiling a shader emitter
+after an edit and a first compiler edit without shipped objects.
+They exercise distinct failures. No tests were removed. Inspect
+`stronghold-live-results/qualify/live619-slowest.log` and
+`live619-checkpoints.log` for setup to share and fixtures to simplify
+before combining related assertions. Main advanced to `c17c18cef`.
+Reconcile the journal and run the entire hook on the new tree with
+verified build inputs. No passing receipt from that attempt.
+
+The second attempt used tree
+`3862129fe00a4ba60f5272ddb0dc0bc5b53317b7` on `c17c18cef`. The
+changed Flexbox sources invalidated the prior build inputs. Core took
+502 s, x86 differential 326 s and Node 569 s (557 passed, two skipped).
+The hook reached 900 s after 208 browser passes. The slowest checks
+remain separate compiler edits under different input conditions. See
+`live620-slowest.log` and `live620-checkpoints.log` beside the earlier
+logs. No tests were removed. Main advanced to `8ae31a226`. Keep the
+concurrent benchmark and its journal entry and repeat the full recipe.
+
+The full recipe passed in 870.138 seconds on tree
+`9a423520f5cb73976ef3b85887807e4ad0e4d856` over `8ae31a226`.
+This included 166 native tests, both sanitizer lanes, bootstrap,
+x86 and Wasm differential tests, Node (557 passed, two skipped),
+the browser suite (236 passed, one skipped) and site verification.
+The packaged archive matched the receipt with SHA-256
+`4a3b66e85fd3a49371802aff1c195a190bc782c8528dbef72706eb4a77c169c5`.
+All 84 files from 70 Stronghold examples matched the checkout.
+The hook withheld the commit when main advanced to `2ff263013`.
+Keep the caller type argument fix and repeat the full recipe on the
+integrated tree. See `live622-checkpoints.log` and `live622.sums`
+in the same results directory. No checks were dropped.

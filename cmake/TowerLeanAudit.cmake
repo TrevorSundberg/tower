@@ -3137,10 +3137,11 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       list(APPEND THEOREM "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.RenewedAccess.${name}")
     endforeach()
   endif()
-  if(LAST_READER AND (COPY_ARRAYS OR LOCAL_ARRAYS))
-    list(APPEND inputs --admit-arrays ${COPY_ARRAYS} ${LOCAL_ARRAYS})
+  if(LAST_READER AND (COPY_ARRAYS OR LOCAL_ARRAYS OR GUARD_ARRAYS))
+    list(APPEND inputs --admit-arrays ${COPY_ARRAYS} ${LOCAL_ARRAYS} ${GUARD_ARRAYS})
     set(scope "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies")
-    foreach(name IN ITEMS sameReview sameCalls inspectReview atPrefix disjoint
+    foreach(name IN ITEMS Startup.exact Imported.resolved Imported.returns Imported.selected
+        sameReview sameCalls inspectReview atPrefix disjoint
         saved operands returns resume allCalls beforeCall included withHeap
         callPrices sameWord wrongTarget replaceLists lowerPrices changeInputs
         privateRoute checkStatements afterPrefix routesOf originalPrices
@@ -3158,7 +3159,13 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
         Sites.Context.earlier Sites.Context.extendsLog Sites.Context.simple
         Sites.Context.moved Sites.Context.sameChange Sites.Context.bind
         Sites.Context.join Sites.Context.line Sites.Context.arm Sites.Context.statement
-        Sites.Context.body Sites.Context.allSites Sites.complete Sites.reuse)
+        Sites.Context.body Sites.Context.allSites Sites.complete Sites.reuse
+        GuardEntries.copyArm.exact GuardEntries.AtRows.lines GuardEntries.AtRows.stream
+        GuardEntries.AtRows.cursor GuardEntries.checkedCall GuardEntries.decisionsTotal
+        GuardEntries.InitialPrices.guards GuardEntries.linked GuardEntries.skippedSource
+        Decisions.fresh Decisions.inspect Decisions.skippedWrite Decisions.retires
+        Decisions.remainsDead Decisions.addressOf Decisions.follow Decisions.sound Decisions.review.putLiteral
+        Decisions.review.address Decisions.review_writesFor Decisions.samePrices Decisions.prices)
       list(APPEND THEOREM "${scope}.${name}")
     endforeach()
     list(LENGTH COPY_ARRAYS helper_count)
@@ -3179,6 +3186,12 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
           list(APPEND THEOREM "${scope}.Program${index}.${name}")
         endforeach()
       endif()
+      math(EXPR index "${index} + 1")
+    endforeach()
+    foreach(source IN LISTS GUARD_ARRAYS)
+      foreach(name IN ITEMS reviewBoth entry32 protected32 entry64 protected64)
+        list(APPEND THEOREM "${scope}.Program${index}.${name}")
+      endforeach()
       math(EXPR index "${index} + 1")
     endforeach()
   endif()

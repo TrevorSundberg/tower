@@ -160,6 +160,27 @@ fn transfer_target(): void {
     puts("");
     puts("#print axioms transferTargets");
     puts("");
+    transfer_agreement();
+    puts("theorem guardAgreement {f : Frame} {r hs room}");
+    puts("    (valid : f.body.all Statement.valid = true) (bound : checkGuards f = true)");
+    puts("    (target : TransferTarget r hs (8*f.width) room) :");
+    puts("    GuardAgreement f r hs := by");
+    puts("  intro rows d n i j tail here hit");
+    puts("  have origin := checkedCall valid bound here hit");
+    puts("  refine ⟨origin,?_⟩");
+    puts("  obtain ⟨_,_,_,_,_,count,fit,_⟩ := origin");
+    puts("  obtain ⟨bit,answer,whenTrue⟩ := decisionsTotal n i j");
+    puts("  have called := (GuardExecution.entered target.safe target.decl target.body target.space");
+    puts("    target.words target.width fit).trans answer");
+    puts("  refine ⟨bit,called,GuardExecution.delivered target.safe called,?_⟩");
+    puts("  rw [← count]");
+    puts("  exact whenTrue");
+    puts("");
+    transfer_prices();
+    transfer_run();
+}
+
+fn transfer_agreement(): void {
     puts("-- The result belongs to the actual projected import and argument tuple.");
     puts("-- Returned includes call entry, the return read and a closed callee frame.");
     puts("def GuardAgreement (f : Frame) (r : Reconstruction) (hs : List PublicDecl) :=");
@@ -186,21 +207,9 @@ fn transfer_target(): void {
     puts("    fun yes => ⟨Nat.lt_of_not_ge left,Nat.lt_of_not_ge right,of_decide_eq_true yes⟩,");
     puts("    fun ok => decide_eq_true ok.2.2⟩");
     puts("");
-    puts("theorem guardAgreement {f : Frame} {r hs room}");
-    puts("    (valid : f.body.all Statement.valid = true) (bound : checkGuards f = true)");
-    puts("    (target : TransferTarget r hs (8*f.width) room) :");
-    puts("    GuardAgreement f r hs := by");
-    puts("  intro rows d n i j tail here hit");
-    puts("  have origin := checkedCall valid bound here hit");
-    puts("  refine ⟨origin,?_⟩");
-    puts("  obtain ⟨_,_,_,_,_,count,fit,_⟩ := origin");
-    puts("  obtain ⟨bit,answer,whenTrue⟩ := decisionsTotal n i j");
-    puts("  have called := (GuardExecution.entered target.safe target.decl target.body target.space");
-    puts("    target.words target.width fit).trans answer");
-    puts("  refine ⟨bit,called,GuardExecution.delivered target.safe called,?_⟩");
-    puts("  rw [← count]");
-    puts("  exact whenTrue");
-    puts("");
+}
+
+fn transfer_prices(): void {
     puts("-- Changing only the initial prices cannot alter a guard or a copy.");
     puts("theorem InitialPrices.guards {f p} (init : InitialPrices f p) (vs : List Nat) :");
     puts("    checkGuards (f.prices vs) = checkGuards f := by");
@@ -217,6 +226,20 @@ fn transfer_target(): void {
     puts("  have same := (congrArg (fun rows => rows.all test) init.2).trans (keep p.values 4 0)");
     puts("  exact (keep vs 4 0).trans same.symm");
     puts("");
+}
+
+// The admitted array proof has its own checked dispatch and shares the
+// same structural test of all copy sites, even when a branch is skipped.
+export fn lean_guard_inputs(): void {
+    transfer_inputs();
+    transfer_sites();
+    transfer_agreement();
+    transfer_prices();
+    puts("#print axioms decisionsTotal");
+    puts("#print axioms InitialPrices.guards");
+}
+
+fn transfer_run(): void {
     puts("theorem InitialPrices.withGuards {f k w bytes ss b p slots ids raw gs ts tail h r hs room}");
     puts("    (init : InitialPrices f p)");
     puts("    (ok : validate f k w bytes ss b p slots ids raw gs ts tail h = true)");

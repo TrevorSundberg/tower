@@ -508,7 +508,8 @@ fn checked_body(): void {
     puts("-- The declaration, source execution and caller loans refer to the same");
     puts("-- invocation. Keep the checked signature and both successful executions.");
     puts("def Complete (f : Input) (decl : Declaration) (h : Helper) :=");
-    puts("  signature f.width decl h = true ∧ SameExecution f h ∧ Declined f h ∧");
+    puts("  signature f.width decl h = true ∧ Imported.Selected f.width decl h ∧");
+    puts("  SameExecution f h ∧ Declined f h ∧");
     puts("  ∀ caller e t rs, stateValid caller.heap = true → caller.retiring = 0 →");
     puts("    ∀ entry : Admitted caller e t f.count f.width, admissible caller rs = true →");
     puts("    ∀ st : Bytes, ∃ start z log rows release last counts,");
@@ -535,7 +536,7 @@ fn checked_body(): void {
     puts("theorem complete {f h decl} (header : smallHeader f = true)");
     puts("    (sig : signature f.width decl h = true)");
     puts("    (same : SameExecution f h) (safe : LiveReaders.Safe (expand f)) : Complete f decl h := by");
-    puts("  refine ⟨sig,same,decline header safe,?_⟩");
+    puts("  refine ⟨sig,Imported.selected sig,same,decline header safe,?_⟩");
     puts("  intro caller e t rs valid idle entry loans st");
     puts("  obtain ⟨start,log,z,_,begin,source,target,ok,closed,reads,body,_⟩ := same caller e t entry st");
     puts("  obtain ⟨other,rows,release,last,counts,path,_,_,items,_,whole,freed,ident,total,");
@@ -573,7 +574,7 @@ fn reused_storage(): void {
     puts("  intro st");
     puts("  obtain ⟨start,z,log,rows,release,_,counts,begin,took,ran,_,_,ok,done,_,items,");
     puts("    _,_,_,_,_,_,_,_,_,_,checked,body⟩ :=");
-    puts("    complete.2.2.2 Reuse.caller _ _ Reuse.pending (by decide) rfl entry Reuse.pendingValid st");
+    puts("    complete.2.2.2.2 Reuse.caller _ _ Reuse.pending (by decide) rfl entry Reuse.pendingValid st");
     puts("  exact ⟨start,z,log,rows,release,counts,begin,took,ran,ok,done,items,entry,checked,body⟩");
     puts("#print axioms reuse");
 }

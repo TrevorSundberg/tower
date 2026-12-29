@@ -281272,3 +281272,27 @@ one and four workers. The core-static execution suite also passed.
 Seven programs agreed under graph and fast interpretation, Foundation
 replay, Linux x64 and WASI. The full release recipe uses both Git hooks.
 Local evidence is in tower-language-audit/roadmap-20261229-run-origin.
+
+## Stronghold checks the guard even when the copy is skipped
+
+29 December 2026. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--can-a-skipped-copy-leave-a-reference-usable)
+records the completed local and Jenkins qualification for 572d4a464,
+the failed Wasm timing on the first Jenkins run and the unresolved
+publication receipt. The optional array audit now reconstructs an
+imported guard separately from the private helper. It checks that
+each guard names the actual source and destination, including in
+a skipped copy, and follows the live references through each reached
+instruction. The two edits in the journal leave ordinary output
+unchanged and fail different checks. Both Tower configurations and
+the independent Lean kernel accepted 10,249 declarations. The eight
+guarded examples still need the surrounding heap theorem. These
+changes affect proof generation and replay. Temporal repair, compiler
+admission and generated program execution are unchanged.
+
+The first local run reached its 900 s limit with 208 browser passes.
+The Stronghold journal records the timings. Recheck the full recipe
+after reconciling this journal with the concurrent Flexbox addition.
+
+The second run on c17c18cef rebuilt after the Flexbox changes.
+It timed out after 208 browser passes. Keep all assertions and
+repeat the full qualification on the updated base.
