@@ -281544,3 +281544,40 @@ declarations on three replays each. These are sequential function
 proofs, conditional on the projection and the allocation and stack
 contracts. They establish no guarantee about a temporal repair,
 concurrent callers, program startup or code generation.
+
+### 2026-12-29 · Avoid rebuilding native platform packages for proof registrations
+
+[Jenkins #1356](https://kinmenkill.com/agents/jenkins/job/tower/1356/console)
+built 170dc5181 after f9b3733f7. Queue 5516 waited 912.884 s for
+the Pipeline. Execution from node allocation through cancellation took
+1,206.607 s. All 296 CTests passed, including tower-proof-export-frames
+in 4.88 s. Playwright passed 237 with one skip in 966 s. Node passed
+559 with two skips in 804 s. The five Windows and Apple packages took
+957 s in parallel. Deployment verification started 1,180 s after WASI
+setup. It matched 424 assets and checked Linux defaults before the
+20-minute timeout. Neither required archive file was recorded.
+
+Only cmake/TowerProofTests.cmake changed in the five package input
+sets. CMakeLists.txt includes it inside TOWER_PARSER_ONLY for native
+tests. The following c2c6b6ebf also added proof_loan_rules.tower,
+imported by proof_lean_exported_execution.tower. Neither input feeds
+the Windows or Apple packages. Exclude just these two additional paths.
+Keep verification of producer revisions, archive checksums and extracted
+members. The changed package script itself invalidates all five once.
+
+I compared the original and proposed path lists on the same Git trees
+with git diff-tree -r --raw -z --no-abbrev --no-renames
+--ignore-submodules=none from the empty tree and sha256sum. All five
+original keys changed on both transitions. The new lists give each
+variant the same digest across f9b3733f7, 170dc5181 and c2c6b6ebf.
+All five still change between 63297c007 and f9b3733f7, including
+compiler and graphics edits. This predicts reuse after the initial
+build. Parallel durations cannot be added to predict the overall saving.
+
+I compiled both handoff_objects programs with the pinned Linux x64
+bootstrap, --jobs 1 --library --emit object and clang-19. I ran
+check-handoff in separate scratch directories with the helper and
+shared path list. The old list failed the proof regression. The new
+list passed in 0.13 s. Excluding all cmake files or all scaffolding
+tests failed the corresponding driver check. The same partial clone
+fixture covers both controls. No test, platform or deadline changed.

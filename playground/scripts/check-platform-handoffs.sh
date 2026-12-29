@@ -17,13 +17,15 @@ prepared=$scratch/window-inputs
 mkdir -p "$prepared/build"
 build_handoff_tool "$PWD" scaffolding/tools/handoff_objects "$prepared/handoff_objects"
 build_handoff_tool "$PWD" tests/handoff_objects "$scratch/check-handoff"
-# The Lean audit and its proof driver run separately from the native packages.
-# Keep the driver registration, compiler, shared libraries and examples in the digest.
+# Only the native parser test build includes TowerProofTests.cmake.
+# Keep the compiler, shared libraries, driver and example sources in the digest.
 shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
                ':(exclude)scaffolding/benchmarks'
                ':(exclude)cmake/TowerLeanAudit.cmake'
+               ':(exclude)cmake/TowerProofTests.cmake'
                ':(exclude)scaffolding/examples/proofs/README.md'
                ':(exclude)scaffolding/tests/proof_check.tower'
+               ':(exclude)scaffolding/tests/proof_loan_rules.tower'
                ':(exclude,glob)scaffolding/tests/proof_lean_*.tower'
                playground/scripts ':(exclude)playground/scripts/check-language-ci.sh')
 mkdir "$scratch/partial-clone"

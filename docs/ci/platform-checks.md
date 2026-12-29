@@ -50,12 +50,14 @@ five. The release runs the separate decimal and TextMate gate before packaging. 
 `check-language-ci.sh` launcher, release scheduling in `internal.sh` and
 the standalone benchmarks under `scaffolding/benchmarks/` are excluded.
 The separate proof driver and Lean audit also have private inputs.
-Changes confined to `cmake/TowerLeanAudit.cmake`, `scaffolding/examples/proofs/README.md`,
-`scaffolding/tests/proof_check.tower` and direct siblings matching
-`proof_lean_*.tower` preserve the five package digests. The proof test
-registration, example sources, compiler and Windows driver remain covered.
-The package regression applies the shared Git pathspecs to a proof-only
-change and then adds a Windows driver edit in the same checkout.
+Changes confined to `cmake/TowerLeanAudit.cmake`, `cmake/TowerProofTests.cmake`,
+`scaffolding/examples/proofs/README.md`, `scaffolding/tests/proof_check.tower`
+and its siblings `proof_loan_rules.tower` and `proof_lean_*.tower` preserve
+the five package digests. Only native parser tests load the proof registration.
+The loan rules belong to the proof exporter. The package regression checks
+the shared Git pathspecs against those changes and then verifies that edits
+to `cmake/TowerDriver.cmake` and the Windows driver each invalidate the
+packages independently. The compiler and example sources remain covered.
 If a recipe starts reading an excluded input, update the path
 selection in `check-platform-handoffs.sh` with that recipe.
 An older archive without a digest qualifies only for its original revision.

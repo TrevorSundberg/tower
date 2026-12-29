@@ -7,8 +7,8 @@ extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
 extern fn rename(from: u8*, to: u8*): i32;
 
 // Use the same pathspecs as both the clean-tree check and the package digest.
-// A proof-only change must be invisible, even when it adds a Lean module.
-// A separate change to a driver input in the same directory must still count.
+// Both the standalone proof implementation and its registration are private
+// to the parser tests. Adjacent driver and build inputs must still count.
 fn check_inputs(paths: u8**, count: usize): bool {
     var diff: u8*[8] = {"git", "-C", "child", "diff", "--quiet", "--cached", "HEAD", "--"};
     var args: u8*[32] = default;
@@ -16,12 +16,18 @@ fn check_inputs(paths: u8**, count: usize): bool {
     for (var i: usize = 0; i < countof(diff); ++i) { args[i] = diff[i]; }
     for (var i: usize = 0; i < count; ++i) { args[countof(diff) + i] = paths[i]; }
     if system("cd child && mkdir -p cmake scaffolding/examples/proofs scaffolding/tests") != 0
-        || system("cd child && touch cmake/TowerLeanAudit.cmake scaffolding/examples/proofs/README.md") != 0
+        || system("cd child && touch cmake/TowerLeanAudit.cmake cmake/TowerProofTests.cmake scaffolding/examples/proofs/README.md") != 0
+        || system("cd child && touch scaffolding/tests/proof_loan_rules.tower") != 0
         || system("cd child && touch scaffolding/tests/proof_check.tower scaffolding/tests/proof_lean_owner_join.tower && git add cmake scaffolding") != 0
         || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
         puts("Proof changes invalidated the native packages"); return false;
     }
-    if system("cd child && cp example scaffolding/tests/driver_windows_unit.tower && git add scaffolding") != 0 {
+    if system("cd child && cp example cmake/TowerDriver.cmake && git add cmake") != 0 { return false; }
+    var driver = tool_process("/usr/bin/git", &args[0]);
+    if driver.kind != ToolProcessKind.Exited || driver.exit_code != 1 {
+        puts("The driver build change did not invalidate its package"); return false;
+    }
+    if system("cd child && git restore --staged cmake/TowerDriver.cmake && cp example scaffolding/tests/driver_windows_unit.tower && git add scaffolding") != 0 {
         return false;
     }
     var changed = tool_process("/usr/bin/git", &args[0]);
