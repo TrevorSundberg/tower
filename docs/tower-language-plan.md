@@ -1036,8 +1036,9 @@ at run time, in both interpreters and in a native executable. The
 consumer obtains the snapshot as the stage's result. It is target-owned,
 static storage that lives as long as the program, and the parse tree it
 was copied from can expire after compilation. Only stages call the walker,
-so its queries generate no run-time lookups: the fixture's one lookup with
-rows answers its run-time `child_count`. With 4,000 captured numbers the
+so its queries generate no run-time lookups. The four lookups with
+rows answer the fixture's independent run-time child count, index, rule and
+name queries. With 4,000 captured numbers the
 program's Foundation fell from 2,466,802 to 1,507,196 bytes when this
 landed.
 
@@ -1058,6 +1059,34 @@ handle, name, rule, leaf text, source span and ordered children.
 `syntax_snapshot_is` and `syntax_snapshot_narrow` follow unit productions
 (one child with the same span) as `is` and narrowing do. The fixture now uses
 the module, and its run-time narrowing agrees with the parser's.
+
+An importer can also look up the stored record by its original handle.
+Pass the copy or any subtree explicitly. `syntax_snapshot_find` checks the
+root and then its children in source order, returning a pointer into that
+copy or `null`. Each record is visited at most once. Keep the result of a
+staged lookup when the selection is fixed. Both comparisons here print
+`true`, even though the two numbers have identical text.
+
+```tower
+import tower;
+import library.syntax_snapshot;
+parse Item = Number | '[' $items:Item* ']';
+
+var input = syntax(Item, [7 7]);
+var tree = comptime(syntax_snapshot(input));
+var second = comptime(input.items[1]);
+var saved = comptime(syntax_snapshot_find(tree, second));
+
+var items = syntax_snapshot_member(tree, "items");
+print(syntax_snapshot_find(tree, second) == saved);
+print(saved == &items.children[1]);
+```
+
+The [executable check](../scaffolding/tests/syntax_snapshot_graph.tower)
+also distinguishes a rule from its token at the same span. A missing node
+propagates through find, member and narrow as `null` and through the rule
+test as `false`. A null or empty name never selects an unnamed edge or
+rule. The records still expose those empty labels for inspection.
 
 Proposed, in order:
 

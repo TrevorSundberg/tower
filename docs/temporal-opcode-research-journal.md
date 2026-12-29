@@ -287380,3 +287380,36 @@ eb00098f5 checkout restored and verified all five in 2.91 s. A truncated
 copy of the restored Windows archive then failed checksum verification
 with exit 1. These timings compare local generation under load with
 a focused restore. They do not measure a whole Jenkins build.
+
+### Find a copied syntax record by parser identity · December 29, 2026
+
+An imported Tower module can keep a handle and a pointer into a staged
+[syntax snapshot](../scaffolding/library/syntax_snapshot.tower).
+[The example](tower-language-plan.md#run-time-syntax-snapshots-as-materialized-graphs) uses two identical digits. The
+[execution fixture](../scaffolding/tests/syntax_snapshot_graph.tower) uses
+a rule and token with the same span. `syntax_snapshot_find` compares
+handles in containment order within the supplied tree. It returns the
+address in that copy, with no allocation or index. Cost is linear in the
+records visited with one call frame per level. The caller supplies the
+copy and can keep a pointer selected once during staging. This does not
+extend the lifetime of a compiler ECS store or expose its other components.
+
+Before this change the empty label for an unnamed capture let an empty
+member query select the opening bracket. An empty rule matched punctuation,
+and a second query after a miss could read outside interpreter memory.
+Find, member and narrow now propagate a missing node. Named queries reject
+null and empty labels while the stored strings remain available.
+
+On Linux x64 with LLVM 19, Graph, Fast, Foundation replay, native code
+and WASI agreed on six cases, including captures of the same operand in
+two generic specializations. The fixture kept four run-time lookups.
+The standalone example generated none. Seven runs of 20 million existing
+member and narrowing pairs took 57–58 ms each before and after on one
+CPU. These are whole-process measurements, too close to show a speedup.
+
+The standalone `tower-execution` CTest stopped after 152 s at an older
+assertion that expected “integer” for `p += {x:1}`. Both the original and
+rebuilt drivers point to column 46 and name `P_add`. Defining it gives 7
+for a starting value of 6. Keep the rejection, require the full missing
+operator and replacement hint from `c2c43cf7c`. The full standalone
+execution suite passed in 177.17 s on the rerun. No checks were removed.

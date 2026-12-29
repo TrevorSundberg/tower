@@ -40,6 +40,28 @@ fn rules(node: SyntaxSnapshot*, rule: u8*): usize {
 var captured = snapshot_value([1 [2 3] "x"]);
 var tree = comptime(syntax_snapshot(captured));
 
+// Keep the last digit's handle and a pointer into the copy through staging.
+// Its rule and token occupy the same span but identify distinct entities.
+var digit = comptime(captured.items[1].items[1]);
+var saved = comptime(syntax_snapshot_find(tree, digit[0]));
+
+fn lookup_checks(): bool {
+    var items = syntax_snapshot_member(tree, "items");
+    var group = syntax_snapshot_member(&items.children[1], "items");
+    var value = syntax_snapshot_find(tree, digit);
+    if value != &group.children[1] || saved != &value.children[0] {
+        return false;
+    }
+    var absent = syntax_snapshot_find(&items.children[0], digit);
+    return syntax_snapshot_find(tree, captured) == tree
+        && syntax_snapshot_find(group, saved.handle) == saved
+        && saved.start == value.start && saved.end == value.end && saved.text[0] == b'3'
+        && absent == null && syntax_snapshot_find(absent, captured) == null
+        && syntax_snapshot_member(absent, "items") == null && !syntax_snapshot_is(absent, "Number")
+        && syntax_snapshot_member(tree, "") == null && syntax_snapshot_member(tree, null) == null
+        && !syntax_snapshot_is(&tree.children[0], "") && syntax_snapshot_narrow(items, null) == null;
+}
+
 // Eight token leaves in sixteen records, holding the numbers 1, 2 and 3.
 fn graph_checks(): usize {
     var value: usize = 0;
