@@ -128,6 +128,9 @@ check_linkers() {
   release_phase_boundary 'linker handoffs'
   bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "$reactor_sha" "$core_state/ide.wasm"
   release_phase_boundary
+  # The parallel linker lane already waits for the installed native tools.
+  # Its private ELF images can be verified while language fixtures run.
+  if [[ $early_reactors == true ]]; then TOWER_BUILD_JOBS=$((budget >= 14 ? 4 : 2)) check_hosted_elf; fi
 }
 prepare_threaded_reactor() {
   release_phase_boundary 'threaded reactor'
@@ -211,6 +214,20 @@ check_browser_release() {
   bash playground/scripts/check-release-browser.sh --reporter=list
   release_phase_boundary
 }
+# The native receiver uses the installed Chromium driver and private outputs.
+# It has no browser server and must finish before the isolated splice timings.
+check_atlas() (
+  release_phase_boundary 'atlas receiver on SwiftShader'
+  atlas="$repo/scaffolding/examples/shader_compute/atlas_mip"
+  chromium=$(cd "$repo/playground" && node -p 'require("node:path").dirname(require("playwright").chromium.executablePath())')
+  export TOWERC="$native/towerc" SDK=/usr TOWER_LLVM_ROOT="$(dirname "$llvm_bin")"
+  export VULKAN_LOADER="$chromium/libvulkan.so.1" VK_DRIVER_FILES="$chromium/vk_swiftshader_icd.json"
+  export VK_ICD_FILENAMES="$VK_DRIVER_FILES" LD_LIBRARY_PATH="$chromium${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  unset TOWER_SHADER_RESOURCES ATLAS_EDIT
+  bash "$atlas/build.sh" "$core_state/atlas-shader" vulkan
+  bash "$atlas/device.sh" "$core_state/atlas-shader" "$core_state/atlas-device" native
+  release_phase_boundary
+)
 check_wasi() {
   local tools="${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin"
   release_phase_boundary 'WASI tests'
@@ -236,6 +253,11 @@ check_platforms() {
   python3 tests/test-precommit-gate.py
   release_phase_boundary 'language checks'
   bash playground/scripts/check-language-ci.sh
+  release_phase_boundary
+  if [[ $early_reactors == false ]]; then check_hosted_elf; check_wasi; check_package_handoffs; fi
+}
+check_hosted_elf() {
+  local revision ci_output
   release_phase_boundary 'hosted ELF'
   revision=$(git rev-parse --verify HEAD)
   ci_output="$repo/build/jenkins-checks"
@@ -252,7 +274,6 @@ check_platforms() {
     (cd "$ci_output" && sha256sum --check "$artifact.sha256")
   )
 
-  if [[ $early_reactors == false ]]; then check_wasi; check_package_handoffs; fi
   release_phase_boundary
 }
 check_package_handoffs() {
@@ -342,7 +363,8 @@ if (( budget >= 12 )); then
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
-  export -f run_core_lane
+  release_goals+=(atlas)
+  export -f run_core_lane check_atlas check_hosted_elf
   export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
@@ -383,9 +405,9 @@ core: native-check native-language address thread
 	@echo "Native, ASan and TSan core checks passed in $$(( $$(date +%s) - core_deadline + core_budget ))s (including builds)"
 ide:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_ide
-# The IDE tests read the frozen image. Give the next available slot to
-# the portable reactor first so site packaging can start as soon as it is ready.
-ide-tests: reactors
+# Give the compiler package and script image the first free slots.
+# The IDE tests read the frozen image and can overlap site packaging.
+ide-tests: reactors | $(if $(strip $(site_deps)),compiler-project script-image)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide-tests "$$LINENO" "$$BASH_COMMAND"' ERR; check_ide
 reactors: ide packages
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
@@ -415,8 +437,9 @@ platforms: $(core_dep)
 # native build. Apple uses private source checkouts and neither reads the site.
 handoffs: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" handoffs "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_package_handoffs
-# The browser suite waits for the site. These programs need only the finished compiler.
-program-pages: $(if $(strip $(site_deps)),native-inputs)
+# The browser needs both the site and the shorter page builds. Run the
+# latter alongside site packaging after its compiler inputs are ready.
+program-pages: $(if $(strip $(site_deps)),native-inputs) | $(if $(strip $(site_deps)),compiler-project script-image)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" program-pages "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=3 build_program_pages
 browser: site program-pages $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
@@ -424,6 +447,9 @@ node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
 linkers: site core
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" linkers "$$LINENO" "$$BASH_COMMAND"' ERR; check_linkers
+.PHONY: atlas
+atlas: site
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" atlas "$$LINENO" "$$BASH_COMMAND"' ERR; check_atlas
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -439,21 +465,11 @@ else
   check_node_exports
   build_program_pages
   check_browser_release
+  check_atlas
 fi
 # Both the per-edit and cached-load limits need the parallel build to drain.
 release_phase_boundary 'temporal compiler splice timings'
 TOWER_SPLICE_TESTS="$repo/build/native-opcodes" "$core_state/opcode-fixture-project"
-release_phase_boundary 'atlas receiver on SwiftShader'
-(
-  atlas="$repo/scaffolding/examples/shader_compute/atlas_mip"
-  chromium=$(cd "$repo/playground" && node -p 'require("node:path").dirname(require("playwright").chromium.executablePath())')
-  export TOWERC="$native/towerc" SDK=/usr TOWER_LLVM_ROOT="$(dirname "$llvm_bin")"
-  export VULKAN_LOADER="$chromium/libvulkan.so.1" VK_DRIVER_FILES="$chromium/vk_swiftshader_icd.json"
-  export VK_ICD_FILENAMES="$VK_DRIVER_FILES" LD_LIBRARY_PATH="$chromium${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-  unset TOWER_SHADER_RESOURCES ATLAS_EDIT
-  bash "$atlas/build.sh" "$core_state/atlas-shader" vulkan
-  bash "$atlas/device.sh" "$core_state/atlas-shader" "$core_state/atlas-device" native
-)
 release_phase_boundary 'deployment verification'
 npm run test:deployment --prefix playground
 release_phase_boundary

@@ -172,6 +172,8 @@ fn single():void {
         project(s,ptr,&edits[0])==0,"no change");
     set_packet(data,ptr,11,11,0,0);
     require(tw_native_heap_image(s,2,3,data,sizeof(packet),null,0) && s.staged,"equal select");
+    require(s.repair_bytes == s.draft.input.capacity+s.draft.deltas.capacity*sizeof(Edit) &&
+        s.repair_bytes != 0,"Missing packet preview bytes");
     proof(s,ptr,&wanted[0]);
     require(!tw_native_accept(s,4) && tw_native_discard(s,3) && !tw_native_accept(s,3) &&
         !tw_native_heap_image(s,2,3,data,sizeof(packet),null,0),"discard");
@@ -1529,6 +1531,83 @@ fn check_indexed_preview(): void {
     require(!evaluate(&s,&packet[0]) && s.problem == null,"Preview followed a stale index");
 }
 
+fn parity_step(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    require((site == 2 || site == 3) && size == sizeof(u64),"Wrong scalar in repair run");
+    var x = *bits(u64*,slots[1]);
+    *bits(u64*,slots[0]) = site == 2 ? x & 1 : x + 10;
+    *written = sizeof(u64);
+}
+
+// Stop before a fourth eligible site. Changing the stored byte can
+// leave parity unchanged, in which case the add has no callable entry.
+fn check_word_run(): void {
+    var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
+    var scalar: function(void,u32,void**,void*,usize,usize*) = parity_step;
+    var steps: CompiledEntryStep[6] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:64,inputs:{5,0,0},callback:bits(void*,read)};
+    steps[2] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:SerialMasked | (1<<SerialWidthBits) | 64,
+        inputs:{1,0,0},callback:bits(void*,scalar)};
+    steps[3] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{2,0,0},..default};
+    steps[4] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{3,0,0},..default};
+    var changes: u8[3] = {3,5,4};
+    foreach (var after in &changes) {
+        var original = (convert(u64,1)<<40) | 3;
+        var live = original;
+        var address = bits(usize,&live);
+        var s: Serial = {sites:countof(steps),steps:&steps[0],limit:8,..default};
+        var lane = &s.coordinator;
+        lane.owner = &s;
+        s.lane = lane;
+        defer dispose(&s.draft);
+        defer dispose(&s.old);
+        defer release_work(&s);
+        require(open_lane(&s,lane),"No initial word run");
+        claim(&s,address,sizeof(live),Area.Loan,0);
+        append(&s,{site:5,value:convert(u64,address),..default},site_binding(lane,5));
+        visit(&s,NativeOpcode.Load,original);
+        visit(&s,NativeOpcode.Scalar,1);
+        visit(&s,NativeOpcode.Scalar,11);
+        require(s.problem == null && lane.pc == 4 && draft_count(&s.draft) == 4,"Wrong initial word run");
+        s.old = s.draft;
+        s.draft = default;
+        s.accepted = 1;
+        release_work(&s);
+        require(open_lane(&s,lane) && validate_order(&s),"Missing prior word bindings");
+        claim(&s,address,sizeof(live),Area.Loan,0);
+        // Only the low byte comes from the new store. For the parity
+        // convergence case also change the next byte through the loan.
+        // Recover the remaining bytes from history even if live is stale.
+        live = 0;
+        var next = (original & ~convert(u64,255)) | convert(u64,after);
+        if after == 5 {
+            var edit: Edit = {address+1,0,1};
+            var incoming: LoanEdits = {data:&edit,length:1,..default};
+            defer release_private(incoming.runs.data);
+            require(seed_edits(&s,&incoming),"Missing second byte");
+            next |= 1<<8;
+        }
+        var writer = append(&s,{value:convert(u64,after),..default},null);
+        transfer(&s,address,1,&after,writer);
+        var ptr = append(&s,{site:5,value:convert(u64,address),..default},site_binding(lane,5));
+        var changed = (after & 1) == 0;
+        steps[3].callback = changed ? bits(void*,scalar) : null;
+        var result = visit_until(&s,NativeOpcode.Load,0,4);
+        var t = &s.draft;
+        require(s.problem == null && lane.pc == 4 && result == (changed ? 10 : 11) &&
+            draft_count(t) == 5 && t.stats.occurrences == 3 && t.stats.edges == 3 &&
+            t.stats.executed == (next == original ? 0 : changed ? 3 : 2),"Missed convergence or run boundary");
+        require(draft_word(t,ptr+1) == next && t.uses.length == 2 &&
+            t.uses.data[0].writer == writer && t.uses.data[1].writer == 0 &&
+            t.uses.data[0].reader == ptr+1 && t.uses.data[1].reader == ptr+1,
+            "Word run lost a partial writer or recovered the wrong bytes");
+        for (var i: u32 = 1; i <= 3; ++i) {
+            var row = read_visit(t,ptr+i);
+            require(row.site == i && row.inputs[0] == ptr+i-1 && site_binding(lane,i).latest == ptr+i,
+                "Word run kept a stale operand");
+        }
+    }
+}
+
 // Recording can use the observed scalar. Changing only the third input
 // must invalidate that result even when the first two values still match.
 fn check_third_input(): void {
@@ -1821,10 +1900,11 @@ fn check_small_columns(): void {
     s.old.use_count = 8;
     s.old.tails.length = 8;
     var draft = &s.draft;
-    require(prepare_dependencies(&s,null) && draft.first.capacity == 0 &&
+    require(!needs_dependencies(&s,0) && prepare_dependencies(&s,null) && draft.first.capacity == 0 &&
         draft.uses.capacity == 0 && draft.tails.capacity == 0,"Reserved short columns before use");
     s.old.first.length++;
-    require(prepare_dependencies(&s,null) && draft.first.capacity >= 9,"Missing larger visit reservation");
+    require(needs_dependencies(&s,0) && prepare_dependencies(&s,null) &&
+        draft.first.capacity >= 9,"Missing larger visit reservation");
     s.old = default;
     check_first_input(false);
     check_first_input(true);
@@ -1853,7 +1933,8 @@ fn check_first_input(globals: bool): void {
     var change: Edit = {address,7,19};
     var edits: LoanEdits = {data:&change,length:1,..default};
     defer release_private(edits.runs.data);
-    require(prepare_dependencies(&s,&edits) && s.problem == null,"Cannot seed first byte edit");
+    require(needs_dependencies(&s,0) == globals && needs_dependencies(&s,edits.length) &&
+        prepare_dependencies(&s,&edits) && s.problem == null,"Cannot seed first byte edit");
     var line = find_line(&s.draft.pages,address-address%LineSize,address,0);
     require(line != null && line.before[address%LineSize] == 7 && line.after[address%LineSize] == 19,
         "Lost the original value before projecting the edit");
@@ -1930,7 +2011,13 @@ fn held_packet(far: usize, hide: bool): void {
         l.tail_packet = packet;
         var previous = l.tail.old.input.data;
         expect_tail(&l,&l.head_bytes[0],&next[0]);
+        var before = history_storage(l.tail,&l.tail.old);
         require(stage_tail(&l,++revision,n),"Stage loan change");
+        if far != 1 {
+            var growth = history_storage(l.tail,&l.tail.old)-before;
+            require(l.tail.repair_bytes == growth+l.tail.draft.deltas.capacity*sizeof(Edit) &&
+                l.tail.repair_bytes != 0,"Missing unread loan preview storage");
+        }
         proof(l.tail,ptr,&l.tail_bytes[0]);
         require(tw_native_discard(l.tail,revision) && !tw_native_accept(l.tail,revision) &&
             l.head.old.deltas.length == n,"Discard consumed the predecessor edits");
@@ -1943,6 +2030,8 @@ fn held_packet(far: usize, hide: bool): void {
         } else {
             require(m.inspected == 0 && m.executed == 0 && l.tail.draft.input.data == null,
                 "Unobserved loan scanned guest items or copied the packet");
+            require(l.tail.repair_bytes == l.tail.draft.deltas.capacity*sizeof(Edit),
+                "Charged retained preview buffers again after discard");
         }
         settle_tail(&l,revision,&next[0]);
         if far != 1 { require(l.tail.old.input.data == previous,"Replaced an unchanged packet"); }
@@ -2131,6 +2220,7 @@ fn check_serial_preview(): i32 {
     check_writer_masks();
     check_line_indices();
     check_corrected_words();
+    check_word_run();
     check_third_input();
     check_indexed_load();
     check_indexed_preview();

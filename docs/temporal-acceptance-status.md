@@ -25,6 +25,43 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 29 · Consecutive loads and scalars
+
+The [shared validator](temporal-opcode-research-journal.md#december-29--validating-consecutive-loads-and-scalars-in-the-same-lane)
+reduced dispatches into the visitor by 35% during an Intgine movement
+correction. The guest executed the same operations. All three measured
+corrections still exceeded a 45 Hz tick. The Stronghold insertion and undo
+matched fresh histories and clean builds. Each repair executed about
+32 thousand operations but inspected 31 million and still took about
+9 seconds versus 1.6 seconds for ordinary compilation through Foundation.
+Changing the imported operand from 23 to 24 reran 526 operations.
+The final writers of all 71 bytes of the later independent function's
+Foundation stayed reusable. Inserting a digit moved that output by one
+byte and reran all 32 writes to it. Both edits still inspected over
+31 million operations.
+
+Native x64 and Wasm each accepted 11,950 edits in the extended suites.
+Wrong results, refusals, fallbacks, history failures, slow repairs and
+excess peaks were each zero there. In a separate series of cold Wasm
+processes, three import scan repairs missed the deadline at revision 9.
+A separate Wasm bulk expression check missed once at revision 129.
+After merging byte recovery, a standalone Wasm callback check missed
+once at revision 2. After a compiler update, nine further standalone
+misses covered callback and import scan.
+Another refresh missed import scan revision 9. In the next 256 processes
+there were two more misses on that edit and one on callback. On the
+06a2cbc64 base callback missed twice more. On 170dc5181 it missed
+three more times. The full gate also missed Wasm literal scan revision
+36, bringing the count to 24 timing failures. That edit ran 487 of 534
+operations in 3.312 ms against a 0.695 ms limit. The following 64
+isolated launches passed. The cause of the outlier remains open.
+Four additional misses with phase timers and one with Wasm compilation
+tracing are separate. The full compiler sweeps remain open.
+
+The linked host now measures preview storage even when no load observes
+an incoming edit. The seven-byte test charged 192 bytes on x64 and 128
+on Wasm, falling by 64 bytes on retry after discard reused the inbox.
+
 ### December 28 · Shifting links in the compiler's history
 
 In the [Stronghold insertion and undo](temporal-opcode-research-journal.md#december-28--sharing-memory-dependencies-across-shifted-calls),

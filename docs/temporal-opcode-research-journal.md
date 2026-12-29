@@ -281581,3 +281581,946 @@ shared path list. The old list failed the proof regression. The new
 list passed in 0.13 s. Excluding all cmake files or all scaffolding
 tests failed the corresponding driver check. The same partial clone
 fixture covers both controls. No test, platform or deadline changed.
+
+## December 29 · Validating consecutive loads and scalars in the same lane
+
+In the four-player Intgine movement fixture, the first correction from
+190 ticks ago dispatched 224,461 operations but inspected 4,053,432.
+For 82 ticks the fraction executed was below 1% and the host still
+inspected every occurrence. In a separate diagnostic at tick 3, three
+loads from incoming memory reached 194 of 20,517 recorded rows through
+their users. That includes dependencies that may converge. The two
+threaded histories did not have aligned row IDs, so that traversal
+cannot identify the changed values by comparing row numbers.
+
+### Shared native host
+
+The ordered visitor now keeps the current lane while it validates a run
+of word loads and scalar results with at most two dynamic inputs.
+A single return to the scheduler can cover several occurrences. Each
+occurrence resolves the current producer, checks the operand bits and,
+for a load, consumes the current memory versions. An equal result can
+keep the next consumer reusable. There is still a separate history row
+and execution decision for each operation. No new persistent storage,
+new guest annotations or change to the compiled operation ABI.
+
+The visitor returns before the scheduled site, a third input, a control
+transfer, a store or any other ineligible instruction. Initial recording
+still advances one observed operation at a time. Call and input alignment
+remain in effect. An insertion into the binding table can promote it to
+dense storage, so take the operand view after binding each site.
+This is a change to the validator. Dirty scalars still invoke their
+typed callbacks separately.
+
+In `serial_preview.tower`, give a load a different writer with the same
+byte, change 3 to 5 and then test 3 to 4 from the same base. The three
+cases must execute 0, 2 and 3 operations respectively. The add has no
+callback when the mask converges. Check the new writer, all three operand
+links and the stop before a fourth eligible operation. Removing the stop
+test in a private x64 build triggered the expected boundary failure.
+Keep the third-input and shifted-call tests.
+
+On Linux x64 with LLVM 19, run the linked preview and the compiler splice
+suites on x64 and Wasm, then nine longer histories per target. Include
+binary input, insertions, deletions, cancellation, heap movement, call
+targets and recursive control. Each target accepted 11,950 edits, with
+1,817 cancelled previews, 1,772 no-ops and 1,184 broad edits. Wrong
+results, refusals, fallbacks, history failures, slow repairs and excess
+peaks were each zero in those suites. Cold process repetitions are
+reported separately below.
+
+### Compiler edit and undo
+
+Use `retained_frontend --check` with the Stronghold guest from
+8971c4908 on a Xeon Gold 6130 pinned to CPU 25. Reuse the exact guest,
+runtime and ordinary oracle objects in both PIEs, linking the e7cfe8915
+host first and the grouped host second. Generate the compiler IR at O1
+without loop load elimination or either vectorizer. Lower the recorded
+guest with llc O0 and the ordinary oracle with O1. In import pair 0007,
+use the pointer order `&n`, `&x` and change `n + 23` to `n + 123` and
+back. The caller uses an alias and contains an independent function.
+
+| Input | Previous / grouped time, s | Inspected | Executed | Grouped live bytes |
+| --- | ---: | ---: | ---: | ---: |
+| First recording | 86.672 / 89.986 | 627,002,981 | 627,002,981 | 4,598,679,680 |
+| Insert | 9.130 / 9.145 | 31,125,741 | 31,711 | 4,662,309,284 |
+| Undo | 10.745 / 9.327 | 31,125,762 | 31,732 | 4,617,611,560 |
+
+Each repair reused 595,877,219 operations in matched calls. The two
+hosts inspected and executed the same counts. Each kept one recording
+across a discarded preview, rejected late publication, insertion and undo.
+Compare each repair with the corresponding fresh session in its process,
+including literal rows. The comparison checks execution order, operands,
+byte producers, writer births, aggregate bytes and a semantic digest.
+For both hosts, 627,003,942 rows after insertion and 627,003,963 after
+undo matched the fresh recordings. Wrong results, refusals, fallbacks,
+history mismatches and storage violations were each zero. Neither repair
+met the 90% dispatch criterion. The grouped draft peaks were 1,240,809,414
+and 1,337,008,698 bytes. In that process the corresponding cold histories
+used 4,598,651,784 and 4,598,679,680 bytes. Including cold checks, wall,
+user and system time were 387.65, 367.88 and 19.73 s before, and 397.26,
+377.61 and 19.60 s after. Peak RSS was 10,395,908 and 10,395,740 KiB.
+
+Clean and retained Foundation, diagnostics, object code and executables
+matched byte for byte at one and four jobs. Graph, Fast and both native
+executables printed 96, then -4, then 96. Emitting objects from retained
+Foundation is a separate ordinary build. The check gives no evidence of
+reuse inside LLVM or a separate dispatch count for the independent
+function. One process per layout does not establish a speedup. Ordinary
+compilation to Foundation still won at 1.61 and 1.63 s against 9.14 and
+9.33 s for repair. Investigate traversal and writer installation across
+the 31 million inspected operations.
+
+### Linked Intgine correction
+
+Use the same compiled tick, library and generated four-player deathmatch
+in both builds. Two bots and two human input lanes run on CPUs 20, 22,
+24 and 26 with four requested workers. The correction uses a scheduled
+worker, and ordered validation inside it remains serial. Edit the first
+human's tick 1 after 190 predicted ticks. For the first two cases confirm
+idle input at tick 2, so the correction changes only one input packet.
+Leave the third unconfirmed to carry fire forward. Alternate order in
+four pairs per case. Compare medians through the last corrected projection.
+
+| Correction | Previous / grouped ms | Inspected | Executed | Previous / grouped sum of interval history, MB |
+| --- | ---: | ---: | ---: | ---: |
+| Movement | 316.78 / 288.06 | 4,053,432 | 224,461 | 134.19 / 134.20 |
+| One aimed shot | 52.47 / 50.60 | 507,574 | 23,646 | 136.73 / 136.72 |
+| Held fire | 353.83 / 348.20 | 4,124,357 | 678,071 | 151.32 / 151.30 |
+
+The 24 runs matched per-tick occurrence, execution and inspection counts.
+Poses and ordered events matched a fresh one-worker Tower simulation,
+including return to live play. Starting from 60 events, one shot yielded
+64 events at projection and held fire yielded 84, then 85 after one more
+tick. Those are different edits from the earlier two-player fixture.
+Incoming changed-byte counts for the firing cases varied between
+processes. The history column sums the recorder's interval reports and
+does not measure unique physical memory.
+
+For movement, median whole-process wall, user and system seconds were
+1.145, 1.105 and 0.17 before and 1.110, 1.045 and 0.185 after. Peak RSS
+reached 200,212 and 200,232 KiB. The grouped runs averaged about 4 ms
+per forward tick. In all twelve grouped runs the first tick exceeded
+16.67 ms and one also exceeded 22.22 ms. No later forward tick exceeded
+16.67 ms. Even the fastest median correction exceeded both budgets.
+The small differences in the firing cases need more samples. These
+observations cover the linked native fixture only. They establish
+neither Unity behavior nor a new C# comparison.
+
+In a separate movement run, Valgrind 3.19 Callgrind collected only
+`tower.fn.validate_order`. Across 190 entries, calls to the visitor fell
+from 4,047,922 to 2,629,053 and inclusive host instructions from
+2,282,574,079 to 2,124,569,608. This removes about 35% of the outer
+dispatches and 6.9% of host instructions there. The guest work stayed
+the same. Next follow immediate producers across scalar fan-in and exact
+store/reload links, including address, decision and effect users. The
+movement case needs to avoid inspecting unchanged occurrences, too.
+
+### Wasm timing remains open
+
+The reported e7cfe8915 callback revision 2 on another machine ran 36
+of 37 operations. At 795,911 ns versus 195,616 ns fresh it missed by
+2,487 ns. On 8971c4908, Jenkins #1330 recorded Wasm source scan
+revision 24 at 1,470,207 ns versus 591,406 ns fresh for 7,826 of 8,023
+operations. That missed by 83,098 ns. Jenkins #1331 passed the rerun.
+Keep both misses. No checks, platforms, clocks or limits changed.
+
+On this host, run Node 24.22.3 on CPUs 16–31 without extra runtime flags.
+Use 48 new processes each for callback, import scan, recursive and source
+scan with `wasm_host.mjs`. The first 192 unmodified processes all passed.
+In a second series alternating order, the baseline missed callback
+revision 2, import scan revision 6 and recursion revision 58. An early
+version of the grouped visitor missed callback revision 2 in the same
+pair, and import scan revision 116. A separate compiler trace showed
+Liftoff compiling validation helpers on the first edit. The trace adds
+overhead and does not establish the cause of a particular gate failure.
+
+With the grouped visitor and the operand lookup after binding, two of
+48 callback processes missed revision 2. The old host missed once on
+recursion. The old trace entered dependency preparation on an empty
+input with no page, no dense private globals and no incoming loan edits.
+The first allocation covers all short columns. Two attempts to move
+empty setup into a separate function still emitted 1,329 and 1,362
+bytes for the first call, versus 1,291 before. LLVM had inlined the
+seeding code. Moving the decision into the caller left a 96-byte
+column check there. Splitting out row decoding saved only 47 more bytes
+and was not retained.
+
+Check for any incoming edit, a previous page, a dense private global
+or a column large enough for a reservation hint before entering setup.
+Tests cover the first incoming edit with and without private globals,
+a global with different registered and physical bytes, and either side
+of the eight-entry reservation threshold. In 64 alternating pairs the
+prototype reduced the median worst callback repair from 459 to 415 µs.
+Seven callback processes missed before and three after. Recursion missed
+once in each group.
+
+Run the original 48 pairs per guest again after adding the tests.
+For callback the worst broad repair per process had median / p95 of
+519 / 648 µs on the published binary and 416 / 514 µs on the candidate.
+Both had zero missed deadlines in this repetition. The callback module
+including the new tests grew from 534,095 to 537,668 bytes. Whole-process
+median wall, user and system seconds went from 0.07, 0.08, 0.02 to
+0.08, 0.09, 0.02. Peak RSS rose from 53,684 to 57,420 KiB. This records
+the cold-process cost as well as the measured repair interval.
+
+Across these four workloads the published binary accepted 22,464 edits,
+2,496 broad, with no misses. The candidate accepted 22,302, 2,457 broad.
+Three import scan processes missed the deadline at revision 9 on the
+34-byte input and ended before subsequent histories. All executed 429 of
+456 operations. Repair / fresh times in ns were 3,245,370 / 118,522,
+3,324,190 / 122,165 and 3,270,505 / 95,693. This reproduces the reported
+34-byte miss. Each group had zero wrong results, zero refusals, zero
+fallbacks, zero history failures and zero peak violations. All three
+timing misses fail acceptance.
+
+In a separate 72-process syscall trace without Node flags, six import
+scans missed revision 6 and none missed revision 9. Some V8 threads
+slept in Abseil CPU frequency measurement. This does not explain the
+ordinary runs conclusively. On the unmodified base, Jenkins #1332 also
+missed revision 28 in the 923-byte growth test, 11,074 of 11,099
+operations in 2,352,330 ns against 1,031,088 fresh. Check the expensive
+growth and publication paths separately from cold compilation. The
+slowest completed overlapping stages were Playwright at 852 s, Node at
+705 s and bootstrap comparison and language checks at 627 s each. Share
+any duplicated setup while keeping the distinct checks and platforms.
+
+### Final linked checks
+
+Relink the same compiler guest with both changes, including the shorter
+setup path. First recording took 87.100 s. Insertion and undo took
+8.984 and 9.227 s against ordinary compilation at 1.577 and 1.591 s.
+They executed 31,711 and 31,732 operations. Both semantic digests, row
+counts and outputs matched the oracles. Wrong results, refusals,
+fallbacks, history mismatches and storage violations were each zero.
+The complete check including fresh recordings took 388.73 s wall,
+371.51 s user and 17.17 s system with 10,395,592 KiB peak RSS.
+
+With both changes, repeat four alternating pairs on each linked Intgine
+input. All 24 runs matched the expected events, poses and per-tick counts.
+Median correction time through projection went from 302.42 to 289.76 ms
+for movement, 52.18 to 50.14 ms for one shot and 367.62 to 346.66 ms for
+held fire. On movement the whole-process median wall, user and system
+times went from 1.12, 1.07 and 0.17 s to 1.10, 1.05 and 0.195 s. Peak
+RSS reached 200,956 and 201,364 KiB. This still misses the frame budget.
+
+Keep commands, input hashes, outputs and costs locally under
+`build/temporal-read-paths/evidence` in the Temporal checkout. See
+`commands.md`, `checked/run.log`, `game/release-pairs/costs` and
+`qualification/*.checkpoints` for the staged tree and full recipe.
+
+### Standalone splice check before qualification
+
+Wasm bulk expression revision 129 ran 64 of 64 operations. Repair at
+5,341,140 ns exceeded the 530,906 ns limit for a fresh 20,604 ns
+recording. The group accepted 79 edits with 79 cancellations and zero
+wrong results, refusals, fallbacks, history failures or excess peaks.
+All 64 new processes on that same module passed. Per-process worst
+broad repair times ranged from 28,003 to 59,730 ns with a median near
+30 µs. The next complete standalone splice run passed on the same
+products. Keep the initial failure as an unexplained timing miss.
+The two logs end in `.first.splice.log` and `.splice.log`.
+
+Separately, audit peak reporting before extending sparse repair to more
+linked inputs. In `inspect_changes` the draft measurement depends on
+pending load changes. Packet-only or unread incoming edits can still
+grow the inbox or page map. Count that storage even across cancellation
+and compare intermediate memory producers before heap projection
+discards their links.
+
+### Integrating byte recovery from 62735de72
+
+The complete local recipe passed on tree `e2aca285e9` in 889 seconds.
+The remote advanced from `ff40f6099` during that run so the hook
+prevented the commit. Playwright took 718 s, Node tests 543 s and
+bootstrap comparison 475 s in overlapping phases. The checkpoint file
+is `qualification/e2aca285e9-020713.checkpoints`.
+
+Keep both changes and test the combined memory path. The grouped load
+now reads eight bytes in the regression. Its low byte comes from a new
+store and its high bits must survive clearing the physical word. In
+the odd-to-odd case the next byte also changes through an incoming edit.
+Check the full word, both writer links and convergence. The test first
+used an eight-bit parity descriptor. Correcting the descriptor to match
+the 64-bit operand kept the complete results unchanged. Removing the
+scheduler stop in a private native build failed the boundary assertion.
+
+On the combined host the x64 and Wasm suites again accepted 11,950 edits
+each. Each recorded zero wrong results, refusals, fallbacks, history
+mismatches, timing violations and excess peaks. See `combined64` and
+`combined64-sweep`. The paired Intgine costs, Stronghold times and cold
+process measurements above predate the concurrent byte recovery change.
+
+For the combined binary the standalone callback check reproduced the
+three-byte miss at revision 2, from empty input to `Laa`. It executed
+36 of 37 operations, taking 569,135 ns against 33,923 ns fresh. The
+550,884 ns deadline missed by 18,251 ns. The group accepted 48 edits,
+with 8 cancellations and no wrong results, refusals, fallbacks, history
+failures or excess peaks. Across 64 new processes using the same module
+the worst broad repair per process ranged from 393,909 to 520,340 ns.
+All passed, as did the complete standalone repeat. Keep the failure
+record in `qualification/1de444a56a-preflight-022505.first.splice.log`.
+No individual timing observation establishes the cause.
+
+A compiler rule change landed during qualification of `45f333a5aa`.
+Stopped its obsolete recipe and drained its three core groups before
+rebasing on `78316150e`. The 121 s partial log is
+`qualification/45f333a5aa-022851.checkpoints`. No pass or commit.
+The shared host and combined regression hashes stayed unchanged.
+
+On the rebuilt compiler, the next standalone callback check at
+revision 2 ran 36 of 37 operations in 548,304 ns against 31,996 ns
+fresh. It missed by 310 ns. Three more of 64 cold processes missed
+that same edit. In 48 further alternating pairs on four guests, the
+candidate had three callback misses and two import scan misses. The
+private variant freed vector backing storage before a single trace
+reset. It reduced the Wasm disposal body from 1,376 to 907 bytes but
+still missed once on callback and twice on recursion. Median worst
+callback repair per process went from 431 to 426 µs. Total median
+repair time for the 48 edits in a process rose from 1,172 to 1,210 µs.
+Discard that variant. No timing or setup rules changed. The complete
+standalone repeat passed on the unchanged compiler products. Keep
+`qualification/2cf34243cb-preflight-023129.first.splice.log` and
+`reduce/pairs`. The five misses above and these nine additional
+observations on the candidate are all failures. Separately, Jenkins
+#1334 on the earlier `ff40f6099` base missed Wasm recursion revision
+100 at 3,242,589 ns against 112,915 ns fresh. First-use compilation
+alone cannot explain all the timing misses.
+
+Tree `980d0cf7dd` failed the two native file-request checks. The previous
+interrupted gate had passed the storage writer and stopped before its
+paired reader. Reproduced both diagnostics by running `linux_programs
+requests first` twice then `requests second` once on a private copy.
+The two leftover files matched the failing fixture byte for byte.
+Drained the failed run, kept those two files with the logs and verified
+a complete first/second pair now passes with empty storage afterward.
+Both opcode targets passed before the stop. See
+`qualification/980d0cf7dd-024148.checkpoints` and the adjacent
+`.requests.*` files. No tests were changed. Let the paired reader
+finish across further upstream changes.
+
+### Local qualification on 78316150e
+
+Tree `bda81df42e` passed both compiled targets, 79, 8 and 165 core
+tests, 42 selected tests, the language suite and bootstrap comparison.
+The hook timed out with 169 browser passes and Node unfinished. The
+slowest completed browser tests included a shader emitter edit at 9.2
+minutes, a compiler comment at 6.8 and an operation at 3.8. Their clean
+builds cover distinct inputs and include missing object and manifest
+failures. The fare test already shares one project across its edits.
+Its reload deliberately creates a new history. Keep these assertions.
+
+A second run on one socket took 467 s to finish the operation test and
+730 s for the shader test. Stopped the obsolete hook when main advanced
+to `20202c676` after both file-request tests and both opcode targets
+had passed. Confirmed the test processes exited. Neither run qualifies.
+See `qualification/bda81df42e-024803.checkpoints` and
+`qualification/bda81df42e-030510.checkpoints` for partial timings.
+The assertion library and its tests changed on main. Refresh the
+compiler package and rerun with an affinity spanning both sockets.
+
+### Refresh against 20202c676
+
+The first standalone splice run after the assertion library changed
+missed revision 9 in Wasm import scan. With 34 input bytes it executed
+429 of 456 operations and took 3,330,674 ns against 88,149 ns fresh.
+The group accepted 108 edits, with wrong results, refusals, fallbacks,
+history failures and peak violations each zero. This brings the timing
+failure count across the candidate repetitions to 15. On the exact
+same module 64 new processes passed. The first history's median
+worst broad repair was 85,787 ns and the maximum was 112,744 ns.
+The full standalone splice repeat passed on both targets. The miss
+remains open. Keep `observed-import` and
+`qualification/e90a35069f-preflight-031808.first.splice.log`.
+
+### Merging Flexbox on 740346a9c
+
+On 20202c676 the first full run of tree `3908da6aa1` hit the local
+time limit with 209 browser passes. Node finished in 609 s. Of 559
+Node checks, 557 passed and two needed optional exports absent from
+the release build. The largest checks were the entity storage matrix
+at 584 s and the scheduler matrix at 410 s. The browser ran distinct
+first builds for the shader edit, the compiler comment and the operator.
+The prior smaller scheduler experiment saved 5 of 241 s. Keep the
+coverage and measure again with the two sockets balanced. The next
+run completed the four core groups and both compiled targets, then
+main changed. Stopped that obsolete run at 520 s after confirming the
+file request pair completed. Both logs are under `qualification` with
+the tree prefix and start times 032430 and 034027 UTC. The tracked
+host and regression files have the same SHA-256 digests after rebasing.
+
+Jenkins #1337 on the earlier 78316150e base completed the splice
+checks, then hit the 20-minute limit during the SwiftShader build.
+Playwright took 932 s, Node tests 717 s and bootstrap comparison
+675 s in overlapping stages. No qualification credit for that run.
+
+### ECS update on c09b7b714
+
+Tree `2f1c39fd1a` on the previous Flexbox revision passed the four
+core groups, native and Wasm differential tests, linker handoffs and
+WASI. Main changed during the browser run. Stopped the obsolete hook
+after 782 s with 111 browser passes. The fresh shader build took 8.8
+minutes, the compiler comment 6.6 and the operator 4.1 in overlapping
+tests. Retain those separate edits. This result cannot qualify the
+updated ECS library. Checkpoints are in
+`qualification/2f1c39fd1a-035733.checkpoints`. Rebuild both sets of
+compiler products before running the hook again.
+
+### Timings on c09b7b714 and the linked preview counter
+
+Tree `9ee2cf1556` reached the 900 s local limit twice, at 205 and
+232 Playwright passes. Both runs passed 557 Node checks with the same
+two optional skips. In the second run the entity and scheduler matrices
+took 554 and 388 s. Browser shader, comment and operation builds took
+8.2, 6.4 and 3.7 minutes, respectively. Keep their distinct fault
+transports and full builds. The matrix already shares identical Graph and
+Fast canonical text across replays. See `qualification/9ee2cf1556-041719`
+and `qualification/9ee2cf1556-043604` with the `.checkpoints` suffix.
+Neither run qualifies for a commit.
+
+Jenkins #1339 on 740346a9c missed the Wasm import scanner deadline by
+414,142 ns at revision 31, with 11,998 of 12,023 operations executed.
+To isolate the cost, pair the ordinary Wasm binaries with private builds
+that read the same monotonic clock around validation and publication.
+Use 64 new processes per version on each of four guests. The original
+256 processes accepted 29,844 edits, including 3,302 broad edits.
+Two import scans stopped at revision 9 in the first history and one
+callback missed at revision 2. These bring the candidate series to
+18 misses. With timers there were 29,952 accepted edits, 3,328 broad
+and four separate misses, two on callback and two on recursion.
+Wrong results, refusals, fallbacks, history failures and excess peaks
+were each zero in the completed groups of both series. No timing limit
+changed. Retain the failing inputs and subsequent unrun groups as such.
+
+The instrumented revision 31 with 1,000 input bytes took 934 µs median
+in import scan. Ordered validation took 931 µs and publication 1.4 µs.
+This does not reproduce the Jenkins miss. On both recursion misses at
+revision 80 more than 3.28 ms elapsed inside validation. The phase
+timers include host delays. For the first callback repair the medians
+were 322 µs validating and 69 µs publishing. See `growth/pairs` for
+each observation and the Tower reporter in `growth/stages.tower`.
+
+The counter in `inspect_changes` previously ran only when a load
+received a new value from a predecessor. Measure every preview before
+discard can release storage. Include new page or inbox capacity even
+if no consumer runs. Retain that charge if validation continues in
+the same edit. Extend the existing packet and loan checks to compare
+the counter with the independent capacities at staging and after
+discard and retry. There is no new permanent field.
+
+In a linked check with seven unread changes, x64 and Wasm reported
+zero additional bytes before the fix. The counters now match the
+staged 192 and 128 bytes. A retry reused the 64-byte inbox and charged
+128 and 64 bytes. Packet-only edits charged 144 and 80 bytes.
+The extra measurements cover host-owned capacities, excluding allocator
+internals. Across a single pair using the diagnostic in `preview-probe`,
+the x64 preview suite took 0.08 / 0.07 s wall, 0.02 / 0.02 s user,
+0.05 / 0.04 s system and 14,344 / 14,360 KiB peak RSS. Wasm took
+0.17 / 0.16 s wall, 0.27 / 0.25 s user, 0.03 / 0.05 s system and
+80,224 / 80,312 KiB. Treat these as correctness checks. Recheck the
+combined changes on 572d4a464 with its new Stronghold array proof tests.
+
+### Stronghold output dependencies on 572d4a464
+
+Tree `eb2e5b89d9` hit the 900 s local limit with 235 browser passes.
+Core groups of 42, 79, 8 and 166 passed. Node reported 557 passes and
+two optional skips in 566 s. Bootstrap comparison took 506 s. Browser
+shader, comment and operation builds took 7.8, 6.1 and 3.6 minutes.
+The run ended before deployment and splice timings. Keep all three
+build paths and inspect the slowest checkpoints at
+`qualification/eb2e5b89d9-050246.checkpoints`. Jenkins #1341 on the
+base reported a Wasm recursion time of 1,190,339 ns versus 413,679 ns
+fresh at revision 2. #1342 on that same base passed in 1,032,725 ms.
+
+With the linked preview counters on this tree, the imported operand
+insertion and undo again matched fresh Stronghold histories and clean
+builds at one and four jobs. The initial guest recorded 627,272,944
+operations in 89.118 s using 4,599,345,488 bytes. Insertion and undo
+executed 31,711 and 31,732 operations, inspected 31,126,044 and
+31,126,065 and shared 596,146,879 each. They took 9.332 and 9.492 s
+versus ordinary compilation through Foundation in 1.618 and 1.605 s.
+Live bytes were 4,666,388,862 and 4,618,280,290. Draft peaks were
+1,239,524,644 and 1,343,620,828. The full verification with fresh
+recordings used 408.20 s wall, 387.46 s user and 20.68 s system CPU
+with 10,401,972 KiB peak RSS. See `final-guest`, `final-checked`
+and `final-emitted` in the local evidence directory.
+
+For an attribution experiment, log each dispatched occurrence and
+identify final writers from the output address and the history of
+stores. Link the same guest. The Tower reader joins the records to
+1,128 function ranges and checks the totals. Inserting a digit took
+13,582 operations in lexicon_choose, 5,172 in lex_table_match and 2,571
+in scan_skip_choice. In both directions 32 rerun writes supplied all
+71 bytes of the later independent function, whose offset moved between
+1,354 and 1,355. This leaves shifted output reuse open. It does not
+establish that the whole function was checked again.
+
+Changing the same imported operand from 23 to 24 at fixed width ran
+526 operations, including 264 in sem_find, 183 in sem_entry_arena,
+18 in lex_table_match and 14 in semantic_decimal_magnitude. Undo ran
+594. Both reused all 71 independent function bytes and 148 of 150
+operand function bytes. One rerun write supplied the two remaining
+bytes. Graph, Fast and native execution returned 95. Foundation,
+diagnostics, object and executable bytes matched clean builds at
+one and four jobs. The diagnostic still inspected 31,117,688 and
+31,117,756 operations and took 7.121 and 6.893 s. Process wall,
+user, system and peak RSS were 107.49 s, 101.08 s, 6.39 s and
+5,844,856 KiB. This run checked outputs and attribution only. See
+`attribution`, `same-width` and `same-emitted`. Freeze the original
+compiler and language inputs for separate history verification.
+Refresh qualification on 039297d35, which changed compiler inputs.
+
+### Local timing check on 039297d35
+
+Preflight passed on `1bba968db3`. In the complete hook all four
+core groups passed, as did x64 and Wasm Temporal checks, both package
+handoffs and the three compiler first-edit cases. Main advanced to
+c17c18cef. Drained this obsolete run at 727 s with 109 browser
+passes and left the tree uncommitted. Wider CPU affinity did not improve
+browser throughput under the same 15.36 CPU quota. Timings are in
+`qualification/1bba968db3-054845.checkpoints`.
+
+Before simplifying the largest Node fixture, ran
+`TOWER_TEST_PHASES=1 taskset -c 12-17 node --test playground/tests/compiler-entity-matrix.test.mjs`
+in a private copy with both reactors from that run. The unmodified test
+passed in 179.22 s wall, 262.02 s user, 7.22 s system CPU and 4,122,596 KiB
+peak RSS. Unoptimized LLVM Foundation generation and reparse took
+27.818 and 19.497 s on 32-bit and 22.678 and 15.132 s on 64-bit.
+Graph execution took 4.735 and 4.635 s. The array initializer already
+lowers to a fill. Keep the interleaved 2,053 owners, irregular tail,
+cross-page swap, hole and different target layouts. Cutting owner count
+would address a small fraction of the cost and change page coverage.
+The same canonical text at each width already shares a replay. Preserve
+all checks and distinguish this separate experiment from qualification.
+See `matrix/phases.tsv` and `matrix/base.time`.
+
+### Package inputs on c17c18cef
+
+Tree `7a7f525df2` timed out with 220 browser passes. The four core
+groups, x64 and Wasm opcode suites and Node (557 passes, two optional
+skips) passed. Packaging refreshed its Windows and Apple inputs in
+655 s in parallel. The 571 s Node lane started at 326 s, with the
+entity and scheduler matrices taking 539 and 382 s. The shader,
+comment and operation builds passed in 7.7, 6.0 and 3.5 minutes.
+See `qualification/7a7f525df2-060813.checkpoints`. This incomplete
+run did not reach the splice time gate and cannot qualify a commit.
+Main advanced to 8ae31a226 with changes to player motion. Retain the
+previous paired Intgine timings as measurements of the frozen guest.
+The handoff script excludes benchmarks from its inputs and verifies
+the saved archives. Recheck the full recipe after integration.
+
+### Warm packages and cold opcode compilation on 8ae31a226
+
+Tree `1707543ead` passed all core groups, 557 Node tests (two
+optional skips) and 236 Playwright cases (one configured skip).
+Package verification took 15 s. Both opcode targets regenerated
+fixture objects after the change in scaffolding and ran their full
+differentials in 362 and 252 s. Playwright finished at 899 s.
+The 900 s local limit ended the timed splice run before completion.
+No qualification receipt, commit or publication resulted. Preserve
+`qualification/1707543ead-062347.checkpoints`. The three slow compiler
+browser tests exercised different shipped and retained object reads and
+the desktop and mobile transports. Retain each scenario. Main changed
+again to 2ff263013 with new compiler and negative test inputs.
+
+### Complete local recipe attempts on 2ff263013
+
+Tree `aca285c400` passed 79, 8, 166 and 42 core cases, 557 Node
+tests with two optional skips, 236 Playwright cases with one configured
+skip, both splice timing checks and SwiftShader. Deployment verified
+423 assets but did not finish before the local deadline. Playwright took
+735 s, Node took 554 s and the verifier began at 877 s. Inspect
+`qualification/aca285c400-064527.checkpoints` for the timings.
+With the same tree on 15 physical cores under the 15.36 CPU quota,
+the four core groups finished in 456 s, down from 480. The first
+shader edit finished at 590 s. Stopped at 600 s and 93 browser passes
+after main advanced to a232ee62f. See
+`qualification/aca285c400-070103.checkpoints`. Neither run qualifies.
+Keep the complete recipe. Refresh the verified build inputs for the
+new proof fixtures before the next run.
+
+### Timing on a232ee62f and a fresh check of the imported operand
+
+Tree `d3ee56660b` passed all four core groups, Node (557 passed,
+two optional skips), Playwright (236 passed, one configured skip),
+both splice timing groups and SwiftShader. Site packaging took 73 s,
+Playwright 728 s, Node 560 s and bootstrap comparison 541 s.
+Deployment began at 873 s and verified all 423 assets. The local
+limit expired partway through deployment. See
+`qualification/d3ee56660b-071617.checkpoints`. This run cannot
+qualify a commit. The three longest compiler browser cases exercise
+different object sources and target widths. Keep the cases and
+give the browser earlier CPU time during the parallel core tests.
+On upstream Jenkins, 1346 and 1347 also timed out after Linux
+validation. These upstream builds do not qualify this change.
+
+Ran the frozen 572d4a464 Stronghold guest again without the observer
+using `retained_frontend --check`, one CPU, 23 to 24 and undo.
+Both fresh comparisons matched the observer's Foundation and
+diagnostics. Occurrences including literals were 627,273,858 and
+627,273,926. Both digests matched. The edit and undo ran 526 and
+594 operations and inspected 31,117,688 and 31,117,756 respectively.
+Repair took 6.959 and 6.961 s versus 1.641 and 1.637 s for ordinary
+compilation and 90.689 and 88.237 s for fresh recording. Live bytes
+were 4,634,471,626 and 4,634,477,238 versus 4,599,341,524 and
+4,599,346,992 fresh. One draft was discarded and its late publication
+was rejected. Wrong results, refused edits, fallbacks, history and
+storage failures were all zero. Neither edit reached 90% execution.
+The process including all oracles took 393.67 s wall, 373.84 s user
+and 19.77 s system CPU, peaking at 10,361,100 KiB. Keep
+`same-checked/run.log` and `same-checked/time` with the other evidence.
+
+Recompiled the receipt on a232ee62f and repeated all 11,950 edits
+per target. All six failure counters above were zero again in the
+extended suites. The third Wasm import scan had a worst repair of
+943,085 ns. Preserve the earlier Jenkins 1339 deadline miss on the
+corresponding workload. See `profiledSuite` and `profiledSuite-sweep`.
+
+The next attempt, `b19eed5354`, finished all four core groups
+and both differential targets. Playwright started at 129 s. The mobile
+compiler edit passed at 359 s, down from 379 s. With 60 browser cases
+passed, stopped the obsolete job at 468 s because upstream advanced to
+06a2cbc64. Preserve `qualification/b19eed5354-074058.checkpoints`.
+Jenkins 1348 on 2ff263013 timed out while archiving after deployment.
+The three recent upstream runs spent 899 to 911 s on Playwright and
+672 to 684 s on Node.
+
+A separate report at 07:43 UTC from Flexbox on a232ee62f recorded a
+Wasm import scan miss at revision 6 with 1,000 input bytes. It ran
+12,002 of 12,023 operations in 2,073,702 ns against 1,018,645 ns fresh.
+That exceeded the limit by 45,735 ns. The report states zero wrong
+results and zero history failures. Keep this observation distinct from
+revision 31 on Jenkins 1339 and from local candidate measurements.
+
+### Cold callback timing on 06a2cbc64
+
+The standalone splice test after building `f53178fa40` missed Wasm
+callback revision 2 at 589,528 ns against 30,095 ns fresh, with 36 of 37
+operations executed. Process 56 of 64 further cold Node runs missed at
+562,748 ns against 27,144 ns fresh. The median and p95 of each process's
+worst broad repair were 424 and 491 µs. The two misses bring the series
+to 20. One diagnostic with Wasm compilation tracing missed separately
+at 741,346 ns. Liftoff compiled the ordered validator and the compiled
+guest repair entry for the first time during this edit. The trace
+does not separate compilation time from other costs for an untraced
+miss. The complete standalone repeat passed. Preserve
+`qualification/f53178fa40-preflight-074913.first.splice.log`,
+`.callback` and `.splice.log`. Keep the original timing check.
+
+### Scheduling the unchanged checks on 06a2cbc64
+
+The hook on tree `7991aa3967` ran out of time during local deployment
+verification after matching all 423 assets. Node passed 557 checks with
+two optional skips. Playwright passed 236 with one configured skip.
+The native, ASan and TSan lanes passed. Both compiled targets, both
+platform package handoffs, the isolated splice timing gate and the
+SwiftShader receiver passed. No commit. See
+`qualification/7991aa3967-075401.checkpoints`.
+
+The parallel Linux recipe had both reactors at 26 s. Three independent
+browser rebuilds took 7.9, 5.9 and 3.6 minutes. Each checks a different
+source or fault. Keep the assertions and shared contexts. The page
+programs and IDE checks had taken slots before compiler packaging, which
+only began at 48 s. Site packaging ran from 63 to 133 s, followed by
+732 s of Playwright. Give the compiler project and script image
+priority on the parallel path, so the page programs and IDE tests can
+run beside site packaging. The two Make order-only constraints change
+Linux scheduling only. The commands, toolchains, worker grants, tests,
+timing gates and package outputs stay the same. The browser still waits
+for both sets of inputs. The serial recipe keeps its original order.
+
+### Checking immediate consumer links in recorded Intgine data
+
+In `qualification/8c5853dce9-081856.checkpoints` both reactors were
+ready at 22 s. The project package ran from 22 to 33 s, the script
+image from 29 to 33 s and site packaging from 33 to 110 s. The page
+programs and IDE tests ran from 33 to 61 s and 61 to 149 s. Playwright
+began 23 s earlier. Main advanced to a1de7de23 after 33 browser passes.
+Drained the obsolete run after the paired file tests and updated main.
+The partial run cannot establish an end-to-end improvement.
+
+Used `game/reader_cost.tower` with the release compiler, one job,
+Clang 19, Linux x64. Read the saved movement and held-fire records
+in `game/readers-{M,C}.log` for ticks 3, 4, 6 and 34. Construct lists
+of immediate consumers in the previously observed data slice. Test
+every subset of its incoming loads by pushing targets in occurrence
+order. Compare with an independent walk over the forward operands,
+including the single-writer load edges captured in the diagnostic.
+The 40 comparisons passed. At tick 3, each movement load separately
+reached 17, 43 or 134 occurrences. Together they reached 194, with 240
+operand slots and two store-to-load dependencies. The queue merged
+51 repeated notifications. At two bytes per ID the observed slice's
+IDs, offsets and targets would take 1,262 bytes. Offsets for all
+20,517 occurrences and just those targets would take 41,520 bytes.
+These are payload sizes for the observed data only. They exclude
+building the index, discovering other inputs, control decisions and
+capacity overhead. The experiment measures reachability before
+convergence. It does not predict the number of guest dispatches.
+See `game/reader_cost.{M,C}.out`.
+
+### Scanner workload distinction and Linux inputs
+
+Tower Jenkins #1350 on 8ae31a226 missed Wasm source scan revision 28
+on 923 bytes. It ran 7,389 of 7,407 operations in 1,852,912 ns against
+614,867 ns for a fresh recording. The 30 accepted edits included ten
+broad edits. Zero wrong, refused, fallback, history or peak violations.
+The timing violation fails acceptance. This is independent of the
+candidate series. See `qualification/1350-slow`.
+
+Use `growth/stages.tower` on the 64 earlier phase profiles per scanner
+on tree 9ee2cf1556. Source scan revision 28 had 577 µs median, 662 µs
+p95 and 1,192 µs maximum repair. At the maximum, 1,184 µs elapsed in
+ordered validation. Import scan revision 6 (undo the leading NUL) and
+31 (grow from one byte) each end with 1,000 bytes. Median repair took
+1,231 and 934 µs respectively. Source scan took 1,070 and 624 µs. A
+policy based just on final byte count would miss that difference.
+Keep the two histories distinct, including the order of cancellation.
+See `growth/{import,source}_scan.rev=*.times`. The extra timers cannot
+establish the cause of the delay on Jenkins.
+
+The run on a1de7de23 reached Playwright at 113 s and passed both file
+tests. Upstream changed the native and platform inputs during the run.
+Drained the obsolete job after 256 s. See
+`qualification/9f36b38deb-082427.checkpoints`. Prepare the new graphics
+and linker inputs before full qualification on the updated main.
+
+### Windows handoff after merging graphics on 63297c007
+
+The prerequisite build for tree `90119d0ab9` failed the Windows graphics
+check. The indirect draw fixture passed its raw command list to the new
+typed compute pass accessor on line 75. Native and Wasm opcode builds and
+the separate configured splice suite passed. The fixture now keeps a
+`D3D12ComputeCommands` borrow alive for the pass. It uses direct dispatch,
+so its indirect dispatch signature stays null. The later render pass still
+uses the original DRAW signature. No shader or renderer logic changed.
+
+The package script's bootstrap command for `scaffolding/tests/d3d12/clear.tower`
+with one job and `--target x86_64-pc-windows-msvc --emit object` now
+succeeds in 1.33 s with 154,112 KiB peak RSS. `llvm-readobj --file-headers`
+verified the x64 COFF object. The old source failed to compile, so there's
+no earlier executable to time. Actual device execution requires Windows.
+
+### Keep textures from the current frame distinct from device textures
+
+On 63297c007 the next isolated build (`1877d377fd-083814.checkpoints`)
+passed all package prerequisites and both splice sets. The full recipe
+stopped after 220 s. The Linux and Windows platform builds and page driver
+all reported ambiguous `GpuTexture` at vulkan/device/state.tower:95.
+The device library and the new frame contract exported two handle types
+with the same name. They also assigned different bits to the same spelling
+for writable textures. Keep the existing device handle and bit 2.
+Use `GpuFrameTexture` and `GpuFrameTextureStorage` (bit 8) for the new
+submission-scoped resources. The API calls and their argument layout are
+unchanged. No casts between the lifetimes are introduced.
+
+With that change the release compiler built the page driver in 6.47 s,
+418,088 KiB peak RSS, and all seven Wasm programs built in 13.62 s at
+three jobs. The headless 2×2 Vulkan RGBA8 copy with nonzero offsets and
+256-byte pitch passed with zero validation warnings/errors in 0.05 s,
+29,108 KiB peak RSS using Playwright SwiftShader and Debian validation
+layers 1.3.239.0-2. Metal arm64 and D3D12 x64 contract objects compiled.
+The standalone WebGPU copy fixture directly imports its browser provider,
+so the selected-provider WebIDL invocation failed and the one without
+a catalog also failed. Compiling it as a Wasm object succeeded and
+`llvm-nm` verified the two copy symbols and texture constructor. This is
+not a device run. The module path audit passed all three checks. See
+the `qualification/texture-084211` timing files, Vulkan log and object
+digests. The first main build had no page binaries for a timing baseline.
+
+The browser fixture uses the ordinary Wasm target with a direct import.
+I built it with `bootstrap/linux-x64/towerc`, one job and
+`--target wasm32-unknown-unknown`. Playwright Chromium ran the existing
+`checkTextureCopy` against that Wasm, the repository's graphics imports
+and its own byte decoder in a local page. Google SwiftShader completed
+the queue and readback checks for four pixels in two rows. The browser
+closed. See `qualification/texture-084454-browser.log` and its checksum.
+With the host target catalog, both platform commands that failed above
+now build. The Linux screen test passed on the no-driver path. The
+separate Vulkan validation used the explicit software driver.
+See `qualification/platform-verify-084523.log`.
+
+### Staging shaders with the packaged library
+
+The gate on `3925b8a4ca` passed all 79 native checks, eight host tests
+and 166 language checks. Site packaging failed at 107 s because the new
+`gpu.tower` imported a missing `compute_indirect`. The gate drained in
+240 s. See `qualification/3925b8a4ca-084905.checkpoints`. Auditing
+the imports added to the shipped files since 06a2cbc64 also found the
+Vulkan command module's new dependency on `vulkan/indexed_abi`.
+Register both modules in `builtin_module_sources.tower`. Build
+`tools/list_builtin_modules.tower` with the Linux bootstrap and one job
+(1.60 s, 132,640 KiB peak RSS). Regenerate `builtin_modules.txt` with
+the executable (under 0.01 s, 1,348 KiB peak RSS). Removing the two new
+entries from its 279 lines gives the exact original inventory.
+No device or dispatch code changes in this packaging fix.
+
+A private copy of the failing catalog with the 279 modules passed
+`packageShaders` in 15.40 s, 487,328 KiB peak RSS. Repeating with
+the Tower asset packager from the regular `build_tools` entry gave
+identical digests for both catalogs and both exported project archives.
+See `qualification/shader-inventory-085424.outputs`. Invoking the
+packager as a top-level script failed to link its explicit main.
+
+The new GPU timestamp Playwright test failed before the stock example
+could run. Its initial navigation opened the landing page where there
+is no editor or status field. Changed that URL alone to the site's
+`/playground/` route. The same test passed on desktop Chromium in 8.6 s.
+Keep the adapter and ordered timestamp assertions. See the first
+`shader-inventory-085424.browser` and second `timestamp-085701.browser`
+logs. Both local servers and Chromium exited.
+
+### Draining the native atlas check with the other release work
+
+The full local hook on `b7a0ed1ab7` from 63297c007 failed after
+901 s during archive verification. The local queue wait was zero.
+The first Playwright case could start at 119 s versus 133 s on the
+earlier tree. The suite took 736 s, with 237 passes and one configured
+skip. The shader, comment and operation rebuilds took 7.8, 5.4 and
+3.4 minutes. The enabled Node checks passed (559, two optional skips)
+as did the 79, 8, 166 and 42 test groups. The isolated splice gate
+passed in two seconds. SwiftShader took eight seconds. Deployment
+matched all 425 assets and finished in 30 s. Archiving took six
+seconds. See `qualification/b7a0ed1ab7-085847.checkpoints`. No
+qualification receipt or commit resulted.
+
+The atlas check reads towerc with its installed resources and the
+SwiftShader driver from the Chromium package. It runs the native
+receiver in a private directory, with no browser server. Move the
+same commands to the parallel recipe after site packaging. Check all
+four inputs against the oracle, retain fence and validation checks,
+and drain before the isolated timers. The serial path also runs it
+once before the timers. Bash syntax and both parallel Make dry runs
+passed. These scheduling changes retain all test cases and limits.
+
+Integrated `f9b3733f7`. It fixed the graphics name conflicts at the
+use sites, passed the typed D3D12 record, registered compute_indirect
+and corrected the timestamp route. Kept those fixes as published
+and removed my parallel changes to these files, including the extra
+inventory entry for indexed_abi. The previous graphics measurements
+describe the earlier candidate. No graphics API or project package
+changes remain in this increment.
+
+### Late correction workload within a tick and across ticks
+
+The offline Tower counter check in `game/tick_work.tower` read eight
+logs per input from `game/release-pairs`. It checked the same occurrence,
+inspection and execution counts tick by tick across the four before
+and four after runs. Of 190 ticks, movement had 82 consecutive ticks
+starting at tick 2 with under 1% of occurrences executing. All 1,779,737
+occurrences across that stretch were inspected for 5,778 executions.
+Held fire also had 66 such fully inspected ticks, interleaved with
+83 ticks executing at least 25%. The one-shot correction had 182 ticks
+under 1% execution, including 7 fully inspected ticks. Its first tick
+executed 13,578 of 30,084 operations. These are retrospective counts.
+They argue for choosing between indexed readers and contiguous visits
+within the repair as work becomes ready. Neither age nor the first
+tick's density predicts the cost of the whole correction. Both modes
+must produce the same dependencies and ordered effects.
+
+The prerequisite checks at `qualification/915cb0c7ec-preflight-091434`
+passed on the new base. The subsequent recipe change invalidated the
+build inputs. On `f9b3733f7` the full run `5bca2da8d4-092122` hit the
+900 s deadline and failed. The four core test groups passed. Playwright
+started at 219 s. Intgine was still compiling at target 67 of 127
+when the hook stopped. Inspect the slowest checkpoints, share fixture
+setup and keep distinct assertions. Finish the interrupted fixture
+build under its cache lock, then run the whole hook with the unchanged
+recipe. Prerequisite compilation alone supplies no receipt.
+
+### Parallel hosted ELF verification
+
+On tree `b44d7f21b7` Playwright started at 116 s and the first three
+compiler edits passed. All four SwiftShader fences signalled in the
+parallel phase. The native, address and thread lanes and both opcode
+targets passed. Upstream advanced to `170dc5181` during this run.
+Stopped the obsolete job with 121 browser passes at 679 s. See
+`qualification/b44d7f21b7-093958.checkpoints`. Integrated the new
+Stronghold proof checks and browser assertion.
+
+Jenkins 1354 on the earlier main `06a2cbc64` timed out while linking
+the hosted ELF fixture. Playwright took 929 s and Node 728 s. The
+hosted checks waited for 602 s of language checks. They only need
+the pinned bootstrap and LLVM tools, the installed native compiler,
+the guest library object and LLVM IR. The linker handoff already
+depends on the completed native tools. Run the same hosted image
+checks immediately after the other linker handoffs in that lane.
+Keep the language fixtures and ELF temporary output directories
+separate. The other configurations retain the previous caller.
+Bash syntax and both parallel Make dry runs passed. Keep deployment
+verification after the parallel work drains. Its warm compiler load
+assertions measure elapsed time, just as the splice checks do.
+No tests, platforms, time limits or compiler settings changed.
+
+On base `170dc5181` all prerequisite jobs succeeded. The first isolated
+splice run missed Wasm callback revision 2, 586,099 ns versus 37,083 ns
+fresh. Two of 64 new processes missed the same 36 of 37 operation edit.
+Trials 13 and 24 measured 615,667 and 706,808 ns against 36,273 and
+46,394 ns fresh. Median and p95 worst broad repair over these 64 were
+426,215 and 522,588 ns. The three groups reported zero wrong results,
+refusals, fallbacks, history failures and excess peaks. The repeated
+complete standalone splice check passed. Keep all 23 timing failures
+from the uninstrumented series. Logs at
+`qualification/8b29fd4c24-preflight-095518` have suffixes
+`.first.splice.log`, `.callback` and `.splice.log`.
+
+### Hosted ELF handoff and Wasm literal timing
+
+The full local hook on base `170dc5181` and tree `8ceba3dec0` completed
+the hosted ELF checks at 486 s, while language tests ran until 666 s.
+The independent SwiftShader receiver finished at 312 s. Native, ASan,
+TSan, 559 Node tests and 237 browser checks passed with two optional
+Node skips and one configured browser skip. The slowest phases were
+Playwright at 763 s, Node at 559 s and bootstrap comparison at 550 s.
+Keep those suites intact. Give site inputs and browsers priority on
+this shared CPU host, preserving the worker budgets and the isolated
+timing stage.
+
+At 875 s the isolated compiler splice check caught Wasm literal scan
+revision 36. The guest moved from `-0b1111` to `18446744073709551615`
+and executed 487 of 534 operations in 3,311,559 ns against 129,964 ns
+fresh. Zero wrong results, refusals, fallbacks, history failures or
+excess peaks. The timing miss fails qualification. The Tower driver
+starts each of 13 native executables and each matching Wasm guest in
+a separate process, with the same Node host and no extra timer flags.
+The next 64 cold launches of the same Wasm file all passed. Median,
+p95 and maximum of their worst broad edit were 140,485, 276,897 and
+636,911 ns. Keep this as the 24th uninstrumented timing failure,
+including earlier experimental trees. See
+`qualification/8ceba3dec0-100145.checkpoints` and the adjacent
+`.literal` records. Do not infer a cause from a passing repeat.
+
+### Refresh the Stronghold exported array checks
+
+Main advanced to `c2c6b6ebf` during qualification of `92d7044f01`.
+Stopped my obsolete run and waited for all children at 364 seconds,
+then preserved both the new Stronghold journal entry and the unpublished
+Temporal work. The x64 and Wasm matrices had passed at 173 and 223 s
+respectively, and the mobile first compiler edit at 336 s. No
+qualification credit for the interrupted run. See
+`qualification/92d7044f01-102214.checkpoints` for the partial timings.
+The new array call proofs change the inputs to both target builds.
+
+### Deployment timeout on c2c6b6ebf
+
+Preflight of `8d4fc55235` passed. Each of x64 and Wasm accepted 1,005
+edits in the standard 26 compiler groups, including 163 no-ops and 130
+broad repairs. Another 287 proposals per target were cancelled. The
+separate wrong, refused, fallback, history, timing and peak counters
+were zero.
+
+The full local recipe for that tree hit the 900 s limit while checking
+the editor's compiler controls in deployment verification. All 424 assets
+matched. Playwright took 761 s, Node 550 s and bootstrap comparison 531 s.
+The four CTest groups passed with 79, 8, 167 and 42 tests. The Node count
+was 559 passes and two optional skips. Playwright had 237 passes and one
+configured skip. The isolated compiler timings passed at 873 s. No
+commit. See `qualification/8d4fc55235-103351.checkpoints`. Jenkins 1356
+on `170dc5181` also timed out in deployment on the upstream recipe,
+after 966 s for Playwright and 957 s for the package handoffs.
+
+Integrate the new package verification on `9b5ea894c`. Retain the three
+distinct first compiler edits, their complete fresh comparisons and the
+separate two-width ECS round trips. On this two-socket Xeon the release
+recipe restricts the Node matrix to the six lowest CPUs of the job. Try
+keeping these six on the same NUMA node, retaining the full 16-core
+affinity for the rest and recording actual elapsed times separately.

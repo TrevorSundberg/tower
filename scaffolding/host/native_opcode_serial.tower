@@ -3399,20 +3399,19 @@ fn visit_binding(lane: Lane*, site: usize): Binding* {
 // Only the current guard, current phi predecessor and current byte versions
 // can choose a new producer. Skipped visits have no outgoing edges.
 fn visit(s: Serial*, kind: NativeOpcode, observed: u64): u64 {
+    return visit_until(s,kind,observed,s.lane.pc+1);
+}
+
+fn visit_until(s: Serial*, kind: NativeOpcode, observed: u64, stop: usize): u64 {
     var t = &s.draft;
     var pc = s.lane.pc;
     var d = &s.steps[pc];
+    var word = word_step(d);
+    if s.accepted != 0 && word && d.inputs[2] == 0 { return validate_words(s,stop); }
     var b = visit_binding(s.lane,pc);
     if b == null { return 0; }
-    // Share the site lookup and word dispatch with the first Wasm repair.
     // Recording can take a scalar's observed result with all three inputs.
-    // Repair needs the general interpreter to check the third input.
-    if (d.width <= 64 || (kind == NativeOpcode.Scalar && serial_masked(d.width))) && (kind == NativeOpcode.Scalar ||
-        (kind == NativeOpcode.Load && d.width >= 8 && d.inputs[0] != 0 && d.inputs[2] == 0)) {
-        if s.accepted != 0 {
-            if d.inputs[2] != 0 { return visit_general(s,kind,observed,b); }
-            return validate_word(s,d,b,kind == NativeOpcode.Load);
-        }
+    if s.accepted == 0 && word {
         var v: Visit = {site:convert(u32,pc),control:s.lane.control,..default};
         var operands = operand_map(s.lane);
         for (var i: usize = 0; i < 3; ++i) {
@@ -4060,18 +4059,21 @@ fn reserve_dependencies(s: Serial*, old: Trace*): void {
     }
 }
 
-// A short history fits the first allocation made by vector_push.
-// Reserve larger columns ahead of time. Pages have separate growth
-// rules and may need previous byte versions even without new edits.
+// Short columns fit the first allocation made by vector_push.
+fn large_columns(t: Trace*): bool {
+    return first_visits(t) > 8 || t.use_count > 8 || t.tails.length > 8 ||
+        t.pages.lines.length >= 8 || t.pages.sources.length >= 8;
+}
+
+// Keep a short pageless history out of the page and loan setup. A private
+// global can still have registered input bytes without a page.
+fn needs_dependencies(s: Serial*, edits: usize): bool {
+    return edits != 0 || s.old.pages.lines.length != 0 || dense_globals(s) || large_columns(&s.old);
+}
+
 fn prepare_dependencies(s: Serial*, edits: LoanEdits*): bool {
     var pages = &s.old.pages;
-    if first_visits(&s.old) > 8 || s.old.use_count > 8 || s.old.tails.length > 8 ||
-        pages.lines.length >= 8 || pages.sources.length >= 8 {
-        reserve_dependencies(s,&s.old);
-    }
-    // A private global can have registered input bytes without a page.
-    // Rebuild its writers even on that path. The page walk and incoming
-    // loan checks are needed only for previous lines or supplied edits.
+    if large_columns(&s.old) { reserve_dependencies(s,&s.old); }
     if dense_globals(s) {
         var size = s.global_size;
         s.global_writers = bits(u32*,alloc(u8,size*(sizeof(u32)+sizeof(u8))));
@@ -4597,6 +4599,9 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         (size == 0 || bytes_compare(old.data+offset,size,inserted,size) == 0);
     s.unchanged = same_inputs && identical;
     s.forwarded = linked && identical;
+    // A declined preview can leave larger buffers alive through ordered
+    // repair. Keep that growth charged until release_work drains the draft.
+    defer { s.scratch_bytes = 0; }
     // A forwarded ticket owns just incoming and outgoing edits plus
     // tentative values for any directly affected loads.
     if s.forwarded && try_preview(s,old.data,delta,n) {
@@ -4677,7 +4682,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
         (extra == 0 || !vector_reserve(&t.visits,previous)) { return false; }
     var incoming: LoanEdits = {data:delta,length:n,..default};
     defer release_private(incoming.runs.data);
-    if !prepare_dependencies(s,&incoming) { return false; }
+    if needs_dependencies(s,n) && !prepare_dependencies(s,&incoming) { return false; }
     var bytes = incoming.runs.capacity*sizeof(LoanRun);
     s.scratch_bytes += bytes;
     defer { s.scratch_bytes -= bytes; }
@@ -5053,47 +5058,66 @@ export fn tower_native_thread_step_v1(lane: Lane*, site: u64, kind: NativeOpcode
     return boundary(s,&event,provider);
 }
 
-// Validation has no observed word. Compare the current producers to the
-// previous invocation, then execute the compiled step only on a change.
-fn validate_word(s: Serial*, d: CompiledEntryStep*, b: Binding*, load: bool): u64 {
+fn word_step(d: CompiledEntryStep*): bool {
+    if d.tag == convert(u32,NativeOpcode.Scalar)+1 { return d.width <= 64 || serial_masked(d.width); }
+    return d.tag == convert(u32,NativeOpcode.Load)+1 && d.width >= 8 && d.width <= 64 &&
+        d.inputs[0] != 0 && d.inputs[2] == 0;
+}
+
+// Word operations have a single successor. Stay in this lane until
+// control, layout, a third input or the scheduled boundary needs the
+// ordinary visitor. Resolve the current producers even on convergence.
+fn validate_words(s: Serial*, stop: usize): u64 {
     var lane = s.lane;
-    var pc = lane.pc;
     var t = &s.draft;
-    var v: Visit = {site:convert(u32,pc),control:lane.control,..default};
-    var old: SavedVisit* = null;
-    var previous: SavedVisit;
-    var candidate = previous_visit(s,b,v.site);
-    if candidate != 0 {
-        if candidate <= s.old.visits.length { old = &s.old.visits.data[candidate-1]; }
-        else { previous = saved_row(&s.old,candidate); old = &previous; }
-        b.first = old.next;
-    }
-    var args: u64[3] = default;
-    for (var i: usize = 0; i < 2; ++i) {
-        var src = d.inputs[i];
-        if src == 0 { continue; }
-        var from = input_id(s,src);
-        if from == 0 { return 0; }
-        v.inputs[i] = from;
-        args[i] = from <= t.visits.length ? t.visits.data[from-1].value : draft_word(t,from);
-        ++t.stats.edges;
-        if old != null {
-            var prior = i == 0 ? old.first : old.header == ExtendedVisit ? s.old.tails.data[old.second].second : old.second;
-            if prior == 0 || (prior <= s.old.visits.length ? s.old.visits.data[prior-1].value : saved_word(&s.old,prior)) != args[i] { old = null; }
+    var pc = lane.pc;
+    var d = &s.steps[pc];
+    var ordered = s.align_visits || lane.calls.length != 0;
+    while true {
+        var b = visit_binding(lane,pc);
+        if b == null { return 0; }
+        // Inserting this site may have converted sparse bindings to a dense map.
+        var operands = operand_map(lane);
+        var v: Visit = {site:convert(u32,pc),control:lane.control,..default};
+        var old: SavedVisit* = null;
+        var previous: SavedVisit;
+        var candidate = ordered ? previous_visit(s,b,v.site) : b.first;
+        if candidate != 0 {
+            if candidate <= s.old.visits.length { old = &s.old.visits.data[candidate-1]; }
+            else { previous = saved_row(&s.old,candidate); old = &previous; }
+            b.first = old.next;
         }
+        var args: u64[3] = default;
+        for (var i: usize = 0; i < 2; ++i) {
+            var src = d.inputs[i];
+            if src == 0 { continue; }
+            var from = bound_input(s,src,operands);
+            if from == 0 { return 0; }
+            v.inputs[i] = from;
+            args[i] = from <= t.visits.length ? t.visits.data[from-1].value : draft_word(t,from);
+            ++t.stats.edges;
+            if old != null {
+                var prior = i == 0 ? old.first : old.header == ExtendedVisit ? s.old.tails.data[old.second].second : old.second;
+                if prior == 0 || (prior <= s.old.visits.length ? s.old.visits.data[prior-1].value : saved_word(&s.old,prior)) != args[i] { old = null; }
+            }
+        }
+        if d.tag == convert(u32,NativeOpcode.Load)+1 {
+            var address = field_address(s,pc,args[0],args[1],CompiledLoadOffset);
+            args[1] = 0;
+            transfer(s,convert(usize,address),convert(usize,d.width/8),bits(u8*,&args[1]),0);
+            if old != null && old.value != args[1] { old = null; }
+        }
+        if old != null { v.value = old.value; }
+        else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); ++t.stats.executed; }
+        ++t.stats.occurrences;
+        record_visit(s,&v,b,false);
+        ++pc;
+        lane.pc = pc;
+        if pc == stop || pc >= s.sites || s.problem != null { return v.value; }
+        d = &s.steps[pc];
+        if d.inputs[2] != 0 || !word_step(d) { return v.value; }
     }
-    if load {
-        var address = field_address(s,pc,args[0],args[1],CompiledLoadOffset);
-        args[1] = 0;
-        transfer(s,convert(usize,address),convert(usize,d.width/8),bits(u8*,&args[1]),0);
-        if old != null && old.value != args[1] { old = null; }
-    }
-    if old != null { v.value = old.value; }
-    else { execute(s,d,&args[0],bits(u8*,&v.value),sizeof(v.value)); ++t.stats.executed; }
-    ++t.stats.occurrences;
-    record_visit(s,&v,b,false);
-    lane.pc = pc+1;
-    return v.value;
+    return 0;
 }
 
 // For an isolated session, the versions consumed between a root call and
@@ -6541,7 +6565,7 @@ fn validate_order(s: Serial*): bool {
                     current.result = 0;
                     break;
                 }
-                visit(s,tag,0);
+                visit_until(s,tag,0,step.site);
             }
         }
         if s.problem != null { return false; }
@@ -7291,9 +7315,19 @@ fn cancel_inbox(s: Serial*): void {
     pages.lines.length = s.plan.original_lines;
     reindex_lines(pages);
 }
+fn preview_storage(s: Serial*): usize {
+    return page_storage(&s.old.pages)+s.plan.inbox.capacity*sizeof(Inbox);
+}
+
 fn try_preview(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
     s.plan.original_lines = s.old.pages.lines.length;
-    if inspect_changes(s,input,edits,n) { return true; }
+    // An unread edit can grow the accepted pages or inbox. Measure before
+    // cancellation releases the pending changes, even if no load ran.
+    var before = preview_storage(s);
+    var staged = inspect_changes(s,input,edits,n);
+    s.scratch_bytes += preview_storage(s)-before;
+    measure_draft(s);
+    if staged { return true; }
     s.draft.deltas.length = 0;
     cancel_inbox(s);
     return false;
@@ -7545,11 +7579,7 @@ fn inspect_changes(s: Serial*, input:u8*, edits:Edit*, n:usize):bool {
         p.inbox.data[p.inbox.length++] = {index,convert(u8,lane),e.after,pass,false};
         if pass { t.deltas.data[t.deltas.length++] = *e; }
     }
-    if p.changes.length != 0 {
-        var staged = preview_tests(s);
-        measure_draft(s);
-        if !staged { return false; }
-    }
+    if p.changes.length != 0 && !preview_tests(s) { return false; }
     if !s.forwarded {
         t.stats.edges = p.edges;
         t.stats.inspected = p.items.length;
