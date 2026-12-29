@@ -74,6 +74,7 @@ struct Continuation {
     worker_reads: bool;
     local_join:bool;
     scalar_join:bool;
+    joined_reads:bool;
     scalar_result:usize;
     output_join:bool;
     cleanup_phis:bool;
@@ -2296,9 +2297,74 @@ fn native_scalar_result(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continuat
     return false;
 }
 
-// Follow a sequence of pure arithmetic blocks to the enclosing join.
-// Nested decisions must leave at the same instruction. Check the saved
-// jump for each group and require the replacement to remain effect free.
+// A worker's last occurrence alone does not prove synchronization. Check
+// its actual join on the coordinator using the completion's use list.
+fn native_after_worker_joins(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize): bool {
+    var h = &s.history;
+    if guard == 0 || guard > h.rows.length || native_lane_at(s,guard) != &s.coordinator { return false; }
+    for (var lane = s.workers; lane != null; lane = lane.next) {
+        if lane.launch == 0 || lane.completion == 0 || !opcode_precedes(h,lane.completion,guard) { return false; }
+        var found = false;
+        var edge = *opcode_user_head(h,opcode_word(lane.completion));
+        while edge != 0 {
+            var use = &h.edges.data[edge-1];
+            var id = use.consumer;
+            var row = &h.rows.data[id-1];
+            ++c.repair.inspected;
+            if row.kind == TemporalOpcode.Fixed && row.operation == convert(usize,NativeOpcode.ThreadJoin) &&
+                row.allocation == lane.launch && row.count == 3 && !row.dormant && !opcode_dormant(row,&c.repair,id) &&
+                native_lane_at(s,id) == &s.coordinator && opcode_precedes(h,lane.completion,id) && opcode_precedes(h,id,guard) &&
+                opcode_edge_operand(h,convert(usize,row.first)+1).producer == lane.launch &&
+                opcode_edge_operand(h,convert(usize,row.first)+2).producer == lane.completion {
+                found = true;
+                break;
+            }
+            edge = use.next;
+        }
+        if !found { return false; }
+    }
+    return true;
+}
+
+// Both arms of a compiled inner conditional are already present, one
+// dormant. Retire them together only if each consists of arithmetic and
+// a direct jump to the same phi. Return the position of that phi.
+fn native_scalar_diamond(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize, pos: usize): usize {
+    var h = &s.history;
+    var branch = &h.rows.data[id-1];
+    if branch.known_arms != 1 || branch.operation == 0 || branch.operation > h.rows.length { return 0; }
+    var end = opcode_position(h,branch.operation);
+    if end <= pos+2 || end >= h.rows.length || !native_lane_interval(s,pos,end) { return 0; }
+    var phi = &h.rows.data[branch.operation-1];
+    var limit = convert(usize,tower_native_entry_count_v1());
+    if phi.kind != TemporalOpcode.Forward || phi.control != id || phi.detail >= limit ||
+        phi.detail+1 != branch.extent || phi.count != 1 || phi.extent != branch.detail ||
+        phi.dormant || opcode_dormant(phi,&c.repair,branch.operation) ||
+        tower_native_entries_v1()[phi.detail].tag != convert(u32,NativeOpcode.JoinPhi)+1 { return 0; }
+    var targets = bits(NativeConditionalTargets*,branch.address);
+    var pc = convert(usize,targets.on_false);
+    var arm = false;
+    for (var j=pos+1; j<end; ++j) {
+        var member = opcode_at(h,j);
+        var row = &h.rows.data[member-1];
+        ++c.repair.inspected;
+        if pc == 0 || pc >= limit || row.detail != pc || row.taken_arm != arm || row.control != id ||
+            row.dormant != (arm != (branch.value != 0)) || row.dormant != opcode_dormant(row,&c.repair,member) { return 0; }
+        if row.kind == TemporalOpcode.Guard {
+            if row.address != 0 || row.called != null || row.count != 0 || native_jump_target(pc) != phi.detail { return 0; }
+            if arm { return j+1 == end ? end : 0; }
+            arm = true;
+            pc = convert(usize,targets.on_true);
+        } else {
+            if row.kind != TemporalOpcode.BackendScalar && row.kind != TemporalOpcode.Select { return 0; }
+            ++pc;
+        }
+    }
+    return 0;
+}
+
+// Follow arithmetic to the enclosing join. Only the coordinator after
+// all worker joins can also replace a read-only address calculation.
 fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation*,at:usize):bool {
     var h=&s.history;
     var fork=&h.rows.data[run.guard-1];
@@ -2313,6 +2379,7 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
     var lane = native_lane_at(s,run.guard);
     var shared = false;
     var grouped=false;
+    var reads=false;
     var first:usize=0;
     for (var pos=at+1;pos<=h.rows.length;pos++){
         if pc==0 || pc>=limit {return false;}
@@ -2334,6 +2401,9 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
             if !grouped || last==0 || h.rows.data[last-1].kind!=TemporalOpcode.Forward || (!dispatch && !store && row.kind!=TemporalOpcode.BackendScalar) || row.control!=fork.control ||
                 (shared && (row.kind != TemporalOpcode.BackendScalar || !native_isolated_arithmetic(s,c,run.guard,at,pos))) ||
                 !native_entry_exit_boundary(s,c,at,pos) {return false;}
+            var local = !shared && first==0 && nested==run.guard && native_after_worker_joins(s,c,run.guard);
+            if reads && !local { return false; }
+            run.joined_reads=local;
             run.interior_landing=id;run.last_old_member=first!=0 ? jump : last;run.scalar_join=true;
             if first!=0 {run.first_phi=first;run.last_phi=last;}
             return true;
@@ -2384,6 +2454,14 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
             jump=0;
             if row.kind==TemporalOpcode.Guard {
                 if row.called!=null {return false;}
+                if reads && step.tag==convert(u32,NativeOpcode.Conditional)+1 &&
+                    row.address!=0 && row.count==1 && row.extent!=0 && row.extent<fork.extent {
+                    var end = native_scalar_diamond(s,c,id,pos);
+                    if end==0 {return false;}
+                    pos=end;
+                    pc=row.extent;
+                    continue;
+                }
                 if row.address!=0 && row.count==1 && row.extent==fork.extent && row.known_arms==0 {
                     var dest=bits(NativeConditionalTargets*,row.address);
                     pc=convert(usize,row.value==0 ? dest.on_false : dest.on_true);
@@ -2395,7 +2473,9 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
                 pc=native_jump_target(pc);
                 continue;
             }
-            if row.kind!=TemporalOpcode.BackendScalar && row.kind!=TemporalOpcode.Select {return false;}
+            if row.kind==TemporalOpcode.Load && lane==&s.coordinator && step.tag==convert(u32,NativeOpcode.Load)+1 {
+                reads=true;
+            } else if row.kind!=TemporalOpcode.BackendScalar && row.kind!=TemporalOpcode.Select {return false;}
         }
         pc++;
     }
@@ -5372,9 +5452,9 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                         continue;
                     }
                 }
-                // A later scalar can consume the incoming phi even when
-                // the first instructions after the join are independent.
-                // Bind the new occurrence and schedule any changed word.
+                // The phi may feed a later scalar or a store address.
+                // Rebind even an equal pointer. A changed address queues
+                // the store for the usual lifetime and reader checks.
                 if i<3 && !row.dormant && !old.dormant &&
                     !opcode_dormant(row,&c.repair,id) && row.value_length==0 && old.value_length==0 &&
                     old.kind==TemporalOpcode.Forward && old.count==1 && input.lane==TemporalWholeWord &&
@@ -5382,6 +5462,9 @@ fn native_interior_inputs(s: NativeOpcodeSession*, c: NativeCandidate*, run: Con
                     row.detail<convert(usize,tower_native_entry_count_v1()) && old.detail<convert(usize,tower_native_entry_count_v1()) &&
                     ((row.kind==TemporalOpcode.BackendScalar && tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.Scalar)+1 &&
                       tower_native_entries_v1()[row.detail].inputs[i]==old.detail) ||
+                     (i==1 && run.joined_reads && native_exit_store(s,id,fork,last) &&
+                      tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.Store)+1 &&
+                      tower_native_entries_v1()[row.detail].inputs[1]==old.detail) ||
                      (i==0 && id==run.interior_landing && native_exit_store(s,id,fork,last) &&
                       tower_native_entries_v1()[row.detail].tag==convert(u32,NativeOpcode.Store)+1 &&
                       tower_native_entries_v1()[row.detail].inputs[0]==old.detail) ||
@@ -5991,6 +6074,8 @@ fn native_prepare_extension(s: NativeOpcodeSession*, c: NativeCandidate*, run: C
             if (row.site & CompiledLiteralSite)!=0 {continue;}
             var tag=tower_native_entries_v1()[row.site].tag;
             var k=bits(NativeOpcode,convert(u64,tag-1));
+            // load_byte already recorded each input byte and its writer.
+            if k==NativeOpcode.Load && run.joined_reads {continue;}
             if k!=NativeOpcode.Scalar && k!=NativeOpcode.Select && k!=NativeOpcode.Conditional && k!=NativeOpcode.Branch
                 && k!=NativeOpcode.Phi && k!=NativeOpcode.JoinPhi && k!=NativeOpcode.IncomingPhi {
                 c.problem="Shared effect in a scalar branch";return false;

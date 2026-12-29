@@ -287708,3 +287708,45 @@ commands, locked fixture hashes, assembly, IR, raw checksums and
 timings in early/ and static/. The generic and Skylake schedules are
 independent defaults for their targets. No engine or input dispatch
 was added. Full build evidence belongs to this exact reconciled tree.
+
+### 2026-12-29 · Registering an authored player after the worker joins
+
+The ordinary Linux x64 Intgine recording built by the crude_port README
+failed at the first incremental registration before SetStartData. A
+splice at byte eight inserted 178 bytes. The coordinator took a different
+branch to compute a store address. Its two loads were rejected as shared
+effects even though the workers had already joined. Allowing the loads
+alone then left the retained store pointing at a retired phi. In the
+other direction the old path contained both arms of a nested calculation,
+including dormant arithmetic that the old path walk could not retire.
+
+The recorder follows each completion's uses to a live coordinator join
+of that launch and completion before the decision. It permits tracked
+loads on a direct scalar path after this boundary. An inner decision
+must have two recorded arithmetic arms with matching activity and
+direct jumps to one join phi. The retained store must still pass the
+existing lifetime and reaching definition checks. Its address operand
+follows the replacement phi even when the pointer bits are unchanged.
+Changed words reenter the normal repair queue. No simulation restart,
+new snapshot, or Intgine specific recorder condition was added.
+
+On Linux x64 I verified the general recovery guest with opt-19, lowered
+it using llc-19 -O0 -relocation-model=pic -filetype=asm -asm-verbose=false
+and assembled it with GNU as --64 before localizing work_thread_entry.
+I linked the same guest and libintgine.a to recorded_scene.tower with
+the bootstrap and clang-19, varying only the native_opcode_entry host.
+With a 128 MiB stack and no recording directory, the host from baeb10da5
+failed at registration. The revised host completed in 19.11 s. This is
+total test time, including history creation. The scene now checks slot,
+source, clone root, parent, liveness and enablement immediately after
+registration and reports separate pose, navigation and start failures.
+The existing scheduled tick still verifies the authored pose.
+
+The x64 native opcode run.sh with --time-after-join passed 87 traces
+on the initial fix, including the extended scalar-arm test. It rejects
+reads at launch, completion, the join itself and after a mismatched
+join. I then tightened the order and conditional opcode checks and
+ran the scene comparison above. This covers the built-in scene only.
+Other shapes with concurrent reads, calls or arbitrary nested writes
+remain outside this rule. This check does not measure gameplay latency
+or establish parity for all recorded matches.

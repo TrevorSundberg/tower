@@ -6,7 +6,7 @@ import ..backend.native_opcode_types;
 import oracle;
 import ..host.native_opcode_entry;
 import ..host.native_opcode_session;
-import {native_advanced_uses} from ..host.native_opcode_extension;
+import {native_advanced_uses, native_after_worker_joins} from ..host.native_opcode_extension;
 import ..compiler.temporal_opcodes;
 import ..compiler.temporal_opcode_types;
 import ..library.bytes;
@@ -1872,6 +1872,28 @@ fn check_extension(argc: i32, argv: u8**): i32 {
             var s = &owner.run;
             var worker = s.workers;
             check(worker!=null && worker.launch!=0 && worker.next==null,"Missing byte worker");
+            // The final write is after the join. Finishing a worker or
+            // reaching its join is too early to read its result.
+            var h = &s.history;
+            var joined: usize = 0;
+            for (var pos = opcode_position(h,worker.completion)+1; pos <= h.rows.length; ++pos) {
+                var occurrence = opcode_at(h,pos);
+                var row = &h.rows.data[occurrence-1];
+                if row.kind==TemporalOpcode.Fixed && row.operation==convert(usize,NativeOpcode.ThreadJoin) {
+                    joined=occurrence;
+                    break;
+                }
+            }
+            var end = opcode_at(h,h.rows.length);
+            check(joined!=0 && !native_after_worker_joins(s,&owner.preview,worker.launch) &&
+                !native_after_worker_joins(s,&owner.preview,worker.completion) &&
+                !native_after_worker_joins(s,&owner.preview,joined) &&
+                native_after_worker_joins(s,&owner.preview,end),"Wrong coordinator read boundary");
+            var join = &h.rows.data[joined-1];
+            var launch = join.allocation;
+            join.allocation = 0;
+            check(!native_after_worker_joins(s,&owner.preview,end),"Accepted unrelated worker join");
+            join.allocation = launch;
             var id = worker.launch+1;
             while id<=s.history.rows.length && native_lane_at(s,id)!=worker { ++id; }
             check(id<=s.history.rows.length && opcode_insert_order(&s.history,id-1,worker.launch,1) &&

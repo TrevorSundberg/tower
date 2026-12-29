@@ -313,11 +313,18 @@ fn read_setup(start: MatchStart*, module: RecoveryOpcodeModule*, preview: Recove
     var hash: NavigationSourceHash;
     var mesh: ByteBuffer = default;
     defer bytes_dispose(&mesh);
-    if !intgine_runtime_register_entity(owner, &row) || !intgine_bridge_entity_state(reader, 8, &state) ||
-        !state.is_enabled || !intgine_bridge_write_pose(reader, 8, false, pose) ||
-        !intgine_runtime_navigation_hash(owner, preview, &settings, &hash) || hash.text[0] == 0 ||
-        !intgine_runtime_bake_navigation(owner, preview, &settings, &mesh) || mesh.length == 0 ||
-        !intgine_runtime_set_start(owner, start) { trap("cannot start authored scene", 1); }
+    if !intgine_runtime_register_entity(owner, &row) { trap("cannot register authored player", 1); }
+    if !intgine_bridge_entity_state(reader, 8, &state) || !state.is_enabled || !state.is_alive ||
+        state.entity_index != 8 || state.source_entity_index != 8 || state.clone_root_entity_index != 8 ||
+        state.parent_entity_index != -1 { trap("cannot read authored player identity", 1); }
+    if !intgine_bridge_write_pose(reader, 8, false, pose) { trap("cannot write authored pose", 1); }
+    if !intgine_runtime_navigation_hash(owner, preview, &settings, &hash) || hash.text[0] == 0 {
+        trap("cannot hash authored navigation", 1);
+    }
+    if !intgine_runtime_bake_navigation(owner, preview, &settings, &mesh) || mesh.length == 0 {
+        trap("cannot bake authored navigation", 1);
+    }
+    if !intgine_runtime_set_start(owner, start) { trap("cannot start authored scene", 1); }
     var history = "{\"components\":[{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":-1,\"State\":2}}]}";
     row = {slot: 11, parent: -1, root: 11, source: 11, enabled: true,
         json: history, length: strlen(history), ..default};
