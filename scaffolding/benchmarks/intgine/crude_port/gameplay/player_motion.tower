@@ -15,6 +15,12 @@ import ....library.intgine.math.fixed_vec2;
 // Firing uses the aim point sampled at the start of this update. Facing uses the new position.
 fn move_and_aim_player(player: Player*, pose: CrudeTransform*, input: SimulationInputs, frame: i32,
     delta: FixedQ32, in_round: bool, carrying_flag: bool): FixedVec2 {
+    // With no movement or aim the target is the unchanged position.
+    // atan2(0, 0) is zero, so even a stationary shot resets the rotation.
+    if (input.horizontal | input.vertical | input.aim_x.low | input.aim_x.high | input.aim_y.low | input.aim_y.high) == 0 {
+        pose.rotation.raw = FixedHalfPiRaw;
+        return pose.position;
+    }
     var aim = input_aim_world_position(input, pose.position);
     if in_round && (input.horizontal != 0 || input.vertical != 0) {
         var speed = frame < player.next_shoot_frame ? player.speed : player.sprint_speed;

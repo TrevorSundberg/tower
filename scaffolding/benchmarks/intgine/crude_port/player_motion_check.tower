@@ -85,6 +85,29 @@ for (var axis: usize = 0; axis < countof(axes); ++axis) {
 }
 if !generate {
     if trace.checksum != 3521436215 { trap("player pose or aim differs from standalone", 1); }
+    // A stationary shot aims at the player even at the coordinate limits.
+    // Exercise each nonzero byte separately, including the high aim bytes.
+    var shooter: Player = {sprint_speed: {raw: FixedQ32Unit}, ..default};
+    var samples: SimulationInputs[7] = {
+        {flags: InputShooting, ..default},
+        {horizontal: 127, ..default}, {vertical: 127, ..default},
+        {aim_x: {1, 0}, ..default}, {aim_x: {0, 128}, ..default},
+        {aim_y: {1, 0}, ..default}, {aim_y: {0, 128}, ..default}
+    };
+    foreach (var &entry in &samples) {
+        var sample = *entry;
+        var start: FixedVec2 = {x: {raw: FixedQ32Unit}, y: {raw: -FixedQ32Unit}};
+        if input_is_shooting(sample) { start = {x: {raw: FixedQ32Max}, y: {raw: FixedQ32Min}}; }
+        var moved = fixed_vec2_add(start, input_movement(sample));
+        var target = input_aim_world_position(sample, start);
+        var angle = intgine_atan2(fixed_q32_subtract(moved.y, target.y), fixed_q32_subtract(target.x, moved.x));
+        var body: CrudeTransform = {position: start, rotation: {raw: -1}};
+        var shot = move_and_aim_player(&shooter, &body, sample, 1, {raw: FixedQ32Unit}, true, false);
+        if body.position.x.raw != moved.x.raw || body.position.y.raw != moved.y.raw ||
+            shot.x.raw != target.x.raw || shot.y.raw != target.y.raw || body.rotation.raw != angle.raw + FixedHalfPiRaw {
+            trap("stationary or single-axis input changed the pose or target", 1);
+        }
+    }
     // An echo in round one uses the same owner's lane from the preceding round.
     sim.start.match_mode = crude_match_format_first_match_id(CrudeMatchFormat.Format1v1);
     session.round = 1; session.round_seconds = 1; session.settings.pregame_seconds = 0; session.settings.intermission_seconds = 0;

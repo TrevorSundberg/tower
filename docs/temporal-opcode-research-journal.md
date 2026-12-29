@@ -281137,3 +281137,64 @@ The incoming compiler change and journal entry are retained.
 The 229 Flexbox source checksums stayed identical. Keep the
 standalone comparisons tied to their recorded compiler. Repeat
 the full recipe on the new base with the current compiler.
+
+### December 29 · Keep stationary facing independent of position
+
+In a generated two-player match, change one movement input at tick 46
+after predicting through tick 235. With the same December 27 guest,
+switching just the recorder from e07e3870d to 650531741 took one
+correction and the following tick from 5.17 to 64.16 ms. The older
+recorder inspected all operations in one tick. Its successor did so in
+all 190. Keep the check introduced to avoid calling a compiled operation
+twice when preview fails.
+
+On c09b7b714 the plan rejected all five candidate words carried between
+ticks. One belongs to worker setup. The other four are player coordinates
+reaching the choice of grid or general arctangent in player_facing.
+An unaimed stationary player has an exact target equal to its current
+position even at either fixed-point limit. The direction is zero, so
+reset rotation to half pi and return that position. Firing still uses
+the target sampled before motion. Leave the saturating calculation in
+place whenever an aim byte or a movement axis is nonzero.
+
+Measured on an idle i7-12700KF running Linux x64, one worker, direct
+submission, CPU set 0,2,4,6. Rebuilt the standalone archive and interval
+bitcode with the Linux x64 bootstrap and clang-19. Instrumented with
+--serial, verified with opt-19 and lowered with llc-19 -O1. Kept the same
+host for both libraries. Four balanced pairs, nine independent windows
+per launch, median of each launch's fourth through eighth windows and
+then median across launches. Rejected entire busy pairs. Compare c09b7b714
+with the player motion change. Times are milliseconds.
+
+| Movement starting 190 ticks ago | Before | After | Corrected ticks fully inspected |
+| --- | ---: | ---: | ---: |
+| 1 tick | 57.066 | 4.798 | 190 → 1 |
+| 30 ticks | 57.591 | 14.046 | 190 → 30 |
+| 45 ticks | 57.929 | 18.452 | 190 → 45 |
+| 190 ticks | 61.247 | 61.488 | 190 → 190 |
+
+For one movement tick the separate diagnostic reported 963,556 → 85,318
+inspections and 6,835 → 2,742 executions. Summed history bytes at
+publication over those 190 ticks fell from 54,756,208 to 49,818,456
+for prediction and rose from 45,213,432 to 55,710,928 for correction.
+The totals measure individual intervals and can include shared storage.
+Median process peak increased by 824 KiB in this case.
+
+Recording 194 known ticks took 122.420 → 118.414 ms. A held fire input
+24 ticks late took 15.546 → 15.333 ms and 190 ticks late took
+204.009 → 204.960 ms through publication without the following tick.
+Sustained movement and long fire corrections still miss both frame budgets.
+
+The standalone reference is 5dee413fc366e7fd30d2958c08d57198a05d19e8.
+Checked the four movement durations, 28 fire delays and known forward
+input with one, two and four requested workers and both dispatch modes.
+All exposed observations matched. The recorded precombat matrix matched
+all 60 saved observations and progress streams (31,340,880 observation
+bytes). Across 32 standalone forward scenarios, frame numbers, lengths
+and digests matched for 1,020,319 ticks at each of one, two and four
+workers. These cover standalone simulation only, outside the Unity
+Editor and Player. Fresh runs served only as oracles.
+The existing player motion test now checks a stationary shot at coordinate
+limits and each nonzero byte in isolation. It caught all eight deliberate
+errors, dropping any one byte, keeping a stale rotation or returning a
+zero target. No fixture or platform removed.
